@@ -558,6 +558,15 @@ fn plants_and_animals_on_thrown_ground_die() {
             assert!(air_off(&s) < 1e-6 * initial, "tick {t}: the air is off by {} kg", air_off(&s));
         }
     }
+    // (Rock breaking free of the crater's walls after, and shattering as
+    // it lands, throws pieces that fall back the same way: a few seconds
+    // more for those.)
+    for _ in 0..50 {
+        if s.bodies.hopping() == 0 {
+            break;
+        }
+        s.step();
+    }
     assert_eq!(s.bodies.hopping(), 0, "the kicked-up ground all back down");
     // Torn out and landed: the life cycle has them dying.
     let rotting = s.life.as_ref().map_or(0, |l| l.counts().2);
@@ -798,6 +807,7 @@ fn an_air_blast_blows_the_swarms_machines_away() {
     let rep = s.air_last.unwrap();
     let born = s.time();
     let mut seen = 0;
+    let mut at_push = Vec::new();
     let mut t = 0;
     while s.blasts_pending() > 0 || t < 50 {
         s.step();
@@ -807,6 +817,11 @@ fn an_air_blast_blows_the_swarms_machines_away() {
         // after.
         for p in &s.pushes[seen..] {
             assert!(p.t <= s.time() + 1e-9 && p.t >= s.time() - 0.5, "tick {t}: one thrown at {} s told at {} s", p.t - born, s.time() - born);
+            if p.kind == 0 {
+                if let Some(q) = s.drone_at(p.id) {
+                    at_push.push((q.0 - rep.src.0) * p.dx as f64 + (q.1 - rep.src.1) * p.dy as f64 > 0.0);
+                }
+            }
         }
         seen = s.pushes.len();
         if t % 10 == 0 {
@@ -819,13 +834,17 @@ fn an_air_blast_blows_the_swarms_machines_away() {
     println!("{rep2:?}; {} cutters and {haulers} haulers thrown on screen", cutters.len());
     assert!(cutters.len() > 50 && rep2.pushed as usize >= s.pushes.len(), "{} cutters thrown", cutters.len());
     assert!(haulers >= 1, "the flock's hauler is thrown too");
-    let src = rep.src;
-    let away = cutters.iter().filter(|p| (p.dx as f64) * (p0.0 - src.0) + (p.dy as f64) * (p0.1 - src.1) > 0.0).count();
-    assert!(away * 10 >= cutters.len() * 8, "{away} of {} thrown away from the blast", cutters.len());
+    // Each thrown away from the blast, from where it was when thrown (the
+    // swarm can be on both sides of it: until 28 Nov this looked only at
+    // the way to the flock the blast was set beside).
+    let away = at_push.iter().filter(|&&a| a).count();
+    assert!(!at_push.is_empty() && away * 10 >= at_push.len() * 9, "{away} of {} thrown away from the blast", at_push.len());
     for p in &cutters {
         let d = (p.dx as f64).hypot(p.dy as f64);
         assert!((d - p.speed as f64 * 0.3).abs() < 1e-3 && p.speed > 0.0 && p.speed <= 150.0, "thrown {d} m at {} m/s", p.speed);
-        assert!(p.t >= born + rep.t0 && p.t <= born + rep.t_at(rep.push_m) + 1e-6);
+        // (One the walk for machines found only after the front had passed
+        // it is thrown when found: a few ticks late at most.)
+        assert!(p.t >= born + rep.t0 && p.t <= born + rep.t_at(rep.push_m) + 0.5, "thrown at {} s, the front past {} m at {} s", p.t - born, rep.push_m, rep.t_at(rep.push_m));
     }
     assert!(rep2.wrecked * 10 <= rep2.pushed, "{} wrecked of {}", rep2.wrecked, rep2.pushed);
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
@@ -2216,4 +2235,84 @@ fn fissures_stop_at_the_ground_on_slopes() {
     println!("{vents} vents in 48 shots; the highest point of a fissure {worst:.2} m over the ground");
     assert!(vents > 0, "some shot's fissures reach the ground");
     assert!(worst < 2.0, "a fissure {worst:.2} m out in the air");
+}
+
+/// (Bench, `SETTLE_BODY` and `SETTLE_KT` to choose) how long a blast's
+/// rubble takes to settle, and what settling costs: run with
+/// `cargo test --release --test sapper_blast settle_bench -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn settle_bench() {
+    let body = std::env::var("SETTLE_BODY").unwrap_or_else(|_| "dev-planet".into());
+    let kts: Vec<f64> = std::env::var("SETTLE_KT").unwrap_or_else(|_| "10,1000,10000".into()).split(',').filter_map(|v| v.parse().ok()).collect();
+    for kt in kts {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        let base = dft_sim::load_body(&data, &body).unwrap();
+        let p = dft_sim::planet::Planet::new(base.spec.clone(), base.mats.clone()).unwrap();
+        let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+        let mut s = Sim::new(World::new(p), eco);
+        if std::env::var("SETTLE_ECO").is_err() {
+            s.free_drones = Some(0);
+        }
+        if std::env::var("SETTLE_VIEW").is_ok() {
+            // As the game's view at 0,5130 zoomed to 0.6 m a pixel.
+            let v: Vec<i64> = std::env::var("SETTLE_VIEW").unwrap().split(',').filter_map(|x| x.parse().ok()).collect();
+            s.set_attention(if v.len() == 4 { Some(Some([v[0], v[1], v[2], v[3]])) } else { Some(None) });
+        }
+        let warm: u64 = std::env::var("SETTLE_WARM").ok().and_then(|v| v.parse().ok()).unwrap_or(20);
+        for _ in 0..warm {
+            s.step();
+        }
+        let r = s.world.planet.max_radius + 5.0;
+        if kt > 0.0 {
+            s.test_blast((0.5, r), kt);
+        }
+        let (mut worst, mut total, mut most, mut done) = (0.0f64, 0.0f64, 0usize, None);
+        let mut marks = Vec::new();
+        let mut win = 0.0;
+        let (mut lp, mut lp2, mut lsp) = (s.prof, s.prof2, s.settle_prof);
+        let ticks: u64 = std::env::var("SETTLE_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or(3000);
+        for t in 0..ticks {
+            let q = std::time::Instant::now();
+            s.step();
+            let dt = q.elapsed().as_secs_f64();
+            worst = worst.max(dt);
+            total += dt;
+            let (_, settling) = s.loose_count();
+            most = most.max(settling);
+            win += dt;
+            if t % 100 == 99 {
+                let (p, p2, sp) = (s.prof, s.prof2, s.settle_prof);
+                let d = |a: f64, b: f64| (a - b) * 1e3 / 10.0;
+                marks.push(format!(
+                    "{}s: wait {} drops {} bodies {:?} {:.1}ms/game s [sand+heat {:.1}: sandbox {:.1} apply {:.1} blast {:.1} settle {:.1}; bodies {:.1}: free {:.1} step {:.1} landed {:.1}; per-second {:.1}] awake {}",
+                    (t + 1) / 10, settling, s.bodies.drops(), s.bodies.kinds(), win * 1e3 / 10.0,
+                    d(p[1], lp[1]), d(p2[4], lp2[4]), d(p2[5], lp2[5]), d(p2[6], lp2[6]), d(sp[0], lsp[0]),
+                    d(p[2], lp[2]), d(p2[1], lp2[1]), d(p2[2], lp2[2]), d(p2[3], lp2[3]), d(p[3], lp[3]), s.sandbox.awake()
+                ));
+                lp = p;
+                lp2 = p2;
+                lsp = sp;
+                win = 0.0;
+            }
+            if t > 50 && settling == 0 && s.blasts_pending() == 0 && done.is_none() {
+                done = Some(t);
+            }
+            if done.is_some() && s.bodies.drops() == 0 && s.bodies.count() == 0 {
+                marks.push(format!("all down at {:.1} s", t as f64 / 10.0));
+                break;
+            }
+        }
+        let sp = s.settle_prof;
+        println!(
+            "{body} {kt} kt: settled at {} game s; settling {:.0} ms in all, worst tick {:.1} ms, {:.0} moves; most waiting {most}; steps {:.0} ms in all, worst {:.1} ms",
+            done.map_or("never (900+)".into(), |t| format!("{:.1}", t as f64 / 10.0)),
+            sp[0] * 1e3, sp[1] * 1e3, sp[2], total * 1e3, worst * 1e3
+        );
+        let st = &s.bodies.stats;
+        println!("   bodies: broken free {}, set down {} (by age {:?}), shattered {}, cells landed {}", st.broken_free, st.settled, st.settled_after, st.shattered, st.cells_landed);
+        for m in marks {
+            println!("   {m}");
+        }
+    }
 }

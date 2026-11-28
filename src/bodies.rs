@@ -95,6 +95,9 @@ const NECK_CELLS_PER_HARDNESS: f64 = 60.0;
 const GOUGE_M_S: f64 = 3.0;
 /// Most small bodies in the air at once (pieces beyond it are set down).
 const MAX_LOOSE: usize = 400;
+/// The pull back down (m/s2) on a single piece of rock knocked into the air
+/// (see `Bodies::piece`), at least: as on the ground a blast kicks up.
+const PIECE_FALL: f64 = 9.8;
 /// Cells out of sight checked for having been cut free each step.
 const FAR_STARTS: usize = 300;
 
@@ -414,6 +417,9 @@ pub struct Stats {
     pub settle_ring_max: u64,
     /// Soft chunks smashed into pieces.
     pub shattered: u64,
+    /// (Profiling) bodies set down by how long they were loose: under 1 s,
+    /// 1 to 3, 3 to 10, 10 to 30, longer (game s).
+    pub settled_after: [u64; 5],
 }
 
 /// Width of a physics frame, metres.
@@ -534,6 +540,15 @@ impl Bodies {
         for c in self.waiting.take_seen(a) {
             self.dirty_seen.insert(c);
         }
+    }
+
+    /// (Profiling) loose bodies (not wrecks), wrecks, slabs, and of the
+    /// loose bodies those still now and the single cells older than 10 s.
+    pub fn kinds(&self) -> (usize, usize, usize, usize, usize) {
+        let w = self.loose.iter().filter(|l| l.wreck).count();
+        let still = self.loose.iter().filter(|l| l.still_s > 0.0).count();
+        let old = self.loose.iter().filter(|l| l.age > 100 && l.cells.len() == 1).count();
+        (self.loose.len() - w, w, self.slabs.len(), still, old)
     }
 
     /// Bodies in the air right now.
@@ -1608,9 +1623,27 @@ impl Bodies {
         n
     }
 
-    /// Launch airborne cells as a small tumbling body, unless too many are
-    /// in the air already: then they're simply set down where they are.
+    /// Launch airborne cells: a single cell (a shattered chunk's piece,
+    /// ground knocked loose) flies as a drop, pulled back down as a blast's
+    /// kicked-up ground is (PIECE_FALL), and lands where it comes down;
+    /// more, as a small tumbling body, unless too many are in the air
+    /// already: then they're simply set down where they are. (Single cells
+    /// were tumbling bodies under the body's own pull, which on a small
+    /// world barely pulls: after a big blast some 300 of them drifted for a
+    /// minute or more, the costliest thing in the physics, before settling.)
     fn piece(&mut self, w: &mut World, ev: &mut Events, cells: &[(Cell, MatId)], vel: (f64, f64), spin: f64) {
+        if let &[(c, m)] = cells {
+            let mut out = Vec::new();
+            // (Topped up to PIECE_FALL: a big body's own pull is enough.)
+            let fall = (PIECE_FALL - w.planet.real_surface_gravity()).max(0.01);
+            self.throw_flight(w, (c.0 as f64 + 0.5, c.1 as f64 + 0.5), &[m], vel, Flight::hop(fall), &mut out);
+            for (t, m) in out {
+                self.stale(t);
+                self.stats.cells_landed += 1;
+                ev.landed.push((t, m));
+            }
+            return;
+        }
         if self.loose.len() >= MAX_LOOSE {
             for &(c, m) in cells {
                 self.set_down(w, ev, c, m);
@@ -1746,6 +1779,14 @@ impl Bodies {
     /// below it, as if it had fallen there.
     fn settle_at(&mut self, w: &mut World, i: usize, ev: &mut Events, drop: bool) {
         let l = self.loose.remove(i);
+        let k = match l.age {
+            0..10 => 0,
+            10..30 => 1,
+            30..100 => 2,
+            100..300 => 3,
+            _ => 4,
+        };
+        self.stats.settled_after[k] += 1;
         let f = self.frames.get_mut(&l.frame).unwrap();
         let pose = *f.phys.bodies[l.handle].position();
         let origin = f.origin;

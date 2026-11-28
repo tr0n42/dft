@@ -1071,7 +1071,29 @@ minute 9. The full suite passed at the end of the night (48 groups, 0 failures;
   once-a-second work and the specialists' 30-second scans, not from the
   blast. Neither is on a budget.
 - Settling the rubble costs about 20 ms a tick for a while after a big
-  blast.
+  blast. **Update 28 Nov (settling pass):** three fixes, measured on the
+  dev planet:
+  - A soft chunk that shatters on landing used to burst into single-cell
+    physics bodies under the body's real pull (0.005 m/s2). After a 1 Mt
+    blast about 300 of them drifted for a minute, the costliest thing in the
+    physics. Single pieces now fly as drops pulled back down at 9.8 m/s2
+    (`bodies::PIECE_FALL`, topped up on big bodies) and land at once. Bodies
+    left after 1 Mt: 300 down to under 20. Rock-body cost 30 to 56 down to
+    5 to 23 ms a game second (game).
+  - Rubble falls up to 8 cells a tick through open space
+    (`sapper::RUBBLE_FALL`, as sand does), not 1.
+  - A runaway: a blast's search for plants left hanging never ended in the
+    game (out of sight, a fallen plant cell set down on the plant under it
+    was found hanging again, endlessly; 850,000 entries 30 s on). It took
+    the blast's whole budget every tick, about 44 ms a game second, for as
+    long as the game ran. Fallen (loose) cells are skipped now; the blast
+    finishes 7 s after a 1 Mt shot.
+  - Also an old timing slip in the air blast (a cutter given a new leg was
+    told it was thrown seconds ahead), shown up by the reshuffled test run.
+  - Tools: `settle_bench` in tests/sapper_blast.rs (ignored; SETTLE_KT,
+    SETTLE_VIEW, SETTLE_ECO), and `DFT_PROF2=1` makes the game print the
+    simulation's finer timings and each blast's unfinished stages once a
+    second.
 - On the dev planet a 10,000 kt blast's dearest tick is about 44 ms
   headless. The cause hasn't been found.
 - The shock field takes about 0.6 game seconds before the rays set off.

@@ -43,11 +43,11 @@ fn a_block_cut_free_falls_and_lands_with_every_kilogram() {
         landed += b.step(&mut w).landed.len();
         // The books balance at every tick, with the block counted as aloft.
         assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
-        if b.count() == 0 {
+        if b.count() == 0 && b.drops() == 0 {
             break;
         }
     }
-    assert_eq!(b.count(), 0, "the block came to rest within a minute");
+    assert_eq!(b.count() + b.drops(), 0, "the block came to rest within a minute");
     assert_eq!(landed, block.len());
     assert!((total_kg(&w) - before).abs() < 1e-6 * before);
     // It moved: cut free, it was shoved (out toward space or rolling), so
@@ -112,11 +112,11 @@ fn a_block_falls_true_on_an_earth_sized_body() {
         let ev = b.step(&mut w);
         landed.extend(ev.landed.iter().map(|l| l.0));
         assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
-        if b.count() == 0 {
+        if b.count() == 0 && b.drops() == 0 {
             break;
         }
     }
-    assert_eq!(b.count(), 0, "the block came to rest");
+    assert_eq!(b.count() + b.drops(), 0, "the block came to rest");
     assert_eq!(landed.len(), block.len());
     assert!((total_kg(&w) - before).abs() < 1e-6 * before);
     // It dropped into its pit (shoved a little as it broke free, and maybe

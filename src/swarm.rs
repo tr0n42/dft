@@ -870,6 +870,9 @@ pub struct Sim {
     /// (Profiling) finer timings: break_free_big, break_free, bodies step,
     /// rock landed, sandbox step, sandbox changes applied, blast tick, the rest.
     pub prof2: [f64; 12],
+    /// (Profiling) blast rubble settling: seconds in all, the dearest tick's
+    /// seconds, and cells moved.
+    pub settle_prof: [f64; 3],
     /// (Profiling) the per-second work: packets, site safety, waiting
     /// cutters' heat, flow fields, the pool, (spare).
     pub prof3: [f64; 6],
@@ -1295,6 +1298,7 @@ impl Sim {
             fauna_prof: 0.0,
             prof: [0.0; 8],
             prof2: [0.0; 12],
+            settle_prof: [0.0; 3],
             prof3: [0.0; 6],
             prof4: [0.0; 6],
             moved_docks: 0,
@@ -4151,6 +4155,12 @@ impl Sim {
     /// them smoothly between simulation steps: a drone is at `from` at time
     /// `t0` (game seconds) and flies toward `to` at `speed` m/s, stopping
     /// there. Nothing here changes the simulation.
+    /// Where drone `id` is now, if it is alive (for the tests).
+    pub fn drone_at(&self, id: u32) -> Option<(f64, f64)> {
+        let d = self.drones.get(id as usize).filter(|d| d.alive)?;
+        Some(self.leg_of(d, self.leg_speed()).at(self.time()))
+    }
+
     pub fn drone_legs(&self, out: &mut Vec<Leg>) {
         out.clear();
         let speed = self.leg_speed();

@@ -193,6 +193,9 @@ const CHIMNEY_DELAY_S: f64 = 1.0;
 /// chimney's top over this long (s), as a real one works its way up.
 const CHIMNEY_CLIMB_S: f64 = 1.0;
 
+/// Most cells a piece of loose rubble falls in one tick through open space
+/// (as `sandbox::FALL_MAX`).
+const RUBBLE_FALL: usize = 8;
 /// Rubble cells moved per tick, at most...
 pub(super) const SETTLE_PER_TICK: usize = 20_000;
 /// ...and looked at, at most (the nearest the centre first). Every cell
@@ -2893,7 +2896,9 @@ impl Sim {
         if !self.settling.is_empty() {
             let q0 = clock();
             self.settle();
-            self.prof2[1] += 0.0 * q0;
+            let dt = clock() - q0;
+            self.settle_prof[0] += dt;
+            self.settle_prof[1] = self.settle_prof[1].max(dt);
         }
     }
 
@@ -3076,7 +3081,19 @@ impl Sim {
             let below = (c.0 + down.0, c.1 + down.1);
             let mut to = None;
             if open(below) {
-                to = Some(below);
+                // Straight down through open space it falls up to
+                // RUBBLE_FALL cells a tick, as the sandbox's sand does
+                // (one a tick, rubble poured into a crater or a blown-open
+                // fissure at a walking pace).
+                let mut n = below;
+                for _ in 1..RUBBLE_FALL {
+                    let f = (n.0 + down.0, n.1 + down.1);
+                    if !self.world.in_bounds(f.0, f.1) || !open(f) {
+                        break;
+                    }
+                    n = f;
+                }
+                to = Some(n);
             } else {
                 for k in [s, -s] {
                     let sd = (c.0 + side.0 * k, c.1 + side.1 * k);
@@ -3098,6 +3115,7 @@ impl Sim {
                 continue;
             }
             moves += 1;
+            self.settle_prof[2] += 1.0;
             // The rubble moves on and leaves an empty cell, not a cracked
             // one. (Where it lands it is cut as loose, so it needs no
             // cracked mark there either.)
@@ -3609,6 +3627,14 @@ impl Sim {
     /// How many blasts are still going off (their fronts still running, or
     /// their rubble still being gone through; a fissure charge from when its
     /// dart is shot until its ground has slumped).
+    /// (Profiling) what each blast going off still has to do.
+    pub fn blasts_state(&self) -> String {
+        self.blast_jobs
+            .iter()
+            .map(|j| format!("[age {:.1} front {} fin {} chimney {} chunks {} spall {} spalled {} vented {} hang {} air {} flash {}]", j.age, j.front_done, matches!(j.fin, Fin::Done), j.chimney_up >= j.chimney, matches!(j.chunks, Chunks::Done), j.spall.is_none(), j.spalled, j.vented, match &j.hang { Hang::Done => "done".to_string(), Hang::Wait => format!("wait crater_done {} lifted_by {} tick {}", j.crater_done, j.lifted_by, self.tick), Hang::Look(i, held) => format!("look {i} of {} held {}", j.plants.len(), held.len()) }, j.air.is_none(), j.flash.is_none()))
+            .collect()
+    }
+
     pub fn blasts_pending(&self) -> usize {
         self.blast_jobs.len() + self.fissure_jobs.len()
     }
@@ -5884,8 +5910,18 @@ impl Sim {
         let push = |s: &mut Self, a: &mut AirBlast, kind: u8, id: u32, p: (f64, f64), back: f64| {
             let (u, d) = a.away(p);
             a.rep.pushed += 1;
+            // When the front reaches it where it is now; or, if it has moved
+            // well off where it was when the front was due (a cutter given a
+            // new leg meanwhile), then. (Timed only by where it is now, one
+            // that had turned off away was told it was thrown seconds ahead.)
+            // One found only after the front had passed it (the walk for
+            // machines runs on a budget) is thrown now.
+            let due = a.born + (h.due - a.born_tick) as f64 * a.tick_s;
+            let t = a.born + a.rep.t_at(d);
+            let t = if (t - due).abs() > a.tick_s { due.min(s.time()) } else { t };
+            let t = t.max(s.time() - a.tick_s);
             if s.sandbox.sees(cell_of(p)) && s.pushes.len() < PUSHES_MAX {
-                s.pushes.push(crate::swarm::Push { kind, id, t: a.born + a.rep.t_at(d), dx: (u.0 * throw) as f32, dy: (u.1 * throw) as f32, speed: v as f32, back: back as f32 });
+                s.pushes.push(crate::swarm::Push { kind, id, t, dx: (u.0 * throw) as f32, dy: (u.1 * throw) as f32, speed: v as f32, back: back as f32 });
             }
         };
         match h.kind {
@@ -6650,7 +6686,13 @@ impl Sim {
         let mut fell = Vec::new();
         for d in ROUND {
             let n = (c.0 + d.0, c.1 + d.1);
-            if held.contains(&n) || !flora(self, self.world.material(n.0, n.1)) {
+            // (Not a plant cell that has fallen already and lies loose: loose
+            // settling takes it on. Out of sight, one set down at once on
+            // the plant under it lay where it had hung, was found hanging
+            // again, fell again, and so on: after a big blast the search
+            // never ended, half a million cells long a minute on and all the
+            // blast's budget every tick.)
+            if held.contains(&n) || self.loose.contains(&n) || !flora(self, self.world.material(n.0, n.1)) {
                 continue;
             }
             // Followed through, cell to cell, until it meets anything that

@@ -468,6 +468,8 @@ fn run(shared: &Shared) {
     // For the speed and cost readings: (wall start, game start, busy seconds).
     let mut window = (Instant::now(), target, 0.0f64);
     let mut prof0 = shared.sim.lock().prof;
+    let mut prof2_0 = shared.sim.lock().prof2;
+    let mut settle0 = 0.0;
     let mut stats = Stats::default();
     let mut perf = ThreadPerf::default();
     let mut heights_seen = 0u64;
@@ -613,6 +615,13 @@ fn run(shared: &Shared) {
                     stats.split = [d[0] / total, d[1] / total, d[2] / total, d[3] / total];
                 }
                 prof0 = s.prof;
+                if std::env::var_os("DFT_PROF2").is_some() {
+                    // (Profiling) the finer timings, ms a game second.
+                    let d: Vec<String> = (0..12).map(|i| format!("{:.1}", (s.prof2[i] - prof2_0[i]) * 1000.0 / game.max(1e-9))).collect();
+                    println!("prof2 t {:.1}: {} | settle {:.1} | sandbox awake {} {}", s.time(), d.join(" "), (s.settle_prof[0] - settle0) * 1000.0 / game.max(1e-9), s.sandbox.awake(), s.blasts_state());
+                    prof2_0 = s.prof2;
+                    settle0 = s.settle_prof[0];
+                }
                 window = (Instant::now(), s.time(), 0.0);
                 step_max_shown = step_max;
                 step_max = (0.0, [0.0; 4]);
