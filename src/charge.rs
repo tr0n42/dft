@@ -26,9 +26,6 @@ pub enum Charge {
     /// A jet punched straight down: a narrow glowing shaft, a plume shot
     /// back up.
     Shaped,
-    /// Cracks racing out along the rock's layers; the ground slumps into
-    /// rubble, little thrown.
-    Fracture,
     /// Everything dragged inward and crushed into a glowing ball, then a
     /// flash and a rebound.
     Gravity,
@@ -39,7 +36,7 @@ pub enum Charge {
 
 impl Charge {
     /// Every kind, in the order they are built.
-    pub const ALL: [Charge; 9] = [Charge::Nuclear, Charge::Conventional, Charge::Antimatter, Charge::Fissure, Charge::Kinetic, Charge::Shaped, Charge::Fracture, Charge::Gravity, Charge::Acid];
+    pub const ALL: [Charge; 8] = [Charge::Nuclear, Charge::Conventional, Charge::Antimatter, Charge::Fissure, Charge::Kinetic, Charge::Shaped, Charge::Gravity, Charge::Acid];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -49,7 +46,6 @@ impl Charge {
             Charge::Fissure => "fissure",
             Charge::Kinetic => "kinetic",
             Charge::Shaped => "shaped",
-            Charge::Fracture => "fracture",
             Charge::Gravity => "gravity",
             Charge::Acid => "acid",
         }

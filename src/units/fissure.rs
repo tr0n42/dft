@@ -46,6 +46,12 @@ const FISSURE_SLUMP_STEPS: u32 = 8;
 /// How wide its fissures are blown open: this share of the reach, at least
 /// a cell (1 m at 10 kt, 5 m at 10 Mt).
 const FISSURE_WIDE: f64 = 0.006;
+/// Of the fissures and their branches, this share is blown open, in runs
+/// of a few metres (the rest only loosened with the rock round them; the
+/// hairline cracks are never blown open): so many more of them (28 Nov)
+/// open no more room for the ground to slump into than before.
+const FISSURE_OPEN_SHARE: f64 = 0.65;
+const FISSURE_OPEN_RUN_M: f64 = 3.0;
 /// The rock is loosened out to FISSURE_LOOSE of the reach (ragged, a tenth
 /// either way), and cracked FISSURE_CRACK times further.
 const FISSURE_LOOSE: f64 = 0.95;
@@ -65,8 +71,11 @@ const FISSURE_SHELL_M: f64 = 1.0;
 /// A fissure charge's fissures: where the dart stops, which way is up, how
 /// far they reach and how wide they are blown open (m), and each fissure as
 /// a line of points with how far along the fissures from the dart each is
-/// (m: the cracks, the explosive and its detonation get there in that
-/// order). The screen and the simulation work them out alike.
+/// (m: the drillers, the explosive and its detonation get there in that
+/// order), how fine each is (0 a fissure from the dart, 1 a branch off one,
+/// 2 a hairline crack off either), and where each branch splits off (and
+/// how far along: the drillers pop there, like firecrackers). The screen
+/// and the simulation work them out alike.
 #[derive(Debug, Clone)]
 pub struct Fissures {
     pub tip: (f64, f64),
@@ -74,6 +83,8 @@ pub struct Fissures {
     pub reach: f64,
     pub wide: f64,
     pub paths: Vec<Vec<((f64, f64), f64)>>,
+    pub levels: Vec<u8>,
+    pub forks: Vec<((f64, f64), f64)>,
 }
 
 impl Fissures {
@@ -83,59 +94,92 @@ impl Fissures {
     }
 
     /// The fissures of a charge whose dart stops at `tip`, reaching `reach`
-    /// m, from its roll of the dice: nine running out from the dart, spread
-    /// over the half circle under it, each wandering a little, and one or
-    /// two branching off each part way along. None turns upward.
+    /// m, from its roll of the dice (Benjamin, 28 Nov: more of them, more
+    /// random and erratic): thirteen running out from the dart over the half
+    /// circle under it, each jinking at random in uneven steps and now and
+    /// then kinking hard; one to three branches off each, and up to two
+    /// short hairline cracks off any of those. None turns upward.
     pub fn new(tip: (f64, f64), reach: f64, seed: u64) -> Fissures {
         let l = tip.0.hypot(tip.1).max(1e-9);
         let up = (tip.0 / l, tip.1 / l);
         let (down, side) = ((-up.0, -up.1), (-up.1, up.0));
         let rnd = |k: u64| crate::noise::unit(crate::noise::hash(seed, k as i64, 7, 0xF155));
         let half = std::f64::consts::FRAC_PI_2;
-        let step = reach / 18.0;
-        let walk = |from: (f64, f64), s0: f64, aim: f64, long: f64, key: u64| {
+        let step = reach / 26.0;
+        // A fissure from `from` (`s0` m along), heading `aim` from straight
+        // down, `long` m, jinking by up to `jag` a step.
+        let walk = |from: (f64, f64), s0: f64, aim: f64, long: f64, jag: f64, key: u64| {
             let mut pts = vec![(from, s0)];
             let (mut p, mut a, mut s) = (from, aim, s0);
             let mut k = 0;
             while s - s0 < long {
-                a += (rnd(key * 97 + k) - 0.5) * 0.7;
-                a += (aim - a) * 0.3;
+                let r = |j: u64| rnd(key * 977 + k * 5 + j);
+                a += (r(0) - 0.5) * jag;
+                if r(1) < 0.12 {
+                    a += (if r(2) < 0.5 { -1.0 } else { 1.0 }) * (0.6 + 0.5 * r(3));
+                }
+                a += (aim - a) * 0.12;
                 a = a.clamp(-half, half);
+                let len = step * (0.5 + r(4));
                 let (ca, sa) = (a.cos(), a.sin());
-                let q = (p.0 + (down.0 * ca + side.0 * sa) * step, p.1 + (down.1 * ca + side.1 * sa) * step);
+                let q = (p.0 + (down.0 * ca + side.0 * sa) * len, p.1 + (down.1 * ca + side.1 * sa) * len);
                 if (q.0 - tip.0).hypot(q.1 - tip.1) > reach * 0.95 {
                     break;
                 }
                 p = q;
-                s += step;
+                s += len;
                 pts.push((p, s));
                 k += 1;
             }
             pts
         };
-        const MAIN: u64 = 9;
-        let mut paths = Vec::new();
+        let mut paths: Vec<Vec<((f64, f64), f64)>> = Vec::new();
+        let mut levels = Vec::new();
+        let mut forks = Vec::new();
+        // Each path's heading where it splits: from its own last step.
+        let split = |path: &Vec<((f64, f64), f64)>, at: usize| -> f64 {
+            let (a, b) = (path[at - 1].0, path[at].0);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            (dx * side.0 + dy * side.1).atan2(dx * down.0 + dy * down.1)
+        };
+        const MAIN: u64 = 13;
+        let mut key = 10_000u64;
         for i in 0..MAIN {
-            let aim = (-1.0 + 2.0 * (i as f64 + 0.5 + (rnd(i) - 0.5) * 0.5) / MAIN as f64) * 1.45;
-            let main = walk(tip, 0.0, aim, reach * (0.8 + 0.25 * rnd(100 + i)), 1_000 + i);
-            let forks = if rnd(200 + i) < 0.6 { 2 } else { 1 };
-            for b in 0..forks {
-                if main.len() < 4 {
-                    break;
+            let aim = (-1.0 + 2.0 * (i as f64 + 0.5 + (rnd(i) - 0.5) * 0.8) / MAIN as f64) * 1.5;
+            let main = walk(tip, 0.0, aim, reach * (0.75 + 0.3 * rnd(100 + i)), 0.9, 1_000 + i);
+            paths.push(main);
+            levels.push(0u8);
+        }
+        // Branches off the fissures, then hairlines off both.
+        for (level, from_n) in [(1u8, paths.len()), (2u8, 0)] {
+            let n = if level == 1 { from_n } else { paths.len() };
+            for pi in 0..n {
+                if levels[pi] >= level {
+                    continue;
                 }
-                let k = 300 + i * 8 + b * 4;
-                let at = ((0.3 + 0.4 * rnd(k)) * (main.len() - 1) as f64) as usize;
-                let (p, s) = main[at.max(1)];
-                let turn = if rnd(k + 1) < 0.5 { -1.0 } else { 1.0 };
-                let a = (aim + turn * (0.45 + 0.35 * rnd(k + 2))).clamp(-half, half);
-                let br = walk(p, s, a, reach * (0.25 + 0.3 * rnd(k + 3)), 2_000 + k);
-                if br.len() >= 2 {
-                    paths.push(br);
+                let count = if level == 1 { 1 + (rnd(key) * 3.0) as u64 } else { (rnd(key) * 3.0) as u64 };
+                key += 1;
+                for _ in 0..count {
+                    let path = paths[pi].clone();
+                    key += 8;
+                    if path.len() < 3 {
+                        continue;
+                    }
+                    let at = (((0.15 + 0.75 * rnd(key)) * (path.len() - 1) as f64) as usize).clamp(1, path.len() - 1);
+                    let (p, s) = path[at];
+                    let turn = if rnd(key + 1) < 0.5 { -1.0 } else { 1.0 };
+                    let a = (split(&path, at) + turn * if level == 1 { 0.35 + 0.65 * rnd(key + 2) } else { 0.4 + 0.8 * rnd(key + 2) }).clamp(-half, half);
+                    let (long, jag) = if level == 1 { (reach * (0.2 + 0.3 * rnd(key + 3)), 1.0) } else { (reach * (0.06 + 0.12 * rnd(key + 3)), 1.3) };
+                    let br = walk(p, s, a, long, jag, key);
+                    if br.len() >= 2 {
+                        forks.push((p, s));
+                        paths.push(br);
+                        levels.push(level);
+                    }
                 }
             }
-            paths.push(main);
         }
-        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).max(1.0), paths }
+        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).max(1.0), paths, levels, forks }
     }
 
     /// The farthest along any fissure from the dart (m).
@@ -419,6 +463,10 @@ impl Sim {
         for i in 0..j.f.paths.len() {
             let path = j.f.paths[i].clone();
             let (s0, s1) = (path[0].1, path[path.len() - 1].1);
+            if j.f.levels[i] >= 2 {
+                j.carved[i] = s1 + 1.0;
+                continue;
+            }
             let mut s = j.carved[i].max(s0);
             let to = front.min(s1);
             while s <= to && *budget > 0 {
@@ -429,6 +477,12 @@ impl Sim {
                 let p = (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f);
                 let c = cell_of(p);
                 let mut work = 1u64;
+                let run = crate::noise::unit(crate::noise::hash(i as u64, (s / FISSURE_OPEN_RUN_M) as i64, 11, 0x0FE7));
+                if run >= FISSURE_OPEN_SHARE {
+                    *budget = budget.saturating_sub(work);
+                    s += 0.5;
+                    continue;
+                }
                 for dy in -reach..=reach {
                     for dx in -reach..=reach {
                         let q = (c.0 + dx, c.1 + dy);
@@ -602,7 +656,10 @@ mod tests {
         let r = Fissures::reach_of(10.0);
         assert!((r - 90.5).abs() < 0.1, "{r}");
         let f = Fissures::new(tip, r, 42);
-        assert!(f.paths.len() >= 18 && f.paths.len() <= 27, "{}", f.paths.len());
+        let n = f.paths.len();
+        assert!((40..=110).contains(&n), "{n} fissures");
+        assert_eq!(f.levels.iter().filter(|&&l| l == 0).count(), 13);
+        assert_eq!(f.forks.len(), n - 13);
         for p in &f.paths {
             for w in p.windows(2) {
                 assert!(w[1].1 > w[0].1);

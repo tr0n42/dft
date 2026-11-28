@@ -155,3 +155,23 @@ pub fn puff(pos: &mut Pos, col: &mut Col, v: &View, gr: &Ground, at: (f64, f64),
         [(c[0] * shade).min(1.0), (c[1] * shade).min(1.0), (c[2] * shade).min(1.0), al]
     });
 }
+
+/// A hard-edged block on the ground's own grid: the square `m` metres a
+/// side (on the grid of that size) holding the world point (x, y), on
+/// whole pixels, as the ground and the effects are drawn.
+pub fn cell_block(pos: &mut Pos, col: &mut Col, v: &View, x: f64, y: f64, m: f64, c: [f32; 4]) {
+    if c[3] <= 0.004 {
+        return;
+    }
+    let m = m.max(1.0);
+    let (gx, gy) = ((x / m).floor() * m, (y / m).floor() * m);
+    let a = v.to_screen(gx, gy);
+    let z = v.to_screen(gx + m, gy + m);
+    let (x0, y0) = (a.x.round(), a.y.round());
+    let (x1, y1) = (z.x.round().max(x0 + 1.0), z.y.round().max(y0 + 1.0));
+    let k = lin(c);
+    for p in [(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)] {
+        pos.push([p.0, p.1, 0.0]);
+        col.push(k);
+    }
+}
