@@ -461,6 +461,8 @@ pub struct Boom {
     pub t_vent: f32,
     pub depth_m: f32,
     pub nuclear: bool,
+    /// What kind of charge it was (Nuclear for anything else).
+    pub charge: crate::charge::Charge,
     /// A charge in the open on a body with air: how far its fireball reaches
     /// (m; 0 for none) and when it is full size (s after `t`).
     pub fireball_m: f32,
@@ -1700,7 +1702,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0 });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0 });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);

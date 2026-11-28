@@ -40,7 +40,8 @@
 //!                         a charge of that yield goes off under the middle of the view
 //!                         2 game seconds after --run-s: as deep as a sapper buries one,
 //!                         or depth_m under the ground (0 on the surface, less than 0 in
-//!                         the air over it); nuclear, or conventional with ",conv"
+//!                         the air over it); nuclear, or another kind (",conv",
+//!                         ",antimatter"...: see dft_sim::charge)
 //!                         (--test-blast 100,40,conv)
 //!   --blast-panel         a panel to set off test blasts: yield 10 kt to 10 Mt, a
 //!                         countdown, the view flown to a random spot nearby

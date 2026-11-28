@@ -16,6 +16,7 @@
 use super::*;
 use crate::production::Unit;
 use crate::world::Look;
+pub use crate::charge::Charge;
 
 /// What a sapper is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -677,7 +678,9 @@ pub enum CraterKind {
 /// (docs/explosion-sequence.md). Times are game seconds after it went off.
 #[derive(Debug, Clone, Copy)]
 pub struct BlastTimeline {
-    /// A nuclear charge (some fissile in it), or a conventional one.
+    /// What kind of charge it is (see crate::charge).
+    pub charge: Charge,
+    /// Whether it goes off as a nuclear one does (Charge::nuclear).
     pub nuclear: bool,
     pub kt: f64,
     /// How deep it went off: m under the ground over it (0 on the surface,
@@ -717,6 +720,12 @@ impl BlastTimeline {
     /// the struct), the shock's speed through the ground over it (or under
     /// it, for a burst on or over the ground), and whether the body has air.
     pub fn new(nuclear: bool, kt: f64, depth_m: f64, shock_mps: f64, air: bool) -> BlastTimeline {
+        BlastTimeline::of(if nuclear { Charge::Nuclear } else { Charge::Conventional }, kt, depth_m, shock_mps, air)
+    }
+
+    /// The same for any kind of charge.
+    pub fn of(charge: Charge, kt: f64, depth_m: f64, shock_mps: f64, air: bool) -> BlastTimeline {
+        let nuclear = charge.nuclear();
         let w = kt.max(1e-3);
         let cbrt = w.cbrt();
         let deeper = if nuclear { 1.0 } else { CONVENTIONAL_DEEPER };
@@ -783,7 +792,7 @@ impl BlastTimeline {
         } else {
             (0.0, 0.0)
         };
-        BlastTimeline { nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d }
+        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d }
     }
 
     /// Whether it goes off in the open (on the ground, just under it, or over
@@ -2639,7 +2648,7 @@ impl Sim {
     /// for seeing how big a blast the screen can show).
     pub fn test_blast(&mut self, over: (f64, f64), kt: f64) {
         let depth = self.test_blast_depth(kt);
-        self.test_blast_at(over, kt, depth, false);
+        self.test_blast_of(over, kt, depth, Charge::Nuclear);
     }
 
     /// How deep a sapper buries a charge of `kt` (m).
@@ -2658,15 +2667,20 @@ impl Sim {
     /// for trying blasts at any depth: sappers bury theirs at their cratering
     /// depth, the routine handles any).
     pub fn test_blast_at(&mut self, over: (f64, f64), kt: f64, depth_m: f64, conventional: bool) {
+        self.test_blast_of(over, kt, depth_m, if conventional { Charge::Conventional } else { Charge::Nuclear });
+    }
+
+    /// The same for any kind of charge (the game's test-blast panel).
+    pub fn test_blast_of(&mut self, over: (f64, f64), kt: f64, depth_m: f64, charge: Charge) {
         let a = over.1.atan2(over.0);
         let g = self.ground_at(a, true);
         let at = (a.cos() * (g - depth_m), a.sin() * (g - depth_m));
-        let fissile = if conventional { 0.0 } else { self.fissile_per_charge() };
+        let fissile = if charge.nuclear() { self.fissile_per_charge() } else { 0.0 };
         // (Its depth as asked: there is no shaft to look past here, and
         // looked for again beside it, the ground either side of a spike or
         // over an overhang put a charge asked for on the surface hundreds of
         // metres down, buried with no fireball.)
-        self.blast_start(at, kt, fissile, &[], 0.0, Some(depth_m));
+        self.blast_start(at, kt, fissile, charge, &[], 0.0, Some(depth_m));
     }
 
     /// The timelines of the blasts going off now (for tests and the screen).
@@ -3082,7 +3096,7 @@ impl Sim {
     /// `ShockField`).
     pub(super) fn blast_in_hole(&mut self, at: (f64, f64), yield_kt: f64, fissile: f64, bore: &[(f64, f64)], half: f64) {
         let q0 = clock();
-        self.blast_start(at, yield_kt, fissile, bore, half, None);
+        self.blast_start(at, yield_kt, fissile, Charge::of_fissile(fissile), bore, half, None);
         self.prof2[7] += clock() - q0;
     }
 
@@ -3098,7 +3112,7 @@ impl Sim {
     /// drones and sappers caught in it; then its shock front is set going.
     /// `depth`: how deep it is (m; less than 0 in the air), when that is
     /// known (a test blast), or None to look at the ground over it.
-    pub(super) fn blast_start(&mut self, at: (f64, f64), yield_kt: f64, fissile: f64, bore: &[(f64, f64)], half: f64, depth: Option<f64>) {
+    pub(super) fn blast_start(&mut self, at: (f64, f64), yield_kt: f64, fissile: f64, charge: Charge, bore: &[(f64, f64)], half: f64, depth: Option<f64>) {
         let sp = &self.eco.units.sapper;
         let r = sp.radius_m_per_cbrt_kt * yield_kt.max(0.0).cbrt();
         let column = sp.depth_m_per_cbrt_kt > 0.0;
@@ -3180,7 +3194,7 @@ impl Sim {
         let fallback = (SHOCK_MPS_PER_HARDNESS * 10.0 * h + 100.0).clamp(SHOCK_LOOSE_MPS, SHOCK_HARD_MPS);
         let off = if column { SHAFT_HALF as f64 + 2.0 } else { 0.0 };
         let shock = self.shock_up(at, up, side, depth, off, r, fallback);
-        let time = BlastTimeline::new(fissile > 0.0, yield_kt, depth, shock, self.has_air());
+        let time = BlastTimeline::of(charge, yield_kt, depth, shock, self.has_air());
         // Only a charge that throws a crater (as a sapper's does, at its
         // cratering depth) loosens the ground up to the surface for the
         // cutters. One deeper (a test blast) breaks the rock round it, and
@@ -3312,6 +3326,7 @@ impl Sim {
             t_vent: time.t_vent as f32,
             depth_m: depth as f32,
             nuclear: time.nuclear,
+            charge: time.charge,
             fireball_m: time.fireball_m as f32,
             fireball_s: time.fireball_s as f32,
             air_x: air_rep.src.0,

@@ -8,6 +8,7 @@ use crate::Run;
 use crate::view::View;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
+use dft_sim::charge::Charge;
 
 pub struct BlastPlugin;
 
@@ -48,7 +49,7 @@ enum Depth {
 struct Panel {
     kt: f64,
     depth: Depth,
-    conventional: bool,
+    charge: Charge,
     count: Option<Count>,
     /// Why no spot could be picked, if one couldn't.
     note: Option<String>,
@@ -56,7 +57,7 @@ struct Panel {
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { kt: 10.0, depth: Depth::Buried, conventional: false, count: None, note: None }
+        Panel { kt: 10.0, depth: Depth::Buried, charge: Charge::Nuclear, count: None, note: None }
     }
 }
 
@@ -73,6 +74,12 @@ struct Count {
     /// The view as last set, to see whether the player has moved it since;
     /// None once the player has (or the flight is over).
     flying: Option<(f64, f64, f64)>,
+}
+
+/// A kind's name with a capital, for the list.
+fn title(c: Charge) -> String {
+    let n = c.name();
+    n[..1].to_ascii_uppercase() + &n[1..]
 }
 
 fn label(kt: f64) -> String {
@@ -107,8 +114,14 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                     ui.radio_value(&mut p.depth, Depth::Air, "In the air").on_hover_text("150 m up");
                 });
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut p.conventional, false, "Nuclear");
-                    ui.radio_value(&mut p.conventional, true, "Conventional");
+                    ui.label("Kind");
+                    egui::ComboBox::from_id_salt("blast-kind").selected_text(title(p.charge)).width(150.0).show_ui(ui, |ui| {
+                        for c in Charge::ALL {
+                            // (Kinds not built yet are listed, greyed out.)
+                            let text = if c.built() { title(c) } else { format!("{} (coming)", title(c)) };
+                            ui.add_enabled_ui(c.built(), |ui| ui.selectable_value(&mut p.charge, c, text));
+                        }
+                    });
                 });
             });
             ui.add_space(4.0);
@@ -149,7 +162,7 @@ fn detonate(p: &mut Panel, run: &Run, view: &View, body: &crate::Body, now: f64)
                 Depth::Ground => Some(0.0),
                 Depth::Air => Some(-AIR_M),
             };
-            let blast = crate::sim::TestBlast { kt: p.kt, depth_m, conventional: p.conventional, at: Some(spot) };
+            let blast = crate::sim::TestBlast { kt: p.kt, depth_m, charge: p.charge, at: Some(spot) };
             p.count = Some(start(blast, spot, view, now));
         }
         None => p.note = Some("No ground near the view to put it on.".into()),
@@ -170,7 +183,7 @@ fn auto(o: Res<crate::Options>, run: Option<Res<Run>>, mut p: ResMut<Panel>, vie
         Some(d) if d < 0.0 => Depth::Air,
         Some(_) => Depth::Ground,
     };
-    p.conventional = b.conventional;
+    p.charge = b.charge;
     detonate(&mut p, &run, &view, &body, time.elapsed_secs_f64());
 }
 

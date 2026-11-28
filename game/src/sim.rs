@@ -49,12 +49,12 @@ pub struct Control {
 
 /// A test charge (--test-blast): how big (kt), how deep (m under the
 /// ground; 0 on the surface, less than 0 in the air; None, as deep as a
-/// sapper buries one), and whether it is conventional rather than nuclear.
+/// sapper buries one), and what kind of charge it is.
 #[derive(Clone, Copy, Debug)]
 pub struct TestBlast {
     pub kt: f64,
     pub depth_m: Option<f64>,
-    pub conventional: bool,
+    pub charge: dft_sim::charge::Charge,
     /// Over this point (metres; only its direction from the centre
     /// matters), or None: under the middle of the view.
     pub at: Option<(f64, f64)>,
@@ -70,16 +70,14 @@ impl TestBlast {
             None | Some("") => None,
             Some(p) => Some(p.parse::<f64>().map_err(|_| bad())?),
         };
-        let conventional = match parts.next() {
-            None => false,
-            Some(p) if p.eq_ignore_ascii_case("conv") || p.eq_ignore_ascii_case("conventional") => true,
-            Some(p) if p.eq_ignore_ascii_case("nuclear") || p.eq_ignore_ascii_case("nuke") => false,
-            Some(_) => return Err(bad()),
+        let charge = match parts.next() {
+            None => dft_sim::charge::Charge::Nuclear,
+            Some(p) => dft_sim::charge::Charge::parse(p).ok_or_else(bad)?,
         };
         if parts.next().is_some() {
             return Err(bad());
         }
-        Ok(TestBlast { kt, depth_m, conventional, at: None })
+        Ok(TestBlast { kt, depth_m, charge, at: None })
     }
 }
 
@@ -558,7 +556,7 @@ fn run(shared: &Shared) {
                 });
                 if let Some(over) = over {
                     let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
-                    s.test_blast_at(over, b.kt, depth, b.conventional);
+                    s.test_blast_of(over, b.kt, depth, b.charge);
                 }
             }
             // The molten rock's heat round the view, a few times a second,

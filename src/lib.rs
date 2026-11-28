@@ -7,6 +7,7 @@
 //! M3: the swarm and the asteroid loop (drones, Mass and Energy, upgrades, launch).
 
 pub mod bodies;
+pub mod charge;
 pub mod deep;
 pub mod economy;
 pub mod elements;
