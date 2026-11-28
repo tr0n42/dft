@@ -469,6 +469,9 @@ pub struct Bodies {
     far_tokens: f64,
     pub tick: u64,
     pub stats: Stats,
+    /// (Profiling) seconds in: slabs, drops, ground colliders, the physics
+    /// engine's step, (spare).
+    pub prof: [f64; 5],
     /// Rock is only cut free where someone could see it fall (see
     /// sandbox::Attention); elsewhere the cells to check wait.
     attention: crate::sandbox::Attention,
@@ -509,7 +512,7 @@ fn is_rock(w: &World, m: MatId) -> bool {
 impl Bodies {
     pub fn new(world: &World) -> Self {
         let dt = 1.0 / world.planet.mats.physics.ticks_per_s as Real;
-        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), attention: None, waiting: Default::default() }
+        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), prof: [0.0; 5], attention: None, waiting: Default::default() }
     }
 
     /// The frame with key k, made on first use.
@@ -656,10 +659,27 @@ impl Bodies {
 
     /// A cell next to `c` just opened: check its solid neighbours for being cut free.
     pub fn opened(&mut self, c: Cell) {
+        self.opened_where(c, |_| true);
+    }
+
+    /// As `opened`, looking only round `c` at rock: only rock can have been
+    /// cut free (the search starting from anything else gives up at once).
+    /// Every cell emptied passes through here, water running off a cell
+    /// at a time among them: its neighbours, nearly all water, were queued
+    /// in their millions only to be thrown out.
+    pub fn opened_in(&mut self, w: &World, c: Cell) {
+        let mut rd = w.reader();
+        self.opened_where(c, |n| is_rock(w, rd.get(n.0, n.1)));
+    }
+
+    fn opened_where(&mut self, c: Cell, mut rock: impl FnMut(Cell) -> bool) {
         self.soft_stale.insert((c.0.div_euclid(LEAF) * LEAF, c.1.div_euclid(LEAF) * LEAF));
         let seen = crate::sandbox::in_attention(self.attention, c);
         for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             let n = (c.0 + d.0, c.1 + d.1);
+            if !rock(n) {
+                continue;
+            }
             if seen {
                 self.dirty_seen.insert(n);
             } else {
@@ -1859,12 +1879,17 @@ impl Bodies {
         self.tick += 1;
         let mut ev = Events::default();
         let phys = w.planet.mats.physics.clone();
+        let q0 = crate::swarm::clock();
         if !self.slabs.is_empty() {
             self.step_slabs(w, &mut ev, 1.0 / phys.ticks_per_s);
         }
+        let q1 = crate::swarm::clock();
         if !self.drops.is_empty() {
             self.step_drops(w, &mut ev, 1.0 / phys.ticks_per_s);
         }
+        let q2 = crate::swarm::clock();
+        self.prof[0] += q1 - q0;
+        self.prof[1] += q2 - q1;
         if self.loose.is_empty() {
             return ev;
         }
@@ -1891,9 +1916,12 @@ impl Bodies {
         let mut active: Vec<Cell> = self.loose.iter().map(|l| l.frame).collect();
         active.sort();
         active.dedup();
+        let q3 = crate::swarm::clock();
         for &fk in &active {
             self.refresh_ground(w, fk);
         }
+        let q4 = crate::swarm::clock();
+        self.prof[2] += q4 - q3;
         for l in &self.loose {
             let f = self.frames.get_mut(&l.frame).unwrap();
             let b = &mut f.phys.bodies[l.handle];
@@ -1909,9 +1937,11 @@ impl Bodies {
             b.reset_forces(false);
             b.add_force(force, true);
         }
+        let q5 = crate::swarm::clock();
         for &fk in &active {
             self.frames.get_mut(&fk).unwrap().phys.step();
         }
+        self.prof[3] += crate::swarm::clock() - q5;
         let dt = 1.0 / phys.ticks_per_s;
         let mut i = 0;
         while i < self.loose.len() {

@@ -177,6 +177,12 @@ fn main() {
     if std::env::var("NOFOCUS").is_err() {
         s.set_focus(Some(None));
     }
+    // FARBUDGET=b: a fixed budget for the far swarm (it otherwise follows
+    // the sim's own cost, so a cheaper part makes room for more work).
+    if let Some(b) = std::env::var("FARBUDGET").ok().and_then(|v| v.parse::<f64>().ok()) {
+        s.far.budget = b.max(1e-9);
+        s.far.fixed = true;
+    }
     println!("dft-prof: {body} {km} km, {drones} drones; warming {warm:.0} game s, then sampling {secs:.0} game s");
     let t0 = std::time::Instant::now();
     s.run(warm);
@@ -198,8 +204,13 @@ fn main() {
         let th = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, me2.load(Ordering::Relaxed)) };
         let mut stacks: Vec<Vec<u64>> = Vec::new();
         let mut buf = [0u64; DEPTH];
+        // NOSAMPLE=1: time the run only.
+        let off = std::env::var("NOSAMPLE").is_ok();
         while !stop2.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(1));
+            if off {
+                continue;
+            }
             let n = unsafe { sample(th, &mut buf) };
             if n > 0 {
                 stacks.push(buf[..n].to_vec());
@@ -227,11 +238,48 @@ fn main() {
             s.run(t);
         }
     }
+    // BLAST_KT=k (BLAST_EVERY=s, default 15): the camera close over the
+    // swarm's landing point, everything there in sight as on the game's
+    // screen, and a test blast of k kt going off in view every s game
+    // seconds, at spots stepping along the ground (0: no blasts, the camera
+    // close all the same): the physics under load.
+    if let Some(kt) = std::env::var("BLAST_KT").ok().and_then(|x| x.parse::<f64>().ok()) {
+        let every: f64 = env("BLAST_EVERY", 15.0);
+        let (x0, y0) = s.mother_pos_now();
+        let r = (x0 * x0 + y0 * y0).sqrt();
+        let a0 = y0.atan2(x0);
+        let (x, y) = (x0 as i64, y0 as i64);
+        s.set_view(Some(([x - 1200, x + 1200, y - 675, y + 675], 1.5)));
+        s.set_focus(Some(Some([x - 2400, x + 2400, y - 1350, y + 1350])));
+        s.set_attention(Some(Some([x - 1328, x + 1328, y - 803, y + 803])));
+        let mut t = warm;
+        let mut k = 0;
+        while t < warm + secs {
+            let a = a0 + ((k % 5) as f64 - 2.0) * 250.0 / r;
+            let g = s.world.planet.surface_radius(a.cos(), a.sin());
+            if kt > 0.0 {
+                s.test_blast((a.cos() * (g + 5.0), a.sin() * (g + 5.0)), kt);
+            }
+            k += 1;
+            t = (t + every).min(warm + secs);
+            s.run(t);
+        }
+    }
     s.run(warm + secs);
     let real = t1.elapsed().as_secs_f64();
     stop.store(true, Ordering::Relaxed);
     let stacks = sampler.join().unwrap();
     println!("  sampled {secs:.0} game s in {real:.1} s real ({:.1}x); {} samples", secs / real, stacks.len());
+    if std::env::var("NOSAMPLE").is_ok() {
+        let p = s.prof;
+        let p2 = s.prof2;
+        let sp = &s.sandbox.stats;
+        println!("  sandbox s: gather {:.2} heat {:.2} cell pass {:.2} (out-of-sight settling {:.2}); cells stepped {}, far tries {:?} stuck {:?}, far moves {}, moves {}", sp.prof[0], sp.prof[1], sp.prof[2], sp.prof[3], sp.cells_stepped, sp.far_tries, sp.far_stuck, sp.far_moves, sp.moves);
+        let bp = s.bodies.prof;
+        println!("  bodies s: slabs {:.2} drops {:.2} ground colliders {:.2} engine {:.2}", bp[0], bp[1], bp[2], bp[3]);
+        println!("  whole run s: events {:.2} sand+heat {:.2} bodies {:.2} per-second {:.2} | sandbox {:.2} blast {:.2} bodies step {:.2} free {:.2}", p[0], p[1], p[2], p[3], p2[4], p2[6], p2[2], p2[1]);
+        return;
+    }
 
     let mut names = Names::new();
     let n = stacks.len().max(1) as f64;

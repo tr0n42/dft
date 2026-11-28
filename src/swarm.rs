@@ -2209,7 +2209,7 @@ impl Sim {
     /// woken (it emptied the cell itself).
     fn open_cell_woken(&mut self, c: (i64, i64)) {
         self.open.insert(c);
-        self.bodies.opened(c);
+        self.bodies.opened_in(&self.world, c);
         self.remove_face(c);
         let mut queue = vec![c];
         let mut budget = 2_000_000usize;

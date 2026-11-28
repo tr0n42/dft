@@ -1306,11 +1306,12 @@ impl Sandbox {
                 let flip = h & 1 == 1;
                 let (l, r) = if flip { (7, 1) } else { (1, 7) };
                 let (sl, sr) = if flip { (6, 2) } else { (2, 6) };
-                let order: Vec<usize> = match state {
-                    State::Powder => vec![di, (di + l) % 8, (di + r) % 8],
-                    State::Liquid => vec![di, (di + l) % 8, (di + r) % 8, (di + sl) % 8, (di + sr) % 8],
-                    State::Gas => vec![(di + 4) % 8, (di + 4 + l) % 8, (di + 4 + r) % 8, (di + sl) % 8, (di + sr) % 8],
-                    State::Solid => vec![],
+                // (A fixed list, not one made on the heap for every cell.)
+                let (dirs, nd): ([usize; 5], usize) = match state {
+                    State::Powder => ([di, (di + l) % 8, (di + r) % 8, 0, 0], 3),
+                    State::Liquid => ([di, (di + l) % 8, (di + r) % 8, (di + sl) % 8, (di + sr) % 8], 5),
+                    State::Gas => ([(di + 4) % 8, (di + 4 + l) % 8, (di + 4 + r) % 8, (di + sl) % 8, (di + sr) % 8], 5),
+                    State::Solid => ([0; 5], 0),
                 };
                 let density = mat.buoyancy();
                 let mut target = None;
@@ -1323,8 +1324,8 @@ impl Sandbox {
                 let rc = r2(c);
                 // (Out of sight, with nowhere to settle: only the push of a
                 // buried layer below is left to look at.)
-                let order = if far { Vec::new() } else { order };
-                for i in order {
+                let order = if far { &dirs[..0] } else { &dirs[..nd] };
+                for &i in order {
                     let n = add(c, DIRS[i]);
                     if touched.contains(&n) {
                         continue;

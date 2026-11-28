@@ -983,6 +983,67 @@ life). The production plan below still stands for step 3 of that order.
   radioactivity (technetium, polonium, astatine and francium are on no body
   until then).
 
+## Physics optimisation pass (28 Nov, evening)
+
+Benjamin asked for two hours on the physics simulation (lots of material
+will move in this game), with web research.
+
+**Measuring:** `tools/prof` now has `BLAST_KT` (camera close over the
+swarm, everything there in sight, a test blast of that size every
+`BLAST_EVERY` s; 0 for none), `NOSAMPLE=1` (time only, and print the
+sandbox's and the bodies' own timers) and `FARBUDGET=n`. Fix the far
+budget when comparing: it follows the sim's own cost, so a cheaper part
+otherwise just lets more cutters work and the speed doesn't move. Dev
+planet, 100k cutters, far budget 100,000, 120 game s after 120 warm: three
+runs agree within 1%.
+
+**Where the time goes (that run, 15 s real):** drones' own work 7.4 s,
+sand and heat 7.9 s (of it the sandbox's cell-by-cell pass 5.75 s, and of
+that settling out of sight 2.75 s; heat 0.85 s), rock breaking free 1.1 s,
+the physics engine only 0.33 s and ground colliders 0.14 s. Out of sight,
+4.6 million tries to settle liquid in the run, 70% finding nowhere to go:
+about a million different cells, about three tries each (the sea draining
+into the swarm's tunnels a cell at a time), not a loop.
+
+**Kept:**
+- Rock-freed checks are queued only for rock neighbours of an emptied
+  cell (`Bodies::opened_in`). Every emptied cell, water running off among
+  them, queued its four neighbours in ordered sets only for the search to
+  throw out all but rock. Run 14.9 s -> 14.55 s. Side effect: real checks
+  no longer wait behind the flood, so more pieces break free on time
+  (bodies' physics 0.52 -> 0.76 s within that).
+- The sandbox's list of directions to try is a fixed array, not a heap
+  list per cell stepped: sand and heat 6.87 -> 6.74 s, same results.
+
+**Tried and dropped (measured slower or no change):** a per-thread cache
+in front of the generated-ground cache (8 to 10% slower overall: half a
+megabyte a thread pushed other data out of the CPU cache); a reader that
+remembers every kind of leaf (same answers, checked over 5.4 million cells,
+but slower); liquid pockets through the generated-ground cache (they walk
+columns 256 deep, filling the cache, which empties itself when full);
+reading flying pieces' paths and the shock field through the reader (no
+change); two solver iterations in Rapier (no change). The sampling
+profiler's "reading the ground" time (20%+) didn't turn into savings when
+those reads got cheaper: probably cache misses that happen anyway.
+
+**What the research says would pay (bigger jobs, not done):**
+- Activity kept per 64 x 64 block as a dirty rectangle in the dense leaf
+  (Noita), not hash and bit sets of single cells; a per-cell bit to stop
+  double moves. The structural fix for the sandbox's per-cell overhead.
+- Out of sight, water as pools (a volume and a level per basin), not
+  cells: the 2.75 s of settling liquid is mostly a sea draining one cell
+  at a time.
+- Rapier: keep ground colliders and edit them with `Voxels::set_voxel`
+  (parry2d 0.31 has it) instead of rebuilding a 64 x 64 block whenever a
+  cell in it changes; CCD only on fast bodies. Small now (0.14 s and 0.33
+  s a run) but grows with bodies in view.
+- Checkerboard chunks across threads stay deterministic if each chunk
+  writes only inside its own region in a fixed pass order.
+- Sources: Noita write-up https://80.lv/articles/noita-a-game-based-on-falling-sand-simulation/,
+  Sandspiel https://maxbittker.com/making-sandspiel, Rapier changelog and
+  integration parameters (rapier.rs), Powder Toy's heat conduction
+  (Simulation.cpp).
+
 ## Last session's report (26 to 27 November 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
