@@ -1196,7 +1196,7 @@ fn draw(
         if bm.buried {
             !back && now - bm.t < BURIED_LIFE_S.max(ground_ring_life(bm))
         } else if open_charge(bm) {
-            !back && now - bm.t < boom_life(bm.size_m).max(fireball_life(bm)).max(ground_ring_life(bm)).max(crate::antimatter::life(bm))
+            !back && now - bm.t < boom_life(bm.size_m).max(fireball_life(bm)).max(ground_ring_life(bm)).max(crate::antimatter::life(bm)).max(crate::thermobaric::life(bm))
         } else {
             real - at < boom_life(bm.size_m)
         }
@@ -1238,7 +1238,7 @@ fn draw(
         *fired = true;
         // Only a blast the player can see (or its fireball) flashes and
         // shakes the screen; anywhere else the physics just runs.
-        let m = b.fireball_m.max(b.glow_m) as f64;
+        let m = b.fireball_m.max(b.glow_m).max(b.cloud_m) as f64;
         if !(b.x > vl - m && b.x < vr + m && b.y > vb - m && b.y < vt + m) {
             continue;
         }
@@ -1413,8 +1413,17 @@ fn draw(
                 }
                 budget = budget.saturating_sub((pos.len() - start) / 6);
             }
-            let reach = (size * 3.0 + 60.0).max(bm.fireball_m as f64 * 2.5).max(bm.glow_m as f64);
+            let reach = (size * 3.0 + 60.0).max(bm.fireball_m as f64 * 2.5).max(bm.glow_m as f64).max(bm.cloud_m as f64 * 2.5);
             if bm.x < l - reach || bm.x > r + reach || bm.y < b - reach || bm.y > t + reach || budget == 0 {
+                continue;
+            }
+            // A thermobaric charge: its cloud, lit, burning and rising, all
+            // its own (see thermobaric.rs).
+            if bm.cloud_m > 0.0 {
+                let start = pos.len();
+                let gr = crate::paint::Ground { at: &ground_at, under: &under };
+                crate::thermobaric::draw(&mut pos, &mut col, &v, bm, age, &gr, (real * 60.0) as u64);
+                budget = budget.saturating_sub((pos.len() - start) / 6);
                 continue;
             }
             // Its light: a flash, fading as it burns out.

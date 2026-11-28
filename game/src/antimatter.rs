@@ -20,6 +20,8 @@
 //! The rest of the blast (its small white-hot core, the bits it throws)
 //! is drawn with the others in drones.rs, in `violet` rather than fire's
 //! colours.
+pub use crate::paint::{line, Ground};
+use crate::paint::{disc, dot_px, smooth, Col, Pos};
 use crate::view::View;
 use bevy::prelude::*;
 use dft_sim::swarm::Boom;
@@ -32,19 +34,6 @@ pub const GLOW_LIFE_S: f64 = 3.0;
 pub const HAZE_LIFE_S: f64 = 30.0;
 /// How long the trap takes to fail before the blast (real s).
 pub const PRELUDE_S: f64 = 1.0;
-
-type Pos = Vec<[f32; 3]>;
-type Col = Vec<[f32; 4]>;
-
-fn lin(c: [f32; 4]) -> [f32; 4] {
-    let k = Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
-    [k.red, k.green, k.blue, k.alpha]
-}
-
-fn smooth(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
 
 /// Its colours as they fade (0 white .. 1 a dark, dusty violet), in place
 /// of fire's white, yellow, orange, red and smoke: white-violet while hot,
@@ -60,79 +49,6 @@ pub fn violet(q: f32) -> [f32; 3] {
         }
     }
     stops[5].1
-}
-
-/// A line between two screen points (pixels from the window's middle),
-/// `w` pixels wide, its colour going from `ca` to `cb`.
-pub fn line_px(pos: &mut Pos, col: &mut Col, a: Vec2, b: Vec2, w: f32, ca: [f32; 4], cb: [f32; 4]) {
-    if ca[3] <= 0.004 && cb[3] <= 0.004 {
-        return;
-    }
-    let d = b - a;
-    let len = d.length();
-    if len < 0.01 {
-        return;
-    }
-    let n = Vec2::new(-d.y, d.x) / len * (w * 0.5);
-    let (ka, kb) = (lin(ca), lin(cb));
-    for (p, k) in [(a + n, ka), (b + n, kb), (b - n, kb), (a + n, ka), (b - n, kb), (a - n, ka)] {
-        pos.push([p.x, p.y, 0.0]);
-        col.push(k);
-    }
-}
-
-/// The same between two world points (m).
-pub fn line(pos: &mut Pos, col: &mut Col, v: &View, a: (f64, f64), b: (f64, f64), w: f32, ca: [f32; 4], cb: [f32; 4]) {
-    line_px(pos, col, v.to_screen(a.0, a.1), v.to_screen(b.0, b.1), w, ca, cb);
-}
-
-/// A square `px` pixels across at a screen point.
-fn dot_px(pos: &mut Pos, col: &mut Col, s: Vec2, px: f32, c: [f32; 4]) {
-    if c[3] <= 0.004 {
-        return;
-    }
-    let h = (px * 0.5).max(0.5);
-    let k = lin(c);
-    for p in [(-h, -h), (h, -h), (h, h), (-h, -h), (h, h), (-h, h)] {
-        pos.push([s.x + p.0, s.y + p.1, 0.0]);
-        col.push(k);
-    }
-}
-
-/// A disc of radius `r` (m) round a world point, smooth (rings of
-/// triangles), coloured at each corner by `f(share of the radius, x, y)`.
-fn disc(pos: &mut Pos, col: &mut Col, v: &View, c: (f64, f64), r: f64, f: impl Fn(f64, f64, f64) -> [f32; 4]) {
-    let (rings, segs) = (16usize, 64usize);
-    let corner = |ri: usize, si: usize| -> ([f32; 3], [f32; 4]) {
-        let q = ri as f64 / rings as f64;
-        let a = si as f64 / segs as f64 * TAU;
-        let (x, y) = (c.0 + a.cos() * r * q, c.1 + a.sin() * r * q);
-        let s = v.to_screen(x, y);
-        ([s.x, s.y, 0.0], lin(f(q, x, y)))
-    };
-    let mut prev: Vec<([f32; 3], [f32; 4])> = (0..segs).map(|si| corner(0, si)).collect();
-    for ri in 1..=rings {
-        let ring: Vec<([f32; 3], [f32; 4])> = (0..segs).map(|si| corner(ri, si)).collect();
-        for si in 0..segs {
-            let sj = (si + 1) % segs;
-            let (a, b, cc, d) = (prev[si], prev[sj], ring[sj], ring[si]);
-            if a.1[3] + b.1[3] + cc.1[3] + d.1[3] <= 0.0 {
-                continue;
-            }
-            for t in [a, b, cc, a, cc, d] {
-                pos.push(t.0);
-                col.push(t.1);
-            }
-        }
-        prev = ring;
-    }
-}
-
-/// The ground, as the screen has it: its distance from the centre by
-/// direction, and whether a point is under it.
-pub struct Ground<'a> {
-    pub at: &'a dyn Fn(f64) -> Option<f64>,
-    pub under: &'a dyn Fn(f64, f64) -> bool,
 }
 
 /// How long after it went off something of an antimatter charge in the

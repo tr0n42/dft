@@ -252,8 +252,10 @@ fn start(blast: crate::sim::TestBlast, spot: (f64, f64), view: &View, now: f64) 
     let depth = blast.depth_m.unwrap_or(SAPPER_M_PER_CBRT_KT * blast.kt.cbrt());
     // (An antimatter charge in the open: out far enough to see the air it
     // lights up glowing, the ground low on the screen.)
-    let glow = dft_sim::swarm::BlastTimeline::of(blast.charge, blast.kt, depth, 3_000.0, true).glow_m;
-    let mpp = (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).clamp(0.3, 2.0);
+    let tl = dft_sim::swarm::BlastTimeline::of(blast.charge, blast.kt, depth, 3_000.0, true);
+    let glow = tl.glow_m;
+    // (A thermobaric charge: out far enough to see its whole cloud.)
+    let mpp = (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).max(2.6 * tl.cloud_m / view.w.max(1.0)).clamp(0.3, 2.0);
     let r = spot.0.hypot(spot.1).max(1.0);
     let span = view.h * mpp;
     let up = if depth > 0.0 { (0.35 * span - depth).max(-0.25 * span) } else if glow > 0.0 { 0.4 * span } else { 0.25 * span };

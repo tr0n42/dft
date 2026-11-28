@@ -915,3 +915,51 @@ steady 60 fps through the glow and haze; the slowest single frame was
   pinwheel). It rises away faster and faster, up into space, drawn out
   into a lumpy teardrop as it fades. Buried, there is none: the rock
   takes it all.
+
+### Thermobaric (built, 28 Nov)
+
+The real sequence of a fuel-air charge, and what we draw
+(`game/src/thermobaric.rs`):
+
+1. **The cloud spreads.** A small burster sprays the fuel into a wide,
+   flat cloud hugging the ground. Mixed with the air, a stoichiometric
+   fuel-air mix holds about 3.4 MJ in each cubic metre. A cloud 0.3 as tall
+   as it is wide round therefore holds its yield out to
+   (W / (3.4 MJ x pi x 0.3))^1/3 m: 235 m round and 71 m tall at 10 kt,
+   and ten times that at 10 Mt. It spreads at about 150 m/s, so it is lit
+   after 1.6 s at 10 kt, and never later than 6 s (a bigger burster spreads
+   a bigger cloud faster). It is drawn as a dirty, pale, billowing haze.
+2. **It is lit.** A second charge sets it off, with a flash. A flame front
+   detonates out through the cloud from the charge at 1,800 m/s. The
+   front is drawn white-hot, with fire behind it cooling from the
+   outside in.
+3. **Its air blast** leaves as the front crosses the cloud. Far off it is
+   as strong for its yield as TNT. Close in it never tops 2,000 kPa, a
+   fuel-air detonation's own pressure, where TNT's would be far higher:
+   a capped, long push.
+4. **It burns.** Everything in the burning cloud (1.15 times its reach
+   round the charge) is incinerated, place by place as the front reaches
+   it. Its heat flash is 0.35 of a nuclear one's (cooler, longer). It
+   leaves no radiation, no crater (little brisance) and no glazed ground,
+   only a scorch.
+5. **It rises.** The fire rolls up into a sooty fireball on a stem: a
+   mushroom glowing inside and brown-black at its edges, thinning away
+   over about 25 s. The air rushing back in behind the blast drags dust
+   low along the ground into its foot.
+
+Everything in the cloud, fire and stem is drawn as soft round puffs
+overlapping, so it billows rather than having points. The stem gets only
+as many puffs as it is tall for: stacked in a short column they built up
+into a dark blot.
+
+**Oxygen.** It burns the air's oxygen. With 12% or more (Earth has 21%)
+all of it burns. Less burns down to 6%, and below that none does: the
+cloud spreads, drifts and thins away unlit. With no air at all there is
+no cloud. Of our bodies, only the Dev planet, Earth test and Living world
+have oxygen; on the others it fizzles.
+
+**Buried.** There is no air to mix with. Only its burster goes off: 1% of
+its yield, as a conventional charge.
+
+**Frame rate.** At 10 Mt (a cloud 2.3 km round) the game ran at 170 fps
+or more while it burned; its slowest frame was 10 ms.
