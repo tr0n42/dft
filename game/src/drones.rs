@@ -1500,7 +1500,10 @@ fn draw(
                 let tf = (bm.fireball_s as f64).max(0.01);
                 let grow = (age / tf).min(1.0).powf(0.4);
                 let q = if age < tf { 0.0 } else { ((age - tf) / (ball_life - tf).max(0.1)).clamp(0.0, 1.0) };
-                let rise = (age - tf).max(0.0) * ball * if bm.nuclear { 0.12 } else { 0.3 };
+                // (An antimatter charge's leftover core rises away faster
+                // and faster, up into space, as it fades: 28 Nov.)
+                let tt = (age - tf).max(0.0);
+                let rise = if anti { ball * (0.5 * tt + 0.8 * tt * tt) } else { tt * ball * if bm.nuclear { 0.12 } else { 0.3 } };
                 let rad = ball * grow.max(0.03) * (1.0 + 0.35 * q);
                 let (cx, cy) = (bm.x + ux * rise, bm.y + uy * rise);
                 let glow = (1.0 - q) as f32;
@@ -1522,7 +1525,21 @@ fn draw(
                     // Lumpy at the edge, churning (by game time).
                     let boil = (a * 5.0 + spin + age * 1.7 + f * 4.0).sin() * 0.5 + (a * 11.0 - age * 2.3 + f * 9.0 + spin).sin() * 0.3 + (a * 3.0 + f * 13.0 + age * 0.9).sin() * 0.2;
                     let d = rad * f * (1.0 + 0.06 * boil * f);
-                    let (x, y) = (cx + a.cos() * d, cy + a.sin() * d);
+                    let (mut ox, mut oy) = (a.cos() * d, a.sin() * d);
+                    if anti && q > 0.0 {
+                        // Deforming as it rises and fades: drawn out upward
+                        // into a teardrop, its underside trailing furthest,
+                        // narrower across, and pulled into lobes (fixed in
+                        // place, not turning: a turning pattern was the
+                        // pinwheel).
+                        let qq = q * q.sqrt();
+                        let lobe = 1.0 + 0.3 * qq * ((a * 3.0 + spin).sin() * 0.6 + (a * 5.0 + 2.0 * spin).sin() * 0.4) * f;
+                        let (up, across) = (ox * ux + oy * uy, -ox * uy + oy * ux);
+                        let up = up * lobe * if up < 0.0 { 1.0 + 1.4 * qq } else { 1.0 + 0.4 * qq };
+                        let across = across * lobe * (1.0 - 0.3 * qq);
+                        (ox, oy) = (up * ux - across * uy, up * uy + across * ux);
+                    }
+                    let (x, y) = (cx + ox, cy + oy);
                     let s = v.to_screen(x, y);
                     // (The boil fades to none at the middle, whose corners
                     // are all one point: coloured apart, they drew a star.)

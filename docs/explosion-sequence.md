@@ -908,3 +908,10 @@ harms drones.
 All yields hold their frame rate. A 10 Mt burst in the air ran at a
 steady 60 fps through the glow and haze; the slowest single frame was
 23 ms.
+
+- **The leftover core (28 Nov).** It keeps its violet but loses the
+  shine: duller and darker as it cools, mottled in dusty blotches, with
+  a ragged edge and no swirl (a swirl of colour looked like a toy
+  pinwheel). It rises away faster and faster, up into space, drawn out
+  into a lumpy teardrop as it fades. Buried, there is none: the rock
+  takes it all.
