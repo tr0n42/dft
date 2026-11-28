@@ -133,6 +133,9 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                 if let Some(c) = p.count {
                     if ui.small_button("cancel").clicked() {
                         p.count = None;
+                        if let Ok(mut l) = crate::antimatter::PRELUDE.lock() {
+                            *l = None;
+                        }
                     }
                     ui.label(format!("{} in {:.0}", label(c.blast.kt), (COUNT_S - (now - c.began)).ceil().max(1.0)));
                 }
@@ -164,6 +167,15 @@ fn detonate(p: &mut Panel, run: &Run, view: &View, body: &crate::Body, now: f64)
             };
             let blast = crate::sim::TestBlast { kt: p.kt, depth_m, charge: p.charge, at: Some(spot) };
             p.count = Some(start(blast, spot, view, now));
+            // An antimatter charge: its trap fails in the last moments.
+            if blast.charge == Charge::Antimatter {
+                let depth = depth_m.unwrap_or(SAPPER_M_PER_CBRT_KT * blast.kt.cbrt());
+                let r = spot.0.hypot(spot.1).max(1.0);
+                let at = (spot.0 / r * (r - depth), spot.1 / r * (r - depth));
+                if let Ok(mut l) = crate::antimatter::PRELUDE.lock() {
+                    *l = Some(crate::antimatter::Prelude { at, r: 25.0 * (blast.kt / 10.0).powf(0.25), end: now + COUNT_S });
+                }
+            }
         }
         None => p.note = Some("No ground near the view to put it on.".into()),
     }

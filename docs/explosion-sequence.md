@@ -873,3 +873,38 @@ What happens, and what we draw:
   white-violet flash. No uranium is left in the rubble.
 - **Framing.** The panel zooms out, up to 2 m per pixel, so the glow fits
   on screen.
+
+### Antimatter: what sets it apart (27 Nov, night)
+
+Benjamin asked for more to tell it apart, and wanted all of these
+(`game/src/antimatter.rs`). They are all on screen only. Nothing in them
+harms drones.
+
+- **Lightning.** At the first H-bomb tests, bolts struck up from the
+  ground round the fireball: the gamma rays knock electrons out of the
+  air and part its charge. Antimatter gives off far more gamma rays.
+  4 to 14 bolts (more for a bigger yield) strike up from the ground into
+  the glow in the first second and a half. Each wanders, forks and
+  flickers as it restrikes.
+- **Needles and sparks.** Fast particles show as straight streaks shot
+  out from the core across the glow in its first moments. Sparks
+  twinkle where particle showers start.
+- **The glow shrinks in.** The thin air at its edge recombines first, so
+  the violet glow shrinks in on the core as it fades.
+- **No fire's colours.** The core, and the bits it throws, are white and
+  violet. The bits are drawn as streaks of plasma, not squares.
+- **The camera speckled.** For half a second, speckles cover the screen,
+  thickest round the blast, as particles do to a camera's sensor.
+- **The ground's skin.** Where the gamma rays strike the ground hard
+  enough (out to half the glow), its top flashes to dust and steam, which
+  rises and drifts.
+- **Haze.** Afterwards a rust-brown haze of nitrogen dioxide, made from
+  the ionised air, hangs and rises where the glow was, for 30 s.
+- **The trap failing (the device, not physics).** For a second before it
+  goes off, a crackling blue-white bubble forms round the charge, with
+  arcs over it and sparks, then collapses into the flash. For now only
+  the test-blast panel sets this off.
+
+All yields hold their frame rate. A 10 Mt burst in the air ran at a
+steady 60 fps through the glow and haze; the slowest single frame was
+23 ms.

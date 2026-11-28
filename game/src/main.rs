@@ -61,6 +61,7 @@
 //! zooms, about the unit).
 //! F2: fog of war on and off. F5 saves, F9 loads the newest save. The game
 //! also autosaves every five minutes and on quitting (the last three kept).
+mod antimatter;
 mod bench;
 mod blast;
 mod camera;
