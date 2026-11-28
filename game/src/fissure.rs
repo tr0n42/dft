@@ -18,7 +18,7 @@
 //!
 //! The fissures' shape is the simulation's own (`Fissures::new`), so the
 //! cracks drawn are where it blows the rock open.
-use crate::paint::{cell_block, dot_px, line, puff, ramp, Col, Ground, Pos};
+use crate::paint::{cell_block, dot_px, line, ramp, Col, Ground, Pos};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use crate::view::View;
@@ -79,12 +79,6 @@ pub fn life(bm: &Boom) -> f64 {
     if bm.fissure_m > 0.0 { FISSURE_DET_S + AFTER_S } else { 0.0 }
 }
 
-/// The detonation as it cools behind its front: white-hot, yellow, orange,
-/// dull red, near black.
-fn burn(q: f32) -> [f32; 3] {
-    ramp(&[(0.0, [1.0, 1.0, 0.95]), (0.1, [1.0, 0.9, 0.55]), (0.3, [1.0, 0.55, 0.18]), (0.6, [0.6, 0.18, 0.06]), (1.0, [0.12, 0.08, 0.06])], q)
-}
-
 /// A point `s` m along a fissure (None before its start or past its end).
 fn at_s(path: &[((f64, f64), f64)], s: f64) -> Option<(f64, f64)> {
     if path.len() < 2 || s < path[0].1 || s > path[path.len() - 1].1 {
@@ -94,30 +88,6 @@ fn at_s(path: &[((f64, f64), f64)], s: f64) -> Option<(f64, f64)> {
     let ((a, sa), (b, sb)) = (path[k - 1], path[k]);
     let f = ((s - sa) / (sb - sa).max(1e-9)).clamp(0.0, 1.0);
     Some((a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f))
-}
-
-/// A fissure drawn from `s0` to `s1` m along it, its colour and width (px)
-/// at each place along it by `look(s)`, in pieces of about `piece` m.
-#[allow(clippy::too_many_arguments)]
-fn stroke(pos: &mut Pos, col: &mut Col, v: &View, path: &[((f64, f64), f64)], s0: f64, s1: f64, piece: f64, look: &dyn Fn(f64) -> ([f32; 4], f32)) {
-    if path.len() < 2 {
-        return;
-    }
-    let s0 = s0.max(path[0].1);
-    let s1 = s1.min(path[path.len() - 1].1);
-    if s1 <= s0 {
-        return;
-    }
-    let n = ((s1 - s0) / piece).ceil().max(1.0) as usize;
-    let mut prev = at_s(path, s0).unwrap();
-    for i in 1..=n {
-        let (sa, sb) = (s0 + (s1 - s0) * (i - 1) as f64 / n as f64, s0 + (s1 - s0) * i as f64 / n as f64);
-        let Some(p) = at_s(path, sb) else { break };
-        let (ca, wa) = look(sa);
-        let (cb, wb) = look(sb);
-        line(pos, col, v, prev, p, 0.5 * (wa + wb), ca, cb);
-        prev = p;
-    }
 }
 
 /// A fissure charge (one with fissures), `age` game seconds after its dart
@@ -142,7 +112,6 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     let px = v.mpp.max(1e-6);
     // A crack's width on screen (px): as blown open, at least a line.
     let wpx = ((f.wide / px) as f32).max(1.6);
-    let piece = (reach / 40.0).max(1.0);
     let a0 = mouth.1.atan2(mouth.0);
     let g0 = mouth.0.hypot(mouth.1).max(1.0);
     // A place `x` m along the ground from over the dart, `z` m up.
@@ -284,74 +253,193 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         }
     }
 
-    // 4. The detonation (as before for now: it is being reworked).
+    // 4. The detonation, running out along every fissure from the dart like
+    // a fuse: drawn as the game's other blasts are (hard-edged blocks in
+    // fire's colours, the shared sparks, dust and light), not as lines.
     if det >= 0.0 {
         let fired = det * det_mps;
-        for path in f.paths.iter() {
+        // Its flash at the dart as it goes off, and the screen shaking while
+        // it runs.
+        let fl = 1.0 - det / 0.3;
+        if fl > 0.0 {
+            crate::fx::emit(f.tip.0, f.tip.1, 0.2 * reach + 10.0, [255.0, 235.0, 200.0], 2.0 * fl as f32);
+        }
+        let running = longest / det_mps;
+        if det < running + 0.4 {
+            let k = (1.0 - (det / (running + 0.4))).max(0.0);
+            crate::fx::flash_now((0.12 * fl.max(0.0)) as f32, ((3.0 + 4.0 * (kt * 10.0 + 1.0).log10()).min(16.0) * k) as f32);
+        }
+        if happened(FISSURE_DET_S) {
+            crate::fx::spark(f.tip.0, f.tip.1, 40, [255.0, 220.0, 150.0], 20.0 + 0.2 * reach);
+        }
+
+        // The fissures burning where it has passed: their blocks white-hot,
+        // cooling through yellow, orange and red to smoke, flickering, each
+        // lighting the rock round it; sparks and dust thrown out where the
+        // front is; and fire blocks flung out sideways from it, slowed by
+        // their own smoke, cooling, as every blast's are.
+        let mut seen = std::collections::HashSet::new();
+        for (pi, path) in f.paths.iter().enumerate() {
             let (s_start, s_end) = (path[0].1, path[path.len() - 1].1);
-        {
-            let to = fired.min(s_end);
-            if to > s_start {
-                let look = |s: f64| {
-                    let since = det - s / det_mps;
-                    let q = (since / 1.0).clamp(0.0, 1.0) as f32;
-                    let c = burn(q);
-                    let al = (1.0 - ((since - 0.4) / 1.2).clamp(0.0, 1.0)) as f32;
-                    let w = wpx * (1.0 + 2.5 * (since / 0.3).clamp(0.0, 1.0) as f32);
-                    ([c[0], c[1], c[2], al], w)
-                };
-                stroke(pos, col, v, path, s_start, to, piece, &look);
-                // Its glow round it, while hot.
-                stroke(pos, col, v, path, (to - 0.15 * reach).max(s_start), to, piece, &|s| {
-                    let since = det - s / det_mps;
-                    let al = (0.35 * (1.0 - since / 0.25).clamp(0.0, 1.0)) as f32;
-                    ([1.0, 0.85, 0.5, al], wpx * 6.0 + 8.0)
-                });
+            if fired <= s_start {
+                continue;
             }
-            // The front: a flare racing along.
+            let fine = f.levels[pi] >= 2;
+            let m = if fine { grid } else { f.wide.round().max(grid) };
+            let to = fired.min(s_end);
+            let mut s = s_start;
+            let mut n = 0u64;
+            while s <= to {
+                let Some(p) = at_s(path, s) else { break };
+                let since = det - s / det_mps;
+                n += 1;
+                let key = (pi as u64) << 20 | n;
+                let cell = ((p.0 / m).floor() as i64, (p.1 / m).floor() as i64);
+                if since < 1.6 && seen.insert(cell) {
+                    let flick = 0.85 + 0.3 * crate::rnd::unit(bm.seed ^ frame ^ 0xF11C, key) as f32;
+                    let q = (0.12 + since / 1.1) as f32 * flick;
+                    let c = heat(q);
+                    let a = (if since < 0.9 { 1.0 } else { (1.0 - (since - 0.9) / 0.7) as f32 }) * if fine { 0.7 } else { 1.0 };
+                    cell_block(pos, col, v, p.0, p.1, m, [c[0], c[1], c[2], a]);
+                    if n % 5 == 0 && since < 1.0 {
+                        let li = (1.0 - since).powi(2) as f32;
+                        crate::fx::emit(p.0, p.1, 3.0 + 0.03 * reach, [255.0, 170.0, 80.0], 0.9 * li * if fine { 0.5 } else { 1.0 });
+                    }
+                }
+                // Where the front passes: a crack of sparks and dust.
+                let t_here = FISSURE_DET_S + s / det_mps;
+                if happened(t_here) && n % 4 == 0 {
+                    crate::fx::spark(p.0, p.1, if fine { 1 } else { 2 }, [255.0, 200.0, 120.0], 10.0 + 0.1 * reach);
+                    if n % 6 == 0 {
+                        crate::fx::dust(p.0, p.1, [118.0, 104.0, 88.0], 3.0 + 0.03 * reach, 4.0 + 0.04 * reach, 1.8);
+                    }
+                }
+                // Fire flung out either side of it.
+                if !fine && n % 8 == 0 && (0.0..1.0).contains(&since) {
+                    let prev_p = at_s(path, (s - 1.0).max(s_start)).unwrap_or(p);
+                    let (dx, dy) = (p.0 - prev_p.0, p.1 - prev_p.1);
+                    let l = dx.hypot(dy).max(1e-6);
+                    let nrm = (-dy / l, dx / l);
+                    for side_k in [if n % 10 == 0 { -1.0 } else { 1.0 }] {
+                        let r = |j: u64| crate::rnd::unit(bm.seed ^ 0xF1E, key * 8 + j + if side_k > 0.0 { 4 } else { 0 });
+                        let own = 0.5 + 0.5 * r(0);
+                        if since > own {
+                            continue;
+                        }
+                        let q = (since / own) as f32;
+                        let sp = (3.0 + 0.05 * reach) * (0.4 + r(1));
+                        let ang = (r(2) - 0.5) * 1.2;
+                        let (ca, sa) = (ang.cos(), ang.sin());
+                        let dir = (nrm.0 * ca - nrm.1 * sa, nrm.1 * ca + nrm.0 * sa);
+                        let dist = sp * (1.0 - (-since * 3.0).exp()) / 3.0 * 2.2;
+                        let (x, y) = (p.0 + side_k * dir.0 * dist, p.1 + side_k * dir.1 * dist);
+                        let c = heat(q * 1.05);
+                        let size = (1.0 + 1.5 * r(3)) * (1.0 + q as f64) * grid;
+                        let a = if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 };
+                        cell_block(pos, col, v, x, y, size, [c[0], c[1], c[2], a * 0.95]);
+                    }
+                }
+                s += m * 0.7;
+            }
+            // Its front: a white-hot knot racing along, lighting the rock.
             if fired > s_start && fired < s_end {
                 if let Some(p) = at_s(path, fired) {
-                    dot_px(pos, col, v.to_screen(p.0, p.1), 7.0, [1.0, 1.0, 0.95, 1.0]);
-                    crate::fx::emit(p.0, p.1, 12.0 + 0.12 * reach, [255.0, 220.0, 170.0], 1.6);
+                    cell_block(pos, col, v, p.0, p.1, m * if fine { 1.0 } else { 2.0 }, [1.0, 1.0, 0.92, 1.0]);
+                    if !fine {
+                        crate::fx::emit(p.0, p.1, 3.0 + 0.03 * reach, [255.0, 225.0, 170.0], 0.7);
+                    }
                 }
             }
         }
-        }
-    }
 
-    // 4. Going off: a flash at the dart, and gas spurting from its hole.
-    if det >= 0.0 {
-        let fl = 1.0 - det / 0.4;
-        if fl > 0.0 {
-            crate::fx::emit(f.tip.0, f.tip.1, 0.6 * reach + 30.0, [255.0, 235.0, 200.0], 3.0 * fl as f32);
-            crate::fx::flash_now((0.35 * fl) as f32, ((4.0 + 6.0 * (kt * 10.0 + 1.0).log10()).min(20.0) * fl) as f32);
+        // The shock: every place along a fissure sends its own shock out
+        // into the rock the moment the detonation reaches it, a ring of
+        // blocks racing out and fading, as a buried blast's ring is (white
+        // at its front, dust behind). So a chain of ripples runs down every
+        // fissure behind its front, trailing it in a V, not one ring from a
+        // middle.
+        let ring_c = SHOCK_SHARE * det_mps;
+        let ring_max = 0.18 * reach;
+        let ring_step = (reach / 30.0).max(2.0 * grid);
+        let mut ring_seen = std::collections::HashSet::new();
+        for path in f.paths.iter() {
+            let (s_start, s_end) = (path[0].1, path[path.len() - 1].1);
+            // (From the first whole step along, so a branch's first ring is
+            // not its parent's.)
+            let mut s = (s_start / ring_step).floor() * ring_step + ring_step;
+            while s <= fired.min(s_end) {
+                let since = det - s / det_mps;
+                let r = ring_c * since;
+                if r > 0.0 && r < ring_max {
+                    if let Some(p) = at_s(path, s) {
+                        let q = (r / ring_max) as f32;
+                        for (back, c, a) in [(0.0, [1.0, 0.96, 0.88], 0.95), (1.5 * grid, [0.78, 0.7, 0.6], 0.6)] {
+                            let rr = r - back;
+                            if rr <= 0.0 {
+                                continue;
+                            }
+                            let n = ((std::f64::consts::TAU * rr / grid * 1.3) as usize).max(8);
+                            for k in 0..n {
+                                let ang = k as f64 / n as f64 * std::f64::consts::TAU;
+                                let (x, y) = (p.0 + ang.cos() * rr, p.1 + ang.sin() * rr);
+                                let cell = ((x / grid).floor() as i64, (y / grid).floor() as i64);
+                                if ring_seen.insert(cell) {
+                                    cell_block(pos, col, v, x, y, grid, [c[0], c[1], c[2], a * (1.0 - q)]);
+                                }
+                            }
+                        }
+                    }
+                }
+                s += ring_step;
+            }
         }
+
+        // Gas and fire blowing out of the dart's hole.
         if det < 1.2 {
             let k = det / 1.2;
-            let n = 14u64;
+            let n = (20.0 + 20.0 * sc) as u64;
             for i in 0..n {
-                let z = 0.35 * reach * (i as f64 / n as f64) * (0.4 + 0.6 * k).min(1.0) * (det / 0.25).min(1.0);
-                let w = (1.5 + 0.03 * reach) * (1.0 + 2.0 * i as f64 / n as f64);
-                let c = burn((0.15 + 0.6 * k + 0.25 * i as f64 / n as f64) as f32);
-                let al = (0.8 * (1.0 - k) * (1.0 - 0.5 * i as f64 / n as f64)) as f32;
-                let wob = (u(60 + i) - 0.5) * w;
-                puff(pos, col, v, gr, (mouth.0 + up.0 * z + side.0 * wob, mouth.1 + up.1 * z + side.1 * wob), w, [c[0], c[1], c[2], al], bm.seed ^ (70 + i));
+                let r = |j: u64| u(7_000 + i * 4 + j);
+                let own = 0.4 + 0.8 * r(0);
+                if det > own {
+                    continue;
+                }
+                let q = (det / own) as f32;
+                let z = (0.35 * reach) * (det / own).sqrt() * (0.5 + r(1));
+                let wob = (r(2) - 0.5) * (0.04 * reach + 2.0) * (1.0 + 2.0 * q as f64);
+                let c = heat(0.1 + q);
+                let size = (1.0 + 2.0 * r(3)) * (1.0 + 1.5 * q as f64) * grid;
+                cell_block(pos, col, v, mouth.0 + up.0 * z + side.0 * wob, mouth.1 + up.1 * z + side.1 * wob, size, [c[0], c[1], c[2], 1.0 - q]);
+            }
+            crate::fx::emit(mouth.0, mouth.1, 10.0 + 0.15 * reach, [255.0, 180.0, 90.0], (1.5 * (1.0 - k)) as f32);
+            if happened(FISSURE_DET_S + 0.05) {
+                for _ in 0..(6.0 + 4.0 * sc) as usize {
+                    crate::fx::dust(mouth.0, mouth.1, [110.0, 98.0, 84.0], 10.0 + 0.2 * reach, 4.0 + 0.04 * reach, 3.0);
+                }
             }
         }
-        // 5. Dust thrown up along the ground over it as the detonation
-        // passes under each place.
-        let n = ((reach / 6.0) as u64).clamp(16, 60);
+        // Dust thrown up off the ground over it as the detonation passes
+        // under each place (the ground itself heaves as the simulation has
+        // it).
+        let n = ((reach / 4.0) as u64).clamp(20, 90);
         for i in 0..n {
             let x = (2.0 * (i as f64 + u(1_000 + i)) / n as f64 - 1.0) * reach * 0.95;
-            let t = det - x.abs() / det_mps;
-            if !(0.0..4.5).contains(&t) {
-                continue;
+            if happened(FISSURE_DET_S + x.abs() / det_mps) {
+                let mid = 1.0 - (x / reach).powi(2);
+                let at = ground(x, 0.5);
+                for _ in 0..(1.0 + 3.0 * mid) as usize {
+                    crate::fx::dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (4.0 + 0.1 * reach) * mid, 3.0 + 0.03 * reach, 3.0, grid as f32);
+                }
             }
-            let mid = 1.0 - (x / reach).powi(2);
-            let z = (2.0 + 0.12 * reach * mid) * (t / 0.8).min(1.0).sqrt() + 3.0 * sc * t;
-            let r = (2.0 + 0.05 * reach) * (0.5 + 0.5 * t) * (0.6 + 0.6 * u(1_100 + i));
-            let al = (0.55 * mid.sqrt() * (1.0 - t / 4.5) * (t / 0.2).min(1.0)) as f32;
-            puff(pos, col, v, gr, ground(x, z), r, [0.46, 0.4, 0.33, al], bm.seed ^ (1_200 + i));
         }
     }
 }
+
+/// Fire's colours as it cools (0 white-hot, 1 smoke), as every blast's.
+fn heat(q: f32) -> [f32; 3] {
+    ramp(&[(0.0, [1.0, 1.0, 0.92]), (0.12, [1.0, 0.92, 0.5]), (0.28, [1.0, 0.62, 0.18]), (0.45, [0.85, 0.27, 0.08]), (0.62, [0.32, 0.12, 0.08]), (1.0, [0.16, 0.16, 0.16])], q)
+}
+
+/// The shock's speed through the rock, as a share of the detonation's (so
+/// its rings trail each front in a V about 37 degrees either side).
+const SHOCK_SHARE: f64 = 0.6;

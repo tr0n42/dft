@@ -836,7 +836,7 @@ a fixed few metres, so close up they are big squares.
 
 Benjamin wants more kinds of blast from science fiction, chosen for being
 spectacular: antimatter, thermobaric (since replaced by the fissure charge), kinetic strike, shaped charge, fracture
-charge, gravity collapse and a digesting acid (not EMP: it would wreck too
+charge (since dropped), gravity collapse and a digesting acid (not EMP: it would wreck too
 many drones). They are built one at a time, each tried in the test-blast
 panel (`test-big-blast.bat`). Each kind is a `Charge` (src/charge.rs), carried
 from the charge through its `BlastTimeline` to the screen's `Boom`. A kind
@@ -925,23 +925,44 @@ spend their energy heaving and loosening rock rather than throwing it
 moment the dart is shot:
 
 1. **The dart** (0 to 1 s). It streaks down out of the sky, strikes the
-   ground with a puff of dust, and drives itself in to a tenth of its
-   reach: 9 m at 10 kt. It always goes in from the ground, so the panel's
-   depth buttons are greyed out for it.
-2. **The cracks** (1 to 2.4 s). They race out from the dart's tip through
-   the rock in a fan over the half circle under it: nine fissures, each
-   wandering a little, with one or two branches each, none turning up.
-   They reach 42 kt^1/3 m (90 m at 10 kt, 905 m at 10 Mt), three times a
-   buried charge's blast radius.
-3. **The explosive** (2.5 to 4.6 s). A glowing cyan explosive is pumped in
-   from the dart and flows out along the fissures, specks of it running
-   ahead, until all are full. It then pulses brighter and faster.
+   ground with a puff of dust and sparks, and drives itself in to a tenth
+   of its reach: 9 m at 10 kt. It always goes in from the ground, so the
+   panel's depth buttons are greyed out for it.
+2. **The drillers** (1 to 2.4 s). With a pop it sets them off, and they
+   bore out from its tip through the rock, each a hot spark at its head.
+   There are thirteen fissures over the half circle under it, each jinking
+   at random in uneven steps and now and then kinking hard. Each has one
+   to three branches, and any of those may have up to two short hairline
+   cracks. None turns upward. Each driller pops like a firecracker where it
+   splits. They reach 42 kt^1/3 m (90 m at 10 kt, 905 m at 10 Mt). The
+   bores are drawn in the ground's own blocks.
+3. **The explosive** (2.5 to 4.6 s). A sickly yellow explosive seeps in
+   after the drillers. It is shown only by the light it gives off, through
+   the game's lighting: a tight light on each cell of the vein and a faint
+   glow into the rock round it. It is paler and brighter where it is still
+   flowing and dimmer, a yellow-green, where it has stood. Full, it pulses.
+   (A cyan line drawn over the ground looked like clip art: Benjamin,
+   28 Nov.)
 4. **It goes off** (5 s). It starts at the dart and runs out along each
    fissure like detonating cord, a reach in 0.8 s (real cord runs at
    7 km/s, through 90 m in a hundredth of a second; it is slowed so it can
-   be seen). Each fissure is white-hot at the front and cools to orange and
-   dark red behind, blown wider. There is a flash at the dart and gas
-   spurts from its hole.
+   be seen). It is drawn as the game's other blasts are: hard-edged blocks
+   in fire's colours, with the shared sparks, dust and light.
+   - **A shock from each place along the line.** Each place along a
+     fissure sends its own shock into the rock as the detonation reaches
+     it: a ring of blocks, white at the front and dust behind, fading out
+     to 0.18 of the reach. The shock runs at 0.6 times the detonation's
+     speed, so the rings chain into ripples trailing each front in a V.
+     It never looks like one ring from the middle. (One shared front, the
+     first shock to reach each place, merged into a single outline round
+     the whole fan and looked like a central blast.)
+   - **The fissures burn** behind their fronts: white-hot, then yellow,
+     orange and red to smoke, flickering, lighting the rock round them. A
+     white-hot knot races along at each front. Sparks and dust are thrown
+     where it passes, and fire blocks are flung out sideways.
+   - **The dart's hole** blows out gas and fire blocks, with dust.
+   - **The ground over it** throws dust up as the detonation passes under
+     each place.
 
 Everything up to here is drawn by the screen alone, from the fissures'
 shape worked out by the simulation's own code, so the cracks drawn are
@@ -981,6 +1002,11 @@ the sand-and-heat and rock-bodies work stays up for a while, at about
 at that size, so the blown-open fissures show as dark lines for about 7 s
 before the ground slumps into them. At 10 kt it all keeps time.
 
-The **fracture charge** planned for later overlaps with this one. It was
-meant to shatter rock into rubble along its layers, with the ground then
-slumping. It may need rethinking or dropping.
+The **fracture charge** that was planned is dropped: this one does what it
+would have done (Benjamin, 28 Nov).
+
+Of the fissures and their branches, 65% are blown open, in runs of 3 m,
+and the hairline cracks never are. So the extra fissures added on 28 Nov
+leave about as much room for the ground to slump into as before: at 10 kt
+it sank 10 to 18 m over the dart and 6 m near the edge. At 10 Mt, the
+worst frames while it goes off are 18 to 23 ms, at about 175 fps.
