@@ -964,6 +964,21 @@ moment the dart is shot:
    - **The ground over it** throws dust up as the detonation passes under
      each place.
 
+**Vents (28 Nov).** On a slope, or over the curve of a small body, the
+dart meets the ground at a slant, and the fan, laid out round straight
+down, ran out of the hillside: its bores carried on into the air. Now the
+ground over the dart is recorded when the dart is shot (96 heights across
+2.4 reaches, kept with the blast so the screen clips at the very ground
+the simulation did). A fissure that reaches it ends there, a vent. The
+explosive flows out of a vent into a pool on the ground: sickly
+yellow-green blocks up to three cells deep, spreading out to 2 m plus 5%
+of the reach either side (6.5 m at 10 kt), lit as the veins are. When the
+detonation gets there, the pool goes off as a charge of its own on the
+ground, 0.5% of the yield (a conventional blast with its usual fireball,
+air blast and small bowl), and fire burns across its width. Shot at 48
+places round the Dev planet at 10 kt, 19 fissures came out at the ground
+and none went on into the air.
+
 Everything up to here is drawn by the screen alone, from the fissures'
 shape worked out by the simulation's own code, so the cracks drawn are
 the ones it blows open. From the moment it goes off, the simulation does

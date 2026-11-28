@@ -2145,7 +2145,9 @@ fn a_fissure_charge_heaves_loosens_and_slumps_with_no_crater() {
         s.step();
     }
     assert!(most > 300, "the ground heaved ({most} pieces up)");
-    assert_eq!(s.last_crater.0, 0, "no crater thrown");
+    // (No crater of its own: only where a fissure came out at the ground
+    // does its pool, going off on the ground, leave a small bowl.)
+    assert!(s.last_crater.0 < 300, "no crater thrown ({} cells)", s.last_crater.0);
     let loose = s.loose_cells().count();
     assert!(loose > 8_000, "the rock round it loosened ({loose} cells)");
     let after: Vec<f64> = xs.iter().map(|&x| ground(&s, x)).collect();
@@ -2165,4 +2167,53 @@ fn a_fissure_charge_heaves_loosens_and_slumps_with_no_crater() {
     assert_eq!(s.blasts_pending(), 0);
     assert!(s.loose_cells().count() > 8_000);
     assert!(off(&l) < 1e-6 * initial, "loaded: the books are off by {} kg", off(&l));
+}
+
+/// Fissure charges shot all round the dev planet, on its hills and slopes
+/// (where the dart meets the ground at a slant): no fissure goes on out of
+/// the ground into the air; where one reaches the ground it ends there, a
+/// vent (Benjamin, 28 Nov).
+#[test]
+fn fissures_stop_at_the_ground_on_slopes() {
+    use dft_sim::charge::Charge;
+    use dft_sim::swarm::Fissures;
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let base = dft_sim::load_body(&data, "dev-planet").unwrap();
+    let p = dft_sim::planet::Planet::new(base.spec.clone(), base.mats.clone()).unwrap();
+    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let mut s = Sim::new(World::new(p), eco);
+    s.free_drones = Some(0);
+    let top = s.world.planet.max_radius + 5.0;
+    let ground_r = |s: &Sim, a: f64| {
+        let mut r = top;
+        loop {
+            let c = ((a.cos() * r).floor() as i64, (a.sin() * r).floor() as i64);
+            if s.world.material(c.0, c.1) != VACUUM || r < 1.0 {
+                return r;
+            }
+            r -= 0.5;
+        }
+    };
+    let (mut vents, mut worst) = (0, 0.0f64);
+    for k in 0..48 {
+        let a = k as f64 / 48.0 * std::f64::consts::TAU;
+        s.take_booms();
+        s.test_blast_of((a.cos() * top, a.sin() * top), 10.0, 0.0, Charge::Fissure);
+        let b = s.take_booms().into_iter().find(|b| b.fissure_m > 0.0).unwrap();
+        let f = Fissures::new((b.x, b.y), b.fissure_m, b.seed, &b.fissure_ground);
+        if !f.vents.is_empty() {
+            println!("{} vents at ({:.0}, {:.0})", f.vents.len(), b.x, b.y);
+        }
+        vents += f.vents.len();
+        for path in &f.paths {
+            for &(q, _) in &path[..path.len() - 1] {
+                let over = q.0.hypot(q.1) - ground_r(&s, q.1.atan2(q.0));
+                worst = worst.max(over);
+            }
+        }
+        s.finish_blasts();
+    }
+    println!("{vents} vents in 48 shots; the highest point of a fissure {worst:.2} m over the ground");
+    assert!(vents > 0, "some shot's fissures reach the ground");
+    assert!(worst < 2.0, "a fissure {worst:.2} m out in the air");
 }

@@ -43,6 +43,19 @@ pub const FISSURE_DET_RUN_S: f64 = 0.8;
 pub const FISSURE_SLUMP_AFTER: f64 = 1.2;
 const FISSURE_SLUMP_S: f64 = 2.0;
 const FISSURE_SLUMP_STEPS: u32 = 8;
+/// The ground over a fissure charge, as it was when its dart was shot: its
+/// distance from the centre at this many places evenly round the body,
+/// FISSURE_GROUND_SPAN reaches across, centred over the dart (so the screen
+/// clips the fissures at the very ground the simulation did).
+pub const FISSURE_GROUND_N: usize = 96;
+pub const FISSURE_GROUND_SPAN: f64 = 2.4;
+/// Explosive that comes out of a vent pools on the ground, out to
+/// FISSURE_POOL_M plus FISSURE_POOL share of the reach either side (6.5 m at
+/// 10 kt), and goes off as its own charge on the ground, FISSURE_POOL_KT of
+/// the yield (50 t at 10 kt), when the detonation gets there.
+pub const FISSURE_POOL_M: f64 = 2.0;
+pub const FISSURE_POOL: f64 = 0.05;
+pub const FISSURE_POOL_KT: f64 = 0.005;
 /// How wide its fissures are blown open: this share of the reach, at least
 /// a cell (1 m at 10 kt, 5 m at 10 Mt).
 const FISSURE_WIDE: f64 = 0.006;
@@ -85,6 +98,11 @@ pub struct Fissures {
     pub paths: Vec<Vec<((f64, f64), f64)>>,
     pub levels: Vec<u8>,
     pub forks: Vec<((f64, f64), f64)>,
+    /// Where a fissure comes out at the ground (Benjamin, 28 Nov: on a
+    /// curved or sloping surface they bored on out into the air): which
+    /// fissure, where on the ground, and how far along. It ends there, and
+    /// its explosive flows out into a pool.
+    pub vents: Vec<(usize, (f64, f64), f64)>,
 }
 
 impl Fissures {
@@ -98,9 +116,32 @@ impl Fissures {
     /// random and erratic): thirteen running out from the dart over the half
     /// circle under it, each jinking at random in uneven steps and now and
     /// then kinking hard; one to three branches off each, and up to two
-    /// short hairline cracks off any of those. None turns upward.
-    pub fn new(tip: (f64, f64), reach: f64, seed: u64) -> Fissures {
+    /// short hairline cracks off any of those. None turns upward. One that
+    /// reaches the ground (`ground`: see FISSURE_GROUND_N; empty for none)
+    /// stops there, a vent.
+    pub fn new(tip: (f64, f64), reach: f64, seed: u64, ground: &[f32]) -> Fissures {
         let l = tip.0.hypot(tip.1).max(1e-9);
+        // Whether a point is out of the ground (above it, or within half a
+        // metre of its top).
+        let a0 = tip.1.atan2(tip.0);
+        let n = ground.len();
+        let g_mid = if n > 0 { ground[n / 2] as f64 } else { l };
+        let span = FISSURE_GROUND_SPAN * reach / g_mid.max(1.0);
+        let out = |p: (f64, f64)| -> bool {
+            if n < 2 {
+                return false;
+            }
+            let d = p.1.atan2(p.0) - a0;
+            let d = d.sin().atan2(d.cos());
+            let x = (d / span + 0.5) * (n - 1) as f64;
+            if x < 0.0 || x > (n - 1) as f64 {
+                return false;
+            }
+            let i = (x.floor() as usize).min(n - 2);
+            let f = x - i as f64;
+            let g = ground[i] as f64 * (1.0 - f) + ground[i + 1] as f64 * f;
+            p.0.hypot(p.1) > g - 0.5
+        };
         let up = (tip.0 / l, tip.1 / l);
         let (down, side) = ((-up.0, -up.1), (-up.1, up.0));
         let rnd = |k: u64| crate::noise::unit(crate::noise::hash(seed, k as i64, 7, 0xF155));
@@ -108,7 +149,7 @@ impl Fissures {
         let step = reach / 26.0;
         // A fissure from `from` (`s0` m along), heading `aim` from straight
         // down, `long` m, jinking by up to `jag` a step.
-        let walk = |from: (f64, f64), s0: f64, aim: f64, long: f64, jag: f64, key: u64| {
+        let walk = |from: (f64, f64), s0: f64, aim: f64, long: f64, jag: f64, key: u64| -> (Vec<((f64, f64), f64)>, bool) {
             let mut pts = vec![(from, s0)];
             let (mut p, mut a, mut s) = (from, aim, s0);
             let mut k = 0;
@@ -126,16 +167,32 @@ impl Fissures {
                 if (q.0 - tip.0).hypot(q.1 - tip.1) > reach * 0.95 {
                     break;
                 }
+                // Out at the ground: it ends where it breaks the surface.
+                if out(q) {
+                    let (mut lo, mut hi) = (0.0, 1.0);
+                    for _ in 0..12 {
+                        let m = 0.5 * (lo + hi);
+                        if out((p.0 + (q.0 - p.0) * m, p.1 + (q.1 - p.1) * m)) {
+                            hi = m;
+                        } else {
+                            lo = m;
+                        }
+                    }
+                    let e = (p.0 + (q.0 - p.0) * hi, p.1 + (q.1 - p.1) * hi);
+                    pts.push((e, s + len * hi));
+                    return (pts, true);
+                }
                 p = q;
                 s += len;
                 pts.push((p, s));
                 k += 1;
             }
-            pts
+            (pts, false)
         };
         let mut paths: Vec<Vec<((f64, f64), f64)>> = Vec::new();
         let mut levels = Vec::new();
         let mut forks = Vec::new();
+        let mut vents = Vec::new();
         // Each path's heading where it splits: from its own last step.
         let split = |path: &Vec<((f64, f64), f64)>, at: usize| -> f64 {
             let (a, b) = (path[at - 1].0, path[at].0);
@@ -146,7 +203,11 @@ impl Fissures {
         let mut key = 10_000u64;
         for i in 0..MAIN {
             let aim = (-1.0 + 2.0 * (i as f64 + 0.5 + (rnd(i) - 0.5) * 0.8) / MAIN as f64) * 1.5;
-            let main = walk(tip, 0.0, aim, reach * (0.75 + 0.3 * rnd(100 + i)), 0.9, 1_000 + i);
+            let (main, vent) = walk(tip, 0.0, aim, reach * (0.75 + 0.3 * rnd(100 + i)), 0.9, 1_000 + i);
+            if vent {
+                let e = main[main.len() - 1];
+                vents.push((paths.len(), e.0, e.1));
+            }
             paths.push(main);
             levels.push(0u8);
         }
@@ -170,8 +231,12 @@ impl Fissures {
                     let turn = if rnd(key + 1) < 0.5 { -1.0 } else { 1.0 };
                     let a = (split(&path, at) + turn * if level == 1 { 0.35 + 0.65 * rnd(key + 2) } else { 0.4 + 0.8 * rnd(key + 2) }).clamp(-half, half);
                     let (long, jag) = if level == 1 { (reach * (0.2 + 0.3 * rnd(key + 3)), 1.0) } else { (reach * (0.06 + 0.12 * rnd(key + 3)), 1.3) };
-                    let br = walk(p, s, a, long, jag, key);
+                    let (br, vent) = walk(p, s, a, long, jag, key);
                     if br.len() >= 2 {
+                        if vent {
+                            let e = br[br.len() - 1];
+                            vents.push((paths.len(), e.0, e.1));
+                        }
                         forks.push((p, s));
                         paths.push(br);
                         levels.push(level);
@@ -179,7 +244,7 @@ impl Fissures {
                 }
             }
         }
-        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).max(1.0), paths, levels, forks }
+        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).max(1.0), paths, levels, forks, vents }
     }
 
     /// The farthest along any fissure from the dart (m).
@@ -262,6 +327,8 @@ pub(super) struct FissureJob {
     uu: i64,
     cols: HashMap<i64, (i64, i64, i64)>,
     order: Vec<i64>,
+    /// Its vents' pools that have gone off.
+    pools: usize,
     /// The slump: which step, the next column, cells moved this step, and
     /// how far a cell may drop a step.
     pass: u32,
@@ -296,6 +363,7 @@ impl FissureJob {
             uu: up.0 * up.0 + up.1 * up.1,
             cols: HashMap::new(),
             order: Vec::new(),
+            pools: 0,
             pass: 0,
             col: 0,
             moved: 0,
@@ -343,7 +411,16 @@ impl Sim {
         let tip = (a.cos() * (g - d), a.sin() * (g - d));
         let c0 = cell_of(tip);
         let seed = hash(self.tick, c0.0, c0.1, 0xF155);
-        let f = Fissures::new(tip, reach, seed);
+        // The ground over it now, which its fissures stop at.
+        let span = FISSURE_GROUND_SPAN * reach / g.max(1.0);
+        let mut ground = [0.0f32; FISSURE_GROUND_N];
+        let mut near = g;
+        for (i, gi) in ground.iter_mut().enumerate() {
+            let ai = a + (i as f64 / (FISSURE_GROUND_N - 1) as f64 - 0.5) * span;
+            near = self.ground_from(ai, true, near);
+            *gi = near as f32;
+        }
+        let f = Fissures::new(tip, reach, seed, &ground);
         self.booms.push(Boom {
             x: tip.0,
             y: tip.1,
@@ -367,7 +444,9 @@ impl Sim {
             spall_m: 0.0,
             fissure_m: reach,
             seed,
+            fissure_ground: ground,
         });
+        self.director_log_push(format!("a fissure charge's dart goes in: {} fissures, {} of them coming out at the ground", f.paths.len(), f.vents.len()));
         let job = FissureJob::new(self.time(), kt, f);
         self.fissure_jobs.push(job);
     }
@@ -412,12 +491,25 @@ impl Sim {
             self.blast_start(tip, kt, 0.0, Charge::Fissure, &[], 0.0, Some(d));
             j.stage = Stage::Run;
         }
+        // A vent's pool goes off as the detonation gets to it: a charge of
+        // its own on the ground (see FISSURE_POOL_KT), nearest the dart
+        // first.
+        if j.stage != Stage::Wait {
+            let front = (age - FISSURE_DET_S) * j.f.det_mps();
+            let mut vents: Vec<(f64, (f64, f64))> = j.f.vents.iter().map(|v| (v.2, v.1)).collect();
+            vents.sort_by(|a, b| a.0.total_cmp(&b.0));
+            while j.pools < vents.len() && vents[j.pools].0 <= front {
+                let at = vents[j.pools].1;
+                j.pools += 1;
+                self.blast_start(at, j.kt * FISSURE_POOL_KT, 0.0, Charge::Conventional, &[], 0.0, Some(0.0));
+            }
+        }
         if j.stage == Stage::Run {
             let front = (age - FISSURE_DET_S) * j.f.det_mps();
             self.fissure_carve(j, front, budget);
             self.fissure_loosen(j, front, budget);
             let settled = FISSURE_DET_S + j.f.longest() / j.f.det_mps() + FISSURE_SLUMP_AFTER;
-            if !(j.carve_done && j.shell >= j.shells && age >= settled) {
+            if !(j.carve_done && j.shell >= j.shells && age >= settled && j.pools >= j.f.vents.len()) {
                 return;
             }
             j.stage = Stage::Slump;
@@ -655,7 +747,7 @@ mod tests {
         let tip = (0.0, 5_000.0);
         let r = Fissures::reach_of(10.0);
         assert!((r - 90.5).abs() < 0.1, "{r}");
-        let f = Fissures::new(tip, r, 42);
+        let f = Fissures::new(tip, r, 42, &[]);
         let n = f.paths.len();
         assert!((40..=110).contains(&n), "{n} fissures");
         assert_eq!(f.levels.iter().filter(|&&l| l == 0).count(), 13);
@@ -670,9 +762,31 @@ mod tests {
             }
         }
         assert!(f.longest() > 0.7 * r && f.longest() < 1.6 * r, "{}", f.longest());
-        let g = Fissures::new(tip, r, 42);
+        let g = Fissures::new(tip, r, 42, &[]);
         assert_eq!(format!("{:?}", f.paths), format!("{:?}", g.paths));
         assert_eq!(f.wide, 1.0);
-        assert!((Fissures::new(tip, Fissures::reach_of(10_000.0), 1).wide - 5.43).abs() < 0.01);
+        assert!((Fissures::new(tip, Fissures::reach_of(10_000.0), 1, &[]).wide - 5.43).abs() < 0.01);
+        assert!(f.vents.is_empty());
+        // On ground falling away either side (the top of a small round
+        // body, or a ridge), the side fissures come out at the ground: each
+        // ends there, a vent, and none goes on into the air.
+        let g0 = tip.1 + 9.0;
+        let span = FISSURE_GROUND_SPAN * r / g0;
+        let ground: Vec<f32> = (0..FISSURE_GROUND_N).map(|i| {
+            let x = (i as f64 / (FISSURE_GROUND_N - 1) as f64 - 0.5) * span * g0;
+            (g0 - 0.004 * x * x) as f32
+        }).collect();
+        let h = Fissures::new(tip, r, 42, &ground);
+        assert!(!h.vents.is_empty(), "no vents");
+        for &(pi, e, s) in &h.vents {
+            let last = h.paths[pi][h.paths[pi].len() - 1];
+            assert!(last.0 == e && last.1 == s);
+        }
+        for p in &h.paths {
+            for &(q, _) in &p[..p.len() - 1] {
+                let x = (q.1.atan2(q.0) - tip.1.atan2(tip.0)) * g0;
+                assert!(q.0.hypot(q.1) <= g0 - 0.004 * x * x, "{q:?} in the air");
+            }
+        }
     }
 }

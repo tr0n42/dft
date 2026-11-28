@@ -16,6 +16,12 @@
 //!    under (the ground itself heaving up and slumping back is the
 //!    simulation's: its cells are moved).
 //!
+//! Where a fissure comes out at the ground (on a slope, or over the curve of
+//! a small body), its explosive flows out into a pool on the ground, lit as
+//! the veins are, and the pool goes off as the detonation gets to it (the
+//! simulation sets off a charge of its own there: its blast is drawn as any
+//! other's), burning across its width.
+//!
 //! The fissures' shape is the simulation's own (`Fissures::new`), so the
 //! cracks drawn are where it blows the rock open.
 use crate::paint::{cell_block, dot_px, line, ramp, Col, Ground, Pos};
@@ -99,7 +105,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     }
     let prev = since_last(bm.seed, age);
     let happened = |t: f64| prev < t && t <= age;
-    let f = Fissures::new((bm.x, bm.y), bm.fissure_m, bm.seed);
+    let f = Fissures::new((bm.x, bm.y), bm.fissure_m, bm.seed, &bm.fissure_ground);
     let reach = f.reach;
     let kt = (reach / dft_sim::swarm::FISSURE_R_PER_CBRT_KT).powi(3);
     let sc = (kt / 10.0).cbrt();
@@ -248,6 +254,82 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     if crate::rnd::unit(bm.seed ^ frame, i as u64) < 0.12 {
                         crate::fx::spark(p.0, p.1, 1, [255.0, 200.0, 130.0], 6.0 + 0.04 * reach);
                     }
+                }
+            }
+        }
+    }
+
+    // Vents: the explosive flowing out onto the ground into a pool, spreading
+    // until the detonation gets there; then the pool burning across its
+    // width as it goes off.
+    let pool_max = dft_sim::swarm::FISSURE_POOL_M + dft_sim::swarm::FISSURE_POOL * reach;
+    for (vi, &(_, e, s)) in f.vents.iter().enumerate() {
+        let t_reach = FISSURE_FILL_S + (s / longest).clamp(0.0, 1.0).powf(1.0 / 0.9) * (FISSURE_FULL_S - FISSURE_FILL_S);
+        let t_off = FISSURE_DET_S + s / det_mps;
+        if age < t_reach {
+            continue;
+        }
+        let va = e.1.atan2(e.0);
+        let vg = e.0.hypot(e.1).max(1.0);
+        let on = |x: f64, z: f64| {
+            let ga = va + x / vg;
+            let g = (gr.at)(ga).unwrap_or(vg);
+            (ga.cos() * (g + z), ga.sin() * (g + z))
+        };
+        let k = ((age - t_reach) / (t_off - t_reach).max(0.1)).clamp(0.0, 1.0);
+        let r = pool_max * k.sqrt();
+        if age < t_off {
+            // The pool: a layer of it on the ground in the ground's blocks,
+            // sickly yellow-green, its light the veins' (and pulsing with
+            // them).
+            let mut x = -r;
+            let mut n = 0u64;
+            while x <= r {
+                let edge = 1.0 - (x.abs() / r.max(1e-6)).powi(4);
+                // (Deepest in the middle: up to three cells.)
+                let deep = (1.0 + 2.0 * edge * k).round() as usize;
+                let p = on(x, 0.5 * grid);
+                for d in 0..deep {
+                    let q = on(x, (d as f64 + 0.5) * grid);
+                    let g = (0.9 + 0.2 * crate::rnd::unit(bm.seed ^ 0x9001, (vi as u64 * 4096 + n) * 4 + d as u64) as f32) * if d + 1 == deep { 1.15 } else { 1.0 };
+                    cell_block(pos, col, v, q.0, q.1, grid, [(0.5 * g).min(1.0), (0.52 * g).min(1.0), 0.14 * g, (0.95 * edge) as f32]);
+                }
+                if n % 3 == 0 {
+                    crate::fx::emit(p.0, p.1, 3.0 + 0.02 * reach, GEL_BACK, 0.6 * pulse * edge as f32);
+                }
+                x += grid;
+                n += 1;
+            }
+            // Its stream welling out of the vent.
+            crate::fx::emit(e.0, e.1, 3.0 + 0.02 * reach, GEL_FRONT, 0.9 * pulse);
+        } else {
+            // Going off: fire across the whole pool, rising and cooling,
+            // sparks and light.
+            let since = age - t_off;
+            if happened(t_off) {
+                let mut x = -pool_max;
+                while x <= pool_max {
+                    let p = on(x, 1.0);
+                    crate::fx::spark(p.0, p.1, 2, [255.0, 210.0, 140.0], 10.0 + 0.1 * reach);
+                    x += (pool_max / 4.0).max(1.0);
+                }
+            }
+            if since < 1.4 {
+                crate::fx::emit(e.0, e.1, 2.0 * pool_max + 6.0, [255.0, 200.0, 120.0], (2.0 * (1.0 - since / 1.4).powi(2)) as f32);
+                let n = ((2.0 * pool_max / grid) as u64 * 3).clamp(12, 400);
+                for i in 0..n {
+                    let rr = |j: u64| crate::rnd::unit(bm.seed ^ 0x9002, vi as u64 * 65536 + i * 4 + j);
+                    let own = 0.5 + 0.9 * rr(0);
+                    if since > own {
+                        continue;
+                    }
+                    let q = (since / own) as f32;
+                    let x = (rr(1) * 2.0 - 1.0) * pool_max;
+                    let z = (1.0 + (2.0 + 0.6 * pool_max) * rr(2)) * (1.0 - (-since * 3.0).exp()) + 2.0 * since * since;
+                    let c = heat(0.05 + q);
+                    let size = (1.0 + 1.5 * rr(3)) * (1.0 + q as f64) * grid;
+                    let p = on(x, z);
+                    cell_block(pos, col, v, p.0, p.1, size, [c[0], c[1], c[2], if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 }]);
                 }
             }
         }

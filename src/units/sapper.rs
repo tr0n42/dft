@@ -3418,6 +3418,7 @@ impl Sim {
             spall_m: time.spall_m as f32,
             fissure_m: 0.0,
             seed: blast,
+            fissure_ground: [0.0; super::fissure::FISSURE_GROUND_N],
         };
         if !fissure {
             self.booms.push(boom);
