@@ -92,7 +92,8 @@ fn press(o: Res<crate::Options>, run: Option<Res<Run>>, mut watch: ResMut<Watch>
 /// With --test-blast: the charge goes off once, 2 game seconds after --run-s.
 fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local<bool>) {
     let (Some(b), Some(run)) = (o.test_blast, run) else { return };
-    if *done || run.0.out.lock().stats.time < o.run_s.unwrap_or(30.0) + 2.0 {
+    // (With the blast panel, the panel presses its own button.)
+    if o.blast_panel || *done || run.0.out.lock().stats.time < o.run_s.unwrap_or(30.0) + 2.0 {
         return;
     }
     *done = true;

@@ -55,6 +55,9 @@ pub struct TestBlast {
     pub kt: f64,
     pub depth_m: Option<f64>,
     pub conventional: bool,
+    /// Over this point (metres; only its direction from the centre
+    /// matters), or None: under the middle of the view.
+    pub at: Option<(f64, f64)>,
 }
 
 impl TestBlast {
@@ -76,7 +79,7 @@ impl TestBlast {
         if parts.next().is_some() {
             return Err(bad());
         }
-        Ok(TestBlast { kt, depth_m, conventional })
+        Ok(TestBlast { kt, depth_m, conventional, at: None })
     }
 }
 
@@ -548,9 +551,15 @@ fn run(shared: &Shared) {
                 let mut c = shared.control.lock();
                 c.blast.take().map(|b| (b, c.attention))
             };
-            if let Some((b, Some(Some([x0, x1, y0, y1])))) = blast {
-                let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
-                s.test_blast_at((((x0 + x1) / 2) as f64, ((y0 + y1) / 2) as f64), b.kt, depth, b.conventional);
+            if let Some((b, att)) = blast {
+                let over = b.at.or(match att {
+                    Some(Some([x0, x1, y0, y1])) => Some((((x0 + x1) / 2) as f64, ((y0 + y1) / 2) as f64)),
+                    _ => None,
+                });
+                if let Some(over) = over {
+                    let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
+                    s.test_blast_at(over, b.kt, depth, b.conventional);
+                }
             }
             // The molten rock's heat round the view, a few times a second,
             // close enough in to see it.

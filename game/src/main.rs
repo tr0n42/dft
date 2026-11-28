@@ -42,6 +42,8 @@
 //!                         or depth_m under the ground (0 on the surface, less than 0 in
 //!                         the air over it); nuclear, or conventional with ",conv"
 //!                         (--test-blast 100,40,conv)
+//!   --blast-panel         a panel to set off test blasts: yield 10 kt to 10 Mt, a
+//!                         countdown, the view flown to a random spot nearby
 //!   --size <w>x<h>        a window this size (default: maximized)
 //!   --windowed            a 1600x900 window rather than maximized
 //!   --continue            load the newest save (saves folder)
@@ -59,6 +61,7 @@
 //! F2: fog of war on and off. F5 saves, F9 loads the newest save. The game
 //! also autosaves every five minutes and on quitting (the last three kept).
 mod bench;
+mod blast;
 mod camera;
 mod dev;
 mod drones;
@@ -126,6 +129,8 @@ pub struct Options {
     /// A charge under the middle of the view, 2 game seconds after --run-s
     /// (--test-blast 100, or 100,40,conv: 100 kt, 40 m down, conventional).
     pub test_blast: Option<sim::TestBlast>,
+    /// The test-blast panel: a yield slider and a Detonate button (--blast-panel).
+    pub blast_panel: bool,
     /// Blocks drawn the 5 Nov way (--old-look), for comparison.
     pub old_look: bool,
     pub size: (u32, u32),
@@ -166,6 +171,7 @@ impl Options {
             watch: None,
             summon: None,
             test_blast: None,
+            blast_panel: false,
             old_look: false,
             size: (1600, 900),
             windowed: false,
@@ -274,6 +280,10 @@ impl Options {
                 "--watch" => o.watch = Some(val(i)?),
                 "--summon" => o.summon = Some(val(i)?),
                 "--test-blast" => o.test_blast = Some(sim::TestBlast::parse(&val(i)?)?),
+                "--blast-panel" => {
+                    o.blast_panel = true;
+                    used = 1;
+                }
                 "--old-look" => {
                     o.old_look = true;
                     used = 1;
@@ -477,7 +487,7 @@ fn main() {
         .insert_resource(Body(planet, Arc::new(source)))
         .insert_resource(Run(run))
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin))
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin))
         .add_plugins((storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
