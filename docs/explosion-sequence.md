@@ -835,7 +835,7 @@ a fixed few metres, so close up they are big squares.
 ## More kinds of blast (27 Nov, night)
 
 Benjamin wants more kinds of blast from science fiction, chosen for being
-spectacular: antimatter, thermobaric, kinetic strike, shaped charge, fracture
+spectacular: antimatter, thermobaric (since replaced by the fissure charge), kinetic strike, shaped charge, fracture
 charge, gravity collapse and a digesting acid (not EMP: it would wreck too
 many drones). They are built one at a time, each tried in the test-blast
 panel (`test-big-blast.bat`). Each kind is a `Charge` (src/charge.rs), carried
@@ -916,50 +916,71 @@ steady 60 fps through the glow and haze; the slowest single frame was
   into a lumpy teardrop as it fades. Buried, there is none: the rock
   takes it all.
 
-### Thermobaric (built, 28 Nov)
+### Fissure charge (built, 28 Nov)
 
-The real sequence of a fuel-air charge, and what we draw
-(`game/src/thermobaric.rs`):
+It replaced the thermobaric charge. Benjamin wanted something more like
+science fiction: "explosives that don't need oxygen and can flow", that
+spend their energy heaving and loosening rock rather than throwing it
+(`src/units/fissure.rs`, `game/src/fissure.rs`). By the clock from the
+moment the dart is shot:
 
-1. **The cloud spreads.** A small burster sprays the fuel into a wide,
-   flat cloud hugging the ground. Mixed with the air, a stoichiometric
-   fuel-air mix holds about 3.4 MJ in each cubic metre. A cloud 0.3 as tall
-   as it is wide round therefore holds its yield out to
-   (W / (3.4 MJ x pi x 0.3))^1/3 m: 235 m round and 71 m tall at 10 kt,
-   and ten times that at 10 Mt. It spreads at about 150 m/s, so it is lit
-   after 1.6 s at 10 kt, and never later than 6 s (a bigger burster spreads
-   a bigger cloud faster). It is drawn as a dirty, pale, billowing haze.
-2. **It is lit.** A second charge sets it off, with a flash. A flame front
-   detonates out through the cloud from the charge at 1,800 m/s. The
-   front is drawn white-hot, with fire behind it cooling from the
-   outside in.
-3. **Its air blast** leaves as the front crosses the cloud. Far off it is
-   as strong for its yield as TNT. Close in it never tops 2,000 kPa, a
-   fuel-air detonation's own pressure, where TNT's would be far higher:
-   a capped, long push.
-4. **It burns.** Everything in the burning cloud (1.15 times its reach
-   round the charge) is incinerated, place by place as the front reaches
-   it. Its heat flash is 0.35 of a nuclear one's (cooler, longer). It
-   leaves no radiation, no crater (little brisance) and no glazed ground,
-   only a scorch.
-5. **It rises.** The fire rolls up into a sooty fireball on a stem: a
-   mushroom glowing inside and brown-black at its edges, thinning away
-   over about 25 s. The air rushing back in behind the blast drags dust
-   low along the ground into its foot.
+1. **The dart** (0 to 1 s). It streaks down out of the sky, strikes the
+   ground with a puff of dust, and drives itself in to a tenth of its
+   reach: 9 m at 10 kt. It always goes in from the ground, so the panel's
+   depth buttons are greyed out for it.
+2. **The cracks** (1 to 2.4 s). They race out from the dart's tip through
+   the rock in a fan over the half circle under it: nine fissures, each
+   wandering a little, with one or two branches each, none turning up.
+   They reach 42 kt^1/3 m (90 m at 10 kt, 905 m at 10 Mt), three times a
+   buried charge's blast radius.
+3. **The explosive** (2.5 to 4.6 s). A glowing cyan explosive is pumped in
+   from the dart and flows out along the fissures, specks of it running
+   ahead, until all are full. It then pulses brighter and faster.
+4. **It goes off** (5 s). It starts at the dart and runs out along each
+   fissure like detonating cord, a reach in 0.8 s (real cord runs at
+   7 km/s, through 90 m in a hundredth of a second; it is slowed so it can
+   be seen). Each fissure is white-hot at the front and cools to orange and
+   dark red behind, blown wider. There is a flash at the dart and gas
+   spurts from its hole.
 
-Everything in the cloud, fire and stem is drawn as soft round puffs
-overlapping, so it billows rather than having points. The stem gets only
-as many puffs as it is tall for: stacked in a short column they built up
-into a dark blot.
+Everything up to here is drawn by the screen alone, from the fissures'
+shape worked out by the simulation's own code, so the cracks drawn are
+the ones it blows open. From the moment it goes off, the simulation does
+the rest:
 
-**Oxygen.** It burns the air's oxygen. With 12% or more (Earth has 21%)
-all of it burns. Less burns down to 6%, and below that none does: the
-cloud spreads, drifts and thins away unlit. With no air at all there is
-no cloud. Of our bodies, only the Dev planet, Earth test and Living world
-have oxygen; on the others it fizzles.
+- **Fissures blown open.** As the detonation reaches each place along a
+  fissure, the rock in it is lost as gas: a fissure 1 m wide at 10 kt and
+  5 m at 10 Mt, booked in the ledger as vented.
+- **Loosened.** All the rock round the dart, out to 0.95 of the reach (a
+  ragged edge, a tenth either way), is left loose as rubble, and cracked
+  a little further. At 10 kt that is about 12,000 cells. Cutters take it
+  quickly.
+- **Heave.** The ground over it jumps straight up as the detonation gets
+  under each place: 10 m/s over the dart at 10 kt (up some 5 m), 99 m/s at
+  10 Mt (up some 60 m), less out to nothing at the reach. The top 2 to 10 m
+  goes up with it. This is a blast's spall with a different shape (see
+  `Spall::heave`). It wrecks the machines and kills the animals on it.
+  There is no air blast to speak of.
+- **Slump.** 1.2 s after the detonation has run its course, the ground
+  sinks into the fissures over 2 s, in eight steps. Down each column, every
+  loose cell drops by however many open cells lie under it. The strata come
+  out folded down into a churned basin. At 10 kt the ground over the dart
+  sank 11 to 17 m and 4 m out near the edge.
+- **No crater and no fireball.** Nothing is thrown out. There is no flash
+  of heat, no radiation and no uranium. It needs no air, so it works the
+  same on every body.
 
-**Buried.** There is no air to mix with. Only its burster goes off: 1% of
-its yield, as a conventional charge.
+**Frame rate.** At 10 kt the frame rate does not move. At 10 Mt the game stayed at
+165 fps or more, with a slowest frame of 9 ms. The simulation's busiest
+step was 82 ms, plus one step of 240 ms as the slump began. Afterwards,
+the sand-and-heat and rock-bodies work stays up for a while, at about
+45 and 40 ms a second. An ordinary 10 Mt buried nuclear blast leaves
+88 and 84, and the game drops to 60 fps.
 
-**Frame rate.** At 10 Mt (a cloud 2.3 km round) the game ran at 170 fps
-or more while it burned; its slowest frame was 10 ms.
+**Still slow at 10 Mt.** The rock is loosened on a budget, 3 million cells
+at that size, so the blown-open fissures show as dark lines for about 7 s
+before the ground slumps into them. At 10 kt it all keeps time.
+
+The **fracture charge** planned for later overlaps with this one. It was
+meant to shatter rock into rubble along its layers, with the ground then
+slumping. It may need rethinking or dropping.

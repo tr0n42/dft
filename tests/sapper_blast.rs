@@ -2089,3 +2089,80 @@ fn cell_sets_report(s: &Sim, what: &str) {
         print(s.cracked_cells().collect()),
     );
 }
+
+/// A fissure charge (Benjamin, 28 Nov): nothing happens to the ground while
+/// its dart cracks the rock and fills the fissures (the screen's); once it
+/// goes off, 5 s after the dart is shot, the rock round the dart is
+/// loosened, the ground over it heaves up and comes back down, and slumps
+/// into the fissures blown open, with no crater thrown. The books balance
+/// throughout (the rock in the fissures booked as lost as gas), and a save
+/// before it goes off sets it off and finishes it.
+#[test]
+fn a_fissure_charge_heaves_loosens_and_slumps_with_no_crater() {
+    use dft_sim::charge::Charge;
+    let mut s = sim();
+    let initial: f64 = s.world.ledger.initial.iter().sum();
+    let off = |s: &Sim| s.world.ledger.imbalance(&s.world.remaining_kg());
+    let over = (0.5, -(s.world.planet.max_radius + 5.0));
+    let a0 = over.1.atan2(over.0);
+    let top_r = s.world.planet.max_radius + 5.0;
+    let ground = move |s: &Sim, x: f64| {
+        let a = a0 + x / (top_r - 60.0);
+        let mut r = top_r;
+        loop {
+            let c = ((a.cos() * r).floor() as i64, (a.sin() * r).floor() as i64);
+            if s.world.material(c.0, c.1) != VACUUM || r < 1.0 {
+                return r;
+            }
+            r -= 0.5;
+        }
+    };
+    let xs = [-40.0, -20.0, 0.0, 20.0, 40.0];
+    let before: Vec<f64> = xs.iter().map(|&x| ground(&s, x)).collect();
+    s.take_booms();
+    s.test_blast_of(over, 10.0, 0.0, Charge::Fissure);
+    let boom = s.take_booms()[0];
+    assert!(boom.charge == Charge::Fissure && (boom.fissure_m - 90.5).abs() < 0.2, "{boom:?}");
+    let t0 = s.time();
+    let mut most = 0;
+    while s.time() < t0 + 4.8 {
+        s.step();
+    }
+    assert_eq!(s.loose_cells().count(), 0, "nothing loosened before it goes off");
+    assert!(s.blasts_pending() == 1 && s.blast_timelines().is_empty(), "waiting to go off");
+    let mut t = 0;
+    while s.blasts_pending() > 0 {
+        s.step();
+        t += 1;
+        most = most.max(s.bodies.hopping());
+        assert!(t < 400, "it ran its course within 40 s");
+        if t % 5 == 0 {
+            assert!(off(&s) < 1e-6 * initial, "tick {t}: the books are off by {} kg", off(&s));
+            assert!(air_off(&s) < 1e-6 * initial, "tick {t}: the air is off by {} kg", air_off(&s));
+        }
+    }
+    for _ in 0..100 {
+        s.step();
+    }
+    assert!(most > 300, "the ground heaved ({most} pieces up)");
+    assert_eq!(s.last_crater.0, 0, "no crater thrown");
+    let loose = s.loose_cells().count();
+    assert!(loose > 8_000, "the rock round it loosened ({loose} cells)");
+    let after: Vec<f64> = xs.iter().map(|&x| ground(&s, x)).collect();
+    let sunk: Vec<f64> = before.iter().zip(&after).map(|(b, a)| b - a).collect();
+    println!("sunk {sunk:?}, {loose} loose, {most} heaved");
+    assert!(sunk.iter().all(|&d| d > 0.5 && d < 25.0), "the ground over it slumped: {sunk:?} m");
+    assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
+    assert!(air_off(&s) < 1e-6 * initial, "the air is off by {} kg", air_off(&s));
+    // Saved while its dart is still cracking the rock: it goes off and
+    // finishes for the save.
+    let mut s = sim();
+    s.test_blast_of(over, 10.0, 0.0, Charge::Fissure);
+    for _ in 0..20 {
+        s.step();
+    }
+    let l = save_and_load(&mut s);
+    assert_eq!(s.blasts_pending(), 0);
+    assert!(s.loose_cells().count() > 8_000);
+    assert!(off(&l) < 1e-6 * initial, "loaded: the books are off by {} kg", off(&l));
+}

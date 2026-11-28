@@ -565,38 +565,6 @@ const ANTI_BLAST_SHARE: f64 = 0.15;
 const ANTI_THERMAL: f64 = 0.3;
 const ANTI_RAD_M: f64 = 2_100.0;
 const ANTI_BOWL: f64 = 1.97;
-/// A thermobaric (fuel-air) charge (docs/explosion-sequence.md,
-/// "Thermobaric"): a small burster sprays its fuel into a wide, flat cloud,
-/// which a second charge lights once it has spread. Burned with the air's
-/// oxygen, a stoichiometric fuel-air mix holds about FAE_MJ_M3 MJ in each
-/// cubic metre, so a cloud FAE_FLAT as tall as it is wide round holds its
-/// yield out to (W / (FAE_MJ_M3 pi FAE_FLAT))^1/3 m: 235 m round and 71 m
-/// tall at 10 kt. It spreads at about FAE_SPREAD_MPS (lit after 1.6 s at
-/// 10 kt; a bigger burster spreads a bigger cloud faster, so never more than
-/// FAE_SPREAD_MAX_S), then its flame front detonates through it at
-/// FAE_FRONT_MPS. Its air blast leaves as the front crosses the cloud: as
-/// strong for its yield as TNT's far off, but never more than FAE_MAX_KPA (a
-/// fuel-air detonation's own pressure) close in, where TNT's is far higher.
-/// The whole cloud burns (everything in it, FAE_FIRE times its reach round
-/// the charge, is incinerated); its heat flash is FAE_THERMAL of a nuclear
-/// one's (cooler, longer); it leaves no radiation and no crater, only
-/// scorched ground (it has little brisance: a small bowl's rock thrown up
-/// in the fire drew a dark blot in its middle). It needs
-/// oxygen: with less than FAE_OX_FULL of the air, less of it burns, and with
-/// FAE_OX_MIN or less, none (the cloud spreads and drifts away unlit). Buried,
-/// there is no air to mix with: only its burster goes off (FAE_BURSTER of its
-/// yield, as a conventional charge).
-const FAE_MJ_M3: f64 = 3.4;
-const FAE_FLAT: f64 = 0.3;
-const FAE_SPREAD_MPS: f64 = 150.0;
-const FAE_SPREAD_MAX_S: f64 = 6.0;
-const FAE_FRONT_MPS: f64 = 1_800.0;
-const FAE_MAX_KPA: f64 = 2_000.0;
-const FAE_FIRE: f64 = 1.15;
-const FAE_THERMAL: f64 = 0.35;
-const FAE_OX_FULL: f64 = 0.12;
-const FAE_OX_MIN: f64 = 0.06;
-pub(crate) const FAE_BURSTER: f64 = 0.01;
 /// A nuclear blast in the open sends out a pulse of heat, at its strongest
 /// THERMAL_PEAK_S W^THERMAL_PEAK_POW s after it goes off (0.12 s at 10 kt),
 /// worth Q cal/cm2 at D km: THERMAL_SURFACE W / D^2 for a burst on the ground
@@ -774,15 +742,6 @@ pub struct BlastTimeline {
     /// An antimatter charge in the open on a body with air: how far round
     /// the air its gamma rays light up glows (m; 0 otherwise).
     pub glow_m: f64,
-    /// A thermobaric charge in the open on a body with air: its cloud's
-    /// reach round and height (m; 0 otherwise), when it is lit (s; 0 if
-    /// never), how fast its flame front runs (m/s), and the share of its
-    /// yield that burns (by the air's oxygen).
-    pub cloud_m: f64,
-    pub cloud_h: f64,
-    pub ignite_s: f64,
-    pub front_mps: f64,
-    pub burns: f64,
 }
 
 impl BlastTimeline {
@@ -793,15 +752,35 @@ impl BlastTimeline {
         BlastTimeline::of(if nuclear { Charge::Nuclear } else { Charge::Conventional }, kt, depth_m, shock_mps, air)
     }
 
-    /// The same for any kind of charge (on a body with air, Earth's share of
-    /// oxygen in it).
+    /// The same for any kind of charge.
     pub fn of(charge: Charge, kt: f64, depth_m: f64, shock_mps: f64, air: bool) -> BlastTimeline {
-        BlastTimeline::of_o2(charge, kt, depth_m, shock_mps, air, if air { 0.21 } else { 0.0 })
-    }
-
-    /// The same with the air's share of oxygen (what a thermobaric charge
-    /// burns with).
-    pub fn of_o2(charge: Charge, kt: f64, depth_m: f64, shock_mps: f64, air: bool, oxygen: f64) -> BlastTimeline {
+        // A fissure charge (see fissure.rs): its dart's depth, whatever was
+        // asked; from when it goes off, its detonation running out along
+        // the fissures, the ground heaving over them; no crater, fireball
+        // or flash. (Its timeline starts when it goes off, not when its
+        // dart is shot.)
+        if charge == Charge::Fissure {
+            let reach = super::fissure::Fissures::reach_of(kt);
+            let z = BlastTimeline::new(false, kt, 0.0, 1.0, false);
+            return BlastTimeline {
+                charge,
+                depth_m: super::fissure::FISSURE_TIP * reach,
+                shock_mps: reach / super::fissure::FISSURE_DET_RUN_S,
+                t_surface: 0.0,
+                t_vent: 0.0,
+                kind: CraterKind::Subsidence,
+                spall_v0: super::fissure::heave_v0(reach),
+                spall_m: reach,
+                fireball_m: 0.0,
+                fireball_s: 0.0,
+                thermal_s: 0.0,
+                thermal_q: 0.0,
+                bowl_m: 0.0,
+                bowl_d: 0.0,
+                glow_m: 0.0,
+                ..z
+            };
+        }
         let nuclear = charge.nuclear();
         let w = kt.max(1e-3);
         let cbrt = w.cbrt();
@@ -825,22 +804,7 @@ impl BlastTimeline {
         let open = depth_m <= OPEN_DEPTH_M;
         let anti = charge == Charge::Antimatter;
         let glow = (ANTI_GLOW_M + ANTI_LAMBDA_M * (w / 10.0).ln()).max(ANTI_LAMBDA_M);
-        // A thermobaric charge in the open: its cloud, and how much of it burns.
-        let thermo = charge == Charge::Thermobaric && depth_m <= OPEN_DEPTH_M && air;
-        let burns = if thermo { ((oxygen - FAE_OX_MIN) / (FAE_OX_FULL - FAE_OX_MIN)).clamp(0.0, 1.0) } else { 0.0 };
-        let (cloud_m, cloud_h) = if thermo {
-            let r = (w * 4.184e12 / (FAE_MJ_M3 * 1.0e6 * std::f64::consts::PI * FAE_FLAT)).cbrt();
-            (r, FAE_FLAT * r)
-        } else {
-            (0.0, 0.0)
-        };
-        let spread_s = (cloud_m / FAE_SPREAD_MPS).min(FAE_SPREAD_MAX_S);
-        let ignite_s = if burns > 0.0 { spread_s } else { 0.0 };
-        let burnt_s = ignite_s + cloud_m / FAE_FRONT_MPS;
-        let (ball, high) = if thermo {
-            let ball = FAE_FIRE * cloud_m;
-            (ball, (-depth_m / ball).clamp(0.0, 1.0))
-        } else if anti {
+        let (ball, high) = if anti {
             let ball = (ANTI_CORE_M * (w / 10.0).sqrt()).min(glow);
             (ball, (-depth_m / ball).clamp(0.0, 1.0))
         } else if nuclear {
@@ -850,9 +814,7 @@ impl BlastTimeline {
             let ball = CONV_FIREBALL_M * cbrt;
             (ball, (-depth_m / ball).clamp(0.0, 1.0))
         };
-        let kind = if thermo {
-            CraterKind::Air
-        } else if depth_m < 0.0 {
+        let kind = if depth_m < 0.0 {
             // Too high for its fireball to reach the ground: no hole.
             if -depth_m > ball { CraterKind::Air } else { CraterKind::Crater }
         } else {
@@ -877,15 +839,11 @@ impl BlastTimeline {
         // (nuclear only), and its shallow bowl, smaller the higher it is.
         let (fireball_m, fireball_s) = match (open && air, nuclear) {
             (false, _) => (0.0, 0.0),
-            _ if thermo && burns <= 0.0 => (0.0, 0.0),
-            _ if thermo => (ball, burnt_s),
             (true, true) if anti => (ball, 0.5 * FIREBALL_FULL_S * (w / 20.0).powf(FIREBALL_POW)),
             (true, true) => (ball, FIREBALL_FULL_S * (w / 20.0).powf(FIREBALL_POW)),
             (true, false) => (ball, CONV_FIREBALL_S * cbrt),
         };
-        let (thermal_s, thermal_q) = if thermo {
-            if burns > 0.0 { (burnt_s + 0.5, THERMAL_SURFACE * FAE_THERMAL * burns) } else { (0.0, 0.0) }
-        } else if open && nuclear {
+        let (thermal_s, thermal_q) = if open && nuclear {
             let q = if air { THERMAL_SURFACE + (THERMAL_AIR - THERMAL_SURFACE) * high } else { THERMAL_BARE };
             (THERMAL_PEAK_S * w.powf(THERMAL_PEAK_POW), if anti { q * ANTI_THERMAL } else { q })
         } else {
@@ -898,8 +856,7 @@ impl BlastTimeline {
             (0.0, 0.0)
         };
         let glow_m = if anti && open && air { glow } else { 0.0 };
-        let front_mps = if thermo { FAE_FRONT_MPS } else { 0.0 };
-        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d, glow_m, cloud_m, cloud_h, ignite_s, front_mps, burns }
+        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d, glow_m }
     }
 
     /// Whether it goes off in the open (on the ground, just under it, or over
@@ -1005,7 +962,7 @@ const GAIN_SLACK: f64 = 0.05;
 /// cracks deal with it once. With `wedge` (two edges' inward normals),
 /// only the cells in the wedge between them (and a metre either side) are
 /// wanted: the rest of each row is not walked at all.
-fn shell_cells(out: &mut Vec<(i64, i64)>, at: (f64, f64), lo: f64, hi: f64, wedge: Option<[(f64, f64); 2]>) {
+pub(super) fn shell_cells(out: &mut Vec<(i64, i64)>, at: (f64, f64), lo: f64, hi: f64, wedge: Option<[(f64, f64); 2]>) {
     out.clear();
     if hi <= 0.0 {
         return;
@@ -1356,6 +1313,10 @@ enum SpallStage {
 /// place. Out of sight nothing is thrown: the plants are killed where they
 /// stand (set down again in place, so they wilt), and the ground is left.
 struct Spall {
+    /// A fissure charge's heave: how far either side it reaches (m; 0 for
+    /// an ordinary spall). It goes as the detonation gets under each place,
+    /// higher and deeper nearer the middle, straight up (see fissure.rs).
+    heave: f64,
     /// Over the charge: its angle round the body, and the ground's distance
     /// from the centre there (the crater's own frame, so their edges meet);
     /// how deep the charge is, how fast the ground over it jumps, and how
@@ -1490,10 +1451,6 @@ pub struct AirReport {
     pub depth_m: f64,
     pub piston_kpa: f64,
     pub piston_m: f64,
-    /// The most what the charge lets out comes to anywhere (kPa; 0 for no
-    /// cap): a thermobaric charge's cloud detonates at a fuel-air mix's own
-    /// pressure, far under TNT's close in.
-    pub cap_kpa: f64,
     /// How far from `src` it blows machines away, and strips plants (m; 0
     /// on a body with no plants).
     pub push_m: f64,
@@ -1527,7 +1484,6 @@ impl AirReport {
     /// (the fit), and the ground's push (kPa).
     fn parts(&self, d: f64) -> (f64, f64) {
         let fit = self.trans * kinney_graham(d.hypot(self.depth_m) / self.w13.max(1e-9)) * AIR_KPA;
-        let fit = if self.cap_kpa > 0.0 { fit.min(self.cap_kpa) } else { fit };
         let piston = self.piston_kpa * (self.piston_m / d.max(1e-9)).min(1.0);
         (fit, piston)
     }
@@ -1595,13 +1551,6 @@ struct Flash {
     fireball: f64,
     ground_r: f64,
     full_s: f64,
-    /// A thermobaric charge's: when its cloud is lit and how fast its flame
-    /// front runs (m/s; 0 for any other, whose fireball grows as the time to
-    /// the 0.4); and whether the ground under it is glazed (not under a
-    /// burning cloud, too cool).
-    lit_s: f64,
-    front_mps: f64,
-    glaze: bool,
     /// When its heat is at its strongest (s), how strong (cal/cm2 at a km,
     /// for its kt), what lights a plant, whether plants burn (a body with
     /// oxygen) or are only scorched, and how far its radiation kills (m).
@@ -2791,9 +2740,12 @@ impl Sim {
 
     /// The same for any kind of charge (the game's test-blast panel).
     pub fn test_blast_of(&mut self, over: (f64, f64), kt: f64, depth_m: f64, charge: Charge) {
-        // (A thermobaric charge buried has no air to mix its fuel with: only
-        // its burster goes off.)
-        let (kt, charge) = if charge == Charge::Thermobaric && depth_m > OPEN_DEPTH_M { (kt * FAE_BURSTER, Charge::Conventional) } else { (kt, charge) };
+        // (A fissure charge's dart goes in from the ground, at any depth
+        // asked for.)
+        if charge == Charge::Fissure {
+            self.fissure_shoot(over, kt);
+            return;
+        }
         let a = over.1.atan2(over.0);
         let g = self.ground_at(a, true);
         let at = (a.cos() * (g - depth_m), a.sin() * (g - depth_m));
@@ -2923,6 +2875,7 @@ impl Sim {
                 self.sapper_blast(at, y, fissile);
             }
         }
+        self.fissures_advance();
         self.blasts_advance();
         self.eject_due(self.tick);
         while let Some(&(due, from, m, vel)) = self.plume_out.front() {
@@ -3316,7 +3269,12 @@ impl Sim {
         let fallback = (SHOCK_MPS_PER_HARDNESS * 10.0 * h + 100.0).clamp(SHOCK_LOOSE_MPS, SHOCK_HARD_MPS);
         let off = if column { SHAFT_HALF as f64 + 2.0 } else { 0.0 };
         let shock = self.shock_up(at, up, side, depth, off, r, fallback);
-        let time = BlastTimeline::of_o2(charge, yield_kt, depth, shock, self.has_air(), self.world.planet.spec.oxygen);
+        let time = BlastTimeline::of(charge, yield_kt, depth, shock, self.has_air());
+        // A fissure charge going off (see fissure.rs): no rays of its own,
+        // no crater, chimney, air blast or flash; its ground heaves, and it
+        // kills what is in the ground it loosens. (Its boom went up when its
+        // dart was shot.)
+        let fissure = charge == Charge::Fissure;
         // Only a charge that throws a crater (as a sapper's does, at its
         // cratering depth) loosens the ground up to the surface for the
         // cutters. One deeper (a test blast) breaks the rock round it, and
@@ -3338,7 +3296,7 @@ impl Sim {
         // cavity whose roof falls in as the chimney, where there is no
         // loosened column. This is the least the chimney rises; it may rise
         // more once the rays show how far they broke the ground.)
-        let chimney = if column { 0.0 } else { CHIMNEY_TALL * inner };
+        let chimney = if column || fissure { 0.0 } else { CHIMNEY_TALL * inner };
         let throw_share = (THROW_MAX as f64 / likely.max(1.0)).min(1.0);
         // The box the cracks' blocks are kept over: as far as the cracks can
         // reach (CRACK_REACH past the farthest a ray can go, or beside the
@@ -3413,6 +3371,7 @@ impl Sim {
                 side: 1.0,
                 first: 0.0,
                 stage: SpallStage::Scan,
+                heave: if fissure { time.spall_m } else { 0.0 },
             }
         });
         // Its air blast, on a body with air (see `AirBlast`): the plants it
@@ -3422,7 +3381,7 @@ impl Sim {
         if let Some(f) = flash.as_ref() {
             self.flash_last = Some(f.rep);
         }
-        let air = self.has_air().then(|| {
+        let air = (self.has_air() && !fissure).then(|| {
             let taken = time.spall_m.max(hole_m).max(flash.as_ref().map_or(0.0, |f| f.ground_r));
             self.air_blast(&time, at, up, blast, taken)
         });
@@ -3435,7 +3394,7 @@ impl Sim {
             sp.air = air.as_ref().map(|a| a.rep);
         }
         let air_rep = air.as_ref().map(|a| a.rep).unwrap_or_default();
-        self.booms.push(Boom {
+        let boom = Boom {
             x: at.0,
             y: at.1,
             size_m: (2.2 * r) as f32,
@@ -3450,10 +3409,6 @@ impl Sim {
             nuclear: time.nuclear,
             charge: time.charge,
             glow_m: time.glow_m as f32,
-            cloud_m: time.cloud_m as f32,
-            cloud_h: time.cloud_h as f32,
-            ignite_s: time.ignite_s as f32,
-            front_mps: time.front_mps as f32,
             fireball_m: time.fireball_m as f32,
             fireball_s: time.fireball_s as f32,
             air_x: air_rep.src.0,
@@ -3461,7 +3416,12 @@ impl Sim {
             air_t: air_rep.t_gas as f32,
             air_m: air_rep.push_m as f32,
             spall_m: time.spall_m as f32,
-        });
+            fissure_m: 0.0,
+            seed: blast,
+        };
+        if !fissure {
+            self.booms.push(boom);
+        }
         let column_end = if column { ((height + 1.0).powi(2) + (r * lt).powi(2)).sqrt() + 1.0 } else { 0.0 };
         // The shock's field, out as far as any crack can reach (the far zone
         // past the farthest a ray can go, or beside the column).
@@ -3473,7 +3433,7 @@ impl Sim {
         let field = ShockField::new(at, r, (0.45 + 1.7 * h) / r, inner, hole, field_reach);
         // A burst too high over the ground for its fireball to reach it
         // breaks no rock: it has no rays, column, cracks or rubble.
-        let groundless = time.kind == CraterKind::Air;
+        let groundless = time.kind == CraterKind::Air || fissure;
         self.blast_jobs.push(BlastJob {
             at,
             born,
@@ -3551,6 +3511,8 @@ impl Sim {
             flung_cells: 0,
         });
         // Sappers caught in it go off too, a moment later.
+        // (A fissure charge's: all through the rock it loosens.)
+        let r = if fissure { time.spall_m } else { r };
         self.sappers_caught(at, r * 0.9);
         // Drones caught in the rock it breaks, and haulers near it: the
         // director never pulls them back. (Those on the ground it throws are
@@ -3609,6 +3571,7 @@ impl Sim {
     /// one go off now rather than a moment later (a save keeps no blast half
     /// done, and doesn't keep those: call this before `write_save`).
     pub fn finish_blasts(&mut self) {
+        self.fissures_finish();
         while !self.chain.is_empty() {
             let y = self.eco.units.sapper.yield_kt;
             for (_, at, fissile) in std::mem::take(&mut self.chain) {
@@ -3643,9 +3606,10 @@ impl Sim {
     }
 
     /// How many blasts are still going off (their fronts still running, or
-    /// their rubble still being gone through).
+    /// their rubble still being gone through; a fissure charge from when its
+    /// dart is shot until its ground has slumped).
     pub fn blasts_pending(&self) -> usize {
-        self.blast_jobs.len()
+        self.blast_jobs.len() + self.fissure_jobs.len()
     }
 
     /// How many pieces of ground blasts throw are still waiting to go (for
@@ -3842,8 +3806,7 @@ impl Sim {
             // On a body with air, the dust the crater throws out rolls out
             // along the ground as a low cloud, slowing (the base surge; for
             // the screen only, and no lasting radiation: Benjamin, 27 Nov).
-            // (Not a thermobaric charge's: it throws almost no dust.)
-            if self.has_air() && j.time.kind == CraterKind::Crater && j.hole_m > 0.0 && j.time.cloud_m <= 0.0 && self.surges.len() < 64 {
+            if self.has_air() && j.time.kind == CraterKind::Crater && j.hole_m > 0.0 && self.surges.len() < 64 {
                 // (From the ground over the charge, or under it for one in
                 // the air.)
                 let d = j.time.depth_m;
@@ -5656,6 +5619,9 @@ impl Sim {
     /// rubble, and no cutter scoops it up whole.
     fn spall_harm(&mut self, j: &BlastJob, lo: f64, hi: f64) {
         let (at, up, r, depth, v0) = (j.at, j.up, j.r, j.time.depth_m, j.time.spall_v0);
+        // (A fissure charge's heave: everything over the ground it loosens.)
+        let heave = if j.time.charge == Charge::Fissure { j.time.spall_m } else { 0.0 };
+        let r = if heave > 0.0 { heave } else { r };
         if v0 <= 0.0 || depth <= 0.0 {
             return;
         }
@@ -5664,7 +5630,7 @@ impl Sim {
         let hit = move |p: (f64, f64)| {
             let (dx, dy) = (p.0 - at.0, p.1 - at.1);
             let (along, x) = (dx * up.0 + dy * up.1, dx * side.0 + dy * side.1);
-            x.abs() > lo && x.abs() <= hi && along >= -r && along <= depth + margin + 0.5 * x.abs() && spall_v(v0, depth, x) >= SPALL_WRECK_MPS
+            x.abs() > lo && x.abs() <= hi && along >= -r && along <= depth + margin + 0.5 * x.abs() && (if heave > 0.0 { super::fissure::heave_v(v0, heave, x) } else { spall_v(v0, depth, x) }) >= SPALL_WRECK_MPS
         };
         let killed = self.wreck_cutters(&hit);
         self.units.blast_kills += killed;
@@ -5700,8 +5666,7 @@ impl Sim {
     /// crater) takes the plants already.
     fn air_blast(&self, time: &BlastTimeline, at: (f64, f64), up: (f64, f64), blast: u64, taken: f64) -> AirBlast {
         let w = time.kt.max(1e-3);
-        let thermo = time.cloud_m > 0.0;
-        let tnt_kg = w * 1.0e6 * if time.charge == Charge::Antimatter && time.open() { ANTI_BLAST_SHARE } else if thermo { time.burns.max(FAE_BURSTER) } else if time.nuclear { NUCLEAR_BLAST_SHARE } else { 1.0 };
+        let tnt_kg = w * 1.0e6 * if time.charge == Charge::Antimatter && time.open() { ANTI_BLAST_SHARE } else if time.nuclear { NUCLEAR_BLAST_SHARE } else { 1.0 };
         let deeper = if time.nuclear { 1.0 } else { CONVENTIONAL_DEEPER };
         // A buried charge's front leaves the ground over it as its shock
         // gets there (the ground jumping pushes the air, and its gas follows
@@ -5714,10 +5679,7 @@ impl Sim {
         };
         // (A buried conventional charge's gas comes out when its dome bursts.)
         let t_gas = if !time.open() && !time.nuclear { time.t_vent.max(t0) } else { t0 };
-        // (A thermobaric charge's leaves once its flame front has crossed its
-        // cloud; unlit, only its burster's, at once.)
-        let (t0, t_gas) = if thermo && time.ignite_s > 0.0 { let t = time.ignite_s + time.cloud_m / time.front_mps.max(1.0); (t, t) } else { (t0, t_gas) };
-        let mut rep = AirReport { src, t0, t_gas, cap_kpa: if thermo && time.ignite_s > 0.0 { FAE_MAX_KPA } else { 0.0 }, w13: (tnt_kg * GROUND_REFLECT).cbrt(), trans: transmit(l), depth_m: time.depth_m.max(0.0), piston_kpa: PISTON_KPA_PER_MPS * time.spall_v0, piston_m: time.depth_m.max(1.0), ..AirReport::default() };
+        let mut rep = AirReport { src, t0, t_gas, w13: (tnt_kg * GROUND_REFLECT).cbrt(), trans: transmit(l), depth_m: time.depth_m.max(0.0), piston_kpa: PISTON_KPA_PER_MPS * time.spall_v0, piston_m: time.depth_m.max(1.0), ..AirReport::default() };
         rep.push_m = rep.reach(PUSH_KPA);
         // The plants' own materials.
         let mats = &self.world.planet.mats;
@@ -6230,7 +6192,7 @@ impl Sim {
         let ignite = IGNITE_CAL * kt.powf(IGNITE_POW);
         let at_cal = |cal: f64| (q / cal).sqrt() * 1000.0;
         let (ignite_m, burn_m) = (at_cal(ignite), at_cal(BURN_CAL));
-        let rad_m = if time.cloud_m > 0.0 { 0.0 } else if time.charge == Charge::Antimatter { ANTI_RAD_M + ANTI_LAMBDA_M * (kt / 10.0).ln() } else { RADIATION_M * (kt / 10.0).powf(RADIATION_POW) }.max(0.0);
+        let rad_m = if time.charge == Charge::Antimatter { ANTI_RAD_M + ANTI_LAMBDA_M * (kt / 10.0).ln() } else { RADIATION_M * (kt / 10.0).powf(RADIATION_POW) }.max(0.0);
         // Walked as far as anything it does reaches (as far along the ground
         // as from where its light comes from: a little further than needed).
         let beasts = !self.fauna.animals.is_empty();
@@ -6251,9 +6213,6 @@ impl Sim {
             fireball,
             ground_r,
             full_s: time.fireball_s,
-            lit_s: time.ignite_s,
-            front_mps: time.front_mps,
-            glaze: time.cloud_m <= 0.0,
             peak_s: time.thermal_s,
             q,
             ignite,
@@ -6300,13 +6259,7 @@ impl Sim {
                 f.done[k] = true;
                 continue;
             }
-            let due = if x >= f.ground_r {
-                f.peak_s
-            } else if f.front_mps > 0.0 {
-                f.lit_s + x / f.front_mps
-            } else {
-                f.full_s * (x / f.fireball.max(1e-9)).powf(1.0 / FIREBALL_POW)
-            };
+            let due = if x < f.ground_r { f.full_s * (x / f.fireball.max(1e-9)).powf(1.0 / FIREBALL_POW) } else { f.peak_s };
             if age < due {
                 return false;
             }
@@ -6337,7 +6290,7 @@ impl Sim {
             let seen = self.sandbox.sees(cell_of(p));
             let mut work = SPALL_GROUND_WORK;
             // The ground under the fireball glazed: melted, cooled to glass.
-            if f.glaze && f.fireball > 0.0 && dist2(p, at) < ball2 {
+            if f.fireball > 0.0 && dist2(p, at) < ball2 {
                 let c = cell_of((ux * (gr - 0.5), uy * (gr - 0.5)));
                 let m = self.world.material(c.0, c.1);
                 work += 2 * WORK_LOOK;
@@ -6461,7 +6414,7 @@ impl Sim {
                         *budget -= 1;
                         continue;
                     }
-                    let v = spall_v(sp.v0, sp.depth, x);
+                    let v = if sp.heave > 0.0 { super::fissure::heave_v(sp.v0, sp.heave, x) } else { spall_v(sp.v0, sp.depth, x) };
                     let ang = sp.a0 + x / sp.g0;
                     let (ux, uy) = (ang.cos(), ang.sin());
                     // (One look for the ground, not the crater's three: there
@@ -6507,7 +6460,13 @@ impl Sim {
                     // The ground's top layer: its rock, soil and rubble (not
                     // water or magma, which would land as rubble).
                     if sp.seen {
-                        let thick = if v >= SPALL_DEEP_FROM { SPALL_DEEP_M } else { SPALL_THIN_M };
+                        let thick = if sp.heave > 0.0 {
+                            super::fissure::heave_deep(sp.heave, x)
+                        } else if v >= SPALL_DEEP_FROM {
+                            SPALL_DEEP_M
+                        } else {
+                            SPALL_THIN_M
+                        };
                         let mut z = 0.0;
                         while z < thick {
                             let c = cell_of((ux * (gr - 0.5 - z), uy * (gr - 0.5 - z)));
@@ -6535,7 +6494,8 @@ impl Sim {
                         let n = sp.take.len();
                         sp.take.sort_by(|a, b| a.1.abs().total_cmp(&b.1.abs()).then(a.0.cmp(&b.0)));
                         sp.side = if n > SPALL_PIECES { 2.0 } else { 1.0 };
-                        sp.first = sp.take.first().map_or(0.0, |t| sp.depth.hypot(t.1) / sp.shock);
+                        let heave = sp.heave > 0.0;
+                        sp.first = sp.take.first().map_or(0.0, |t| if heave { t.1.abs() } else { sp.depth.hypot(t.1) } / sp.shock);
                         *budget = budget.saturating_sub(n as u64);
                     }
                     if sp.i >= sp.take.len() {
@@ -6557,11 +6517,11 @@ impl Sim {
                     sp.i += 1;
                     // It goes when the shock gets there, or a little after
                     // (at most SPALL_LIFT_PER_S cells a second).
-                    let t = (sp.depth.hypot(x) / sp.shock).max(sp.first + k as f64 / SPALL_LIFT_PER_S);
+                    let t = (if sp.heave > 0.0 { x.abs() } else { sp.depth.hypot(x) } / sp.shock).max(sp.first + k as f64 / SPALL_LIFT_PER_S);
                     let due = (t / tick_s).round() as u64;
                     let p = mid(c);
                     let u = unit_of(p);
-                    let mut vel = spall_vel(p, x, sp.depth, spall_v(sp.v0, sp.depth, x));
+                    let mut vel = if sp.heave > 0.0 { super::fissure::heave_vel(p, x, sp.heave, super::fissure::heave_v(sp.v0, sp.heave, x)) } else { spall_vel(p, x, sp.depth, spall_v(sp.v0, sp.depth, x)) };
                     // A plant on it is torn away downwind too, by the air
                     // blast's wind there (as `air_plants` throws those past
                     // the zone; the front gets there a moment after the

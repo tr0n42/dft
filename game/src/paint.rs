@@ -1,5 +1,5 @@
 //! Small drawing helpers for blasts drawn as smooth shapes rather than
-//! blocks (antimatter.rs, thermobaric.rs): lines, dots, discs and blobs of
+//! blocks (antimatter.rs, fissure.rs): lines, dots, discs and blobs of
 //! triangles, all into the booms mesh (positions in pixels from the
 //! window's middle, colours linear).
 use crate::view::View;
@@ -125,4 +125,33 @@ pub fn disc(pos: &mut Pos, col: &mut Col, v: &View, c: (f64, f64), r: f64, f: im
 pub struct Ground<'a> {
     pub at: &'a dyn Fn(f64) -> Option<f64>,
     pub under: &'a dyn Fn(f64, f64) -> bool,
+}
+
+/// One soft round puff of radius `r` (m) at a world point: its colour `c`,
+/// a little brighter in the middle and dark at the rim (so it reads as a
+/// lump of smoke), fading to clear at its edge, unevenly; cut off at the
+/// ground.
+#[allow(clippy::too_many_arguments)]
+pub fn puff(pos: &mut Pos, col: &mut Col, v: &View, gr: &Ground, at: (f64, f64), r: f64, c: [f32; 4], seed: u64) {
+    if c[3] <= 0.01 || r <= 0.0 {
+        return;
+    }
+    // (Too small to see as more than a dot: no shape for it.)
+    if r / v.mpp < 1.5 {
+        dot_px(pos, col, v.to_screen(at.0, at.1), 2.0, c);
+        return;
+    }
+    let lump = |g: f64| 1.0 + 0.12 * ((g * 6.283 * 3.0) + (seed % 97) as f64).sin() + 0.06 * ((g * 6.283 * 5.0) + (seed % 31) as f64).sin();
+    blob(pos, col, v, 4, 18, true, |f, g| {
+        let a = g * std::f64::consts::TAU;
+        let d = r * f * if f > 0.0 { lump(g) } else { 1.0 };
+        (at.0 + a.cos() * d, at.1 + a.sin() * d)
+    }, |_, _, f, _, x, y| {
+        if (gr.under)(x, y) {
+            return [0.0; 4];
+        }
+        let shade = 1.15 - 0.45 * f as f32;
+        let al = c[3] * (1.0 - (f * f) as f32).max(0.0).powf(1.2);
+        [(c[0] * shade).min(1.0), (c[1] * shade).min(1.0), (c[2] * shade).min(1.0), al]
+    });
 }

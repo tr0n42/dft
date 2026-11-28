@@ -34,6 +34,8 @@ mod hauler;
 mod fleet;
 #[path = "units/sapper.rs"]
 mod sapper;
+#[path = "units/fissure.rs"]
+mod fissure;
 #[path = "units/tunneler.rs"]
 mod tunneler;
 #[path = "units/opener.rs"]
@@ -55,6 +57,7 @@ use {abductor::*, cutter::*, fauna::*, forester::*, heatsink::*, opener::*, plat
 pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerView};
 pub use platform::{GroundReport, Skills, UnitView};
+pub use fissure::{Fissures, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP};
 pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport};
 
 /// A small, fast, deterministic hash for cell coordinates. The standard one is
@@ -466,14 +469,6 @@ pub struct Boom {
     /// An antimatter charge in the open on a body with air: how far the air
     /// its gamma rays light up glows (m; 0 for none).
     pub glow_m: f32,
-    /// A thermobaric charge in the open on a body with air: how far its cloud
-    /// of fuel spreads round and how tall it is (m; 0 for none), when it is
-    /// lit (s after `t`; 0 if it never is: too little oxygen), and how fast
-    /// its flame front runs through it (m/s).
-    pub cloud_m: f32,
-    pub cloud_h: f32,
-    pub ignite_s: f32,
-    pub front_mps: f32,
     /// A charge in the open on a body with air: how far its fireball reaches
     /// (m; 0 for none) and when it is full size (s after `t`).
     pub fireball_m: f32,
@@ -492,6 +487,11 @@ pub struct Boom {
     /// (m; 0 for none), for the dust it throws up as the shock gets there
     /// (drawn on a body with no air, which has no air blast to draw).
     pub spall_m: f32,
+    /// A fissure charge: how far its fissures reach (m; 0 for anything
+    /// else), and its roll of the dice (see `Fissures::new`). Its `t` is
+    /// when its dart was shot, its `x`, `y` where the dart stops.
+    pub fissure_m: f64,
+    pub seed: u64,
 }
 
 /// Something worth a look happened (for the camera director).
@@ -844,6 +844,9 @@ pub struct Sim {
     /// Blasts going off, their shock fronts running out over the ticks
     /// (see `sapper::BlastJob`). Not saved: `finish_blasts` before a save.
     blast_jobs: Vec<sapper::BlastJob>,
+    /// Fissure charges from when their darts are shot until their ground
+    /// has slumped (see `fissure::FissureJob`). Not saved either.
+    fissure_jobs: Vec<fissure::FissureJob>,
     next_tunnel_k: usize,
     /// Metres of shaft bored, shafts finished, and kg the drills cut.
     pub tunnel_m: u64,
@@ -1278,6 +1281,7 @@ impl Sim {
             last_field: (0, 0, 0.0),
             chain: Vec::new(),
             blast_jobs: Vec::new(),
+            fissure_jobs: Vec::new(),
             next_tunnel_k: 0,
             tunnel_m: 0,
             tunnels_done: 0,
@@ -1713,7 +1717,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, cloud_m: 0.0, cloud_h: 0.0, ignite_s: 0.0, front_mps: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0 });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, fissure_m: 0.0, seed: 0 });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);
@@ -4706,7 +4710,7 @@ impl Sim {
     #[doc(hidden)]
     pub fn write_save_as(&self, o: &mut crate::save::W, version: u32) {
         assert!(version == SIM_VERSION || version == SIM_VERSION - 1, "can only write this save version or the one before");
-        debug_assert!(self.blast_jobs.is_empty(), "finish_blasts before write_save");
+        debug_assert!(self.blast_jobs.is_empty() && self.fissure_jobs.is_empty(), "finish_blasts before write_save");
         crate::save::write_world(o, &self.world);
         o.u32(version);
         o.u64(self.tick);

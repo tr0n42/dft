@@ -1194,16 +1194,18 @@ fn draw(
     let back = fleet.prev_clock.is_some_and(|p| now < p - 1.0);
     shown.retain(|(bm, at, _)| {
         if bm.buried {
-            !back && now - bm.t < BURIED_LIFE_S.max(ground_ring_life(bm))
+            !back && now - bm.t < BURIED_LIFE_S.max(ground_ring_life(bm)).max(crate::fissure::life(bm))
         } else if open_charge(bm) {
-            !back && now - bm.t < boom_life(bm.size_m).max(fireball_life(bm)).max(ground_ring_life(bm)).max(crate::antimatter::life(bm)).max(crate::thermobaric::life(bm))
+            !back && now - bm.t < boom_life(bm.size_m).max(fireball_life(bm)).max(ground_ring_life(bm)).max(crate::antimatter::life(bm)).max(crate::fissure::life(bm))
         } else {
             real - at < boom_life(bm.size_m)
         }
     });
     fleet.blasts.retain(|b| !back && now - b.3 < BURIED_LIFE_S);
     for b in new_booms {
-        if b.buried {
+        // (Not a fissure charge's: it leaves no heat, and goes off seconds
+        // after its dart, drawing its own.)
+        if b.buried && b.fissure_m <= 0.0 {
             fleet.blasts.push((b.x, b.y, b.size_m as f64, b.t));
         }
         if shown.len() < 600 {
@@ -1231,14 +1233,14 @@ fn draw(
     // there: it then waits.)
     let (vl, vb, vr, vt) = v.bounds();
     for (b, _, fired) in shown.iter_mut() {
-        if !(b.buried || open_charge(b)) || now < b.t {
+        if !(b.buried || open_charge(b)) || now < b.t || b.fissure_m > 0.0 {
             continue;
         }
         let first = !*fired;
         *fired = true;
         // Only a blast the player can see (or its fireball) flashes and
         // shakes the screen; anywhere else the physics just runs.
-        let m = b.fireball_m.max(b.glow_m).max(b.cloud_m) as f64;
+        let m = b.fireball_m.max(b.glow_m) as f64;
         if !(b.x > vl - m && b.x < vr + m && b.y > vb - m && b.y < vt + m) {
             continue;
         }
@@ -1413,16 +1415,16 @@ fn draw(
                 }
                 budget = budget.saturating_sub((pos.len() - start) / 6);
             }
-            let reach = (size * 3.0 + 60.0).max(bm.fireball_m as f64 * 2.5).max(bm.glow_m as f64).max(bm.cloud_m as f64 * 2.5);
+            let reach = (size * 3.0 + 60.0).max(bm.fireball_m as f64 * 2.5).max(bm.glow_m as f64).max(bm.fissure_m * 1.6);
             if bm.x < l - reach || bm.x > r + reach || bm.y < b - reach || bm.y > t + reach || budget == 0 {
                 continue;
             }
-            // A thermobaric charge: its cloud, lit, burning and rising, all
-            // its own (see thermobaric.rs).
-            if bm.cloud_m > 0.0 {
+            // A fissure charge: its dart, cracks, explosive and detonation,
+            // all its own (see fissure.rs).
+            if bm.fissure_m > 0.0 {
                 let start = pos.len();
                 let gr = crate::paint::Ground { at: &ground_at, under: &under };
-                crate::thermobaric::draw(&mut pos, &mut col, &v, bm, age, &gr, (real * 60.0) as u64);
+                crate::fissure::draw(&mut pos, &mut col, &v, bm, age, &gr, (real * 60.0) as u64);
                 budget = budget.saturating_sub((pos.len() - start) / 6);
                 continue;
             }

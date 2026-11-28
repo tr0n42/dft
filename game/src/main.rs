@@ -64,8 +64,8 @@
 mod antimatter;
 mod bench;
 mod blast;
+mod fissure;
 mod paint;
-mod thermobaric;
 mod camera;
 mod dev;
 mod drones;

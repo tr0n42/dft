@@ -108,11 +108,17 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                     });
                     ui.add(s);
                 });
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut p.depth, Depth::Buried, "Buried").on_hover_text("As deep as a sapper buries it");
-                    ui.radio_value(&mut p.depth, Depth::Ground, "On the ground");
-                    ui.radio_value(&mut p.depth, Depth::Air, "In the air").on_hover_text("150 m up");
-                });
+                // (A fissure charge's dart always goes in from the ground.)
+                let dart = p.charge == Charge::Fissure;
+                ui.add_enabled_ui(!dart, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut p.depth, Depth::Buried, "Buried").on_hover_text("As deep as a sapper buries it");
+                        ui.radio_value(&mut p.depth, Depth::Ground, "On the ground");
+                        ui.radio_value(&mut p.depth, Depth::Air, "In the air").on_hover_text("150 m up");
+                    })
+                })
+                .response
+                .on_disabled_hover_text("Its dart drives itself in from the ground");
                 ui.horizontal(|ui| {
                     ui.label("Kind");
                     egui::ComboBox::from_id_salt("blast-kind").selected_text(title(p.charge)).width(150.0).show_ui(ui, |ui| {
@@ -254,11 +260,18 @@ fn start(blast: crate::sim::TestBlast, spot: (f64, f64), view: &View, now: f64) 
     // lights up glowing, the ground low on the screen.)
     let tl = dft_sim::swarm::BlastTimeline::of(blast.charge, blast.kt, depth, 3_000.0, true);
     let glow = tl.glow_m;
-    // (A thermobaric charge: out far enough to see its whole cloud.)
-    let mpp = (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).max(2.6 * tl.cloud_m / view.w.max(1.0)).clamp(0.3, 2.0);
+    // (A fissure charge: out far enough to see all its fissures, and the
+    // view's middle a little under the ground, so the dart coming down and
+    // the fan under it both show.)
+    let fissure = if blast.charge == Charge::Fissure { dft_sim::swarm::Fissures::reach_of(blast.kt) } else { 0.0 };
+    let mpp = if fissure > 0.0 {
+        (2.6 * fissure / view.w.max(1.0)).max(2.2 * fissure / view.h.max(1.0)).clamp(0.3, 2.0)
+    } else {
+        (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).clamp(0.3, 2.0)
+    };
     let r = spot.0.hypot(spot.1).max(1.0);
     let span = view.h * mpp;
-    let up = if depth > 0.0 { (0.35 * span - depth).max(-0.25 * span) } else if glow > 0.0 { 0.4 * span } else { 0.25 * span };
+    let up = if fissure > 0.0 { -0.35 * fissure } else if depth > 0.0 { (0.35 * span - depth).max(-0.25 * span) } else if glow > 0.0 { 0.4 * span } else { 0.25 * span };
     let to = (spot.0 + spot.0 / r * up, spot.1 + spot.1 / r * up, mpp);
     let from = (view.x, view.y, view.mpp);
     // Swing out midway so the way there can be seen: far enough that the

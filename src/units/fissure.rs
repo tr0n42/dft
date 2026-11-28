@@ -1,0 +1,621 @@
+//! The fissure charge (Benjamin, 28 Nov): "explosives that don't need
+//! oxygen and can flow". A dart is shot down into the ground. It cracks the
+//! rock under it in a fan of fissures (a half circle, downward), pumps a
+//! flowing explosive into them, and sets it off from the dart outward,
+//! running along each fissure like detonating cord. Its energy goes into the
+//! rock, not the air: the ground over it heaves up, all the rock round it is
+//! loosened to rubble, and as it comes back down it slumps into the fissures
+//! blown open. No crater is thrown.
+//!
+//! What is seen before it goes off (the dart, the cracks, the explosive
+//! flowing in) is the screen's alone (game/src/fissure.rs), from the
+//! fissures' shape worked out here the same way for both. From the moment it
+//! goes off the simulation does the rest: the fissures blown open (the rock
+//! that was in them lost as gas), the rock round them loosened, the ground
+//! heaved (as a blast's spall: see `Spall`), then slumped.
+
+use super::*;
+use crate::world::Look;
+
+/// How far its fissures reach from the dart (m): FISSURE_R_PER_CBRT_KT
+/// kt^1/3, 90 m at 10 kt and 905 m at 10 Mt (three times a buried charge's
+/// blast radius: its energy goes into cracking rock, not throwing it).
+pub const FISSURE_R_PER_CBRT_KT: f64 = 42.0;
+/// How deep the dart goes, as a share of the reach (9 m at 10 kt).
+pub const FISSURE_TIP: f64 = 0.1;
+/// Its timeline (s after the dart is shot): the dart falls to the ground,
+/// is in at its depth, the fissures crack out from it (all of them by
+/// FISSURE_CRACKED_S), the explosive flows in from the dart (from
+/// FISSURE_FILL_S, full by FISSURE_FULL_S), and it goes off at
+/// FISSURE_DET_S, the detonation running along the fissures a reach in
+/// FISSURE_DET_RUN_S (real detonating cord runs at 7 km/s, through 90 m
+/// in a hundredth of a second: slowed so it can be seen).
+pub const FISSURE_FALL_S: f64 = 0.7;
+pub const FISSURE_IN_S: f64 = 1.0;
+pub const FISSURE_CRACKED_S: f64 = 2.4;
+pub const FISSURE_FILL_S: f64 = 2.5;
+pub const FISSURE_FULL_S: f64 = 4.6;
+pub const FISSURE_DET_S: f64 = 5.0;
+pub const FISSURE_DET_RUN_S: f64 = 0.8;
+/// The ground over it slumps into the fissures from FISSURE_SLUMP_AFTER s
+/// after the detonation has run its course (the heaved ground mostly back
+/// down), over FISSURE_SLUMP_S, in FISSURE_SLUMP_STEPS steps.
+pub const FISSURE_SLUMP_AFTER: f64 = 1.2;
+const FISSURE_SLUMP_S: f64 = 2.0;
+const FISSURE_SLUMP_STEPS: u32 = 8;
+/// How wide its fissures are blown open: this share of the reach, at least
+/// a cell (1 m at 10 kt, 5 m at 10 Mt).
+const FISSURE_WIDE: f64 = 0.006;
+/// The rock is loosened out to FISSURE_LOOSE of the reach (ragged, a tenth
+/// either way), and cracked FISSURE_CRACK times further.
+const FISSURE_LOOSE: f64 = 0.95;
+const FISSURE_CRACK: f64 = 1.12;
+/// The heave: the ground right over it jumps at FISSURE_HEAVE_V per second
+/// for each metre of reach (10 m/s at 10 kt, up some 5 m; 99 m/s at 10 Mt,
+/// up some 60 m), less out to nothing at the reach; the top
+/// FISSURE_HEAVE_DEEP of the reach (2 to 10 m) goes up with it.
+const FISSURE_HEAVE_V: f64 = 0.11;
+const FISSURE_HEAVE_DEEP: f64 = 0.07;
+/// The most work a tick between all fissure charges (as BLAST_BUDGET: a
+/// cell looked at is 1).
+const FISSURE_BUDGET: u64 = 300_000;
+/// The rock is loosened out from the dart in shells this thick (m).
+const FISSURE_SHELL_M: f64 = 1.0;
+
+/// A fissure charge's fissures: where the dart stops, which way is up, how
+/// far they reach and how wide they are blown open (m), and each fissure as
+/// a line of points with how far along the fissures from the dart each is
+/// (m: the cracks, the explosive and its detonation get there in that
+/// order). The screen and the simulation work them out alike.
+#[derive(Debug, Clone)]
+pub struct Fissures {
+    pub tip: (f64, f64),
+    pub up: (f64, f64),
+    pub reach: f64,
+    pub wide: f64,
+    pub paths: Vec<Vec<((f64, f64), f64)>>,
+}
+
+impl Fissures {
+    /// How far a charge of `kt` cracks the rock (m).
+    pub fn reach_of(kt: f64) -> f64 {
+        FISSURE_R_PER_CBRT_KT * kt.max(1e-3).cbrt()
+    }
+
+    /// The fissures of a charge whose dart stops at `tip`, reaching `reach`
+    /// m, from its roll of the dice: nine running out from the dart, spread
+    /// over the half circle under it, each wandering a little, and one or
+    /// two branching off each part way along. None turns upward.
+    pub fn new(tip: (f64, f64), reach: f64, seed: u64) -> Fissures {
+        let l = tip.0.hypot(tip.1).max(1e-9);
+        let up = (tip.0 / l, tip.1 / l);
+        let (down, side) = ((-up.0, -up.1), (-up.1, up.0));
+        let rnd = |k: u64| crate::noise::unit(crate::noise::hash(seed, k as i64, 7, 0xF155));
+        let half = std::f64::consts::FRAC_PI_2;
+        let step = reach / 18.0;
+        let walk = |from: (f64, f64), s0: f64, aim: f64, long: f64, key: u64| {
+            let mut pts = vec![(from, s0)];
+            let (mut p, mut a, mut s) = (from, aim, s0);
+            let mut k = 0;
+            while s - s0 < long {
+                a += (rnd(key * 97 + k) - 0.5) * 0.7;
+                a += (aim - a) * 0.3;
+                a = a.clamp(-half, half);
+                let (ca, sa) = (a.cos(), a.sin());
+                let q = (p.0 + (down.0 * ca + side.0 * sa) * step, p.1 + (down.1 * ca + side.1 * sa) * step);
+                if (q.0 - tip.0).hypot(q.1 - tip.1) > reach * 0.95 {
+                    break;
+                }
+                p = q;
+                s += step;
+                pts.push((p, s));
+                k += 1;
+            }
+            pts
+        };
+        const MAIN: u64 = 9;
+        let mut paths = Vec::new();
+        for i in 0..MAIN {
+            let aim = (-1.0 + 2.0 * (i as f64 + 0.5 + (rnd(i) - 0.5) * 0.5) / MAIN as f64) * 1.45;
+            let main = walk(tip, 0.0, aim, reach * (0.8 + 0.25 * rnd(100 + i)), 1_000 + i);
+            let forks = if rnd(200 + i) < 0.6 { 2 } else { 1 };
+            for b in 0..forks {
+                if main.len() < 4 {
+                    break;
+                }
+                let k = 300 + i * 8 + b * 4;
+                let at = ((0.3 + 0.4 * rnd(k)) * (main.len() - 1) as f64) as usize;
+                let (p, s) = main[at.max(1)];
+                let turn = if rnd(k + 1) < 0.5 { -1.0 } else { 1.0 };
+                let a = (aim + turn * (0.45 + 0.35 * rnd(k + 2))).clamp(-half, half);
+                let br = walk(p, s, a, reach * (0.25 + 0.3 * rnd(k + 3)), 2_000 + k);
+                if br.len() >= 2 {
+                    paths.push(br);
+                }
+            }
+            paths.push(main);
+        }
+        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).max(1.0), paths }
+    }
+
+    /// The farthest along any fissure from the dart (m).
+    pub fn longest(&self) -> f64 {
+        self.paths.iter().filter_map(|p| p.last()).map(|q| q.1).fold(0.0, f64::max)
+    }
+
+    /// How fast its detonation runs along the fissures (m/s).
+    pub fn det_mps(&self) -> f64 {
+        self.reach / FISSURE_DET_RUN_S
+    }
+
+    /// Where the dart went in: the ground over where it stops.
+    pub fn mouth(&self) -> (f64, f64) {
+        let d = FISSURE_TIP * self.reach;
+        (self.tip.0 + self.up.0 * d, self.tip.1 + self.up.1 * d)
+    }
+}
+
+/// How fast the ground over a fissure charge reaching `reach` m jumps right
+/// over the dart (m/s), and `x` m along from there.
+pub(super) fn heave_v0(reach: f64) -> f64 {
+    (FISSURE_HEAVE_V * reach).clamp(8.0, 100.0)
+}
+
+pub(super) fn heave_v(v0: f64, reach: f64, x: f64) -> f64 {
+    v0 * (1.0 - (x / reach.max(1.0)).powi(2)).max(0.0).powf(1.5)
+}
+
+/// How deep the heaved ground goes `x` m along (m).
+pub(super) fn heave_deep(reach: f64, x: f64) -> f64 {
+    (FISSURE_HEAVE_DEEP * reach).clamp(2.0, 10.0) * (1.0 - (x / reach.max(1.0)).powi(2)).max(0.0) + 1.0
+}
+
+/// The heaved ground's velocity at `p`, `x` m along, jumping at `v`:
+/// mostly straight up, leaning a little outward.
+pub(super) fn heave_vel(p: (f64, f64), x: f64, reach: f64, v: f64) -> (f64, f64) {
+    let u = unit_of(p);
+    let t = (-u.1, u.0);
+    let (a, b) = (0.25 * x / reach.max(1.0), 1.0);
+    let l = a.hypot(b);
+    let (a, b) = (a / l * v, b / l * v);
+    (t.0 * a + u.0 * b, t.1 * a + u.1 * b)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// The dart in, the fissures cracking and filling (the screen's).
+    Wait,
+    /// Gone off: the fissures blown open as the detonation runs along
+    /// them, the rock round them loosened.
+    Run,
+    /// The ground slumping into them, a step at a time.
+    Slump,
+}
+
+/// A fissure charge from the moment its dart is shot.
+pub(super) struct FissureJob {
+    /// When the dart was shot (game s), its yield, its fissures.
+    born: f64,
+    kt: f64,
+    f: Fissures,
+    stage: Stage,
+    /// For each fissure, how far along it has been blown open (m).
+    carved: Vec<f64>,
+    carve_done: bool,
+    /// The next shell of rock out from the dart to loosen, and how many
+    /// there are; the ragged edge's roll of the dice.
+    shell: u32,
+    shells: u32,
+    edge: [f64; 2],
+    cells: Vec<(i64, i64)>,
+    /// The columns the ground slumps down (down the way loose rubble
+    /// settles here): `up` a cell up, `perp` across, `uu` up's length
+    /// squared; each column by where it is across, with the lowest and
+    /// highest it was loosened or blown open (how far up) and how many
+    /// cells of it were blown open.
+    up: (i64, i64),
+    perp: (i64, i64),
+    uu: i64,
+    cols: HashMap<i64, (i64, i64, i64)>,
+    order: Vec<i64>,
+    /// The slump: which step, the next column, cells moved this step, and
+    /// how far a cell may drop a step.
+    pass: u32,
+    col: usize,
+    moved: u64,
+    drop: i64,
+}
+
+impl FissureJob {
+    fn new(born: f64, kt: f64, f: Fissures) -> FissureJob {
+        let n = f.paths.len();
+        let shells = (f.reach * FISSURE_LOOSE * 1.1 * FISSURE_CRACK / FISSURE_SHELL_M).ceil() as u32 + 1;
+        // (Down as loose rubble settles here: the nearest of the eight
+        // ways.)
+        let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+        let up = (step(f.up.0), step(f.up.1));
+        let seed = crate::noise::hash(f.tip.0.to_bits(), f.tip.1 as i64, 3, 0xED6E);
+        let edge = [crate::noise::unit(seed) * 6.3, crate::noise::unit(seed ^ 0x55) * 6.3];
+        FissureJob {
+            born,
+            kt,
+            f,
+            stage: Stage::Wait,
+            carved: vec![0.0; n],
+            carve_done: false,
+            shell: 0,
+            shells,
+            edge,
+            cells: Vec::new(),
+            up,
+            perp: (-up.1, up.0),
+            uu: up.0 * up.0 + up.1 * up.1,
+            cols: HashMap::new(),
+            order: Vec::new(),
+            pass: 0,
+            col: 0,
+            moved: 0,
+            drop: 1,
+        }
+    }
+
+    /// How far out the rock is loosened in the direction of `p` from the
+    /// dart (m): ragged, a tenth either way.
+    fn loose_r(&self, p: (f64, f64)) -> f64 {
+        let a = (p.1 - self.f.tip.1).atan2(p.0 - self.f.tip.0);
+        self.f.reach * FISSURE_LOOSE * (1.0 + 0.06 * (5.0 * a + self.edge[0]).sin() + 0.04 * (11.0 * a + self.edge[1]).sin())
+    }
+
+    /// A cell's column and how far up it is.
+    fn col_of(&self, c: (i64, i64)) -> (i64, i64) {
+        (c.0 * self.perp.0 + c.1 * self.perp.1, c.0 * self.up.0 + c.1 * self.up.1)
+    }
+
+    fn cell_at(&self, col: i64, k: i64) -> (i64, i64) {
+        ((col * self.perp.0 + k * self.up.0) / self.uu, (col * self.perp.1 + k * self.up.1) / self.uu)
+    }
+
+    fn note(&mut self, c: (i64, i64), opened: bool) {
+        let (col, k) = self.col_of(c);
+        let e = self.cols.entry(col).or_insert((k, k, 0));
+        e.0 = e.0.min(k);
+        e.1 = e.1.max(k);
+        e.2 += opened as i64;
+    }
+
+    fn done(&self) -> bool {
+        self.stage == Stage::Slump && self.col == 0 && self.pass >= FISSURE_SLUMP_STEPS && self.moved == 0 && self.pass > 0
+    }
+}
+
+impl Sim {
+    /// A fissure charge of `kt` shot into the ground at `over` (the game's
+    /// test-blast panel): its dart, and what follows (see `FissureJob`).
+    pub(super) fn fissure_shoot(&mut self, over: (f64, f64), kt: f64) {
+        let a = over.1.atan2(over.0);
+        let g = self.ground_at(a, true);
+        let reach = Fissures::reach_of(kt);
+        let d = FISSURE_TIP * reach;
+        let tip = (a.cos() * (g - d), a.sin() * (g - d));
+        let c0 = cell_of(tip);
+        let seed = hash(self.tick, c0.0, c0.1, 0xF155);
+        let f = Fissures::new(tip, reach, seed);
+        self.booms.push(Boom {
+            x: tip.0,
+            y: tip.1,
+            size_m: (2.0 * reach) as f32,
+            buried: true,
+            t: self.time(),
+            shock_mps: f.det_mps() as f32,
+            t_surface: 0.0,
+            t_vent: 0.0,
+            depth_m: d as f32,
+            nuclear: false,
+            charge: Charge::Fissure,
+            glow_m: 0.0,
+            fireball_m: 0.0,
+            fireball_s: 0.0,
+            air_x: 0.0,
+            air_y: 0.0,
+            air_t: 0.0,
+            air_m: 0.0,
+            // (Its heave's dust is drawn by its own clock: see game/src/fissure.rs.)
+            spall_m: 0.0,
+            fissure_m: reach,
+            seed,
+        });
+        let job = FissureJob::new(self.time(), kt, f);
+        self.fissure_jobs.push(job);
+    }
+
+    /// The fissure charges going on, every tick.
+    pub(super) fn fissures_advance(&mut self) {
+        if self.fissure_jobs.is_empty() {
+            return;
+        }
+        let now = self.time() + self.eco.tick_s;
+        let mut jobs = std::mem::take(&mut self.fissure_jobs);
+        let mut budget = FISSURE_BUDGET;
+        for j in jobs.iter_mut() {
+            self.fissure_work(j, now, &mut budget);
+        }
+        jobs.retain(|j| !j.done());
+        jobs.append(&mut self.fissure_jobs);
+        self.fissure_jobs = jobs;
+    }
+
+    /// Every fissure charge finished at once (before a save: see
+    /// `finish_blasts`): any still to go off goes off now.
+    pub(super) fn fissures_finish(&mut self) {
+        let mut jobs = std::mem::take(&mut self.fissure_jobs);
+        for j in jobs.iter_mut() {
+            let mut budget = u64::MAX;
+            self.fissure_work(j, f64::INFINITY, &mut budget);
+        }
+        self.fissure_jobs.clear();
+    }
+
+    /// One fissure charge's work up to `now` (game s), while `budget` lasts.
+    fn fissure_work(&mut self, j: &mut FissureJob, now: f64, budget: &mut u64) {
+        let age = now - j.born;
+        if j.stage == Stage::Wait {
+            if age < FISSURE_DET_S {
+                return;
+            }
+            // It goes off: a blast with no crater or rays of its own, whose
+            // ground heaves (see `blast_start`).
+            let (tip, kt, d) = (j.f.tip, j.kt, FISSURE_TIP * j.f.reach);
+            self.blast_start(tip, kt, 0.0, Charge::Fissure, &[], 0.0, Some(d));
+            j.stage = Stage::Run;
+        }
+        if j.stage == Stage::Run {
+            let front = (age - FISSURE_DET_S) * j.f.det_mps();
+            self.fissure_carve(j, front, budget);
+            self.fissure_loosen(j, front, budget);
+            let settled = FISSURE_DET_S + j.f.longest() / j.f.det_mps() + FISSURE_SLUMP_AFTER;
+            if !(j.carve_done && j.shell >= j.shells && age >= settled) {
+                return;
+            }
+            j.stage = Stage::Slump;
+            j.order = j.cols.keys().copied().collect();
+            j.order.sort_unstable();
+            let most = j.cols.values().map(|c| c.2).max().unwrap_or(0);
+            j.drop = ((most as f64 / FISSURE_SLUMP_STEPS as f64).ceil() as i64).max(1);
+        }
+        // The slump, a step every FISSURE_SLUMP_S / FISSURE_SLUMP_STEPS.
+        let t0 = FISSURE_DET_S + j.f.longest() / j.f.det_mps() + FISSURE_SLUMP_AFTER;
+        while !j.done() && *budget > 0 {
+            if j.col == 0 && age < t0 + j.pass as f64 * FISSURE_SLUMP_S / FISSURE_SLUMP_STEPS as f64 {
+                return;
+            }
+            if j.col == 0 {
+                j.moved = 0;
+            }
+            self.fissure_slump(j, budget);
+            if j.col >= j.order.len() {
+                j.col = 0;
+                j.pass += 1;
+                if j.done() {
+                    self.fissure_settle(j);
+                } else if j.pass > FISSURE_SLUMP_STEPS + 6 {
+                    // (Something kept moving: enough.)
+                    self.fissure_settle(j);
+                    j.moved = 0;
+                    j.pass = FISSURE_SLUMP_STEPS;
+                }
+            }
+        }
+    }
+
+    /// The fissures blown open up to `front` m along them from the dart: the
+    /// rock in them is lost as gas.
+    fn fissure_carve(&mut self, j: &mut FissureJob, front: f64, budget: &mut u64) {
+        if j.carve_done {
+            return;
+        }
+        let half = j.f.wide * 0.5;
+        let reach = (half + 0.5).ceil() as i64;
+        let mut all = true;
+        for i in 0..j.f.paths.len() {
+            let path = j.f.paths[i].clone();
+            let (s0, s1) = (path[0].1, path[path.len() - 1].1);
+            let mut s = j.carved[i].max(s0);
+            let to = front.min(s1);
+            while s <= to && *budget > 0 {
+                // Where along it `s` m is.
+                let k = path.partition_point(|q| q.1 <= s).clamp(1, path.len() - 1);
+                let ((a, sa), (b, sb)) = (path[k - 1], path[k]);
+                let f = ((s - sa) / (sb - sa).max(1e-9)).clamp(0.0, 1.0);
+                let p = (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f);
+                let c = cell_of(p);
+                let mut work = 1u64;
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        let q = (c.0 + dx, c.1 + dy);
+                        let m = mid(q);
+                        if (m.0 - p.0).hypot(m.1 - p.1) > half.max(0.5) && (dx, dy) != (0, 0) {
+                            continue;
+                        }
+                        work += WORK_LOOK_FISSURE;
+                        if self.fissure_open(q) {
+                            j.note(q, true);
+                        }
+                    }
+                }
+                *budget = budget.saturating_sub(work);
+                s += 0.5;
+            }
+            j.carved[i] = s;
+            if s <= s1 {
+                all = false;
+            }
+        }
+        j.carve_done = all;
+    }
+
+    /// One cell of a fissure blown open: its rock lost as gas (not water or
+    /// magma, nor a plant's roots). Whether it was.
+    fn fissure_open(&mut self, c: (i64, i64)) -> bool {
+        let m = self.world.material(c.0, c.1);
+        if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) || !matches!(self.world.planet.mats.get(m).state, State::Solid | State::Powder) {
+            return false;
+        }
+        if self.world.vent_cell(c.0, c.1).is_none() {
+            return false;
+        }
+        self.cell_mined(c);
+        self.progress.remove(&c);
+        self.reserved.remove(&c);
+        self.units.dope.remove(&c);
+        self.open_cell(c);
+        true
+    }
+
+    /// The rock round the dart loosened to rubble out to the ragged edge
+    /// (and cracked a little further), a shell at a time out to as far as
+    /// the detonation has got (`front`, m along the fissures: never nearer
+    /// in a straight line).
+    fn fissure_loosen(&mut self, j: &mut FissureJob, front: f64, budget: &mut u64) {
+        let mut cells = std::mem::take(&mut j.cells);
+        while j.shell < j.shells && *budget > 0 && (j.shell as f64) * FISSURE_SHELL_M < front {
+            let lo = j.shell as f64 * FISSURE_SHELL_M;
+            shell_cells(&mut cells, j.f.tip, lo, lo + FISSURE_SHELL_M, None);
+            let mut work = cells.len() as u64;
+            for &c in &cells {
+                let p = mid(c);
+                let d = (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1);
+                let edge = j.loose_r(p);
+                if d > edge * FISSURE_CRACK {
+                    continue;
+                }
+                work += WORK_LOOK_FISSURE;
+                let m = self.world.material(c.0, c.1);
+                if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) || !matches!(self.world.planet.mats.get(m).state, State::Solid | State::Powder) {
+                    continue;
+                }
+                if d > edge {
+                    if !self.loose.contains(&c) && self.fractured.insert(c) {
+                        self.units.cracked += 1;
+                    }
+                    continue;
+                }
+                if self.loose.insert(c) {
+                    self.fractured.remove(&c);
+                    self.world.set_look(c.0, c.1, Look::RUBBLE);
+                }
+                j.note(c, false);
+            }
+            *budget = budget.saturating_sub(work);
+            j.shell += 1;
+        }
+        j.cells = cells;
+    }
+
+    /// One step of the slump, over the columns while `budget` lasts: in
+    /// each, every loose cell drops by how many cells under it are open (at
+    /// most `drop` a step), down to the next that isn't loose. So the ground
+    /// sinks into the fissures under it.
+    fn fissure_slump(&mut self, j: &mut FissureJob, budget: &mut u64) {
+        let mut changes = Vec::new();
+        while j.col < j.order.len() && *budget > 0 {
+            let id = j.order[j.col];
+            j.col += 1;
+            let (lo, hi, _) = j.cols[&id];
+            let mut open = 0i64;
+            let mut k = lo;
+            let mut work = 0u64;
+            while k <= hi {
+                let (here, c) = (k, j.cell_at(id, k));
+                k += j.uu;
+                work += WORK_LOOK_FISSURE;
+                let m = self.world.material(c.0, c.1);
+                if m == VACUUM {
+                    open += 1;
+                    continue;
+                }
+                if !self.loose.contains(&c) {
+                    open = 0;
+                    continue;
+                }
+                let by = open.min(j.drop);
+                if by == 0 {
+                    continue;
+                }
+                let n = j.cell_at(id, here - by * j.uu);
+                if self.world.material(n.0, n.1) != VACUUM || !self.world.swap_cells(c, n) {
+                    continue;
+                }
+                self.loose.remove(&c);
+                self.fractured.remove(&c);
+                self.loose.insert(n);
+                if let Some(u) = self.units.dope.remove(&c) {
+                    self.units.dope.insert(n, u);
+                }
+                self.progress.remove(&c);
+                self.reserved.remove(&c);
+                self.sandbox.wake_around(c);
+                self.sandbox.wake_around(n);
+                changes.push(crate::sandbox::Change { cell: c, from: m, to: VACUUM });
+                changes.push(crate::sandbox::Change { cell: n, from: VACUUM, to: m });
+                j.moved += 1;
+                work += 6;
+            }
+            *budget = budget.saturating_sub(work);
+        }
+        if !changes.is_empty() {
+            self.apply_sandbox(changes);
+        }
+    }
+
+    /// The slump done: the top of each column may settle on (down a slope
+    /// left at its edge, say).
+    fn fissure_settle(&mut self, j: &FissureJob) {
+        for (&id, &(lo, hi, _)) in &j.cols {
+            let mut k = hi;
+            while k >= lo {
+                let c = j.cell_at(id, k);
+                if self.world.material(c.0, c.1) != VACUUM {
+                    if self.loose.contains(&c) {
+                        self.settling.insert(c);
+                    }
+                    break;
+                }
+                k -= j.uu;
+            }
+        }
+    }
+}
+
+/// The work of looking at a cell (as sapper.rs's WORK_LOOK).
+const WORK_LOOK_FISSURE: u64 = 4;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Its fissures: nine and their branches, all under the dart (none
+    /// turning up), within the reach, the farthest along a little over the
+    /// reach; the same every time from the same roll.
+    #[test]
+    fn fissures_fan_down() {
+        let tip = (0.0, 5_000.0);
+        let r = Fissures::reach_of(10.0);
+        assert!((r - 90.5).abs() < 0.1, "{r}");
+        let f = Fissures::new(tip, r, 42);
+        assert!(f.paths.len() >= 18 && f.paths.len() <= 27, "{}", f.paths.len());
+        for p in &f.paths {
+            for w in p.windows(2) {
+                assert!(w[1].1 > w[0].1);
+            }
+            for &(q, _) in p {
+                assert!(q.1 <= tip.1 + 1e-6, "{q:?}");
+                assert!((q.0 - tip.0).hypot(q.1 - tip.1) <= r * 0.95 + 1e-6);
+            }
+        }
+        assert!(f.longest() > 0.7 * r && f.longest() < 1.6 * r, "{}", f.longest());
+        let g = Fissures::new(tip, r, 42);
+        assert_eq!(format!("{:?}", f.paths), format!("{:?}", g.paths));
+        assert_eq!(f.wide, 1.0);
+        assert!((Fissures::new(tip, Fissures::reach_of(10_000.0), 1).wide - 5.43).abs() < 0.01);
+    }
+}
