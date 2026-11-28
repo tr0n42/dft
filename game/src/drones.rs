@@ -1238,7 +1238,7 @@ fn draw(
         *fired = true;
         // Only a blast the player can see (or its fireball) flashes and
         // shakes the screen; anywhere else the physics just runs.
-        let m = b.fireball_m as f64;
+        let m = b.fireball_m.max(b.glow_m) as f64;
         if !(b.x > vl - m && b.x < vr + m && b.y > vb - m && b.y < vt + m) {
             continue;
         }
@@ -1258,6 +1258,10 @@ fn draw(
             let k = if b.nuclear { 1.0 } else { 0.45 };
             let f = (0.35 + (kt + 1.0).log10() * 0.22).min(1.0) * k;
             (f, (3.0 + 5.0 * (kt * 10.0 + 1.0).log10()).min(22.0), f / 3.0)
+        } else if b.charge == dft_sim::charge::Charge::Antimatter {
+            // An antimatter charge in the open: a short white flash (its
+            // core is small), leaving the violet glow of the air.
+            (0.6, (5.0 + 7.0 * (kt * 10.0 + 1.0).log10()).min(26.0), 0.2)
         } else if b.nuclear {
             // A nuclear charge in the open: its flash whites out
             // everything, while its fireball grows (at most 1.5 s).
@@ -1402,7 +1406,7 @@ fn draw(
                 }
                 budget = budget.saturating_sub((pos.len() - start) / 6);
             }
-            let reach = (size * 3.0 + 60.0).max(bm.fireball_m as f64 * 2.5);
+            let reach = (size * 3.0 + 60.0).max(bm.fireball_m as f64 * 2.5).max(bm.glow_m as f64);
             if bm.x < l - reach || bm.x > r + reach || bm.y < b - reach || bm.y > t + reach || budget == 0 {
                 continue;
             }
@@ -1415,6 +1419,7 @@ fn draw(
             let rr = (bm.x * bm.x + bm.y * bm.y).sqrt().max(1.0);
             let (ux, uy) = (bm.x / rr, bm.y / rr);
             let g = 9.0;
+            let anti = bm.charge == dft_sim::charge::Charge::Antimatter;
             if bm.buried {
                 // Underground (all by the game's clock): a white-hot flash of
                 // light lighting the rock far round, gone in under a second;
@@ -1428,7 +1433,8 @@ fn draw(
                 let (flash_s, flash_k) = if bm.nuclear { (0.8, 1.0) } else { (0.15, 0.6) };
                 let fl = (1.0 - age / flash_s).max(0.0) as f32;
                 if fl > 0.0 {
-                    crate::fx::emit(bm.x, bm.y, max * 1.4 * flash_k, [255.0, 235.0, 190.0], 3.0 * flash_k as f32 * fl * fl);
+                    let c = if anti { [225.0, 210.0, 255.0] } else { [255.0, 235.0, 190.0] };
+                    crate::fx::emit(bm.x, bm.y, max * 1.4 * flash_k, c, 3.0 * flash_k as f32 * fl * fl);
                 }
                 // The ring runs at the shock's own speed through the rock
                 // (kilometres a second), so it reaches the ground over the
@@ -1470,6 +1476,43 @@ fn draw(
             // through yellow, orange and red to smoke. A nuclear one's is huge
             // and lasts seconds; a conventional one's, its hot gas, is small,
             // orange and gone in a moment. On the ground it is a dome.
+            // An antimatter charge in the open: its gamma rays light up the
+            // air for hundreds of metres round, a violet glow (as nitrogen
+            // glows when ionised) brightest in the middle, flaring at once
+            // and dying away over a few seconds (really a few thousandths:
+            // drawn for seconds so it can be seen). Cut off at the ground.
+            let glow_r = bm.glow_m as f64;
+            if glow_r > 0.0 && age < GLOW_LIFE_S {
+                let fade = (age / 0.03).min(1.0) * (-(age / 0.9)).exp() * (1.0 - age / GLOW_LIFE_S);
+                crate::fx::emit(bm.x, bm.y, glow_r * 1.3, [170.0, 140.0, 255.0], (3.5 * fade) as f32);
+                let (rings, segs) = (16usize, 64usize);
+                let corner = |ri: usize, si: usize| -> ([f32; 3], [f32; 4]) {
+                    let f = ri as f64 / rings as f64;
+                    let a = si as f64 / segs as f64 * std::f64::consts::TAU;
+                    let d = glow_r * f;
+                    let (x, y) = (bm.x + a.cos() * d, bm.y + a.sin() * d);
+                    let s = v.to_screen(x, y);
+                    // White-violet in the middle, deep violet out at its edge.
+                    let w = (1.0 - f).powi(3) as f32;
+                    let c = [0.55 + 0.4 * w, 0.4 + 0.5 * w, 1.0];
+                    let al = if under(x, y) { 0.0 } else { (fade * (0.3 + 0.6 * (1.0 - f).powf(1.5)) * (1.0 - f * f)) as f32 };
+                    let k = Color::srgba(c[0], c[1], c[2], al).to_linear();
+                    ([s.x, s.y, 0.0], [k.red, k.green, k.blue, k.alpha])
+                };
+                let mut prev: Vec<([f32; 3], [f32; 4])> = (0..segs).map(|si| corner(0, si)).collect();
+                for ri in 1..=rings {
+                    let ring: Vec<([f32; 3], [f32; 4])> = (0..segs).map(|si| corner(ri, si)).collect();
+                    for si in 0..segs {
+                        let sj = (si + 1) % segs;
+                        let (a, b, c, d) = (prev[si], prev[sj], ring[sj], ring[si]);
+                        for t in [a, b, c, a, c, d] {
+                            pos.push(t.0);
+                            col.push(t.1);
+                        }
+                    }
+                    prev = ring;
+                }
+            }
             let ball = bm.fireball_m as f64;
             let ball_life = fireball_life(bm);
             if ball > 0.0 && age < ball_life {
@@ -1480,7 +1523,8 @@ fn draw(
                 let rad = ball * grow.max(0.03) * (1.0 + 0.35 * q);
                 let (cx, cy) = (bm.x + ux * rise, bm.y + uy * rise);
                 let glow = (1.0 - q) as f32;
-                crate::fx::emit(cx, cy, rad * 2.5 + 20.0, [255.0, 235.0, 200.0], if bm.nuclear { 4.0 } else { 2.0 } * glow * glow);
+                let light = if anti { [225.0, 215.0, 255.0] } else { [255.0, 235.0, 200.0] };
+                crate::fx::emit(cx, cy, rad * 2.5 + 20.0, light, if bm.nuclear { 4.0 } else { 2.0 } * glow * glow);
                 // A smooth ball (rings of triangles, coloured at their
                 // corners), its surface boiling: drawn as 1,600 square
                 // blocks, a big one close up was a wall of flat tiles each
@@ -1501,7 +1545,13 @@ fn draw(
                     let s = v.to_screen(x, y);
                     // (The boil fades to none at the middle, whose corners
                     // are all one point: coloured apart, they drew a star.)
-                    let c = heat(base + q as f32 + 0.16 * f as f32 + 0.07 * (boil * f) as f32);
+                    let mut c = heat(base + q as f32 + 0.16 * f as f32 + 0.07 * (boil * f) as f32);
+                    // (An antimatter charge's core is hotter still: white
+                    // going violet before it cools.)
+                    if anti {
+                        let k = (1.0 - q as f32 * 1.6).clamp(0.0, 1.0) * 0.7;
+                        c = [c[0] + (0.88 - c[0]) * k, c[1] + (0.84 - c[1]) * k, c[2] + (1.0 - c[2]) * k];
+                    }
                     let edge = if f > 0.8 { (1.0 - (f as f32 - 0.8) / 0.2).max(0.0) } else { 1.0 };
                     let a = if under(x, y) { 0.0 } else { alpha * 0.95 * edge };
                     let k = Color::srgba(c[0], c[1], c[2], a).to_linear();
@@ -1754,6 +1804,9 @@ fn ground_ring_life(bm: &dft_sim::swarm::Boom) -> f64 {
 
 /// A charge going off in the open (on the ground or over it), not a drone's
 /// wreck: drawn by the game's clock, as the simulation has it.
+/// How long an antimatter charge's glowing air is drawn (game s).
+const GLOW_LIFE_S: f64 = 3.0;
+
 fn open_charge(bm: &dft_sim::swarm::Boom) -> bool {
     !bm.buried && bm.shock_mps > 0.0
 }

@@ -831,3 +831,45 @@ things looked wrong and were fixed:
 
 Still to look at: the fire blocks flung from a blast in the open are drawn at
 a fixed few metres, so close up they are big squares.
+
+## More kinds of blast (27 Nov, night)
+
+Benjamin wants more kinds of blast from science fiction, chosen for being
+spectacular: antimatter, thermobaric, kinetic strike, shaped charge, fracture
+charge, gravity collapse and a digesting acid (not EMP: it would wreck too
+many drones). They are built one at a time, each tried in the test-blast
+panel (`test-big-blast.bat`). Each kind is a `Charge` (src/charge.rs), carried
+from the charge through its `BlastTimeline` to the screen's `Boom`. A kind
+not built yet is greyed out in the panel and would go off as a nuclear one.
+
+### Antimatter (built)
+
+What happens, and what we draw:
+
+- **What it gives off.** Annihilation gives fast particles and gamma rays,
+  not heat. About a third of it leaves as neutrinos, which go straight
+  through the planet. The yield on the slider is what is left in the
+  surroundings.
+- **In air.** The gamma rays and muons run hundreds of metres (about one
+  radiation length of air, 400 m) before they stop. So a sphere of air
+  900 m round at 10 kt (and 400 m more for each factor of e in yield) is
+  lit up and ionised. Ionised nitrogen glows violet. We draw that glow
+  flaring at once and dying away over about 3 s. In reality it lasts a few
+  thousandths of a second; we draw it longer so it can be seen.
+- **The fireball.** Only close in, where the deposit is densest (it falls
+  as 1/r²), is the air heated white-hot: a core of 41 m at 10 kt,
+  growing as the square root of the yield. A nuclear fireball is 221 m.
+  It is drawn whiter and violet-tinged.
+- **Air blast and heat.** The air blast is weak: 15% of the yield as TNT,
+  where a nuclear one is 50%. The heat flash is 0.3 of a nuclear one's.
+- **Radiation.** Its prompt radiation kills animals in sight out to
+  2.1 km at 10 kt, plus 400 m for each factor of e in yield, where a
+  nuclear one's is 1.2 km. The figure comes from 5 Gy of gamma fluence
+  spread over 4πr², falling by e^-r/400 m.
+- **On the ground.** Half of it goes into the top metres of rock. The
+  crater is about twice a nuclear one's: a charge coupled ten times as
+  well, scaled by 10^0.294.
+- **Buried.** The rock takes it all, much as with a nuclear charge, with a
+  white-violet flash. No uranium is left in the rubble.
+- **Framing.** The panel zooms out, up to 2 m per pixel, so the glow fits
+  on screen.

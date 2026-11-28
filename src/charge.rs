@@ -66,14 +66,21 @@ impl Charge {
 
     /// Whether its own sequence of events is built yet.
     pub fn built(self) -> bool {
-        matches!(self, Charge::Nuclear | Charge::Conventional)
+        matches!(self, Charge::Nuclear | Charge::Conventional | Charge::Antimatter)
     }
 
     /// Whether it goes off as a nuclear blast does (glowing gas, a fireball
-    /// and heat flash in the open, baked rock): nuclear, and for now every
-    /// kind not built yet.
+    /// and heat flash in the open, baked rock): nuclear, antimatter (with its
+    /// own fireball, flash and radiation), and for now every kind not built
+    /// yet.
     pub fn nuclear(self) -> bool {
         self != Charge::Conventional
+    }
+
+    /// Whether it holds uranium (some of it left in the rubble): nuclear,
+    /// and for now every kind not built yet. Not antimatter.
+    pub fn fissile(self) -> bool {
+        self.nuclear() && self != Charge::Antimatter
     }
 
     /// A sapper's charge, from the uranium in it.
@@ -94,5 +101,21 @@ mod tests {
         assert_eq!(Charge::parse("conv"), Some(Charge::Conventional));
         assert_eq!(Charge::parse("nuke"), Some(Charge::Nuclear));
         assert_eq!(Charge::parse("x"), None);
+    }
+
+    /// An antimatter charge on the ground: the air glowing 900 m round, a
+    /// fireball of 41 m (a nuclear one's is 221), a weaker heat flash, a
+    /// bowl twice as big; buried, no glow; no uranium in it.
+    #[test]
+    fn antimatter_in_the_open() {
+        use crate::swarm::BlastTimeline;
+        let a = BlastTimeline::of(Charge::Antimatter, 10.0, 0.0, 3_000.0, true);
+        let n = BlastTimeline::of(Charge::Nuclear, 10.0, 0.0, 3_000.0, true);
+        assert!((a.glow_m - 900.0).abs() < 1e-6 && n.glow_m == 0.0, "{a:?}");
+        assert!((a.fireball_m - 41.0).abs() < 1e-6 && n.fireball_m > 200.0, "{a:?} {n:?}");
+        assert!(a.thermal_q > 0.0 && a.thermal_q < n.thermal_q && a.bowl_m > 1.9 * n.bowl_m, "{a:?} {n:?}");
+        assert_eq!(BlastTimeline::of(Charge::Antimatter, 10.0, 79.0, 3_000.0, true).glow_m, 0.0);
+        assert_eq!(BlastTimeline::of(Charge::Antimatter, 10.0, 0.0, 3_000.0, false).glow_m, 0.0);
+        assert!(!Charge::Antimatter.fissile() && Charge::Nuclear.fissile() && !Charge::Conventional.fissile());
     }
 }

@@ -539,6 +539,32 @@ const FIREBALL_FULL_S: f64 = 1.0;
 /// short flash that lights nothing.
 const CONV_FIREBALL_M: f64 = 26.0;
 const CONV_FIREBALL_S: f64 = 0.03;
+/// An antimatter charge (docs/explosion-sequence.md, "Antimatter"): its
+/// yield is taken as what it leaves in its surroundings (about a third of
+/// an annihilation's energy leaves as neutrinos and is gone). It comes out
+/// as fast particles and gamma rays, not heat. In air they run hundreds of
+/// metres (ANTI_LAMBDA_M, about a radiation length of air) before they stop,
+/// so it lights up a sphere of air ANTI_GLOW_M + ANTI_LAMBDA_M ln(W/10) m
+/// round (900 m at 10 kt), glowing violet as nitrogen does when ionised. Only
+/// close in, where the deposit is densest (it falls as 1/r2), is the air
+/// heated white-hot: a small core ANTI_CORE_M (W/10)^1/2 m round (41 m at
+/// 10 kt, where a nuclear fireball is 221), set by the energy in each metre
+/// out over the air's heat at 5,000 K. So its fireball is tight, its air
+/// blast weak (ANTI_BLAST_SHARE of its yield as TNT, against a nuclear
+/// one's half) and its heat flash weak (ANTI_THERMAL of a nuclear one's),
+/// while its prompt radiation kills out to ANTI_RAD_M + ANTI_LAMBDA_M ln(W/10)
+/// m (2.1 km at 10 kt, where a nuclear one's is 1.2: 5 Gy from the gamma
+/// fluence over 4 pi r2, falling by e^-r/lambda). On the ground, half of it
+/// goes into the top metres of rock: its bowl is ANTI_BOWL times a nuclear
+/// one's (the cratering of a charge coupled ten times as well, 10^0.294).
+/// Buried, the rock takes it all, as a nuclear one's; it leaves no uranium.
+const ANTI_LAMBDA_M: f64 = 400.0;
+const ANTI_GLOW_M: f64 = 900.0;
+const ANTI_CORE_M: f64 = 41.0;
+const ANTI_BLAST_SHARE: f64 = 0.15;
+const ANTI_THERMAL: f64 = 0.3;
+const ANTI_RAD_M: f64 = 2_100.0;
+const ANTI_BOWL: f64 = 1.97;
 /// A nuclear blast in the open sends out a pulse of heat, at its strongest
 /// THERMAL_PEAK_S W^THERMAL_PEAK_POW s after it goes off (0.12 s at 10 kt),
 /// worth Q cal/cm2 at D km: THERMAL_SURFACE W / D^2 for a burst on the ground
@@ -713,6 +739,9 @@ pub struct BlastTimeline {
     /// blast in the open whose fireball reaches the ground (0 otherwise).
     pub bowl_m: f64,
     pub bowl_d: f64,
+    /// An antimatter charge in the open on a body with air: how far round
+    /// the air its gamma rays light up glows (m; 0 otherwise).
+    pub glow_m: f64,
 }
 
 impl BlastTimeline {
@@ -746,7 +775,12 @@ impl BlastTimeline {
         // In the open: how far its fireball would reach, by how high it is for
         // that (a nuclear one's; a conventional one's is its hot gas).
         let open = depth_m <= OPEN_DEPTH_M;
-        let (ball, high) = if nuclear {
+        let anti = charge == Charge::Antimatter;
+        let glow = (ANTI_GLOW_M + ANTI_LAMBDA_M * (w / 10.0).ln()).max(ANTI_LAMBDA_M);
+        let (ball, high) = if anti {
+            let ball = (ANTI_CORE_M * (w / 10.0).sqrt()).min(glow);
+            (ball, (-depth_m / ball).clamp(0.0, 1.0))
+        } else if nuclear {
             let high = (-depth_m / (FIREBALL_AIR_M * w.powf(FIREBALL_POW))).clamp(0.0, 1.0);
             ((FIREBALL_SURFACE_M + (FIREBALL_AIR_M - FIREBALL_SURFACE_M) * high) * w.powf(FIREBALL_POW), high)
         } else {
@@ -778,21 +812,24 @@ impl BlastTimeline {
         // (nuclear only), and its shallow bowl, smaller the higher it is.
         let (fireball_m, fireball_s) = match (open && air, nuclear) {
             (false, _) => (0.0, 0.0),
+            (true, true) if anti => (ball, 0.5 * FIREBALL_FULL_S * (w / 20.0).powf(FIREBALL_POW)),
             (true, true) => (ball, FIREBALL_FULL_S * (w / 20.0).powf(FIREBALL_POW)),
             (true, false) => (ball, CONV_FIREBALL_S * cbrt),
         };
         let (thermal_s, thermal_q) = if open && nuclear {
-            (THERMAL_PEAK_S * w.powf(THERMAL_PEAK_POW), if air { THERMAL_SURFACE + (THERMAL_AIR - THERMAL_SURFACE) * high } else { THERMAL_BARE })
+            let q = if air { THERMAL_SURFACE + (THERMAL_AIR - THERMAL_SURFACE) * high } else { THERMAL_BARE };
+            (THERMAL_PEAK_S * w.powf(THERMAL_PEAK_POW), if anti { q * ANTI_THERMAL } else { q })
         } else {
             (0.0, 0.0)
         };
         let (bowl_m, bowl_d) = if open && kind == CraterKind::Crater {
-            let k = w.powf(0.294) * (1.0 - high);
+            let k = w.powf(0.294) * (1.0 - high) * if anti { ANTI_BOWL } else { 1.0 };
             (OPEN_CRATER_R * k, OPEN_CRATER_D * k)
         } else {
             (0.0, 0.0)
         };
-        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d }
+        let glow_m = if anti && open && air { glow } else { 0.0 };
+        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d, glow_m }
     }
 
     /// Whether it goes off in the open (on the ground, just under it, or over
@@ -2675,7 +2712,7 @@ impl Sim {
         let a = over.1.atan2(over.0);
         let g = self.ground_at(a, true);
         let at = (a.cos() * (g - depth_m), a.sin() * (g - depth_m));
-        let fissile = if charge.nuclear() { self.fissile_per_charge() } else { 0.0 };
+        let fissile = if charge.fissile() { self.fissile_per_charge() } else { 0.0 };
         // (Its depth as asked: there is no shaft to look past here, and
         // looked for again beside it, the ground either side of a spike or
         // over an overhang put a charge asked for on the surface hundreds of
@@ -3327,6 +3364,7 @@ impl Sim {
             depth_m: depth as f32,
             nuclear: time.nuclear,
             charge: time.charge,
+            glow_m: time.glow_m as f32,
             fireball_m: time.fireball_m as f32,
             fireball_s: time.fireball_s as f32,
             air_x: air_rep.src.0,
@@ -5572,7 +5610,7 @@ impl Sim {
     /// crater) takes the plants already.
     fn air_blast(&self, time: &BlastTimeline, at: (f64, f64), up: (f64, f64), blast: u64, taken: f64) -> AirBlast {
         let w = time.kt.max(1e-3);
-        let tnt_kg = w * 1.0e6 * if time.nuclear { NUCLEAR_BLAST_SHARE } else { 1.0 };
+        let tnt_kg = w * 1.0e6 * if time.charge == Charge::Antimatter && time.open() { ANTI_BLAST_SHARE } else if time.nuclear { NUCLEAR_BLAST_SHARE } else { 1.0 };
         let deeper = if time.nuclear { 1.0 } else { CONVENTIONAL_DEEPER };
         // A buried charge's front leaves the ground over it as its shock
         // gets there (the ground jumping pushes the air, and its gas follows
@@ -6098,7 +6136,7 @@ impl Sim {
         let ignite = IGNITE_CAL * kt.powf(IGNITE_POW);
         let at_cal = |cal: f64| (q / cal).sqrt() * 1000.0;
         let (ignite_m, burn_m) = (at_cal(ignite), at_cal(BURN_CAL));
-        let rad_m = RADIATION_M * (kt / 10.0).powf(RADIATION_POW);
+        let rad_m = if time.charge == Charge::Antimatter { ANTI_RAD_M + ANTI_LAMBDA_M * (kt / 10.0).ln() } else { RADIATION_M * (kt / 10.0).powf(RADIATION_POW) }.max(0.0);
         // Walked as far as anything it does reaches (as far along the ground
         // as from where its light comes from: a little further than needed).
         let beasts = !self.fauna.animals.is_empty();
