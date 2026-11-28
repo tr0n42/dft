@@ -1526,7 +1526,24 @@ fn draw(
                     let s = v.to_screen(x, y);
                     // (The boil fades to none at the middle, whose corners
                     // are all one point: coloured apart, they drew a star.)
-                    let c = pal(base + q as f32 + 0.16 * f as f32 + 0.07 * (boil * f) as f32);
+                    let mut c = pal(base + q as f32 + 0.16 * f as f32 + 0.07 * (boil * f) as f32);
+                    let mut alpha = alpha;
+                    if anti {
+                        // An antimatter charge's: no swirl of colour (it drew
+                        // a toy pinwheel, 28 Nov: "less like a piece of
+                        // candy"), its violet dulling, mottled in dusty
+                        // blotches, its edge ragged, thinning as it goes.
+                        // (The middle's corners all one colour: apart, a
+                        // star.)
+                        c = pal(base + q as f32 + 0.16 * f as f32);
+                        let grime = (q as f32 * 3.0).min(1.0);
+                        let m = if ri == 0 { 1.0 } else { 0.55 + 0.5 * crate::rnd::unit(seed ^ 0x6B1E, (ri * 131 + si) as u64) as f32 };
+                        let m = 1.0 - (1.0 - m) * grime;
+                        c = [c[0] * m, c[1] * m, c[2] * m];
+                        let rag = 0.25 + 0.75 * crate::rnd::unit(seed ^ 0x2A6, (ri * 131 + si) as u64) as f32;
+                        let rag = if f > 0.55 { 1.0 - (1.0 - rag) * grime * ((f as f32 - 0.55) / 0.45) } else { 1.0 };
+                        alpha *= (1.0 - 0.35 * q as f32) * rag;
+                    }
                     let edge = if f > 0.8 { (1.0 - (f as f32 - 0.8) / 0.2).max(0.0) } else { 1.0 };
                     let a = if under(x, y) { 0.0 } else { alpha * 0.95 * edge };
                     let k = Color::srgba(c[0], c[1], c[2], a).to_linear();

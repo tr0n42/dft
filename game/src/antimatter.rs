@@ -46,10 +46,12 @@ fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Its colours as they fade (0 white .. 1 a dim grey-violet), in place of
-/// fire's white, yellow, orange, red and smoke.
+/// Its colours as they fade (0 white .. 1 a dark, dusty violet), in place
+/// of fire's white, yellow, orange, red and smoke: white-violet while hot,
+/// then duller and darker (28 Nov: a clean bright violet left behind looked
+/// like candy; the colour stays, the shine goes).
 pub fn violet(q: f32) -> [f32; 3] {
-    let stops: [(f32, [f32; 3]); 5] = [(0.0, [1.0, 1.0, 1.0]), (0.15, [0.86, 0.84, 1.0]), (0.35, [0.64, 0.52, 1.0]), (0.6, [0.42, 0.27, 0.78]), (1.0, [0.2, 0.18, 0.26])];
+    let stops: [(f32, [f32; 3]); 6] = [(0.0, [1.0, 1.0, 1.0]), (0.1, [0.86, 0.84, 1.0]), (0.25, [0.62, 0.52, 0.95]), (0.45, [0.46, 0.38, 0.62]), (0.7, [0.32, 0.27, 0.4]), (1.0, [0.18, 0.16, 0.21])];
     let q = q.clamp(0.0, 1.0);
     for w in stops.windows(2) {
         if q <= w[1].0 {
@@ -57,7 +59,7 @@ pub fn violet(q: f32) -> [f32; 3] {
             return [w[0].1[0] + (w[1].1[0] - w[0].1[0]) * f, w[0].1[1] + (w[1].1[1] - w[0].1[1]) * f, w[0].1[2] + (w[1].1[2] - w[0].1[2]) * f];
         }
     }
-    stops[4].1
+    stops[5].1
 }
 
 /// A line between two screen points (pixels from the window's middle),
