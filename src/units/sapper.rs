@@ -3127,8 +3127,10 @@ impl Sim {
             }
             self.progress.remove(&c);
             self.reserved.remove(&c);
-            self.sandbox.wake_around(c);
-            self.sandbox.wake_around(n);
+            // (Only the filled cells round them: an empty cell has nothing
+            // to do, and whatever fills it later wakes it then.)
+            self.sandbox.wake_around_filled(&self.world, c);
+            self.sandbox.wake_around_filled(&self.world, n);
             self.apply_sandbox(vec![crate::sandbox::Change { cell: c, from: m, to: VACUUM }, crate::sandbox::Change { cell: n, from: VACUUM, to: m }]);
             self.settling.insert(n);
             // Melt that flowed takes its cooling with it (the queue's entry

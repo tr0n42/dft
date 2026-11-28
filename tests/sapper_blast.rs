@@ -746,6 +746,14 @@ fn an_air_blast_blows_down_plants_and_throws_animals() {
                 assert!(air_off(&s) < 1e-6 * initial, "tick {t}: the air is off by {} kg", air_off(&s));
             }
         }
+        // (A few seconds more for pieces of rock that broke free after and
+        // shattered as they landed: see `plants_and_animals_on_thrown_ground_die`.)
+        for _ in 0..50 {
+            if s.bodies.hopping() == 0 {
+                break;
+            }
+            s.step();
+        }
         assert_eq!(s.bodies.hopping(), 0, "all that was thrown is back down");
         let rep = s.air_last.unwrap();
         let after = plants_band(&s, a, x0, x1);
