@@ -1014,6 +1014,16 @@ into the swarm's tunnels a cell at a time), not a loop.
   (bodies' physics 0.52 -> 0.76 s within that).
 - The sandbox's list of directions to try is a fixed array, not a heap
   list per cell stepped: sand and heat 6.87 -> 6.74 s, same results.
+- Out of sight, powder and liquid may fall into a cell emptied earlier in
+  the same tick (only what moved in is held to one move a tick). Cells
+  are done bottom first, so every cell of a draining column found the one
+  under it just emptied, stopped, and moved a tick later. A column now
+  drains in a tick. Run 14.5 -> 13.6 s (8.3x -> 8.9x), sand and heat 7.5
+  -> 7.0 s; the blast run 5.5 -> 5.2 s. On screen nothing changed.
+- In all (part 1 and 2): normal play run 14.9 -> 13.6 s, 8.0x -> 8.9x at
+  the same work.
+- Tried in part 2 and dropped: waking only the cell over a gap out of
+  sight (the stuck tries didn't come from there; no change).
 
 **Tried and dropped (measured slower or no change):** a per-thread cache
 in front of the generated-ground cache (8 to 10% slower overall: half a

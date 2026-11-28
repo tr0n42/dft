@@ -853,7 +853,12 @@ impl Sandbox {
             if nm != VACUUM && world.planet.mats.get(nm).state != State::Gas && !(state == State::Powder && world.planet.mats.get(nm).state == State::Liquid) {
                 return false;
             }
-            if touched.contains(&q) {
+            // (A cell emptied this tick takes what falls into it: only what
+            // moved in is held to one move a tick. Kept out, every cell of a
+            // column draining out of sight, done bottom first, found the
+            // cell under it just emptied and stopped, to move a tick later:
+            // seven tries in ten out of sight found nowhere to go.)
+            if nm != VACUUM && touched.contains(&q) {
                 return false;
             }
             nm == VACUUM || {
