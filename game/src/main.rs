@@ -42,7 +42,8 @@
 //!                         or depth_m under the ground (0 on the surface, less than 0 in
 //!                         the air over it); nuclear, or another kind (",conv",
 //!                         ",antimatter"...: see dft_sim::charge)
-//!                         (--test-blast 100,40,conv)
+//!                         (--test-blast 100,40,conv); given again, each further
+//!                         charge goes off 5 game s after the last, 400 m along
 //!   --blast-panel         a panel to set off test blasts: yield 10 kt to 10 Mt, a
 //!                         countdown, the view flown to a random spot nearby
 //!   --size <w>x<h>        a window this size (default: maximized)
@@ -137,6 +138,9 @@ pub struct Options {
     /// A charge under the middle of the view, 2 game seconds after --run-s
     /// (--test-blast 100, or 100,40,conv: 100 kt, 40 m down, conventional).
     pub test_blast: Option<sim::TestBlast>,
+    /// Further --test-blast charges: each 5 game s after the last, 400 m
+    /// further along the view (a suite of charges going off together).
+    pub more_blasts: Vec<sim::TestBlast>,
     /// The test-blast panel: a yield slider and a Detonate button (--blast-panel).
     pub blast_panel: bool,
     /// Blocks drawn the 5 Nov way (--old-look), for comparison.
@@ -179,6 +183,7 @@ impl Options {
             watch: None,
             summon: None,
             test_blast: None,
+            more_blasts: Vec::new(),
             blast_panel: false,
             old_look: false,
             size: (1600, 900),
@@ -287,7 +292,14 @@ impl Options {
                 "--film" => o.film = Some(val(i)?.parse().map_err(|_| "--film takes seconds")?),
                 "--watch" => o.watch = Some(val(i)?),
                 "--summon" => o.summon = Some(val(i)?),
-                "--test-blast" => o.test_blast = Some(sim::TestBlast::parse(&val(i)?)?),
+                "--test-blast" => {
+                    let b = sim::TestBlast::parse(&val(i)?)?;
+                    if o.test_blast.is_none() {
+                        o.test_blast = Some(b);
+                    } else {
+                        o.more_blasts.push(b);
+                    }
+                }
                 "--blast-panel" => {
                     o.blast_panel = true;
                     used = 1;

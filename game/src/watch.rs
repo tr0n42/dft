@@ -90,13 +90,24 @@ fn press(o: Res<crate::Options>, run: Option<Res<Run>>, mut watch: ResMut<Watch>
 }
 
 /// With --test-blast: the charge goes off once, 2 game seconds after --run-s.
-fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local<bool>) {
+/// Further --test-blast charges after it, 5 game s apart, each 400 m
+/// further along the view (from --view; else under the middle).
+fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local<usize>) {
     let (Some(b), Some(run)) = (o.test_blast, run) else { return };
     // (With the blast panel, the panel presses its own button.)
-    if o.blast_panel || *done || run.0.out.lock().stats.time < o.run_s.unwrap_or(30.0) + 2.0 {
+    let k = *done;
+    if o.blast_panel || k > o.more_blasts.len() || run.0.out.lock().stats.time < o.run_s.unwrap_or(30.0) + 2.0 + 5.0 * k as f64 {
         return;
     }
-    *done = true;
+    *done += 1;
+    let mut b = if k == 0 { b } else { o.more_blasts[k - 1] };
+    if k > 0 {
+        if let Some((x, y, _)) = o.view {
+            let r = x.hypot(y).max(1.0);
+            let s = 400.0 * k as f64 * if k % 2 == 1 { 1.0 } else { -1.0 };
+            b.at = Some((x - y / r * s, y + x / r * s));
+        }
+    }
     run.0.control.lock().blast = Some(b);
 }
 

@@ -1171,6 +1171,12 @@ Every run: no second under 55 fps.
 | 100k cutters: none / 10 Mt nuclear / 10 Mt fissure | 59.9 / 59.8 / 59.9 | 22 to 36 ms | 0 to 1 | 34 to 117 ms |
 | 300k cutters (20 km): none / 100 Mt nuclear | 59.8 / 59.8 | 23 / 33 ms | 1 / 1 | 63 / 209 ms |
 | 1M cutters, living world (35 km), 10 Mt nuclear | 59.8 | 34 ms | 2 | 246 ms (the swarm's own work, below) |
+| all four kinds at 100 Mt, 5 s apart (20 km) | 59.7 | 37 ms | 5 | 125 ms |
+| all four kinds at 1 Gt, 5 s apart (30 km) | 59.5 | 32 ms | 3 | 100 ms |
+
+(`--test-blast` may be given several times: each further charge goes off
+5 game s after the last, 400 m along the view. Headless, `STRESS_TAIL=s`
+runs on after the last of tools/prof's STRESS charges.)
 
 At the start of the night: 100 Mt dropped to 43 fps, 1 Gt to 38, a 1 Gt
 fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real time;

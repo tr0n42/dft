@@ -434,6 +434,20 @@ fn stress(s: &mut Sim, kt: f64) {
             println!("      flying cells for the screen: at most {n}, listing them at most {d:.1} ms");
         }
     }
+    // STRESS_TAIL=s: on for s game seconds more after the last charge (to
+    // see blasts set off close together play out).
+    let tail: f64 = env("STRESS_TAIL", 0.0);
+    if tail > 0.0 {
+        let ps = per_second(s, tail);
+        let over = ps.iter().filter(|p| p.0 > 1000.0).count();
+        over_1x += over;
+        secs += ps.len();
+        let worst = ps.iter().map(|p| p.1).fold(0.0, f64::max);
+        all_worst = all_worst.max(worst);
+        println!("  tail {tail:.0} s: peak {:.0} ms a game s, worst step {worst:.0} ms, {over} s over real time, {:.1} s of work", ps.iter().map(|p| p.0).fold(0.0, f64::max), ps.iter().map(|p| p.0).sum::<f64>() / 1000.0);
+        let line: Vec<String> = ps.iter().map(|p| format!("{:.0}", p.0)).collect();
+        println!("      ms per game s: {}", line.join(" "));
+    }
     println!("  STRESS done: worst step {all_worst:.1} ms; {over_1x} of {secs} game s slower than real time");
 }
 
