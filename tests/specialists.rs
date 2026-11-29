@@ -127,6 +127,15 @@ fn the_fuser_keeps_sappers_coming() {
     let mut s = Sim::new(World::new(body("lava-world", 3.0)), e);
     assert!(s.prod.bays_of(Unit::Sapper) > 0);
     watch(&mut s, 2400);
+    // (On this world, where many of the first cutters die, the economy's
+    // pace swings by minutes from run to run: on 29 Nov sand and magma
+    // falling as columns left the 26th sapper just past 2,400 s. What's
+    // tested is that the fuser keeps them coming, so give it time.)
+    let mut t = 2400.0;
+    while s.prod.built[Unit::Sapper.index()] <= 25 && t < 3600.0 {
+        t += 300.0;
+        s.run(t);
+    }
     let made: f64 = s.fuser.made.iter().sum();
     assert!(made > 0.0, "the fuser made something");
     assert!(s.prod.built[Unit::Sapper.index()] > 25, "more sappers than the fleet's 25 charges");

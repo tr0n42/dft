@@ -44,6 +44,10 @@ pub struct Control {
     pub summon: Option<dft_sim::production::Unit>,
     /// A test blast under the middle of the view (--test-blast).
     pub blast: Option<TestBlast>,
+    /// A test collapse under the middle of the view (--test-collapse): the
+    /// cavity's width, height and depth (m), and whether what falls in is
+    /// sand rather than rubble.
+    pub collapse: Option<(f64, f64, f64, bool)>,
     pub quit: bool,
 }
 
@@ -583,6 +587,15 @@ fn run(shared: &Shared) {
                 let mut c = shared.control.lock();
                 c.blast.take().map(|b| (b, c.attention))
             };
+            let collapse = {
+                let mut c = shared.control.lock();
+                c.collapse.take().map(|k| (k, c.attention))
+            };
+            if let Some(((w, h, d, sand), Some(Some([x0, x1, y0, y1])))) = collapse {
+                let a = ((y0 + y1) as f64 / 2.0).atan2((x0 + x1) as f64 / 2.0);
+                let powder = if sand { s.world.planet.mats.id("regolith").ok() } else { None };
+                s.test_collapse_of(a, w, h, d, powder);
+            }
             if let Some((b, att)) = blast {
                 let over = b.at.or(match att {
                     Some(Some([x0, x1, y0, y1])) => Some((((x0 + x1) / 2) as f64, ((y0 + y1) / 2) as f64)),

@@ -535,7 +535,7 @@ fn batch(s: &mut Sim, spec: &str, secs: f64) {
     let t0 = std::time::Instant::now();
     // BATCH_SAND=1: the ground over the cavity made regolith (the sand the
     // sandbox moves) rather than loose rubble.
-    let powder = std::env::var_os("BATCH_SAND").and_then(|_| s.world.planet.mats.id("regolith"));
+    let powder = std::env::var_os("BATCH_SAND").and_then(|_| s.world.planet.mats.id("regolith").ok());
     let (hollow, loose) = s.test_collapse_of(a, w, h, depth, powder);
     let made = t0.elapsed().as_secs_f64() * 1000.0;
     println!("  BATCH {w} x {h} m cavity {depth} m down: {hollow} cells hollowed, {loose} loosened in {made:.0} ms; quiet {:.0} ms a game s", quiet.iter().map(|p| p.0).sum::<f64>() / quiet.len().max(1) as f64);
@@ -560,4 +560,41 @@ fn batch(s: &mut Sim, spec: &str, secs: f64) {
         }
     }
     println!("  BATCH done: {:.1} s of work over {secs:.0} game s, worst step {worst:.0} ms, settled {}", total / 1000.0, settled_at.map_or("not yet".to_string(), |t| format!("at {t:.0} s")));
+    // Left hanging: powder or liquid (or loose rubble) over open space, in
+    // the box round the collapse, and how many of those are awake.
+    let (ux, uy) = (a.cos(), a.sin());
+    let (tx, ty) = (-uy, ux);
+    let mut seen = std::collections::HashSet::new();
+    let (mut hanging, mut awake) = (0, 0);
+    let q = s.sandbox.awake_cells();
+    let awake_set: std::collections::HashSet<(i64, i64)> = q.into_iter().collect();
+    let mut xx = -0.5 * w - 20.0;
+    while xx <= 0.5 * w + 20.0 {
+        let mut r = g - depth - h - 10.0;
+        while r <= g + 5.0 {
+            let c = ((ux * r + tx * xx).floor() as i64, (uy * r + ty * xx).floor() as i64);
+            r += 0.7;
+            if !seen.insert(c) {
+                continue;
+            }
+            let m = s.world.material(c.0, c.1);
+            let st = s.world.planet.mats.get(m).state;
+            if m == 0 || !matches!(st, dft_sim::materials::State::Powder | dft_sim::materials::State::Liquid) {
+                continue;
+            }
+            // (Below: toward the centre, the step the sandbox takes.)
+            let (fx, fy) = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+            let l = (fx * fx + fy * fy).sqrt();
+            let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+            let b = (c.0 - step(fx / l), c.1 - step(fy / l));
+            if s.world.material(b.0, b.1) == 0 {
+                hanging += 1;
+                if awake_set.contains(&c) {
+                    awake += 1;
+                }
+            }
+        }
+        xx += 0.7;
+    }
+    println!("  left over open space: {hanging} powder/liquid cells (plants' too: they hang), {awake} of them awake");
 }

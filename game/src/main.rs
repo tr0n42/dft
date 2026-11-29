@@ -44,6 +44,12 @@
 //!                         ",antimatter"...: see dft_sim::charge)
 //!                         (--test-blast 100,40,conv); given again, each further
 //!                         charge goes off 5 game s after the last, 400 m along
+//!   --test-collapse <w>,<h>,<depth>[,sand]
+//!                         the ground under the middle of the view hollowed (w m
+//!                         wide, h m tall, depth m down) 2 game seconds after
+//!                         --run-s, and all the ground over it made loose rubble
+//!                         (or, with ",sand", sand) to fall in: the physics moving
+//!                         ground in bulk, nothing going off (--test-collapse 600,100,150)
 //!   --blast-panel         a panel to set off test blasts: yield 10 kt to 10 Mt, a
 //!                         countdown, the view flown to a random spot nearby
 //!   --size <w>x<h>        a window this size (default: maximized)
@@ -141,6 +147,8 @@ pub struct Options {
     /// Further --test-blast charges: each 5 game s after the last, 400 m
     /// further along the view (a suite of charges going off together).
     pub more_blasts: Vec<sim::TestBlast>,
+    /// --test-collapse: width, height, depth (m), sand.
+    pub test_collapse: Option<(f64, f64, f64, bool)>,
     /// The test-blast panel: a yield slider and a Detonate button (--blast-panel).
     pub blast_panel: bool,
     /// Blocks drawn the 5 Nov way (--old-look), for comparison.
@@ -184,6 +192,7 @@ impl Options {
             summon: None,
             test_blast: None,
             more_blasts: Vec::new(),
+            test_collapse: None,
             blast_panel: false,
             old_look: false,
             size: (1600, 900),
@@ -292,6 +301,12 @@ impl Options {
                 "--film" => o.film = Some(val(i)?.parse().map_err(|_| "--film takes seconds")?),
                 "--watch" => o.watch = Some(val(i)?),
                 "--summon" => o.summon = Some(val(i)?),
+                "--test-collapse" => {
+                    let v = val(i)?;
+                    let parts: Vec<&str> = v.split(',').map(|x| x.trim()).collect();
+                    let num = |k: usize, d: f64| parts.get(k).and_then(|x| x.parse::<f64>().ok()).unwrap_or(d);
+                    o.test_collapse = Some((num(0, 600.0), num(1, 100.0), num(2, 150.0), parts.iter().any(|x| *x == "sand")));
+                }
                 "--test-blast" => {
                     let b = sim::TestBlast::parse(&val(i)?)?;
                     if o.test_blast.is_none() {
@@ -458,7 +473,7 @@ fn main() {
         }
     };
     let Start { planet, sim, source, restore } = start;
-    let control = sim::Control { speed: if o.run_s.is_some() { sim::SPEEDS.len() - 1 } else { o.speed }, paused: o.paused, pause_at: o.run_s, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, blast: None, quit: false };
+    let control = sim::Control { speed: if o.run_s.is_some() { sim::SPEEDS.len() - 1 } else { o.speed }, paused: o.paused, pause_at: o.run_s, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, blast: None, collapse: None, quit: false };
     let script = match o.camera.as_deref().map(bench::parse) {
         Some(Ok(steps)) => Some(bench::Script::new(steps)),
         Some(Err(e)) => {

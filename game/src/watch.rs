@@ -13,7 +13,7 @@ pub struct WatchPlugin;
 
 impl Plugin for WatchPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Watch>().add_systems(EguiPrimaryContextPass, panel).add_systems(Update, (press, press_blast, answer));
+        app.init_resource::<Watch>().add_systems(EguiPrimaryContextPass, panel).add_systems(Update, (press, press_blast, press_collapse, answer));
     }
 }
 
@@ -90,6 +90,17 @@ fn press(o: Res<crate::Options>, run: Option<Res<Run>>, mut watch: ResMut<Watch>
 }
 
 /// With --test-blast: the charge goes off once, 2 game seconds after --run-s.
+/// With --test-collapse: the ground falls in once, 2 game seconds after
+/// --run-s.
+fn press_collapse(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local<bool>) {
+    let (Some(k), Some(run)) = (o.test_collapse, run) else { return };
+    if *done || run.0.out.lock().stats.time < o.run_s.unwrap_or(30.0) + 2.0 {
+        return;
+    }
+    *done = true;
+    run.0.control.lock().collapse = Some(k);
+}
+
 /// Further --test-blast charges after it, 5 game s apart, each 400 m
 /// further along the view (from --view; else under the middle).
 fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local<usize>) {

@@ -1351,7 +1351,14 @@ impl Sandbox {
                 let order = if far { &dirs[..0] } else { &dirs[..nd] };
                 for &i in order {
                     let n = add(c, DIRS[i]);
-                    if touched.contains(&n) {
+                    // (Into a cell that acted this tick only if it is open
+                    // now: emptied, as the cell under a falling column is.
+                    // Cells are done bottom first, so a column falls as one
+                    // (up to FALL_MAX cells a tick) rather than its top
+                    // waiting for the gap to climb to it a cell a tick: a
+                    // 700,000-cell collapse of sand took most of a minute,
+                    // over real time; 29 Nov. What moved in still acts once.)
+                    if touched.contains(&n) && world.material(n.0, n.1) != VACUUM {
                         continue;
                     }
                     let rn = r2(n);
@@ -1386,7 +1393,7 @@ impl Sandbox {
                         if nm == VACUUM && i == straight {
                             for _ in 1..FALL_MAX {
                                 let f = add(n, DIRS[straight]);
-                                if touched.contains(&f) || !world.in_bounds(f.0, f.1) || world.material(f.0, f.1) != VACUUM {
+                                if !world.in_bounds(f.0, f.1) || world.material(f.0, f.1) != VACUUM {
                                     break;
                                 }
                                 n = f;
@@ -1585,6 +1592,74 @@ impl Sandbox {
                             self.stats.vented += 1;
                             touched.insert(c);
                             self.wake_around(c);
+                            continue;
+                        }
+                        // Falling straight down into open space, powder or
+                        // liquid: the column standing on it (powder and
+                        // liquid, each that would flow this tick) falls with
+                        // it, the same distance, in one pass, bottom first;
+                        // only the cells whose contents changed are told,
+                        // only the ends woken, and the column's middle needn't
+                        // be stepped on its own. (A 700,000-cell collapse of
+                        // sand: every grain stepped every tick, 3 s of work a
+                        // game second while it fell; 29 Nov.) Not liquid
+                        // leaving the open sea (it closes up behind, below).
+                        let sea_water = state == State::Liquid && world.planet.sea().is_some_and(|(sm, _)| sm == m) && world.planet.in_sea(c.0, c.1);
+                        if nm == VACUUM && ti == di && matches!(state, State::Powder | State::Liquid) && !sea_water {
+                            const COLUMN_MAX: usize = 4096;
+                            let step = (n.0 - c.0, n.1 - c.1);
+                            let up = DIRS[(di + 4) % 8];
+                            let seed_t = self.seed ^ self.tick.wrapping_mul(0x9E37_79B9);
+                            let mut run = vec![c];
+                            let mut q = add(c, up);
+                            while run.len() < COLUMN_MAX && !touched.contains(&q) {
+                                let qm = world.material(q.0, q.1);
+                                if qm == VACUUM {
+                                    break;
+                                }
+                                let qmat = world.planet.mats.get(qm);
+                                if !matches!(qmat.state, State::Powder | State::Liquid) || unit(hash(hash(seed_t, q.0, q.1, 17), 0, 0, 29)) >= qmat.flow {
+                                    break;
+                                }
+                                run.push(q);
+                                q = add(q, up);
+                            }
+                            let to = |p: Cell| (p.0 + step.0, p.1 + step.1);
+                            let d = step.0.abs().max(step.1.abs()) as usize;
+                            // What each cell held before: the column, and
+                            // the open cells it falls into.
+                            let mut before: Vec<(Cell, MatId)> = run.iter().map(|&p| (p, world.material(p.0, p.1))).collect();
+                            for &p in run.iter().take(d) {
+                                before.push((to(p), VACUUM));
+                            }
+                            for &p in &run {
+                                let t = to(p);
+                                world.swap_cells(p, t);
+                                if let Some(v) = self.temps.remove(&p) {
+                                    self.temps.insert(t, v);
+                                }
+                                if let Some(v) = self.latent.remove(&p) {
+                                    self.latent.insert(t, v);
+                                }
+                                touched.insert(p);
+                                touched.insert(t);
+                            }
+                            for &(p, b) in &before {
+                                let a = world.material(p.0, p.1);
+                                if a != b {
+                                    changes.push(Change { cell: p, from: b, to: a });
+                                    if (a == VACUUM) != (b == VACUUM) {
+                                        self.wake_around_filled(world, p);
+                                    }
+                                }
+                            }
+                            // The new bottom goes on falling next tick.
+                            self.next.insert(to(c));
+                            self.stats.moves += run.len() as u64;
+                            self.stats.moves_down += run.len() as u64;
+                            if state == State::Powder {
+                                self.stats.moves_powder += run.len() as u64;
+                            }
                             continue;
                         }
                         world.swap_cells(c, n);
