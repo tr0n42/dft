@@ -224,6 +224,11 @@ fn main() {
         stacks
     });
     let t1 = std::time::Instant::now();
+    // BATCH=w,h,depth: the ground moving in bulk, nothing going off: under
+    // STRESS_AT (degrees; default the top), a cavity w m wide and h m tall,
+    // depth m down, hollowed at once and all the ground over it made loose
+    // rubble (Sim::test_collapse), the camera over it as on the game's
+    // screen (MPP); stepped tick by tick for SECS game seconds.
     // STRESS=kt: the camera close over the swarm as on a maximized screen
     // (MPP, default 1.5 m a pixel, 2560 x 1440), and a charge of each kind
     // in STRESS_KINDS (default every built kind) going off in view in turn,
@@ -234,6 +239,9 @@ fn main() {
         stress(&mut s, kt);
     }
 
+    if let Some(v) = std::env::var("BATCH").ok() {
+        batch(&mut s, &v, secs);
+    }
     // FARPAN=m (with FARSWITCH): the close camera slides along the surface
     // at m metres per game second while sampling.
     if let Some(v) = std::env::var("FARPAN").ok().and_then(|x| x.parse::<f64>().ok()) {
@@ -279,7 +287,7 @@ fn main() {
             s.run(t);
         }
     }
-    if std::env::var("STRESS").is_err() {
+    if std::env::var("STRESS").is_err() && std::env::var("BATCH").is_err() {
         s.run(warm + secs);
     }
     let real = t1.elapsed().as_secs_f64();
@@ -509,4 +517,47 @@ fn per_second(s: &mut Sim, secs: f64) -> Vec<(f64, f64)> {
         }
     }
     out
+}
+
+/// BATCH (see main).
+fn batch(s: &mut Sim, spec: &str, secs: f64) {
+    let v: Vec<f64> = spec.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let (w, h, depth) = (v.first().copied().unwrap_or(400.0), v.get(1).copied().unwrap_or(100.0), v.get(2).copied().unwrap_or(100.0));
+    let mpp: f64 = env("MPP", 1.5);
+    let a = env("STRESS_AT", 90.0f64).to_radians();
+    let g = s.world.planet.surface_radius(a.cos(), a.sin());
+    let (x, y) = ((a.cos() * (g - depth * 0.5)) as i64, (a.sin() * (g - depth * 0.5)) as i64);
+    let (hw, hh) = ((1280.0 * mpp) as i64, (720.0 * mpp) as i64);
+    s.set_view(Some(([x - hw, x + hw, y - hh, y + hh], mpp)));
+    s.set_focus(Some(Some([x - 2 * hw, x + 2 * hw, y - 2 * hh, y + 2 * hh])));
+    s.set_attention(Some(Some([x - hw - 128, x + hw + 128, y - hh - 128, y + hh + 128])));
+    let quiet = per_second(s, 3.0);
+    let t0 = std::time::Instant::now();
+    // BATCH_SAND=1: the ground over the cavity made regolith (the sand the
+    // sandbox moves) rather than loose rubble.
+    let powder = std::env::var_os("BATCH_SAND").and_then(|_| s.world.planet.mats.id("regolith"));
+    let (hollow, loose) = s.test_collapse_of(a, w, h, depth, powder);
+    let made = t0.elapsed().as_secs_f64() * 1000.0;
+    println!("  BATCH {w} x {h} m cavity {depth} m down: {hollow} cells hollowed, {loose} loosened in {made:.0} ms; quiet {:.0} ms a game s", quiet.iter().map(|p| p.0).sum::<f64>() / quiet.len().max(1) as f64);
+    let (m0, sm0) = (s.settle_prof[2], s.sandbox.stats.moves);
+    let mut t = 0.0;
+    let mut settled_at = None;
+    let mut total = 0.0;
+    let mut worst = 0.0f64;
+    while t < secs {
+        let ps = per_second(s, 1.0);
+        t += 1.0;
+        let (ms, wst) = ps.first().copied().unwrap_or((0.0, 0.0));
+        total += ms;
+        worst = worst.max(wst);
+        let (lz, st) = s.loose_count();
+        let q = s.sandbox.load();
+        if settled_at.is_none() && st == 0 && q[0] < 2000 {
+            settled_at = Some(t);
+        }
+        if (t as i64) % 5 == 0 || t <= 3.0 {
+            println!("    t {t:3.0}: {ms:5.0} ms (worst step {wst:4.0}) | rubble loose {lz} settling {st}, moved {:.0} | sand awake {} moves {}", s.settle_prof[2] - m0, q[0], s.sandbox.stats.moves - sm0);
+        }
+    }
+    println!("  BATCH done: {:.1} s of work over {secs:.0} game s, worst step {worst:.0} ms, settled {}", total / 1000.0, settled_at.map_or("not yet".to_string(), |t| format!("at {t:.0} s")));
 }

@@ -196,12 +196,15 @@ const CHIMNEY_CLIMB_S: f64 = 1.0;
 /// Most cells a piece of loose rubble falls in one tick through open space
 /// (as `sandbox::FALL_MAX`).
 const RUBBLE_FALL: usize = 8;
-/// Rubble cells moved per tick, at most...
-pub(super) const SETTLE_PER_TICK: usize = 20_000;
+/// Rubble cells moved per tick, at most (a safety net, not a ration: a
+/// column falling counts each of its cells; 20,000 until 29 Nov, when a
+/// collapse of 700,000 cells was still trickling in after a minute with the
+/// machine four-fifths idle)...
+pub(super) const SETTLE_PER_TICK: usize = 1_500_000;
 /// ...and looked at, at most (the nearest the centre first). Every cell
 /// waiting was once gone through each tick, so a big blast's few hundred
 /// thousand cells of rubble cost tens of milliseconds a tick for a minute.
-const SETTLE_LOOK: usize = 3 * SETTLE_PER_TICK;
+const SETTLE_LOOK: usize = 200_000;
 
 /// Loose cells that may settle, kept nearest the centre first (as `settle`
 /// goes through them), so a tick takes the nearest few without sorting or
@@ -2729,6 +2732,73 @@ impl Sim {
         self.test_blast_of(over, kt, depth, Charge::Nuclear);
     }
 
+    /// A test (benchmarks of the ground moving in bulk, no charge going
+    /// off): under direction `a`, the ground from `depth` m under the
+    /// surface to `h` m below that, `w` m wide, taken away (mined), and all
+    /// the solid ground over it up to the surface made loose rubble, so it
+    /// falls in. Returns (cells hollowed, cells loosened).
+    pub fn test_collapse(&mut self, a: f64, w: f64, h: f64, depth: f64) -> (usize, usize) {
+        self.test_collapse_of(a, w, h, depth, None)
+    }
+
+    /// `test_collapse`, the ground over the cavity made `powder` instead
+    /// (regolith, say: the sandbox's own sand) if given, rather than rubble.
+    pub fn test_collapse_of(&mut self, a: f64, w: f64, h: f64, depth: f64, powder: Option<MatId>) -> (usize, usize) {
+        let g = self.ground_at(a, true);
+        let (ux, uy) = (a.cos(), a.sin());
+        let (tx, ty) = (-uy, ux);
+        let cells_in = |r0: f64, r1: f64| {
+            let mut v: Vec<(i64, i64)> = Vec::new();
+            let mut x = -0.5 * w;
+            while x <= 0.5 * w {
+                let mut r = r0;
+                while r <= r1 {
+                    v.push(((ux * r + tx * x).floor() as i64, (uy * r + ty * x).floor() as i64));
+                    r += 0.5;
+                }
+                x += 0.5;
+            }
+            v.sort_unstable();
+            v.dedup();
+            v
+        };
+        let hollow = cells_in(g - depth - h, g - depth);
+        let mut n_hollow = 0;
+        for &c in &hollow {
+            if self.world.mine_cell(c.0, c.1).is_some() {
+                n_hollow += 1;
+                self.cell_mined(c);
+                self.progress.remove(&c);
+                self.reserved.remove(&c);
+            }
+        }
+        for &c in &hollow {
+            if self.world.material(c.0, c.1) == VACUUM {
+                self.open_cell(c);
+            }
+        }
+        let mut n_loose = 0;
+        for c in cells_in(g - depth, g + 2.0) {
+            let m = self.world.material(c.0, c.1);
+            if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) || self.world.planet.mats.get(m).state != State::Solid {
+                continue;
+            }
+            if let Some(pw) = powder {
+                if self.world.mine_cell(c.0, c.1).is_some() && self.world.land_cell(c.0, c.1, pw) {
+                    n_loose += 1;
+                    self.sandbox.wake(c);
+                }
+                continue;
+            }
+            if self.loose.insert(c) {
+                n_loose += 1;
+                self.world.set_look(c.0, c.1, Look::RUBBLE);
+                self.settling.insert(c);
+            }
+        }
+        (n_hollow, n_loose)
+    }
+
     /// How deep a sapper buries a charge of `kt` (m).
     pub fn test_blast_depth(&self, kt: f64) -> f64 {
         let sp = &self.eco.units.sapper;
@@ -3058,9 +3128,15 @@ impl Sim {
         // Nearest the centre first (the proving ground goes bottom up).
         let cells = self.settling.take_nearest(SETTLE_LOOK);
         let mut moves = 0usize;
+        // Where cells moved to this tick as part of a falling column (they
+        // have had their move).
+        let mut moved = crate::swarm::CellBits::default();
         for c in cells {
             if moves >= SETTLE_PER_TICK {
                 self.settling.insert(c);
+                continue;
+            }
+            if moved.contains(&c) {
                 continue;
             }
             let m = self.world.material(c.0, c.1);
@@ -3087,11 +3163,25 @@ impl Sim {
             let s = if h & 1 == 0 { 1 } else { -1 };
             let below = (c.0 + down.0, c.1 + down.1);
             let mut to = None;
-            if open(below) {
+            if open(below) && !melt {
                 // Straight down through open space it falls up to
                 // RUBBLE_FALL cells a tick, as the sandbox's sand does
                 // (one a tick, rubble poured into a crater or a blown-open
-                // fissure at a walking pace).
+                // fissure at a walking pace), and the loose column resting
+                // on it falls with it, in one go (see `fall_column`).
+                let mut d = 1;
+                let mut n = below;
+                while d < RUBBLE_FALL {
+                    let f = (n.0 + down.0, n.1 + down.1);
+                    if !self.world.in_bounds(f.0, f.1) || !open(f) {
+                        break;
+                    }
+                    n = f;
+                    d += 1;
+                }
+                moves += self.fall_column(c, down, d, &mut moved);
+                continue;
+            } else if open(below) {
                 let mut n = below;
                 for _ in 1..RUBBLE_FALL {
                     let f = (n.0 + down.0, n.1 + down.1);
@@ -3152,6 +3242,90 @@ impl Sim {
             // What rested on it may follow.
             self.unsettle_around(c);
         }
+    }
+
+    /// The loose column standing on rubble cell `c` (c and the loose rubble
+    /// straight over it, not melt or glass) falls `d` cells `down` into the
+    /// open space under `c`, every cell of it alike: the cells shift down one
+    /// by one, but only its ends change what is open and what is filled, so
+    /// only they are told to the swarm, the sand and the loose and settling
+    /// sets. (Cell by cell, each with all of that, a 700,000-cell collapse
+    /// moved 200,000 cells a second and took minutes; 29 Nov.) Returns how
+    /// many cells moved.
+    fn fall_column(&mut self, c: (i64, i64), down: (i64, i64), d: usize, moved: &mut crate::swarm::CellBits) -> usize {
+        const RUN_MAX: usize = 4096;
+        let up = (-down.0, -down.1);
+        let d = d as i64;
+        // The column, bottom first.
+        let mut run = vec![c];
+        let mut q = (c.0 + up.0, c.1 + up.1);
+        while run.len() < RUN_MAX && self.loose.contains(&q) && !moved.contains(&q) {
+            let look = self.world.look(q.0, q.1);
+            if self.world.material(q.0, q.1) == VACUUM || look == Look::GLASS || look == Look::MELT {
+                break;
+            }
+            run.push(q);
+            q = (q.0 + up.0, q.1 + up.1);
+        }
+        let to = |p: (i64, i64)| (p.0 + down.0 * d, p.1 + down.1 * d);
+        // Bottom first, each into the open cell under it (the gap, then the
+        // cells the ones under it just left).
+        let mut n = 0;
+        for &p in &run {
+            let t = to(p);
+            if !self.world.swap_cells(p, t) {
+                break;
+            }
+            n += 1;
+            moved.insert(t);
+            if let Some(u) = self.units.dope.remove(&p) {
+                self.units.dope.insert(t, u);
+            }
+            self.progress.remove(&p);
+            self.reserved.remove(&p);
+            self.fractured.remove(&p);
+        }
+        if n == 0 {
+            return 0;
+        }
+        let run = &run[..n];
+        // The ends: the cells newly filled are the column's new bottom
+        // (fall) cells, those emptied its old top ones; a column shorter
+        // than its fall is emptied and filled whole. In between, cells stay
+        // filled with loose rubble, and keep their loose marks.
+        let k = (d as usize).min(n);
+        let filled: Vec<(i64, i64)> = (0..k).map(|i| to(run[i])).collect();
+        let emptied: Vec<(i64, i64)> = (0..k).map(|i| run[n - 1 - i]).collect();
+        let mut changes = Vec::with_capacity(2 * k);
+        for &e in &emptied {
+            self.loose.remove(&e);
+            self.sandbox.wake_around_filled(&self.world, e);
+            // (What was there: what is now d cells down.)
+            let was = to(e);
+            changes.push(crate::sandbox::Change { cell: e, from: self.world.material(was.0, was.1), to: VACUUM });
+        }
+        for &f in &filled {
+            self.loose.insert(f);
+            self.sandbox.wake_around_filled(&self.world, f);
+            changes.push(crate::sandbox::Change { cell: f, from: VACUUM, to: self.world.material(f.0, f.1) });
+        }
+        // The middle's cells on the swarm's dig face (a side open) now hold
+        // what was over them.
+        for &p in &run[..n - k] {
+            if self.frontier.contains_key(&p) {
+                let m = self.world.material(p.0, p.1);
+                changes.push(crate::sandbox::Change { cell: p, from: m, to: m });
+            }
+        }
+        self.apply_sandbox(changes);
+        self.settle_prof[2] += n as f64;
+        // The new bottom goes on falling next tick; what rested on the top
+        // may follow.
+        self.settling.insert(to(run[0]));
+        for &e in &emptied {
+            self.unsettle_around(e);
+        }
+        n
     }
 
     /// Loose cells round an opened cell `c` may be free to move again.
