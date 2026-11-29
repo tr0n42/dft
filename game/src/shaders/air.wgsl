@@ -1,0 +1,86 @@
+// Rock in the air (air.rs): each cell (or each texel of it, close in) a
+// square read from a buffer of them, its corners made here by their number,
+// and moved on from where the simulation last had it to the moment drawn by
+// its own speed and turn, so the list is sent only when the simulation has
+// moved on, not every frame.
+
+// The start of the view's uniform (Bevy's View): only its first matrix is
+// read.
+struct ViewHead {
+    clip_from_world: mat4x4<f32>,
+};
+
+struct AirParams {
+    // x, y: the list's origin less the middle of the view (m); z: pixels a
+    // metre; w: game seconds since the simulation had the cells where the
+    // list has them.
+    a: vec4<f32>,
+    // x: a cell's side on screen (px, at least one); y: the depth drawn at;
+    // z: how many squares are listed.
+    b: vec4<f32>,
+};
+
+// One square: a.xy its cell's middle from the origin (m), a.z its turn
+// (rad), a.w which square of its cell (across + 9 x up + 81 x log2 of the
+// squares a cell across); b.xy its speed (m/s), b.z its spin (rad/s), b.w
+// its colour (sRGB bytes, as the float's bits).
+struct Square {
+    a: vec4<f32>,
+    b: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> view: ViewHead;
+@group(2) @binding(0) var<uniform> p: AirParams;
+@group(2) @binding(1) var<storage, read> squares: array<Square>;
+
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) colour: vec4<f32>,
+};
+
+fn to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
+}
+
+@vertex
+fn vertex(@location(0) which: vec3<f32>) -> Out {
+    var out: Out;
+    // (Which square, and which of its corners.)
+    let k = u32(which.x + 0.5);
+    if which.x + 0.5 >= p.b.z {
+        // (Room not listed: nothing drawn.)
+        out.clip = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        out.colour = vec4<f32>(0.0);
+        return out;
+    }
+    let sq = squares[k];
+    // The two triangles' corners (a b c, a c d), across and up.
+    let ci = array<u32, 6>(0u, 1u, 1u, 0u, 1u, 0u);
+    let cj = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
+    let corner = u32(which.y + 0.5);
+    let t = p.a.w;
+    let mid = sq.a.xy + sq.b.xy * t;
+    let turn = sq.a.z + sq.b.z * t;
+    let code = u32(sq.a.w + 0.5);
+    let n = f32(1u << (code / 81u));
+    let u = -0.5 + f32(code % 9u + ci[corner]) / n;
+    let w = -0.5 + f32((code / 9u) % 9u + cj[corner]) / n;
+    let s = p.b.x;
+    let x = u * s;
+    let y = w * s;
+    let cs = cos(turn);
+    let sn = sin(turn);
+    let screen = (mid + p.a.xy) * p.a.z + vec2<f32>(x * cs - y * sn, x * sn + y * cs);
+    out.clip = view.clip_from_world * vec4<f32>(screen, p.b.y, 1.0);
+    let c = unpack4x8unorm(bitcast<u32>(sq.b.w));
+    out.colour = vec4<f32>(to_linear(c.r), to_linear(c.g), to_linear(c.b), 1.0);
+    return out;
+}
+
+@fragment
+fn fragment(in: Out) -> @location(0) vec4<f32> {
+    return in.colour;
+}

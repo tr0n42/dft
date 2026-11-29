@@ -61,6 +61,7 @@
 //! zooms, about the unit).
 //! F2: fog of war on and off. F5 saves, F9 loads the newest save. The game
 //! also autosaves every five minutes and on quitting (the last three kept).
+mod air;
 mod antimatter;
 mod bench;
 mod blast;
@@ -412,6 +413,8 @@ pub fn title(p: &dft_sim::planet::Planet) -> String {
 }
 
 fn main() {
+    // (The frame's own thread above the simulation: see sim::drawing_priority.)
+    sim::drawing_priority();
     // The simulation's parallel work gets two thirds of the machine.
     let threads = dft_sim::use_sim_threads();
     println!("simulation threads: {threads}");
@@ -483,6 +486,9 @@ fn main() {
                     task_pool_options: bevy::app::TaskPoolOptions {
                         max_total_threads: std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).max(4),
                         async_compute: bevy::app::TaskPoolThreadAssignmentPolicy { min_threads: 1, max_threads: 3, percent: 0.25, on_thread_spawn: None, on_thread_destroy: None },
+                        // (Each frame's systems run here: above the
+                        // simulation, see sim::drawing_priority.)
+                        compute: bevy::app::TaskPoolThreadAssignmentPolicy { min_threads: 1, max_threads: usize::MAX, percent: 1.0, on_thread_spawn: Some(Arc::new(sim::drawing_priority)), on_thread_destroy: None },
                         ..default()
                     },
                 }),
@@ -492,7 +498,7 @@ fn main() {
         .insert_resource(Run(run))
         .insert_resource(o)
         .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin))
-        .add_plugins((storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
+        .add_plugins((air::AirPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
         })

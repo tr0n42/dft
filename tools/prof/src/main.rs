@@ -220,6 +220,16 @@ fn main() {
         stacks
     });
     let t1 = std::time::Instant::now();
+    // STRESS=kt: the camera close over the swarm as on a maximized screen
+    // (MPP, default 1.5 m a pixel, 2560 x 1440), and a charge of each kind
+    // in STRESS_KINDS (default every built kind) going off in view in turn,
+    // STRESS_GAP game seconds apart (default 60), stepped tick by tick as
+    // the game does: per game second, the time the steps took, and the
+    // worst single step (the physics under the upcoming designs' load).
+    if let Some(kt) = std::env::var("STRESS").ok().and_then(|x| x.parse::<f64>().ok()) {
+        stress(&mut s, kt);
+    }
+
     // FARPAN=m (with FARSWITCH): the close camera slides along the surface
     // at m metres per game second while sampling.
     if let Some(v) = std::env::var("FARPAN").ok().and_then(|x| x.parse::<f64>().ok()) {
@@ -265,7 +275,9 @@ fn main() {
             s.run(t);
         }
     }
-    s.run(warm + secs);
+    if std::env::var("STRESS").is_err() {
+        s.run(warm + secs);
+    }
     let real = t1.elapsed().as_secs_f64();
     stop.store(true, Ordering::Relaxed);
     let stacks = sampler.join().unwrap();
@@ -347,4 +359,116 @@ fn main() {
     show("inclusive (in it or under it)", &incl);
     show("self (running in it)", &selff);
     show("lines (running)", &lines);
+}
+
+/// STRESS: blasts of every built kind in view, one after another, stepped
+/// tick by tick (see main).
+fn stress(s: &mut Sim, kt: f64) {
+    use dft_sim::charge::Charge;
+    let mpp: f64 = env("MPP", 1.5);
+    let gap: f64 = env("STRESS_GAP", 60.0);
+    let kinds: Vec<Charge> = match std::env::var("STRESS_KINDS") {
+        Ok(v) => v.split(',').filter_map(Charge::parse).collect(),
+        Err(_) => Charge::ALL.into_iter().filter(|c| c.built()).collect(),
+    };
+    let (x0, y0) = s.mother_pos_now();
+    let r = (x0 * x0 + y0 * y0).sqrt();
+    let a0 = y0.atan2(x0);
+    let (hw, hh) = (1280.0 * mpp, 720.0 * mpp);
+    let (x, y) = (x0 as i64, y0 as i64);
+    let (w, h) = (hw as i64, hh as i64);
+    s.set_view(Some(([x - w, x + w, y - h, y + h], mpp)));
+    s.set_focus(Some(Some([x - 2 * w, x + 2 * w, y - 2 * h, y + 2 * h])));
+    s.set_attention(Some(Some([x - w - 128, x + w + 128, y - h - 128, y + h + 128])));
+    // A quiet stretch first, for the baseline.
+    let base = per_second(s, 10.0);
+    let bavg = base.iter().map(|p| p.0).sum::<f64>() / base.len().max(1) as f64;
+    println!("  STRESS {kt} kt, view {:.0} x {:.0} m; quiet: {:.1} ms a game s, worst step {:.1} ms", 2.0 * hw, 2.0 * hh, bavg, base.iter().map(|p| p.1).fold(0.0, f64::max));
+    let mut all_worst = 0.0f64;
+    let mut over_1x = 0;
+    let mut secs = 0;
+    for (i, k) in kinds.iter().enumerate() {
+        // Each a little along the ground from the last, all in view.
+        let a = a0 + ((i % 3) as f64 - 1.0) * 0.25 * hw / r;
+        let g = s.world.planet.surface_radius(a.cos(), a.sin());
+        let over = (a.cos() * (g + 5.0), a.sin() * (g + 5.0));
+        let depth = s.test_blast_depth(kt);
+        let t0 = std::time::Instant::now();
+        s.test_blast_of(over, kt, depth, *k);
+        let set_off = t0.elapsed().as_secs_f64() * 1000.0;
+        let ps = per_second(s, gap);
+        let peak = ps.iter().map(|p| p.0).fold(0.0, f64::max);
+        let worst = ps.iter().map(|p| p.1).fold(set_off, f64::max);
+        let total: f64 = ps.iter().map(|p| p.0).sum::<f64>() + set_off;
+        // Settled: the first game second from which every later one costs
+        // under twice the quiet baseline (plus 5 ms).
+        let lim = 2.0 * bavg + 5.0;
+        let settled = ps.iter().rposition(|p| p.0 > lim).map(|i| i + 1).unwrap_or(0);
+        let over = ps.iter().filter(|p| p.0 > 1000.0).count();
+        over_1x += over;
+        secs += ps.len();
+        all_worst = all_worst.max(worst);
+        println!(
+            "  {:<12} set off {:6.1} ms | peak {:7.1} ms a game s, worst step {:6.1} ms, {} s over real time | {:.1} s of work over {gap:.0} game s | busy {} s | bodies {} drops {}",
+            k.name(), set_off, peak, worst, over, total / 1000.0, settled, s.bodies.count(), s.bodies.drops()
+        );
+        let line: Vec<String> = ps.iter().take(30).map(|p| format!("{:.0}", p.0)).collect();
+        println!("      ms per game s: {}", line.join(" "));
+        let line: Vec<String> = ps.iter().take(30).map(|p| format!("{:.0}", p.1)).collect();
+        println!("      worst step:    {}", line.join(" "));
+        let w = WORST.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        println!("      worst step {:.0} ms at {}", w.0, w.1);
+        if std::env::var_os("DRAWN").is_some() {
+            let (d, n) = DRAWN_MAX.with(|m| std::mem::take(&mut *m.borrow_mut()));
+            println!("      flying cells for the screen: at most {n}, listing them at most {d:.1} ms");
+        }
+    }
+    println!("  STRESS done: worst step {all_worst:.1} ms; {over_1x} of {secs} game s slower than real time");
+}
+
+thread_local! {
+    static WORST: std::cell::RefCell<(f64, String)> = const { std::cell::RefCell::new((0.0, String::new())) };
+    static DRAWN_MAX: std::cell::RefCell<(f64, usize)> = const { std::cell::RefCell::new((0.0, 0)) };
+}
+
+/// Steps `s` tick by tick for `secs` game seconds: per game second, the
+/// time spent stepping (ms) and the worst single step (ms).
+fn per_second(s: &mut Sim, secs: f64) -> Vec<(f64, f64)> {
+    let end = s.time() + secs - 1e-6;
+    let mut out = Vec::new();
+    let mut cur = (0.0, 0.0f64);
+    let mut next = s.time().floor() + 1.0;
+    while s.time() < end {
+        let t0 = std::time::Instant::now();
+        let (p0, q0, b0, r0) = (s.prof, s.sandbox.stats.prof, s.bodies.prof, s.prof2);
+        s.step();
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        WORST.with(|w| {
+            let mut w = w.borrow_mut();
+            if ms > w.0 {
+                let d = |a: &[f64], b: &[f64], n: usize| (0..n).map(|i| format!("{:.0}", (a[i] - b[i]) * 1000.0)).collect::<Vec<_>>().join("/");
+                *w = (ms, format!("t {:.1}: events/sand+heat/bodies/per-second {} | sandbox gather/heat/cells/far {} | bodies slabs/drops/ground/engine {} | prof2 {}", s.time(), d(&s.prof, &p0, 4), d(&s.sandbox.stats.prof, &q0, 4), d(&s.bodies.prof, &b0, 4), d(&s.prof2, &r0, 12)));
+            }
+        });
+        cur.0 += ms;
+        cur.1 = cur.1.max(ms);
+        // DRAWN=1: what the game's screen list of flying cells costs (it is
+        // made after every step).
+        if std::env::var_os("DRAWN").is_some() {
+            let t1 = std::time::Instant::now();
+            let n = s.bodies.drawn().len();
+            let d = t1.elapsed().as_secs_f64() * 1000.0;
+            DRAWN_MAX.with(|m| {
+                let mut m = m.borrow_mut();
+                m.0 = m.0.max(d);
+                m.1 = m.1.max(n);
+            });
+        }
+        if s.time() >= next - 1e-6 {
+            out.push(cur);
+            cur = (0.0, 0.0);
+            next += 1.0;
+        }
+    }
+    out
 }

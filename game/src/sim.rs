@@ -419,17 +419,42 @@ const SIM_HELPERS: usize = 8;
 /// speed is the simulation's, and zoomed out the tile builders and drawing
 /// keep most of the other cores busy, which slowed it by a third.
 fn above_normal() {
+    thread_priority(1);
+}
+
+/// The drawing's threads (the game's own pool, which runs each frame's
+/// systems side by side, and the pool for the flying rock) run above the
+/// simulation: their work comes in short bursts each frame and must be done
+/// in time for it, and under a big blast the simulation's helpers, above
+/// them, kept them waiting (frames of 13 to 15 ms at 10 Mt; 28 Nov). The
+/// simulation still has every core between the bursts.
+pub fn drawing_priority() {
+    thread_priority(2);
+}
+
+/// Windows thread priority (1 above normal, 2 highest).
+fn thread_priority(p: i32) {
     #[cfg(windows)]
     {
         unsafe extern "system" {
             fn GetCurrentThread() -> isize;
             fn SetThreadPriority(thread: isize, priority: i32) -> i32;
         }
-        const THREAD_PRIORITY_ABOVE_NORMAL: i32 = 1;
         unsafe {
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+            SetThreadPriority(GetCurrentThread(), p);
         }
     }
+    #[cfg(not(windows))]
+    let _ = p;
+}
+
+/// The flying rock's helper threads (see drawing_priority).
+pub fn draw_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).clamp(2, 8);
+        rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("drawing helper {i}")).start_handler(|_| drawing_priority()).build().expect("drawing pool")
+    })
 }
 
 pub fn start(mut sim: Sim, control: Control) -> Arc<Shared> {
@@ -485,6 +510,13 @@ fn run(shared: &Shared) {
     let mut pending: HashSet<(i64, i64)> = shared.sim.lock().world.stored_leaves().into_iter().collect();
     // The longest step this second, and the one shown.
     let mut step_max = (0.0f64, [0.0f64; 4]);
+    // The flying cells last listed for the screen, and the moment (and
+    // counts) they were listed at: listed again only once the world has
+    // moved on, not at every publish (a big blast's dome is some 100,000
+    // cells, 3 ms to list, and publishing comes every 15 ms while a step
+    // comes every 100 at 1x; 28 Nov).
+    let mut chunks_prev: Arc<Vec<dft_sim::bodies::AirCell>> = Arc::new(Vec::new());
+    let mut chunks_key = (f64::NAN, 0usize, 0usize);
     let mut step_max_shown = (0.0f64, [0.0f64; 4]);
     let mut heat_taken = Instant::now();
     loop {
@@ -716,7 +748,12 @@ fn run(shared: &Shared) {
                 }
                 // (Drops too: a blast's crater flies as drops, and with no
                 // rigid body in the air it was not drawn at all.)
-                let chunks = if s.bodies.count() > 0 || s.bodies.drops() > 0 { s.bodies.drawn() } else { Vec::new() };
+                let key = (s.time(), s.bodies.count(), s.bodies.drops());
+                if key != chunks_key {
+                    chunks_key = key;
+                    chunks_prev = Arc::new(if s.bodies.count() > 0 || s.bodies.drops() > 0 { s.bodies.drawn() } else { Vec::new() });
+                }
+                let chunks = chunks_prev.clone();
                 let mother = (s.mother.centre, s.mother.half, s.mother.radius);
                 let fields = if s.fields_version != fields_seen {
                     fields_seen = s.fields_version;
@@ -772,6 +809,70 @@ fn run(shared: &Shared) {
                     let snaps: Vec<((i64, i64), Option<dft_sim::world::LeafSnap>)> = chosen.iter().map(|&(lx, ly)| ((lx, ly), s.world.leaf_snapshot(lx, ly))).collect();
                     let looks: Vec<Option<Arc<std::collections::HashMap<(i64, i64), u8>>>> = chosen.iter().map(|k| s.world.looks.get(k).map(|l| Arc::new(l.clone()))).collect();
                     let mut blocks = Vec::with_capacity(snaps.len() * 4);
+                    // Which 8 x 8 squares changed, worked out against the
+                    // screen's copy while the drawing may still read it (only
+                    // this thread writes it); then the copy written, quickly.
+                    // (Compared square by square, cell by cell, under the
+                    // write lock, a big blast's few hundred leaves a publish
+                    // held both threads; 28 Nov.)
+                    {
+                        let m = shared.mirror.read();
+                        for ((k, snap), look) in snaps.iter().zip(&looks) {
+                            let (x0, y0) = (o.0 + k.0 * L, o.1 + k.1 * L);
+                            let all = |fine: &mut Vec<(i64, i64)>| {
+                                for sy in 0..L / 8 {
+                                    for sx in 0..L / 8 {
+                                        fine.push(((x0 >> 3) + sx, (y0 >> 3) + sy));
+                                    }
+                                }
+                            };
+                            // Its looks changed: every square of it is drawn again.
+                            let same = match (m.looks.get(k), look) {
+                                (None, None) => true,
+                                (Some(a), Some(b)) => **a == **b,
+                                _ => false,
+                            };
+                            if !same {
+                                all(&mut fine);
+                            }
+                            // Which 8 x 8 squares of it changed (all of it,
+                            // where it was as generated before or is now).
+                            use dft_sim::world::LeafSnap;
+                            match (m.leaves.get(k), snap) {
+                                (Some(LeafSnap::Uniform(p)), Some(LeafSnap::Uniform(q))) => {
+                                    if p != q {
+                                        all(&mut fine);
+                                    }
+                                }
+                                (Some(LeafSnap::Dense(a)), Some(LeafSnap::Dense(b))) => {
+                                    if a[..] != b[..] {
+                                        for sy in 0..L / 8 {
+                                            for sx in 0..L / 8 {
+                                                let differs = (0..8).any(|j| {
+                                                    let r = ((sy * 8 + j) * L + sx * 8) as usize;
+                                                    a[r..r + 8] != b[r..r + 8]
+                                                });
+                                                if differs {
+                                                    fine.push(((x0 >> 3) + sx, (y0 >> 3) + sy));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                (Some(a), Some(b)) => {
+                                    for sy in 0..L / 8 {
+                                        for sx in 0..L / 8 {
+                                            if (0..8).any(|j| (0..8).any(|i| a.at(sx * 8 + i, sy * 8 + j) != b.at(sx * 8 + i, sy * 8 + j))) {
+                                                fine.push(((x0 >> 3) + sx, (y0 >> 3) + sy));
+                                            }
+                                        }
+                                    }
+                                }
+                                (None, None) => {}
+                                _ => all(&mut fine),
+                            }
+                        }
+                    }
                     {
                         let mut m = shared.mirror.write();
                         if m.far.version != s.world.far.version || m.far.levels.len() != s.world.far.levels.len() {
@@ -780,53 +881,12 @@ fn run(shared: &Shared) {
                         }
                         for ((k, snap), look) in snaps.into_iter().zip(looks) {
                             pending.remove(&k);
-                            // Its looks changed: every square of it is drawn again.
-                            let same = match (m.looks.get(&k), &look) {
-                                (None, None) => true,
-                                (Some(a), Some(b)) => **a == **b,
-                                _ => false,
-                            };
-                            if !same {
-                                let (x0, y0) = (o.0 + k.0 * L, o.1 + k.1 * L);
-                                for sy in 0..L / 8 {
-                                    for sx in 0..L / 8 {
-                                        fine.push(((x0 >> 3) + sx, (y0 >> 3) + sy));
-                                    }
-                                }
-                            }
                             match look {
                                 Some(l) => {
                                     m.looks.insert(k, l);
                                 }
                                 None => {
                                     m.looks.remove(&k);
-                                }
-                            }
-                            // Which 8 x 8 squares of it changed (all of it,
-                            // where it was as generated before or is now).
-                            let (x0, y0) = (o.0 + k.0 * L, o.1 + k.1 * L);
-                            const SQ: i64 = 8;
-                            match (m.leaves.get(&k), &snap) {
-                                (Some(a), Some(b)) => {
-                                    for sy in 0..L / SQ {
-                                        for sx in 0..L / SQ {
-                                            let differs = match (a, b) {
-                                                (dft_sim::world::LeafSnap::Uniform(p), dft_sim::world::LeafSnap::Uniform(q)) => p != q,
-                                                _ => (0..SQ).any(|j| (0..SQ).any(|i| a.at(sx * SQ + i, sy * SQ + j) != b.at(sx * SQ + i, sy * SQ + j))),
-                                            };
-                                            if differs {
-                                                fine.push(((x0 >> 3) + sx, (y0 >> 3) + sy));
-                                            }
-                                        }
-                                    }
-                                }
-                                (None, None) => {}
-                                _ => {
-                                    for sy in 0..L / SQ {
-                                        for sx in 0..L / SQ {
-                                            fine.push(((x0 >> 3) + sx, (y0 >> 3) + sy));
-                                        }
-                                    }
                                 }
                             }
                             match snap {
@@ -884,7 +944,7 @@ fn run(shared: &Shared) {
                 if out.booms.len() < 2000 {
                     out.booms.append(&mut booms);
                 }
-                out.chunks = std::sync::Arc::new(chunks);
+                out.chunks = chunks;
                 if let Some(f) = fields {
                     out.fields = f;
                     out.fields_version = fields_seen;

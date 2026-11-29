@@ -106,7 +106,6 @@ struct Meshes {
     /// Cutters close enough to see their shapes (in the open, and inside
     /// the mother swarm), cell by cell in colour.
     detail: [Handle<Mesh>; 2],
-    chunks: Handle<Mesh>,
     booms: Handle<Mesh>,
 }
 
@@ -233,9 +232,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
         h
     });
-    // Rock in the air, under the drones.
-    let chunks = meshes.add(empty_mesh(true));
-    commands.spawn((Mesh2d(chunks.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, 9.0), NoFrustumCulling));
+    // (Rock in the air, under the drones: air.rs.)
     let hubs = meshes.add(empty_mesh(true));
     commands.spawn((Mesh2d(hubs.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, 14.0), NoFrustumCulling));
     // Haulers inside the mother swarm: behind its near layers.
@@ -250,7 +247,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
         h
     });
-    commands.insert_resource(Meshes { kinds, hubs, hubs_back, detail, chunks, booms });
+    commands.insert_resource(Meshes { kinds, hubs, hubs_back, detail, booms });
 }
 
 /// A hauler, cell by cell (top row first): A armour, H hold, L light,
@@ -389,10 +386,6 @@ fn cutter(pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, x: f32, y: f32, h: f
 }
 
 /// Linear colour from sRGB bytes.
-fn rgb(r: u8, g: u8, b: u8) -> [f32; 4] {
-    let c = Color::srgb_u8(r, g, b).to_linear();
-    [c.red, c.green, c.blue, 1.0]
-}
 
 /// Two triangles for a square of half-size `h` at (x, y).
 fn square(out: &mut Vec<[f32; 3]>, x: f32, y: f32, h: f32) {
@@ -449,14 +442,6 @@ impl PathIndex {
     }
 }
 
-/// What rock in the air needs to look like the ground: the texture kind of
-/// each material, and each cell's colour where it was cut from.
-#[derive(Default)]
-pub struct AirLook {
-    kinds: Vec<dft_sim::texture::Kind>,
-    colour: std::collections::HashMap<((i64, i64), dft_sim::materials::MatId), [u8; 3]>,
-}
-
 /// Take a mesh's position list to refill (keeping its memory).
 fn take_positions(mesh: &mut Mesh) -> Vec<[f32; 3]> {
     match mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION) {
@@ -491,7 +476,6 @@ fn draw(
     time: Res<Time<Real>>,
     swarm: Res<crate::swarmview::SwarmNow>,
     lights: Res<crate::lights::Lights>,
-    mut air: Local<AirLook>,
     mut mem: Local<DrawMem>,
 ) {
     let mem = &mut *mem;
@@ -502,7 +486,7 @@ fn draw(
     let shape = swarm.0;
     // Zoomed out this far, each flock is drawn as one mark (see ICON_MPP).
     let icons = view.mpp >= ICON_MPP;
-    let (now, haulers, mut units, (chunks, chunks_t), new_booms, recent, heights, flocks) = {
+    let (now, haulers, mut units, new_booms, recent, heights, flocks) = {
         let mut out = run.0.out.lock();
         if let Some(v) = out.leg_full.take() {
             fleet.legs = v;
@@ -549,7 +533,7 @@ fn draw(
         if out.fields_version != fleet.paths.version || fleet.paths.sky == 0.0 {
             fleet.paths.set(out.fields_version, out.fields.clone(), body.0.max_radius);
         }
-        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), (out.chunks.clone(), out.stats.time), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() })
+        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() })
     };
     let lc = lights.rgb();
     let v = *view;
@@ -763,130 +747,6 @@ fn draw(
         if let Some(mut mm) = meshes.get_mut(&meshes_r.kinds[k]) {
             mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, list);
         }
-    }
-    // Rock in the air: each cell drawn as the tiles draw ground (the colour
-    // and texture of the place it was cut from, bevelled where open), placed
-    // smoothly and turned with its body, so it looks the same falling as
-    // standing and settled.
-    if let Some(mut mm) = meshes.get_mut(&meshes_r.chunks) {
-        use dft_sim::texture::{self as tx, Sides};
-        let p = &body.0;
-        if air.kinds.is_empty() {
-            air.kinds = tx::kinds(&p.mats);
-        }
-        if air.colour.len() > 200_000 {
-            air.colour.clear();
-        }
-        let mut pos = take_positions(&mut mm);
-        let mut col = Vec::new();
-        let ppm = (1.0 / v.mpp) as f32;
-        // Texels a cell across: as many as fit (as on the tiles), at most 8,
-        // fewer when many cells are on screen.
-        // Each cell moved on from where the simulation last had it to the
-        // moment drawn, by its own speed and turn: the simulation ticks ten
-        // times a game second, and flying rock drawn only where each tick
-        // left it jumped along at that rate (Benjamin, 27 Nov). (Never more
-        // than a few ticks either way, should the clocks part.)
-        let ahead = (now - chunks_t).clamp(-0.3, 0.3);
-        let moved = |a: &dft_sim::bodies::AirCell| dft_sim::bodies::AirCell { x: a.x + a.vx as f64 * ahead, y: a.y + a.vy as f64 * ahead, angle: a.angle + a.spin * ahead as f32, ..*a };
-        let inside = |a: &dft_sim::bodies::AirCell| a.x > l - 2.0 && a.x < r + 2.0 && a.y > b - 2.0 && a.y < t + 2.0;
-        let h = (0.5 * ppm).max(0.5);
-        // How finely each is drawn needs how many are in sight, counted
-        // only when close enough in for more than a block a cell.
-        let mut n = 1usize;
-        let mut on_screen: Vec<dft_sim::bodies::AirCell> = Vec::new();
-        if ppm >= 2.0 {
-            on_screen = chunks.iter().map(moved).filter(inside).collect();
-            while n < 8 && (n * 2) as f32 <= ppm && on_screen.len() * (n * 2) * (n * 2) <= 150_000 {
-                n *= 2;
-            }
-        }
-        // The cells drawn on all cores, each moved on, kept if in sight,
-        // coloured (from those worked out before; any new worked out there
-        // and kept after) and drawn in one go. (A big blast's dome holds some
-        // 80,000 cells in sight for 14 s: gone through in turn, moved, kept,
-        // coloured and drawn one step after another, they took 15 ms a
-        // frame; 27 Nov.)
-        let (colour, kinds, view) = (&air.colour, &air.kinds, &v);
-        type Part = (Vec<[f32; 3]>, Vec<[f32; 4]>, Vec<(((i64, i64), dft_sim::materials::MatId), [u8; 3])>);
-        let colour_of = |a: &dft_sim::bodies::AirCell, new: &mut Vec<(((i64, i64), dft_sim::materials::MatId), [u8; 3])>| -> [u8; 3] {
-            if let Some(&c) = colour.get(&(a.home, a.m)) {
-                return c;
-            }
-            let (fx, fy) = (a.home.0 as f64 + 0.5, a.home.1 as f64 + 0.5);
-            let rr = (fx * fx + fy * fy).sqrt().max(1e-9);
-            let c = dft_sim::render::colour_at(p, a.m, a.home.0, a.home.1, p.surface_radius(fx / rr, fy / rr));
-            new.push(((a.home, a.m), c));
-            c
-        };
-        let parts: Vec<Part> = {
-            use rayon::prelude::*;
-            if n == 1 {
-                chunks
-                    .par_chunks(4096)
-                    .map(|cells| {
-                        let (mut pos, mut col, mut new) = (Vec::with_capacity(cells.len() * 6), Vec::with_capacity(cells.len() * 6), Vec::new());
-                        for a in cells {
-                            let a = moved(a);
-                            if !inside(&a) {
-                                continue;
-                            }
-                            let base = colour_of(&a, &mut new);
-                            let c = view.to_screen(a.x, a.y);
-                            rot_square(&mut pos, c.x, c.y, h, a.angle, -0.5, -0.5, 1.0);
-                            col.extend_from_slice(&[rgb(base[0], base[1], base[2]); 6]);
-                        }
-                        (pos, col, new)
-                    })
-                    .collect()
-            } else {
-                let homes: std::collections::HashMap<(i64, i64), dft_sim::materials::MatId> = if n >= 4 { on_screen.iter().map(|a| (a.home, a.m)).collect() } else { Default::default() };
-                on_screen
-                    .par_chunks(1024)
-                    .map(|cells| {
-                        let (mut pos, mut col, mut new) = (Vec::with_capacity(cells.len() * 6 * n * n), Vec::with_capacity(cells.len() * 6 * n * n), Vec::new());
-                        for a in cells {
-                            let base = colour_of(a, &mut new);
-                            let c = view.to_screen(a.x, a.y);
-                            let kind = kinds.get(a.m as usize).copied().unwrap_or(tx::Kind::Rock);
-                            let (hx, hy) = a.home;
-                            let sides = if n >= 4 {
-                                let ns = [(hx, hy + 1), (hx, hy - 1), (hx - 1, hy), (hx + 1, hy)];
-                                Sides { open: ns.map(|q| !homes.contains_key(&q)), other: ns.map(|q| homes.get(&q) != Some(&a.m)) }
-                            } else {
-                                Sides::default()
-                            };
-                            let f = 1.0 / n as f32;
-                            for j in 0..n {
-                                for i in 0..n {
-                                    let (u, w) = ((i as f64 + 0.5) / n as f64, (j as f64 + 0.5) / n as f64);
-                                    let tc = tx::texel(kind, base, hx, hy, u, w, n as f64, sides);
-                                    rot_square(&mut pos, c.x, c.y, h, a.angle, -0.5 + i as f32 * f, -0.5 + j as f32 * f, f);
-                                    col.extend_from_slice(&[rgb(tc[0], tc[1], tc[2]); 6]);
-                                }
-                            }
-                        }
-                        (pos, col, new)
-                    })
-                    .collect()
-            }
-        };
-        let total: usize = parts.iter().map(|q| q.0.len()).sum();
-        pos.reserve(total);
-        col.reserve(total);
-        let mut fresh = Vec::new();
-        for (pp, cc, nn) in parts {
-            pos.extend_from_slice(&pp);
-            col.extend_from_slice(&cc);
-            fresh.extend(nn);
-        }
-        air.colour.extend(fresh);
-        if pos.is_empty() {
-            pos.extend_from_slice(&[[0.0; 3]; 3]);
-            col.extend_from_slice(&[[0.0; 4]; 3]);
-        }
-        mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
-        mm.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
     }
     // The haulers: block-built carriers (one-metre cells, as the ground),
     // upright to the body, their hold filling from the bottom with what

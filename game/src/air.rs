@@ -1,0 +1,282 @@
+//! Rock in the air (chunks cut free, a blast's dome, drops): each cell drawn
+//! as the tiles draw ground (the colour and texture of the place it was cut
+//! from, bevelled where open), placed smoothly and turned with its body, so
+//! it looks the same falling as standing and settled.
+//!
+//! The list of squares (one 32-byte record each: where, its turn, speed,
+//! spin, colour, which square of its cell) is made only when the simulation
+//! has moved on (ten times a game second at 1x) and sent to the graphics
+//! card into a buffer kept from one list to the next; the card makes each
+//! square's corners and moves it on to the moment drawn by its own speed
+//! and turn (shaders/air.wgsl). Made on the processor every frame, as
+//! before, a 100 Mt blast's dome of some 215,000 cells was 36 MB of corners
+//! sent every frame, and the game dropped to 43 frames a second while it
+//! flew; sent as corners ten times a second, 41 MB each, frames of 50 to 80
+//! ms (28 Nov).
+use crate::view::View;
+use bevy::asset::{uuid_handle, RenderAssetUsages};
+use bevy::mesh::{MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::storage::{ShaderBuffer, ShaderBufferData};
+use bevy::shader::{Shader, ShaderRef};
+use bevy::sprite_render::{Material2d, Material2dKey, Material2dPipeline, Material2dPlugin, MeshMaterial2d};
+use dft_sim::bodies::AirCell;
+use dft_sim::materials::MatId;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+pub const AIR_SHADER: Handle<Shader> = uuid_handle!("2c9e4a71-5b3d-4f08-8e6a-0d7b1c3f9a55");
+
+/// A square as the graphics card reads it (shaders/air.wgsl's Square): x,
+/// y from the origin (m), turn (rad), which square of its cell; speed x, y
+/// (m/s), spin (rad/s), colour (sRGB bytes, as the float's bits).
+type Square = [f32; 8];
+
+/// Drawn at this depth: under the drones, over the ground.
+const Z: f32 = 9.0;
+/// Never moved on more than this many game seconds either way, should the
+/// clocks part.
+const AHEAD_MAX: f64 = 0.3;
+/// Close in, the squares each cell is cut into across: as many as fit (as on
+/// the tiles), at most this many, fewer when many cells are on screen.
+const TEXELS_MAX: usize = 8;
+/// At most this many texel squares in all.
+const TEXEL_SQUARES: usize = 150_000;
+
+pub struct AirPlugin;
+
+impl Plugin for AirPlugin {
+    fn build(&self, app: &mut App) {
+        app.world_mut().resource_mut::<Assets<Shader>>().insert(&AIR_SHADER, Shader::from_wgsl(include_str!("shaders/air.wgsl"), "shaders/air.wgsl")).ok();
+        app.add_plugins(Material2dPlugin::<AirMaterial>::default()).add_systems(Startup, setup).add_systems(Update, draw);
+    }
+}
+
+#[derive(ShaderType, Clone, Copy, Debug, Default)]
+pub struct AirParams {
+    a: Vec4,
+    b: Vec4,
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+pub struct AirMaterial {
+    #[uniform(0)]
+    p: AirParams,
+    #[storage(1, read_only, visibility(vertex))]
+    squares: Handle<ShaderBuffer>,
+}
+
+impl Material2d for AirMaterial {
+    fn vertex_shader() -> ShaderRef {
+        ShaderRef::Handle(AIR_SHADER)
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        ShaderRef::Handle(AIR_SHADER)
+    }
+
+    fn specialize(_pipeline: &Material2dPipeline, descriptor: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _key: Material2dKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        let l = layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?;
+        descriptor.vertex.buffers = vec![l];
+        Ok(())
+    }
+}
+
+/// The mesh and material, and what the lists were made from.
+#[derive(Resource)]
+struct Air {
+    mesh: Handle<Mesh>,
+    material: Handle<AirMaterial>,
+    squares: Handle<ShaderBuffer>,
+    /// Squares the buffer and the mesh (six corners each, only counted:
+    /// the card makes them) have room for, and how many are listed.
+    room: usize,
+    count: usize,
+    /// The cells they were made from (the simulation's own list, kept to
+    /// see when it sends a new one), and when it had them there.
+    from: Option<Arc<Vec<AirCell>>>,
+    from_t: f64,
+    /// Where the lists' positions are measured from (m).
+    origin: (f64, f64),
+    /// Squares a cell across, and (close in, where only cells in sight are
+    /// listed) the rectangle listed (m).
+    texels: usize,
+    listed: Option<(f64, f64, f64, f64)>,
+    /// The texture kind of each material, and each cell's colour where it
+    /// was cut from (two generations: when the newer is full, the older is
+    /// dropped, and colours still in use come back from it).
+    kinds: Vec<dft_sim::texture::Kind>,
+    colour: HashMap<((i64, i64), MatId), [u8; 3]>,
+    old_colour: HashMap<((i64, i64), MatId), [u8; 3]>,
+}
+
+/// A mesh of `room` squares' corners, each only its square's number and
+/// which corner it is: the card makes them from the squares' buffer. (Not
+/// by the corner's own number as drawn: meshes share the card's buffers, so
+/// that doesn't start at nothing.)
+fn corners(room: usize) -> Mesh {
+    let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD);
+    let v: Vec<[f32; 3]> = (0..6 * room.max(1)).map(|i| [(i / 6) as f32, (i % 6) as f32, 0.0]).collect();
+    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, v);
+    m
+}
+
+fn buffer(room: usize) -> ShaderBuffer {
+    ShaderBuffer::with_size((room.max(1) * std::mem::size_of::<Square>()) as u64, RenderAssetUsages::RENDER_WORLD)
+}
+
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<AirMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
+    let room = 1024;
+    let mesh = meshes.add(corners(room));
+    let squares = buffers.add(buffer(room));
+    let material = materials.add(AirMaterial { p: AirParams::default(), squares: squares.clone() });
+    commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, Z), bevy::camera::visibility::NoFrustumCulling));
+    commands.insert_resource(Air { mesh, material, squares, room, count: 0, from: None, from_t: 0.0, origin: (0.0, 0.0), texels: 1, listed: None, kinds: Vec::new(), colour: HashMap::new(), old_colour: HashMap::new() });
+}
+
+/// Every frame: the lists made again if the simulation sent new cells (or,
+/// close in, the view moved off what was listed or wants another number of
+/// texels); the moment drawn and the view handed to the graphics card.
+fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut materials: ResMut<Assets<AirMaterial>>, view: Res<View>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>) {
+    let t0 = std::time::Instant::now();
+    let Some(run) = run else { return };
+    let (cells, cells_t) = {
+        let out = run.0.out.lock();
+        (out.chunks.clone(), out.stats.time)
+    };
+    let now = fleet.clock;
+    let ppm = 1.0 / view.mpp;
+    let (l, b, r, t) = view.bounds();
+    let ahead = (now - cells_t).clamp(-AHEAD_MAX, AHEAD_MAX);
+    // Close in, how finely each is drawn needs how many are in sight.
+    let mut texels = 1;
+    let mut in_sight: Vec<&AirCell> = Vec::new();
+    // (Listed with a margin, so a pan doesn't need them listed again at once.)
+    let (mw, mh) = (0.25 * (r - l), 0.25 * (t - b));
+    let rect = (l - mw, b - mh, r + mw, t + mh);
+    if ppm >= 2.0 {
+        let inside = |a: &AirCell| {
+            let (x, y) = (a.x + a.vx as f64 * ahead, a.y + a.vy as f64 * ahead);
+            x > rect.0 - 2.0 && x < rect.2 + 2.0 && y > rect.1 - 2.0 && y < rect.3 + 2.0
+        };
+        in_sight = cells.iter().filter(|a| inside(a)).collect();
+        while texels < TEXELS_MAX && (texels * 2) as f64 <= ppm && in_sight.len() * (texels * 2) * (texels * 2) <= TEXEL_SQUARES {
+            texels *= 2;
+        }
+    }
+    let same_cells = air.from.as_ref().is_some_and(|f| Arc::ptr_eq(f, &cells));
+    let view_ok = match (texels, air.listed) {
+        (1, _) => true,
+        (_, Some((x0, y0, x1, y1))) => l >= x0 && r <= x1 && b >= y0 && t <= y1,
+        _ => false,
+    };
+    if !same_cells || texels != air.texels || !view_ok {
+        let list: Vec<&AirCell> = if texels == 1 { cells.iter().collect() } else { in_sight };
+        make(&mut air, &mut meshes, &mut buffers, &body, &list, texels, (view.x, view.y));
+        air.from = Some(cells.clone());
+        air.from_t = cells_t;
+        air.texels = texels;
+        air.listed = if texels == 1 { None } else { Some(rect) };
+    }
+    let ahead = (now - air.from_t).clamp(-AHEAD_MAX, AHEAD_MAX);
+    if let Some(mut m) = materials.get_mut(&air.material) {
+        m.p = AirParams {
+            a: Vec4::new((air.origin.0 - view.x) as f32, (air.origin.1 - view.y) as f32, ppm as f32, ahead as f32),
+            b: Vec4::new(ppm.max(1.0) as f32, Z, air.count as f32, 0.0),
+        };
+    }
+    perf.add(crate::log::P_DRONES, t0);
+}
+
+/// The squares listed from `list`, each cell `texels` squares across, on
+/// all cores, and sent to the card (into the buffer it has, grown if need
+/// be, with the mesh's count of corners).
+fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuffer>, body: &crate::Body, list: &[&AirCell], texels: usize, origin: (f64, f64)) {
+    use dft_sim::texture::{self as tx, Sides};
+    use rayon::prelude::*;
+    let p = &body.0;
+    if air.kinds.is_empty() {
+        air.kinds = tx::kinds(&p.mats);
+    }
+    if air.colour.len() > 200_000 {
+        air.old_colour = std::mem::take(&mut air.colour);
+    }
+    // (Measured from a round point near the view, so the card's single
+    // precision stays fine.)
+    let origin = ((origin.0 / 1024.0).round() * 1024.0, (origin.1 / 1024.0).round() * 1024.0);
+    air.origin = origin;
+    let n = texels;
+    let per = n * n;
+    let len = list.len() * per;
+    let mut sq: Vec<Square> = vec![[0.0; 8]; len];
+    let (colour, old_colour, kinds) = (&air.colour, &air.old_colour, &air.kinds);
+    type New = Vec<(((i64, i64), MatId), [u8; 3])>;
+    let colour_of = |a: &AirCell, new: &mut New| -> [u8; 3] {
+        if let Some(&c) = colour.get(&(a.home, a.m)) {
+            return c;
+        }
+        if let Some(&c) = old_colour.get(&(a.home, a.m)) {
+            new.push(((a.home, a.m), c));
+            return c;
+        }
+        let (fx, fy) = (a.home.0 as f64 + 0.5, a.home.1 as f64 + 0.5);
+        let rr = (fx * fx + fy * fy).sqrt().max(1e-9);
+        let c = dft_sim::render::colour_at(p, a.m, a.home.0, a.home.1, p.surface_radius(fx / rr, fy / rr));
+        new.push(((a.home, a.m), c));
+        c
+    };
+    // Neighbours by where they were cut from (for the bevels, close in).
+    let homes: HashMap<(i64, i64), MatId> = if n >= 4 { list.iter().map(|a| (a.home, a.m)).collect() } else { HashMap::new() };
+    let lg = n.trailing_zeros() as f32 * 81.0;
+    const RUN: usize = 1024;
+    let fresh: Vec<New> = crate::sim::draw_pool().install(|| {
+        sq.par_chunks_mut(RUN * per)
+            .zip(list.par_chunks(RUN))
+            .map(|(out, cells)| {
+                let mut new = Vec::new();
+                let mut k = 0;
+                for a in cells {
+                    let base = colour_of(a, &mut new);
+                    let (x, y) = ((a.x - origin.0) as f32, (a.y - origin.1) as f32);
+                    let (kind, (hx, hy)) = (kinds.get(a.m as usize).copied().unwrap_or(tx::Kind::Rock), a.home);
+                    let sides = if n >= 4 {
+                        let ns = [(hx, hy + 1), (hx, hy - 1), (hx - 1, hy), (hx + 1, hy)];
+                        Sides { open: ns.map(|q| !homes.contains_key(&q)), other: ns.map(|q| homes.get(&q) != Some(&a.m)) }
+                    } else {
+                        Sides::default()
+                    };
+                    for j in 0..n {
+                        for i in 0..n {
+                            let c = if n == 1 {
+                                base
+                            } else {
+                                let (u, w) = ((i as f64 + 0.5) / n as f64, (j as f64 + 0.5) / n as f64);
+                                tx::texel(kind, base, hx, hy, u, w, n as f64, sides)
+                            };
+                            let bits = u32::from_le_bytes([c[0], c[1], c[2], 255]);
+                            out[k] = [x, y, a.angle, (i + 9 * j) as f32 + lg, a.vx, a.vy, a.spin, f32::from_bits(bits)];
+                            k += 1;
+                        }
+                    }
+                }
+                new
+            })
+            .collect()
+    });
+    air.colour.extend(fresh.into_iter().flatten());
+    air.count = len;
+    // Room for them: grown to twice what's needed when short (the mesh's
+    // corners made anew, and the buffer grows with it), else the same
+    // buffer written.
+    if len > air.room {
+        air.room = (len * 2).next_power_of_two();
+        if meshes.insert(&air.mesh, corners(air.room)).is_err() {
+            return;
+        }
+    }
+    let size = (air.room * std::mem::size_of::<Square>()) as u64;
+    if let Some(mut b) = buffers.get_mut(&air.squares) {
+        b.data = ShaderBufferData::Initialized { data: sq.into(), buffer_size: size };
+    }
+}
