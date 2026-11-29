@@ -62,6 +62,8 @@
 //! F2: fog of war on and off. F5 saves, F9 loads the newest save. The game
 //! also autosaves every five minutes and on quitting (the last three kept).
 mod air;
+#[cfg(windows)]
+mod sampler;
 mod antimatter;
 mod bench;
 mod blast;
@@ -415,6 +417,8 @@ pub fn title(p: &dft_sim::planet::Planet) -> String {
 fn main() {
     // (The frame's own thread above the simulation: see sim::drawing_priority.)
     sim::drawing_priority();
+    #[cfg(windows)]
+    sampler::start();
     // The simulation's parallel work gets two thirds of the machine.
     let threads = dft_sim::use_sim_threads();
     println!("simulation threads: {threads}");

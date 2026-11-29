@@ -453,6 +453,19 @@ fn take_positions(mesh: &mut Mesh) -> Vec<[f32; 3]> {
     }
 }
 
+/// Take a mesh's colour list to refill (keeping its memory: lists made new
+/// each frame spent their time having the system hand over fresh, zeroed
+/// memory, as the flying rock's did; 28 Nov).
+fn take_colours(mesh: &mut Mesh) -> Vec<[f32; 4]> {
+    match mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR) {
+        Some(VertexAttributeValues::Float32x4(mut v)) => {
+            v.clear();
+            v
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The screen cut into cells a drone across, for drones too small to see
 /// apart: each cell holds a bit per kind of drone in it.
 #[derive(Default)]
@@ -707,7 +720,7 @@ fn draw(
             }
             (out, det)
         });
-        let mut dets: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = std::array::from_fn(|i| (meshes.get_mut(&meshes_r.detail[i]).map(|mut mm| take_positions(&mut *mm)).unwrap_or_default(), Vec::new()));
+        let mut dets: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.detail[i]).map(|mut mm| (take_positions(&mut *mm), take_colours(&mut *mm))).unwrap_or_default());
         for (part, det) in parts {
             for k in 0..6 {
                 lists[k].extend_from_slice(&part[k]);
@@ -751,10 +764,10 @@ fn draw(
     // The haulers: block-built carriers (one-metre cells, as the ground),
     // upright to the body, their hold filling from the bottom with what
     // their flock has been cutting, in its own colours (see cargo.rs).
-    let (mut pos_b, mut col_b) = (meshes.get_mut(&meshes_r.hubs_back).map(|mut mm| take_positions(&mut *mm)).unwrap_or_default(), Vec::new());
+    let (mut pos_b, mut col_b) = meshes.get_mut(&meshes_r.hubs_back).map(|mut mm| (take_positions(&mut *mm), take_colours(&mut *mm))).unwrap_or_default();
     if let Some(mut mm) = meshes.get_mut(&meshes_r.hubs) {
         let mut pos = take_positions(&mut *mm);
-        let mut col = Vec::new();
+        let mut col = take_colours(&mut mm);
         let real_t = time.elapsed_secs_f64();
         // A cell's size on screen (never under a pixel: a hauler stays
         // readable zoomed out).
@@ -1147,7 +1160,7 @@ fn draw(
     }
     if let Some(mut mm) = meshes.get_mut(&meshes_r.booms) {
         let mut pos = take_positions(&mut mm);
-        let mut col = Vec::new();
+        let mut col = take_colours(&mut mm);
         let mut budget = 120_000usize;
         let px = (1.0 / v.mpp) as f32;
         let block = |pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, x: f64, y: f64, m: f32, c: [f32; 4]| {

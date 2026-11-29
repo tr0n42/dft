@@ -621,8 +621,13 @@ fn run(shared: &Shared) {
             while s.time() < target && s.launched_at.is_none() && start.elapsed() < BATCH {
                 let t0 = Instant::now();
                 let p0 = s.prof;
+                let slow0 = (s.prof2, s.prof3, s.prof4, s.prof5, s.unit_prof, s.sandbox.stats.prof, s.bodies.prof);
                 s.step();
                 let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                if ms > 100.0 && std::env::var_os("DFT_SLOW").is_some() {
+                    let d = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| format!("{:.0}", (x - y) * 1000.0)).collect::<Vec<_>>().join("/");
+                    eprintln!("slow step {ms:.0} ms at t {:.1}: prof {} prof2 {} prof3 {} prof4 {} prof5 {} units {} sandbox {} bodies {}", s.time(), d(&s.prof, &p0), d(&s.prof2, &slow0.0), d(&s.prof3, &slow0.1), d(&s.prof4, &slow0.2), d(&s.prof5, &slow0.3), d(&s.unit_prof, &slow0.4), d(&s.sandbox.stats.prof, &slow0.5), d(&s.bodies.prof, &slow0.6));
+                }
                 if ms > step_max.0 {
                     step_max = (ms, [0, 1, 2, 3].map(|i| (s.prof[i] - p0[i]) * 1000.0));
                 }

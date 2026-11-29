@@ -1035,8 +1035,20 @@ impl Sandbox {
                     }
                 }
             }
-            if self.tick % FAR_EVERY == 0 && !self.far.is_empty() {
-                for c in self.far.drain() {
+            // Out of sight, the far queue a share at a time, each 64 x 64
+            // block of cells (cooling together) on its own turn of the
+            // HEAT_EVERY ticks in FAR_EVERY: still a step every FAR_EVERY
+            // ticks each, but not all on the same tick (after a 1 Gt blast,
+            // the cooling ground stepped all at once held one step every 10
+            // s for 150 to 190 ms; 28 Nov). (In sight, the slow queue still
+            // all at once: spread the same way, it changed how a lava
+            // world's runs went.)
+            let turn = |every: u64| {
+                let (n, k) = (every / HEAT_EVERY, (self.tick / HEAT_EVERY) % (every / HEAT_EVERY));
+                move |c: &Cell| ((c.0 >> 6).wrapping_mul(0x9E37_79B9_7F4A_7C15u64 as i64) ^ (c.1 >> 6).wrapping_mul(0xC2B2_AE3D_27D4_EB4Fu64 as i64)).rem_euclid(n as i64) as u64 == k
+            };
+            if !self.far.is_empty() {
+                for c in self.far.drain_where(turn(FAR_EVERY)) {
                     if !moving.contains(&c) {
                         moving.insert(c);
                         cells.push((c, FAR_EVERY as f64));

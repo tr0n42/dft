@@ -2147,6 +2147,9 @@ impl ShockField {
 /// capped per tick (BLAST_BUDGET), so a blast of any yield costs little a
 /// tick, and lags the shock in a big one. Not saved: `finish_blasts` before
 /// a save.
+/// At most this long a tick building the plant overlay ahead of blasts (s).
+const FLORA_PREP_S: f64 = 0.02;
+
 pub(super) struct BlastJob {
     at: (f64, f64),
     /// When it went off (game s), and how long ago that is as of the end of
@@ -3172,6 +3175,22 @@ impl Sim {
     /// - the heart of it melts; of the rest, what the blast still had plenty
     ///   of energy for is thrown clear (softer rock harder), the rest left
     ///   loose where it was, as rubble;
+    /// Some of the plant overlay blasts will read built ahead of them, on
+    /// all cores, for at most FLORA_PREP_S a tick.
+    fn prepare_flora(&mut self) {
+        let Some(f) = self.world.planet.flora.as_ref() else {
+            self.flora_todo.clear();
+            return;
+        };
+        let t0 = clock();
+        let batch = 2 * rayon::current_num_threads().max(1);
+        while !self.flora_todo.is_empty() && clock() - t0 < FLORA_PREP_S {
+            let n = batch.min(self.flora_todo.len());
+            let keys: Vec<(i64, i64)> = self.flora_todo.drain(..n).collect();
+            f.prepare(&self.world.planet, &keys);
+        }
+    }
+
     /// - the loosened column up to the surface, the crater thrown out over
     ///   it once the front reaches the ground, and the shock's cracks round it;
     /// - a plume: if there is an open way from the blast up to the surface
@@ -3452,6 +3471,12 @@ impl Sim {
         let shaft = [at, top];
         let hole: (&[(f64, f64)], f64) = if column { (&shaft, SHAFT_HALF as f64) } else { (bore, half) };
         let field = ShockField::new(at, r, (0.45 + 1.7 * h) / r, inner, hole, field_reach);
+        // The plant overlay over all it reaches, built ahead of it on all
+        // cores, a few chunks a tick, round its crater first.
+        if let Some(f) = self.world.planet.flora.as_ref() {
+            let todo = f.unbuilt_near(&self.world.planet, at, field_reach, top);
+            self.flora_todo.extend(todo);
+        }
         // A burst too high over the ground for its fireball to reach it
         // breaks no rock: it has no rays, column, cracks or rubble.
         let groundless = time.kind == CraterKind::Air || fissure;
@@ -3554,6 +3579,7 @@ impl Sim {
             return;
         }
         let q0 = clock();
+        self.prepare_flora();
         let mut jobs = std::mem::take(&mut self.blast_jobs);
         // (A stable sort: otherwise the oldest first, the same every run.)
         jobs.sort_by_key(|j| !j.seen);

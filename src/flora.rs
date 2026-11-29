@@ -1063,6 +1063,57 @@ impl Flora {
         self.overlay.write().unwrap().entry(key).or_insert(c).clone()
     }
 
+    /// Chunks (CHUNK cells square) within `reach` m of `at` that may hold
+    /// life and aren't built yet, nearest `first` first.
+    pub fn unbuilt_near(&self, p: &Planet, at: (f64, f64), reach: f64, first: (f64, f64)) -> Vec<(i64, i64)> {
+        let c = CHUNK as f64;
+        let (kx0, kx1) = (((at.0 - reach) / c).floor() as i64, ((at.0 + reach) / c).floor() as i64);
+        let (ky0, ky1) = (((at.1 - reach) / c).floor() as i64, ((at.1 + reach) / c).floor() as i64);
+        let built = self.overlay.read().unwrap();
+        let mut out: Vec<((i64, i64), f64)> = Vec::new();
+        for ky in ky0..=ky1 {
+            for kx in kx0..=kx1 {
+                let (cx, cy) = ((kx as f64 + 0.5) * c, (ky as f64 + 0.5) * c);
+                if (cx - at.0).hypot(cy - at.1) > reach + c || built.contains_key(&(kx, ky)) || !self.may_live(p, (kx, ky)) {
+                    continue;
+                }
+                out.push(((kx, ky), (cx - first.0).hypot(cy - first.1)));
+            }
+        }
+        out.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        out.into_iter().map(|(k, _)| k).collect()
+    }
+
+    /// Builds, on all cores, what reading the cells of chunks `keys` needs:
+    /// their own and their neighbours' plant anchors, then their overlays.
+    /// The same as built when first read, only sooner: a big blast reads
+    /// hundreds of chunks in the band life lives in, and built one after
+    /// another as it got to them they held single steps for most of a
+    /// second (a 1 Gt blast; 28 Nov).
+    pub fn prepare(&self, p: &Planet, keys: &[(i64, i64)]) {
+        use rayon::prelude::*;
+        let mut need: Vec<(i64, i64)> = Vec::new();
+        {
+            let a = self.anchors.read().unwrap();
+            for k in keys {
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        let q = (k.0 + dx, k.1 + dy);
+                        if !a.contains_key(&q) && !need.contains(&q) {
+                            need.push(q);
+                        }
+                    }
+                }
+            }
+        }
+        need.par_iter().for_each(|&k| {
+            self.anchors(p, k);
+        });
+        keys.par_iter().for_each(|&k| {
+            self.chunk(p, k);
+        });
+    }
+
     /// Whether a chunk may hold life at all.
     fn may_live(&self, p: &Planet, key: (i64, i64)) -> bool {
         let (cx, cy) = ((key.0 * CHUNK + CHUNK / 2) as f64, (key.1 * CHUNK + CHUNK / 2) as f64);

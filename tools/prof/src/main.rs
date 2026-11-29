@@ -445,9 +445,16 @@ fn per_second(s: &mut Sim, secs: f64) -> Vec<(f64, f64)> {
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         WORST.with(|w| {
             let mut w = w.borrow_mut();
-            if ms > w.0 {
+            let slow: f64 = env("STEP_LOG", f64::INFINITY);
+            if ms > w.0 || ms > slow {
                 let d = |a: &[f64], b: &[f64], n: usize| (0..n).map(|i| format!("{:.0}", (a[i] - b[i]) * 1000.0)).collect::<Vec<_>>().join("/");
-                *w = (ms, format!("t {:.1}: events/sand+heat/bodies/per-second {} | sandbox gather/heat/cells/far {} | bodies slabs/drops/ground/engine {} | prof2 {}", s.time(), d(&s.prof, &p0, 4), d(&s.sandbox.stats.prof, &q0, 4), d(&s.bodies.prof, &b0, 4), d(&s.prof2, &r0, 12)));
+                let line = format!("t {:.1}: events/sand+heat/bodies/per-second {} | sandbox gather/heat/cells/far {} | bodies slabs/drops/ground/engine {} | prof2 {}", s.time(), d(&s.prof, &p0, 4), d(&s.sandbox.stats.prof, &q0, 4), d(&s.bodies.prof, &b0, 4), d(&s.prof2, &r0, 12));
+                if ms > slow {
+                    println!("      slow step {ms:.0} ms at {line}");
+                }
+                if ms > w.0 {
+                    *w = (ms, line);
+                }
             }
         });
         cur.0 += ms;

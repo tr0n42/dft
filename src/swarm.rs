@@ -254,6 +254,22 @@ impl CellQueue {
         self.bits.clear();
         std::mem::take(&mut self.list)
     }
+    /// What in it `take` says to take (in the order they came), leaving the
+    /// rest in order.
+    pub fn drain_where(&mut self, take: impl Fn(&(i64, i64)) -> bool) -> Vec<(i64, i64)> {
+        let mut out = Vec::new();
+        let bits = &mut self.bits;
+        self.list.retain(|c| {
+            if take(c) {
+                bits.remove(c);
+                out.push(*c);
+                false
+            } else {
+                true
+            }
+        });
+        out
+    }
 }
 
 const BUCKET: i64 = 16;
@@ -842,6 +858,9 @@ pub struct Sim {
     /// The last blast's shock field (see `sapper::ShockField`): its nodes,
     /// the work it took and how long (s), for the timings and tests.
     pub last_field: (usize, u64, f64),
+    /// Chunks of the plant overlay a blast will read, still to be built
+    /// ahead of it (see Flora::prepare), nearest its crater first.
+    pub(crate) flora_todo: std::collections::VecDeque<(i64, i64)>,
     /// Sappers caught in a blast, going off a moment later: (tick, where).
     chain: Vec<(u64, (f64, f64), f64)>,
     /// Blasts going off, their shock fronts running out over the ticks
@@ -1285,6 +1304,7 @@ impl Sim {
             last_crater: (0, 0.0),
             last_chunks: (0, 0, 0),
             last_field: (0, 0, 0.0),
+            flora_todo: std::collections::VecDeque::new(),
             chain: Vec::new(),
             blast_jobs: Vec::new(),
             fissure_jobs: Vec::new(),
