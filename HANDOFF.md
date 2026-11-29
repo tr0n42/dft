@@ -1157,27 +1157,25 @@ stack between those real seconds and sums it by the game's own functions
 - The test-blast panel (`--blast-panel`) goes to 1 Gt (type "1 gt");
   `test-huge-blast.bat` puts it on the Dev planet at 30 km.
 
-**Where it stands (29 Nov, 03:20; `logs/matrix-3.txt`).** In the game,
-each run a test blast in view (`--test-blast`, 10 Mt on the Dev planet at
-5 km and 1 m a pixel; 100 Mt at 20 km and 1 Gt at 30 km, 2 m a pixel),
-about 1,000 cutters unless said; seconds after the first 8:
+**Where it stands (29 Nov, 05:45, the final build; `logs/matrix-final.txt`).**
+In the game, each run a test blast in view (`--test-blast`, 10 Mt on the
+Dev planet at 5 km and 1 m a pixel; 100 Mt at 20 km and 1 Gt at 30 km, 2 m
+a pixel), about 1,000 cutters unless said; seconds after the first 8.
+Every run: no second under 55 fps.
 
 | Run | Lowest fps (second) | Worst frame | Seconds behind real time | Worst step |
 |---|---|---|---|---|
-| 10 Mt nuclear / conventional / antimatter | 59.8 / 59.9 / 59.9 | 28 to 38 ms | 0 to 1 | 64 to 121 ms |
-| 100 Mt nuclear / conventional / antimatter | 59.7 / 59.8 / 59.7 | 34 to 38 ms | 1 to 3 | 98 to 228 ms |
-| 1 Gt nuclear / conventional / antimatter | 59.6 / 59.7 / 59.7 | 32 to 35 ms | 0 | 79 to 82 ms |
-| fissure 10 Mt / 100 Mt / 1 Gt | 58.3 / 59.8 / 59.9 | 23 / 36 / 26 ms | 0 / 1 / 2 | 93 / 176 / 94 ms |
-| 100k cutters: none / 10 Mt nuclear / 10 Mt fissure | 59.8 / 59.8 / 57.2 | 21 to 29 ms | 0 to 2 | 38 to 123 ms |
-| 300k cutters (20 km): none / 100 Mt nuclear | 59.9 / 59.8 | 22 / 50 ms | 0 / 3 | 73 / 199 ms |
+| 10 Mt nuclear / conventional / antimatter / fissure | 59.8 / 59.9 / 59.9 / 59.9 | 28 to 36 ms | 0 to 1 | 64 to 121 ms |
+| 100 Mt nuclear / conventional / antimatter / fissure | 59.5 / 59.8 / 59.8 / 59.8 | 26 to 36 ms | 0 to 1 | 98 to 220 ms |
+| 1 Gt nuclear / conventional / antimatter / fissure | 59.7 / 59.8 / 59.7 / 59.8 | 25 to 35 ms | 0 to 3 | 76 to 101 ms |
+| 100k cutters: none / 10 Mt nuclear / 10 Mt fissure | 59.9 / 59.8 / 59.9 | 22 to 36 ms | 0 to 1 | 34 to 117 ms |
+| 300k cutters (20 km): none / 100 Mt nuclear | 59.8 / 59.8 | 23 / 33 ms | 1 / 1 | 63 / 209 ms |
 | 1M cutters, living world (35 km), 10 Mt nuclear | 59.8 | 34 ms | 2 | 246 ms (the swarm's own work, below) |
 
 At the start of the night: 100 Mt dropped to 43 fps, 1 Gt to 38, a 1 Gt
 fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real time;
 300k cutters with 100 Mt had 2.2 s steps. Scripts: the scratchpad's
 matrix.sh / movers.sh / summ.py (copies in `tools/bench-night/`).
-
-(The fissure rows are from after the effect blocks below, 03:40.)
 
 - **Effect blocks** (an explosion's fire, smoke and dust; a fissure
   charge's rings and fire: upright rectangles of one colour) are 16-byte
