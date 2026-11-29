@@ -119,6 +119,37 @@ pub struct Fog {
     /// Charted cells from a save, for the body with this id (applied once
     /// that body is up).
     pub restore: Option<(usize, Vec<(i64, i64)>)>,
+    /// Blasts glowing now or lately: the disc of finest-grid cells each
+    /// lifts the fog over (its middle cell and radius, in cells) and when
+    /// it was last glowing (real s). Charted once; drawn live from here
+    /// rather than every cell of it marked live every frame (a 1 Gt
+    /// blast's disc is millions of cells: 680 ms of every second for the
+    /// seconds it glowed; 29 Nov).
+    blast_discs: Vec<((i64, i64), i64, f32)>,
+}
+
+impl Fog {
+    /// How live the cell `c` of grid `k` is from the blasts' discs (0 to 1):
+    /// as if every finest-grid cell of each disc were marked live as long
+    /// as its blast glowed (a coarse cell is live if any finest cell of it
+    /// is).
+    fn blast_live(&self, k: usize, c: (i64, i64), now: f32) -> f32 {
+        let mut best = 0.0f32;
+        for &(m, r, last) in &self.blast_discs {
+            let v = (1.0 - (now - last) / LIVE_S as f32).clamp(0.0, 1.0);
+            if v <= best {
+                continue;
+            }
+            // (The finest cell of it nearest the disc's middle.)
+            let (x0, y0) = (c.0 << k, c.1 << k);
+            let (x1, y1) = (x0 + (1 << k) - 1, y0 + (1 << k) - 1);
+            let (dx, dy) = (m.0.clamp(x0, x1) - m.0, m.1.clamp(y0, y1) - m.1);
+            if ((dx * dx + dy * dy) as f64) <= (r as f64 + 0.3).powi(2) {
+                best = v;
+            }
+        }
+        best
+    }
 }
 
 impl Fog {
@@ -137,6 +168,16 @@ impl Fog {
     /// Whether the world point (x, y) has been charted (fog off: everywhere).
     pub fn charted_at(&self, x: f64, y: f64) -> bool {
         !self.on || self.seen.first().is_some_and(|m| m.contains(((x / CELL).floor() as i64, (y / CELL).floor() as i64)))
+    }
+
+    /// Charted only (not live): a blast's disc, live from `blast_discs`.
+    fn chart_only(&mut self, c: (i64, i64)) {
+        for k in 0..GRIDS {
+            // (Charted here already: so on every coarser grid too.)
+            if !self.seen[k].insert((c.0 >> k, c.1 >> k)) {
+                break;
+            }
+        }
     }
 
     fn mark(&mut self, c: (i64, i64), now: f32) {
@@ -164,7 +205,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, o: Res<crate
     img.sampler = ImageSampler::nearest();
     let image = images.add(img);
     let sprite = commands.spawn((Sprite { image: image.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, 8.0))).id();
-    commands.insert_resource(Fog { on: !o.no_fog, seen: vec![Bits::default(); GRIDS], live: vec![HashMap::new(); GRIDS], pruned: 0.0, cursor: 0, far_cursor: 0, body: 0, surface: Vec::new(), base: Vec::new(), heights_seen: 0, image, sprite, restore: None });
+    commands.insert_resource(Fog { on: !o.no_fog, seen: vec![Bits::default(); GRIDS], live: vec![HashMap::new(); GRIDS], pruned: 0.0, cursor: 0, far_cursor: 0, body: 0, surface: Vec::new(), base: Vec::new(), heights_seen: 0, image, sprite, restore: None, blast_discs: Vec::new() });
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut fog: ResMut<Fog>) {
@@ -182,6 +223,7 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
         fog.body = id;
         fog.seen = vec![Bits::default(); GRIDS];
         fog.live = vec![HashMap::new(); GRIDS];
+        fog.blast_discs.clear();
         fog.cursor = 0;
         let n = 8192;
         let p = &body.0;
@@ -320,13 +362,21 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
     };
     let (near, hub_near) = (disc(SENSE), disc(HUB_SENSE));
     cells.extend(sappers.iter().map(|&(x, y)| cell(x, y)));
-    // Round a blast while it glows, as far as it reaches.
+    // Round a blast while it glows, as far as it reaches: charted once,
+    // and live while it glows (see `blast_discs`).
     for &(x, y, reach, _) in &fleet.blasts {
-        let c = cell(x, y);
-        for &(dx, dy) in &disc((reach / CELL).ceil() as i64) {
-            fog.mark((c.0 + dx, c.1 + dy), now);
+        let (c, r) = (cell(x, y), (reach / CELL).ceil() as i64);
+        match fog.blast_discs.iter_mut().find(|d| d.0 == c && d.1 == r) {
+            Some(d) => d.2 = now,
+            None => {
+                for &(dx, dy) in &disc(r) {
+                    fog.chart_only((c.0 + dx, c.1 + dy));
+                }
+                fog.blast_discs.push((c, r, now));
+            }
         }
     }
+    fog.blast_discs.retain(|d| now - d.2 < LIVE_S as f32);
     for c in cells {
         for &(dx, dy) in &near {
             fog.mark((c.0 + dx, c.1 + dy), now);
@@ -391,6 +441,9 @@ fn draw(fog: Res<Fog>, view: Res<View>, time: Res<Time<Real>>, mut images: ResMu
                 charted[j * gw + i] = 1.0;
                 if let Some(&s) = recent.get(&c) {
                     live[j * gw + i] = (1.0 - (now - s) / LIVE_S as f32).clamp(0.0, 1.0);
+                }
+                if !fog.blast_discs.is_empty() {
+                    live[j * gw + i] = live[j * gw + i].max(fog.blast_live(k, c, now));
                 }
             }
         }
