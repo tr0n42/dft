@@ -3256,24 +3256,31 @@ impl Sim {
         const RUN_MAX: usize = 4096;
         let up = (-down.0, -down.1);
         let d = d as i64;
-        // The column, bottom first.
+        // The column, bottom first, and whether it is all one look.
         let mut run = vec![c];
+        let look0 = self.world.look(c.0, c.1);
+        let mut one_look = true;
         let mut q = (c.0 + up.0, c.1 + up.1);
         while run.len() < RUN_MAX && self.loose.contains(&q) && !moved.contains(&q) {
             let look = self.world.look(q.0, q.1);
             if self.world.material(q.0, q.1) == VACUUM || look == Look::GLASS || look == Look::MELT {
                 break;
             }
+            one_look &= look == look0;
             run.push(q);
             q = (q.0 + up.0, q.1 + up.1);
         }
         let to = |p: (i64, i64)| (p.0 + down.0 * d, p.1 + down.1 * d);
         // Bottom first, each into the open cell under it (the gap, then the
-        // cells the ones under it just left).
+        // cells the ones under it just left). All one look, the looks stay
+        // put and only the ends' change, below (each cell's look went with
+        // it, two looks read and two set a cell: a fifth of a collapse's
+        // time; 29 Nov).
         let mut n = 0;
         for &p in &run {
             let t = to(p);
-            if !self.world.swap_cells(p, t) {
+            let ok = if one_look { self.world.swap_cells_bare(p, t) } else { self.world.swap_cells(p, t) };
+            if !ok {
                 break;
             }
             n += 1;
@@ -3296,6 +3303,14 @@ impl Sim {
         let k = (d as usize).min(n);
         let filled: Vec<(i64, i64)> = (0..k).map(|i| to(run[i])).collect();
         let emptied: Vec<(i64, i64)> = (0..k).map(|i| run[n - 1 - i]).collect();
+        if one_look {
+            for &e in &emptied {
+                self.world.set_look(e.0, e.1, 0);
+            }
+            for &f in &filled {
+                self.world.set_look(f.0, f.1, look0);
+            }
+        }
         let mut changes = Vec::with_capacity(2 * k);
         for &e in &emptied {
             self.loose.remove(&e);

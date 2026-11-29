@@ -1067,12 +1067,23 @@ impl World {
 
     /// Swap the contents of two cells: matter moves, none is made or lost.
     pub fn swap_cells(&mut self, a: (i64, i64), b: (i64, i64)) -> bool {
+        self.swap_cells_with(a, b, true)
+    }
+
+    /// `swap_cells`, the cells' looks left where they are (for moves that
+    /// sort the looks out themselves: a falling column of rubble, all one
+    /// look, only changes its ends).
+    pub fn swap_cells_bare(&mut self, a: (i64, i64), b: (i64, i64)) -> bool {
+        self.swap_cells_with(a, b, false)
+    }
+
+    fn swap_cells_with(&mut self, a: (i64, i64), b: (i64, i64), with_looks: bool) -> bool {
         let (ma, mb) = (self.material(a.0, a.1), self.material(b.0, b.1));
         if ma == mb || !self.in_bounds(a.0, a.1) || !self.in_bounds(b.0, b.1) {
             return false;
         }
         // (A look goes with the cell that had it.)
-        if !self.looks.is_empty() {
+        if with_looks && !self.looks.is_empty() {
             let (la, lb) = (self.look(a.0, a.1), self.look(b.0, b.1));
             if la != lb {
                 self.set_look(a.0, a.1, lb);

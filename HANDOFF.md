@@ -1212,6 +1212,48 @@ plan above: 64 x 64 dirty blocks, checkerboard threads); at 100 Mt the
 simulation's busiest seconds are 0.7 to 0.9 s of work per game second, so
 little room is left at 1x and none at 2x.
 
+## Ground moving in bulk (29 Nov, morning)
+
+Benjamin, after the night's report: most of an explosion's computing is
+the earth moving after it, so the physics and falling sand must be robust
+for big batches; and why ration it ("economy")? Spawn and generate as
+needed. Nothing in the physics or the blasts draws on the game's economy
+(test blasts are spawned directly); what he meant is the per-tick caps.
+
+**Measuring:** `tools/prof` `BATCH=w,h,depth` hollows a cavity under the
+view and makes all the ground over it loose rubble (`Sim::test_collapse`;
+`BATCH_SAND=1`: the sandbox's regolith instead), no swarm, no charge, and
+times it falling and settling. In the game, `--test-collapse
+w,h,depth[,sand]`; `test-collapse-rubble.bat` and `test-collapse-sand.bat`
+(2 km x 300 m, 400 m down, on the Dev planet at 20 km).
+
+**What was wrong and what was done:**
+- Loose rubble moved at most 20,000 cells a tick, each with its own
+  updates to the swarm, the sand and the loose and settling sets: a
+  690,000-cell collapse was still trickling in after a minute, the machine
+  four-fifths idle. Now a rubble cell falling into open space takes the
+  loose column standing on it with it, the same distance (still up to 8
+  cells a tick, bottom first: the same rule), in one pass, only its ends
+  told about (`Sim::fall_column`); a column all one look keeps its looks in
+  place and changes only its ends' (`World::swap_cells_bare`). The cap is
+  1.5 million cells a tick, a safety net. The collapse falls in about 4 s
+  (20 million cell moves), at 1.2 to 1.8 s of work a game second while it
+  falls.
+- On screen a grain of sand or drop of liquid could not move into a cell
+  emptied earlier in the same tick: a collapsing column waited for the gap
+  to climb to it a cell a tick, every grain stepped every tick (the same
+  collapse as sand: most of a minute, up to 1.24 s of work a game second).
+  Now it may move into a cell that acted this tick if that cell is open
+  now, and a grain falling straight down into open space takes the column
+  on it along, the same way. The sand collapse falls in about 4 s at 0.8 to
+  1.1 s of work a game second (43.8 -> 15.2 s of work over the minute).
+  **On screen a falling column now drops as a body rather than stretching
+  upward a cell a tick.**
+- In the game (60 fps throughout): the rubble collapse 9 s behind real time
+  in its busiest seconds (2.4 s of work a game second at worst), the sand
+  one 3 s. That is a 700,000-cell collapse; for faster, the moves
+  themselves would have to be spread over the cores.
+
 ## Last session's report (28 to 29 November 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
@@ -1256,6 +1298,13 @@ optimisation pass" and "Big blasts at 60 fps" above):**
 - How the big blasts look and feel to him now at 100 Mt and 1 Gt (the
   panel's countdown flies the view there); the slab change means a big
   slab now settles over a few ticks where it lies rather than in one.
+
+**Morning (29 Nov), on his note that the earth moving is what matters:**
+rubble and sand now fall as whole columns instead of a ration of 20,000
+cells a tick and a gap climbing a cell a tick: a 700,000-cell collapse
+comes down in about 4 s rather than over minutes ("Ground moving in bulk"
+above); test-collapse-rubble.bat and test-collapse-sand.bat to watch it.
+On screen a falling column now drops as a body.
 
 **Next, if he wants more:** the sand-and-heat pass is still one thread (at
 100 Mt its busiest seconds take 0.7 to 0.9 s of a game second, so no
