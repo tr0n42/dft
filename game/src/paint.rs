@@ -140,9 +140,8 @@ pub fn cell_block(pos: &mut Pos, col: &mut Col, v: &View, x: f64, y: f64, m: f64
     let z = v.to_screen(gx + m, gy + m);
     let (x0, y0) = (a.x.round(), a.y.round());
     let (x1, y1) = (z.x.round().max(x0 + 1.0), z.y.round().max(y0 + 1.0));
-    let k = lin(c);
-    for p in [(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)] {
-        pos.push([p.0, p.1, 0.0]);
-        col.push(k);
-    }
+    // (An upright block: to the effect blocks' own buffer, rects.rs, not
+    // the mesh `pos` and `col` are for.)
+    let _ = (pos, col);
+    crate::rects::put(x0, y0, x1, y1, c);
 }

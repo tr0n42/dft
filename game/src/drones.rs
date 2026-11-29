@@ -453,19 +453,6 @@ fn take_positions(mesh: &mut Mesh) -> Vec<[f32; 3]> {
     }
 }
 
-/// An sRGB channel (0 to 1) as linear light, from a table (a big blast's
-/// tens of thousands of fire blocks a frame each took three powers to
-/// colour; this is within a ten-thousandth of Bevy's own).
-pub(crate) fn srgb_to_linear(c: f32) -> f32 {
-    const N: usize = 4096;
-    static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
-    let t = TABLE.get_or_init(|| (0..=N).map(|i| Color::srgb(i as f32 / N as f32, 0.0, 0.0).to_linear().red).collect());
-    let x = c.clamp(0.0, 1.0) * N as f32;
-    let i = (x as usize).min(N - 1);
-    let f = x - i as f32;
-    t[i] + (t[i + 1] - t[i]) * f
-}
-
 /// Take a mesh's colour list to refill (keeping its memory: lists made new
 /// each frame spent their time having the system hand over fresh, zeroed
 /// memory, as the flying rock's did; 28 Nov).
@@ -503,6 +490,7 @@ fn draw(
     swarm: Res<crate::swarmview::SwarmNow>,
     lights: Res<crate::lights::Lights>,
     mut mem: Local<DrawMem>,
+    mut rect_frame: ResMut<crate::rects::Frame>,
 ) {
     let mem = &mut *mem;
     let flora = &mut mem.flora;
@@ -1184,8 +1172,9 @@ fn draw(
             // Snapped to whole pixels: hard-edged blocks.
             let hh = (m * px * 0.5).max(1.0).round();
             let (sx, sy) = (s.x.round(), s.y.round());
-            pos.extend_from_slice(&[[sx - hh, sy - hh, 0.0], [sx + hh, sy - hh, 0.0], [sx + hh, sy + hh, 0.0], [sx - hh, sy - hh, 0.0], [sx + hh, sy + hh, 0.0], [sx - hh, sy + hh, 0.0]]);
-            col.extend_from_slice(&[[srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), c[3]]; 6]);
+            // (To the effect blocks' own buffer: see rects.rs.)
+            let _ = (&pos, &col);
+            crate::rects::put(sx - hh, sy - hh, sx + hh, sy + hh, c);
         };
         // Fire's colour as it cools (0 white-hot .. 1 smoke).
         let heat = |q: f32| -> [f32; 3] {
@@ -1682,6 +1671,8 @@ fn draw(
         mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
         mm.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
     }
+    // The upright blocks put down while drawing the effects, for rects.rs.
+    rect_frame.0 = crate::rects::take();
     perf.quads = quads;
     perf.add(crate::log::P_DRONES, t0);
 }
