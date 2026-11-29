@@ -42,7 +42,7 @@ pub const FISSURE_DET_RUN_S: f64 = 0.8;
 /// down), over FISSURE_SLUMP_S, in FISSURE_SLUMP_STEPS steps.
 pub const FISSURE_SLUMP_AFTER: f64 = 1.2;
 const FISSURE_SLUMP_S: f64 = 2.0;
-const FISSURE_SLUMP_STEPS: u32 = 8;
+const FISSURE_SLUMP_STEPS: u32 = 1;
 /// The room blown open spreads out sideways as it works up through the
 /// loosened ground, this share of its depth (one standard deviation either
 /// way; real troughs over tunnels and mines: 0.2 to 0.5 of the depth in
@@ -1062,7 +1062,10 @@ impl Sim {
         let mut cells: Vec<(i64, i64)> = Vec::new();
         let mut marks: Vec<bool> = Vec::new();
         let mut changes = Vec::new();
-        while j.col < j.order.len() {
+        // (A share of the columns a tick, SLUMP_TICK_WORK's worth: on
+        // screen it is shown falling into place anyway; all of a 7 Mt
+        // charge's at once was a 225 ms tick.)
+        while j.col < j.order.len() && work < SLUMP_TICK_WORK {
             let id = j.order[j.col];
             j.col += 1;
             let (lo, hi, _) = j.cols[&id];
@@ -1135,6 +1138,15 @@ impl Sim {
                 let d = (i + 1) as i64;
                 let seg = &cells[a..=b];
                 let moved = self.world.shift_cells(seg, (down.0 * d, down.1 * d), !one_look);
+                // (Shown falling there on screen: see `Pour::show_fall`.)
+                let finals: Vec<((i64, i64), MatId)> = seg[..moved]
+                    .iter()
+                    .map(|&p| {
+                        let t = (p.0 + down.0 * d, p.1 + down.1 * d);
+                        (t, self.world.material(t.0, t.1))
+                    })
+                    .collect();
+                self.pour.show_fall(finals, down, d as f64);
                 for &p in &seg[..moved] {
                     let to = (p.0 + down.0 * d, p.1 + down.1 * d);
                     if let Some(u) = self.units.dope.remove(&p) {
@@ -1291,6 +1303,9 @@ fn normal_quantile(p: f64) -> f64 {
         (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
     }
 }
+
+/// The most work one tick of the slump does (see `fissure_slump`).
+const SLUMP_TICK_WORK: u64 = 2_000_000;
 
 /// The work of looking at a cell (as sapper.rs's WORK_LOOK).
 const WORK_LOOK_FISSURE: u64 = 4;

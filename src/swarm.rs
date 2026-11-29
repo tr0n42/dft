@@ -871,6 +871,9 @@ pub struct Sim {
     pub sandbox: Sandbox,
     /// Loose rigid bodies: rock cut free, and wrecked drones.
     pub bodies: Bodies,
+    /// Ground pouring: grains of loose ground on the move in bulk (see
+    /// pour.rs).
+    pub pour: crate::pour::Pour,
     /// Drones wrecked by lava or heat, and crushed by falling rock.
     pub burned: u64,
     pub crushed: u64,
@@ -952,7 +955,7 @@ pub struct Sim {
     pub prof2: [f64; 12],
     /// (Profiling) blast rubble settling: seconds in all, the dearest tick's
     /// seconds, and cells moved.
-    pub settle_prof: [f64; 3],
+    pub settle_prof: [f64; 4],
     /// (Profiling) the per-second work: packets, site safety, waiting
     /// cutters' heat, flow fields, the pool, (spare).
     pub prof3: [f64; 6],
@@ -1348,6 +1351,7 @@ impl Sim {
             sense_value: 0.0,
             sandbox,
             bodies,
+            pour: Default::default(),
             burned: 0,
             crushed: 0,
             working: CellMap::default(),
@@ -1380,7 +1384,7 @@ impl Sim {
             fauna_prof: 0.0,
             prof: [0.0; 8],
             prof2: [0.0; 12],
-            settle_prof: [0.0; 3],
+            settle_prof: [0.0; 4],
             prof3: [0.0; 6],
             prof4: [0.0; 6],
             moved_docks: 0,
@@ -1980,6 +1984,42 @@ impl Sim {
     /// and is no longer loose or cracked. (Left in `loose`, rubble that broke
     /// free was saved as loose, put back to settle on load, and skipped by
     /// later blasts as already broken, once something filled its place.)
+    /// A cell lifted out of the ground to pour (see pour.rs): it is in
+    /// the air for a moment, not dug, so the rock beside it isn't told it
+    /// stands by open space (told so, the walls of every falling column
+    /// broke free as bodies: 1,800 left after four 10 Mt blasts, the
+    /// simulation slower than real time; 29 Nov); `pour_left` opens what
+    /// is still empty once it has come down, as a column moved in the grid
+    /// opens its old top.
+    pub(crate) fn pour_lifted(&mut self, c: (i64, i64)) {
+        self.cell_mined(c);
+        self.progress.remove(&c);
+        self.reserved.remove(&c);
+        if self.frontier.contains_key(&c) {
+            self.remove_face(c);
+        }
+        self.bodies.ground_fell(c);
+        self.sandbox.wake_opened(&self.world, c);
+    }
+
+    /// The cells poured ground came from (see `pour_lifted`): those still
+    /// empty are open space now.
+    pub(crate) fn pour_left(&mut self, left: Vec<(i64, i64)>) {
+        let mut changes = Vec::new();
+        for c in left {
+            if self.world.material(c.0, c.1) == VACUUM && !self.pour.holds(c) {
+                changes.push(Change { cell: c, from: VACUUM, to: VACUUM });
+            }
+        }
+        if !changes.is_empty() {
+            let cells: Vec<(i64, i64)> = changes.iter().map(|ch| ch.cell).collect();
+            self.apply_sandbox(changes);
+            for c in cells {
+                self.unsettle_around(c);
+            }
+        }
+    }
+
     fn cell_lifted(&mut self, c: (i64, i64)) {
         self.cell_mined(c);
         self.progress.remove(&c);
@@ -2026,7 +2066,8 @@ impl Sim {
         let q0 = clock();
         // (Every step: it works through a steady allowance in small pieces.)
         {
-            let lifted = self.bodies.break_free_big(&mut self.world);
+            let pour = &self.pour;
+            let lifted = self.bodies.break_free_big_with(&mut self.world, &|c| pour.holds(c));
             for c in lifted {
                 self.cell_lifted(c);
             }
@@ -2034,7 +2075,8 @@ impl Sim {
         let q1 = clock();
         // (Every step, so the work comes in small pieces.)
         {
-            let lifted = self.bodies.break_free(&mut self.world);
+            let pour = &self.pour;
+            let lifted = self.bodies.break_free_with(&mut self.world, &|c| pour.holds(c));
             for c in lifted {
                 self.cell_lifted(c);
             }
@@ -4008,10 +4050,18 @@ impl Sim {
         }
         // The sandbox: falling sand, heat and reactions.
         let q0 = clock();
+        self.sandbox.pour_on = sapper::POUR_ON && self.pour.room(100_000);
         let changes = self.sandbox.step(&mut self.world);
         let q1 = clock();
         if !changes.is_empty() {
             self.apply_sandbox(changes);
+        }
+        // Sand and liquid falling straight down into open space pour (see
+        // pour.rs), as rubble does.
+        if !self.sandbox.to_pour.is_empty() {
+            for (cells, dn) in std::mem::take(&mut self.sandbox.to_pour) {
+                self.pour_lift_run(&cells, dn);
+            }
         }
         let q2 = clock();
         self.throw_ejecta();
@@ -5062,6 +5112,7 @@ impl Sim {
         let mut air = self.bodies.rock_aloft();
         air.extend(self.bodies.drop_mats());
         air.extend(self.plume_out.iter().map(|p| p.2));
+        air.extend(self.pour.mats());
         air
     }
 

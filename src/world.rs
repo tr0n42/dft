@@ -1312,6 +1312,18 @@ impl World {
         self.ledger.vented[m as usize] += d;
     }
 
+    /// A flying cell (booked as in the air) sent up to the swarm in space:
+    /// it leaves the body, booked as vented and as sent up.
+    pub fn send_up_aloft(&mut self, m: MatId) {
+        let d = self.planet.mats.get(m).density;
+        self.ledger.aloft[m as usize] -= d;
+        self.ledger.vented[m as usize] += d;
+        if self.ledger.sent_up.len() <= m as usize {
+            self.ledger.sent_up.resize(self.ledger.aloft.len().max(m as usize + 1), 0.0);
+        }
+        self.ledger.sent_up[m as usize] += d;
+    }
+
     /// Set a flying cell down into open cell (x, y).
     pub fn land_cell(&mut self, x: i64, y: i64, m: MatId) -> bool {
         if self.material(x, y) != VACUUM || !self.in_bounds(x, y) {

@@ -235,6 +235,7 @@ pub fn read_world(r: &mut R, planet: std::sync::Arc<Planet>) -> Result<World, St
         reconciled: r.f64s()?,
         changed: r.f64s()?,
         vented: r.f64s()?,
+        sent_up: vec![0.0; nm],
         aloft: r.f64s()?,
         deposited: r.f64s()?,
         // (Kept after the world by whoever saves it: older saves have none.)

@@ -439,6 +439,10 @@ fn stress(s: &mut Sim, kt: f64) {
             "  {:<12} set off {:6.1} ms | peak {:7.1} ms a game s, worst step {:6.1} ms, {} s over real time | {:.1} s of work over {gap:.0} game s | busy {} s | bodies {} drops {}",
             k.name(), set_off, peak, worst, over, total / 1000.0, settled, s.bodies.count(), s.bodies.drops()
         );
+        {
+            let b = &s.bodies.stats;
+            println!("      bodies so far: broke free {}, set down {} (after <1/1-3/3-10/10-30/30+ s: {:?}), shattered {}", b.broken_free, b.settled, b.settled_after, b.shattered);
+        }
         let line: Vec<String> = ps.iter().take(120).map(|p| format!("{:.0}", p.0)).collect();
         println!("      ms per game s: {}", line.join(" "));
         let line: Vec<String> = ps.iter().take(120).map(|p| format!("{:.0}", p.1)).collect();
@@ -563,8 +567,8 @@ fn batch(s: &mut Sim, spec: &str, secs: f64) {
         if settled_at.is_none() && st == 0 && q[0] < 2000 {
             settled_at = Some(t);
         }
-        if (t as i64) % 5 == 0 || t <= 3.0 {
-            println!("    t {t:3.0}: {ms:5.0} ms (worst step {wst:4.0}) | rubble loose {lz} settling {st}, moved {:.0} | sand awake {} moves {}", s.settle_prof[2] - m0, q[0], s.sandbox.stats.moves - sm0);
+        if (t as i64) % 2 == 0 || t <= 3.0 {
+            println!("    t {t:3.0}: {ms:5.0} ms (worst step {wst:4.0}) | rubble loose {lz} settling {st}, moved {:.0} | pouring {} (lifted {} landed {}) | sand awake {} moves {}", s.settle_prof[2] - m0, s.pour.len(), s.pour.lifted_n, s.pour.landed_n, q[0], s.sandbox.stats.moves - sm0);
         }
     }
     println!("  BATCH done: {:.1} s of work over {secs:.0} game s, worst step {worst:.0} ms, settled {}", total / 1000.0, settled_at.map_or("not yet".to_string(), |t| format!("at {t:.0} s")));
@@ -693,7 +697,16 @@ fn shot(s: &mut Sim, spec: &str) {
                 flying += 1;
             }
         }
-        println!("      flying pieces in the picture: {flying}");
+        // Pouring grains, yellow.
+        for a in s.pour.drawn(s.eco.tick_s) {
+            let (x, y) = (a.x + a.vx as f64 * s.eco.tick_s, a.y + a.vy as f64 * s.eco.tick_s);
+            let (i, jj) = (x.floor() as i64 - bx0, by1 - 1 - y.floor() as i64);
+            if i >= 0 && jj >= 0 && (i as usize) < w && (jj as usize) < h {
+                let o = (jj as usize * w + i as usize) * 3;
+                img[o..o + 3].copy_from_slice(&[255, 255, 0]);
+            }
+        }
+        println!("      flying pieces in the picture: {flying}; pouring {}", s.pour.len());
         let mut f = format!("P6 {w} {h} 255\n").into_bytes();
         f.extend_from_slice(&img);
         std::fs::write(format!("{out}-{name}.ppm"), f).unwrap();
@@ -707,6 +720,11 @@ fn shot(s: &mut Sim, spec: &str) {
     census(s, "before");
     let t0 = s.time();
     let r = (x as f64).hypot(y as f64);
+    // SHOT_COLLAPSE=w,h,depth: a collapse (as BATCH) rather than charges.
+    if let Ok(v) = std::env::var("SHOT_COLLAPSE") {
+        let v: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        s.test_collapse_of(a0, v[0], v[1], v[2], None);
+    }
     for (i, &(k, kt)) in charges.iter().enumerate() {
         let a = a0 + (i as f64) * 400.0 / r;
         let g = s.world.planet.surface_radius(a.cos(), a.sin());

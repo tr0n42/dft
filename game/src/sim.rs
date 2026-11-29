@@ -767,10 +767,13 @@ fn run(shared: &Shared) {
                 }
                 // (Drops too: a blast's crater flies as drops, and with no
                 // rigid body in the air it was not drawn at all.)
+                // (And the ground pouring: see dft_sim::pour.)
                 let key = (s.time(), s.bodies.count(), s.bodies.drops());
                 if key != chunks_key {
                     chunks_key = key;
-                    chunks_prev = Arc::new(if s.bodies.count() > 0 || s.bodies.drops() > 0 { s.bodies.drawn() } else { Vec::new() });
+                    let mut list = if s.bodies.count() > 0 || s.bodies.drops() > 0 { s.bodies.drawn() } else { Vec::new() };
+                    list.extend(s.pour.drawn(s.eco.tick_s));
+                    chunks_prev = Arc::new(list);
                 }
                 let chunks = chunks_prev.clone();
                 let mother = (s.mother.centre, s.mother.half, s.mother.radius);

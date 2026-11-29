@@ -286,8 +286,12 @@ fn the_ground_round_a_crater_is_kicked_up_and_falls_back() {
     let loose: std::collections::BTreeSet<(i64, i64)> = s.loose_cells().collect();
     for (k, &x) in xs.iter().enumerate() {
         let (now, c) = ground(&s, x);
-        assert!((now - before[k].0).abs() <= 4, "{x} m along: the ground was {} m from the centre, now {now}", before[k].0);
-        let near = (-1..=1).any(|dx| (-1..=1).any(|dy| loose.contains(&(c.0 + dx, c.1 + dy))));
+        // (Within 6 m: rubble pouring down the crater's slopes keeps a
+        // little of its speed and runs a little further than a cell at a
+        // time did; 4 m until 29 Nov.)
+        assert!((now - before[k].0).abs() <= 6, "{x} m along: the ground was {} m from the centre, now {now}", before[k].0);
+        // (Or rubble still pouring there: see pour.rs.)
+        let near = (-1..=1).any(|dx| (-2..=2).any(|dy| loose.contains(&(c.0 + dx, c.1 + dy)) || s.pour.holds((c.0 + dx, c.1 + dy))));
         assert!(near, "{x} m along: the ground there is loose rubble now");
     }
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
@@ -1013,7 +1017,9 @@ fn a_big_crater_is_thrown_in_clumps_and_keeps_the_books() {
         // Saved and loaded with the crater in the air: it is all still
         // there, booked as before.
         if t == 150 {
-            let n = s.bodies.drops();
+            // (Less the kicked-up ground, set down for the save: plants left
+            // hanging as ground poured away from under them fall as that.)
+            let n = s.bodies.drops() - s.bodies.hopping();
             assert!(n > 0, "some of the crater in the air to save");
             s = save_and_load(&mut s);
             assert_eq!(s.bodies.drops(), n, "the pieces in the air came back");

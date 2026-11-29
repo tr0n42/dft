@@ -193,6 +193,15 @@ const CHIMNEY_DELAY_S: f64 = 1.0;
 /// chimney's top over this long (s), as a real one works its way up.
 const CHIMNEY_CLIMB_S: f64 = 1.0;
 
+/// Whether loose rubble in sight pours (see pour.rs) rather than moving a
+/// cell at a time; the most cells of a column lifted to pour at once; how
+/// fast rubble going down a slope sets off (m/s).
+pub(super) const POUR_ON: bool = true;
+const RUN_POUR: usize = 4096;
+const POUR_SLIDE_V: f64 = 1.5;
+/// Cells settling at once from which ground going down slopes pours.
+const POUR_BULK: usize = 5_000;
+
 /// Most cells a piece of loose rubble falls in one tick through open space
 /// (as `sandbox::FALL_MAX`).
 const RUBBLE_FALL: usize = 8;
@@ -2983,6 +2992,103 @@ impl Sim {
             self.settle_prof[0] += dt;
             self.settle_prof[1] = self.settle_prof[1].max(dt);
         }
+        if self.pour.showing() {
+            self.pour.step_shown(self.eco.tick_s);
+        }
+        if !self.pour.is_empty() {
+            let q0 = clock();
+            // (Out of sight it comes down at once.)
+            let att = self.sandbox.attention_now();
+            let t = self.pour.land_unseen(&mut self.world, &|c| !crate::sandbox::in_attention(att, c));
+            self.poured_landed(t.landed);
+            self.pour_left(t.left);
+            let t = self.pour.step(&mut self.world, self.eco.tick_s);
+            self.poured_landed(t.landed);
+            self.pour_left(t.left);
+            for c in t.tops {
+                if self.loose.contains(&c) {
+                    self.settling.insert(c);
+                }
+            }
+            self.settle_prof[3] += clock() - q0;
+        }
+    }
+
+    /// Grains of pouring ground set back into the grid: loose rubble, as
+    /// thrown rock that lands, told to the swarm and the sand.
+    pub(super) fn poured_landed(&mut self, landed: Vec<((i64, i64), MatId, bool)>) {
+        if landed.is_empty() {
+            return;
+        }
+        let mut changes = Vec::with_capacity(landed.len());
+        // (Not queued to settle: a grain is set down only once it has
+        // nowhere to slide; queued, every one was looked at again, and many
+        // lifted again for a slope a neighbour still settling left open.
+        // What opens round it later wakes it as for any loose cell.)
+        for (c, m, loose) in landed {
+            // (What was loose rubble lies as loose rubble again; sand, soil
+            // and liquid go back to the sand.)
+            if loose {
+                self.loose.insert(c);
+                self.world.set_look(c.0, c.1, Look::RUBBLE);
+                // (One with open space over it, on top, settles on: a few
+                // set down side by side at once could stand as a pillar.)
+                let p = mid(c);
+                let r = len(p).max(1.0);
+                let st = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+                let up = (st(p.0 / r), st(p.1 / r));
+                if self.world.material(c.0 + up.0, c.1 + up.1) == VACUUM {
+                    self.settling.insert(c);
+                }
+            } else {
+                self.sandbox.wake(c);
+            }
+            self.sandbox.wake_around_filled(&self.world, c);
+            changes.push(crate::sandbox::Change { cell: c, from: VACUUM, to: m });
+        }
+        self.apply_sandbox(changes);
+    }
+
+    /// A column of loose cells (bottom first, each over the last; `dn` the
+    /// way down) lifted out of the grid to fall as one (see pour.rs).
+    /// Returns how many.
+    pub(super) fn pour_lift_run(&mut self, cells: &[(i64, i64)], dn: (i64, i64)) -> usize {
+        let mut lifted = Vec::with_capacity(cells.len());
+        for (k, &c) in cells.iter().enumerate() {
+            let loose = self.loose.contains(&c);
+            let Some(m) = self.world.lift_cell(c.0, c.1) else { break };
+            // (Its top is open at once, as a column moving in the grid
+            // empties its top first: what stood on it, plants on rubble,
+            // comes down with it; the rest opens once it has landed.)
+            if k + 1 == cells.len() || self.world.material(cells[k + 1].0, cells[k + 1].1) == VACUUM {
+                self.cell_lifted(c);
+            } else {
+                self.pour_lifted(c);
+            }
+            lifted.push((c, m, loose));
+        }
+        self.pour.add_run(&lifted, dn);
+        lifted.len()
+    }
+
+    /// Loose cells lifted out of the grid to pour (see pour.rs), each set
+    /// moving at `v`. Returns how many.
+    pub(super) fn pour_lift(&mut self, cells: &[(i64, i64)], v: (f64, f64)) -> usize {
+        let mut n = 0;
+        for &c in cells {
+            let loose = self.loose.contains(&c);
+            let Some(m) = self.world.lift_cell(c.0, c.1) else { continue };
+            if let Some(u) = self.units.dope.remove(&c) {
+                // (Its ore goes back into the books as mined-out ore isn't:
+                // kept with the cell it was in, it would be lost; for now
+                // it stays at the cell it was lifted from.)
+                self.units.dope.insert(c, u);
+            }
+            self.cell_lifted(c);
+            self.pour.add(c, m, loose, v);
+            n += 1;
+        }
+        n
     }
 
     /// The ground blasts throw that is due by tick `upto` (the crater's,
@@ -3133,6 +3239,11 @@ impl Sim {
     pub(super) fn settle(&mut self) {
         // Nearest the centre first (the proving ground goes bottom up).
         let cells = self.settling.take_nearest(SETTLE_LOOK);
+        // (Ground going down slopes in bulk pours as grains; a little rubble
+        // here and there, thrown back down, moves a cell at a time: as
+        // grains, a light sprinkle on a gentle slope slid off further than
+        // it lay.)
+        let bulk = cells.len() >= POUR_BULK;
         let mut moves = 0usize;
         // Where cells moved to this tick as part of a falling column (they
         // have had their move).
@@ -3172,7 +3283,7 @@ impl Sim {
             let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
             let down = (-step(p.0 / r), -step(p.1 / r));
             let side = (-down.1, down.0);
-            let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM;
+            let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q);
             let h = hash(self.tick, c.0, c.1, 0x5E77);
             let s = if h & 1 == 0 { 1 } else { -1 };
             let below = (c.0 + down.0, c.1 + down.1);
@@ -3192,6 +3303,13 @@ impl Sim {
                     }
                     n = f;
                     d += 1;
+                }
+                // It pours: the column lifted out to fall as one (see
+                // pour.rs), all of it at once.
+                if POUR_ON && self.pour.room(RUN_POUR) {
+                    let run = self.loose_column(c, down, &moved);
+                    moves += self.pour_lift_run(&run, down);
+                    continue;
                 }
                 moves += self.fall_column(c, down, d, &mut moved);
                 continue;
@@ -3222,6 +3340,22 @@ impl Sim {
                 }
             }
             let Some(n) = to else { continue };
+            // Rubble going down a slope in sight pours too, set moving
+            // down it (what lay on it follows as it opens up).
+            // (Ground two cells deep or more over it: a thin skin of rubble
+            // thrown back down moves a cell at a time, and stays near
+            // where it fell.)
+            let thick = {
+                let u1 = (c.0 - down.0, c.1 - down.1);
+                let u2 = (u1.0 - down.0, u1.1 - down.1);
+                self.loose.contains(&u1) && self.loose.contains(&u2)
+            };
+            if POUR_ON && bulk && thick && !melt && self.pour.room(1) {
+                let way = (n.0 - c.0, n.1 - c.1);
+                let l = ((way.0 * way.0 + way.1 * way.1) as f64).sqrt().max(1.0);
+                moves += self.pour_lift(&[c], (way.0 as f64 / l * POUR_SLIDE_V, way.1 as f64 / l * POUR_SLIDE_V));
+                continue;
+            }
             if !self.world.swap_cells(c, n) {
                 continue;
             }
@@ -3266,6 +3400,35 @@ impl Sim {
     /// sets. (Cell by cell, each with all of that, a 700,000-cell collapse
     /// moved 200,000 cells a second and took minutes; 29 Nov.) Returns how
     /// many cells moved.
+    /// The loose column standing on rubble cell `c`, bottom first: c and
+    /// the loose rubble straight over it (not melt or glass, nor cells that
+    /// moved this tick), up to RUN_POUR cells.
+    fn loose_column(&self, c: (i64, i64), down: (i64, i64), moved: &crate::swarm::CellBits) -> Vec<(i64, i64)> {
+        let up = (-down.0, -down.1);
+        let mut run = vec![c];
+        let mut q = (c.0 + up.0, c.1 + up.1);
+        // (Soil, sand and liquid in it come too: left to the sand, a cell
+        // a tick, they held everything over them up, and the ground over
+        // a collapse drained down through them streak by streak.)
+        while run.len() < RUN_POUR && !moved.contains(&q) {
+            let m = self.world.material(q.0, q.1);
+            if m == VACUUM {
+                break;
+            }
+            if self.loose.contains(&q) {
+                let look = self.world.look(q.0, q.1);
+                if look == Look::GLASS || look == Look::MELT {
+                    break;
+                }
+            } else if !matches!(self.world.planet.mats.get(m).state, State::Powder | State::Liquid) {
+                break;
+            }
+            run.push(q);
+            q = (q.0 + up.0, q.1 + up.1);
+        }
+        run
+    }
+
     fn fall_column(&mut self, c: (i64, i64), down: (i64, i64), d: usize, moved: &mut crate::swarm::CellBits) -> usize {
         const RUN_MAX: usize = 4096;
         let up = (-down.0, -down.1);
@@ -3892,6 +4055,10 @@ impl Sim {
         let mut landed = Vec::new();
         self.bodies.land_hops(&mut self.world, &mut landed);
         self.thrown_landed(landed);
+        let blocked: crate::swarm::CellSet = self.bodies.drop_cells().into_iter().collect();
+        let t = self.pour.settle_all(&mut self.world, &blocked);
+        self.poured_landed(t.landed);
+        self.pour_left(t.left);
     }
 
     /// How many blasts are still going off (their fronts still running, or

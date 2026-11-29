@@ -1324,6 +1324,104 @@ far out). The slump is now worked out rather than played cell by cell,
 which is where the time went; a coarse level would matter for the plain
 rubble settling of other charges when zoomed far out.
 
+## Pouring: falling ground as a temporary liquid (29 Nov, afternoon)
+
+Benjamin, comparing our bulk movement with Noita and the like: theirs flows
+almost like a liquid, all at once; ours goes step by step. Mass can't just
+disappear here (evaporating is fine; a hole carved must put its mass
+somewhere: for real later, a singularity charge sending it up to the swarm
+in space). Six hours on the smoothness of falling material: all of it moving
+at once, more like a temporary liquid than solid; the science can be put
+right after it has come to rest.
+
+**Why ours stepped.** The simulation ticks ten times a second and the
+ground's pictures show the grid, so anything moving in the grid moves in
+jumps (a falling column up to 8 cells a tick, the fissure slump in 8 steps).
+Noita steps its grid every frame, a pixel at a time. (Research notes: grains
+with a speed of their own, landing speed turned aside, columns moved as
+runs; drawn between their last two places at the frame rate.)
+
+**What was built: src/pour.rs.** Loose ground giving way in sight is lifted
+out of the grid (booked as in the air, as thrown rock is) and pours:
+- *Runs:* a column standing over open space (rubble, and now sand, soil and
+  liquid with it; and the sand's own straight falls) falls as one strip,
+  packed, its beds kept, one place and speed for all of it, under its own
+  pull (POUR_G 45 m/s2, at most 120 m/s), and lands packed; the top of a
+  run that lands hard splashes off as grains.
+- *Grains:* rubble going down a slope goes as a grain, each with its own
+  place and speed: it falls, slides down and aside off what it lands on,
+  and for its first 2 s runs on over flat ground as a liquid (only at the
+  top of a heap). A grain running into a grain still falling falls along
+  behind it; a grain is set back into the ground once still, on ground.
+- *Shown falling:* ground the simulation moves all at once (the fissure
+  slump now closes all its room in one pass, a share of the columns a tick)
+  is drawn falling into place under the same pull, coloured as it will lie.
+- On screen every pouring cell glides from where it was at the last tick
+  to where it is now (air.wgsl, never past), so it moves at 60 fps; cells
+  just landed are drawn a few ticks more while the pictures catch up.
+- Matter is never lost: a grain with nowhere at all to go is sent up to the
+  swarm in space (`World::send_up_aloft`; booked as vented, and in
+  `Ledger::sent_up`, not in saves yet).
+- Some of it is for bulk only (the tests showed where it changed the small
+  things): rubble goes down slopes as grains only while 5,000 cells or more settle
+  at once and with two loose cells over it (a thin skin of thrown-back
+  rubble moves a cell at a time and stays where it fell); the sand hands
+  over only columns 16 cells or longer; magma and other melts stay with
+  the sand (it cools them); out of sight, pouring ground comes straight
+  down at once; before a save it all comes straight down (not into cells
+  with rock in the air). Pouring cells count as in the air in
+  `Sim::aloft_mats`.
+- Ground lifted to pour is *in the air*, not dug (`Sim::pour_lifted`): the
+  rock beside it isn't told it stands by open space; a column's top cell
+  is opened at once (what stood on it, plants on rubble, comes down with
+  it, as when a column moving in the grid empties its top first), and the
+  rest of its cells still empty once it has come down then (`pour_left`).
+  Single grains off a slope are opened at once. (First done as digging: the
+  walls of every falling column broke free as bodies, 1,800 left after
+  four 10 Mt blasts against 225 without pouring, and the simulation fell
+  behind real time; a tapped magma layer's vent blew 64,000 cells and
+  kept going, against 13,000 and quiet by minute 5, and the lava world's
+  sappers came too slowly for the fuser test.)
+- A vent whose mouth moves into the square next to a spent vent (the top
+  of the hole fallen in or worn wider) is spent too (sandbox.rs, `vents`):
+  it used to start over with a fresh charge and blow again, which pouring
+  made happen (288 cells at minute 10 of tests/eruption.rs). **Open:**
+  that test still fails narrowly in the last full run: the vent blew
+  12,400 cells (13,000 without pouring), most of it by minute 7, but 153
+  more after minute 9 (1.25%; it allows 1%), with about 20 cells still
+  pouring near it at minute 12. Something there keeps a trickle going;
+  next to look at.
+- Tests: tests/pour.rs (a collapse in sight pours, comes to rest, keeps
+  the books). sapper_blast: the ground round a crater now within 6 m of
+  where it was (4 until now; poured rubble keeps a little speed), and
+  pouring rubble counts as rubble there; kicked-up ground in the air at a
+  save is set down for it, as it always was (plants left hanging as ground
+  poured from under them fall as that).
+
+**Numbers.** The 2 km x 300 m collapse 400 m down (690,000 cells): falls in
+about 4 s as one block, its beds intact, total work 3.0 s over 12 game s
+(was 13 s and a sloshing heap with grains); in the game 60 fps, real time.
+7 Mt fissure charge: the ground sinks smoothly as one bowl over about a
+second; worst second 57 fps (an 83 ms frame), worst step 116 ms.
+Headless, the four 10 Mt kinds one after another in one view, 60 s apart
+(tools/prof `STRESS=10000`, dev planet 5 km, a million drones; it now also
+prints how many bodies broke free and how soon they were set down): without
+pouring 0 of 300 game s slower than real time, 237 bodies left at the end,
+9,767 pieces cut free in all; with pouring now the same: 0 of 300, 178
+bodies left, 9,855 cut free, worst step 308 ms (the quiet swarm's own
+per-second work is 190 to 220 ms of that). On the way there, two faults
+that only showed on ground broken by earlier blasts: lifting ground to
+pour as if dug (2,375 bodies left, 180 s of 300 behind real time), and
+rock touching a column in mid-fall taken as unsupported (`Bodies::
+break_free_with`: cells in mid-pour now count as holding it up until they
+come down; before, the minute after the fourth charge cost 2 to 3 s a
+game second, getting worse, as rock on rubble was cut free, landed as
+rubble and poured again).
+
+**Tools:** `tools/prof` `SHOT=... SHOT_COLLAPSE=w,h,depth` pictures a
+collapse with the pouring cells in yellow; time strips (one column of
+pixels of each film frame side by side) show smooth motion as smooth curves.
+
 ## Last session's report (28 to 29 November 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
@@ -1375,6 +1473,20 @@ cells a tick and a gap climbing a cell a tick: a 700,000-cell collapse
 comes down in about 4 s rather than over minutes ("Ground moving in bulk"
 above); test-collapse-rubble.bat and test-collapse-sand.bat to watch it.
 On screen a falling column now drops as a body.
+
+**Afternoon (29 Nov):** the 7 Mt fissure's tearing and hanging gaps (the
+collapse is one smooth bowl now, "Collapses as smooth bowls" above); then
+six hours on his note that our bulk movement steps where Noita's flows
+like a liquid ("Pouring" above): falling ground now pours, every cell of it
+moving at once and drawn gliding at 60 fps, columns falling as strips and
+running down heaps as grains, with nothing lost (what can't land goes up
+to the swarm in space, booked). Watch it with **test-pour-closeup.bat**
+(close in), test-collapse-rubble.bat, test-collapse-sand.bat and
+test-huge-blast.bat. The four 10 Mt kinds one after another in one place
+keep real time as they did without it. Full suite: 151 passed, 1 failed
+(tests/eruption.rs, narrowly: a tapped magma vent trickles on a little
+too long; see "Pouring"). Video of Noita and the like
+couldn't be watched from here, only written accounts of how they do it.
 
 **Next, if he wants more:** the sand-and-heat pass is still one thread (at
 100 Mt its busiest seconds take 0.7 to 0.9 s of a game second, so no

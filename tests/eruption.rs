@@ -47,7 +47,7 @@ fn a_tapped_magma_layer_blasts_out_then_goes_quiet() {
     for minute in 1..=12 {
         s.run(minute as f64 * 60.0);
         let e = s.sandbox.stats.erupted;
-        println!("  minute {minute}: {e} cells blasted out, {} drops in the air", s.bodies.drops());
+        println!("  minute {minute}: {e} cells blasted out, {} drops in the air, {} pouring", s.bodies.drops(), s.pour.len());
         if minute == 9 {
             at_9 = e;
         }

@@ -49,6 +49,11 @@ pub struct AirCell {
     pub vx: f32,
     pub vy: f32,
     pub spin: f32,
+    /// Moved on the screen only between where it was at the last tick and
+    /// where it is now (pouring ground: its speed is that step's), never
+    /// past: run on past, falling ground showed where it would have gone,
+    /// under the ground it had landed on.
+    pub between: bool,
 }
 
 struct Slab {
@@ -613,6 +618,11 @@ impl Bodies {
         self.drops.len()
     }
 
+    /// The cells the drops in flight are in.
+    pub fn drop_cells(&self) -> Vec<Cell> {
+        self.drops.iter().map(|d| (d.p.0.floor() as i64, d.p.1.floor() as i64)).collect()
+    }
+
     /// The materials of every cell the drops in flight carry (each of a
     /// clump's): their mass is booked as in the air.
     pub fn drop_mats(&self) -> Vec<MatId> {
@@ -724,7 +734,7 @@ impl Bodies {
             for ((i, j), m) in &l.cells {
                 let p = self.world_point(l, Vector::new(*i as Real + 0.5, *j as Real + 0.5));
                 let (rx, ry) = ((p.0 - cx) as f32, (p.1 - cy) as f32);
-                out.push(AirCell { x: p.0, y: p.1, angle, home: (l.origin.0 + *i as i64, l.origin.1 + *j as i64), m: *m, vx: v.x as f32 - w as f32 * ry, vy: v.y as f32 + w as f32 * rx, spin: w as f32 });
+                out.push(AirCell { x: p.0, y: p.1, angle, home: (l.origin.0 + *i as i64, l.origin.1 + *j as i64), m: *m, vx: v.x as f32 - w as f32 * ry, vy: v.y as f32 + w as f32 * rx, spin: w as f32, between: false });
             }
         }
         // A clump is drawn as its cells heaped in a square round where it
@@ -736,13 +746,13 @@ impl Bodies {
             for (k, &m) in d.mats().iter().enumerate() {
                 let (gx, gy) = ((k % side) as f64 - half, (k / side) as f64 - half);
                 let home = (d.from.0 + (k % side) as i64, d.from.1 + (k / side) as i64);
-                out.push(AirCell { x: d.p.0 + gx, y: d.p.1 + gy, angle: 0.0, home, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0 });
+                out.push(AirCell { x: d.p.0 + gx, y: d.p.1 + gy, angle: 0.0, home, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false });
             }
         }
         for sl in &self.slabs {
             for ((i, j), m) in &sl.cells {
                 let home = (sl.origin.0 + *i as i64, sl.origin.1 + *j as i64);
-                out.push(AirCell { x: home.0 as f64 + 0.5 + sl.pos.0, y: home.1 as f64 + 0.5 + sl.pos.1, angle: 0.0, home, m: *m, vx: sl.vel.0 as f32, vy: sl.vel.1 as f32, spin: 0.0 });
+                out.push(AirCell { x: home.0 as f64 + 0.5 + sl.pos.0, y: home.1 as f64 + 0.5 + sl.pos.1, angle: 0.0, home, m: *m, vx: sl.vel.0 as f32, vy: sl.vel.1 as f32, spin: 0.0, between: false });
             }
         }
         out
@@ -766,7 +776,7 @@ impl Bodies {
 
     /// Find the island of solid rock containing `start`, if it is small enough
     /// to have been cut free. `attached` collects cells known to hold fast.
-    fn island(w: &World, start: Cell, limit: usize, attached: &mut CellSet) -> Option<Vec<Cell>> {
+    fn island(w: &World, start: Cell, limit: usize, attached: &mut CellSet, flying: &dyn Fn(Cell) -> bool) -> Option<Vec<Cell>> {
         let mut rd = w.reader();
         if attached.contains(&start) || !is_rock(w, rd.get(start.0, start.1)) {
             return None;
@@ -782,7 +792,7 @@ impl Bodies {
                 }
                 // Reaching ground nothing has touched yet (still as the
                 // generator made it) means reaching the bulk of the body.
-                if attached.contains(&n) || !w.in_bounds(n.0, n.1) || !rd.touched(n.0, n.1) {
+                if attached.contains(&n) || !w.in_bounds(n.0, n.1) || !rd.touched(n.0, n.1) || flying(n) {
                     attached.extend(seen);
                     return None;
                 }
@@ -1187,6 +1197,17 @@ impl Bodies {
     /// Check the dirty cells for islands cut free and lift them. Returns the
     /// cells that left the grid.
     pub fn break_free(&mut self, w: &mut World) -> Vec<Cell> {
+        self.break_free_with(w, &|_| false)
+    }
+
+    /// As `break_free`, with `flying` the cells of ground falling through
+    /// the air in bulk (see pour.rs): rock touching them is taken as still
+    /// held up (as by a column falling in the grid, still there while it
+    /// moves), and is looked at again once it has come down (its old cells
+    /// opened then). Taken as gone, rock lying on rubble pouring away was
+    /// cut free while it fell, again and again over a few blasts in one
+    /// place (29 Nov).
+    pub fn break_free_with(&mut self, w: &mut World, flying: &dyn Fn(Cell) -> bool) -> Vec<Cell> {
         if self.dirty.is_empty() && self.dirty_seen.is_empty() {
             return Vec::new();
         }
@@ -1238,7 +1259,7 @@ impl Bodies {
                 // (It may be part of a chunk too big for this quick search.)
                 self.big_dirty.insert(s);
             }
-            if let Some(cells) = Self::island(w, s, limit, &mut attached) {
+            if let Some(cells) = Self::island(w, s, limit, &mut attached, flying) {
                 // Specks too small to matter cling where they are.
                 if cells.len() < w.planet.mats.physics.island_min_cells {
                     attached.extend(cells);
@@ -1258,6 +1279,11 @@ impl Bodies {
     /// over the cells set aside by `break_free`, within a budget of cells
     /// looked at. Returns the cells that left the grid.
     pub fn break_free_big(&mut self, w: &mut World) -> Vec<Cell> {
+        self.break_free_big_with(w, &|_| false)
+    }
+
+    /// As `break_free_big`, with `flying` as for `break_free_with`.
+    pub fn break_free_big_with(&mut self, w: &mut World, flying: &dyn Fn(Cell) -> bool) -> Vec<Cell> {
         if self.big_dirty.is_empty() {
             return Vec::new();
         }
@@ -1325,7 +1351,7 @@ impl Bodies {
                 let b = if seen { &mut budget } else { &mut far_budget };
                 // Hanging by a thread: rock held on only through strips one cell
                 // wide may snap, the likelier the heavier it is for its hardness.
-                let found = match Self::island_whole(w, s, phys.slab_max_cells, &mut attached, b) {
+                let found = match Self::island_whole(w, s, phys.slab_max_cells, &mut attached, b, flying) {
                     Some(c) => Some(c),
                     None if !seen => None,
                     None => Self::island_necked(w, s, phys.slab_max_cells, b).filter(|c| {
@@ -1361,7 +1387,7 @@ impl Bodies {
     /// Like `island`, but through ground nothing has touched too (big chunks
     /// can hold plenty of it), up to `limit` cells; `budget` counts down the
     /// cells looked at.
-    fn island_whole(w: &World, start: Cell, limit: usize, attached: &mut CellSet, budget: &mut usize) -> Option<Vec<Cell>> {
+    fn island_whole(w: &World, start: Cell, limit: usize, attached: &mut CellSet, budget: &mut usize, flying: &dyn Fn(Cell) -> bool) -> Option<Vec<Cell>> {
         let mut rd = w.reader();
         if attached.contains(&start) || !is_rock(w, rd.get(start.0, start.1)) {
             return None;
@@ -1379,7 +1405,7 @@ impl Bodies {
                 if seen.contains(&n) {
                     continue;
                 }
-                if attached.contains(&n) || !w.in_bounds(n.0, n.1) {
+                if attached.contains(&n) || !w.in_bounds(n.0, n.1) || flying(n) {
                     attached.extend(seen);
                     return None;
                 }

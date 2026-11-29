@@ -31,6 +31,12 @@ pub struct Ledger {
     pub vented: Vec<f64>,
     /// kg currently flying as loose rigid bodies (out of the grid until they land).
     pub aloft: Vec<f64>,
+    /// kg sent up to the swarm in space, per material: matter with nowhere
+    /// to go on the body (ground pouring with no room left to land) and,
+    /// later, what a singularity charge takes. Counted in `vented` too (it
+    /// has left the body); kept apart here for the swarm's books. (Not in
+    /// saves yet: a save keeps only `vented`.)
+    pub sent_up: Vec<f64>,
     /// kg added from outside the body: wrecked drones left where they fell,
     /// and an open sea closing up behind water that drained out of it.
     pub deposited: Vec<f64>,
@@ -57,6 +63,7 @@ impl Ledger {
             changed: vec![0.0; n],
             vented: vec![0.0; n],
             aloft: vec![0.0; n],
+            sent_up: vec![0.0; n],
             deposited: vec![0.0; n],
             grown: vec![0.0; n],
             credited: 0.0,

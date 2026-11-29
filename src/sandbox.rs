@@ -163,6 +163,12 @@ pub struct Sandbox {
     /// For each material: the reactions it takes part in, and whether as input `a`.
     by_mat: Vec<Vec<(usize, bool)>>,
     pub stats: Stats,
+    /// Columns of sand and liquid that would fall straight down into open
+    /// space this tick, handed to the simulation to pour instead (see
+    /// pour.rs) when `pour_on`: bottom first, each column one after the
+    /// other. (Cells with heat of their own stay with the sand.)
+    pub to_pour: Vec<(Vec<Cell>, Cell)>,
+    pub pour_on: bool,
     /// Out of sight, powder and liquid settle at once (see `settle_far`);
     /// off, they wait dormant until seen, as gas does (for comparison).
     pub far_settle: bool,
@@ -313,6 +319,10 @@ const WAIT_BUCKET: i64 = 64;
 /// Where something is simulated in full: None everywhere, Some(None)
 /// nowhere, Some(Some(rect)) inside rect (x0, x1, y0, y1; ends exclusive).
 pub type Attention = Option<Option<[i64; 4]>>;
+
+/// Columns of sand or liquid this long or longer falling straight down
+/// into open space are handed over to pour (see `Sandbox::to_pour`).
+const POUR_RUN_MIN: usize = 16;
 
 pub fn in_attention(a: Attention, c: Cell) -> bool {
     match a {
@@ -488,7 +498,7 @@ impl Sandbox {
             by_mat[r.b as usize].push((i, false));
         }
         let inert: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).state == State::Solid && by_mat[m].is_empty() && mats.burns[m].is_none()).collect();
-        Sandbox { next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new() }
+        Sandbox { next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new(), to_pour: Vec::new(), pour_on: false }
     }
 
     /// Where motion is simulated (see `Attention`; None, everywhere, is the
@@ -515,6 +525,11 @@ impl Sandbox {
     }
 
     /// Whether cell `c` is where things are simulated in full (on screen).
+    /// Where the view is (see `set_attention`).
+    pub fn attention_now(&self) -> Attention {
+        self.attention
+    }
+
     pub fn sees(&self, c: Cell) -> bool {
         in_attention(self.attention, c)
     }
@@ -1500,7 +1515,20 @@ impl Sandbox {
                             let at = roof_at.unwrap_or((mouth.0.floor() as i64, mouth.1.floor() as i64));
                             let key = (at.0.div_euclid(VENT_M), at.1.div_euclid(VENT_M));
                             let tick = self.tick;
-                            let v = self.vents.entry(key).or_insert(Vent { excess0: head - rim, drained: 0, cursor: 0, tick: 0, this_tick: 0 });
+                            // (A mouth that has moved into the square next to a
+                            // spent vent, the top of the hole fallen in or worn
+                            // wider, is that vent: spent too. New, it started
+                            // over, and a spent vent blew again, 29 Nov.)
+                            if !self.vents.contains_key(&key) {
+                                let near = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+                                    .iter()
+                                    .filter_map(|d| self.vents.get(&(key.0 + d.0, key.1 + d.1)))
+                                    .find(|v| v.drained as f64 >= (v.excess0 * VENT_CELLS_PER_M).max(VENT_MIN_CELLS).ceil())
+                                    .map(|v| (v.excess0, v.drained, v.cursor));
+                                let (excess0, drained, cursor) = near.unwrap_or((head - rim, 0, 0));
+                                self.vents.insert(key, Vent { excess0, drained, cursor, tick: 0, this_tick: 0 });
+                            }
+                            let v = self.vents.get_mut(&key).unwrap();
                             if v.tick != tick {
                                 v.tick = tick;
                                 v.this_tick = 0;
@@ -1623,6 +1651,20 @@ impl Sandbox {
                                 }
                                 run.push(q);
                                 q = add(q, up);
+                            }
+                            // (Not melt: magma and the like cool as they go,
+                            // which the sand keeps track of; poured, a
+                            // tapped magma layer never clogged its vent.)
+                            let hot = |p: &Cell| world.planet.mats.get(world.material(p.0, p.1)).freezes_at_k.is_some_and(|f| f > 400.0);
+                            // (Only in bulk, a column POUR_RUN_MIN cells or more:
+                            // a trickle stays with the sand as it was.)
+                            if self.pour_on && run.len() >= POUR_RUN_MIN && run.iter().all(|p| !self.temps.contains_key(p) && !self.latent.contains_key(p) && !hot(p)) {
+                                for &p in &run {
+                                    touched.insert(p);
+                                }
+                                let d = step.0.abs().max(step.1.abs()).max(1);
+                                self.to_pour.push((run, (step.0 / d, step.1 / d)));
+                                continue;
                             }
                             let to = |p: Cell| (p.0 + step.0, p.1 + step.1);
                             let d = step.0.abs().max(step.1.abs()) as usize;

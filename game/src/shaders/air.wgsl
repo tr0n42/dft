@@ -16,7 +16,7 @@ struct AirParams {
     // list has them.
     a: vec4<f32>,
     // x: a cell's side on screen (px, at least one); y: the depth drawn at;
-    // z: how many squares are listed.
+    // z: how many squares are listed; w: a tick (s).
     b: vec4<f32>,
 };
 
@@ -61,10 +61,16 @@ fn vertex(@location(0) which: vec3<f32>) -> Out {
     let ci = array<u32, 6>(0u, 1u, 1u, 0u, 1u, 0u);
     let cj = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
     let corner = u32(which.y + 0.5);
-    let t = p.a.w;
+    var t = p.a.w;
+    var code = u32(sq.a.w + 0.5);
+    // Pouring ground (its code 400 on) goes only from where it was at the
+    // last tick to where it is now, never past.
+    if code >= 400u {
+        code = code - 400u;
+        t = clamp(t, 0.0, p.b.w);
+    }
     let mid = sq.a.xy + sq.b.xy * t;
     let turn = sq.a.z + sq.b.z * t;
-    let code = u32(sq.a.w + 0.5);
     let n = f32(1u << (code / 81u));
     let u = -0.5 + f32(code % 9u + ci[corner]) / n;
     let w = -0.5 + f32((code / 9u) % 9u + cj[corner]) / n;

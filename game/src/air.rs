@@ -33,6 +33,8 @@ pub const AIR_SHADER: Handle<Shader> = uuid_handle!("2c9e4a71-5b3d-4f08-8e6a-0d7
 /// (m/s), spin (rad/s), colour (sRGB bytes, as the float's bits).
 type Square = [f32; 8];
 
+/// A tick of the simulation (s): pouring ground is moved on at most this far.
+const TICK_S: f32 = 0.1;
 /// Drawn at this depth: under the drones, over the ground.
 const Z: f32 = 9.0;
 /// Never moved on more than this many game seconds either way, should the
@@ -41,6 +43,8 @@ const AHEAD_MAX: f64 = 0.3;
 /// Close in, the squares each cell is cut into across: as many as fit (as on
 /// the tiles), at most this many, fewer when many cells are on screen.
 const TEXELS_MAX: usize = 8;
+/// Most cells' colours worked out anew for one list (see `make`).
+const COLOURS_NEW: usize = 60_000;
 /// At most this many texel squares in all.
 const TEXEL_SQUARES: usize = 150_000;
 
@@ -183,7 +187,7 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
     if let Some(mut m) = materials.get_mut(&air.material) {
         m.p = AirParams {
             a: Vec4::new((air.origin.0 - view.x) as f32, (air.origin.1 - view.y) as f32, ppm as f32, ahead as f32),
-            b: Vec4::new(ppm.max(1.0) as f32, Z, air.count as f32, 0.0),
+            b: Vec4::new(ppm.max(1.0) as f32, Z, air.count as f32, TICK_S),
         };
     }
     perf.add(crate::log::P_DRONES, t0);
@@ -199,7 +203,7 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
     if air.kinds.is_empty() {
         air.kinds = tx::kinds(&p.mats);
     }
-    if air.colour.len() > 200_000 {
+    if air.colour.len() > 3_000_000 {
         air.old_colour = std::mem::take(&mut air.colour);
     }
     // (Measured from a round point near the view, so the card's single
@@ -212,6 +216,11 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
     let mut sq: Vec<Square> = vec![[0.0; 8]; len];
     let (colour, old_colour, kinds) = (&air.colour, &air.old_colour, &air.kinds);
     type New = Vec<(((i64, i64), MatId), [u8; 3])>;
+    // (At most COLOURS_NEW worked out a list: past that, a cell is drawn
+    // in its material's own colour until a later list gets to it. Ground
+    // shown falling into place after a big slump was 700,000 new cells at
+    // once, a 200 ms frame.)
+    let budget = std::sync::atomic::AtomicIsize::new(COLOURS_NEW as isize);
     let colour_of = |a: &AirCell, new: &mut New| -> [u8; 3] {
         if let Some(&c) = colour.get(&(a.home, a.m)) {
             return c;
@@ -219,6 +228,9 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
         if let Some(&c) = old_colour.get(&(a.home, a.m)) {
             new.push(((a.home, a.m), c));
             return c;
+        }
+        if budget.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) <= 0 {
+            return p.mats.get(a.m).colour;
         }
         let (fx, fy) = (a.home.0 as f64 + 0.5, a.home.1 as f64 + 0.5);
         let rr = (fx * fx + fy * fy).sqrt().max(1e-9);
@@ -255,7 +267,9 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                                 tx::texel(kind, base, hx, hy, u, w, n as f64, sides)
                             };
                             let bits = u32::from_le_bytes([c[0], c[1], c[2], 255]);
-                            out[k] = [x, y, a.angle, (i + 9 * j) as f32 + lg, a.vx, a.vy, a.spin, f32::from_bits(bits)];
+                            // (Pouring ground: 400 on, see shaders/air.wgsl.)
+                            let between = if a.between { 400.0 } else { 0.0 };
+                            out[k] = [x, y, a.angle, (i + 9 * j) as f32 + lg + between, a.vx, a.vy, a.spin, f32::from_bits(bits)];
                             k += 1;
                         }
                     }
