@@ -1230,7 +1230,8 @@ optimisation pass" and "Big blasts at 60 fps" above):**
   lowest second 58 to 60 fps), and the simulation keeps real time (0 to 3
   seconds behind in a 2-minute run). 100,000 and 300,000 cutters, with or
   without a blast, the same; a million cutters on the living world with a
-  10 Mt blast, 60 fps.
+  10 Mt blast, 60 fps; all four kinds going off 5 s apart, at 100 Mt and
+  at 1 Gt, 60 fps.
 - At the start of the night: 100 Mt dropped to 43 fps, 1 Gt to 38, a 1 Gt
   fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real
   time; 300,000 cutters with a 100 Mt blast had 2-second freezes.
@@ -1248,7 +1249,7 @@ optimisation pass" and "Big blasts at 60 fps" above):**
 - The test-blast panel goes to 1 Gt: **test-huge-blast.bat** (Dev planet,
   30 km) to try them. Full suite: 151 passed, 0 failed (one specialists
   test only needed more time on the lava world).
-- Everything is committed locally, about 30 commits, not pushed.
+- Everything is committed locally, 32 commits, not pushed.
 
 **Open questions for Benjamin:**
 - Push to GitHub?
