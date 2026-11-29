@@ -1036,6 +1036,15 @@ change); two solver iterations in Rapier (no change). The sampling
 profiler's "reading the ground" time (20%+) didn't turn into savings when
 those reads got cheaper: probably cache misses that happen anyway.
 
+**Full suite, 28 Nov evening: 150 passed, 1 failed** (`logs/full-suite-28nov.txt`).
+`specialists::conventional_charges_without_uranium` (lava world: no
+conventional charges cast in 2,400 s) passes at 52ba214 and fails from
+3343ffe (the settling pass: shattered pieces as drops, rubble falling 8
+cells, the hanging-plant fix, the push timing). Which of those, and
+whether it is a real fault or the run reshuffled, is not found yet. Also
+seen: that test took 52 s before, 40 s at 3343ffe, 195 s at 19f5735 (rubble
+waking only filled cells): look at that change on the lava world first.
+
 **What the research says would pay (bigger jobs, not done):**
 - Activity kept per 64 x 64 block as a dirty rectangle in the dense leaf
   (Noita), not hash and bit sets of single cells; a per-cell bit to stop
