@@ -1084,6 +1084,19 @@ impl Flora {
         out.into_iter().map(|(k, _)| k).collect()
     }
 
+    /// The chunk (CHUNK cells square) holding cell (x, y).
+    pub fn chunk_of(x: i64, y: i64) -> (i64, i64) {
+        (x.div_euclid(CHUNK), y.div_euclid(CHUNK))
+    }
+
+    /// Of `keys`, those not built yet that may hold life (sorted, once each).
+    pub fn unbuilt(&self, p: &Planet, keys: &mut Vec<(i64, i64)>) {
+        keys.sort_unstable();
+        keys.dedup();
+        let built = self.overlay.read().unwrap();
+        keys.retain(|k| !built.contains_key(k) && self.may_live(p, *k));
+    }
+
     /// Builds, on all cores, what reading the cells of chunks `keys` needs:
     /// their own and their neighbours' plant anchors, then their overlays.
     /// The same as built when first read, only sooner: a big blast reads

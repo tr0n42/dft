@@ -186,7 +186,7 @@ impl Sim {
         // of each 128 m chunk it passed in the band life lives in, seconds
         // every scan on a big body; 29 Nov.)
         for (dx, dy) in [(0.0, 0.0), (8.0, 0.0), (-8.0, 0.0)] {
-            let m = self.world.material_bare((p.0 + dx).floor() as i64, (p.1 + dy).floor() as i64);
+            let m = self.units.scan_ground.at(&self.world, (p.0 + dx).floor() as i64, (p.1 + dy).floor() as i64);
             sum += self.units.mat_value.get(m as usize).copied().unwrap_or(0.0);
         }
         sum / 3.0
@@ -208,7 +208,7 @@ impl Sim {
         let min_r = self.world.planet.radius * spec.min_radius.clamp(0.0, 0.95);
         let taken = |p: (f64, f64)| self.units.openers.iter().any(|o| o.id != me && dist2(o.target, p) < 120.0 * 120.0);
         let hot = |c: (i64, i64)| {
-            let m = self.world.material_bare(c.0, c.1);
+            let m = self.units.scan_ground.at(&self.world, c.0, c.1);
             m != VACUUM && self.units.freeze_to.get(m as usize).copied().flatten().is_some()
         };
         let mut best: Option<((f64, f64), Aim, f64)> = None;
@@ -228,6 +228,27 @@ impl Sim {
             // look deep down may build ground never looked at before.)
             let n = ((2.0 * reach * r0 / spec.scan_step_m.max(8.0)).ceil() as usize).clamp(8, 96);
             let stalled: Vec<(f64, f64)> = self.stalled_sites().iter().map(|&(i, _)| self.site_pos(i)).collect();
+            // The plants along every column's walk down to the ground
+            // (from 64 m over the highest the ground could be there, see
+            // `ground_from`) built first, on all cores: walked one column
+            // after another, each grew the plants of the chunks it passed,
+            // half a second a scan on a big body (29 Nov).
+            if let Some(f) = self.world.planet.flora.as_ref() {
+                let p = &self.world.planet;
+                let mut keys = Vec::new();
+                for j in 0..n {
+                    let a = m.centre - reach + 2.0 * reach * (j as f64 + 0.5) / n as f64;
+                    let (ux, uy) = (a.cos(), a.sin());
+                    let top = (p.surface_radius(ux, uy) + 64.0).min(p.max_radius + 1.0);
+                    let mut r = top;
+                    while r > top - 128.0 {
+                        keys.push(crate::flora::Flora::chunk_of((ux * r).floor() as i64, (uy * r).floor() as i64));
+                        r -= 32.0;
+                    }
+                }
+                f.unbuilt(p, &mut keys);
+                f.prepare(p, &keys);
+            }
             for j in 0..n {
                 let a = m.centre - reach + 2.0 * reach * (j as f64 + 0.5) / n as f64;
                 let (ux, uy) = (a.cos(), a.sin());

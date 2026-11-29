@@ -535,6 +535,44 @@ impl World {
         }
     }
 
+    /// Like `material_bare`, with the bare generated ground (where the cell
+    /// is untouched and not eaten out of sight) asked of `made`, a caller's
+    /// own cache of `Planet::base_material` (which never changes).
+    pub fn material_bare_by(&self, x: i64, y: i64, made: impl FnOnce() -> MatId) -> MatId {
+        let untouched = move || if self.far.state(x, y) == 2 { VACUUM } else { made() };
+        if let Some(n) = self.node_at(0, x, y) {
+            if let Some(e) = self.nodes.get(&key(n)) {
+                match &e.state {
+                    State::Dense(c) => {
+                        let (x0, _, y0, _) = self.tree.bounds(n);
+                        return c[((y - y0) * LEAF + (x - x0)) as usize];
+                    }
+                    State::Empty => return VACUUM,
+                    State::Uniform(m) => return if self.far.cut(x, y) { VACUUM } else { *m },
+                    State::Untouched => return untouched(),
+                    State::Split => {}
+                }
+            }
+        }
+        let mut level = self.tree.root_level;
+        loop {
+            let n = match self.node_at(level, x, y) {
+                Some(n) => n,
+                None => return VACUUM,
+            };
+            match self.nodes.get(&key(n)).map(|e| &e.state) {
+                None | Some(State::Untouched) => return untouched(),
+                Some(State::Empty) => return VACUUM,
+                Some(State::Uniform(m)) => return if self.far.cut(x, y) { VACUUM } else { *m },
+                Some(State::Dense(c)) => {
+                    let (x0, _, y0, _) = self.tree.bounds(n);
+                    return c[((y - y0) * LEAF + (x - x0)) as usize];
+                }
+                Some(State::Split) => level -= 1,
+            }
+        }
+    }
+
     /// An untouched cell: as generated (plants and all unless `bare`), less
     /// what the far field ate (and, in a sector it cut, without plants:
     /// they went with the surface).

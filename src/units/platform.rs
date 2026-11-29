@@ -105,6 +105,42 @@ pub(super) fn hot_liquid(mat: &crate::materials::Material, min_k: f64) -> bool {
     mat.state == State::Liquid && mat.freezes_to.is_some() && mat.freezes_at_k.is_some_and(|k| k >= min_k)
 }
 
+/// A cache of the generated ground for the tunnelers' scan (emptied when
+/// it holds a million cells; a copy starts empty).
+#[derive(Default)]
+pub struct ScanGround(pub(super) std::sync::Mutex<crate::swarm::CellMap<MatId>>);
+
+impl Clone for ScanGround {
+    fn clone(&self) -> Self {
+        ScanGround::default()
+    }
+}
+
+impl std::fmt::Debug for ScanGround {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ScanGround")
+    }
+}
+
+impl ScanGround {
+    /// Cell (x, y) as `World::material_bare` has it, the generator's part
+    /// from the cache.
+    pub(super) fn at(&self, w: &crate::world::World, x: i64, y: i64) -> MatId {
+        w.material_bare_by(x, y, || {
+            let mut g = self.0.lock().unwrap();
+            if let Some(&m) = g.get(&(x, y)) {
+                return m;
+            }
+            let m = w.planet.base_material(x, y);
+            if g.len() >= 1_000_000 {
+                g.clear();
+            }
+            g.insert((x, y), m);
+            m
+        })
+    }
+}
+
 /// All the specialists, and what the director knows of their work.
 #[derive(Debug, Clone, Default)]
 pub struct Units {
@@ -124,6 +160,11 @@ pub struct Units {
     /// What a kg of each material is worth to an opener now, and whether
     /// one would find work (looked at now and then).
     pub(super) mat_value: Vec<f64>,
+    /// The bare generated ground at the cells the tunnelers' scan looks at
+    /// (see `opener_target`; the same cells every 30 s while the swarm
+    /// stays put, each a full run of the generator: half a second a scan
+    /// on a big body with a million cutters; 29 Nov).
+    pub(super) scan_ground: ScanGround,
     pub(super) opener_work: bool,
     /// Breaches capped, tunnelers gone off at their end.
     pub caps: u64,

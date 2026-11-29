@@ -1141,7 +1141,12 @@ stack between those real seconds and sums it by the game's own functions
 - **Tunnelers' scan** for ground to open (every 30 s, 96 columns down to
   2 km) grew the plants of every 128 m chunk it passed in the life band:
   up to 2.2 s a scan with 300,000 cutters after a 100 Mt blast. It reads
-  the bare ground now (`World::material_bare`; plants don't count there).
+  the bare ground now (`World::material_bare`; plants don't count there),
+  from a cache of its own (`ScanGround`: the same cells every 30 s), and
+  the plants along each column's walk down to the surface (`ground_from`,
+  which must see plants: roots replace soil) are built first on all cores
+  (`Flora::prepare`). With a million cutters on the living world: 477 ms
+  for the first scan -> 67, then at most 99.
 - **Fog of war:** while a blast glowed, every cell of its disc was marked
   charted and live on every grid every frame: 1.8 million cells at 1 Gt,
   680 ms of every second (fog on or off). Found with Bevy's trace_chrome
@@ -1165,6 +1170,7 @@ about 1,000 cutters unless said; seconds after the first 8:
 | fissure 10 Mt / 100 Mt / 1 Gt | 58.3 / 59.8 / 59.9 | 23 / 36 / 26 ms | 0 / 1 / 2 | 93 / 176 / 94 ms |
 | 100k cutters: none / 10 Mt nuclear / 10 Mt fissure | 59.8 / 59.8 / 57.2 | 21 to 29 ms | 0 to 2 | 38 to 123 ms |
 | 300k cutters (20 km): none / 100 Mt nuclear | 59.9 / 59.8 | 22 / 50 ms | 0 / 3 | 73 / 199 ms |
+| 1M cutters, living world (35 km), 10 Mt nuclear | 59.8 | 37 ms | 5 | 289 ms (the tunnelers' scan, since cut) |
 
 At the start of the night: 100 Mt dropped to 43 fps, 1 Gt to 38, a 1 Gt
 fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real time;
@@ -1190,10 +1196,57 @@ plan above: 64 x 64 dirty blocks, checkerboard threads); at 100 Mt the
 simulation's busiest seconds are 0.7 to 0.9 s of work per game second, so
 little room is left at 1x and none at 2x.
 
-## Last session's report (26 to 27 November 2026)
+## Last session's report (28 to 29 November 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The asks:** 90 minutes on making blasts' material settle faster; two
+hours on the physics simulation as a whole, with research (this game is
+mostly material moving); then overnight until 9am: "host a whole suite of
+explosives and earth movers with 60fps response up to 1gt", with 10 Mt
+across the board as the first milestone.
+
+**Where it ended (details, every number and the method in "Physics
+optimisation pass" and "Big blasts at 60 fps" above):**
+- In the game, every built charge kind (nuclear, conventional, antimatter,
+  fissure) at 10 Mt, 100 Mt and 1 Gt holds 60 fps for the whole run (the
+  lowest second 58 to 60 fps), and the simulation keeps real time (0 to 3
+  seconds behind in a 2-minute run). 100,000 and 300,000 cutters, with or
+  without a blast, the same; a million cutters on the living world with a
+  10 Mt blast, 60 fps.
+- At the start of the night: 100 Mt dropped to 43 fps, 1 Gt to 38, a 1 Gt
+  fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real
+  time; 300,000 cutters with a 100 Mt blast had 2-second freezes.
+- The big ones were: flying rock and effect blocks rebuilt on the
+  processor every frame (now sent to the graphics card once and moved
+  there); a fissure charge's shock rings drawn point by point off screen;
+  the fog of war re-marking a blast's whole disc every frame; the plant
+  overlay grown one chunk at a time inside single steps (now ahead, on all
+  cores); a buried liquid's column check asking the generator every tick;
+  slabs settling cell by cell into crowded ground; the tunnelers' scan.
+- The afternoon and evening: shattered rock flies as falling pieces, not a
+  minute of physics bodies (1 Mt in the game: 110 -> 31 ms of work a game
+  second, 270 bodies left -> 20); normal play 8.0x -> 8.9x at the same
+  work.
+- The test-blast panel goes to 1 Gt: **test-huge-blast.bat** (Dev planet,
+  30 km) to try them. Full suite: 151 passed, 0 failed (one specialists
+  test only needed more time on the lava world).
+- Everything is committed locally, about 30 commits, not pushed.
+
+**Open questions for Benjamin:**
+- Push to GitHub?
+- How the big blasts look and feel to him now at 100 Mt and 1 Gt (the
+  panel's countdown flies the view there); the slab change means a big
+  slab now settles over a few ticks where it lies rather than in one.
+
+**Next, if he wants more:** the sand-and-heat pass is still one thread (at
+100 Mt its busiest seconds take 0.7 to 0.9 s of a game second, so no
+room at 2x speed); single frames of 25 to 40 ms still turn up while a big
+blast plays; the next blast kinds (kinetic, shaped, gravity, acid) should
+be measured the same way as they are built (tools/bench-night).
+
+## Previous session's report (26 to 27 November 2026)
 
 **The ask:** make a sapper's blast cheap enough that big yields go off
 without a hitch, following the plan in `docs/explosions-research.md`
@@ -1307,7 +1360,7 @@ minute 9. The full suite passed at the end of the night (48 groups, 0 failures;
   It doesn't show in the films, and it doubles a 10 kt blast's total
   work (to 86 ms, spread over ticks).
 
-## Previous session's report (25 to 26 November 2026)
+## Earlier session's report (25 to 26 November 2026)
 
 **The ask:** define every ground unit class with Benjamin, one at a time,
 then build and test them all overnight (he was away for Thanksgiving),
@@ -1357,7 +1410,7 @@ push to GitHub needs Benjamin's go-ahead.
 
 **Open questions for Benjamin:** on the v2 page, under each unit.
 
-## Earlier session's report (15 November 2026)
+## Older session's report (15 November 2026)
 
 **The ask:** not fixed drone counts but a planet covered in working drones
 at 15x (the game will be capped at 10x; the rest is room for what's still
@@ -1417,7 +1470,7 @@ keeps a bit per charted cell instead of a map entry.
 **Tests:** full suite 112 passed, 0 failed, 3 ignored (as before), with 3
 new far-field tests. Commits ea57dd1 onward, pushed to GitHub on 16 Nov.
 
-## Older session's report (14 to 15 November 2026)
+## Oldest session's report (14 to 15 November 2026)
 
 **What we did (14 Nov, with Benjamin):** the fleet commander for haulers
 (drop-off points, calls, relief), cutters following moved points and
