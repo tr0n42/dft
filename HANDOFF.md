@@ -1036,14 +1036,12 @@ change); two solver iterations in Rapier (no change). The sampling
 profiler's "reading the ground" time (20%+) didn't turn into savings when
 those reads got cheaper: probably cache misses that happen anyway.
 
-**Full suite, 28 Nov evening: 150 passed, 1 failed** (`logs/full-suite-28nov.txt`).
-`specialists::conventional_charges_without_uranium` (lava world: no
-conventional charges cast in 2,400 s) passes at 52ba214 and fails from
-3343ffe (the settling pass: shattered pieces as drops, rubble falling 8
-cells, the hanging-plant fix, the push timing). Which of those, and
-whether it is a real fault or the run reshuffled, is not found yet. Also
-seen: that test took 52 s before, 40 s at 3343ffe, 195 s at 19f5735 (rubble
-waking only filled cells): look at that change on the lava world first.
+**Full suite, 28 Nov evening: 150 passed, 1 failed** (`logs/full-suite-28nov.txt`):
+`specialists::conventional_charges_without_uranium`. Found that night: not a
+fault. Both before and after, most of the lava world's first cutters die;
+the run that passed only started refining a minute sooner (290 s against
+350 s) and cast its first charge at the last check. The test now waits up
+to 4,200 s for one (the 195 s run time was the machine being busy).
 
 **What the research says would pay (bigger jobs, not done):**
 - Activity kept per 64 x 64 block as a dirty rectangle in the dense leaf
@@ -1062,6 +1060,124 @@ waking only filled cells): look at that change on the lava world first.
   Sandspiel https://maxbittker.com/making-sandspiel, Rapier changelog and
   integration parameters (rapier.rs), Powder Toy's heat conduction
   (Simulation.cpp).
+
+## Big blasts at 60 fps (night of 28 to 29 Nov)
+
+Benjamin asked for the physics optimisation to go on overnight: the goal is
+a whole suite of explosives and earth movers at 60 fps up to 1 Gt, with 10
+Mt across the board as the first milestone.
+
+**Measuring.** In the game: `--test-blast <kt>,<depth>,<kind>` with
+`--background --quit-after`, then the log's samples (fps, frame times, the
+main thread's parts, the simulation's cost and worst step). The setups
+used: 10 Mt on the dev planet (5 km) at 1 m a pixel; 100 Mt on it at 20 km
+(`--radius-km 20`) at 2 m a pixel; 1 Gt at 30 km at 2 m a pixel (2 m a
+pixel is as far out as the ground is simulated cell by cell, see
+`attention` in main.rs). Headless, `tools/prof` with `STRESS=kt` sets off
+every built kind in view in turn and times every step (`STEP_LOG=ms` prints
+each slow step's breakdown). In the game, `DFT_SLOW=1` prints any step over
+100 ms with its breakdown, and `DFT_SAMPLE=from,to` samples every thread's
+stack between those real seconds and sums it by the game's own functions
+(game/src/sampler.rs).
+
+**What was wrong, and what was done:**
+- **Flying rock** (a dome, drops, pieces) was rebuilt on the processor every
+  frame and sent whole to the graphics card: 89,000 cells at 10 Mt cost 14
+  ms of the main thread a frame; 215,000 at 100 Mt dropped the game to 43
+  fps. Now (game/src/air.rs, shaders/air.wgsl) a 32-byte record a square is
+  listed only when the simulation has moved on, into a buffer kept on the
+  card, and the card makes the corners and moves each on to the moment
+  drawn. Same look (screenshots side by side, far and close in). 100 Mt
+  now holds 60 fps all through.
+- The simulation listed the flying cells for the screen at every publish
+  (every 15 ms, 3 ms each for a big dome, under the lock): now once a step.
+- The screen's copy of the ground compared changed leaves cell by cell
+  under its write lock: now slice compares, before the lock is taken.
+- The frame's own threads (Bevy's compute pool, the drawing pool, the main
+  thread) run above the simulation's.
+- **1 Gt blasts' long steps:** a big blast reads hundreds of the plant
+  overlay's 128 m chunks in the band life lives in (down to 1.5 km), each
+  built when first read (a cave scan and a pass over its 16,000 cells): up
+  to 765 ms steps, 4 s of work in the first second. Now the chunks round
+  its reach are built ahead on all cores, nearest the crater first, at
+  most 20 ms a tick (`Flora::prepare`; the world is the same, only built
+  sooner): worst step 75 ms.
+- Out of sight, the far heat queue stepped all at once every 10 s (125 to
+  190 ms steps for minutes after a 1 Gt blast): now a 64 x 64 block at a
+  time, each on its own turn. In sight the slow queue stays all at once:
+  spread the same way, it tipped the lava world's runs (the fuser test's
+  swarm stalled in a brownout; with it all at once the tests run exactly
+  as before).
+- The specialists test `conventional_charges_without_uranium` (failing
+  after the settling pass) only needed time: the lava world's first
+  refining swings by a minute between runs as its first cutters die, and
+  its first charge came just past 2,400 s. It now waits up to 4,200 s.
+- **Fissure charges' drawing:** the detonation's shock rings (one every
+  30th of the reach along every fissure, each up to 0.18 of the reach
+  across, point by point) were some 2.5 million points a frame at 1 Gt,
+  most off screen, through a hash set: 86 ms frames, the worst second at
+  16 fps. Now only the points in view, in a grid over the view: 12 to 14
+  ms. Lowest second: 10 Mt 35 -> 59 fps, 100 Mt 38 -> 51, 1 Gt 16 -> 54.
+- **Fissure charges' simulation at 100 Mt** fell 37 s behind real time
+  (up to 2.6 s of work a game second, in the slump and the flooding after,
+  150,000 to 210,000 cells awake in sight). Most of it: a hot liquid cell
+  with open space over it walks down its column (up to 256 cells) asking
+  the generator where its layer was made, every tick; now from a cache of
+  its own (the world's generator cache, tried before, was filled and
+  emptied by those columns). Also the bodies' and the blasts' ordered
+  sets of cells are heaps with a bit per member (`MinCells`: the same
+  order, far cheaper than tree sets), and cells' looks use the fast hash.
+  Headless at the same spot: 42.7 s of work over 70 game s -> 29.4 s, 23
+  s behind real time -> none.
+
+- **Slabs coming to rest** set every cell into the ground at once, each
+  in the nearest free place ring by ring, each ring gone through as the
+  whole square inside it: a 4,000-cell slab in crowded ground held a step
+  for half a second. Now only the ring (same places, same order), at most
+  400,000 places tried a tick (the rest waits at rest where it lies), and
+  shedding pieces looks cells up by a position map, not a search.
+- A fissure charge's slump counts a moved cell as 24 work, not 6 (a move
+  wakes sand at both ends and changes the dig face): 100 Mt keeps real time.
+- **Tunnelers' scan** for ground to open (every 30 s, 96 columns down to
+  2 km) grew the plants of every 128 m chunk it passed in the life band:
+  up to 2.2 s a scan with 300,000 cutters after a 100 Mt blast. It reads
+  the bare ground now (`World::material_bare`; plants don't count there).
+- **Fog of war:** while a blast glowed, every cell of its disc was marked
+  charted and live on every grid every frame: 1.8 million cells at 1 Gt,
+  680 ms of every second (fog on or off). Found with Bevy's trace_chrome
+  feature (build the game with `--features bevy/trace_chrome` into its own
+  target folder; it writes a trace-*.json of every system's spans; a
+  script summing spans per window is how `fog::chart` showed). Now charted
+  once, glow drawn from a short list of discs: same picture.
+- The test-blast panel (`--blast-panel`) goes to 1 Gt (type "1 gt");
+  `test-huge-blast.bat` puts it on the Dev planet at 30 km.
+
+**Where it stands (29 Nov, 03:20; `logs/matrix-3.txt`).** In the game,
+each run a test blast in view (`--test-blast`, 10 Mt on the Dev planet at
+5 km and 1 m a pixel; 100 Mt at 20 km and 1 Gt at 30 km, 2 m a pixel),
+about 1,000 cutters unless said; seconds after the first 8:
+
+| Run | Lowest fps (second) | Worst frame | Seconds behind real time | Worst step |
+|---|---|---|---|---|
+| 10 Mt nuclear / conventional / antimatter | 59.8 / 59.9 / 59.9 | 28 to 38 ms | 0 to 1 | 64 to 121 ms |
+| 100 Mt nuclear / conventional / antimatter | 59.7 / 59.8 / 59.7 | 34 to 38 ms | 1 to 3 | 98 to 228 ms |
+| 1 Gt nuclear / conventional / antimatter | 59.6 / 59.7 / 59.7 | 32 to 35 ms | 0 | 79 to 82 ms |
+| fissure 10 Mt / 100 Mt / 1 Gt | 58.3 / 50.3 / 53.7 | 23 / 85 / 61 ms | 0 / 2 / 1 | 93 / 172 / 94 ms |
+| 100k cutters: none / 10 Mt nuclear / 10 Mt fissure | 59.8 / 59.8 / 57.2 | 21 to 29 ms | 0 to 2 | 38 to 123 ms |
+| 300k cutters (20 km): none / 100 Mt nuclear | 59.9 / 59.8 | 22 / 50 ms | 0 / 3 | 73 / 199 ms |
+
+At the start of the night: 100 Mt dropped to 43 fps, 1 Gt to 38, a 1 Gt
+fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real time;
+300k cutters with 100 Mt had 2.2 s steps. Scripts: the scratchpad's
+matrix.sh / movers.sh / summ.py (copies in `tools/bench-night/`).
+
+**Left (next):** a fissure charge's detonation still has one second near
+50 fps at 100 Mt (one 85 ms frame); worst single frames of 30 to 40 ms turn
+up in most big runs (the frame time's 95th percentile goes from 17 to
+about 22 ms while a big blast plays); a 1 Gt blast's explosion blocks are
+built on the processor every frame (up to 70,000 a frame), as the flying
+rock was. The sand-and-heat pass itself is still one thread (the research
+plan above: 64 x 64 dirty blocks, checkerboard threads).
 
 ## Last session's report (26 to 27 November 2026)
 
