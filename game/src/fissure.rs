@@ -443,7 +443,14 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         let ring_c = SHOCK_SHARE * det_mps;
         let ring_max = 0.18 * reach;
         let ring_step = (reach / 30.0).max(2.0 * grid);
-        let mut ring_seen = std::collections::HashSet::new();
+        // (Only the blocks in view, each cell once, marked in a grid over
+        // the view; round each ring by turning a step at a time. Every
+        // point of every ring, looked up in a hash set, was some 2.5
+        // million a frame at 1 Gt, 86 ms; 29 Nov.)
+        let (vl, vb, vr, vt) = v.bounds();
+        let (gx0, gy0) = ((vl / grid).floor() as i64 - 1, (vb / grid).floor() as i64 - 1);
+        let (gw, gh) = (((vr - vl) / grid).ceil() as i64 + 3, ((vt - vb) / grid).ceil() as i64 + 3);
+        let mut ring_seen = vec![false; (gw * gh).max(0) as usize];
         for path in f.paths.iter() {
             let (s_start, s_end) = (path[0].1, path[path.len() - 1].1);
             // (From the first whole step along, so a branch's first ring is
@@ -457,15 +464,22 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         let q = (r / ring_max) as f32;
                         for (back, c, a) in [(0.0, [1.0, 0.96, 0.88], 0.95), (1.5 * grid, [0.78, 0.7, 0.6], 0.6)] {
                             let rr = r - back;
-                            if rr <= 0.0 {
+                            if rr <= 0.0 || p.0 + rr < vl - grid || p.0 - rr > vr + grid || p.1 + rr < vb - grid || p.1 - rr > vt + grid {
                                 continue;
                             }
                             let n = ((std::f64::consts::TAU * rr / grid * 1.3) as usize).max(8);
-                            for k in 0..n {
-                                let ang = k as f64 / n as f64 * std::f64::consts::TAU;
-                                let (x, y) = (p.0 + ang.cos() * rr, p.1 + ang.sin() * rr);
-                                let cell = ((x / grid).floor() as i64, (y / grid).floor() as i64);
-                                if ring_seen.insert(cell) {
+                            let (cs, sn) = ((std::f64::consts::TAU / n as f64).cos(), (std::f64::consts::TAU / n as f64).sin());
+                            let (mut ux, mut uy) = (1.0f64, 0.0f64);
+                            for _ in 0..n {
+                                let (x, y) = (p.0 + ux * rr, p.1 + uy * rr);
+                                (ux, uy) = (ux * cs - uy * sn, ux * sn + uy * cs);
+                                let (cx, cy) = ((x / grid).floor() as i64 - gx0, (y / grid).floor() as i64 - gy0);
+                                if cx < 0 || cy < 0 || cx >= gw || cy >= gh {
+                                    continue;
+                                }
+                                let i = (cy * gw + cx) as usize;
+                                if !ring_seen[i] {
+                                    ring_seen[i] = true;
                                     cell_block(pos, col, v, x, y, grid, [c[0], c[1], c[2], a * (1.0 - q)]);
                                 }
                             }

@@ -453,6 +453,19 @@ fn take_positions(mesh: &mut Mesh) -> Vec<[f32; 3]> {
     }
 }
 
+/// An sRGB channel (0 to 1) as linear light, from a table (a big blast's
+/// tens of thousands of fire blocks a frame each took three powers to
+/// colour; this is within a ten-thousandth of Bevy's own).
+pub(crate) fn srgb_to_linear(c: f32) -> f32 {
+    const N: usize = 4096;
+    static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    let t = TABLE.get_or_init(|| (0..=N).map(|i| Color::srgb(i as f32 / N as f32, 0.0, 0.0).to_linear().red).collect());
+    let x = c.clamp(0.0, 1.0) * N as f32;
+    let i = (x as usize).min(N - 1);
+    let f = x - i as f32;
+    t[i] + (t[i + 1] - t[i]) * f
+}
+
 /// Take a mesh's colour list to refill (keeping its memory: lists made new
 /// each frame spent their time having the system hand over fresh, zeroed
 /// memory, as the flying rock's did; 28 Nov).
@@ -1172,8 +1185,7 @@ fn draw(
             let hh = (m * px * 0.5).max(1.0).round();
             let (sx, sy) = (s.x.round(), s.y.round());
             pos.extend_from_slice(&[[sx - hh, sy - hh, 0.0], [sx + hh, sy - hh, 0.0], [sx + hh, sy + hh, 0.0], [sx - hh, sy - hh, 0.0], [sx + hh, sy + hh, 0.0], [sx - hh, sy + hh, 0.0]]);
-            let k = Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
-            col.extend_from_slice(&[[k.red, k.green, k.blue, k.alpha]; 6]);
+            col.extend_from_slice(&[[srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), c[3]]; 6]);
         };
         // Fire's colour as it cools (0 white-hot .. 1 smoke).
         let heat = |q: f32| -> [f32; 3] {
