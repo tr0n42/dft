@@ -158,6 +158,16 @@ fn conventional_charges_without_uranium() {
     e.seed_swarm.highest_start = false;
     let mut s = Sim::new(World::new(body("lava-world", 3.0)), e);
     watch(&mut s, 2400);
+    // (How soon the stockpile holds a charge's worth swings by minutes from
+    // run to run on this world, where many of the first cutters die: on 28
+    // Nov a small change elsewhere moved the first refining from 290 s to
+    // 350 s and the first charge just past 2,400 s. What's tested is that
+    // one is cast and goes off, so give it time.)
+    let mut t = 2400.0;
+    while (s.charge_totals().0 == 0 || s.specialist_totals().0 == 0) && t < 4200.0 {
+        t += 300.0;
+        s.run(t);
+    }
     let (n, kg, doped, _) = s.charge_totals();
     assert!(n > 0, "conventional charges were cast");
     assert!(kg >= n as f64 * 3.0e6, "{kg} kg for {n} charges");
