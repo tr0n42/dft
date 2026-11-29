@@ -1,5 +1,5 @@
 //! The test-blast panel (--blast-panel; Benjamin, 27 Nov): a yield slider
-//! from 10 kt to 10 Mt and a Detonate button. Pressed, it picks a spot on
+//! from 10 kt to 1 Gt (10 Mt until 29 Nov) and a Detonate button. Pressed, it picks a spot on
 //! the ground within 1 km of where the view is but out of sight, counts
 //! down from five, and flies the view there (zoomed to suit the yield)
 //! before the charge goes off. Dragging or panning during the flight lets
@@ -22,9 +22,9 @@ fn on(o: Res<crate::Options>) -> bool {
     o.blast_panel
 }
 
-/// Yield range (kt): 10 kt to 10 Mt.
+/// Yield range (kt): 10 kt to 1 Gt.
 const KT_MIN: f64 = 10.0;
-const KT_MAX: f64 = 10_000.0;
+const KT_MAX: f64 = 1_000_000.0;
 /// The countdown (s), and how long of it the view takes to fly there.
 const COUNT_S: f64 = 5.0;
 const FLY_S: f64 = 3.0;
@@ -83,7 +83,13 @@ fn title(c: Charge) -> String {
 }
 
 fn label(kt: f64) -> String {
-    if kt >= 1000.0 { format!("{:.1} Mt", kt / 1000.0) } else { format!("{kt:.0} kt") }
+    if kt >= 1_000_000.0 {
+        format!("{:.2} Gt", kt / 1_000_000.0)
+    } else if kt >= 1000.0 {
+        format!("{:.1} Mt", kt / 1000.0)
+    } else {
+        format!("{kt:.0} kt")
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -103,7 +109,13 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                     ui.label("Yield");
                     let s = egui::Slider::new(&mut p.kt, KT_MIN..=KT_MAX).logarithmic(true).custom_formatter(|v, _| label(v)).custom_parser(|t| {
                         let t = t.trim().to_ascii_lowercase();
-                        let (n, k) = if let Some(n) = t.strip_suffix("mt") { (n, 1000.0) } else { (t.strip_suffix("kt").unwrap_or(&t), 1.0) };
+                        let (n, k) = if let Some(n) = t.strip_suffix("gt") {
+                            (n, 1_000_000.0)
+                        } else if let Some(n) = t.strip_suffix("mt") {
+                            (n, 1000.0)
+                        } else {
+                            (t.strip_suffix("kt").unwrap_or(&t), 1.0)
+                        };
                         n.trim().parse::<f64>().ok().map(|v| v * k)
                     });
                     ui.add(s);

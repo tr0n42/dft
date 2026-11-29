@@ -207,15 +207,19 @@ const SETTLE_LOOK: usize = 3 * SETTLE_PER_TICK;
 /// goes through them), so a tick takes the nearest few without sorting or
 /// going through all the rest.
 #[derive(Default)]
-pub(super) struct Settling(std::collections::BTreeSet<(i64, i64, i64)>);
+pub(super) struct Settling(crate::swarm::MinCells<i64>);
 
 impl Settling {
     pub(super) fn of(cells: &CellBits) -> Settling {
-        Settling(cells.iter().map(|c| (c.0 * c.0 + c.1 * c.1, c.0, c.1)).collect())
+        let mut s = Settling::default();
+        for c in cells.iter() {
+            s.insert(c);
+        }
+        s
     }
 
     pub(super) fn insert(&mut self, c: (i64, i64)) {
-        self.0.insert((c.0 * c.0 + c.1 * c.1, c.0, c.1));
+        self.0.insert(c, c.0 * c.0 + c.1 * c.1);
     }
 
     pub(super) fn len(&self) -> usize {
@@ -230,8 +234,8 @@ impl Settling {
     fn take_nearest(&mut self, n: usize) -> Vec<(i64, i64)> {
         let mut out = Vec::with_capacity(n.min(self.0.len()));
         while out.len() < n {
-            let Some((_, x, y)) = self.0.pop_first() else { break };
-            out.push((x, y));
+            let Some((_, c)) = self.0.pop_first() else { break };
+            out.push(c);
         }
         out
     }

@@ -101,7 +101,9 @@ pub struct World {
     /// How cells look beyond their material: a blast's marks (see `Look`),
     /// by leaf, then by cell. Gone when the cell changes. Not part of the
     /// world's state or its hash (the simulation saves them).
-    pub looks: HashMap<(i64, i64), HashMap<(i64, i64), u8>>,
+    /// (With the swarm's fast hash: the default hash was a few per cent of
+    /// a big blast's settling; 29 Nov.)
+    pub looks: crate::swarm::CellMap<crate::swarm::CellMap<u8>>,
     /// What the generator gave for untouched cells looked up lately (it is
     /// the slow part of a lookup there, and the same cells are asked about
     /// over and over: water resting in a lake, ground round a flock). An
@@ -385,7 +387,7 @@ impl World {
         let initial_kg = est.iter().enumerate().map(|(i, c)| c * planet.mats.get(i as crate::materials::MatId).density).collect();
         let mut nodes = NodeMap::default();
         nodes.insert(key(root), Entry { state: State::Untouched, totals: est });
-        World { ledger: Ledger::new(initial_kg), planet, tree, nodes, track: None, life_watch: Vec::new(), life_notes: LifeNotes::default(), looks: HashMap::new(), gen_cache: GenCache::default(), far: FarCut::default() }
+        World { ledger: Ledger::new(initial_kg), planet, tree, nodes, track: None, life_watch: Vec::new(), life_notes: LifeNotes::default(), looks: Default::default(), gen_cache: GenCache::default(), far: FarCut::default() }
     }
 
     /// Note that cell (x, y) changed (if anyone is keeping track).

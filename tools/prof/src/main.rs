@@ -371,7 +371,14 @@ fn stress(s: &mut Sim, kt: f64) {
         Ok(v) => v.split(',').filter_map(Charge::parse).collect(),
         Err(_) => Charge::ALL.into_iter().filter(|c| c.built()).collect(),
     };
-    let (x0, y0) = s.mother_pos_now();
+    let (mut x0, mut y0) = s.mother_pos_now();
+    // STRESS_AT=deg: over that direction instead (90: the top, as the
+    // game's --view 0,<r>).
+    if let Some(d) = std::env::var("STRESS_AT").ok().and_then(|v| v.parse::<f64>().ok()) {
+        let a = d.to_radians();
+        let g = s.world.planet.surface_radius(a.cos(), a.sin());
+        (x0, y0) = (a.cos() * g, a.sin() * g);
+    }
     let r = (x0 * x0 + y0 * y0).sqrt();
     let a0 = y0.atan2(x0);
     let (hw, hh) = (1280.0 * mpp, 720.0 * mpp);
@@ -412,9 +419,9 @@ fn stress(s: &mut Sim, kt: f64) {
             "  {:<12} set off {:6.1} ms | peak {:7.1} ms a game s, worst step {:6.1} ms, {} s over real time | {:.1} s of work over {gap:.0} game s | busy {} s | bodies {} drops {}",
             k.name(), set_off, peak, worst, over, total / 1000.0, settled, s.bodies.count(), s.bodies.drops()
         );
-        let line: Vec<String> = ps.iter().take(30).map(|p| format!("{:.0}", p.0)).collect();
+        let line: Vec<String> = ps.iter().take(120).map(|p| format!("{:.0}", p.0)).collect();
         println!("      ms per game s: {}", line.join(" "));
-        let line: Vec<String> = ps.iter().take(30).map(|p| format!("{:.0}", p.1)).collect();
+        let line: Vec<String> = ps.iter().take(120).map(|p| format!("{:.0}", p.1)).collect();
         println!("      worst step:    {}", line.join(" "));
         let w = WORST.with(|w| std::mem::take(&mut *w.borrow_mut()));
         println!("      worst step {:.0} ms at {}", w.0, w.1);
@@ -472,6 +479,12 @@ fn per_second(s: &mut Sim, secs: f64) -> Vec<(f64, f64)> {
             });
         }
         if s.time() >= next - 1e-6 {
+            // QUEUES=1: the sandbox's queues every 5 game s.
+            if std::env::var_os("QUEUES").is_some() && (next as i64) % 5 == 0 {
+                let q = s.sandbox.load();
+                let st = &s.sandbox.stats;
+                println!("      t {:.0}: queues next/warm/slow/far/temps {:?}, moves {} stepped {}", s.time(), q, st.moves, st.cells_stepped);
+            }
             out.push(cur);
             cur = (0.0, 0.0);
             next += 1.0;

@@ -272,6 +272,64 @@ impl CellQueue {
     }
 }
 
+/// Cells taken out smallest first by a key (as a BTreeSet of (key, cell)
+/// would give them, in the same order), for far less than a tree costs: a
+/// heap, and a bit per member; an entry left over from a cell taken out by
+/// `remove` (or put in again) is skipped when it comes up. (The bodies'
+/// cells to look at for rock come free and the blasts' cells settling were
+/// tree sets: a 100 Mt fissure charge's slump spent an eighth of its time
+/// putting cells in them; 29 Nov.)
+pub struct MinCells<K: Ord + Copy> {
+    heap: BinaryHeap<Reverse<(K, (i64, i64))>>,
+    member: CellBits,
+}
+
+impl<K: Ord + Copy> Default for MinCells<K> {
+    fn default() -> Self {
+        MinCells { heap: BinaryHeap::new(), member: CellBits::default() }
+    }
+}
+
+impl<K: Ord + Copy> MinCells<K> {
+    /// True if it wasn't there before.
+    pub fn insert(&mut self, c: (i64, i64), key: K) -> bool {
+        if !self.member.insert(c) {
+            return false;
+        }
+        self.heap.push(Reverse((key, c)));
+        true
+    }
+    /// True if it was there.
+    pub fn remove(&mut self, c: &(i64, i64)) -> bool {
+        let was = self.member.remove(c);
+        // (Left-over entries trimmed once they outnumber the members.)
+        if was && self.heap.len() > 2 * self.member.len() + 4096 {
+            let mut keep = CellBits::default();
+            let v: Vec<Reverse<(K, (i64, i64))>> = std::mem::take(&mut self.heap).into_vec().into_iter().filter(|e| self.member.contains(&e.0.1) && keep.insert(e.0.1)).collect();
+            self.heap = BinaryHeap::from(v);
+        }
+        was
+    }
+    pub fn contains(&self, c: &(i64, i64)) -> bool {
+        self.member.contains(c)
+    }
+    /// The smallest taken out.
+    pub fn pop_first(&mut self) -> Option<(K, (i64, i64))> {
+        while let Some(Reverse((k, c))) = self.heap.pop() {
+            if self.member.remove(&c) {
+                return Some((k, c));
+            }
+        }
+        None
+    }
+    pub fn len(&self) -> usize {
+        self.member.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.member.is_empty()
+    }
+}
+
 const BUCKET: i64 = 16;
 /// How far over the highest ground haulers fly on long trips (m).
 const HAULER_CLEAR_M: f64 = 40.0;

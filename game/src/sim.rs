@@ -278,7 +278,7 @@ pub struct Mirror {
     origin: (i64, i64),
     leaves: std::collections::HashMap<(i64, i64), dft_sim::world::LeafSnap>,
     /// Cells' looks beyond their material (a blast's marks), by leaf.
-    looks: std::collections::HashMap<(i64, i64), Arc<std::collections::HashMap<(i64, i64), u8>>>,
+    looks: std::collections::HashMap<(i64, i64), Arc<dft_sim::swarm::CellMap<u8>>>,
     /// Ground eaten out of sight (see dft_sim::world::FarCut).
     far: dft_sim::world::FarCut,
 }
@@ -812,7 +812,7 @@ fn run(shared: &Shared) {
                         chosen.truncate(MIRROR_PER_BATCH);
                     }
                     let snaps: Vec<((i64, i64), Option<dft_sim::world::LeafSnap>)> = chosen.iter().map(|&(lx, ly)| ((lx, ly), s.world.leaf_snapshot(lx, ly))).collect();
-                    let looks: Vec<Option<Arc<std::collections::HashMap<(i64, i64), u8>>>> = chosen.iter().map(|k| s.world.looks.get(k).map(|l| Arc::new(l.clone()))).collect();
+                    let looks: Vec<Option<Arc<dft_sim::swarm::CellMap<u8>>>> = chosen.iter().map(|k| s.world.looks.get(k).map(|l| Arc::new(l.clone()))).collect();
                     let mut blocks = Vec::with_capacity(snaps.len() * 4);
                     // Which 8 x 8 squares changed, worked out against the
                     // screen's copy while the drawing may still read it (only

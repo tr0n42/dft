@@ -149,6 +149,13 @@ pub struct Sandbox {
     /// near the surface (no weight above to hold melting points up).
     ambient: Shards<f64>,
     shallow: Shards<bool>,
+    /// What the generator made at cells a buried liquid's vent check walks
+    /// through (down its column to where the layer was made, and up to its
+    /// roof): a cache of its own, not the world's, which those columns,
+    /// 256 deep, filled and emptied. (Asked of the generator every tick, a
+    /// 100 Mt fissure charge's hot liquid in sight spent a fifth of the
+    /// simulation's time there; 29 Nov.)
+    generated: Shards<MatId>,
     /// Materials the Sun can melt or boil (only these are warmed by it).
     sun_sensitive: Vec<bool>,
     sun_step: i64,
@@ -481,7 +488,7 @@ impl Sandbox {
             by_mat[r.b as usize].push((i, false));
         }
         let inert: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).state == State::Solid && by_mat[m].is_empty() && mats.burns[m].is_none()).collect();
-        Sandbox { next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new() }
+        Sandbox { next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new() }
     }
 
     /// Where motion is simulated (see `Attention`; None, everywhere, is the
@@ -1429,7 +1436,7 @@ impl Sandbox {
                         let down = DIRS[di];
                         let mut b = c;
                         let mut k = 0;
-                        while k < 256 && world.planet.material(b.0, b.1) != m {
+                        while k < 256 && self.generated.get(b, || world.planet.material(b.0, b.1)) != m {
                             let nb = add(b, down);
                             if world.material(nb.0, nb.1) != m {
                                 break;
@@ -1442,12 +1449,12 @@ impl Sandbox {
                         let up = DIRS[(di + 4) % 8];
                         let mut u = add(b, up);
                         let mut k = 0;
-                        while k < 64 && world.planet.material(u.0, u.1) == m {
+                        while k < 64 && self.generated.get(u, || world.planet.material(u.0, u.1)) == m {
                             u = add(u, up);
                             k += 1;
                         }
-                        let roof = world.planet.material(u.0, u.1);
-                        (world.planet.material(b.0, b.1) == m && roof != VACUUM && matches!(world.planet.mats.get(roof).state, State::Solid | State::Powder)).then(|| {
+                        let roof = self.generated.get(u, || world.planet.material(u.0, u.1));
+                        (self.generated.get(b, || world.planet.material(b.0, b.1)) == m && roof != VACUUM && matches!(world.planet.mats.get(roof).state, State::Solid | State::Powder)).then(|| {
                             let ratio = world.planet.mats.get(roof).density / mat.density;
                             let br = (((b.0 as f64 + 0.5).powi(2) + (b.1 as f64 + 0.5).powi(2)).sqrt()).min(rr);
                             (br + (su - br).max(0.0) * ratio, br, false, Some(u))

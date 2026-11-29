@@ -453,9 +453,9 @@ pub struct Bodies {
     /// a second. Leaves a body just left or landed in are rebuilt at once.
     soft_stale: CellSet,
     /// Solid cells next to fresh open space, to check for having been cut free.
-    dirty: std::collections::BTreeSet<Cell>,
+    dirty: crate::swarm::MinCells<()>,
     /// Dirty cells that were in sight when marked: checked first.
-    dirty_seen: std::collections::BTreeSet<Cell>,
+    dirty_seen: crate::swarm::MinCells<()>,
     /// Where the last step's look through `big_dirty` stopped.
     big_cursor: Option<Cell>,
     /// Ground colliders' cells for leaves still as generated (they never change).
@@ -541,7 +541,7 @@ impl Bodies {
         }
         self.attention = a;
         for c in self.waiting.take_seen(a) {
-            self.dirty_seen.insert(c);
+            self.dirty_seen.insert(c, ());
         }
     }
 
@@ -681,9 +681,9 @@ impl Bodies {
                 continue;
             }
             if seen {
-                self.dirty_seen.insert(n);
+                self.dirty_seen.insert(n, ());
             } else {
-                self.dirty.insert(n);
+                self.dirty.insert(n, ());
             }
         }
     }
@@ -1155,7 +1155,7 @@ impl Bodies {
         // (Out of sight they only go to wait, which is cheap: many a step.)
         let mut starts: Vec<Cell> = Vec::with_capacity(MAX_STARTS.min(self.dirty.len()));
         while starts.len() < MAX_STARTS {
-            let Some(c) = self.dirty_seen.pop_first() else { break };
+            let Some(((), c)) = self.dirty_seen.pop_first() else { break };
             self.dirty.remove(&c);
             starts.push(c);
         }
@@ -1166,7 +1166,7 @@ impl Bodies {
         let mut aside = 0;
         let mut far = 0;
         while starts.len() < 2 * MAX_STARTS && aside < 20 * MAX_STARTS {
-            let Some(c) = self.dirty.pop_first() else { break };
+            let Some(((), c)) = self.dirty.pop_first() else { break };
             if !crate::sandbox::in_attention(self.attention, c) {
                 if far < FAR_STARTS {
                     far += 1;
