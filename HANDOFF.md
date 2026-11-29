@@ -1162,7 +1162,7 @@ about 1,000 cutters unless said; seconds after the first 8:
 | 10 Mt nuclear / conventional / antimatter | 59.8 / 59.9 / 59.9 | 28 to 38 ms | 0 to 1 | 64 to 121 ms |
 | 100 Mt nuclear / conventional / antimatter | 59.7 / 59.8 / 59.7 | 34 to 38 ms | 1 to 3 | 98 to 228 ms |
 | 1 Gt nuclear / conventional / antimatter | 59.6 / 59.7 / 59.7 | 32 to 35 ms | 0 | 79 to 82 ms |
-| fissure 10 Mt / 100 Mt / 1 Gt | 58.3 / 50.3 / 53.7 | 23 / 85 / 61 ms | 0 / 2 / 1 | 93 / 172 / 94 ms |
+| fissure 10 Mt / 100 Mt / 1 Gt | 58.3 / 59.8 / 59.9 | 23 / 36 / 26 ms | 0 / 1 / 2 | 93 / 176 / 94 ms |
 | 100k cutters: none / 10 Mt nuclear / 10 Mt fissure | 59.8 / 59.8 / 57.2 | 21 to 29 ms | 0 to 2 | 38 to 123 ms |
 | 300k cutters (20 km): none / 100 Mt nuclear | 59.9 / 59.8 | 22 / 50 ms | 0 / 3 | 73 / 199 ms |
 
@@ -1171,13 +1171,24 @@ fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real time;
 300k cutters with 100 Mt had 2.2 s steps. Scripts: the scratchpad's
 matrix.sh / movers.sh / summ.py (copies in `tools/bench-night/`).
 
-**Left (next):** a fissure charge's detonation still has one second near
-50 fps at 100 Mt (one 85 ms frame); worst single frames of 30 to 40 ms turn
-up in most big runs (the frame time's 95th percentile goes from 17 to
-about 22 ms while a big blast plays); a 1 Gt blast's explosion blocks are
-built on the processor every frame (up to 70,000 a frame), as the flying
-rock was. The sand-and-heat pass itself is still one thread (the research
-plan above: 64 x 64 dirty blocks, checkerboard threads).
+(The fissure rows are from after the effect blocks below, 03:40.)
+
+- **Effect blocks** (an explosion's fire, smoke and dust; a fissure
+  charge's rings and fire: upright rectangles of one colour) are 16-byte
+  records in a buffer the card keeps (`game/src/rects.rs`,
+  `shaders/rects.wgsl`; `paint::cell_block` and the explosions' `block`
+  put them down), not six corners each in a mesh made every frame: Bevy's
+  mesh allocator spent 321 ms of every second moving that mesh about when
+  a 100 Mt fissure charge went off. Drawn just over the effects' mesh (the
+  soft shapes, lines and dots still in it). Same picture side by side.
+
+**Left (next):** worst single frames of 25 to 40 ms turn up in most big
+runs, and the frame time's 95th percentile goes from 17 to about 22 ms
+while a big blast plays (not yet looked into: trace one with
+trace_chrome). The sand-and-heat pass is still one thread (the research
+plan above: 64 x 64 dirty blocks, checkerboard threads); at 100 Mt the
+simulation's busiest seconds are 0.7 to 0.9 s of work per game second, so
+little room is left at 1x and none at 2x.
 
 ## Last session's report (26 to 27 November 2026)
 
