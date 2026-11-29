@@ -2837,6 +2837,12 @@ impl Sim {
         self.blast_start(at, kt, fissile, charge, &[], 0.0, Some(depth_m));
     }
 
+    /// Whether a blast still going on (its crater, its thrown ground) is
+    /// within `r` m of `p`.
+    pub(super) fn blasts_near(&self, p: (f64, f64), r: f64) -> bool {
+        self.blast_jobs.iter().any(|j| (j.at.0 - p.0).hypot(j.at.1 - p.1) < r)
+    }
+
     /// The timelines of the blasts going off now (for tests and the screen).
     pub fn blast_timelines(&self) -> Vec<BlastTimeline> {
         self.blast_jobs.iter().map(|j| j.time).collect()
@@ -3152,6 +3158,14 @@ impl Sim {
                 self.settle_wait.insert(c);
                 continue;
             }
+            // In ground a fissure charge is still to slump, it waits for the
+            // slump (settling on its own first, straight down into the
+            // fissures under it, each column by the room under it alone,
+            // it tore the ground's beds into spikes; 29 Nov).
+            if self.fissure_holds(c) {
+                self.fissure_held.insert(c);
+                continue;
+            }
             let melt = look == Look::MELT;
             let p = mid(c);
             let r = len(p).max(1.0);
@@ -3255,36 +3269,49 @@ impl Sim {
     fn fall_column(&mut self, c: (i64, i64), down: (i64, i64), d: usize, moved: &mut crate::swarm::CellBits) -> usize {
         const RUN_MAX: usize = 4096;
         let up = (-down.0, -down.1);
-        let d = d as i64;
-        // The column, bottom first, and whether it is all one look.
+        // The column, bottom first.
         let mut run = vec![c];
-        let look0 = self.world.look(c.0, c.1);
-        let mut one_look = true;
         let mut q = (c.0 + up.0, c.1 + up.1);
         while run.len() < RUN_MAX && self.loose.contains(&q) && !moved.contains(&q) {
             let look = self.world.look(q.0, q.1);
             if self.world.material(q.0, q.1) == VACUUM || look == Look::GLASS || look == Look::MELT {
                 break;
             }
-            one_look &= look == look0;
             run.push(q);
             q = (q.0 + up.0, q.1 + up.1);
         }
+        self.shift_run(&run, down, d, Some(moved))
+    }
+
+    /// The cells of `run` (in order, the first nearest the open space it
+    /// moves into: a column bottom first, or a row) each moved `d` cells
+    /// `down` (any of the eight ways), into the open space there and the
+    /// cells the ones before it left: matter moves, the run's ends change
+    /// (filled `d` cells past its first, emptied its last `d`), and only
+    /// they are told to the swarm, the sand and the loose and settling sets.
+    /// Every cell of it loose. Returns how many cells moved.
+    pub(super) fn shift_run(&mut self, run: &[(i64, i64)], down: (i64, i64), d: usize, mut moved: Option<&mut crate::swarm::CellBits>) -> usize {
+        if run.is_empty() || d == 0 {
+            return 0;
+        }
+        let d = d as i64;
+        let look0 = self.world.look(run[0].0, run[0].1);
+        let one_look = run.iter().all(|p| self.world.look(p.0, p.1) == look0);
         let to = |p: (i64, i64)| (p.0 + down.0 * d, p.1 + down.1 * d);
         // Bottom first, each into the open cell under it (the gap, then the
         // cells the ones under it just left). All one look, the looks stay
         // put and only the ends' change, below (each cell's look went with
         // it, two looks read and two set a cell: a fifth of a collapse's
         // time; 29 Nov).
-        let mut n = 0;
-        for &p in &run {
+        // (Sand, soil or liquid in it, which isn't marked loose: each
+        // cell's mark goes with it, below, not only the ends'.)
+        let marks: Option<Vec<bool>> = if run.iter().all(|p| self.loose.contains(p)) { None } else { Some(run.iter().map(|p| self.loose.contains(p)).collect()) };
+        let n = self.world.shift_cells(run, (down.0 * d, down.1 * d), !one_look);
+        for &p in &run[..n] {
             let t = to(p);
-            let ok = if one_look { self.world.swap_cells_bare(p, t) } else { self.world.swap_cells(p, t) };
-            if !ok {
-                break;
+            if let Some(m) = moved.as_mut() {
+                m.insert(t);
             }
-            n += 1;
-            moved.insert(t);
             if let Some(u) = self.units.dope.remove(&p) {
                 self.units.dope.insert(t, u);
             }
@@ -3312,15 +3339,37 @@ impl Sim {
             }
         }
         let mut changes = Vec::with_capacity(2 * k);
+        if let Some(marks) = &marks {
+            for i in 0..n {
+                if marks[i] {
+                    self.loose.remove(&run[i]);
+                }
+            }
+            for i in 0..n {
+                if marks[i] {
+                    self.loose.insert(to(run[i]));
+                }
+            }
+        }
+        let mut fell = None;
         for &e in &emptied {
-            self.loose.remove(&e);
+            if marks.is_none() {
+                self.loose.remove(&e);
+            }
+            let b = (e.0 >> 6, e.1 >> 6);
+            if fell != Some(b) {
+                self.bodies.ground_fell(e);
+                fell = Some(b);
+            }
             self.sandbox.wake_around_filled(&self.world, e);
             // (What was there: what is now d cells down.)
             let was = to(e);
             changes.push(crate::sandbox::Change { cell: e, from: self.world.material(was.0, was.1), to: VACUUM });
         }
         for &f in &filled {
-            self.loose.insert(f);
+            if marks.is_none() {
+                self.loose.insert(f);
+            }
             self.sandbox.wake_around_filled(&self.world, f);
             changes.push(crate::sandbox::Change { cell: f, from: VACUUM, to: self.world.material(f.0, f.1) });
         }

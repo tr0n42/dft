@@ -1254,6 +1254,76 @@ w,h,depth[,sand]`; `test-collapse-rubble.bat` and `test-collapse-sand.bat`
   one 3 s. That is a 700,000-cell collapse; for faster, the moves
   themselves would have to be spread over the cores.
 
+## Collapses as smooth bowls, no seams, nothing hanging (29 Nov, afternoon)
+
+Benjamin, watching a 7 Mt fissure charge zoomed out on the Dev planet: as
+everything adjusted it looked like screen tearing; after several
+detonations, ground hung in the air with gaps under it, which should be
+impossible; the collapsed ground was very craggy. His idea: zoomed out we
+needn't see each piece fall; better to estimate more and simulate less,
+and to smooth (look up how others do level of detail for lots of physics
+at once).
+
+**Seeing it without the screen:** `tools/prof` `SHOT=kind,kt[;kind,kt...]`
+sets charges off in view as on the game's screen and writes a picture of
+the cells, a pixel a cell, at `SHOT_TIMES` (game s after), with a count of
+what is left over open space (plants, rubble, other rock, sand, liquid;
+flying pieces drawn cyan). In the game, `DFT_DUMP=t,t,...` with
+`DFT_DUMP_RECT=x0,x1,y0,y1` writes the same of the running game's cells to
+logs/dump-<t>.ppm (what the simulation has, against what is drawn).
+
+**What was wrong, and what was done:**
+- *Craggy, beds torn into spikes.* A fissure charge's slump dropped each
+  column of loosened ground by the room blown open under it alone, so
+  columns side by side sank tens of metres apart. Now the room is first
+  spread out sideways underground (`fissure_spread_plan` /
+  `fissure_spread_some`, a share a tick, unseen): each column gets a smooth
+  share, worked out band by band of depth from a bell curve about a third
+  of its depth wide (Peck 1969's settlement trough over tunnels and mines;
+  Litwiniszyn's stochastic medium: room working up through broken ground
+  spreads out as it goes), and the open cells are moved along their rows
+  to fill those shares in order. Then the ground sinks in 8 steps 0.25 s
+  apart, every column at once, closing the topmost room first. The beds
+  stay whole and bend; the ground over the charge sinks as one broad
+  bowl. Matter moves cell by cell; none is made or lost.
+- *Hanging ground.* (1) Plants and their roots were never loosened: the
+  ground under them sank and the roots held the ground over them up. Now
+  inside a fissure charge's loosened ground they are torn up with it.
+  (Ordinary falling rubble taking the plants standing on it along broke
+  the nuclear fireball test: plants it carried survived the fireball; left
+  out for now.) (2) Soil, sand and lava over the room didn't slump with the rubble,
+  and held room under them; they do now, and rock set inside the loosened
+  ground since (lava frozen to a crust) breaks up with it. (3) Liquid that
+  froze with open space under it (lava falling through the air) stayed
+  hanging as rock; it is a loose lump now and falls on. (4) Bits of rock
+  on soil over the slump were taken by the bodies for chunks cut free,
+  lifted, and rested in the air while the ground sank from under them;
+  ground a fissure charge is still to slump isn't searched for those
+  meanwhile (`Bodies::set_holds`). (5) Ground that falls away in bulk
+  rebuilds the bodies' collider at once (`Bodies::ground_fell`), not up to
+  5 s later. (6) The slump waits for any blast over it (its vents' pools)
+  to finish. (7) Rubble doesn't settle on its own in ground still to slump
+  (it fell straight into the fissures first, column by column).
+- *The seams ("screen tearing").* Each picture tile went up the moment its
+  rebuild came in, so tiles side by side showed the ground a step apart.
+  Now rebuilt pictures are held until every changed tile on screen has its
+  new one, and go up the same frame (at most 0.5 s late; game/src/tiles.rs
+  `collect`). Also the slump used to work through the columns a budget's
+  worth a tick, which showed as a seam sweeping across; each step is now
+  done for every column at once.
+- *Its cost.* 7 Mt fissure charge on the Dev planet: worst step 1,050 ms
+  -> 82 ms, busiest second 2.2 s of work -> 0.3 s, never behind real time.
+  The spread moves some 3 million cells over about 8 ticks; the steps close
+  the topmost room first (bottom first, every open cell moved up every
+  step, a million cells' changes to tell the swarm a step); cells move in
+  runs through `World::shift_cells` (each leaf found once, not ten hash
+  lookups a cell).
+
+**Not done:** an actual coarse level (moving blocks of cells as one when
+far out). The slump is now worked out rather than played cell by cell,
+which is where the time went; a coarse level would matter for the plain
+rubble settling of other charges when zoomed far out.
+
 ## Last session's report (28 to 29 November 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

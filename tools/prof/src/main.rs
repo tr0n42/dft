@@ -242,6 +242,14 @@ fn main() {
     if let Some(v) = std::env::var("BATCH").ok() {
         batch(&mut s, &v, secs);
     }
+    // SHOT=kind,kt[;kind,kt...]: charges set off in view as on the game's
+    // screen (STRESS_AT, MPP; each SHOT_GAP game s after the last, 400 m
+    // along), then pictures of the ground cell by cell (SHOT_OUT-<t>.ppm)
+    // and a count of what is left over open space, at SHOT_TIMES (game s
+    // after the first). What looks wrong on screen, found without it.
+    if let Some(v) = std::env::var("SHOT").ok() {
+        shot(&mut s, &v);
+    }
     // FARPAN=m (with FARSWITCH): the close camera slides along the surface
     // at m metres per game second while sampling.
     if let Some(v) = std::env::var("FARPAN").ok().and_then(|x| x.parse::<f64>().ok()) {
@@ -287,7 +295,7 @@ fn main() {
             s.run(t);
         }
     }
-    if std::env::var("STRESS").is_err() && std::env::var("BATCH").is_err() {
+    if std::env::var("STRESS").is_err() && std::env::var("BATCH").is_err() && std::env::var("SHOT").is_err() {
         s.run(warm + secs);
     }
     let real = t1.elapsed().as_secs_f64();
@@ -597,4 +605,126 @@ fn batch(s: &mut Sim, spec: &str, secs: f64) {
         xx += 0.7;
     }
     println!("  left over open space: {hanging} powder/liquid cells (plants' too: they hang), {awake} of them awake");
+}
+
+/// SHOT (see main).
+fn shot(s: &mut Sim, spec: &str) {
+    use dft_sim::charge::Charge;
+    let mpp: f64 = env("MPP", 1.5);
+    let gap: f64 = env("SHOT_GAP", 5.0);
+    let out: String = env("SHOT_OUT", "shot".to_string());
+    let times: Vec<f64> = env("SHOT_TIMES", "0,10,20,40,60".to_string()).split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let charges: Vec<(Charge, f64)> = spec.split(';').filter_map(|p| {
+        let mut it = p.split(',');
+        let k = Charge::parse(it.next()?.trim())?;
+        let kt = it.next()?.trim().parse().ok()?;
+        Some((k, kt))
+    }).collect();
+    let a0 = env("STRESS_AT", 90.0f64).to_radians();
+    let g0 = s.world.planet.surface_radius(a0.cos(), a0.sin());
+    let (x, y) = ((a0.cos() * g0) as i64, (a0.sin() * g0) as i64);
+    let (hw, hh) = ((640.0 * mpp) as i64, (360.0 * mpp) as i64);
+    s.set_view(Some(([x - hw, x + hw, y - hh, y + hh], mpp)));
+    s.set_focus(Some(Some([x - 2 * hw, x + 2 * hw, y - 2 * hh, y + 2 * hh])));
+    s.set_attention(Some(Some([x - hw - 128, x + hw + 128, y - hh - 128, y + hh + 128])));
+    s.run(s.time() + 2.0);
+    // The picture: the view's box, a pixel a cell (the view's centre a
+    // little under the ground's top, as the game's --view 0,<g+130>).
+    let (bx0, bx1, by0, by1) = (x - hw, x + hw, y - hh - 300, y + hh - 300);
+    let census = |s: &Sim, name: &str| {
+        let (w, h) = ((bx1 - bx0) as usize, (by1 - by0) as usize);
+        let mut img = vec![0u8; w * h * 3];
+        // Kinds of cells over open space (3 cells or more of it straight
+        // under them): flora, loose rubble, loose melt or glass, other solid,
+        // powder, liquid.
+        let mut hang = [0usize; 6];
+        let mut names: std::collections::BTreeMap<String, usize> = Default::default();
+        for j in 0..h {
+            for i in 0..w {
+                let c = (bx0 + i as i64, by1 - 1 - j as i64);
+                let m = s.world.material(c.0, c.1);
+                if m == 0 {
+                    continue;
+                }
+                let mat = s.world.planet.mats.get(m);
+                let mut col = mat.colour;
+                let loose = s.in_loose(c);
+                if loose {
+                    col = [col[0] / 2 + 60, col[1] / 2 + 40, col[2] / 2 + 20];
+                }
+                let (fx, fy) = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+                let l = (fx * fx + fy * fy).sqrt();
+                let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+                let d = (-step(fx / l), -step(fy / l));
+                let open = (1..=3).all(|k| s.world.material(c.0 + d.0 * k, c.1 + d.1 * k) == 0);
+                if open {
+                    let flora = mat.name.starts_with("flora ");
+                    let look = s.world.look(c.0, c.1);
+                    let k = if flora {
+                        0
+                    } else if loose && look != dft_sim::world::Look::GLASS && look != dft_sim::world::Look::MELT {
+                        1
+                    } else if loose {
+                        2
+                    } else {
+                        match mat.state {
+                            dft_sim::materials::State::Powder => 4,
+                            dft_sim::materials::State::Liquid => 5,
+                            _ => 3,
+                        }
+                    };
+                    hang[k] += 1;
+                    if k == 3 || k == 0 {
+                        *names.entry(format!("{}{}", mat.name, if s.in_loose(c) { " (loose)" } else { "" })).or_default() += 1;
+                    }
+                    col = [[0, 255, 0], [255, 0, 0], [255, 128, 0], [255, 0, 255], [255, 255, 0], [0, 128, 255]][k];
+                }
+                let o = (j * w + i) * 3;
+                img[o..o + 3].copy_from_slice(&col);
+            }
+        }
+        // Flying pieces (bodies), cyan.
+        let mut flying = 0;
+        for a in s.bodies.drawn() {
+            let (i, jj) = (a.x.floor() as i64 - bx0, by1 - 1 - a.y.floor() as i64);
+            if i >= 0 && jj >= 0 && (i as usize) < w && (jj as usize) < h {
+                let o = (jj as usize * w + i as usize) * 3;
+                img[o..o + 3].copy_from_slice(&[0, 255, 255]);
+                flying += 1;
+            }
+        }
+        println!("      flying pieces in the picture: {flying}");
+        let mut f = format!("P6 {w} {h} 255\n").into_bytes();
+        f.extend_from_slice(&img);
+        std::fs::write(format!("{out}-{name}.ppm"), f).unwrap();
+        let (lz, st) = s.loose_count();
+        let mut nv: Vec<_> = names.into_iter().collect();
+        nv.sort_by(|a, b| b.1.cmp(&a.1));
+        let top: Vec<String> = nv.iter().take(8).map(|(n, k)| format!("{n} {k}")).collect();
+        println!("      flora/solid over open space by material: {}", top.join(", "));
+        println!("    {name}: over open space: flora {} | rubble {} | melt/glass {} | other solid {} | powder {} | liquid {}   (loose {lz}, settling {st}, sand awake {})", hang[0], hang[1], hang[2], hang[3], hang[4], hang[5], s.sandbox.load()[0]);
+    };
+    census(s, "before");
+    let t0 = s.time();
+    let r = (x as f64).hypot(y as f64);
+    for (i, &(k, kt)) in charges.iter().enumerate() {
+        let a = a0 + (i as f64) * 400.0 / r;
+        let g = s.world.planet.surface_radius(a.cos(), a.sin());
+        let over = (a.cos() * (g + 5.0), a.sin() * (g + 5.0));
+        let depth = s.test_blast_depth(kt);
+        s.test_blast_of(over, kt, depth, k);
+        if i + 1 < charges.len() {
+            s.run(s.time() + gap);
+        }
+    }
+    let mut work = 0.0;
+    for &t in &times {
+        while s.time() < t0 + t - 1e-6 {
+            let w0 = std::time::Instant::now();
+            s.step();
+            work += w0.elapsed().as_secs_f64();
+        }
+        census(s, &format!("{t:.0}"));
+        println!("      ({work:.1} s of work so far)");
+    }
 }

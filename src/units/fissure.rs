@@ -43,6 +43,11 @@ pub const FISSURE_DET_RUN_S: f64 = 0.8;
 pub const FISSURE_SLUMP_AFTER: f64 = 1.2;
 const FISSURE_SLUMP_S: f64 = 2.0;
 const FISSURE_SLUMP_STEPS: u32 = 8;
+/// The room blown open spreads out sideways as it works up through the
+/// loosened ground, this share of its depth (one standard deviation either
+/// way; real troughs over tunnels and mines: 0.2 to 0.5 of the depth in
+/// broken ground, Peck 1969): see `fissure_spread`.
+const FISSURE_DRAW: f64 = 0.35;
 /// The ground over a fissure charge, as it was when its dart was shot: its
 /// distance from the centre at this many places evenly round the body,
 /// FISSURE_GROUND_SPAN reaches across, centred over the dart (so the screen
@@ -297,6 +302,9 @@ enum Stage {
     /// Gone off: the fissures blown open as the detonation runs along
     /// them, the rock round them loosened.
     Run,
+    /// The room blown open spread out sideways under the loose ground (a
+    /// share a tick: see `fissure_spread_some`).
+    Spread,
     /// The ground slumping into them, a step at a time.
     Slump,
 }
@@ -335,6 +343,25 @@ pub(super) struct FissureJob {
     col: usize,
     moved: u64,
     drop: i64,
+    /// The spread, worked out when the rock is all loosened and done a
+    /// share a tick; and when (its age, s) the slump started.
+    spread: Option<Box<SpreadPlan>>,
+    slump_at: f64,
+}
+
+/// A fissure charge's spread (see `fissure_spread_plan`): the rows of open
+/// cells under loose ground (how far up, and each open cell's column and
+/// depth), in the order they are done; how much room each column is to
+/// get, band by band of depth (from column `x0`, `w` of them; bands from
+/// row `kmin`); the next row to do.
+pub(super) struct SpreadPlan {
+    rows: Vec<(i64, Vec<(i64, i64)>)>,
+    room: Vec<Vec<i64>>,
+    x0: i64,
+    w: usize,
+    kmin: i64,
+    seed: u64,
+    next: usize,
 }
 
 impl FissureJob {
@@ -368,6 +395,8 @@ impl FissureJob {
             col: 0,
             moved: 0,
             drop: 1,
+            spread: None,
+            slump_at: 0.0,
         }
     }
 
@@ -462,9 +491,34 @@ impl Sim {
         for j in jobs.iter_mut() {
             self.fissure_work(j, now, &mut budget);
         }
+        let n = jobs.len();
         jobs.retain(|j| !j.done());
+        // The ground they are still to slump: no chunks are broken free
+        // there meanwhile (see `Bodies::set_holds`).
+        let holds = jobs.iter().filter(|j| j.stage != Stage::Wait).map(|j| (j.f.tip, j.f.reach * FISSURE_LOOSE * FISSURE_CRACK + 4.0)).collect();
+        self.bodies.set_holds(holds);
+        let finished = jobs.len() < n;
         jobs.append(&mut self.fissure_jobs);
         self.fissure_jobs = jobs;
+        // Loose cells held for a slump now done settle (any still in ground
+        // another charge is to slump are held again).
+        if finished && !self.fissure_held.is_empty() {
+            let held = std::mem::take(&mut self.fissure_held);
+            for &c in held.iter() {
+                self.settling.insert(c);
+            }
+        }
+    }
+
+    /// Whether cell `c` is in ground a fissure charge is still to slump
+    /// (from its going off to its slump's end): out to its loosened edge,
+    /// and a little past.
+    pub(super) fn fissure_holds(&self, c: (i64, i64)) -> bool {
+        if self.fissure_jobs.is_empty() {
+            return false;
+        }
+        let p = mid(c);
+        self.fissure_jobs.iter().any(|j| j.stage != Stage::Wait && (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1) < j.f.reach * FISSURE_LOOSE * FISSURE_CRACK + 4.0)
     }
 
     /// Every fissure charge finished at once (before a save: see
@@ -512,16 +566,50 @@ impl Sim {
             if !(j.carve_done && j.shell >= j.shells && age >= settled && j.pools >= j.f.vents.len()) {
                 return;
             }
-            j.stage = Stage::Slump;
+            // Nor while a blast over it is still going on (its own heave,
+            // its vents' pools going off): their craters hold the ground
+            // they lift in place a while, and the ground sank out from under
+            // it, left hanging in the air (29 Nov).
+            if self.blasts_near(j.f.tip, j.f.reach * 1.2) {
+                return;
+            }
+            // The room blown open is spread out sideways first, a share a
+            // tick, so the ground over it sinks as a smooth bowl (see
+            // `fissure_spread_plan`).
+            j.stage = Stage::Spread;
             j.order = j.cols.keys().copied().collect();
             j.order.sort_unstable();
+            j.spread = Some(Box::new(self.fissure_spread_plan(j)));
+        }
+        if j.stage == Stage::Spread {
+            if !self.fissure_spread_some(j, budget) {
+                return;
+            }
+            j.spread = None;
+            // How much room each column has now, and its lowest (where the
+            // slump starts in it); columns with none are left be.
+            let mut col = Vec::new();
+            let mut order = Vec::new();
+            for i in 0..j.order.len() {
+                let id = j.order[i];
+                self.fissure_column(j, id, &mut col);
+                if let Some(e) = j.cols.get_mut(&id) {
+                    e.2 = col.len() as i64;
+                    if let Some(&(k, _)) = col.first() {
+                        e.0 = k;
+                        order.push(id);
+                    }
+                }
+            }
+            j.order = order;
             let most = j.cols.values().map(|c| c.2).max().unwrap_or(0);
             j.drop = ((most as f64 / FISSURE_SLUMP_STEPS as f64).ceil() as i64).max(1);
+            j.stage = Stage::Slump;
+            j.slump_at = age;
         }
         // The slump, a step every FISSURE_SLUMP_S / FISSURE_SLUMP_STEPS.
-        let t0 = FISSURE_DET_S + j.f.longest() / j.f.det_mps() + FISSURE_SLUMP_AFTER;
         while !j.done() && *budget > 0 {
-            if j.col == 0 && age < t0 + j.pass as f64 * FISSURE_SLUMP_S / FISSURE_SLUMP_STEPS as f64 {
+            if j.col == 0 && age < j.slump_at + j.pass as f64 * FISSURE_SLUMP_S / FISSURE_SLUMP_STEPS as f64 {
                 return;
             }
             if j.col == 0 {
@@ -636,7 +724,12 @@ impl Sim {
                 }
                 work += WORK_LOOK_FISSURE;
                 let m = self.world.material(c.0, c.1);
-                if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) || !matches!(self.world.planet.mats.get(m).state, State::Solid | State::Powder) {
+                // (Plants and their roots too, inside the edge: torn up with
+                // the ground they grew in, and coming down with it. Left
+                // whole, roots held the ground over them up in the air when
+                // what was under them slumped; Benjamin, 29 Nov.)
+                let flora = self.units.is_flora.get(m as usize).copied().unwrap_or(false);
+                if m == VACUUM || (!flora && !matches!(self.world.planet.mats.get(m).state, State::Solid | State::Powder)) || (flora && d > edge) {
                     continue;
                 }
                 if d > edge {
@@ -657,64 +750,477 @@ impl Sim {
         j.cells = cells;
     }
 
-    /// One step of the slump, over the columns while `budget` lasts: in
-    /// each, every loose cell drops by how many cells under it are open (at
-    /// most `drop` a step), down to the next that isn't loose. So the ground
-    /// sinks into the fissures under it.
+    /// Whether cell `c` (holding `m`) comes down in a slump: loose rubble
+    /// (not melt), sand, soil and liquid, plants (torn up, loose, by this)
+    /// and rock set since the loosening. Rock that held, cracked but
+    /// standing, doesn't.
+    fn slumps(&mut self, j: &FissureJob, c: (i64, i64), m: MatId) -> bool {
+        if m == VACUUM {
+            return false;
+        }
+        if self.loose.contains(&c) {
+            // (Melt stays, to cool where it is; glass, a crater's fused
+            // lining, comes down with the rest. Looks are read only with
+            // melt about: a fifth of a slump's time.)
+            return self.melt.is_empty() || self.world.look(c.0, c.1) != Look::MELT;
+        }
+        let mat = self.world.planet.mats.get(m);
+        if matches!(mat.state, State::Powder | State::Liquid) {
+            return true;
+        }
+        if self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+            return self.loose.insert(c);
+        }
+        // Rock inside the loosened edge that isn't loose has set since (lava
+        // that ran in and froze to a crust): it breaks up and comes down
+        // with the rest (left whole, it held open room under it, and the
+        // ground round it sank past it).
+        let p = mid(c);
+        if mat.state == State::Solid && (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1) < j.loose_r(p) {
+            self.loose.insert(c);
+            self.world.set_look(c.0, c.1, Look::RUBBLE);
+            return true;
+        }
+        false
+    }
+
+    /// A column's open cells under loose ground, bottom first: how far up
+    /// each is, and how far under the top of the loose ground over it
+    /// (cells). Open cells under ground that isn't loose (rock that held,
+    /// cracked but standing) stay as they are. A plant met on the way up is
+    /// torn up, loose, and comes down with the ground.
+    fn fissure_column(&mut self, j: &FissureJob, id: i64, out: &mut Vec<(i64, i64)>) {
+        out.clear();
+        let (lo, hi, _) = j.cols[&id];
+        let mut pend: Vec<i64> = Vec::new();
+        let mut k = lo;
+        let mut top = lo;
+        loop {
+            let c = j.cell_at(id, k);
+            let m = self.world.material(c.0, c.1);
+            if m == VACUUM {
+                if k > hi {
+                    break;
+                }
+                pend.push(k);
+            } else if self.slumps(j, c, m) {
+                top = k;
+                out.extend(pend.drain(..).map(|p| (p, 0)));
+            } else {
+                pend.clear();
+                out.clear();
+                top = k;
+            }
+            k += j.uu;
+        }
+        for o in out.iter_mut() {
+            o.1 = (top - o.0) / j.uu;
+        }
+    }
+
+    /// The fissures' room spread out sideways before the ground slumps into
+    /// it, along each row: a run of open cells across a row (a fissure
+    /// crossing it) spread over a bell curve FISSURE_DRAW times its depth
+    /// under the top of the loose ground either way (one standard
+    /// deviation), its cells evenly over the curve (not at random: a roll
+    /// of the dice per cell left columns side by side with very different
+    /// room under them, and the ground craggy), the rubble between shifted a
+    /// cell along to close up behind each. As real ground over a mined-out
+    /// seam or a tunnel: the room works its way up, spreading out, and the
+    /// ground over it sinks in a smooth trough, as wide as about a third of
+    /// its depth either side (Peck 1969; Litwiniszyn's stochastic medium).
+    /// Straight up, each column sank by the room under it alone, and a
+    /// fissure charge left the ground craggy, its beds torn into spikes
+    /// (Benjamin, 29 Nov). Underground, a cell along: unseen. Matter moves,
+    /// none is made or lost.
+    fn fissure_spread_plan(&mut self, j: &FissureJob) -> SpreadPlan {
+        // The open cells under loose ground, by row: (column, depth).
+        let mut rows: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
+        let mut col = Vec::new();
+        for i in 0..j.order.len() {
+            let id = j.order[i];
+            self.fissure_column(j, id, &mut col);
+            for &(k, z) in &col {
+                rows.entry(k).or_default().push((id, z));
+            }
+        }
+        let seed = hash(j.f.tip.0.to_bits(), j.f.tip.1.to_bits() as i64, rows.len() as i64, 0x5B1D);
+        let uu = j.uu;
+        if rows.is_empty() {
+            return SpreadPlan { rows: Vec::new(), room: Vec::new(), x0: 0, w: 0, kmin: 0, seed, next: 0 };
+        }
+        // How much room each column is to get, band by band of depth: the
+        // room in the band spread over each cell's bell curve (and only
+        // over columns of loosened ground), rounded to whole cells with the
+        // remainders carried along so none is lost. Then each row's open
+        // cells go to the columns with room still to fill nearest where
+        // their curves put them: so columns side by side end up with as
+        // much room as the curves give them (placed at random, or each row
+        // on its own, they got a few cells more or less, and the ground's
+        // beds came out hairy).
+        let (mut xmin, mut xmax, mut zmax, mut kmin) = (i64::MAX, i64::MIN, 0i64, i64::MAX);
+        for (&k, v) in &rows {
+            kmin = kmin.min(k / uu);
+            for &(id, z) in v {
+                xmin = xmin.min(id / uu);
+                xmax = xmax.max(id / uu);
+                zmax = zmax.max(z);
+            }
+        }
+        let pad = (2.5 * FISSURE_DRAW * zmax as f64).ceil() as i64 + 2;
+        let x0 = xmin - pad;
+        let w = (xmax - xmin + 2 * pad + 1) as usize;
+        let ground: Vec<bool> = (0..w).map(|i| j.cols.contains_key(&((x0 + i as i64) * uu))).collect();
+        let band_of = |k: i64| ((k / uu - kmin) / SPREAD_BAND) as usize;
+        let nb = rows.keys().map(|&k| band_of(k)).max().unwrap_or(0) + 1;
+        let mut room: Vec<Vec<i64>> = vec![Vec::new(); nb];
+        for (b, r) in room.iter_mut().enumerate() {
+            // (Curves alike in width added up first, then each sum blurred
+            // once: three box blurs make a bell curve.)
+            let mut by_sd: HashMap<i64, Vec<f64>> = HashMap::new();
+            let mut n = 0usize;
+            for (&k, v) in &rows {
+                if band_of(k) != b {
+                    continue;
+                }
+                for &(id, z) in v {
+                    let sd = (FISSURE_DRAW * z as f64 / SPREAD_SD_STEP).round() as i64;
+                    by_sd.entry(sd).or_insert_with(|| vec![0.0; w])[(id / uu - x0) as usize] += 1.0;
+                    n += 1;
+                }
+            }
+            let mut d = vec![0.0f64; w];
+            for (sd, mut h) in by_sd {
+                let sigma = sd as f64 * SPREAD_SD_STEP;
+                if sigma >= 1.0 {
+                    let wide = ((4.0 * sigma * sigma + 1.0).sqrt().round() as usize).max(1);
+                    for _ in 0..3 {
+                        box_blur(&mut h, wide);
+                    }
+                }
+                for i in 0..w {
+                    d[i] += h[i];
+                }
+            }
+            let mut sum = 0.0;
+            for i in 0..w {
+                if !ground[i] {
+                    d[i] = 0.0;
+                }
+                sum += d[i];
+            }
+            *r = vec![0; w];
+            if sum <= 0.0 {
+                continue;
+            }
+            let scale = n as f64 / sum;
+            let mut carry = 0.0;
+            let mut given = 0i64;
+            for i in 0..w {
+                let want = d[i] * scale + carry;
+                let g = want.round().max(0.0);
+                carry = want - g;
+                r[i] = g as i64;
+                given += g as i64;
+            }
+            // (Round-off: what is over or short, at the fullest column.)
+            if given != n as i64 {
+                if let Some((i, _)) = d.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)) {
+                    r[i] = (r[i] + n as i64 - given).max(0);
+                }
+            }
+        }
+        // The rows, in an order that takes turns through each band's
+        // depths (the first rows don't take all the room near them).
+        let mut keys: Vec<i64> = rows.keys().copied().collect();
+        keys.sort_unstable_by(|a, b| ((*a as f64) * 0.618_033_988_749_895).fract().total_cmp(&((*b as f64) * 0.618_033_988_749_895).fract()));
+        let rows = keys
+            .into_iter()
+            .map(|k| {
+                let mut v = rows.remove(&k).unwrap();
+                v.sort_unstable();
+                (k, v)
+            })
+            .collect();
+        SpreadPlan { rows, room, x0, w, kmin, seed, next: 0 }
+    }
+
+    /// The spread (see `fissure_spread_plan`), a share: rows done until
+    /// `budget` runs out (and at most SPREAD_PER_TICK cells moved). Whether
+    /// it is all done.
+    fn fissure_spread_some(&mut self, j: &mut FissureJob, budget: &mut u64) -> bool {
+        let Some(mut plan) = j.spread.take() else { return true };
+        let uu = j.uu;
+        let (x0, w, kmin, seed) = (plan.x0, plan.w, plan.kmin, plan.seed);
+        let band_of = |k: i64| ((k / uu - kmin) / SPREAD_BAND) as usize;
+        let mut run = Vec::new();
+        let mut moved_n = 0usize;
+        let mut want: Vec<i64> = Vec::new();
+        while plan.next < plan.rows.len() && *budget > 0 && moved_n < SPREAD_PER_TICK {
+            let (k, v) = std::mem::take(&mut plan.rows[plan.next]);
+            plan.next += 1;
+            let r = &mut plan.room[band_of(k)];
+            // Where each would go on its own: a run of side-by-side open
+            // cells (a fissure crossing the row) over its curve at even
+            // steps; then, in order, each to the nearest column with room
+            // left, past the last (so none passes another on the way).
+            want.clear();
+            let mut i = 0;
+            while i < v.len() {
+                let mut e = i + 1;
+                while e < v.len() && v[e].0 == v[e - 1].0 + uu {
+                    e += 1;
+                }
+                let n = e - i;
+                let u = crate::noise::unit(hash(seed, k, v[i].0, 0));
+                let mid = (v[i].0 + v[e - 1].0) as f64 / (2 * uu) as f64;
+                for (t, &(_, z)) in v[i..e].iter().enumerate() {
+                    let q = ((t as f64 + u) / n as f64).clamp(0.01, 0.99);
+                    want.push((mid + FISSURE_DRAW * z as f64 * normal_quantile(q)).round() as i64);
+                }
+                i = e;
+            }
+            want.sort_unstable();
+            let mut prev = i64::MIN;
+            for x in 0..want.len() {
+                let t = want[x].max(prev.saturating_add(1));
+                let lo = prev.saturating_add(1);
+                let reach = (2.5 * FISSURE_DRAW * v[x].1 as f64) as i64 + 4;
+                let mut got = None;
+                for dd in 0..=reach {
+                    for c in [t + dd, t - dd] {
+                        if c < lo || c < x0 || c >= x0 + w as i64 {
+                            continue;
+                        }
+                        if r[(c - x0) as usize] > 0 {
+                            got = Some(c);
+                            break;
+                        }
+                    }
+                    if got.is_some() {
+                        break;
+                    }
+                }
+                let c = got.unwrap_or(t);
+                if got.is_some() {
+                    r[(c - x0) as usize] -= 1;
+                }
+                want[x] = c;
+                prev = c;
+            }
+            // Those going one way from the far end first, the others from
+            // the near end (so the way along is never through another).
+            let order: Vec<usize> = (0..v.len()).rev().filter(|&x| want[x] * uu > v[x].0).chain((0..v.len()).filter(|&x| want[x] * uu < v[x].0)).collect();
+            for x in order {
+                let (id, _) = v[x];
+                let o = want[x] - id / uu;
+                let c = j.cell_at(id, k);
+                if o == 0 || self.world.material(c.0, c.1) != VACUUM {
+                    continue;
+                }
+                let s = o.signum();
+                run.clear();
+                for t in 1..=o.abs() {
+                    let q = j.cell_at(id + s * t * uu, k);
+                    let qm = self.world.material(q.0, q.1);
+                    if qm == VACUUM || !self.slumps(j, q, qm) {
+                        break;
+                    }
+                    run.push(q);
+                }
+                if run.is_empty() {
+                    continue;
+                }
+                // (Each cell of the row into the one before it, toward where
+                // the open cell was: it ends at the far end.)
+                let down = (-s * j.perp.0, -s * j.perp.1);
+                moved_n += self.shift_run(&run, down, 1, None);
+                *budget = budget.saturating_sub(WORK_LOOK_FISSURE + run.len() as u64 * WORK_SHIFT_FISSURE);
+                let end = run[run.len() - 1];
+                j.note(end, true);
+            }
+        }
+        let done = plan.next >= plan.rows.len();
+        j.spread = Some(plan);
+        done
+    }
+
+    /// One step of the slump, every column at once (a step spread over
+    /// ticks, column by column, showed as a seam across the screen between
+    /// ground sunk and not yet): in each, the top `drop` of the open cells
+    /// under its loose ground close up, the ground over each sinking by as
+    /// many as close under it. So the ground sinks into the room under it,
+    /// `drop` cells a step, from the top down (the deeper room's turn comes
+    /// in later steps: closed from the bottom up, every open cell moved up
+    /// every step, a million cells' worth of changes to tell the swarm and
+    /// the sand a step; 29 Nov).
     fn fissure_slump(&mut self, j: &mut FissureJob, budget: &mut u64) {
+        let down = (-j.up.0, -j.up.1);
+        let uu = j.uu;
+        let mut work = 0u64;
+        let mut voids: Vec<i64> = Vec::new();
+        let mut cells: Vec<(i64, i64)> = Vec::new();
+        let mut marks: Vec<bool> = Vec::new();
         let mut changes = Vec::new();
-        while j.col < j.order.len() && *budget > 0 {
+        while j.col < j.order.len() {
             let id = j.order[j.col];
             j.col += 1;
             let (lo, hi, _) = j.cols[&id];
-            let mut open = 0i64;
+            // The column's open cells under ground that slumps, and its top.
+            voids.clear();
+            let mut top = None;
             let mut k = lo;
-            let mut work = 0u64;
-            while k <= hi {
-                let (here, c) = (k, j.cell_at(id, k));
-                k += j.uu;
-                work += WORK_LOOK_FISSURE;
+            loop {
+                let c = j.cell_at(id, k);
                 let m = self.world.material(c.0, c.1);
+                work += WORK_LOOK_FISSURE;
                 if m == VACUUM {
-                    open += 1;
-                    continue;
+                    if k > hi {
+                        break;
+                    }
+                    voids.push(k);
+                } else if self.slumps(j, c, m) {
+                    top = Some(k);
+                } else {
+                    // (Rock that held, and melt: what is over it stands on
+                    // it.)
+                    voids.clear();
+                    top = None;
                 }
-                if !self.loose.contains(&c) {
-                    open = 0;
-                    continue;
-                }
-                let by = open.min(j.drop);
-                if by == 0 {
-                    continue;
-                }
-                let n = j.cell_at(id, here - by * j.uu);
-                if self.world.material(n.0, n.1) != VACUUM || !self.world.swap_cells(c, n) {
-                    continue;
-                }
-                self.loose.remove(&c);
-                self.fractured.remove(&c);
-                self.loose.insert(n);
-                if let Some(u) = self.units.dope.remove(&c) {
-                    self.units.dope.insert(n, u);
-                }
-                self.progress.remove(&c);
-                self.reserved.remove(&c);
-                self.sandbox.wake_around(c);
-                self.sandbox.wake_around(n);
-                changes.push(crate::sandbox::Change { cell: c, from: m, to: VACUUM });
-                changes.push(crate::sandbox::Change { cell: n, from: VACUUM, to: m });
-                j.moved += 1;
-                // (A move costs far more than a look: the cells swapped, the
-                // loosened sets, the sand woken either end, the swarm's dig
-                // face; counted as 6, a 100 Mt charge's slump took 35 to 120
-                // ms every tick for half a minute; 29 Nov.)
-                work += WORK_MOVE_FISSURE;
+                k += uu;
             }
-            *budget = budget.saturating_sub(work);
+            let Some(top) = top else { continue };
+            while voids.last().is_some_and(|&v| v > top) {
+                voids.pop();
+            }
+            if voids.is_empty() {
+                continue;
+            }
+            let q = (j.drop as usize).min(voids.len());
+            let shut = &voids[voids.len() - q..];
+            // What moves: every cell from the lowest open cell shut up to
+            // the top, each down by how many shut under it.
+            cells.clear();
+            let mut kk = shut[0] + uu;
+            while kk <= top {
+                cells.push(j.cell_at(id, kk));
+                kk += uu;
+            }
+            let look0 = self.world.look(cells[0].0, cells[0].1);
+            let one_look = cells.iter().all(|c| self.world.material(c.0, c.1) == VACUUM || self.world.look(c.0, c.1) == look0);
+            marks.clear();
+            marks.extend(cells.iter().map(|c| self.loose.contains(c)));
+            let all_loose = cells.iter().zip(&marks).all(|(c, &l)| l || self.world.material(c.0, c.1) == VACUUM);
+            // Filled (the shut cells under the new top) and emptied (the
+            // top's last cells, those not already open), and what was there.
+            let filled: Vec<i64> = shut.iter().copied().filter(|&v| v <= top - q as i64 * uu).collect();
+            let emptied: Vec<(i64, MatId)> = ((top - q as i64 * uu + uu)..=top)
+                .step_by(uu as usize)
+                .filter(|h| !shut.contains(h))
+                .map(|h| {
+                    let c = j.cell_at(id, h);
+                    (h, self.world.material(c.0, c.1))
+                })
+                .collect();
+            // Bottom first, a stretch between two shut cells at a time.
+            let mut n = 0usize;
+            for i in 0..q {
+                let from = shut[i] + uu;
+                let to_k = if i + 1 < q { shut[i + 1] - uu } else { top };
+                if to_k < from {
+                    continue;
+                }
+                let a = ((from - shut[0] - uu) / uu) as usize;
+                let b = ((to_k - shut[0] - uu) / uu) as usize;
+                let d = (i + 1) as i64;
+                let seg = &cells[a..=b];
+                let moved = self.world.shift_cells(seg, (down.0 * d, down.1 * d), !one_look);
+                for &p in &seg[..moved] {
+                    let to = (p.0 + down.0 * d, p.1 + down.1 * d);
+                    if let Some(u) = self.units.dope.remove(&p) {
+                        self.units.dope.insert(to, u);
+                    }
+                    self.progress.remove(&p);
+                    self.reserved.remove(&p);
+                }
+                n += moved;
+                if moved < seg.len() {
+                    break;
+                }
+            }
+            j.moved += n as u64;
+            work += n as u64 * WORK_SHIFT_FISSURE;
+            // Loose marks: all loose, only the ends change (the shut cells
+            // filled, the top emptied); else each cell's goes with it.
+            if all_loose {
+                for &h in &filled {
+                    self.loose.insert(j.cell_at(id, h));
+                }
+                for &(h, _) in &emptied {
+                    self.loose.remove(&j.cell_at(id, h));
+                }
+            } else {
+                // (Each cell's new place: down by how many shut under it.)
+                let mut gone = Vec::new();
+                let mut came = Vec::new();
+                for (x, &c) in cells.iter().enumerate() {
+                    if !marks[x] {
+                        continue;
+                    }
+                    let h = shut[0] + uu + x as i64 * uu;
+                    let under = shut.iter().filter(|&&v| v < h).count() as i64;
+                    gone.push(c);
+                    came.push(j.cell_at(id, h - under * uu));
+                }
+                for c in &gone {
+                    self.loose.remove(c);
+                }
+                for c in came {
+                    self.loose.insert(c);
+                }
+            }
+            if one_look {
+                for &(h, _) in &emptied {
+                    let c = j.cell_at(id, h);
+                    self.world.set_look(c.0, c.1, 0);
+                }
+                for &h in &filled {
+                    let c = j.cell_at(id, h);
+                    self.world.set_look(c.0, c.1, look0);
+                }
+            }
+            // Told: the cells filled and emptied, and the cells between on
+            // the swarm's dig face (they hold what was over them now).
+            changes.clear();
+            for &h in &filled {
+                let c = j.cell_at(id, h);
+                self.sandbox.wake_around_filled(&self.world, c);
+                changes.push(crate::sandbox::Change { cell: c, from: VACUUM, to: self.world.material(c.0, c.1) });
+            }
+            let mut fell = None;
+            for &(h, was) in &emptied {
+                let c = j.cell_at(id, h);
+                self.sandbox.wake_around_filled(&self.world, c);
+                changes.push(crate::sandbox::Change { cell: c, from: was, to: VACUUM });
+                let b = (c.0 >> 6, c.1 >> 6);
+                if fell != Some(b) {
+                    self.bodies.ground_fell(c);
+                    fell = Some(b);
+                }
+            }
+            if !self.frontier.is_empty() {
+                for &c in &cells {
+                    if self.frontier.contains_key(&c) {
+                        let m = self.world.material(c.0, c.1);
+                        if m != VACUUM {
+                            changes.push(crate::sandbox::Change { cell: c, from: m, to: m });
+                        }
+                    }
+                }
+            }
+            self.apply_sandbox(std::mem::take(&mut changes));
         }
-        if !changes.is_empty() {
-            self.apply_sandbox(changes);
-        }
+        *budget = budget.saturating_sub(work);
     }
 
     /// The slump done: the top of each column may settle on (down a slope
@@ -736,10 +1242,60 @@ impl Sim {
     }
 }
 
+/// The fissures' room is shared out between columns band by band of this
+/// many cells of depth (see `fissure_spread`).
+const SPREAD_BAND: i64 = 48;
+/// Bell curves are worked out for widths in steps of this many cells.
+const SPREAD_SD_STEP: f64 = 4.0;
+/// Most cells the spread moves a tick (a 7 Mt charge's spread moves some
+/// 3 million: done in one tick, a second's step).
+const SPREAD_PER_TICK: usize = 400_000;
+
+/// `h` blurred with a box `wide` cells across (its sum kept; past the ends
+/// counts as empty).
+fn box_blur(h: &mut [f64], wide: usize) {
+    let n = h.len();
+    if wide <= 1 || n == 0 {
+        return;
+    }
+    let r = wide / 2;
+    let mut pre = vec![0.0f64; n + 1];
+    for i in 0..n {
+        pre[i + 1] = pre[i] + h[i];
+    }
+    let span = (2 * r + 1) as f64;
+    for i in 0..n {
+        let a = i.saturating_sub(r);
+        let b = (i + r + 1).min(n);
+        h[i] = (pre[b] - pre[a]) / span;
+    }
+}
+
+/// The standard normal's quantile at `p` (0 to 1): Acklam's rational
+/// approximation (good to about 1e-9).
+fn normal_quantile(p: f64) -> f64 {
+    const A: [f64; 6] = [-3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2, 1.383577518672690e2, -3.066479806614716e1, 2.506628277459239];
+    const B: [f64; 5] = [-5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2, 6.680131188771972e1, -1.328068155288572e1];
+    const C: [f64; 6] = [-7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+    const D: [f64; 4] = [7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996, 3.754408661907416];
+    let p = p.clamp(1e-12, 1.0 - 1e-12);
+    let lo = 0.02425;
+    if p < lo {
+        let q = (-2.0 * p.ln()).sqrt();
+        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5]) / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
+    } else if p > 1.0 - lo {
+        -normal_quantile(1.0 - p)
+    } else {
+        let q = p - 0.5;
+        let r = q * q;
+        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
+    }
+}
+
 /// The work of looking at a cell (as sapper.rs's WORK_LOOK).
 const WORK_LOOK_FISSURE: u64 = 4;
-/// The work of moving a cell down in the slump.
-const WORK_MOVE_FISSURE: u64 = 24;
+/// The work of moving a cell down in the slump, in a run moved together.
+const WORK_SHIFT_FISSURE: u64 = 2;
 
 #[cfg(test)]
 mod tests {

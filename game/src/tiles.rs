@@ -273,12 +273,25 @@ pub struct Tiles {
     /// Whole areas emptied at once, noted at the first level where a few
     /// tiles cover them: every finer tile inside counts as touched.
     areas: Vec<HashSet<(i64, i64)>>,
+    /// Rebuilt pictures held back until the rest of the wave is in (see
+    /// `collect`): each tile, what its build gave, and when it started.
+    held: Vec<(Key, BuildResult, f64)>,
+    /// The tiles on screen still to come in for the wave held, and when
+    /// it started.
+    wave: HashSet<Key>,
+    wave_at: f64,
 }
+
+/// What a tile's build gives (see `build`).
+type BuildResult = Option<(Vec<u8>, bool, Vec<SwayCell>)>;
+
+/// The longest a rebuilt picture is held back for the rest of its wave (s).
+const WAVE_MAX_S: f64 = 0.5;
 
 impl Tiles {
     /// Everything the view needs is drawn and up to date.
     pub fn settled(&self) -> bool {
-        self.building == 0 && self.missing == 0
+        self.building == 0 && self.missing == 0 && self.held.is_empty()
     }
 
     /// For the dev panel: tiles kept, tiles building, the level drawn.
@@ -1069,8 +1082,15 @@ fn image(px: Vec<u8>) -> Image {
 
 /// Turn finished tiles into sprites (or update the picture in place);
 /// forget old ones beyond the budget.
-fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<Assets<Image>>, mut perf: ResMut<crate::log::Perf>) {
+/// Finished builds put up. A rebuild of a picture already showing (the
+/// ground changed under it) is held back until every tile on screen whose
+/// ground had changed when it came in has its rebuild in too, and then
+/// they all go up the same frame (at most WAVE_MAX_S late): put up as each
+/// came in, tiles side by side showed the ground a step apart, a seam
+/// across the screen while a blast's ground sank (Benjamin, 29 Nov).
+fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<Assets<Image>>, mut perf: ResMut<crate::log::Perf>, time: Res<Time>) {
     let t0 = std::time::Instant::now();
+    let now = time.elapsed_secs_f64();
     let mut done = Vec::new();
     for (k, s) in tiles.slots.iter_mut() {
         if let Some(task) = &mut s.task {
@@ -1080,8 +1100,37 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
             }
         }
     }
+    let frame = tiles.frame;
+    let mut up = Vec::new();
     for (k, result) in done {
         tiles.building -= 1;
+        let Some(s) = tiles.slots.get(&k) else { continue };
+        let built_at = s.built_at;
+        if k.under || !matches!(s.shown, Shown::Sprite(..)) {
+            up.push((k, result, built_at));
+            continue;
+        }
+        if tiles.held.is_empty() {
+            // A new wave: the tiles on screen changed under, building or
+            // waiting to.
+            let wave: HashSet<Key> = tiles.slots.iter().filter(|(kk, ss)| !kk.under && ss.seen + 1 >= frame && matches!(ss.shown, Shown::Sprite(..)) && (ss.task.is_some() || ss.stale)).map(|(kk, _)| *kk).collect();
+            tiles.wave = wave;
+            tiles.wave_at = now;
+        }
+        tiles.wave.remove(&k);
+        tiles.held.push((k, result, built_at));
+    }
+    if !tiles.held.is_empty() {
+        // (Tiles gone from view don't hold the rest up.)
+        let slots = std::mem::take(&mut tiles.slots);
+        tiles.wave.retain(|k| slots.get(k).is_some_and(|s| s.seen + 1 >= frame));
+        tiles.slots = slots;
+        if tiles.wave.is_empty() || now - tiles.wave_at > WAVE_MAX_S {
+            up.append(&mut tiles.held);
+            tiles.wave.clear();
+        }
+    }
+    for (k, result, built_at) in up {
         let Some(s) = tiles.slots.get_mut(&k) else { continue };
         let result = result.map(|(px, ghost, plants)| {
             s.ghost = ghost;
@@ -1093,7 +1142,7 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
             s.plants = Arc::new(Vec::new());
             s.lava = None;
         }
-        s.image_from = s.built_at;
+        s.image_from = built_at;
         s.away = false;
         let old = std::mem::replace(&mut s.shown, Shown::Pending);
         if matches!(old, Shown::Pending) {
@@ -1129,7 +1178,8 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
     let keep = KEEP.max(tiles.wanted_n * 3 / 2);
     if tiles.slots.len() > keep {
         let recent = tiles.frame.saturating_sub(1);
-        let mut ages: Vec<(u64, Key)> = tiles.slots.iter().filter(|(_, s)| s.task.is_none() && s.seen < recent).map(|(k, s)| (s.seen, *k)).collect();
+        let held: HashSet<Key> = tiles.held.iter().map(|h| h.0).collect();
+        let mut ages: Vec<(u64, Key)> = tiles.slots.iter().filter(|(k, s)| s.task.is_none() && s.seen < recent && !held.contains(k)).map(|(k, s)| (s.seen, *k)).collect();
         ages.sort();
         let drop = (tiles.slots.len() - keep * 9 / 10).min(ages.len());
         for (_, k) in ages.into_iter().take(drop) {

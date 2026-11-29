@@ -475,6 +475,12 @@ pub struct Bodies {
     slabs: Vec<Slab>,
     /// Cells to check, now and then, for big chunks cut free.
     big_dirty: std::collections::BTreeSet<Cell>,
+    /// Ground a slump is about to bring down whole (a fissure charge's,
+    /// see `set_holds`): where, and how far round; nothing there is looked
+    /// at for chunks cut free until it is done (the cells that would have
+    /// been wait in `held`).
+    holds: Vec<((f64, f64), f64)>,
+    held: Vec<Cell>,
     /// Cells the big search may look at now (see `break_free_big`), in
     /// sight and out of it.
     big_tokens: f64,
@@ -524,7 +530,7 @@ fn is_rock(w: &World, m: MatId) -> bool {
 impl Bodies {
     pub fn new(world: &World) -> Self {
         let dt = 1.0 / world.planet.mats.physics.ticks_per_s as Real;
-        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), prof: [0.0; 5], attention: None, waiting: Default::default() }
+        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), holds: Vec::new(), held: Vec::new(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), prof: [0.0; 5], attention: None, waiting: Default::default() }
     }
 
     /// The frame with key k, made on first use.
@@ -856,6 +862,17 @@ impl Bodies {
         self.soft_stale.insert((c.0.div_euclid(LEAF) * LEAF, c.1.div_euclid(LEAF) * LEAF));
     }
 
+    /// Ground fell away from under cell c in bulk (a slump, a falling
+    /// column): its collider is rebuilt at once, not when next due as for
+    /// ground dug a little at a time (`touched`), so what rests on it falls
+    /// with it. (Heaved ground that had come down on ground then slumping
+    /// rested on the old ground's collider, in the air, for seconds; 29 Nov.)
+    pub fn ground_fell(&mut self, c: Cell) {
+        if !self.frames.is_empty() {
+            self.stale(c);
+        }
+    }
+
     /// The ground collider covering cell c no longer matches the grid: rebuild it now.
     fn stale(&mut self, c: Cell) {
         let k = (c.0.div_euclid(LEAF) * LEAF, c.1.div_euclid(LEAF) * LEAF);
@@ -1150,6 +1167,23 @@ impl Bodies {
         }
     }
 
+    /// Ground about to slump whole (a fissure charge's: where and how far
+    /// round). Bits of rock on soil there were taken for chunks cut free as
+    /// the ground under them was worked on, lifted, and left resting in the
+    /// air as the ground sank from under them (29 Nov); the slump brings
+    /// them down with it. Once none are left, what waited is looked at.
+    pub fn set_holds(&mut self, holds: Vec<((f64, f64), f64)>) {
+        if holds.is_empty() && !self.held.is_empty() {
+            self.big_dirty.extend(self.held.drain(..));
+        }
+        self.holds = holds;
+    }
+
+    fn in_hold(&self, c: Cell) -> bool {
+        let (x, y) = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+        self.holds.iter().any(|&((hx, hy), r)| (x - hx).hypot(y - hy) < r)
+    }
+
     /// Check the dirty cells for islands cut free and lift them. Returns the
     /// cells that left the grid.
     pub fn break_free(&mut self, w: &mut World) -> Vec<Cell> {
@@ -1196,6 +1230,10 @@ impl Bodies {
         let mut attached = CellSet::default();
         let mut lifted = Vec::new();
         for s in starts {
+            if !self.holds.is_empty() && self.in_hold(s) {
+                self.held.push(s);
+                continue;
+            }
             if !attached.contains(&s) {
                 // (It may be part of a chunk too big for this quick search.)
                 self.big_dirty.insert(s);
@@ -1280,6 +1318,10 @@ impl Bodies {
                     continue;
                 }
                 self.big_dirty.remove(&s);
+                if !self.holds.is_empty() && self.in_hold(s) {
+                    self.held.push(s);
+                    continue;
+                }
                 let b = if seen { &mut budget } else { &mut far_budget };
                 // Hanging by a thread: rock held on only through strips one cell
                 // wide may snap, the likelier the heavier it is for its hardness.

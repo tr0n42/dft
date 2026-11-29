@@ -898,6 +898,9 @@ pub struct Sim {
     /// Loose cells out of sight that would settle: they wait, and settle
     /// once the view comes over them (as sand does).
     settle_wait: CellSet,
+    /// Loose cells in ground a fissure charge is still to slump: they wait
+    /// for it (its slump moves them), and settle once it is done.
+    fissure_held: CellSet,
     /// Broken rock in the air on its way out of a plume, thrown a little at
     /// a time: (tick, from, material, velocity).
     plume_out: std::collections::VecDeque<(u64, (f64, f64), MatId, (f64, f64))>,
@@ -1357,6 +1360,7 @@ impl Sim {
             melt: Default::default(),
             settling: Default::default(),
             settle_wait: CellSet::default(),
+            fissure_held: CellSet::default(),
             plume_out: Default::default(),
             eject: Default::default(),
             last_crater: (0, 0.0),
@@ -1939,10 +1943,25 @@ impl Sim {
                 if was_open || self.touches_open(c) {
                     self.add_frontier(c);
                 }
-            } else if self.frontier.contains_key(&c) {
+            } else {
                 // Changed in place (froze, melted, reacted).
-                self.set_face_mat(c, ch.to);
-                self.progress.remove(&c);
+                if self.frontier.contains_key(&c) {
+                    self.set_face_mat(c, ch.to);
+                    self.progress.remove(&c);
+                }
+                // Liquid that froze with open space under it (lava falling
+                // through the air) is a loose lump, and falls on: left as
+                // rock, it hung in the air where it froze (29 Nov).
+                let mats = &self.world.planet.mats;
+                if mats.get(ch.from).state == crate::materials::State::Liquid && mats.get(ch.to).state == crate::materials::State::Solid {
+                    let (fx, fy) = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+                    let l = fx.hypot(fy).max(1.0);
+                    let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+                    let below = (c.0 - step(fx / l), c.1 - step(fy / l));
+                    if self.world.material(below.0, below.1) == VACUUM && self.loose.insert(c) {
+                        self.settling.insert(c);
+                    }
+                }
             }
         }
     }
@@ -4350,6 +4369,11 @@ impl Sim {
     /// (Profiling) loose cells (rubble, melt, debris) and cells still settling.
     pub fn loose_count(&self) -> (usize, usize) {
         (self.loose.len(), self.settling.len())
+    }
+
+    /// (Profiling) whether cell `c` is loose (rubble, melt, thrown rock).
+    pub fn in_loose(&self, c: (i64, i64)) -> bool {
+        self.loose.contains(&c)
     }
 
     /// (Profiling) what the loose and cracked sets cost: the memory they

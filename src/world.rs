@@ -1077,6 +1077,111 @@ impl World {
         self.swap_cells_with(a, b, false)
     }
 
+    /// The cells of `run` each moved by `d` into open space, in order (each
+    /// one's target open when its turn comes: a column moved bottom first,
+    /// say, or a row toward the open cell at its head), as `swap_cells` one
+    /// at a time would (the same cells, totals and marks), but each leaf
+    /// found once a cell rather than over and over, and leaves that may
+    /// have emptied looked at once at the end (a slump moves a million
+    /// cells a step: cell by cell, half a microsecond each; 29 Nov). Looks
+    /// go with the cells if `with_looks`. Stops at the first that can't
+    /// move (its target not open, or past the world). Returns how many
+    /// moved.
+    pub fn shift_cells(&mut self, run: &[(i64, i64)], d: (i64, i64), with_looks: bool) -> usize {
+        let mut n = 0;
+        let mut emptied: Vec<Node> = Vec::new();
+        let mut last_block = (i64::MIN, i64::MIN);
+        for &p in run {
+            let t = (p.0 + d.0, p.1 + d.1);
+            let (Some(lp), Some(lt)) = (self.node_at(0, p.0, p.1), self.node_at(0, t.0, t.1)) else { break };
+            let dense = |w: &Self, l: Node| matches!(w.nodes.get(&key(l)).map(|e| &e.state), Some(State::Dense(_)));
+            if !dense(self, lp) || (lt != lp && !dense(self, lt)) {
+                // (A leaf not yet cell by cell: the usual way.)
+                let m = self.material(p.0, p.1);
+                if m == VACUUM || self.material(t.0, t.1) != VACUUM || !self.swap_cells_with(p, t, with_looks) {
+                    break;
+                }
+                n += 1;
+                continue;
+            }
+            let (px, _, py, _) = self.tree.bounds(lp);
+            let ip = ((p.1 - py) * LEAF + (p.0 - px)) as usize;
+            let (tx, _, ty, _) = self.tree.bounds(lt);
+            let it = ((t.1 - ty) * LEAF + (t.0 - tx)) as usize;
+            let m;
+            if lp == lt {
+                let e = self.nodes.get_mut(&key(lp)).unwrap();
+                let State::Dense(c) = &mut e.state else { unreachable!() };
+                m = c[ip];
+                if m == VACUUM || c[it] != VACUUM {
+                    break;
+                }
+                c[it] = m;
+                c[ip] = VACUUM;
+            } else {
+                {
+                    let e = self.nodes.get(&key(lt)).unwrap();
+                    let State::Dense(c) = &e.state else { unreachable!() };
+                    if c[it] != VACUUM {
+                        break;
+                    }
+                }
+                let e = self.nodes.get_mut(&key(lp)).unwrap();
+                let State::Dense(c) = &mut e.state else { unreachable!() };
+                m = c[ip];
+                if m == VACUUM {
+                    break;
+                }
+                c[ip] = VACUUM;
+                e.totals[m as usize] -= 1.0;
+                e.totals[VACUUM as usize] += 1.0;
+                let e = self.nodes.get_mut(&key(lt)).unwrap();
+                let State::Dense(c) = &mut e.state else { unreachable!() };
+                c[it] = m;
+                e.totals[VACUUM as usize] -= 1.0;
+                e.totals[m as usize] += 1.0;
+                let (mut pa, mut pb) = (self.parent(lp), self.parent(lt));
+                while let (Some(na), Some(nb)) = (pa, pb) {
+                    if na == nb {
+                        break;
+                    }
+                    let tt = &mut self.nodes.get_mut(&key(na)).unwrap().totals;
+                    tt[m as usize] -= 1.0;
+                    tt[VACUUM as usize] += 1.0;
+                    let tt = &mut self.nodes.get_mut(&key(nb)).unwrap().totals;
+                    tt[VACUUM as usize] -= 1.0;
+                    tt[m as usize] += 1.0;
+                    pa = self.parent(na);
+                    pb = self.parent(nb);
+                }
+                if emptied.last() != Some(&lp) {
+                    emptied.push(lp);
+                }
+            }
+            for c in [p, t] {
+                let b = (c.0 >> 6, c.1 >> 6);
+                if b != last_block {
+                    self.mark(c.0, c.1);
+                    last_block = b;
+                }
+            }
+            if with_looks && !self.looks.is_empty() {
+                let l = self.look(p.0, p.1);
+                if l != 0 {
+                    self.set_look(p.0, p.1, 0);
+                    self.set_look(t.0, t.1, l);
+                }
+            }
+            n += 1;
+        }
+        emptied.sort_unstable_by_key(|l| (l.ix, l.iy));
+        emptied.dedup();
+        for l in emptied {
+            self.collapse_from(l);
+        }
+        n
+    }
+
     fn swap_cells_with(&mut self, a: (i64, i64), b: (i64, i64), with_looks: bool) -> bool {
         let (ma, mb) = (self.material(a.0, a.1), self.material(b.0, b.1));
         if ma == mb || !self.in_bounds(a.0, a.1) || !self.in_bounds(b.0, b.1) {

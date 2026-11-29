@@ -636,6 +636,7 @@ fn run(shared: &Shared) {
                 let p0 = s.prof;
                 let slow0 = (s.prof2, s.prof3, s.prof4, s.prof5, s.unit_prof, s.sandbox.stats.prof, s.bodies.prof);
                 s.step();
+                debug_dump(&s);
                 let ms = t0.elapsed().as_secs_f64() * 1000.0;
                 if ms > 100.0 && std::env::var_os("DFT_SLOW").is_some() {
                     let d = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| format!("{:.0}", (x - y) * 1000.0)).collect::<Vec<_>>().join("/");
@@ -1059,4 +1060,52 @@ fn run(shared: &Shared) {
             perf.sleep_s += z.elapsed().as_secs_f64();
         }
     }
+}
+
+/// (Debugging, DFT_DUMP=t,t,... and DFT_DUMP_RECT=x0,x1,y0,y1: a picture of
+/// the simulation's cells there, a pixel a cell, at each of those game
+/// times, flying pieces cyan: logs/dump-<t>.ppm.)
+fn debug_dump(s: &dft_sim::swarm::Sim) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let Ok(times) = std::env::var("DFT_DUMP") else { return };
+    let times: Vec<f64> = times.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let i = NEXT.load(Ordering::Relaxed);
+    if i >= times.len() || s.time() < times[i] {
+        return;
+    }
+    NEXT.store(i + 1, Ordering::Relaxed);
+    let r: Vec<i64> = std::env::var("DFT_DUMP_RECT").unwrap_or_default().split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    if r.len() != 4 {
+        return;
+    }
+    let (x0, x1, y0, y1) = (r[0], r[1], r[2], r[3]);
+    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let mut img = vec![0u8; w * h * 3];
+    for j in 0..h {
+        for i in 0..w {
+            let c = (x0 + i as i64, y1 - 1 - j as i64);
+            let m = s.world.material(c.0, c.1);
+            if m == 0 {
+                continue;
+            }
+            let o = (j * w + i) * 3;
+            let mut col = s.world.planet.mats.get(m).colour;
+            if !s.in_loose(c) {
+                col = [col[0] / 3, col[1] / 3, col[2] / 3 + 80];
+            }
+            img[o..o + 3].copy_from_slice(&col);
+        }
+    }
+    for a in s.bodies.drawn() {
+        let (i, j) = (a.x.floor() as i64 - x0, y1 - 1 - a.y.floor() as i64);
+        if i >= 0 && j >= 0 && (i as usize) < w && (j as usize) < h {
+            let o = (j as usize * w + i as usize) * 3;
+            img[o..o + 3].copy_from_slice(&[0, 255, 255]);
+        }
+    }
+    let mut f = format!("P6 {w} {h} 255\n").into_bytes();
+    f.extend_from_slice(&img);
+    let _ = std::fs::write(format!("../logs/dump-{:.1}.ppm", times[i]), f);
+    eprintln!("dump at {:.1}: bodies {} drops {}", s.time(), s.bodies.count(), s.bodies.drops());
 }
