@@ -1170,7 +1170,7 @@ about 1,000 cutters unless said; seconds after the first 8:
 | fissure 10 Mt / 100 Mt / 1 Gt | 58.3 / 59.8 / 59.9 | 23 / 36 / 26 ms | 0 / 1 / 2 | 93 / 176 / 94 ms |
 | 100k cutters: none / 10 Mt nuclear / 10 Mt fissure | 59.8 / 59.8 / 57.2 | 21 to 29 ms | 0 to 2 | 38 to 123 ms |
 | 300k cutters (20 km): none / 100 Mt nuclear | 59.9 / 59.8 | 22 / 50 ms | 0 / 3 | 73 / 199 ms |
-| 1M cutters, living world (35 km), 10 Mt nuclear | 59.8 | 37 ms | 5 | 289 ms (the tunnelers' scan, since cut) |
+| 1M cutters, living world (35 km), 10 Mt nuclear | 59.8 | 34 ms | 2 | 246 ms (the swarm's own work, below) |
 
 At the start of the night: 100 Mt dropped to 43 fps, 1 Gt to 38, a 1 Gt
 fissure charge to 16; a 100 Mt fissure charge fell 37 s behind real time;
@@ -1187,6 +1187,15 @@ matrix.sh / movers.sh / summ.py (copies in `tools/bench-night/`).
   mesh allocator spent 321 ms of every second moving that mesh about when
   a 100 Mt fissure charge went off. Drawn just over the effects' mesh (the
   soft shapes, lines and dots still in it). Same picture side by side.
+
+With a million cutters the longest steps (150 to 260 ms, every 5 to 30
+s) are the swarm's own work, not the physics: the flocks' upkeep every 5 s
+(`flock_work` and the rest of the per-second block after `try_build`, 60
+to 140 ms), the tunnelers' scan (65 to 110 ms), the foresters' (30 to 70).
+In the sand-and-heat pass of a flooding fissure charge, what's left is
+spread over many lookups of a few per cent each: the generator cache's
+locks, the swarm's open and frontier sets per emptied cell, the ambient
+temperature cache, cells' looks.
 
 **Left (next):** worst single frames of 25 to 40 ms turn up in most big
 runs, and the frame time's 95th percentile goes from 17 to about 22 ms
