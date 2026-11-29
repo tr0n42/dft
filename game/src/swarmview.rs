@@ -259,7 +259,8 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     }
 }
 
-fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>) {
+fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, mut perf: ResMut<crate::log::Perf>) {
+    let _timed = crate::log::Timed::new(&mut perf, crate::log::P_SWARMVIEW);
     let real = time.elapsed_secs_f64();
     let sh = swarm.0;
     let v = *view;

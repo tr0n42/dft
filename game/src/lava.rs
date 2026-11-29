@@ -119,7 +119,9 @@ fn overlays(
     q: Query<(&Tile, &Transform, &Sprite, &Visibility), Without<LavaOverlay>>,
     mut shown: Query<(&mut Transform, &mut Visibility), (With<LavaOverlay>, Without<Tile>)>,
     time: Res<Time<Real>>,
+    mut perf: ResMut<crate::log::Perf>,
 ) {
+    let _timed = crate::log::Timed::new(&mut perf, crate::log::P_LAVA);
     let t = (time.elapsed_secs_f64() % 3600.0) as f32;
     let mut seen: HashSet<crate::tiles::Key> = HashSet::new();
     for (tile, tf, sprite, vis) in q.iter() {

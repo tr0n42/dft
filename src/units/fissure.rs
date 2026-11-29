@@ -704,7 +704,11 @@ impl Sim {
                 changes.push(crate::sandbox::Change { cell: c, from: m, to: VACUUM });
                 changes.push(crate::sandbox::Change { cell: n, from: VACUUM, to: m });
                 j.moved += 1;
-                work += 6;
+                // (A move costs far more than a look: the cells swapped, the
+                // loosened sets, the sand woken either end, the swarm's dig
+                // face; counted as 6, a 100 Mt charge's slump took 35 to 120
+                // ms every tick for half a minute; 29 Nov.)
+                work += WORK_MOVE_FISSURE;
             }
             *budget = budget.saturating_sub(work);
         }
@@ -734,6 +738,8 @@ impl Sim {
 
 /// The work of looking at a cell (as sapper.rs's WORK_LOOK).
 const WORK_LOOK_FISSURE: u64 = 4;
+/// The work of moving a cell down in the slump.
+const WORK_MOVE_FISSURE: u64 = 24;
 
 #[cfg(test)]
 mod tests {

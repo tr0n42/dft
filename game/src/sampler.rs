@@ -95,6 +95,19 @@ impl Names {
     }
 }
 
+/// A thread's name (its description), or "".
+fn thread_name(h: HANDLE) -> String {
+    let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
+    if unsafe { GetThreadDescription(h, &mut p) } < 0 || p.is_null() {
+        return String::new();
+    }
+    let mut n = 0;
+    while unsafe { *p.add(n) } != 0 {
+        n += 1;
+    }
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) })
+}
+
 /// A readable name from a Rust symbol (v0 mangling: the identifiers kept,
 /// joined with ::).
 fn readable(s: &str) -> String {
@@ -133,6 +146,7 @@ pub fn start() {
         return;
     }
     let (from, to) = (w[0], w[1]);
+    let main_id = unsafe { GetCurrentThreadId() };
     std::thread::spawn(move || {
         let t0 = std::time::Instant::now();
         let me = unsafe { GetCurrentThreadId() };
@@ -157,8 +171,20 @@ pub fn start() {
                 while ok != 0 {
                     if te.th32OwnerProcessID == pid && te.th32ThreadID != me {
                         let h = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, te.th32ThreadID) };
-                        if !h.is_null() {
+                        // (DFT_SAMPLE_ONLY=a,b: only threads whose names
+                        // hold one of those, "main" for the main thread.)
+                        let keep = match std::env::var("DFT_SAMPLE_ONLY") {
+                            Ok(only) => {
+                                let name = thread_name(h);
+                                let name = if te.th32ThreadID == main_id { "main".to_string() } else { name };
+                                only.split(',').any(|w| name.contains(w.trim()))
+                            }
+                            Err(_) => true,
+                        };
+                        if !h.is_null() && keep {
                             threads.push((te.th32ThreadID, h));
+                        } else if !h.is_null() {
+                            unsafe { CloseHandle(h) };
                         }
                     }
                     ok = unsafe { Thread32Next(snap, &mut te) };
@@ -188,9 +214,16 @@ pub fn start() {
             // library one under it (or, outside the game's code, the
             // innermost library function at all).
             let lib = |f: &&String| f.contains("bevy") || f.contains("wgpu") || f.contains("naga") || f.contains("egui") || f.contains("dft_sim") || f.contains("rayon") || f.contains("hashbrown") || f.contains("alloc") || f.contains("core");
-            let key = match fs.iter().position(|f| f.starts_with("dark_forest")) {
-                Some(i) => format!("{}  <-  {}", fs[i], fs[..i].iter().find(lib).cloned().unwrap_or_else(|| fs[0].clone())),
-                None => format!("(outside) {}", fs.iter().find(lib).cloned().unwrap_or_else(|| fs[0].clone())),
+            let key = if std::env::var_os("DFT_SAMPLE_CHAIN").is_some() {
+                // (The innermost few of the simulation's and the game's own
+                // frames, innermost first.)
+                let own: Vec<String> = fs.iter().filter(|f| f.contains("dft_sim") || f.starts_with("dark_forest")).take(5).map(|f| f.rsplit("::").take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("::")).collect();
+                own.join(" < ")
+            } else {
+                match fs.iter().position(|f| f.starts_with("dark_forest")) {
+                    Some(i) => format!("{}  <-  {}", fs[i], fs[..i].iter().find(lib).cloned().unwrap_or_else(|| fs[0].clone())),
+                    None => format!("(outside) {}", fs.iter().find(lib).cloned().unwrap_or_else(|| fs[0].clone())),
+                }
             };
             *own.entry(key).or_default() += 1;
             let mut seen = std::collections::HashSet::new();

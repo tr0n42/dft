@@ -181,8 +181,12 @@ impl Sim {
     /// Worth of the ground round `p` (a few points 8 m apart), per cell.
     fn opener_worth(&self, p: (f64, f64)) -> f64 {
         let mut sum = 0.0;
+        // (The bare ground where untouched: plants don't count here, and a
+        // look deep down at every 32 m of the swarm's reach grew the plants
+        // of each 128 m chunk it passed in the band life lives in, seconds
+        // every scan on a big body; 29 Nov.)
         for (dx, dy) in [(0.0, 0.0), (8.0, 0.0), (-8.0, 0.0)] {
-            let m = self.world.material((p.0 + dx).floor() as i64, (p.1 + dy).floor() as i64);
+            let m = self.world.material_bare((p.0 + dx).floor() as i64, (p.1 + dy).floor() as i64);
             sum += self.units.mat_value.get(m as usize).copied().unwrap_or(0.0);
         }
         sum / 3.0
@@ -204,7 +208,7 @@ impl Sim {
         let min_r = self.world.planet.radius * spec.min_radius.clamp(0.0, 0.95);
         let taken = |p: (f64, f64)| self.units.openers.iter().any(|o| o.id != me && dist2(o.target, p) < 120.0 * 120.0);
         let hot = |c: (i64, i64)| {
-            let m = self.world.material(c.0, c.1);
+            let m = self.world.material_bare(c.0, c.1);
             m != VACUUM && self.units.freeze_to.get(m as usize).copied().flatten().is_some()
         };
         let mut best: Option<((f64, f64), Aim, f64)> = None;

@@ -29,7 +29,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// The game's own systems, timed every frame.
-pub const PARTS: [&str; 9] = ["tile changes", "tile requests", "tile results", "tile placing", "drones", "dev panel", "fog", "lights and effects", "plant sway"];
+pub const PARTS: [&str; 11] = ["tile changes", "tile requests", "tile results", "tile placing", "drones", "dev panel", "fog", "lights and effects", "plant sway", "lava", "swarm view"];
 pub const P_CHANGES: usize = 0;
 pub const P_REQUEST: usize = 1;
 pub const P_COLLECT: usize = 2;
@@ -39,6 +39,8 @@ pub const P_PANEL: usize = 5;
 pub const P_FOG: usize = 6;
 pub const P_LIGHTS: usize = 7;
 pub const P_SWAY: usize = 8;
+pub const P_LAVA: usize = 9;
+pub const P_SWARMVIEW: usize = 10;
 
 /// A frame slower than this is logged as an event.
 const SLOW_FRAME_S: f64 = 0.05;

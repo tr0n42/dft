@@ -163,7 +163,11 @@ fn main() {
     let planet = dft_sim::planet::Planet::new(spec, mats).unwrap();
     let mut e = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
     e.seed_swarm.start_harvesters = drones.min(1_000_000) as u32;
-    e.units.bay.retain(|b| matches!(b.unit, Unit::Cutter | Unit::Hauler));
+    // UNITS=1: every unit's bays (specialists too), as the game's
+    // --bench-drones has them.
+    if std::env::var_os("UNITS").is_none() {
+        e.units.bay.retain(|b| matches!(b.unit, Unit::Cutter | Unit::Hauler));
+    }
     let mut s = Sim::new(World::new(planet), e);
     s.free_drones = Some(drones);
     s.set_attention(Some(None));

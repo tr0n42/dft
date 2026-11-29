@@ -71,12 +71,24 @@ struct Slab {
     shed_acc: f64,
     /// Ground cells it may still knock loose in its life.
     gouge_left: usize,
+    /// At rest, its cells being set into the ground a share a tick (see
+    /// SET_DOWN_TRIES).
+    resting: bool,
 }
+
+/// At most this many places a tick are tried for slab cells coming to rest
+/// (each cell takes the nearest free place, ring by ring out from where it
+/// lies): a slab of 4,000 cells settling into crowded ground tried millions
+/// and held a step for half a second (29 Nov); what's left waits, at rest
+/// where it lies, for the next tick.
+const SET_DOWN_TRIES: u64 = 400_000;
 
 impl Slab {
     fn rebuild_edge(&mut self) {
-        let set: std::collections::HashSet<(i32, i32)> = self.cells.iter().map(|c| c.0).collect();
-        self.edge = self.cells.iter().map(|c| c.0).filter(|&(i, j)| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| !set.contains(&(i + d.0, j + d.1)))).collect();
+        // (With the swarm's fast hash: a big slab sheds pieces every tick,
+        // and the default hash over all its cells each time was slow.)
+        let set: crate::swarm::CellSet = self.cells.iter().map(|c| (c.0 .0 as i64, c.0 .1 as i64)).collect();
+        self.edge = self.cells.iter().map(|c| c.0).filter(|&(i, j)| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| !set.contains(&((i + d.0) as i64, (j + d.1) as i64)))).collect();
         let n = self.cells.len().max(1) as f64;
         let (mx, my) = self.cells.iter().fold((0.0, 0.0), |a, c| (a.0 + c.0 .0 as f64 + 0.5, a.1 + c.0 .1 as f64 + 0.5));
         self.middle = (mx / n, my / n);
@@ -1433,7 +1445,7 @@ impl Bodies {
         }
         let n = local.len() as f64;
         let hardness = mean_hardness(w, local.iter().map(|c| c.1));
-        self.slabs.push(Slab { cells: local, edge, origin, middle: (mx / n, my / n), pos: (0.0, 0.0), vel, at: (0, 0), hardness, soft: hardness <= SOFT, shed_acc: 0.0, gouge_left: n as usize / 3 });
+        self.slabs.push(Slab { cells: local, edge, origin, middle: (mx / n, my / n), pos: (0.0, 0.0), vel, at: (0, 0), hardness, soft: hardness <= SOFT, shed_acc: 0.0, gouge_left: n as usize / 3, resting: false });
         cells.to_vec()
     }
 
@@ -1441,11 +1453,23 @@ impl Bodies {
     /// ground when blocked, so a slab on a slope slides and grinds down it),
     /// shed pieces as it goes, smash on hard impacts, and set down once it
     /// has come to rest against the ground (or lose it if it drifts far off).
-    fn step_slabs(&mut self, w: &mut World, ev: &mut Events, dt: f64) {
+    fn step_slabs(&mut self, w: &mut World, ev: &mut Events, dt: f64, mut tries: u64) {
         let phys = w.planet.mats.physics.clone();
         let far = w.planet.max_radius * 3.0;
         let mut i = 0;
+        let slow = std::env::var_os("DFT_SLOW").is_some();
         while i < self.slabs.len() {
+            let t_slab = std::time::Instant::now();
+            let n_slab = self.slabs[i].cells.len();
+            if self.slabs[i].resting {
+                if self.set_down_some(w, ev, i, &mut tries) {
+                    self.slabs.swap_remove(i);
+                    self.stats.settled += 1;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
             let (cx, cy) = {
                 let sl = &self.slabs[i];
                 (sl.origin.0 as f64 + sl.middle.0 + sl.pos.0, sl.origin.1 as f64 + sl.middle.1 + sl.pos.1)
@@ -1522,6 +1546,9 @@ impl Bodies {
                 if soft {
                     let sl = self.slabs.swap_remove(i);
                     self.shatter(w, ev, sl);
+                    if slow && t_slab.elapsed().as_secs_f64() > 0.03 {
+                        eprintln!("slab of {n_slab} cells shattered: {:.0} ms", t_slab.elapsed().as_secs_f64() * 1000.0);
+                    }
                     continue;
                 }
                 let left = self.slabs[i].gouge_left;
@@ -1540,38 +1567,77 @@ impl Bodies {
                 self.slabs[i].shed_acc -= k as f64;
                 self.shed(w, ev, i, k.min(32));
             }
+            if slow && t_slab.elapsed().as_secs_f64() > 0.03 {
+                eprintln!("slab of {n_slab} cells moved and shed: {:.0} ms", t_slab.elapsed().as_secs_f64() * 1000.0);
+            }
             let sl = &self.slabs[i];
             if sl.cells.len() < 2 || (contact && speed < 0.15) {
                 // At rest against the ground: set every cell into the grid
                 // where it lies (or as near as there is room).
-                let sl = self.slabs.swap_remove(i);
-                for ((ci, cj), m) in sl.cells {
-                    let c = (sl.origin.0 + ci as i64 + sl.at.0, sl.origin.1 + cj as i64 + sl.at.1);
-                    self.set_down(w, ev, c, m);
+                self.slabs[i].resting = true;
+                self.slabs[i].vel = (0.0, 0.0);
+                self.slabs[i].pos = (self.slabs[i].at.0 as f64, self.slabs[i].at.1 as f64);
+                let done = self.set_down_some(w, ev, i, &mut tries);
+                if slow && t_slab.elapsed().as_secs_f64() > 0.03 {
+                    eprintln!("slab of {n_slab} cells set down{}: {:.0} ms", if done { "" } else { " (part)" }, t_slab.elapsed().as_secs_f64() * 1000.0);
                 }
-                self.stats.settled += 1;
+                if done {
+                    self.slabs.swap_remove(i);
+                    self.stats.settled += 1;
+                } else {
+                    i += 1;
+                }
                 continue;
             }
             i += 1;
         }
     }
 
+    /// Slab i's cells set down in order while `tries` lasts; true once all
+    /// are down.
+    fn set_down_some(&mut self, w: &mut World, ev: &mut Events, i: usize, tries: &mut u64) -> bool {
+        let (origin, at) = (self.slabs[i].origin, self.slabs[i].at);
+        let mut k = 0;
+        while k < self.slabs[i].cells.len() && *tries > 0 {
+            let ((ci, cj), m) = self.slabs[i].cells[k];
+            let c = (origin.0 + ci as i64 + at.0, origin.1 + cj as i64 + at.1);
+            let used = self.set_down(w, ev, c, m);
+            *tries = tries.saturating_sub(used);
+            k += 1;
+        }
+        let sl = &mut self.slabs[i];
+        sl.cells.drain(..k);
+        sl.cells.is_empty()
+    }
+
     /// Set an airborne cell into the grid at c, or the nearest open cell.
-    fn set_down(&mut self, w: &mut World, ev: &mut Events, c: Cell, m: MatId) {
+    /// Returns how many places it tried.
+    fn set_down(&mut self, w: &mut World, ev: &mut Events, c: Cell, m: MatId) -> u64 {
+        let mut tried = 0u64;
+        // Ring by ring outward, each ring's cells row by row (its top row,
+        // then the two ends of each row between, then its bottom row): only
+        // the ring itself is gone through. (Each ring was the whole square
+        // inside it, its middle skipped: a slab of 4,000 cells settling into
+        // crowded ground took half a second; 29 Nov.)
         for ring in 0..64i64 {
             for dy in -ring..=ring {
-                for dx in -ring..=ring {
-                    if (dx.abs() == ring || dy.abs() == ring) && w.land_cell(c.0 + dx, c.1 + dy, m) {
+                let edge_row = dy.abs() == ring;
+                let mut dx = -ring;
+                while dx <= ring {
+                    tried += 1;
+                    if w.land_cell(c.0 + dx, c.1 + dy, m) {
                         let t = (c.0 + dx, c.1 + dy);
                         self.stale(t);
                         ev.landed.push((t, m));
                         self.stats.cells_landed += 1;
-                        return;
+                        return tried;
                     }
+                    dx = if edge_row || dx == ring { dx + 1 } else { ring };
                 }
             }
         }
         w.lose_aloft(m);
+        tried
     }
 
     /// Break `k` cells off slab i's outline as pieces flying off with it
@@ -1582,14 +1648,20 @@ impl Bodies {
             return;
         }
         let mut gone: Vec<((i32, i32), MatId)> = Vec::new();
+        // Where each cell is in the list (kept up to date as cells are
+        // swapped out), rather than a search through the list for each.
+        let mut index: crate::swarm::CellMap<usize> = sl.cells.iter().enumerate().map(|(p, c)| ((c.0 .0 as i64, c.0 .1 as i64), p)).collect();
         for q in 0..k {
             if sl.edge.is_empty() {
                 break;
             }
             let pick = (crate::noise::hash(0x5E7D, sl.at.0 + q as i64, sl.at.1, self.tick) % sl.edge.len() as u64) as usize;
             let off = sl.edge.swap_remove(pick);
-            if let Some(p) = sl.cells.iter().position(|(o, _)| *o == off) {
+            if let Some(p) = index.remove(&(off.0 as i64, off.1 as i64)) {
                 gone.push(sl.cells.swap_remove(p));
+                if let Some(moved) = sl.cells.get(p) {
+                    index.insert((moved.0 .0 as i64, moved.0 .1 as i64), p);
+                }
             }
         }
         sl.rebuild_edge();
@@ -1881,7 +1953,7 @@ impl Bodies {
         let phys = w.planet.mats.physics.clone();
         let q0 = crate::swarm::clock();
         if !self.slabs.is_empty() {
-            self.step_slabs(w, &mut ev, 1.0 / phys.ticks_per_s);
+            self.step_slabs(w, &mut ev, 1.0 / phys.ticks_per_s, SET_DOWN_TRIES);
         }
         let q1 = crate::swarm::clock();
         if !self.drops.is_empty() {
@@ -2055,7 +2127,7 @@ impl Bodies {
                 if self.slabs.len() < n {
                     break;
                 }
-                self.step_slabs(w, &mut ev, 0.1);
+                self.step_slabs(w, &mut ev, 0.1, u64::MAX);
             }
             if self.slabs.len() >= n {
                 // Stuck somehow: lose it rather than loop.
