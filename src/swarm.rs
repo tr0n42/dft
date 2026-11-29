@@ -2262,6 +2262,31 @@ impl Sim {
             vx = nx / l;
             vy = ny / l;
         }
+        // The plants round the ground along the arc built first, on all
+        // cores (each direction's walk down reads the ground with its
+        // plants: one direction after another, a new flock's survey on a
+        // big body grew the plants of chunk after chunk, 60 to 140 ms each
+        // time the mother swarm grew over a new landing point; 29 Nov).
+        if !bare {
+            if let Some(f) = self.world.planet.flora.as_ref() {
+                let p = &self.world.planet;
+                let mut keys = Vec::new();
+                let (mut wx, mut wy) = (vx, vy);
+                for _ in 0..=2 * half {
+                    let hint = p.ground_hint(wx, wy).min(self.world.far.top_at(wx, wy)) + 3.0;
+                    for dr in [0.0, -32.0] {
+                        let r = hint + dr;
+                        keys.push(crate::flora::Flora::chunk_of((wx * r).floor() as i64, (wy * r).floor() as i64));
+                    }
+                    let (nx, ny) = (wx * c - wy * s, wx * s + wy * c);
+                    let l = (nx * nx + ny * ny).sqrt();
+                    wx = nx / l;
+                    wy = ny / l;
+                }
+                f.unbuilt(p, &mut keys);
+                f.prepare(p, &keys);
+            }
+        }
         let mut solid = 0;
         for _ in 0..=2 * half {
             if self.survey_dir_fast(vx, vy, bare) {

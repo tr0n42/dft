@@ -1189,9 +1189,12 @@ matrix.sh / movers.sh / summ.py (copies in `tools/bench-night/`).
   soft shapes, lines and dots still in it). Same picture side by side.
 
 With a million cutters the longest steps (150 to 260 ms, every 5 to 30
-s) are the swarm's own work, not the physics: the flocks' upkeep every 5 s
-(`flock_work` and the rest of the per-second block after `try_build`, 60
-to 140 ms), the tunnelers' scan (65 to 110 ms), the foresters' (30 to 70).
+s) are the swarm's own work, not the physics: a new flock's survey of its
+landing zone as the mother swarm grows over it (`mother_work` ->
+`survey_arc`, 60 to 140 ms: it read the ground with its plants direction
+after direction; the plants along the arc are now built first on all
+cores, 63 ms at most), the tunnelers' scan (65 to 110 ms), the
+foresters' (30 to 70).
 In the sand-and-heat pass of a flooding fissure charge, what's left is
 spread over many lookups of a few per cent each: the generator cache's
 locks, the swarm's open and frontier sets per emptied cell, the ambient
