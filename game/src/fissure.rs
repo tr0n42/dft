@@ -111,6 +111,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     let sc = (kt / 10.0).cbrt();
     let longest = f.longest().max(1.0);
     let det_mps = f.det_mps();
+    let cave_end = cave_end(f.wide);
     let u = |k: u64| crate::rnd::unit(bm.seed, k);
     let up = f.up;
     let side = (-up.1, up.0);
@@ -386,7 +387,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let cell = ((p.0 / m).floor() as i64, (p.1 / m).floor() as i64);
                 // Burning, then its gas going to smoke, until the rock over
                 // it caves in (the simulation's, FISSURE_CAVE_S on).
-                if since < CAVE_END && seen.insert(cell) {
+                if since < cave_end && seen.insert(cell) {
                     let flick = 0.85 + 0.3 * crate::rnd::unit(bm.seed ^ frame ^ 0xF11C, key) as f32;
                     // (Its gas smoke-dark until the rock caves in, fading
                     // only then: gone sooner, the cracks showed as empty
@@ -395,7 +396,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // (Cooling to a pale grey-brown fume, rock dust in the
                     // gas: dark smoke read as the empty crack.)
                     let c = if q < 0.5 { heat(q) } else { crate::look::FUME.at(((q - 0.5) * 2.0) as f64) };
-                    let a = (if since < CAVE_END - 0.2 { 1.0 } else { (1.0 - (since - (CAVE_END - 0.2)) / 0.2) as f32 }) * if fine { 0.7 } else { 1.0 };
+                    let a = (if since < cave_end - 0.35 { 1.0 } else { (1.0 - (since - (cave_end - 0.35)) / 0.35) as f32 }) * if fine { 0.7 } else { 1.0 };
                     cell_block(pos, col, v, p.0, p.1, m, [c[0], c[1], c[2], a.max(0.0)]);
                     if n % 5 == 0 && since < 1.0 {
                         let li = (1.0 - since).powi(2) as f32;
@@ -578,5 +579,9 @@ fn heat(q: f32) -> [f32; 3] {
 /// its rings trail each front in a V about 37 degrees either side).
 const SHOCK_SHARE: f64 = 0.6;
 /// How long after the detonation passes a place its crack is drawn burning
-/// and smoking: until just after the rock over it caves in.
-const CAVE_END: f64 = dft_sim::swarm::FISSURE_CAVE_S + 0.6;
+/// and smoking: until just after the rock over it caves in and has fallen
+/// in (a chimney some three times the crack's width, falling as the
+/// simulation's pour pulls, POUR_G 45 m/s2), for cracks `wide` m.
+fn cave_end(wide: f64) -> f64 {
+    dft_sim::swarm::FISSURE_CAVE_S + 0.6 + (2.0 * 2.9 * wide.max(1.0) / 45.0).sqrt()
+}

@@ -615,26 +615,36 @@ impl Pour {
         let dn = self.runs[ri].dn;
         let side = (-dn.1, dn.0);
         // Where each of its cells comes to rest: packed, or with its pores
-        // spread evenly through it (as far as the room over it, where it
-        // fell from, is still open).
+        // through it (as far as the room over it, where it fell from, is
+        // still open).
         let mut pores = self.runs[ri].pores as usize;
         while pores > 0 && !(n..n + pores).all(|j| self.free_cell(w, self.runs[ri].cell(at, j)) || self.grid.occ(self.runs[ri].cell(at, j)) == (RUN_BIT | ri as u32)) {
             pores -= 1;
         }
         let span = n + pores;
-        let mut slot = Vec::with_capacity(n);
-        let mut next_pore = 0usize;
-        // (Scattered, not evenly: in step from column to column they
-        // lined up into a grid.)
+        // In pockets of two to five cells at random heights in its top part,
+        // as broken rock's gaps are (spread one by one, evenly or jittered,
+        // every column read as a line of dashes: 30 Nov).
         let b0 = self.runs[ri].base;
-        for j in 0..span {
-            let jit = (hash(b0.0 as u64, b0.1 as u64, next_pore as u64) % 1000) as f64 / 1000.0;
-            let pore_at = if next_pore < pores { ((next_pore as f64 + 0.15 + 0.7 * jit) * span as f64 / pores as f64) as usize } else { usize::MAX };
-            if j == pore_at {
-                next_pore += 1;
-                continue;
+        let mut open = vec![false; span];
+        let (mut left, mut k) = (pores, 0u64);
+        while left > 0 && k < 96 {
+            let h = hash(b0.0 as u64, b0.1 as u64, k);
+            k += 1;
+            let size = (2 + (h % 4) as usize).min(left);
+            // (In its top part, under the roof it fell from, where the next
+            // cave-in would start: spread all through it, the caved ground
+            // read as dark streaks.)
+            let low = span - (span * 2 / 5).max(pores + 2).min(span);
+            let start = low + ((h >> 8) as usize) % (span - low - size + 1).max(1);
+            if (start..start + size).all(|j| !open[j]) {
+                open[start..start + size].iter_mut().for_each(|o| *o = true);
+                left -= size;
             }
-            if slot.len() < n {
+        }
+        let mut slot = Vec::with_capacity(n);
+        for (j, &o) in open.iter().enumerate() {
+            if !o && slot.len() < n {
                 slot.push(j as i64);
             }
         }

@@ -423,6 +423,23 @@ const SPALL_DEEP_FROM: f64 = 10.0;
 /// `bodies::Flight::fall`).
 const SPALL_FALL: f64 = 9.8;
 const SPALL_HOP_S: f64 = 2.5;
+
+/// How high a fissure charge's heave lifts its ground, at most: a share of
+/// how deep the heaved ground goes.
+const HEAVE_SWELL: f64 = 0.35;
+
+/// How fast ground kicked up (pulled back as SPALL_FALL and SPALL_HOP_S
+/// have it) jumps to rise `h` m.
+fn hop_v(h: f64) -> f64 {
+    // Pulled back at 2 v / SPALL_HOP_S it rises v SPALL_HOP_S / 4; at
+    // SPALL_FALL, v^2 / (2 SPALL_FALL).
+    let v = 4.0 * h / SPALL_HOP_S;
+    if 2.0 * v / SPALL_HOP_S >= SPALL_FALL {
+        v
+    } else {
+        (2.0 * SPALL_FALL * h).sqrt()
+    }
+}
 /// At most about this many cells of kicked-up ground are lifted a game
 /// second (as CRATER_LIFT_PER_S, besides it).
 const SPALL_LIFT_PER_S: f64 = 20_000.0;
@@ -7135,7 +7152,18 @@ impl Sim {
                     let due = (t / tick_s).round() as u64;
                     let p = mid(c);
                     let u = unit_of(p);
-                    let mut vel = if sp.heave > 0.0 { super::fissure::heave_vel(p, x, sp.heave, super::fissure::heave_v(sp.v0, sp.heave, x)) } else { spall_vel(p, x, sp.depth, spall_v(sp.v0, sp.depth, x)) };
+                    let mut vel = if sp.heave > 0.0 {
+                        // A fissure charge's heave swells the ground up a
+                        // little, like a blanket, and lets it down: at most
+                        // HEAVE_SWELL of how deep it goes, the deeper less
+                        // (a sheet two to ten metres thick thrown twenty
+                        // metres up floated over the sky: 30 Nov).
+                        let thick = super::fissure::heave_deep(sp.heave, x);
+                        let v = super::fissure::heave_v(sp.v0, sp.heave, x).min(hop_v(HEAVE_SWELL * thick));
+                        super::fissure::heave_vel(p, x, sp.heave, v * (1.0 - 0.7 * (z.max(0.0) / thick).min(1.0)))
+                    } else {
+                        spall_vel(p, x, sp.depth, spall_v(sp.v0, sp.depth, x))
+                    };
                     // A plant on it is torn away downwind too, by the air
                     // blast's wind there (as `air_plants` throws those past
                     // the zone; the front gets there a moment after the
