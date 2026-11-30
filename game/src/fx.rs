@@ -82,9 +82,10 @@ struct Queue {
     /// this frame (see `flash_now`).
     flash_now: f32,
     shake_now: f32,
+    shake_t: f64,
 }
 
-static QUEUE: Mutex<Queue> = Mutex::new(Queue { lights: Vec::new(), glows: Vec::new(), new: Vec::new(), rng: 0x5EED, flash_now: 0.0, shake_now: 0.0 });
+static QUEUE: Mutex<Queue> = Mutex::new(Queue { lights: Vec::new(), glows: Vec::new(), new: Vec::new(), rng: 0x5EED, flash_now: 0.0, shake_now: 0.0, shake_t: 0.0 });
 
 /// A white flash over the whole screen (0 to 1) and the screen shaking (up
 /// to `s` pixels), this frame only, at least `f` and `s`: what makes them
@@ -197,11 +198,17 @@ struct Flash;
 fn flash_and_shake(mut commands: Commands, view: Res<View>, mut cams: Query<&mut Transform, (With<Camera2d>, Without<Flash>)>, mut flashes: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<Flash>>) {
     let (f, s, j) = {
         let mut q = QUEUE.lock().unwrap();
-        let (a, b) = (rand(&mut q) as f32 - 0.5, rand(&mut q) as f32 - 0.5);
+        // (Smooth: two waves each way at shaking speeds, in whole pixels.
+        // A fresh random jump every frame read as jitter, not a shock.)
+        let t = q.shake_t + 1.0 / 60.0;
+        q.shake_t = t;
+        let w = |a: f64, b: f64, p: f64| ((a * t + p).sin() * 0.62 + (b * t + 2.1 * p).sin() * 0.38) as f32 * 0.5;
+        let (a, b) = (w(71.0, 113.0, 0.3), w(83.0, 127.0, 1.7));
         let (f, s) = (q.flash_now, q.shake_now);
         q.flash_now = 0.0;
         q.shake_now = 0.0;
-        (f, s, (a, b))
+        let s = s.round();
+        (f, s, ((a * s).round() / s.max(1.0), (b * s).round() / s.max(1.0)))
     };
     for mut tf in cams.iter_mut() {
         tf.translation.x = j.0 * s;

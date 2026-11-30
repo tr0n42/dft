@@ -1154,7 +1154,9 @@ fn draw(
         };
         let age = now - b.t;
         let f = fl * (1.0 - age / fl_s).max(0.0);
-        let s = sh * (1.0 - age / (sh / 18.0)).max(0.0);
+        // (The shake is the blast's cinematic beats' now: cine.rs.)
+        let _ = sh;
+        let s = 0.0;
         if f > 0.0 || s > 0.0 {
             crate::fx::flash_now(f as f32, s as f32);
         }
@@ -1176,18 +1178,9 @@ fn draw(
             let _ = (&pos, &col);
             crate::rects::put(sx - hh, sy - hh, sx + hh, sy + hh, c);
         };
-        // Fire's colour as it cools (0 white-hot .. 1 smoke).
-        let heat = |q: f32| -> [f32; 3] {
-            let stops: [(f32, [f32; 3]); 6] = [(0.0, [1.0, 1.0, 0.92]), (0.12, [1.0, 0.92, 0.5]), (0.28, [1.0, 0.62, 0.18]), (0.45, [0.85, 0.27, 0.08]), (0.62, [0.32, 0.12, 0.08]), (1.0, [0.16, 0.16, 0.16])];
-            let q = q.clamp(0.0, 1.0);
-            for w in stops.windows(2) {
-                if q <= w[1].0 {
-                    let f = (q - w[0].0) / (w[1].0 - w[0].0);
-                    return [w[0].1[0] + (w[1].1[0] - w[0].1[0]) * f, w[0].1[1] + (w[1].1[1] - w[0].1[1]) * f, w[0].1[2] + (w[1].1[2] - w[0].1[2]) * f];
-                }
-            }
-            stops[5].1
-        };
+        // Fire's colour as it cools (0 white-hot .. 1 smoke): the shared
+        // palette, in steps (look.rs).
+        let heat = |q: f32| -> [f32; 3] { crate::look::FIRE.at(q as f64) };
         // The ground's height by direction (m from the centre), where the
         // simulation has sent it.
         let ground_at = |a: f64| -> Option<f64> {
@@ -1293,6 +1286,13 @@ fn draw(
             if bm.x < l - reach || bm.x > r + reach || bm.y < b - reach || bm.y > t + reach || budget == 0 {
                 continue;
             }
+            // Its cinematic beats, shared by every kind (see cine.rs).
+            {
+                let start = pos.len();
+                let gr = crate::paint::Ground { at: &ground_at, under: &under };
+                crate::cine::draw(&mut pos, &mut col, &v, bm, age, &gr);
+                budget = budget.saturating_sub((pos.len() - start) / 6);
+            }
             // A fissure charge: its dart, cracks, explosive and detonation,
             // all its own (see fissure.rs).
             if bm.fissure_m > 0.0 {
@@ -1394,76 +1394,21 @@ fn draw(
                 let glow = (1.0 - q) as f32;
                 let light = if anti { [225.0, 215.0, 255.0] } else { [255.0, 235.0, 200.0] };
                 crate::fx::emit(cx, cy, rad * 2.5 + 20.0, light, if bm.nuclear { 4.0 } else { 2.0 } * glow * glow);
-                // A smooth ball (rings of triangles, coloured at their
-                // corners), its surface boiling: drawn as 1,600 square
-                // blocks, a big one close up was a wall of flat tiles each
-                // tens of pixels across (27 Nov). Hottest in the middle, its
-                // edge cooling first and fading out softly; cut off at the
-                // ground (a corner under it is clear).
-                let base = if bm.nuclear { 0.0 } else { 0.15 };
+                // The shared cloud (look.rs): fire's or plasma's blocks,
+                // hottest at its heart, boiling, cooling down the palette
+                // and breaking up from its edge. (It was a smooth ball of
+                // triangles, which read as a smudge: Benjamin, 30 Nov.)
                 let alpha = if q < 0.7 { 1.0 } else { 1.0 - (q as f32 - 0.7) / 0.3 };
-                let (rings, segs) = (20usize, 72usize);
-                let spin = (bm.x * 0.013 + bm.y * 0.007).fract() * std::f64::consts::TAU;
-                let corner = |ri: usize, si: usize| -> ([f32; 3], [f32; 4]) {
-                    let f = ri as f64 / rings as f64;
-                    let a = si as f64 / segs as f64 * std::f64::consts::TAU;
-                    // Lumpy at the edge, churning (by game time).
-                    let boil = (a * 5.0 + spin + age * 1.7 + f * 4.0).sin() * 0.5 + (a * 11.0 - age * 2.3 + f * 9.0 + spin).sin() * 0.3 + (a * 3.0 + f * 13.0 + age * 0.9).sin() * 0.2;
-                    let d = rad * f * (1.0 + 0.06 * boil * f);
-                    let (mut ox, mut oy) = (a.cos() * d, a.sin() * d);
-                    if anti && q > 0.0 {
-                        // Deforming as it rises and fades: drawn out upward
-                        // into a teardrop, its underside trailing furthest,
-                        // narrower across, and pulled into lobes (fixed in
-                        // place, not turning: a turning pattern was the
-                        // pinwheel).
-                        let qq = q * q.sqrt();
-                        let lobe = 1.0 + 0.3 * qq * ((a * 3.0 + spin).sin() * 0.6 + (a * 5.0 + 2.0 * spin).sin() * 0.4) * f;
-                        let (up, across) = (ox * ux + oy * uy, -ox * uy + oy * ux);
-                        let up = up * lobe * if up < 0.0 { 1.0 + 1.4 * qq } else { 1.0 + 0.4 * qq };
-                        let across = across * lobe * (1.0 - 0.3 * qq);
-                        (ox, oy) = (up * ux - across * uy, up * uy + across * ux);
-                    }
-                    let (x, y) = (cx + ox, cy + oy);
-                    let s = v.to_screen(x, y);
-                    // (The boil fades to none at the middle, whose corners
-                    // are all one point: coloured apart, they drew a star.)
-                    let mut c = pal(base + q as f32 + 0.16 * f as f32 + 0.07 * (boil * f) as f32);
-                    let mut alpha = alpha;
-                    if anti {
-                        // An antimatter charge's: no swirl of colour (it drew
-                        // a toy pinwheel, 28 Nov: "less like a piece of
-                        // candy"), its violet dulling, mottled in dusty
-                        // blotches, its edge ragged, thinning as it goes.
-                        // (The middle's corners all one colour: apart, a
-                        // star.)
-                        c = pal(base + q as f32 + 0.16 * f as f32);
-                        let grime = (q as f32 * 3.0).min(1.0);
-                        let m = if ri == 0 { 1.0 } else { 0.55 + 0.5 * crate::rnd::unit(seed ^ 0x6B1E, (ri * 131 + si) as u64) as f32 };
-                        let m = 1.0 - (1.0 - m) * grime;
-                        c = [c[0] * m, c[1] * m, c[2] * m];
-                        let rag = 0.25 + 0.75 * crate::rnd::unit(seed ^ 0x2A6, (ri * 131 + si) as u64) as f32;
-                        let rag = if f > 0.55 { 1.0 - (1.0 - rag) * grime * ((f as f32 - 0.55) / 0.45) } else { 1.0 };
-                        alpha *= (1.0 - 0.35 * q as f32) * rag;
-                    }
-                    let edge = if f > 0.8 { (1.0 - (f as f32 - 0.8) / 0.2).max(0.0) } else { 1.0 };
-                    let a = if under(x, y) { 0.0 } else { alpha * 0.95 * edge };
-                    let k = Color::srgba(c[0], c[1], c[2], a).to_linear();
-                    ([s.x, s.y, 0.0], [k.red, k.green, k.blue, k.alpha])
+                let qq = q * q.sqrt();
+                let cl = if anti {
+                    // An antimatter charge's leftover core: plasma, drawn
+                    // out into a teardrop as it rises away and fades,
+                    // dulling and breaking up.
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 9_000.0 }
+                } else {
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: 0.22 + 0.35 * q, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 9_000.0 }
                 };
-                let mut prev: Vec<([f32; 3], [f32; 4])> = (0..segs).map(|si| corner(0, si)).collect();
-                for ri in 1..=rings {
-                    let ring: Vec<([f32; 3], [f32; 4])> = (0..segs).map(|si| corner(ri, si)).collect();
-                    for si in 0..segs {
-                        let sj = (si + 1) % segs;
-                        let (a, b, c, d) = (prev[si], prev[sj], ring[sj], ring[si]);
-                        for t in [a, b, c, a, c, d] {
-                            pos.push(t.0);
-                            col.push(t.1);
-                        }
-                    }
-                    prev = ring;
-                }
+                crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
             }
             // The core: a ragged white-hot knot, gone in a blink (inside a
             // fireball, not seen).
@@ -1601,6 +1546,31 @@ fn draw(
             // with its `Boom`, leaves from here now.)
             let seed = dft_sim::noise::hash((vn.x * 8.0) as i64 as u64, (vn.y * 8.0) as i64, (vn.t * 10.0) as i64, 0x7E47);
             let u = |k: u64| crate::rnd::unit(seed, k);
+            // The gas let out, a cloud bursting up out of the dome and
+            // rising (look.rs: the same cloud as a fireball's; glowing for a
+            // nuclear charge, fume for a conventional one).
+            {
+                let q = (age / life).min(1.0);
+                let grow = (age / (0.25 * life)).min(1.0).powf(0.5);
+                let rise = size * (0.3 + 1.1 * (1.0 - (-age * 1.2).exp()));
+                let cl = crate::look::Cloud {
+                    c: (vn.x + ux * rise, vn.y + uy * rise),
+                    up: (ux, uy),
+                    r: size * (0.25 + 0.45 * grow),
+                    tall: 1.3,
+                    low: 0.8,
+                    heat: q,
+                    pal: if vn.nuclear { &crate::look::FIRE } else { &crate::look::FUME },
+                    base: if vn.nuclear { 0.1 } else { 0.0 },
+                    rag: 0.35 + 0.3 * q,
+                    holes: (q - 0.4).max(0.0) * 1.5,
+                    alpha: if vn.nuclear { 1.0 } else { 0.85 },
+                    seed: seed ^ 0xC10D,
+                    t: age,
+                    blocks: 3_000.0,
+                };
+                crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
+            }
             let n = ((20.0 + size * 2.0) as usize).min(500);
             for i in 0..n {
                 let k = i as u64 * 4;

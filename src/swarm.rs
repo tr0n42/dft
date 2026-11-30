@@ -36,6 +36,8 @@ mod fleet;
 mod sapper;
 #[path = "units/fissure.rs"]
 mod fissure;
+#[path = "units/cave.rs"]
+mod cave;
 #[path = "units/tunneler.rs"]
 mod tunneler;
 #[path = "units/opener.rs"]
@@ -57,7 +59,7 @@ use {abductor::*, cutter::*, fauna::*, forester::*, heatsink::*, opener::*, plat
 pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerView};
 pub use platform::{GroundReport, Skills, UnitView};
-pub use fissure::{Fissures, FISSURE_GROUND_N, FISSURE_POOL, FISSURE_POOL_M, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP};
+pub use fissure::{Fissures, FISSURE_GROUND_N, FISSURE_POOL, FISSURE_POOL_M, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP, FISSURE_CAVE_S};
 pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport};
 
 /// A small, fast, deterministic hash for cell coordinates. The standard one is

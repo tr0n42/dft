@@ -41,6 +41,12 @@ pub const FISSURE_DET_RUN_S: f64 = 0.8;
 /// after the detonation has run its course (the heaved ground mostly back
 /// down), over FISSURE_SLUMP_S, in FISSURE_SLUMP_STEPS steps.
 pub const FISSURE_SLUMP_AFTER: f64 = 1.2;
+/// The fissures cave in (see cave.rs) rather than the whole slumping as a
+/// bowl after: Benjamin, 30 Nov, the fissures should be where the ground
+/// collapses. How long after the detonation passes a stretch its rock caves
+/// in (s; its gas spent; a third of a second more at random).
+pub const FISSURE_CAVE: bool = true;
+pub const FISSURE_CAVE_S: f64 = 0.35;
 const FISSURE_SLUMP_S: f64 = 2.0;
 const FISSURE_SLUMP_STEPS: u32 = 1;
 /// The room blown open spreads out sideways as it works up through the
@@ -347,6 +353,11 @@ pub(super) struct FissureJob {
     /// share a tick; and when (its age, s) the slump started.
     spread: Option<Box<SpreadPlan>>,
     slump_at: f64,
+    /// Cells blown open, each with when (its age, s) the rock over it caves
+    /// in (see cave.rs), in order.
+    caves: std::collections::VecDeque<(f64, (i64, i64))>,
+    /// The age it has got to (for `fissure_carve`).
+    age: f64,
 }
 
 /// A fissure charge's spread (see `fissure_spread_plan`): the rows of open
@@ -397,6 +408,8 @@ impl FissureJob {
             drop: 1,
             spread: None,
             slump_at: 0.0,
+            caves: std::collections::VecDeque::new(),
+            age: 0.0,
         }
     }
 
@@ -560,10 +573,36 @@ impl Sim {
         }
         if j.stage == Stage::Run {
             let front = (age - FISSURE_DET_S) * j.f.det_mps();
+            j.age = age;
             self.fissure_carve(j, front, budget);
             self.fissure_loosen(j, front, budget);
+            // The rock over each stretch blown open caves in a moment after
+            // the detonation has passed it (its gas spent): the fissures
+            // are where the ground collapses, in the order they went off.
+            if FISSURE_CAVE {
+                let mut due = Vec::new();
+                while j.caves.front().is_some_and(|c| c.0 <= age) {
+                    due.push(j.caves.pop_front().unwrap().1);
+                }
+                if !due.is_empty() {
+                    let up = j.up;
+                    let n = self.cave_in(&mut due, up);
+                    *budget = budget.saturating_sub(n as u64 * WORK_SHIFT_FISSURE);
+                }
+            }
             let settled = FISSURE_DET_S + j.f.longest() / j.f.det_mps() + FISSURE_SLUMP_AFTER;
-            if !(j.carve_done && j.shell >= j.shells && age >= settled && j.pools >= j.f.vents.len()) {
+            if !(j.carve_done && j.shell >= j.shells && age >= settled && j.pools >= j.f.vents.len() && j.caves.is_empty()) {
+                return;
+            }
+            if FISSURE_CAVE {
+                // Caved in: no slump of the whole after it (the ground over
+                // the fissures has sunk into them; the loose rubble round
+                // them settles as any does).
+                j.stage = Stage::Slump;
+                j.pass = FISSURE_SLUMP_STEPS;
+                j.col = 0;
+                j.moved = 0;
+                self.fissure_settle(j);
                 return;
             }
             // Nor while a blast over it is still going on (its own heave,
@@ -673,6 +712,8 @@ impl Sim {
                         work += WORK_LOOK_FISSURE;
                         if self.fissure_open(q) {
                             j.note(q, true);
+                            let due = j.age + FISSURE_CAVE_S + 0.2 * crate::noise::unit(crate::noise::hash(q.0 as u64, q.1, i as i64, 0xCA4E));
+                            j.caves.push_back((due, q));
                         }
                     }
                 }

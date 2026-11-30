@@ -24,7 +24,7 @@
 //!
 //! The fissures' shape is the simulation's own (`Fissures::new`), so the
 //! cracks drawn are where it blows the rock open.
-use crate::paint::{cell_block, dot_px, line, ramp, Col, Ground, Pos};
+use crate::paint::{cell_block, dot_px, line, Col, Ground, Pos};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use crate::view::View;
@@ -129,6 +129,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     let det = age - FISSURE_DET_S;
     // The ground's cells as drawn at this zoom (m): a block a pixel or more.
     let grid = px.ceil().max(1.0);
+    // Its dust's blocks (m): as big as its size calls for (a few metres at
+    // 10 Mt), and a pixel or more.
+    let dust_m = grid.max((0.003 * reach).round());
 
     // 1. The dart: streaking down, then in.
     let dart_l = (0.05 * reach).max(3.0);
@@ -342,14 +345,18 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         let fired = det * det_mps;
         // Its flash at the dart as it goes off, and the screen shaking while
         // it runs.
-        let fl = 1.0 - det / 0.3;
+        // (Small and at the dart: it is a line charge going off, not a
+        // point blast. A flash a fifth of the reach across and the screen
+        // whitened read as a blast in the middle: Benjamin, 30 Nov.)
+        let fl = 1.0 - det / 0.25;
         if fl > 0.0 {
-            crate::fx::emit(f.tip.0, f.tip.1, 0.2 * reach + 10.0, [255.0, 235.0, 200.0], 2.0 * fl as f32);
+            crate::fx::emit(f.tip.0, f.tip.1, 0.05 * reach + 6.0, [255.0, 235.0, 200.0], 1.4 * fl as f32);
         }
         let running = longest / det_mps;
-        if det < running + 0.4 {
-            let k = (1.0 - (det / (running + 0.4))).max(0.0);
-            crate::fx::flash_now((0.12 * fl.max(0.0)) as f32, ((3.0 + 4.0 * (kt * 10.0 + 1.0).log10()).min(16.0) * k) as f32);
+        if det < running + 0.6 {
+            // The screen shakes while it runs, hardest as it starts.
+            let k = (1.0 - (det / (running + 0.6))).max(0.0);
+            crate::fx::flash_now(0.0, ((3.0 + 4.0 * (kt * 10.0 + 1.0).log10()).min(16.0) * k * k.sqrt()) as f32);
         }
         if happened(FISSURE_DET_S) {
             crate::fx::spark(f.tip.0, f.tip.1, 40, [255.0, 220.0, 150.0], 20.0 + 0.2 * reach);
@@ -377,12 +384,19 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 n += 1;
                 let key = (pi as u64) << 20 | n;
                 let cell = ((p.0 / m).floor() as i64, (p.1 / m).floor() as i64);
-                if since < 1.6 && seen.insert(cell) {
+                // Burning, then its gas going to smoke, until the rock over
+                // it caves in (the simulation's, FISSURE_CAVE_S on).
+                if since < CAVE_END && seen.insert(cell) {
                     let flick = 0.85 + 0.3 * crate::rnd::unit(bm.seed ^ frame ^ 0xF11C, key) as f32;
-                    let q = (0.12 + since / 1.1) as f32 * flick;
-                    let c = heat(q);
-                    let a = (if since < 0.9 { 1.0 } else { (1.0 - (since - 0.9) / 0.7) as f32 }) * if fine { 0.7 } else { 1.0 };
-                    cell_block(pos, col, v, p.0, p.1, m, [c[0], c[1], c[2], a]);
+                    // (Its gas smoke-dark until the rock caves in, fading
+                    // only then: gone sooner, the cracks showed as empty
+                    // black lines for half a second.)
+                    let q = ((0.12 + since / 0.7) as f32 * flick).min(1.0);
+                    // (Cooling to a pale grey-brown fume, rock dust in the
+                    // gas: dark smoke read as the empty crack.)
+                    let c = if q < 0.5 { heat(q) } else { crate::look::FUME.at(((q - 0.5) * 2.0) as f64) };
+                    let a = (if since < CAVE_END - 0.2 { 1.0 } else { (1.0 - (since - (CAVE_END - 0.2)) / 0.2) as f32 }) * if fine { 0.7 } else { 1.0 };
+                    cell_block(pos, col, v, p.0, p.1, m, [c[0], c[1], c[2], a.max(0.0)]);
                     if n % 5 == 0 && since < 1.0 {
                         let li = (1.0 - since).powi(2) as f32;
                         crate::fx::emit(p.0, p.1, 3.0 + 0.03 * reach, [255.0, 170.0, 80.0], 0.9 * li * if fine { 0.5 } else { 1.0 });
@@ -390,6 +404,29 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 }
                 // Where the front passes: a crack of sparks and dust.
                 let t_here = FISSURE_DET_S + s / det_mps;
+                // The rock over it caving in: dust puffing out of the crack
+                // along its length, a little either side.
+                if !fine && n % 3 == 0 && happened(t_here + dft_sim::swarm::FISSURE_CAVE_S + 0.15) {
+                    let r = |j: u64| crate::rnd::unit(bm.seed ^ 0xCA7E, key * 4 + j);
+                    let o = (r(0) - 0.5) * 2.0 * f.wide;
+                    crate::fx::dust_sized(p.0 + side.0 * o + up.0 * f.wide, p.1 + side.1 * o + up.1 * f.wide, [112.0, 100.0, 86.0], 2.0 + 0.012 * reach, 2.0 + 0.02 * reach, 2.2, dust_m as f32);
+                }
+                // Where a crack runs near the ground, the ground over it
+                // throws dust up as the detonation passes under.
+                if !fine && n % 4 == 0 && happened(t_here) {
+                    let rr = p.0.hypot(p.1);
+                    let ga = p.1.atan2(p.0);
+                    if let Some(g) = (gr.at)(ga) {
+                        let d = g - rr;
+                        if d > 0.0 && d < 0.3 * reach {
+                            let k = 1.0 - d / (0.3 * reach);
+                            let at = (ga.cos() * (g + 0.5), ga.sin() * (g + 0.5));
+                            for _ in 0..2 {
+                                crate::fx::dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (3.0 + 0.06 * reach) * k, 3.0 + 0.03 * reach, 3.5, dust_m as f32);
+                            }
+                        }
+                    }
+                }
                 if happened(t_here) && n % 4 == 0 {
                     crate::fx::spark(p.0, p.1, if fine { 1 } else { 2 }, [255.0, 200.0, 120.0], 10.0 + 0.1 * reach);
                     if n % 6 == 0 {
@@ -435,58 +472,58 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         }
 
         // The shock: every place along a fissure sends its own shock out
-        // into the rock the moment the detonation reaches it, a ring of
-        // blocks racing out and fading, as a buried blast's ring is (white
-        // at its front, dust behind). So a chain of ripples runs down every
-        // fissure behind its front, trailing it in a V, not one ring from a
-        // middle.
+        // into the rock the moment the detonation reaches it. Together they
+        // make a front either side of the crack, running out from it as it
+        // unzips: two walls of blocks alongside each crack, wider apart the
+        // longer ago the detonation passed, so they trail each front in a V
+        // (white at the front, dust behind, fading as they spread). Drawn as
+        // the walls, not as a ring from every place: a thin ring of single
+        // blocks from each read as outline circles, and many big ones
+        // together as a blast in the middle (Benjamin, 30 Nov).
         let ring_c = SHOCK_SHARE * det_mps;
         let ring_max = 0.18 * reach;
-        let ring_step = (reach / 30.0).max(2.0 * grid);
-        // (Only the blocks in view, each cell once, marked in a grid over
-        // the view; round each ring by turning a step at a time. Every
-        // point of every ring, looked up in a hash set, was some 2.5
-        // million a frame at 1 Gt, 86 ms; 29 Nov.)
+        let step = (grid * 0.9).max(reach / 400.0);
+        let thick = (2.0 * grid).max(0.004 * reach);
         let (vl, vb, vr, vt) = v.bounds();
         let (gx0, gy0) = ((vl / grid).floor() as i64 - 1, (vb / grid).floor() as i64 - 1);
         let (gw, gh) = (((vr - vl) / grid).ceil() as i64 + 3, ((vt - vb) / grid).ceil() as i64 + 3);
-        let mut ring_seen = vec![false; (gw * gh).max(0) as usize];
-        for path in f.paths.iter() {
+        let mut wall_seen = vec![false; (gw * gh).max(0) as usize];
+        for (pi, path) in f.paths.iter().enumerate() {
+            if f.levels[pi] >= 2 {
+                continue;
+            }
             let (s_start, s_end) = (path[0].1, path[path.len() - 1].1);
-            // (From the first whole step along, so a branch's first ring is
-            // not its parent's.)
-            let mut s = (s_start / ring_step).floor() * ring_step + ring_step;
+            let mut s = s_start + step;
             while s <= fired.min(s_end) {
                 let since = det - s / det_mps;
                 let r = ring_c * since;
                 if r > 0.0 && r < ring_max {
-                    if let Some(p) = at_s(path, s) {
+                    if let (Some(p), Some(pb)) = (at_s(path, s), at_s(path, (s - 1.0).max(s_start))) {
+                        let (dx, dy) = (p.0 - pb.0, p.1 - pb.1);
+                        let l = dx.hypot(dy).max(1e-6);
+                        let nrm = (-dy / l, dx / l);
                         let q = (r / ring_max) as f32;
-                        for (back, c, a) in [(0.0, [1.0, 0.96, 0.88], 0.95), (1.5 * grid, [0.78, 0.7, 0.6], 0.6)] {
-                            let rr = r - back;
-                            if rr <= 0.0 || p.0 + rr < vl - grid || p.0 - rr > vr + grid || p.1 + rr < vb - grid || p.1 - rr > vt + grid {
-                                continue;
-                            }
-                            let n = ((std::f64::consts::TAU * rr / grid * 1.3) as usize).max(8);
-                            let (cs, sn) = ((std::f64::consts::TAU / n as f64).cos(), (std::f64::consts::TAU / n as f64).sin());
-                            let (mut ux, mut uy) = (1.0f64, 0.0f64);
-                            for _ in 0..n {
-                                let (x, y) = (p.0 + ux * rr, p.1 + uy * rr);
-                                (ux, uy) = (ux * cs - uy * sn, ux * sn + uy * cs);
+                        for sg in [-1.0, 1.0] {
+                            for (back, c, a) in [(0.0, [1.0, 0.96, 0.88], 0.95), (thick, [0.74, 0.67, 0.58], 0.55), (2.0 * thick, [0.55, 0.5, 0.45], 0.3)] {
+                                let rr = r - back;
+                                if rr <= 0.0 {
+                                    continue;
+                                }
+                                let (x, y) = (p.0 + sg * nrm.0 * rr, p.1 + sg * nrm.1 * rr);
                                 let (cx, cy) = ((x / grid).floor() as i64 - gx0, (y / grid).floor() as i64 - gy0);
                                 if cx < 0 || cy < 0 || cx >= gw || cy >= gh {
                                     continue;
                                 }
                                 let i = (cy * gw + cx) as usize;
-                                if !ring_seen[i] {
-                                    ring_seen[i] = true;
-                                    cell_block(pos, col, v, x, y, grid, [c[0], c[1], c[2], a * (1.0 - q)]);
+                                if !wall_seen[i] {
+                                    wall_seen[i] = true;
+                                    cell_block(pos, col, v, x, y, thick, [c[0], c[1], c[2], a * (1.0 - q) * (1.0 - q)]);
                                 }
                             }
                         }
                     }
                 }
-                s += ring_step;
+                s += step;
             }
         }
 
@@ -524,7 +561,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let mid = 1.0 - (x / reach).powi(2);
                 let at = ground(x, 0.5);
                 for _ in 0..(1.0 + 3.0 * mid) as usize {
-                    crate::fx::dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (4.0 + 0.1 * reach) * mid, 3.0 + 0.03 * reach, 3.0, grid as f32);
+                    crate::fx::dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (4.0 + 0.1 * reach) * mid, 3.0 + 0.03 * reach, 3.5, dust_m as f32);
                 }
             }
         }
@@ -533,9 +570,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
 
 /// Fire's colours as it cools (0 white-hot, 1 smoke), as every blast's.
 fn heat(q: f32) -> [f32; 3] {
-    ramp(&[(0.0, [1.0, 1.0, 0.92]), (0.12, [1.0, 0.92, 0.5]), (0.28, [1.0, 0.62, 0.18]), (0.45, [0.85, 0.27, 0.08]), (0.62, [0.32, 0.12, 0.08]), (1.0, [0.16, 0.16, 0.16])], q)
+    // (The shared fire palette, in steps: look.rs.)
+    crate::look::FIRE.at(q as f64)
 }
 
 /// The shock's speed through the rock, as a share of the detonation's (so
 /// its rings trail each front in a V about 37 degrees either side).
 const SHOCK_SHARE: f64 = 0.6;
+/// How long after the detonation passes a place its crack is drawn burning
+/// and smoking: until just after the rock over it caves in.
+const CAVE_END: f64 = dft_sim::swarm::FISSURE_CAVE_S + 0.6;

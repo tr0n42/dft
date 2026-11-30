@@ -21,6 +21,7 @@ pub fn smooth(t: f64) -> f64 {
 }
 
 /// A colour along a list of stops (share 0 to 1, colour).
+#[allow(dead_code)]
 pub fn ramp(stops: &[(f32, [f32; 3])], q: f32) -> [f32; 3] {
     let q = q.clamp(0.0, 1.0);
     for w in stops.windows(2) {

@@ -83,12 +83,12 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
     if age < GLOW_LIFE_S {
         let fade = (age / 0.03).min(1.0) * (1.0 - k).powf(0.6);
         crate::fx::emit(bm.x, bm.y, edge * 1.3, [170.0, 140.0, 255.0], (3.5 * fade) as f32);
-        disc(pos, col, v, o, edge, |f, x, y| {
-            if (gr.under)(x, y) {
-                return [0.0; 4];
-            }
-            let w = (1.0 - f).powi(3) as f32;
-            [0.55 + 0.4 * w, 0.4 + 0.5 * w, 1.0, (fade * (0.3 + 0.6 * (1.0 - f).powf(1.5)) * (1.0 - f * f)) as f32]
+        // (In blocks, its strength in steps: look.rs. A soft disc was the
+        // smudge.)
+        let _ = o;
+        crate::look::glow(pos, col, v, (bm.x, bm.y), edge, seed, gr.under, |f| {
+            let c = crate::look::PLASMA.at(0.15 + 0.55 * f);
+            [c[0], c[1], c[2], (fade * (0.3 + 0.6 * (1.0 - f).powf(1.5)) * (1.0 - f * f)) as f32]
         });
     }
 

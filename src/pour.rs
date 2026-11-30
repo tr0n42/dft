@@ -76,6 +76,11 @@ struct Run {
     /// where it was lifted from, bottom first; see `drawn_runs`.)
     id: u64,
     draw: Option<std::sync::Arc<[(Cell, MatId)]>>,
+    /// Rock caving into a void (see cave.rs): it lands swollen, `pores`
+    /// open cells spread through it (broken rock takes more room than whole
+    /// rock), and as cracked rubble, not loose.
+    pores: u32,
+    cave: bool,
     base: Cell,
     dn: Cell,
     off: f64,
@@ -156,6 +161,8 @@ pub struct PourTick {
     /// left standing on a slope pours down it).
     pub tops: Vec<Cell>,
     pub sent_up: usize,
+    /// Cells of rock that caved in and came to rest (cracked rubble now).
+    pub caved: Vec<Cell>,
     /// Where what came to rest (or was sent up) was lifted from: the ones
     /// still empty are open space now (see `Sim::pour_lifted`).
     pub left: Vec<Cell>,
@@ -402,6 +409,12 @@ impl Pour {
     /// down, one of the eight steps), already lifted out of the grid and
     /// booked as in the air, set falling as one from rest.
     pub fn add_run(&mut self, cells: &[(Cell, MatId, bool)], dn: Cell) {
+        self.add_run_with(cells, dn, 0, false);
+    }
+
+    /// `add_run`, for rock caving into a void: it lands with `pores` open
+    /// cells spread through it, as cracked rubble (see `Run::pores`).
+    pub fn add_run_with(&mut self, cells: &[(Cell, MatId, bool)], dn: Cell, pores: u32, cave: bool) {
         if cells.is_empty() {
             return;
         }
@@ -417,7 +430,7 @@ impl Pour {
         } else {
             (0, None)
         };
-        self.runs.push(Run { cells: cells.iter().map(|&(c, m, l)| (m, c, l)).collect(), id, draw, base: cells[0].0, dn, off: 0.0, prev: 0.0, v: 0.0, alive: true });
+        self.runs.push(Run { cells: cells.iter().map(|&(c, m, l)| (m, c, l)).collect(), id, draw, pores, cave, base: cells[0].0, dn, off: 0.0, prev: 0.0, v: 0.0, alive: true });
     }
 
     /// A grain of `m` (already lifted out of the grid at `c`, booked as in
@@ -596,10 +609,39 @@ impl Pour {
     fn land_run(&mut self, w: &mut World, ri: usize, impact: f64, out: &mut PourTick) {
         let at = self.runs[ri].off.floor() as i64;
         let n = self.runs[ri].cells.len();
-        let splash = ((impact * SPLASH_PER_MPS) as usize).min(n / 4);
+        let cave = self.runs[ri].cave;
+        // (Caving rock lands swollen and doesn't splash.)
+        let splash = if cave { 0 } else { ((impact * SPLASH_PER_MPS) as usize).min(n / 4) };
         let dn = self.runs[ri].dn;
         let side = (-dn.1, dn.0);
-        let cells: Vec<(Cell, MatId, Cell, bool)> = (0..n).map(|k| (self.runs[ri].cell(at, k), self.runs[ri].cells[k].0, self.runs[ri].cells[k].1, self.runs[ri].cells[k].2)).collect();
+        // Where each of its cells comes to rest: packed, or with its pores
+        // spread evenly through it (as far as the room over it, where it
+        // fell from, is still open).
+        let mut pores = self.runs[ri].pores as usize;
+        while pores > 0 && !(n..n + pores).all(|j| self.free_cell(w, self.runs[ri].cell(at, j)) || self.grid.occ(self.runs[ri].cell(at, j)) == (RUN_BIT | ri as u32)) {
+            pores -= 1;
+        }
+        let span = n + pores;
+        let mut slot = Vec::with_capacity(n);
+        let mut next_pore = 0usize;
+        // (Scattered, not evenly: in step from column to column they
+        // lined up into a grid.)
+        let b0 = self.runs[ri].base;
+        for j in 0..span {
+            let jit = (hash(b0.0 as u64, b0.1 as u64, next_pore as u64) % 1000) as f64 / 1000.0;
+            let pore_at = if next_pore < pores { ((next_pore as f64 + 0.15 + 0.7 * jit) * span as f64 / pores as f64) as usize } else { usize::MAX };
+            if j == pore_at {
+                next_pore += 1;
+                continue;
+            }
+            if slot.len() < n {
+                slot.push(j as i64);
+            }
+        }
+        while slot.len() < n {
+            slot.push(slot.last().map_or(0, |l| l + 1));
+        }
+        let cells: Vec<(Cell, MatId, Cell, bool)> = (0..n).map(|k| (self.runs[ri].cell(at, slot[k] as usize), self.runs[ri].cells[k].0, self.runs[ri].cells[k].1, self.runs[ri].cells[k].2 && !cave)).collect();
         self.runs[ri].alive = false;
         self.run_cells -= n;
         // (A big one stays on the screen whole where it landed a few ticks,
@@ -633,6 +675,9 @@ impl Pour {
                 self.grid.set_solid(c);
                 self.landed_n += 1;
                 out.landed.push((c, m, loose));
+                if cave {
+                    out.caved.push(c);
+                }
                 out.left.push(home);
                 if !whole {
                     self.ghosts.push((c, m, home, GHOST_TICKS));

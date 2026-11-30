@@ -71,6 +71,8 @@
 //! F2: fog of war on and off. F5 saves, F9 loads the newest save. The game
 //! also autosaves every five minutes and on quitting (the last three kept).
 mod air;
+mod cine;
+mod look;
 mod runs;
 mod rects;
 #[cfg(windows)]
@@ -165,6 +167,10 @@ pub struct Options {
     pub autosave: bool,
     /// Open without taking focus, behind other windows (benchmarks).
     pub background: bool,
+    /// --shots t1,t2,...: pictures of the screen at those game seconds after
+    /// the test blast (or collapse) is set off, to logs/shot-<t>.png, then
+    /// quit (Claude's filming of explosions: the same moments at any load).
+    pub shots: Vec<f64>,
     /// A small window in the top right corner of the main screen (tests run
     /// while Benjamin works: opened over his work, it was in the way).
     pub corner: bool,
@@ -207,6 +213,7 @@ impl Options {
             autosave: true,
             background: false,
             corner: false,
+            shots: Vec::new(),
         };
         let a: Vec<String> = std::env::args().skip(1).collect();
         let mut i = 0;
@@ -294,6 +301,9 @@ impl Options {
                 "--background" => {
                     o.background = true;
                     used = 1;
+                }
+                "--shots" => {
+                    o.shots = val(i)?.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                 }
                 "--corner" => {
                     o.corner = true;
@@ -510,7 +520,7 @@ fn main() {
     }
     if o.corner {
         // (Shown once it is in the corner: see `to_corner`.)
-        window.resolution = WindowResolution::new(960, 540).with_scale_factor_override(1.0);
+        window.resolution = WindowResolution::new(o.size.0, o.size.1).with_scale_factor_override(1.0);
         window.visible = false;
     }
     let mut app = App::new();
@@ -552,7 +562,7 @@ fn main() {
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
         })
-        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit, to_corner))
+        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit, to_corner, shots))
         .run();
 }
 
@@ -720,4 +730,28 @@ fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy:
     w.position = bevy::window::WindowPosition::At(IVec2::new(x.max(m.physical_position.x), m.physical_position.y + 8));
     w.visible = true;
     *done = true;
+}
+
+/// --shots: a picture at each of those game seconds after the test blast
+/// (game second 2 after the start's run), then quit.
+fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, mut next: Local<usize>, mut done_at: Local<Option<f64>>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
+    if o.shots.is_empty() {
+        return;
+    }
+    if let Some(t) = *done_at {
+        if time.elapsed_secs_f64() > t + 1.5 {
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
+    let now = run.0.out.lock().stats.time - (o.run_s.unwrap_or(30.0) + 2.0);
+    while *next < o.shots.len() && now >= o.shots[*next] {
+        let t = o.shots[*next];
+        let path = crate::log::log_dir().join(format!("shot-{t:06.2}.png"));
+        commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path));
+        *next += 1;
+    }
+    if *next >= o.shots.len() {
+        *done_at = Some(time.elapsed_secs_f64());
+    }
 }
