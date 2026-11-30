@@ -20,8 +20,8 @@
 //!   drawn without it, it floated over sky).
 //! - `Mushroom`: what a fireball leaves as it cools: its cap of smoke and
 //!   dust rising on, slowing, spreading and thinning over half a minute or
-//!   more, on a stem of dust drawn up off the ground under it (a
-//!   conventional charge's, a smaller cloud of black smoke and no stem).
+//!   more, on a stem of dust drawn up off the ground under it where the
+//!   fireball touched it (a conventional charge's smoke black).
 //!   (Until 30 Nov a fireball just cooled and was gone.)
 //! - `Wilson`: the condensation shell, a white cloud in the air just behind
 //!   the air blast's front that flashes into being and is gone within a
@@ -57,7 +57,8 @@ pub enum BeatKind {
     /// From the fireball (`r` m across, rising at `v` m/s, from `h0` m over
     /// the blast), for `life` s; `stem` whether
     /// dust is drawn up under it, `smoke` how dark (0 a nuclear cloud's
-    /// grey-brown, 1 an explosive's black smoke).
+    /// grey-brown, 1 an explosive's black smoke). (A stem only where the
+    /// fireball touched the ground.)
     Mushroom { r: f64, v: f64, h0: f64, life: f64, stem: bool, smoke: f64 },
     /// Round the blast in the air, at the air blast's front (leaving at
     /// `speed` m/s from `r0` m), for `life` s, `thick` m deep.
@@ -122,8 +123,8 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         let rate = ball * if bm.nuclear { 0.12 } else { 0.3 };
         let from = 0.6 * life;
         let h0 = rate * (from - tf).max(0.0);
-        let (mlife, smoke) = if bm.nuclear { (25.0 + 3.0 * cb.min(30.0), 0.0) } else { (6.0 + 2.0 * cb.min(20.0), 1.0) };
-        v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * 1.2, v: rate, h0, life: mlife, stem: bm.nuclear, smoke } });
+        let (mlife, smoke) = if bm.nuclear { (25.0 + 3.0 * cb.min(30.0), 0.0) } else { (14.0 + 4.0 * cb.min(20.0), 1.0) };
+        v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), v: rate, h0, life: mlife, stem: bm.depth_m as f64 > -ball, smoke } });
     }
     if bm.air_m > 0.0 && ball > 0.0 && bm.charge != Charge::Antimatter {
         // The condensation shell: just behind the air blast's front once it
@@ -132,6 +133,24 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         v.push(Beat { at: 0.25 * cb.min(30.0) + 0.05, kind: BeatKind::Wilson { r0: ball * 1.05, speed: c, life: 0.7 + 0.25 * cb.min(20.0), thick: (ball * 0.18).max(3.0) } });
     }
     v
+}
+
+/// How long after it went off a blast's last beat is done (s): it is kept
+/// on screen that long.
+pub fn life(bm: &Boom) -> f64 {
+    recipe(bm)
+        .iter()
+        .map(|b| {
+            b.at + match b.kind {
+                BeatKind::Skirt { reach, speed, life, .. } => reach / speed.max(1e-6) + life,
+                BeatKind::Jets { dur, .. } => dur + 1.2,
+                BeatKind::Cavity { dur, .. } => dur + 0.35,
+                BeatKind::Mushroom { life, .. } => life,
+                BeatKind::Wilson { life, .. } => life,
+                BeatKind::Shake { dur, .. } => dur,
+            }
+        })
+        .fold(0.0, f64::max)
 }
 
 /// A blast's beats, drawn `age` game seconds after it went off (and the
@@ -334,7 +353,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let spread = 1.0 + 0.8 * (1.0 - (-tt / 10.0).exp());
                 let up = (bm.x / rr, bm.y / rr);
                 let c = (bm.x + up.0 * h, bm.y + up.1 * h);
-                let rad = r * spread * if smoke > 0.0 { 0.7 } else { 1.0 };
+                let rad = r * spread;
                 if !seen(c, rad * 2.0 + h) {
                     continue;
                 }
@@ -374,8 +393,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     r: rad,
                     tall: 0.62,
                     low: 0.5,
-                    // (Its glow gone in a few seconds, to smoke.)
-                    heat: 0.78 + 0.22 * (tt / 8.0).min(1.0),
+                    // (Its glow gone in a few seconds, to smoke; an
+                    // explosive's black from the first.)
+                    heat: (0.78 + 0.1 * smoke) + (0.22 - 0.1 * smoke) * (tt / 8.0).min(1.0),
                     pal: &crate::look::FIRE,
                     base: 0.0,
                     rag: 0.45 + 0.3 * q,
@@ -395,31 +415,42 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let q = tt / life;
                 // Quick to appear, quicker to clear from below.
                 let a = ((q / 0.15).min(1.0) * (1.0 - q).powf(1.5)) as f32;
-                let m = grid.max((thick * 0.25).round());
-                let n = ((std::f64::consts::PI * rad / m) as u64).clamp(16, 1500);
+                // A band of cloud, never a line: at least a fourteenth of
+                // its radius deep, in blocks a few across it, in clumps
+                // along it (value noise, drifting). (Thin, for a small
+                // charge it drew as an outline circle: 30 Nov.)
+                let th = thick.max(0.07 * rad);
+                let m = grid.max((th / 3.5).round());
+                let rows = ((th / m).ceil() as u64).clamp(2, 8);
+                let n = ((std::f64::consts::PI * rad / m) as u64).clamp(16, 3000);
                 let up = (bm.x / rr, bm.y / rr);
                 let side = (-up.1, up.0);
                 for i in 0..n {
-                    // Over the ground only (a half circle), in clumps.
+                    // Over the ground only (a half circle).
                     let ang = (i as f64 + 0.5) / n as f64 * std::f64::consts::PI;
-                    let clump = (u(key + i / 6) * 1.6).min(1.0);
-                    if clump < 0.35 {
-                        continue;
-                    }
                     // (It clears from the bottom first.)
-                    let low = ang.sin().min(1.0 - (ang - std::f64::consts::FRAC_PI_2).abs() / std::f64::consts::FRAC_PI_2);
-                    if q > 0.5 && (ang.sin() as f64) < (q - 0.5) * 1.6 {
+                    if q > 0.5 && ang.sin() < (q - 0.5) * 1.6 {
                         continue;
                     }
-                    let _ = low;
-                    for d in 0..3u64 {
-                        let rd = rad - d as f64 * thick / 3.0 * u(key + i * 3 + d + 7_000);
-                        let p = (bm.x + side.0 * ang.cos() * rd + up.0 * ang.sin() * rd, bm.y + side.1 * ang.cos() * rd + up.1 * ang.sin() * rd);
-                        if !seen(p, m) {
+                    let along = ang * rad / (th * 2.5);
+                    let clump = dft_sim::noise::value(seed ^ 0x3150, along, tt * 0.8);
+                    if clump < 0.38 {
+                        continue;
+                    }
+                    for d in 0..rows {
+                        // Thickest just behind the front, ragged inside.
+                        let depth = (d as f64 + 0.5) / rows as f64;
+                        if dft_sim::noise::value(seed ^ 0x3151, along * 2.0, depth * 3.0 + tt) < depth * 0.8 {
                             continue;
                         }
-                        let w = crate::look::STEAM.at(u(key + i * 3 + d));
-                        cell_block(pos, col, v, p.0, p.1, m, [w[0], w[1], w[2], crate::look::alpha_step(a * clump as f32 * (0.8 - 0.2 * d as f32))]);
+                        let rd = rad - d as f64 * m;
+                        let p = (bm.x + side.0 * ang.cos() * rd + up.0 * ang.sin() * rd, bm.y + side.1 * ang.cos() * rd + up.1 * ang.sin() * rd);
+                        if !seen(p, m) || (gr.under)(p.0, p.1) {
+                            continue;
+                        }
+                        let w = crate::look::STEAM.at(depth * 0.7 + 0.3 * u(key + i * 8 + d));
+                        let al = a * ((clump - 0.38) / 0.3).min(1.0) as f32 * (0.85 - 0.3 * depth as f32);
+                        cell_block(pos, col, v, p.0, p.1, m, [w[0], w[1], w[2], crate::look::alpha_step(al)]);
                     }
                 }
             }

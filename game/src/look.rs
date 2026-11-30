@@ -173,7 +173,7 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &dyn Fn(f
             let f = (1.0 + step * (0.3 + 0.7 * k.heat.min(1.0))) as f32;
             let c = [(c[0] * f).min(1.0), (c[1] * f).min(1.0), (c[2] * f).min(1.0)];
             let rim = if d > edge - 0.08 { 0.75 } else { 1.0 };
-            let a = alpha_step(k.alpha * rim * (1.0 - (k.heat as f32 - 0.6).max(0.0) * 1.2));
+            let a = alpha_step(k.alpha * rim);
             cell_block(pos, col, v, x, y, m, [c[0], c[1], c[2], a]);
         }
     }

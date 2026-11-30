@@ -1070,9 +1070,9 @@ fn draw(
     let back = fleet.prev_clock.is_some_and(|p| now < p - 1.0);
     shown.retain(|(bm, at, _)| {
         if bm.buried {
-            !back && now - bm.t < BURIED_LIFE_S.max(ground_ring_life(bm)).max(crate::fissure::life(bm))
+            !back && now - bm.t < BURIED_LIFE_S.max(ground_ring_life(bm)).max(crate::fissure::life(bm)).max(crate::cine::life(bm))
         } else if open_charge(bm) {
-            !back && now - bm.t < boom_life(bm.size_m).max(fireball_life(bm)).max(ground_ring_life(bm)).max(crate::antimatter::life(bm)).max(crate::fissure::life(bm))
+            !back && now - bm.t < boom_life(bm.size_m).max(fireball_life(bm)).max(ground_ring_life(bm)).max(crate::antimatter::life(bm)).max(crate::fissure::life(bm)).max(crate::cine::life(bm))
         } else {
             real - at < boom_life(bm.size_m)
         }
@@ -1407,7 +1407,9 @@ fn draw(
                 // hottest at its heart, boiling, cooling down the palette
                 // and breaking up from its edge. (It was a smooth ball of
                 // triangles, which read as a smudge: Benjamin, 30 Nov.)
-                let alpha = if q < 0.7 { 1.0 } else { 1.0 - (q as f32 - 0.7) / 0.3 };
+                // (Thinning as it goes to smoke: its cloud, cine.rs's
+                // `Mushroom`, takes over.)
+                let alpha = (if q < 0.7 { 1.0 } else { 1.0 - (q as f32 - 0.7) / 0.3 }) * (1.0 - (q as f32 - 0.6).max(0.0) * 1.2);
                 let qq = q * q.sqrt();
                 let cl = if anti {
                     // An antimatter charge's leftover core: plasma, drawn
