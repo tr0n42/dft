@@ -58,6 +58,8 @@
 //!   --load <file>         load a save (a path, or a name in the saves folder)
 //!   --no-autosave         don't autosave (benchmarks and screenshots never do)
 //!   --background          open without taking focus, behind other windows
+//!   --corner              a small window (960 x 540) in the top right corner
+//!                         of the main screen, out of the way (tests)
 //!
 //! Controls: drag with either mouse button (or the arrow keys / WASD) to
 //! pan, the wheel (or Page Up / Page Down) zooms toward the cursor, Home
@@ -69,6 +71,7 @@
 //! F2: fog of war on and off. F5 saves, F9 loads the newest save. The game
 //! also autosaves every five minutes and on quitting (the last three kept).
 mod air;
+mod runs;
 mod rects;
 #[cfg(windows)]
 mod sampler;
@@ -162,6 +165,9 @@ pub struct Options {
     pub autosave: bool,
     /// Open without taking focus, behind other windows (benchmarks).
     pub background: bool,
+    /// A small window in the top right corner of the main screen (tests run
+    /// while Benjamin works: opened over his work, it was in the way).
+    pub corner: bool,
 }
 
 impl Options {
@@ -200,6 +206,7 @@ impl Options {
             load: None,
             autosave: true,
             background: false,
+            corner: false,
         };
         let a: Vec<String> = std::env::args().skip(1).collect();
         let mut i = 0;
@@ -286,6 +293,12 @@ impl Options {
                 "--load" => o.load = Some(val(i)?),
                 "--background" => {
                     o.background = true;
+                    used = 1;
+                }
+                "--corner" => {
+                    o.corner = true;
+                    o.windowed = true;
+                    o.size = (960, 540);
                     used = 1;
                 }
                 "--no-autosave" => {
@@ -495,6 +508,11 @@ fn main() {
     if !o.windowed && !o.background {
         window.set_maximized(true);
     }
+    if o.corner {
+        // (Shown once it is in the corner: see `to_corner`.)
+        window.resolution = WindowResolution::new(960, 540).with_scale_factor_override(1.0);
+        window.visible = false;
+    }
     let mut app = App::new();
     if let Some(s) = script {
         app.insert_resource(s);
@@ -530,11 +548,11 @@ fn main() {
         .insert_resource(Run(run))
         .insert_resource(o)
         .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin))
-        .add_plugins((air::AirPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
+        .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
         })
-        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit))
+        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit, to_corner))
         .run();
 }
 
@@ -689,4 +707,17 @@ fn screenshot_when_ready(mut commands: Commands, o: Res<Options>, time: Res<Time
         state.0 = 0;
         state.2 = 1;
     }
+}
+
+/// --corner: the window moved to the top right corner of the main screen
+/// once the screens are known, then shown.
+fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy::window::PrimaryMonitor>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>) {
+    if !o.corner || *done {
+        return;
+    }
+    let (Ok(m), Ok(mut w)) = (monitors.single(), windows.single_mut()) else { return };
+    let x = m.physical_position.x + m.physical_width as i32 - w.physical_width() as i32 - 24;
+    w.position = bevy::window::WindowPosition::At(IVec2::new(x.max(m.physical_position.x), m.physical_position.y + 8));
+    w.visible = true;
+    *done = true;
 }

@@ -175,6 +175,8 @@ pub struct Sandbox {
     /// Materials that never do anything on their own beside fresh open
     /// space: solid, in no reaction, not burning (see `wake_opened`).
     inert: Vec<bool>,
+    /// Which materials are plants.
+    flora: Vec<bool>,
     /// Where motion is simulated: cell rectangle (x0, x1, y0, y1), ends
     /// exclusive; Some(None) nowhere; None everywhere.
     attention: Attention,
@@ -323,6 +325,8 @@ pub type Attention = Option<Option<[i64; 4]>>;
 /// Columns of sand or liquid this long or longer falling straight down
 /// into open space are handed over to pour (see `Sandbox::to_pour`).
 const POUR_RUN_MIN: usize = 16;
+/// A column is handed over to pour only over a drop this deep (cells).
+const POUR_DROP_MIN: usize = 3;
 
 pub fn in_attention(a: Attention, c: Cell) -> bool {
     match a {
@@ -353,6 +357,10 @@ impl Waiting {
         if self.map.entry((c.0.div_euclid(WAIT_BUCKET), c.1.div_euclid(WAIT_BUCKET))).or_default().insert(c) {
             self.n += 1;
         }
+    }
+
+    pub fn contains(&self, c: &Cell) -> bool {
+        self.map.get(&(c.0.div_euclid(WAIT_BUCKET), c.1.div_euclid(WAIT_BUCKET))).is_some_and(|q| q.contains(c))
     }
 
     /// Take out every cell the attention area covers.
@@ -498,7 +506,8 @@ impl Sandbox {
             by_mat[r.b as usize].push((i, false));
         }
         let inert: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).state == State::Solid && by_mat[m].is_empty() && mats.burns[m].is_none()).collect();
-        Sandbox { next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new(), to_pour: Vec::new(), pour_on: false }
+        let flora: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).name.starts_with("flora ")).collect();
+        Sandbox { flora, next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new(), to_pour: Vec::new(), pour_on: false }
     }
 
     /// Where motion is simulated (see `Attention`; None, everywhere, is the
@@ -633,6 +642,24 @@ impl Sandbox {
             if m == VACUUM {
                 self.temps.remove(&x);
             } else if !self.inert[m as usize] || self.temps.contains_key(&x) || self.latent.contains_key(&x) {
+                self.next.insert(x);
+            }
+        }
+    }
+
+    /// Ground poured in bulk has come to rest at `c`, or been lifted from
+    /// it (see pour.rs): what round it can move, react or burn, is off its
+    /// normal heat, or warms in sunlight wakes, in sight or not. (Plain
+    /// rock round it has nothing to do: heat that reaches it wakes it then.
+    /// Woken all round, the ground of a big collapse was stepped cell by
+    /// cell as it landed, a quarter of its cost; 30 Nov.)
+    pub fn wake_poured(&mut self, world: &World, c: Cell) {
+        let mut rd = world.reader();
+        for x in std::iter::once(c).chain(DIRS.iter().map(|d| add(c, *d))) {
+            let m = rd.get(x.0, x.1);
+            if m == VACUUM {
+                self.temps.remove(&x);
+            } else if !self.inert[m as usize] || self.sun_sensitive[m as usize] || self.temps.contains_key(&x) || self.latent.contains_key(&x) {
                 self.next.insert(x);
             }
         }
@@ -1646,6 +1673,28 @@ impl Sandbox {
                                     break;
                                 }
                                 let qmat = world.planet.mats.get(qm);
+                                // (Plants buried in it, roots, come down with
+                                // it: the plant cells up to powder over them.
+                                // Left, every falling column stopped at them
+                                // and the ground over them hung in strips;
+                                // 30 Nov. A plant with nothing on it stays.)
+                                if self.flora[qm as usize] {
+                                    let mut p = q;
+                                    let mut n = 0;
+                                    while n < 32 && !touched.contains(&p) && self.flora[world.material(p.0, p.1) as usize] {
+                                        p = add(p, up);
+                                        n += 1;
+                                    }
+                                    let pm = world.material(p.0, p.1);
+                                    if touched.contains(&p) || pm == VACUUM || world.planet.mats.get(pm).state != State::Powder || run.len() + n >= COLUMN_MAX {
+                                        break;
+                                    }
+                                    for _ in 0..n {
+                                        run.push(q);
+                                        q = add(q, up);
+                                    }
+                                    continue;
+                                }
                                 if !matches!(qmat.state, State::Powder | State::Liquid) || unit(hash(hash(seed_t, q.0, q.1, 17), 0, 0, 29)) >= qmat.flow {
                                     break;
                                 }
@@ -1658,7 +1707,22 @@ impl Sandbox {
                             let hot = |p: &Cell| world.planet.mats.get(world.material(p.0, p.1)).freezes_at_k.is_some_and(|f| f > 400.0);
                             // (Only in bulk, a column POUR_RUN_MIN cells or more:
                             // a trickle stays with the sand as it was.)
-                            if self.pour_on && run.len() >= POUR_RUN_MIN && run.iter().all(|p| !self.temps.contains_key(p) && !self.latent.contains_key(p) && !hot(p)) {
+                            // (And only over a drop of POUR_DROP_MIN cells
+                            // or more: a heap settling a cell at a time is
+                            // moved in place, as below. Poured, each column
+                            // of a big sand collapse was lifted out and set
+                            // down again a dozen times as the heap slid,
+                            // 10 million cells lifted for 700,000; 30 Nov.)
+                            let deep = {
+                                let mut k = 1;
+                                let mut p = n;
+                                while k < POUR_DROP_MIN && world.in_bounds(p.0 + step.0, p.1 + step.1) && world.material(p.0 + step.0, p.1 + step.1) == VACUUM {
+                                    p = (p.0 + step.0, p.1 + step.1);
+                                    k += 1;
+                                }
+                                k >= POUR_DROP_MIN
+                            };
+                            if self.pour_on && deep && run.len() >= POUR_RUN_MIN && run.iter().all(|p| !self.temps.contains_key(p) && !self.latent.contains_key(p) && !hot(p)) {
                                 for &p in &run {
                                     touched.insert(p);
                                 }

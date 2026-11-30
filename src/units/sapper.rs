@@ -197,6 +197,9 @@ const CHIMNEY_CLIMB_S: f64 = 1.0;
 /// cell at a time; the most cells of a column lifted to pour at once; how
 /// fast rubble going down a slope sets off (m/s).
 pub(super) const POUR_ON: bool = true;
+/// Plants deeper than this under the ground (m: roots, cave plants) are
+/// torn up with ground a blast or a collapse loosens round them.
+const BURIED_PLANT_M: f64 = 3.0;
 const RUN_POUR: usize = 4096;
 const POUR_SLIDE_V: f64 = 1.5;
 /// Cells settling at once from which ground going down slopes pours.
@@ -236,6 +239,10 @@ impl Settling {
 
     pub(super) fn len(&self) -> usize {
         self.0.len()
+    }
+
+    pub(super) fn contains(&self, c: &(i64, i64)) -> bool {
+        self.0.contains(c)
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -2789,6 +2796,24 @@ impl Sim {
         let mut n_loose = 0;
         for c in cells_in(g - depth, g + 2.0) {
             let m = self.world.material(c.0, c.1);
+            // (Plants under the ground, roots and cave plants, are torn up
+            // with it: see `tear_up_buried`.)
+            if m != VACUUM && self.units.is_flora.get(m as usize).copied().unwrap_or(false) && len(mid(c)) < g - BURIED_PLANT_M {
+                // (Made sand with the rest when the ground is: left as
+                // plants, every column of falling sand stopped at them.)
+                if let Some(pw) = powder {
+                    if self.world.mine_cell(c.0, c.1).is_some() && self.world.land_cell(c.0, c.1, pw) {
+                        n_loose += 1;
+                        self.sandbox.wake(c);
+                    }
+                    continue;
+                }
+                if self.loose.insert(c) {
+                    n_loose += 1;
+                    self.settling.insert(c);
+                }
+                continue;
+            }
             if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) || self.world.planet.mats.get(m).state != State::Solid {
                 continue;
             }
@@ -2995,16 +3020,25 @@ impl Sim {
         if self.pour.showing() {
             self.pour.step_shown(self.eco.tick_s);
         }
-        if !self.pour.is_empty() {
+        // (Also while cells just landed are still drawn where they landed:
+        // they count down in its step. Left, they were drawn there on and
+        // on once nothing else was pouring.)
+        if !self.pour.is_empty() || self.pour.has_ghosts() {
             let q0 = clock();
             // (Out of sight it comes down at once.)
             let att = self.sandbox.attention_now();
             let t = self.pour.land_unseen(&mut self.world, &|c| !crate::sandbox::in_attention(att, c));
             self.poured_landed(t.landed);
             self.pour_left(t.left);
+            let q1 = clock();
             let t = self.pour.step(&mut self.world, self.eco.tick_s);
+            let q2 = clock();
             self.poured_landed(t.landed);
+            let q3 = clock();
             self.pour_left(t.left);
+            self.settle_prof[4] += q2 - q1;
+            self.settle_prof[5] += q3 - q2;
+            self.settle_prof[6] += clock() - q3;
             for c in t.tops {
                 if self.loose.contains(&c) {
                     self.settling.insert(c);
@@ -3043,7 +3077,7 @@ impl Sim {
             } else {
                 self.sandbox.wake(c);
             }
-            self.sandbox.wake_around_filled(&self.world, c);
+            self.sandbox.wake_poured(&self.world, c);
             changes.push(crate::sandbox::Change { cell: c, from: VACUUM, to: m });
         }
         self.apply_sandbox(changes);
@@ -3053,19 +3087,28 @@ impl Sim {
     /// way down) lifted out of the grid to fall as one (see pour.rs).
     /// Returns how many.
     pub(super) fn pour_lift_run(&mut self, cells: &[(i64, i64)], dn: (i64, i64)) -> usize {
+        let q0 = clock();
+        let n = self.pour_lift_run_(cells, dn);
+        self.settle_prof[7] += clock() - q0;
+        n
+    }
+
+    fn pour_lift_run_(&mut self, cells: &[(i64, i64)], dn: (i64, i64)) -> usize {
         let mut lifted = Vec::with_capacity(cells.len());
-        for (k, &c) in cells.iter().enumerate() {
-            let loose = self.loose.contains(&c);
-            let Some(m) = self.world.lift_cell(c.0, c.1) else { break };
+        let loose: Vec<bool> = cells.iter().map(|c| self.loose.contains(c)).collect();
+        // (Lifted out of the world all at once: see `World::lift_run`.)
+        let mats = self.world.lift_run(cells);
+        let n = mats.len();
+        for (k, (&c, m)) in cells.iter().zip(mats).enumerate() {
             // (Its top is open at once, as a column moving in the grid
             // empties its top first: what stood on it, plants on rubble,
             // comes down with it; the rest opens once it has landed.)
-            if k + 1 == cells.len() || self.world.material(cells[k + 1].0, cells[k + 1].1) == VACUUM {
+            if k + 1 == n {
                 self.cell_lifted(c);
             } else {
                 self.pour_lifted(c);
             }
-            lifted.push((c, m, loose));
+            lifted.push((c, m, loose[k]));
         }
         self.pour.add_run(&lifted, dn);
         lifted.len()
@@ -3266,7 +3309,7 @@ impl Sim {
             }
             // Out of sight it waits, and settles once the view comes over it.
             if !self.sandbox.sees(c) {
-                self.settle_wait.insert(c);
+                self.settle_wait.add(c);
                 continue;
             }
             // In ground a fissure charge is still to slump, it waits for the
@@ -3403,7 +3446,7 @@ impl Sim {
     /// The loose column standing on rubble cell `c`, bottom first: c and
     /// the loose rubble straight over it (not melt or glass, nor cells that
     /// moved this tick), up to RUN_POUR cells.
-    fn loose_column(&self, c: (i64, i64), down: (i64, i64), moved: &crate::swarm::CellBits) -> Vec<(i64, i64)> {
+    fn loose_column(&mut self, c: (i64, i64), down: (i64, i64), moved: &crate::swarm::CellBits) -> Vec<(i64, i64)> {
         let up = (-down.0, -down.1);
         let mut run = vec![c];
         let mut q = (c.0 + up.0, c.1 + up.1);
@@ -3420,7 +3463,7 @@ impl Sim {
                 if look == Look::GLASS || look == Look::MELT {
                     break;
                 }
-            } else if !matches!(self.world.planet.mats.get(m).state, State::Powder | State::Liquid) {
+            } else if !matches!(self.world.planet.mats.get(m).state, State::Powder | State::Liquid) && !self.tear_up_buried(q, up) {
                 break;
             }
             run.push(q);
@@ -3435,7 +3478,7 @@ impl Sim {
         // The column, bottom first.
         let mut run = vec![c];
         let mut q = (c.0 + up.0, c.1 + up.1);
-        while run.len() < RUN_MAX && self.loose.contains(&q) && !moved.contains(&q) {
+        while run.len() < RUN_MAX && (self.loose.contains(&q) || self.tear_up_buried(q, up)) && !moved.contains(&q) {
             let look = self.world.look(q.0, q.1);
             if self.world.material(q.0, q.1) == VACUUM || look == Look::GLASS || look == Look::MELT {
                 break;
@@ -3566,6 +3609,48 @@ impl Sim {
                 self.settling.insert(q);
             }
         }
+        // A plant over it that loose ground rests on is torn up and comes
+        // down with it (see `tear_up_buried`): left, it hung in the air
+        // and held the ground over it up.
+        let p = mid(c);
+        let r = len(p).max(1.0);
+        let st = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+        let up = (st(p.0 / r), st(p.1 / r));
+        let q = (c.0 + up.0, c.1 + up.1);
+        if !self.loose.contains(&q) && self.tear_up_buried(q, up) {
+            self.settling.insert(q);
+        }
+    }
+
+    /// A plant (stem, root, a cave plant's organ) at `q` with loose ground
+    /// resting on it, `up` the way up: it and the plant cells over it up to
+    /// that ground are torn up, loose, to come down with the ground. (Blasts
+    /// and collapses loosen the rock round plants but not the plants: deep
+    /// in a 2 km collapse a cave plant's stem was left hanging in the air,
+    /// a pillar of loose ground hundreds of metres tall standing on it,
+    /// dripping down for minutes; 30 Nov.) Plants standing on the ground,
+    /// with nothing loose over them, aren't. True if torn up.
+    pub(super) fn tear_up_buried(&mut self, q: (i64, i64), up: (i64, i64)) -> bool {
+        let flora = |s: &Self, c: (i64, i64)| {
+            let m = s.world.material(c.0, c.1);
+            m != VACUUM && s.units.is_flora.get(m as usize).copied().unwrap_or(false) && !s.loose.contains(&c)
+        };
+        if !flora(self, q) {
+            return false;
+        }
+        let mut cells = vec![q];
+        let mut p = (q.0 + up.0, q.1 + up.1);
+        while cells.len() < 32 && flora(self, p) {
+            cells.push(p);
+            p = (p.0 + up.0, p.1 + up.1);
+        }
+        if !self.loose.contains(&p) || matches!(self.world.look(p.0, p.1), Look::GLASS | Look::MELT) {
+            return false;
+        }
+        for c in cells {
+            self.loose.insert(c);
+        }
+        true
     }
 
     /// A sapper goes off at `at`, as the sapper proving ground
@@ -4783,7 +4868,17 @@ impl Sim {
             }
             let m = self.world.material(c.0, c.1);
             work += WORK_LOOK;
-            if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+            if m == VACUUM {
+                continue;
+            }
+            if self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+                // Plants under the ground (roots, cave plants) are torn up
+                // with it (see `tear_up_buried`); those on it stay.
+                if h < height - BURIED_PLANT_M {
+                    self.loose.insert(c);
+                    self.settling.insert(c);
+                    work += WORK_CHANGE;
+                }
                 continue;
             }
             let mat = self.world.planet.mats.get(m);
@@ -4889,12 +4984,15 @@ impl Sim {
                 }
                 let m = self.world.material(c.0, c.1);
                 work += WORK_LOOK;
-                if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) || self.world.planet.mats.get(m).state != State::Solid {
+                // (Plants in it, all under the ground, torn up with it.)
+                if m == VACUUM || (self.world.planet.mats.get(m).state != State::Solid && !self.units.is_flora.get(m as usize).copied().unwrap_or(false)) {
                     continue;
                 }
                 self.loose.insert(c);
                 self.settling.insert(c);
-                self.world.set_look(c.0, c.1, Look::RUBBLE);
+                if !self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+                    self.world.set_look(c.0, c.1, Look::RUBBLE);
+                }
                 work += WORK_CHANGE;
             }
             j.chimney_up = h1;

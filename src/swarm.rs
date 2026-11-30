@@ -900,7 +900,10 @@ pub struct Sim {
     settling: sapper::Settling,
     /// Loose cells out of sight that would settle: they wait, and settle
     /// once the view comes over them (as sand does).
-    settle_wait: CellSet,
+    /// (By square, so a view coming over some finds them quickly: a set
+    /// walked whole at every change of view, after a 100 Mt fissure charge
+    /// millions of cells out of sight, was 200 ms of every game second.)
+    settle_wait: crate::sandbox::Waiting,
     /// Loose cells in ground a fissure charge is still to slump: they wait
     /// for it (its slump moves them), and settle once it is done.
     fissure_held: CellSet,
@@ -955,7 +958,7 @@ pub struct Sim {
     pub prof2: [f64; 12],
     /// (Profiling) blast rubble settling: seconds in all, the dearest tick's
     /// seconds, and cells moved.
-    pub settle_prof: [f64; 4],
+    pub settle_prof: [f64; 8],
     /// (Profiling) the per-second work: packets, site safety, waiting
     /// cutters' heat, flow fields, the pool, (spare).
     pub prof3: [f64; 6],
@@ -1363,7 +1366,7 @@ impl Sim {
             loose_mat,
             melt: Default::default(),
             settling: Default::default(),
-            settle_wait: CellSet::default(),
+            settle_wait: Default::default(),
             fissure_held: CellSet::default(),
             plume_out: Default::default(),
             eject: Default::default(),
@@ -1384,7 +1387,7 @@ impl Sim {
             fauna_prof: 0.0,
             prof: [0.0; 8],
             prof2: [0.0; 12],
-            settle_prof: [0.0; 4],
+            settle_prof: [0.0; 8],
             prof3: [0.0; 6],
             prof4: [0.0; 6],
             moved_docks: 0,
@@ -1999,7 +2002,7 @@ impl Sim {
             self.remove_face(c);
         }
         self.bodies.ground_fell(c);
-        self.sandbox.wake_opened(&self.world, c);
+        self.sandbox.wake_poured(&self.world, c);
     }
 
     /// The cells poured ground came from (see `pour_lifted`): those still
@@ -2385,7 +2388,12 @@ impl Sim {
                     continue;
                 }
                 if self.world.material(n.0, n.1) == VACUUM {
-                    if self.is_exterior(n.0, n.1) || self.world.in_empty_region(n.0, n.1) {
+                    // (Nor ground lifted out to pour, in the air for a
+                    // moment, not open space: see `pour_lifted`. Taken for
+                    // a natural void, every column a collapse set falling
+                    // was flooded as open space as it was lifted, and the
+                    // rock beside it made dig face.)
+                    if self.is_exterior(n.0, n.1) || self.world.in_empty_region(n.0, n.1) || self.pour.holds(n) {
                         continue;
                     }
                     // A natural void: it joins the open space.
@@ -4426,6 +4434,12 @@ impl Sim {
         self.loose.contains(&c)
     }
 
+    /// (Profiling) whether loose cell `c` is queued to settle, waiting out
+    /// of sight, or held for a fissure charge's slump.
+    pub fn settle_state(&self, c: (i64, i64)) -> (bool, bool, bool) {
+        (self.settling.contains(&c), self.settle_wait.contains(&c), self.fissure_held.contains(&c))
+    }
+
     /// (Profiling) what the loose and cracked sets cost: the memory they
     /// hold (bytes), and the bytes they take in a save, raw and deflated on
     /// their own.
@@ -4455,9 +4469,7 @@ impl Sim {
         self.bodies.set_attention(a);
         // Rubble that waited out of sight settles once it is in view.
         if !self.settle_wait.is_empty() && a != Some(None) {
-            let now: Vec<(i64, i64)> = self.settle_wait.iter().copied().filter(|&c| crate::sandbox::in_attention(a, c)).collect();
-            for c in now {
-                self.settle_wait.remove(&c);
+            for c in self.settle_wait.take_seen(a) {
                 self.settling.insert(c);
             }
         }

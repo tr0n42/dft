@@ -2,7 +2,7 @@
 
 Read this first, then ROADMAP.md (what's built, where we are, what's next,
 and a map of every document) and README.md (how the code is laid out). Last
-updated 26 November 2026, on DESKTOP-59HSAU6.
+updated 30 November 2026, on bkonen-r16-w11.
 
 ## Working with Benjamin
 
@@ -57,6 +57,9 @@ updated 26 November 2026, on DESKTOP-59HSAU6.
      isn't essential, each unit's code in its own file under src/units/.
    - The Dev planet must exercise every drone: each new drone's work is
      added to data/bodies/dev-planet.toml.
+   - Test runs of the game open with `--corner` (top right of the screen,
+     small) and no console window: Benjamin works on the PC meanwhile
+     (30 Nov).
    - Life: plants first (L1e built, L1f panic next), then fauna; no
      planet-wide doom meter, each species reacts only to its own losses,
      most don't react; exodus rare; defences later; live captures worth
@@ -1422,10 +1425,182 @@ rubble and poured again).
 collapse with the pouring cells in yellow; time strips (one column of
 pixels of each film frame side by side) show smooth motion as smooth curves.
 
-## Last session's report (28 to 29 November 2026)
+## Bulk movement on the screen and in the slump (30 Nov)
+
+Benjamin: carry on with the performance of material moving in bulk during
+explosions, with the screen to record (until 5pm, then commit and push).
+
+**Seeing the game.** Claude can now watch the real game: the game window
+is grabbed with PrintWindow (works behind other windows) from PowerShell
+(a script in the session's scratchpad: find the window titled "The Dark
+Forest Theory", PrintWindow with flag 2, save PNG). `--corner` (new) opens
+a 960 x 540 window in the top right corner of the main screen, hidden until
+it is there: Benjamin asked that tests not open over his work; use it (and
+a hidden console, `-WindowStyle Hidden`) for every test run, and the
+bench-night scripts do. The log's seconds are game seconds: the window
+shows them a few real seconds later (loading).
+
+**What was wrong, and what was done** (numbers: the 2 km x 300 m collapse
+400 m down on the Dev planet at 20 km, `tools/prof BATCH=2000,300,400`, and
+in the game `test-collapse-rubble.bat`; the 100 Mt fissure charge,
+`tools/bench-night/matrix.sh`, and headless `STRESS=100000
+STRESS_KINDS=fissure STRESS_AT=90 KM=20`):
+- *Pillars of ground left hanging.* Blasts and collapses loosen the rock
+  round plants but not the plants: a cave plant's stem deep in a 2 km
+  collapse stayed put when the ground under it fell, a pillar of loose
+  ground hundreds of metres tall standing on it, dripping down for minutes
+  (seen in the game and in `tools/prof COLDUMP=x,...`, which prints a
+  column run by run). Now plants under the ground (deeper than
+  BURIED_PLANT_M, 3 m: roots, cave plants) are loosened with it (blast
+  columns and chimneys, `test_collapse_of`), and a plant with loose ground
+  resting on it is torn up when the ground under it goes
+  (`tear_up_buried`, from `loose_column`, `fall_column` and
+  `unsettle_around`). Surface plants are left as they were (the fireball
+  test). Benjamin said plant placement may be redesigned (it will be later
+  for diversity); this fix doesn't depend on where plants are.
+  Collapse: 22.6 s of work over 90 game s and never at rest (3.2 million
+  cells lifted to pour, for 690,000) -> about 8 s over 60 and near rest.
+- *Lifting and landing a column cell by cell* walked the world's tree
+  ten-odd levels a cell: `World::lift_run` and `World::land_many` walk
+  once per leaf. Pouring ground no longer floods open-space search
+  (`open_cell_woken` skips cells held by the pour), and poured ground wakes
+  only what round it can do something (`Sandbox::wake_poured`: what moves,
+  reacts, burns, is off its heat or warms in sunlight; plain rock was woken
+  all round, a quarter of the collapse's cost).
+- *A 100 Mt fissure charge* (pre-existing: the pulled build was as bad):
+  54 game s of 101 under 55 fps, single steps of 2.5 s, 13 s behind real
+  time. The loosened ground was read cell by cell from the generator, then
+  every leaf made one at a time when the slump first moved a cell in it.
+  Now each shell's leaves are made first, side by side on all cores
+  (`World::prepare_leaves`, from `fissure_loosen`): headless 66 s of work
+  over 80 game s -> 19, worst step 3.6 s -> 0.21. (Tried for the collapse
+  too: no gain there, the leaves were few; not used.) Rubble waiting out
+  of sight was a set walked whole at every change of view (200 ms of every
+  game second after a big fissure charge): now a `sandbox::Waiting`, by
+  square.
+- *Cells' looks* (rubble, cracked, melt...) were a hash map of cells per
+  leaf: millions of loosened cells made every publish copy and compare
+  them, and the tiles look through them (pub 40 ms, the light pass and
+  tiles slow). Now `world::LeafLooks`, a byte a cell per leaf.
+- *The screen.* Falling ground was listed cell by cell every tick (a
+  collapse: 700,000 cells, 30 ms of the simulation's every tick, a 30 ms
+  frame every tick to remake and send, and the first frames drawn in pale
+  stripes: only 60,000 cells' colours worked out a list). Now:
+  - big columns (RUN_DRAWN_WHOLE, 256 cells or more), the ground a slump
+    shows settling (merged per tick by how far it moves: `show_fall`), and
+    landed columns' ghosts are published whole (`pour::RunDraw`); the new
+    game/src/runs.rs makes their squares once into a buffer on the card and
+    sends a 16-byte slot a column a tick (shaders/runs.wgsl moves them).
+    Columns not yet in its table (it is remade when 20,000 cells' worth are
+    new) are drawn by air.rs cell by cell, as is everything close in.
+  - colours: the ground's radius over a cell (the dear part) kept per metre
+    of arc; past a list's budget a cell is drawn darkened as if deep, not
+    in its pale plain colour.
+  - the corners mesh is one u32 a corner (was three floats: a million
+    squares were 75 MB to make and send at once).
+  - the simulation's list of falling cells is made on all cores.
+  - a pouring bug: cells just landed (ghosts) were drawn on and on once
+    nothing else poured (`Pour::has_ghosts`).
+
+- *Sand pouring over and over.* A sand collapse lifted 10 million cells to
+  pour for 700,000: as the heap slid, every column 16 cells or taller over
+  any gap was lifted, fell a cell and was set down. Now the sand hands a
+  column over only over a drop of POUR_DROP_MIN (3) cells or more; less,
+  it moves in place (sandbox.rs). Sand collapse: 24 s of work over its
+  first 30 game s -> 16, in the game 15 s behind real time -> 3. (Tried
+  for rubble too: no better, so not there.)
+- *Vents* (tests/eruption.rs has failed since 29 Nov; found, NOT fixed,
+  for Benjamin to decide): a hole's mouth wandering over the edge of its
+  16 m square (sandbox.rs, `vents`) starts a fresh vent with a full
+  charge, so one hole blows as a dozen vents, about ten times its charge
+  (13,000 cells where the charge, 40 a metre of head, gives about 1,100);
+  and a vent choked for minutes blows again once cleared. Tried: a mouth
+  within 3 squares of a vent is that vent, and a vent quiet 90 s is spent:
+  the eruption test passed (2,800 cells, quiet from minute 2), but the
+  lava world's economy then ran slower (less erupted magma to mine?) and
+  `the_fuser_keeps_sappers_coming` failed whenever the specialists tests
+  ran together (passing with the fix taken out again). So it was taken
+  out: whether vents should give that much is a balance question. The
+  test's own setup is fixed: it had the swarm landing on the lava world,
+  whose cutters dug into the same magma on the far side and opened vents
+  of their own, counted as the shaft's; it now has no swarm.
+
+**Numbers in the game at the end (960 x 540 corner window,
+`out/matrix-final-1130.txt`):** each run a test blast in view as in the
+night of 28 Nov; seconds under 55 fps of the run.
+
+| Run | 10 Mt | 100 Mt | 1 Gt |
+|---|---|---|---|
+| nuclear | 0 of 67 | 0 of 102 | 0 of 131 |
+| conventional | 0 | 0 | 0 |
+| antimatter | 0 | 0 | 0 |
+| fissure | 0 (worst frame 55 ms) | 2 of 102 (was 54; lowest 52 fps, worst frame 130 ms, worst step 170 ms, 5 s behind) | 0 (was 10-13) |
+
+Worst frames 23 to 34 ms in all the others, worst steps 65 to 210 ms.
+Collapse 2 km rubble: 0 of 30 under 55 fps, worst frame 75 ms, 3 s behind
+real time. The same as sand: 0 of 30, worst frame 75 ms, 3 s behind.
+
+- *Sand falling in streaks* (as before today): strips of sand hung over
+  open space for half a minute. The sand's falling columns stopped at any
+  cell not powder or liquid, and roots and cave plants are neither. Now a
+  falling column takes the plant cells in it along when powder lies on
+  them (`Sandbox::flora`, in the column the sand gathers; a plant with
+  nothing on it stays), and the sand test collapse makes buried plants
+  sand with the rest. Sand collapse headless: 24 s of work over its first
+  30 game s (morning) -> 6.5 s, falling as one block; rubble collapse 6.7
+  s over 40.
+
+**Left:** the collapse's first step (lifting 700,000 cells, 400 ms, a third of it
+the generator making untouched ground) and its landing step (270 ms) are
+still single steps; with these, the simulation falls 3 s behind and
+catches up. The game sampler (DFT_SAMPLE) needs line tables to name the
+game's functions: build into its own folder with
+`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_TARGET_DIR=...`.
+
+## Last session's report (30 November 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The asks:** pull and clear out the old .bat files (done: 15 removed, the
+basics, the speed checks, the ground units' and the blast and collapse
+tests kept); then until 5pm, the performance of material moving in bulk
+during explosions, with the screen to record; commit and push at 5pm.
+Mid-way: tests' game windows go in the top right corner of the screen
+(`--corner`), and plant placement may be redesigned if needed.
+
+**Where it ended** (details in "Bulk movement on the screen and in the
+slump" above):
+- A big collapse now comes down whole: plants deep in the ground no longer
+  hold pillars of loose ground up in the air. Its work: 22.6 s over 90 game
+  s and never at rest -> about 7 s over 40 and near rest.
+- On the screen, falling ground in bulk is moved by the graphics card from
+  a table sent each tick (runs.rs): the 2 km collapse has no second under
+  55 fps (was 30 ms frames all through its fall, 200 ms ones at its start
+  and landing, and pale stripes at first).
+- A 100 Mt fissure charge (as bad in the pulled build): 54 s under 55 fps
+  -> 2, steps of 2.5 s -> under 0.2 s, 13 s behind real time -> 5. Every
+  other charge kind at 10 Mt, 100 Mt and 1 Gt: no second under 55 fps.
+- A sand collapse: 15 s behind real time -> 3, and it falls as one block
+  instead of in streaks (roots in it held strips of sand up; sand no
+  longer poured over and over as the heap slides).
+- Vents: found why tests/eruption.rs fails (one hole blows as a dozen
+  vents, ten times its charge); a fix made the lava world's economy
+  slower, so it is left for Benjamin to decide (see above).
+- Tests: `walkers_fly_out_and_work` failed once when the save fell while
+  a forester was mid-leap (saved as landed, by design); the test now
+  allows for that. The specialists tests pass together (the fuser test
+  failed with the vent fix in; see above). The last full suite, with the
+  vent fix still in: 151 passed, 1 failed (the fuser test); without it,
+  tests/eruption.rs fails as it has since 29 Nov.
+
+**Open questions for Benjamin:** how the collapses and the big fissure
+charge look to him now (test-collapse-rubble.bat, test-collapse-sand.bat,
+test-huge-blast.bat); and the vents: should one hole give only its charge
+(about a tenth of what it blows now), knowing the lava world's economy
+then runs slower?
+
+## Previous session's report (28 to 29 November 2026)
 
 **The asks:** 90 minutes on making blasts' material settle faster; two
 hours on the physics simulation as a whole, with research (this game is
@@ -1494,7 +1669,7 @@ room at 2x speed); single frames of 25 to 40 ms still turn up while a big
 blast plays; the next blast kinds (kinetic, shaped, gravity, acid) should
 be measured the same way as they are built (tools/bench-night).
 
-## Previous session's report (26 to 27 November 2026)
+## Earlier session's report (26 to 27 November 2026)
 
 **The ask:** make a sapper's blast cheap enough that big yields go off
 without a hitch, following the plan in `docs/explosions-research.md`
@@ -1608,7 +1783,7 @@ minute 9. The full suite passed at the end of the night (48 groups, 0 failures;
   It doesn't show in the films, and it doubles a 10 kt blast's total
   work (to 86 ms, spread over ticks).
 
-## Earlier session's report (25 to 26 November 2026)
+## Older session's report (25 to 26 November 2026)
 
 **The ask:** define every ground unit class with Benjamin, one at a time,
 then build and test them all overnight (he was away for Thanksgiving),
@@ -1658,7 +1833,7 @@ push to GitHub needs Benjamin's go-ahead.
 
 **Open questions for Benjamin:** on the v2 page, under each unit.
 
-## Older session's report (15 November 2026)
+## Oldest session's report (15 November 2026)
 
 **The ask:** not fixed drone counts but a planet covered in working drones
 at 15x (the game will be capped at 10x; the rest is room for what's still
@@ -1718,7 +1893,7 @@ keeps a bit per charted cell instead of a map entry.
 **Tests:** full suite 112 passed, 0 failed, 3 ignored (as before), with 3
 new far-field tests. Commits ea57dd1 onward, pushed to GitHub on 16 Nov.
 
-## Oldest session's report (14 to 15 November 2026)
+## Session report (14 to 15 November 2026)
 
 **What we did (14 Nov, with Benjamin):** the fleet commander for haulers
 (drop-off points, calls, relief), cutters following moved points and

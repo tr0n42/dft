@@ -1,7 +1,7 @@
 # One line for a game run: frame rate and whether the simulation kept up.
 # LOG=path picks the log (default the newest); args: label, seconds to skip.
 import json, sys, glob, os
-p = os.environ.get('LOG') or max(glob.glob(r'C:\users\tron\Downloads\DFT\logs\game-*.jsonl'), key=os.path.getmtime)
+p = os.environ.get('LOG') or max(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'logs', 'game-*.jsonl')), key=os.path.getmtime)
 label = sys.argv[1] if len(sys.argv) > 1 else ''
 skip = float(sys.argv[2]) if len(sys.argv) > 2 else 8.0
 rows = []

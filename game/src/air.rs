@@ -44,7 +44,7 @@ const AHEAD_MAX: f64 = 0.3;
 /// the tiles), at most this many, fewer when many cells are on screen.
 const TEXELS_MAX: usize = 8;
 /// Most cells' colours worked out anew for one list (see `make`).
-const COLOURS_NEW: usize = 60_000;
+const COLOURS_NEW: usize = 150_000;
 /// At most this many texel squares in all.
 const TEXEL_SQUARES: usize = 150_000;
 
@@ -53,7 +53,7 @@ pub struct AirPlugin;
 impl Plugin for AirPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut().resource_mut::<Assets<Shader>>().insert(&AIR_SHADER, Shader::from_wgsl(include_str!("shaders/air.wgsl"), "shaders/air.wgsl")).ok();
-        app.add_plugins(Material2dPlugin::<AirMaterial>::default()).add_systems(Startup, setup).add_systems(Update, draw);
+        app.add_plugins(Material2dPlugin::<AirMaterial>::default()).add_systems(Startup, setup).add_systems(Update, draw.after(crate::runs::draw));
     }
 }
 
@@ -81,7 +81,7 @@ impl Material2d for AirMaterial {
     }
 
     fn specialize(_pipeline: &Material2dPipeline, descriptor: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _key: Material2dKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
-        let l = layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?;
+        let l = layout.0.get_layout(&[ATTRIBUTE_WHICH.at_shader_location(0)])?;
         descriptor.vertex.buffers = vec![l];
         Ok(())
     }
@@ -100,6 +100,9 @@ struct Air {
     /// The cells they were made from (the simulation's own list, kept to
     /// see when it sends a new one), and when it had them there.
     from: Option<Arc<Vec<AirCell>>>,
+    from_runs: Option<Arc<Vec<dft_sim::pour::RunDraw>>>,
+    /// Cells of columns runs.rs hadn't taken yet, in the last list.
+    extra: usize,
     from_t: f64,
     /// Where the lists' positions are measured from (m).
     origin: (f64, f64),
@@ -111,20 +114,26 @@ struct Air {
     /// was cut from (two generations: when the newer is full, the older is
     /// dropped, and colours still in use come back from it).
     kinds: Vec<dft_sim::texture::Kind>,
-    colour: HashMap<((i64, i64), MatId), [u8; 3]>,
-    old_colour: HashMap<((i64, i64), MatId), [u8; 3]>,
+    colour: HashMap<((i64, i64), MatId), [u8; 3], dft_sim::swarm::Fast>,
+    old_colour: HashMap<((i64, i64), MatId), [u8; 3], dft_sim::swarm::Fast>,
 }
 
 /// A mesh of `room` squares' corners, each only its square's number and
 /// which corner it is: the card makes them from the squares' buffer. (Not
 /// by the corner's own number as drawn: meshes share the card's buffers, so
 /// that doesn't start at nothing.)
-fn corners(room: usize) -> Mesh {
+pub(crate) fn corners(room: usize) -> Mesh {
     let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD);
-    let v: Vec<[f32; 3]> = (0..6 * room.max(1)).map(|i| [(i / 6) as f32, (i % 6) as f32, 0.0]).collect();
-    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, v);
+    // (One 32-bit number a corner, square x 8 + corner: as three floats a
+    // corner, a collapse's million squares were 75 MB of mesh to make and
+    // send at once, a frame of 160 ms; 30 Nov.)
+    let v: Vec<u32> = (0..6 * room.max(1) as u32).map(|i| (i / 6) * 8 + i % 6).collect();
+    m.insert_attribute(ATTRIBUTE_WHICH, v);
     m
 }
+
+/// A corner's square and which corner it is (square x 8 + corner).
+pub(crate) const ATTRIBUTE_WHICH: bevy::mesh::MeshVertexAttribute = bevy::mesh::MeshVertexAttribute::new("DftWhich", 0x7d1f_0a33, bevy::render::render_resource::VertexFormat::Uint32);
 
 fn buffer(room: usize) -> ShaderBuffer {
     ShaderBuffer::with_size((room.max(1) * std::mem::size_of::<Square>()) as u64, RenderAssetUsages::RENDER_WORLD)
@@ -136,18 +145,18 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let squares = buffers.add(buffer(room));
     let material = materials.add(AirMaterial { p: AirParams::default(), squares: squares.clone() });
     commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, Z), bevy::camera::visibility::NoFrustumCulling));
-    commands.insert_resource(Air { mesh, material, squares, room, count: 0, from: None, from_t: 0.0, origin: (0.0, 0.0), texels: 1, listed: None, kinds: Vec::new(), colour: HashMap::new(), old_colour: HashMap::new() });
+    commands.insert_resource(Air { mesh, material, squares, room, count: 0, from: None, from_runs: None, extra: 0, from_t: 0.0, origin: (0.0, 0.0), texels: 1, listed: None, kinds: Vec::new(), colour: HashMap::default(), old_colour: HashMap::default() });
 }
 
 /// Every frame: the lists made again if the simulation sent new cells (or,
 /// close in, the view moved off what was listed or wants another number of
 /// texels); the moment drawn and the view handed to the graphics card.
-fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut materials: ResMut<Assets<AirMaterial>>, view: Res<View>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>) {
+fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut materials: ResMut<Assets<AirMaterial>>, view: Res<View>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, body: Res<crate::Body>, held: Res<crate::runs::Runs>, mut perf: ResMut<crate::log::Perf>) {
     let t0 = std::time::Instant::now();
     let Some(run) = run else { return };
-    let (cells, cells_t) = {
+    let (cells, runs, cells_t) = {
         let out = run.0.out.lock();
-        (out.chunks.clone(), out.stats.time)
+        (out.chunks.clone(), out.runs.clone(), out.stats.time)
     };
     let now = fleet.clock;
     let ppm = 1.0 / view.mpp;
@@ -159,26 +168,61 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
     // (Listed with a margin, so a pan doesn't need them listed again at once.)
     let (mw, mh) = (0.25 * (r - l), 0.25 * (t - b));
     let rect = (l - mw, b - mh, r + mw, t + mh);
+    // Close in, the big falling columns (zoomed out, runs.rs draws them)
+    // are listed here with the rest, those in sight cell by cell.
+    let mut extra: Vec<AirCell> = Vec::new();
     if ppm >= 2.0 {
         let inside = |a: &AirCell| {
             let (x, y) = (a.x + a.vx as f64 * ahead, a.y + a.vy as f64 * ahead);
             x > rect.0 - 2.0 && x < rect.2 + 2.0 && y > rect.1 - 2.0 && y < rect.3 + 2.0
         };
-        in_sight = cells.iter().filter(|a| inside(a)).collect();
+        let tick = TICK_S as f64;
+        for r in runs.iter() {
+            let (dx, dy) = (r.dn.0 as f64, r.dn.1 as f64);
+            let (bx, by) = (r.base.0 as f64 + 0.5, r.base.1 as f64 + 0.5);
+            let n = r.cells.len() as f64;
+            // (Its two ends, now and at the last tick: wholly out of the
+            // listed rectangle, none of it is looked at.)
+            let ends = [r.prev, r.off, r.prev - n, r.off - n].map(|d| (bx + dx * d, by + dy * d));
+            let (x0, x1) = ends.iter().fold((f64::MAX, f64::MIN), |a, e| (a.0.min(e.0), a.1.max(e.0)));
+            let (y0, y1) = ends.iter().fold((f64::MAX, f64::MIN), |a, e| (a.0.min(e.1), a.1.max(e.1)));
+            if !r.settle && (x1 < rect.0 - 2.0 || x0 > rect.2 + 2.0 || y1 < rect.1 - 2.0 || y0 > rect.3 + 2.0) {
+                continue;
+            }
+            // (Ground shown settling moves back down to where it lies.)
+            let (sx, sy) = if r.settle { (-dx, -dy) } else { (dx, dy) };
+            let (vx, vy) = ((sx * (r.off - r.prev) / tick) as f32, (sy * (r.off - r.prev) / tick) as f32);
+            for (k, &(home, m)) in r.cells.iter().enumerate() {
+                let (px, py) = if r.settle { (home.0 as f64 + 0.5 - dx * r.prev, home.1 as f64 + 0.5 - dy * r.prev) } else { (bx + dx * (r.prev - k as f64), by + dy * (r.prev - k as f64)) };
+                let a = AirCell { x: px, y: py, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true };
+                if inside(&a) {
+                    extra.push(a);
+                }
+            }
+        }
+        in_sight = cells.iter().filter(|a| inside(a)).chain(extra.iter()).collect();
+    } else {
+        // Zoomed out, the columns runs.rs hasn't taken into its table yet
+        // (a few, small) are drawn here cell by cell.
+        for r in runs.iter().filter(|r| !held.holds(r.id)) {
+            push_run(r, &mut extra);
+        }
         while texels < TEXELS_MAX && (texels * 2) as f64 <= ppm && in_sight.len() * (texels * 2) * (texels * 2) <= TEXEL_SQUARES {
             texels *= 2;
         }
     }
-    let same_cells = air.from.as_ref().is_some_and(|f| Arc::ptr_eq(f, &cells));
+    let same_cells = air.from.as_ref().is_some_and(|f| Arc::ptr_eq(f, &cells)) && ((ppm < 2.0 && extra.is_empty() && air.extra == 0) || air.from_runs.as_ref().is_some_and(|f| Arc::ptr_eq(f, &runs)));
     let view_ok = match (texels, air.listed) {
         (1, _) => true,
         (_, Some((x0, y0, x1, y1))) => l >= x0 && r <= x1 && b >= y0 && t <= y1,
         _ => false,
     };
     if !same_cells || texels != air.texels || !view_ok {
-        let list: Vec<&AirCell> = if texels == 1 { cells.iter().collect() } else { in_sight };
+        let list: Vec<&AirCell> = if texels == 1 { cells.iter().chain(extra.iter()).collect() } else { in_sight };
+        air.extra = if texels == 1 { extra.len() } else { 0 };
         make(&mut air, &mut meshes, &mut buffers, &body, &list, texels, (view.x, view.y));
         air.from = Some(cells.clone());
+        air.from_runs = Some(runs.clone());
         air.from_t = cells_t;
         air.texels = texels;
         air.listed = if texels == 1 { None } else { Some(rect) };
@@ -221,7 +265,14 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
     // shown falling into place after a big slump was 700,000 new cells at
     // once, a 200 ms frame.)
     let budget = std::sync::atomic::AtomicIsize::new(COLOURS_NEW as isize);
-    let colour_of = |a: &AirCell, new: &mut New| -> [u8; 3] {
+    // (The ground's radius over a cell, the dear part of its colour, kept
+    // for the last metre of arc looked at: a falling column's cells are
+    // listed one after another, nearly all under the same metre of ground.
+    // Worked out cell by cell, only 60,000 could be a list, and the rest of
+    // a big collapse fell in its materials' plain colours, pale stripes, for
+    // the first frames; 30 Nov.)
+    let arc = p.radius.max(1.0);
+    let colour_of = |a: &AirCell, new: &mut New, last: &mut ((i64, i64), f64)| -> [u8; 3] {
         if let Some(&c) = colour.get(&(a.home, a.m)) {
             return c;
         }
@@ -230,16 +281,27 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
             return c;
         }
         if budget.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) <= 0 {
-            return p.mats.get(a.m).colour;
+            // (Past the budget: its colour as if well under the ground, as
+            // most of it is, without the dear look-up of the ground's
+            // radius over it; worked out properly in a later list. Its
+            // material's own colour, unshaded, drew a big collapse in pale
+            // stripes; 30 Nov.)
+            let r = ((a.home.0 as f64 + 0.5).powi(2) + (a.home.1 as f64 + 0.5).powi(2)).sqrt();
+            return dft_sim::render::colour_at(p, a.m, a.home.0, a.home.1, r + 100.0);
         }
         let (fx, fy) = (a.home.0 as f64 + 0.5, a.home.1 as f64 + 0.5);
         let rr = (fx * fx + fy * fy).sqrt().max(1e-9);
-        let c = dft_sim::render::colour_at(p, a.m, a.home.0, a.home.1, p.surface_radius(fx / rr, fy / rr));
+        let (ux, uy) = (fx / rr, fy / rr);
+        let k = ((ux * arc).round() as i64, (uy * arc).round() as i64);
+        if last.0 != k || last.1.is_nan() {
+            *last = (k, p.surface_radius(ux, uy));
+        }
+        let c = dft_sim::render::colour_at(p, a.m, a.home.0, a.home.1, last.1);
         new.push(((a.home, a.m), c));
         c
     };
     // Neighbours by where they were cut from (for the bevels, close in).
-    let homes: HashMap<(i64, i64), MatId> = if n >= 4 { list.iter().map(|a| (a.home, a.m)).collect() } else { HashMap::new() };
+    let homes: HashMap<(i64, i64), MatId, dft_sim::swarm::Fast> = if n >= 4 { list.iter().map(|a| (a.home, a.m)).collect() } else { HashMap::default() };
     let lg = n.trailing_zeros() as f32 * 81.0;
     const RUN: usize = 1024;
     let fresh: Vec<New> = crate::sim::draw_pool().install(|| {
@@ -247,9 +309,10 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
             .zip(list.par_chunks(RUN))
             .map(|(out, cells)| {
                 let mut new = Vec::new();
+                let mut last = ((i64::MIN, i64::MIN), f64::NAN);
                 let mut k = 0;
                 for a in cells {
-                    let base = colour_of(a, &mut new);
+                    let base = colour_of(a, &mut new, &mut last);
                     let (x, y) = ((a.x - origin.0) as f32, (a.y - origin.1) as f32);
                     let (kind, (hx, hy)) = (kinds.get(a.m as usize).copied().unwrap_or(tx::Kind::Rock), a.home);
                     let sides = if n >= 4 {
@@ -292,5 +355,19 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
     let size = (air.room * std::mem::size_of::<Square>()) as u64;
     if let Some(mut b) = buffers.get_mut(&air.squares) {
         b.data = ShaderBufferData::Initialized { data: sq.into(), buffer_size: size };
+    }
+}
+
+/// A big falling column (or ground shown settling) cell by cell, as the
+/// simulation lists the rest (see dft_sim::pour::RunDraw).
+fn push_run(r: &dft_sim::pour::RunDraw, out: &mut Vec<AirCell>) {
+    let tick = TICK_S as f64;
+    let (dx, dy) = (r.dn.0 as f64, r.dn.1 as f64);
+    let (bx, by) = (r.base.0 as f64 + 0.5, r.base.1 as f64 + 0.5);
+    let (sx, sy) = if r.settle { (-dx, -dy) } else { (dx, dy) };
+    let (vx, vy) = ((sx * (r.off - r.prev) / tick) as f32, (sy * (r.off - r.prev) / tick) as f32);
+    for (k, &(home, m)) in r.cells.iter().enumerate() {
+        let (px, py) = if r.settle { (home.0 as f64 + 0.5 - dx * r.prev, home.1 as f64 + 0.5 - dy * r.prev) } else { (bx + dx * (r.prev - k as f64), by + dy * (r.prev - k as f64)) };
+        out.push(AirCell { x: px, y: py, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true });
     }
 }

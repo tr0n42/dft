@@ -46,11 +46,11 @@ fn to_linear(c: f32) -> f32 {
 }
 
 @vertex
-fn vertex(@location(0) which: vec3<f32>) -> Out {
+fn vertex(@location(0) which: u32) -> Out {
     var out: Out;
     // (Which square, and which of its corners.)
-    let k = u32(which.x + 0.5);
-    if which.x + 0.5 >= p.b.z {
+    let k = which >> 3u;
+    if f32(k) + 0.5 >= p.b.z {
         // (Room not listed: nothing drawn.)
         out.clip = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
         out.colour = vec4<f32>(0.0);
@@ -60,7 +60,7 @@ fn vertex(@location(0) which: vec3<f32>) -> Out {
     // The two triangles' corners (a b c, a c d), across and up.
     let ci = array<u32, 6>(0u, 1u, 1u, 0u, 1u, 0u);
     let cj = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
-    let corner = u32(which.y + 0.5);
+    let corner = which & 7u;
     var t = p.a.w;
     var code = u32(sq.a.w + 0.5);
     // Pouring ground (its code 400 on) goes only from where it was at the

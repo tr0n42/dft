@@ -485,7 +485,7 @@ fn per_second(s: &mut Sim, secs: f64) -> Vec<(f64, f64)> {
     let mut next = s.time().floor() + 1.0;
     while s.time() < end {
         let t0 = std::time::Instant::now();
-        let (p0, q0, b0, r0) = (s.prof, s.sandbox.stats.prof, s.bodies.prof, s.prof2);
+        let (p0, q0, b0, r0, z0) = (s.prof, s.sandbox.stats.prof, s.bodies.prof, s.prof2, s.settle_prof);
         s.step();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         WORST.with(|w| {
@@ -493,7 +493,7 @@ fn per_second(s: &mut Sim, secs: f64) -> Vec<(f64, f64)> {
             let slow: f64 = env("STEP_LOG", f64::INFINITY);
             if ms > w.0 || ms > slow {
                 let d = |a: &[f64], b: &[f64], n: usize| (0..n).map(|i| format!("{:.0}", (a[i] - b[i]) * 1000.0)).collect::<Vec<_>>().join("/");
-                let line = format!("t {:.1}: events/sand+heat/bodies/per-second {} | sandbox gather/heat/cells/far {} | bodies slabs/drops/ground/engine {} | prof2 {}", s.time(), d(&s.prof, &p0, 4), d(&s.sandbox.stats.prof, &q0, 4), d(&s.bodies.prof, &b0, 4), d(&s.prof2, &r0, 12));
+                let line = format!("t {:.1}: events/sand+heat/bodies/per-second {} | sandbox gather/heat/cells/far {} | bodies slabs/drops/ground/engine {} | prof2 {}", s.time(), d(&s.prof, &p0, 4), d(&s.sandbox.stats.prof, &q0, 4), d(&s.bodies.prof, &b0, 4), d(&s.prof2, &r0, 12)) + &format!(" | settle/pour/step/landed/left/lift {}/{}/{}/{}/{}/{}", ((s.settle_prof[0] - z0[0]) * 1000.0) as i64, ((s.settle_prof[3] - z0[3]) * 1000.0) as i64, ((s.settle_prof[4] - z0[4]) * 1000.0) as i64, ((s.settle_prof[5] - z0[5]) * 1000.0) as i64, ((s.settle_prof[6] - z0[6]) * 1000.0) as i64, ((s.settle_prof[7] - z0[7]) * 1000.0) as i64);
                 if ms > slow {
                     println!("      slow step {ms:.0} ms at {line}");
                 }
@@ -569,6 +569,34 @@ fn batch(s: &mut Sim, spec: &str, secs: f64) {
         }
         if (t as i64) % 2 == 0 || t <= 3.0 {
             println!("    t {t:3.0}: {ms:5.0} ms (worst step {wst:4.0}) | rubble loose {lz} settling {st}, moved {:.0} | pouring {} (lifted {} landed {}) | sand awake {} moves {}", s.settle_prof[2] - m0, s.pour.len(), s.pour.lifted_n, s.pour.landed_n, q[0], s.sandbox.stats.moves - sm0);
+        }
+    }
+    // COLDUMP=x1,x2,...: (m along the ground from the middle) each column
+    // from over the ground down through the collapse, run by run: what,
+    // loose, queued (S settling, W waiting, F held), open.
+    if let Ok(xs) = std::env::var("COLDUMP") {
+        let (ux, uy) = (a.cos(), a.sin());
+        let (tx, ty) = (-uy, ux);
+        for xo in xs.split(',').filter_map(|v| v.trim().parse::<f64>().ok()) {
+            let mut runs: Vec<(String, i64)> = Vec::new();
+            let mut r = g + 5.0;
+            while r > g - depth - h - 20.0 {
+                let c = ((ux * r + tx * xo).floor() as i64, (uy * r + ty * xo).floor() as i64);
+                let m = s.world.material(c.0, c.1);
+                let k = if m == 0 {
+                    if s.pour.holds(c) { "pour".to_string() } else { ".".to_string() }
+                } else {
+                    let (st, wt, fh) = s.settle_state(c);
+                    format!("{}{}{}{}{}", s.world.planet.mats.get(m).name, if s.in_loose(c) { " L" } else { "" }, if st { "S" } else { "" }, if wt { "W" } else { "" }, if fh { "F" } else { "" })
+                };
+                match runs.last_mut() {
+                    Some(l) if l.0 == k => l.1 += 1,
+                    _ => runs.push((k, 1)),
+                }
+                r -= 1.0;
+            }
+            let line: Vec<String> = runs.iter().map(|(k, n)| format!("{k} x{n}")).collect();
+            println!("  col {xo:+.0}: {}", line.join(" | "));
         }
     }
     println!("  BATCH done: {:.1} s of work over {secs:.0} game s, worst step {worst:.0} ms, settled {}", total / 1000.0, settled_at.map_or("not yet".to_string(), |t| format!("at {t:.0} s")));
@@ -723,7 +751,8 @@ fn shot(s: &mut Sim, spec: &str) {
     // SHOT_COLLAPSE=w,h,depth: a collapse (as BATCH) rather than charges.
     if let Ok(v) = std::env::var("SHOT_COLLAPSE") {
         let v: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-        s.test_collapse_of(a0, v[0], v[1], v[2], None);
+        let powder = std::env::var_os("BATCH_SAND").and_then(|_| s.world.planet.mats.id("regolith").ok());
+        s.test_collapse_of(a0, v[0], v[1], v[2], powder);
     }
     for (i, &(k, kt)) in charges.iter().enumerate() {
         let a = a0 + (i as f64) * 400.0 / r;

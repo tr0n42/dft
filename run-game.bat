@@ -6,7 +6,7 @@ rem Page Up / Page Down zooms, Home shows the whole body, C turns the action cam
 rem (off at the start; starts with it on, --zoom-limit limits zooming out).
 rem Space pauses, 1-8 pick a speed (1x 2x 5x 10x 30x 100x 300x max), + and - step it.
 rem The real economy: the swarm arrives with 1,000 cutters and builds more from parts, with no cap.
-rem Every session writes a performance log to the logs folder (bench-suite.bat runs a fixed set).
+rem Every session writes a performance log to the logs folder.
 rem F1 opens the developer panel (numbers, speed, a body/size/seed/glamour picker, saves).
 rem Saves: F5 saves, F9 loads the newest; the game autosaves every 5 minutes and on closing
 rem (saves folder, last three autosaves kept). continue-game.bat picks up the newest save.

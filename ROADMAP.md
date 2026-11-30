@@ -19,12 +19,12 @@ snapshots (pulled 10 Nov, see its README). Edit the live doc, then re-export.
 | Swarm Production Design | Production in the swarm: parts, factories, the director's queue, energy, heat-sink bots and tunnelers, build phases, carry-over between runs | [live](https://claude.ai/artifact/3LKCygqRGZSwUVzDd1CktB) · `docs/design/swarm-production.md` |
 | Element Abundance Master Table | All 75 elements against Earth's crust, specialties and their odds, rarity-priced parts, the meta-tree bias | [live](https://claude.ai/artifact/2yb9kfVeL86XptSLn7KX7Y) · `docs/design/element-abundance.md` |
 | Life L1 — Procedural Flora Design | Plants: genomes, the growing-tip engine, niches by chemistry, defences | [live](https://claude.ai/artifact/Ss3ZUbdBKLF9Kk3dJbrS4o) · `docs/design/flora-design.md` |
-| Swarm foundry mockup | The machines' look (factory, refiner, fabricator, couriers, storage ships; the Units and Replicators pages: every specialist) | [live](https://claude.ai/artifact/F1JNmmbvsJ247V5VZPhQvi) · `mockups/swarm-foundry.html` (open-mockup.bat) |
+| Swarm foundry mockup | The machines' look (factory, refiner, fabricator, couriers, storage ships; the Units and Replicators pages: every specialist) | [live](https://claude.ai/artifact/F1JNmmbvsJ247V5VZPhQvi) · `mockups/swarm-foundry.html` (open the file in a browser) |
 | Sapper proving ground | The sapper blast's reference (rays, cracks, rubble, plume); the game's blast is ported from it | `mockups/sapper-proving-ground.html` |
 | Planet Viewer | Pictures of every body | [live](https://claude.ai/artifact/DGDJXTtTUNXxRk2LrrJsFx) · built from `viewer/` |
 | Glamour Pass Results | The 5 Nov report on the glamour dial, block textures and dig backdrop | [live](https://claude.ai/artifact/BMYPm1ASX6BQk9jh4TPaSo) |
 | Performance history | Every "500k cutters with X" bench run: cost per unit, per machine and commit | `perf/history.csv` (bench-units.bat) |
-| Measured abundance | What each body holds, element by element | `data/reference/abundance*.csv` (run-abundance.bat) |
+| Measured abundance | What each body holds, element by element | `data/reference/abundance*.csv` (`cargo run --release --bin abundance`) |
 | Locked fingerprints | The generator's locked output per body | `data/reference/fingerprints.toml` |
 
 Not yet written down as a doc (the decisions live in HANDOFF.md and below):

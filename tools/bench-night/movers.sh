@@ -1,9 +1,9 @@
 #!/bin/sh
 # Earth movers: many cutters working in view, with and without a blast.
 S=$(cd "$(dirname "$0")" && pwd)
-cd /c/users/tron/Downloads/DFT/game
+cd "$S/../../game"
 run() { l=$1; q=$2; shift 2
-  timeout $((q + 150)) ./target/release/dark-forest.exe --no-fog --background --quit-after $q "$@" > /dev/null 2>&1
+  timeout $((q + 150)) ./target/release/dark-forest.exe --corner --no-fog --background --quit-after $q "$@" > /dev/null 2>&1
   python $S/summ.py "$l" ${SKIP:-25}
 }
 run "100k cutters, no blast" 90 --body dev-planet --view 0,5130,1.0 --bench-drones 100000

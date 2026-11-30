@@ -7,18 +7,20 @@ Builds any body from a data file and a seed. Nothing about a body is stored:
 
 ## Run it (Windows)
 
-- `run-planetgen.bat`: builds both bodies, writes previews and reports to `out\`
-- `run-tests.bat`: runs all tests (generator and world store)
+- `run-tests.bat`: runs all tests, group by group, into `test-results.txt`
+- `cargo run --release --bin planetgen -- --exact`: builds every body, writes previews and reports to `out\`
 - `cargo run --release --bin tutorials`: compares ways of pacing the second tutorial asteroid
-- `run-refsheet.bat`: rebuilds the reference sheets in `reference\` (pictures and a spec sheet per body); add `--glamour 0.5` in the file to see the glamour pass instead
-- `run-stress.bat`: pushes bodies and swarms past their usual sizes and reports the cost (see `src\bin\stress.rs` for the settings)
+- `cargo run --release --bin refsheet -- --out reference`: rebuilds the reference sheets in `reference\` (pictures and a spec sheet per body); add `--glamour 0.5` to see the glamour pass instead
+- `stress-big-swarm.bat`, `stress-earth.bat`: the game covered in cutters (1.5 million on the living world, 240 million on an Earth-size world), speed and frame rate per camera shot
 - In the game, the Watch panel (bottom left) makes any specialist free at once and follows it
 - `cargo run --release --bin legcheck` (`src/bin/legcheck.rs`): metres of rock crossed by drones' drawn flights
 - `lab-units.bat` (`src/bin/unitlab.rs`): each ground unit on its testbed, minute by minute, with its cost; `run-test-sappers.bat`, `run-test-tunnelers.bat`, `run-test-walkers.bat`, `run-test-all-units.bat` show them in the game (`--units`)
 - `bench-units.bat`: "500k cutters with X", each unit's cost per stage, kept in `perf\history.csv`; `cargo run --release --bin samecheck` proves a refactor changed nothing
 - `run-dev-planet.bat`: the Dev planet, a 5 km test world where every drone has work (and placeholder animals)
-- `run-abundance.bat`: measures how much of every element each body holds (whole body and outer 500 m) and writes `data\reference\abundance.csv`
-- `run-game.bat`, `continue-game.bat`, `test-*.bat`: the game, the last save, and the game test setups
+- `cargo run --release --bin abundance`: measures how much of every element each body holds (whole body and outer 500 m) and writes `data\reference\abundance.csv`
+- `test-big-blast.bat`, `test-huge-blast.bat`: the test-blast panel (10 kt to 1 Gt); `test-collapse-rubble.bat`, `test-collapse-sand.bat`, `test-pour-closeup.bat`: ground collapsing and pouring
+- `run-game.bat`, `continue-game.bat`: the game and the last save
+- Test runs (Claude's): `--corner` opens the game small in the top right corner of the screen, out of Benjamin's way; `tools/bench-night/` measures big blasts in the game; `tools/prof` (`BATCH=`, `STRESS=`, `SHOT=`, `COLDUMP=`) measures and pictures the physics without the screen
 
 ## Layout
 

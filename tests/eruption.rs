@@ -17,7 +17,11 @@ fn a_tapped_magma_layer_blasts_out_then_goes_quiet() {
     let mut spec = base.spec.clone();
     spec.radius_m = 5000.0;
     let p = dft_sim::planet::Planet::new(spec, base.mats.clone()).unwrap();
-    let eco = Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap();
+    let mut eco = Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap();
+    // (No swarm: its cutters dig into the same magma on the far side and
+    // open vents of their own, whose eruptions this would count as the
+    // shaft's going on and on; 30 Nov.)
+    eco.seed_swarm.start_harvesters = 0;
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     let magma = s.world.planet.mats.id("magma").unwrap();

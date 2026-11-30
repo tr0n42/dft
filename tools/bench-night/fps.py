@@ -1,5 +1,5 @@
 import json, sys, glob, os
-p = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].endswith('.jsonl') else max(glob.glob(r'C:\users\tron\Downloads\DFT\logs\game-*.jsonl'), key=os.path.getmtime)
+p = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].endswith('.jsonl') else max(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'logs', 'game-*.jsonl')), key=os.path.getmtime)
 every = int(sys.argv[-1]) if len(sys.argv) > 1 and sys.argv[-1].isdigit() else 1
 rows = []
 for line in open(p, encoding='utf-8'):

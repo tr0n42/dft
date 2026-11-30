@@ -103,7 +103,7 @@ pub struct World {
     /// world's state or its hash (the simulation saves them).
     /// (With the swarm's fast hash: the default hash was a few per cent of
     /// a big blast's settling; 29 Nov.)
-    pub looks: crate::swarm::CellMap<crate::swarm::CellMap<u8>>,
+    pub looks: crate::swarm::CellMap<LeafLooks>,
     /// What the generator gave for untouched cells looked up lately (it is
     /// the slow part of a lookup there, and the same cells are asked about
     /// over and over: water resting in a lake, ground round a flock). An
@@ -302,6 +302,61 @@ impl GenCache {
     }
 }
 
+/// One leaf's looks (see `Look`): a byte a cell (0: none), from its corner
+/// (x0, y0), and how many cells have one. (A map of cells a leaf, as it was,
+/// a 100 Mt fissure charge's millions of loosened cells were slow to copy,
+/// compare and look through for the screen every publish; 30 Nov.)
+#[derive(Clone, PartialEq, Eq)]
+pub struct LeafLooks {
+    pub x0: i64,
+    pub y0: i64,
+    pub n: u32,
+    cells: Box<[u8]>,
+}
+
+impl LeafLooks {
+    fn new(x0: i64, y0: i64) -> Self {
+        LeafLooks { x0, y0, n: 0, cells: vec![0u8; (LEAF * LEAF) as usize].into_boxed_slice() }
+    }
+
+    #[inline]
+    fn at(&self, x: i64, y: i64) -> usize {
+        ((y - self.y0) * LEAF + (x - self.x0)) as usize
+    }
+
+    /// Cell (x, y)'s look (it must be in this leaf).
+    #[inline]
+    pub fn get(&self, x: i64, y: i64) -> u8 {
+        self.cells[self.at(x, y)]
+    }
+
+    /// Sets it; whether it changed.
+    fn set(&mut self, x: i64, y: i64, v: u8) -> bool {
+        let i = self.at(x, y);
+        let was = self.cells[i];
+        if was == v {
+            return false;
+        }
+        if was == 0 {
+            self.n += 1;
+        } else if v == 0 {
+            self.n -= 1;
+        }
+        self.cells[i] = v;
+        true
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.n == 0
+    }
+
+    /// Every cell with a look, and its look.
+    pub fn iter(&self) -> impl Iterator<Item = ((i64, i64), u8)> + '_ {
+        let (x0, y0) = (self.x0, self.y0);
+        self.cells.iter().enumerate().filter(|(_, k)| **k != 0).map(move |(i, &k)| ((x0 + i as i64 % LEAF, y0 + i as i64 / LEAF), k))
+    }
+}
+
 /// How a cell looks beyond its material, as the sapper proving ground draws
 /// what a blast leaves: cracked through, a big piece held together, loose
 /// rubble, rubble baked by the heat, molten, and melt cooled to glass.
@@ -403,7 +458,7 @@ impl World {
         let k = self.leaf_of(x, y);
         if look == 0 {
             if let Some(l) = self.looks.get_mut(&k) {
-                if l.remove(&(x, y)).is_some() {
+                if l.set(x, y, 0) {
                     if l.is_empty() {
                         self.looks.remove(&k);
                     }
@@ -412,13 +467,14 @@ impl World {
             }
             return;
         }
-        self.looks.entry(k).or_default().insert((x, y), look);
+        let (x0, y0) = self.leaf_corner(k.0, k.1);
+        self.looks.entry(k).or_insert_with(|| LeafLooks::new(x0, y0)).set(x, y, look);
         self.mark(x, y);
     }
 
     /// Cell (x, y)'s look (0: none).
     pub fn look(&self, x: i64, y: i64) -> u8 {
-        self.looks.get(&self.leaf_of(x, y)).and_then(|l| l.get(&(x, y)).copied()).unwrap_or(0)
+        self.looks.get(&self.leaf_of(x, y)).map_or(0, |l| l.get(x, y))
     }
 
     /// A changed cell loses its look.
@@ -427,7 +483,7 @@ impl World {
         if !self.looks.is_empty() {
             let k = self.leaf_of(x, y);
             if let Some(l) = self.looks.get_mut(&k) {
-                l.remove(&(x, y));
+                l.set(x, y, 0);
                 if l.is_empty() {
                     self.looks.remove(&k);
                 }
@@ -816,7 +872,6 @@ impl World {
             return;
         }
         let e = self.nodes.get(&key(leaf)).unwrap().clone();
-        let nm = self.nm();
         let (x0, _, y0, _) = self.tree.bounds(leaf);
         let cells: Box<[MatId]> = match e.state {
             State::Dense(_) => return,
@@ -840,21 +895,94 @@ impl World {
                 let planet = &*self.planet;
                 let far = &self.far;
                 let mut c = vec![VACUUM; (LEAF * LEAF) as usize];
-                c.par_chunks_mut(LEAF as usize).enumerate().for_each(|(row, out)| {
-                    let y = y0 + row as i64;
-                    for (i, o) in out.iter_mut().enumerate() {
-                        let x = x0 + i as i64;
-                        *o = match far.state(x, y) {
-                            2 => VACUUM,
-                            1 => planet.base_material(x, y),
-                            _ => planet.material(x, y),
-                        };
-                    }
-                });
+                c.par_chunks_mut(LEAF as usize).enumerate().for_each(|(row, out)| Self::gen_row(planet, far, x0, y0 + row as i64, out));
                 c.into_boxed_slice()
             }
             State::Split => panic!("materialize: leaves never split"),
         };
+        self.install(leaf, e, cells);
+    }
+
+    /// Row `y` of a leaf from `x0`, as generated (less what the far field
+    /// ate).
+    fn gen_row(planet: &Planet, far: &FarCut, x0: i64, y: i64, out: &mut [MatId]) {
+        for (i, o) in out.iter_mut().enumerate() {
+            let x = x0 + i as i64;
+            *o = match far.state(x, y) {
+                2 => VACUUM,
+                1 => planet.base_material(x, y),
+                _ => planet.material(x, y),
+            };
+        }
+    }
+
+    /// The leaves holding these cells that are still as generated, made
+    /// cell by cell now, many side by side on all cores: ground about to be
+    /// read and edited in bulk (a fissure charge's loosened ground). The
+    /// world is the same, only built sooner. (Left as generated, each of
+    /// its cells was asked of the generator one by one as it was loosened,
+    /// then each leaf made when the slump first moved a cell in it: a
+    /// 100 Mt fissure charge held single steps for seconds; 30 Nov.)
+    pub fn prepare_leaves(&mut self, cells: &[(i64, i64)]) {
+        let mut seen: std::collections::HashSet<u64, BuildHasherDefault<NodeHasher>> = Default::default();
+        let mut todo: Vec<Node> = Vec::new();
+        let mut last = (i64::MIN, i64::MIN);
+        for &(x, y) in cells {
+            let k = self.leaf_of(x, y);
+            if k == last {
+                continue;
+            }
+            last = k;
+            let Some(leaf) = self.node_at(0, x, y) else { continue };
+            if !seen.insert(key(leaf)) {
+                continue;
+            }
+            if self.nodes.get(&key(leaf)).is_some_and(|e| !matches!(e.state, State::Untouched)) {
+                continue;
+            }
+            // Open the way down to it, as for an edit.
+            let mut level = self.tree.root_level;
+            while level > 0 {
+                let Some(n) = self.node_at(level, x, y) else { break };
+                match self.nodes.get(&key(n)).map(|e| &e.state) {
+                    Some(State::Split) => {}
+                    Some(State::Untouched) => self.split(n),
+                    // (Empty, or one material throughout: nothing to make.)
+                    _ => break,
+                }
+                level -= 1;
+            }
+            if level == 0 && self.nodes.get(&key(leaf)).is_some_and(|e| matches!(e.state, State::Untouched)) {
+                todo.push(leaf);
+            }
+        }
+        if todo.is_empty() {
+            return;
+        }
+        use rayon::prelude::*;
+        let made: Vec<Box<[MatId]>> = {
+            let (planet, far, tree) = (&*self.planet, &self.far, &self.tree);
+            todo.par_iter()
+                .map(|&leaf| {
+                    let (x0, _, y0, _) = tree.bounds(leaf);
+                    let mut c = vec![VACUUM; (LEAF * LEAF) as usize];
+                    for (row, out) in c.chunks_mut(LEAF as usize).enumerate() {
+                        Self::gen_row(planet, far, x0, y0 + row as i64, out);
+                    }
+                    c.into_boxed_slice()
+                })
+                .collect()
+        };
+        for (leaf, cells) in todo.into_iter().zip(made) {
+            let e = self.nodes.get(&key(leaf)).unwrap().clone();
+            self.install(leaf, e, cells);
+        }
+    }
+
+    /// A leaf's cells, made: its share of the estimate reconciled with what
+    /// it really holds.
+    fn install(&mut self, leaf: Node, e: Entry, cells: Box<[MatId]>) {
+        let nm = self.nm();
         let mut counts = vec![0.0; nm];
         for &m in cells.iter() {
             counts[m as usize] += 1.0;
@@ -1284,6 +1412,116 @@ impl World {
         self.ledger.vented[m as usize] += self.planet.mats.get(m).density;
         self.collapse_from(leaf);
         Some(m)
+    }
+
+    /// `put` without walking up to the leaf's ancestors' counts: the leaf
+    /// and what was there. (The change is added to `deltas`, and the caller
+    /// walks up once for all the cells it set in a leaf: see `flush_up`.)
+    fn put_in_leaf(&mut self, x: i64, y: i64, to: MatId, deltas: &mut Vec<(MatId, f64)>) -> Option<(Node, MatId)> {
+        let leaf = self.leaf_for_edit(x, y)?;
+        self.mark(x, y);
+        let (x0, _, y0, _) = self.tree.bounds(leaf);
+        let i = ((y - y0) * LEAF + (x - x0)) as usize;
+        let e = self.nodes.get_mut(&key(leaf)).unwrap();
+        let from = match &mut e.state {
+            State::Dense(c) => std::mem::replace(&mut c[i], to),
+            _ => unreachable!(),
+        };
+        if from != to {
+            e.totals[from as usize] -= 1.0;
+            e.totals[to as usize] += 1.0;
+            self.note_removed(x, y, from);
+            self.clear_look(x, y);
+            for (m, d) in [(from, -1.0), (to, 1.0)] {
+                match deltas.iter_mut().find(|e| e.0 == m) {
+                    Some(e) => e.1 += d,
+                    None => deltas.push((m, d)),
+                }
+            }
+        }
+        Some((leaf, from))
+    }
+
+    /// The counts of `leaf`'s ancestors moved by `deltas` in one walk up
+    /// (and, with `collapse`, the leaf merged away if it is now empty).
+    fn flush_up(&mut self, leaf: Node, deltas: &mut Vec<(MatId, f64)>, collapse: bool) {
+        if !deltas.is_empty() {
+            let mut p = self.parent(leaf);
+            while let Some(pn) = p {
+                let t = &mut self.nodes.get_mut(&key(pn)).unwrap().totals;
+                for &(m, d) in deltas.iter() {
+                    t[m as usize] += d;
+                }
+                p = self.parent(pn);
+            }
+            deltas.clear();
+        }
+        if collapse {
+            self.collapse_from(leaf);
+        }
+    }
+
+    /// `lift_cell` for each of `cells` in turn, up to the first that is
+    /// empty: what each held. The same as lifting them one by one, but each
+    /// leaf's ancestors are walked once for all its cells in a row, not once
+    /// a cell (a falling column's cells are mostly in the leaf of the one
+    /// before; one by one, walking the tree was much of the cost of setting
+    /// a 700,000-cell collapse falling; 30 Nov).
+    pub fn lift_run(&mut self, cells: &[(i64, i64)]) -> Vec<MatId> {
+        let mut out = Vec::with_capacity(cells.len());
+        let mut deltas = Vec::new();
+        let mut cur: Option<Node> = None;
+        for &(x, y) in cells {
+            let m = self.material(x, y);
+            if m == VACUUM {
+                break;
+            }
+            if let Some(c) = cur.filter(|&c| self.node_at(0, x, y) != Some(c)) {
+                self.flush_up(c, &mut deltas, true);
+                cur = None;
+            }
+            let Some((leaf, _)) = self.put_in_leaf(x, y, VACUUM, &mut deltas) else { break };
+            cur = Some(leaf);
+            self.ledger.aloft[m as usize] += self.planet.mats.get(m).density;
+            out.push(m);
+        }
+        if let Some(c) = cur {
+            self.flush_up(c, &mut deltas, true);
+        }
+        out
+    }
+
+    /// `land_cell` for each of `cells` in turn: whether each landed. The
+    /// same as landing them one by one, each leaf's ancestors walked once
+    /// for its cells in a row (see `lift_run`).
+    pub fn land_many(&mut self, cells: &[((i64, i64), MatId)]) -> Vec<bool> {
+        let mut out = Vec::with_capacity(cells.len());
+        let mut deltas = Vec::new();
+        let mut cur: Option<Node> = None;
+        for &((x, y), m) in cells {
+            if self.material(x, y) != VACUUM || !self.in_bounds(x, y) {
+                out.push(false);
+                continue;
+            }
+            if let Some(c) = cur.filter(|&c| self.node_at(0, x, y) != Some(c)) {
+                self.flush_up(c, &mut deltas, false);
+                cur = None;
+            }
+            let Some((leaf, _)) = self.put_in_leaf(x, y, m, &mut deltas) else {
+                out.push(false);
+                continue;
+            };
+            cur = Some(leaf);
+            self.ledger.aloft[m as usize] -= self.planet.mats.get(m).density;
+            if self.watched(m) && self.life_notes.landed.len() < LIFE_NOTES_MAX {
+                self.life_notes.landed.push((x, y, m));
+            }
+            out.push(true);
+        }
+        if let Some(c) = cur {
+            self.flush_up(c, &mut deltas, false);
+        }
+        out
     }
 
     /// Lift a cell out of the grid into a flying rigid body: the cell becomes

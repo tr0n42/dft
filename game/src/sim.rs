@@ -252,6 +252,9 @@ pub struct Out {
     /// blast's dome is hundreds of thousands of cells; copied, they took
     /// 17 ms a frame. 27 Nov.)
     pub chunks: std::sync::Arc<Vec<dft_sim::bodies::AirCell>>,
+    /// The big falling columns of pouring ground, each as one (not in
+    /// `chunks`: see dft_sim::pour::RunDraw and air.rs), published with it.
+    pub runs: std::sync::Arc<Vec<dft_sim::pour::RunDraw>>,
     /// The flocks' flow fields (drones on screen fly along them), with the
     /// simulation's count of rebuilds when they were taken.
     /// (By flock: a drone's leg names its flock's.)
@@ -282,7 +285,7 @@ pub struct Mirror {
     origin: (i64, i64),
     leaves: std::collections::HashMap<(i64, i64), dft_sim::world::LeafSnap>,
     /// Cells' looks beyond their material (a blast's marks), by leaf.
-    looks: std::collections::HashMap<(i64, i64), Arc<dft_sim::swarm::CellMap<u8>>>,
+    looks: std::collections::HashMap<(i64, i64), Arc<dft_sim::world::LeafLooks>>,
     /// Ground eaten out of sight (see dft_sim::world::FarCut).
     far: dft_sim::world::FarCut,
 }
@@ -306,7 +309,7 @@ impl Mirror {
         }
         const L: i64 = dft_sim::totals::LEAF;
         let k = ((x - self.origin.0).div_euclid(L), (y - self.origin.1).div_euclid(L));
-        self.looks.get(&k).and_then(|l| l.get(&(x, y)).copied()).unwrap_or(0)
+        self.looks.get(&k).map_or(0, |l| l.get(x, y))
     }
 
     /// Every cell with a look in leaves overlapping the rectangle (cells).
@@ -319,7 +322,7 @@ impl Mirror {
         for ly in a.1..=b.1 {
             for lx in a.0..=b.0 {
                 if let Some(l) = self.looks.get(&(lx, ly)) {
-                    for (&c, &k) in l.iter() {
+                    for (c, k) in l.iter() {
                         if c.0 >= x0 && c.0 <= x1 && c.1 >= y0 && c.1 <= y1 {
                             f(c, k);
                         }
@@ -520,6 +523,7 @@ fn run(shared: &Shared) {
     // cells, 3 ms to list, and publishing comes every 15 ms while a step
     // comes every 100 at 1x; 28 Nov).
     let mut chunks_prev: Arc<Vec<dft_sim::bodies::AirCell>> = Arc::new(Vec::new());
+    let mut runs_prev: Arc<Vec<dft_sim::pour::RunDraw>> = Arc::new(Vec::new());
     let mut chunks_key = (f64::NAN, 0usize, 0usize);
     let mut step_max_shown = (0.0f64, [0.0f64; 4]);
     let mut heat_taken = Instant::now();
@@ -772,10 +776,16 @@ fn run(shared: &Shared) {
                 if key != chunks_key {
                     chunks_key = key;
                     let mut list = if s.bodies.count() > 0 || s.bodies.drops() > 0 { s.bodies.drawn() } else { Vec::new() };
-                    list.extend(s.pour.drawn(s.eco.tick_s));
+                    // (The big falling columns as one each, not cell by
+                    // cell: a big collapse was 700,000 cells listed every
+                    // tick, 30 ms of the simulation's, and on the screen
+                    // every sixth frame 30 ms; 30 Nov.)
+                    list.extend(s.pour.drawn_but(s.eco.tick_s, true));
                     chunks_prev = Arc::new(list);
+                    runs_prev = Arc::new(s.pour.drawn_runs());
                 }
                 let chunks = chunks_prev.clone();
+                let runs = runs_prev.clone();
                 let mother = (s.mother.centre, s.mother.half, s.mother.radius);
                 let fields = if s.fields_version != fields_seen {
                     fields_seen = s.fields_version;
@@ -829,7 +839,7 @@ fn run(shared: &Shared) {
                         chosen.truncate(MIRROR_PER_BATCH);
                     }
                     let snaps: Vec<((i64, i64), Option<dft_sim::world::LeafSnap>)> = chosen.iter().map(|&(lx, ly)| ((lx, ly), s.world.leaf_snapshot(lx, ly))).collect();
-                    let looks: Vec<Option<Arc<dft_sim::swarm::CellMap<u8>>>> = chosen.iter().map(|k| s.world.looks.get(k).map(|l| Arc::new(l.clone()))).collect();
+                    let looks: Vec<Option<Arc<dft_sim::world::LeafLooks>>> = chosen.iter().map(|k| s.world.looks.get(k).map(|l| Arc::new(l.clone()))).collect();
                     let mut blocks = Vec::with_capacity(snaps.len() * 4);
                     // Which 8 x 8 squares changed, worked out against the
                     // screen's copy while the drawing may still read it (only
@@ -967,6 +977,7 @@ fn run(shared: &Shared) {
                     out.booms.append(&mut booms);
                 }
                 out.chunks = chunks;
+                out.runs = runs;
                 if let Some(f) = fields {
                     out.fields = f;
                     out.fields_version = fields_seen;

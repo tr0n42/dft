@@ -72,6 +72,10 @@ const SPLASH_PER_MPS: f64 = 0.08;
 /// tick) and how fast (cells/s).
 struct Run {
     cells: Vec<(MatId, Cell, bool)>,
+    /// (A big one, for the screen: its number, and each cell's material and
+    /// where it was lifted from, bottom first; see `drawn_runs`.)
+    id: u64,
+    draw: Option<std::sync::Arc<[(Cell, MatId)]>>,
     base: Cell,
     dn: Cell,
     off: f64,
@@ -88,13 +92,40 @@ impl Run {
     }
 }
 
+/// A falling column at least this many cells long is listed for the screen
+/// as one (see `drawn_runs`), not cell by cell.
+pub const RUN_DRAWN_WHOLE: usize = 256;
+
+/// A big falling column for the screen: its cells (where each was lifted
+/// from, and what it is; bottom first) are the same for as long as it
+/// falls, so the screen makes their squares once and moves them by `prev`
+/// and `off` (cells fallen at the last tick, and now) along `dn` from where
+/// its bottom cell was (`base`). Cell k is drawn at base + dn (off - k).
+#[derive(Clone)]
+pub struct RunDraw {
+    pub id: u64,
+    pub cells: std::sync::Arc<[(Cell, MatId)]>,
+    pub base: Cell,
+    pub dn: Cell,
+    pub prev: f64,
+    pub off: f64,
+    /// Not a column but ground already moved, shown falling into place
+    /// (see `Pour::show_fall`): each cell where it lies now, drawn `off`
+    /// cells back up the way down (`dn`) from there (`base` unused).
+    pub settle: bool,
+}
+
 /// Ground the simulation has already moved down (a slump closing up the
 /// room under it) shown falling there: its cells where they lie now (bottom
 /// first, `dn` the way down), drawn `off` cells over that (at the last tick,
 /// and now), closing at `v` cells/s under the pouring's pull until it is
 /// there.
 struct Settling {
-    cells: Vec<(Cell, MatId)>,
+    cells: std::sync::Arc<[(Cell, MatId)]>,
+    /// (Cells put in it this tick, sealed into `cells` as it steps.)
+    open: Vec<(Cell, MatId)>,
+    /// (Its number, for the screen: see `RunDraw`.)
+    id: u64,
     dn: Cell,
     off: f64,
     prev: f64,
@@ -244,7 +275,15 @@ pub struct Pour {
     /// Grains just landed, still drawn a few ticks: where, what, from
     /// where, ticks left.
     ghosts: Vec<(Cell, MatId, Cell, u8)>,
+    /// Big columns just landed, still drawn whole a few ticks where they
+    /// landed (see `drawn_runs`), and ticks left.
+    run_ghosts: Vec<(RunDraw, u8)>,
     tick: u64,
+    /// The last big run's number (see `RunDraw`).
+    run_ids: u64,
+    /// Ground shown settling put in this tick, by its way down and how far
+    /// (see `show_fall`).
+    shown_fresh: std::collections::HashMap<(Cell, u64), usize>,
     /// (For the log) grains lifted and landed in all.
     pub lifted_n: u64,
     pub landed_n: u64,
@@ -288,6 +327,12 @@ impl Pour {
         self.alive == 0 && self.run_cells == 0
     }
 
+    /// Whether cells just landed are still drawn where they landed (they
+    /// count down only in `step`, which is wanted while any are).
+    pub fn has_ghosts(&self) -> bool {
+        !self.ghosts.is_empty() || !self.run_ghosts.is_empty()
+    }
+
     /// Room for `n` more cells.
     pub fn room(&self, n: usize) -> bool {
         self.len() + n <= POUR_MAX
@@ -305,9 +350,22 @@ impl Pour {
     /// show them where they are; these are drawn over them until they get
     /// there). The simulation's work done at once, only the screen's eased.
     pub fn show_fall(&mut self, cells: Vec<(Cell, MatId)>, dn: Cell, d: f64) {
-        if !cells.is_empty() && d > 0.0 {
-            self.shown.push(Settling { cells, dn, off: d, prev: d, v: 0.0 });
+        if cells.is_empty() || d <= 0.0 {
+            return;
         }
+        // (With the others moved as far the same way this tick: they fall
+        // alike, so they are one for the screen. A slump hands over a
+        // stretch of a column at a time, tens of thousands; one each, a
+        // 100 Mt fissure charge's slump was listed cell by cell, 200 ms of
+        // every publish; 30 Nov.)
+        let key = (dn, d.to_bits());
+        if let Some(&i) = self.shown_fresh.get(&key) {
+            self.shown[i].open.extend(cells);
+            return;
+        }
+        self.run_ids += 1;
+        self.shown_fresh.insert(key, self.shown.len());
+        self.shown.push(Settling { cells: std::sync::Arc::from(Vec::new()), open: cells, id: self.run_ids, dn, off: d, prev: d, v: 0.0 });
     }
 
     /// What every cell pouring is made of (they are booked as in the air).
@@ -326,7 +384,11 @@ impl Pour {
 
     /// The ground shown falling into place, a tick on.
     pub fn step_shown(&mut self, dt: f64) {
+        self.shown_fresh.clear();
         for f in self.shown.iter_mut() {
+            if !f.open.is_empty() {
+                f.cells = std::sync::Arc::from(std::mem::take(&mut f.open));
+            }
             f.prev = f.off;
             let l = ((f.dn.0 * f.dn.0 + f.dn.1 * f.dn.1) as f64).sqrt();
             f.v = (f.v + POUR_G * dt / l).min(POUR_VMAX / l);
@@ -349,7 +411,13 @@ impl Pour {
         }
         self.run_cells += cells.len();
         self.lifted_n += cells.len() as u64;
-        self.runs.push(Run { cells: cells.iter().map(|&(c, m, l)| (m, c, l)).collect(), base: cells[0].0, dn, off: 0.0, prev: 0.0, v: 0.0, alive: true });
+        let (id, draw) = if cells.len() >= RUN_DRAWN_WHOLE {
+            self.run_ids += 1;
+            (self.run_ids, Some(cells.iter().map(|&(c, m, _)| (c, m)).collect::<std::sync::Arc<[(Cell, MatId)]>>()))
+        } else {
+            (0, None)
+        };
+        self.runs.push(Run { cells: cells.iter().map(|&(c, m, l)| (m, c, l)).collect(), id, draw, base: cells[0].0, dn, off: 0.0, prev: 0.0, v: 0.0, alive: true });
     }
 
     /// A grain of `m` (already lifted out of the grid at `c`, booked as in
@@ -376,6 +444,10 @@ impl Pour {
     pub fn step(&mut self, w: &mut World, dt: f64) -> PourTick {
         let mut out = PourTick::default();
         self.tick += 1;
+        self.run_ghosts.retain_mut(|g| {
+            g.1 = g.1.saturating_sub(1);
+            g.1 > 0
+        });
         self.ghosts.retain_mut(|g| {
             g.3 = g.3.saturating_sub(1);
             g.3 > 0
@@ -530,12 +602,23 @@ impl Pour {
         let cells: Vec<(Cell, MatId, Cell, bool)> = (0..n).map(|k| (self.runs[ri].cell(at, k), self.runs[ri].cells[k].0, self.runs[ri].cells[k].1, self.runs[ri].cells[k].2)).collect();
         self.runs[ri].alive = false;
         self.run_cells -= n;
+        // (A big one stays on the screen whole where it landed a few ticks,
+        // as one, not cell by cell: see `drawn_runs`.)
+        let whole = self.runs[ri].draw.is_some();
+        if let Some(d) = self.runs[ri].draw.clone() {
+            let r = &self.runs[ri];
+            let at = r.off.floor();
+            self.run_ghosts.push((RunDraw { id: r.id, cells: d, base: r.base, dn: r.dn, prev: at, off: at, settle: false }, GHOST_TICKS));
+        }
         for &(c, _, _, _) in &cells {
             self.grid.set_occ(c, NONE);
         }
         if n > splash {
             out.tops.push(cells[n - splash - 1].0);
         }
+        // (Set into the world all at once: see `World::land_many`.)
+        let set: Vec<(Cell, MatId)> = cells[..n - splash].iter().map(|&(c, m, _, _)| (c, m)).collect();
+        let landed = w.land_many(&set);
         for (k, &(c, m, home, loose)) in cells.iter().enumerate() {
             if k >= n - splash {
                 // Splashing off aside, either way, as fast as a share of
@@ -546,12 +629,14 @@ impl Pour {
                 self.grains[i].age = 0.0;
                 continue;
             }
-            if w.land_cell(c.0, c.1, m) {
+            if landed[k] {
                 self.grid.set_solid(c);
                 self.landed_n += 1;
                 out.landed.push((c, m, loose));
                 out.left.push(home);
-                self.ghosts.push((c, m, home, GHOST_TICKS));
+                if !whole {
+                    self.ghosts.push((c, m, home, GHOST_TICKS));
+                }
             } else {
                 // (Its cell taken meanwhile: it goes on as a grain.)
                 self.add_grain(c, m, home, loose, (0.0, 0.0));
@@ -798,6 +883,7 @@ impl Pour {
         let mut out = PourTick::default();
         self.drop_down(w, blocked, &|_| true, &mut out);
         self.ghosts.clear();
+        self.run_ghosts.clear();
         out
     }
 
@@ -866,22 +952,63 @@ impl Pour {
     /// at the last tick, at the speed that brings it to where it is now; and
     /// the grains just landed, where they landed.
     pub fn drawn(&self, dt: f64) -> Vec<AirCell> {
+        self.drawn_but(dt, false)
+    }
+
+    /// The big falling columns for the screen, each as one (see `RunDraw`).
+    pub fn drawn_runs(&self) -> Vec<RunDraw> {
+        self.runs
+            .iter()
+            .filter(|r| r.alive)
+            .filter_map(|r| r.draw.as_ref().map(|d| RunDraw { id: r.id, cells: d.clone(), base: r.base, dn: r.dn, prev: r.prev, off: r.off, settle: false }))
+            .chain(self.run_ghosts.iter().map(|g| g.0.clone()))
+            .chain(self.shown.iter().filter(|f| f.cells.len() >= RUN_DRAWN_WHOLE).map(|f| RunDraw { id: f.id, cells: f.cells.clone(), base: (0, 0), dn: f.dn, prev: f.prev, off: f.off, settle: true }))
+            .collect()
+    }
+
+    /// `drawn`, less the big falling columns when `whole_runs` (the screen
+    /// has them from `drawn_runs`).
+    pub fn drawn_but(&self, dt: f64, whole_runs: bool) -> Vec<AirCell> {
         let mut out = Vec::with_capacity(self.alive + self.run_cells + self.ghosts.len());
-        for f in &self.shown {
+        for f in self.shown.iter().filter(|f| !(whole_runs && f.cells.len() >= RUN_DRAWN_WHOLE)) {
             let (dx, dy) = (f.dn.0 as f64, f.dn.1 as f64);
             let (vx, vy) = ((dx * (f.prev - f.off) / dt) as f32, (dy * (f.prev - f.off) / dt) as f32);
-            for &(c, m) in &f.cells {
+            for &(c, m) in f.cells.iter() {
                 let p = mid(c);
                 out.push(AirCell { x: p.0 - dx * f.prev, y: p.1 - dy * f.prev, angle: 0.0, home: c, m, vx, vy, spin: 0.0, between: true });
             }
         }
-        for r in self.runs.iter().filter(|r| r.alive) {
+        // (The falling columns side by side on all cores: a big collapse is
+        // hundreds of thousands of cells, listed every tick; one by one it
+        // was 30 ms of every tick.)
+        let run_cells = |r: &Run, out: &mut Vec<AirCell>| {
             let (dx, dy) = (r.dn.0 as f64, r.dn.1 as f64);
             let (vx, vy) = ((dx * (r.off - r.prev) / dt) as f32, (dy * (r.off - r.prev) / dt) as f32);
             let b = mid(r.base);
             for (k, &(m, home, _)) in r.cells.iter().enumerate() {
                 let d = r.prev - k as f64;
                 out.push(AirCell { x: b.0 + dx * d, y: b.1 + dy * d, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true });
+            }
+        };
+        if self.run_cells >= 50_000 {
+            use rayon::prelude::*;
+            let parts: Vec<Vec<AirCell>> = self
+                .runs
+                .par_chunks(64)
+                .map(|rs| {
+                    let mut v = Vec::new();
+                    for r in rs.iter().filter(|r| r.alive && !(whole_runs && r.draw.is_some())) {
+                        run_cells(r, &mut v);
+                    }
+                    v
+                })
+                .collect();
+            for p in parts {
+                out.extend(p);
+            }
+        } else {
+            for r in self.runs.iter().filter(|r| r.alive && !(whole_runs && r.draw.is_some())) {
+                run_cells(r, &mut out);
             }
         }
         for g in self.grains.iter().filter(|g| g.alive) {

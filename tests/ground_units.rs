@@ -139,7 +139,9 @@ fn walkers_fly_out_and_work() {
     let l = Sim::read_save(&mut dft_sim::save::R(&w.0, 0), s.world.planet.clone(), s.eco.clone()).unwrap();
     // (The walkers and the animals; the stands of plants found are scanned
     // afresh every 30 s, and leaps were never saved.)
-    let keep = |v: Vec<String>| v.into_iter().filter(|x| x.contains("walkers:") || x.contains("animals:")).collect::<Vec<_>>();
+    // (A walker mid-leap is saved as having landed, striding on: see
+    // platform.rs. Saved mid-leap, the test failed on that alone; 30 Nov.)
+    let keep = |v: Vec<String>| v.into_iter().filter(|x| x.contains("walkers:") || x.contains("animals:")).map(|x| x.replace(" Jump", " Stride")).collect::<Vec<_>>();
     assert_eq!(keep(l.specialist_lines()), keep(s.specialist_lines()), "the walkers survive a save");
 }
 

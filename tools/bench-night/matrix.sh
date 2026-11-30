@@ -2,10 +2,10 @@
 # The physics under the designs' load, in the game: every built charge kind
 # at 10 Mt, 100 Mt and 1 Gt, in view; and earth movers (many cutters).
 S=$(cd "$(dirname "$0")" && pwd)
-cd /c/users/tron/Downloads/DFT/game
+cd "$S/../../game"
 run() { # label, quit-after, args...
   l=$1; q=$2; shift 2
-  timeout $((q + 120)) ./target/release/dark-forest.exe --no-fog --background --quit-after $q "$@" > /dev/null 2>&1
+  timeout $((q + 120)) ./target/release/dark-forest.exe --corner --no-fog --background --quit-after $q "$@" > /dev/null 2>&1
   python $S/summ.py "$l"
 }
 for k in ${KINDS:-nuclear conventional antimatter fissure}; do

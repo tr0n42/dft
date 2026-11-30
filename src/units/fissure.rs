@@ -715,6 +715,17 @@ impl Sim {
             let lo = j.shell as f64 * FISSURE_SHELL_M;
             shell_cells(&mut cells, j.f.tip, lo, lo + FISSURE_SHELL_M, None);
             let mut work = cells.len() as u64;
+            // The ground it will loosen made cell by cell first, on all
+            // cores (see `World::prepare_leaves`): read one by one from the
+            // generator, then made again to slump, it was most of a big
+            // charge's cost.
+            {
+                let near: Vec<(i64, i64)> = cells.iter().copied().filter(|&c| {
+                    let p = mid(c);
+                    (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1) <= j.loose_r(p) * FISSURE_CRACK
+                }).collect();
+                self.world.prepare_leaves(&near);
+            }
             for &c in &cells {
                 let p = mid(c);
                 let d = (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1);

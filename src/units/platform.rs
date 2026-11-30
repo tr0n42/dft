@@ -923,7 +923,7 @@ impl Sim {
     /// What version 12 added: walkers' heights and bags, dropped bags, and
     /// loose debris (`tiles`: as bit tiles, version 18 on, or as a list).
     pub(super) fn write_units_12(&self, o: &mut crate::save::W, tiles: bool) {
-        let mut looks: Vec<((i64, i64), u8)> = self.world.looks.values().flat_map(|l| l.iter().map(|(c, k)| (*c, *k))).collect();
+        let mut looks: Vec<((i64, i64), u8)> = self.world.looks.values().flat_map(|l| l.iter()).collect();
         looks.sort_unstable();
         o.u32(looks.len() as u32);
         for (c, k) in looks {
