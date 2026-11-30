@@ -136,14 +136,12 @@ pub fn cell_block(pos: &mut Pos, col: &mut Col, v: &View, x: f64, y: f64, m: f64
     block_at(v, x, y, m, c, false);
 }
 
-/// `cell_block` drawn behind the ground: showing only where it is open
-/// (see rects.rs).
-#[allow(dead_code)]
-pub fn cell_block_back(v: &View, x: f64, y: f64, m: f64, c: [f32; 4]) {
+/// `cell_block` drawn under the rock in the air (see rects.rs).
+pub fn cell_block_under(v: &View, x: f64, y: f64, m: f64, c: [f32; 4]) {
     block_at(v, x, y, m, c, true);
 }
 
-fn block_at(v: &View, x: f64, y: f64, m: f64, c: [f32; 4], back: bool) {
+fn block_at(v: &View, x: f64, y: f64, m: f64, c: [f32; 4], under: bool) {
     if c[3] <= 0.004 {
         return;
     }
@@ -155,8 +153,8 @@ fn block_at(v: &View, x: f64, y: f64, m: f64, c: [f32; 4], back: bool) {
     let (x1, y1) = (z.x.round().max(x0 + 1.0), z.y.round().max(y0 + 1.0));
     // (An upright block: to the effect blocks' own buffer, rects.rs, not
     // the mesh `pos` and `col` are for.)
-    if back {
-        crate::rects::put_back(x0, y0, x1, y1, c);
+    if under {
+        crate::rects::put_under(x0, y0, x1, y1, c);
     } else {
         crate::rects::put(x0, y0, x1, y1, c);
     }

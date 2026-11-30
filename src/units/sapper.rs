@@ -394,7 +394,7 @@ const SPALL_V_POW: f64 = 1.9;
 const SPALL_V_MAX: f64 = 100.0;
 /// ...falling off away from over it as (depth / distance from the charge)
 /// to this power...
-const SPALL_FALLOFF: f64 = 2.9;
+pub const SPALL_FALLOFF: f64 = 2.9;
 /// ...out to where it jumps at least this fast (m/s), and at most
 /// SPALL_REACH times the depth either side (real spall reaches 1.5 to 3).
 const SPALL_MIN_MPS: f64 = 3.0;
@@ -3972,12 +3972,7 @@ impl Sim {
             air_t: air_rep.t_gas as f32,
             air_m: air_rep.push_m as f32,
             spall_m: time.spall_m as f32,
-            hole_m: plan.as_ref().map_or([0.0; 3], |cr| {
-                let half = 0.5 * (cr.wl + cr.wr);
-                // (Its cells, as a bowl, lifted at CRATER_LIFT_PER_S: see
-                // `Crater::spread`.)
-                [half as f32, cr.dmax as f32, (1.33 * half * cr.dmax / CRATER_LIFT_PER_S).max(0.6) as f32]
-            }),
+            hole_m: plan.as_ref().map_or([0.0; 2], |cr| [(0.5 * (cr.wl + cr.wr)) as f32, cr.dmax as f32]),
             dome_mps: if time.domed(self.eco.tick_s) { (DOME_SHARE * time.spall_v0) as f32 } else { 0.0 },
             fissure_m: 0.0,
             seed: blast,
@@ -4266,6 +4261,9 @@ impl Sim {
                 // rather than jumping up to where it would have got.)
                 let rise_t = (j.born + j.time.t_surface).max(self.time() + tick_s - SPALL_CATCH_S);
                 let dome = (cr.v0 > 0.0 && !j.vented).then_some((j.key, rise_t));
+                if dome.is_some() && self.lifts.len() < 200 {
+                    self.lifts.push(crate::swarm::Lift { seed: j.blast, t: self.time(), dur: (j.crater_open - self.tick) as f64 * tick_s });
+                }
                 j.crater = self.crater_throw(cr, dome);
             }
             j.cratered = !j.crater.is_empty();

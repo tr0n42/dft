@@ -235,6 +235,8 @@ pub struct Out {
     pub gore: Vec<(f64, f64, f32)>,
     /// Blasts' domes bursting, not yet shown (drawn by the game's clock).
     pub vents: Vec<dft_sim::swarm::Vent>,
+    /// Blasts' craters beginning to be lifted out (see `Lift`).
+    pub lifts: Vec<dft_sim::swarm::Lift>,
     /// Machines blasts' air blasts throw, and blasts' base surges, not yet
     /// shown (drawn by the game's clock).
     pub pushes: Vec<dft_sim::swarm::Push>,
@@ -589,7 +591,11 @@ fn run(shared: &Shared) {
             }
             let blast = {
                 let mut c = shared.control.lock();
-                c.blast.take().map(|b| (b, c.attention))
+                // (Zoomed out past 2 m a pixel there is no attention box: the
+                // middle of the view then. Until 30 Nov a big test charge
+                // filmed from far out never went off.)
+                let view = c.view.map(|(v, _)| v);
+                c.blast.take().map(|b| (b, c.attention.flatten().or(view)))
             };
             let collapse = {
                 let mut c = shared.control.lock();
@@ -602,7 +608,7 @@ fn run(shared: &Shared) {
             }
             if let Some((b, att)) = blast {
                 let over = b.at.or(match att {
-                    Some(Some([x0, x1, y0, y1])) => Some((((x0 + x1) / 2) as f64, ((y0 + y1) / 2) as f64)),
+                    Some([x0, x1, y0, y1]) => Some((((x0 + x1) / 2) as f64, ((y0 + y1) / 2) as f64)),
                     _ => None,
                 });
                 if let Some(over) = over {
@@ -803,6 +809,7 @@ fn run(shared: &Shared) {
                 let mut plumes = std::mem::take(&mut s.plumes);
                 let mut gore = std::mem::take(&mut s.gore);
                 let mut vents = std::mem::take(&mut s.vents);
+                let mut lifts = std::mem::take(&mut s.lifts);
                 let mut pushes = std::mem::take(&mut s.pushes);
                 let mut surges = std::mem::take(&mut s.surges);
                 let mut happenings = s.take_happenings();
@@ -966,6 +973,9 @@ fn run(shared: &Shared) {
                 }
                 if out.vents.len() < 200 {
                     out.vents.append(&mut vents);
+                }
+                if out.lifts.len() < 200 {
+                    out.lifts.append(&mut lifts);
                 }
                 if out.pushes.len() < 200_000 {
                     out.pushes.append(&mut pushes);

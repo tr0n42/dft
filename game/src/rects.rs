@@ -22,10 +22,11 @@ pub const RECTS_SHADER: Handle<Shader> = uuid_handle!("8d41f0c2-7a35-4e9b-b1d6-3
 /// Drawn at this depth: just over the effects' mesh (drones.rs, 15), as
 /// the blocks were drawn after the soft shapes (a fireball's core) there.
 const Z: f32 = 15.01;
-/// And blocks drawn behind the ground (`put_back`): over the sky, under the
-/// ground's tiles (at 0 and below), so they show only where the ground is
-/// open (the gas in the room under a buried blast's rising dome).
-const Z_BACK: f32 = -100.0;
+/// And blocks drawn under the rock in the air (`put_under`): over the
+/// ground's tiles (at 0 and below), under the rock a blast throws (air.rs,
+/// runs.rs: 9), so the gas in the room under a buried blast's rising dome
+/// fills it and shows through its cracks, but not over its rock.
+const Z_UNDER: f32 = 8.5;
 
 pub struct RectsPlugin;
 
@@ -72,11 +73,11 @@ impl Material2d for RectMaterial {
 thread_local! {
     /// This frame's blocks so far, on the thread drawing the effects.
     static PUT: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
-    static PUT_BACK: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
+    static PUT_UNDER: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
 }
 
 /// This frame's blocks, as the effects' drawing left them (see `take`).
-/// (Over everything, and behind the ground.)
+/// (Over everything, and under the rock in the air.)
 #[derive(Resource, Default)]
 pub struct Frame(pub [Vec<[u32; 4]>; 2]);
 
@@ -88,11 +89,11 @@ pub fn put(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
     PUT.with(|p| p.borrow_mut().push(rec));
 }
 
-/// `put`, behind the ground (see `Z_BACK`).
+/// `put`, under the rock in the air (see `Z_UNDER`).
 #[inline]
-pub fn put_back(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
+pub fn put_under(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
     let rec = record(x0, y0, x1, y1, c);
-    PUT_BACK.with(|p| p.borrow_mut().push(rec));
+    PUT_UNDER.with(|p| p.borrow_mut().push(rec));
 }
 
 #[inline]
@@ -103,9 +104,9 @@ fn record(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) -> [u32; 4] {
 }
 
 /// The blocks put down on this thread since the last take (over
-/// everything, and behind the ground).
+/// everything, and under the rock in the air).
 pub fn take() -> [Vec<[u32; 4]>; 2] {
-    [PUT.with(|p| std::mem::take(&mut *p.borrow_mut())), PUT_BACK.with(|p| std::mem::take(&mut *p.borrow_mut()))]
+    [PUT.with(|p| std::mem::take(&mut *p.borrow_mut())), PUT_UNDER.with(|p| std::mem::take(&mut *p.borrow_mut()))]
 }
 
 struct Layer {
@@ -137,7 +138,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, z), bevy::camera::visibility::NoFrustumCulling));
         Layer { mesh, material, buffer, room, z }
     };
-    let layers = [layer(Z), layer(Z_BACK)];
+    let layers = [layer(Z), layer(Z_UNDER)];
     commands.insert_resource(Rects(layers));
     commands.insert_resource(Frame::default());
 }

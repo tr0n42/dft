@@ -60,7 +60,7 @@ pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerView};
 pub use platform::{GroundReport, Skills, UnitView};
 pub use fissure::{Fissures, FISSURE_GROUND_N, FISSURE_POOL, FISSURE_POOL_M, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP, FISSURE_CAVE_S};
-pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport};
+pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport, SPALL_FALLOFF};
 
 /// A small, fast, deterministic hash for cell coordinates. The standard one is
 /// built to resist attacks, which costs time we don't need to spend here.
@@ -484,6 +484,18 @@ pub struct Vent {
     pub air: bool,
 }
 
+/// A buried blast's crater beginning to be lifted out (for the screen):
+/// which blast (`Boom::seed`), when it starts (game s) and how long its
+/// ground takes to go, the top layer first and the bottom last (s). The
+/// screen draws the gas under its rising dome only where the ground has
+/// gone (guessed, it was drawn over rock still in place).
+#[derive(Debug, Clone, Copy)]
+pub struct Lift {
+    pub seed: u64,
+    pub t: f64,
+    pub dur: f64,
+}
+
 /// A blast's air blast reaching a machine (docs/explosion-sequence.md), for
 /// the screen: which (`kind` 0 a cutter by its drone number, 1 a hauler by
 /// its own number, `HaulerView::id`, 2 a walker by its id), when the front gets there (game s),
@@ -567,9 +579,8 @@ pub struct Boom {
     /// `t_surface` until `t_vent` (m/s; 0 for none).
     pub dome_mps: f32,
     /// Its crater, if it throws one: how far it reaches either side of over
-    /// it, and how deep in its middle (m); and about how long its ground
-    /// takes to be lifted out, the top layer first (s).
-    pub hole_m: [f32; 3],
+    /// it, and how deep in its middle (m).
+    pub hole_m: [f32; 2],
     /// A fissure charge: how far its fissures reach (m; 0 for anything
     /// else), and its roll of the dice (see `Fissures::new`). Its `t` is
     /// when its dart was shot, its `x`, `y` where the dart stops.
@@ -1058,6 +1069,8 @@ pub struct Sim {
     pub gore: Vec<(f64, f64, f32)>,
     /// Blasts' domes bursting since the screen last looked.
     pub vents: Vec<Vent>,
+    /// Blasts' craters beginning to be lifted out, likewise.
+    pub lifts: Vec<Lift>,
     /// Machines blasts' air blasts reach, and their base surges, since the
     /// screen last looked.
     pub pushes: Vec<Push>,
@@ -1431,6 +1444,7 @@ impl Sim {
             plumes: Vec::new(),
             gore: Vec::new(),
             vents: Vec::new(),
+            lifts: Vec::new(),
             pushes: Vec::new(),
             surges: Vec::new(),
             air_last: None,
@@ -1822,7 +1836,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 3], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N] });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N] });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);

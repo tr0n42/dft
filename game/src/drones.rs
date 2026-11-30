@@ -484,7 +484,7 @@ fn draw(
     mut grid: Local<Grid>,
     body: Res<crate::Body>,
     mut shown: Local<Vec<(dft_sim::swarm::Boom, f64, bool)>>,
-    mut vents: Local<Vec<(dft_sim::swarm::Vent, bool)>>,
+    mut vl: Local<(Vec<(dft_sim::swarm::Vent, bool)>, Vec<dft_sim::swarm::Lift>)>,
     mut surges: Local<Vec<dft_sim::swarm::Surge>>,
     time: Res<Time<Real>>,
     swarm: Res<crate::swarmview::SwarmNow>,
@@ -492,6 +492,8 @@ fn draw(
     mut mem: Local<DrawMem>,
     mut rect_frame: ResMut<crate::rects::Frame>,
 ) {
+    // (Domes bursting, and craters beginning to be lifted out.)
+    let (vents, lifts) = &mut *vl;
     let mem = &mut *mem;
     let flora = &mut mem.flora;
     let t0 = std::time::Instant::now();
@@ -1088,6 +1090,12 @@ fn draw(
     }
     // Domes bursting, drawn by the game's clock too (see below).
     vents.retain(|(vn, _)| !back && now - vn.t < vent_life(vn.size_m));
+    lifts.retain(|l| !back && now - l.t < l.dur + 600.0);
+    for l in std::mem::take(&mut run.0.out.lock().lifts) {
+        if lifts.len() < 100 {
+            lifts.push(l);
+        }
+    }
     for vn in std::mem::take(&mut run.0.out.lock().vents) {
         if vents.len() < 100 {
             vents.push((vn, false));
@@ -1290,7 +1298,8 @@ fn draw(
             {
                 let start = pos.len();
                 let gr = crate::paint::Ground { at: &ground_at, under: &under };
-                crate::cine::draw(&mut pos, &mut col, &v, bm, age, &gr);
+                let lift = lifts.iter().find(|l| l.seed == bm.seed).map(|l| (l.t - bm.t, l.dur));
+                crate::cine::draw(&mut pos, &mut col, &v, bm, age, &gr, lift);
                 budget = budget.saturating_sub((pos.len() - start) / 6);
             }
             // A fissure charge: its dart, cracks, explosive and detonation,

@@ -48,7 +48,7 @@ pub enum BeatKind {
     /// Under the dome over a buried blast `depth` m down, over its crater
     /// `half` m either side and `hole` m deep: its top rising at `rise` m/s for `dur` s, then bursting; `hot`
     /// how much it glows (a nuclear charge's gas).
-    Cavity { half: f64, depth: f64, hole: f64, lift: f64, rise: f64, dur: f64, hot: f32 },
+    Cavity { half: f64, depth: f64, hole: f64, rise: f64, dur: f64, hot: f32 },
     /// Round the blast in the air, at the air blast's front (leaving at
     /// `speed` m/s from `r0` m), for `life` s, `thick` m deep.
     Wilson { r0: f64, speed: f64, life: f64, thick: f64 },
@@ -85,7 +85,7 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         // The gas under the dome as it rises.
         if bm.dome_mps > 0.0 && tv > ts + 0.05 {
             let hot = if bm.nuclear || bm.charge == Charge::Antimatter { 1.0 } else { 0.0 };
-            v.push(Beat { at: ts, kind: BeatKind::Cavity { half: (bm.hole_m[0] as f64).max(4.0), depth: bm.depth_m as f64, hole: (bm.hole_m[1] as f64).max(1.0), lift: (bm.hole_m[2] as f64).max(0.1), rise: bm.dome_mps as f64, dur: tv - ts, hot } });
+            v.push(Beat { at: ts, kind: BeatKind::Cavity { half: (bm.hole_m[0] as f64).max(4.0), depth: bm.depth_m as f64, hole: (bm.hole_m[1] as f64).max(1.0), rise: bm.dome_mps as f64, dur: tv - ts, hot } });
         }
         // The dome cracking: dust jets from its cracks, more and higher as
         // it rises, the last of them hot as the gas reaches them.
@@ -111,8 +111,10 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
 }
 
 /// A blast's beats, drawn `age` game seconds after it went off (and the
-/// screen shaken), round the ground `gr`.
-pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Ground) {
+/// screen shaken), round the ground `gr`; `lift`, when its crater's ground
+/// began to be lifted out (s after it went off) and how long that takes,
+/// once the simulation has said (see `Lift`).
+pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Ground, lift: Option<(f64, f64)>) {
     let beats = recipe(bm);
     if beats.is_empty() {
         return;
@@ -223,7 +225,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     }
                 }
             }
-            BeatKind::Cavity { half, depth, hole, lift, rise, dur, hot } => {
+            BeatKind::Cavity { half, depth, hole, rise, dur, hot } => {
+                // (Nothing until the simulation says its ground is going.)
+                let Some(lift) = lift.filter(|l| age >= l.0) else { continue };
                 // Gone a moment after the dome bursts (its gas out with it).
                 let fade = 0.35;
                 if tt > dur + fade {
@@ -233,14 +237,15 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // The ground over the charge as it lay, and how high the
                 // dome's top is over it (held at its edge).
                 let r0 = rr + depth;
-                let h = rise * tt.min(dur);
+                // (From when its ground began to go: a big crater's, worked
+                // out late, rises late; see `Ejecta::rise_t`.)
+                let h = rise * (age - lift.0).clamp(0.0, (beat.at + dur - lift.0).max(0.0));
                 let m = crate::look::block_m(v, half.max(h), 6_000.0);
                 let up = (bm.x / rr, bm.y / rr);
                 if !seen((bm.x + up.0 * depth, bm.y + up.1 * depth), half + h + hole + m) {
                     continue;
                 }
                 let sc = 1.0 / (half * 0.12).max(1.0);
-                let swell = 0.3 * tt.min(dur) / dur;
                 let nx = (half / m).ceil() as i64;
                 for i in -nx..=nx {
                     let x = (i as f64 + 0.5) * m;
@@ -253,9 +258,14 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // of it) up into the dome's lowest layers, as far as
                     // the bottom of them has risen (see DOME_SWELL).
                     // (As far down as its ground has been lifted out, the
-                    // top layer first: see `Boom::hole_m`.)
-                    let bot = -hole * e * ((tt - 0.08) / lift).clamp(0.0, 1.0);
-                    let top = -hole * e + (h * e - swell * hole * e).max(0.0);
+                    // top layer first: see `Lift`.)
+                    let bot = -hole * e * ((age - lift.0) / lift.1.max(0.05)).clamp(0.0, 1.0);
+                    // (Up to about the top of the dome, which rises
+                    // slower away from its middle as the ground's jump does
+                    // and in pieces slower than its top: under its rock, so
+                    // it shows only in the room under it and through its
+                    // cracks.)
+                    let top = 0.8 * h * e * (depth / depth.hypot(x).max(1e-6)).powf(dft_sim::swarm::SPALL_FALLOFF);
                     if top <= bot {
                         continue;
                     }
@@ -280,7 +290,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             crate::look::DUST.at(n)
                         };
                         let a = crate::look::alpha_step(a_all as f32);
-                        cell_block(pos, col, v, p.0, p.1, m, [c[0], c[1], c[2], a]);
+                        crate::paint::cell_block_under(v, p.0, p.1, m, [c[0], c[1], c[2], a]);
                     }
                 }
                 if hot > 0.0 {
