@@ -448,6 +448,13 @@ const SPALL_CATCH_S: f64 = 0.2;
 /// slowing it as its gas pushed; ours rises steadily, the body's pull being
 /// so weak).
 const DOME_SHARE: f64 = 0.75;
+/// How much the dome's ground swells as it rises, by the time it bursts (a
+/// share of how deep each piece lies: broken rock takes about a third more
+/// room than whole): the deeper, the slower it rises, by that much. It
+/// opens up between its pieces but holds together as a dome. (Until 30 Nov the bottom stood still and every layer rose at
+/// its own speed, so the layers pulled apart into thin stripes of single
+/// cells with sky between them, wider apart the higher it rose.)
+const DOME_SWELL: f64 = 0.3;
 /// The plants over thrown ground are looked for up to this high (m; the
 /// tallest trees are about 110 m), each column only as far as this past
 /// the highest plant cell found in it so far (a crown over a gap is
@@ -1274,6 +1281,8 @@ pub(super) struct Crater {
     /// (0: no dome; see `BlastTimeline::domed`).
     v0: f64,
     depth: f64,
+    /// How long its dome rises before it bursts (s).
+    rise_s: f64,
     /// The plant cells it throws, and the top of its ground (looked round
     /// for plants left hanging: see `Hang`).
     plants: Vec<(i64, i64)>,
@@ -3891,6 +3900,7 @@ impl Sim {
         if let Some(cr) = plan.as_mut().filter(|_| domed) {
             cr.v0 = time.spall_v0;
             cr.depth = time.depth_m;
+            cr.rise_s = (time.t_vent - time.t_surface).max(0.05);
         }
         let spall = (time.spall_m > 0.0).then(|| {
             let g0 = len(at) + ground_h;
@@ -3962,6 +3972,13 @@ impl Sim {
             air_t: air_rep.t_gas as f32,
             air_m: air_rep.push_m as f32,
             spall_m: time.spall_m as f32,
+            hole_m: plan.as_ref().map_or([0.0; 3], |cr| {
+                let half = 0.5 * (cr.wl + cr.wr);
+                // (Its cells, as a bowl, lifted at CRATER_LIFT_PER_S: see
+                // `Crater::spread`.)
+                [half as f32, cr.dmax as f32, (1.33 * half * cr.dmax / CRATER_LIFT_PER_S).max(0.6) as f32]
+            }),
+            dome_mps: if time.domed(self.eco.tick_s) { (DOME_SHARE * time.spall_v0) as f32 } else { 0.0 },
             fissure_m: 0.0,
             seed: blast,
             fissure_ground: [0.0; super::fissure::FISSURE_GROUND_N],
@@ -5314,6 +5331,7 @@ impl Sim {
             held: Default::default(),
             v0: 0.0,
             depth: 0.0,
+            rise_s: 1.0,
             plants: Vec::new(),
         }
     }
@@ -5460,7 +5478,7 @@ impl Sim {
                         cr.stage = CraterStage::Ready;
                         continue;
                     }
-                    let (c, x, q, _) = cr.take[cr.i];
+                    let (c, x, q, zm) = cr.take[cr.i];
                     cr.i += 1;
                     let (wl, wr, slope) = (cr.wl, cr.wr, cr.slope);
                     let k = (1.0 + slope * slope).sqrt();
@@ -5532,12 +5550,21 @@ impl Sim {
                     // the middle fastest, and straight up (the jump leans out
                     // only some 10 degrees over the crater; leaning, a big
                     // dome's edge ran into the slope beside it). The deeper,
-                    // the slower, down to none at the bottom of the hole:
-                    // the ground swells and loosens as it rises, the gas
-                    // under it (risen all as one, it lifted out as a plug,
-                    // flat underneath, over an empty bowl; 27 Nov).
+                    // a little slower (`DOME_SWELL`): the ground swells and
+                    // loosens as it rises, the gas under it (risen all as
+                    // one, it lifted out as a plug, flat underneath, over an
+                    // empty bowl, 27 Nov; the bottom standing still, it
+                    // pulled apart into stripes, 30 Nov).
                     let dome = if cr.v0 > 0.0 {
-                        let (u, v) = (unit_of(p), DOME_SHARE * spall_v(cr.v0, cr.depth, x) * (1.0 - q).clamp(0.0, 1.0));
+                        let (u, v) = (unit_of(p), {
+                            // (Slower by as much as opens it up a share of
+                            // how deep it lies by the time the dome bursts.)
+                            // (Held at its edge, where it joins the ground
+                            // round the crater, so it bulges up as a
+                            // blister, not lifts off as a slab.)
+                            let top = DOME_SHARE * spall_v(cr.v0, cr.depth, x) * (1.0 - f * f).max(0.0);
+                            (top - DOME_SWELL * zm.max(0.0) / cr.rise_s).max(0.3 * top)
+                        });
                         (u.0 * v, u.1 * v)
                     } else {
                         (0.0, 0.0)

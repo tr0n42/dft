@@ -1560,16 +1560,27 @@ fn draw(
                     tall: 1.3,
                     low: 0.8,
                     heat: q,
-                    pal: if vn.nuclear { &crate::look::FIRE } else { &crate::look::FUME },
-                    base: if vn.nuclear { 0.1 } else { 0.0 },
+                    // (Mostly the ground's dust: a buried shot vents dirt,
+                    // not a fireball. Sedan's burst was a dust cloud; a
+                    // white-yellow ball here read as an air burst. Its glow
+                    // is the core drawn after it.)
+                    pal: if vn.nuclear { &crate::look::DUST } else { &crate::look::FUME },
+                    base: 0.0,
                     rag: 0.35 + 0.3 * q,
                     holes: (q - 0.4).max(0.0) * 1.5,
-                    alpha: if vn.nuclear { 1.0 } else { 0.85 },
+                    alpha: 0.9,
                     seed: seed ^ 0xC10D,
                     t: age,
                     blocks: 3_000.0,
                 };
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
+                // A nuclear charge's glowing gas in its heart, red and
+                // dimming within a third of a second or so.
+                let gq = age / (0.15 * life).max(0.2);
+                if vn.nuclear && gq < 1.0 {
+                    let core = crate::look::Cloud { r: cl.r * 0.5, pal: &crate::look::FIRE, base: 0.3, heat: gq, holes: gq * 0.8, alpha: 1.0, seed: seed ^ 0xC0E, ..cl };
+                    crate::look::cloud(&mut pos, &mut col, &v, &core, &under);
+                }
             }
             let n = ((20.0 + size * 2.0) as usize).min(500);
             for i in 0..n {
@@ -1586,8 +1597,8 @@ fn draw(
                 let q = (age / own) as f32;
                 let d = sp * (1.0 - (-age * 1.5).exp()) / 1.5;
                 let (x, y) = (vn.x + tx * (off + lean * d) + ux * d, vn.y + ty * (off + lean * d) + uy * d);
-                let (c, a) = if vn.nuclear { (heat(0.1 + q * 0.9), 1.0 - q * q) } else { ([0.48 - 0.1 * q, 0.36 - 0.06 * q, 0.24], 0.55 * (1.0 - q)) };
-                let m = (1.0 + 1.5 * q) * (size as f32 / 30.0).clamp(0.8, 3.0);
+                let (c, a) = if vn.nuclear { (heat(0.35 + q * 0.65), 1.0 - q * q) } else { ([0.48 - 0.1 * q, 0.36 - 0.06 * q, 0.24], 0.55 * (1.0 - q)) };
+                let m = (0.6 + 0.8 * q) * (size as f32 / 40.0).clamp(0.5, 2.0);
                 block(&mut pos, &mut col, x, y, m, [c[0], c[1], c[2], a]);
             }
             budget = budget.saturating_sub((pos.len() - start) / 6);

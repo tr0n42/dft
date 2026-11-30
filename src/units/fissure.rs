@@ -484,6 +484,8 @@ impl Sim {
             air_m: 0.0,
             // (Its heave's dust is drawn by its own clock: see game/src/fissure.rs.)
             spall_m: 0.0,
+            dome_mps: 0.0,
+            hole_m: [0.0; 3],
             fissure_m: reach,
             seed,
             fissure_ground: ground,

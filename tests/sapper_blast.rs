@@ -2126,8 +2126,8 @@ fn cell_sets_report(s: &Sim, what: &str) {
 /// A fissure charge (Benjamin, 28 Nov): nothing happens to the ground while
 /// its dart cracks the rock and fills the fissures (the screen's); once it
 /// goes off, 5 s after the dart is shot, the rock round the dart is
-/// loosened, the ground over it heaves up and comes back down, and slumps
-/// into the fissures blown open, with no crater thrown. The books balance
+/// loosened, the ground over it heaves up and comes back down, and the rock
+/// over the fissures blown open caves into them, with no crater thrown. The books balance
 /// throughout (the rock in the fissures booked as lost as gas), and a save
 /// before it goes off sets it off and finishes it.
 #[test]
@@ -2186,7 +2186,12 @@ fn a_fissure_charge_heaves_loosens_and_slumps_with_no_crater() {
     let after: Vec<f64> = xs.iter().map(|&x| ground(&s, x)).collect();
     let sunk: Vec<f64> = before.iter().zip(&after).map(|(b, a)| b - a).collect();
     println!("sunk {sunk:?}, {loose} loose, {most} heaved");
-    assert!(sunk.iter().all(|&d| d > 0.5 && d < 25.0), "the ground over it slumped: {sunk:?} m");
+    // (Since 30 Nov the rock over each crack caves into it, bulking as it
+    // breaks, rather than the whole slumping as a bowl: the ground sinks
+    // where a crack's cave-in reaches it and may stand a little proud over
+    // broken rock, but nothing is left raised up.)
+    assert!(sunk.iter().any(|&d| d > 0.5), "the ground over it sank somewhere: {sunk:?} m");
+    assert!(sunk.iter().all(|&d| d > -2.5 && d < 25.0), "the ground over it is not left heaved up, nor sunk far: {sunk:?} m");
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
     assert!(air_off(&s) < 1e-6 * initial, "the air is off by {} kg", air_off(&s));
     // Saved while its dart is still cracking the rock: it goes off and

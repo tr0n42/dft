@@ -15,6 +15,9 @@
 //! - `Jets`: dust and gas jetting up out of cracks across a stretch of
 //!   ground (the dome over a buried shot cracking before it bursts; hot gas
 //!   at the burst).
+//! - `Cavity`: the hot gas and broken rock filling the room under a
+//!   buried shot's rising dome (it rises as a blister on the gas under it;
+//!   drawn without it, it floated over sky).
 //! - `Wilson`: the condensation shell, a white cloud in the air just behind
 //!   the air blast's front that flashes into being and is gone within a
 //!   second or so (Crossroads Able, Beirut 2020).
@@ -42,6 +45,10 @@ pub enum BeatKind {
     /// Across `half` m either side of over the blast, `n` jets rising to
     /// `high` m over `dur` s; `hot` how much glowing gas there is in them.
     Jets { half: f64, n: u32, high: f64, dur: f64, hot: f32 },
+    /// Under the dome over a buried blast `depth` m down, over its crater
+    /// `half` m either side and `hole` m deep: its top rising at `rise` m/s for `dur` s, then bursting; `hot`
+    /// how much it glows (a nuclear charge's gas).
+    Cavity { half: f64, depth: f64, hole: f64, lift: f64, rise: f64, dur: f64, hot: f32 },
     /// Round the blast in the air, at the air blast's front (leaving at
     /// `speed` m/s from `r0` m), for `life` s, `thick` m deep.
     Wilson { r0: f64, speed: f64, life: f64, thick: f64 },
@@ -75,6 +82,11 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         // faster than anything can be seen), a thump.
         v.push(Beat { at: ts, kind: BeatKind::Skirt { x0: 0.0, reach: spall, speed: spall / 0.12, high: 4.0 + 6.0 * cb, life: 1.2 + 0.4 * cb, tint: 0.0 } });
         v.push(Beat { at: ts, kind: BeatKind::Shake { px: shake(if bm.nuclear { 0.9 } else { 0.7 }), dur: 0.5 + 0.15 * cb } });
+        // The gas under the dome as it rises.
+        if bm.dome_mps > 0.0 && tv > ts + 0.05 {
+            let hot = if bm.nuclear || bm.charge == Charge::Antimatter { 1.0 } else { 0.0 };
+            v.push(Beat { at: ts, kind: BeatKind::Cavity { half: (bm.hole_m[0] as f64).max(4.0), depth: bm.depth_m as f64, hole: (bm.hole_m[1] as f64).max(1.0), lift: (bm.hole_m[2] as f64).max(0.1), rise: bm.dome_mps as f64, dur: tv - ts, hot } });
+        }
         // The dome cracking: dust jets from its cracks, more and higher as
         // it rises, the last of them hot as the gas reaches them.
         if tv > ts + 0.2 {
@@ -209,6 +221,71 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         let p = ground(x, top * 0.3);
                         crate::fx::emit(p.0, p.1, top * 0.6 + 4.0, [255.0, 190.0, 110.0], (0.8 * hot * (1.0 - 2.0 * q as f32)).max(0.0));
                     }
+                }
+            }
+            BeatKind::Cavity { half, depth, hole, lift, rise, dur, hot } => {
+                // Gone a moment after the dome bursts (its gas out with it).
+                let fade = 0.35;
+                if tt > dur + fade {
+                    continue;
+                }
+                let a_all = if tt > dur { 1.0 - (tt - dur) / fade } else { (tt / 0.08).min(1.0) };
+                // The ground over the charge as it lay, and how high the
+                // dome's top is over it (held at its edge).
+                let r0 = rr + depth;
+                let h = rise * tt.min(dur);
+                let m = crate::look::block_m(v, half.max(h), 6_000.0);
+                let up = (bm.x / rr, bm.y / rr);
+                if !seen((bm.x + up.0 * depth, bm.y + up.1 * depth), half + h + hole + m) {
+                    continue;
+                }
+                let sc = 1.0 / (half * 0.12).max(1.0);
+                let swell = 0.3 * tt.min(dur) / dur;
+                let nx = (half / m).ceil() as i64;
+                for i in -nx..=nx {
+                    let x = (i as f64 + 0.5) * m;
+                    let f = (x / half).abs();
+                    if f > 1.0 {
+                        continue;
+                    }
+                    let e = 1.0 - f * f;
+                    // From the bottom of its crater (the ground lifted out
+                    // of it) up into the dome's lowest layers, as far as
+                    // the bottom of them has risen (see DOME_SWELL).
+                    // (As far down as its ground has been lifted out, the
+                    // top layer first: see `Boom::hole_m`.)
+                    let bot = -hole * e * ((tt - 0.08) / lift).clamp(0.0, 1.0);
+                    let top = -hole * e + (h * e - swell * hole * e).max(0.0);
+                    if top <= bot {
+                        continue;
+                    }
+                    let nz = ((top - bot) / m).ceil() as i64;
+                    for j in 0..nz {
+                        let z = top - (j as f64 + 0.5) * m;
+                        let ang = a0 + x / r0;
+                        let p = (ang.cos() * (r0 + z), ang.sin() * (r0 + z));
+                        if !seen(p, m) {
+                            continue;
+                        }
+                        // Churning up through it; its top ragged.
+                        let n = dft_sim::noise::value(seed ^ 0xCA71, x * sc, z * sc - tt * 1.5) * 0.7 + dft_sim::noise::value(seed ^ 0xCA72, x * sc * 3.1, z * sc * 3.1 - tt * 3.0) * 0.3;
+                        if j < 2 && n < 0.3 + 0.2 * j as f64 {
+                            continue;
+                        }
+                        let dd = ((top - z) / (top - bot).max(1.0)).min(1.0);
+                        let c = if hot > 0.0 {
+                            // Glowing deep down, dusty up under the rock.
+                            crate::look::FIRE.at(0.88 - 0.3 * dd + 0.08 * (tt / dur).min(1.0) + (n - 0.5) * 0.4)
+                        } else {
+                            crate::look::DUST.at(n)
+                        };
+                        let a = crate::look::alpha_step(a_all as f32);
+                        cell_block(pos, col, v, p.0, p.1, m, [c[0], c[1], c[2], a]);
+                    }
+                }
+                if hot > 0.0 {
+                    let p = (bm.x + up.0 * depth * 0.8, bm.y + up.1 * depth * 0.8);
+                    crate::fx::emit(p.0, p.1, half + h, [255.0, 150.0, 80.0], (1.2 * hot as f64 * a_all) as f32);
                 }
             }
             BeatKind::Wilson { r0, speed, life, thick } => {

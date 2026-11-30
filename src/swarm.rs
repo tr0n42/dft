@@ -563,6 +563,13 @@ pub struct Boom {
     /// (m; 0 for none), for the dust it throws up as the shock gets there
     /// (drawn on a body with no air, which has no air blast to draw).
     pub spall_m: f32,
+    /// How fast the top of a buried charge's dome rises over it, from
+    /// `t_surface` until `t_vent` (m/s; 0 for none).
+    pub dome_mps: f32,
+    /// Its crater, if it throws one: how far it reaches either side of over
+    /// it, and how deep in its middle (m); and about how long its ground
+    /// takes to be lifted out, the top layer first (s).
+    pub hole_m: [f32; 3],
     /// A fissure charge: how far its fissures reach (m; 0 for anything
     /// else), and its roll of the dice (see `Fissures::new`). Its `t` is
     /// when its dart was shot, its `x`, `y` where the dart stops.
@@ -1815,7 +1822,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N] });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 3], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N] });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);

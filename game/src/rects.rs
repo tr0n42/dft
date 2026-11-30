@@ -22,6 +22,10 @@ pub const RECTS_SHADER: Handle<Shader> = uuid_handle!("8d41f0c2-7a35-4e9b-b1d6-3
 /// Drawn at this depth: just over the effects' mesh (drones.rs, 15), as
 /// the blocks were drawn after the soft shapes (a fireball's core) there.
 const Z: f32 = 15.01;
+/// And blocks drawn behind the ground (`put_back`): over the sky, under the
+/// ground's tiles (at 0 and below), so they show only where the ground is
+/// open (the gas in the room under a buried blast's rising dome).
+const Z_BACK: f32 = -100.0;
 
 pub struct RectsPlugin;
 
@@ -68,34 +72,52 @@ impl Material2d for RectMaterial {
 thread_local! {
     /// This frame's blocks so far, on the thread drawing the effects.
     static PUT: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
+    static PUT_BACK: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
 }
 
 /// This frame's blocks, as the effects' drawing left them (see `take`).
+/// (Over everything, and behind the ground.)
 #[derive(Resource, Default)]
-pub struct Frame(pub Vec<[u32; 4]>);
+pub struct Frame(pub [Vec<[u32; 4]>; 2]);
 
 /// An upright rectangle on screen, pixels from the window's middle (+y up),
 /// left, bottom, right and top, in sRGB colour `c` (0 to 1) with alpha.
 #[inline]
 pub fn put(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
-    let px = |v: f32| (v.clamp(-32_000.0, 32_000.0) as i32 as u32) & 0xFFFF;
-    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-    let rec = [px(x0) | (px(y0) << 16), px(x1) | (px(y1) << 16), b(c[0]) | (b(c[1]) << 8) | (b(c[2]) << 16) | (b(c[3]) << 24), 0];
+    let rec = record(x0, y0, x1, y1, c);
     PUT.with(|p| p.borrow_mut().push(rec));
 }
 
-/// The blocks put down on this thread since the last take.
-pub fn take() -> Vec<[u32; 4]> {
-    PUT.with(|p| std::mem::take(&mut *p.borrow_mut()))
+/// `put`, behind the ground (see `Z_BACK`).
+#[inline]
+pub fn put_back(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
+    let rec = record(x0, y0, x1, y1, c);
+    PUT_BACK.with(|p| p.borrow_mut().push(rec));
 }
 
-#[derive(Resource)]
-struct Rects {
+#[inline]
+fn record(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) -> [u32; 4] {
+    let px = |v: f32| (v.clamp(-32_000.0, 32_000.0) as i32 as u32) & 0xFFFF;
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    [px(x0) | (px(y0) << 16), px(x1) | (px(y1) << 16), b(c[0]) | (b(c[1]) << 8) | (b(c[2]) << 16) | (b(c[3]) << 24), 0]
+}
+
+/// The blocks put down on this thread since the last take (over
+/// everything, and behind the ground).
+pub fn take() -> [Vec<[u32; 4]>; 2] {
+    [PUT.with(|p| std::mem::take(&mut *p.borrow_mut())), PUT_BACK.with(|p| std::mem::take(&mut *p.borrow_mut()))]
+}
+
+struct Layer {
     mesh: Handle<Mesh>,
     material: Handle<RectMaterial>,
     buffer: Handle<ShaderBuffer>,
     room: usize,
+    z: f32,
 }
+
+#[derive(Resource)]
+struct Rects([Layer; 2]);
 
 /// A mesh of `room` blocks' corners, each only its block's number and which
 /// corner it is (see air.rs's `corners`).
@@ -107,33 +129,39 @@ fn corners(room: usize) -> Mesh {
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
-    let room = 4096;
-    let mesh = meshes.add(corners(room));
-    let buffer = buffers.add(ShaderBuffer::with_size((room * 16) as u64, RenderAssetUsages::RENDER_WORLD));
-    let material = materials.add(RectMaterial { p: RectParams::default(), rects: buffer.clone() });
-    commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, Z), bevy::camera::visibility::NoFrustumCulling));
-    commands.insert_resource(Rects { mesh, material, buffer, room });
+    let mut layer = |z: f32| {
+        let room = 4096;
+        let mesh = meshes.add(corners(room));
+        let buffer = buffers.add(ShaderBuffer::with_size((room * 16) as u64, RenderAssetUsages::RENDER_WORLD));
+        let material = materials.add(RectMaterial { p: RectParams::default(), rects: buffer.clone() });
+        commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, z), bevy::camera::visibility::NoFrustumCulling));
+        Layer { mesh, material, buffer, room, z }
+    };
+    let layers = [layer(Z), layer(Z_BACK)];
+    commands.insert_resource(Rects(layers));
     commands.insert_resource(Frame::default());
 }
 
 /// The frame's blocks to the card (the buffer grown, with the mesh's
 /// corners, when short).
 fn send(mut r: ResMut<Rects>, mut frame: ResMut<Frame>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
-    let list = std::mem::take(&mut frame.0);
-    let n = list.len();
-    if n > r.room {
-        r.room = (n * 2).next_power_of_two();
-        if meshes.insert(&r.mesh, corners(r.room)).is_err() {
-            return;
+    for (r, list) in r.0.iter_mut().zip(frame.0.iter_mut()) {
+        let list = std::mem::take(list);
+        let n = list.len();
+        if n > r.room {
+            r.room = (n * 2).next_power_of_two();
+            if meshes.insert(&r.mesh, corners(r.room)).is_err() {
+                continue;
+            }
         }
-    }
-    if n > 0 || materials.get(&r.material).is_some_and(|m| m.p.a.x > 0.0) {
-        let size = (r.room * 16) as u64;
-        if let Some(mut b) = buffers.get_mut(&r.buffer) {
-            b.data = ShaderBufferData::Initialized { data: list.into(), buffer_size: size };
-        }
-        if let Some(mut m) = materials.get_mut(&r.material) {
-            m.p = RectParams { a: Vec4::new(n as f32, Z, 0.0, 0.0) };
+        if n > 0 || materials.get(&r.material).is_some_and(|m| m.p.a.x > 0.0) {
+            let size = (r.room * 16) as u64;
+            if let Some(mut b) = buffers.get_mut(&r.buffer) {
+                b.data = ShaderBufferData::Initialized { data: list.into(), buffer_size: size };
+            }
+            if let Some(mut m) = materials.get_mut(&r.material) {
+                m.p = RectParams { a: Vec4::new(n as f32, r.z, 0.0, 0.0) };
+            }
         }
     }
 }
