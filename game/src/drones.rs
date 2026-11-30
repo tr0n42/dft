@@ -1561,11 +1561,17 @@ fn draw(
             {
                 let q = (age / life).min(1.0);
                 let grow = (age / (0.25 * life)).min(1.0).powf(0.5);
-                let rise = size * (0.3 + 1.1 * (1.0 - (-age * 1.2).exp()));
+                // (Rising over seconds for a big crater: its pace scaled
+                // to its size, not the same for all. A kilometre's cloud
+                // went up a kilometre in a second.)
+                let pace = 1.2 / (size / 100.0).sqrt().max(1.0);
+                let rise = size * (0.2 + 0.5 * (1.0 - (-age * pace).exp()));
+                // (Spreading as it hangs and thins.)
+                let spread = 1.0 + 0.5 * q;
                 let cl = crate::look::Cloud {
                     c: (vn.x + ux * rise, vn.y + uy * rise),
                     up: (ux, uy),
-                    r: size * (0.25 + 0.45 * grow),
+                    r: size * (0.25 + 0.45 * grow) * spread,
                     tall: 1.3,
                     low: 0.8,
                     heat: q,
@@ -1585,9 +1591,9 @@ fn draw(
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
                 // A nuclear charge's glowing gas in its heart, red and
                 // dimming within a third of a second or so.
-                let gq = age / (0.15 * life).max(0.2);
+                let gq = age / (0.5 + 0.002 * size);
                 if vn.nuclear && gq < 1.0 {
-                    let core = crate::look::Cloud { r: cl.r * 0.5, pal: &crate::look::FIRE, base: 0.3, heat: gq, holes: gq * 0.8, alpha: 1.0, seed: seed ^ 0xC0E, ..cl };
+                    let core = crate::look::Cloud { r: cl.r * 0.38, pal: &crate::look::FIRE, base: 0.42, heat: gq, holes: gq * 0.8, alpha: 1.0, seed: seed ^ 0xC0E, ..cl };
                     crate::look::cloud(&mut pos, &mut col, &v, &core, &under);
                 }
             }
@@ -1628,31 +1634,49 @@ fn draw(
             if sg.x < l - span || sg.x > r + span || sg.y < b - span || sg.y > t + span {
                 continue;
             }
-            let start = pos.len();
             let life = sg.life_s.max(1.0) as f64;
             let out = reach * (1.0 - (-age / sg.tau_s.max(0.1) as f64).exp());
             let fade = ((age / 0.6).min(1.0) * (1.0 - age / life).clamp(0.0, 1.0)) as f32;
+            if fade <= 0.0 {
+                continue;
+            }
             let tall = 0.12 * out + 2.0;
             let a0 = sg.y.atan2(sg.x);
             let seed = dft_sim::noise::hash((sg.x * 8.0) as i64 as u64, (sg.y * 8.0) as i64, (sg.t * 10.0) as i64, 0x5E26);
             let u = |k: u64| crate::rnd::unit(seed, k);
-            let n = ((out * 2.0) as usize).clamp(30, 1200);
-            for i in 0..n {
-                let k = i as u64 * 6;
-                let side = if u(k) < 0.5 { -1.0 } else { 1.0 };
-                // More of it towards its front, where it rolls up thickest.
-                let s = u(k + 1).sqrt();
-                let along = side * s * out;
-                let ga = a0 + along / r0;
-                let g = ground_at(ga).unwrap_or(r0);
-                let rise = u(k + 2) * tall * (0.35 + 0.65 * s * s) + 0.6 * ((age * 0.8 + u(k + 3) * 6.283).sin() + 1.0);
-                let (x, y) = (ga.cos() * (g + rise), ga.sin() * (g + rise));
-                let tint = 0.9 + 0.2 * u(k + 4) as f32;
-                let c = if sg.nuclear { [0.6 * tint, 0.58 * tint, 0.55 * tint] } else { [0.55 * tint, 0.45 * tint, 0.33 * tint] };
-                let m = (1.5 + 2.5 * u(k + 5) as f32) * (1.0 + (age / life) as f32) * (reach as f32 / 120.0).clamp(0.8, 3.0);
-                block(&mut pos, &mut col, x, y, m, [c[0], c[1], c[2], 0.45 * fade * (0.6 + 0.4 * u(k + 3) as f32)]);
+            // Puffs of dust rolling out along the ground either side, the
+            // shared cloud painter (look.rs), thickest and tallest at the
+            // front and thinning behind it. (Until 30 Nov single faint
+            // dots, all but unseen.)
+            let n = 7u64;
+            for side in [-1.0, 1.0] {
+                for i in 0..n {
+                    let k = i * 8 + if side > 0.0 { 1000 } else { 0 };
+                    let s = ((i as f64 + 0.4 + 0.4 * u(k)) / n as f64).sqrt();
+                    let along = side * s * out;
+                    let ga = a0 + along / r0;
+                    let g = ground_at(ga).unwrap_or(r0);
+                    let pr = tall * (0.5 + 0.6 * s * s) * (0.8 + 0.4 * u(k + 1));
+                    let (gx, gy) = (ga.cos(), ga.sin());
+                    let cl = crate::look::Cloud {
+                        c: (gx * (g + 0.35 * pr), gy * (g + 0.35 * pr)),
+                        up: (gx, gy),
+                        r: pr * 1.3,
+                        tall: 0.8,
+                        low: 0.5,
+                        heat: (0.35 + 0.65 * age / life).min(1.0),
+                        pal: if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME },
+                        base: 0.0,
+                        rag: 0.5,
+                        holes: (age / life - 0.3).max(0.0) * 1.4,
+                        alpha: 0.75 * fade,
+                        seed: seed ^ k,
+                        t: age,
+                        blocks: 400.0,
+                    };
+                    crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
+                }
             }
-            budget = budget.saturating_sub((pos.len() - start) / 6);
         }
         if pos.is_empty() {
             pos.extend_from_slice(&[[0.0; 3]; 3]);
@@ -1680,7 +1704,9 @@ fn boom_life(size_m: f32) -> f64 {
 
 /// How long a dome's burst is seen (game s), for a crater this wide (m).
 fn vent_life(size_m: f32) -> f64 {
-    (2.0 + 0.01 * size_m as f64).min(6.0)
+    // (Its dust hangs over the crater a while: Sedan's for minutes. Until
+    // 30 Nov at most 6 s, gone before a big crater's lip had formed.)
+    (3.0 + 0.02 * size_m as f64).min(40.0)
 }
 
 /// How fast a charge's air blast runs out (m/s; the simulation's SOUND_MPS).
@@ -1708,7 +1734,7 @@ fn open_charge(bm: &dft_sim::swarm::Boom) -> bool {
 /// How long a charge in the open's fireball is seen (game s; 0 for none): a
 /// nuclear one's some seconds, longer the bigger (7.5 s at 10 kt, at most
 /// 14); a conventional one's about a second.
-fn fireball_life(bm: &dft_sim::swarm::Boom) -> f64 {
+pub(crate) fn fireball_life(bm: &dft_sim::swarm::Boom) -> f64 {
     if bm.fireball_m <= 0.0 {
         return 0.0;
     }

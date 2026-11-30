@@ -19,6 +19,9 @@
 //!    clock (value noise), never spins.
 //! 5. Fast in, slow out: things reach full size quickly and fade slowly,
 //!    breaking up from the edge into holes as they go.
+//! 6. Lit from above: a cloud's top a step lighter, its underside a step
+//!    or two darker (in its own shadow), so it reads as a mass, not a
+//!    flat shape.
 use crate::paint::{cell_block, Col, Pos};
 use crate::view::View;
 use dft_sim::noise::value;
@@ -61,8 +64,8 @@ pub const PLASMA: Palette = Palette(&[
     [0.3, 0.27, 0.36],
 ]);
 
-/// Rock dust, light to dark.
-pub const DUST: Palette = Palette(&[[0.66, 0.61, 0.54], [0.58, 0.53, 0.46], [0.5, 0.46, 0.4], [0.42, 0.39, 0.35]]);
+/// Rock dust, light (lit) to dark (in its own shadow).
+pub const DUST: Palette = Palette(&[[0.7, 0.65, 0.57], [0.63, 0.58, 0.5], [0.56, 0.51, 0.44], [0.49, 0.45, 0.39], [0.42, 0.38, 0.34], [0.34, 0.31, 0.28]]);
 
 /// An explosive's fume: pale grey-brown.
 pub const FUME: Palette = Palette(&[[0.7, 0.66, 0.58], [0.6, 0.56, 0.5], [0.5, 0.47, 0.43]]);
@@ -129,7 +132,7 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &dyn Fn(f
     }
     // The churn: the noise drifting up through it, slowly (rule 4).
     let drift = k.t * 0.12;
-    let sc = 1.0 / (k.r * 0.32).max(1.0);
+    let sc = 1.0 / (k.r * 0.24).max(1.0);
     for j in y0..y1 {
         for i in x0..x1 {
             let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
@@ -160,8 +163,15 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &dyn Fn(f
             }
             // How hot this block is: hottest at the heart; cooling with the
             // cloud, and toward its edge; lumpy (rule 3).
-            let q = k.base + (1.0 - k.base) * (k.heat * 0.85 + d * (0.25 + 0.35 * k.heat) + (n - 0.5) * 0.35);
+            let q = k.base + (1.0 - k.base) * (k.heat * 0.85 + d * (0.25 + 0.35 * k.heat) + (n - 0.5) * 0.4 + (n2 - 0.5) * 0.25);
             let c = k.pal.at(q);
+            // Lit from above (rule 6): its top a step lighter, its
+            // underside a step or two darker, the more so once it has
+            // cooled (fire lights itself). In steps, lumpy at the edges.
+            let hn = hs + (n2 - 0.5) * 0.3;
+            let step = if hn > 0.45 { 0.22 } else if hn > 0.15 { 0.1 } else if hn < -0.45 { -0.32 } else if hn < -0.1 { -0.16 } else { 0.0 };
+            let f = (1.0 + step * (0.3 + 0.7 * k.heat.min(1.0))) as f32;
+            let c = [(c[0] * f).min(1.0), (c[1] * f).min(1.0), (c[2] * f).min(1.0)];
             let rim = if d > edge - 0.08 { 0.75 } else { 1.0 };
             let a = alpha_step(k.alpha * rim * (1.0 - (k.heat as f32 - 0.6).max(0.0) * 1.2));
             cell_block(pos, col, v, x, y, m, [c[0], c[1], c[2], a]);

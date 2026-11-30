@@ -18,6 +18,11 @@
 //! - `Cavity`: the hot gas and broken rock filling the room under a
 //!   buried shot's rising dome (it rises as a blister on the gas under it;
 //!   drawn without it, it floated over sky).
+//! - `Mushroom`: what a fireball leaves as it cools: its cap of smoke and
+//!   dust rising on, slowing, spreading and thinning over half a minute or
+//!   more, on a stem of dust drawn up off the ground under it (a
+//!   conventional charge's, a smaller cloud of black smoke and no stem).
+//!   (Until 30 Nov a fireball just cooled and was gone.)
 //! - `Wilson`: the condensation shell, a white cloud in the air just behind
 //!   the air blast's front that flashes into being and is gone within a
 //!   second or so (Crossroads Able, Beirut 2020).
@@ -49,6 +54,11 @@ pub enum BeatKind {
     /// `half` m either side and `hole` m deep: its top rising at `rise` m/s for `dur` s, then bursting; `hot`
     /// how much it glows (a nuclear charge's gas).
     Cavity { half: f64, depth: f64, hole: f64, rise: f64, dur: f64, hot: f32 },
+    /// From the fireball (`r` m across, rising at `v` m/s, from `h0` m over
+    /// the blast), for `life` s; `stem` whether
+    /// dust is drawn up under it, `smoke` how dark (0 a nuclear cloud's
+    /// grey-brown, 1 an explosive's black smoke).
+    Mushroom { r: f64, v: f64, h0: f64, life: f64, stem: bool, smoke: f64 },
     /// Round the blast in the air, at the air blast's front (leaving at
     /// `speed` m/s from `r0` m), for `life` s, `thick` m deep.
     Wilson { r0: f64, speed: f64, life: f64, thick: f64 },
@@ -93,7 +103,9 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
             v.push(Beat { at: ts + 0.35 * (tv - ts), kind: BeatKind::Jets { half: spall * 0.55, n: (8.0 + 6.0 * cb.min(20.0)) as u32, high: 6.0 + 9.0 * cb, dur: 0.65 * (tv - ts), hot: 0.0 } });
             // The burst: hot gas and glowing rock out of its middle, a
             // second thump.
-            v.push(Beat { at: tv, kind: BeatKind::Jets { half: spall * 0.3, n: (6.0 + 4.0 * cb.min(20.0)) as u32, high: 12.0 + 16.0 * cb, dur: 0.6 + 0.2 * cb, hot: if bm.nuclear || bm.charge == Charge::Antimatter { 1.0 } else { 0.6 } } });
+            // (Mostly the ground's dust, glowing only near its foot for a
+            // nuclear charge: a row of white-hot columns read as flames.)
+            v.push(Beat { at: tv, kind: BeatKind::Jets { half: spall * 0.3, n: (5.0 + 2.5 * cb.min(20.0)) as u32, high: 12.0 + 16.0 * cb, dur: 0.6 + 0.2 * cb, hot: if bm.nuclear || bm.charge == Charge::Antimatter { 0.35 } else { 0.0 } } });
             v.push(Beat { at: tv, kind: BeatKind::Shake { px: shake(0.6), dur: 0.4 + 0.1 * cb } });
         }
         return v;
@@ -101,6 +113,18 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
     // In the open.
     let ball = bm.fireball_m as f64;
     v.push(Beat { at: 0.0, kind: BeatKind::Shake { px: shake(if bm.nuclear || bm.charge == Charge::Antimatter { 1.0 } else { 0.8 }), dur: 0.6 + 0.2 * cb } });
+    // What the fireball leaves (on a body with air, which is when there is
+    // a fireball): its cloud, taking over as it cools, rising on.
+    if ball > 0.0 && bm.charge != Charge::Antimatter {
+        let life = crate::drones::fireball_life(bm);
+        let tf = (bm.fireball_s as f64).max(0.01);
+        // (As the fireball rises: see drones.rs.)
+        let rate = ball * if bm.nuclear { 0.12 } else { 0.3 };
+        let from = 0.6 * life;
+        let h0 = rate * (from - tf).max(0.0);
+        let (mlife, smoke) = if bm.nuclear { (25.0 + 3.0 * cb.min(30.0), 0.0) } else { (6.0 + 2.0 * cb.min(20.0), 1.0) };
+        v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * 1.2, v: rate, h0, life: mlife, stem: bm.nuclear, smoke } });
+    }
     if bm.air_m > 0.0 && ball > 0.0 && bm.charge != Charge::Antimatter {
         // The condensation shell: just behind the air blast's front once it
         // has left the fireball, there for about a second.
@@ -212,7 +236,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         }
                         let hz = (z / top.max(1e-6)) as f32;
                         let c = if hot > 0.0 && hz < 0.6 * hot {
-                            crate::look::FIRE.at(0.1 + 0.5 * (hz / hot.max(0.01)) as f64)
+                            crate::look::FIRE.at(0.4 + 0.3 * (hz / (0.6 * hot).max(0.01)) as f64 + 0.3 * q)
                         } else {
                             crate::look::DUST.at(0.2 + 0.6 * u(k + 5) as f64)
                         };
@@ -297,6 +321,71 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let p = (bm.x + up.0 * depth * 0.8, bm.y + up.1 * depth * 0.8);
                     crate::fx::emit(p.0, p.1, half + h, [255.0, 150.0, 80.0], (1.2 * hot as f64 * a_all) as f32);
                 }
+            }
+            BeatKind::Mushroom { r, v: rate, h0, life, stem, smoke } => {
+                if tt > life {
+                    continue;
+                }
+                let q = tt / life;
+                // Rising on, slowing (as it cools, its lift spent), and
+                // spreading as it slows.
+                let tau = 12.0;
+                let h = h0 + rate * tau * (1.0 - (-tt / tau).exp());
+                let spread = 1.0 + 0.8 * (1.0 - (-tt / 10.0).exp());
+                let up = (bm.x / rr, bm.y / rr);
+                let c = (bm.x + up.0 * h, bm.y + up.1 * h);
+                let rad = r * spread * if smoke > 0.0 { 0.7 } else { 1.0 };
+                if !seen(c, rad * 2.0 + h) {
+                    continue;
+                }
+                // In over a moment (over the cooling fireball), out slowly,
+                // breaking up (look.rs rule 5).
+                let a_in = (tt / 0.8).min(1.0);
+                let a_out = if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 };
+                let alpha = (0.92 * a_in * a_out) as f32;
+                // A stem of dust drawn up off the ground under it, as wide
+                // as a third of the cap, up to under the cap.
+                if stem && h > rad * 0.6 {
+                    let top = h - rad * 0.35;
+                    let sr = rad * 0.22 * (0.7 + 0.3 * (tt / 6.0).min(1.0));
+                    let sc = crate::look::Cloud {
+                        c: (bm.x + up.0 * top * 0.5, bm.y + up.1 * top * 0.5),
+                        up,
+                        r: sr,
+                        tall: (top * 0.5 / sr).max(1.0),
+                        low: (top * 0.5 / sr).max(1.0),
+                        heat: 0.3 + 0.5 * q,
+                        pal: &crate::look::DUST,
+                        base: 0.0,
+                        rag: 0.6,
+                        holes: (q - 0.3).max(0.0) * 1.2,
+                        alpha: alpha * 0.85 * (tt / 2.5).min(1.0) as f32,
+                        seed: seed ^ 0x57E4,
+                        t: age,
+                        blocks: 1_500.0,
+                    };
+                    crate::look::cloud(pos, col, v, &sc, gr.under);
+                }
+                // The cap: wide and flattened, a smoky grey-brown (an
+                // explosive's black), lit from above.
+                let cap = crate::look::Cloud {
+                    c,
+                    up,
+                    r: rad,
+                    tall: 0.62,
+                    low: 0.5,
+                    // (Its glow gone in a few seconds, to smoke.)
+                    heat: 0.78 + 0.22 * (tt / 8.0).min(1.0),
+                    pal: &crate::look::FIRE,
+                    base: 0.0,
+                    rag: 0.45 + 0.3 * q,
+                    holes: (q - 0.45).max(0.0) * 1.5,
+                    alpha,
+                    seed: seed ^ 0x4C0D,
+                    t: age,
+                    blocks: 4_000.0,
+                };
+                crate::look::cloud(pos, col, v, &cap, gr.under);
             }
             BeatKind::Wilson { r0, speed, life, thick } => {
                 if tt > life {
