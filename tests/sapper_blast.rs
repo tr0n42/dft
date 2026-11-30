@@ -1042,8 +1042,12 @@ fn a_big_crater_is_thrown_in_clumps_and_keeps_the_books() {
     assert!(most > 0 && most * 3 < cells, "{cells} cells flew as at most {most} pieces (clumps of several)");
     assert_eq!(s.bodies.drops(), 0, "nothing left in the air out of sight");
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
+    // (What is booked as in the air is the rock bodies still flying, thrown
+    // out whole: since 30 Nov the dome rises gently at its edge, and a piece
+    // from there can still be in the air when the test ends.)
     let aloft: f64 = s.world.ledger.aloft.iter().sum();
-    assert!(aloft.abs() < 1e-6 * initial, "{aloft} kg still booked as in the air");
+    let flying: f64 = s.bodies.rock_aloft().iter().map(|&m| s.world.planet.mats.get(m).density).sum();
+    assert!((aloft - flying).abs() < 1e-6 * initial, "{aloft} kg booked as in the air, {flying} kg flying");
 }
 
 /// In hard rock a blast holds some of the rock together in big pieces. On

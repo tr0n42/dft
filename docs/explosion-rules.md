@@ -37,6 +37,21 @@ things on each blast's timeline.
    cores** (`World::prepare_leaves`), not one leaf at a time as it is
    touched.
 6. **Out of sight it is worked out at once** (falls land straight away).
+   Zoomed out past 2 m a pixel nothing is in sight, so a big blast must be
+   watched at 2 m a pixel or closer to see its ground move.
+7. **Ground lifted by gas swells; it doesn't pull apart.** A buried blast's
+   dome rises as one blister: each piece the deeper the slower only by as
+   much as opens it up about a third of how deep it lies by the time it
+   bursts (`DOME_SWELL`, broken rock's bulking), held at the crater's edge
+   (it bulges, never lifts off as a slab). A fissure charge's heave rises at
+   most a third of the depth it lifts (`HEAVE_SWELL`), the deeper less.
+   (Each layer rising at its own speed pulled the dome into stripes; a thin
+   sheet thrown high floated over the sky.)
+8. **The screen is told, not left to guess.** Where the look depends on
+   what the simulation is doing (when a crater's ground starts to go, how
+   long it takes), the simulation sends it (`Lift`, `Vent`, `Surge`), and
+   the screen draws from that. (Guessed, the gas under a big dome was drawn
+   over rock still in place.)
 
 ## 2. Look rules (game/src/look.rs)
 
@@ -58,12 +73,21 @@ things on each blast's timeline.
    the game's clock (value noise in the cloud's own frame).
 5. **Fast in, slow out**: full size quickly, a slow fade, breaking up from
    the edge into holes.
-6. **One painter per kind of thing**: `look::cloud` for any fireball,
-   plasma core, vent gas or puff (a palette and a shape: how tall over its
-   middle, how flat under it, how ragged, how far broken up);
-   `look::glow` for a big faint glow (lit air). Every kind of charge uses
-   these, so a change here changes all of them.
-7. **Light** goes through the shared light pass (`fx::emit`); the screen
+6. **Lit from above**: a cloud's top a step lighter, its underside a step
+   or two darker (in its own shadow), more so once cooled (fire lights
+   itself). Done after the palette, so it works for any palette.
+7. **One painter per kind of thing**: `look::cloud` for any fireball,
+   plasma core, vent gas, smoke cap, stem, surge puff (a palette and a
+   shape: how tall over its middle, how flat under it, how ragged, how far
+   broken up); `look::glow` for a big faint glow (lit air). Every kind of
+   charge uses these, so a change here changes all of them. How see-through
+   a cloud is, is its caller's (`alpha`): a fireball thins as it cools, its
+   smoke doesn't.
+8. **Layers**: effect blocks go over everything (rects.rs), or under the
+   rock in the air (`paint::cell_block_under`, depth 8.5: over the ground,
+   under thrown rock) for what fills the room under it (the gas under a
+   dome, showing through its cracks).
+9. **Light** goes through the shared light pass (`fx::emit`); the screen
    shake through `fx::flash_now` (smooth, in whole pixels).
 
 ## 3. Beats (game/src/cine.rs)
@@ -75,8 +99,12 @@ game's clock from when it went off, each a shared painter:
 |---|---|
 | `Skirt` | dust thrown up off the ground racing out along it (a shock reaching the surface; an air blast's dust wall) |
 | `Jets` | dust and gas jetting out of cracks across a stretch of ground (a dome cracking; hot gas as it bursts) |
-| `Wilson` | the condensation shell: white blocks in the air just behind the air blast's front, there for about a second, clearing from below |
+| `Cavity` | the hot gas and broken rock filling the room under a buried blast's rising dome, from when the simulation starts lifting its ground (`Lift`) until it bursts; drawn under the rock in the air, so it shows under the dome and through its cracks |
+| `Mushroom` | what a fireball leaves: its cap of smoke rising on, slowing, spreading and thinning over half a minute or more (lit from above), on a stem of dust drawn up off the ground where the fireball touched it; an explosive's smoke black |
+| `Wilson` | the condensation shell: a band of white cloud clumps (at least a fourteenth of its radius deep: never a line) just behind the air blast's front, there for about a second, clearing from below |
 | `Shake` | the screen shaking, dying away |
+
+A blast is kept on the screen as long as its last beat (`cine::life`).
 
 `cine::recipe` builds each kind's list from the blast's numbers (yield,
 depth, when the shock reaches the ground, when the dome bursts, the
@@ -95,35 +123,72 @@ the yield unless said.
 **Buried (nuclear, conventional, antimatter).** 0: flash in the rock. The
 shock reaches the ground (about 0.1 s at 10 kt): the ground jumps (spall,
 about 45 m/s), dust off the whole zone at once (`Skirt`), a thump. The dome
-rises; dust jets from its cracks (`Jets`). The dome bursts (about 0.85
-W^1/3 s nuclear, half for conventional): gas out of it (a cloud, glowing
-for nuclear), a second thump. Ejecta fly and fall back within about two
-crater radii; the lip forms as they land (10 to 20 s at 100 kt). The base
-surge rolls out along the ground for a minute or more.
+rises as a blister held at its edge, its rock breaking into slabs; hot gas
+and broken rock fill the room under it, glowing for nuclear (`Cavity`);
+dust jets from its cracks (`Jets`). (Sedan, 104 kt: the dome rose 90 m in
+3.7 s.) The dome bursts (about 0.85 W^1/3 s nuclear, half for
+conventional): a cloud of the ground's dust out of it, a nuclear charge's
+glowing a moment at its heart, and dust jets; a second thump. Ejecta fly
+and fall back within about two crater radii; the lip forms as they land (10
+to 20 s at 100 kt). The dust cloud hangs over the crater (tens of seconds)
+and the base surge rolls out along the ground as low banks of dust for a
+minute or more.
+
+Seen at 10 kt: shock at the ground 0.3 s, dome up 0.6 to 1.9 s, burst at
+about 2 s. At 10 Mt (793 m down): shock at the ground about 2 s, the dome
+rising from about 7 s (a crater this big is worked out late: see below),
+bursting at about 18.5 s, the crater open by 26 s, surge banks to 45 s.
 
 **On or over the ground.** Flash; the fireball (full size at about
 0.0417 W^0.44 s for its heat peak); colour white, yellow, orange, red-brown
 to smoke; the air blast's front leaves the fireball and runs on at about
 the speed of sound; the condensation shell flashes into being just behind
-it for about a second (in moist air); the cloud rises.
+it for about a second (in moist air); the fireball cools to a cap of smoke
+that rises on, slowing and spreading, on a stem of dust drawn up off the
+ground (`Mushroom`), thinning out over half a minute or more (a nuclear
+cloud grey-brown, its glow gone in a few seconds; an explosive's black).
+
+Seen at 10 kt on the ground: fireball to about 3.5 s, cap over it from
+about 2 s, stem from about 10 s, thinned out by about 30 s.
 
 **Fissure charge (a line charge, our own).** Detonation runs out from the
 dart along every crack (slowed to be seen; real cord runs 7 km/s). Every
 point sends its own shock: together two walls either side of each crack,
 trailing its front in a V (never one ring from a middle). The cracks burn,
-their gas goes to a pale fume, and a moment after the detonation has
-passed (`FISSURE_CAVE_S`) the rock over each stretch caves in (physics
-rule 2), dust puffing out along it. The ground over cracks running near
-the surface throws dust up as the detonation passes under, and sinks where
-a crack's cave-in reaches it. No central flash, no fireball, no bowl of
-the whole.
+their gas goes to a pale fume full of rock dust, and a moment after the
+detonation has passed (`FISSURE_CAVE_S`) the rock over each stretch caves
+in (physics rule 2), dust puffing out along it; the fume lasts until the
+rock has fallen in (never empty black cracks). The ground over the charge
+swells up a few metres and settles (physics rule 7); over cracks running
+near the surface it throws dust up as the detonation passes under, and
+sinks where a crack's cave-in reaches it. No central flash, no fireball, no
+bowl of the whole.
 
-## 5. Tools
+The room the cracks leave stays in the ground (their rock went as gas):
+as gaps in the caved rubble, gathered in pockets under the roof each
+column fell from, or as ground sunk where a cave-in reaches the surface.
+Known fault: each one-metre column falls on its own, so where cracks are
+dense (the middle of a big charge) the beds shear into vertical streaks;
+rock that breaks in blocks several metres wide, falling together, is the
+fix (not done).
+
+## 5. Known gaps
+
+- A big crater (10 Mt and over) is worked out over several seconds before
+  its ground can go, so its dome starts rising some 4 s after the shock
+  reaches the ground, not at once.
+- Fissure rubble shears in one-metre columns where cracks are dense (see
+  above).
+
+## 6. Tools
 
 - `tools/film/film.sh <sheet.png> "<t1,t2,...>" <game args>`: films a test
   blast in the game (in the corner window) at those game seconds after it
   goes off, and lays the pictures out on a labelled contact sheet. The
-  game's `--shots` does the pictures.
+  game's `--shots` does the pictures. On the dev planet the ground at x 0
+  is near y 5,000 (`--view 0,5050,0.3` for a small blast on the surface,
+  `--view 0,5000,2.0` for 10 Mt buried). A test charge goes off under the
+  middle of the view at any zoom.
 - `tools/prof` `SHOT=kind,kt` and `SHOT_COLLAPSE`: pictures of the cells
   without the screen; `COLDUMP` prints columns.
 - `tools/bench-night/matrix.sh`: every kind at 10 Mt, 100 Mt and 1 Gt in

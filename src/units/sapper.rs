@@ -5577,7 +5577,7 @@ impl Sim {
                             // (Held at its edge, where it joins the ground
                             // round the crater, so it bulges up as a
                             // blister, not lifts off as a slab.)
-                            let top = DOME_SHARE * spall_v(cr.v0, cr.depth, x) * (1.0 - f * f).max(0.0);
+                            let top = DOME_SHARE * spall_v(cr.v0, cr.depth, x) * (1.0 - f * f).max(0.15);
                             (top - DOME_SWELL * zm.max(0.0) / cr.rise_s).max(0.3 * top)
                         });
                         (u.0 * v, u.1 * v)
