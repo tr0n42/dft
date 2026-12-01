@@ -216,14 +216,22 @@ them into vertical streaks).
   closed column by column the ground over the charge sank 100 to 150 m into
   a comb of spikes; spread sideways first it showed for seconds as
   speckle. The gaps are broken rock's bulking (rule 2), so they belong
-  there; what is wrong is how they look. Next to try: draw rubble's pores
-  as dark rubble rather than open space, or make the cracks narrower for
-  their yield.
+  there; what is wrong is how they look. Also tried: drawing a gap with
+  two or more rubble neighbours as dark rubble (no visible change: the
+  black left is gaps wider than that). Next to try: narrower cracks for
+  their yield, or fewer, so there is less room to leave.
 
 - A big crater (10 Mt and over) is worked out over a few seconds before its
   ground can go, so its dome starts rising some 2 s after the shock reaches
   the ground, not at once (was 4.5 s; the crater now has all of the blast
-  work left each tick).
+  work left each tick). From 1 Gt it is worked out in blocks (rule 6): a
+  1 Gt crater in about 2.6 s.
+- In the biggest blasts (10 Gt and over) the largest costs left are the
+  sandbox's heat of the hot rock and the swarm's own bookkeeping of opened
+  ground (open space, dig faces), both cell by cell; the simulation runs a
+  few seconds behind real time over a 10 Gt blast's five minutes. The
+  blast's first frame there takes 250 to 300 ms in the game's effects
+  drawing (not the light pass; not found yet).
 - Where a big fissure charge's cracks are densest, its caved rock is a
   dark jumble of blocks and gaps (the room its cracks leave has to go
   somewhere; see above).
@@ -239,5 +247,8 @@ them into vertical streaks).
   middle of the view at any zoom.
 - `tools/prof` `SHOT=kind,kt` and `SHOT_COLLAPSE`: pictures of the cells
   without the screen; `COLDUMP` prints columns.
+- `tools/bench-night/matrix-far.sh`: the same seen from far out, where
+  ground moves in blocks (100 Mt at 5 m a pixel, 1 Gt at 10, 10 Gt at 24 on
+  a 60 km body, a 1 Gt surface burst).
 - `tools/bench-night/matrix.sh`: every kind at 10 Mt, 100 Mt and 1 Gt in
   the game, frame rate and simulation cost.
