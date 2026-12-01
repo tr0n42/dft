@@ -1799,7 +1799,7 @@ planned ahead; the books balance both ways).
   net: at most 300,000 cells of clumps are set down a tick
   (`LAND_CELLS_MAX`), the rest a tick later.
 - Still open: in the 20 s after a 10 Gt dome bursts the simulation runs at
-  40 to 70% speed (27 seconds slow in the 4-minute test, against 5 without
+  40 to 70% speed (27 to 37 seconds slow in the 4-minute test, against 5 without
   working ahead; worst step 303 ms, against 191). Likely, but not shown:
   with the crater no longer eating the blast's budget, the shock's front
   has loosened more of the rock round the bowl by then, and more of it
@@ -1812,10 +1812,86 @@ planned ahead; the books balance both ways).
 before the jets change; -late: 60 to 150 s, the dome rising, bursting and
 its bowl; nuc-10mt-jets: a 10 Mt dome's jets).
 
-## Last session's report (night of 1 December 2026)
+## Last session's report (1 December 2026, from 9am; going on until 9am on 2 December)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The ask:** since we always know when an explosion is about to happen,
+work out ahead of it what can be, so it plays out on time; then keep
+working on the physics engine until 3pm, then until 9am on 2 December.
+(This report is a checkpoint from 2:45pm; it is brought up to date as the
+work goes on.)
+
+**Where it ended** (details in "Working ahead of a blast" above; the rule
+in docs/explosion-rules.md, rule 10):
+- Every blast now starts on time. During the countdown the game works out
+  the blast's crater, the ground it kicks up and how its shock spreads
+  through the rock; when it goes off, its dome rises and the ground round
+  it jumps the moment the shock reaches the surface. Until today a big
+  blast sat still at the surface first while all that was worked out:
+
+  | Blast | crater started late by, before | now |
+  |---|---|---|
+  | 10 Mt | 1.7 s | on time |
+  | 100 Mt | 4.2 s | on time |
+  | 1 Gt | 9.5 s (its molten heart 12 s late too) | on time |
+  | 10 Gt | 26 s | on time |
+  | 100 Mt fissure charge (its heave) | 2.5 s | on time |
+
+- It's safe for mass: the ground under a planned crater is watched, and
+  if much of it changed before the blast (a cutter digging, another blast)
+  the crater is worked out again. A planned cell that's gone by then is
+  simply not thrown.
+- Charges past 1 Gt count down a little longer on the panel (10 s at
+  10 Gt), so their craters are ready too.
+- What can't be done ahead is moving the ground itself (that's the real
+  work, and a recording would go stale the moment anything nearby
+  changed). So the busiest seconds after a big blast cost what they did.
+- A bug of my own along the way, found and fixed: a crater planned ahead
+  was worked out before its dome's speeds were set, so its ground didn't
+  rise at all (the dome drawn on screen hid that) and, when the dome
+  burst, a 10 Gt crater's 7.7 million cells came down at once (the
+  simulation stalled for seconds). Now the ground itself arches up as a
+  dome over the glowing heart, as it should; a test checks it.
+- The dome's dust jets now rise from the dome itself. On a 1 Gt blast
+  they used to stand for a minute as a row of pillars over untouched
+  ground kilometres away (last night's report blamed falling ground for
+  those; it was this screen effect).
+- Speed (60 fps window, 960 x 540; out/matrix-far-prime2.txt, zoomed out,
+  every kind at 100 Mt and 1 Gt, 10 Gt, a 1 Gt surface burst): no second
+  under 55 fps anywhere. At 1 Gt, 1 to 4 s slow over three minutes (last
+  night 1 to 3), worst moment 722 to 748 ms of work a game second (was 770
+  to 1,097). Close in, 1 Gt buried: worst frame 55 ms (was 106), 2 s slow
+  (was 7). 10 Gt: see known gaps.
+- Tests: 154 passed, none failed (one new: a charge planned during its
+  countdown throws its crater on time, its dome rises as fast, and the
+  books balance).
+- Films, as contact sheets: out/film/prime/ (nuc-1gt-mpp10-noprime and
+  -primed: the same 1 Gt blast, 1 to 45 s, without and with working ahead;
+  -late: 60 to 150 s, the dome rising, bursting and the bowl it leaves;
+nuc-10mt-jets: a 10 Mt dome's jets).
+
+**Tried and left off:** making the ground a fissure charge loosens while
+its dart goes down. It did take 1.1 s of work out of the loosening, but
+squeezed into the dart's 5 s it put the game 3 s behind real time, where
+spread over the 30 s loosening the same work goes unnoticed.
+
+**Known gaps:** after a 10 Gt dome bursts, the simulation runs at about
+half speed for some 20 to 30 s (the game slows for that while: 37 s slow
+in the 4-minute test, against 5 without working ahead); not yet found
+why. A big fissure charge's caved cracks still leave a dark web
+of gaps; its loosening takes 30 s to reach its edge (the rock's rubble
+look spreads out over that time); 100 Gt still runs behind real time in
+its busiest minutes.
+
+**Open questions for Benjamin:** how a big blast looks now that it starts
+on time (test-huge-blast.bat: 1 Gt or 10 Gt, DETONATE); the dome's jets
+(are they right now, over the dome?); and, from last night, on small
+bodies most of a big crater flies off into space: keep that, or should
+thrown ground fall back more?; and the vents question.
+
+## Previous session's report (night of 1 December 2026)
 
 **The ask:** until 8am, get the most out of the physics engine: any force
 on any amount of material, a level of detail system for bigger and bigger
@@ -1889,7 +1965,7 @@ or should thrown ground fall back more (a stronger pull of its own, as
 kicked-up ground has)?; and, still, the vents: should one hole give only
 its own charge, knowing the lava world's economy then runs slower?
 
-## Previous session's report (night of 30 November to 1 December 2026)
+## Earlier session's report (night of 30 November to 1 December 2026)
 
 **The ask:** until 9am, put the bulk-movement work into every kind of
 explosion, make them more cinematic, check them against real footage and
@@ -1943,7 +2019,7 @@ ground and the fissure charge show the most change); and, still, the
 vents: should one hole give only its charge, knowing the lava world's
 economy then runs slower?
 
-## Earlier session's report (30 November 2026, until 5pm)
+## Older session's report (30 November 2026, until 5pm)
 
 **The asks:** pull and clear out the old .bat files (done: 15 removed, the
 basics, the speed checks, the ground units' and the blast and collapse
@@ -1983,7 +2059,7 @@ test-huge-blast.bat); and the vents: should one hole give only its charge
 (about a tenth of what it blows now), knowing the lava world's economy
 then runs slower?
 
-## Older session's report (28 to 29 November 2026)
+## Oldest session's report (28 to 29 November 2026)
 
 **The asks:** 90 minutes on making blasts' material settle faster; two
 hours on the physics simulation as a whole, with research (this game is
@@ -2052,7 +2128,7 @@ room at 2x speed); single frames of 25 to 40 ms still turn up while a big
 blast plays; the next blast kinds (kinetic, shaped, gravity, acid) should
 be measured the same way as they are built (tools/bench-night).
 
-## Oldest session's report (26 to 27 November 2026)
+## Session report (26 to 27 November 2026)
 
 **The ask:** make a sapper's blast cheap enough that big yields go off
 without a hitch, following the plan in `docs/explosions-research.md`
