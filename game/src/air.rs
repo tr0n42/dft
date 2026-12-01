@@ -194,7 +194,7 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
             let (vx, vy) = ((sx * (r.off - r.prev) / tick) as f32, (sy * (r.off - r.prev) / tick) as f32);
             for (k, &(home, m)) in r.cells.iter().enumerate() {
                 let (px, py) = if r.settle { (home.0 as f64 + 0.5 - dx * r.prev, home.1 as f64 + 0.5 - dy * r.prev) } else { (bx + dx * (r.prev - k as f64), by + dy * (r.prev - k as f64)) };
-                let a = AirCell { x: px, y: py, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true };
+                let a = AirCell { x: px, y: py, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true, size: 1 };
                 if inside(&a) {
                     extra.push(a);
                 }
@@ -332,7 +332,10 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                             let bits = u32::from_le_bytes([c[0], c[1], c[2], 255]);
                             // (Pouring ground: 400 on, see shaders/air.wgsl.)
                             let between = if a.between { 400.0 } else { 0.0 };
-                            out[k] = [x, y, a.angle, (i + 9 * j) as f32 + lg + between, a.vx, a.vy, a.spin, f32::from_bits(bits)];
+                            // (A whole clump drawn as one square: 1000 on,
+                            // its side in cells; see shaders/air.wgsl.)
+                            let code = if a.size > 1 { 1000.0 + a.size as f32 } else { (i + 9 * j) as f32 + lg + between };
+                            out[k] = [x, y, a.angle, code, a.vx, a.vy, a.spin, f32::from_bits(bits)];
                             k += 1;
                         }
                     }
@@ -368,6 +371,6 @@ fn push_run(r: &dft_sim::pour::RunDraw, out: &mut Vec<AirCell>) {
     let (vx, vy) = ((sx * (r.off - r.prev) / tick) as f32, (sy * (r.off - r.prev) / tick) as f32);
     for (k, &(home, m)) in r.cells.iter().enumerate() {
         let (px, py) = if r.settle { (home.0 as f64 + 0.5 - dx * r.prev, home.1 as f64 + 0.5 - dy * r.prev) } else { (bx + dx * (r.prev - k as f64), by + dy * (r.prev - k as f64)) };
-        out.push(AirCell { x: px, y: py, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true });
+        out.push(AirCell { x: px, y: py, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true, size: 1 });
     }
 }

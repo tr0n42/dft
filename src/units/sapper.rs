@@ -101,15 +101,21 @@ pub(super) const CRATER_D: f64 = 0.4;
 /// the ground thrown in clumps, well past the whole bowl of a 10,000 kt
 /// blast (about 50,000 cells; at 20,000, craters past about 1000 kt came
 /// out shallower than their size).
-pub(super) const CRATER_MAX: usize = 250_000;
+/// 4 million from 1 Dec, with clumps up to 16 x 16 (Benjamin: any force on
+/// any amount of ground; a 1 Gt crater's bowl is about a million cells).
+pub(super) const CRATER_MAX: usize = 4_000_000;
 /// A crater's ground flies as single cells while it is at most this many;
 /// past that, in clumps of neighbouring cells (2 x 2 up to 4 x 4, see
 /// `bodies::CLUMP_MAX`), so a big crater throws all its ground with at most
 /// about CRATER_MAX / 16 pieces in the air (flying 20,000 single cells was
 /// most of the dearest tick of a big blast).
 pub(super) const CRATER_PIECES: usize = 4_000;
-/// The side of the biggest clump (cells).
-const CLUMP_SIDE: usize = 4;
+/// The side of the biggest clump (cells): 4 until 1 Dec; past 4 x 4 a clump
+/// is ground at a coarser level of detail, drawn as one square zoomed out.
+const CLUMP_SIDE: usize = 16;
+/// A crater whose clumps are this many cells a side or more is worked out
+/// a block (a clump) at a time, not cell by cell (see `crater_blocks`).
+const CRATER_BLOCK_SIDE: usize = 4;
 /// At most about this many of a crater's cells are lifted out a game second
 /// (each one lifted opens the ground under it, at a few microseconds): a big
 /// crater is thrown out over a few seconds, not all in the 0.6 s a small
@@ -1230,6 +1236,9 @@ pub(super) enum CraterStage {
     Ground,
     /// Finding the cells to throw.
     Scan,
+    /// A big crater, or one seen zoomed out: its cells found and thrown a
+    /// block at a time (see `crater_blocks`).
+    Blocks,
     /// Finding the highest of them, and of each column.
     Tops,
     /// Working out where and how fast each flies.
@@ -3052,8 +3061,9 @@ impl Sim {
         if !self.pour.is_empty() || self.pour.has_ghosts() {
             let q0 = clock();
             // (Out of sight it comes down at once.)
-            let att = self.sandbox.attention_now();
-            let t = self.pour.land_unseen(&mut self.world, &|c| !crate::sandbox::in_attention(att, c));
+            // (On screen at any zoom it pours: see `sandbox::Shown`.)
+            let (att, sh) = (self.sandbox.attention_now(), self.sandbox.shown_now());
+            let t = self.pour.land_unseen(&mut self.world, &|c| !crate::sandbox::in_attention(att, c) && !crate::sandbox::in_shown(sh, c));
             self.poured_landed(t.landed);
             self.pour_left(t.left);
             let q1 = clock();
@@ -3350,8 +3360,9 @@ impl Sim {
             if look == Look::GLASS {
                 continue;
             }
-            // Out of sight it waits, and settles once the view comes over it.
-            if !self.sandbox.sees(c) {
+            // Out of sight it waits, and settles once the view comes over it
+            // (on screen at any zoom it settles: see `sandbox::Shown`).
+            if !self.sandbox.shows(c) {
                 self.settle_wait.add(c);
                 continue;
             }
@@ -3775,7 +3786,7 @@ impl Sim {
         // a plume (it all lies as rubble where it broke).
         let seen = {
             let k = (r * 2.4).ceil() as i64;
-            [(0, 0), (k, k), (k, -k), (-k, k), (-k, -k), (k, 0), (-k, 0), (0, k), (0, -k)].iter().any(|d| self.sandbox.sees((c0.0 + d.0, c0.1 + d.1)))
+            [(0, 0), (k, k), (k, -k), (-k, k), (-k, -k), (k, 0), (-k, 0), (0, k), (0, -k)].iter().any(|d| self.sandbox.shows((c0.0 + d.0, c0.1 + d.1)))
         };
         let up = unit_of(at);
         let side = (-up.1, up.0);
@@ -5363,6 +5374,7 @@ impl Sim {
                     if cr.x > cr.wr {
                         cr.share = cr.share_for();
                         cr.stage = CraterStage::Scan;
+                        self.crater_coarse(cr);
                         continue;
                     }
                     // (Down a shaft, a narrow dip, the ground either side of it.)
@@ -5393,11 +5405,18 @@ impl Sim {
                         // The bigger the crater, the longer it takes to throw
                         // out, and the bigger the clumps it throws.
                         let n = cr.take.len();
-                        cr.spread = (n as f64 / CRATER_LIFT_PER_S).max(0.6);
                         let mut side = 1;
                         while side < CLUMP_SIDE && n > CRATER_PIECES * side * side {
                             side += 1;
                         }
+                        // Zoomed out, at least the screen's block (about a
+                        // pixel): finer than the eye can see is wasted.
+                        let mid = (cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0);
+                        side = side.max((self.sandbox.detail(cell_of(mid)) as usize).min(CLUMP_SIDE));
+                        // (Lifted faster the bigger its clumps: about as
+                        // many pieces a second at any size. At 40,000 cells
+                        // a second, a 1 Gt crater's million took 25 s.)
+                        cr.spread = (n as f64 / (CRATER_LIFT_PER_S * (side as f64 / 4.0).max(1.0))).max(0.6);
                         cr.side = side as f64;
                         cr.top = f64::MIN;
                         cr.span = f64::MAX;
@@ -5441,6 +5460,15 @@ impl Sim {
                         work += 1;
                     }
                     *budget = budget.saturating_sub(work);
+                }
+                CraterStage::Blocks => {
+                    if !self.crater_blocks(cr, budget) {
+                        // (All of it: on to the end of the throw, its
+                        // pieces made already.)
+                        cr.i = 0;
+                        cr.take.clear();
+                        cr.stage = CraterStage::Throw;
+                    }
                 }
                 CraterStage::Tops => {
                     if cr.i >= cr.take.len() {
@@ -5497,95 +5525,8 @@ impl Sim {
                     }
                     let (c, x, q, zm) = cr.take[cr.i];
                     cr.i += 1;
-                    let (wl, wr, slope) = (cr.wl, cr.wr, cr.slope);
-                    let k = (1.0 + slope * slope).sqrt();
-                    let u = |k: u64| crate::noise::unit(hash(cr.blast, c.0, c.1, 0xC0 + k));
-                    let f = (if x < 0.0 { -x / wl } else { x / wr }).min(1.0);
-                    let sgn = if x.abs() < 0.5 { if u(0) < 0.5 { -1.0 } else { 1.0 } } else { x.signum() };
-                    // Steep in the middle, about 45 degrees at the rim, and
-                    // always steeper than the crater's wall beside it (thrown
-                    // flatter, most of a big crater hit its own wall and fell
-                    // back in).
-                    let wall = (2.0 * cr.dmax * f / (if x < 0.0 { wl } else { wr })).atan().to_degrees() * 1.15;
-                    let th = (82.0 - 40.0 * f).max(wall + 12.0).min(86.0);
-                    let th = (th + (u(1) - 0.5) * 12.0).clamp(wall + 6.0, 89.0);
-                    // That is measured from the slope; over the true level,
-                    // the ground it flies over rises at `rise` (uphill, the
-                    // slope's own angle; downhill, less than level). Kept
-                    // under 80 degrees over the level (steeper on the uphill
-                    // side of a hillside, it went up nearly straight and came
-                    // down in the crater), and under 88 even where its wall
-                    // is steeper than that.
-                    let rise = slope.atan().to_degrees() * sgn;
-                    let th = th.min((80.0 - rise).max(wall + 6.0)).min(88.0 - rise).to_radians();
-                    let (rise, lift) = (rise.to_radians(), th + rise.to_radians());
-                    // Fast in the middle, slower towards the rim
-                    // (EJECTA_RIM_SHARE), the deep ground slower again.
-                    let w = if x < 0.0 { wl } else { wr };
-                    let fast = 35.0 * cr.pw;
-                    let fall = fast * (EJECTA_RIM_SHARE + (1.0 - EJECTA_RIM_SHARE) * (1.0 - f).powf(1.5)) * (1.0 - 0.45 * q) * (0.85 + 0.3 * u(2));
-                    // But never too slow to get past the rim over the ground
-                    // as it really lies (the rule above is for level ground:
-                    // on the uphill side of a hillside the slow ground came
-                    // down short, back in the crater). Over ground rising at
-                    // `rise`, thrown at `lift` over the level, it comes down
-                    // 2 v^2 cos(lift) sin(lift - rise) / (g cos(rise))
-                    // across (measured level, as the crater's own across
-                    // is); it should get 10% past the rim, and a metre.
-                    let reach = (w - x.abs()).max(0.0) * 1.1 + 1.0;
-                    let need = (cr.pull * reach * rise.cos() / (2.0 * lift.cos().max(0.02) * th.sin().max(0.02))).sqrt();
-                    let v = fall.max(1.1 * need).min(fast);
+                    let (after, from, vel, lead, dome, _f) = self.crater_flight(cr, c, x, q, zm);
                     let p = mid(c);
-                    let pr = len(p).max(1.0);
-                    let (ux, uy) = (p.0 / pr, p.1 / pr);
-                    // Square to the ground: its normal and its line across.
-                    let nrm = ((ux + uy * slope) / k, (uy - ux * slope) / k);
-                    let tan = (-nrm.1, nrm.0);
-                    let (vn, vt) = (v * th.sin(), sgn * v * th.cos());
-                    let vel = (nrm.0 * vn + tan.0 * vt, nrm.1 * vn + tan.1 * vt);
-                    // The top layer lifts off first, the deeper ground after
-                    // it, layer by layer (each on its way before the one under
-                    // it goes: a jumbled order threw cells into the ground
-                    // still over them, and the crater filled back in).
-                    let after = self.ticks(0.08 + cr.spread * ((cr.top - len(p)) / cr.span).clamp(0.0, 1.0));
-                    // It flies from the crater's mouth, over the top of its
-                    // column (a piece flown from down in the hole could snag on
-                    // a bit left standing or a pocket something fell into, and
-                    // drop back in; flown all from one height, pieces caught
-                    // on each other).
-                    let up_by = (cr.col_top.get(&((x / 0.7).round() as i64)).copied().unwrap_or(cr.top) - len(p) + 1.5).max(1.5);
-                    let from = (p.0 + nrm.0 * up_by, p.1 + nrm.1 * up_by);
-                    // And it starts as far along its way as it is deep under
-                    // its column's top (the time that takes), so a column
-                    // flies off as a stream as long as it was deep; at most
-                    // half way to the top of its path.
-                    let rise_v = (vel.0 * ux + vel.1 * uy).max(0.0);
-                    let lead = ((up_by - 1.5).max(0.0) / v.max(1e-3)).min(0.5 * rise_v / cr.pull.max(1e-6));
-                    // Before that, from when the shock reaches it, it rises
-                    // with the dome over the charge from where it lies: the
-                    // top of each column as fast as the ground jumps there,
-                    // the middle fastest, and straight up (the jump leans out
-                    // only some 10 degrees over the crater; leaning, a big
-                    // dome's edge ran into the slope beside it). The deeper,
-                    // a little slower (`DOME_SWELL`): the ground swells and
-                    // loosens as it rises, the gas under it (risen all as
-                    // one, it lifted out as a plug, flat underneath, over an
-                    // empty bowl, 27 Nov; the bottom standing still, it
-                    // pulled apart into stripes, 30 Nov).
-                    let dome = if cr.v0 > 0.0 {
-                        let (u, v) = (unit_of(p), {
-                            // (Slower by as much as opens it up a share of
-                            // how deep it lies by the time the dome bursts.)
-                            // (Held at its edge, where it joins the ground
-                            // round the crater, so it bulges up as a
-                            // blister, not lifts off as a slab.)
-                            let top = DOME_SHARE * spall_v(cr.v0, cr.depth, x) * (1.0 - f * f).max(0.15);
-                            (top - DOME_SWELL * zm.max(0.0) / cr.rise_s).max(0.3 * top)
-                        });
-                        (u.0 * v, u.1 * v)
-                    } else {
-                        (0.0, 0.0)
-                    };
                     cr.cells.insert(c);
                     // Its leaf of the world generated now, a budget's worth
                     // at a time, not by the first of it lifted (dozens of
@@ -5639,6 +5580,274 @@ impl Sim {
         }
     }
 
+    /// Whether a crater just looked along is big enough, or seen from far
+    /// enough out, to be worked out in blocks (Benjamin, 1 Dec: a level of
+    /// detail for ever bigger chunks of ground; the eye can only take in so
+    /// much). Its clumps' side is then set from how many cells it has (about
+    /// CRATER_PIECES pieces at most, up to CLUMP_SIDE) and the screen's block
+    /// over it (about a pixel), and it goes to `CraterStage::Blocks`. Cell
+    /// by cell, a 1 Gt crater's 1.9 million cells took some 40 s to work out
+    /// before its dome could rise.
+    fn crater_coarse(&self, cr: &mut Crater) {
+        let share = cr.share;
+        let deep = |c: &(f64, f64, f64)| (share * c.2.max(1.0)).min(c.2).max(0.0);
+        let est: f64 = cr.cols.iter().map(|c| deep(c) * 0.7).sum();
+        let mut side = 1usize;
+        while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
+            side += 1;
+        }
+        let mid = (cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0);
+        side = side.max((self.sandbox.detail(cell_of(mid)).max(0) as usize).min(CLUMP_SIDE));
+        if side < CRATER_BLOCK_SIDE || cr.cols.is_empty() {
+            return;
+        }
+        cr.side = side as f64;
+        cr.spread = (est / (CRATER_LIFT_PER_S * (side as f64 / 4.0))).max(0.6);
+        // Its top and how far down it reaches, and each column's top (as the
+        // Tops stage finds them from the cells).
+        let top = cr.cols.iter().map(|c| c.1).fold(f64::MIN, f64::max);
+        let bottom = cr.cols.iter().map(|c| c.1 - deep(c)).fold(f64::MAX, f64::min);
+        cr.top = top;
+        cr.span = (top - bottom).max(1.0);
+        let tops: Vec<(i64, f64)> = cr.cols.iter().map(|c| ((c.0 / 0.7).round() as i64, c.1 - 0.5)).collect();
+        cr.col_top.extend(tops);
+        cr.i = 0;
+        cr.stage = CraterStage::Blocks;
+    }
+
+    /// A big crater's ground worked out a strip of blocks at a time (each
+    /// strip `side` m across, cut into blocks `side` m deep): each cell in
+    /// it found once (by where it lies across and how deep under its
+    /// column's ground, so each falls in one block, none missed or taken
+    /// twice), and each block thrown as one clump, how it flies worked out
+    /// once for its middle (`crater_flight`). The ground it covers is made
+    /// first, on all cores (`World::prepare_leaves`). Returns false once all
+    /// strips are done.
+    fn crater_blocks(&mut self, cr: &mut Crater, budget: &mut u64) -> bool {
+        let flora = |s: &Self, m: MatId| s.units.is_flora.get(m as usize).copied().unwrap_or(false);
+        let sd = cr.side;
+        let n = cr.cols.len();
+        let xs = cr.cols[0].0;
+        let xe = cr.cols[n - 1].0;
+        let share = cr.share;
+        let deep = |c: &(f64, f64, f64)| (share * c.2.max(1.0)).min(c.2).max(0.0);
+        let col_of = |x: f64| ((((x - xs) / 0.7).round()).max(0.0) as usize).min(n - 1);
+        while *budget > 0 {
+            let x0 = xs - 0.35 + cr.i as f64 * sd;
+            if x0 > xe + 0.35 {
+                return false;
+            }
+            cr.i += 1;
+            let x1 = x0 + sd;
+            let (k0, k1) = (col_of(x0 + 0.35), col_of(x1 - 0.35));
+            let mut work = 40u64;
+            // The plants standing on it.
+            let mut plants: Vec<(i64, i64)> = Vec::new();
+            for k in k0..=k1 {
+                let (x, gr, _) = cr.cols[k];
+                let ang = cr.a0 + x / cr.g0;
+                let (found, w) = self.plants_over((ang.cos(), ang.sin()), gr, &mut cr.seen);
+                work += w;
+                for (c, _) in found {
+                    plants.push(c);
+                    cr.plants.push(c);
+                }
+            }
+            // The cells it covers: a box round its corners.
+            let (mut gmin, mut gmax, mut dd) = (f64::MAX, f64::MIN, 0.0f64);
+            for c in &cr.cols[k0..=k1] {
+                gmin = gmin.min(c.1);
+                gmax = gmax.max(c.1);
+                dd = dd.max(deep(c));
+            }
+            let (mut bx0, mut bx1, mut by0, mut by1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+            for x in [x0, x1] {
+                let a = cr.a0 + x / cr.g0;
+                for r in [gmin - dd - 2.0, gmax + 1.0] {
+                    let (px, py) = (a.cos() * r, a.sin() * r);
+                    bx0 = bx0.min(px);
+                    bx1 = bx1.max(px);
+                    by0 = by0.min(py);
+                    by1 = by1.max(py);
+                }
+            }
+            let (bx0, bx1, by0, by1) = (bx0.floor() as i64 - 1, bx1.ceil() as i64 + 1, by0.floor() as i64 - 1, by1.ceil() as i64 + 1);
+            {
+                let mut probe = Vec::new();
+                let mut y = by0;
+                while y <= by1 + 31 {
+                    let mut x = bx0;
+                    while x <= bx1 + 31 {
+                        probe.push((x.min(bx1), y.min(by1)));
+                        x += 32;
+                    }
+                    y += 32;
+                }
+                let fresh = probe.iter().filter(|c| self.world.dense_leaf(c.0, c.1).is_none()).count() as u64;
+                self.world.prepare_leaves(&probe);
+                work += fresh * (FRESH_LEAF / 16);
+            }
+            let rows = ((dd / sd).floor() as usize) + 1;
+            let mut blocks: Vec<Vec<(i64, i64)>> = vec![Vec::new(); rows];
+            let (pi, tau) = (std::f64::consts::PI, std::f64::consts::TAU);
+            for cy in by0..=by1 {
+                for cx in bx0..=bx1 {
+                    let p = mid((cx, cy));
+                    let da = (p.1.atan2(p.0) - cr.a0 + pi).rem_euclid(tau) - pi;
+                    let x = da * cr.g0;
+                    if x < x0 || x >= x1 {
+                        continue;
+                    }
+                    let col = cr.cols[col_of(x)];
+                    let z = col.1 - 0.5 - len(p);
+                    if z < -0.5 || z > deep(&col) + 0.35 {
+                        continue;
+                    }
+                    // (The bottom edge frayed.)
+                    if z > col.2 - 1.5 && crate::noise::unit(hash(cr.blast, cx, cy, 0xC3)) < 0.5 {
+                        continue;
+                    }
+                    let m = self.world.material(cx, cy);
+                    if m == VACUUM {
+                        continue;
+                    }
+                    if z < 0.7 || flora(self, m) {
+                        cr.plants.push((cx, cy));
+                    }
+                    blocks[((z.max(0.0) / sd) as usize).min(rows - 1)].push((cx, cy));
+                }
+            }
+            work += ((bx1 - bx0 + 1) * (by1 - by0 + 1)) as u64 / 4;
+            if let Some(b) = blocks.iter_mut().find(|b| !b.is_empty()) {
+                b.extend(plants);
+            }
+            // Each block one clump (split should it have more cells than a
+            // clump may carry), flying as its middle does.
+            let xm = 0.5 * (x0 + x1);
+            let colm = cr.cols[col_of(xm)];
+            let am = cr.a0 + xm / cr.g0;
+            for (r, cells) in blocks.into_iter().enumerate() {
+                if cells.is_empty() {
+                    continue;
+                }
+                let zm = (r as f64 + 0.5) * sd;
+                let rm = colm.1 - 0.5 - zm.min(deep(&colm));
+                let c = cell_of((am.cos() * rm, am.sin() * rm));
+                let q = (zm / colm.2.max(1.0)).min(1.0);
+                let (after, from, vel, lead, dome, _) = self.crater_flight(cr, c, xm, q, zm);
+                let at = mid(c);
+                for part in cells.chunks(crate::bodies::CLUMP_MAX) {
+                    let k = part.len() as f64;
+                    for &q in part {
+                        cr.cells.insert(q);
+                    }
+                    work += part.len() as u64 / 2;
+                    cr.pieces.push(Ejecta { at: (at.0 * k, at.1 * k), dome: (dome.0 * k, dome.1 * k), ..Ejecta::thrown(after, part.to_vec(), (from.0 * k, from.1 * k), (vel.0 * k, vel.1 * k), lead * k) });
+                }
+            }
+            *budget = budget.saturating_sub(work);
+        }
+        true
+    }
+
+    /// How a crater's ground at cell `c` (`x` m across from its middle, `q`
+    /// its share of the depth there, `zm` m deep) flies: the tick after the
+    /// crater goes that it is lifted, where from, how fast, how far along its
+    /// way it starts (s), how fast it rises with the dome first, and how far
+    /// out from the middle it is (0 to 1). For a cell or, at a coarse level
+    /// of detail, for a block of them by its middle cell (see `crater_blocks`).
+    fn crater_flight(&self, cr: &Crater, c: (i64, i64), x: f64, q: f64, zm: f64) -> (u64, (f64, f64), (f64, f64), f64, (f64, f64), f64) {
+        let (wl, wr, slope) = (cr.wl, cr.wr, cr.slope);
+        let k = (1.0 + slope * slope).sqrt();
+        let u = |k: u64| crate::noise::unit(hash(cr.blast, c.0, c.1, 0xC0 + k));
+        let f = (if x < 0.0 { -x / wl } else { x / wr }).min(1.0);
+        let sgn = if x.abs() < 0.5 { if u(0) < 0.5 { -1.0 } else { 1.0 } } else { x.signum() };
+        // Steep in the middle, about 45 degrees at the rim, and
+        // always steeper than the crater's wall beside it (thrown
+        // flatter, most of a big crater hit its own wall and fell
+        // back in).
+        let wall = (2.0 * cr.dmax * f / (if x < 0.0 { wl } else { wr })).atan().to_degrees() * 1.15;
+        let th = (82.0 - 40.0 * f).max(wall + 12.0).min(86.0);
+        let th = (th + (u(1) - 0.5) * 12.0).clamp(wall + 6.0, 89.0);
+        // That is measured from the slope; over the true level,
+        // the ground it flies over rises at `rise` (uphill, the
+        // slope's own angle; downhill, less than level). Kept
+        // under 80 degrees over the level (steeper on the uphill
+        // side of a hillside, it went up nearly straight and came
+        // down in the crater), and under 88 even where its wall
+        // is steeper than that.
+        let rise = slope.atan().to_degrees() * sgn;
+        let th = th.min((80.0 - rise).max(wall + 6.0)).min(88.0 - rise).to_radians();
+        let (rise, lift) = (rise.to_radians(), th + rise.to_radians());
+        // Fast in the middle, slower towards the rim
+        // (EJECTA_RIM_SHARE), the deep ground slower again.
+        let w = if x < 0.0 { wl } else { wr };
+        let fast = 35.0 * cr.pw;
+        let fall = fast * (EJECTA_RIM_SHARE + (1.0 - EJECTA_RIM_SHARE) * (1.0 - f).powf(1.5)) * (1.0 - 0.45 * q) * (0.85 + 0.3 * u(2));
+        // But never too slow to get past the rim over the ground
+        // as it really lies (the rule above is for level ground:
+        // on the uphill side of a hillside the slow ground came
+        // down short, back in the crater). Over ground rising at
+        // `rise`, thrown at `lift` over the level, it comes down
+        // 2 v^2 cos(lift) sin(lift - rise) / (g cos(rise))
+        // across (measured level, as the crater's own across
+        // is); it should get 10% past the rim, and a metre.
+        let reach = (w - x.abs()).max(0.0) * 1.1 + 1.0;
+        let need = (cr.pull * reach * rise.cos() / (2.0 * lift.cos().max(0.02) * th.sin().max(0.02))).sqrt();
+        let v = fall.max(1.1 * need).min(fast);
+        let p = mid(c);
+        let pr = len(p).max(1.0);
+        let (ux, uy) = (p.0 / pr, p.1 / pr);
+        // Square to the ground: its normal and its line across.
+        let nrm = ((ux + uy * slope) / k, (uy - ux * slope) / k);
+        let tan = (-nrm.1, nrm.0);
+        let (vn, vt) = (v * th.sin(), sgn * v * th.cos());
+        let vel = (nrm.0 * vn + tan.0 * vt, nrm.1 * vn + tan.1 * vt);
+        // The top layer lifts off first, the deeper ground after
+        // it, layer by layer (each on its way before the one under
+        // it goes: a jumbled order threw cells into the ground
+        // still over them, and the crater filled back in).
+        let after = self.ticks(0.08 + cr.spread * ((cr.top - len(p)) / cr.span).clamp(0.0, 1.0));
+        // It flies from the crater's mouth, over the top of its
+        // column (a piece flown from down in the hole could snag on
+        // a bit left standing or a pocket something fell into, and
+        // drop back in; flown all from one height, pieces caught
+        // on each other).
+        let up_by = (cr.col_top.get(&((x / 0.7).round() as i64)).copied().unwrap_or(cr.top) - len(p) + 1.5).max(1.5);
+        let from = (p.0 + nrm.0 * up_by, p.1 + nrm.1 * up_by);
+        // And it starts as far along its way as it is deep under
+        // its column's top (the time that takes), so a column
+        // flies off as a stream as long as it was deep; at most
+        // half way to the top of its path.
+        let rise_v = (vel.0 * ux + vel.1 * uy).max(0.0);
+        let lead = ((up_by - 1.5).max(0.0) / v.max(1e-3)).min(0.5 * rise_v / cr.pull.max(1e-6));
+        // Before that, from when the shock reaches it, it rises
+        // with the dome over the charge from where it lies: the
+        // top of each column as fast as the ground jumps there,
+        // the middle fastest, and straight up (the jump leans out
+        // only some 10 degrees over the crater; leaning, a big
+        // dome's edge ran into the slope beside it). The deeper,
+        // a little slower (`DOME_SWELL`): the ground swells and
+        // loosens as it rises, the gas under it (risen all as
+        // one, it lifted out as a plug, flat underneath, over an
+        // empty bowl, 27 Nov; the bottom standing still, it
+        // pulled apart into stripes, 30 Nov).
+        let dome = if cr.v0 > 0.0 {
+            let (u, v) = (unit_of(p), {
+                // (Slower by as much as opens it up a share of
+                // how deep it lies by the time the dome bursts.)
+                // (Held at its edge, where it joins the ground
+                // round the crater, so it bulges up as a
+                // blister, not lifts off as a slab.)
+                let top = DOME_SHARE * spall_v(cr.v0, cr.depth, x) * (1.0 - f * f).max(0.15);
+                (top - DOME_SWELL * zm.max(0.0) / cr.rise_s).max(0.3 * top)
+            });
+            (u.0 * v, u.1 * v)
+        } else {
+            (0.0, 0.0)
+        };
+        (after, from, vel, lead, dome, f)
+    }
     /// A worked-out crater's held pieces (see `column_piece`): each with
     /// enough cells joined up in the crater to make a rock body
     /// (`island_min_cells`) and no more than a tumbling one may have

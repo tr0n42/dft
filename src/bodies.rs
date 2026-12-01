@@ -54,6 +54,9 @@ pub struct AirCell {
     /// past: run on past, falling ground showed where it would have gone,
     /// under the ground it had landed on.
     pub between: bool,
+    /// Its side (cells): 1, or zoomed out a whole clump of a big crater's
+    /// ground drawn as one square (see `Bodies::drawn`).
+    pub size: u8,
 }
 
 struct Slab {
@@ -150,15 +153,14 @@ pub fn pull(p: &crate::planet::Planet, x: f64, y: f64) -> (f64, f64) {
 /// A drop in flight (liquid blasted out of a vent, or rock thrown by a
 /// blast): where, how fast, where it was thrown from (it keeps that place's
 /// colour), and what it carries: one cell, or a clump of up to CLUMP_MAX
-/// cells of a big crater's ground (the first `n` of `mats`), each keeping
-/// its own material, so the books balance cell by cell when it lands.
-#[derive(Clone, Copy)]
+/// cells of a big crater's ground, each keeping its own material, so the
+/// books balance cell by cell when it lands.
+#[derive(Clone)]
 struct Drop {
     p: (f64, f64),
     v: (f64, f64),
     from: Cell,
-    mats: [MatId; CLUMP_MAX],
-    n: u8,
+    mats: std::sync::Arc<[MatId]>,
     /// How it flies besides (see `Flight`): a pull of its own back down,
     /// and the dome it rises with and the speed it takes when that bursts.
     fall: f32,
@@ -196,7 +198,7 @@ impl Flight {
 
 impl Drop {
     fn mats(&self) -> &[MatId] {
-        &self.mats[..self.n as usize]
+        &self.mats
     }
 }
 
@@ -204,8 +206,13 @@ impl Drop {
 const MAX_DROPS: usize = 20_000;
 
 /// Most cells one drop carries: a big crater throws its ground in clumps,
-/// so that it throws far more ground without more pieces in the air.
-pub const CLUMP_MAX: usize = 24;
+/// so that it throws far more ground without more pieces in the air (up to
+/// 16 x 16: the level of detail of ground in the air, Benjamin, 1 Dec;
+/// 24 until then, so a crater threw at most 250,000 cells).
+pub const CLUMP_MAX: usize = 256;
+/// A save keeps a drop's cells in pieces of at most this many (as saves
+/// always have: a bigger clump is saved as several side by side).
+const CLUMP_SAVED: usize = 24;
 
 /// Most drops out of sight set down a tick (at about 0.1 to 0.25 ms each).
 const LAND_UNSEEN: usize = 120;
@@ -498,6 +505,8 @@ pub struct Bodies {
     /// Rock is only cut free where someone could see it fall (see
     /// sandbox::Attention); elsewhere the cells to check wait.
     attention: crate::sandbox::Attention,
+    /// What is on screen at any zoom: thrown ground there flies.
+    shown: crate::sandbox::Shown,
     waiting: crate::sandbox::Waiting,
 }
 
@@ -535,7 +544,7 @@ fn is_rock(w: &World, m: MatId) -> bool {
 impl Bodies {
     pub fn new(world: &World) -> Self {
         let dt = 1.0 / world.planet.mats.physics.ticks_per_s as Real;
-        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), holds: Vec::new(), held: Vec::new(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), prof: [0.0; 5], attention: None, waiting: Default::default() }
+        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), holds: Vec::new(), held: Vec::new(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), prof: [0.0; 5], attention: None, shown: None, waiting: Default::default() }
     }
 
     /// The frame with key k, made on first use.
@@ -554,6 +563,16 @@ impl Bodies {
         let f = &self.frames[&l.frame];
         let p = f.phys.bodies[l.handle].position() * local;
         (p.x as f64 + f.origin.0, p.y as f64 + f.origin.1)
+    }
+
+    /// What is on screen at any zoom (see `sandbox::Shown`): thrown ground
+    /// there flies, not only in the attention area.
+    pub fn set_shown(&mut self, s: crate::sandbox::Shown) {
+        self.shown = s;
+    }
+
+    fn shows(&self, c: Cell) -> bool {
+        crate::sandbox::in_attention(self.attention, c) || crate::sandbox::in_shown(self.shown, c)
     }
 
     /// Where rock is cut free (None, everywhere, is the default). Checks
@@ -642,20 +661,22 @@ impl Bodies {
     /// each cell's material. (A big crater's slow ground can be up for
     /// minutes on a small body; left out of a save, it was lost from it.)
     pub fn write_drops(&self, o: &mut crate::save::W) {
-        o.u64(self.drops.len() as u64);
+        o.u64(self.drops.iter().map(|d| d.mats.len().div_ceil(CLUMP_SAVED)).sum::<usize>() as u64);
         for d in &self.drops {
             // (A save is written with every blast finished, its dome burst
             // and its kicked-up ground down: see `vent_all`, `land_hops`.
             // Should one still be waiting, it is saved as thrown out.)
             let v = if d.vent != 0 { (d.then.0 as f64, d.then.1 as f64) } else { d.v };
-            for v in [d.p.0, d.p.1, v.0, v.1] {
-                o.f64(v);
-            }
-            o.i64(d.from.0);
-            o.i64(d.from.1);
-            o.u8(d.n);
-            for &m in d.mats() {
-                o.u16(m);
+            for part in d.mats().chunks(CLUMP_SAVED) {
+                for v in [d.p.0, d.p.1, v.0, v.1] {
+                    o.f64(v);
+                }
+                o.i64(d.from.0);
+                o.i64(d.from.1);
+                o.u8(part.len() as u8);
+                for &m in part {
+                    o.u16(m);
+                }
             }
         }
     }
@@ -672,15 +693,15 @@ impl Bodies {
             if n == 0 || n as usize > CLUMP_MAX {
                 return Err("a piece in the air in this save is broken".into());
             }
-            let mut d = Drop { p, v, from, mats: [VACUUM; CLUMP_MAX], n, fall: 0.0, vent: 0, then: (0.0, 0.0) };
-            for k in 0..n as usize {
+            let mut ms = Vec::with_capacity(n as usize);
+            for _ in 0..n as usize {
                 let m = r.u16()?;
                 if m as usize >= mats {
                     return Err("a piece in the air in this save is broken".into());
                 }
-                d.mats[k] = m;
+                ms.push(m);
             }
-            self.drops.push(d);
+            self.drops.push(Drop { p, v, from, mats: ms.into(), fall: 0.0, vent: 0, then: (0.0, 0.0) });
         }
         Ok(())
     }
@@ -734,25 +755,45 @@ impl Bodies {
             for ((i, j), m) in &l.cells {
                 let p = self.world_point(l, Vector::new(*i as Real + 0.5, *j as Real + 0.5));
                 let (rx, ry) = ((p.0 - cx) as f32, (p.1 - cy) as f32);
-                out.push(AirCell { x: p.0, y: p.1, angle, home: (l.origin.0 + *i as i64, l.origin.1 + *j as i64), m: *m, vx: v.x as f32 - w as f32 * ry, vy: v.y as f32 + w as f32 * rx, spin: w as f32, between: false });
+                out.push(AirCell { x: p.0, y: p.1, angle, home: (l.origin.0 + *i as i64, l.origin.1 + *j as i64), m: *m, vx: v.x as f32 - w as f32 * ry, vy: v.y as f32 + w as f32 * rx, spin: w as f32, between: false, size: 1 });
             }
         }
         // A clump is drawn as its cells heaped in a square round where it
         // is, each in its own material (one big square of the first one's
-        // colour read as a single magnified cell).
+        // colour read as a single magnified cell). Zoomed out so far that
+        // the clump is a pixel or two, it is one square of its side, in its
+        // commonest material: the level of detail of ground in the air (a
+        // 1 Gt crater's few million cells drawn one by one, Benjamin, 1 Dec).
         for d in &self.drops {
-            let side = (d.n as f64).sqrt().ceil().max(1.0) as usize;
+            let n = d.mats.len();
+            if n > 16 {
+                let side = (n as f64).sqrt().ceil() as i64;
+                let c = (d.p.0.floor() as i64, d.p.1.floor() as i64);
+                if crate::sandbox::detail_at(self.attention, self.shown, c) >= side.min(8) {
+                    let mut tally: [(MatId, u16); 4] = [(VACUUM, 0); 4];
+                    for &m in d.mats.iter() {
+                        if let Some(t) = tally.iter_mut().find(|t| t.0 == m || t.1 == 0) {
+                            t.0 = m;
+                            t.1 += 1;
+                        }
+                    }
+                    let m = tally.iter().max_by_key(|t| t.1).map_or(d.mats[0], |t| t.0);
+                    out.push(AirCell { x: d.p.0, y: d.p.1, angle: 0.0, home: d.from, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false, size: side as u8 });
+                    continue;
+                }
+            }
+            let side = (d.mats.len() as f64).sqrt().ceil().max(1.0) as usize;
             let half = (side as f64 - 1.0) * 0.5;
             for (k, &m) in d.mats().iter().enumerate() {
                 let (gx, gy) = ((k % side) as f64 - half, (k / side) as f64 - half);
                 let home = (d.from.0 + (k % side) as i64, d.from.1 + (k / side) as i64);
-                out.push(AirCell { x: d.p.0 + gx, y: d.p.1 + gy, angle: 0.0, home, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false });
+                out.push(AirCell { x: d.p.0 + gx, y: d.p.1 + gy, angle: 0.0, home, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false, size: 1 });
             }
         }
         for sl in &self.slabs {
             for ((i, j), m) in &sl.cells {
                 let home = (sl.origin.0 + *i as i64, sl.origin.1 + *j as i64);
-                out.push(AirCell { x: home.0 as f64 + 0.5 + sl.pos.0, y: home.1 as f64 + 0.5 + sl.pos.1, angle: 0.0, home, m: *m, vx: sl.vel.0 as f32, vy: sl.vel.1 as f32, spin: 0.0, between: false });
+                out.push(AirCell { x: home.0 as f64 + 0.5 + sl.pos.0, y: home.1 as f64 + 0.5 + sl.pos.1, angle: 0.0, home, m: *m, vx: sl.vel.0 as f32, vy: sl.vel.1 as f32, spin: 0.0, between: false, size: 1 });
             }
         }
         out
@@ -920,7 +961,7 @@ impl Bodies {
     /// cell it was set into, if it was.
     pub fn fling(&mut self, w: &mut World, at: (f64, f64), m: MatId, vel: (f64, f64)) -> Option<Cell> {
         let c = (at.0.floor() as i64, at.1.floor() as i64);
-        if self.loose.len() < MAX_LOOSE && crate::sandbox::in_attention(self.attention, c) && w.material(c.0, c.1) == VACUUM && w.in_bounds(c.0, c.1) {
+        if self.loose.len() < MAX_LOOSE && self.shows(c) && w.material(c.0, c.1) == VACUUM && w.in_bounds(c.0, c.1) {
             let spin = ((c.0 * 31 + c.1 * 17).rem_euclid(13) as Real - 6.0) * 0.8;
             self.launch_lifted(w, &[(c, m)], true, Vector::new(vel.0 as Real, vel.1 as Real), spin);
             return None;
@@ -953,7 +994,7 @@ impl Bodies {
     /// thrown at `then.1`, turning at `then.2`, when that bursts.
     pub fn throw_chunk(&mut self, w: &mut World, cells: &[Cell], vel: (f64, f64), spin: f64, then: Option<(u32, (f64, f64), f64)>) -> Vec<Cell> {
         let Some(&first) = cells.first() else { return Vec::new() };
-        if self.loose.len() >= MAX_LOOSE || !crate::sandbox::in_attention(self.attention, first) {
+        if self.loose.len() >= MAX_LOOSE || !self.shows(first) {
             return Vec::new();
         }
         let mut lifted = Vec::with_capacity(cells.len());
@@ -1000,10 +1041,8 @@ impl Bodies {
     pub fn throw_flight(&mut self, w: &mut World, at: (f64, f64), mats: &[MatId], vel: (f64, f64), how: Flight, out: &mut Vec<(Cell, MatId)>) {
         debug_assert!(!mats.is_empty() && mats.len() <= CLUMP_MAX);
         let c = (at.0.floor() as i64, at.1.floor() as i64);
-        if self.drops.len() < MAX_DROPS && crate::sandbox::in_attention(self.attention, c) && w.material(c.0, c.1) == VACUUM {
-            let mut d = Drop { p: at, v: vel, from: c, mats: [VACUUM; CLUMP_MAX], n: mats.len() as u8, fall: how.fall as f32, vent: how.vent, then: (how.then.0 as f32, how.then.1 as f32) };
-            d.mats[..mats.len()].copy_from_slice(mats);
-            self.drops.push(d);
+        if self.drops.len() < MAX_DROPS && self.shows(c) && w.material(c.0, c.1) == VACUUM {
+            self.drops.push(Drop { p: at, v: vel, from: c, mats: mats.into(), fall: how.fall as f32, vent: how.vent, then: (how.then.0 as f32, how.then.1 as f32) });
             return;
         }
         land_flown(w, at, mats, vel, how, out);
@@ -1083,7 +1122,7 @@ impl Bodies {
         let mut set_down = 0;
         let mut i = 0;
         while i < self.drops.len() {
-            let d = self.drops[i];
+            let d = self.drops[i].clone();
             let c0 = (d.p.0.floor() as i64, d.p.1.floor() as i64);
             // Out of sight (the view moved away, or zoomed out): down at once
             // where it would land, up to LAND_UNSEEN a tick (each is a look
@@ -1091,7 +1130,7 @@ impl Bodies {
             // a screen's worth of a big crater all at once was a 200 to 400
             // ms tick). The rest wait where they are, out of sight, for a
             // later tick.
-            if !crate::sandbox::in_attention(self.attention, c0) {
+            if !self.shows(c0) {
                 if set_down < LAND_UNSEEN {
                     set_down += 1;
                     self.drops.swap_remove(i);

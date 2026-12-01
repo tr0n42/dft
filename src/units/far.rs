@@ -129,6 +129,24 @@ impl Sim {
     /// screen (cells) and the zoom (m per pixel). None: no camera.
     pub fn set_view(&mut self, v: Option<([i64; 4], f64)>) {
         self.far.view = v;
+        // (What is on screen, with a margin, and its blocks: see
+        // `sandbox::Shown`.)
+        let s = v.map(|([x0, x1, y0, y1], mpp)| {
+            let m = ((x1 - x0).max(y1 - y0) / 8).max(128);
+            ([x0 - m, x1 + m, y0 - m, y1 + m], crate::sandbox::block_for_mpp(mpp))
+        });
+        if s != self.sandbox.shown_now() {
+            self.sandbox.set_shown(s);
+            self.bodies.set_shown(s);
+            // Rubble that waited out of sight settles once it is on screen.
+            if let Some((r, _)) = s {
+                if !self.settle_wait.is_empty() {
+                    for c in self.settle_wait.take_seen(Some(Some(r))) {
+                        self.settling.insert(c);
+                    }
+                }
+            }
+        }
     }
 
     /// Over where the mother swarm arrived (for a camera to start at).

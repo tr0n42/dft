@@ -47,6 +47,12 @@ pub const FISSURE_SLUMP_AFTER: f64 = 1.2;
 /// in (s; its gas spent; a third of a second more at random).
 pub const FISSURE_CAVE: bool = true;
 pub const FISSURE_CAVE_S: f64 = 0.35;
+/// Once caved in, the room left in the rubble is closed, the ground over
+/// the charge sinking as one trough (see `fissures_advance`). Off: the
+/// trough needs the loosening round the cracks done, which for a 100 Mt
+/// charge (2,283 one-metre shells) takes until some 37 s, 20 s after the
+/// cave-ins; it came far too late (1 Dec).
+pub const FISSURE_CLOSE: bool = false;
 const FISSURE_SLUMP_S: f64 = 2.0;
 const FISSURE_SLUMP_STEPS: u32 = 1;
 /// The room blown open spreads out sideways as it works up through the
@@ -596,7 +602,16 @@ impl Sim {
             if !(j.carve_done && j.shell >= j.shells && age >= settled && j.pools >= j.f.vents.len() && j.caves.is_empty()) {
                 return;
             }
-            if FISSURE_CAVE {
+            // Caved in, the room left in the rubble (its pores, and under
+            // the rock jammed in blocks) is closed: spread out sideways and
+            // the ground over it sinking as one trough, shown falling (below)
+            // once the caved rock has all come down. Left, the cracks of a
+            // big charge stayed a black web of gaps in the rubble for good
+            // (1 Dec). Cells only move: no matter is made or lost.
+            if FISSURE_CAVE && FISSURE_CLOSE && !self.pour.is_empty() {
+                return;
+            }
+            if FISSURE_CAVE && !FISSURE_CLOSE {
                 // Caved in: no slump of the whole after it (the ground over
                 // the fissures has sunk into them; the loose rubble round
                 // them settles as any does).

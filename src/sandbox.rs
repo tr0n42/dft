@@ -180,6 +180,8 @@ pub struct Sandbox {
     /// Where motion is simulated: cell rectangle (x0, x1, y0, y1), ends
     /// exclusive; Some(None) nowhere; None everywhere.
     attention: Attention,
+    /// What is on screen at any zoom (see `Shown`).
+    shown: Shown,
     /// Cells that would move but lie outside the attention area.
     dormant: Waiting,
     /// Holes into a pressurised layer that blast it out, by 16 m square.
@@ -327,6 +329,40 @@ pub type Attention = Option<Option<[i64; 4]>>;
 const POUR_RUN_MIN: usize = 16;
 /// A column is handed over to pour only over a drop this deep (cells).
 const POUR_DROP_MIN: usize = 3;
+
+/// What is on screen, at any zoom (see `Sandbox::set_shown`): the cell
+/// rectangle (x0, x1, y0, y1, ends exclusive) and the side of the blocks
+/// ground there moves in (cells: about a pixel). None: no screen.
+pub type Shown = Option<([i64; 4], i64)>;
+
+/// Whether `c` is on screen (see `Shown`).
+pub fn in_shown(s: Shown, c: Cell) -> bool {
+    s.is_some_and(|([x0, x1, y0, y1], _)| c.0 >= x0 && c.0 < x1 && c.1 >= y0 && c.1 < y1)
+}
+
+/// The side of the blocks ground moves in where `c` is (Benjamin, 30 Nov:
+/// the eye can only take in so much; cell by cell only where cells can be
+/// seen): 1 in the attention area (cell by cell), the screen's block
+/// zoomed out past it, 0 out of sight (worked out at once).
+pub fn detail_at(a: Attention, s: Shown, c: Cell) -> i64 {
+    if in_attention(a, c) {
+        1
+    } else if in_shown(s, c) {
+        s.map_or(0, |(_, b)| b)
+    } else {
+        0
+    }
+}
+
+/// The block side for a zoom (m per pixel): a power of two, about a pixel
+/// (never more than 32 m).
+pub fn block_for_mpp(mpp: f64) -> i64 {
+    let mut b = 1i64;
+    while b < 32 && (2 * b) as f64 <= mpp {
+        b *= 2;
+    }
+    b
+}
 
 pub fn in_attention(a: Attention, c: Cell) -> bool {
     match a {
@@ -507,7 +543,7 @@ impl Sandbox {
         }
         let inert: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).state == State::Solid && by_mat[m].is_empty() && mats.burns[m].is_none()).collect();
         let flora: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).name.starts_with("flora ")).collect();
-        Sandbox { flora, next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new(), to_pour: Vec::new(), pour_on: false }
+        Sandbox { flora, next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, shown: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new(), to_pour: Vec::new(), pour_on: false }
     }
 
     /// Where motion is simulated (see `Attention`; None, everywhere, is the
@@ -541,6 +577,27 @@ impl Sandbox {
 
     pub fn sees(&self, c: Cell) -> bool {
         in_attention(self.attention, c)
+    }
+
+    /// What is on screen at any zoom (see `Shown`). Ground moving in bulk
+    /// there (thrown, falling, caving in) is shown moving, in blocks of
+    /// its side zoomed out past the attention area, not worked out at once.
+    pub fn set_shown(&mut self, s: Shown) {
+        self.shown = s;
+    }
+
+    pub fn shown_now(&self) -> Shown {
+        self.shown
+    }
+
+    /// Whether `c` is on screen at any zoom (or in the attention area).
+    pub fn shows(&self, c: Cell) -> bool {
+        in_attention(self.attention, c) || in_shown(self.shown, c)
+    }
+
+    /// The side of the blocks ground at `c` moves in (see `detail_at`).
+    pub fn detail(&self, c: Cell) -> i64 {
+        detail_at(self.attention, self.shown, c)
     }
 
     /// A cell to step for its heat: on the warming cadence, or, out of

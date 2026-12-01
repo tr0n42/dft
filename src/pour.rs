@@ -1039,7 +1039,7 @@ impl Pour {
             let (vx, vy) = ((dx * (f.prev - f.off) / dt) as f32, (dy * (f.prev - f.off) / dt) as f32);
             for &(c, m) in f.cells.iter() {
                 let p = mid(c);
-                out.push(AirCell { x: p.0 - dx * f.prev, y: p.1 - dy * f.prev, angle: 0.0, home: c, m, vx, vy, spin: 0.0, between: true });
+                out.push(AirCell { x: p.0 - dx * f.prev, y: p.1 - dy * f.prev, angle: 0.0, home: c, m, vx, vy, spin: 0.0, between: true, size: 1 });
             }
         }
         // (The falling columns side by side on all cores: a big collapse is
@@ -1051,7 +1051,7 @@ impl Pour {
             let b = mid(r.base);
             for (k, &(m, home, _)) in r.cells.iter().enumerate() {
                 let d = r.prev - k as f64;
-                out.push(AirCell { x: b.0 + dx * d, y: b.1 + dy * d, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true });
+                out.push(AirCell { x: b.0 + dx * d, y: b.1 + dy * d, angle: 0.0, home, m, vx, vy, spin: 0.0, between: true, size: 1 });
             }
         };
         if self.run_cells >= 50_000 {
@@ -1076,11 +1076,11 @@ impl Pour {
             }
         }
         for g in self.grains.iter().filter(|g| g.alive) {
-            out.push(AirCell { x: g.prev.0, y: g.prev.1, angle: 0.0, home: g.home, m: g.m, vx: ((g.p.0 - g.prev.0) / dt) as f32, vy: ((g.p.1 - g.prev.1) / dt) as f32, spin: 0.0, between: true });
+            out.push(AirCell { x: g.prev.0, y: g.prev.1, angle: 0.0, home: g.home, m: g.m, vx: ((g.p.0 - g.prev.0) / dt) as f32, vy: ((g.p.1 - g.prev.1) / dt) as f32, spin: 0.0, between: true, size: 1 });
         }
         for &(c, m, home, _) in &self.ghosts {
             let p = mid(c);
-            out.push(AirCell { x: p.0, y: p.1, angle: 0.0, home, m, vx: 0.0, vy: 0.0, spin: 0.0, between: true });
+            out.push(AirCell { x: p.0, y: p.1, angle: 0.0, home, m, vx: 0.0, vy: 0.0, spin: 0.0, between: true, size: 1 });
         }
         out
     }

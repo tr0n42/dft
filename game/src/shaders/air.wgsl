@@ -63,6 +63,13 @@ fn vertex(@location(0) which: u32) -> Out {
     let corner = which & 7u;
     var t = p.a.w;
     var code = u32(sq.a.w + 0.5);
+    // A whole clump of ground drawn as one square (1000 on: its side in
+    // cells; see dft_sim::bodies::AirCell::size).
+    var big = 1.0;
+    if code >= 1000u {
+        big = f32(code - 1000u);
+        code = 0u;
+    }
     // Pouring ground (its code 400 on) goes only from where it was at the
     // last tick to where it is now, never past.
     if code >= 400u {
@@ -74,7 +81,8 @@ fn vertex(@location(0) which: u32) -> Out {
     let n = f32(1u << (code / 81u));
     let u = -0.5 + f32(code % 9u + ci[corner]) / n;
     let w = -0.5 + f32((code / 9u) % 9u + cj[corner]) / n;
-    let s = p.b.x;
+    // (A clump: its side in pixels, at least one.)
+    let s = select(p.b.x, max(p.a.z * big, 1.0), big > 1.0);
     let x = u * s;
     let y = w * s;
     let cs = cos(turn);
