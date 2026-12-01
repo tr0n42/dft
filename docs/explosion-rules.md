@@ -48,7 +48,8 @@ things on each blast's timeline.
      A crater whose clumps would be 4 cells a side or more (by its size,
      about 4,000 pieces at most, or the screen's block) is worked out a
      block at a time (`crater_blocks`): each cell found once, each block
-     flown as one clump of up to 16 x 16 cells. A flying clump is drawn as
+     flown as one clump of up to 16 x 16 cells, the whole bowl however
+     deep. A flying clump is drawn as
      squares about a screen block across, each in one of its cells'
      material (one square when the clump is a pixel or two; cell by cell
      close in). Loose rubble falling through open space zoomed out moves
@@ -227,9 +228,10 @@ them into vertical streaks).
   work left each tick). From 1 Gt it is worked out in blocks (rule 6): a
   1 Gt crater in about 2.6 s.
 - In the biggest blasts (10 Gt and over) the largest costs left are the
-  sandbox's heat of the hot rock and the swarm's own bookkeeping of opened
-  ground (open space, dig faces), both cell by cell; the simulation runs a
-  few seconds behind real time over a 10 Gt blast's five minutes.
+  sandbox's heat of the hot rock round the charge (each neighbour in ground
+  as generated worked out by the generator, plants and all) and the
+  swarm's own bookkeeping of opened ground (open space, dig faces), both
+  cell by cell; a 100 Gt blast's busiest minutes run behind real time.
 - Where a big fissure charge's cracks are densest, its caved rock is a
   dark jumble of blocks and gaps (the room its cracks leave has to go
   somewhere; see above).

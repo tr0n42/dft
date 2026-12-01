@@ -1635,8 +1635,14 @@ them before adding anything that moves ground in bulk):
   its size, at most about 4,000 pieces, or by the screen's block) is worked
   out a block at a time (`crater_coarse`, `crater_blocks`): every cell found
   once, each block flown as one clump of up to 16 x 16 cells, its ground
-  made first on all cores. The cap on a crater's thrown cells is 4 million
-  (was 250,000). A 1 Gt crater is planned in 2.6 s (was about 40).
+  made first on all cores, its whole bowl however deep (the cap on a
+  crater's thrown cells was 250,000; a cell-by-cell crater keeps one of 4
+  million), up to 50,000 pieces in the air at once (was 20,000), its cells
+  kept as bits. A 1 Gt crater is planned in 2.6 s (was about 40). Of a big
+  clump only the cells at its edge are opened in full when it is lifted.
+- Test charges are never buried past where they throw a crater (by the
+  gravity scaling the crater's kind is worked out by; by the cube root a
+  10 Gt charge went in 7.9 km down and only sank the ground).
 - Falls in blocks: zoomed out, loose rubble over open space moves all the
   way down at once in the grid, only the column's ends told, and is shown
   falling there under the pour's pull (`fall_column_shown`); and a loose
@@ -1662,6 +1668,9 @@ them before adding anything that moves ground in bulk):
 - Drops are looked along cell by cell only below their sector's ground as
   generated plus 256 m (`Bodies::ceiling`), not the highest ground on the
   body; a clump's colour is counted once, not every tick.
+- The light pass keeps whether ground as generated is solid from frame to
+  frame (asked of the generator for every lit block, a 10 Gt flash lighting
+  the whole screen was a 300 ms frame, then 30 ms a frame).
 
 **Tried and left off:** closing the room a fissure charge's caved cracks
 leave (`FISSURE_CLOSE`): at 100 Mt that room is half a million cells, and
@@ -1706,10 +1715,11 @@ docs/explosion-rules.md, rules 6 and 9):
   rock caves in and rubble slides, in blocks about a pixel across when
   zoomed out, cell by cell close in.
 - Any size: craters are worked out in blocks when they are big or seen from
-  far out, in clumps up to 16 x 16 cells; the cap on thrown ground went
-  from 250,000 cells to 4 million. A 1 Gt crater is planned in 2.6 s (was
-  about 40 s, so its dome rose late); 10 Gt and 100 Gt work (on a 60 km
-  body).
+  far out, in clumps up to 16 x 16 cells, and throw their whole bowl (the
+  cap on thrown ground was 250,000 cells). A 1 Gt crater is planned in
+  2.6 s (was about 40 s, so its dome rose late); 10 Gt and 100 Gt work.
+  Test charges are no longer buried past where they throw a crater (a
+  10 Gt one went in 7.9 km down and only sank the ground).
 - Mass: nothing is dumped any more. A 1 Gt crater used to write off some 3%
   of its thrown ground as lost when clumps landed in tight places; it is
   now heaped on top nearby. What still leaves is ground thrown faster than
@@ -1728,8 +1738,12 @@ docs/explosion-rules.md, rules 6 and 9):
     75 ms, 3 s behind real time over five minutes (107 s earlier tonight);
     10 Gt on the ground of the 30 km body: worst frame 32 ms (its flash's
     first frame was 250 ms: the light pass asked the generator about every
-    lit block; now kept from frame to frame). 100 Gt (32 m a pixel) runs to the end of its dome's
-    rise without trouble: 5 seconds under 55 fps, lowest 24.5.
+    lit block; now kept from frame to frame); 10 Gt buried at its own depth
+    there: no second under 55 fps. 100 Gt on the 60 km body (32 m a
+    pixel): 3 seconds under 55 fps, but with its whole bowl flying (tens of
+    millions of cells) the simulation falls behind real time in its
+    busiest minutes, so the game runs slower then (138 s behind over six
+    minutes).
   - Close in (last night's matrix, 1 to 2 m a pixel): no second under 55
     fps anywhere. The 1 Gt buried blasts' worst frames are 50 to 86 ms
     (31 to 34 last night): their whole crater now flies, about 1.9 million
@@ -1744,10 +1758,11 @@ docs/explosion-rules.md, rules 6 and 9):
 
 **Known gaps:** a big fissure charge's caved cracks still leave a dark web
 of gaps (closing them was tried: it sinks the ground 100 to 150 m into
-spikes; left off); at 10 Gt the simulation runs a little behind real time
-for a few seconds (3 to 6 s in five minutes); the swarm's own bookkeeping of opened ground (open
-space and dig faces) is still cell by cell, the largest cost left in the
-biggest blasts.
+spikes; left off); at 100 Gt the simulation falls behind real time (the
+game slows); the largest costs left in the biggest blasts are the
+sandbox's heat of the hot rock round the charge (each neighbour in ground
+as generated worked out by the generator, plants and all) and the swarm's
+own bookkeeping of opened ground, both cell by cell.
 
 **Open questions for Benjamin:** how big blasts look from far out now
 (test-huge-blast.bat: drag the yield up to 1 Gt or 10 Gt and press
