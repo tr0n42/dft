@@ -48,8 +48,10 @@ things on each blast's timeline.
      A crater whose clumps would be 4 cells a side or more (by its size,
      about 4,000 pieces at most, or the screen's block) is worked out a
      block at a time (`crater_blocks`): each cell found once, each block
-     flown as one clump of up to 16 x 16 cells, drawn as one square when it
-     is about a pixel. Anything new that moves ground in bulk should do the
+     flown as one clump of up to 16 x 16 cells. A flying clump is drawn as
+     squares about a screen block across, each in one of its cells'
+     material (one square when the clump is a pixel or two; cell by cell
+     close in). Anything new that moves ground in bulk should do the
      same: ask the detail where it is and work in blocks of that side.
    - *At once* out of sight (falls land straight away, thrown ground comes
      down where it would land).

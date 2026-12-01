@@ -217,6 +217,11 @@ fn commonest(mats: &[MatId]) -> MatId {
     tally.iter().max_by_key(|t| t.1).map_or(mats.first().copied().unwrap_or(VACUUM), |t| t.0)
 }
 
+/// Sectors round the body, and how far over its ground as generated, for
+/// `Bodies::ceiling`.
+const CEIL_N: usize = 16_384;
+const CEIL_OVER_M: f64 = 256.0;
+
 /// Most drops in flight at once (more are set straight down where they land).
 const MAX_DROPS: usize = 20_000;
 
@@ -613,6 +618,9 @@ pub struct Bodies {
     attention: crate::sandbox::Attention,
     /// What is on screen at any zoom: thrown ground there flies.
     shown: crate::sandbox::Shown,
+    /// How high anything may stand round the body, by sector (see
+    /// `ceiling`; NaN until first asked).
+    ceil: Vec<f32>,
     waiting: crate::sandbox::Waiting,
 }
 
@@ -650,7 +658,7 @@ fn is_rock(w: &World, m: MatId) -> bool {
 impl Bodies {
     pub fn new(world: &World) -> Self {
         let dt = 1.0 / world.planet.mats.physics.ticks_per_s as Real;
-        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), holds: Vec::new(), held: Vec::new(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), prof: [0.0; 5], attention: None, shown: None, waiting: Default::default() }
+        Bodies { next_id: 0, frames: Default::default(), dt, loose: Vec::new(), drops: Vec::new(), soft_stale: CellSet::default(), dirty: Default::default(), dirty_seen: Default::default(), big_cursor: None, untouched_vox: CellMap::default(), slabs: Vec::new(), big_dirty: Default::default(), holds: Vec::new(), held: Vec::new(), big_tokens: 0.0, far_tokens: 0.0, tick: 0, stats: Stats::default(), prof: [0.0; 5], attention: None, shown: None, ceil: Vec::new(), waiting: Default::default() }
     }
 
     /// The frame with key k, made on first use.
@@ -669,6 +677,34 @@ impl Bodies {
         let f = &self.frames[&l.frame];
         let p = f.phys.bodies[l.handle].position() * local;
         (p.x as f64 + f.origin.0, p.y as f64 + f.origin.1)
+    }
+
+    /// The highest anything may stand over the body's middle towards `p`:
+    /// the ground as generated in its sector (of CEIL_N round the body) and
+    /// CEIL_OVER_M over that for what has heaped up since, never over the
+    /// highest ground anywhere. A drop well over it has nothing to hit and
+    /// isn't looked along cell by cell. (Over the highest ground anywhere,
+    /// as until 1 Dec, a big crater's pieces were looked along through
+    /// kilometres of sky, each look working out ground as generated: 2 s of
+    /// a 10 Gt blast's work.)
+    fn ceiling(&mut self, w: &World, p: (f64, f64)) -> f64 {
+        if self.ceil.is_empty() {
+            self.ceil = vec![f32::NAN; CEIL_N];
+        }
+        let tau = std::f64::consts::TAU;
+        let i = (((p.1.atan2(p.0) / tau).rem_euclid(1.0) * CEIL_N as f64) as usize).min(CEIL_N - 1);
+        let c = self.ceil[i];
+        if !c.is_nan() {
+            return c as f64;
+        }
+        let mut hi = 0.0f64;
+        for k in 0..=2 {
+            let a = (i as f64 + 0.5 * k as f64) / CEIL_N as f64 * tau;
+            hi = hi.max(w.planet.surface_radius(a.cos(), a.sin()));
+        }
+        let v = (hi + CEIL_OVER_M).min(w.planet.max_radius + 32.0);
+        self.ceil[i] = v as f32;
+        v
     }
 
     /// What is on screen at any zoom (see `sandbox::Shown`): thrown ground
@@ -872,17 +908,36 @@ impl Bodies {
         // 1 Gt crater's few million cells drawn one by one, Benjamin, 1 Dec).
         for d in &self.drops {
             let n = d.mats.len();
-            if n > 16 {
-                let side = (n as f64).sqrt().ceil() as i64;
-                let c = (d.p.0.floor() as i64, d.p.1.floor() as i64);
-                if crate::sandbox::detail_at(self.attention, self.shown, c) >= side.min(8) {
-                    let m = d.top;
-                    out.push(AirCell { x: d.p.0, y: d.p.1, angle: 0.0, home: d.from, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false, size: side as u8 });
+            let side = (n as f64).sqrt().ceil().max(1.0) as usize;
+            let half = (side as f64 - 1.0) * 0.5;
+            // The screen's block where it is (about a pixel; 1 close in, or
+            // out of sight): squares that size, each one of its cells'
+            // material, as many as cover the clump. (Every cell of a 1 Gt
+            // crater's clumps drawn on its own at 2 m a pixel was 1.9 million
+            // squares listed a tick, a 106 ms frame, 1 Dec.)
+            let c = (d.p.0.floor() as i64, d.p.1.floor() as i64);
+            let b = if crate::sandbox::in_shown(self.shown, c) { self.shown.map_or(1, |s| s.1) } else { 1 };
+            let mut q = 1usize;
+            while 2 * q <= (b.max(1) as usize).min(side) {
+                q *= 2;
+            }
+            if q > 1 {
+                if q >= side {
+                    out.push(AirCell { x: d.p.0, y: d.p.1, angle: 0.0, home: d.from, m: d.top, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false, size: side as u8 });
                     continue;
                 }
+                let per = side.div_ceil(q);
+                for sy in 0..per {
+                    for sx in 0..per {
+                        let k = sy * q * side + sx * q;
+                        let Some(&m) = d.mats.get(k) else { continue };
+                        let (gx, gy) = ((sx * q) as f64 + 0.5 * (q as f64 - 1.0) - half, (sy * q) as f64 + 0.5 * (q as f64 - 1.0) - half);
+                        let home = (d.from.0 + (sx * q) as i64, d.from.1 + (sy * q) as i64);
+                        out.push(AirCell { x: d.p.0 + gx, y: d.p.1 + gy, angle: 0.0, home, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false, size: q as u8 });
+                    }
+                }
+                continue;
             }
-            let side = (d.mats.len() as f64).sqrt().ceil().max(1.0) as usize;
-            let half = (side as f64 - 1.0) * 0.5;
             for (k, &m) in d.mats().iter().enumerate() {
                 let (gx, gy) = ((k % side) as f64 - half, (k / side) as f64 - half);
                 let home = (d.from.0 + (k % side) as i64, d.from.1 + (k / side) as i64);
@@ -1281,7 +1336,8 @@ impl Bodies {
             // ground was left heaped at the edge of the grid, in space).
             let mut last = c0;
             let mut hit = false;
-            if d.p.0 * d.p.0 + d.p.1 * d.p.1 < clear2 || to.0 * to.0 + to.1 * to.1 < clear2 {
+            let top = self.ceiling(w, d.p).max(self.ceiling(w, to)).powi(2);
+            if d.p.0 * d.p.0 + d.p.1 * d.p.1 < top || to.0 * to.0 + to.1 * to.1 < top {
                 let len = ((to.0 - d.p.0).powi(2) + (to.1 - d.p.1).powi(2)).sqrt();
                 let n = (len.ceil() as usize).max(1);
                 for k in 1..=n {
