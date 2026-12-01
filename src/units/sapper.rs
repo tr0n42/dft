@@ -3408,6 +3408,17 @@ impl Sim {
                     n = f;
                     d += 1;
                 }
+                // Zoomed out (ground on screen in blocks: see
+                // sandbox::Shown), the column falls all the way at once in
+                // the grid, only its ends told, and is shown falling there
+                // under the pour's pull (`Pour::show_fall`): lifted out and
+                // set down cell by cell, each one waking what is round it,
+                // the rubble of a 10 Gt crater seen from far out was some
+                // 25 s of a five-minute blast's work (1 Dec).
+                if self.sandbox.detail(c) > 1 {
+                    moves += self.fall_column_shown(c, down, &mut moved);
+                    continue;
+                }
                 // It pours: the column lifted out to fall as one (see
                 // pour.rs), all of it at once.
                 if POUR_ON && self.pour.room(RUN_POUR) {
@@ -3454,7 +3465,7 @@ impl Sim {
                 let u2 = (u1.0 - down.0, u1.1 - down.1);
                 self.loose.contains(&u1) && self.loose.contains(&u2)
             };
-            if POUR_ON && bulk && thick && !melt && self.pour.room(1) {
+            if POUR_ON && bulk && thick && !melt && self.pour.room(1) && self.sandbox.detail(c) <= 1 {
                 let way = (n.0 - c.0, n.1 - c.1);
                 let l = ((way.0 * way.0 + way.1 * way.1) as f64).sqrt().max(1.0);
                 moves += self.pour_lift(&[c], (way.0 as f64 / l * POUR_SLIDE_V, way.1 as f64 / l * POUR_SLIDE_V));
@@ -3531,6 +3542,43 @@ impl Sim {
             q = (q.0 + up.0, q.1 + up.1);
         }
         run
+    }
+
+    /// `fall_column` all the way down to what is under the open space at
+    /// once (up to 4 km), shown falling there on screen. Returns how many
+    /// cells moved.
+    fn fall_column_shown(&mut self, c: (i64, i64), down: (i64, i64), moved: &mut crate::swarm::CellBits) -> usize {
+        let mut d = 1usize;
+        let mut n = (c.0 + down.0, c.1 + down.1);
+        while d < 4096 {
+            let f = (n.0 + down.0, n.1 + down.1);
+            if !self.world.in_bounds(f.0, f.1) || self.world.material(f.0, f.1) != VACUUM || self.pour.holds(f) {
+                break;
+            }
+            n = f;
+            d += 1;
+        }
+        let up = (-down.0, -down.1);
+        let mut run = vec![c];
+        let mut q = (c.0 + up.0, c.1 + up.1);
+        while run.len() < 4096 && (self.loose.contains(&q) || self.tear_up_buried(q, up)) && !moved.contains(&q) {
+            let look = self.world.look(q.0, q.1);
+            if self.world.material(q.0, q.1) == VACUUM || look == Look::GLASS || look == Look::MELT {
+                break;
+            }
+            run.push(q);
+            q = (q.0 + up.0, q.1 + up.1);
+        }
+        let k = self.shift_run(&run, down, d, Some(moved));
+        if k > 0 {
+            let dd = d as i64;
+            let cells: Vec<((i64, i64), MatId)> = run[..k].iter().map(|p| {
+                let t = (p.0 + down.0 * dd, p.1 + down.1 * dd);
+                (t, self.world.material(t.0, t.1))
+            }).collect();
+            self.pour.show_fall(cells, down, d as f64);
+        }
+        k
     }
 
     fn fall_column(&mut self, c: (i64, i64), down: (i64, i64), d: usize, moved: &mut crate::swarm::CellBits) -> usize {

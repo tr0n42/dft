@@ -51,8 +51,12 @@ things on each blast's timeline.
      flown as one clump of up to 16 x 16 cells. A flying clump is drawn as
      squares about a screen block across, each in one of its cells'
      material (one square when the clump is a pixel or two; cell by cell
-     close in). Anything new that moves ground in bulk should do the
-     same: ask the detail where it is and work in blocks of that side.
+     close in). Loose rubble falling through open space zoomed out moves
+     all the way at once in the grid, only the column's ends told, and is
+     shown falling there (`fall_column_shown`, `Pour::show_fall`), not
+     lifted out and set down cell by cell. Anything new that moves ground
+     in bulk should do the same: ask the detail where it is and work in
+     blocks of that side, or move it at once and show it moving.
    - *At once* out of sight (falls land straight away, thrown ground comes
      down where it would land).
    Whatever the level, every cell is kept: a block is its cells, moved
