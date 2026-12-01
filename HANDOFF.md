@@ -1724,9 +1724,11 @@ docs/explosion-rules.md, rules 6 and 9):
   - Zoomed out (the new level): every kind at 100 Mt (5 m a pixel) and
     1 Gt (10 m a pixel), and a 1 Gt surface burst: no second under 55 fps,
     worst frames 25 to 83 ms, at most 3 s behind real time. 10 Gt buried
-    on a 60 km body (24 m a pixel): one second under 55 fps (the blast's
-    first frame, 250 ms), 6 s behind real time over five minutes (107 s
-    earlier tonight). 100 Gt (32 m a pixel) runs to the end of its dome's
+    on a 60 km body (24 m a pixel): no second under 55 fps, worst frame
+    75 ms, 3 s behind real time over five minutes (107 s earlier tonight);
+    10 Gt on the ground of the 30 km body: worst frame 32 ms (its flash's
+    first frame was 250 ms: the light pass asked the generator about every
+    lit block; now kept from frame to frame). 100 Gt (32 m a pixel) runs to the end of its dome's
     rise without trouble: 5 seconds under 55 fps, lowest 24.5.
   - Close in (last night's matrix, 1 to 2 m a pixel): no second under 55
     fps anywhere. The 1 Gt buried blasts' worst frames are 50 to 86 ms
@@ -1742,10 +1744,8 @@ docs/explosion-rules.md, rules 6 and 9):
 
 **Known gaps:** a big fissure charge's caved cracks still leave a dark web
 of gaps (closing them was tried: it sinks the ground 100 to 150 m into
-spikes; left off); at 10 Gt the first frame of the blast takes 250 to 300
-ms in the lights-and-effects drawing (not the light pass itself; not found
-yet), and the simulation runs a little behind real time for a few seconds
-(6 s in five minutes); the swarm's own bookkeeping of opened ground (open
+spikes; left off); at 10 Gt the simulation runs a little behind real time
+for a few seconds (3 to 6 s in five minutes); the swarm's own bookkeeping of opened ground (open
 space and dig faces) is still cell by cell, the largest cost left in the
 biggest blasts.
 

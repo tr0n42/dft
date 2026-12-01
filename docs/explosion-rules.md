@@ -229,9 +229,7 @@ them into vertical streaks).
 - In the biggest blasts (10 Gt and over) the largest costs left are the
   sandbox's heat of the hot rock and the swarm's own bookkeeping of opened
   ground (open space, dig faces), both cell by cell; the simulation runs a
-  few seconds behind real time over a 10 Gt blast's five minutes. The
-  blast's first frame there takes 250 to 300 ms in the game's effects
-  drawing (not the light pass; not found yet).
+  few seconds behind real time over a 10 Gt blast's five minutes.
 - Where a big fissure charge's cracks are densest, its caved rock is a
   dark jumble of blocks and gaps (the room its cracks leave has to go
   somewhere; see above).
