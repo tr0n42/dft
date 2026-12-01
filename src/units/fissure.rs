@@ -48,11 +48,15 @@ pub const FISSURE_SLUMP_AFTER: f64 = 1.2;
 pub const FISSURE_CAVE: bool = true;
 pub const FISSURE_CAVE_S: f64 = 0.35;
 /// Once caved in, the room left in the rubble is closed, the ground over
-/// the charge sinking as one trough (see `fissures_advance`). Off: the
-/// trough needs the loosening round the cracks done, which for a 100 Mt
-/// charge (2,283 one-metre shells) takes until some 37 s, 20 s after the
-/// cave-ins; it came far too late (1 Dec).
+/// the charge sinking over the cracks (see `fissure_work`), without waiting
+/// for the loosening out to the edge, which goes on. Off: tried 1 Dec on a
+/// 100 Mt charge, the room is half a million cells, and closed column by
+/// column the ground over the charge sank 100 to 150 m into a comb of
+/// spikes; spread out first (Peck's trough), it showed for seconds as
+/// speckle. The gaps are broken rock's bulking: see docs/explosion-rules.md.
 pub const FISSURE_CLOSE: bool = false;
+/// The longest the closing waits for pouring ground to come down (s).
+const FISSURE_CLOSE_WAIT_S: f64 = 6.0;
 const FISSURE_SLUMP_S: f64 = 2.0;
 const FISSURE_SLUMP_STEPS: u32 = 1;
 /// The room blown open spreads out sideways as it works up through the
@@ -446,6 +450,12 @@ impl FissureJob {
     fn done(&self) -> bool {
         self.stage == Stage::Slump && self.col == 0 && self.pass >= FISSURE_SLUMP_STEPS && self.moved == 0 && self.pass > 0
     }
+
+    /// All of it done: slumped, and its ground loosened out to the edge
+    /// (which may go on after the slump: see FISSURE_CLOSE).
+    fn finished(&self) -> bool {
+        self.done() && self.shell >= self.shells
+    }
 }
 
 impl Sim {
@@ -513,7 +523,7 @@ impl Sim {
             self.fissure_work(j, now, &mut budget);
         }
         let n = jobs.len();
-        jobs.retain(|j| !j.done());
+        jobs.retain(|j| !j.finished());
         // The ground they are still to slump: no chunks are broken free
         // there meanwhile (see `Bodies::set_holds`).
         let holds = jobs.iter().filter(|j| j.stage != Stage::Wait).map(|j| (j.f.tip, j.f.reach * FISSURE_LOOSE * FISSURE_CRACK + 4.0)).collect();
@@ -599,7 +609,10 @@ impl Sim {
                 }
             }
             let settled = FISSURE_DET_S + j.f.longest() / j.f.det_mps() + FISSURE_SLUMP_AFTER;
-            if !(j.carve_done && j.shell >= j.shells && age >= settled && j.pools >= j.f.vents.len() && j.caves.is_empty()) {
+            // (Closing the room, it needn't wait for the loosening out to the
+            // edge: the slump loosens the rock it brings down itself, and
+            // the loosening goes on meanwhile, below.)
+            if !(j.carve_done && (j.shell >= j.shells || (FISSURE_CAVE && FISSURE_CLOSE)) && age >= settled && j.pools >= j.f.vents.len() && j.caves.is_empty()) {
                 return;
             }
             // Caved in, the room left in the rubble (its pores, and under
@@ -608,7 +621,9 @@ impl Sim {
             // once the caved rock has all come down. Left, the cracks of a
             // big charge stayed a black web of gaps in the rubble for good
             // (1 Dec). Cells only move: no matter is made or lost.
-            if FISSURE_CAVE && FISSURE_CLOSE && !self.pour.is_empty() {
+            // (Once the caved rock has come down: the pour empty, or a few
+            // seconds on, whatever else is pouring.)
+            if FISSURE_CAVE && FISSURE_CLOSE && !self.pour.is_empty() && age < settled + FISSURE_CLOSE_WAIT_S {
                 return;
             }
             if FISSURE_CAVE && !FISSURE_CLOSE {
@@ -633,9 +648,33 @@ impl Sim {
             // tick, so the ground over it sinks as a smooth bowl (see
             // `fissure_spread_plan`).
             j.stage = Stage::Spread;
+            // (The room a cave-in left has moved up into the rubble over the
+            // crack, as far as the rock caved: CAVE_BULK times the crack's
+            // height. Each column is looked up that far; to the crack's top
+            // only, the room was never found and stayed open.)
+            if FISSURE_CAVE && FISSURE_CLOSE {
+                let uu = j.uu;
+                for e in j.cols.values_mut() {
+                    e.1 += 3 * (e.1 - e.0) + 64 * uu;
+                }
+            }
             j.order = j.cols.keys().copied().collect();
             j.order.sort_unstable();
-            j.spread = Some(Box::new(self.fissure_spread_plan(j)));
+            // (Caved in, each column closes the room under it alone: the
+            // ground sinks over the cracks, where they caved, not as one
+            // bowl. Spread out first, a share a tick, it showed for seconds
+            // as the room scattered into speckles along the rows.)
+            j.spread = if FISSURE_CAVE && FISSURE_CLOSE { None } else { Some(Box::new(self.fissure_spread_plan(j))) };
+        }
+        // The loosening out to the edge goes on through the closing, with
+        // half the work a tick at most (all of it, the closing never got
+        // its turn).
+        if j.stage != Stage::Run && j.shell < j.shells {
+            let front = (age - FISSURE_DET_S) * j.f.det_mps();
+            let half = *budget / 2;
+            let mut b = half;
+            self.fissure_loosen(j, front, &mut b);
+            *budget -= half - b;
         }
         if j.stage == Stage::Spread {
             if !self.fissure_spread_some(j, budget) {

@@ -36,9 +36,34 @@ things on each blast's timeline.
 5. **Ground about to be worked in bulk is made cell by cell ahead, on all
    cores** (`World::prepare_leaves`), not one leaf at a time as it is
    touched.
-6. **Out of sight it is worked out at once** (falls land straight away).
-   Zoomed out past 2 m a pixel nothing is in sight, so a big blast must be
-   watched at 2 m a pixel or closer to see its ground move.
+6. **Detail follows the eye: three levels** (Benjamin, 1 Dec: the eye can
+   only take in so much; cell by cell only where cells can be seen; build
+   for a player watching the destruction, not for the computer).
+   - *Cell by cell* in the attention area (on screen, 2 m a pixel or
+     closer): everything as it is.
+   - *In blocks* on screen further out (`sandbox::Shown`, its block about a
+     pixel, a power of two up to 32 m: `block_for_mpp`; ask
+     `Sandbox::detail` / `shows`): ground still moves in bulk where it can
+     be seen (thrown, pouring, caving in, settling), but in bigger pieces.
+     A crater whose clumps would be 4 cells a side or more (by its size,
+     about 4,000 pieces at most, or the screen's block) is worked out a
+     block at a time (`crater_blocks`): each cell found once, each block
+     flown as one clump of up to 16 x 16 cells, drawn as one square when it
+     is about a pixel. Anything new that moves ground in bulk should do the
+     same: ask the detail where it is and work in blocks of that side.
+   - *At once* out of sight (falls land straight away, thrown ground comes
+     down where it would land).
+   Whatever the level, every cell is kept: a block is its cells, moved
+   together, set down cell by cell.
+9. **Matter is kept; where it goes may cheat a little.** Mass is never made
+   or lost, but where something has no room it may be put somewhere near
+   rather than exactly where it would be: what of a landing clump finds no
+   open cell within reach is heaped again on top, straight up from where it
+   hit (`bodies::open_above`, one look up for the clump, not one per cell),
+   not lost to space (a 1 Gt crater lost some 3% of its thrown cells that
+   way until 1 Dec). (Only what really leaves,
+   thrown faster than the body's escape speed or drifting three radii off,
+   is lost, booked as such.)
 7. **Ground lifted by gas swells; it doesn't pull apart.** A buried blast's
    dome rises as one blister: each piece the deeper the slower only by as
    much as opens it up about a third of how deep it lies by the time it
@@ -173,6 +198,16 @@ break into blocks (each one-metre column falling by its own void sheared
 them into vertical streaks).
 
 ## 5. Known gaps
+
+- A big fissure charge's caved cracks leave a dark web of gaps, zoomed
+  out as close in. Tried 1 Dec: closing that room after the cave-ins
+  (`FISSURE_CLOSE`, written, off). At 100 Mt it is half a million cells:
+  closed column by column the ground over the charge sank 100 to 150 m into
+  a comb of spikes; spread sideways first it showed for seconds as
+  speckle. The gaps are broken rock's bulking (rule 2), so they belong
+  there; what is wrong is how they look. Next to try: draw rubble's pores
+  as dark rubble rather than open space, or make the cracks narrower for
+  their yield.
 
 - A big crater (10 Mt and over) is worked out over a few seconds before its
   ground can go, so its dome starts rising some 2 s after the shock reaches

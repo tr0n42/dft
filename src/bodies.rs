@@ -224,6 +224,22 @@ const LAND_UNSEEN: usize = 120;
 /// into `out`. What would never come back, or would go higher than a drop
 /// in sight is followed (three times the body's radius), is lost to space.
 fn land_thrown(w: &mut World, at: (f64, f64), mats: &[MatId], vel: (f64, f64), out: &mut Vec<(Cell, MatId)>) {
+    match thrown_to(w, at, vel) {
+        Some(land) => {
+            let c = ground_below(w, land.0, land.1);
+            pile(w, c, mats, out);
+        }
+        None => {
+            for &m in mats {
+                w.lose_aloft(m);
+            }
+        }
+    }
+}
+
+/// Where a piece thrown from `at` at `vel` comes down (see `land_thrown`),
+/// over the ground there; None if it is lost to space.
+fn thrown_to(w: &World, at: (f64, f64), vel: (f64, f64)) -> Option<(f64, f64)> {
     let r0 = (at.0 * at.0 + at.1 * at.1).sqrt().max(1.0);
     let (ux, uy) = (at.0 / r0, at.1 / r0);
     let (tx, ty) = (-uy, ux);
@@ -234,18 +250,12 @@ fn land_thrown(w: &mut World, at: (f64, f64), mats: &[MatId], vel: (f64, f64), o
     let gm = g * r0 * r0;
     let vr = vel.0 * ux + vel.1 * uy;
     let vt = vel.0 * tx + vel.1 * ty;
-    let lose = |w: &mut World| {
-        for &m in mats {
-            w.lose_aloft(m);
-        }
-    };
     // Going up faster than the body's escape speed, it never comes back (as
     // in sight, where it flies off for good). (Until 27 Nov it came down
     // half a radian away, so all of a big crater's fast ground made two
     // heaps there.)
     if vr > 0.0 && vel.0 * vel.0 + vel.1 * vel.1 >= 2.0 * gm / r0 {
-        lose(w);
-        return;
+        return None;
     }
     // On its way up, how far round the body it gets before it is back at
     // this height: the ellipse's angle from its low point at the throw is
@@ -262,16 +272,14 @@ fn land_thrown(w: &mut World, at: (f64, f64), mats: &[MatId], vel: (f64, f64), o
         let (ec, es) = (p / r0 - 1.0, vr * h / gm);
         let e = (ec * ec + es * es).sqrt();
         if e < 1.0 && p / (1.0 - e) > w.planet.max_radius * 3.0 {
-            lose(w);
-            return;
+            return None;
         }
         a = vt.signum() * 2.0 * (std::f64::consts::PI - es.atan2(ec));
     }
     let (ca, sa) = (a.cos(), a.sin());
-    let land = ((ux * ca - uy * sa) * r0, (ux * sa + uy * ca) * r0);
-    let c = ground_below(w, land.0, land.1);
-    pile(w, c, mats, out);
+    Some(((ux * ca - uy * sa) * r0, (ux * sa + uy * ca) * r0))
 }
+
 
 /// `land_thrown` for a piece flying as `how` says: kicked-up ground comes
 /// down right under where it is, and ground rising with a dome where its
@@ -293,18 +301,34 @@ fn land_flown(w: &mut World, at: (f64, f64), mats: &[MatId], vel: (f64, f64), ho
 /// settling takes it on from there). Only joined-up cells: a ring round the
 /// hit took the open cells of a tunnel or cave under a thin roof first, and
 /// rubble turned up inside closed tunnels. What there is no room for there
-/// goes to the open cell nearest, and failing that is lost to space (booked
-/// as vented). What was set down goes into `out`.
+/// goes to the open cell nearest, and failing that is heaped again on top,
+/// straight up from the hit where the ground opens (`open_above`): matter is
+/// kept, moved a little (Benjamin, 1 Dec: only mass must be kept, with light
+/// cheating; until then a 1 Gt crater's big clumps lost some 3% of their
+/// cells to space, booked as vented, landing in narrow places). Only past
+/// that (four tries) is it lost. What was set down goes into `out`.
 fn pile(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>) {
+    pile_at(w, c, mats, out, 0);
+}
+
+fn pile_at(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>, tries: u32) {
     let open = |w: &World, q: Cell| w.in_bounds(q.0, q.1) && w.material(q.0, q.1) == VACUUM;
     let mut room: Vec<Cell> = Vec::new();
     if mats.len() > 1 && open(w, c) {
         // A small search out from the hit (breadth first, so the same
-        // every run), a few times the clump's cells and at most 16 m out.
+        // every run), a few times the clump's cells and at most 16 m out,
+        // or three times a big clump's side (a 16 x 16 clump's 256 cells
+        // filled the 31 x 31 square round a narrow hit, and the rest each
+        // looked ring by ring for a cell nearby: a 1 Gt crater's burst was
+        // 2.7 s of work in a second, 1 Dec). Marked seen in a flat square,
+        // not a hash set.
         let most = 4 * mats.len() + 8;
-        let mut seen = CellSet::default();
+        let reach = 16i64.max(3 * (mats.len() as f64).sqrt().ceil() as i64);
+        let side = (2 * reach + 1) as usize;
+        let mut seen = vec![false; side * side];
+        let at = |q: Cell| ((q.1 - c.1 + reach) as usize) * side + (q.0 - c.0 + reach) as usize;
         let mut queue = std::collections::VecDeque::from([c]);
-        seen.insert(c);
+        seen[at(c)] = true;
         while let Some(q) = queue.pop_front() {
             room.push(q);
             if room.len() >= most {
@@ -312,8 +336,11 @@ fn pile(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>) {
             }
             for d in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
                 let n = (q.0 + d.0, q.1 + d.1);
-                if (n.0 - c.0).abs() < 16 && (n.1 - c.1).abs() < 16 && seen.insert(n) && open(w, n) {
-                    queue.push_back(n);
+                if (n.0 - c.0).abs() < reach && (n.1 - c.1).abs() < reach && !seen[at(n)] {
+                    seen[at(n)] = true;
+                    if open(w, n) {
+                        queue.push_back(n);
+                    }
                 }
             }
         }
@@ -321,13 +348,77 @@ fn pile(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>) {
         room.sort_by_key(|q| (q.0 * q.0 + q.1 * q.1, q.0, q.1));
     }
     let mut room = room.into_iter();
+    // (Once no cell near is open, none will be for the rest: not looked
+    // for again, ring by ring, for each.)
+    let mut near = true;
+    let mut rest = Vec::new();
     for &m in mats {
-        let t = room.find(|q| w.land_cell(q.0, q.1, m)).or_else(|| settle_near(w, c, m));
+        let t = room.find(|q| w.land_cell(q.0, q.1, m)).or_else(|| {
+            if !near {
+                return None;
+            }
+            let t = settle_near(w, c, m);
+            near = t.is_some();
+            t
+        });
         match t {
             Some(t) => out.push((t, m)),
-            None => w.lose_aloft(m),
+            None => rest.push(m),
         }
     }
+    if rest.is_empty() {
+        return;
+    }
+    if tries < 4 {
+        if let Some(q) = open_above(w, c) {
+            pile_at(w, q, &rest, out, tries + 1);
+            return;
+        }
+    }
+    for m in rest {
+        w.lose_aloft(m);
+    }
+}
+
+/// The first open cell straight up from `c` past the ground over it (or,
+/// with none over it, 32 m up, to heap down from), at most 4 km up.
+fn open_above(w: &World, c: Cell) -> Option<Cell> {
+    let r = ((c.0 * c.0 + c.1 * c.1) as f64).sqrt().max(1.0);
+    let (ux, uy) = (c.0 as f64 / r, c.1 as f64 / r);
+    let at = |k: i64| ((c.0 as f64 + 0.5 + ux * k as f64).floor() as i64, (c.1 as f64 + 0.5 + uy * k as f64).floor() as i64);
+    let mut solid = false;
+    for k in 1..4096 {
+        let q = at(k);
+        if !w.in_bounds(q.0, q.1) {
+            return None;
+        }
+        let open = w.material(q.0, q.1) == VACUUM;
+        if open && (solid || k >= 32) {
+            return Some(q);
+        }
+        solid |= !open;
+    }
+    None
+}
+
+/// Failing room near c, a cell in the air set down in the first open cell
+/// straight up from c (on top of what is there): matter is kept, moved a
+/// little rather than lost (Benjamin, 1 Dec: only mass must be kept, with
+/// light cheating, what has nowhere to go put somewhere near). Until then it
+/// was booked as lost to space.
+fn settle_above(w: &mut World, c: Cell, m: MatId) -> Option<Cell> {
+    let r = ((c.0 * c.0 + c.1 * c.1) as f64).sqrt().max(1.0);
+    let (ux, uy) = (c.0 as f64 / r, c.1 as f64 / r);
+    for k in 1..4096 {
+        let q = ((c.0 as f64 + 0.5 + ux * k as f64).floor() as i64, (c.1 as f64 + 0.5 + uy * k as f64).floor() as i64);
+        if !w.in_bounds(q.0, q.1) {
+            return None;
+        }
+        if w.land_cell(q.0, q.1, m) {
+            return Some(q);
+        }
+    }
+    None
 }
 
 /// Set a cell that is in the air down into the open cell nearest c.
@@ -1121,6 +1212,9 @@ impl Bodies {
         let clear2 = (w.planet.max_radius + 32.0).powi(2);
         let mut set_down = 0;
         let mut i = 0;
+        // Clumps that hit something this tick, set down after all have
+        // moved (see below).
+        let mut hits: Vec<(Cell, Drop)> = Vec::new();
         while i < self.drops.len() {
             let d = self.drops[i].clone();
             let c0 = (d.p.0.floor() as i64, d.p.1.floor() as i64);
@@ -1207,12 +1301,36 @@ impl Bodies {
             }
             if hit {
                 self.drops.swap_remove(i);
-                pile(w, last, d.mats(), &mut ev.landed);
+                if d.mats.len() > 1 {
+                    hits.push((last, d));
+                } else {
+                    pile(w, last, d.mats(), &mut ev.landed);
+                }
                 continue;
             }
             self.drops[i].p = to;
             self.drops[i].v = v;
             i += 1;
+        }
+        // The ground round where the clumps came down made first, on all
+        // cores (`World::prepare_leaves`): a clump's search for room looks
+        // at a few times its cells, and in ground still as generated each
+        // look was worked out from the generator one by one, about 5 us a
+        // cell (a 1 Gt crater's clumps falling back, 180 ms ticks; 1 Dec).
+        if !hits.is_empty() {
+            let mut probe = Vec::with_capacity(hits.len() * 4);
+            for (c, d) in &hits {
+                let r = 16i64.max(3 * (d.mats.len() as f64).sqrt().ceil() as i64);
+                for (dx, dy) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
+                    probe.push((c.0 + dx, c.1 + dy));
+                }
+            }
+            probe.sort_unstable();
+            probe.dedup();
+            w.prepare_leaves(&probe);
+            for (c, d) in hits {
+                pile(w, c, d.mats(), &mut ev.landed);
+            }
         }
     }
 
@@ -1742,6 +1860,13 @@ impl Bodies {
                     dx = if edge_row || dx == ring { dx + 1 } else { ring };
                 }
             }
+        }
+        // (Buried in rock: on top, straight up; see `settle_above`.)
+        if let Some(t) = settle_above(w, c, m) {
+            self.stale(t);
+            ev.landed.push((t, m));
+            self.stats.cells_landed += 1;
+            return tried;
         }
         w.lose_aloft(m);
         tried
