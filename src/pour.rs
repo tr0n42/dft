@@ -1033,13 +1033,28 @@ impl Pour {
     /// `drawn`, less the big falling columns when `whole_runs` (the screen
     /// has them from `drawn_runs`).
     pub fn drawn_but(&self, dt: f64, whole_runs: bool) -> Vec<AirCell> {
+        self.drawn_but_at(dt, whole_runs, 1)
+    }
+
+    /// `drawn_but`, the ground shown falling zoomed out (see `show_fall`)
+    /// drawn as squares of the screen's block `block` (about a pixel): one
+    /// for each of its cells on that block's grid, the rest left out. (Cell
+    /// by cell, a 10 Gt crater's walls falling in were 35 ms a second of the
+    /// simulation's own thread listing cells a twenty-fourth of a pixel
+    /// across; 1 Dec.)
+    pub fn drawn_but_at(&self, dt: f64, whole_runs: bool, block: i64) -> Vec<AirCell> {
         let mut out = Vec::with_capacity(self.alive + self.run_cells + self.ghosts.len());
+        let b = block.clamp(1, 32);
+        let half = 0.5 * (b - 1) as f64;
         for f in self.shown.iter().filter(|f| !(whole_runs && f.cells.len() >= RUN_DRAWN_WHOLE)) {
             let (dx, dy) = (f.dn.0 as f64, f.dn.1 as f64);
             let (vx, vy) = ((dx * (f.prev - f.off) / dt) as f32, (dy * (f.prev - f.off) / dt) as f32);
             for &(c, m) in f.cells.iter() {
+                if b > 1 && (c.0.rem_euclid(b) != 0 || c.1.rem_euclid(b) != 0) {
+                    continue;
+                }
                 let p = mid(c);
-                out.push(AirCell { x: p.0 - dx * f.prev, y: p.1 - dy * f.prev, angle: 0.0, home: c, m, vx, vy, spin: 0.0, between: true, size: 1 });
+                out.push(AirCell { x: p.0 + half - dx * f.prev, y: p.1 + half - dy * f.prev, angle: 0.0, home: c, m, vx, vy, spin: 0.0, between: true, size: b as u8 });
             }
         }
         // (The falling columns side by side on all cores: a big collapse is

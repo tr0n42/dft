@@ -810,7 +810,8 @@ fn run(shared: &Shared) {
                     // cell: a big collapse was 700,000 cells listed every
                     // tick, 30 ms of the simulation's, and on the screen
                     // every sixth frame 30 ms; 30 Nov.)
-                    list.extend(s.pour.drawn_but(s.eco.tick_s, true));
+                    let block = s.sandbox.shown_now().map_or(1, |(_, b)| b);
+                    list.extend(s.pour.drawn_but_at(s.eco.tick_s, true, block));
                     chunks_prev = Arc::new(list);
                     runs_prev = Arc::new(s.pour.drawn_runs());
                 }
