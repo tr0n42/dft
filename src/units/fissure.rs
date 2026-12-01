@@ -78,8 +78,13 @@ pub const FISSURE_POOL_M: f64 = 2.0;
 pub const FISSURE_POOL: f64 = 0.05;
 pub const FISSURE_POOL_KT: f64 = 0.005;
 /// How wide its fissures are blown open: this share of the reach, at least
-/// a cell (1 m at 10 kt, 5 m at 10 Mt).
+/// a cell (1 m at 10 kt, 4 m from about 30 Mt).
 const FISSURE_WIDE: f64 = 0.006;
+/// ...and at most this wide (m). (11.7 m at 100 Mt until 1 Dec: caved
+/// in, the room they left stayed a dark web of gaps through the rubble;
+/// at most 4 m they show as fine cracks, the ground over them sinking a
+/// little less.)
+const FISSURE_WIDE_MAX: f64 = 4.0;
 /// Of the fissures and their branches, this share is blown open, in runs
 /// of a few metres (the rest only loosened with the rock round them; the
 /// hairline cracks are never blown open): so many more of them (28 Nov)
@@ -265,7 +270,7 @@ impl Fissures {
                 }
             }
         }
-        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).max(1.0), paths, levels, forks, vents }
+        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).clamp(1.0, FISSURE_WIDE_MAX), paths, levels, forks, vents }
     }
 
     /// The farthest along any fissure from the dart (m).
