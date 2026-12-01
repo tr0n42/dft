@@ -1736,7 +1736,7 @@ docs/explosion-rules.md, rules 6 and 9):
     worst frames 25 to 83 ms, at most 3 s behind real time. 10 Gt buried
     on a 60 km body (24 m a pixel): no second under 55 fps, worst frame
     81 ms, 11 s behind real time over five minutes with its whole bowl
-    flying (107 s earlier tonight with a quarter of it);
+    flying (107 s earlier tonight, throwing only the top of it);
     10 Gt on the ground of the 30 km body: worst frame 32 ms (its flash's
     first frame was 250 ms: the light pass asked the generator about every
     lit block; now kept from frame to frame); 10 Gt buried at its own depth
