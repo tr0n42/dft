@@ -1708,7 +1708,8 @@ docs/explosion-rules.md, rules 6 and 9):
 - Any size: craters are worked out in blocks when they are big or seen from
   far out, in clumps up to 16 x 16 cells; the cap on thrown ground went
   from 250,000 cells to 4 million. A 1 Gt crater is planned in 2.6 s (was
-  about 40 s, so its dome rose late); 10 Gt works (on a 60 km body).
+  about 40 s, so its dome rose late); 10 Gt and 100 Gt work (on a 60 km
+  body).
 - Mass: nothing is dumped any more. A 1 Gt crater used to write off some 3%
   of its thrown ground as lost when clumps landed in tight places; it is
   now heaped on top nearby. What still leaves is ground thrown faster than
@@ -1718,11 +1719,26 @@ docs/explosion-rules.md, rules 6 and 9):
   stood up as a spire). Zoomed out, rubble falls and slumps in blocks
   (heaps settle in seconds; a 1 Gt crater's fallen-back rubble stood as
   spires for minutes).
-- Speed (60 fps window, 960 x 540):
-  SPEED_TABLE
-- Tests: TEST_LINE
-- Films, as contact sheets: out/film/lod/ (s3 and s7 are 1 Gt, s6 10 Gt,
-  zoomed out).
+- Speed, in the game (960 x 540 corner window; out/matrix-far-final.txt,
+  out/matrix-final-lod.txt):
+  - Zoomed out (the new level): every kind at 100 Mt (5 m a pixel) and
+    1 Gt (10 m a pixel), and a 1 Gt surface burst: no second under 55 fps,
+    worst frames 25 to 83 ms, at most 3 s behind real time. 10 Gt buried
+    on a 60 km body (24 m a pixel): one second under 55 fps (the blast's
+    first frame, 250 ms), 6 s behind real time over five minutes (107 s
+    earlier tonight). 100 Gt (32 m a pixel) runs to the end of its dome's
+    rise without trouble: 5 seconds under 55 fps, lowest 24.5.
+  - Close in (last night's matrix, 1 to 2 m a pixel): no second under 55
+    fps anywhere. The 1 Gt buried blasts' worst frames are 50 to 86 ms
+    (31 to 34 last night): their whole crater now flies, about 1.9 million
+    cells where 250,000 did.
+- Tests: 153 passed, none failed, with a new one (a crater seen from far
+  out is thrown in blocks and keeps the books). tests/eruption.rs passed
+  too, which had failed narrowly since 29 Nov: not fixed on purpose (the
+  thrown-ground landing changed); the vents question below stands.
+- Films, as contact sheets: out/film/lod/ (s9 a 1 Gt conventional from
+  6 m a pixel, s6 10 Gt from 24, s10 100 Gt from 32; base-* how a 100 Mt
+  looked zoomed out before tonight).
 
 **Known gaps:** a big fissure charge's caved cracks still leave a dark web
 of gaps (closing them was tried: it sinks the ground 100 to 150 m into
