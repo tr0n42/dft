@@ -3126,14 +3126,14 @@ impl Sim {
 
     /// `pour_lift_run` for rock caving into a void: it falls, and lands
     /// swollen by `pores` open cells, as cracked rubble (see cave.rs).
-    pub(super) fn pour_cave_run(&mut self, cells: &[(i64, i64)], dn: (i64, i64), pores: u32) -> usize {
+    pub(super) fn pour_cave_run(&mut self, cells: &[(i64, i64)], dn: (i64, i64), pores: u32, stop: i64) -> usize {
         let q0 = clock();
-        let n = self.pour_lift_run_(cells, dn, Some(pores));
+        let n = self.pour_lift_run_(cells, dn, Some((pores, stop)));
         self.settle_prof[7] += clock() - q0;
         n
     }
 
-    fn pour_lift_run_(&mut self, cells: &[(i64, i64)], dn: (i64, i64), cave: Option<u32>) -> usize {
+    fn pour_lift_run_(&mut self, cells: &[(i64, i64)], dn: (i64, i64), cave: Option<(u32, i64)>) -> usize {
         let mut lifted = Vec::with_capacity(cells.len());
         let loose: Vec<bool> = cells.iter().map(|c| self.loose.contains(c)).collect();
         // (Lifted out of the world all at once: see `World::lift_run`.)
@@ -3151,7 +3151,7 @@ impl Sim {
             lifted.push((c, m, loose[k]));
         }
         match cave {
-            Some(p) => self.pour.add_run_with(&lifted, dn, p, true),
+            Some((p, stop)) => self.pour.add_run_jam(&lifted, dn, p, true, stop),
             None => self.pour.add_run(&lifted, dn),
         }
         lifted.len()

@@ -81,6 +81,9 @@ struct Run {
     /// rock), and as cracked rubble, not loose.
     pores: u32,
     cave: bool,
+    /// The most cells it falls before it jams and lands where it is
+    /// (broken rock wedged between its neighbours: see cave.rs).
+    stop: i64,
     base: Cell,
     dn: Cell,
     off: f64,
@@ -415,6 +418,11 @@ impl Pour {
     /// `add_run`, for rock caving into a void: it lands with `pores` open
     /// cells spread through it, as cracked rubble (see `Run::pores`).
     pub fn add_run_with(&mut self, cells: &[(Cell, MatId, bool)], dn: Cell, pores: u32, cave: bool) {
+        self.add_run_jam(cells, dn, pores, cave, i64::MAX);
+    }
+
+    /// `add_run_with`, falling at most `stop` cells (see `Run::stop`).
+    pub fn add_run_jam(&mut self, cells: &[(Cell, MatId, bool)], dn: Cell, pores: u32, cave: bool, stop: i64) {
         if cells.is_empty() {
             return;
         }
@@ -430,7 +438,7 @@ impl Pour {
         } else {
             (0, None)
         };
-        self.runs.push(Run { cells: cells.iter().map(|&(c, m, l)| (m, c, l)).collect(), id, draw, pores, cave, base: cells[0].0, dn, off: 0.0, prev: 0.0, v: 0.0, alive: true });
+        self.runs.push(Run { cells: cells.iter().map(|&(c, m, l)| (m, c, l)).collect(), id, draw, pores, cave, stop, base: cells[0].0, dn, off: 0.0, prev: 0.0, v: 0.0, alive: true });
     }
 
     /// A grain of `m` (already lifted out of the grid at `c`, booked as in
@@ -577,9 +585,10 @@ impl Pour {
                 // Its bottom down cell by cell, while there is room.
                 let mut at = from;
                 let mut landed = false;
+                let stop = self.runs[ri].stop;
                 while at < to {
                     let next = self.runs[ri].cell(at + 1, 0);
-                    if self.free_cell(w, next) {
+                    if at < stop && self.free_cell(w, next) {
                         // (The bottom moves on, the top cell is left.)
                         let top = self.runs[ri].cell(at, len - 1);
                         self.grid.set_occ(top, NONE);
@@ -969,7 +978,7 @@ impl Pour {
             let mut at = self.runs[ri].off.floor() as i64;
             for _ in 0..100_000 {
                 let next = self.runs[ri].cell(at + 1, 0);
-                if blocked.contains(&next) || !self.free_cell(w, next) {
+                if at >= self.runs[ri].stop || blocked.contains(&next) || !self.free_cell(w, next) {
                     break;
                 }
                 let top = self.runs[ri].cell(at, len - 1);

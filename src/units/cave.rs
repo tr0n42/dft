@@ -11,10 +11,15 @@
 //! lets the ground over it sink (Rainier, 1.7 kt: a cavity 19 m round, a
 //! chimney 122 m tall that stopped underground).
 //!
-//! Here each column over a void (along the way down) is done on its own:
+//! Here each column over a void (along the way down) falls as a column:
 //! the cells over the open run, up to CAVE_BULK times its height, drop in
-//! (their beds in order), and the room is left spread through them as
-//! pores, the swollen rubble's; what a short column (the surface near) has
+//! (their beds in order), and the room is left in them as pores, the
+//! swollen rubble's. Columns side by side over the same stretch of a void
+//! (CAVE_BLOCK m) fall the same distance, the stretch's middling void
+//! height, as rock breaks in blocks wedged between their neighbours: where
+//! a column's void is taller, the rest stays open under the jammed rock.
+//! (Each one-metre column falling by its own void, the beds over a ragged
+//! crack sheared into vertical streaks: 30 Nov.) what a short column (the surface near) has
 //! no room for is left at its top, so the ground there sinks. Matter only
 //! moves. The cells that fell are cracked rubble to look at (not loose:
 //! their pores would only fill again, a cell a tick, as loose rubble
@@ -29,6 +34,10 @@ pub(super) const CAVE_BULK: f64 = 2.9;
 /// cells over it that fall.
 const CAVE_RUN_MAX: usize = 256;
 const CAVE_OVER_MAX: usize = 1024;
+/// How wide the blocks are that fall together (m), and how far apart up
+/// voids may lie and still count as the same stretch.
+const CAVE_BLOCK: i64 = 4;
+const CAVE_BLOCK_UP: i64 = 6;
 
 impl Sim {
     /// The rock over each of `voids` (open cells; `up` a cell up, one of the
@@ -45,6 +54,31 @@ impl Sim {
         let mut falls: HashMap<i64, Vec<((i64, i64), MatId)>> = HashMap::new();
         let mut moved = 0usize;
         let add = |c: (i64, i64), k: i64| (c.0 + up.0 * k, c.1 + up.1 * k);
+        // First each open run's height, by the block it is in (across, and
+        // how far up), for each block's middling height.
+        let key = |c: (i64, i64)| ((c.0 * -up.1 + c.1 * up.0).div_euclid(CAVE_BLOCK), (c.0 * up.0 + c.1 * up.1).div_euclid(CAVE_BLOCK_UP));
+        let mut heights: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        {
+            let mut seen = crate::swarm::CellBits::default();
+            for &v in voids.iter() {
+                if seen.contains(&v) || self.world.material(v.0, v.1) != VACUUM {
+                    continue;
+                }
+                let mut n = 0usize;
+                while n < CAVE_RUN_MAX && self.world.in_bounds(add(v, n as i64).0, add(v, n as i64).1) && self.world.material(add(v, n as i64).0, add(v, n as i64).1) == VACUUM {
+                    seen.insert(add(v, n as i64));
+                    n += 1;
+                }
+                heights.entry(key(v)).or_default().push(n);
+            }
+        }
+        let fall_of = |v: (i64, i64)| -> i64 {
+            heights.get(&key(v)).map_or(i64::MAX, |h| {
+                let mut h = h.clone();
+                h.sort_unstable();
+                h[h.len() / 2].max(1) as i64
+            })
+        };
         for &v in voids.iter() {
             if done.contains(&v) || self.world.material(v.0, v.1) != VACUUM {
                 continue;
@@ -55,7 +89,9 @@ impl Sim {
                 done.insert(add(v, n as i64));
                 n += 1;
             }
-            let want = ((n as f64 * CAVE_BULK).ceil() as usize).min(CAVE_OVER_MAX);
+            // (How far its block falls: see CAVE_BLOCK.)
+            let stop = fall_of(v).min(n as i64);
+            let want = ((stop as f64 * CAVE_BULK).ceil() as usize).min(CAVE_OVER_MAX);
             let mut h = 0usize;
             let mut open_top = false;
             while h < want {
@@ -91,7 +127,10 @@ impl Sim {
             // Nov.)
             if self.pour.room(h) {
                 let cells: Vec<(i64, i64)> = (n..span).map(|i| add(v, i as i64)).collect();
-                moved += self.pour_cave_run(&cells, dn, pores as u32);
+                // (Falling the block's middling height at most; its pores
+                // as many as it falls.)
+                let pores = pores.min(stop as usize);
+                moved += self.pour_cave_run(&cells, dn, pores as u32, stop);
                 for i in 0..span {
                     done.insert(add(v, i as i64));
                 }

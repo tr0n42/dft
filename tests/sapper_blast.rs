@@ -2193,9 +2193,10 @@ fn a_fissure_charge_heaves_loosens_and_slumps_with_no_crater() {
     // (Since 30 Nov the rock over each crack caves into it, bulking as it
     // breaks, rather than the whole slumping as a bowl: the ground sinks
     // where a crack's cave-in reaches it and may stand a little proud over
-    // broken rock, but nothing is left raised up.)
+    // broken rock (wedged blocks with gaps, as a blasted rock pile swells by
+    // about a third), but nothing is left raised up.)
     assert!(sunk.iter().any(|&d| d > 0.5), "the ground over it sank somewhere: {sunk:?} m");
-    assert!(sunk.iter().all(|&d| d > -2.5 && d < 25.0), "the ground over it is not left heaved up, nor sunk far: {sunk:?} m");
+    assert!(sunk.iter().all(|&d| d > -4.0 && d < 25.0), "the ground over it is not left heaved up, nor sunk far: {sunk:?} m");
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
     assert!(air_off(&s) < 1e-6 * initial, "the air is off by {} kg", air_off(&s));
     // Saved while its dart is still cracking the rock: it goes off and
