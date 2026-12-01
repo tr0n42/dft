@@ -2401,8 +2401,9 @@ fn a_charge_planned_during_its_countdown_throws_its_crater_on_time() {
     };
     let kt = 3000.0;
     // Ticks from the charge going off to its crater going, planned ahead or
-    // not; and whether the books balanced.
-    let run = |primed: bool| -> (u64, f64, bool) {
+    // not; whether the books balanced; and the fastest its dome's ground
+    // rose (m/s).
+    let run = |primed: bool| -> (u64, f64, bool, f64) {
         let mut s = sim();
         far_out(&mut s);
         let initial: f64 = s.world.ledger.initial.iter().sum();
@@ -2418,8 +2419,10 @@ fn a_charge_planned_during_its_countdown_throws_its_crater_on_time() {
         let t_surface = s.blast_timelines()[0].t_surface;
         let mut balanced = true;
         let mut went = u64::MAX;
+        let mut dome = 0.0f64;
         for t in 0..300u64 {
             s.step();
+            dome = dome.max(s.bodies.fastest().1);
             if went == u64::MAX && s.last_crater.0 > 0 {
                 went = t;
             }
@@ -2427,14 +2430,18 @@ fn a_charge_planned_during_its_countdown_throws_its_crater_on_time() {
                 balanced &= s.world.ledger.imbalance(&s.world.remaining_kg()) < 1e-6 * initial;
             }
         }
-        (went, t_surface, balanced)
+        (went, t_surface, balanced, dome)
     };
-    let (late, t_surface, ok_late) = run(false);
-    let (early, _, ok_early) = run(true);
+    let (late, t_surface, ok_late, dome_late) = run(false);
+    let (early, _, ok_early, dome_early) = run(true);
     let tick_s = sim().eco.tick_s;
     eprintln!("crater went {late} ticks after the blast worked out then, {early} planned ahead (shock at the ground after {t_surface:.2} s, {:.0} ticks)", t_surface / tick_s);
     assert!(ok_late && ok_early, "the books balance");
     assert!(late != u64::MAX && early != u64::MAX, "it threw a crater both ways");
     assert!(early < late, "planned ahead, it goes sooner ({early} ticks against {late})");
     assert!((early as f64) * tick_s <= t_surface + 2.0 * tick_s, "planned ahead, it goes as its shock reaches the ground ({early} ticks, shock at {t_surface:.2} s)");
+    // (Its dome worked out with it: planned before its rise was set, a
+    // planned dome's ground sat still until it burst, 1 Dec.)
+    eprintln!("its dome's ground rose at up to {dome_late:.1} m/s worked out then, {dome_early:.1} planned ahead");
+    assert!(dome_late > 0.0 && dome_early >= 0.5 * dome_late, "planned ahead, its dome rises as fast ({dome_early:.1} m/s against {dome_late:.1})");
 }

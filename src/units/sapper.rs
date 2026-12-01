@@ -4098,6 +4098,16 @@ impl Sim {
         let mut plan = if fissure { None } else { self.crater_for(at, yield_kt, ground, r, column, height, &time, blast) };
         if let Some(cr) = plan.as_mut() {
             cr.block = block;
+            // Its dome, as `blast_start` sets it, before any of it is worked
+            // out (each piece's rise is worked out with it: left at 0, a
+            // planned dome's ground sat still until it burst, then was thrown
+            // from deep in the bowl into its rim, and a 10 Gt crater's 7.7
+            // million cells came down at once, 1 to 3 s steps; 1 Dec).
+            if time.domed(self.eco.tick_s) {
+                cr.v0 = time.spall_v0;
+                cr.depth = time.depth_m;
+                cr.rise_s = (time.t_vent - time.t_surface).max(0.05);
+            }
         }
         // Its shock's field, as `blast_start` sets it up (no bore: a test
         // charge's own).
@@ -4764,6 +4774,7 @@ impl Sim {
                 let rise_t = (j.born + j.time.t_surface).max(self.time() + tick_s - SPALL_CATCH_S);
                 if blast_log() {
                     eprintln!("blast log: crater of {} cells in {} pieces thrown {:.2} s after the blast, {:.2} s late (shock at the ground {:.2} s)", cr.cells.len(), cr.pieces.len(), self.time() - j.born, self.time() + tick_s - (j.born + j.time.t_surface), j.time.t_surface);
+                    eprintln!("blast log: crater shape: {:.0} + {:.0} m across, {:.0} m deep, g0 {:.0}, side {}, share {:.3}, block {}, {} columns, top {:.0}, span {:.0}, spread {:.1} s, dome v0 {:.1}, rise {:.0} s", cr.wl, cr.wr, cr.dmax, cr.g0, cr.side, cr.share, cr.block, cr.cols.len(), cr.top, cr.span, cr.spread, cr.v0, cr.rise_s);
                 }
                 let dome = (cr.v0 > 0.0 && !j.vented).then_some((j.key, rise_t));
                 if dome.is_some() && self.lifts.len() < 200 {

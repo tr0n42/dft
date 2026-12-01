@@ -236,6 +236,9 @@ const CLUMP_SAVED: usize = 24;
 
 /// Most drops out of sight set down a tick (at about 0.1 to 0.25 ms each).
 const LAND_UNSEEN: usize = 120;
+/// The most cells of clumps that hit the ground set down a tick (see
+/// `step_drops`).
+const LAND_CELLS_MAX: usize = 300_000;
 
 /// Where a cell thrown from `at` at `vel` comes down, worked out at once
 /// (out of sight): on its path round the body under the body's pull (an
@@ -1411,11 +1414,19 @@ impl Bodies {
             self.drops[i].v = v;
             i += 1;
         }
-        // The ground round where the clumps came down made first, on all
-        // cores (`World::prepare_leaves`): a clump's search for room looks
-        // at a few times its cells, and in ground still as generated each
-        // look was worked out from the generator one by one, about 5 us a
-        // cell (a 1 Gt crater's clumps falling back, 180 ms ticks; 1 Dec).
+        // (At most LAND_CELLS_MAX cells set down a tick: the rest wait a tick
+        // where they were, and hit again: a safety net. A 10 Gt dome thrown
+        // into its own rim, by a bug, set 7.7 million cells down in four
+        // ticks, steps of 1 to 3.4 s; capped, steps of 0.5 to 0.8 s.)
+        let mut cells = 0usize;
+        let mut k = 0;
+        while k < hits.len() && cells < LAND_CELLS_MAX {
+            cells += hits[k].1.mats.len();
+            k += 1;
+        }
+        for (_, d) in hits.drain(k..) {
+            self.drops.push(d);
+        }
         if !hits.is_empty() {
             let mut probe = Vec::with_capacity(hits.len() * 4);
             for (c, d) in &hits {

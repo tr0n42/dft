@@ -2112,8 +2112,12 @@ impl Sim {
             }
         }
         let q2 = clock();
+        let (drops0, rising0) = (self.bodies.drops(), self.bodies.rising());
         let ev = self.bodies.step(&mut self.world);
         let q3 = clock();
+        if q3 - q2 > 0.2 && std::env::var_os("DFT_SLOW").is_some() {
+            eprintln!("slow bodies step {:.0} ms at t {:.1}: {} drops ({} rising with a dome) -> {}, {} cells landed", (q3 - q2) * 1e3, self.time(), drops0, rising0, self.bodies.drops(), ev.landed.len());
+        }
         self.prof2[0] += q1 - q0;
         self.prof2[1] += q2 - q1;
         self.prof2[2] += q3 - q2;
