@@ -22,9 +22,10 @@ fn on(o: Res<crate::Options>) -> bool {
     o.blast_panel
 }
 
-/// Yield range (kt): 10 kt to 1 Gt.
+/// Yield range (kt): 10 kt to 10 Gt (1 Gt until 1 Dec, when ground started
+/// moving in blocks zoomed out: any force on any amount of ground).
 const KT_MIN: f64 = 10.0;
-const KT_MAX: f64 = 1_000_000.0;
+const KT_MAX: f64 = 10_000_000.0;
 /// The countdown (s), and how long of it the view takes to fly there.
 const COUNT_S: f64 = 5.0;
 const FLY_S: f64 = 3.0;
@@ -261,7 +262,9 @@ fn pick(view: &View, heights: Option<&[f32]>, radius: f64, now: f64) -> Option<(
 
 /// The countdown for a charge over `spot`: the view is flown to it, zoomed
 /// to suit the yield (0.6 m per pixel at 10 kt, a little further out for
-/// more, up to 2 m per pixel, where everything is still worked exactly),
+/// more, 2 m per pixel at 100 Mt, where everything is still worked cell by
+/// cell; past that further out, where ground moves in blocks: about 6 m a
+/// pixel at 1 Gt, 20 at 10 Gt),
 /// the ground a quarter of the way up the screen, or for a buried charge,
 /// the charge near the bottom and the ground over it.
 fn start(blast: crate::sim::TestBlast, spot: (f64, f64), view: &View, now: f64) -> Count {
@@ -279,7 +282,8 @@ fn start(blast: crate::sim::TestBlast, spot: (f64, f64), view: &View, now: f64) 
     let mpp = if fissure > 0.0 {
         (2.6 * fissure / view.w.max(1.0)).max(2.2 * fissure / view.h.max(1.0)).clamp(0.3, 2.0)
     } else {
-        (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).clamp(0.3, 2.0)
+        let fine = (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).clamp(0.3, 2.0);
+        fine.max((2.0 * (blast.kt / 100_000.0).sqrt()).min(24.0))
     };
     let r = spot.0.hypot(spot.1).max(1.0);
     let span = view.h * mpp;

@@ -161,6 +161,9 @@ struct Drop {
     v: (f64, f64),
     from: Cell,
     mats: std::sync::Arc<[MatId]>,
+    /// Its commonest material (a big clump zoomed out is drawn as one
+    /// square of it; counted once, not every tick).
+    top: MatId,
     /// How it flies besides (see `Flight`): a pull of its own back down,
     /// and the dome it rises with and the speed it takes when that bursts.
     fall: f32,
@@ -200,6 +203,18 @@ impl Drop {
     fn mats(&self) -> &[MatId] {
         &self.mats
     }
+}
+
+/// The commonest of a clump's materials (of the first few kinds met).
+fn commonest(mats: &[MatId]) -> MatId {
+    let mut tally: [(MatId, u16); 4] = [(VACUUM, 0); 4];
+    for &m in mats {
+        if let Some(t) = tally.iter_mut().find(|t| t.0 == m || t.1 == 0) {
+            t.0 = m;
+            t.1 += 1;
+        }
+    }
+    tally.iter().max_by_key(|t| t.1).map_or(mats.first().copied().unwrap_or(VACUUM), |t| t.0)
 }
 
 /// Most drops in flight at once (more are set straight down where they land).
@@ -792,7 +807,7 @@ impl Bodies {
                 }
                 ms.push(m);
             }
-            self.drops.push(Drop { p, v, from, mats: ms.into(), fall: 0.0, vent: 0, then: (0.0, 0.0) });
+            self.drops.push(Drop { p, v, from, top: commonest(&ms), mats: ms.into(), fall: 0.0, vent: 0, then: (0.0, 0.0) });
         }
         Ok(())
     }
@@ -861,14 +876,7 @@ impl Bodies {
                 let side = (n as f64).sqrt().ceil() as i64;
                 let c = (d.p.0.floor() as i64, d.p.1.floor() as i64);
                 if crate::sandbox::detail_at(self.attention, self.shown, c) >= side.min(8) {
-                    let mut tally: [(MatId, u16); 4] = [(VACUUM, 0); 4];
-                    for &m in d.mats.iter() {
-                        if let Some(t) = tally.iter_mut().find(|t| t.0 == m || t.1 == 0) {
-                            t.0 = m;
-                            t.1 += 1;
-                        }
-                    }
-                    let m = tally.iter().max_by_key(|t| t.1).map_or(d.mats[0], |t| t.0);
+                    let m = d.top;
                     out.push(AirCell { x: d.p.0, y: d.p.1, angle: 0.0, home: d.from, m, vx: d.v.0 as f32, vy: d.v.1 as f32, spin: 0.0, between: false, size: side as u8 });
                     continue;
                 }
@@ -1133,7 +1141,7 @@ impl Bodies {
         debug_assert!(!mats.is_empty() && mats.len() <= CLUMP_MAX);
         let c = (at.0.floor() as i64, at.1.floor() as i64);
         if self.drops.len() < MAX_DROPS && self.shows(c) && w.material(c.0, c.1) == VACUUM {
-            self.drops.push(Drop { p: at, v: vel, from: c, mats: mats.into(), fall: how.fall as f32, vent: how.vent, then: (how.then.0 as f32, how.then.1 as f32) });
+            self.drops.push(Drop { p: at, v: vel, from: c, top: commonest(mats), mats: mats.into(), fall: how.fall as f32, vent: how.vent, then: (how.then.0 as f32, how.then.1 as f32) });
             return;
         }
         land_flown(w, at, mats, vel, how, out);

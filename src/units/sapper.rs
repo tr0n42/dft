@@ -471,6 +471,13 @@ const SPALL_CATCH_S: f64 = 0.2;
 /// slowing it as its gas pushed; ours rises steadily, the body's pull being
 /// so weak).
 const DOME_SHARE: f64 = 0.75;
+/// The most a dome's middle rises before it bursts, as a share of its
+/// crater's half width: Sedan's rose 90 m over a crater 185 m in radius
+/// (half); ours are narrower for their yield. At most a hemisphere, and
+/// only for a dome rising DOME_CAP_FROM_S or longer (a big charge's, rising
+/// for a minute or more; a small one's rise is left as it was).
+const DOME_RISE_MAX: f64 = 1.0;
+const DOME_CAP_FROM_S: f64 = 10.0;
 /// How much the dome's ground swells as it rises, by the time it bursts (a
 /// share of how deep each piece lies: broken rock takes about a third more
 /// room than whole): the deeper, the slower it rises, by that much. It
@@ -4001,7 +4008,14 @@ impl Sim {
             air_m: air_rep.push_m as f32,
             spall_m: time.spall_m as f32,
             hole_m: plan.as_ref().map_or([0.0; 2], |cr| [(0.5 * (cr.wl + cr.wr)) as f32, cr.dmax as f32]),
-            dome_mps: if time.domed(self.eco.tick_s) { (DOME_SHARE * time.spall_v0) as f32 } else { 0.0 },
+            // (Its middle's speed, capped as the crater's own: see DOME_RISE_MAX.)
+            dome_mps: if time.domed(self.eco.tick_s) {
+                let rise = time.t_vent - time.t_surface;
+                let most = plan.as_ref().filter(|_| rise >= DOME_CAP_FROM_S).map_or(f64::MAX, |cr| DOME_RISE_MAX * 0.5 * (cr.wl + cr.wr) / rise);
+                (DOME_SHARE * time.spall_v0).min(most) as f32
+            } else {
+                0.0
+            },
             fissure_m: 0.0,
             seed: blast,
             fissure_ground: [0.0; super::fissure::FISSURE_GROUND_N],
@@ -5839,7 +5853,13 @@ impl Sim {
                 // (Held at its edge, where it joins the ground
                 // round the crater, so it bulges up as a
                 // blister, not lifts off as a slab.)
-                let top = DOME_SHARE * spall_v(cr.v0, cr.depth, x) * (1.0 - f * f).max(0.15);
+                // (Never so fast that its middle stands more than
+                // DOME_RISE_MAX of the crater's half width over the ground
+                // when it bursts: at its jump's speed for the whole of a big
+                // charge's long rise, a 10 Gt dome stood up as a spire
+                // taller than it was wide, 1 Dec.)
+                let most = if cr.rise_s >= DOME_CAP_FROM_S { DOME_RISE_MAX * 0.5 * (cr.wl + cr.wr) / cr.rise_s } else { f64::MAX };
+                let top = (DOME_SHARE * spall_v(cr.v0, cr.depth, x)).min(most) * (1.0 - f * f).max(0.15);
                 (top - DOME_SWELL * zm.max(0.0) / cr.rise_s).max(0.3 * top)
             });
             (u.0 * v, u.1 * v)

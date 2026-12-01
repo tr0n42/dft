@@ -658,7 +658,9 @@ fn shot(s: &mut Sim, spec: &str) {
     let (hw, hh) = ((640.0 * mpp) as i64, (360.0 * mpp) as i64);
     s.set_view(Some(([x - hw, x + hw, y - hh, y + hh], mpp)));
     s.set_focus(Some(Some([x - 2 * hw, x + 2 * hw, y - 2 * hh, y + 2 * hh])));
-    s.set_attention(Some(Some([x - hw - 128, x + hw + 128, y - hh - 128, y + hh + 128])));
+    // (As the game: cell by cell only at 2 m a pixel or closer; further out
+    // the screen's blocks, see sandbox::Shown.)
+    s.set_attention(if mpp <= 2.0 { Some(Some([x - hw - 128, x + hw + 128, y - hh - 128, y + hh + 128])) } else { Some(None) });
     s.run(s.time() + 2.0);
     // The picture: the view's box, a pixel a cell (the view's centre a
     // little under the ground's top, as the game's --view 0,<g+130>).
