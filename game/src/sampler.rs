@@ -217,7 +217,7 @@ pub fn start() {
             let key = if std::env::var_os("DFT_SAMPLE_CHAIN").is_some() {
                 // (The innermost few of the simulation's and the game's own
                 // frames, innermost first.)
-                let own: Vec<String> = fs.iter().filter(|f| f.contains("dft_sim") || f.starts_with("dark_forest")).take(5).map(|f| f.rsplit("::").take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("::")).collect();
+                let own: Vec<String> = fs.iter().filter(|f| f.contains("dft_sim") || f.starts_with("dark_forest")).take(std::env::var("DFT_SAMPLE_DEPTH").ok().and_then(|v| v.parse().ok()).unwrap_or(5)).map(|f| f.rsplit("::").take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("::")).collect();
                 own.join(" < ")
             } else {
                 match fs.iter().position(|f| f.starts_with("dark_forest")) {
