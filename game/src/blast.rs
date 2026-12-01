@@ -270,7 +270,8 @@ fn pick(view: &View, heights: Option<&[f32]>, radius: f64, now: f64) -> Option<(
 fn start(blast: crate::sim::TestBlast, spot: (f64, f64), view: &View, now: f64) -> Count {
     // (Buried: the charge 15% of the way up, the ground over it; as deep
     // as a sapper buries it, data/economy.toml's depth_m_per_cbrt_kt.)
-    let depth = blast.depth_m.unwrap_or(SAPPER_M_PER_CBRT_KT * blast.kt.cbrt());
+    // (Never past where it throws a crater: see Sim::test_blast_depth.)
+    let depth = blast.depth_m.unwrap_or((SAPPER_M_PER_CBRT_KT * blast.kt.cbrt()).min(0.9 * 65.0 * blast.kt.max(1e-3).powf(0.294)));
     // (An antimatter charge in the open: out far enough to see the air it
     // lights up glowing, the ground low on the screen.)
     let tl = dft_sim::swarm::BlastTimeline::of(blast.charge, blast.kt, depth, 3_000.0, true);

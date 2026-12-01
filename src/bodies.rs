@@ -223,7 +223,7 @@ const CEIL_N: usize = 16_384;
 const CEIL_OVER_M: f64 = 256.0;
 
 /// Most drops in flight at once (more are set straight down where they land).
-const MAX_DROPS: usize = 20_000;
+const MAX_DROPS: usize = 50_000;
 
 /// Most cells one drop carries: a big crater throws its ground in clumps,
 /// so that it throws far more ground without more pieces in the air (up to

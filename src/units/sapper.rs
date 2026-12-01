@@ -1302,7 +1302,7 @@ pub(super) struct Crater {
     /// its top), and the cells.
     pieces: Vec<Ejecta>,
     open: std::collections::BTreeMap<(u64, i64, i64), usize>,
-    cells: CellSet,
+    cells: crate::swarm::CellBits,
     stage: CraterStage,
     /// Its cells that the loosened column holds in big pieces (see
     /// `column_piece`), by piece: the clump each is in (in `pieces`), and
@@ -2331,7 +2331,7 @@ pub(super) struct BlastJob {
     /// Its crater, worked out ahead of the front (on screen, with a
     /// column), and the cells thrown out once the front reaches the ground.
     plan: Option<Crater>,
-    crater: CellSet,
+    crater: crate::swarm::CellBits,
     crater_done: bool,
     cratered: bool,
     /// (The cells of a shell, kept to save allocating them every shell.)
@@ -2875,14 +2875,19 @@ impl Sim {
         (n_hollow, n_loose)
     }
 
-    /// How deep a sapper buries a charge of `kt` (m).
+    /// How deep a sapper buries a charge of `kt` (m), never past where it
+    /// would throw a crater (nine tenths of CRATER_TO, by the gravity
+    /// scaling the crater's kind is worked out by: by the cube root alone,
+    /// a charge of 10 Gt went in 7.9 km down and only sank the ground over
+    /// it; the cap bites from about 130 Mt).
     pub fn test_blast_depth(&self, kt: f64) -> f64 {
         let sp = &self.eco.units.sapper;
-        if sp.depth_m_per_cbrt_kt > 0.0 {
+        let d = if sp.depth_m_per_cbrt_kt > 0.0 {
             sp.depth_m_per_cbrt_kt * kt.max(0.0).cbrt()
         } else {
             sp.radius_m_per_cbrt_kt * kt.max(0.0).cbrt() + sp.bury_m
-        }
+        };
+        d.min(0.9 * CRATER_TO * kt.max(1e-3).powf(0.294))
     }
 
     /// A test: a charge of `kt` going off `depth_m` under the ground at
@@ -4212,7 +4217,7 @@ impl Sim {
             far_seen: HashMap::new(),
             crater_done: plan.is_none(),
             plan,
-            crater: CellSet::default(),
+            crater: crate::swarm::CellBits::default(),
             cratered: false,
             cells: Vec::new(),
             fin: if groundless { Fin::Done } else { Fin::Rubble },
@@ -5480,7 +5485,7 @@ impl Sim {
             side: 1.0,
             pieces: Vec::new(),
             open: Default::default(),
-            cells: CellSet::default(),
+            cells: crate::swarm::CellBits::default(),
             stage: CraterStage::Ground,
             held: Default::default(),
             v0: 0.0,
@@ -5715,7 +5720,11 @@ impl Sim {
     /// by cell, a 1 Gt crater's 1.9 million cells took some 40 s to work out
     /// before its dome could rise.
     fn crater_coarse(&self, cr: &mut Crater) {
-        let share = cr.share;
+        // (In blocks, the whole bowl, however deep: a block's cells are
+        // found for a block's work. Its share of the depth, set to keep a
+        // crater looked at cell by cell to about CRATER_MAX cells, left a
+        // 10 Gt crater shallow, the rest of its bowl lying as rubble.)
+        let share = if cr.share < 1.0 && self.crater_side_for(cr, 1.0) >= CRATER_BLOCK_SIDE { 1.0 } else { cr.share };
         let deep = |c: &(f64, f64, f64)| (share * c.2.max(1.0)).min(c.2).max(0.0);
         let est: f64 = cr.cols.iter().map(|c| deep(c) * 0.7).sum();
         let mut side = 1usize;
@@ -5727,6 +5736,7 @@ impl Sim {
         if side < CRATER_BLOCK_SIDE || cr.cols.is_empty() {
             return;
         }
+        cr.share = share;
         cr.side = side as f64;
         cr.spread = (est / (CRATER_LIFT_PER_S * (side as f64 / 4.0))).max(0.6);
         // Its top and how far down it reaches, and each column's top (as the
@@ -5739,6 +5749,18 @@ impl Sim {
         cr.col_top.extend(tops);
         cr.i = 0;
         cr.stage = CraterStage::Blocks;
+    }
+
+    /// The side of the clumps a crater would be thrown in, all of its depth
+    /// down to `share` of it (see `crater_coarse`).
+    fn crater_side_for(&self, cr: &Crater, share: f64) -> usize {
+        let est: f64 = cr.cols.iter().map(|c| (share * c.2.max(1.0)).min(c.2).max(0.0) * 0.7).sum();
+        let mut side = 1usize;
+        while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
+            side += 1;
+        }
+        let mid = (cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0);
+        side.max((self.sandbox.detail(cell_of(mid)).max(0) as usize).min(CLUMP_SIDE))
     }
 
     /// A big crater's ground worked out a strip of blocks at a time (each
@@ -6076,7 +6098,7 @@ impl Sim {
     /// thrown from now on, a layer at a time (see `blast_tick`); with `dome`
     /// (the blast's name and when the dome began to rise, game s), rising
     /// with the dome over the charge until it bursts. Returns the cells.
-    pub(super) fn crater_throw(&mut self, cr: Crater, dome: Option<(u32, f64)>) -> CellSet {
+    pub(super) fn crater_throw(&mut self, cr: Crater, dome: Option<(u32, f64)>) -> crate::swarm::CellBits {
         let now = self.tick;
         self.last_crater = (cr.cells.len(), cr.dmax);
         let later = self.eject.back().is_some_and(|e| e.due > now + cr.pieces.first().map_or(0, |p| p.due));
