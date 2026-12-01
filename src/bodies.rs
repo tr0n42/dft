@@ -928,9 +928,22 @@ impl Bodies {
         // the clump is a pixel or two, it is one square of its side, in its
         // commonest material: the level of detail of ground in the air (a
         // 1 Gt crater's few million cells drawn one by one, Benjamin, 1 Dec).
+        // (Only those on screen, with its margin, when there is a screen: a
+        // big crater's ground flies far off it. Listing the squares is the
+        // simulation thread's biggest cost after a 1 Gt blast close in, about
+        // 15 ms a tick for its rising dome's 380,000, outside its steps; on
+        // all cores it was hardly faster, being mostly the memory.)
+        let shown = self.shown;
+        let on_screen = |p: (f64, f64), r: f64| match shown {
+            Some(([x0, x1, y0, y1], _)) => p.0 + r >= x0 as f64 && p.0 - r < x1 as f64 && p.1 + r >= y0 as f64 && p.1 - r < y1 as f64,
+            None => true,
+        };
         for d in &self.drops {
             let n = d.mats.len();
             let side = (n as f64).sqrt().ceil().max(1.0) as usize;
+            if !on_screen(d.p, side as f64) {
+                continue;
+            }
             let half = (side as f64 - 1.0) * 0.5;
             // The screen's block where it is (about a pixel; 1 close in, or
             // out of sight): squares that size, each one of its cells'
@@ -938,7 +951,7 @@ impl Bodies {
             // crater's clumps drawn on its own at 2 m a pixel was 1.9 million
             // squares listed a tick, a 106 ms frame, 1 Dec.)
             let c = (d.p.0.floor() as i64, d.p.1.floor() as i64);
-            let b = if crate::sandbox::in_shown(self.shown, c) { self.shown.map_or(1, |s| s.1) } else { 1 };
+            let b = if crate::sandbox::in_shown(shown, c) { shown.map_or(1, |s| s.1) } else { 1 };
             let mut q = 1usize;
             while 2 * q <= (b.max(1) as usize).min(side) {
                 q *= 2;

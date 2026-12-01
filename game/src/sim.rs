@@ -801,7 +801,11 @@ fn run(shared: &Shared) {
                 let key = (s.time(), s.bodies.count(), s.bodies.drops());
                 if key != chunks_key {
                     chunks_key = key;
+                    let q = Instant::now();
                     let mut list = if s.bodies.count() > 0 || s.bodies.drops() > 0 { s.bodies.drawn() } else { Vec::new() };
+                    if std::env::var_os("DFT_SLOW").is_some() && q.elapsed().as_secs_f64() > 0.01 {
+                        eprintln!("slow drawn list {:.0} ms at t {:.1}: {} squares from {} bodies, {} drops", q.elapsed().as_secs_f64() * 1e3, s.time(), list.len(), s.bodies.count(), s.bodies.drops());
+                    }
                     // (The big falling columns as one each, not cell by
                     // cell: a big collapse was 700,000 cells listed every
                     // tick, 30 ms of the simulation's, and on the screen
