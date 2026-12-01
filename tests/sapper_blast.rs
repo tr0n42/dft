@@ -2340,3 +2340,48 @@ fn settle_bench() {
         }
     }
 }
+
+/// Seen from far out (past 2 m a pixel: no attention box, the screen's
+/// blocks 8 m), a crater is worked out and thrown in blocks: clumps of many
+/// cells each (`crater_blocks`), its rubble falling and slumping in blocks
+/// (`fall_column_shown`, `slump_shown`). The books balance all the way,
+/// through a save with big clumps in the air (saved in pieces of 24), and
+/// nothing is left in the air but rock bodies still flying.
+#[test]
+fn a_crater_seen_from_far_out_is_thrown_in_blocks_and_keeps_the_books() {
+    let mut s = sim();
+    let initial: f64 = s.world.ledger.initial.iter().sum();
+    let off = |s: &Sim| s.world.ledger.imbalance(&s.world.remaining_kg());
+    let far_out = |s: &mut Sim| {
+        let r = s.world.planet.max_radius as i64;
+        s.set_attention(Some(None));
+        s.set_view(Some(([-2 * r, 2 * r, -2 * r, 2 * r], 10.0)));
+    };
+    far_out(&mut s);
+    s.test_blast((0.5, -(s.world.planet.max_radius + 5.0)), 300.0);
+    let (mut cells, mut biggest) = (0, 0.0f64);
+    for t in 0..400 {
+        s.step();
+        cells = cells.max(s.last_crater.0);
+        let n = s.bodies.drops() - s.bodies.hopping();
+        if n > 0 {
+            biggest = biggest.max(s.bodies.drop_mats().len() as f64 / s.bodies.drops() as f64);
+        }
+        if t % 5 == 0 {
+            assert!(off(&s) < 1e-6 * initial, "tick {t}: the books are off by {} kg", off(&s));
+            assert!(air_off(&s) < 1e-6 * initial, "tick {t}: the air is off by {} kg", air_off(&s));
+        }
+        if t == 150 {
+            s = save_and_load(&mut s);
+            far_out(&mut s);
+            assert!(off(&s) < 1e-6 * initial, "loaded: the books are off by {} kg", off(&s));
+            assert!(air_off(&s) < 1e-6 * initial, "loaded: the air is off by {} kg", air_off(&s));
+        }
+    }
+    assert!(cells > 4000, "a big crater ({cells} cells)");
+    assert!(biggest >= 16.0, "thrown in blocks: at most {biggest:.1} cells a piece on average");
+    assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
+    let aloft: f64 = s.world.ledger.aloft.iter().sum();
+    let flying: f64 = s.bodies.rock_aloft().iter().map(|&m| s.world.planet.mats.get(m).density).sum::<f64>() + s.bodies.drop_mats().iter().map(|&m| s.world.planet.mats.get(m).density).sum::<f64>() + s.pour.mats().iter().map(|&m| s.world.planet.mats.get(m).density).sum::<f64>();
+    assert!((aloft - flying).abs() < 1e-6 * initial, "{aloft} kg booked as in the air, {flying} kg flying");
+}
