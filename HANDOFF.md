@@ -1665,6 +1665,10 @@ them before adding anything that moves ground in bulk):
   nothing else is lost.
 - A big dome (one rising 10 s or longer) rises at most a crater radius
   before it bursts (a 10 Gt dome stood up as a spire taller than wide).
+- Seen from far out, a nuclear blast's molten heart glows and cools to
+  glass on its timer as close in, but its heat isn't stepped cell by cell
+  by the sandbox (a 100 Gt heart's millions of molten cells were the
+  biggest cost of its blast: 138 s behind real time -> 26).
 - Drops are looked along cell by cell only below their sector's ground as
   generated plus 256 m (`Bodies::ceiling`), not the highest ground on the
   body; a clump's colour is counted once, not every tick.
@@ -1735,16 +1739,16 @@ docs/explosion-rules.md, rules 6 and 9):
     1 Gt (10 m a pixel), and a 1 Gt surface burst: no second under 55 fps,
     worst frames 25 to 83 ms, at most 3 s behind real time. 10 Gt buried
     on a 60 km body (24 m a pixel): no second under 55 fps, worst frame
-    81 ms, 11 s behind real time over five minutes with its whole bowl
+    84 ms, 6 s behind real time over five minutes with its whole bowl
     flying (107 s earlier tonight, throwing only the top of it);
     10 Gt on the ground of the 30 km body: worst frame 32 ms (its flash's
     first frame was 250 ms: the light pass asked the generator about every
     lit block; now kept from frame to frame); 10 Gt buried at its own depth
     there: no second under 55 fps. 100 Gt on the 60 km body (32 m a
-    pixel): 3 seconds under 55 fps, but with its whole bowl flying (tens of
-    millions of cells) the simulation falls behind real time in its
-    busiest minutes, so the game runs slower then (138 s behind over six
-    minutes).
+    pixel), its whole bowl flying (tens of millions of cells): 3 seconds
+    under 55 fps, and the simulation 26 s behind real time over six
+    minutes, so the game runs a little slower in its busiest minutes (138 s
+    behind before its molten heart's heat was left out far out).
   - Close in (last night's matrix, 1 to 2 m a pixel): no second under 55
     fps anywhere. The 1 Gt buried blasts' worst frames are 50 to 86 ms
     (31 to 34 last night): their whole crater now flies, about 1.9 million
@@ -1759,11 +1763,10 @@ docs/explosion-rules.md, rules 6 and 9):
 
 **Known gaps:** a big fissure charge's caved cracks still leave a dark web
 of gaps (closing them was tried: it sinks the ground 100 to 150 m into
-spikes; left off); at 100 Gt the simulation falls behind real time (the
-game slows); the largest costs left in the biggest blasts are the
-sandbox's heat of the hot rock round the charge (each neighbour in ground
-as generated worked out by the generator, plants and all) and the swarm's
-own bookkeeping of opened ground, both cell by cell.
+spikes; left off); at 100 Gt the simulation still falls a little behind
+real time in its busiest minutes (the game slows); close in, the biggest
+blasts' costs left are the sandbox's heat of the hot rock round the charge
+and the swarm's own bookkeeping of opened ground, both cell by cell.
 
 **Open questions for Benjamin:** how big blasts look from far out now
 (test-huge-blast.bat: drag the yield up to 1 Gt or 10 Gt and press

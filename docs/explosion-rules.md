@@ -61,7 +61,10 @@ things on each blast's timeline.
      settle to slopes in a few ticks, not a cell a tick (fallen-back
      rubble stood as spires for minutes). Anything new that moves ground
      in bulk should do the same: ask the detail where it is and work in
-     blocks of that side, or move it at once and show it moving.
+     blocks of that side, or move it at once and show it moving. What the
+     eye can't see at that level isn't worked out cell by cell: a nuclear
+     blast's molten heart seen from far out glows and cools on its timer
+     without the sandbox stepping its heat.
    - *At once* out of sight (falls land straight away, thrown ground comes
      down where it would land).
    Whatever the level, every cell is kept: a block is its cells, moved
@@ -227,11 +230,12 @@ them into vertical streaks).
   the ground, not at once (was 4.5 s; the crater now has all of the blast
   work left each tick). From 1 Gt it is worked out in blocks (rule 6): a
   1 Gt crater in about 2.6 s.
-- In the biggest blasts (10 Gt and over) the largest costs left are the
-  sandbox's heat of the hot rock round the charge (each neighbour in ground
-  as generated worked out by the generator, plants and all) and the
-  swarm's own bookkeeping of opened ground (open space, dig faces), both
-  cell by cell; a 100 Gt blast's busiest minutes run behind real time.
+- In the biggest blasts (10 Gt and over) the largest costs left close in
+  are the sandbox's heat of the hot rock round the charge (each neighbour
+  in ground as generated worked out by the generator, plants and all) and
+  the swarm's own bookkeeping of opened ground (open space, dig faces),
+  both cell by cell; a 100 Gt blast's busiest minutes run a little behind
+  real time even far out.
 - Where a big fissure charge's cracks are densest, its caved rock is a
   dark jumble of blocks and gaps (the room its cracks leave has to go
   somewhere; see above).
