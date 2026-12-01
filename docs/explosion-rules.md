@@ -18,7 +18,7 @@ things on each blast's timeline.
    of the grid and falls as one strip under the pour's pull (`POUR_G`), so
    it takes the time a fall takes and is drawn moving at the frame rate;
    grains slide down slopes and run out as a short-lived liquid (src/pour.rs).
-2. **Voids cave in from above, and broken rock bulks** (src/units/cave.rs,
+2. **Voids cave in from above, in blocks, and broken rock bulks** (src/units/cave.rs,
    `Sim::cave_in`). The rock over a void falls into it; broken rock takes
    about 1.35 times the room it did whole, so the collapse climbs only
    `CAVE_BULK` (2.9) times the void's height. The swollen rubble lands with
@@ -166,19 +166,20 @@ bowl of the whole.
 
 The room the cracks leave stays in the ground (their rock went as gas):
 as gaps in the caved rubble, gathered in pockets under the roof each
-column fell from, or as ground sunk where a cave-in reaches the surface.
-Known fault: each one-metre column falls on its own, so where cracks are
-dense (the middle of a big charge) the beds shear into vertical streaks;
-rock that breaks in blocks several metres wide, falling together, is the
-fix (not done).
+column fell from, as gaps under rock wedged in blocks, or as ground sunk
+where a cave-in reaches the surface. Columns over the same stretch of a
+crack (`CAVE_BLOCK`, 4 m) fall the same distance and jam, so the beds
+break into blocks (each one-metre column falling by its own void sheared
+them into vertical streaks).
 
 ## 5. Known gaps
 
 - A big crater (10 Mt and over) is worked out over several seconds before
   its ground can go, so its dome starts rising some 4 s after the shock
   reaches the ground, not at once.
-- Fissure rubble shears in one-metre columns where cracks are dense (see
-  above).
+- Where a big fissure charge's cracks are densest, its caved rock is a
+  dark jumble of blocks and gaps (the room its cracks leave has to go
+  somewhere; see above).
 
 ## 6. Tools
 
