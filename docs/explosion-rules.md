@@ -244,7 +244,8 @@ them into vertical streaks).
   closed column by column the ground over the charge sank 100 to 150 m into
   a comb of spikes; spread sideways first it showed for seconds as
   speckle. Done 1 Dec (daytime): the cracks are blown open at most 4 m
-  wide (`FISSURE_WIDE_MAX`; 11.7 m at 100 Mt, 25 m at 1 Gt before), so
+  wide up to 100 Mt, past that as the square root of the reach (6 m at
+  1 Gt; `FISSURE_WIDE_MAX`; 11.7 m at 100 Mt, 25 m at 1 Gt before), so
   there is less room to leave: they show as fine cracks through the
   rubble, and the ground over the charge sinks a little less.
 

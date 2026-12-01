@@ -85,6 +85,10 @@ const FISSURE_WIDE: f64 = 0.006;
 /// at most 4 m they show as fine cracks, the ground over them sinking a
 /// little less.)
 const FISSURE_WIDE_MAX: f64 = 4.0;
+/// (Past a reach of this (m; 100 Mt), as the square root of the reach: 6 m
+/// at 1 Gt, 9 m at 10 Gt, framed further out; at 4 m a 1 Gt charge's
+/// ground hardly sank.)
+const FISSURE_WIDE_FROM_M: f64 = 1950.0;
 /// Of the fissures and their branches, this share is blown open, in runs
 /// of a few metres (the rest only loosened with the rock round them; the
 /// hairline cracks are never blown open): so many more of them (28 Nov)
@@ -270,7 +274,7 @@ impl Fissures {
                 }
             }
         }
-        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).clamp(1.0, FISSURE_WIDE_MAX), paths, levels, forks, vents }
+        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).clamp(1.0, FISSURE_WIDE_MAX * (reach / FISSURE_WIDE_FROM_M).sqrt().max(1.0)), paths, levels, forks, vents }
     }
 
     /// The farthest along any fissure from the dart (m).
