@@ -100,8 +100,16 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         }
         // The dome cracking: dust jets from its cracks, more and higher as
         // it rises, the last of them hot as the gas reaches them.
+        // (From the dome's own cracks: over it, not the whole of the ground
+        // kicked up round it, which past 100 Mt reaches several times
+        // further: a 1 Gt blast's jets stood for a minute as a row of
+        // pillars over untouched ground kilometres from its dome; 1 Dec.)
+        let cracks = if bm.dome_mps > 0.0 && bm.hole_m[0] > 0.0 { (spall * 0.55).min(1.1 * bm.hole_m[0] as f64) } else { spall * 0.55 };
         if tv > ts + 0.2 {
-            v.push(Beat { at: ts + 0.35 * (tv - ts), kind: BeatKind::Jets { half: spall * 0.55, n: (8.0 + 6.0 * cb.min(20.0)) as u32, high: 6.0 + 9.0 * cb, dur: 0.65 * (tv - ts), hot: 0.0 } });
+            // (As many to the metre as over the whole: crowded onto the dome,
+            // a 10 Mt one's hid it behind a curtain of dust.)
+            let n = ((8.0 + 6.0 * cb.min(20.0)) * cracks / (spall * 0.55).max(1.0)).max(4.0);
+            v.push(Beat { at: ts + 0.35 * (tv - ts), kind: BeatKind::Jets { half: cracks, n: n as u32, high: 6.0 + 9.0 * cb, dur: 0.65 * (tv - ts), hot: 0.0 } });
             // The burst: hot gas and glowing rock out of its middle, a
             // second thump.
             // (Mostly the ground's dust, glowing only near its foot for a
