@@ -42,6 +42,7 @@ three days. Most of that work still serves the plan:
 | Hovering haulers, procedural legs, crab forester, spider abductor, the lighting engine | Unit beautification (later phases), done early from the mockup | built, waiting on a PC look |
 | Sapper blast physics, charges, the fuser, uranium in rubble | The sapper's design; the fuser is a first refinery module (production) | built, waiting on a PC look |
 | Explosion foundations: shared rules for caving, swelling and the look of every blast (docs/explosion-rules.md) | Benjamin, 30 Nov: one modular system for every kind of charge | built 30 Nov to 1 Dec, waiting on a PC look |
+| Levels of detail for ground moving in bulk: on screen at any zoom it moves, in blocks about a pixel past 2 m a pixel; craters of any size (docs/explosion-rules.md, rule 6) | Benjamin, 1 Dec: any force on any amount of material, cell by cell only where it can be seen | built night of 1 Dec, waiting on a PC look (test-huge-blast.bat, up to 10 Gt) |
 | Plant life cycle (L1e), plant sway | Life L1 | built; sway approved |
 | The CPU fix (off screen approximated) | Keeps the game playable as units are added | done |
 | The unit platform (`src/units/`), samecheck, the "500k cutters with X" bench | Benjamin's 13 Nov workflow: measure each unit's cost as it is designed | done; stage 1 baseline recorded |

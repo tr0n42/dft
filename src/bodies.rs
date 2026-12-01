@@ -333,6 +333,18 @@ fn pile(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>) {
 
 fn pile_at(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>, tries: u32) {
     let open = |w: &World, q: Cell| w.in_bounds(q.0, q.1) && w.material(q.0, q.1) == VACUUM;
+    // (The hit filled already, by a clump of the same stream landing there
+    // this tick: from the first open cell over it, so the stream heaps up
+    // as a cone down the heap's sides. Searched from nowhere, each clump
+    // went cell by cell to the nearest open cell, over the last, and a
+    // stream of them stood up as a spire; 1 Dec.)
+    let c = if mats.len() > 1 && !open(w, c) {
+        let r = ((c.0 * c.0 + c.1 * c.1) as f64).sqrt().max(1.0);
+        let (ux, uy) = (c.0 as f64 / r, c.1 as f64 / r);
+        (1..64).map(|k| ((c.0 as f64 + 0.5 + ux * k as f64).floor() as i64, (c.1 as f64 + 0.5 + uy * k as f64).floor() as i64)).find(|&q| open(w, q)).unwrap_or(c)
+    } else {
+        c
+    };
     let mut room: Vec<Cell> = Vec::new();
     if mats.len() > 1 && open(w, c) {
         // A small search out from the hit (breadth first, so the same
@@ -343,7 +355,8 @@ fn pile_at(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>,
         // 2.7 s of work in a second, 1 Dec). Marked seen in a flat square,
         // not a hash set.
         let most = 4 * mats.len() + 8;
-        let reach = 16i64.max(3 * (mats.len() as f64).sqrt().ceil() as i64);
+        // (Four times as far the second time: see below.)
+        let reach = 16i64.max(3 * (mats.len() as f64).sqrt().ceil() as i64) * if tries == 1 { 4 } else { 1 };
         let side = (2 * reach + 1) as usize;
         let mut seen = vec![false; side * side];
         let at = |q: Cell| ((q.1 - c.1 + reach) as usize) * side + (q.0 - c.0 + reach) as usize;
@@ -389,6 +402,15 @@ fn pile_at(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>,
     if rest.is_empty() {
         return;
     }
+    // No room within reach: looked for again four times as far round (the
+    // lowest open cells first, so it spreads out along the ground), then
+    // on top of the ground over the hit, if there is ground over it.
+    // (Heaped 32 m up in open air with none over it, as first tried, the
+    // heap fell as columns and stacked into spires standing in a crater.)
+    if tries == 0 {
+        pile_at(w, c, &rest, out, 1);
+        return;
+    }
     if tries < 4 {
         if let Some(q) = open_above(w, c) {
             pile_at(w, q, &rest, out, tries + 1);
@@ -400,8 +422,8 @@ fn pile_at(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>,
     }
 }
 
-/// The first open cell straight up from `c` past the ground over it (or,
-/// with none over it, 32 m up, to heap down from), at most 4 km up.
+/// The first open cell straight up from `c` past the ground over it, at
+/// most 4 km up; None with no ground over it.
 fn open_above(w: &World, c: Cell) -> Option<Cell> {
     let r = ((c.0 * c.0 + c.1 * c.1) as f64).sqrt().max(1.0);
     let (ux, uy) = (c.0 as f64 / r, c.1 as f64 / r);
@@ -413,7 +435,7 @@ fn open_above(w: &World, c: Cell) -> Option<Cell> {
             return None;
         }
         let open = w.material(q.0, q.1) == VACUUM;
-        if open && (solid || k >= 32) {
+        if open && solid {
             return Some(q);
         }
         solid |= !open;

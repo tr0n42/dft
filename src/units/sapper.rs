@@ -3455,6 +3455,19 @@ impl Sim {
                 }
             }
             let Some(n) = to else { continue };
+            // Zoomed out, a slope slumps in blocks: the column resting here
+            // sheds the top half of what it stands over the drop beside it,
+            // all at once, shown falling (`slump_shown`). (A cell a tick
+            // down a diagonal, a 1 Gt crater's fallen-back heaps stood as
+            // spires for minutes; 1 Dec.)
+            let k = (n.0 - below.0, n.1 - below.1);
+            if !melt && (k == side || k == (-side.0, -side.1)) && self.sandbox.detail(c) > 1 {
+                let done = self.slump_shown(c, down, k, &mut moved);
+                if done > 0 {
+                    moves += done;
+                    continue;
+                }
+            }
             // Rubble going down a slope in sight pours too, set moving
             // down it (what lay on it follows as it opens up).
             // (Ground two cells deep or more over it: a thin skin of rubble
@@ -3542,6 +3555,57 @@ impl Sim {
             q = (q.0 + up.0, q.1 + up.1);
         }
         run
+    }
+
+    /// Loose ground at `c` over a drop beside it (`side`, open there and
+    /// below), at a coarse level of detail: of the column from `c` up, the
+    /// top cells move across onto the foot of the drop, as many as half the
+    /// height between the column's top and the drop's floor (so the two end
+    /// level, or the slope halves), all together, shown falling there. Mass
+    /// moves cell by cell; a slope settles in a few ticks rather than a cell
+    /// at a time. Returns how many cells moved.
+    fn slump_shown(&mut self, c: (i64, i64), down: (i64, i64), side: (i64, i64), moved: &mut crate::swarm::CellBits) -> usize {
+        let up = (-down.0, -down.1);
+        let mut run = vec![c];
+        let mut q = (c.0 + up.0, c.1 + up.1);
+        while run.len() < 4096 && (self.loose.contains(&q) || self.tear_up_buried(q, up)) && !moved.contains(&q) {
+            let look = self.world.look(q.0, q.1);
+            if self.world.material(q.0, q.1) == VACUUM || look == Look::GLASS || look == Look::MELT {
+                break;
+            }
+            run.push(q);
+            q = (q.0 + up.0, q.1 + up.1);
+        }
+        // How far the drop beside goes down (open cells from beside `c`).
+        let sd = (c.0 + side.0, c.1 + side.1);
+        let mut f = 0i64;
+        let mut b = sd;
+        while f < 4096 && self.world.in_bounds(b.0, b.1) && self.world.material(b.0, b.1) == VACUUM && !self.pour.holds(b) {
+            f += 1;
+            b = (b.0 + down.0, b.1 + down.1);
+        }
+        let len = run.len() as i64;
+        if f < 2 {
+            return 0;
+        }
+        let q = ((len - 1 + f) / 2).clamp(1, len);
+        // Each of the top q cells goes over and down by the same: from
+        // level (len - q + i) over `c` to (1 - f + i).
+        let m = len - q + f - 1;
+        let off = (side.0 + down.0 * m, side.1 + down.1 * m);
+        let mut cells = Vec::with_capacity(q as usize);
+        for &p in &run[(len - q) as usize..] {
+            if self.shift_run(&[p], off, 1, Some(moved)) == 0 {
+                break;
+            }
+            let t = (p.0 + off.0, p.1 + off.1);
+            cells.push((t, self.world.material(t.0, t.1)));
+        }
+        let n = cells.len();
+        if n > 0 {
+            self.pour.show_fall(cells, down, m as f64);
+        }
+        n
     }
 
     /// `fall_column` all the way down to what is under the open space at

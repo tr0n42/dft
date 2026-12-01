@@ -54,7 +54,11 @@ things on each blast's timeline.
      close in). Loose rubble falling through open space zoomed out moves
      all the way at once in the grid, only the column's ends told, and is
      shown falling there (`fall_column_shown`, `Pour::show_fall`), not
-     lifted out and set down cell by cell. Anything new that moves ground
+     lifted out and set down cell by cell; and a loose column standing over
+     a drop beside it slumps in a block, its top half of the difference
+     moving across onto the drop's foot at once (`slump_shown`), so heaps
+     settle to slopes in a few ticks, not a cell a tick (fallen-back
+     rubble stood as spires for minutes). Anything new that moves ground
      in bulk should do the same: ask the detail where it is and work in
      blocks of that side, or move it at once and show it moving.
    - *At once* out of sight (falls land straight away, thrown ground comes
@@ -64,8 +68,9 @@ things on each blast's timeline.
 9. **Matter is kept; where it goes may cheat a little.** Mass is never made
    or lost, but where something has no room it may be put somewhere near
    rather than exactly where it would be: what of a landing clump finds no
-   open cell within reach is heaped again on top, straight up from where it
-   hit (`bodies::open_above`, one look up for the clump, not one per cell),
+   open cell within reach is looked for four times as far round, then
+   heaped on top of the ground over where it hit (`bodies::open_above`, one
+   look up for the clump, not one per cell),
    not lost to space (a 1 Gt crater lost some 3% of its thrown cells that
    way until 1 Dec). (Only what really leaves,
    thrown faster than the body's escape speed or drifting three radii off,
