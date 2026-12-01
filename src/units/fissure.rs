@@ -1469,7 +1469,8 @@ mod tests {
         let g = Fissures::new(tip, r, 42, &[]);
         assert_eq!(format!("{:?}", f.paths), format!("{:?}", g.paths));
         assert_eq!(f.wide, 1.0);
-        assert!((Fissures::new(tip, Fissures::reach_of(10_000.0), 1, &[]).wide - 5.43).abs() < 0.01);
+        // (10 Mt: 5.43 m by the share of the reach, held to FISSURE_WIDE_MAX.)
+        assert!((Fissures::new(tip, Fissures::reach_of(10_000.0), 1, &[]).wide - FISSURE_WIDE_MAX).abs() < 0.01);
         assert!(f.vents.is_empty());
         // On ground falling away either side (the top of a small round
         // body, or a ridge), the side fissures come out at the ground: each
