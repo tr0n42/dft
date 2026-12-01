@@ -238,16 +238,15 @@ them into vertical streaks).
 
 ## 5. Known gaps
 
-- A big fissure charge's caved cracks leave a dark web of gaps, zoomed
+- A big fissure charge's caved cracks left a dark web of gaps, zoomed
   out as close in. Tried 1 Dec: closing that room after the cave-ins
-  (`FISSURE_CLOSE`, written, off). At 100 Mt it is half a million cells:
+  (`FISSURE_CLOSE`, written, off): at 100 Mt it is half a million cells,
   closed column by column the ground over the charge sank 100 to 150 m into
   a comb of spikes; spread sideways first it showed for seconds as
-  speckle. The gaps are broken rock's bulking (rule 2), so they belong
-  there; what is wrong is how they look. Also tried: drawing a gap with
-  two or more rubble neighbours as dark rubble (no visible change: the
-  black left is gaps wider than that). Next to try: narrower cracks for
-  their yield, or fewer, so there is less room to leave.
+  speckle. Done 1 Dec (daytime): the cracks are blown open at most 4 m
+  wide (`FISSURE_WIDE_MAX`; 11.7 m at 100 Mt, 25 m at 1 Gt before), so
+  there is less room to leave: they show as fine cracks through the
+  rubble, and the ground over the charge sinks a little less.
 
 - A big crater set off with no countdown is worked out after it goes off
   (a sapper's 10 kt crater is ready in a tick or two, so sappers aren't
@@ -265,9 +264,6 @@ them into vertical streaks).
   the swarm's own bookkeeping of opened ground (open space, dig faces),
   both cell by cell; a 100 Gt blast's busiest minutes run a little behind
   real time even far out.
-- Where a big fissure charge's cracks are densest, its caved rock is a
-  dark jumble of blocks and gaps (the room its cracks leave has to go
-  somewhere; see above).
 
 ## 6. Tools
 
