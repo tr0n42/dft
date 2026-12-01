@@ -266,6 +266,7 @@ fn draw(
     run: Option<Res<crate::Run>>,
     mut bits: Local<Vec<Bit>>,
     mut plumes: Local<Vec<(f64, f64, f32, f32)>>,
+    mut ground: Local<std::collections::HashMap<(i64, i64), bool>>,
     mut perf: ResMut<crate::log::Perf>,
 ) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_LIGHTS);
@@ -573,9 +574,33 @@ fn draw(
         let q = |v: f32| (v * BANDS).floor().min(BANDS * 1.5) / BANDS;
         let p = &body.0;
         let mirror = run.as_ref().map(|r| r.0.mirror.read());
-        let solid_at = |x: i64, y: i64| -> bool {
-            let m = mirror.as_ref().and_then(|m| m.get(x, y)).unwrap_or_else(|| p.material(x, y));
-            m != dft_sim::materials::VACUUM
+        // Ground as generated: under the body's surface there or not,
+        // kept from frame to frame (it never changes). (Asked of the
+        // generator for each lit block, plants and all, a 10 Gt flash
+        // lighting the whole screen was a 300 ms frame, then 30 ms a frame
+        // while it glowed; 1 Dec.)
+        if ground.len() > 400_000 {
+            ground.clear();
+        }
+        let known = &*ground;
+        // (Exactly, caves and plants and all, when few blocks are lit; by
+        // the surface's height when many are.)
+        let rough = lit.len() > 8_000;
+        let solid_at = |x: i64, y: i64| -> (bool, Option<bool>) {
+            if let Some(m) = mirror.as_ref().and_then(|m| m.get(x, y)) {
+                return (m != dft_sim::materials::VACUUM, None);
+            }
+            if let Some(&k) = known.get(&(x, y)) {
+                return (k, None);
+            }
+            let k = if rough {
+                let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+                let r = (fx * fx + fy * fy).sqrt().max(1e-9);
+                r < p.surface_radius(fx / r, fy / r)
+            } else {
+                p.material(x, y) != dft_sim::materials::VACUUM
+            };
+            (k, Some(k))
         };
         lit.sort_unstable();
         // (Which blocks are solid is looked up for every lit block, the
@@ -583,6 +608,7 @@ fn draw(
         use bevy::tasks::{ComputeTaskPool, ParallelSlice};
         let parts = lit.par_chunk_map(ComputeTaskPool::get(), 1024, |_, chunk| {
             let mut out: Vec<(usize, [f32; 4])> = Vec::with_capacity(chunk.len());
+            let mut learnt: Vec<((i64, i64), bool)> = Vec::new();
             for &o in chunk {
                 let c = buf[o];
                 let m = c[0].max(c[1]).max(c[2]);
@@ -592,7 +618,14 @@ fn draw(
                 let (i, j) = ((o % gw) as i64, (o / gw) as i64);
                 let (wx, wy) = (((i + gx0) as f64) * g, ((j + gy0) as f64) * g);
                 let half = (g / 2.0).floor();
-                let solid = molten.get(o).copied().unwrap_or(false) || solid_at((wx + half) as i64, (wy + half) as i64);
+                let solid = molten.get(o).copied().unwrap_or(false) || {
+                    let at = ((wx + half) as i64, (wy + half) as i64);
+                    let (k, new) = solid_at(at.0, at.1);
+                    if let Some(k) = new {
+                        learnt.push((at, k));
+                    }
+                    k
+                };
                 // Thin light in open space is dithered: every other block.
                 if !solid && m < 3.0 / BANDS && (i + j) & 1 == 1 {
                     continue;
@@ -605,8 +638,15 @@ fn draw(
                 }
                 out.push((o, lin(cc, 1.0)));
             }
-            out
+            (out, learnt)
         });
+        let parts: Vec<Vec<(usize, [f32; 4])>> = parts
+            .into_iter()
+            .map(|(out, learnt)| {
+                ground.extend(learnt);
+                out
+            })
+            .collect();
         // Drawn in strips: a run of cells along a row lit the same is one
         // quad (a sea of lava is lit evenly, row on row).
         let mut run: Option<(usize, usize, [f32; 4])> = None;
