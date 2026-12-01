@@ -4230,11 +4230,20 @@ impl Sim {
         let changed = self.world.watch_changes(p.watch).unwrap_or(u64::MAX);
         self.world.unwatch(p.watch);
         let bowl = p.plan.as_ref().map_or(0.0, |cr| 0.6 * (cr.wl + cr.wr) * cr.dmax);
+        // (Planned in blocks bigger than the screen now wants, the view
+        // zoomed in during the countdown, it is planned again: its clumps
+        // would fly as slabs close in.)
+        let fine = p.plan.as_ref().is_none_or(|cr| {
+            let now = self.sandbox.detail(cell_of((cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0))).max(1);
+            cr.block <= 2 * now
+        });
         let fresh = (changed as f64) <= (bowl * PRIMED_CHANGED).max(64.0);
         if blast_log() {
-            eprintln!("blast log: planned during its countdown: {} ({} cells changed under it; {})", if fresh { "used" } else { "planned again" }, changed, if p.ready() { "all ready" } else { "not finished" });
+            eprintln!("blast log: planned during its countdown: {} ({} cells changed under it; {})", if fresh && fine { "used" } else if fresh { "crater planned again for the zoom" } else { "planned again" }, changed, if p.ready() { "all ready" } else { "not finished" });
         }
-        Some((p.blast, fresh.then_some((p.plan, p.spall, p.field))))
+        // (The shock's field is kept whatever changed: it is the rock round
+        // the charge, deep under what changes at the surface.)
+        Some((p.blast, Some((p.plan.filter(|_| fresh && fine), p.spall.filter(|_| fresh), p.field))))
     }
 
     /// How a charge at `at` goes off, from its kind, yield and depth (None:

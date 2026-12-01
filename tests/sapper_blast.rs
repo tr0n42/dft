@@ -2445,3 +2445,49 @@ fn a_charge_planned_during_its_countdown_throws_its_crater_on_time() {
     eprintln!("its dome's ground rose at up to {dome_late:.1} m/s worked out then, {dome_early:.1} planned ahead");
     assert!(dome_late > 0.0 && dome_early >= 0.5 * dome_late, "planned ahead, its dome rises as fast ({dome_early:.1} m/s against {dome_late:.1})");
 }
+
+/// A charge planned during its countdown for the view it is flying to, far
+/// out, with the view then zoomed right in before it goes off: its crater
+/// is planned again for the zoom, thrown in small pieces, not the far view's
+/// big blocks (which would fly as slabs close in); the books balance.
+#[test]
+fn a_crater_planned_far_out_is_planned_again_when_the_view_comes_in() {
+    let kt = 3000.0;
+    // The biggest clump in the air (cells), planned for `plan_mpp`, with the
+    // view at `view_mpp` when it goes off.
+    let run = |plan_mpp: f64, close: bool| -> (usize, bool) {
+        let mut s = sim();
+        let r = s.world.planet.max_radius as i64;
+        let over = (0.5, -(s.world.planet.max_radius + 5.0));
+        let initial: f64 = s.world.ledger.initial.iter().sum();
+        let depth = s.test_blast_depth(kt);
+        if close {
+            s.set_attention(Some(Some([-2 * r, 2 * r, -2 * r, 2 * r])));
+            s.set_view(Some(([-2 * r, 2 * r, -2 * r, 2 * r], 1.0)));
+        } else {
+            s.set_attention(Some(None));
+            s.set_view(Some(([-2 * r, 2 * r, -2 * r, 2 * r], 10.0)));
+        }
+        s.prime_test_blast(over, kt, depth, dft_sim::charge::Charge::Nuclear, plan_mpp);
+        for _ in 0..(5.0 / s.eco.tick_s).round() as u64 {
+            s.step();
+        }
+        s.test_blast_of(over, kt, depth, dft_sim::charge::Charge::Nuclear);
+        let mut biggest = 0usize;
+        let mut balanced = true;
+        for t in 0..120u64 {
+            s.step();
+            biggest = biggest.max(s.bodies.biggest_drop());
+            if t % 10 == 0 {
+                balanced &= s.world.ledger.imbalance(&s.world.remaining_kg()) < 1e-6 * initial;
+            }
+        }
+        (biggest, balanced)
+    };
+    let (far, ok_far) = run(10.0, false);
+    let (near, ok_near) = run(10.0, true);
+    eprintln!("biggest clump: {far} cells planned and thrown far out, {near} planned far out and thrown close in");
+    assert!(ok_far && ok_near, "the books balance");
+    assert!(far >= 64, "far out it is thrown in blocks ({far} cells)");
+    assert!(near < far, "zoomed in before it went off, it is planned again in smaller pieces ({near} cells against {far})");
+}

@@ -804,6 +804,11 @@ impl Bodies {
         self.drops.len()
     }
 
+    /// The most cells in any one clump in the air (for the tests).
+    pub fn biggest_drop(&self) -> usize {
+        self.drops.iter().map(|d| d.mats.len()).max().unwrap_or(0)
+    }
+
     /// The cells the drops in flight are in.
     pub fn drop_cells(&self) -> Vec<Cell> {
         self.drops.iter().map(|d| (d.p.0.floor() as i64, d.p.1.floor() as i64)).collect()
