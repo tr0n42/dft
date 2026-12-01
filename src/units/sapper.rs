@@ -5021,7 +5021,14 @@ impl Sim {
                 self.world.set_look(c.0, c.1, Look::GLASS);
                 return 10;
             }
-            self.sandbox.heat_cell(&self.world, c, MELT_K);
+            // (Seen from far out, it glows and cools to glass on its timer
+            // as close in, but its heat is not worked out cell by cell by the
+            // sandbox: a 100 Gt charge's heart, millions of molten cells,
+            // was the biggest cost of its blast, for nothing the eye could
+            // see; 1 Dec.)
+            if self.sandbox.detail(c) <= 1 {
+                self.sandbox.heat_cell(&self.world, c, MELT_K);
+            }
             self.loose.insert(c);
             self.settling.insert(c);
             self.world.set_look(c.0, c.1, Look::MELT);
