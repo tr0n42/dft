@@ -1557,10 +1557,114 @@ catches up. The game sampler (DFT_SAMPLE) needs line tables to name the
 game's functions: build into its own folder with
 `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_TARGET_DIR=...`.
 
-## Last session's report (30 November 2026)
+## Explosion foundations (night of 30 Nov to 1 Dec)
+
+Benjamin: integrate the bulk-movement work into every kind of explosion,
+make them more cinematic, check them against what really happens and set
+a realistic timeline (the fissure charge made its cracks, filled them with
+gas, went off, then showed empty "vector art" cracks, a giant shockwave
+from its middle, and a collapse that ignored the cracks); and a modular
+system, a set of rules, so new kinds and changes don't need new systems:
+performance, realistic collapse physics (not step by step), and one look
+matching the game's art ("your above-ground explosion cloud is that
+smudgy look... if both explosions were mapped to a common graphical
+presentation, we could modify that instead").
+
+**The rules are written in docs/explosion-rules.md**: physics rules (the
+simulation), look rules (game/src/look.rs, the painters every kind draws
+through), beats (game/src/cine.rs, each kind a recipe of beats on its
+timeline), the timeline of each kind with real sources, known gaps, and
+the filming tool. Read it before touching any blast.
+
+**How it was checked**: `tools/film/film.sh` films a test blast in the
+corner window at chosen game seconds and lays the frames on a labelled
+contact sheet (out/film/*.png); every change was filmed and looked at.
+
+**What changed** (commits cda8482 to cfd26af):
+- Caving (src/units/cave.rs): rock over a void falls into it as a column
+  under the pour's gravity, swelling as broken rock does, and columns over
+  the same 4 m stretch fall together and jam (`Run::stop`), so the beds
+  break into blocks. The fissure charge's cracks cave in as its detonation
+  passes; no bowl slump of the whole.
+- Buried blast's dome: rises as a blister held at the crater's edge, its
+  layers swelling only as broken rock bulks (`DOME_SWELL`; they used to
+  pull apart into stripes), breaking into slabs; glowing gas fills the room
+  under it (`Cavity` beat, drawn on a new layer under the rock in the air,
+  from the simulation's own `Lift` event); the burst is a dust cloud with a
+  brief glowing heart, not a fireball; its dust hangs and the base surge
+  rolls out as banks of dust (shared cloud painter).
+- In the open: the fireball cools into a `Mushroom` cap of smoke rising on
+  a dust stem, thinning over half a minute (an explosive's black); the
+  condensation shell is a band of cloud, never a line; clouds are lit from
+  above in steps; blasts stay on screen as long as their beats.
+- Fissure charge: shocks as walls along each crack (no ring from the
+  middle, no central flash); cracks burn to a dusty fume that lasts until
+  the rock has fallen in (no empty black cracks); the heave swells the
+  ground a few metres instead of throwing a thin sheet that floated.
+- A 10 Mt crater's dome starts rising about 4 s after it goes off (was
+  6.5 s): the crater's planning gets all the blast work left each tick, at
+  no cost in frames.
+- Test charges filmed zoomed out past 2 m a pixel now go off (they never
+  did: the "10 Mt shows nothing" seen earlier).
+
+## Last session's report (night of 30 November to 1 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The ask:** until 9am, put the bulk-movement work into every kind of
+explosion, make them more cinematic, check them against real footage and
+set a realistic timeline of events (the fissure charge's empty "vector
+art" cracks, its shockwave from the middle, its collapse ignoring the
+cracks), with a modular system: a set of rules for performance, realistic
+collapse physics (not step by step) and one look in the game's art style,
+so changes are made once (no more "clip-art" or "smudgy pinwheel" rounds
+for each kind).
+
+**Where it ended** (details in "Explosion foundations" above; the rules in
+docs/explosion-rules.md):
+- One set of rules now: falls are bodies under gravity, voids cave in from
+  above in blocks with broken rock swelling, ground lifted by gas swells
+  rather than pulling apart; every cloud, fire, smoke and dust drawn by the
+  same painters (hard blocks, stepped palettes, slow churn, lit from
+  above); each kind of charge a recipe of shared beats on its timeline.
+- Fissure charge: shocks run along the cracks, no blast in the middle; the
+  cracks burn to a dusty fume and the rock over them caves in as the
+  detonation passes, breaking into blocks; no empty black cracks; the
+  ground swells a few metres instead of a thin sheet floating.
+- Buried blast: the dome rises as a blister breaking into slabs, glowing
+  gas under it showing through the cracks; bursts as a dust cloud; dust
+  hangs and the base surge rolls out. 10 Mt: dome rising from about 4 s
+  (was 6.5), burst at about 18.5 s.
+- On or over the ground: the fireball now leaves a mushroom cloud (cap on a
+  dust stem, thinning over half a minute; black for an explosive); the
+  condensation shell is a band of cloud, not a ring line.
+- Speed, all kinds at 10 Mt, 100 Mt and 1 Gt in the game: no second under
+  55 fps anywhere (the 100 Mt fissure charge had 2 at 5pm; its worst frame
+  130 -> 44 ms). The 1 Gt fissure charge's worst single frame went 33 ->
+  76 ms (once; no slow second). Simulation cost about the same.
+- Tests: 151 passed, 1 failed: tests/eruption.rs, failing since 29 Nov and
+  waiting on the vents question below. Two blast tests were changed for the
+  new physics, with the reasons written in them: the fissure test (the
+  ground now sinks over the cracks and may stand up to 4 m proud over
+  broken rock, rather than slumping as a bowl) and the big crater test (a
+  rock body from the dome's edge may still be flying when it ends).
+- Films of every kind, as contact sheets: out/film/*.png (made with
+  tools/film/film.sh).
+
+**Known gaps:** where a big fissure charge's cracks are densest, the caved
+rock is a dark jumble of blocks and gaps (the room the cracks leave has to
+stay somewhere); a 10 Mt dome still starts about 2 s late (its crater takes
+that long to work out); antimatter was left as designed.
+
+**Open questions for Benjamin:** how the explosions look to him now
+(test-big-blast.bat: pick the yield, buried, on the ground or in the air,
+and the kind of charge; the buried 10 kt and 10 Mt, the 10 kt on the
+ground and the fissure charge show the most change); and, still, the
+vents: should one hole give only its charge, knowing the lava world's
+economy then runs slower?
+
+## Previous session's report (30 November 2026, until 5pm)
 
 **The asks:** pull and clear out the old .bat files (done: 15 removed, the
 basics, the speed checks, the ground units' and the blast and collapse
@@ -1600,7 +1704,7 @@ test-huge-blast.bat); and the vents: should one hole give only its charge
 (about a tenth of what it blows now), knowing the lava world's economy
 then runs slower?
 
-## Previous session's report (28 to 29 November 2026)
+## Earlier session's report (28 to 29 November 2026)
 
 **The asks:** 90 minutes on making blasts' material settle faster; two
 hours on the physics simulation as a whole, with research (this game is
@@ -1669,7 +1773,7 @@ room at 2x speed); single frames of 25 to 40 ms still turn up while a big
 blast plays; the next blast kinds (kinetic, shaped, gravity, acid) should
 be measured the same way as they are built (tools/bench-night).
 
-## Earlier session's report (26 to 27 November 2026)
+## Older session's report (26 to 27 November 2026)
 
 **The ask:** make a sapper's blast cheap enough that big yields go off
 without a hitch, following the plan in `docs/explosions-research.md`
@@ -1783,7 +1887,7 @@ minute 9. The full suite passed at the end of the night (48 groups, 0 failures;
   It doesn't show in the films, and it doubles a 10 kt blast's total
   work (to 86 ms, spread over ticks).
 
-## Older session's report (25 to 26 November 2026)
+## Oldest session's report (25 to 26 November 2026)
 
 **The ask:** define every ground unit class with Benjamin, one at a time,
 then build and test them all overnight (he was away for Thanksgiving),
@@ -1833,7 +1937,7 @@ push to GitHub needs Benjamin's go-ahead.
 
 **Open questions for Benjamin:** on the v2 page, under each unit.
 
-## Oldest session's report (15 November 2026)
+## Session report (15 November 2026)
 
 **The ask:** not fixed drone counts but a planet covered in working drones
 at 15x (the game will be capped at 10x; the rest is room for what's still

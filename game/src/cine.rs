@@ -395,7 +395,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     low: 0.5,
                     // (Its glow gone in a few seconds, to smoke; an
                     // explosive's black from the first.)
-                    heat: (0.78 + 0.1 * smoke) + (0.22 - 0.1 * smoke) * (tt / 8.0).min(1.0),
+                    heat: ((0.78 + 0.1 * smoke) + 0.4 * tt / 5.0).min(1.15),
                     pal: &crate::look::FIRE,
                     base: 0.0,
                     rag: 0.45 + 0.3 * q,
