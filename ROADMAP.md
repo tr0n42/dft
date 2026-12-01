@@ -41,6 +41,7 @@ three days. Most of that work still serves the plan:
 | Universal Drone Replicator and the specialists (sappers, tunnelers, heat-sink bots, foresters, abductors) | Swarm Production Design's ground units, built early for testing; the meta tree earns them later | built, waiting on a PC look |
 | Hovering haulers, procedural legs, crab forester, spider abductor, the lighting engine | Unit beautification (later phases), done early from the mockup | built, waiting on a PC look |
 | Sapper blast physics, charges, the fuser, uranium in rubble | The sapper's design; the fuser is a first refinery module (production) | built, waiting on a PC look |
+| Explosion foundations: shared rules for caving, swelling and the look of every blast (docs/explosion-rules.md) | Benjamin, 30 Nov: one modular system for every kind of charge | built 30 Nov to 1 Dec, waiting on a PC look |
 | Plant life cycle (L1e), plant sway | Life L1 | built; sway approved |
 | The CPU fix (off screen approximated) | Keeps the game playable as units are added | done |
 | The unit platform (`src/units/`), samecheck, the "500k cutters with X" bench | Benjamin's 13 Nov workflow: measure each unit's cost as it is designed | done; stage 1 baseline recorded |
