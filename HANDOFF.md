@@ -1607,10 +1607,141 @@ contact sheet (out/film/*.png); every change was filmed and looked at.
 - Test charges filmed zoomed out past 2 m a pixel now go off (they never
   did: the "10 Mt shows nothing" seen earlier).
 
-## Last session's report (night of 30 November to 1 December 2026)
+## Levels of detail: any force on any amount of ground (night of 1 Dec)
+
+Benjamin: until 8am, get the most out of the physics engine; it should take
+any force on any amount of material; a level of detail system for bigger
+and bigger chunks of material; the one thing to keep is mass (with light
+cheating: what is "lost" put into material nearby); the eye only takes in
+so much, so pixel-level accuracy only where pixels are being looked at;
+build it for a player watching the destruction, not for the computer.
+
+**What was there:** zoomed out past 2 m a pixel nothing counted as in
+sight, so a big blast's ground was worked out at once and shown jumping
+into place: no dome, nothing thrown, no cave-in, rubble waiting until the
+view came in. A crater threw at most 250,000 cells (1 Gt craters came out
+shallow), in clumps of at most 4 x 4 cells, and a 1 Gt crater took some
+40 s to work out before its dome could rise.
+
+**The rules now** (docs/explosion-rules.md, physics rules 6 and 9; read
+them before adding anything that moves ground in bulk):
+- Three levels, by what the eye can see: cell by cell on screen at 2 m a
+  pixel or closer (the attention box, as before); *in blocks* on screen
+  further out (`sandbox::Shown`, from the game's view: the screen's block,
+  about a pixel, a power of two up to 32 m; ask `Sandbox::detail` and
+  `shows`); at once out of sight. On screen at any zoom, ground is thrown,
+  pours, caves in and settles.
+- Craters in blocks: one whose clumps would be 4 cells a side or more (by
+  its size, at most about 4,000 pieces, or by the screen's block) is worked
+  out a block at a time (`crater_coarse`, `crater_blocks`): every cell found
+  once, each block flown as one clump of up to 16 x 16 cells, its ground
+  made first on all cores. The cap on a crater's thrown cells is 4 million
+  (was 250,000). A 1 Gt crater is planned in 2.6 s (was about 40).
+- Falls in blocks: zoomed out, loose rubble over open space moves all the
+  way down at once in the grid, only the column's ends told, and is shown
+  falling there under the pour's pull (`fall_column_shown`); and a loose
+  column standing over a drop beside it slumps in a block, the top half of
+  the difference moving across at once (`slump_shown`), so heaps settle to
+  slopes in seconds (a 1 Gt crater's fallen-back rubble stood as spires for
+  minutes, sliding a cell a tick). Close in it pours as before.
+- Drawing follows the eye: a flying clump is drawn as squares about a
+  screen block across, each in one of its cells' material (one square when
+  the clump is a pixel or two; cell by cell close in).
+- Mass: a landing clump with no room near is looked for four times as far
+  round, then heaped on top of the ground over where it hit (`open_above`,
+  one look up per clump), not booked as lost (a 1 Gt crater lost some 3% of
+  its thrown cells that way, and each cell's search for room ring by ring
+  was the burst's 1 s steps); a clump landing where one of its stream just
+  landed searches from the open cell over it. Audit of a
+  1 Gt blast on the 30 km Dev planet: of about 2 million thrown cells, 1.7
+  million leave the body for good, thrown faster than its escape speed
+  (about 37 m/s on a body that size: real physics, booked as vented);
+  nothing else is lost.
+- A big dome (one rising 10 s or longer) rises at most a crater radius
+  before it bursts (a 10 Gt dome stood up as a spire taller than wide).
+- Drops are looked along cell by cell only below their sector's ground as
+  generated plus 256 m (`Bodies::ceiling`), not the highest ground on the
+  body; a clump's colour is counted once, not every tick.
+
+**Tried and left off:** closing the room a fissure charge's caved cracks
+leave (`FISSURE_CLOSE`): at 100 Mt that room is half a million cells, and
+closed it sank the ground 100 to 150 m into a comb of spikes; spread out
+first it showed for seconds as speckle. The gaps are broken rock's bulking;
+what is wrong is how they look (see docs/explosion-rules.md, known gaps).
+Filling sub-pixel gaps in far-out ground pictures, and drawing gaps in
+rubble as dark rubble: no visible change either (the black left is gaps
+wider than a couple of cells).
+
+**Test:** tests/sapper_blast.rs
+`a_crater_seen_from_far_out_is_thrown_in_blocks_and_keeps_the_books` (no
+attention box, 10 m a pixel: clumps of 16 cells or more, the books and the
+air balanced all the way and through a save).
+
+**Tools:** `tools/bench-night/matrix-far.sh` (every kind at 100 Mt and
+1 Gt zoomed out, 10 Gt on a 60 km body, a 1 Gt surface burst);
+tools/prof now uses no attention box past 2 m a pixel, as the game; the
+test-blast panel goes to 10 Gt and frames blasts past 100 Mt further out
+(test-huge-blast.bat). For the game's own simulation thread:
+build with `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+CARGO_TARGET_DIR=target-prof` and run with `DFT_SAMPLE=from,to
+DFT_SAMPLE_ONLY=simulation DFT_SAMPLE_CHAIN=1`. Films: out/film/lod/.
+
+## Last session's report (night of 1 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The ask:** until 8am, get the most out of the physics engine: any force
+on any amount of material, a level of detail system for bigger and bigger
+chunks of material, mass kept (light cheating allowed), cell-by-cell
+accuracy only where cells are being looked at, built for a player watching
+the destruction rather than for the computer.
+
+**Where it ended** (details in "Levels of detail" above; the rules in
+docs/explosion-rules.md, rules 6 and 9):
+- Zoomed out, blasts now play: until tonight, past 2 m a pixel a blast's
+  ground was worked out at once and jumped into place (a buried 100 Mt
+  seen from 6 m a pixel showed nothing moving at all). Now on screen at any
+  zoom the dome rises, bursts, the crater's ground flies and falls back,
+  rock caves in and rubble slides, in blocks about a pixel across when
+  zoomed out, cell by cell close in.
+- Any size: craters are worked out in blocks when they are big or seen from
+  far out, in clumps up to 16 x 16 cells; the cap on thrown ground went
+  from 250,000 cells to 4 million. A 1 Gt crater is planned in 2.6 s (was
+  about 40 s, so its dome rose late); 10 Gt works (on a 60 km body).
+- Mass: nothing is dumped any more. A 1 Gt crater used to write off some 3%
+  of its thrown ground as lost when clumps landed in tight places; it is
+  now heaped on top nearby. What still leaves is ground thrown faster than
+  the body's escape speed (on the 30 km Dev planet that is about 37 m/s, so
+  most of a 1 Gt crater flies off into space: real physics).
+- Big domes rise at most to a hemisphere before they burst (a 10 Gt one
+  stood up as a spire). Zoomed out, rubble falls and slumps in blocks
+  (heaps settle in seconds; a 1 Gt crater's fallen-back rubble stood as
+  spires for minutes).
+- Speed (60 fps window, 960 x 540):
+  SPEED_TABLE
+- Tests: TEST_LINE
+- Films, as contact sheets: out/film/lod/ (s3 and s7 are 1 Gt, s6 10 Gt,
+  zoomed out).
+
+**Known gaps:** a big fissure charge's caved cracks still leave a dark web
+of gaps (closing them was tried: it sinks the ground 100 to 150 m into
+spikes; left off); at 10 Gt the first frame of the blast takes 250 to 300
+ms in the lights-and-effects drawing (not the light pass itself; not found
+yet), and the simulation runs a little behind real time for a few seconds
+(6 s in five minutes); the swarm's own bookkeeping of opened ground (open
+space and dig faces) is still cell by cell, the largest cost left in the
+biggest blasts.
+
+**Open questions for Benjamin:** how big blasts look from far out now
+(test-huge-blast.bat: drag the yield up to 1 Gt or 10 Gt and press
+DETONATE; the view zooms out to suit it); on small bodies most of a big
+crater flies off into space (escape speed of a few tens of m/s): keep that,
+or should thrown ground fall back more (a stronger pull of its own, as
+kicked-up ground has)?; and, still, the vents: should one hole give only
+its own charge, knowing the lava world's economy then runs slower?
+
+## Previous session's report (night of 30 November to 1 December 2026)
 
 **The ask:** until 9am, put the bulk-movement work into every kind of
 explosion, make them more cinematic, check them against real footage and
@@ -1664,7 +1795,7 @@ ground and the fissure charge show the most change); and, still, the
 vents: should one hole give only its charge, knowing the lava world's
 economy then runs slower?
 
-## Previous session's report (30 November 2026, until 5pm)
+## Earlier session's report (30 November 2026, until 5pm)
 
 **The asks:** pull and clear out the old .bat files (done: 15 removed, the
 basics, the speed checks, the ground units' and the blast and collapse
@@ -1704,7 +1835,7 @@ test-huge-blast.bat); and the vents: should one hole give only its charge
 (about a tenth of what it blows now), knowing the lava world's economy
 then runs slower?
 
-## Earlier session's report (28 to 29 November 2026)
+## Older session's report (28 to 29 November 2026)
 
 **The asks:** 90 minutes on making blasts' material settle faster; two
 hours on the physics simulation as a whole, with research (this game is
@@ -1773,7 +1904,7 @@ room at 2x speed); single frames of 25 to 40 ms still turn up while a big
 blast plays; the next blast kinds (kinetic, shaped, gravity, acid) should
 be measured the same way as they are built (tools/bench-night).
 
-## Older session's report (26 to 27 November 2026)
+## Oldest session's report (26 to 27 November 2026)
 
 **The ask:** make a sapper's blast cheap enough that big yields go off
 without a hitch, following the plan in `docs/explosions-research.md`
@@ -1887,7 +2018,7 @@ minute 9. The full suite passed at the end of the night (48 groups, 0 failures;
   It doesn't show in the films, and it doubles a 10 kt blast's total
   work (to 86 ms, spread over ticks).
 
-## Oldest session's report (25 to 26 November 2026)
+## Session report (25 to 26 November 2026)
 
 **The ask:** define every ground unit class with Benjamin, one at a time,
 then build and test them all overnight (he was away for Thanksgiving),
