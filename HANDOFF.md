@@ -1699,6 +1699,119 @@ build with `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 CARGO_TARGET_DIR=target-prof` and run with `DFT_SAMPLE=from,to
 DFT_SAMPLE_ONLY=simulation DFT_SAMPLE_CHAIN=1`. Films: out/film/lod/.
 
+## Working ahead of a blast (1 Dec, daytime)
+
+Benjamin: since we always know when an explosion is going to take place,
+can we do some of the work ahead of it, and play back what was worked out
+when it goes off? Then: keep working on it, until 3pm.
+
+**What was there:** everything about a blast was worked out after it went
+off, a budget's worth a tick, sharing the budget with the shock front. A
+big crater's dome and the ground kicked up round it started late, the
+surface sitting still meanwhile (measured with `DFT_BLAST_LOG`, below):
+
+| Blast (test, as `tools/bench-night`) | kicked-up ground late | crater late |
+|---|---|---|
+| 10 Mt, close in | 1.1 s | 1.7 s |
+| 100 Mt, close in | 3.0 s | 4.2 s |
+| 1 Gt, zoomed out | 6.6 s | 9.5 s |
+| 10 Gt, zoomed out (60 km body) | 15 s | 26 s |
+| 100 Mt fissure charge (its heave) | 2.3 s | none |
+
+**What is worked out ahead now** (docs/explosion-rules.md, physics rule 10):
+- A test charge counting down (the panel's countdown, and now a test run's
+  charges too, 5 s before they go) has, during the countdown
+  (`Sim::prime_test_blast` -> `prime_blast`, stepped by `primes_advance`):
+  its crater (`crater_work`, the screen's block taken from the zoom the
+  view is flying to: `Crater::block`), the ground it kicks up
+  (`spall_for`, `spall_work`, with its air blast's wind) and its shock's
+  field (`ShockField`, `field_work`), and the plant overlay over its reach
+  built on all cores. A fissure charge's heave is worked out while its dart
+  goes in (`fissure_shoot`).
+- The ground its crater throws is watched (`World::watch`, counted in
+  `World::mark`); when the charge goes off (`blast_start` ->
+  `primed_take`) the plan is used if under 5% of that ground changed
+  (`PRIMED_CHANGED`), else worked out again. Mass is safe either way: each
+  planned cell is lifted as it is then, or not at all if gone.
+- The countdown's work is held to `PRIME_BUDGET` (5 blasts' budget) and
+  30 ms a tick (`PRIME_TICK_S`), in small slices: the shock field's looks
+  at fresh ground cost far more than their count says (a whole budget at
+  once was a 0.4 to 1 s step).
+- Charges past 1 Gt count down longer on the panel (`blast::count_s`: 5 s
+  up to 1 Gt, about 10 s at 10 Gt), so their craters are ready too.
+- `blast_setup` (how a charge goes off) is now shared by `blast_start`
+  and `prime_blast`; `crater_for` and `spall_for` likewise.
+
+**What can't be done ahead:** moving the ground (lifting, flying, landing,
+settling). That is the work, and a recording of it goes stale as soon as
+anything nearby changes. So the busiest seconds after a big blast are as
+they were.
+
+**Now** (same tests; out/prime/late-final.txt): every blast's crater and
+kicked-up ground go when its shock reaches the ground (within a tick), from
+10 Mt to 10 Gt, and the fissure charge's heave too. No second under 55
+fps. Close in, 1 Gt buried: worst frame 55 ms (was 106), 2 s behind real
+time (was 7). 100 Mt fissure charge: heave on time (was 2.5 s late), 0 s
+behind real time (was 3).
+
+**Tried and left off:** making the ground a fissure charge will loosen
+during its dart's 5 s. It took 1.1 s of work out of the loosening (1,370 ms
+-> 229 ms), but crammed into 5 s it put the game 3 s behind real time and
+made 180 ms steps; spread over the 30 s loosening the same work costs
+nothing. Work ahead only what would otherwise come all at once. (The
+loosening's 30 s is its budget a tick, not the ground's making.)
+
+**Measuring:** `DFT_BLAST_LOG=1` prints when each blast's crater and
+kicked-up ground go and how late, whether a countdown's plan was used, how
+long a fissure charge's loosening took, and any slow tick of blast work or
+of the shock field. `DFT_NO_PRIME=1` turns working ahead off, to compare.
+Script: `tools/bench-night/late.sh` (`CASES="10m 100m 1g 1gc 10g 1gs fis"`).
+
+**Test:** tests/sapper_blast.rs
+`a_charge_planned_during_its_countdown_throws_its_crater_on_time` (3 Mt
+seen from far out: 8 ticks late worked out at the blast, on the first tick
+planned ahead; the books balance both ways).
+
+**Also today:**
+- A rising dome's dust jets (the screen's `Jets` beat, game/src/cine.rs)
+  come from the dome itself, not the whole zone of kicked-up ground round
+  it: past 100 Mt that zone reaches several times further than the dome,
+  and the jets stood for a minute as a row of pillars over untouched
+  ground (what last night's report took for thrown ground falling in
+  streams). As many jets to the metre as before, so a 10 Mt dome isn't
+  hidden behind them.
+- Flying clumps off screen aren't listed for drawing (`Bodies::drawn`).
+  Listing the squares of a 1 Gt dome rising close in (380,000 a tick,
+  about a pixel each, as it should be) is the simulation thread's biggest
+  single cost, about 15 ms a tick, but outside its steps: the game keeps
+  real time and 60 fps. Built on all cores it was hardly faster (it is
+  mostly memory), so it was left on one. `DFT_SLOW=1` reports a slow list.
+
+- A bug of the day, found and fixed: a crater planned during its
+  countdown was worked out before `blast_start` set its dome's speeds
+  (`Crater::v0`, `depth`, `rise_s`), so every piece's rise was 0. Its
+  ground sat still until the dome burst (the dome drawn by the screen hid
+  it), then was thrown from deep in the bowl into its rim; the clumps
+  heaped where they hit, mid-air, and the rest rose into those heaps: a
+  10 Gt crater's 7.7 million cells came down in four ticks, 1 to 3.4 s
+  steps. `prime_blast` now sets the dome first, and the test checks the
+  planned dome rises as fast as one worked out at the blast. Also a safety
+  net: at most 300,000 cells of clumps are set down a tick
+  (`LAND_CELLS_MAX`), the rest a tick later.
+- Still open: in the 20 s after a 10 Gt dome bursts the simulation runs at
+  40 to 70% speed (27 seconds slow in the 4-minute test, against 5 without
+  working ahead; worst step 303 ms, against 191). Likely, but not shown:
+  with the crater no longer eating the blast's budget, the shock's front
+  has loosened more of the rock round the bowl by then, and more of it
+  settles at once. 1 Gt is better than last night (2 s slow, was 3).
+  `DFT_SLOW=1` logs slow steps, and a slow step of the flying ground with
+  how many clumps and cells landed.
+
+**Films:** out/film/prime/ (nuc-1gt-mpp10-primed and -noprime: the same
+1 Gt blast with and without working ahead, 1 to 45 s, the noprime one
+before the jets change; -late: 60 to 150 s, the dome rising, bursting and
+its bowl; nuc-10mt-jets: a 10 Mt dome's jets).
+
 ## Last session's report (night of 1 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

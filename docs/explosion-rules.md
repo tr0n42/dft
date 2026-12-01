@@ -106,7 +106,11 @@ things on each blast's timeline.
    not at all if gone. The countdown's work is held to a time a tick
    (`PRIME_TICK_S`), in small slices. What can't be done ahead is moving
    the ground (that is the cost, and a recording goes stale). Anything new
-   a blast works out from the ground before it moves belongs here too.
+   a blast works out from the ground before it moves belongs here too; and
+   whatever `blast_start` sets on a plan must be set by `prime_blast` before
+   the plan is worked out (a planned crater worked out before its dome's
+   speeds were set rose not at all, and its 10 Gt dome came down at once
+   when it burst).
 8. **The screen is told, not left to guess.** Where the look depends on
    what the simulation is doing (when a crater's ground starts to go, how
    long it takes), the simulation sends it (`Lift`, `Vent`, `Surge`), and
@@ -250,6 +254,11 @@ them into vertical streaks).
   planned ahead): measured
   1 Dec, a 100 Mt crater went 4.2 s late, 1 Gt 9.5 s, 10 Gt 26 s. Counted
   down, it is planned ahead (rule 10): see HANDOFF.md for the numbers.
+- In the 20 s after a 10 Gt dome bursts the simulation runs at 40 to 70%
+  speed when the blast was worked out ahead (rule 10), about five times
+  as long as without; not yet found why (likely more loosened rock round
+  the bowl settling at once, the front no longer held back by the crater's
+  work).
 - In the biggest blasts (10 Gt and over) the largest costs left close in
   are the sandbox's heat of the hot rock round the charge (each neighbour
   in ground as generated worked out by the generator, plants and all) and
