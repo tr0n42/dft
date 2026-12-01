@@ -113,6 +113,11 @@ pub(super) const CRATER_PIECES: usize = 4_000;
 /// The side of the biggest clump (cells): 4 until 1 Dec; past 4 x 4 a clump
 /// is ground at a coarser level of detail, drawn as one square zoomed out.
 const CLUMP_SIDE: usize = 16;
+/// ...and zoomed out by the screen's block alone (about a pixel), up to
+/// this: at 32 m a pixel a 16 m clump is half a pixel, and a 100 Gt
+/// crater's 178,000 such pieces didn't fit in the air (MAX_DROPS), the rest
+/// set down at once where they would land while its dome still rose.
+const CLUMP_SIDE_FAR: usize = 32;
 /// A crater whose clumps are this many cells a side or more is worked out
 /// a block (a clump) at a time, not cell by cell (see `crater_blocks`).
 const CRATER_BLOCK_SIDE: usize = 4;
@@ -5943,7 +5948,7 @@ impl Sim {
                         }
                         // Zoomed out, at least the screen's block (about a
                         // pixel): finer than the eye can see is wasted.
-                        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE));
+                        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE_FAR));
                         // (Lifted faster the bigger its clumps: about as
                         // many pieces a second at any size. At 40,000 cells
                         // a second, a 1 Gt crater's million took 25 s.)
@@ -6131,7 +6136,7 @@ impl Sim {
         while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
             side += 1;
         }
-        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE));
+        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE_FAR));
         if side < CRATER_BLOCK_SIDE || cr.cols.is_empty() {
             return;
         }
@@ -6158,7 +6163,7 @@ impl Sim {
         while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
             side += 1;
         }
-        side.max((cr.block.max(0) as usize).min(CLUMP_SIDE))
+        side.max((cr.block.max(0) as usize).min(CLUMP_SIDE_FAR))
     }
 
     /// A big crater's ground worked out a strip of blocks at a time (each

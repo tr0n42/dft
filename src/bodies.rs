@@ -228,8 +228,9 @@ const MAX_DROPS: usize = 50_000;
 /// Most cells one drop carries: a big crater throws its ground in clumps,
 /// so that it throws far more ground without more pieces in the air (up to
 /// 16 x 16: the level of detail of ground in the air, Benjamin, 1 Dec;
-/// 24 until then, so a crater threw at most 250,000 cells).
-pub const CLUMP_MAX: usize = 256;
+/// 24 until then, so a crater threw at most 250,000 cells; 32 x 32 zoomed
+/// out to 32 m a pixel).
+pub const CLUMP_MAX: usize = 1024;
 /// A save keeps a drop's cells in pieces of at most this many (as saves
 /// always have: a bigger clump is saved as several side by side).
 const CLUMP_SAVED: usize = 24;
