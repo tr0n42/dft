@@ -292,7 +292,10 @@ fn start(blast: crate::sim::TestBlast, spot: (f64, f64), view: &View, now: f64) 
     // the fan under it both show.)
     let fissure = if blast.charge == Charge::Fissure { dft_sim::swarm::Fissures::reach_of(blast.kt) } else { 0.0 };
     let mpp = if fissure > 0.0 {
-        (2.6 * fissure / view.w.max(1.0)).max(2.2 * fissure / view.h.max(1.0)).clamp(0.3, 2.0)
+        // (Past 100 Mt further out than 2 m a pixel, as the other kinds:
+        // held to 2, a 1 Gt charge's fissures didn't fit and the dart went
+        // in off the top of the screen, its heave never shown; 1 Dec.)
+        (2.6 * fissure / view.w.max(1.0)).max(2.2 * fissure / view.h.max(1.0)).clamp(0.3, if blast.kt > 100_000.0 { 24.0 } else { 2.0 })
     } else {
         let fine = (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).clamp(0.3, 2.0);
         fine.max((2.0 * (blast.kt / 100_000.0).sqrt()).min(24.0))

@@ -2930,6 +2930,11 @@ impl Sim {
     /// crater and the ground it kicks up are worked out meanwhile (see
     /// `prime_blast`), so that it starts on time.
     pub fn prime_test_blast(&mut self, over: (f64, f64), kt: f64, depth_m: f64, charge: Charge, mpp: f64) {
+        // (A fissure charge's heave is worked out when its dart is shot,
+        // where it goes in: see `fissure_shoot`.)
+        if charge == Charge::Fissure {
+            return;
+        }
         let at = self.test_blast_point(over, depth_m);
         // (Up to 2 m a pixel the view has its attention box, cell by cell.)
         let block = if mpp <= 2.0 { 1 } else { crate::sandbox::block_for_mpp(mpp) };
