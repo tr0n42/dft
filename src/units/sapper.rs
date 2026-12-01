@@ -3217,15 +3217,44 @@ impl Sim {
                 continue;
             }
             let mut mats = Vec::with_capacity(e.cells.len());
-            for &c in &e.cells {
-                let Some(m) = self.world.lift_cell(c.0, c.1) else { continue };
-                // (Off the cracked cells too: left there, the hole was taken
-                // for cracked rock once something filled it.)
-                self.cell_mined(c);
-                self.progress.remove(&c);
-                self.reserved.remove(&c);
-                self.open_cell(c);
-                mats.push(m);
+            if e.cells.len() > 16 {
+                // A big clump (a crater worked out in blocks): all its cells
+                // lifted and marked open first, then only those at its edge
+                // opened in full (waking what is round them, the rock beside
+                // them checked for breaking free, the dig face round them):
+                // a cell with all four neighbours lifted with it has nothing
+                // round it to tell, and needs only its own heat and dig face
+                // cleared.
+                let mut lifted = Vec::with_capacity(e.cells.len());
+                for &c in &e.cells {
+                    let Some(m) = self.world.lift_cell(c.0, c.1) else { continue };
+                    self.cell_mined(c);
+                    self.progress.remove(&c);
+                    self.reserved.remove(&c);
+                    self.open.insert(c);
+                    lifted.push(c);
+                    mats.push(m);
+                }
+                let set: CellSet = lifted.iter().copied().collect();
+                for &c in &lifted {
+                    if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|d| set.contains(&(c.0 + d.0, c.1 + d.1))) {
+                        self.sandbox.temps.remove(&c);
+                        self.remove_face(c);
+                    } else {
+                        self.open_cell(c);
+                    }
+                }
+            } else {
+                for &c in &e.cells {
+                    let Some(m) = self.world.lift_cell(c.0, c.1) else { continue };
+                    // (Off the cracked cells too: left there, the hole was
+                    // taken for cracked rock once something filled it.)
+                    self.cell_mined(c);
+                    self.progress.remove(&c);
+                    self.reserved.remove(&c);
+                    self.open_cell(c);
+                    mats.push(m);
+                }
             }
             if mats.is_empty() {
                 continue;
