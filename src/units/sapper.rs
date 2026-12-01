@@ -465,6 +465,20 @@ const SPALL_PIECES: usize = 3_000;
 /// all that was overdue went at once, the jump no longer spread out from
 /// over the charge), and so do the machines and animals it throws.
 const SPALL_CATCH_S: f64 = 0.2;
+
+/// Whether to say on the console when each blast's crater and kicked-up
+/// ground go, and how late (DFT_BLAST_LOG set; for measuring).
+/// Whether working ahead of blasts is turned off (DFT_NO_PRIME set; for
+/// measuring what it gains).
+pub(super) fn prime_off() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("DFT_NO_PRIME").is_some())
+}
+
+pub(super) fn blast_log() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("DFT_BLAST_LOG").is_some())
+}
 /// The crater's ground rises as a dome from when the shock reaches it until
 /// it bursts, at this share of the jump's speed: Sedan's rose 90 m in its
 /// 3.7 s, about 24 m/s on average against its 32 m/s jump (the Earth's pull
@@ -1319,6 +1333,10 @@ pub(super) struct Crater {
     /// The plant cells it throws, and the top of its ground (looked round
     /// for plants left hanging: see `Hang`).
     plants: Vec<(i64, i64)>,
+    /// The screen's block over it (see `Sandbox::detail`; 0 off screen):
+    /// as it was when it was planned, or, planned during a countdown, as it
+    /// will be when the view gets there.
+    block: i64,
 }
 
 /// A piece of a crater's ground to be thrown: when (the tick; while being
@@ -2900,6 +2918,24 @@ impl Sim {
     }
 
     /// The same for any kind of charge (the game's test-blast panel).
+    /// Where a test charge over `over`, `depth_m` m down, goes off.
+    fn test_blast_point(&self, over: (f64, f64), depth_m: f64) -> (f64, f64) {
+        let a = over.1.atan2(over.0);
+        let g = self.ground_at(a, true);
+        (a.cos() * (g - depth_m), a.sin() * (g - depth_m))
+    }
+
+    /// A test charge that `test_blast_of` will set off in a few seconds,
+    /// counting down, with the view on its way to `mpp` m a pixel: its
+    /// crater and the ground it kicks up are worked out meanwhile (see
+    /// `prime_blast`), so that it starts on time.
+    pub fn prime_test_blast(&mut self, over: (f64, f64), kt: f64, depth_m: f64, charge: Charge, mpp: f64) {
+        let at = self.test_blast_point(over, depth_m);
+        // (Up to 2 m a pixel the view has its attention box, cell by cell.)
+        let block = if mpp <= 2.0 { 1 } else { crate::sandbox::block_for_mpp(mpp) };
+        self.prime_blast(at, kt, charge, depth_m, block);
+    }
+
     pub fn test_blast_of(&mut self, over: (f64, f64), kt: f64, depth_m: f64, charge: Charge) {
         // (A fissure charge's dart goes in from the ground, at any depth
         // asked for.)
@@ -2907,9 +2943,7 @@ impl Sim {
             self.fissure_shoot(over, kt);
             return;
         }
-        let a = over.1.atan2(over.0);
-        let g = self.ground_at(a, true);
-        let at = (a.cos() * (g - depth_m), a.sin() * (g - depth_m));
+        let at = self.test_blast_point(over, depth_m);
         let fissile = if charge.fissile() { self.fissile_per_charge() } else { 0.0 };
         // (Its depth as asked: there is no shaft to look past here, and
         // looked for again beside it, the ground either side of a spike or
@@ -3043,6 +3077,7 @@ impl Sim {
             }
         }
         self.fissures_advance();
+        self.primes_advance();
         self.blasts_advance();
         self.eject_due(self.tick);
         while let Some(&(due, from, m, vel)) = self.plume_out.front() {
@@ -3919,28 +3954,283 @@ impl Sim {
         self.unit_blast(at, kt, fissile, bore, half);
     }
 
-    /// What happens the moment a charge goes off: the flash, the counts, the
-    /// drones and sappers caught in it; then its shock front is set going.
-    /// `depth`: how deep it is (m; less than 0 in the air), when that is
-    /// known (a test blast), or None to look at the ground over it.
-    pub(super) fn blast_start(&mut self, at: (f64, f64), yield_kt: f64, fissile: f64, charge: Charge, bore: &[(f64, f64)], half: f64, depth: Option<f64>) {
+}
+
+/// A charge counting down, its crater worked out ahead (see
+/// `Sim::prime_blast`): the cell it is in, its yield and kind, its blast's
+/// seed, its crater and the ground round it kicked up, the world's watch on the ground under it, and the tick
+/// it was planned from.
+pub(crate) struct Primed {
+    c0: (i64, i64),
+    kt: f64,
+    charge: Charge,
+    blast: u64,
+    plan: Option<Crater>,
+    spall: Option<Spall>,
+    field: Option<ShockField>,
+    watch: u64,
+    since: u64,
+}
+
+impl Primed {
+    /// Whether its crater and kicked-up ground are all worked out.
+    fn ready(&self) -> bool {
+        self.plan.as_ref().is_none_or(|cr| cr.stage == CraterStage::Ready) && self.spall.as_ref().is_none_or(|sp| !matches!(sp.stage, SpallStage::Scan | SpallStage::Pieces)) && self.field.as_ref().is_none_or(|f| f.ready())
+    }
+}
+
+/// The work a tick on charges counting down, between them (see
+/// `Sim::prime_blast`): more than a blast going off gets, as nothing else
+/// of theirs is going on yet (at BLAST_BUDGET a 1 Gt crater was not ready
+/// by the end of a 5 s countdown).
+const PRIME_BUDGET: u64 = 5 * BLAST_BUDGET;
+/// And the most time a tick it may take (s; a tick is 0.1 s of game time,
+/// and the rest of the game goes on meanwhile).
+const PRIME_TICK_S: f64 = 0.03;
+/// How long a charge planned ahead is kept waiting to go off (game s).
+const PRIMED_FOR_S: f64 = 60.0;
+/// The share of a crater planned ahead that may change under it by the time
+/// it goes off before it is planned again.
+const PRIMED_CHANGED: f64 = 0.05;
+
+/// How far out a blast's shock field reaches (m): as far as any crack can
+/// (the far zone past the farthest a ray can go, or beside the column), for
+/// a blast radius `r`, a loosened column `lt` blast radii across at its top
+/// and `height` m tall.
+fn field_reach_of(r: f64, lt: f64, height: f64) -> f64 {
+    let reach = (r * 2.4).min(1500.0) as i64;
+    (reach as f64 + r * (CRACK_REACH + CRACK_FAR)).max((height + 2.0).hypot(r * lt + r)) + 2.0
+}
+
+/// How a charge goes off (see `Sim::blast_setup`): its blast radius, whether
+/// it loosens a column up to the ground (and how far over it, `lt` blast
+/// radii across at its top), the ground over it (its distance from the
+/// centre, and its height over the charge), its depth and the rock's
+/// hardness round it, how fast its shock goes, its timeline, and the top of
+/// its loosened column and how tall that is (the charge itself and 0, with
+/// no column).
+struct BlastSetup {
+    r: f64,
+    column: bool,
+    lt: f64,
+    ground: f64,
+    ground_h: f64,
+    depth: f64,
+    h: f64,
+    shock: f64,
+    time: BlastTimeline,
+    top: (f64, f64),
+    height: f64,
+}
+
+impl Sim {
+    /// The crater a charge throws (none for one too deep, or a blast in the
+    /// open too high for its fireball to reach the ground), as set up for
+    /// `crater_work` (see `crater_plan`, `crater_plan_at`).
+    #[allow(clippy::too_many_arguments)]
+    fn crater_for(&self, at: (f64, f64), yield_kt: f64, ground: f64, r: f64, column: bool, height: f64, time: &BlastTimeline, blast: u64) -> Option<Crater> {
+        if time.open() {
+            (time.bowl_d >= 1.0).then(|| self.crater_plan_at(at.1.atan2(at.0), ground, time.bowl_m, time.bowl_d, yield_kt, blast))
+        } else {
+            (column && time.kind == CraterKind::Crater).then(|| self.crater_plan(at, r, yield_kt, height, blast))
+        }
+    }
+
+    /// The ground round a blast that its shock kicks up (see `Spall`), as
+    /// set up for `spall_work` (none if it kicks up nothing): `hole` is its
+    /// crater's reach either side, whose ground goes as the dome.
+    #[allow(clippy::too_many_arguments)]
+    fn spall_for(&self, at: (f64, f64), ground_h: f64, time: &BlastTimeline, hole: Option<(f64, f64)>, seen: bool, fissure: bool) -> Option<Spall> {
+        (time.spall_m > 0.0).then(|| {
+        let g0 = len(at) + ground_h;
+        Spall {
+            a0: at.1.atan2(at.0),
+            g0,
+            depth: time.depth_m,
+            v0: time.spall_v0,
+            reach: time.spall_m,
+            shock: time.shock_mps,
+            hole,
+            seen,
+            x: -time.spall_m,
+            near: g0,
+            looked: CellSet::default(),
+            take: Vec::new(),
+            plants: Vec::new(),
+            root: Vec::new(),
+            wood: Vec::new(),
+            air: None,
+            pieces: Vec::new(),
+            i: 0,
+            open: Default::default(),
+            side: 1.0,
+            first: 0.0,
+            stage: SpallStage::Scan,
+            heave: if fissure { time.spall_m } else { 0.0 },
+        }
+        })
+    }
+
+    /// A charge that will go off at `at` in a few seconds (a test blast
+    /// counting down; Benjamin, 1 Dec: we always know when a blast is about
+    /// to go off, so work ahead): its crater is worked out now, a budget's
+    /// worth a tick (`primes_advance`), on the ground as it is, so it is
+    /// ready to rise the moment the charge goes off, rather than seconds
+    /// after (a 1 Gt crater takes some 2.6 s to work out). `block` is the
+    /// screen's block over it when it goes (see `Sandbox::detail`: the view
+    /// may still be on its way there). The patch of ground it throws is
+    /// watched meanwhile; changed much by then, it is planned again.
+    pub(super) fn prime_blast(&mut self, at: (f64, f64), yield_kt: f64, charge: Charge, depth: f64, block: i64) {
+        // (A fissure charge's: only its heave, worked out while its dart
+        // goes in; it has no crater, nor rays to need the field.)
+        let fissure = charge == Charge::Fissure;
+        let c0 = cell_of(at);
+        if let Some(i) = self.primed.iter().position(|p| p.c0 == c0) {
+            let p = self.primed.swap_remove(i);
+            self.world.unwatch(p.watch);
+        }
+        let BlastSetup { r, column, lt, ground, ground_h, height, time, h, top, .. } = self.blast_setup(at, yield_kt, charge, Some(depth));
+        // (One in the air too high to reach the ground breaks no rock.)
+        if time.kind == CraterKind::Air {
+            return;
+        }
+        let blast = hash(self.tick, c0.0, c0.1, 0x9A1E);
+        let mut plan = if fissure { None } else { self.crater_for(at, yield_kt, ground, r, column, height, &time, blast) };
+        if let Some(cr) = plan.as_mut() {
+            cr.block = block;
+        }
+        // Its shock's field, as `blast_start` sets it up (no bore: a test
+        // charge's own).
+        let inner = r * 0.3 * (1.15 - 0.4 * h);
+        let shaft = [at, top];
+        let hole: (&[(f64, f64)], f64) = if column { (&shaft, SHAFT_HALF as f64) } else { (&[], 0.0) };
+        let field_reach = field_reach_of(r, lt, height);
+        let field = (!fissure).then(|| ShockField::new(at, r, (0.45 + 1.7 * h) / r, inner, hole, field_reach));
+        // The plant overlay over all it reaches built first, on all cores, a
+        // few chunks a tick, as `blast_start` has it (grown one look at a
+        // time, a 10 Gt charge's field took a second a tick).
+        if let Some(f) = self.world.planet.flora.as_ref() {
+            let todo = f.unbuilt_near(&self.world.planet, at, if fissure { time.spall_m.max(r) } else { field_reach }, top);
+            self.flora_todo.extend(todo);
+        }
+        // The ground round it kicked up too, as `blast_start` sets it up (the
+        // air blast's wind on its plants as it will blow).
+        let spall = self.spall_for(at, ground_h, &time, plan.as_ref().map(|cr| (cr.wl, cr.wr)), true, fissure).map(|mut sp| {
+            (sp.root, sp.wood) = self.plant_mats();
+            let hole_m = if time.open() { time.bowl_m } else if column && time.kind == CraterKind::Crater { r * lt * CRATER_W } else { 0.0 };
+            let flash = self.flash_new(&time, at);
+            sp.air = (self.has_air() && !fissure).then(|| {
+                let taken = time.spall_m.max(hole_m).max(flash.as_ref().map_or(0.0, |f| f.ground_r));
+                self.air_blast(&time, at, unit_of(at), blast, taken).rep
+            });
+            sp
+        });
+        // The patch it throws: its bowl, from under its bottom to over the
+        // tallest plants on it.
+        // (No crater: round the charge, a blast radius.)
+        let (mut x0, mut y0, mut x1, mut y1) = (at.0 - r, at.1 - r, at.0 + r, at.1 + r);
+        if let Some(plan) = plan.as_ref() {
+            (x0, y0, x1, y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for k in 0..=8 {
+                let x = -plan.wl + (plan.wl + plan.wr) * k as f64 / 8.0;
+                let a = plan.a0 + x / plan.g0;
+                for rr in [plan.g0 - plan.dmax - 4.0, plan.g0 + 120.0] {
+                    let (px, py) = (a.cos() * rr, a.sin() * rr);
+                    x0 = x0.min(px);
+                    y0 = y0.min(py);
+                    x1 = x1.max(px);
+                    y1 = y1.max(py);
+                }
+            }
+        }
+        let watch = self.world.watch(x0.floor() as i64, y0.floor() as i64, x1.ceil() as i64, y1.ceil() as i64);
+        self.primed.push(Primed { c0, kt: yield_kt, charge, blast, plan, spall, field, watch, since: self.tick });
+    }
+
+    /// Charges counting down: their craters worked out, a budget's worth a
+    /// tick between them (see `prime_blast`). One left a minute (its charge
+    /// never went off) is let go.
+    pub(super) fn primes_advance(&mut self) {
+        if self.primed.is_empty() {
+            return;
+        }
+        self.prepare_flora();
+        let stale = self.ticks(PRIMED_FOR_S);
+        let now = self.tick;
+        let mut primed = std::mem::take(&mut self.primed);
+        for p in primed.iter().filter(|p| now.saturating_sub(p.since) >= stale) {
+            self.world.unwatch(p.watch);
+        }
+        primed.retain(|p| now.saturating_sub(p.since) < stale);
+        // In slices, until the tick's work or its time is used up (the
+        // shock field's looks at fresh ground cost far more than their
+        // count says: a whole budget's worth at once took 0.4 to 0.8 s).
+        let q0 = clock();
+        let mut left = PRIME_BUDGET;
+        while left > 0 && clock() - q0 < PRIME_TICK_S {
+            let n = primed.iter().filter(|p| !p.ready()).count() as u64;
+            if n == 0 {
+                break;
+            }
+            let slice = (PRIME_BUDGET / 64).min(left);
+            left -= slice;
+            for p in primed.iter_mut().filter(|p| !p.ready()) {
+                // (The ground kicked up first, as it goes first.)
+                let mut b = slice / n;
+                let t0 = clock();
+                if let Some(sp) = p.spall.as_mut().filter(|sp| matches!(sp.stage, SpallStage::Scan | SpallStage::Pieces)) {
+                    self.spall_work(sp, &mut b);
+                }
+                let t1 = clock();
+                let stage = p.plan.as_ref().map(|cr| cr.stage as u8);
+                if let Some(cr) = p.plan.as_mut().filter(|cr| cr.stage != CraterStage::Ready) {
+                    self.crater_work(cr, &mut b);
+                }
+                let t2 = clock();
+                if blast_log() && t2 - t0 > 0.05 {
+                    eprintln!("blast log: slow countdown work: kicked-up ground {:.0} ms, crater {:.0} ms (stage {stage:?})", (t1 - t0) * 1e3, (t2 - t1) * 1e3);
+                }
+                // Then its shock's field (left to the blast's first ticks,
+                // 0.5 s of work at 10 Mt).
+                if let Some(f) = p.field.as_mut().filter(|f| !f.ready() && b > 0) {
+                    let q = clock();
+                    self.field_work(f, &mut b);
+                    f.secs += clock() - q;
+                }
+            }
+        }
+        primed.append(&mut self.primed);
+        self.primed = primed;
+    }
+
+    /// The charge planned ahead at `at` (see `prime_blast`), now going off:
+    /// its blast's seed, and its crater, if worked out on ground that has
+    /// not changed much since (a few cells changed are of no matter: each is
+    /// lifted as it then is, or not at all if gone).
+    #[allow(clippy::type_complexity)]
+    fn primed_take(&mut self, at: (f64, f64), yield_kt: f64, charge: Charge) -> Option<(u64, Option<(Option<Crater>, Option<Spall>, Option<ShockField>)>)> {
+        let c0 = cell_of(at);
+        let i = self.primed.iter().position(|p| (p.c0.0 - c0.0).abs() <= 1 && (p.c0.1 - c0.1).abs() <= 1 && p.charge == charge && (p.kt - yield_kt).abs() <= 1e-9 * yield_kt.abs().max(1.0))?;
+        let p = self.primed.swap_remove(i);
+        let changed = self.world.watch_changes(p.watch).unwrap_or(u64::MAX);
+        self.world.unwatch(p.watch);
+        let bowl = p.plan.as_ref().map_or(0.0, |cr| 0.6 * (cr.wl + cr.wr) * cr.dmax);
+        let fresh = (changed as f64) <= (bowl * PRIMED_CHANGED).max(64.0);
+        if blast_log() {
+            eprintln!("blast log: planned during its countdown: {} ({} cells changed under it; {})", if fresh { "used" } else { "planned again" }, changed, if p.ready() { "all ready" } else { "not finished" });
+        }
+        Some((p.blast, fresh.then_some((p.plan, p.spall, p.field))))
+    }
+
+    /// How a charge at `at` goes off, from its kind, yield and depth (None:
+    /// found from the ground over it) and the ground round it: what
+    /// `blast_start` sets off, and what `prime_blast` plans its crater by
+    /// during the countdown.
+    fn blast_setup(&self, at: (f64, f64), yield_kt: f64, charge: Charge, depth: Option<f64>) -> BlastSetup {
         let sp = &self.eco.units.sapper;
         let r = sp.radius_m_per_cbrt_kt * yield_kt.max(0.0).cbrt();
         let column = sp.depth_m_per_cbrt_kt > 0.0;
         let lt = sp.loosen_top.max(1.0);
-        let unreacted = (fissile - yield_kt / sp.kt_per_kg_fissioned.max(1e-9)).max(0.0) * sp.unreacted_doped.clamp(0.0, 1.0);
-        self.explosions += 1;
-        self.units.blasts += 1;
-        self.happen(Happening::Explosion, at);
-        let c0 = cell_of(at);
-        let blast = hash(self.tick, c0.0, c0.1, 0x5A99);
-        // Out of sight (no part of it on screen) it is approximated: the
-        // heart goes straight to glass, and nothing is thrown or blown out of
-        // a plume (it all lies as rubble where it broke).
-        let seen = {
-            let k = (r * 2.4).ceil() as i64;
-            [(0, 0), (k, k), (k, -k), (-k, k), (-k, -k), (k, 0), (-k, 0), (0, k), (0, -k)].iter().any(|d| self.sandbox.shows((c0.0 + d.0, c0.1 + d.1)))
-        };
         let up = unit_of(at);
         let side = (-up.1, up.0);
         // The surface over it, looked at either side of its own shaft
@@ -3968,26 +4258,6 @@ impl Sim {
             }
             0.5 * sum - len(at)
         });
-        let rays = ((r * 10.0).round() as usize).clamp(360, 5000);
-        let reach = (r * 2.4).min(1500.0) as i64;
-        let ray_list: Vec<Ray> = (0..rays)
-            .map(|k| {
-                let a = k as f64 / rays as f64 * std::f64::consts::TAU + (crate::noise::unit(hash(blast, k as i64, 0, 5)) - 0.5) * 0.01;
-                let (ca, sa) = crate::noise::cos_sin(a);
-                Ray { a, ca, sa, e: 1.0, step: 0, stopped: false, crack: None }
-            })
-            .collect();
-        // How much of what could be thrown flies: THROW_MAX over how many
-        // cells are likely to be thrown, worked out up front so each cell
-        // can be decided the moment it breaks. In rock as hard as round the
-        // charge, one ray alone has energy enough to throw a cell between
-        // where the heart's melt ends and where its energy falls under the
-        // throw's bar; but near the charge the rays cross each other's
-        // broken rock, which costs them little, and carry on further, so
-        // measured (10 to 10,000 kt) about 4.5 times that ring's area could
-        // fly. Aimed a little under THROW_MAX, and put right as the front
-        // goes should more turn up than that (see `blast_work`), so the cap
-        // seldom cuts off the outer part of the throw.
         let (mut sum, mut n) = (0.0, 0);
         for k in 0..16 {
             let (ca, sa) = crate::noise::cos_sin(k as f64 / 16.0 * std::f64::consts::TAU);
@@ -4006,11 +4276,6 @@ impl Sim {
         let off = if column { SHAFT_HALF as f64 + 2.0 } else { 0.0 };
         let shock = self.shock_up(at, up, side, depth, off, r, fallback);
         let time = BlastTimeline::of(charge, yield_kt, depth, shock, self.has_air());
-        // A fissure charge going off (see fissure.rs): no rays of its own,
-        // no crater, chimney, air blast or flash; its ground heaves, and it
-        // kills what is in the ground it loosens. (Its boom went up when its
-        // dart was shot.)
-        let fissure = charge == Charge::Fissure;
         // Only a charge that throws a crater (as a sapper's does, at its
         // cratering depth) loosens the ground up to the surface for the
         // cutters. One deeper (a test blast) breaks the rock round it, and
@@ -4024,7 +4289,62 @@ impl Sim {
         } else {
             (at, 0.0)
         };
+        BlastSetup { r, column, lt, ground, ground_h, depth, h, shock, time, top, height }
+    }
+
+    /// What happens the moment a charge goes off: the flash, the counts, the
+    /// drones and sappers caught in it; then its shock front is set going.
+    /// `depth`: how deep it is (m; less than 0 in the air), when that is
+    /// known (a test blast), or None to look at the ground over it.
+    pub(super) fn blast_start(&mut self, at: (f64, f64), yield_kt: f64, fissile: f64, charge: Charge, bore: &[(f64, f64)], half: f64, depth: Option<f64>) {
+        let t_start = std::time::Instant::now();
+        let sp = &self.eco.units.sapper;
+        let unreacted = (fissile - yield_kt / sp.kt_per_kg_fissioned.max(1e-9)).max(0.0) * sp.unreacted_doped.clamp(0.0, 1.0);
+        self.explosions += 1;
+        self.units.blasts += 1;
+        self.happen(Happening::Explosion, at);
+        let c0 = cell_of(at);
+        let (blast, primed_plan, primed_spall, primed_field) = match self.primed_take(at, yield_kt, charge) {
+            Some((b, Some((cr, sp, f)))) => (b, cr, sp, f),
+            Some((b, None)) => (b, None, None, None),
+            None => (hash(self.tick, c0.0, c0.1, 0x5A99), None, None, None),
+        };
+        let BlastSetup { r, column, lt, ground, ground_h, depth, h, shock, time, top, height } = self.blast_setup(at, yield_kt, charge, depth);
+        // Out of sight (no part of it on screen) it is approximated: the
+        // heart goes straight to glass, and nothing is thrown or blown out of
+        // a plume (it all lies as rubble where it broke).
+        let seen = {
+            let k = (r * 2.4).ceil() as i64;
+            [(0, 0), (k, k), (k, -k), (-k, k), (-k, -k), (k, 0), (-k, 0), (0, k), (0, -k)].iter().any(|d| self.sandbox.shows((c0.0 + d.0, c0.1 + d.1)))
+        };
+        let up = unit_of(at);
+        let side = (-up.1, up.0);
+        let rays = ((r * 10.0).round() as usize).clamp(360, 5000);
+        let reach = (r * 2.4).min(1500.0) as i64;
+        let ray_list: Vec<Ray> = (0..rays)
+            .map(|k| {
+                let a = k as f64 / rays as f64 * std::f64::consts::TAU + (crate::noise::unit(hash(blast, k as i64, 0, 5)) - 0.5) * 0.01;
+                let (ca, sa) = crate::noise::cos_sin(a);
+                Ray { a, ca, sa, e: 1.0, step: 0, stopped: false, crack: None }
+            })
+            .collect();
+        // A fissure charge going off (see fissure.rs): no rays of its own,
+        // no crater, chimney, air blast or flash; its ground heaves, and it
+        // kills what is in the ground it loosens. (Its boom went up when its
+        // dart was shot.)
+        let fissure = charge == Charge::Fissure;
         let born = self.time();
+        // How much of what could be thrown flies: THROW_MAX over how many
+        // cells are likely to be thrown, worked out up front so each cell
+        // can be decided the moment it breaks. In rock as hard as round the
+        // charge, one ray alone has energy enough to throw a cell between
+        // where the heart's melt ends and where its energy falls under the
+        // throw's bar; but near the charge the rays cross each other's
+        // broken rock, which costs them little, and carry on further, so
+        // measured (10 to 10,000 kt) about 4.5 times that ring's area could
+        // fly. Aimed a little under THROW_MAX, and put right as the front
+        // goes should more turn up than that (see `blast_work`), so the cap
+        // seldom cuts off the outer part of the throw.
         let outer = r * (0.65 - 0.35 * h) / (0.45 + 1.7 * h);
         let inner = r * 0.3 * (1.15 - 0.4 * h);
         let likely = 4.5 * std::f64::consts::PI * (outer * outer - inner * inner).max(0.0);
@@ -4069,10 +4389,11 @@ impl Sim {
         // contained shot, with no vent to show why.)
         let crater = time.kind == CraterKind::Crater;
         let hole_m = if open { time.bowl_m } else if column && crater { r * lt * CRATER_W } else { 0.0 };
-        let mut plan = if open {
-            (seen && time.bowl_d >= 1.0).then(|| self.crater_plan_at(at.1.atan2(at.0), ground, time.bowl_m, time.bowl_d, yield_kt, blast))
-        } else {
-            (seen && column && crater).then(|| self.crater_plan(at, r, yield_kt, height, blast))
+        // (Planned during its countdown, if it was and the ground under it
+        // has not changed much since: see `prime_blast`.)
+        let mut plan = match primed_plan {
+            Some(cr) if seen => Some(cr),
+            _ => seen.then(|| self.crater_for(at, yield_kt, ground, r, column, height, &time, blast)).flatten(),
         };
         // Its crater's ground rises as a dome from when the shock reaches it
         // until the dome bursts; the ground round it is kicked up and falls
@@ -4083,34 +4404,10 @@ impl Sim {
             cr.depth = time.depth_m;
             cr.rise_s = (time.t_vent - time.t_surface).max(0.05);
         }
-        let spall = (time.spall_m > 0.0).then(|| {
-            let g0 = len(at) + ground_h;
-            Spall {
-                a0: at.1.atan2(at.0),
-                g0,
-                depth: time.depth_m,
-                v0: time.spall_v0,
-                reach: time.spall_m,
-                shock: time.shock_mps,
-                hole: plan.as_ref().map(|cr| (cr.wl, cr.wr)),
-                seen,
-                x: -time.spall_m,
-                near: g0,
-                looked: CellSet::default(),
-                take: Vec::new(),
-                plants: Vec::new(),
-                root: Vec::new(),
-                wood: Vec::new(),
-                air: None,
-                pieces: Vec::new(),
-                i: 0,
-                open: Default::default(),
-                side: 1.0,
-                first: 0.0,
-                stage: SpallStage::Scan,
-                heave: if fissure { time.spall_m } else { 0.0 },
-            }
-        });
+        let spall = match primed_spall {
+            Some(sp) if seen => Some(sp),
+            _ => self.spall_for(at, ground_h, &time, plan.as_ref().map(|cr| (cr.wl, cr.wr)), seen, fissure),
+        };
         // Its air blast, on a body with air (see `AirBlast`): the plants it
         // looks at start past what the ground's jump (or the crater) takes.
         // In the open, past its crater and what its fireball takes.
@@ -4127,7 +4424,9 @@ impl Sim {
         }
         let mut spall = spall;
         if let Some(sp) = spall.as_mut() {
-            (sp.root, sp.wood) = self.plant_mats();
+            if sp.root.is_empty() {
+                (sp.root, sp.wood) = self.plant_mats();
+            }
             sp.air = air.as_ref().map(|a| a.rep);
         }
         let air_rep = air.as_ref().map(|a| a.rep).unwrap_or_default();
@@ -4172,12 +4471,17 @@ impl Sim {
         let column_end = if column { ((height + 1.0).powi(2) + (r * lt).powi(2)).sqrt() + 1.0 } else { 0.0 };
         // The shock's field, out as far as any crack can reach (the far zone
         // past the farthest a ray can go, or beside the column).
-        let field_reach = (reach as f64 + r * (CRACK_REACH + CRACK_FAR)).max((height + 2.0).hypot(r * lt + r)) + 2.0;
+        let field_reach = field_reach_of(r, lt, height);
         // (Its own hole: the sapper's shaft up to the ground, or the bore
         // it was given.)
         let shaft = [at, top];
         let hole: (&[(f64, f64)], f64) = if column { (&shaft, SHAFT_HALF as f64) } else { (bore, half) };
-        let field = ShockField::new(at, r, (0.45 + 1.7 * h) / r, inner, hole, field_reach);
+        // (Worked out during its countdown, if it was: see `prime_blast`.
+        // Left to its first ticks, a 10 Mt blast's took 0.5 s of them.)
+        let field = match primed_field {
+            Some(f) if bore.is_empty() => f,
+            _ => ShockField::new(at, r, (0.45 + 1.7 * h) / r, inner, hole, field_reach),
+        };
         // The plant overlay over all it reaches, built ahead of it on all
         // cores, a few chunks a tick, round its crater first.
         if let Some(f) = self.world.planet.flora.as_ref() {
@@ -4271,6 +4575,9 @@ impl Sim {
         // director never pulls them back. (Those on the ground it throws are
         // caught when its shock gets there: see `spall_harm`.)
         self.blast_harm(at, top, r);
+        if blast_log() {
+            eprintln!("blast log: {yield_kt:.0} kt {charge:?} {depth:.0} m deep set off in {:.1} ms (seen {seen}, shock at the ground {:.2} s, dome bursts {:.2} s)", t_start.elapsed().as_secs_f64() * 1e3, time.t_surface, time.t_vent);
+        }
     }
 
     /// Blasts going off, every tick: each one's shock moves on at its own
@@ -4399,6 +4706,8 @@ impl Sim {
     /// One blast's work, shell by shell out to its front while the budget
     /// lasts, and what is done once its rubble is all made.
     fn blast_work(&mut self, j: &mut BlastJob, budget: &mut u64) {
+        let mut tl: Vec<(&str, f64)> = vec![("start", clock())];
+        tl.push(("-", clock()));
         self.blast_fin(j, budget);
         // What is seen on time is worked out first, so that it is ready soon
         // after the shock reaches the ground: first the ground the shock
@@ -4411,16 +4720,19 @@ impl Sim {
         // a budget; but then a 10 Mt dome began to rise 4 s late, and all of
         // it cost no frames and no more time behind). The rock's own work,
         // which may lag, has what they leave.
+        tl.push(("fin_a", clock()));
         let spalling = j.spall.as_ref().is_some_and(|sp| matches!(sp.stage, SpallStage::Scan | SpallStage::Pieces));
         if let Some(sp) = j.spall.as_mut().filter(|_| spalling) {
             self.spall_work(sp, budget);
         }
+        tl.push(("spall_plan", clock()));
         if let Some(cr) = j.plan.as_mut().filter(|cr| cr.stage != CraterStage::Ready) {
             let mut part = *budget;
             let had = part;
             self.crater_work(cr, &mut part);
             *budget -= had - part;
         }
+        tl.push(("crater_plan", clock()));
         let tick_s = self.eco.tick_s;
         // The ground right over it goes (in sight), leaving a crater: from
         // when the shock reaches it, it rises as a dome, and it is thrown out
@@ -4450,6 +4762,9 @@ impl Sim {
                 // starts at most SPALL_CATCH_S along, and late beyond that,
                 // rather than jumping up to where it would have got.)
                 let rise_t = (j.born + j.time.t_surface).max(self.time() + tick_s - SPALL_CATCH_S);
+                if blast_log() {
+                    eprintln!("blast log: crater of {} cells in {} pieces thrown {:.2} s after the blast, {:.2} s late (shock at the ground {:.2} s)", cr.cells.len(), cr.pieces.len(), self.time() - j.born, self.time() + tick_s - (j.born + j.time.t_surface), j.time.t_surface);
+                }
                 let dome = (cr.v0 > 0.0 && !j.vented).then_some((j.key, rise_t));
                 if dome.is_some() && self.lifts.len() < 200 {
                     self.lifts.push(crate::swarm::Lift { seed: j.blast, t: self.time(), dur: (j.crater_open - self.tick) as f64 * tick_s });
@@ -4471,6 +4786,9 @@ impl Sim {
                     let first = sp.pieces.first().map_or(0, |p| p.due);
                     let late = self.tick.saturating_sub(base + first).saturating_sub(self.ticks(SPALL_CATCH_S));
                     j.spall_late = Some(late as f64 * tick_s);
+                    if blast_log() {
+                        eprintln!("blast log: kicked-up ground of {} pieces thrown {:.2} s after the blast, {:.2} s late", n, self.time() - j.born, late as f64 * tick_s);
+                    }
                     let last = sp.pieces.iter().map(|p| p.due).max().unwrap_or(0);
                     j.lifted_by = j.lifted_by.max(base + last + late);
                     j.plants.append(&mut sp.plants);
@@ -4483,12 +4801,14 @@ impl Sim {
                 }
             }
         }
+        tl.push(("throws", clock()));
         // Out of sight: the plants on it killed where they stand.
         if let Some(sp) = j.spall.as_mut().filter(|sp| matches!(sp.stage, SpallStage::Kill(_))) {
             if self.spall_kill(sp, budget) {
                 j.spall = None;
             }
         }
+        tl.push(("spall_kill", clock()));
         // What stands on the jumping ground is caught as the ground under it
         // goes, by the clock: each place as the shock reaches it (as late as
         // the ground there goes, in sight; see `spall_late`), out to the
@@ -4511,6 +4831,7 @@ impl Sim {
             }
             j.spalled = j.harm_x >= j.time.spall_m;
         }
+        tl.push(("harm", clock()));
         // A nuclear blast in the open: its fireball and flash (see `Flash`).
         if let Some(mut f) = j.flash.take() {
             let over = self.flash_work(&mut f, j.age, &mut j.plants, budget);
@@ -4532,6 +4853,7 @@ impl Sim {
                 j.flash = Some(f);
             }
         }
+        tl.push(("flash", clock()));
         // Its air blast (on a body with air): what its front has reached is
         // dealt with, and the cutters and the plants are looked for (see
         // `AirBlast`).
@@ -4550,6 +4872,7 @@ impl Sim {
                 j.air = Some(a);
             }
         }
+        tl.push(("air", clock()));
         // Its dome bursts: what of its crater's ground is rising with it is
         // thrown out in its fan (and what is still to go goes straight
         // out), and the gas vents (a glow of hot gas for a nuclear charge, a
@@ -4594,6 +4917,7 @@ impl Sim {
                 });
             }
         }
+        tl.push(("vent", clock()));
         // The shock's field is worked out before the rays set off (they
         // and the cracks read it): its grid is as many nodes across at any
         // yield, 670,000 to 830,000 work (35 to 70 ms, most of it looking at
@@ -4607,6 +4931,7 @@ impl Sim {
                 self.last_field = (j.field.n * j.field.n, j.field.work, j.field.secs);
             }
         }
+        tl.push(("field", clock()));
         while j.field.ready() && !j.front_done && *budget > 0 && j.shell as f64 * SHELL_M < j.front {
             let lo = j.shell as f64 * SHELL_M;
             let hi = lo + SHELL_M;
@@ -4648,17 +4973,27 @@ impl Sim {
                 j.front_done = true;
             }
         }
+        tl.push(("front", clock()));
         // What the front left of the budget goes to the crater too (a big
         // one takes many ticks to work out, and once the rock is all dealt
         // with, the blast only waits for it).
         if let Some(cr) = j.plan.as_mut().filter(|cr| cr.stage != CraterStage::Ready) {
             self.crater_work(cr, budget);
         }
+        tl.push(("crater_plan2", clock()));
         self.blast_chunks(j, budget);
+        tl.push(("chunks", clock()));
         // (The plume before the chimney: see `blast_chimney`.)
         self.blast_fin(j, budget);
+        tl.push(("fin_b", clock()));
         self.blast_chimney(j, budget);
+        tl.push(("chimney", clock()));
         self.blast_hang(j, budget);
+        tl.push(("hang", clock()));
+        if blast_log() && tl.last().unwrap().1 - tl[0].1 > 0.03 {
+            let parts: Vec<String> = tl.windows(2).filter(|w| w[1].1 - w[0].1 > 0.002).map(|w| format!("{} {:.0}", w[1].0, (w[1].1 - w[0].1) * 1e3)).collect();
+            eprintln!("blast log: slow blast work at age {:.1} s: {} ms ({})", j.age, ((tl.last().unwrap().1 - tl[0].1) * 1e3) as i64, parts.join(", "));
+        }
     }
 
     /// What a blast does once all its rubble is made, while the budget
@@ -4748,6 +5083,7 @@ impl Sim {
         let (mut xs, mut ys) = (Vec::new(), Vec::new());
         while *budget > 0 && !f.ready() {
             let before = f.work;
+            let (t0, st) = (clock(), f.stage as u8);
             match f.stage {
                 FieldStage::Look => {
                     let end = (f.next + 64).min(nn);
@@ -4858,6 +5194,9 @@ impl Sim {
                 FieldStage::Done => {}
             }
             *budget = budget.saturating_sub(f.work - before);
+            if blast_log() && clock() - t0 > 0.05 {
+                eprintln!("blast log: slow shock field step: stage {st}, {:.0} ms, {} work, grid {} a side", (clock() - t0) * 1e3, f.work - before, f.n);
+            }
         }
     }
 
@@ -5528,6 +5867,7 @@ impl Sim {
             depth: 0.0,
             rise_s: 1.0,
             plants: Vec::new(),
+            block: self.sandbox.detail(cell_of((a0.cos() * g0, a0.sin() * g0))),
         }
     }
 
@@ -5578,8 +5918,7 @@ impl Sim {
                         }
                         // Zoomed out, at least the screen's block (about a
                         // pixel): finer than the eye can see is wasted.
-                        let mid = (cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0);
-                        side = side.max((self.sandbox.detail(cell_of(mid)) as usize).min(CLUMP_SIDE));
+                        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE));
                         // (Lifted faster the bigger its clumps: about as
                         // many pieces a second at any size. At 40,000 cells
                         // a second, a 1 Gt crater's million took 25 s.)
@@ -5767,8 +6106,7 @@ impl Sim {
         while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
             side += 1;
         }
-        let mid = (cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0);
-        side = side.max((self.sandbox.detail(cell_of(mid)).max(0) as usize).min(CLUMP_SIDE));
+        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE));
         if side < CRATER_BLOCK_SIDE || cr.cols.is_empty() {
             return;
         }
@@ -5795,8 +6133,7 @@ impl Sim {
         while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
             side += 1;
         }
-        let mid = (cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0);
-        side.max((self.sandbox.detail(cell_of(mid)).max(0) as usize).min(CLUMP_SIDE))
+        side.max((cr.block.max(0) as usize).min(CLUMP_SIDE))
     }
 
     /// A big crater's ground worked out a strip of blocks at a time (each

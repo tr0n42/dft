@@ -44,6 +44,10 @@ pub struct Control {
     pub summon: Option<dft_sim::production::Unit>,
     /// A test blast under the middle of the view (--test-blast).
     pub blast: Option<TestBlast>,
+    /// A test blast that `blast` will be in a few seconds (the panel's
+    /// countdown has begun), and the zoom (m a pixel) the view is flying to:
+    /// its crater is worked out meanwhile, so it starts on time.
+    pub prime: Option<(TestBlast, f64)>,
     /// A test collapse under the middle of the view (--test-collapse): the
     /// cavity's width, height and depth (m), and whether what falls in is
     /// sand rather than rubble.
@@ -597,6 +601,22 @@ fn run(shared: &Shared) {
                 let view = c.view.map(|(v, _)| v);
                 c.blast.take().map(|b| (b, c.attention.flatten().or(view)))
             };
+            // (DFT_NO_PRIME: not worked out ahead, to measure the difference.)
+            let prime = {
+                let mut c = shared.control.lock();
+                let view = c.view.map(|(v, _)| v);
+                c.prime.take().map(|b| (b, c.attention.flatten().or(view))).filter(|_| std::env::var_os("DFT_NO_PRIME").is_none())
+            };
+            if let Some(((b, mpp), att)) = prime {
+                let over = b.at.or(match att {
+                    Some([x0, x1, y0, y1]) => Some((((x0 + x1) / 2) as f64, ((y0 + y1) / 2) as f64)),
+                    _ => None,
+                });
+                if let Some(over) = over {
+                    let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
+                    s.prime_test_blast(over, b.kt, depth, b.charge, mpp);
+                }
+            }
             let collapse = {
                 let mut c = shared.control.lock();
                 c.collapse.take().map(|k| (k, c.attention))

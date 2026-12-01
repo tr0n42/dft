@@ -2385,3 +2385,56 @@ fn a_crater_seen_from_far_out_is_thrown_in_blocks_and_keeps_the_books() {
     let flying: f64 = s.bodies.rock_aloft().iter().map(|&m| s.world.planet.mats.get(m).density).sum::<f64>() + s.bodies.drop_mats().iter().map(|&m| s.world.planet.mats.get(m).density).sum::<f64>() + s.pour.mats().iter().map(|&m| s.world.planet.mats.get(m).density).sum::<f64>();
     assert!((aloft - flying).abs() < 1e-6 * initial, "{aloft} kg booked as in the air, {flying} kg flying");
 }
+
+/// A charge counting down (the test-blast panel's five seconds; Benjamin,
+/// 1 Dec: we always know a blast is coming, so work ahead) has its crater
+/// and the ground it kicks up worked out during the countdown
+/// (`prime_test_blast`): when it goes off, its crater goes when its shock
+/// reaches the ground, not seconds after as one worked out then (a 1 Gt
+/// crater went 9.5 s late), and the books balance all the way.
+#[test]
+fn a_charge_planned_during_its_countdown_throws_its_crater_on_time() {
+    let far_out = |s: &mut Sim| {
+        let r = s.world.planet.max_radius as i64;
+        s.set_attention(Some(None));
+        s.set_view(Some(([-2 * r, 2 * r, -2 * r, 2 * r], 10.0)));
+    };
+    let kt = 3000.0;
+    // Ticks from the charge going off to its crater going, planned ahead or
+    // not; and whether the books balanced.
+    let run = |primed: bool| -> (u64, f64, bool) {
+        let mut s = sim();
+        far_out(&mut s);
+        let initial: f64 = s.world.ledger.initial.iter().sum();
+        let over = (0.5, -(s.world.planet.max_radius + 5.0));
+        let depth = s.test_blast_depth(kt);
+        if primed {
+            s.prime_test_blast(over, kt, depth, dft_sim::charge::Charge::Nuclear, 10.0);
+        }
+        for _ in 0..(5.0 / s.eco.tick_s).round() as u64 {
+            s.step();
+        }
+        s.test_blast_of(over, kt, depth, dft_sim::charge::Charge::Nuclear);
+        let t_surface = s.blast_timelines()[0].t_surface;
+        let mut balanced = true;
+        let mut went = u64::MAX;
+        for t in 0..300u64 {
+            s.step();
+            if went == u64::MAX && s.last_crater.0 > 0 {
+                went = t;
+            }
+            if t % 10 == 0 {
+                balanced &= s.world.ledger.imbalance(&s.world.remaining_kg()) < 1e-6 * initial;
+            }
+        }
+        (went, t_surface, balanced)
+    };
+    let (late, t_surface, ok_late) = run(false);
+    let (early, _, ok_early) = run(true);
+    let tick_s = sim().eco.tick_s;
+    eprintln!("crater went {late} ticks after the blast worked out then, {early} planned ahead (shock at the ground after {t_surface:.2} s, {:.0} ticks)", t_surface / tick_s);
+    assert!(ok_late && ok_early, "the books balance");
+    assert!(late != u64::MAX && early != u64::MAX, "it threw a crater both ways");
+    assert!(early < late, "planned ahead, it goes sooner ({early} ticks against {late})");
+    assert!((early as f64) * tick_s <= t_surface + 2.0 * tick_s, "planned ahead, it goes as its shock reaches the ground ({early} ticks, shock at {t_surface:.2} s)");
+}

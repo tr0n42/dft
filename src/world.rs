@@ -113,6 +113,22 @@ pub struct World {
     /// Ground eaten out of sight (see `FarCut`): everything further out than
     /// a sector's level is gone. Part of the world's state.
     pub far: FarCut,
+    /// Patches of ground being watched for change (see `watch`): a charge's
+    /// crater planned during its countdown is checked against what changed
+    /// under it when it goes off. Not part of the world's state or its hash.
+    pub watches: Vec<Watch>,
+}
+
+/// A patch of ground watched for change (`World::watch`): the cells from
+/// (x0, y0) to (x1, y1), both ends in, and how many changes were seen in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Watch {
+    pub id: u64,
+    pub x0: i64,
+    pub y0: i64,
+    pub x1: i64,
+    pub y1: i64,
+    pub changed: u64,
 }
 
 /// Ground eaten out of sight, a whole stretch of the surface at a time (the
@@ -442,7 +458,7 @@ impl World {
         let initial_kg = est.iter().enumerate().map(|(i, c)| c * planet.mats.get(i as crate::materials::MatId).density).collect();
         let mut nodes = NodeMap::default();
         nodes.insert(key(root), Entry { state: State::Untouched, totals: est });
-        World { ledger: Ledger::new(initial_kg), planet, tree, nodes, track: None, life_watch: Vec::new(), life_notes: LifeNotes::default(), looks: Default::default(), gen_cache: GenCache::default(), far: FarCut::default() }
+        World { ledger: Ledger::new(initial_kg), planet, tree, nodes, track: None, life_watch: Vec::new(), life_notes: LifeNotes::default(), looks: Default::default(), gen_cache: GenCache::default(), far: FarCut::default(), watches: Vec::new() }
     }
 
     /// Note that cell (x, y) changed (if anyone is keeping track).
@@ -451,6 +467,29 @@ impl World {
         if let Some(t) = &mut self.track {
             t.blocks.insert((x >> 6, y >> 6));
         }
+        for w in self.watches.iter_mut() {
+            if x >= w.x0 && x <= w.x1 && y >= w.y0 && y <= w.y1 {
+                w.changed += 1;
+            }
+        }
+    }
+
+    /// Start watching the cells from (x0, y0) to (x1, y1) for change; the
+    /// watch's id, for `watch_changes` and `unwatch`.
+    pub fn watch(&mut self, x0: i64, y0: i64, x1: i64, y1: i64) -> u64 {
+        let id = self.watches.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+        self.watches.push(Watch { id, x0, y0, x1, y1, changed: 0 });
+        id
+    }
+
+    /// How many changes a watch has seen (None: no such watch).
+    pub fn watch_changes(&self, id: u64) -> Option<u64> {
+        self.watches.iter().find(|w| w.id == id).map(|w| w.changed)
+    }
+
+    /// Stop a watch.
+    pub fn unwatch(&mut self, id: u64) {
+        self.watches.retain(|w| w.id != id);
     }
 
     /// Give cell (x, y) a look (0: none).
@@ -1640,9 +1679,17 @@ impl World {
             }
         }
         self.ledger.node_ops += 1;
-        if self.track.is_some() {
+        if self.track.is_some() || !self.watches.is_empty() {
             let (x0, x1, y0, y1) = self.tree.bounds(n);
-            self.track.as_mut().unwrap().rects.push([x0, x1, y0, y1]);
+            if let Some(t) = self.track.as_mut() {
+                t.rects.push([x0, x1, y0, y1]);
+            }
+            for w in self.watches.iter_mut() {
+                let (ix, iy) = (x1.min(w.x1) - x0.max(w.x0) + 1, y1.min(w.y1) - y0.max(w.y0) + 1);
+                if ix > 0 && iy > 0 {
+                    w.changed += (ix * iy) as u64;
+                }
+            }
         }
         self.remove_descendants(n);
         self.nodes.insert(key(n), Entry { state: State::Empty, totals: vec![0.0; nm] });

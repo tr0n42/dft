@@ -29,6 +29,13 @@ const KT_MAX: f64 = 10_000_000.0;
 /// The countdown (s), and how long of it the view takes to fly there.
 const COUNT_S: f64 = 5.0;
 const FLY_S: f64 = 3.0;
+
+/// The countdown for a charge of `kt` (s): COUNT_S, longer past 1 Gt (about
+/// 10 s at 10 Gt), as its crater is worked out during it (see
+/// `Control::prime`; a 10 Gt crater takes longer than 5 s to work out).
+pub fn count_s(kt: f64) -> f64 {
+    COUNT_S * (kt / 1e6).max(1.0).powf(0.3)
+}
 /// How far from the view the spot may be (m along the ground), and the
 /// least (so it is never right under the view when zoomed far out).
 const REACH_M: f64 = 1000.0;
@@ -156,7 +163,7 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                             *l = None;
                         }
                     }
-                    ui.label(format!("{} in {:.0}", label(c.blast.kt), (COUNT_S - (now - c.began)).ceil().max(1.0)));
+                    ui.label(format!("{} in {:.0}", label(c.blast.kt), (count_s(c.blast.kt) - (now - c.began)).ceil().max(1.0)));
                 }
             });
             if let Some(n) = &p.note {
@@ -164,7 +171,7 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
             }
         });
     // The countdown, big in the middle of the screen.
-    let big = p.count.map(|c| format!("{:.0}", (COUNT_S - (now - c.began)).ceil().clamp(1.0, COUNT_S)));
+    let big = p.count.map(|c| format!("{:.0}", (count_s(c.blast.kt) - (now - c.began)).ceil().clamp(1.0, count_s(c.blast.kt))));
     if let Some(t) = big {
         egui::Area::new(egui::Id::new("blast-count")).anchor(egui::Align2::CENTER_TOP, [0.0, 60.0]).interactable(false).show(ctx, |ui| {
             ui.label(egui::RichText::new(t).size(96.0).strong().color(egui::Color32::from_rgb(255, 80, 60)));
@@ -185,14 +192,18 @@ fn detonate(p: &mut Panel, run: &Run, view: &View, body: &crate::Body, now: f64)
                 Depth::Air => Some(-AIR_M),
             };
             let blast = crate::sim::TestBlast { kt: p.kt, depth_m, charge: p.charge, at: Some(spot) };
-            p.count = Some(start(blast, spot, view, now));
+            let count = start(blast, spot, view, now);
+            p.count = Some(count);
+            // Its crater worked out during the countdown (the view will be
+            // at the zoom it is flown to by then).
+            run.0.control.lock().prime = Some((blast, count.to.2));
             // An antimatter charge: its trap fails in the last moments.
             if blast.charge == Charge::Antimatter {
                 let depth = depth_m.unwrap_or(SAPPER_M_PER_CBRT_KT * blast.kt.cbrt());
                 let r = spot.0.hypot(spot.1).max(1.0);
                 let at = (spot.0 / r * (r - depth), spot.1 / r * (r - depth));
                 if let Ok(mut l) = crate::antimatter::PRELUDE.lock() {
-                    *l = Some(crate::antimatter::Prelude { at, r: 25.0 * (blast.kt / 10.0).powf(0.25), end: now + COUNT_S });
+                    *l = Some(crate::antimatter::Prelude { at, r: 25.0 * (blast.kt / 10.0).powf(0.25), end: now + count_s(blast.kt) });
                 }
             }
         }
@@ -328,7 +339,7 @@ fn fly(mut p: ResMut<Panel>, run: Option<Res<Run>>, mut view: ResMut<View>, mut 
             c.flying = if k >= 1.0 { None } else { Some((view.x, view.y, view.mpp)) };
         }
     }
-    if now - c.began >= COUNT_S {
+    if now - c.began >= count_s(c.blast.kt) {
         run.0.control.lock().blast = Some(c.blast);
         p.count = None;
     } else {

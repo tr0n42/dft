@@ -87,6 +87,23 @@ things on each blast's timeline.
    most a third of the depth it lifts (`HEAVE_SWELL`), the deeper less.
    (Each layer rising at its own speed pulled the dome into stripes; a thin
    sheet thrown high floated over the sky.)
+10. **What can be worked out before a blast goes off is** (Benjamin, 1 Dec:
+   we always know when a blast is about to go off). A charge counting down
+   (the test-blast panel's countdown, 5 s, longer past 1 Gt: `count_s`; a
+   test run's charges too) has worked out during the countdown
+   (`Sim::prime_test_blast`, `prime_blast`, `primes_advance`), on the
+   ground as it is: its crater (the screen's block taken from the zoom the
+   view is flying to), the ground it kicks up, its shock's field, and the
+   plant overlay over its reach. A fissure charge's heave is worked out
+   while its dart goes in, and the ground it will loosen is made cell by
+   cell then (`fissure_make_ahead`). The ground a crater throws is watched
+   (`World::watch`); when the charge goes off its plan is used if little of
+   that ground changed meanwhile (`PRIMED_CHANGED`), else worked out again.
+   Mass is safe either way: each planned cell is lifted as it is then, or
+   not at all if gone. The countdown's work is held to a time a tick
+   (`PRIME_TICK_S`), in small slices. What can't be done ahead is moving
+   the ground (that is the cost, and a recording goes stale). Anything new
+   a blast works out from the ground before it moves belongs here too.
 8. **The screen is told, not left to guess.** Where the look depends on
    what the simulation is doing (when a crater's ground starts to go, how
    long it takes), the simulation sends it (`Lift`, `Vent`, `Surge`), and
@@ -225,11 +242,11 @@ them into vertical streaks).
   black left is gaps wider than that). Next to try: narrower cracks for
   their yield, or fewer, so there is less room to leave.
 
-- A big crater (10 Mt and over) is worked out over a few seconds before its
-  ground can go, so its dome starts rising some 2 s after the shock reaches
-  the ground, not at once (was 4.5 s; the crater now has all of the blast
-  work left each tick). From 1 Gt it is worked out in blocks (rule 6): a
-  1 Gt crater in about 2.6 s.
+- A big crater set off with no countdown is worked out after it goes off
+  (a sapper's 10 kt crater is ready in a tick or two, so sappers aren't
+  planned ahead): measured
+  1 Dec, a 100 Mt crater went 4.2 s late, 1 Gt 9.5 s, 10 Gt 26 s. Counted
+  down, it is planned ahead (rule 10): see HANDOFF.md for the numbers.
 - In the biggest blasts (10 Gt and over) the largest costs left close in
   are the sandbox's heat of the hot rock round the charge (each neighbour
   in ground as generated worked out by the generator, plants and all) and
@@ -256,3 +273,8 @@ them into vertical streaks).
   a 60 km body, a 1 Gt surface burst).
 - `tools/bench-night/matrix.sh`: every kind at 10 Mt, 100 Mt and 1 Gt in
   the game, frame rate and simulation cost.
+- `tools/bench-night/late.sh` (`CASES="10m 100m 1g 1gc 10g 1gs fis"`):
+  how late each blast's crater and kicked-up ground go, with frame rate.
+  The game with `DFT_BLAST_LOG=1` prints that, whether a countdown's plan
+  was used, how long a fissure charge's loosening took, and any slow tick
+  of blast work; `DFT_NO_PRIME=1` turns working ahead (rule 10) off.

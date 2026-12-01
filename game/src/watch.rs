@@ -102,15 +102,18 @@ fn press_collapse(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local
 }
 
 /// Further --test-blast charges after it, 5 game s apart, each 400 m
-/// further along the view (from --view; else under the middle).
-fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local<usize>) {
+/// further along the view (from --view; else under the middle). Each is
+/// first counted down as the panel's are (`blast::count_s`), its crater
+/// worked out meanwhile (see `Control::prime`).
+fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, view: Res<crate::view::View>, mut done: Local<usize>, mut primed: Local<usize>) {
     let (Some(b), Some(run)) = (o.test_blast, run) else { return };
     // (With the blast panel, the panel presses its own button.)
     let k = *done;
-    if o.blast_panel || k > o.more_blasts.len() || run.0.out.lock().stats.time < o.run_s.unwrap_or(30.0) + 2.0 + 5.0 * k as f64 {
+    if o.blast_panel || k > o.more_blasts.len() {
         return;
     }
-    *done += 1;
+    let due = o.run_s.unwrap_or(30.0) + 2.0 + 5.0 * k as f64;
+    let now = run.0.out.lock().stats.time;
     let mut b = if k == 0 { b } else { o.more_blasts[k - 1] };
     if k > 0 {
         if let Some((x, y, _)) = o.view {
@@ -119,6 +122,14 @@ fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, mut done: Local<us
             b.at = Some((x - y / r * s, y + x / r * s));
         }
     }
+    if *primed == k && now >= due - crate::blast::count_s(b.kt) {
+        *primed += 1;
+        run.0.control.lock().prime = Some((b, view.mpp));
+    }
+    if now < due {
+        return;
+    }
+    *done += 1;
     run.0.control.lock().blast = Some(b);
 }
 

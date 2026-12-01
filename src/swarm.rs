@@ -953,6 +953,9 @@ pub struct Sim {
     /// Blasts going off, their shock fronts running out over the ticks
     /// (see `sapper::BlastJob`). Not saved: `finish_blasts` before a save.
     blast_jobs: Vec<sapper::BlastJob>,
+    /// Charges counting down, their craters worked out ahead (see
+    /// `prime_blast`).
+    primed: Vec<sapper::Primed>,
     /// Fissure charges from when their darts are shot until their ground
     /// has slumped (see `fissure::FissureJob`). Not saved either.
     fissure_jobs: Vec<fissure::FissureJob>,
@@ -1398,6 +1401,7 @@ impl Sim {
             flora_todo: std::collections::VecDeque::new(),
             chain: Vec::new(),
             blast_jobs: Vec::new(),
+            primed: Vec::new(),
             fissure_jobs: Vec::new(),
             next_tunnel_k: 0,
             tunnel_m: 0,
