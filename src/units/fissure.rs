@@ -101,13 +101,6 @@ const FISSURE_HEAVE_DEEP: f64 = 0.07;
 const FISSURE_BUDGET: u64 = 300_000;
 /// The rock is loosened out from the dart in shells this thick (m).
 const FISSURE_SHELL_M: f64 = 1.0;
-/// How far out a tick the ground a fissure charge will loosen is made
-/// before it goes off (see `fissure_make_ahead`; 13 ticks at 100 Mt, 27 at
-/// 1 Gt, of the 50 before it goes off), and how far out at most.
-const FISSURE_MAKE_M: f64 = 192.0;
-const FISSURE_MAKE_MAX_M: f64 = 9_600.0;
-/// A leaf of the world's tree (m a side).
-const LEAF_M: f64 = crate::totals::LEAF as f64;
 
 /// A fissure charge's fissures: where the dart stops, which way is up, how
 /// far they reach and how wide they are blown open (m), and each fissure as
@@ -375,9 +368,8 @@ pub(super) struct FissureJob {
     caves: std::collections::VecDeque<(f64, (i64, i64))>,
     /// The age it has got to (for `fissure_carve`).
     age: f64,
-    /// How far out from the dart its ground is made ahead (see
-    /// `fissure_make_ahead`).
-    made_r: f64,
+    /// Time spent making the ground it loosens (s; for DFT_BLAST_LOG).
+    prep_s: f64,
 }
 
 /// A fissure charge's spread (see `fissure_spread_plan`): the rows of open
@@ -430,7 +422,7 @@ impl FissureJob {
             slump_at: 0.0,
             caves: std::collections::VecDeque::new(),
             age: 0.0,
-            made_r: 0.0,
+            prep_s: 0.0,
         }
     }
 
@@ -584,7 +576,6 @@ impl Sim {
         let age = now - j.born;
         if j.stage == Stage::Wait {
             if age < FISSURE_DET_S {
-                self.fissure_make_ahead(j);
                 return;
             }
             // It goes off: a blast with no crater or rays of its own, whose
@@ -743,41 +734,6 @@ impl Sim {
         }
     }
 
-    /// While its dart goes in and its fissures fill (FISSURE_DET_S), the
-    /// ground it will loosen is made cell by cell (`World::prepare_leaves`,
-    /// on all cores), a ring FISSURE_MAKE_M deep a tick out from the dart
-    /// (Benjamin, 1 Dec: we know when a blast is coming, so work ahead).
-    /// Made then, as the loosening reached it, it was most of a big charge's
-    /// cost. Only making ground the generator already holds: nothing moves.
-    fn fissure_make_ahead(&mut self, j: &mut FissureJob) {
-        let edge = (j.f.reach * FISSURE_LOOSE * 1.1 * FISSURE_CRACK + LEAF_M).min(FISSURE_MAKE_MAX_M);
-        if j.made_r >= edge || super::sapper::prime_off() {
-            return;
-        }
-        let (lo, hi) = (j.made_r, (j.made_r + FISSURE_MAKE_M).min(edge));
-        j.made_r = hi;
-        // (Not the sky over it: up to four leaves over the ground over the
-        // dart, for hills.)
-        let top = len(j.f.tip) + FISSURE_TIP * j.f.reach + 4.0 * LEAF_M;
-        let (tx, ty) = j.f.tip;
-        // (Half a leaf apart, and a leaf wider than the ring, so every leaf
-        // the ring touches gets a probe in it; a leaf already made is
-        // passed over.)
-        let mut probe = Vec::new();
-        let step = 0.5 * LEAF_M;
-        let n = ((hi + LEAF_M) / step).ceil() as i64;
-        for i in -n..=n {
-            for k in -n..=n {
-                let p = (tx + i as f64 * step, ty + k as f64 * step);
-                let d = (p.0 - tx).hypot(p.1 - ty);
-                if d + LEAF_M >= lo && d < hi + LEAF_M && len(p) <= top {
-                    probe.push(cell_of(p));
-                }
-            }
-        }
-        self.world.prepare_leaves(&probe);
-    }
-
     /// The fissures blown open up to `front` m along them from the dart: the
     /// rock in them is lost as gas.
     fn fissure_carve(&mut self, j: &mut FissureJob, front: f64, budget: &mut u64) {
@@ -874,7 +830,9 @@ impl Sim {
                     let p = mid(c);
                     (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1) <= j.loose_r(p) * FISSURE_CRACK
                 }).collect();
+                let q = crate::swarm::clock();
                 self.world.prepare_leaves(&near);
+                j.prep_s += crate::swarm::clock() - q;
             }
             for &c in &cells {
                 let p = mid(c);
@@ -909,7 +867,7 @@ impl Sim {
             j.shell += 1;
         }
         if before < j.shells && j.shell >= j.shells && super::sapper::blast_log() {
-            eprintln!("blast log: fissure charge's rock all loosened {:.1} s after it went off ({} rings)", front / j.f.det_mps(), j.shells);
+            eprintln!("blast log: fissure charge's rock all loosened {:.1} s after it went off ({} rings; {:.0} ms making its ground)", front / j.f.det_mps(), j.shells, j.prep_s * 1e3);
         }
         j.cells = cells;
     }

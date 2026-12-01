@@ -95,8 +95,11 @@ things on each blast's timeline.
    ground as it is: its crater (the screen's block taken from the zoom the
    view is flying to), the ground it kicks up, its shock's field, and the
    plant overlay over its reach. A fissure charge's heave is worked out
-   while its dart goes in, and the ground it will loosen is made cell by
-   cell then (`fissure_make_ahead`). The ground a crater throws is watched
+   while its dart goes in. (Making the ground a fissure charge loosens
+   during the dart's 5 s was tried: it took 1.1 s of work out of the
+   loosening, but crammed into 5 s it put the game 3 s behind real time,
+   where spread over the 30 s loosening it costs nothing. Work ahead only
+   what would otherwise come at once.) The ground a crater throws is watched
    (`World::watch`); when the charge goes off its plan is used if little of
    that ground changed meanwhile (`PRIMED_CHANGED`), else worked out again.
    Mass is safe either way: each planned cell is lifted as it is then, or
