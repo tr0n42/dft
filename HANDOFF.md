@@ -1798,19 +1798,60 @@ planned ahead; the books balance both ways).
   planned dome rises as fast as one worked out at the blast. Also a safety
   net: at most 300,000 cells of clumps are set down a tick
   (`LAND_CELLS_MAX`), the rest a tick later.
-- Still open: in the 20 s after a 10 Gt dome bursts the simulation runs at
-  40 to 70% speed (27 to 37 seconds slow in the 4-minute test, against 5 without
-  working ahead; worst step 303 ms, against 191). Likely, but not shown:
-  with the crater no longer eating the blast's budget, the shock's front
-  has loosened more of the rock round the bowl by then, and more of it
-  settles at once. 1 Gt is better than last night (2 s slow, was 3).
-  `DFT_SLOW=1` logs slow steps, and a slow step of the flying ground with
-  how many clumps and cells landed.
+- After a 10 Gt dome bursts the simulation runs at 40 to 70% speed for
+  some 20 s. Shown (`DFT_BLAST_LOG` logs every 5 s how much is loose,
+  settling, hot and in the air): with the crater no longer eating the
+  blast's budget, the shock's front has loosened more rock round the bowl
+  by the burst (19.3 million loose cells against 15.8), and twice as much
+  settles at once. Ground shown falling zoomed out is now drawn in squares
+  of the screen's block, not cell by cell (`Pour::drawn_but_at`: 35 ms a
+  second of the simulation's own thread): 18 seconds slow in the 4-minute
+  test (was 27 to 37; 5 without working ahead). 1 Gt is better than last
+  night (2 s slow, was 3).
+
+**Evening (1 Dec):**
+- 100 Gt (test only, past the panel): at 32 m a pixel a crater's clumps
+  may now be 32 m across (were at most 16; `CLUMP_SIDE_FAR`, `CLUMP_MAX`
+  1024). A 100 Gt crater's 178,000 pieces of 16 m didn't fit in the air
+  (`MAX_DROPS` 50,000): the rest were set down at once where they would
+  land while its dome still rose, and the game ran slow for minutes. Now
+  43,500 pieces, all in the air, and it keeps real time until its dome
+  bursts; the 15 s after that run at a third to half speed (45 seconds
+  slow in its 6-minute test; 47 to 49 before). Clumps sized by a crater's
+  size alone stay at most 16 a side (a 1 Gt crater close in would fly as
+  44-pixel slabs).
+- A crater planned for the zoom the view is flying to is planned again
+  when it goes off if the view has come in meanwhile (its clumps would
+  fly as slabs close in); its kicked-up ground and shock field are kept.
+  Test added.
+- The test panel frames fissure charges past 100 Mt further out than 2 m
+  a pixel (held to 2, a 1 Gt charge's dart went in off the top of the
+  screen and its heave was never shown); the countdown no longer plans a
+  fissure charge's heave at the wrong place.
+- Fissure charges' cracks are blown open at most 4 m wide up to 100 Mt,
+  past that as the square root of the reach (6 m at 1 Gt; were 11.7 m at
+  100 Mt, 25 m at 1 Gt): the dark web of gaps through the caved rubble is
+  gone, fine cracks instead; the ground over the charge sinks a little
+  less. Films: out/film/prime/fissure-100mt-before and -narrow,
+  fissure-1gt-narrow.
+- Tried and left off (each measured, none helped or each made it worse):
+  a time limit on settling a tick (rubble then waited unsettled, 2 million
+  cells); a time limit on a blast's work a tick (at 100 Gt it threw the
+  crater sooner, and the game ran slow for five minutes); making the
+  ground ready where thrown ground lands (no change: that ground is made
+  on all cores already); read-write locks on the sand's heat caches (no
+  change: it is the lookups, not the locks); waking only what can act
+  round settling rubble (no change); a bigger allowance for a fissure
+  charge's loosening (13.6 s to its edge instead of 30.6 at 100 Mt, but a
+  1 Gt charge put the game 65 s behind). The heap of rubble on a big
+  crater's floor stands at the cells' 45 degrees: it reads as a central
+  peak, left.
 
 **Films:** out/film/prime/ (nuc-1gt-mpp10-primed and -noprime: the same
 1 Gt blast with and without working ahead, 1 to 45 s, the noprime one
 before the jets change; -late: 60 to 150 s, the dome rising, bursting and
-its bowl; nuc-10mt-jets: a 10 Mt dome's jets).
+its bowl; nuc-10mt-jets: a 10 Mt dome's jets; nuc-10gt-after-burst;
+fissure-1gt-panel).
 
 ## Last session's report (1 December 2026, from 9am; going on until 9am on 2 December)
 
