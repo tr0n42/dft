@@ -4235,15 +4235,17 @@ impl Sim {
         // tick or two after the blast (worked out after the crater, it went
         // 0.4 s late at 10 kt and 1 s at 1000 kt, the surface still till
         // then); then the crater, which rises slowly as a dome until it
-        // bursts, with up to half of what is left (its looks at fresh ground
-        // cost more than their count says: about 15 ms for half a budget, so
-        // no more). The rock's own work, which may lag, has what they leave.
+        // bursts, with all that is left (until 30 Nov half, for its looks at
+        // fresh ground cost more than their count says, about 15 ms for half
+        // a budget; but then a 10 Mt dome began to rise 4 s late, and all of
+        // it cost no frames and no more time behind). The rock's own work,
+        // which may lag, has what they leave.
         let spalling = j.spall.as_ref().is_some_and(|sp| matches!(sp.stage, SpallStage::Scan | SpallStage::Pieces));
         if let Some(sp) = j.spall.as_mut().filter(|_| spalling) {
             self.spall_work(sp, budget);
         }
         if let Some(cr) = j.plan.as_mut().filter(|cr| cr.stage != CraterStage::Ready) {
-            let mut part = *budget / 2;
+            let mut part = *budget;
             let had = part;
             self.crater_work(cr, &mut part);
             *budget -= had - part;

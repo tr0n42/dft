@@ -136,7 +136,7 @@ minute or more.
 
 Seen at 10 kt: shock at the ground 0.3 s, dome up 0.6 to 1.9 s, burst at
 about 2 s. At 10 Mt (793 m down): shock at the ground about 2 s, the dome
-rising from about 7 s (a crater this big is worked out late: see below),
+rising from about 4 s (a crater this big is worked out late: see below),
 bursting at about 18.5 s, the crater open by 26 s, surge banks to 45 s.
 
 **On or over the ground.** Flash; the fireball (full size at about
@@ -174,9 +174,10 @@ them into vertical streaks).
 
 ## 5. Known gaps
 
-- A big crater (10 Mt and over) is worked out over several seconds before
-  its ground can go, so its dome starts rising some 4 s after the shock
-  reaches the ground, not at once.
+- A big crater (10 Mt and over) is worked out over a few seconds before its
+  ground can go, so its dome starts rising some 2 s after the shock reaches
+  the ground, not at once (was 4.5 s; the crater now has all of the blast
+  work left each tick).
 - Where a big fissure charge's cracks are densest, its caved rock is a
   dark jumble of blocks and gaps (the room its cracks leave has to go
   somewhere; see above).
