@@ -4244,8 +4244,9 @@ impl Sim {
         // zoomed in during the countdown, it is planned again: its clumps
         // would fly as slabs close in.)
         let fine = p.plan.as_ref().is_none_or(|cr| {
-            let now = self.sandbox.detail(cell_of((cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0))).max(1);
-            cr.block.is_none_or(|b| b <= 2 * now)
+            // (Its middle off screen, 0: nothing finer is wanted there.)
+            let now = self.sandbox.detail(cell_of((cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0)));
+            now == 0 || cr.block.is_none_or(|b| b <= 2 * now)
         });
         let fresh = (changed as f64) <= (bowl * PRIMED_CHANGED).max(64.0);
         if blast_log() {
