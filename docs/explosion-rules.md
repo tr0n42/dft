@@ -103,8 +103,9 @@ things on each blast's timeline.
    (`World::watch`); when the charge goes off its plan is used if little of
    that ground changed meanwhile (`PRIMED_CHANGED`), else worked out again.
    Mass is safe either way: each planned cell is lifted as it is then, or
-   not at all if gone. The countdown's work is held to a time a tick
-   (`PRIME_TICK_S`), in small slices. What can't be done ahead is moving
+   not at all if gone. The countdown's work is held, in the game, to a
+   time a tick (`Sim::prime_time_s`; in the simulation alone, to its
+   budget: results must not depend on the machine), in small slices. What can't be done ahead is moving
    the ground (that is the cost, and a recording goes stale). Anything new
    a blast works out from the ground before it moves belongs here too; and
    whatever `blast_start` sets on a plan must be set by `prime_blast` before

@@ -1734,9 +1734,10 @@ surface sitting still meanwhile (measured with `DFT_BLAST_LOG`, below):
   (`PRIMED_CHANGED`), else worked out again. Mass is safe either way: each
   planned cell is lifted as it is then, or not at all if gone.
 - The countdown's work is held to `PRIME_BUDGET` (5 blasts' budget) and
-  30 ms a tick (`PRIME_TICK_S`), in small slices: the shock field's looks
-  at fresh ground cost far more than their count says (a whole budget at
-  once was a 0.4 to 1 s step).
+  in the game 30 ms a tick (`Sim::prime_time_s`; in the tests their
+  budget only, so results don't depend on the machine), in small slices:
+  the shock field's looks at fresh ground cost far more than their count
+  says (a whole budget at once was a 0.4 to 1 s step).
 - Charges past 1 Gt count down longer on the panel (`blast::count_s`: 5 s
   up to 1 Gt, about 10 s at 10 Gt), so their craters are ready too.
 - `blast_setup` (how a charge goes off) is now shared by `blast_start`
@@ -1862,6 +1863,22 @@ planned ahead; the books balance both ways).
 - 1 Tt (1,000 Gt; test only) on the 60 km body runs: a crater of 184
   million cells in 196,000 pieces, no crash, 12 s slow over two minutes,
   its crater 79 s late after a 40 s countdown.
+- A review of the day's changes (a fresh reader, given the code) found
+  five things, all fixed: the countdown planner's time limit made the
+  simulation's results depend on the machine (now the game's only); a
+  watch over a planned crater counted a column of shifted cells as one or
+  two changes (now every cell, and not changes of look); planned charges
+  were let go after 60 game seconds (2 real seconds of countdown at 30
+  times speed; now 1,200); craters not planned ahead had stopped following
+  the zoom while being worked out; ground falling in blocks left out thin
+  columns off the block grid. Also: loading a save joins each clump's
+  saved pieces again (a 32 x 32 clump came back as 43), and pouring ground
+  drawn as whole squares no longer runs ahead into the ground.
+- Close in (tools/bench-night/matrix.sh, out/matrix-close-dec1.txt): no
+  second under 55 fps; 1 Gt buried worst frames 47 to 49 ms (last night 50
+  to 86). Fissure charges' first second after going off now costs about
+  1.2 s of work (their whole heave thrown at once, on time; last night it
+  trickled out over 2.5 s): 3 s slow, no frame-rate drop.
 - Tried and left off (each measured, none helped or each made it worse):
   a time limit on settling a tick (rubble then waited unsettled, 2 million
   cells); a time limit on a blast's work a tick (at 100 Gt it threw the
