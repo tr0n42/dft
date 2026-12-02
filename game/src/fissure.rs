@@ -85,6 +85,24 @@ pub fn life(bm: &Boom) -> f64 {
     if bm.fissure_m > 0.0 { FISSURE_DET_S + AFTER_S } else { 0.0 }
 }
 
+thread_local! {
+    /// The fissures of the charges drawn lately, by seed: worked out from it
+    /// the same every time (as the simulation does), once, not every frame
+    /// (a 1 Gt charge's hundred or so, kilometres long).
+    static FISSURES: std::cell::RefCell<std::collections::HashMap<u64, std::rc::Rc<Fissures>>> = Default::default();
+}
+
+/// A fissure charge's fissures (see `FISSURES`).
+fn fissures_of(bm: &Boom) -> std::rc::Rc<Fissures> {
+    FISSURES.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 16 {
+            m.clear();
+        }
+        m.entry(bm.seed).or_insert_with(|| std::rc::Rc::new(Fissures::new((bm.x, bm.y), bm.fissure_m, bm.seed, &bm.fissure_ground))).clone()
+    })
+}
+
 /// A point `s` m along a fissure (None before its start or past its end).
 fn at_s(path: &[((f64, f64), f64)], s: f64) -> Option<(f64, f64)> {
     if path.len() < 2 || s < path[0].1 || s > path[path.len() - 1].1 {
@@ -105,7 +123,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     }
     let prev = since_last(bm.seed, age);
     let happened = |t: f64| prev < t && t <= age;
-    let f = Fissures::new((bm.x, bm.y), bm.fissure_m, bm.seed, &bm.fissure_ground);
+    let f = fissures_of(bm);
     let reach = f.reach;
     let kt = (reach / dft_sim::swarm::FISSURE_R_PER_CBRT_KT).powi(3);
     let sc = (kt / 10.0).cbrt();
@@ -377,8 +395,16 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
             let fine = f.levels[pi] >= 2;
             let m = if fine { grid } else { f.wide.round().max(grid) };
             let to = fired.min(s_end);
-            let mut s = s_start;
-            let mut n = 0u64;
+            // (From where something still happens: further back it has
+            // caved in, its sparks, dust and fire all past. Walked from the
+            // dart every frame, a 1 Gt charge's fissures were 20 to 30 ms
+            // frames. The steps counted as from the dart, for the same
+            // flicker and sparks.)
+            let step = m * 0.7;
+            let quiet = (det - cave_end.max(1.0) - dft_sim::swarm::FISSURE_CAVE_S - 0.5).max(0.0) * det_mps;
+            let skip = ((quiet - s_start) / step).floor().max(0.0);
+            let mut s = s_start + skip * step;
+            let mut n = skip as u64;
             while s <= to {
                 let Some(p) = at_s(path, s) else { break };
                 let since = det - s / det_mps;
