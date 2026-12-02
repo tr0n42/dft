@@ -1905,7 +1905,7 @@ planned ahead; the books balance both ways).
 after a 10 Gt or 100 Gt dome bursts is the settling of the millions of
 cells that come back down, one by one (the 10 Gt profile 25 s after the
 burst: settling's own looks at cells 1.5 s, the swarm's bookkeeping of
-the space it opens 1.3 s, the sand 0.8 s, landing 0.4 s; heat 0.3 s
+the space it opens 1.3 s, the sand 0.8 s, landing 0.4 s; heat 0.5 s
 since tonight's fix). Falls and slumps zoomed out already move whole
 columns, so it is the number of cells looked at, not moved. The next
 step is settling in blocks zoomed out, as craters are thrown: rubble
