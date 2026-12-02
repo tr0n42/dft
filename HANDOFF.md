@@ -1846,9 +1846,10 @@ planned ahead; the books balance both ways).
   predate today: stage 1 takes 317 s against 273 on 26 Nov (most of it
   the sand moving water out of sight: 21.7 million moves), and since 26
   Nov stage 2's three sappers never set anything off (the same fingerprint
-  as stage 1; sappers cost 0.1 ms a game second): worth a look, as
-  sappers are the game's own blasts (the ground-unit tests pass, so it is
-  likely that no cutter ever stalls on hard rock there).
+  as stage 1). That is by design: since 25 Nov (Benjamin) a sapper is only
+  sent where a flock struggles with hard ground (`stall_ratio`, cutting 3
+  times slower than in granite-hard rock), and in the bench's world none
+  ever does. So the bench's stage 2 measures nothing of sappers now.
 - After a 1 Gt blast the game's cost comes back to what it was before
   (52 ms a game second before, 230 to 330 in its first three minutes, 55
   to 62 from five minutes on): nothing lingers.
@@ -1993,9 +1994,9 @@ ahead): working ahead, the shock's front isn't held back by the crater's
 planning, so more rock round the bowl is loose by the burst and settles
 at once. 100 Gt runs at a third to half speed for the 15 s after its
 dome bursts. A fissure charge's loosening takes 30 s to reach its edge
-(its rubble look spreads out over that time). In the unit bench the
-sappers have never set anything off since 26 Nov (older than today: worth
-a look, as sappers are the game's own blasts).
+(its rubble look spreads out over that time). The unit bench's stage 2
+measures nothing of sappers any more: they are only sent where cutters
+struggle with hard ground (your rule of 25 Nov), and none do there.
 
 **Open questions for Benjamin:** how a big blast looks now that it starts
 on time (test-huge-blast.bat: 1 Gt or 10 Gt, DETONATE); the dome's jets
