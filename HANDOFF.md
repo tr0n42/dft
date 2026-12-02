@@ -1932,7 +1932,7 @@ as it stands.
 **The ask:** since we always know when an explosion is about to happen,
 work out ahead of it what can be, so it plays out on time; then keep
 working on the physics engine until 3pm, then until 9am on 2 December.
-(This report is brought up to date as the work goes on; last at 10pm.)
+(Last brought up to date at 11:30pm.)
 
 **Where it ended** (details in "Working ahead of a blast" above; the rule
 in docs/explosion-rules.md, rule 10):
@@ -2007,6 +2007,8 @@ in docs/explosion-rules.md, rule 10):
     4.3 GB through 100 Gt.
   - Normal play without blasts is exactly as this morning (the unit
     bench's fingerprint and time match).
+  - A 15-minute soak of twelve blasts of every kind side by side: no
+    crash, never under 55 fps, memory back down after (no growth).
 - Tests: 155 passed, none failed, after a review of the day's code by a
   fresh reader (five problems found, all fixed; see "Working ahead of a
   blast"). Two new tests: a charge planned during its
@@ -2034,6 +2036,11 @@ dome bursts. A fissure charge's loosening takes 30 s to reach its edge
 (its rubble look spreads out over that time). The unit bench's stage 2
 measures nothing of sappers any more: they are only sent where cutters
 struggle with hard ground (your rule of 25 Nov), and none do there.
+
+**Next:** settling in blocks zoomed out, for what is left slow after the
+biggest bursts (a plan in "Working ahead of a blast"; a redesign of how
+rubble settles there, better done in a fresh session than unattended
+overnight).
 
 **Open questions for Benjamin:** how a big blast looks now that it starts
 on time (test-huge-blast.bat: 1 Gt or 10 Gt, DETONATE); the dome's jets
