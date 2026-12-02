@@ -125,8 +125,9 @@ things on each blast's timeline.
    fissure's shocks outline circles.)
 2. **A block's size follows what it belongs to** (`look::block_m`: about a
    given number of blocks over its area) **and the zoom** (never under a
-   pixel). A cloud is a few thousand blocks at any size: never a smear,
-   never a wall of tiles.
+   pixel, never more than an 80th of the screen across). A cloud is a few
+   thousand blocks at any size: never a smear, never a wall of tiles (a
+   cloud far bigger than the screen was, until 1 Dec).
 3. **Colour in steps down a named palette**, by how hot a block is:
    `FIRE` (white-hot, pale yellow, yellow, orange, red, dark red-brown,
    smoke, grey smoke), `PLASMA` (antimatter: white, lilac, violet, deep

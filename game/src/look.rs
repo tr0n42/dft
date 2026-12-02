@@ -83,9 +83,18 @@ pub fn alpha_step(a: f32) -> f32 {
 /// drawn, at least one.
 pub fn block_m(v: &View, r: f64, blocks: f64) -> f64 {
     let grid = v.mpp.ceil().max(1.0);
-    let want = (std::f64::consts::PI * r * r / blocks.max(1.0)).sqrt();
+    // (At most a share of the screen across: a cloud far bigger than the
+    // screen, as a 1 Gt one is zoomed out, had blocks hundreds of pixels
+    // across, its holes big rectangles, a wall of tiles; 1 Dec. Only those
+    // on screen are drawn, so that is still a few thousand.)
+    let (l, _, rt, _) = v.bounds();
+    let most = ((rt - l) / BLOCKS_ACROSS_MIN).max(grid);
+    let want = (std::f64::consts::PI * r * r / blocks.max(1.0)).sqrt().min(most);
     (want / grid).round().max(1.0) * grid
 }
+
+/// The fewest blocks of one thing across the screen (see `block_m`).
+const BLOCKS_ACROSS_MIN: f64 = 80.0;
 
 /// A cloud of fire or plasma (a fireball, an antimatter core, the gas out
 /// of a vent): rules 1 to 5 in one painter.
