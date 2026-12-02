@@ -467,6 +467,20 @@ impl World {
         if let Some(t) = &mut self.track {
             t.blocks.insert((x >> 6, y >> 6));
         }
+        self.watch_note(x, y);
+    }
+
+    /// For the renderer only: cell (x, y) looks different, its material
+    /// the same (not a change to a watch).
+    fn mark_look(&mut self, x: i64, y: i64) {
+        if let Some(t) = &mut self.track {
+            t.blocks.insert((x >> 6, y >> 6));
+        }
+    }
+
+    /// A change at cell (x, y), for the watches over it (see `watch`).
+    #[inline]
+    fn watch_note(&mut self, x: i64, y: i64) {
         for w in self.watches.iter_mut() {
             if x >= w.x0 && x <= w.x1 && y >= w.y0 && y <= w.y1 {
                 w.changed += 1;
@@ -501,14 +515,14 @@ impl World {
                     if l.is_empty() {
                         self.looks.remove(&k);
                     }
-                    self.mark(x, y);
+                    self.mark_look(x, y);
                 }
             }
             return;
         }
         let (x0, y0) = self.leaf_corner(k.0, k.1);
         self.looks.entry(k).or_insert_with(|| LeafLooks::new(x0, y0)).set(x, y, look);
-        self.mark(x, y);
+        self.mark_look(x, y);
     }
 
     /// Cell (x, y)'s look (0: none).
@@ -1331,6 +1345,13 @@ impl World {
                     self.mark(c.0, c.1);
                     last_block = b;
                 }
+            }
+            // (Every cell for the watches: told once a 64-cell block, as
+            // the renderer is, a column sliding through a watched crater
+            // counted as a change or two.)
+            if !self.watches.is_empty() {
+                self.watch_note(p.0, p.1);
+                self.watch_note(t.0, t.1);
             }
             if with_looks && !self.looks.is_empty() {
                 let l = self.look(p.0, p.1);

@@ -586,6 +586,10 @@ fn run(shared: &Shared) {
             }
             // No fabricator or bays yet: units are built the moment they're ordered.
             s.instant_build = true;
+            // (Charges counting down worked out at most 30 ms a tick: the
+            // shock field's looks at fresh ground cost far more than their
+            // count says.)
+            s.prime_time_s = Some(0.03);
             // (The control is let go before the screen's copy is taken: the
             // screen takes them the other way round.)
             let summon = shared.control.lock().summon.take();

@@ -958,6 +958,11 @@ pub struct Sim {
     primed: Vec<sapper::Primed>,
     /// The sand's count of cells stepped when last logged (DFT_BLAST_LOG).
     sand_logged: u64,
+    /// The most time a tick charges counting down may take being worked
+    /// out (s), in the game (see `primes_advance`); None: their budget
+    /// only, as in the tests, which must come out the same every run. Not
+    /// saved.
+    pub prime_time_s: Option<f64>,
     /// Fissure charges from when their darts are shot until their ground
     /// has slumped (see `fissure::FissureJob`). Not saved either.
     fissure_jobs: Vec<fissure::FissureJob>,
@@ -1405,6 +1410,7 @@ impl Sim {
             blast_jobs: Vec::new(),
             primed: Vec::new(),
             sand_logged: 0,
+            prime_time_s: None,
             fissure_jobs: Vec::new(),
             next_tunnel_k: 0,
             tunnel_m: 0,

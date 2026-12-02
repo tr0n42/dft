@@ -1038,7 +1038,7 @@ impl Pour {
 
     /// `drawn_but`, the ground shown falling zoomed out (see `show_fall`)
     /// drawn as squares of the screen's block `block` (about a pixel): one
-    /// for each of its cells on that block's grid, the rest left out. (Cell
+    /// for each block of that grid its cells are in, the rest left out. (Cell
     /// by cell, a 10 Gt crater's walls falling in were 35 ms a second of the
     /// simulation's own thread listing cells a twenty-fourth of a pixel
     /// across; 1 Dec.)
@@ -1046,15 +1046,24 @@ impl Pour {
         let mut out = Vec::with_capacity(self.alive + self.run_cells + self.ghosts.len());
         let b = block.clamp(1, 32);
         let half = 0.5 * (b - 1) as f64;
-        for f in self.shown.iter().filter(|f| !(whole_runs && f.cells.len() >= RUN_DRAWN_WHOLE)) {
+        let mut taken: std::collections::HashSet<((i64, i64), u64)> = Default::default();
+        for (fi, f) in self.shown.iter().enumerate().filter(|(_, f)| !(whole_runs && f.cells.len() >= RUN_DRAWN_WHOLE)) {
             let (dx, dy) = (f.dn.0 as f64, f.dn.1 as f64);
             let (vx, vy) = ((dx * (f.prev - f.off) / dt) as f32, (dy * (f.prev - f.off) / dt) as f32);
             for &(c, m) in f.cells.iter() {
-                if b > 1 && (c.0.rem_euclid(b) != 0 || c.1.rem_euclid(b) != 0) {
+                if b == 1 {
+                    let p = mid(c);
+                    out.push(AirCell { x: p.0 - dx * f.prev, y: p.1 - dy * f.prev, angle: 0.0, home: c, m, vx, vy, spin: 0.0, between: true, size: 1 });
                     continue;
                 }
-                let p = mid(c);
-                out.push(AirCell { x: p.0 + half - dx * f.prev, y: p.1 + half - dy * f.prev, angle: 0.0, home: c, m, vx, vy, spin: 0.0, between: true, size: b as u8 });
+                // (One square for each block a fall's cells are in, at the
+                // block's middle: each fall has its own, as they move apart.)
+                let k = (c.0.div_euclid(b), c.1.div_euclid(b));
+                if !taken.insert((k, fi as u64)) {
+                    continue;
+                }
+                let (x, y) = ((k.0 * b) as f64 + 0.5 + half, (k.1 * b) as f64 + 0.5 + half);
+                out.push(AirCell { x: x - dx * f.prev, y: y - dy * f.prev, angle: 0.0, home: (k.0 * b, k.1 * b), m, vx, vy, spin: 0.0, between: true, size: b as u8 });
             }
         }
         // (The falling columns side by side on all cores: a big collapse is

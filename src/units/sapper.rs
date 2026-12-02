@@ -1338,10 +1338,10 @@ pub(super) struct Crater {
     /// The plant cells it throws, and the top of its ground (looked round
     /// for plants left hanging: see `Hang`).
     plants: Vec<(i64, i64)>,
-    /// The screen's block over it (see `Sandbox::detail`; 0 off screen):
-    /// as it was when it was planned, or, planned during a countdown, as it
-    /// will be when the view gets there.
-    block: i64,
+    /// Planned during a countdown: the screen's block over it as it will be
+    /// when the view gets there (see `Sandbox::detail`); otherwise None, the
+    /// screen's block as it is when each stage asks (see `Sim::crater_block`).
+    block: Option<i64>,
 }
 
 /// A piece of a crater's ground to be thrown: when (the tick; while being
@@ -4000,11 +4000,10 @@ impl Primed {
 /// of theirs is going on yet (at BLAST_BUDGET a 1 Gt crater was not ready
 /// by the end of a 5 s countdown).
 const PRIME_BUDGET: u64 = 5 * BLAST_BUDGET;
-/// And the most time a tick it may take (s; a tick is 0.1 s of game time,
-/// and the rest of the game goes on meanwhile).
-const PRIME_TICK_S: f64 = 0.03;
-/// How long a charge planned ahead is kept waiting to go off (game s).
-const PRIMED_FOR_S: f64 = 60.0;
+/// How long a charge planned ahead is kept waiting to go off (game s: a
+/// countdown is in real seconds, and at 30 times speed 5 s of it is 150 of
+/// the game's).
+const PRIMED_FOR_S: f64 = 1200.0;
 /// The share of a crater planned ahead that may change under it by the time
 /// it goes off before it is planned again.
 const PRIMED_CHANGED: f64 = 0.05;
@@ -4113,7 +4112,7 @@ impl Sim {
         let blast = hash(self.tick, c0.0, c0.1, 0x9A1E);
         let mut plan = if fissure { None } else { self.crater_for(at, yield_kt, ground, r, column, height, &time, blast) };
         if let Some(cr) = plan.as_mut() {
-            cr.block = block;
+            cr.block = Some(block);
             // Its dome, as `blast_start` sets it, before any of it is worked
             // out (each piece's rise is worked out with it: left at 0, a
             // planned dome's ground sat still until it burst, then was thrown
@@ -4174,8 +4173,8 @@ impl Sim {
     }
 
     /// Charges counting down: their craters worked out, a budget's worth a
-    /// tick between them (see `prime_blast`). One left a minute (its charge
-    /// never went off) is let go.
+    /// tick between them (see `prime_blast`). One left PRIMED_FOR_S (its
+    /// charge never went off) is let go.
     pub(super) fn primes_advance(&mut self) {
         if self.primed.is_empty() {
             return;
@@ -4193,7 +4192,7 @@ impl Sim {
         // count says: a whole budget's worth at once took 0.4 to 0.8 s).
         let q0 = clock();
         let mut left = PRIME_BUDGET;
-        while left > 0 && clock() - q0 < PRIME_TICK_S {
+        while left > 0 && self.prime_time_s.is_none_or(|most| clock() - q0 < most) {
             let n = primed.iter().filter(|p| !p.ready()).count() as u64;
             if n == 0 {
                 break;
@@ -4246,7 +4245,7 @@ impl Sim {
         // would fly as slabs close in.)
         let fine = p.plan.as_ref().is_none_or(|cr| {
             let now = self.sandbox.detail(cell_of((cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0))).max(1);
-            cr.block <= 2 * now
+            cr.block.is_none_or(|b| b <= 2 * now)
         });
         let fresh = (changed as f64) <= (bowl * PRIMED_CHANGED).max(64.0);
         if blast_log() {
@@ -4799,7 +4798,7 @@ impl Sim {
                 let rise_t = (j.born + j.time.t_surface).max(self.time() + tick_s - SPALL_CATCH_S);
                 if blast_log() {
                     eprintln!("blast log: crater of {} cells in {} pieces thrown {:.2} s after the blast, {:.2} s late (shock at the ground {:.2} s)", cr.cells.len(), cr.pieces.len(), self.time() - j.born, self.time() + tick_s - (j.born + j.time.t_surface), j.time.t_surface);
-                    eprintln!("blast log: crater shape: {:.0} + {:.0} m across, {:.0} m deep, g0 {:.0}, side {}, share {:.3}, block {}, {} columns, top {:.0}, span {:.0}, spread {:.1} s, dome v0 {:.1}, rise {:.0} s", cr.wl, cr.wr, cr.dmax, cr.g0, cr.side, cr.share, cr.block, cr.cols.len(), cr.top, cr.span, cr.spread, cr.v0, cr.rise_s);
+                    eprintln!("blast log: crater shape: {:.0} + {:.0} m across, {:.0} m deep, g0 {:.0}, side {}, share {:.3}, block {:?}, {} columns, top {:.0}, span {:.0}, spread {:.1} s, dome v0 {:.1}, rise {:.0} s", cr.wl, cr.wr, cr.dmax, cr.g0, cr.side, cr.share, cr.block, cr.cols.len(), cr.top, cr.span, cr.spread, cr.v0, cr.rise_s);
                 }
                 let dome = (cr.v0 > 0.0 && !j.vented).then_some((j.key, rise_t));
                 if dome.is_some() && self.lifts.len() < 200 {
@@ -5903,7 +5902,7 @@ impl Sim {
             depth: 0.0,
             rise_s: 1.0,
             plants: Vec::new(),
-            block: self.sandbox.detail(cell_of((a0.cos() * g0, a0.sin() * g0))),
+            block: None,
         }
     }
 
@@ -5954,7 +5953,7 @@ impl Sim {
                         }
                         // Zoomed out, at least the screen's block (about a
                         // pixel): finer than the eye can see is wasted.
-                        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE_FAR));
+                        side = side.max((self.crater_block(cr).max(0) as usize).min(CLUMP_SIDE_FAR));
                         // (Lifted faster the bigger its clumps: about as
                         // many pieces a second at any size. At 40,000 cells
                         // a second, a 1 Gt crater's million took 25 s.)
@@ -6122,6 +6121,11 @@ impl Sim {
         }
     }
 
+    /// The screen's block over a crater (see `Crater::block`).
+    fn crater_block(&self, cr: &Crater) -> i64 {
+        cr.block.unwrap_or_else(|| self.sandbox.detail(cell_of((cr.a0.cos() * cr.g0, cr.a0.sin() * cr.g0))))
+    }
+
     /// Whether a crater just looked along is big enough, or seen from far
     /// enough out, to be worked out in blocks (Benjamin, 1 Dec: a level of
     /// detail for ever bigger chunks of ground; the eye can only take in so
@@ -6142,7 +6146,7 @@ impl Sim {
         while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
             side += 1;
         }
-        side = side.max((cr.block.max(0) as usize).min(CLUMP_SIDE_FAR));
+        side = side.max((self.crater_block(cr).max(0) as usize).min(CLUMP_SIDE_FAR));
         if side < CRATER_BLOCK_SIDE || cr.cols.is_empty() {
             return;
         }
@@ -6169,7 +6173,7 @@ impl Sim {
         while side < CLUMP_SIDE && est > (CRATER_PIECES * side * side) as f64 {
             side += 1;
         }
-        side.max((cr.block.max(0) as usize).min(CLUMP_SIDE_FAR))
+        side.max((self.crater_block(cr).max(0) as usize).min(CLUMP_SIDE_FAR))
     }
 
     /// A big crater's ground worked out a strip of blocks at a time (each
