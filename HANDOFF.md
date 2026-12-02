@@ -1901,6 +1901,23 @@ planned ahead; the books balance both ways).
   crater's floor stands at the cells' 45 degrees: it reads as a central
   peak, left.
 
+**Next, for the biggest blasts (a plan, not built):** what is left slow
+after a 10 Gt or 100 Gt dome bursts is the settling of the millions of
+cells that come back down, one by one (the 10 Gt profile 25 s after the
+burst: settling's own looks at cells 1.5 s, the swarm's bookkeeping of
+the space it opens 1.3 s, the sand 0.8 s, landing 0.4 s; heat 0.3 s
+since tonight's fix). Falls and slumps zoomed out already move whole
+columns, so it is the number of cells looked at, not moved. The next
+step is settling in blocks zoomed out, as craters are thrown: rubble
+that lands in sight at a screen block of 8 m or more is kept, for
+settling, as block columns (how many cells of rubble each block column
+holds and where its top is), slumped and fallen as columns of blocks, and
+written back to the grid cell by cell only where the view comes in or a
+cutter digs (as ground out of sight waits now: `settle_wait`). Mass is
+the block column's count, so it stays exact. Five ideas that only
+trimmed the cell-by-cell work were measured tonight and left off (see
+above).
+
 **Films:** out/film/prime/ (nuc-1gt-mpp10-primed and -noprime: the same
 1 Gt blast with and without working ahead, 1 to 45 s, the noprime one
 before the jets change; -late: 60 to 150 s, the dome rising, bursting and
