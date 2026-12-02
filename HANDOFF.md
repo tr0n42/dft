@@ -1863,6 +1863,11 @@ planned ahead; the books balance both ways).
   length at once, about a pixel's worth of blocks each.)
 - Memory at peak: 2.8 GB through a 10 Gt blast on the 60 km body, 4.3 GB
   through 100 Gt.
+- A soak: twelve blasts of every kind from 1 Mt to 1 Gt, five seconds
+  apart side by side, over 15 minutes: no crash, never under 55 fps, 12 s
+  slow in all, memory up to 2.2 GB and back to 1.6 (no growth); where a
+  neighbouring blast had changed a planned crater's ground first, it was
+  planned again, as it should be.
 - 1 Tt (1,000 Gt; test only) on the 60 km body runs: a crater of 184
   million cells in 196,000 pieces, no crash, 12 s slow over two minutes,
   its crater 79 s late after a 40 s countdown.
