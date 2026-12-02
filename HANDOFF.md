@@ -1889,7 +1889,8 @@ planned ahead; the books balance both ways).
   ground ready where thrown ground lands (no change: that ground is made
   on all cores already); read-write locks on the sand's heat caches (no
   change: it is the lookups, not the locks); waking only what can act
-  round settling rubble (no change); a bigger allowance for a fissure
+  round settling rubble (no change); queueing to settle only landed cells
+  that could move (no change); a bigger allowance for a fissure
   charge's loosening (13.6 s to its edge instead of 30.6 at 100 Mt, but a
   1 Gt charge put the game 65 s behind). The heap of rubble on a big
   crater's floor stands at the cells' 45 degrees: it reads as a central
