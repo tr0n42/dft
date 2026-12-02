@@ -289,7 +289,7 @@ them into vertical streaks).
   was used, how long a fissure charge's loosening took, and any slow tick
   of blast work; `DFT_NO_PRIME=1` turns working ahead (rule 10) off.
   It also prints, every 5 s while a blast goes on, how many cells the sand
-  stepped, how many are hot, settling, and in the air. `DFT_SLOW=1` prints
+  stepped and how many are hot, settling, loose and in the air. `DFT_SLOW=1` prints
   slow simulation steps (with a breakdown), slow steps of the flying
   ground (how many clumps and cells landed), and a slow list of what is
   drawn in the air. The sampler (`DFT_SAMPLE=from,to`, a build with line

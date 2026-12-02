@@ -956,6 +956,8 @@ pub struct Sim {
     /// Charges counting down, their craters worked out ahead (see
     /// `prime_blast`).
     primed: Vec<sapper::Primed>,
+    /// The sand's count of cells stepped when last logged (DFT_BLAST_LOG).
+    sand_logged: u64,
     /// Fissure charges from when their darts are shot until their ground
     /// has slumped (see `fissure::FissureJob`). Not saved either.
     fissure_jobs: Vec<fissure::FissureJob>,
@@ -1402,6 +1404,7 @@ impl Sim {
             chain: Vec::new(),
             blast_jobs: Vec::new(),
             primed: Vec::new(),
+            sand_logged: 0,
             fissure_jobs: Vec::new(),
             next_tunnel_k: 0,
             tunnel_m: 0,

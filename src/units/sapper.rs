@@ -3089,6 +3089,12 @@ impl Sim {
         self.fissures_advance();
         self.primes_advance();
         self.blasts_advance();
+        // (DFT_BLAST_LOG: how a blast's aftermath stands, every 5 s.)
+        if blast_log() && !self.blast_jobs.is_empty() && self.tick % self.ticks(5.0) == 0 {
+            let (now, was) = (self.sandbox.stats.cells_stepped, self.sand_logged);
+            self.sand_logged = now;
+            eprintln!("blast log: at {:.0} s: sand stepped {} cells in 5 s, {} hot; {} settling, {} loose; {} clumps in the air", self.time(), now.saturating_sub(was), self.sandbox.temps.len(), self.settling.len(), self.loose.len(), self.bodies.drops());
+        }
         self.eject_due(self.tick);
         while let Some(&(due, from, m, vel)) = self.plume_out.front() {
             if due > self.tick {
