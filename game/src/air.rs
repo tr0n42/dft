@@ -334,7 +334,9 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                             let between = if a.between { 400.0 } else { 0.0 };
                             // (A whole clump drawn as one square: 1000 on,
                             // its side in cells; see shaders/air.wgsl.)
-                            let code = if a.size > 1 { 1000.0 + a.size as f32 } else { (i + 9 * j) as f32 + lg + between };
+                            // (2000 on: such a square of pouring ground,
+                            // kept between its last two places as any is.)
+                            let code = if a.size > 1 { (if a.between { 2000.0 } else { 1000.0 }) + a.size as f32 } else { (i + 9 * j) as f32 + lg + between };
                             out[k] = [x, y, a.angle, code, a.vx, a.vy, a.spin, f32::from_bits(bits)];
                             k += 1;
                         }

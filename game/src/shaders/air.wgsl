@@ -65,8 +65,13 @@ fn vertex(@location(0) which: u32) -> Out {
     var code = u32(sq.a.w + 0.5);
     // A whole clump of ground drawn as one square (1000 on: its side in
     // cells; see dft_sim::bodies::AirCell::size).
+    // (2000 on: a square of pouring ground, kept between its last two
+    // places as below.)
     var big = 1.0;
-    if code >= 1000u {
+    if code >= 2000u {
+        big = f32(code - 2000u);
+        code = 400u;
+    } else if code >= 1000u {
         big = f32(code - 1000u);
         code = 0u;
     }
