@@ -839,11 +839,16 @@ impl Sandbox {
                 && (!solid || self.temps.contains_key(&c) || lit_nearby || (self.sun_sensitive[m as usize] && self.sunlit_peek(world, c, &mut out)) || {
                     // A neighbouring liquid hot enough to melt it (magma against
                     // sulfur). Rock that lava can't melt stays part of the bath.
-                    let melt = world.planet.mats.phases[m as usize].up[0].map_or(f64::INFINITY, |ch| held_point(ch.at_k, self.held_ambient(world, c), phys.melt_margin_k));
+                    // (Its melting point worked out only once a liquid is
+                    // found beside it: worked out first, for every plain rock
+                    // cell woken, the body's heat looked up there was the
+                    // sand's biggest cost after a 10 Gt or 100 Gt dome burst;
+                    // 1 Dec.)
+                    let melt = || world.planet.mats.phases[m as usize].up[0].map_or(f64::INFINITY, |ch| held_point(ch.at_k, self.held_ambient(world, c), phys.melt_margin_k));
                     N4.iter().any(|d| {
                         let n = add(c, *d);
                         let nm = world.material(n.0, n.1);
-                        nm != VACUUM && world.planet.mats.get(nm).state == State::Liquid && self.temp(world, n, nm) >= melt
+                        nm != VACUUM && world.planet.mats.get(nm).state == State::Liquid && self.temp(world, n, nm) >= melt()
                     })
                 });
             let mut t = 0.0;
