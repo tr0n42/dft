@@ -1352,16 +1352,25 @@ fn draw(
                     let q = ring_r / ring_end;
                     let a = (1.0 - q) as f32;
                     let mut seen = std::collections::HashSet::new();
+                    // (In blocks about a pixel across, whole metres, on their
+                    // own grid, and only those on screen: in metre blocks a
+                    // 100 Mt to 100 Gt ring was hundreds of thousands of
+                    // blocks a frame, a thirtieth of a pixel each zoomed out,
+                    // 10 to 30 ms frames for its first seconds; 1 Dec.)
+                    let bs = v.mpp.max(1.0).round();
                     // (Its dust trails it by a share of how far it goes, as
                     // the proving ground's did by a metre or two at 10 kt.)
                     for (k, (back, c)) in [(0.0, [1.0, 0.94, 0.82]), (0.02, [0.85, 0.6, 0.35]), (0.04, [0.55, 0.5, 0.45])].into_iter().enumerate() {
                         let rr_ = (ring_r - back * ring_end).max(0.0);
-                        let n = ((rr_ * 6.0) as usize).max(24);
+                        let n = ((rr_ * 6.0 / bs) as usize).max(24);
                         for i in 0..n {
                             let ang = (i as f64 + 0.5 * k as f64) / n as f64 * std::f64::consts::TAU;
-                            let cc = ((bm.x + ang.cos() * rr_).round(), (bm.y + ang.sin() * rr_).round());
-                            if seen.insert((cc.0 as i64, cc.1 as i64)) {
-                                block(&mut pos, &mut col, cc.0, cc.1, 1.0, [c[0], c[1], c[2], a * (0.9 - 0.25 * k as f32)]);
+                            let cc = (((bm.x + ang.cos() * rr_) / bs).round() * bs, ((bm.y + ang.sin() * rr_) / bs).round() * bs);
+                            if cc.0 < vl - bs || cc.0 > vr + bs || cc.1 < vb - bs || cc.1 > vt + bs {
+                                continue;
+                            }
+                            if seen.insert(((cc.0 / bs) as i64, (cc.1 / bs) as i64)) {
+                                block(&mut pos, &mut col, cc.0, cc.1, bs as f32, [c[0], c[1], c[2], a * (0.9 - 0.25 * k as f32)]);
                             }
                         }
                     }
