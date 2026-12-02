@@ -1834,6 +1834,23 @@ planned ahead; the books balance both ways).
   gone, fine cracks instead; the ground over the charge sinks a little
   less. Films: out/film/prime/fissure-100mt-before and -narrow,
   fissure-1gt-narrow.
+- Sand: a solid's melting point is worked out only once a liquid is found
+  beside it (it was worked out first for every plain rock cell woken, the
+  body's heat looked up there: the sand's biggest cost after a big dome
+  burst). Same result (the unit bench's fingerprint unchanged); the 10 Gt
+  test 15 to 16 s slow (was 18).
+- The unit bench (all five stages, perf/history.csv): stage 1, no blasts,
+  gives the same fingerprint and time at this morning's commit as tonight,
+  so today's work doesn't change normal play. Two things it shows that
+  predate today: stage 1 takes 317 s against 273 on 26 Nov (most of it
+  the sand moving water out of sight: 21.7 million moves), and since 26
+  Nov stage 2's three sappers never set anything off (the same fingerprint
+  as stage 1; sappers cost 0.1 ms a game second): worth a look, as
+  sappers are the game's own blasts (the ground-unit tests pass, so it is
+  likely that no cutter ever stalls on hard rock there).
+- After a 1 Gt blast the game's cost comes back to what it was before
+  (52 ms a game second before, 230 to 330 in its first three minutes, 55
+  to 62 from five minutes on): nothing lingers.
 - Tried and left off (each measured, none helped or each made it worse):
   a time limit on settling a tick (rubble then waited unsettled, 2 million
   cells); a time limit on a blast's work a tick (at 100 Gt it threw the
