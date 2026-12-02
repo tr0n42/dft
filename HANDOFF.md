@@ -1861,6 +1861,8 @@ planned ahead; the books balance both ways).
   where something still happens. (A 1 Gt fissure charge's detonation still
   has 20 to 30 ms frames for two seconds: every fissure burns along its
   length at once, about a pixel's worth of blocks each.)
+- Memory at peak: 2.8 GB through a 10 Gt blast on the 60 km body, 4.3 GB
+  through 100 Gt.
 - 1 Tt (1,000 Gt; test only) on the 60 km body runs: a crater of 184
   million cells in 196,000 pieces, no crash, 12 s slow over two minutes,
   its crater 79 s late after a 40 s countdown.
