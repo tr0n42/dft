@@ -1878,8 +1878,7 @@ as it stands.
 **The ask:** since we always know when an explosion is about to happen,
 work out ahead of it what can be, so it plays out on time; then keep
 working on the physics engine until 3pm, then until 9am on 2 December.
-(This report is a checkpoint from 2:45pm; it is brought up to date as the
-work goes on.)
+(This report is brought up to date as the work goes on; last at 8:30pm.)
 
 **Where it ended** (details in "Working ahead of a blast" above; the rule
 in docs/explosion-rules.md, rule 10):
@@ -1916,36 +1915,64 @@ in docs/explosion-rules.md, rule 10):
   they used to stand for a minute as a row of pillars over untouched
   ground kilometres away (last night's report blamed falling ground for
   those; it was this screen effect).
+- Since 3pm:
+  - Fissure charges' cracks are blown open narrower (at most 4 m up to
+    100 Mt; 6 m at 1 Gt): the dark web of gaps through the caved rubble is
+    gone, fine cracks instead, the ground over the charge sinking a little
+    less. Films: out/film/prime/fissure-100mt-before and -narrow.
+  - The test panel now frames fissure charges past 100 Mt from further out:
+    a 1 Gt one went in off the top of the screen and its heave never
+    showed.
+  - If you zoom in during a countdown, the crater (planned for the zoom
+    the view was flying to) is planned again, so it isn't thrown as slabs.
+  - Huge blasts zoomed out: craters may be thrown in 32 m clumps at 32 m a
+    pixel, so all of a 100 Gt crater fits in the air (it used to be set
+    down at once while its dome rose, and the game ran slow for minutes);
+    falling ground and a buried blast's shock ring are drawn about a pixel
+    at a time, not a metre (100 Gt's first seconds were 34 fps; now 50);
+    the sand's heat skips a needless look-up for plain rock. 10 Gt: 15 s
+    slow over four minutes, all after its dome bursts (was 27 to 37).
+  - 1 Tt (1,000 Gt) on the 60 km body runs: a crater of 184 million cells,
+    no crash, its crater 79 s late even after a 40 s countdown.
+  - Checked: today's work leaves normal play exactly as it was (the unit
+    bench's fingerprint and time match this morning's commit), and after a
+    1 Gt blast the game's cost comes back to normal within five minutes.
 - Speed (60 fps window, 960 x 540; out/matrix-far-prime2.txt, zoomed out,
   every kind at 100 Mt and 1 Gt, 10 Gt, a 1 Gt surface burst): no second
   under 55 fps anywhere. At 1 Gt, 1 to 4 s slow over three minutes (last
   night 1 to 3), worst moment 722 to 748 ms of work a game second (was 770
   to 1,097). Close in, 1 Gt buried: worst frame 55 ms (was 106), 2 s slow
   (was 7). 10 Gt: see known gaps.
-- Tests: 154 passed, none failed (one new: a charge planned during its
+- Tests: 155 passed, none failed (two new: a charge planned during its
   countdown throws its crater on time, its dome rises as fast, and the
-  books balance).
+  books balance; a crater planned far out is planned again when the view
+  comes in).
 - Films, as contact sheets: out/film/prime/ (nuc-1gt-mpp10-noprime and
   -primed: the same 1 Gt blast, 1 to 45 s, without and with working ahead;
   -late: 60 to 150 s, the dome rising, bursting and the bowl it leaves;
 nuc-10mt-jets: a 10 Mt dome's jets).
 
-**Tried and left off:** making the ground a fissure charge loosens while
-its dart goes down. It did take 1.1 s of work out of the loosening, but
-squeezed into the dart's 5 s it put the game 3 s behind real time, where
-spread over the 30 s loosening the same work goes unnoticed.
+**Tried and left off** (each measured; details in "Working ahead of a
+blast"): making the ground a fissure charge loosens while its dart goes
+down (crammed into 5 s it put the game 3 s behind); a bigger allowance
+for that loosening (fine at 100 Mt, 65 s behind at 1 Gt); time limits on
+settling and on a blast's work a tick; a few other speed-ups that changed
+nothing.
 
-**Known gaps:** after a 10 Gt dome bursts, the simulation runs at about
-half speed for some 20 to 30 s (the game slows for that while: 37 s slow
-in the 4-minute test, against 5 without working ahead); not yet found
-why. A big fissure charge's caved cracks still leave a dark web
-of gaps; its loosening takes 30 s to reach its edge (the rock's rubble
-look spreads out over that time); 100 Gt still runs behind real time in
-its busiest minutes.
+**Known gaps:** after a 10 Gt dome bursts the simulation runs at about
+half speed for some 20 s (15 s slow over four minutes; 5 without working
+ahead): working ahead, the shock's front isn't held back by the crater's
+planning, so more rock round the bowl is loose by the burst and settles
+at once. 100 Gt runs at a third to half speed for the 15 s after its
+dome bursts. A fissure charge's loosening takes 30 s to reach its edge
+(its rubble look spreads out over that time). In the unit bench the
+sappers have never set anything off since 26 Nov (older than today: worth
+a look, as sappers are the game's own blasts).
 
 **Open questions for Benjamin:** how a big blast looks now that it starts
 on time (test-huge-blast.bat: 1 Gt or 10 Gt, DETONATE); the dome's jets
-(are they right now, over the dome?); and, from last night, on small
+(are they right now, over the dome?); the fissure charges' narrower
+cracks (fine cracks, less sinking: right?); and, from last night, on small
 bodies most of a big crater flies off into space: keep that, or should
 thrown ground fall back more?; and the vents question.
 
