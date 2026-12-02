@@ -288,3 +288,9 @@ them into vertical streaks).
   The game with `DFT_BLAST_LOG=1` prints that, whether a countdown's plan
   was used, how long a fissure charge's loosening took, and any slow tick
   of blast work; `DFT_NO_PRIME=1` turns working ahead (rule 10) off.
+  It also prints, every 5 s while a blast goes on, how many cells the sand
+  stepped, how many are hot, settling, and in the air. `DFT_SLOW=1` prints
+  slow simulation steps (with a breakdown), slow steps of the flying
+  ground (how many clumps and cells landed), and a slow list of what is
+  drawn in the air. The sampler (`DFT_SAMPLE=from,to`, a build with line
+  tables) takes `DFT_SAMPLE_DEPTH` for longer call chains.
