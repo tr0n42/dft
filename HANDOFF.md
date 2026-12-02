@@ -1851,6 +1851,17 @@ planned ahead; the books balance both ways).
 - After a 1 Gt blast the game's cost comes back to what it was before
   (52 ms a game second before, 230 to 330 in its first three minutes, 55
   to 62 from five minutes on): nothing lingers.
+- Drawing: a buried blast's shock ring is drawn in blocks about a pixel
+  across and only on screen (in metre blocks a 100 Mt to 100 Gt ring was
+  hundreds of thousands of blocks a frame: 100 Gt's first seconds at 34
+  fps, now 50); a fissure charge's fissures are worked out once per charge
+  on the screen, not every frame, and their burning is walked only from
+  where something still happens. (A 1 Gt fissure charge's detonation still
+  has 20 to 30 ms frames for two seconds: every fissure burns along its
+  length at once, about a pixel's worth of blocks each.)
+- 1 Tt (1,000 Gt; test only) on the 60 km body runs: a crater of 184
+  million cells in 196,000 pieces, no crash, 12 s slow over two minutes,
+  its crater 79 s late after a 40 s countdown.
 - Tried and left off (each measured, none helped or each made it worse):
   a time limit on settling a tick (rubble then waited unsettled, 2 million
   cells); a time limit on a blast's work a tick (at 100 Gt it threw the
