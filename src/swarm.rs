@@ -2133,6 +2133,9 @@ impl Sim {
         for c in ev.lifted {
             self.cell_lifted(c);
         }
+        // (The swarm told of all of it at once: a list each, the millions of
+        // cells of a big crater landing were as many lists.)
+        let mut landed = Vec::with_capacity(ev.landed.len());
         for (c, m) in ev.landed {
             if self.eject_k.get(m as usize).is_some_and(|k| *k > 0.0) {
                 // Blasted out of a vent: it lands as hot as it left.
@@ -2144,8 +2147,9 @@ impl Sim {
             self.world.set_look(c.0, c.1, crate::world::Look::RUBBLE);
             self.settling.insert(c);
             self.sandbox.wake_around_filled(&self.world, c);
-            self.apply_sandbox(vec![Change { cell: c, from: VACUUM, to: m }]);
+            landed.push(Change { cell: c, from: VACUUM, to: m });
         }
+        self.apply_sandbox(landed);
         self.prof2[3] += clock() - q3;
         // The drone hovers on the open side of the cell it cuts: crushed if
         // falling rock passes right beside that cell.
