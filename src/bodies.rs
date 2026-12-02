@@ -874,6 +874,16 @@ impl Bodies {
                 }
                 ms.push(m);
             }
+            // (The pieces of one clump, saved side by side, joined again:
+            // apart, a 32 x 32 clump came back as 43, and a big crater's
+            // ground in the air as over a million pieces.)
+            if let Some(last) = self.drops.last_mut().filter(|d| d.p == p && d.v == v && d.from == from && d.mats.len() + ms.len() <= CLUMP_MAX) {
+                let mut all: Vec<MatId> = last.mats.to_vec();
+                all.extend_from_slice(&ms);
+                last.top = commonest(&all);
+                last.mats = all.into();
+                continue;
+            }
             self.drops.push(Drop { p, v, from, top: commonest(&ms), mats: ms.into(), fall: 0.0, vent: 0, then: (0.0, 0.0) });
         }
         Ok(())
