@@ -60,7 +60,7 @@ pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerView};
 pub use platform::{GroundReport, Skills, UnitView};
 pub use fissure::{Fissures, FISSURE_GROUND_N, FISSURE_POOL, FISSURE_POOL_M, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP, FISSURE_CAVE_S};
-pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport, SPALL_FALLOFF};
+pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport, SPALL_FALLOFF, SURGE_LIFE_S, SURGE_MPS, SURGE_RADII};
 
 /// A small, fast, deterministic hash for cell coordinates. The standard one is
 /// built to resist attacks, which costs time we don't need to spend here.

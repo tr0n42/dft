@@ -651,6 +651,27 @@ const PLANT_HOP_S: f64 = 1.5;
 /// (s; see `air_plants`).
 const AIR_AHEAD_S: f64 = 1.0;
 const PLANT_CLUMP: i64 = 3;
+/// The ground scoured by an air blast (Benjamin, 3 Dec: a big air burst
+/// "displacing just a tiny amount of matter", "a visual flair having little
+/// effect on the planet"; until then its blast moved machines, animals and
+/// plants and left the ground as it was): where its overpressure is at
+/// least SCOUR_KPA times (loose ground: 1; rock: 1 and SCOUR_HARD of its
+/// hardness, so basalt takes three times as much), SCOUR_DOWN times more
+/// for each metre down, up to SCOUR_DEEP metres of the top of the ground are torn up and thrown
+/// downwind at SCOUR_FLY of the wind behind the front (at most
+/// SCOUR_FLY_MAX m/s), lifted by its reflection off the ground
+/// (SCOUR_RISE of that, and SCOUR_LIFT m/s), each column with its own roll
+/// of the dice. (A scaled game rule: real blast winds strip centimetres of
+/// soil and raise it as dust; in metre cells, what shows is the top metres
+/// going, as the crater's ejecta does.)
+const SCOUR_KPA: f64 = 40.0;
+const SCOUR_HARD: f64 = 0.5;
+const SCOUR_DOWN: f64 = 1.6;
+const SCOUR_DEEP: usize = 6;
+const SCOUR_FLY: f64 = 0.15;
+const SCOUR_FLY_MAX: f64 = 120.0;
+const SCOUR_RISE: f64 = 0.35;
+const SCOUR_LIFT: f64 = 3.0;
 /// Animals: thrown from FLING_KPA (they get up and run); from KILL_KPA some
 /// are killed by what flies with them (ANIMAL_KILL_LOW of them there, all at
 /// KILL_ALL_KPA, where the blast itself kills: half of large animals die at
@@ -662,9 +683,9 @@ const ANIMAL_KILL_LOW: f64 = 0.1;
 /// The base surge: a low cloud of dust rolling out along the ground from a
 /// crater, to SURGE_RADII crater radii either side, at SURGE_MPS at first and
 /// slowing, seen for at least SURGE_LIFE_S.
-const SURGE_RADII: f64 = 3.0;
-const SURGE_MPS: f64 = 30.0;
-const SURGE_LIFE_S: f64 = 60.0;
+pub const SURGE_RADII: f64 = 3.0;
+pub const SURGE_MPS: f64 = 30.0;
+pub const SURGE_LIFE_S: f64 = 60.0;
 /// Most machines a blast's air blast throws on screen that the screen is
 /// told of at once (it takes them every frame; a test never does).
 const PUSHES_MAX: usize = 100_000;
@@ -1634,6 +1655,10 @@ pub struct AirReport {
     /// on a body with no plants).
     pub push_m: f64,
     pub plant_m: f64,
+    /// How far from `src` it scours the ground (m; see SCOUR_KPA), and how
+    /// many cells of ground it threw.
+    pub scour_m: f64,
+    pub scoured: u64,
     /// What it did: plants blown down and stripped (and of those, killed
     /// where they stood, out of sight), and the plant cells thrown; animals
     /// thrown (and up again) and killed; machines blown away, cutters
@@ -5281,13 +5306,19 @@ impl Sim {
             self.air_last = Some(a.rep);
             if over {
                 let r = a.rep;
-                if r.blown + r.stripped + r.animals_flung + r.animals_killed + r.pushed + r.wrecked + r.hurt > 0 {
+                if blast_log() {
+                    eprintln!("blast log: air blast done at {:.1} s: scoured {} cells out to {:.0} m, plants {} cells, pushed {}", self.time() - j.born, r.scoured, r.scour_m, r.plant_cells, r.pushed);
+                }
+                if r.blown + r.stripped + r.animals_flung + r.animals_killed + r.pushed + r.wrecked + r.hurt + r.scoured > 0 {
                     self.director_log_push(format!(
-                        "a blast's air blast blows down {} plants and strips {}, throws {} animals and kills {}, blows away {} machines, wrecks {} cutters and damages {} haulers and walkers",
-                        r.blown, r.stripped, r.animals_flung, r.animals_killed, r.pushed, r.wrecked, r.hurt
+                        "a blast's air blast blows down {} plants and strips {}, throws {} animals and kills {}, blows away {} machines, wrecks {} cutters and damages {} haulers and walkers, and tears up {} cells of ground out to {:.0} m",
+                        r.blown, r.stripped, r.animals_flung, r.animals_killed, r.pushed, r.wrecked, r.hurt, r.scoured, r.scour_m
                     ));
                 }
             } else {
+                if blast_log() && self.tick % ((5.0 / self.eco.tick_s) as u64).max(1) == 0 {
+                    eprintln!("blast log: air blast at {:.1} s: scoured {} cells so far (out to {:.0} m), walk at {:.0} m", self.time() - j.born, a.rep.scoured, a.rep.scour_m, 0.35 * a.step as f64);
+                }
                 j.air = Some(a);
             }
         }
@@ -7672,6 +7703,7 @@ impl Sim {
         let t_gas = if !time.open() && !time.nuclear { time.t_vent.max(t0) } else { t0 };
         let mut rep = AirReport { src, t0, t_gas, w13: (tnt_kg * GROUND_REFLECT).cbrt(), trans: transmit(l), depth_m: time.depth_m.max(0.0), piston_kpa: PISTON_KPA_PER_MPS * time.spall_v0, piston_m: time.depth_m.max(1.0), ..AirReport::default() };
         rep.push_m = rep.reach(PUSH_KPA);
+        rep.scour_m = rep.reach(SCOUR_KPA);
         // The plants' own materials.
         let mats = &self.world.planet.mats;
         let n = mats.len();
@@ -7711,7 +7743,7 @@ impl Sim {
             from_m,
             step: 0,
             near: [g0; 2],
-            walked: from_m >= rep.plant_m,
+            walked: from_m >= rep.plant_m.max(rep.scour_m),
             grouped: CellSet::default(),
             species,
             root,
@@ -7977,8 +8009,11 @@ impl Sim {
         let mut pieces: Vec<Ejecta> = Vec::new();
         let mut col = CellSet::default();
         while *budget > 0 {
-            let x = a.from_m + 0.35 + 0.7 * (a.step / 2) as f64;
-            if x > a.rep.plant_m {
+            // (From right under it when it scours the ground: the ground's
+            // jump or the fireball took the plants there, not the ground.)
+            let start = if a.rep.scour_m > 0.0 { 0.0 } else { a.from_m };
+            let x = start + 0.35 + 0.7 * (a.step / 2) as f64;
+            if x > a.rep.plant_m.max(a.rep.scour_m) {
                 a.walked = true;
                 break;
             }
@@ -8001,8 +8036,53 @@ impl Sim {
             let kpa = a.rep.kpa(dist);
             let seen = self.sandbox.sees(cell_of(p));
             col.clear();
-            let (found, mut work) = self.plants_over((ux, uy), gr, &mut col);
+            let (found, mut work) = if x >= a.from_m && x <= a.rep.plant_m { self.plants_over((ux, uy), gr, &mut col) } else { (Vec::new(), 0) };
             work += SPALL_GROUND_WORK;
+            // The ground's top torn up and thrown downwind (see SCOUR_KPA),
+            // a column at a time (in sight only: out of it, as a crater's
+            // ground, it is left).
+            if seen && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
+                let roll = |s: i64| crate::noise::unit(hash(a.blast, (x * 4.0) as i64, sign as i64 * 7 + s, 0x5C0B));
+                let mut cells = Vec::new();
+                for k in 0..SCOUR_DEEP {
+                    let z = gr - 0.5 - k as f64;
+                    let c = cell_of((ux * z, uy * z));
+                    work += WORK_LOOK;
+                    let m = self.world.material(c.0, c.1);
+                    // (Past a gap, or a plant's stem: the plant walk throws
+                    // what it throws; roots go with the soil they are in.)
+                    let root = a.root.get(m as usize).copied().unwrap_or(false);
+                    if m == VACUUM || a.grouped.contains(&c) || (!root && self.units.is_flora.get(m as usize).copied().unwrap_or(false)) {
+                        continue;
+                    }
+                    let mat = self.world.planet.mats.get(m);
+                    let hard = if root { 1.0 } else { match mat.state {
+                        State::Powder => 1.0,
+                        State::Solid => 1.0 + SCOUR_HARD * mat.hardness as f64,
+                        // (Molten ground the fireball left, or water: blown
+                        // off as spray.)
+                        State::Liquid => 0.5,
+                        State::Gas => break,
+                    } };
+                    if kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
+                        break;
+                    }
+                    a.grouped.insert(c);
+                    cells.push(c);
+                }
+                if !cells.is_empty() {
+                    let due = a.due(dist);
+                    let vh = (wind_mps(kpa) * SCOUR_FLY).min(SCOUR_FLY_MAX) * (0.6 + 0.8 * roll(10));
+                    let rise = (SCOUR_RISE * vh + SCOUR_LIFT) * (0.5 + roll(11));
+                    let dir = (-uy * sign, ux * sign);
+                    let vel = (dir.0 * vh + ux * rise, dir.1 * vh + uy * rise);
+                    let at = mid(cells[cells.len() / 2]);
+                    work += 3 * cells.len() as u64;
+                    a.rep.scoured += cells.len() as u64;
+                    j.lifted_by = j.lifted_by.max(due);
+                    pieces.push(Ejecta { hop: SPALL_FALL, ..Ejecta::thrown(due, cells, at, vel, 0.0) });
+                }
+            }
             for (c, _) in found {
                 if a.grouped.contains(&c) {
                     continue;

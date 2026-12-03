@@ -751,8 +751,10 @@ fn an_air_blast_blows_down_plants_and_throws_animals() {
             }
         }
         // (A few seconds more for pieces of rock that broke free after and
-        // shattered as they landed: see `plants_and_animals_on_thrown_ground_die`.)
-        for _ in 0..50 {
+        // shattered as they landed: see `plants_and_animals_on_thrown_ground_die`;
+        // and, since 3 Dec, for the ground its blast tears up near the
+        // crater, thrown at up to SCOUR_FLY_MAX and longer in the air.)
+        for _ in 0..400 {
             if s.bodies.hopping() == 0 {
                 break;
             }
@@ -2548,4 +2550,60 @@ fn a_crater_planned_far_out_is_planned_again_when_the_view_comes_in() {
     assert!(ok_far && ok_near, "the books balance");
     assert!(far >= 64, "far out it is thrown in blocks ({far} cells)");
     assert!(near < far, "zoomed in before it went off, it is planned again in smaller pieces ({near} cells against {far})");
+}
+
+/// A big air burst's blast tears up the top of the ground under and round
+/// it and throws it downwind, as it passes (Benjamin, 3 Dec: it moved
+/// machines, animals and plants, and left the ground as it was). The ground
+/// under it ends lower, what it threw comes down further out, and the books
+/// balance.
+#[test]
+fn an_air_burst_tears_up_the_ground_under_it() {
+    let mut s = dev_life();
+    let initial: f64 = s.world.ledger.initial.iter().sum();
+    let off = |s: &Sim| s.world.ledger.imbalance(&s.world.remaining_kg());
+    let r = s.world.planet.radius;
+    let a = 1.0f64;
+    let g = s.world.planet.surface_radius(a.cos(), a.sin());
+    // The solid ground's top along the ground from under it (m out to m
+    // out), as cells.
+    let top = |s: &Sim, x: f64| -> f64 {
+        let b = a + x / r;
+        let (vx, vy) = (b.cos(), b.sin());
+        let r0 = s.world.planet.surface_radius(vx, vy);
+        let mut h = r0 - 40.0;
+        for up in -40..40 {
+            let rr = r0 + up as f64;
+            let m = s.world.material((vx * rr).floor() as i64, (vy * rr).floor() as i64);
+            if m != VACUUM && !s.world.planet.mats.get(m).name.starts_with("flora ") {
+                h = rr;
+            }
+        }
+        h
+    };
+    let before: Vec<f64> = (-40..=40).map(|k| top(&s, k as f64 * 10.0)).collect();
+    s.test_blast_at((a.cos() * g, a.sin() * g), 1000.0, -300.0, false);
+    let mut t = 0;
+    while s.blasts_pending() > 0 || t < 100 {
+        s.step();
+        t += 1;
+        assert!(t < 1200, "the blast ran its course within two minutes");
+        if t % 20 == 0 {
+            assert!(off(&s) < 1e-6 * initial, "tick {t}: the books are off by {} kg", off(&s));
+        }
+    }
+    for _ in 0..200 {
+        if s.bodies.hopping() == 0 {
+            break;
+        }
+        s.step();
+    }
+    let rep = s.air_last.expect("an air blast on a body with air");
+    let after: Vec<f64> = (-40..=40).map(|k| top(&s, k as f64 * 10.0)).collect();
+    let lower = before.iter().zip(&after).filter(|(b, a)| **a < **b - 0.5).count();
+    println!("{rep:?}\n{} of {} places within 400 m lower", lower, before.len());
+    assert!(rep.scour_m > 400.0, "it scours out to {:.0} m", rep.scour_m);
+    assert!(rep.scoured > 2_000, "it tore up {} cells of ground", rep.scoured);
+    assert!(lower > before.len() / 3, "the ground under it is lower in {lower} of {} places", before.len());
+    assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
 }

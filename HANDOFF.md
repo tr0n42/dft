@@ -2128,7 +2128,57 @@ fireball in its first seconds (the light, not the fireball's blocks), the
 buried shock's ring (already a pixel's worth of whole metres), fissure.rs's
 own painters (already on the grid), antimatter's sparks and streaks.
 
-## Last session's report (3 December 2026, morning)
+## One explosion: the ground moves, the crater fills, waves roll (3 Dec, afternoon)
+
+Benjamin, watching the new look: a buried blast's burst left the crater
+empty and calm where everything comes out ("voids on the sides", clear
+sky in the bowl, its small plumes standing where the ground had been);
+the dust rolling out from it was "very muted", two mirror-image halves
+with a line between; and a big air burst "displacing just a tiny amount
+of matter", "a visual flair having little effect on the planet": "look at
+the explosion holistically and not as a series of parts".
+
+**The simulation** (docs/explosion-rules.md, physics rule 12): an air
+blast tore up nothing; it moved machines, animals and plants. Now, where
+its overpressure is high enough, it tears up the top of the ground (up to
+6 m, by hardness) and throws it downwind as its front passes, walked out
+from right under the blast. A 1 Mt burst 300 m up: 26,000 cells out to
+4 km, the ground lower in 67 of 81 places within 400 m (new test
+`an_air_burst_tears_up_the_ground_under_it`). In sight only. DFT_BLAST_LOG
+says how much, every 5 s. (`an_air_blast_blows_down_plants_and_throws_animals`
+now waits longer for what is thrown to land: the ground near the crater
+flies further than the plants did.)
+
+**The look** (look rule 10):
+- A wave of material along the ground (`look::Wall`) for an air blast's
+  front and a crater's base surge: a tall rolling front, ragged, rock
+  flung off it, dust behind it back to the fireball's foot or over the
+  crater, one piece across the middle, each side its own; painted over
+  fireballs, hidden while still inside one. The air blast's is as tall
+  as a good share of its fireball near in (it was a few metres).
+- A buried blast's burst: a boiling root from the crater's mouth into
+  its cloud (glowing at its foot for a nuclear charge); the cloud leans
+  its own way; the crater full of gas and dust from the burst until the
+  base surge clears; before the burst the gas fills out to the dome's
+  rim (a wedge of sky lay beside it); the burst's jets come up from the
+  crater's bottom, the dome's cracks' jets gone with the dome.
+- A fireball's light dims fast once formed (it washed everything white
+  for ten seconds and more); a nuclear air burst has a dust stem from the
+  ground.
+
+**Speed** (tools/bench-night/clouds.sh, now in the corner window): no
+second under 55 fps in any of 8 cases.
+
+**Films:** out/film/look/ (bur-10mt-surge-before against -crater-e: the
+burst; air-10mt-scour-a against air-10mt-whole-d: the air burst;
+surf-100kt-wave-e: the wave; surf-10mt-whole-c).
+
+**Left:** the air front runs at the speed of sound from the start (the
+simulation's own timing), so at 10 Mt it leaves the fireball only after
+about 6 s; ground torn up evenly over a wide stretch shows as ground a
+little lower, not as a scar.
+
+## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
@@ -2139,8 +2189,21 @@ once); then bring the fireball, smoke and shock front graphics in line
 with the game's look, as big explosions had far less detail than the
 world round them.
 
-**Where it ended** (details in "Explosions in the world's own grain"
-above):
+**Then** (his notes while watching): the crater bowl empty after the
+burst, the dust rolling out muted, mirror-image and with a line down the
+middle, and a big air burst moving almost no ground; "look at the
+explosion holistically". Details in "One explosion: the ground moves, the
+crater fills, waves roll" above:
+- An air blast now really tears up the top of the ground and throws it
+  downwind (a 1 Mt burst 300 m up: 26,000 cells out to 4 km).
+- A wave of material rolls out along the ground with every air blast and
+  base surge, over the fireball's foot; a buried blast's crater stays
+  full of gas and dust from its burst until its dust clears; a fireball's
+  light no longer washes the screen white for ten seconds.
+- Tests: all 157 pass, with the new one. The unit bench's sapper stage: the same fingerprint as before, normal play unchanged.
+
+**Where the morning ended** (details in "Explosions in the world's own
+grain" above):
 - Fireballs, smoke caps and stems, vent clouds, the base surge, the dust
   skirt and jets, the air blast's dust wall and the condensation shell
   are drawn in the world's own cells (a metre, or a pixel zoomed out),
@@ -2152,11 +2215,10 @@ above):
 - Films: out/film/look/ (surf-10mt-before against surf-10mt-a is the
   clearest).
 
-**Open questions for Benjamin:** whether the explosions now sit right
-against the world (test-huge-blast.bat: 10 Mt and 1 Gt on the ground and
-in the air); whether the white-out of everything round a big fireball in
-its first seconds should be toned down too (that is its light, not its
-blocks); and from 2 December, whether the order of things in a buried
+**Open questions for Benjamin:** whether a buried blast's burst and a
+big air burst now read as one explosion (test-huge-blast.bat: 10 Mt
+buried, and 10 Mt in the air); whether the ground an air burst tears up
+should go deeper or wider; and from 2 December, whether the order of things in a buried
 blast and a fissure charge looks right, and whether lit flying rock
 looks right.
 

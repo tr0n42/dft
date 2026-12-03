@@ -135,6 +135,21 @@ things on each blast's timeline.
    reached its edge, and its loosening runs on ground made ahead too. Work
    that would lag what it shows gets made cheaper or done ahead, not put
    off: a stage that waits on another must be one that physically waits.
+12. **An air blast moves the ground, not just what stands on it**
+   (Benjamin, 3 Dec: a big air burst "displacing just a tiny amount of
+   matter", "a visual flair having little effect on the planet"). Where
+   its overpressure is high enough it tears up the top of the ground and
+   throws it downwind as its front passes (`SCOUR_KPA` and the rest in
+   sapper.rs): loose ground from 40 kPa, rock by its hardness (basalt three
+   times that), each metre down 1.6 times more, up to 6 m; thrown at a
+   share of the wind behind the front (at most 120 m/s) and lifted by its
+   reflection off the ground; roots go with their soil, molten ground and
+   water as spray. Walked out along the ground from right under the
+   blast, on the plants' walk; in sight only (out of sight the ground is
+   left, as a crater's is). A 1 Mt burst 300 m up tears up some 26,000
+   cells out to 4 km (`an_air_burst_tears_up_the_ground_under_it`). A
+   scaled game rule: real blast winds strip centimetres of soil and raise
+   it as dust; in metre cells what shows is the top metres going.
 8. **The screen is told, not left to guess.** Where the look depends on
    what the simulation is doing (when a crater's ground starts to go, how
    long it takes), the simulation sends it (`Lift`, `Vent`, `Surge`), and
@@ -189,7 +204,27 @@ things on each blast's timeline.
    under thrown rock) for what fills the room under it (the gas under a
    dome, showing through its cracks).
 9. **Light** goes through the shared light pass (`fx::emit`); the screen
-   shake through `fx::flash_now` (smooth, in whole pixels).
+   shake through `fx::flash_now` (smooth, in whole pixels). A fireball's
+   light is blinding as it forms and dims fast after (as the cube of how
+   far it has cooled): at full strength all its life, a big one washed
+   the ground for two and a half of its radii pure white for ten seconds
+   and more, and what its blast threw was lost in it.
+10. **One explosion, not parts** (Benjamin, 3 Dec: "look at the explosion
+   holistically and not as a series of parts"). What a blast throws along
+   the ground is a wave of material (`look::Wall`: an air blast's front,
+   a crater's base surge): a tall rolling front, ragged at every size,
+   leaning forward as it rolls, rock flung up off it; its body of dust
+   behind it back to where it started (a fireball's foot: never painted
+   over a fireball's middle) or the crater, thinning as it is left
+   behind; one piece across its middle, each side its own height and reach
+   (never a mirror image). It is painted over fireballs: the dust is in
+   front of a fireball's foot. A buried blast's crater stays full of its
+   gas and dust from the moment its dome bursts until its base surge has
+   cleared (white-hot at its bottom, cooling to smoke), with a boiling
+   root up into its cloud; the jets out of a burst crater come up from its
+   bottom, not from where the ground was. A nuclear air burst low enough
+   for its blast to raise the ground's dust (within six fireball radii)
+   has a dust stem from the ground up into its cloud.
 
 ## 3. Beats (game/src/cine.rs)
 
@@ -200,8 +235,8 @@ game's clock from when it went off, each a shared painter:
 |---|---|
 | `Skirt` | dust thrown up off the ground racing out along it (a shock reaching the surface; an air blast's dust wall) |
 | `Jets` | dust and gas jetting out of cracks across a stretch of ground (a dome cracking; hot gas as it bursts) |
-| `Cavity` | the hot gas and broken rock filling the room under a buried blast's rising dome, from when the simulation starts lifting its ground (`Lift`) until it bursts; drawn under the rock in the air, so it shows under the dome and through its cracks |
-| `Mushroom` | what a fireball leaves: its cap of smoke rising on, slowing, spreading and thinning over half a minute or more (lit from above), on a stem of dust drawn up off the ground where the fireball touched it; an explosive's smoke black |
+| `Cavity` | the hot gas and broken rock filling the room under a buried blast's rising dome (out past its crater's edge, up to the dome's underside), from when the simulation starts lifting its ground (`Lift`); once it bursts, the gas and dust filling the whole crater from its bottom to over where the ground was, until its base surge clears (`crater_fill_s`); drawn under the rock in the air, so it shows under the dome and through its cracks |
+| `Mushroom` | what a fireball leaves: its cap of smoke rising on, slowing, spreading and thinning over half a minute or more (lit from above), on a stem of dust drawn up off the ground (where the fireball touched it, or under a nuclear air burst within six of its radii); an explosive's smoke black |
 | `Wilson` | the condensation shell: a band of white cloud clumps (at least a fourteenth of its radius deep: never a line) just behind the air blast's front, there for about a second, clearing from below |
 | `Shake` | the screen shaking, dying away |
 

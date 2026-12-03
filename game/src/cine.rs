@@ -132,7 +132,7 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         let from = 0.6 * life;
         let h0 = rate * (from - tf).max(0.0);
         let (mlife, smoke) = if bm.nuclear { (25.0 + 3.0 * cb.min(30.0), 0.0) } else { (14.0 + 4.0 * cb.min(20.0), 1.0) };
-        v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), v: rate, h0, life: mlife, stem: bm.depth_m as f64 > -ball, smoke } });
+        v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), v: rate, h0, life: mlife, stem: nuclear_stem(bm, ball), smoke } });
     }
     if bm.air_m > 0.0 && ball > 0.0 && bm.charge != Charge::Antimatter {
         // The condensation shell: just behind the air blast's front once it
@@ -152,13 +152,33 @@ pub fn life(bm: &Boom) -> f64 {
             b.at + match b.kind {
                 BeatKind::Skirt { reach, speed, life, .. } => reach / speed.max(1e-6) + life,
                 BeatKind::Jets { dur, .. } => dur + 1.2,
-                BeatKind::Cavity { dur, .. } => dur + 0.35,
+                BeatKind::Cavity { dur, half, .. } => dur + crater_fill_s(half),
                 BeatKind::Mushroom { life, .. } => life,
                 BeatKind::Wilson { life, .. } => life,
                 BeatKind::Shake { dur, .. } => dur,
             }
         })
         .fold(0.0, f64::max)
+}
+
+/// Whether a fireball's cloud has a stem of dust drawn up under it: where
+/// the fireball touched the ground, and for a nuclear one in the air low
+/// enough that its blast, reflected off the ground, raises the ground's
+/// dust and its afterwinds draw it up (within six of its radii: a city
+/// burst's stem; until 3 Dec only one touching the ground had one).
+fn nuclear_stem(bm: &Boom, ball: f64) -> bool {
+    bm.depth_m as f64 > -ball || (bm.nuclear && bm.depth_m as f64 > -6.0 * ball)
+}
+
+/// How long a buried blast's crater stays filled with its gas and dust
+/// after its dome bursts (s), for a crater `half` m either side.
+fn crater_fill_s(half: f64) -> f64 {
+    // (Until its dust has cleared and settled: gone sooner, the crater lay
+    // empty, clear sky, under the dust still over and round it; "fill the
+    // crater bowl with smoke", Benjamin, 3 Dec.)
+    // (As long as the base surge round it: the simulation's own reckoning.)
+    use dft_sim::swarm::{SURGE_LIFE_S, SURGE_MPS, SURGE_RADII};
+    SURGE_LIFE_S.max(4.0 * half * SURGE_RADII / SURGE_MPS)
 }
 
 /// A blast's beats, drawn `age` game seconds after it went off (and the
@@ -245,9 +265,28 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let m = grid.max((high * 0.04).round());
                 // (Each of the world's own cells: look.rs rule 7.)
                 let fm = crate::look::fine_m(v, n as f64 * 40.0, 2.0 * m, 120_000.0);
+                // (Once the dome has burst: over its crater, jets come up
+                // from the crater's bottom, not from where the ground was,
+                // and the dome's cracks are gone: Benjamin, 3 Dec.)
+                let burst = bm.buried && age >= bm.t_vent as f64;
+                let (hx, hd) = (bm.hole_m[0] as f64, bm.hole_m[1] as f64);
+                let r_was = rr + bm.depth_m.max(0.0) as f64;
                 for j in 0..n as u64 {
                     let k = key + j * 16;
                     let x = (u(k) * 2.0 - 1.0) * half;
+                    let in_crater = burst && x.abs() < hx;
+                    if in_crater && hot <= 0.0 {
+                        continue;
+                    }
+                    let zb = if in_crater { -hd * (1.0 - (x / hx).powi(2)) } else { 0.0 };
+                    let ground = |xx: f64, z: f64| {
+                        if in_crater {
+                            let ga = a0 + xx / r_was;
+                            (ga.cos() * (r_was + zb + z), ga.sin() * (r_was + zb + z))
+                        } else {
+                            ground(xx, z)
+                        }
+                    };
                     let start = u(k + 1) * dur * 0.6;
                     let js = tt - start;
                     if js < 0.0 {
@@ -289,12 +328,19 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
             BeatKind::Cavity { half, depth, hole, rise, dur, hot } => {
                 // (Nothing until the simulation says its ground is going.)
                 let Some(lift) = lift.filter(|l| age >= l.0) else { continue };
-                // Gone a moment after the dome bursts (its gas out with it).
-                let fade = 0.35;
-                if tt > dur + fade {
+                // Once the dome bursts, its gas and dust boil up out of the
+                // whole crater, filling it from its bottom to over where the
+                // ground was, cooling and thinning over some seconds. (Gone
+                // 0.35 s after the burst, the crater lay empty round the
+                // cloud over its middle: "voids on the sides", Benjamin,
+                // 3 Dec.)
+                let fill = crater_fill_s(half);
+                let after = tt - dur;
+                if after > fill {
                     continue;
                 }
-                let a_all = if tt > dur { 1.0 - (tt - dur) / fade } else { (tt / 0.08).min(1.0) };
+                let aq = (after / fill).max(0.0);
+                let a_all = if after > 0.0 { if aq < 0.75 { 1.0 } else { 1.0 - (aq - 0.75) / 0.25 } } else { (tt / 0.08).min(1.0) };
                 // The ground over the charge as it lay, and how high the
                 // dome's top is over it (held at its edge).
                 let r0 = rr + depth;
@@ -307,26 +353,41 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     continue;
                 }
                 let sc = 1.0 / (half * 0.12).max(1.0);
-                let nx = (half / m).ceil() as i64;
+                // (A little past the crater's edge, where the dome's rock is
+                // lifted off the ground too: stopped at it, with its top
+                // tapering to nothing there, a wedge of sky lay between the
+                // gas and the dome's lifted flank: Benjamin, 3 Dec.)
+                let wide = 1.15 * half;
+                let nx = (wide / m).ceil() as i64;
                 for i in -nx..=nx {
                     let x = (i as f64 + 0.5) * m;
                     let f = (x / half).abs();
-                    if f > 1.0 {
+                    let fw = (x / wide).abs();
+                    if fw > 1.0 {
                         continue;
                     }
-                    let e = 1.0 - f * f;
+                    let e = (1.0 - f * f).max(0.0);
+                    let ew = 1.0 - fw * fw;
                     // From the bottom of its crater (the ground lifted out
                     // of it) up into the dome's lowest layers, as far as
                     // the bottom of them has risen (see DOME_SWELL).
                     // (As far down as its ground has been lifted out, the
                     // top layer first: see `Lift`.)
-                    let bot = -hole * e * ((age - lift.0) / lift.1.max(0.05)).clamp(0.0, 1.0);
+                    // (Burst: down to the bottom of the whole bowl, a little
+                    // past its edge, so no sky shows down its walls.)
+                    let bot = if after > 0.0 { -hole * 1.05 * ew } else { -hole * e * ((age - lift.0) / lift.1.max(0.05)).clamp(0.0, 1.0) };
                     // (Up to about the top of the dome, which rises
                     // slower away from its middle as the ground's jump does
                     // and in pieces slower than its top: under its rock, so
                     // it shows only in the room under it and through its
                     // cracks.)
-                    let top = 0.8 * h * e * (depth / depth.hypot(x).max(1e-6)).powf(dft_sim::swarm::SPALL_FALLOFF);
+                    // (Up to the dome's underside right out to its rim: the
+                    // rock over it hides what is above.)
+                    let top = 0.9 * h * ew.powf(0.2) * (depth / depth.hypot(x).max(1e-6)).powf(dft_sim::swarm::SPALL_FALLOFF);
+                    // (Burst: up over where the ground was, in billows.)
+                    // (The dome's shape gone within a couple of seconds:
+                    // held, the smoke stood in a smooth dome a minute.)
+                    let top = if after > 0.0 { (top * (-after / 1.5).exp()).max((0.08 + 0.1 * ew) * half * (0.6 + 0.8 * dft_sim::noise::value(seed ^ 0xCA73, x * sc * 0.7, tt * 0.6))) } else { top };
                     if top <= bot {
                         continue;
                     }
@@ -343,13 +404,30 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         if j < 2 && n < 0.3 + 0.2 * j as f64 {
                             continue;
                         }
+                        // (Breaking up as it thins.)
+                        if aq > 0.7 && n < (aq - 0.7) * 2.0 {
+                            continue;
+                        }
                         let dd = ((top - z) / (top - bot).max(1.0)).min(1.0);
                         // (Dithered a step either way, as the ground is:
                         // look.rs rule 7.)
                         let n = n + 0.25 * crate::look::grain(seed, i, j);
-                        let c = if hot > 0.0 {
+                        let c = if hot > 0.0 && after > 0.0 {
+                            // Burst: white-hot to red deep down, smoky over,
+                            // cooling to smoke.
+                            // (Hot for its first several seconds, then
+                            // smoke and dust as long as it hangs there.)
+                            let cool = (after / (6.0 + 0.01 * half)).min(1.0);
+                            if cool < 1.0 || n > 0.75 {
+                                crate::look::FIRE.at((0.62 - 0.3 * dd + 0.4 * cool + (n - 0.5) * 0.45).min(0.97))
+                            } else {
+                                crate::look::DUST.at(0.35 + 0.5 * dd + (n - 0.5) * 0.5)
+                            }
+                        } else if hot > 0.0 {
                             // Glowing deep down, dusty up under the rock.
                             crate::look::FIRE.at(0.88 - 0.3 * dd + 0.08 * (tt / dur).min(1.0) + (n - 0.5) * 0.4)
+                        } else if after > 0.0 {
+                            crate::look::FUME.at(0.2 + 0.4 * dd + (n - 0.5) * 0.5)
                         } else {
                             crate::look::DUST.at(n)
                         };
@@ -385,15 +463,21 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let alpha = (0.92 * a_in * a_out) as f32;
                 // A stem of dust drawn up off the ground under it, as wide
                 // as a third of the cap, up to under the cap.
-                if stem && h > rad * 0.6 {
+                // (From the ground: under a burst in the air, the ground is
+                // below where it went off. Drawn from there, an air burst's
+                // stem hung in the sky.)
+                let bot = (g0 - rr).min(0.0);
+                if stem && h - bot > rad * 0.6 {
                     let top = h - rad * 0.35;
+                    let mid_h = 0.5 * (top + bot);
+                    let half_h = 0.5 * (top - bot);
                     let sr = rad * 0.22 * (0.7 + 0.3 * (tt / 6.0).min(1.0));
                     let sc = crate::look::Cloud {
-                        c: (bm.x + up.0 * top * 0.5, bm.y + up.1 * top * 0.5),
+                        c: (bm.x + up.0 * mid_h, bm.y + up.1 * mid_h),
                         up,
                         r: sr,
-                        tall: (top * 0.5 / sr).max(1.0),
-                        low: (top * 0.5 / sr).max(1.0),
+                        tall: (half_h / sr).max(1.0),
+                        low: (half_h / sr).max(1.0),
                         heat: 0.3 + 0.5 * q,
                         pal: &crate::look::DUST,
                         base: 0.0,

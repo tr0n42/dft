@@ -173,6 +173,199 @@ pub fn paint_rows(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i6
     crate::rects::put_all(out);
 }
 
+/// A wave of material rolling out along the ground with a shock (an air
+/// blast's front, a crater's base surge): its front a tall wall of dust
+/// leaning forward as it rolls, churning, rock flung up off it; behind it
+/// a body of dust lifted off the ground, back to where it started, thinning
+/// as it is left behind. (Until 3 Dec an air blast's front was 40 squares a
+/// few metres tall, and a base surge seven puffs a side with nothing
+/// between them and the crater: "very muted", "calm at the point of
+/// ejection": Benjamin.)
+pub struct Wall<'a> {
+    /// The direction of its middle from the body's centre (radians), and
+    /// the ground's distance from the centre there (m).
+    pub a0: f64,
+    pub r0: f64,
+    /// Along the ground from its middle (m): where its body starts, and how
+    /// far its front has got, either way.
+    pub from: f64,
+    pub front: f64,
+    /// How fast its front is going now (m/s), how tall it is (m), how far
+    /// behind it its body stays thick (m) and how tall that is (a share of
+    /// the front), and how far behind it any is left at all (m).
+    pub speed: f64,
+    pub high: f64,
+    pub trail: f64,
+    pub body: f64,
+    pub fade: f64,
+    /// Its colour (where on `pal` it starts), how opaque at most, how far
+    /// broken up into holes (0 to 1).
+    pub pal: &'a Palette,
+    pub q0: f64,
+    pub alpha: f32,
+    pub holes: f64,
+    /// Its roll of the dice, and its own clock (s since it set out).
+    pub seed: u64,
+    pub t: f64,
+}
+
+/// Paints a wave (see `Wall`) on all the drawing threads, cell by cell on
+/// the world's grid (rule 7; in columns along the curved ground, cells were
+/// missed in curved seams), cut off by the ground.
+pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
+    if w.alpha <= 0.004 || w.front <= w.from || w.high <= 0.0 {
+        return;
+    }
+    // Each side its own (never a mirror image: Benjamin, 3 Dec): how tall,
+    // how far it has got, its churn, from its roll of the dice.
+    let side_k = |sg: f64| {
+        let s = if sg > 0.0 { 1 } else { 2 };
+        let uu = |k: u64| crate::rnd::unit(w.seed ^ 0x51DE_5, s * 16 + k);
+        (0.7 + 0.6 * uu(0), 0.86 + 0.2 * uu(1), w.seed ^ (s * 0x9E37_79B9))
+    };
+    let (kl, kr) = (side_k(-1.0), side_k(1.0));
+    let (l, b, r, t) = v.bounds();
+    let hmax = w.high * kl.0.max(kr.0) * 1.7;
+    let reach = w.front * kl.1.max(kr.1) + 0.4 * hmax;
+    let mid = (w.a0.cos() * w.r0, w.a0.sin() * w.r0);
+    let span = reach + hmax;
+    let (x0, x1) = ((mid.0 - span).max(l), (mid.0 + span).min(r));
+    let (y0, y1) = ((mid.1 - span).max(b), (mid.1 + span).min(t));
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    // Blocks of the world's own cells, as few as keep it to 150,000 on
+    // screen (rule 7): over the strip it fills, not its whole box.
+    let len = (reach - w.from).max(1.0);
+    let area = (2.0 * len * hmax * 0.8).min((x1 - x0) * (y1 - y0));
+    let grid = grid_m(v);
+    let m = ((area / 150_000.0).sqrt() / grid).ceil().max(1.0) * grid;
+    let sc = 1.0 / (0.3 * w.high).max(2.0 * m);
+    let oct = (((1.0 / sc) / (2.3 * 3.0 * m)).max(1.0).ln() / 2.3f64.ln()).ceil().min(5.0) as u32;
+    let fine_at = |seed: u64, x: f64, y: f64| {
+        let (mut s, mut f, mut amp) = (0.0, 2.3, 0.5);
+        for o in 0..oct {
+            s += amp * (value(seed ^ (0xA110 + o as u64), x * f + 1.7 * o as f64, y * f) - 0.5);
+            f *= 2.3;
+            amp *= 0.62;
+        }
+        s
+    };
+    let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
+        let (px, py) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
+        let rr = px.hypot(py);
+        let mut da = py.atan2(px) - w.a0;
+        if da > std::f64::consts::PI {
+            da -= std::f64::consts::TAU;
+        } else if da < -std::f64::consts::PI {
+            da += std::f64::consts::TAU;
+        }
+        let g = (gr.at)(w.a0 + da).unwrap_or(w.r0);
+        let z = rr - g;
+        if z < 0.0 || z > hmax {
+            return None;
+        }
+        // Along the ground from its middle, either way (+ one side, - the
+        // other), and how far over to the + side's own numbers: blended
+        // over a wide stretch across the middle, one piece of churn right
+        // across it (each side drawn from its own, there was a line down
+        // the middle: Benjamin, 3 Dec).
+        let xs = da * w.r0;
+        let x = xs.abs();
+        let blend = (0.35 * w.front).max(w.high);
+        let f = {
+            let s = (0.5 + 0.5 * xs / blend).clamp(0.0, 1.0);
+            s * s * (3.0 - 2.0 * s)
+        };
+        let (kh, kf) = (kl.0 + (kr.0 - kl.0) * f, kl.1 + (kr.1 - kl.1) * f);
+        let seed = w.seed;
+        let front = w.from + (w.front - w.from) * kf;
+        let high = w.high * kh;
+        // (Its front's face ragged all the way up: cut at one place, it
+        // stood as a flat-faced slab: 3 Dec.)
+        let face = 0.3 * high * (value(seed ^ 0xFACE, z / (0.12 * high).max(m), x / (0.4 * high).max(m) + w.t * 0.4) - 0.5);
+        let behind = front - x + face;
+        if x < w.from || behind > w.fade || behind < -0.45 * high {
+            return None;
+        }
+        // Fading in, dithered, from where its body starts (a fireball's
+        // edge: cut there, it stood in a straight line).
+        let fade_in = (x - w.from) / (0.25 * high).max(m);
+        if fade_in < 1.0 && fade_in < grain(seed ^ 0xF00D, i, j) + 0.5 {
+            return None;
+        }
+        // How tall here: tallest at the front, its body lower behind; its
+        // top in billows of every size (lobes half its height across).
+        let hb = high * (w.body + (1.0 - w.body) * (-behind.max(0.0) / w.trail.max(1.0)).exp());
+        let lobe = value(seed ^ 0x10BE, xs / (0.5 * w.high).max(m), w.t * 0.15) + 0.5 * value(seed ^ 0x10BF, xs / (0.18 * w.high).max(m), w.t * 0.3);
+        let left = (behind / w.fade.max(1.0)).clamp(0.0, 1.0);
+        // The material rolls: its pattern lags the front (moving out either
+        // way at 0.6 of its pace, smoothly across the middle) and rises
+        // through it.
+        let u = (xs - 0.6 * front * (xs / blend).tanh()) * sc;
+        let vz = z * sc - w.t * 0.5;
+        let n = value(seed, u, vz);
+        let n2 = value(seed ^ 0x2A11, u * 2.3 + 5.0, vz * 2.3);
+        let fine = fine_at(seed, u, vz);
+        let top = hb * (0.45 + 0.55 * lobe + 0.3 * fine);
+        if z > top {
+            return None;
+        }
+        let zf = z / top.max(1e-6);
+        // Its nose bulging forward at mid height as it rolls over.
+        if behind < 0.0 {
+            let bulge = 0.4 * high * (std::f64::consts::PI * (z / hb.max(1e-6)).min(1.0)).sin().max(0.0) * (0.5 + 0.7 * n2 + fine);
+            if -behind > bulge {
+                return None;
+            }
+        }
+        // Holes as it thins, from behind and from the top.
+        let hole = w.holes + 0.9 * left + 0.3 * (zf - 0.7).max(0.0);
+        if n2 + 0.6 * fine < hole * 0.8 || (gr.under)(px, py) {
+            return None;
+        }
+        // Lit from above, in its own shadow at its foot and under each
+        // billow, dithered (rules 3, 6, 7): strong steps, a mass, not a
+        // flat band.
+        let step = if zf > 0.82 { -0.22 } else if zf > 0.6 { -0.1 } else if zf < 0.2 { 0.3 } else if zf < 0.4 { 0.14 } else { 0.0 };
+        let q = w.q0 + (n - 0.5) * 0.7 + fine * 0.5 + 0.14 * grain(seed, i, j) + step + 0.25 * left;
+        let col = w.pal.at(q);
+        let a = alpha_step(w.alpha * (1.0 - 0.6 * left) as f32 * if zf > 0.92 { 0.75 } else { 1.0 });
+        Some([col[0], col[1], col[2], a])
+    };
+    let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);
+    paint_rows(v, m, (y0 / m).floor() as i64, (y1 / m).ceil() as i64, |_| [(i0, i1), (0, -1)], cell);
+    // Rock flung up off its front, arcing over its body and falling back.
+    let gv = 9.8;
+    let rock = [[0.36, 0.32, 0.28], [0.27, 0.24, 0.21], [0.45, 0.4, 0.34]];
+    for (sg, (kh, kf, seed)) in [(-1.0f64, kl), (1.0, kr)] {
+        let front = w.from + (w.front - w.from) * kf;
+        let high = w.high * kh;
+        let n = ((front - w.from) / (0.15 * high).max(m)).clamp(0.0, 400.0) as u64;
+        for k in 0..n {
+            let uu = |s: u64| crate::rnd::unit(seed ^ 0xF1A6, k * 8 + s * 100_003);
+            // Where the front threw it, and how long ago.
+            let xb = w.from + uu(0) * (front - w.from);
+            let since = (front - xb) / w.speed.max(1.0);
+            let vz = (2.0 * gv * high * (0.3 + 1.2 * uu(1))).sqrt();
+            let z = vz * since - 0.5 * gv * since * since;
+            if z <= 0.0 {
+                continue;
+            }
+            let x = xb + w.speed.min(4.0 * vz) * (0.15 + 0.35 * uu(2)) * since;
+            let ga = w.a0 + sg * x / w.r0;
+            let g = (gr.at)(ga).unwrap_or(w.r0);
+            let p = (ga.cos() * (g + z), ga.sin() * (g + z));
+            if p.0 < l - m || p.0 > r + m || p.1 < b - m || p.1 > t + m {
+                continue;
+            }
+            let c = rock[(uu(3) * 3.0) as usize % 3];
+            let s = m * if uu(4) < 0.25 { 2.0 } else { 1.0 };
+            crate::paint::cell_block_over(v, p.0, p.1, s, [c[0], c[1], c[2], alpha_step(w.alpha.max(0.5))]);
+        }
+    }
+}
+
 /// A puff of dust, smoke, fire or steam `s` m across at `p`, in blocks `m`
 /// m on the world's grid (rules 1, 6 and 7; `fine_m`): ragged, a step
 /// lighter on top (`up`) and darker under, its colour `q` down `pal`
