@@ -2013,6 +2013,13 @@ tick once blasts go off up to 1 Gt (`PRIME_GROUND_SHARE`,
 to the ground at 18 to 20 s (was 22 to 27), 2 to 3 s behind real time; at
 10 Gt the full share cost 21 s behind, tapered 4.
 
+**Every kind seen from far out** (out/matrix-far-stage.txt against last
+night's out/matrix-far-prime2.txt): nuclear, conventional, antimatter and
+fissure at 100 Mt and 1 Gt, and a 1 Gt surface burst: no second under 55
+fps; worst frames better (45 to 53 ms at 1 Gt, last night 78 to 85);
+behind real time 0 to 3 s, as last night, but for the 1 Gt fissure charge,
+9 (was 1; its rubble now settles: see above).
+
 **Soak** (twelve blasts, every kind at 1, 10 and 100 Mt, 400 m apart, five
 seconds apart, over 15 minutes, out/stage/soak.txt): no crash, never under
 55 fps, 25 s behind real time in all (last night 12: more of the work is
