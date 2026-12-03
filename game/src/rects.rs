@@ -27,6 +27,14 @@ const Z: f32 = 15.01;
 /// runs.rs: 9), so the gas in the room under a buried blast's rising dome
 /// fills it and shows through its cracks, but not over its rock.
 const Z_UNDER: f32 = 8.5;
+/// And ground on its way from one cell to another (live.rs): over the
+/// ground's pictures and live.rs's squares (4.0), under swaying plants (5),
+/// the light (7.9) and the fog (8).
+const Z_GROUND: f32 = 4.5;
+
+/// This frame's blocks of ground on the move (live.rs).
+#[derive(Resource, Default)]
+pub struct Ground(pub Vec<[u32; 4]>);
 
 pub struct RectsPlugin;
 
@@ -129,7 +137,7 @@ struct Layer {
 }
 
 #[derive(Resource)]
-struct Rects([Layer; 2]);
+struct Rects([Layer; 3]);
 
 /// A mesh of `room` blocks' corners, each only its block's number and which
 /// corner it is (see air.rs's `corners`).
@@ -149,16 +157,18 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, z), bevy::camera::visibility::NoFrustumCulling));
         Layer { mesh, material, buffer, room, z }
     };
-    let layers = [layer(Z), layer(Z_UNDER)];
+    let layers = [layer(Z), layer(Z_UNDER), layer(Z_GROUND)];
     commands.insert_resource(Rects(layers));
     commands.insert_resource(Frame::default());
+    commands.insert_resource(Ground::default());
 }
 
 /// The frame's blocks to the card (the buffer grown, with the mesh's
 /// corners, when short).
-fn send(mut r: ResMut<Rects>, mut frame: ResMut<Frame>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
-    for (r, list) in r.0.iter_mut().zip(frame.0.iter_mut()) {
-        let list = std::mem::take(list);
+fn send(mut r: ResMut<Rects>, mut frame: ResMut<Frame>, mut ground: ResMut<Ground>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
+    let [a, b] = std::mem::take(&mut frame.0);
+    let lists = [a, b, std::mem::take(&mut ground.0)];
+    for (r, list) in r.0.iter_mut().zip(lists) {
         let n = list.len();
         if n > r.room {
             r.room = (n * 2).next_power_of_two();

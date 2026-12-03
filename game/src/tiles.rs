@@ -299,6 +299,21 @@ impl Tiles {
         (self.slots.len(), self.building, self.level)
     }
 
+    /// Whether the tile drawn over cell (x, y) at the level on screen shows a
+    /// picture whose build started after `t` (seconds since the game began,
+    /// as `Time`), with nothing changed under it since (see live.rs).
+    pub fn fresh_since(&self, x: i64, y: i64, t: f64) -> bool {
+        let s = span_cells(self.level);
+        let k = Key { level: self.level, ix: x.div_euclid(s), iy: y.div_euclid(s), under: false };
+        self.slots.get(&k).is_some_and(|sl| matches!(sl.shown, Shown::Sprite(..)) && sl.image_from > t && !sl.stale && sl.task.is_none())
+    }
+
+    /// What a picture of the ground is painted with (see `build_area`): the
+    /// backdrop's collapse, the ground's heights, how thin the atmosphere.
+    pub fn paint_params(&self) -> (f64, Option<Arc<Vec<f32>>>, f64) {
+        (self.collapse, self.heights.as_ref().map(|h| h.1.clone()), self.thin)
+    }
+
     /// Forget every tile (a new body).
     pub fn clear(&mut self, commands: &mut Commands) {
         for (_, s) in self.slots.drain() {
@@ -601,12 +616,38 @@ fn air_floor(p: &Planet, h: &[f32]) -> Vec<f32> {
 }
 
 fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, heights: Option<&[f32]>, thin: f64) -> Option<(Vec<u8>, bool, Vec<SwayCell>)> {
-    use dft_sim::texture::{self as tx, Sides};
     let span = span_cells(k.level);
+    build_area(p, Area { level: k.level, x0: k.ix * span, y0: k.iy * span, span, tex: TEX, under: k.under, sway: true, hide: None, no_air: false }, live, collapse, heights, thin)
+}
+
+/// A square of ground to paint (see `build_area`): its level (texels a
+/// texel's side in cells is 2^level), its corner and side (cells), its
+/// texels a side, whether it is a stand-in (deep ground only), whether
+/// swaying plants are left out (drawn apart by sway.rs), and cells to paint
+/// as open space whatever the ground holds (ground on its way somewhere:
+/// see live.rs).
+pub struct Area<'a> {
+    pub level: i8,
+    pub x0: i64,
+    pub y0: i64,
+    pub span: i64,
+    pub tex: i64,
+    pub under: bool,
+    pub sway: bool,
+    pub hide: Option<&'a std::collections::HashMap<(i64, i64), u32>>,
+    /// The open air left clear (live.rs: laid over a tile that already has
+    /// its haze, it was hazed twice, a pale square in the sky).
+    pub no_air: bool,
+}
+
+/// Paints a square of ground (a tile, or one of live.rs's squares: the same
+/// colouring for both, so they match), RGBA, top row first.
+pub fn build_area(p: &Planet, area: Area, live: Option<Arc<Shared>>, collapse: f64, heights: Option<&[f32]>, thin: f64) -> Option<(Vec<u8>, bool, Vec<SwayCell>)> {
+    use dft_sim::texture::{self as tx, Sides};
+    let Area { level, x0, y0, span, tex, under, sway, hide, no_air } = area;
     // Texel size in cells, and texels per cell.
-    let s = 2f64.powi(k.level as i32);
+    let s = 2f64.powi(level as i32);
     let ppc = 1.0 / s;
-    let (x0, y0) = (k.ix * span, k.iy * span);
     // Skip tiles wholly beyond the atmosphere.
     let reach = p.max_radius + p.spec.atmosphere_m + 2.0;
     let near_x = 0f64.clamp(x0 as f64, (x0 + span) as f64);
@@ -621,10 +662,10 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
     // The cells this tile needs: one per texel when zoomed out (sampled at the
     // middle of its block); when zoomed in, every cell it covers and a ring
     // around (the bevels look at neighbours).
-    let fine = k.level < 0;
-    let (gx0, gy0, gn) = if fine { (x0 - 1, y0 - 1, span + 2) } else { (0, 0, TEX) };
+    let fine = level < 0;
+    let (gx0, gy0, gn) = if fine { (x0 - 1, y0 - 1, span + 2) } else { (0, 0, tex) };
     let cell_of = |i: i64, j: i64| -> (i64, i64) {
-        if fine { (gx0 + i, gy0 + j) } else { (x0 + i * (1i64 << k.level) + (1i64 << k.level) / 2, y0 + j * (1i64 << k.level) + (1i64 << k.level) / 2) }
+        if fine { (gx0 + i, gy0 + j) } else { (x0 + i * (1i64 << level) + (1i64 << level) / 2, y0 + j * (1i64 << level) + (1i64 << level) / 2) }
     };
     // What the swarm has changed, from the screen's own copy of the dug
     // ground (never the running world: drawing doesn't wait on it).
@@ -637,7 +678,9 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
         for j in 0..gn {
             for i in 0..gn {
                 let (x, y) = cell_of(i, j);
-                v.push(mirror.get(x, y));
+                // (Ground on its way somewhere is painted as open space: it
+                // is drawn moving, apart.)
+                v.push(if hide.is_some_and(|h| h.contains_key(&(x, y))) { Some(VACUUM) } else { mirror.get(x, y) });
             }
         }
         // A blast's marks on the cells (see dft_sim::world::Look).
@@ -662,7 +705,7 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
     });
     // Far out (texels of 16 m and more) plants are smaller than a texel:
     // leave them out rather than grow every forest on the body to draw them.
-    let coarse = k.level >= FLORA_LEVEL;
+    let coarse = level >= FLORA_LEVEL;
     let mut cells = Vec::with_capacity((gn * gn) as usize);
     for j in 0..gn {
         for i in 0..gn {
@@ -673,7 +716,7 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
     // A cell by world position (fine tiles only: the grid holds them all).
     let at = |cx: i64, cy: i64| -> MatId { cells[((cy - gy0) * gn + (cx - gx0)) as usize] };
     // Plants that sway are drawn apart, over the tile.
-    let swaying = if fine && k.level <= SWAY_LEVEL && !k.under { sway_table(p) } else { None };
+    let swaying = if sway && fine && level <= SWAY_LEVEL && !under { sway_table(p) } else { None };
     let mut plants = Vec::new();
     if let Some(tab) = &swaying {
         let inside = |x: i64, y: i64| x >= gx0 && x < gx0 + gn && y >= gy0 && y < gy0 + gn;
@@ -722,10 +765,10 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
     let band = CRUMBLE * p.max_radius;
     let debris = (p.max_radius / 300.0).max(2.0);
     let mut has_ghost = false;
-    let mut px = vec![0u8; (TEX * TEX * 4) as usize];
-    for row in 0..TEX {
-        let j = TEX - 1 - row;
-        for i in 0..TEX {
+    let mut px = vec![0u8; (tex * tex * 4) as usize];
+    for row in 0..tex {
+        let j = tex - 1 - row;
+        for i in 0..tex {
             // The texel's middle, in cells, and the cell it falls in.
             let (x, y) = if fine { (x0 as f64 + (i as f64 + 0.5) * s, y0 as f64 + (j as f64 + 0.5) * s) } else {
                 let c = cell_of(i, j);
@@ -733,17 +776,17 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
             };
             let (cx, cy) = (x.floor() as i64, y.floor() as i64);
             let (u, v) = (x - cx as f64, y - cy as f64);
-            let m = if fine { at(cx, cy) } else { cells[(j * TEX + i) as usize] };
+            let m = if fine { at(cx, cy) } else { cells[(j * tex + i) as usize] };
             // (A swaying plant is drawn over the tile: here, what's behind it.)
             let m = if sways(m) { VACUUM } else { m };
-            let o = ((row * TEX + i) * 4) as usize;
+            let o = ((row * tex + i) * 4) as usize;
             let (fx, fy) = (cx as f64 + 0.5, cy as f64 + 0.5);
             let r = (fx * fx + fy * fy).sqrt().max(1e-9);
             let ground = p.surface_radius(fx / r, fy / r);
             // A stand-in leaves the outermost layer clear: only texels wholly
             // below the ground (with a texel's margin for rough relief) and
             // outside craters are drawn, and only solid ground.
-            if k.under && (r + 2.0 * s.max(1.0) > ground || p.in_crater(fx, fy) || m == VACUUM) {
+            if under && (r + 2.0 * s.max(1.0) > ground || p.in_crater(fx, fy) || m == VACUUM) {
                 continue;
             }
             let rgba: [u8; 4] = if m == VACUUM {
@@ -769,6 +812,9 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
                 // is hazy, not a hole.)
                 let below = now - r;
                 let underground = below > deep && !p.in_crater(fx, fy);
+                if no_air && !underground {
+                    continue;
+                }
                 if !underground && below > 0.0 && !p.in_crater(fx, fy) {
                     if atm <= 0.0 || deep <= 0.0 {
                         continue;
@@ -866,7 +912,7 @@ fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, hei
             } else {
                 let mut c = dft_sim::render::colour_at(p, m, cx, cy, ground);
                 if !looks.is_empty() {
-                    let li = if fine { ((cy - gy0) * gn + (cx - gx0)) as usize } else { (j * TEX + i) as usize };
+                    let li = if fine { ((cy - gy0) * gn + (cx - gx0)) as usize } else { (j * tex + i) as usize };
                     let look = looks.get(li).copied().unwrap_or(0);
                     if look != 0 {
                         c = look_tint(p, m, c, look, cx, cy);
@@ -1069,8 +1115,13 @@ fn request(mut tiles: ResMut<Tiles>, view: Res<View>, body: Res<crate::Body>, ru
 }
 
 fn image(px: Vec<u8>) -> Image {
+    image_of(px, TEX as u32)
+}
+
+/// A picture `side` texels a side from RGBA, top row first.
+pub fn image_of(px: Vec<u8>, side: u32) -> Image {
     let mut img = Image::new(
-        Extent3d { width: TEX as u32, height: TEX as u32, depth_or_array_layers: 1 },
+        Extent3d { width: side, height: side, depth_or_array_layers: 1 },
         TextureDimension::D2,
         px,
         TextureFormat::Rgba8UnormSrgb,

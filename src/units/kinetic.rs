@@ -76,6 +76,13 @@ const JET_CELLS: usize = 40_000;
 /// the splash where it went in.
 const HALO_K: f64 = 3.0;
 const HALO_CELLS: usize = 200_000;
+/// The crushed ground's edge: narrowing by HALO_TAPER of it from where it
+/// went in to where it stops, wandering in and out by HALO_WANDER of it
+/// over HALO_KNOT_M along the way, ragged by HALO_FUZZ_M cell by cell.
+const HALO_TAPER: f64 = 0.45;
+const HALO_WANDER: f64 = 0.3;
+const HALO_KNOT_M: f64 = 4.0;
+const HALO_FUZZ_M: f64 = 1.2;
 const SPLASH_K: f64 = 2.0;
 const SPLASH_SHARE: f64 = 0.6;
 /// The transient crater (Collins, Melosh and Marcus 2005, eq. 21, for a
@@ -116,6 +123,10 @@ const GROW_STRENGTH: f64 = 2.0;
 const GROW_LEAST_S: f64 = 0.5;
 const FLOW_DEPTH: f64 = 0.25;
 const FLOW_ALONG: f64 = 0.3;
+/// A gap left in the ground an impact crater moved is closed by moving the
+/// ground over it down a cell, at most this many cells of it (see
+/// `impact_flows_step`).
+const CLOSE_RUN_MAX: usize = 200;
 const FLOW_OUT: f64 = 3.0;
 const IMPACT_CELLS: f64 = 300_000.0;
 /// The least share of its energy that goes off where it stops (its flash,
@@ -665,6 +676,9 @@ impl Sim {
                 let q = spot.unwrap_or(f.cells[i].now);
                 if self.world.land_cell(q.0, q.1, m) {
                     changes.push(crate::sandbox::Change { cell: q, from: VACUUM, to: m });
+                    // (For the screen, to show it going there: see
+                    // `world::Track::moves`.)
+                    self.world.note_move(f.cells[i].now, q);
                     f.cells[i].now = q;
                     if f.cells[i].loose {
                         self.loose.insert(q);
@@ -685,6 +699,50 @@ impl Sim {
                 // (cells set down further out than their place).
                 let k = f.out.ceil() as i64;
                 let c0 = cell_of(f.centre);
+                // The gaps the flow left in the ground it moved (cells set
+                // down one to a cell as they got there, some places nobody
+                // got to) closed: deepest first, the ground over each moved
+                // down a cell into it, so the ground over it sinks by as
+                // much (none lost; moved through the world, so seen
+                // sliding). (Left, they stood as holes under the floor a
+                // quarter of a minute on, the loosened cells round each
+                // falling in only to leave it a cell higher; Benjamin, 3
+                // Dec, "empty spaces in the holes".)
+                let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+                let mut gaps: Vec<((i64, i64), f64)> = Vec::new();
+                for cy in c0.1 - k..=c0.1 + k {
+                    for cx in c0.0 - k..=c0.0 + k {
+                        let c = (cx, cy);
+                        let p = mid(c);
+                        let r = len(p);
+                        if r >= f.g0 || self.world.material(c.0, c.1) != VACUUM {
+                            continue;
+                        }
+                        let up = (step(p.0 / r), step(p.1 / r));
+                        if self.world.material(c.0 + up.0, c.1 + up.1) != VACUUM {
+                            gaps.push((c, r));
+                        }
+                    }
+                }
+                gaps.sort_by(|a, b| a.1.total_cmp(&b.1));
+                let mut closed = 0;
+                for (g, _) in gaps {
+                    if self.world.material(g.0, g.1) != VACUUM {
+                        continue;
+                    }
+                    let p = mid(g);
+                    let r = len(p).max(1.0);
+                    let up = (step(p.0 / r), step(p.1 / r));
+                    let mut run = Vec::new();
+                    let mut q = (g.0 + up.0, g.1 + up.1);
+                    while run.len() < CLOSE_RUN_MAX && self.world.material(q.0, q.1) != VACUUM {
+                        run.push(q);
+                        q = (q.0 + up.0, q.1 + up.1);
+                    }
+                    if !run.is_empty() && self.shift_run(&run, (-up.0, -up.1), 1, None) > 0 {
+                        closed += 1;
+                    }
+                }
                 for cy in c0.1 - k..=c0.1 + k {
                     for cx in c0.0 - k..=c0.0 + k {
                         let c = (cx, cy);
@@ -702,7 +760,7 @@ impl Sim {
                 }
                 if super::sapper::blast_log() {
                     let moved = f.cells.iter().filter(|c| !c.gone && c.now != c.start).count();
-                    eprintln!("blast log: kinetic crater grown: {} cells thrown out, {moved} of {} within {:.0} m moved", f.thrown, f.cells.len(), f.out);
+                    eprintln!("blast log: kinetic crater grown: {} cells thrown out, {moved} of {} within {:.0} m moved, {closed} gaps closed", f.thrown, f.cells.len(), f.out);
                 }
             } else {
                 keep.push(f);
@@ -728,7 +786,7 @@ impl Sim {
         let (a, b) = (j.done, to);
         let p0 = (j.entry.0 + j.way.0 * a, j.entry.1 + j.way.1 * a);
         let p1 = (j.entry.0 + j.way.0 * b, j.entry.1 + j.way.1 * b);
-        let pad = halo + 2.0;
+        let pad = halo * (1.0 + HALO_WANDER) + HALO_FUZZ_M + 2.0;
         let (x0, x1) = ((p0.0.min(p1.0) - pad).floor() as i64, (p0.0.max(p1.0) + pad).ceil() as i64);
         let (y0, y1) = ((p0.1.min(p1.1) - pad).floor() as i64, (p0.1.max(p1.1) + pad).ceil() as i64);
         let up = unit_of(j.entry);
@@ -742,6 +800,18 @@ impl Sim {
         let mut groups: std::collections::BTreeMap<i64, Vec<(i64, i64)>> = Default::default();
         let mut splash: Vec<(i64, i64)> = Vec::new();
         let blast = hash(j.t0.to_bits(), cell_of(j.entry).0, cell_of(j.entry).1, 0x4B1E);
+        // The crushed ground's edge, how far out here: narrowing the
+        // further it has gone (slower, it crushes less), wandering in and
+        // out along the way, ragged cell by cell. (Out to the same width
+        // all the way down, it stood as a column with straight sides.)
+        let halo_at = |along: f64, c: (i64, i64)| {
+            let s = along / HALO_KNOT_M;
+            let k = s.floor();
+            let w = |i: f64| crate::noise::unit(hash(blast, i as i64, 0, 0x4B21));
+            let wan = w(k) + (w(k + 1.0) - w(k)) * (s - k);
+            let taper = 1.0 - HALO_TAPER * (along / j.len.max(1.0)).clamp(0.0, 1.0);
+            halo * taper * (1.0 + HALO_WANDER * (2.0 * wan - 1.0)) + HALO_FUZZ_M * (2.0 * crate::noise::unit(hash(blast, c.0, c.1, 0x4B22)) - 1.0)
+        };
         for cy in y0..=y1 {
             for cx in x0..=x1 {
                 let c = (cx, cy);
@@ -752,7 +822,7 @@ impl Sim {
                     continue;
                 }
                 let across = (dx * -j.way.1 + dy * j.way.0).abs();
-                if across > halo || j.looked.contains(&c) {
+                if (across > r + 1.0 && across > halo_at(along, c)) || j.looked.contains(&c) {
                     continue;
                 }
                 let m = self.world.material(c.0, c.1);

@@ -82,6 +82,7 @@ mod bench;
 mod blast;
 mod fissure;
 mod kinetic;
+mod live;
 mod paint;
 mod camera;
 mod dev;
@@ -579,7 +580,7 @@ fn main() {
         .insert_resource(Body(planet, Arc::new(source)))
         .insert_resource(Run(run))
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin))
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins(live::LivePlugin)
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
@@ -756,7 +757,7 @@ fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy:
 
 /// --shots: a picture at each of those game seconds after the test blast
 /// (game second 2 after the start's run), then quit.
-fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, mut next: Local<usize>, mut done_at: Local<Option<f64>>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
+fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<drones::Fleet>, mut next: Local<usize>, mut done_at: Local<Option<f64>>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
     if o.shots.is_empty() {
         return;
     }
@@ -766,7 +767,10 @@ fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, mut next: Local
         }
         return;
     }
-    let now = run.0.out.lock().stats.time - (o.run_s.unwrap_or(30.0) + 2.0);
+    // (The moment drawn, which runs smoothly between the simulation's ticks:
+    // shots between ticks show what is drawn between them.)
+    let _ = &run;
+    let now = fleet.clock - (o.run_s.unwrap_or(30.0) + 2.0);
     while *next < o.shots.len() && now >= o.shots[*next] {
         let t = o.shots[*next];
         let path = crate::log::log_dir().join(format!("shot-{t:06.2}.png"));

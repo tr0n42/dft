@@ -187,9 +187,13 @@ things on each blast's timeline.
    squared), each cell following its place exactly and all that move in a
    tick lifted and set down together (outermost first, or the nearest free
    cell further out): a bowl, its rim's layers bent up, the layers under
-   it pushed down into a dish. Once grown, its walls are loosened and
-   slump in (the breccia lens). Every cell kept. The crushed band round its channel
-   (three channel half-widths) is loose: the blast where it stops (the
+   it pushed down into a dish. Once grown, the gaps its flow left in the
+   ground it moved are closed, deepest first, the ground over each moved
+   down a cell into it (its surface sinks by as much), and its walls are
+   loosened and slump in (the breccia lens). Every cell kept. The crushed
+   band round its channel (three channel half-widths where it went in,
+   narrowing by 45% to where it stopped, wandering in and out by 30% and
+   ragged by a metre or so) is loose: the blast where it stops (the
    rest of its energy, at least a fifth) breaks and throws it the more
    easily. Bigger than 300,000 cells in cross-section, the crater is left
    to the blast. Coming in at an angle, its crater reaches further downrange than up and what it throws goes downrange, faster and flatter, little of
@@ -217,6 +221,16 @@ things on each blast's timeline.
    long it takes), the simulation sends it (`Lift`, `Vent`, `Surge`), and
    the screen draws from that. (Guessed, the gas under a big dome was drawn
    over rock still in place.)
+
+15. **Ground moves through the world, and is seen moving** (game/src/live.rs;
+   Benjamin, 3 Dec: "a one size fits all solution that we can apply to
+   terrain deformation in general"). Whatever moves ground (a crater's
+   flow, settling, a slump, a heave) moves its cells through the world
+   (`swap_cells`, `shift_cells`, `World::move_cell`, or `World::note_move`
+   after lifting and landing a cell itself), which notes each move; the
+   screen slides each moved cell from where it was to where it went over
+   the tick after it moved, and paints each changed 8 x 8-cell square
+   again at once. Nothing moves ground silently.
 
 ## 2. Look rules (game/src/look.rs)
 

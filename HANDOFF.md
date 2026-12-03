@@ -2294,6 +2294,76 @@ hammer and the singularity seed as upgrades of kinetic and gravity).
 streak, trail, rock thrown downrange), kin-rod-5mt-a (4.8 Mt rod: buried,
 dome, burst).
 
+## Ground moving at the frame rate (night of 3 to 4 Dec)
+
+Benjamin: empty spaces in the holes the projectile dug and elsewhere,
+worse the further round the curve; the shock underground seen at 2 to 3
+frames a second. He chose the bigger fix: the screen animates the ground
+between the simulation's ticks, "a one size fits all solution that we can
+apply to terrain deformation in general", used by every explosion.
+
+**Why it stepped:** the simulation ticks ten times a second and publishes
+every tick, but the ground's pictures (tiles) are rebuilt behind it a few
+at a time: with a crater forming some 100 tiles change, and each was
+redrawn 2 or 3 times a second (measured: 285 rebuilds a second, 2.4 ms
+each).
+
+**Live ground** (game/src/live.rs), for any change to the ground, whatever
+made it:
+- Seen at once: each 8 x 8-cell square the simulation changed is painted
+  again straight away from the screen's copy of the ground, with the
+  tiles' own painter (`tiles::build_area`), on all the drawing threads (at
+  most 6 ms a frame, nearest the middle of the view first), and drawn over
+  its tile until the tile has caught up.
+- Moving smoothly: every cell the simulation moves from one place to
+  another is noted (`world::Track::moves`: `swap_cells`, `shift_cells`,
+  `World::move_cell`, `World::note_move`; the impact crater's flow notes
+  its own). The screen slides each from where it was to where it went
+  over the tick after it moved (the screen's clock runs level with the
+  simulation's latest tick, so a move is heard of as its tick ends: drawn
+  over its own tick it popped). A cell moved several times in one tick (a
+  column closing gaps) slides the whole way as one.
+- So any new code that moves ground gets this by moving cells through the
+  world, with nothing of its own for the screen (memory note: terrain
+  deformation is general).
+- Only zoomed in to a metre a pixel or closer: further out a cell is under
+  a pixel, and marking and drawing hundreds of thousands of them took a
+  10 Mt blast seen at 2 m a pixel down to 15 to 19 fps.
+- `DFT_NO_LIVE=1` runs the game without it, to compare.
+- Measured (frames 1/60 s apart, pixels changed over the crater's ground):
+  a kinetic crater without it, near nothing for several frames, then 6,000
+  to 10,000 at once (a tile redrawn); with it, 1,000 to 4,000 every frame.
+  A 10 kt surface blast at 0.6 m a pixel: without, a frame of 370 to 640
+  every 5 or 6; with, 1,800 to 2,800 every frame.
+- Frame rate (the clouds bench, all eight cases): no second under 55 fps,
+  bar one frame of 150 ms in about half the runs of the 10 Mt air case
+  (the main thread under 20 ms in it, and the live layer off at that zoom:
+  the graphics driver, it seems).
+
+**Holes in the ground:**
+- Settling round the curve (in the pushed commit 6b277d9) broke four blast
+  tests: near the body's axes, loose cells fell down every diagonal as
+  whole columns, and crater walls and chimneys slumped far too much. The
+  extra ways down are now tried only where the grid's way down is a
+  diagonal (over 22.5 degrees off an axis), which was the bug: there the
+  cell straight under was never tried. Near the axes the sideways slide
+  stands as before.
+- The impact crater's flow left gaps in the ground it moved (cells are set
+  down one to a cell, and some places nobody got to); loosening the cells
+  round each gap only moved it up a cell. Now, when it has grown, they are
+  closed deepest first, the ground over each shifted down a cell (seen
+  sliding). Films: out/film/look/settled (before: gaps under the floor 16 s
+  on) against settled3 (none). (Loosening all the ground it moved instead
+  drained the floor into the gaps: a narrow V, not a bowl.)
+- The crushed band round a projectile's channel was the same width all the
+  way down: a column with straight sides. It now narrows towards where the
+  projectile stopped, wanders in and out, and is ragged cell by cell. Film:
+  out/film/look/halo22.
+- Cutters were wrecked by kicked-up ground a tick before it went, where the
+  shock reached the nearest ground just past half a tick (a test caught it
+  once the settling fix moved where the cutters crowd). They are now
+  wrecked by the clock the ground goes by.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
@@ -2344,7 +2414,17 @@ in; rods go off underground, balls at the surface; shallow strikes throw
 downrange), and docs/destructive-toybox.md lists every weapon in tiers
 with its levers, five new orbital kinds in the list as coming.
 
-**Open questions for Benjamin:** how kinetic strikes look and feel
+**Then, overnight to 4 December** (details in "Ground moving at the frame
+rate" above): ground deformation now animates at the frame rate for
+everything that moves ground (cells slide between ticks, changed ground
+repainted at once); the gaps under an impact crater's floor are closed;
+the crushed band round a projectile's channel is ragged and narrows; the
+settling fix pushed in the evening broke four blast tests and is now
+narrowed to where it was needed. Tests: all 161 pass.
+
+**Open questions for Benjamin:** whether ground now moves smoothly when
+watched frame by frame (test-huge-blast.bat, a kinetic slug straight down,
+zoomed in); how kinetic strikes look and feel
 (test-huge-blast.bat, kind Kinetic: try a slug against a long rod, and a
 shallow angle against straight down); whether the toybox's order and
 levers are right; whether a buried blast's burst and a

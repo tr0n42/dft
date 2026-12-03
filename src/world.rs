@@ -399,12 +399,20 @@ pub struct LifeNotes {
 const LIFE_NOTES_MAX: usize = 200_000;
 
 /// Changed places, for a renderer: 64 x 64 blocks of cells (cell >> 6) and
-/// whole rectangles (x0, x1, y0, y1; ends exclusive) emptied at once.
+/// whole rectangles (x0, x1, y0, y1; ends exclusive) emptied at once; and
+/// every cell moved from one place to another (from, to), for the screen to
+/// show it going there smoothly between ticks (Benjamin, 3 Dec: ground
+/// moving underground stepped at 2 to 3 frames a second; one way for all of
+/// it). At most MOVES_MAX kept until taken.
 #[derive(Default, Debug)]
 pub struct Track {
     pub blocks: std::collections::HashSet<(i64, i64)>,
     pub rects: Vec<[i64; 4]>,
+    pub moves: Vec<((i64, i64), (i64, i64))>,
 }
+
+/// Moves kept for a renderer at most (see `Track::moves`).
+pub const MOVES_MAX: usize = 400_000;
 
 /// Samples per side when estimating a child node, by how far below the root
 /// it sits. The few nodes covering big shares of the body are opened rarely
@@ -1394,6 +1402,7 @@ impl World {
                     self.set_look(t.0, t.1, l);
                 }
             }
+            self.note_move(p, t);
             n += 1;
         }
         emptied.sort_unstable_by_key(|l| (l.ix, l.iy));
@@ -1408,6 +1417,14 @@ impl World {
         let (ma, mb) = (self.material(a.0, a.1), self.material(b.0, b.1));
         if ma == mb || !self.in_bounds(a.0, a.1) || !self.in_bounds(b.0, b.1) {
             return false;
+        }
+        // (For the screen: each cell that is something went to the other's
+        // place.)
+        if ma != VACUUM {
+            self.note_move(a, b);
+        }
+        if mb != VACUUM {
+            self.note_move(b, a);
         }
         // (A look goes with the cell that had it.)
         if with_looks && !self.looks.is_empty() {
@@ -1654,6 +1671,33 @@ impl World {
             self.ledger.sent_up.resize(self.ledger.aloft.len().max(m as usize + 1), 0.0);
         }
         self.ledger.sent_up[m as usize] += d;
+    }
+
+    /// A cell moved from `a` to `b` (an open cell), noted for the screen
+    /// (see `Track::moves`): true if it moved. The same as lifting it and
+    /// setting it down, the books unchanged.
+    pub fn move_cell(&mut self, a: (i64, i64), b: (i64, i64)) -> bool {
+        if self.material(b.0, b.1) != VACUUM || !self.in_bounds(b.0, b.1) {
+            return false;
+        }
+        let Some(m) = self.lift_cell(a.0, a.1) else { return false };
+        if self.land_cell(b.0, b.1, m) {
+            self.note_move(a, b);
+            true
+        } else {
+            self.land_cell(a.0, a.1, m);
+            false
+        }
+    }
+
+    /// Notes a cell's move for the screen, if anyone is watching.
+    #[inline]
+    pub fn note_move(&mut self, a: (i64, i64), b: (i64, i64)) {
+        if let Some(t) = self.track.as_mut() {
+            if t.moves.len() < MOVES_MAX {
+                t.moves.push((a, b));
+            }
+        }
     }
 
     /// Set a flying cell down into open cell (x, y).

@@ -1075,13 +1075,22 @@ const KINETIC_CARRY: f64 = 0.35;
 const KINETIC_TROUGH: f64 = 1.6;
 
 /// The ways a loose cell at `p` can fall besides `down` (the way to the
-/// body's centre rounded to the grid): the other neighbours within
-/// FALL_CONE of the true way down, nearest it first. (Rounded alone, away
+/// body's centre rounded to the grid, where that is a diagonal): the other
+/// neighbours within FALL_CONE of the true way down, nearest it first (the
+/// cell straight under or beside, whichever the true way leans to). (Rounded alone, away
 /// from the body's axes the way down was a diagonal, and a cell over an
 /// empty cell straight under it, or beside its diagonal, never fell:
 /// holes left standing, the more so the further round the body; Benjamin,
 /// 3 Dec.)
 pub(super) fn fall_ways(p: (f64, f64), down: (i64, i64)) -> Vec<(i64, i64)> {
+    // (Only where the way down rounded is a diagonal. Rounded straight
+    // down, a cell blocked under falls on to a diagonal as before, sliding
+    // a cell at a time past an open side: as a fall, whole loose columns
+    // went down every diagonal, and crater walls and chimneys slumped far
+    // too much.)
+    if down.0 == 0 || down.1 == 0 {
+        return Vec::new();
+    }
     let r = len(p).max(1e-9);
     let dn = (-p.0 / r, -p.1 / r);
     let mut out: Vec<((i64, i64), f64)> = Vec::new();
@@ -5411,7 +5420,13 @@ impl Sim {
         // surface, the cutters were wrecked and the animals' gore flew a few
         // ticks before the ground under them moved.)
         if !j.spalled && (!j.seen || j.time.spall_m <= 0.0 || j.spall_late.is_some()) {
-            let t = j.age - j.spall_late.unwrap_or(0.0);
+            // (By the clock the ground goes by, a tick behind the blast's
+            // age: the kicked-up ground goes at the tick nearest the shock
+            // getting there, the crater's dome from the tick after the
+            // blast. By the age alone, where the shock got to the nearest
+            // ground just past half a tick, the cutters on it were wrecked
+            // a tick before it went.)
+            let t = j.age - tick_s - j.spall_late.unwrap_or(0.0);
             let (d, r) = (j.time.depth_m.max(0.0), t * j.time.shock_mps);
             let x = if t.is_infinite() {
                 f64::INFINITY

@@ -316,6 +316,9 @@ pub struct Out {
     /// The 8 x 8-cell squares whose cells changed in the screen's copy of the
     /// ground since last taken (what zoomed-in tiles redraw for).
     pub fine: HashSet<(i64, i64)>,
+    /// The same for live.rs, publish by publish, with the cells moved (from,
+    /// to) and the game time the copy is of.
+    pub live: Vec<LiveNews>,
     pub rects: Vec<[i64; 4]>,
     pub perf: ThreadPerf,
 }
@@ -427,6 +430,16 @@ fn heat_grid(s: &dft_sim::swarm::Sim, v: [i64; 4]) -> HeatGrid {
         data[o] = data[o].max(v);
     }
     HeatGrid { x0: x0 as f64, y0: y0 as f64, g, n, data }
+}
+
+/// What changed in the screen's copy of the ground in one publish (see
+/// live.rs): the game time the copy is of, the 8 x 8-cell squares that
+/// changed, and the cells moved from one place to another (from, to).
+#[derive(Clone, Debug, Default)]
+pub struct LiveNews {
+    pub t: f64,
+    pub fine: Vec<(i64, i64)>,
+    pub moves: Vec<((i64, i64), (i64, i64))>,
 }
 
 /// Leaves copied into the mirror per batch, at most.
@@ -1030,6 +1043,7 @@ fn run(shared: &Shared) {
                     }
                     blocks
                 };
+                let t_now = s.time();
                 let track = s.world.track.as_mut().unwrap();
                 let mut out = shared.out.lock();
                 match changes {
@@ -1086,6 +1100,11 @@ fn run(shared: &Shared) {
                 out.blocks.extend(track.blocks.drain());
                 // (Tiles over leaves just copied are redrawn from the copy.)
                 out.blocks.extend(mirrored);
+                if out.live.len() < 64 {
+                    out.live.push(LiveNews { t: t_now, fine: fine.clone(), moves: std::mem::take(&mut track.moves) });
+                } else {
+                    track.moves.clear();
+                }
                 out.fine.extend(fine);
                 out.rects.append(&mut track.rects);
                 // Ground eaten far off (whole sectors, see dft_sim::world::
