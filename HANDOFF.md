@@ -2048,17 +2048,19 @@ is made keeps its mark; gaps aren't saved (a loaded game lets rubble fill
 them); in the game one huge blast's front can use up the fronts' time a
 tick for others going off at once.
 
-**Found, left for a look:** in a buried blast's first second close in,
-the rubble pouring into the ring of holes round its heart shows as dark
-green-grey stripes (out/film/stage/nuc-10mt-streak-zoom.png, 0.5 m a
-pixel). It is the drawing: rock in the air and pouring ground are drawn
-at z 9 (air.rs, runs.rs), over the blasts' light, which is added at z 7.9
-under the fog (fx.rs; Benjamin, 26 Nov: nothing uncharted shows lit), so
-falling rock is never lit by a glow, and stands dark against the lit rock
-round it. Moving the light over z 9 would light the fog too. The fix is
-for air.wgsl and runs.wgsl to take the light themselves (the light pass's
-cells, as a texture), not done. (Not showing small falls didn't change
-it: they are big pours.)
+**Falling rock lit by the blasts' light** (10pm): in a buried blast's
+first second close in, the rubble pouring into the ring of holes round its
+heart showed as dark green-grey stripes (out/film/stage/
+nuc-10mt-streak-zoom.png, 0.5 m a pixel). Rock in the air and pouring
+ground are drawn at z 9 (air.rs, runs.rs), over the blasts' light, which
+is added at z 7.9 under the fog (fx.rs; Benjamin, 26 Nov: nothing
+uncharted shows lit), so it was never lit by a glow. Now the light pass
+leaves its light laid on its cells (`fx::LightField`, `fx::LIGHT`) and
+air.rs and runs.rs add it to each square's colour as the ground gets it
+(one lighting engine): the stripes are gone, but for a few hairline gaps
+between falling columns (-streak-lit.png); thrown debris in a fireball
+reads as it did (the fireball is drawn over it); nuc-10mt-lit.png.
+(Not showing small falls was tried first: no change, they were big pours.)
 
 **Tried and left off:** queueing to settle every cell loosened over open
 room in a fissure charge's ground (it packed caved rock's gaps back down,
@@ -2129,9 +2131,9 @@ above; the rules in docs/explosion-rules.md, rules 5 and 11):
 
 **Open questions for Benjamin:** whether the order of things now looks
 right to you (test-huge-blast.bat, 10 Mt to 1 Gt buried, and a fissure
-charge); the dark stripes of rubble pouring into the cavity in a blast's
-first second close in (falling rock isn't lit by the blast's glow: worth
-fixing in the drawing, see above); and, from before,
+charge); falling and flying rock now lit by the blasts' glow as the
+ground is (the dark stripes of rubble pouring into a buried blast's cavity
+in its first second are gone); and, from before,
 how far thrown ground flies on small bodies, and the vents question.
 
 ## Previous session's report (1 December 2026, from 9am; until 11:30pm)

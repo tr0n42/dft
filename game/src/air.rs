@@ -265,6 +265,9 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
     // shown falling into place after a big slump was 700,000 new cells at
     // once, a 200 ms frame.)
     let budget = std::sync::atomic::AtomicIsize::new(COLOURS_NEW as isize);
+    // (Lit by the blasts' light as the ground under it is: see
+    // fx::LightField.)
+    let light = crate::fx::LIGHT.lock().unwrap().clone();
     // (The ground's radius over a cell, the dear part of its colour, kept
     // for the last metre of arc looked at: a falling column's cells are
     // listed one after another, nearly all under the same metre of ground.
@@ -313,6 +316,10 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                 let mut k = 0;
                 for a in cells {
                     let base = colour_of(a, &mut new, &mut last);
+                    let base = match &light {
+                        Some(l) => l.lit(a.x, a.y, base),
+                        None => base,
+                    };
                     let (x, y) = ((a.x - origin.0) as f32, (a.y - origin.1) as f32);
                     let (kind, (hx, hy)) = (kinds.get(a.m as usize).copied().unwrap_or(tx::Kind::Rock), a.home);
                     let sides = if n >= 4 {

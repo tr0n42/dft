@@ -237,6 +237,9 @@ fn remake_all(st: &mut Runs, meshes: &mut Assets<Mesh>, buffers: &mut Assets<Sha
             parts.push((r, i, a));
             rest = b;
         }
+        // (Lit by the blasts' light where it starts to fall, as the ground
+        // there is: see fx::LightField.)
+        let light = crate::fx::LIGHT.lock().unwrap().clone();
         crate::sim::draw_pool().install(|| {
             parts.par_iter_mut().for_each(|(r, i, out)| {
                 let s = *i as f32;
@@ -253,6 +256,10 @@ fn remake_all(st: &mut Runs, meshes: &mut Assets<Mesh>, buffers: &mut Assets<Sha
                         last = (key, p.surface_radius(ux, uy));
                     }
                     let c = dft_sim::render::colour_at(p, m, home.0, home.1, last.1);
+                    let c = match &light {
+                        Some(l) => l.lit(fx, fy, c),
+                        None => c,
+                    };
                     // (A column's cell k with it fallen nothing; ground shown
                     // settling, where it lies: see RunDraw.)
                     let (x, y) = if r.settle {

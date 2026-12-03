@@ -245,6 +245,46 @@ fn empty() -> Mesh {
     m
 }
 
+/// The light pass's light, laid on its cells, for what is drawn over it
+/// to take too (rock in the air and pouring: air.rs, runs.rs). The light
+/// is added at z 7.9, under the fog (nothing uncharted shows lit), and so
+/// under the rock in the air at z 9: falling rubble was never lit by a
+/// blast's glow, and showed as dark stripes against the lit rock round it
+/// (2 Dec). Each cell's light as added to solid ground, in linear colour.
+pub struct LightField {
+    pub gx0: i64,
+    pub gy0: i64,
+    pub g: f64,
+    pub gw: usize,
+    pub gh: usize,
+    pub add: Vec<[f32; 3]>,
+}
+
+impl LightField {
+    /// The light added at (x, y) (m), if any.
+    pub fn at(&self, x: f64, y: f64) -> Option<[f32; 3]> {
+        let (i, j) = ((x / self.g).floor() as i64 - self.gx0, (y / self.g).floor() as i64 - self.gy0);
+        if i < 0 || j < 0 || i >= self.gw as i64 || j >= self.gh as i64 {
+            return None;
+        }
+        let c = self.add[j as usize * self.gw + i as usize];
+        (c != [0.0; 3]).then_some(c)
+    }
+
+    /// Colour `c` (sRGB) with the light at (x, y) added, as the light pass
+    /// adds it to the ground.
+    pub fn lit(&self, x: f64, y: f64, c: [u8; 3]) -> [u8; 3] {
+        let Some(l) = self.at(x, y) else { return c };
+        let k = Color::srgb_u8(c[0], c[1], c[2]).to_linear();
+        let o = Color::linear_rgb(k.red + l[0], k.green + l[1], k.blue + l[2]).to_srgba();
+        let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        [b(o.red), b(o.green), b(o.blue)]
+    }
+}
+
+/// This frame's light (see `LightField`), for air.rs and runs.rs.
+pub static LIGHT: std::sync::Mutex<Option<std::sync::Arc<LightField>>> = std::sync::Mutex::new(None);
+
 fn lin(c: [f32; 3], a: f32) -> [f32; 4] {
     let k = Color::srgba(c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), a.clamp(0.0, 1.0)).to_linear();
     [k.red, k.green, k.blue, k.alpha]
@@ -461,6 +501,8 @@ fn draw(
     let lights: Vec<Emit> = lights.into_iter().filter(|e| e.x + e.r >= l && e.x - e.r <= r && e.y + e.r >= b && e.y - e.r <= t).collect();
     let gr = GLOW_REACH_M;
     let glows: Vec<Glow> = glows.into_iter().filter(|e| e.x + e.q + gr >= l && e.x - gr <= r && e.y + e.q + gr >= b && e.y - gr <= t).collect();
+    // (No light this frame, until it is laid out below.)
+    *LIGHT.lock().unwrap() = None;
     if !lights.is_empty() || !glows.is_empty() {
         // The visible cells, coarser when zoomed far out.
         let (vx0, vx1, vy0, vy1) = (l.floor() - 1.0, r.ceil() + 1.0, b.floor() - 1.0, t.ceil() + 1.0);
@@ -572,6 +614,19 @@ fn draw(
             }
         }
         let q = |v: f32| (v * BANDS).floor().min(BANDS * 1.5) / BANDS;
+        // (Laid out for what is drawn over it to take too: see LightField.)
+        {
+            let mut add = vec![[0.0f32; 3]; gw * gh];
+            for &o in &lit {
+                let c = buf[o];
+                if c[0].max(c[1]).max(c[2]) < 1.0 / BANDS {
+                    continue;
+                }
+                let k = lin([q(c[0]) * LIGHT_SOLID, q(c[1]) * LIGHT_SOLID, q(c[2]) * LIGHT_SOLID], 1.0);
+                add[o] = [k[0], k[1], k[2]];
+            }
+            *LIGHT.lock().unwrap() = Some(std::sync::Arc::new(LightField { gx0, gy0, g, gw, gh, add }));
+        }
         let p = &body.0;
         let mirror = run.as_ref().map(|r| r.0.mirror.read());
         // Ground as generated: under the body's surface there or not,
