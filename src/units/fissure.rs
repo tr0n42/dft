@@ -657,9 +657,11 @@ impl Sim {
     fn fissure_prep(&mut self, j: &mut FissureJob, all: bool) {
         let out = j.f.reach * FISSURE_LOOSE * 1.1 * FISSURE_CRACK;
         let mut g = j.prep.take().unwrap_or_else(|| super::sapper::GroundPrep::disc(&self.world, j.f.tip, out));
-        // (Once it has gone off, half the countdown's time: its loosening and
-        // the ground settling share the tick with it.)
-        let most = self.prime_time_s.map(|m| if j.stage == Stage::Wait { m } else { 0.5 * m });
+        // (Once it has gone off, a third of the countdown's time: its
+        // loosening and the ground settling share the tick with it. At half,
+        // a 1 Gt charge's loosening was done in 25 s, not 36, but the game
+        // ran 10 s behind real time, not 8.)
+        let most = self.prime_time_s.map(|m| if j.stage == Stage::Wait { m } else { 0.3 * m });
         let was = g.secs;
         self.ground_prep(&mut g, most, all);
         j.prep_s += g.secs - was;

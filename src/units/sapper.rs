@@ -3613,6 +3613,13 @@ impl Sim {
             let s = if h & 1 == 0 { 1 } else { -1 };
             let below = (c.0 + down.0, c.1 + down.1);
             let mut to = None;
+            // (Ground pouring through under it: looked at again next tick,
+            // once it has moved on. Dropped, rubble over a column falling
+            // past was never woken again.)
+            if !melt && self.pour.holds(below) && self.world.material(below.0, below.1) == VACUUM {
+                self.settling.insert(c);
+                continue;
+            }
             if open(below) && !melt {
                 // Straight down through open space it falls up to
                 // RUBBLE_FALL cells a tick, as the sandbox's sand does
@@ -3827,11 +3834,14 @@ impl Sim {
         }
         let q = ((len - 1 + f) / 2).clamp(1, len);
         // (Over a block, the columns in between are open where the lowest
-        // of the top q cells goes over: nothing goes through ground.)
+        // and the highest of the top q cells go over: nothing goes through
+        // ground.)
         for i in 1..w {
-            let b = (c.0 + side.0 * i + up.0 * (len - q), c.1 + side.1 * i + up.1 * (len - q));
-            if self.world.material(b.0, b.1) != VACUUM || self.pour.holds(b) || self.pour.pores.contains(&b) {
-                return 0;
+            for k in [len - q, len - 1] {
+                let b = (c.0 + side.0 * i + up.0 * k, c.1 + side.1 * i + up.1 * k);
+                if self.world.material(b.0, b.1) != VACUUM || self.pour.holds(b) || self.pour.pores.contains(&b) {
+                    return 0;
+                }
             }
         }
         // Each of the top q cells goes over and down by the same: from
@@ -4034,7 +4044,9 @@ impl Sim {
         let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
         let down = (-step(p.0 / r), -step(p.1 / r));
         let side = (-down.1, down.0);
-        let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q) && !self.pour.pores.contains(&q);
+        // (Ground pouring through counts as open: it moves on, and `settle`
+        // looks again then.)
+        let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.pores.contains(&q);
         let below = (c.0 + down.0, c.1 + down.1);
         if open(below) {
             return true;
@@ -4356,7 +4368,13 @@ impl Sim {
         let batch = 2 * rayon::current_num_threads().max(1);
         let mut n = 0;
         loop {
-            let end = (p.done + batch).min(p.list.len());
+            // (In the simulation alone, never past PREP_LEAVES a tick,
+            // whatever the batch: how much is made must not depend on how
+            // many cores the machine has.)
+            let mut end = (p.done + batch).min(p.list.len());
+            if most_s.is_none() && !all {
+                end = end.min(p.done + PREP_LEAVES - n);
+            }
             let some: Vec<(i64, i64)> = p.list[p.done..end].iter().map(|e| e.1).collect();
             self.world.prepare_leaves(&some);
             n += end - p.done;

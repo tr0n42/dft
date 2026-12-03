@@ -1994,16 +1994,35 @@ should be collapsing at the same time as the surface slump."
 | 1 Gt close (0.9 s; dome bursts 85 s) | not by 85 s | 26 s |
 | 100 Mt fissure: rubble let settle | 23 s | 1.7 s, as its cracks cave in |
 | 100 Mt fissure: rock all loosened | 23 s | 5.5 s |
-| 1 Gt fissure: rock all loosened | 101 s | 25 s |
+| 1 Gt fissure: rock all loosened | 101 s | 36 s |
 
-Speed (60 fps window, 960 x 540; the game behind real time over the run):
-10 Mt close 0 to 1 s (was 1); 100 Mt close 3 (was 2); 1 Gt close 2 (was
-2); 10 Gt far over four minutes 4 s, no second under 55 fps, worst step
-0.19 s (was 15 to 23 s slow, all after its burst); 100 Mt fissure 3 (was
-3); 1 Gt fissure far 12 (was 3: its rubble now really settles, early, and
-its rock is loosened in 25 s instead of 101; the old code dropped rubble
-that wasn't loose yet when it came up to settle and never looked at it
-again).
+Speed (out/late-stage-final.txt; 60 fps window, 960 x 540; seconds the
+game ran behind real time; no second under 55 fps anywhere): 10 Mt close
+1 (last night 1); 100 Mt close 0 (2); 1 Gt far 1 (0); 1 Gt close 2 (2);
+10 Gt far 2 in its first 90 s (1), over four minutes 4 with a worst step
+of 0.19 s (15 to 23 s slow, all after its burst); 1 Gt surface 0 (0);
+100 Mt fissure 2 (3); 1 Gt fissure far 8 (3: its rubble now really
+settles, from 5 s, and its rock is loosened in 36 s instead of 101; the
+old code dropped rubble that wasn't loose yet when it came up to settle,
+and never looked at it again).
+
+**Soak** (twelve blasts, every kind at 1, 10 and 100 Mt, 400 m apart, five
+seconds apart, over 15 minutes, out/stage/soak.txt): no crash, never under
+55 fps, 25 s behind real time in all (last night 12: more of the work is
+done sooner now), memory up to 1.7 GB (last night 2.2) and staying there
+(ground made ahead stays made, as dug ground does).
+
+**Review** (a fresh reader of the day's code): five things, fixed: in the
+simulation alone, how much ground was made ahead a tick went by the
+machine's number of cores (results must not depend on it); rubble over
+ground pouring through under it was dropped from settling and never woken
+again (now looked at again the next tick); a caved gap joined to open
+space didn't wake the rubble over it; a gap dug into kept its mark; a wide
+slump looked at the columns between at one height only (now its lowest
+and highest). Left: a gap already part of the swarm's open space when it
+is made keeps its mark; gaps aren't saved (a loaded game lets rubble fill
+them); in the game one huge blast's front can use up the fronts' time a
+tick for others going off at once.
 
 **Tried and left off:** queueing to settle every cell loosened over open
 room in a fissure charge's ground (it packed caved rock's gaps back down,
@@ -2050,16 +2069,17 @@ above; the rules in docs/explosion-rules.md, rules 5 and 11):
 
 - A fissure charge's ground slumps as its cracks cave in (1.7 s after it
   goes off at 100 Mt; until today 23 s), and its rock is all loosened by
-  5.5 s (was 23 s; 1 Gt: 25 s, was 101 s).
+  5.5 s (was 23 s; 1 Gt: 36 s, was 101 s).
 - The caved rock's gaps (broken rock bulks) are no longer filled by the
   loose rubble over them: that sheared the rock's layers into streaks.
 - Speed: no second under 55 fps anywhere. 10 Gt seen from far out is now
   4 s slow over four minutes (last night 15 to 23 s, all after its dome
-  burst; a 1 s step when the blast finished, freeing its bookkeeping, is
-  gone too). Close in about as before (0 to 3 s slow). The one that got
-  slower: a 1 Gt fissure charge seen from far out, 12 s slow (was 3),
-  because its rubble now really settles, early (the old code skipped
-  rubble that wasn't loose yet when it came up, and never looked again).
+  burst; a 1 to 2 s step when the blast finished, freeing its
+  bookkeeping, is gone too). Everything else 0 to 2 s slow, as last
+  night. The one that got slower: a 1 Gt fissure charge seen from far
+  out, 8 s slow (was 3), because its rubble now really settles, from 5 s
+  on (the old code skipped rubble that wasn't loose yet when it came up,
+  and never looked again), and its rock is loosened in 36 s, not 101.
 - Tests: all pass (156). Two swarm tests whose course drifts with any
   change were made sturdier (see above), and a new test checks the rock
   under a dome is broken as the shock passes (it fails on last night's

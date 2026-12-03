@@ -2515,6 +2515,8 @@ impl Sim {
     /// After a cell is dug: it is open space now, its solid neighbours become
     /// diggable, and any natural cave it breaks into opens up too.
     fn open_cell(&mut self, c: (i64, i64)) {
+        // (Dug or emptied: no gap of caved rock any more, if it was one.)
+        self.pour.pores.remove(&c);
         self.sandbox.wake_opened(&self.world, c);
         self.open_cell_woken(c);
         self.unsettle_around(c);
@@ -2529,6 +2531,7 @@ impl Sim {
         let mut queue = vec![c];
         let mut budget = 2_000_000usize;
         let liquid_before = self.liquid_faces;
+        let mut reopened = Vec::new();
         while let Some((x, y)) = queue.pop() {
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let n = (x + dx, y + dy);
@@ -2548,7 +2551,9 @@ impl Sim {
                     // caved rock too, now open to it: see `Pour::pores`).
                     if budget > 0 {
                         budget -= 1;
-                        self.pour.pores.remove(&n);
+                        if self.pour.pores.remove(&n) {
+                            reopened.push(n);
+                        }
                         self.open.insert(n);
                         queue.push(n);
                     }
@@ -2556,6 +2561,10 @@ impl Sim {
                     self.add_frontier(n);
                 }
             }
+        }
+        // (Rubble over a caved gap now open may settle into it.)
+        for n in reopened {
+            self.unsettle_around(n);
         }
         // Broke into a cave (a good few cells of natural void opened at
         // once), or into lava or a sea.
