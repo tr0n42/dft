@@ -2121,19 +2121,26 @@ above; the rules in docs/explosion-rules.md, rules 5 and 11):
   out, 8 s slow (was 3), because its rubble now really settles, from 5 s
   on (the old code skipped rubble that wasn't loose yet when it came up,
   and never looked again), and its rock is loosened in 36 s, not 101.
+- Falling and flying rock is now lit by the blasts' glow as the ground
+  is: rubble pouring into a buried blast's cavity in its first second
+  showed as dark stripes.
+- A fresh reviewer read the day's code and found five things, all fixed
+  (one would have made test results depend on the number of cores).
+- Normal play is unchanged: the unit bench's fingerprint is the same as
+  last night's, 2% faster. A 15-minute soak of twelve blasts: no crash.
 - Tests: all pass (156). Two swarm tests whose course drifts with any
   change were made sturdier (see above), and a new test checks the rock
   under a dome is broken as the shock passes (it fails on last night's
   code: 74 of 12,322 cells a second after, against all of them now).
 - Films: out/film/stage/ (nuc-10mt-before and -after: the same 10 Mt
   blast; -after-close: its first seconds; nuc-100mt, nuc-1gt-close;
-  fis-100mt-before, -after, -pores).
+  fis-100mt-before, -after, -pores; nuc-10mt-streak-zoom and
+  -streak-lit: the falling rubble before and after it was lit).
 
 **Open questions for Benjamin:** whether the order of things now looks
 right to you (test-huge-blast.bat, 10 Mt to 1 Gt buried, and a fissure
-charge); falling and flying rock now lit by the blasts' glow as the
-ground is (the dark stripes of rubble pouring into a buried blast's cavity
-in its first second are gone); and, from before,
+charge); whether flying rock lit by a blast's glow looks right; and, from
+before,
 how far thrown ground flies on small bodies, and the vents question.
 
 ## Previous session's report (1 December 2026, from 9am; until 11:30pm)
