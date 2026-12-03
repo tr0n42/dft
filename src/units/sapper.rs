@@ -1045,6 +1045,9 @@ const RUBBLE_KEPT: usize = 1_000_000;
 /// 0.4 s of work: at BLAST_BUDGET it reached the ground 14 to 16 s after the
 /// shock had, just before the dome burst; at this, in about a second.
 pub(super) const FRONT_BUDGET: u64 = 1_600_000;
+/// Blasts up to this yield (kt) have their front's whole time a tick in the
+/// game (`Sim::front_time_s`); bigger ones less (see `blast_work`).
+const FRONT_FULL_KT: f64 = 1.0e7;
 /// A front's column and cracks are gone through in batches of about this
 /// much work, once its rays are through them (see `front_batch`).
 const FRONT_BATCH: u64 = 200_000;
@@ -4990,7 +4993,9 @@ impl Sim {
         {
             let g0 = clock();
             for j in jobs.iter_mut() {
-                let left = self.prime_time_s.map(|most| (0.5 * most - (clock() - g0)).max(0.0));
+                // (Past 10 Gt less, as its front's time: see `blast_work`.)
+                let share = (FRONT_FULL_KT / j.yield_kt.max(1.0)).sqrt().min(1.0);
+                let left = self.prime_time_s.map(|most| (0.5 * most * share - (clock() - g0)).max(0.0));
                 if left.is_some_and(|l| l <= 0.0) {
                     break;
                 }
@@ -5350,8 +5355,13 @@ impl Sim {
         // the blasts this tick: at 10 Gt the front's work, at its own budget,
         // put the game 20 s behind real time in a minute and a half; what
         // waits is done the next tick.)
+        // (Past 10 Gt, less a tick by the square root of its yield: at its
+        // full time a 100 Gt front ran a quarter of every tick for five
+        // minutes, and with the settling it set off put the game 200 s
+        // behind real time in 400; 2 Dec.)
         let finishing = j.front.is_infinite();
-        let in_time = |s: &Sim| finishing || s.front_time_s.is_none_or(|most| clock() - s.front_t0 < most);
+        let share = (FRONT_FULL_KT / j.yield_kt.max(1.0)).sqrt().min(1.0);
+        let in_time = |s: &Sim| finishing || s.front_time_s.is_none_or(|most| clock() - s.front_t0 < most * share);
         while j.field.ready() && !j.front_done && *budget > 0 && j.shell as f64 * SHELL_M < j.front.min(made) && in_time(self) {
             let lo = j.shell as f64 * SHELL_M;
             let hi = lo + SHELL_M;

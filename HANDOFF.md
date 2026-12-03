@@ -2012,6 +2012,16 @@ seconds apart, over 15 minutes, out/stage/soak.txt): no crash, never under
 done sooner now), memory up to 1.7 GB (last night 2.2) and staying there
 (ground made ahead stays made, as dug ground does).
 
+**100 Gt** (test only, past the panel; 60 km body, 32 m a pixel, 400 s):
+with the fronts' full time a tick it ran 199 s behind real time and took
+6.3 GB (its front got through 177 million cells, and the settling that
+set off); now past 10 Gt a front gets less time a tick, and its ground
+made ahead less, by the square root of the yield (`FRONT_FULL_KT`: 8 ms a
+tick at 100 Gt): 52 s behind, 9 of them before its dome burst, 43 after
+(its busiest minutes, as last night), 4.4 GB (last night 4.3), one second
+under 55 fps. Its rock is not worked out to the ground before it bursts
+at 326 s (nor was it last night).
+
 **Review** (a fresh reader of the day's code): five things, fixed: in the
 simulation alone, how much ground was made ahead a tick went by the
 machine's number of cores (results must not depend on it); rubble over
