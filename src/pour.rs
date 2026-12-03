@@ -173,6 +173,11 @@ pub struct PourTick {
 
 /// No grain.
 const NONE: u32 = u32::MAX;
+/// Caved rock's gaps are kept (see `Pour::pores`) only deeper than this
+/// under the ground as generated (m): nearer the top, ground falling back on
+/// it (a fissure charge's heave) settles into them, or it stood several
+/// metres proud.
+const PORE_DEEP_M: f64 = 12.0;
 /// A grid square's state, as the pouring knows it: not looked at yet,
 /// open, or holding something.
 const UNKNOWN: u8 = 0;
@@ -297,6 +302,12 @@ pub struct Pour {
     /// (For the log) grains lifted and landed in all.
     pub lifted_n: u64,
     pub landed_n: u64,
+    /// The gaps left in rock that caved in (`Run::pores`): broken rock's
+    /// bulking, which nothing falls into (loose rubble over it settled into
+    /// them column by column, each by its own gaps, and sheared the beds
+    /// over a fissure charge into streaks: 2 Dec). One joined to open space
+    /// the swarm knows is open space again (`Sim::open_cell_woken`).
+    pub pores: crate::swarm::CellBits,
 }
 
 /// Length of (x, y) (`f64::hypot` guards against overflow it can't meet
@@ -680,6 +691,18 @@ impl Pour {
         // (Set into the world all at once: see `World::land_many`.)
         let set: Vec<(Cell, MatId)> = cells[..n - splash].iter().map(|&(c, m, _, _)| (c, m)).collect();
         let landed = w.land_many(&set);
+        // (Its gaps kept as such, deep in the ground: see `pores`.)
+        if cave {
+            let (at, r) = (at, &self.runs[ri]);
+            let gaps: Vec<Cell> = open.iter().enumerate().filter(|e| *e.1).map(|(j, _)| r.cell(at, j)).collect();
+            for g in gaps {
+                let (fx, fy) = (g.0 as f64 + 0.5, g.1 as f64 + 0.5);
+                let l = fx.hypot(fy).max(1.0);
+                if w.material(g.0, g.1) == crate::materials::VACUUM && w.planet.surface_radius(fx / l, fy / l) - l > PORE_DEEP_M {
+                    self.pores.insert(g);
+                }
+            }
+        }
         for (k, &(c, m, home, loose)) in cells.iter().enumerate() {
             if k >= n - splash {
                 // Splashing off aside, either way, as fast as a share of
@@ -736,7 +759,7 @@ impl Pour {
     }
 
     fn free_cell(&mut self, w: &World, c: Cell) -> bool {
-        self.grid.occ_mut(c) == NONE && self.grid.open(w, c)
+        self.grid.occ_mut(c) == NONE && self.grid.open(w, c) && !self.pores.contains(&c)
     }
 
     fn go(&mut self, i: usize, from: Cell, to: Cell) {

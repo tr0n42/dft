@@ -1924,10 +1924,157 @@ before the jets change; -late: 60 to 150 s, the dome rising, bursting and
 its bowl; nuc-10mt-jets: a 10 Mt dome's jets; nuc-10gt-after-burst;
 fissure-1gt-panel).
 
-## Last session's report (1 December 2026, from 9am; going on until 9am on 2 December)
+## Things when they happen, not in stages (2 Dec)
+
+Benjamin: work on settling until 9am on 3 December. "Everything happens in
+stages instead of when they would physically occur normally. When the
+dome starts forming, the shock wave should have already moved all the
+earth beneath it and the cavities formed should also start settling while
+the blast proceeds into the air. The tunnels dug out by fuel explosions
+should be collapsing at the same time as the surface slump."
+
+**What was there** (measured with the new `stage at` lines of
+`DFT_BLAST_LOG`, below):
+- A buried blast's front (its rays breaking rock, its column loosened, its
+  cracks) ran on a work budget a tick, far behind its shock: a 10 Mt
+  blast's shock reached the ground at 0.18 s, its rock was worked out up
+  to there at 16 s, just before the dome burst at 18 s; at 1 Gt it hadn't
+  got there when the dome burst at 85 s. The dome rose over rock its shock
+  hadn't touched. 60% of that work was asking the generator for each
+  cell, one by one; half was the cracks.
+- A fissure charge's loose rubble was held still until its loosening had
+  reached its edge (23 s at 100 Mt, about 100 s at 1 Gt), its cracks
+  having caved in by 1.7 s: the ground over them slumped 20 s after.
+
+**What it does now** (docs/explosion-rules.md, physics rules 5 and 11):
+- Ground made ahead (`GroundPrep`, `Sim::ground_prep`): the ground a
+  blast's shock will break is made cell by cell on all cores, nearest the
+  charge first, a slice a tick, from its countdown on (all of it up to
+  10 Mt during the countdown); the front goes no further than the ground
+  made. A fissure charge's from when its dart goes in. At most 48,000
+  leaves a charge (`PREP_LEAVES_MAX`, about 400 MB).
+- The front's column and cracks are decided on all cores, a batch of
+  shells at a time once the rays are through them, and written in order
+  (`blast_column_many`, `blast_cracks_many`, `front_batch`); the front has
+  its own budget a tick (`FRONT_BUDGET`), and in the game at most 25 ms a
+  tick (`Sim::front_time_s`).
+- Loosened rubble is queued to settle only where it could move as things
+  stand (`could_settle`); deep in the ground it waits until something
+  round it opens. (Queued all, a 10 Gt blast's tens of millions of
+  loosened cells were each looked at for nothing.)
+- Rubble shifting wakes only what round it can act (`wake_poured`, not
+  plain rock at its normal heat).
+- A fissure charge: its loose rubble settles from the moment its cracks
+  have all caved in (`let_go`), and its loosening runs on ground made
+  ahead, decided on all cores (`fissure_loosen`), on its own budget
+  (`LOOSEN_BUDGET`).
+- The gaps caved rock keeps (its bulking: `Pour::pores`) are no longer
+  filled by loose rubble over them: once a fissure charge's roof was loose
+  that soon, it settled into them column by column, each by its own gaps,
+  and sheared the beds into streaks (the problem of 29 Nov again).
+- Zoomed out (screen blocks of 4 m or more), a slope's rubble slumps a
+  block over at once (`slump_shown`, `SLUMP_WIDE_FROM`).
+- Settling picks its nearest cells in one pass, not one at a time
+  (`MinCells::take_first`: 20 ms a tick with half a million waiting).
+- Thrown ground landing is queued to settle only where it could move, and
+  wakes only what round it can act (as loosened rubble above).
+- A blast keeps its broken cells as a bit each (`broken`: a map of numbers
+  never read), keeps at most two million of its rubble's cells for the
+  uranium it leaves (`keep_rubble`; a 10 Gt blast kept 46 million, 730
+  MB), and lets go of its cracks' blocks behind its front
+  (`Blocks::free_within`; kept, a 10 Gt blast's 700 MB of them took a
+  2 s step to free when it was done).
+
+**Numbers** (out/late-stage-*.txt; out/stage/*.txt has the logs):
+
+| | rock worked out to the ground, before | now |
+|---|---|---|
+| 10 Mt (shock there at 0.18 s) | 16.1 s | 0.9 to 1.3 s |
+| 100 Mt (0.5 s) | about 30 s | 4 s |
+| 1 Gt close (0.9 s; dome bursts 85 s) | not by 85 s | 26 s |
+| 100 Mt fissure: rubble let settle | 23 s | 1.7 s, as its cracks cave in |
+| 100 Mt fissure: rock all loosened | 23 s | 5.5 s |
+| 1 Gt fissure: rock all loosened | 101 s | 25 s |
+
+Speed (60 fps window, 960 x 540; the game behind real time over the run):
+10 Mt close 0 to 1 s (was 1); 100 Mt close 3 (was 2); 1 Gt close 2 (was
+2); 10 Gt far over four minutes 4 s, no second under 55 fps, worst step
+0.19 s (was 15 to 23 s slow, all after its burst); 100 Mt fissure 3 (was
+3); 1 Gt fissure far 12 (was 3: its rubble now really settles, early, and
+its rock is loosened in 25 s instead of 101; the old code dropped rubble
+that wasn't loose yet when it came up to settle and never looked at it
+again).
+
+**Tried and left off:** queueing to settle every cell loosened over open
+room in a fissure charge's ground (it packed caved rock's gaps back down,
+which broken rock doesn't do, and was half a million cells a tick at
+1 Gt); waiting for the caved rock to come down before letting the rubble
+go (no gain: the cost is the settling itself).
+
+**Tests:** tests/sapper_blast.rs
+`a_blast_breaks_the_rock_under_its_dome_as_its_shock_passes`.
+tests/life.rs's cut forest is looked for on the far side of the body
+(the swarm, its course a little changed, dug into the old strip).
+tests/specialists.rs's fuser test is given until 4,800 s (its economy's
+pace swings by minutes with any change; 12 to 22 sappers by 2,400 s as
+today's changes were switched on and off, last night's code 22).
+tests/sapper_blast.rs's fissure charge allows 6 m piled up on its slope
+(4.5 m at one place once the caved rock's deep gaps stopped filling).
+
+**Films:** out/film/stage/ (nuc-10mt-before and -after, -after-close: the
+first seconds; fis-100mt-before, -after and -pores; fis-1gt-letgo-after).
+
+## Last session's report (2 December 2026, from 1:30pm; going on until 9am on 3 December)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The ask:** work on settling until 9am on 3 December. "Everything happens
+in stages instead of when they would physically occur": by the time a
+dome starts rising, the shock should have moved all the ground under it,
+and the cavities should start settling while the blast goes on into the
+air; a fissure charge's tunnels should collapse at the same time as the
+surface slumps. (This report is brought up to date as the work goes on.)
+
+**Where it ended** (details in "Things when they happen, not in stages"
+above; the rules in docs/explosion-rules.md, rules 5 and 11):
+- A buried blast's shock now breaks and loosens the rock all the way up
+  to the ground about when it gets there, and the rubble starts falling
+  into the cavity while the dome rises:
+
+  | Blast | rock worked out up to the ground, before | now |
+  |---|---|---|
+  | 10 Mt (shock there at 0.18 s, dome bursts 18 s) | 16 s | about 1 s |
+  | 100 Mt (0.5 s, bursts 39 s) | about 30 s | 4 s |
+  | 1 Gt (0.9 s, bursts 85 s) | not before it burst | 26 s |
+
+- A fissure charge's ground slumps as its cracks cave in (1.7 s after it
+  goes off at 100 Mt; until today 23 s), and its rock is all loosened by
+  5.5 s (was 23 s; 1 Gt: 25 s, was 101 s).
+- The caved rock's gaps (broken rock bulks) are no longer filled by the
+  loose rubble over them: that sheared the rock's layers into streaks.
+- Speed: no second under 55 fps anywhere. 10 Gt seen from far out is now
+  4 s slow over four minutes (last night 15 to 23 s, all after its dome
+  burst; a 1 s step when the blast finished, freeing its bookkeeping, is
+  gone too). Close in about as before (0 to 3 s slow). The one that got
+  slower: a 1 Gt fissure charge seen from far out, 12 s slow (was 3),
+  because its rubble now really settles, early (the old code skipped
+  rubble that wasn't loose yet when it came up, and never looked again).
+- Tests: all pass (156). Two swarm tests whose course drifts with any
+  change were made sturdier (see above), and a new test checks the rock
+  under a dome is broken as the shock passes (it fails on last night's
+  code: 74 of 12,322 cells a second after, against all of them now).
+- Films: out/film/stage/ (nuc-10mt-before and -after: the same 10 Mt
+  blast; -after-close: its first seconds; nuc-100mt, nuc-1gt-close;
+  fis-100mt-before, -after, -pores).
+
+**Open questions for Benjamin:** whether the order of things now looks
+right to you (test-huge-blast.bat, 10 Mt to 1 Gt buried, and a fissure
+charge); the streaks of rubble falling into the cavity in a blast's first
+second close in (columns falling, drawn as thin lines); and, from before,
+how far thrown ground flies on small bodies, and the vents question.
+
+## Previous session's report (1 December 2026, from 9am; until 11:30pm)
 
 **The ask:** since we always know when an explosion is about to happen,
 work out ahead of it what can be, so it plays out on time; then keep
@@ -2049,7 +2196,7 @@ cracks (fine cracks, less sinking: right?); and, from last night, on small
 bodies most of a big crater flies off into space: keep that, or should
 thrown ground fall back more?; and the vents question.
 
-## Previous session's report (night of 1 December 2026)
+## Earlier session's report (night of 1 December 2026)
 
 **The ask:** until 8am, get the most out of the physics engine: any force
 on any amount of material, a level of detail system for bigger and bigger
@@ -2123,7 +2270,7 @@ or should thrown ground fall back more (a stronger pull of its own, as
 kicked-up ground has)?; and, still, the vents: should one hole give only
 its own charge, knowing the lava world's economy then runs slower?
 
-## Earlier session's report (night of 30 November to 1 December 2026)
+## Older session's report (night of 30 November to 1 December 2026)
 
 **The ask:** until 9am, put the bulk-movement work into every kind of
 explosion, make them more cinematic, check them against real footage and
@@ -2177,7 +2324,7 @@ ground and the fissure charge show the most change); and, still, the
 vents: should one hole give only its charge, knowing the lava world's
 economy then runs slower?
 
-## Older session's report (30 November 2026, until 5pm)
+## Oldest session's report (30 November 2026, until 5pm)
 
 **The asks:** pull and clear out the old .bat files (done: 15 removed, the
 basics, the speed checks, the ground units' and the blast and collapse
@@ -2217,7 +2364,7 @@ test-huge-blast.bat); and the vents: should one hole give only its charge
 (about a tenth of what it blows now), knowing the lava world's economy
 then runs slower?
 
-## Oldest session's report (28 to 29 November 2026)
+## Session report (28 to 29 November 2026)
 
 **The asks:** 90 minutes on making blasts' material settle faster; two
 hours on the physics simulation as a whole, with research (this game is

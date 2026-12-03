@@ -219,6 +219,12 @@ const POUR_BULK: usize = 5_000;
 /// Most cells a piece of loose rubble falls in one tick through open space
 /// (as `sandbox::FALL_MAX`).
 const RUBBLE_FALL: usize = 8;
+/// Zoomed out, where the screen's blocks are this many cells or more, a
+/// slope's loose rubble slumps a block over at once (see `slump_shown`):
+/// a column over at a time, the slopes of a 1 Gt fissure charge's
+/// loosened ground took tens of thousands of small slumps a tick for
+/// seconds to settle (2 Dec), each a few cells.
+const SLUMP_WIDE_FROM: i64 = 4;
 /// Rubble cells moved per tick, at most (a safety net, not a ration: a
 /// column falling counts each of its cells; 20,000 until 29 Nov, when a
 /// collapse of 700,000 cells was still trickling in after a minute with the
@@ -262,12 +268,7 @@ impl Settling {
 
     /// The nearest `n` (at most) taken out, nearest first.
     fn take_nearest(&mut self, n: usize) -> Vec<(i64, i64)> {
-        let mut out = Vec::with_capacity(n.min(self.0.len()));
-        while out.len() < n {
-            let Some((_, c)) = self.0.pop_first() else { break };
-            out.push(c);
-        }
-        out
+        self.0.take_first(n)
     }
 }
 
@@ -332,14 +333,78 @@ impl Blocks {
         tile[((b - tb * TILE) * TILE + (a - ta * TILE)) as usize]
     }
 
-    /// The block cell (x, y) is in (its site's square), and its roll.
-    fn of(&mut self, x: i64, y: i64) -> ((i64, i64), f64) {
+    /// The tiles round each of `cells` (and the sites round them) worked
+    /// out, so `of_made` finds them. (Over the box round them all, a 10 Gt
+    /// blast's shells' box was its whole disc: hundreds of megabytes of
+    /// tiles, a second to free when it was done; 2 Dec.)
+    fn make_for(&mut self, cells: &[(i64, i64)]) {
+        let size = self.size;
+        let mut tiles: Vec<(i64, i64)> = Vec::new();
+        let mut last = (i64::MIN, i64::MIN);
+        // (Every 16th cell: a tile is 32 sites, over a hundred cells, across,
+        // and the tiles beside each are made too.)
+        for &(x, y) in cells.iter().step_by(16) {
+            let (i, j) = ((x as f64 / size).floor() as i64, (y as f64 / size).floor() as i64);
+            let t = ((i - self.i0).div_euclid(TILE), (j - self.j0).div_euclid(TILE));
+            if t != last {
+                last = t;
+                tiles.push(t);
+            }
+        }
+        tiles.sort_unstable();
+        tiles.dedup();
+        for (ta, tb) in tiles {
+            // (And the tiles beside: a cell's nine sites may lie over its
+            // tile's edge.)
+            for db in -1..=1 {
+                for da in -1..=1 {
+                    let (a, b) = (ta + da, tb + db);
+                    if a >= 0 && b >= 0 && a < self.ni && b < self.nj && self.tiles[(b * self.ni + a) as usize].is_none() {
+                        self.site(self.i0 + a * TILE, self.j0 + b * TILE);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The tiles wholly within `r` of `at` let go (the front has passed
+    /// them: kept, a 10 Gt blast's were some 30,000 tiles, 700 MB, two
+    /// seconds to free when it was done; 2 Dec).
+    fn free_within(&mut self, at: (f64, f64), r: f64) {
+        let (size, span) = (self.size, (TILE as f64) * self.size);
+        for k in 0..self.tiles.len() {
+            if self.tiles[k].is_none() {
+                continue;
+            }
+            let (ta, tb) = ((k as i64) % self.ni, (k as i64) / self.ni);
+            let (x0, y0) = ((self.i0 + ta * TILE) as f64 * size, (self.j0 + tb * TILE) as f64 * size);
+            let fx = (x0 - at.0).abs().max((x0 + span - at.0).abs()) + size;
+            let fy = (y0 - at.1).abs().max((y0 + span - at.1).abs()) + size;
+            if fx * fx + fy * fy < r * r {
+                self.tiles[k] = None;
+            }
+        }
+    }
+
+    /// As `of`, without keeping what it works out (for many threads at
+    /// once: see `make_for`).
+    fn of_made(&self, x: i64, y: i64) -> ((i64, i64), f64) {
         let size = self.size;
         let (i0, j0) = ((x as f64 / size).floor() as i64, (y as f64 / size).floor() as i64);
         let (mut best, mut id, mut roll) = (f64::INFINITY, (0, 0), 0.0);
         for i in i0 - 1..=i0 + 1 {
             for j in j0 - 1..=j0 + 1 {
-                let [px, py, u] = self.site(i, j);
+                let (a, b) = (i - self.i0, j - self.j0);
+                let (ta, tb) = (a.div_euclid(TILE), b.div_euclid(TILE));
+                let site = if ta < 0 || tb < 0 || ta >= self.ni || tb >= self.nj {
+                    self.work_out(i, j)
+                } else {
+                    match &self.tiles[(tb * self.ni + ta) as usize] {
+                        Some(tile) => tile[((b - tb * TILE) * TILE + (a - ta * TILE)) as usize],
+                        None => self.work_out(i, j),
+                    }
+                };
+                let [px, py, u] = site;
                 let d = (px - x as f64).powi(2) + (py - y as f64).powi(2);
                 if d < best {
                     best = d;
@@ -350,6 +415,7 @@ impl Blocks {
         }
         (id, roll)
     }
+
 }
 
 /// How fast a blast's shock runs through the ground (m a game second), as
@@ -968,6 +1034,20 @@ const SHELL_M: f64 = 0.5;
 /// at 10,000 kt takes some 20 game seconds), but no tick stalls. (What is
 /// seen when is set by the blast's timeline, not by this.)
 pub(super) const BLAST_BUDGET: u64 = 120_000;
+/// A blast keeps at most twice this much of its rubble's cells (see
+/// `BlastJob::keep_rubble`).
+const RUBBLE_KEPT: usize = 1_000_000;
+/// The work a tick on blasts' fronts (their rays, column and cracks), between
+/// them, on top of BLAST_BUDGET (Benjamin, 2 Dec: by the time the dome
+/// starts rising the shock should have moved all the ground under it). With
+/// its ground made ahead and its cracks decided on all cores (`GroundPrep`,
+/// `blast_cracks_many`), a 10 Mt blast's front up to the ground is about
+/// 0.4 s of work: at BLAST_BUDGET it reached the ground 14 to 16 s after the
+/// shock had, just before the dome burst; at this, in about a second.
+pub(super) const FRONT_BUDGET: u64 = 1_600_000;
+/// A front's column and cracks are gone through in batches of about this
+/// much work, once its rays are through them (see `front_batch`).
+const FRONT_BATCH: u64 = 200_000;
 
 /// The work of generating a leaf of the world cell by cell (4,096 cells:
 /// a fraction of a millisecond deep down, a few near the surface, more for
@@ -2325,11 +2405,21 @@ pub(super) struct BlastJob {
     crack_cost: f64,
     /// Once all the rays are done: how far out their cracks reach (m).
     ray_end: Option<f64>,
-    /// What it broke, with the ray's energy left there and the distance.
-    broken: CellMap<(f64, f64)>,
+    /// What it broke (a bit a cell: with the ray's energy and distance in
+    /// a map, never read, a 1 Gt blast's 3.7 million broken cells were a
+    /// good part of its rays' time; 2 Dec).
+    broken: crate::swarm::CellBits,
     /// What it left as rubble where it was, and of that what is still
     /// there once the rubble is all made (to dope).
     rubble: Vec<(i64, i64)>,
+    /// Of the rubble it made, one in this many is kept in `rubble` (every
+    /// one until RUBBLE_KEPT, then thinned: see `keep_rubble`), and how
+    /// much it made in all.
+    rubble_every: u64,
+    rubble_made: u64,
+    /// The shell up to which its cracks' blocks have been let go (see
+    /// `Blocks::free_within`).
+    blocks_freed: u64,
     here: Vec<(i64, i64)>,
     /// How far the shock has run (m, at its speed by the clock), the shells
     /// of rock dealt with so far (the work, which may lag it), and whether
@@ -2383,6 +2473,15 @@ pub(super) struct BlastJob {
     chunks: Chunks,
     flung: usize,
     flung_cells: usize,
+    /// Which of its stages DFT_BLAST_LOG has told of (bits: see `stage_log`).
+    told: u32,
+    /// The ground its shock breaks, made ahead (see `GroundPrep`): the
+    /// front's work goes no further than that.
+    ground: GroundPrep,
+    /// Time spent on its front's work so far (s; DFT_BLAST_LOG).
+    front_s: f64,
+    /// ...of which rays, column, cracks, far cracks (s).
+    part_s: [f64; 4],
 }
 
 impl BlastJob {
@@ -2390,6 +2489,27 @@ impl BlastJob {
     /// chimney, and its held pieces thrown out.
     fn done(&self) -> bool {
         self.front_done && matches!(self.fin, Fin::Done) && self.chimney_up >= self.chimney && matches!(self.chunks, Chunks::Done) && self.spall.is_none() && self.spalled && self.vented && matches!(self.hang, Hang::Done) && self.air.is_none() && self.flash.is_none()
+    }
+
+    /// Rubble it made at `c`, kept for the uranium left through it (see
+    /// `Fin`): every cell up to 2 RUBBLE_KEPT, then thinned to half, and
+    /// half as many of those made after kept, and so on (all of a 10 Gt
+    /// blast's 46 million, 730 MB, kept for that and freed at once when it
+    /// was done, took a second's step: 2 Dec).
+    fn keep_rubble(&mut self, c: (i64, i64)) {
+        self.rubble_made += 1;
+        if self.rubble_made % self.rubble_every != 0 {
+            return;
+        }
+        self.rubble.push(c);
+        if self.rubble.len() >= 2 * RUBBLE_KEPT {
+            let mut k = 0usize;
+            self.rubble.retain(|_| {
+                k += 1;
+                k % 2 == 0
+            });
+            self.rubble_every *= 2;
+        }
     }
 
     /// Cell `c` is held in piece `key` (kept on screen only, where some of
@@ -3086,9 +3206,14 @@ impl Sim {
                 self.sapper_blast(at, y, fissile);
             }
         }
+        let bt0 = clock();
+        self.settle_log = [0; 6];
         self.fissures_advance();
+        let bt1 = clock();
         self.primes_advance();
+        let bt2 = clock();
         self.blasts_advance();
+        let bt3 = clock();
         // (DFT_BLAST_LOG: how a blast's aftermath stands, every 5 s.)
         if blast_log() && !self.blast_jobs.is_empty() && self.tick % self.ticks(5.0) == 0 {
             let (now, was) = (self.sandbox.stats.cells_stepped, self.sand_logged);
@@ -3108,6 +3233,7 @@ impl Sim {
                 self.scrap_landed(t);
             }
         }
+        let bt4 = clock();
         if !self.settling.is_empty() {
             let q0 = clock();
             self.settle();
@@ -3149,6 +3275,11 @@ impl Sim {
                 }
             }
             self.settle_prof[3] += clock() - q0;
+        }
+        if blast_log() && clock() - bt0 > 0.08 {
+            let bt5 = clock();
+            let l = self.settle_log;
+            eprintln!("blast log: slow blast tick {:.0} ms: fissures {:.0}, primes {:.0}, blasts {:.0}, thrown {:.0}, settle+pour {:.0} (settling {}, pouring {}; looked at {}, {} falls of {} cells, {} slumps of {}, {} single moves)", (bt5 - bt0) * 1e3, (bt1 - bt0) * 1e3, (bt2 - bt1) * 1e3, (bt3 - bt2) * 1e3, (bt4 - bt3) * 1e3, (bt5 - bt4) * 1e3, self.settling.len(), self.pour.len(), l[5], l[0], l[1], l[2], l[3], l[4]);
         }
     }
 
@@ -3358,7 +3489,10 @@ impl Sim {
         for (t, _) in landed {
             self.loose.insert(t);
             self.world.set_look(t.0, t.1, Look::RUBBLE);
-            self.settling.insert(t);
+            // (Only what could roll on: see `could_settle`.)
+            if self.could_settle(t) {
+                self.settling.insert(t);
+            }
             self.scrap_landed(t);
         }
     }
@@ -3427,6 +3561,7 @@ impl Sim {
     pub(super) fn settle(&mut self) {
         // Nearest the centre first (the proving ground goes bottom up).
         let cells = self.settling.take_nearest(SETTLE_LOOK);
+        self.settle_log[5] += cells.len() as u64;
         // (Ground going down slopes in bulk pours as grains; a little rubble
         // here and there, thrown back down, moves a cell at a time: as
         // grains, a light sprinkle on a gentle slope slid off further than
@@ -3472,7 +3607,8 @@ impl Sim {
             let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
             let down = (-step(p.0 / r), -step(p.1 / r));
             let side = (-down.1, down.0);
-            let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q);
+            // (Nor the gaps in caved rock: see `Pour::pores`.)
+            let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q) && !self.pour.pores.contains(&q);
             let h = hash(self.tick, c.0, c.1, 0x5E77);
             let s = if h & 1 == 0 { 1 } else { -1 };
             let below = (c.0 + down.0, c.1 + down.1);
@@ -3501,7 +3637,10 @@ impl Sim {
                 // the rubble of a 10 Gt crater seen from far out was some
                 // 25 s of a five-minute blast's work (1 Dec).
                 if self.sandbox.detail(c) > 1 {
-                    moves += self.fall_column_shown(c, down, &mut moved);
+                    let k = self.fall_column_shown(c, down, &mut moved);
+                    moves += k;
+                    self.settle_log[0] += 1;
+                    self.settle_log[1] += k as u64;
                     continue;
                 }
                 // It pours: the column lifted out to fall as one (see
@@ -3546,9 +3685,17 @@ impl Sim {
             // down a diagonal, a 1 Gt crater's fallen-back heaps stood as
             // spires for minutes; 1 Dec.)
             let k = (n.0 - below.0, n.1 - below.1);
-            if !melt && (k == side || k == (-side.0, -side.1)) && self.sandbox.detail(c) > 1 {
-                let done = self.slump_shown(c, down, k, &mut moved);
+            let detail = self.sandbox.detail(c);
+            if !melt && (k == side || k == (-side.0, -side.1)) && detail > 1 {
+                // (A screen block over at once where the screen's blocks are
+                // SLUMP_WIDE_FROM cells or more, else a column over.)
+                let mut done = if detail >= SLUMP_WIDE_FROM { self.slump_shown(c, down, k, detail, &mut moved) } else { 0 };
+                if done == 0 {
+                    done = self.slump_shown(c, down, k, 1, &mut moved);
+                }
                 if done > 0 {
+                    self.settle_log[2] += 1;
+                    self.settle_log[3] += done as u64;
                     moves += done;
                     continue;
                 }
@@ -3572,6 +3719,7 @@ impl Sim {
             if !self.world.swap_cells(c, n) {
                 continue;
             }
+            self.settle_log[4] += 1;
             moves += 1;
             self.settle_prof[2] += 1.0;
             // The rubble moves on and leaves an empty cell, not a cracked
@@ -3648,8 +3796,11 @@ impl Sim {
     /// height between the column's top and the drop's floor (so the two end
     /// level, or the slope halves), all together, shown falling there. Mass
     /// moves cell by cell; a slope settles in a few ticks rather than a cell
-    /// at a time. Returns how many cells moved.
-    fn slump_shown(&mut self, c: (i64, i64), down: (i64, i64), side: (i64, i64), moved: &mut crate::swarm::CellBits) -> usize {
+    /// at a time. The drop looked at is `w` columns over (a screen block,
+    /// zoomed far out: see SLUMP_WIDE_FROM), the cells going over the
+    /// columns between only where those are open. Returns how many cells
+    /// moved.
+    fn slump_shown(&mut self, c: (i64, i64), down: (i64, i64), side: (i64, i64), w: i64, moved: &mut crate::swarm::CellBits) -> usize {
         let up = (-down.0, -down.1);
         let mut run = vec![c];
         let mut q = (c.0 + up.0, c.1 + up.1);
@@ -3661,11 +3812,12 @@ impl Sim {
             run.push(q);
             q = (q.0 + up.0, q.1 + up.1);
         }
-        // How far the drop beside goes down (open cells from beside `c`).
-        let sd = (c.0 + side.0, c.1 + side.1);
+        // How far the drop beside goes down (open cells from beside `c`, `w`
+        // columns over).
+        let sd = (c.0 + side.0 * w, c.1 + side.1 * w);
         let mut f = 0i64;
         let mut b = sd;
-        while f < 4096 && self.world.in_bounds(b.0, b.1) && self.world.material(b.0, b.1) == VACUUM && !self.pour.holds(b) {
+        while f < 4096 && self.world.in_bounds(b.0, b.1) && self.world.material(b.0, b.1) == VACUUM && !self.pour.holds(b) && !self.pour.pores.contains(&b) {
             f += 1;
             b = (b.0 + down.0, b.1 + down.1);
         }
@@ -3674,10 +3826,18 @@ impl Sim {
             return 0;
         }
         let q = ((len - 1 + f) / 2).clamp(1, len);
+        // (Over a block, the columns in between are open where the lowest
+        // of the top q cells goes over: nothing goes through ground.)
+        for i in 1..w {
+            let b = (c.0 + side.0 * i + up.0 * (len - q), c.1 + side.1 * i + up.1 * (len - q));
+            if self.world.material(b.0, b.1) != VACUUM || self.pour.holds(b) || self.pour.pores.contains(&b) {
+                return 0;
+            }
+        }
         // Each of the top q cells goes over and down by the same: from
         // level (len - q + i) over `c` to (1 - f + i).
         let m = len - q + f - 1;
-        let off = (side.0 + down.0 * m, side.1 + down.1 * m);
+        let off = (side.0 * w + down.0 * m, side.1 * w + down.1 * m);
         let mut cells = Vec::with_capacity(q as usize);
         for &p in &run[(len - q) as usize..] {
             if self.shift_run(&[p], off, 1, Some(moved)) == 0 {
@@ -3701,7 +3861,7 @@ impl Sim {
         let mut n = (c.0 + down.0, c.1 + down.1);
         while d < 4096 {
             let f = (n.0 + down.0, n.1 + down.1);
-            if !self.world.in_bounds(f.0, f.1) || self.world.material(f.0, f.1) != VACUUM || self.pour.holds(f) {
+            if !self.world.in_bounds(f.0, f.1) || self.world.material(f.0, f.1) != VACUUM || self.pour.holds(f) || self.pour.pores.contains(&f) {
                 break;
             }
             n = f;
@@ -3825,7 +3985,11 @@ impl Sim {
                 self.bodies.ground_fell(e);
                 fell = Some(b);
             }
-            self.sandbox.wake_around_filled(&self.world, e);
+            // (Only what round it can act: plain rock at its normal heat
+            // has nothing to do. Woken all round, the rubble settling under
+            // a 10 Gt dome as it rose had the sand stepping four million
+            // cells every 5 s: 2 Dec.)
+            self.sandbox.wake_poured(&self.world, e);
             // (What was there: what is now d cells down.)
             let was = to(e);
             changes.push(crate::sandbox::Change { cell: e, from: self.world.material(was.0, was.1), to: VACUUM });
@@ -3834,7 +3998,7 @@ impl Sim {
             if marks.is_none() {
                 self.loose.insert(f);
             }
-            self.sandbox.wake_around_filled(&self.world, f);
+            self.sandbox.wake_poured(&self.world, f);
             changes.push(crate::sandbox::Change { cell: f, from: VACUUM, to: self.world.material(f.0, f.1) });
         }
         // The middle's cells on the swarm's dig face (a side open) now hold
@@ -3857,6 +4021,27 @@ impl Sim {
     }
 
     /// Loose cells round an opened cell `c` may be free to move again.
+    /// Whether loose rubble at `c` could settle as things stand: open space
+    /// (not ground pouring through it) under it, or beside it and under
+    /// that, as `settle` looks. Rubble the shock loosens deep in the ground
+    /// can't, and is only queued to settle once something round it opens
+    /// (`unsettle_around`): queued all the same, a 10 Gt blast's tens of
+    /// millions of loosened cells were each looked at once for nothing (2
+    /// Dec).
+    pub(crate) fn could_settle(&self, c: (i64, i64)) -> bool {
+        let p = mid(c);
+        let r = len(p).max(1.0);
+        let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+        let down = (-step(p.0 / r), -step(p.1 / r));
+        let side = (-down.1, down.0);
+        let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q) && !self.pour.pores.contains(&q);
+        let below = (c.0 + down.0, c.1 + down.1);
+        if open(below) {
+            return true;
+        }
+        [1, -1].iter().any(|&k| open((c.0 + side.0 * k, c.1 + side.1 * k)) && open((below.0 + side.0 * k, below.1 + side.1 * k)))
+    }
+
     pub(super) fn unsettle_around(&mut self, c: (i64, i64)) {
         if self.loose.is_empty() {
             return;
@@ -3972,6 +4157,68 @@ impl Sim {
 
 }
 
+/// Ground about to be worked in bulk, made cell by cell ahead on all cores
+/// (`World::prepare_leaves`; physics rule 5): its leaves within a reach of
+/// a point, nearest it first, each with how near the point it comes, and
+/// how many are made so far (see `Sim::ground_prep`). The world is the
+/// same, only built sooner.
+pub(super) struct GroundPrep {
+    list: Vec<(f64, (i64, i64))>,
+    done: usize,
+    /// Time spent making it (s; DFT_BLAST_LOG).
+    pub(super) secs: f64,
+}
+
+impl GroundPrep {
+    /// The leaves within `reach` of `at` (one cell of each).
+    pub(super) fn disc(world: &crate::world::World, at: (f64, f64), reach: f64) -> GroundPrep {
+        Self::within(world, at, reach, |_, _| true)
+    }
+
+    /// The leaves within `reach` of `at` whose middle `keep` keeps (given
+    /// it and how near `at` the leaf comes).
+    pub(super) fn within(world: &crate::world::World, at: (f64, f64), reach: f64, keep: impl Fn((f64, f64), f64) -> bool) -> GroundPrep {
+        use crate::totals::LEAF;
+        let (l0, l1) = (world.leaf_of((at.0 - reach).floor() as i64, (at.1 - reach).floor() as i64), world.leaf_of((at.0 + reach).ceil() as i64, (at.1 + reach).ceil() as i64));
+        let mut list = Vec::new();
+        for ly in l0.1..=l1.1 {
+            for lx in l0.0..=l1.0 {
+                let (x, y) = world.leaf_corner(lx, ly);
+                let nx = at.0.clamp(x as f64, (x + LEAF) as f64);
+                let ny = at.1.clamp(y as f64, (y + LEAF) as f64);
+                let d = (nx - at.0).hypot(ny - at.1);
+                let half = LEAF as f64 / 2.0;
+                if d <= reach && keep((x as f64 + half, y as f64 + half), d) {
+                    list.push((d, (x, y)));
+                }
+            }
+        }
+        list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // (The nearest PREP_LEAVES_MAX at most: past that, as generated.)
+        list.truncate(PREP_LEAVES_MAX);
+        GroundPrep { list, done: 0, secs: 0.0 }
+    }
+
+    /// How far out from its point its ground is all made (m).
+    pub(super) fn made_to(&self) -> f64 {
+        self.list.get(self.done).map_or(f64::INFINITY, |e| e.0)
+    }
+
+    /// How many of how many leaves are made.
+    pub(super) fn count(&self) -> (usize, usize) {
+        (self.done, self.list.len())
+    }
+}
+
+/// Leaves of ground made a tick ahead of work in bulk in the simulation
+/// alone (the game goes by time: see `Sim::ground_prep`).
+pub(super) const PREP_LEAVES: usize = 48;
+/// The most leaves made ahead for one charge (each 8 kB once made, kept:
+/// a 10 Gt blast's ground is about 42,000 leaves, 100 Gt's twice that,
+/// 1 Tt's over a million). Past them the ground is read as generated, and
+/// the work waits for none.
+const PREP_LEAVES_MAX: usize = 48_000;
+
 /// A charge counting down, its crater worked out ahead (see
 /// `Sim::prime_blast`): the cell it is in, its yield and kind, its blast's
 /// seed, its crater and the ground round it kicked up, the world's watch on the ground under it, and the tick
@@ -3984,6 +4231,8 @@ pub(crate) struct Primed {
     plan: Option<Crater>,
     spall: Option<Spall>,
     field: Option<ShockField>,
+    /// The ground its shock will break, loosen and crack, made ahead.
+    ground: GroundPrep,
     watch: u64,
     since: u64,
 }
@@ -4095,6 +4344,56 @@ impl Sim {
     /// screen's block over it when it goes (see `Sandbox::detail`: the view
     /// may still be on its way there). The patch of ground it throws is
     /// watched meanwhile; changed much by then, it is planned again.
+    /// Some of `p`'s ground made (see `GroundPrep`), nearest its point first:
+    /// all of it, or for up to `most_s` (the game: results must not depend on
+    /// the machine, and they don't, as the world is the same either way) or,
+    /// in the simulation alone, PREP_LEAVES leaves.
+    pub(super) fn ground_prep(&mut self, p: &mut GroundPrep, most_s: Option<f64>, all: bool) {
+        if p.done >= p.list.len() {
+            return;
+        }
+        let q0 = clock();
+        let batch = 2 * rayon::current_num_threads().max(1);
+        let mut n = 0;
+        loop {
+            let end = (p.done + batch).min(p.list.len());
+            let some: Vec<(i64, i64)> = p.list[p.done..end].iter().map(|e| e.1).collect();
+            self.world.prepare_leaves(&some);
+            n += end - p.done;
+            p.done = end;
+            if end >= p.list.len() || (!all && most_s.map_or(n >= PREP_LEAVES, |m| clock() - q0 >= m)) {
+                break;
+            }
+        }
+        p.secs += clock() - q0;
+    }
+
+    /// The ground a blast's shock breaks, loosens and cracks all through,
+    /// made ahead (see `GroundPrep`): as far as its rays reach and their
+    /// cracks past them, and its column up to the ground and the cracks
+    /// beside it.
+    fn blast_ground(&self, at: (f64, f64), r: f64, lt: f64, height: f64, column: bool) -> GroundPrep {
+        let reach = (r * 2.4).min(1500.0);
+        let cracks = reach + r * CRACK_REACH * CRACK_SOFT + 2.0;
+        let half = r * lt + r + 2.0;
+        let col = if column { (height + 2.0).hypot(half) } else { 0.0 };
+        let up = unit_of(at);
+        let leaf = crate::totals::LEAF as f64;
+        Self::within_ground(&self.world, at, cracks.max(col), move |p, d| {
+            if d <= cracks {
+                return true;
+            }
+            let (dx, dy) = (p.0 - at.0, p.1 - at.1);
+            let along = dx * up.0 + dy * up.1;
+            let across = (dx * -up.1 + dy * up.0).abs();
+            column && along >= -r - leaf && along <= height + leaf && across <= half + leaf
+        })
+    }
+
+    fn within_ground(world: &crate::world::World, at: (f64, f64), reach: f64, keep: impl Fn((f64, f64), f64) -> bool) -> GroundPrep {
+        GroundPrep::within(world, at, reach, keep)
+    }
+
     pub(super) fn prime_blast(&mut self, at: (f64, f64), yield_kt: f64, charge: Charge, depth: f64, block: i64) {
         // (A fissure charge's: only its heave, worked out while its dart
         // goes in; it has no crater, nor rays to need the field.)
@@ -4169,7 +4468,8 @@ impl Sim {
             }
         }
         let watch = self.world.watch(x0.floor() as i64, y0.floor() as i64, x1.ceil() as i64, y1.ceil() as i64);
-        self.primed.push(Primed { c0, kt: yield_kt, charge, blast, plan, spall, field, watch, since: self.tick });
+        let ground = if fissure { GroundPrep::disc(&self.world, at, 0.0) } else { self.blast_ground(at, r, lt, height, column) };
+        self.primed.push(Primed { c0, kt: yield_kt, charge, blast, plan, spall, field, ground, watch, since: self.tick });
     }
 
     /// Charges counting down: their craters worked out, a budget's worth a
@@ -4224,6 +4524,16 @@ impl Sim {
                 }
             }
         }
+        // Then the ground their shocks will break made ahead, with what
+        // time is left (in the simulation alone, PREP_LEAVES leaves a tick
+        // each).
+        for p in primed.iter_mut() {
+            let left = self.prime_time_s.map(|most| (most - (clock() - q0)).max(0.0));
+            if left.is_some_and(|l| l <= 0.0) {
+                break;
+            }
+            self.ground_prep(&mut p.ground, left, false);
+        }
         primed.append(&mut self.primed);
         self.primed = primed;
     }
@@ -4233,7 +4543,7 @@ impl Sim {
     /// not changed much since (a few cells changed are of no matter: each is
     /// lifted as it then is, or not at all if gone).
     #[allow(clippy::type_complexity)]
-    fn primed_take(&mut self, at: (f64, f64), yield_kt: f64, charge: Charge) -> Option<(u64, Option<(Option<Crater>, Option<Spall>, Option<ShockField>)>)> {
+    fn primed_take(&mut self, at: (f64, f64), yield_kt: f64, charge: Charge) -> Option<(u64, Option<(Option<Crater>, Option<Spall>, Option<ShockField>)>, Option<GroundPrep>)> {
         let c0 = cell_of(at);
         let i = self.primed.iter().position(|p| (p.c0.0 - c0.0).abs() <= 1 && (p.c0.1 - c0.1).abs() <= 1 && p.charge == charge && (p.kt - yield_kt).abs() <= 1e-9 * yield_kt.abs().max(1.0))?;
         let p = self.primed.swap_remove(i);
@@ -4254,7 +4564,10 @@ impl Sim {
         }
         // (The shock's field is kept whatever changed: it is the rock round
         // the charge, deep under what changes at the surface.)
-        Some((p.blast, Some((p.plan.filter(|_| fresh && fine), p.spall.filter(|_| fresh), p.field))))
+        if blast_log() {
+            eprintln!("blast log: its ground made during the countdown: {} of {} leaves ({:.0} ms)", p.ground.count().0, p.ground.count().1, p.ground.secs * 1e3);
+        }
+        Some((p.blast, Some((p.plan.filter(|_| fresh && fine), p.spall.filter(|_| fresh), p.field)), Some(p.ground)))
     }
 
     /// How a charge at `at` goes off, from its kind, yield and depth (None:
@@ -4339,10 +4652,10 @@ impl Sim {
         self.units.blasts += 1;
         self.happen(Happening::Explosion, at);
         let c0 = cell_of(at);
-        let (blast, primed_plan, primed_spall, primed_field) = match self.primed_take(at, yield_kt, charge) {
-            Some((b, Some((cr, sp, f)))) => (b, cr, sp, f),
-            Some((b, None)) => (b, None, None, None),
-            None => (hash(self.tick, c0.0, c0.1, 0x5A99), None, None, None),
+        let (blast, primed_plan, primed_spall, primed_field, primed_ground) = match self.primed_take(at, yield_kt, charge) {
+            Some((b, Some((cr, sp, f)), g)) => (b, cr, sp, f, g),
+            Some((b, None, g)) => (b, None, None, None, g),
+            None => (hash(self.tick, c0.0, c0.1, 0x5A99), None, None, None, None),
         };
         let BlastSetup { r, column, lt, ground, ground_h, depth, h, shock, time, top, height } = self.blast_setup(at, yield_kt, charge, depth);
         // Out of sight (no part of it on screen) it is approximated: the
@@ -4526,6 +4839,10 @@ impl Sim {
         // A burst too high over the ground for its fireball to reach it
         // breaks no rock: it has no rays, column, cracks or rubble.
         let groundless = time.kind == CraterKind::Air || fissure;
+        // The ground its shock breaks made ahead, so the front need not ask
+        // the generator for each cell one by one (60% of a 10 Mt blast's
+        // front work: 2 Dec): what the countdown made of it, or from now.
+        let ground = if groundless { GroundPrep::disc(&self.world, at, 0.0) } else { primed_ground.unwrap_or_else(|| self.blast_ground(at, r, lt, height, column)) };
         self.blast_jobs.push(BlastJob {
             at,
             born,
@@ -4570,8 +4887,11 @@ impl Sim {
             field,
             crack_cost: CRACK_REACH * (0.45 + 1.7 * h),
             ray_end: None,
-            broken: CellMap::default(),
+            broken: Default::default(),
             rubble: Vec::new(),
+            rubble_every: 1,
+            rubble_made: 0,
+            blocks_freed: 0,
             here: Vec::new(),
             front: 0.0,
             shell: 0,
@@ -4601,6 +4921,10 @@ impl Sim {
             chunks: if seen && !groundless { Chunks::Wait } else { Chunks::Done },
             flung: 0,
             flung_cells: 0,
+            told: 0,
+            ground,
+            front_s: 0.0,
+            part_s: [0.0; 4],
         });
         // Sappers caught in it go off too, a moment later.
         // (A fissure charge's: all through the rock it loosens.)
@@ -4642,6 +4966,23 @@ impl Sim {
             j.age = end - j.born;
             j.front = j.time.shock_mps * j.age;
         }
+        // The ground their shocks break made ahead of their fronts (half the
+        // countdown's time a tick, between them; in the simulation alone,
+        // PREP_LEAVES leaves a tick each).
+        {
+            let g0 = clock();
+            for j in jobs.iter_mut() {
+                let left = self.prime_time_s.map(|most| (0.5 * most - (clock() - g0)).max(0.0));
+                if left.is_some_and(|l| l <= 0.0) {
+                    break;
+                }
+                let mut g = std::mem::replace(&mut j.ground, GroundPrep { list: Vec::new(), done: 0, secs: 0.0 });
+                self.ground_prep(&mut g, left, j.front.is_infinite());
+                j.ground = g;
+            }
+        }
+        self.front_left = FRONT_BUDGET;
+        self.front_t0 = clock();
         let share = BLAST_BUDGET / jobs.len() as u64;
         let mut left = BLAST_BUDGET;
         for j in jobs.iter_mut() {
@@ -4657,7 +4998,12 @@ impl Sim {
                 self.blast_work(j, &mut left);
             }
         }
+        let q1 = clock();
         jobs.retain(|j| !j.done());
+        let q2 = clock();
+        if blast_log() && q2 - q0 > 0.1 {
+            eprintln!("blast log: slow blasts tick {:.0} ms: work {:.0}, finished ones let go {:.0}", (q2 - q0) * 1e3, (q1 - q0) * 1e3, (q2 - q1) * 1e3);
+        }
         jobs.append(&mut self.blast_jobs);
         self.blast_jobs = jobs;
         self.prof2[7] += clock() - q0;
@@ -4968,7 +5314,27 @@ impl Sim {
             }
         }
         tl.push(("field", clock()));
-        while j.field.ready() && !j.front_done && *budget > 0 && j.shell as f64 * SHELL_M < j.front {
+        let f0 = clock();
+        // (The shells' cracks are gone through together once the rays and
+        // the column have been through them: see `blast_cracks_many`.)
+        let mut crack_shells: Vec<(f64, f64)> = Vec::new();
+        let mut pending = 0u64;
+        // (No further than its ground is made: see `GroundPrep`.)
+        let made = if j.front.is_infinite() { f64::INFINITY } else { j.ground.made_to() };
+        // (On its own budget, shared between the blasts this tick, and
+        // BLAST_BUDGET's left over: see FRONT_BUDGET.)
+        let mut front_budget = if j.front.is_infinite() { u64::MAX } else { self.front_left.saturating_add(*budget) };
+        let had = front_budget;
+        let budget_was = *budget;
+        let budget_out = budget;
+        let budget = &mut front_budget;
+        // (In the game, as long as `front_time_s` lets it too, between all
+        // the blasts this tick: at 10 Gt the front's work, at its own budget,
+        // put the game 20 s behind real time in a minute and a half; what
+        // waits is done the next tick.)
+        let finishing = j.front.is_infinite();
+        let in_time = |s: &Sim| finishing || s.front_time_s.is_none_or(|most| clock() - s.front_t0 < most);
+        while j.field.ready() && !j.front_done && *budget > 0 && j.shell as f64 * SHELL_M < j.front.min(made) && in_time(self) {
             let lo = j.shell as f64 * SHELL_M;
             let hi = lo + SHELL_M;
             // The rays run a little ahead (3 m) of the column and the
@@ -4976,20 +5342,33 @@ impl Sim {
             // yet break (a ray's step can fall in a cell a metre or so nearer
             // or farther); in each shell the column goes first, and the
             // cracks leave what it loosened.
+            let p0 = clock();
             let (mut work, ready) = self.blast_rays(j, hi + 3.0, *budget);
+            let p1 = clock();
+            j.part_s[0] += p1 - p0;
             if !ready {
                 // (The budget ran out with rays still short of the shell:
                 // they go on from there next tick.)
                 *budget = budget.saturating_sub(work.max(1));
                 continue;
             }
-            // (Past its top corners the column has nothing left to loosen.)
+            // (What its column and cracks will cost, as their cells: about
+            // what they came to, decided one by one. They are gone through
+            // once the rays have been through all this tick's shells: the
+            // rays run ahead of them anyway.)
+            crack_shells.push((lo, hi));
+            let mut owed = (std::f64::consts::PI * (hi * hi - lo * lo) * 2.0) as u64;
             if j.height > 0.0 && lo <= j.column_end {
-                work += self.blast_column(j, lo, hi);
+                owed += (2.0 * (j.r * j.lt + j.r) * SHELL_M * 2.0).min(std::f64::consts::PI * (hi * hi - lo * lo)) as u64 * (1 + WORK_LOOK);
             }
-            work += self.blast_cracks(j, lo, hi);
-            work += self.blast_far_cracks(j, hi);
+            work += owed;
+            pending += owed;
             j.shell += 1;
+            // (Gone through a batch at a time, so the time a tick is seen.)
+            if pending >= FRONT_BATCH {
+                self.front_batch(j, &mut crack_shells);
+                pending = 0;
+            }
             *budget = budget.saturating_sub(work.max(1));
             // More could be thrown than was reckoned: the share is cut so
             // that what is left of THROW_MAX is spread over the rest (taking
@@ -5009,6 +5388,25 @@ impl Sim {
                 j.front_done = true;
             }
         }
+        self.front_batch(j, &mut crack_shells);
+        // (The cracks' blocks the front has passed let go: their cracks are
+        // done. A shell's cracks look a few metres either side of it.)
+        if j.shell > j.blocks_freed + 400 {
+            j.blocks_freed = j.shell;
+            let behind = j.shell as f64 * SHELL_M - 10.0;
+            for b in j.blocks.iter_mut() {
+                b.free_within(j.at, behind);
+            }
+        }
+        // (What it spent comes out of the front's budget first.)
+        let spent = had - front_budget;
+        let budget: &mut u64 = budget_out;
+        if !j.front.is_infinite() {
+            let from_front = spent.min(self.front_left);
+            self.front_left -= from_front;
+            *budget = budget_was.saturating_sub(spent - from_front);
+        }
+        j.front_s += clock() - f0;
         tl.push(("front", clock()));
         // What the front left of the budget goes to the crater too (a big
         // one takes many ticks to work out, and once the rock is all dealt
@@ -5026,10 +5424,68 @@ impl Sim {
         tl.push(("chimney", clock()));
         self.blast_hang(j, budget);
         tl.push(("hang", clock()));
+        if blast_log() {
+            Self::stage_log(j);
+        }
         if blast_log() && tl.last().unwrap().1 - tl[0].1 > 0.03 {
             let parts: Vec<String> = tl.windows(2).filter(|w| w[1].1 - w[0].1 > 0.002).map(|w| format!("{} {:.0}", w[1].0, (w[1].1 - w[0].1) * 1e3)).collect();
             eprintln!("blast log: slow blast work at age {:.1} s: {} ms ({})", j.age, ((tl.last().unwrap().1 - tl[0].1) * 1e3) as i64, parts.join(", "));
         }
+    }
+
+    /// DFT_BLAST_LOG: when each of a blast's stages happens, against when
+    /// its shock gets there (to see what lags what).
+    fn stage_log(j: &mut BlastJob) {
+        let shock_at = |m: f64| m / j.time.shock_mps.max(1e-9);
+        let worked = j.shell as f64 * SHELL_M;
+        let mut told = j.told;
+        let age = j.age;
+        let (front_s, part, broken, rubble) = (j.front_s, j.part_s, j.broken.len(), j.rubble_made);
+        let mut tell = |bit: u32, on: bool, what: String| {
+            if on && told & (1 << bit) == 0 {
+                told |= 1 << bit;
+                eprintln!("blast log: stage at {:.2} s: {} [front work so far {:.0} ms (rays {:.0}, column {:.0}, cracks {:.0}, far {:.0}), {} cells broken, {} rubble]", age, what, front_s * 1e3, part[0] * 1e3, part[1] * 1e3, part[2] * 1e3, part[3] * 1e3, broken, rubble);
+            }
+        };
+        tell(0, j.field.ready(), "shock field ready".into());
+        tell(1, j.height > 0.0 && worked >= j.height, format!("rock worked out up to the ground ({:.0} m; the shock got there at {:.2} s)", j.height, shock_at(j.height)));
+        tell(2, j.height > 0.0 && worked >= j.column_end, format!("column loosened ({:.0} m out; shock {:.2} s)", j.column_end, shock_at(j.column_end)));
+        tell(3, j.ray_end.is_some(), format!("rays done (cracks out to {:.0} m; shock {:.2} s)", j.ray_end.unwrap_or(0.0), shock_at(j.ray_end.unwrap_or(0.0))));
+        tell(4, j.crater_done, "crater thrown".into());
+        tell(5, j.vented, format!("dome burst (due {:.2} s)", j.time.t_vent));
+        tell(6, !matches!(j.fin, Fin::Rubble), "all rubble made: plume next".into());
+        tell(7, matches!(j.fin, Fin::Done), "plume and uranium done".into());
+        tell(8, j.chimney_set && j.chimney_up > j.chimney_from, format!("cavity roof falling in ({:.0} to {:.0} m over the charge)", j.chimney_from, j.chimney));
+        tell(9, j.chimney_set && j.chimney_up >= j.chimney, "cavity roof all fallen in".into());
+        tell(10, j.front_done, format!("front done ({:.0} m worked out; shock now {:.0} m)", worked, j.front));
+        let over = j.done();
+        tell(11, over, "blast over".into());
+        j.told = told;
+    }
+
+    /// The shells the rays have been through (`shells`, emptied) gone
+    /// through by the column (past its top corners it has nothing left to
+    /// loosen), then the cracks, then the far zone's, each shell in order.
+    fn front_batch(&mut self, j: &mut BlastJob, shells: &mut Vec<(f64, f64)>) {
+        if shells.is_empty() {
+            return;
+        }
+        let p1 = clock();
+        let col: Vec<(f64, f64)> = shells.iter().copied().filter(|&(lo, _)| j.height > 0.0 && lo <= j.column_end).collect();
+        if !col.is_empty() {
+            self.blast_column_many(j, &col);
+        }
+        let p2 = clock();
+        self.blast_cracks_many(j, shells);
+        let p3 = clock();
+        for &(_, hi) in shells.iter() {
+            self.blast_far_cracks(j, hi);
+        }
+        let p4 = clock();
+        j.part_s[1] += p2 - p1;
+        j.part_s[2] += p3 - p2;
+        j.part_s[3] += p4 - p3;
+        shells.clear();
     }
 
     /// What a blast does once all its rubble is made, while the budget
@@ -5264,7 +5720,7 @@ impl Sim {
                 let c = ((j.at.0 + ray.ca * step as f64).round() as i64, (j.at.1 + ray.sa * step as f64).round() as i64);
                 // (Broken by another ray already: rubble to pass through,
                 // even where it has since been thrown out.)
-                if j.broken.contains_key(&c) {
+                if j.broken.contains(&c) {
                     ray.e -= 0.3 / r;
                     continue;
                 }
@@ -5303,7 +5759,7 @@ impl Sim {
                     }
                     break;
                 }
-                j.broken.insert(c, (e, step as f64));
+                j.broken.insert(c);
                 self.units.cracked += 1;
                 work += self.blast_broken(j, c, h, e, step as f64);
             }
@@ -5331,7 +5787,7 @@ impl Sim {
                         break;
                     }
                     // (Rock this blast broke, and rubble, keep their look.)
-                    if j.broken.contains_key(&q) || self.loose.contains(&q) {
+                    if j.broken.contains(&q) || self.loose.contains(&q) {
                         continue;
                     }
                     if self.fractured.insert(q) {
@@ -5384,9 +5840,11 @@ impl Sim {
         let heart = d < r * 0.3 * (1.15 - 0.4 * h);
         if heart && !j.time.nuclear {
             self.loose.insert(c);
-            self.settling.insert(c);
+            if self.could_settle(c) {
+                self.settling.insert(c);
+            }
             self.world.set_look(c.0, c.1, Look::BAKED);
-            j.rubble.push(c);
+            j.keep_rubble(c);
             return 10;
         }
         if heart {
@@ -5442,69 +5900,120 @@ impl Sim {
         }
         // Left loose where it was: baked near the heart.
         self.loose.insert(c);
-        self.settling.insert(c);
+        if self.could_settle(c) {
+            self.settling.insert(c);
+        }
         self.world.set_look(c.0, c.1, if d < r * 0.6 && j.time.nuclear { Look::BAKED } else { Look::RUBBLE });
-        j.rubble.push(c);
+        j.keep_rubble(c);
         10
     }
 
-    /// The shell from `lo` to `hi` m from the charge of a blast's loosened
-    /// column: every solid cell from the charge up to the surface,
+    /// A blast's loosened column, shell by shell (`shells`, each from and to
+    /// m from the charge, in order): every solid cell from the charge up to the surface,
     /// blast-wide at the bottom and `loosen_top` radii each side at the top,
     /// not already broken, is left loose (rubble) where it is, or for hard
     /// rock now and then held in big cracked pieces (Benjamin: leaving big
     /// chunks is good). Returns the work done.
-    fn blast_column(&mut self, j: &mut BlastJob, lo: f64, hi: f64) -> u64 {
-        let (r, lt, height) = (j.r, j.lt, j.height);
+    fn blast_column_many(&mut self, j: &mut BlastJob, shells: &[(f64, f64)]) -> u64 {
+        let (r, lt, height, at, up, side, blast) = (j.r, j.lt, j.height, j.at, j.up, j.side, j.blast);
         let mut cells = std::mem::take(&mut j.cells);
-        shell_cells(&mut cells, j.at, lo, hi, None);
-        let mut work = cells.len() as u64 / WORK_PASS;
-        for &c in &cells {
-            let p = mid(c);
-            let (dx, dy) = (p.0 - j.at.0, p.1 - j.at.1);
-            let h = dx * j.up.0 + dy * j.up.1;
-            if h < -0.5 * r || h > height + 1.0 || (dx * j.side.0 + dy * j.side.1).abs() > r * (1.0 + (lt - 1.0) * (h / height).clamp(0.0, 1.0)) {
-                continue;
+        cells.clear();
+        let mut shell = Vec::new();
+        let mut work = 0u64;
+        for &(lo, hi) in shells {
+            shell_cells(&mut shell, at, lo, hi, None);
+            work += shell.len() as u64 / WORK_PASS;
+            for &c in &shell {
+                let p = mid(c);
+                let (dx, dy) = (p.0 - at.0, p.1 - at.1);
+                let h = dx * up.0 + dy * up.1;
+                if h < -0.5 * r || h > height + 1.0 || (dx * side.0 + dy * side.1).abs() > r * (1.0 + (lt - 1.0) * (h / height).clamp(0.0, 1.0)) {
+                    continue;
+                }
+                cells.push(c);
             }
-            work += 1;
-            if j.broken.contains_key(&c) || self.loose.contains(&c) {
-                continue;
-            }
-            let m = self.world.material(c.0, c.1);
-            work += WORK_LOOK;
-            if m == VACUUM {
-                continue;
-            }
-            if self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
-                // Plants under the ground (roots, cave plants) are torn up
-                // with it (see `tear_up_buried`); those on it stay.
-                if h < height - BURIED_PLANT_M {
+        }
+        work += cells.len() as u64;
+        // What becomes of each, decided on all cores (one by one, the
+        // column was a big blast's dearest front work: 2 Dec): 0 left be, 1
+        // a plant torn up, 2 held in a big piece (its key alongside), 3
+        // rubble; and whether it was looked at.
+        use rayon::prelude::*;
+        let me: &Sim = self;
+        let jr: &BlastJob = j;
+        let what: Vec<(u8, bool, Option<(bool, u64, u64)>)> = cells
+            .par_iter()
+            .with_min_len(1024)
+            .map(|&c| {
+                if jr.broken.contains(&c) || me.loose.contains(&c) {
+                    return (0, false, None);
+                }
+                // (4 and 5: as 1 and 3, where it could settle as things
+                // stand: see `could_settle`.)
+                let free = me.could_settle(c);
+                let m = me.world.material(c.0, c.1);
+                if m == VACUUM {
+                    return (0, true, None);
+                }
+                if me.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+                    // Plants under the ground (roots, cave plants) are torn up
+                    // with it (see `tear_up_buried`); those on it stay.
+                    let p = mid(c);
+                    let h = (p.0 - at.0) * up.0 + (p.1 - at.1) * up.1;
+                    return (if h < height - BURIED_PLANT_M { if free { 4 } else { 1 } } else { 0 }, true, None);
+                }
+                let mat = me.world.planet.mats.get(m);
+                if mat.state != State::Solid {
+                    return (0, true, None);
+                }
+                let hd = (mat.hardness as f64 / 10.0).clamp(0.05, 0.95);
+                // Hard rock: some of it holds in big pieces, cracked through.
+                match column_piece(c, hd, blast) {
+                    Some(key) => (2, true, Some(key)),
+                    None => (if free { 5 } else { 3 }, true, None),
+                }
+            })
+            .collect();
+        let mut rubble = Vec::new();
+        let mut held = Vec::new();
+        let mut free = Vec::new();
+        for (&c, &(k, looked, key)) in cells.iter().zip(&what) {
+            work += if looked { WORK_LOOK } else { 0 };
+            match k {
+                1 | 4 => {
                     self.loose.insert(c);
-                    self.settling.insert(c);
+                    if k == 4 {
+                        self.settling.insert(c);
+                    }
                     work += WORK_CHANGE;
                 }
-                continue;
-            }
-            let mat = self.world.planet.mats.get(m);
-            if mat.state != State::Solid {
-                continue;
-            }
-            let hd = (mat.hardness as f64 / 10.0).clamp(0.05, 0.95);
-            // Hard rock: some of it holds in big pieces, cracked through.
-            if let Some(key) = column_piece(c, hd, j.blast) {
-                if self.fractured.insert(c) {
-                    self.units.cracked += 1;
+                2 => {
+                    if self.fractured.insert(c) {
+                        self.units.cracked += 1;
+                    }
+                    held.push(c);
+                    j.hold(key.unwrap(), c);
+                    work += WORK_CHANGE;
                 }
-                self.world.set_look(c.0, c.1, Look::HELD);
-                j.hold(key, c);
-                work += WORK_CHANGE;
-                continue;
+                3 | 5 => {
+                    rubble.push(c);
+                    if k == 5 {
+                        free.push(c);
+                    }
+                    work += WORK_CHANGE;
+                }
+                _ => {}
             }
-            self.loose.insert(c);
+        }
+        self.world.set_looks(&held, Look::HELD);
+        let mut new = Vec::with_capacity(rubble.len());
+        self.loose.insert_all(&rubble, &mut new);
+        for &c in &free {
             self.settling.insert(c);
-            self.world.set_look(c.0, c.1, Look::RUBBLE);
-            j.rubble.push(c);
-            work += WORK_CHANGE;
+        }
+        self.world.set_looks(&rubble, Look::RUBBLE);
+        for &c in &rubble {
+            j.keep_rubble(c);
         }
         j.cells = cells;
         work
@@ -5583,7 +6092,7 @@ impl Sim {
                     continue;
                 }
                 work += 1;
-                if j.broken.contains_key(&c) || self.loose.contains(&c) {
+                if j.broken.contains(&c) || self.loose.contains(&c) {
                     continue;
                 }
                 let m = self.world.material(c.0, c.1);
@@ -5593,7 +6102,9 @@ impl Sim {
                     continue;
                 }
                 self.loose.insert(c);
-                self.settling.insert(c);
+                if self.could_settle(c) {
+                    self.settling.insert(c);
+                }
                 if !self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
                     self.world.set_look(c.0, c.1, Look::RUBBLE);
                 }
@@ -6532,8 +7043,8 @@ impl Sim {
         cr.cells
     }
 
-    /// The shell from `lo` to `hi` m from the charge of the rock round a
-    /// blast cracked by its shock (Benjamin, 26 Nov: the shockwave should
+    /// The rock round a blast cracked by its shock, shell by shell (each
+    /// from `lo` to `hi` m from the charge) (Benjamin, 26 Nov: the shockwave should
     /// crack and frack more): past where each ray stopped breaking rock,
     /// `CRACK_REACH` blast radii further, and either side of the loosened
     /// column (more widely near the surface, where the ground lifts), the
@@ -6541,91 +7052,129 @@ impl Sim {
     /// further out, more in hard brittle rock. A cracked cell is cut in half
     /// the time (`fracture_dig`); the blocks' edges show as cracks. (Further
     /// out still, the thin far zone: `blast_far_cracks`.) Returns the work
-    /// done.
-    fn blast_cracks(&mut self, j: &mut BlastJob, lo: f64, hi: f64) -> u64 {
-        if hi <= 0.0 {
-            return 0;
-        }
+    /// done. Many shells at once (`shells`, in order): the cells of each
+    /// found in turn, what
+    /// becomes of each decided on all cores, then written in order (one by
+    /// one, the cracks were half a big blast's front work: 2 Dec).
+    fn blast_cracks_many(&mut self, j: &mut BlastJob, shells: &[(f64, f64)]) -> u64 {
         let (at, r, lt, height, up, side, ground_h) = (j.at, j.r, j.lt, j.height, j.up, j.side, j.ground_h);
-        // Past where any ray's cracks reach, only either side of the column.
-        let past_rays = j.ray_end.is_some_and(|e| lo >= e);
-        let band = |h: f64| {
-            if !past_rays {
-                return f64::INFINITY;
+        let mut all = std::mem::take(&mut j.cells);
+        all.clear();
+        let mut work = 0u64;
+        let mut shell = Vec::new();
+        for &(lo, hi) in shells {
+            if hi <= 0.0 {
+                continue;
             }
-            if height <= 0.0 || h < -0.5 * r || h > height + 2.0 {
-                return -1.0;
+            // Past where any ray's cracks reach, only either side of the column.
+            let past_rays = j.ray_end.is_some_and(|e| lo >= e);
+            let band = |h: f64| {
+                if !past_rays {
+                    return f64::INFINITY;
+                }
+                if height <= 0.0 || h < -0.5 * r || h > height + 2.0 {
+                    return -1.0;
+                }
+                let f = (h / height).clamp(0.0, 1.0);
+                r * (1.0 + (lt - 1.0) * f) + r * (0.35 + 0.65 * f)
+            };
+            // (Nor past the band's far corners: the front runs on that far for
+            // the far zone's cracks, and walking the rows of its empty shells
+            // here cost a big blast's last tick some 8 ms.)
+            if past_rays && (height <= 0.0 || lo > (height + 2.0).hypot(r * (lt + 1.0))) {
+                continue;
             }
-            let f = (h / height).clamp(0.0, 1.0);
-            r * (1.0 + (lt - 1.0) * f) + r * (0.35 + 0.65 * f)
-        };
-        // (Nor past the band's far corners: the front runs on that far for
-        // the far zone's cracks, and walking the rows of its empty shells
-        // here cost a big blast's last tick some 8 ms.)
-        if past_rays && (height <= 0.0 || lo > (height + 2.0).hypot(r * (lt + 1.0))) {
-            return 0;
+            // Past the rays' cracks, and far enough out that nothing below the
+            // charge is beside the column, the band either side of it lies
+            // within asin(widest / lo) of straight up: only that wedge of the
+            // shell is walked (late in a big blast, a quarter of it or less).
+            let wedge = (past_rays && lo >= 1.5 * r).then(|| {
+                let s = ((r * lt + r) / lo).min(1.0);
+                let c = (1.0 - s * s).sqrt();
+                let e1 = (up.0 * c - up.1 * s, up.0 * s + up.1 * c);
+                let e2 = (up.0 * c + up.1 * s, -up.0 * s + up.1 * c);
+                [(e1.1, -e1.0), (-e2.1, e2.0)]
+            });
+            shell_cells(&mut shell, at, lo, hi, wedge);
+            work += shell.len() as u64 / WORK_PASS;
+            for &c in &shell {
+                let p = mid(c);
+                let (dx, dy) = (p.0 - at.0, p.1 - at.1);
+                // (Not over the ground over it: with no column too, or a blast
+                // with none cracked only the rock under its charge's level.)
+                let h = dx * up.0 + dy * up.1;
+                if h > ground_h + 1.0 || (dx * side.0 + dy * side.1).abs() > band(h) {
+                    continue;
+                }
+                all.push(c);
+            }
         }
-        // Past the rays' cracks, and far enough out that nothing below the
-        // charge is beside the column, the band either side of it lies
-        // within asin(widest / lo) of straight up: only that wedge of the
-        // shell is walked (late in a big blast, a quarter of it or less).
-        let wedge = (past_rays && lo >= 1.5 * r).then(|| {
-            let s = ((r * lt + r) / lo).min(1.0);
-            let c = (1.0 - s * s).sqrt();
-            let e1 = (up.0 * c - up.1 * s, up.0 * s + up.1 * c);
-            let e2 = (up.0 * c + up.1 * s, -up.0 * s + up.1 * c);
-            [(e1.1, -e1.0), (-e2.1, e2.0)]
-        });
-        let mut cells = std::mem::take(&mut j.cells);
-        shell_cells(&mut cells, at, lo, hi, wedge);
-        let mut work = cells.len() as u64 / WORK_PASS;
-        for &c in &cells {
-            let p = mid(c);
-            let (dx, dy) = (p.0 - at.0, p.1 - at.1);
-            // (Not over the ground over it: with no column too, or a blast
-            // with none cracked only the rock under its charge's level.)
-            let h = dx * up.0 + dy * up.1;
-            if h > ground_h + 1.0 || (dx * side.0 + dy * side.1).abs() > band(h) {
-                continue;
-            }
-            work += 1;
-            let (t, _) = j.crack_t(p);
-            if t >= 1.0 {
-                continue;
-            }
-            let blocks = &mut j.blocks[((t * 4.0) as usize).min(3)];
-            let (id, roll) = blocks.of(c.0, c.1);
-            let near = (1.0 - t).powf(0.8);
-            // Not cracked even if it were the hardest rock: no need to
-            // look at what it is (asking the world is the dear part).
-            if roll >= (near * (0.45 + 0.75 * 0.95)).min(1.0) || j.broken.contains_key(&c) || self.loose.contains(&c) {
-                continue;
-            }
-            let m = self.world.material(c.0, c.1);
-            work += WORK_LOOK;
-            if m == VACUUM || self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
-                continue;
-            }
-            let mat = self.world.planet.mats.get(m);
-            if mat.state != State::Solid {
-                continue;
-            }
-            let hd = (mat.hardness as f64 / 10.0).clamp(0.05, 0.95);
-            if roll >= (near * (0.45 + 0.75 * hd)).min(1.0) {
-                continue;
-            }
+        if all.is_empty() {
+            j.cells = all;
+            return work;
+        }
+        work += all.len() as u64;
+        // (The blocks' sites round them worked out first, so each thread
+        // only reads them.)
+        for b in j.blocks.iter_mut() {
+            b.make_for(&all);
+        }
+        // What becomes of each: 0 nothing, 1 cracked, 2 cracked and seen
+        // to be (on its block's edge); and whether it was looked at.
+        use rayon::prelude::*;
+        let me: &Sim = self;
+        let jr: &BlastJob = j;
+        let what: Vec<(u8, bool)> = all
+            .par_iter()
+            .with_min_len(1024)
+            .map(|&c| {
+                let p = mid(c);
+                let (t, _) = jr.crack_t(p);
+                if t >= 1.0 {
+                    return (0, false);
+                }
+                let blocks = &jr.blocks[((t * 4.0) as usize).min(3)];
+                let (id, roll) = blocks.of_made(c.0, c.1);
+                let near = (1.0 - t).powf(0.8);
+                // Not cracked even if it were the hardest rock: no need to
+                // look at what it is (asking the world is the dear part).
+                if roll >= (near * (0.45 + 0.75 * 0.95)).min(1.0) || jr.broken.contains(&c) || me.loose.contains(&c) {
+                    return (0, false);
+                }
+                let m = me.world.material(c.0, c.1);
+                if m == VACUUM || me.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+                    return (0, true);
+                }
+                let mat = me.world.planet.mats.get(m);
+                if mat.state != State::Solid {
+                    return (0, true);
+                }
+                let hd = (mat.hardness as f64 / 10.0).clamp(0.05, 0.95);
+                if roll >= (near * (0.45 + 0.75 * hd)).min(1.0) {
+                    return (0, true);
+                }
+                let edge = (blocks.of_made(c.0 + 1, c.1).0 != id || blocks.of_made(c.0, c.1 + 1).0 != id) && crate::noise::unit(hash(jr.blast, c.0, c.1, 72)) < 0.9 - 0.4 * t;
+                (if edge { 2 } else { 1 }, true)
+            })
+            .collect();
+        let mut looks = Vec::new();
+        for (&c, &(k, looked)) in all.iter().zip(&what) {
+            work += if looked { WORK_LOOK } else { 0 };
             // (Newly cracked only: what an earlier blast held or cracked
             // keeps its look.)
-            if !self.fractured.insert(c) {
+            if k == 0 || !self.fractured.insert(c) {
                 continue;
             }
             self.units.cracked += 1;
             work += WORK_CHANGE;
-            if (blocks.of(c.0 + 1, c.1).0 != id || blocks.of(c.0, c.1 + 1).0 != id) && crate::noise::unit(hash(j.blast, c.0, c.1, 72)) < 0.9 - 0.4 * t {
-                self.world.set_look(c.0, c.1, Look::CRACKED);
+            if k == 2 {
+                looks.push(c);
             }
         }
-        j.cells = cells;
+        if !looks.is_empty() {
+            self.world.set_looks(&looks, Look::CRACKED);
+        }
+        j.cells = all;
         work
     }
 
@@ -6820,7 +7369,7 @@ impl Sim {
             }
             let (t, tr) = j.crack_t(p);
             let u = far_u_of(tr);
-            if t < FAR_FROM || u < lo || u >= hi || j.broken.contains_key(&c) || self.loose.contains(&c) {
+            if t < FAR_FROM || u < lo || u >= hi || j.broken.contains(&c) || self.loose.contains(&c) {
                 continue;
             }
             let m = self.world.material(c.0, c.1);

@@ -110,6 +110,10 @@ const FISSURE_HEAVE_DEEP: f64 = 0.07;
 const FISSURE_BUDGET: u64 = 300_000;
 /// The rock is loosened out from the dart in shells this thick (m).
 const FISSURE_SHELL_M: f64 = 1.0;
+/// The most cells its loosening goes through a tick, between all fissure
+/// charges (decided on all cores, written one by one: see
+/// `fissure_loosen`).
+const LOOSEN_BUDGET: u64 = 300_000;
 
 /// A fissure charge's fissures: where the dart stops, which way is up, how
 /// far they reach and how wide they are blown open (m), and each fissure as
@@ -379,6 +383,18 @@ pub(super) struct FissureJob {
     age: f64,
     /// Time spent making the ground it loosens (s; for DFT_BLAST_LOG).
     prep_s: f64,
+    loosen_s: f64,
+    loosen_ticks: u32,
+    /// The ground it will loosen, made from when its dart goes in (see
+    /// `fissure_prep`).
+    prep: Option<super::sapper::GroundPrep>,
+    /// This tick's carving, loosening and caving (s; DFT_BLAST_LOG).
+    parts: [f64; 3],
+    /// Which of its stages DFT_BLAST_LOG has told of.
+    told: u32,
+    /// Whether the loose rubble in its ground is let settle: once its cracks
+    /// have all caved in (see `fissure_holds`).
+    let_go: bool,
 }
 
 /// A fissure charge's spread (see `fissure_spread_plan`): the rows of open
@@ -432,6 +448,12 @@ impl FissureJob {
             caves: std::collections::VecDeque::new(),
             age: 0.0,
             prep_s: 0.0,
+            loosen_s: 0.0,
+            loosen_ticks: 0,
+            prep: None,
+            parts: [0.0; 3],
+            told: 0,
+            let_go: false,
         }
     }
 
@@ -536,8 +558,50 @@ impl Sim {
         let now = self.time() + self.eco.tick_s;
         let mut jobs = std::mem::take(&mut self.fissure_jobs);
         let mut budget = FISSURE_BUDGET;
+        let mut loosen = LOOSEN_BUDGET;
+        let mut let_go = false;
         for j in jobs.iter_mut() {
-            self.fissure_work(j, now, &mut budget);
+            let q = crate::swarm::clock();
+            j.parts = [0.0; 3];
+            self.fissure_work(j, now, &mut budget, &mut loosen);
+            let took = crate::swarm::clock() - q;
+            if super::sapper::blast_log() && took > 0.05 {
+                eprintln!("blast log: slow fissure work at {:.1} s after it went off: {:.0} ms (carve {:.0}, loosen {:.0}, cave {:.0})", now - j.born - FISSURE_DET_S, took * 1e3, j.parts[0] * 1e3, j.parts[1] * 1e3, j.parts[2] * 1e3);
+            }
+            // Its cracks all caved in: the loose rubble over and round them
+            // settles from now on, as the ground over them sinks (held
+            // until its loosening had reached its edge, the ground over a
+            // 100 Mt charge slumped some 20 s after its cracks had caved
+            // in; Benjamin, 2 Dec: the tunnels collapsing and the surface
+            // slumping should be one).
+            if !j.let_go && j.stage != Stage::Wait && j.carve_done && j.caves.is_empty() {
+                j.let_go = true;
+                let_go = true;
+                self.fissure_settle(j);
+            }
+            if super::sapper::blast_log() && j.stage != Stage::Wait {
+                let t = now - j.born - FISSURE_DET_S;
+                let det_end = j.f.longest() / j.f.det_mps();
+                let held = self.fissure_held.len();
+                let mut told = j.told;
+                let mut tell = |bit: u32, on: bool, what: String| {
+                    if on && told & (1 << bit) == 0 {
+                        told |= 1 << bit;
+                        eprintln!("blast log: fissure stage at {t:.2} s after it went off: {what}");
+                    }
+                };
+                let (made, of) = j.prep.as_ref().map_or((0, 0), |g| g.count());
+                let prepped = format!("{made} of {of} leaves of its ground made during the dart ({:.0} ms)", j.prep_s * 1e3);
+                tell(0, true, format!("detonation runs {:.2} s; {prepped}", det_end));
+                tell(1, j.carve_done, "cracks all blown open".into());
+                tell(6, j.let_go, format!("its rubble let go: {held} held cells settle, {} settling, {} pouring", self.settling.len(), self.pour.len()));
+                tell(2, j.carve_done && j.caves.is_empty(), "cracks all caved in".into());
+                tell(3, j.shell >= j.shells, "rock all loosened".into());
+                tell(4, j.stage == Stage::Slump, format!("slump: loose rubble let settle ({held} cells held till now)"));
+                let fin = j.finished();
+                tell(5, fin, "finished".into());
+                j.told = told;
+            }
         }
         let n = jobs.len();
         jobs.retain(|j| !j.finished());
@@ -550,7 +614,7 @@ impl Sim {
         self.fissure_jobs = jobs;
         // Loose cells held for a slump now done settle (any still in ground
         // another charge is to slump are held again).
-        if finished && !self.fissure_held.is_empty() {
+        if (finished || let_go) && !self.fissure_held.is_empty() {
             let held = std::mem::take(&mut self.fissure_held);
             for &c in held.iter() {
                 self.settling.insert(c);
@@ -566,7 +630,7 @@ impl Sim {
             return false;
         }
         let p = mid(c);
-        self.fissure_jobs.iter().any(|j| j.stage != Stage::Wait && (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1) < j.f.reach * FISSURE_LOOSE * FISSURE_CRACK + 4.0)
+        self.fissure_jobs.iter().any(|j| j.stage != Stage::Wait && !j.let_go && (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1) < j.f.reach * FISSURE_LOOSE * FISSURE_CRACK + 4.0)
     }
 
     /// Every fissure charge finished at once (before a save: see
@@ -574,17 +638,46 @@ impl Sim {
     pub(super) fn fissures_finish(&mut self) {
         let mut jobs = std::mem::take(&mut self.fissure_jobs);
         for j in jobs.iter_mut() {
-            let mut budget = u64::MAX;
-            self.fissure_work(j, f64::INFINITY, &mut budget);
+            let (mut budget, mut loosen) = (u64::MAX, u64::MAX);
+            self.fissure_work(j, f64::INFINITY, &mut budget, &mut loosen);
         }
         self.fissure_jobs.clear();
     }
 
+    /// From when its dart goes in, the ground a fissure charge will loosen is
+    /// made cell by cell (`World::prepare_leaves`), nearest the dart first,
+    /// a slice a tick: as long as the game's countdown work may take
+    /// (`Sim::prime_time_s`; in the simulation alone, FISSURE_PREP_LEAVES
+    /// leaves a tick). The world is the same, only built sooner: what was
+    /// most of the loosening's cost is mostly done before it goes off, and
+    /// the loosening goes no further out than the ground made (made as it was
+    /// loosened, a 1 Gt charge's ground came in lumps of hundreds of leaves
+    /// a tick). (Made all at once during the dart, it put the game 3 s
+    /// behind: 1 Dec.)
+    fn fissure_prep(&mut self, j: &mut FissureJob, all: bool) {
+        let out = j.f.reach * FISSURE_LOOSE * 1.1 * FISSURE_CRACK;
+        let mut g = j.prep.take().unwrap_or_else(|| super::sapper::GroundPrep::disc(&self.world, j.f.tip, out));
+        // (Once it has gone off, half the countdown's time: its loosening and
+        // the ground settling share the tick with it.)
+        let most = self.prime_time_s.map(|m| if j.stage == Stage::Wait { m } else { 0.5 * m });
+        let was = g.secs;
+        self.ground_prep(&mut g, most, all);
+        j.prep_s += g.secs - was;
+        j.prep = Some(g);
+    }
+
+    /// How far out from the dart its ground has all been made (m: see
+    /// `fissure_prep`).
+    fn prepped_to(j: &FissureJob) -> f64 {
+        j.prep.as_ref().map_or(0.0, |g| g.made_to())
+    }
+
     /// One fissure charge's work up to `now` (game s), while `budget` lasts.
-    fn fissure_work(&mut self, j: &mut FissureJob, now: f64, budget: &mut u64) {
+    fn fissure_work(&mut self, j: &mut FissureJob, now: f64, budget: &mut u64, loosen: &mut u64) {
         let age = now - j.born;
         if j.stage == Stage::Wait {
             if age < FISSURE_DET_S {
+                self.fissure_prep(j, false);
                 return;
             }
             // It goes off: a blast with no crater or rays of its own, whose
@@ -609,8 +702,14 @@ impl Sim {
         if j.stage == Stage::Run {
             let front = (age - FISSURE_DET_S) * j.f.det_mps();
             j.age = age;
+            let q0 = crate::swarm::clock();
             self.fissure_carve(j, front, budget);
-            self.fissure_loosen(j, front, budget);
+            let q1 = crate::swarm::clock();
+            self.fissure_prep(j, age.is_infinite());
+            let front_made = front.min(Self::prepped_to(j));
+            self.fissure_loosen(j, front_made, loosen);
+            let q2 = crate::swarm::clock();
+            j.parts = [q1 - q0, q2 - q1, 0.0];
             // The rock over each stretch blown open caves in a moment after
             // the detonation has passed it (its gas spent): the fissures
             // are where the ground collapses, in the order they went off.
@@ -621,7 +720,9 @@ impl Sim {
                 }
                 if !due.is_empty() {
                     let up = j.up;
+                    let q = crate::swarm::clock();
                     let n = self.cave_in(&mut due, up);
+                    j.parts[2] = crate::swarm::clock() - q;
                     *budget = budget.saturating_sub(n as u64 * WORK_SHIFT_FISSURE);
                 }
             }
@@ -683,15 +784,12 @@ impl Sim {
             // as the room scattered into speckles along the rows.)
             j.spread = if FISSURE_CAVE && FISSURE_CLOSE { None } else { Some(Box::new(self.fissure_spread_plan(j))) };
         }
-        // The loosening out to the edge goes on through the closing, with
-        // half the work a tick at most (all of it, the closing never got
-        // its turn).
+        // The loosening out to the edge goes on through the closing (on
+        // its own budget).
         if j.stage != Stage::Run && j.shell < j.shells {
-            let front = (age - FISSURE_DET_S) * j.f.det_mps();
-            let half = *budget / 2;
-            let mut b = half;
-            self.fissure_loosen(j, front, &mut b);
-            *budget -= half - b;
+            self.fissure_prep(j, age.is_infinite());
+            let front = ((age - FISSURE_DET_S) * j.f.det_mps()).min(Self::prepped_to(j));
+            self.fissure_loosen(j, front, loosen);
         }
         if j.stage == Stage::Spread {
             if !self.fissure_spread_some(j, budget) {
@@ -824,59 +922,123 @@ impl Sim {
     /// the detonation has got (`front`, m along the fissures: never nearer
     /// in a straight line).
     fn fissure_loosen(&mut self, j: &mut FissureJob, front: f64, budget: &mut u64) {
+        let t0 = crate::swarm::clock();
         let mut cells = std::mem::take(&mut j.cells);
         let before = j.shell;
-        while j.shell < j.shells && *budget > 0 && (j.shell as f64) * FISSURE_SHELL_M < front {
+        // The shells the detonation has passed, as many as the budget
+        // allows, taken together: what each cell comes to is decided on all
+        // cores, then written in order (a shell at a time, every cell
+        // decided and written one by one, a 100 Mt charge's loosening took
+        // 23 s to reach its edge, its detonation one: 2 Dec).
+        cells.clear();
+        let mut shell = Vec::new();
+        let mut work = 0u64;
+        while j.shell < j.shells && work < *budget && (j.shell as f64) * FISSURE_SHELL_M < front {
             let lo = j.shell as f64 * FISSURE_SHELL_M;
-            shell_cells(&mut cells, j.f.tip, lo, lo + FISSURE_SHELL_M, None);
-            let mut work = cells.len() as u64;
-            // The ground it will loosen made cell by cell first, on all
-            // cores (see `World::prepare_leaves`): read one by one from the
-            // generator, then made again to slump, it was most of a big
-            // charge's cost.
-            {
-                let near: Vec<(i64, i64)> = cells.iter().copied().filter(|&c| {
-                    let p = mid(c);
-                    (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1) <= j.loose_r(p) * FISSURE_CRACK
-                }).collect();
-                let q = crate::swarm::clock();
-                self.world.prepare_leaves(&near);
-                j.prep_s += crate::swarm::clock() - q;
-            }
-            for &c in &cells {
+            shell_cells(&mut shell, j.f.tip, lo, lo + FISSURE_SHELL_M, None);
+            work += shell.len() as u64;
+            cells.extend_from_slice(&shell);
+            j.shell += 1;
+        }
+        *budget = budget.saturating_sub(work);
+        if cells.is_empty() {
+            j.cells = cells;
+            return;
+        }
+        use rayon::prelude::*;
+        // (Inside the cracked edge: the rest is left be.)
+        let jr: &FissureJob = j;
+        let tip = jr.f.tip;
+        let near: Vec<((i64, i64), bool)> = cells
+            .par_iter()
+            .with_min_len(4096)
+            .filter_map(|&c| {
                 let p = mid(c);
-                let d = (p.0 - j.f.tip.0).hypot(p.1 - j.f.tip.1);
-                let edge = j.loose_r(p);
-                if d > edge * FISSURE_CRACK {
-                    continue;
+                let d = (p.0 - tip.0).hypot(p.1 - tip.1);
+                let edge = jr.loose_r(p);
+                (d <= edge * FISSURE_CRACK).then_some((c, d <= edge))
+            })
+            .collect();
+        // (Its ground is made by now, ahead of it: see `fissure_prep`. Any
+        // left over, made here, the same.)
+        {
+            let q = crate::swarm::clock();
+            let only: Vec<(i64, i64)> = near.iter().map(|n| n.0).collect();
+            self.world.prepare_leaves(&only);
+            j.prep_s += crate::swarm::clock() - q;
+        }
+        // What each comes to: 0 left be, 1 cracked, 2 loosened (plants and
+        // their roots too, inside the edge: torn up with the ground they
+        // grew in, and coming down with it; left whole, roots held the
+        // ground over them up in the air when what was under them slumped;
+        // Benjamin, 29 Nov).
+        let me: &Sim = self;
+        let what: Vec<u8> = near
+            .par_iter()
+            .with_min_len(4096)
+            .map(|&(c, inside)| {
+                let m = me.world.material(c.0, c.1);
+                let flora = me.units.is_flora.get(m as usize).copied().unwrap_or(false);
+                if m == VACUUM || (!flora && !matches!(me.world.planet.mats.get(m).state, State::Solid | State::Powder)) || (flora && !inside) {
+                    0
+                } else if inside {
+                    2
+                } else {
+                    1
                 }
-                work += WORK_LOOK_FISSURE;
-                let m = self.world.material(c.0, c.1);
-                // (Plants and their roots too, inside the edge: torn up with
-                // the ground they grew in, and coming down with it. Left
-                // whole, roots held the ground over them up in the air when
-                // what was under them slumped; Benjamin, 29 Nov.)
-                let flora = self.units.is_flora.get(m as usize).copied().unwrap_or(false);
-                if m == VACUUM || (!flora && !matches!(self.world.planet.mats.get(m).state, State::Solid | State::Powder)) || (flora && d > edge) {
-                    continue;
+            })
+            .collect();
+        // Each column's lowest and highest cell loosened (see `note`), put
+        // together on all cores too.
+        let (perp, upv) = (j.perp, j.up);
+        let spans: HashMap<i64, (i64, i64)> = near
+            .par_iter()
+            .zip(what.par_iter())
+            .with_min_len(4096)
+            .fold(HashMap::new, |mut m: HashMap<i64, (i64, i64)>, (&(c, _), &k)| {
+                if k >= 2 {
+                    let (col, h) = (c.0 * perp.0 + c.1 * perp.1, c.0 * upv.0 + c.1 * upv.1);
+                    let e = m.entry(col).or_insert((h, h));
+                    e.0 = e.0.min(h);
+                    e.1 = e.1.max(h);
                 }
-                if d > edge {
+                m
+            })
+            .reduce(HashMap::new, |mut a, b| {
+                for (col, (lo, hi)) in b {
+                    let e = a.entry(col).or_insert((lo, hi));
+                    e.0 = e.0.min(lo);
+                    e.1 = e.1.max(hi);
+                }
+                a
+            });
+        for (col, (lo, hi)) in spans {
+            let e = j.cols.entry(col).or_insert((lo, hi, 0));
+            e.0 = e.0.min(lo);
+            e.1 = e.1.max(hi);
+        }
+        let mut loosened = Vec::new();
+        for (&(c, _), &k) in near.iter().zip(&what) {
+            match k {
+                1 => {
                     if !self.loose.contains(&c) && self.fractured.insert(c) {
                         self.units.cracked += 1;
                     }
-                    continue;
                 }
-                if self.loose.insert(c) {
-                    self.fractured.remove(&c);
-                    self.world.set_look(c.0, c.1, Look::RUBBLE);
-                }
-                j.note(c, false);
+                2 => loosened.push(c),
+                _ => {}
             }
-            *budget = budget.saturating_sub(work);
-            j.shell += 1;
         }
+        let worked = loosened.len() as u64;
+        let mut looks = Vec::new();
+        self.loose.insert_all(&loosened, &mut looks);
+        self.fractured.remove_all(&looks);
+        self.world.set_looks(&looks, Look::RUBBLE);
+        *budget = budget.saturating_sub(worked * WORK_SHIFT_FISSURE);
+        j.loosen_s += crate::swarm::clock() - t0;
+        j.loosen_ticks += 1;
         if before < j.shells && j.shell >= j.shells && super::sapper::blast_log() {
-            eprintln!("blast log: fissure charge's rock all loosened {:.1} s after it went off ({} rings; {:.0} ms making its ground)", front / j.f.det_mps(), j.shells, j.prep_s * 1e3);
+            eprintln!("blast log: fissure charge's rock all loosened {:.1} s after it went off ({} rings; {:.0} ms in {} ticks, {:.0} ms of it making its ground)", front / j.f.det_mps(), j.shells, j.loosen_s * 1e3, j.loosen_ticks, j.prep_s * 1e3);
         }
         j.cells = cells;
     }

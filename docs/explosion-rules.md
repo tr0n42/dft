@@ -35,7 +35,13 @@ things on each blast's timeline.
    nothing on it stays.
 5. **Ground about to be worked in bulk is made cell by cell ahead, on all
    cores** (`World::prepare_leaves`), not one leaf at a time as it is
-   touched.
+   touched: nearest first, a slice a tick, from the countdown or the dart
+   on (`GroundPrep`, `Sim::ground_prep`), and the work goes no further out
+   than the ground made. And what each cell comes to is decided on all
+   cores where it can be (a blast's column and cracks, a fissure charge's
+   loosening), then written in order. Loosened rubble is queued to settle
+   only where it could move as things stand (`could_settle`); deep in the
+   ground it is woken when something round it opens.
 6. **Detail follows the eye: three levels** (Benjamin, 1 Dec: the eye can
    only take in so much; cell by cell only where cells can be seen; build
    for a player watching the destruction, not for the computer).
@@ -95,11 +101,12 @@ things on each blast's timeline.
    ground as it is: its crater (the screen's block taken from the zoom the
    view is flying to), the ground it kicks up, its shock's field, and the
    plant overlay over its reach. A fissure charge's heave is worked out
-   while its dart goes in. (Making the ground a fissure charge loosens
-   during the dart's 5 s was tried: it took 1.1 s of work out of the
-   loosening, but crammed into 5 s it put the game 3 s behind real time,
-   where spread over the 30 s loosening it costs nothing. Work ahead only
-   what would otherwise come at once.) The ground a crater throws is watched
+   while its dart goes in, and the ground it will loosen is made (a slice
+   a tick, as long as the countdown's time allows: crammed into the dart's
+   5 s all at once, 1 Dec, it put the game 3 s behind real time). A
+   buried charge's ground its shock will break is made during its
+   countdown too (`GroundPrep`: all of it up to 10 Mt; at 1 Gt a tenth,
+   the rest made on ahead of its front). The ground a crater throws is watched
    (`World::watch`); when the charge goes off its plan is used if little of
    that ground changed meanwhile (`PRIMED_CHANGED`), else worked out again.
    Mass is safe either way: each planned cell is lifted as it is then, or
@@ -112,6 +119,22 @@ things on each blast's timeline.
    the plan is worked out (a planned crater worked out before its dome's
    speeds were set rose not at all, and its 10 Gt dome came down at once
    when it burst).
+11. **Things happen when they physically would, together, not in
+   stages** (Benjamin, 2 Dec: "everything happens in stages instead of
+   when they would physically occur": the dome rose over rock its shock
+   hadn't touched yet; a fissure charge's tunnels caved in 20 s before the
+   ground over them could slump). A buried blast's shock breaks, loosens
+   and cracks the rock all the way to the ground about when it gets there
+   (10 Mt: by 0.9 s, the shock there at 0.18 s; until 2 Dec at 16 s, just
+   before the dome burst), so the cavity's rubble settles while the dome
+   rises: its ground is made ahead on all cores (`GroundPrep`, during the
+   countdown and on ahead of the front), its cracks are decided on all
+   cores (`blast_cracks_many`), and its front has its own budget a tick
+   (`FRONT_BUDGET`). A fissure charge's loose rubble is let settle as soon
+   as its cracks have all caved in (`let_go`), not once its loosening has
+   reached its edge, and its loosening runs on ground made ahead too. Work
+   that would lag what it shows gets made cheaper or done ahead, not put
+   off: a stage that waits on another must be one that physically waits.
 8. **The screen is told, not left to guess.** Where the look depends on
    what the simulation is doing (when a crater's ground starts to go, how
    long it takes), the simulation sends it (`Lift`, `Vent`, `Surge`), and
@@ -201,9 +224,11 @@ and the base surge rolls out along the ground as low banks of dust for a
 minute or more.
 
 Seen at 10 kt: shock at the ground 0.3 s, dome up 0.6 to 1.9 s, burst at
-about 2 s. At 10 Mt (793 m down): shock at the ground about 2 s, the dome
-rising from about 4 s (a crater this big is worked out late: see below),
-bursting at about 18.5 s, the crater open by 26 s, surge banks to 45 s.
+about 2 s. At 10 Mt (793 m down; 2 Dec, counted down): shock at the
+ground at 0.18 s and the dome rising from then, the rock under it broken
+and loosened all the way up by about 1 s, its rubble falling into the
+cavity as the dome rises, the cracks round it done by 3 s, the dome
+bursting at about 18.3 s, the crater open by 26 s, surge banks to 45 s.
 
 **On or over the ground.** Flash; the fireball (full size at about
 0.0417 W^0.44 s for its heat peak); colour white, yellow, orange, red-brown
@@ -228,7 +253,11 @@ rock has fallen in (never empty black cracks). The ground over the charge
 swells up a few metres and settles (physics rule 7); over cracks running
 near the surface it throws dust up as the detonation passes under, and
 sinks where a crack's cave-in reaches it. No central flash, no fireball, no
-bowl of the whole.
+bowl of the whole. The rock round the cracks is loosened as the detonation
+passes (a 100 Mt charge's all of it by 5.5 s; until 2 Dec, 23 s), and its
+loose rubble settles from the moment the cracks have all caved in (1.7 s
+at 100 Mt), so the ground over them slumps as they collapse (until 2 Dec
+it was held until the loosening reached the edge).
 
 The room the cracks leave stays in the ground (their rock went as gas):
 as gaps in the caved rubble, gathered in pockets under the roof each
@@ -290,7 +319,15 @@ them into vertical streaks).
   was used, how long a fissure charge's loosening took, and any slow tick
   of blast work; `DFT_NO_PRIME=1` turns working ahead (rule 10) off.
   It also prints, every 5 s while a blast goes on, how many cells the sand
-  stepped and how many are hot, settling, loose and in the air. `DFT_SLOW=1` prints
+  stepped and how many are hot, settling, loose and in the air; when each
+  of a blast's stages happens against when its shock got there (`stage
+  at`: the rock worked out up to the ground, the rays done, the column
+  loosened, the crater thrown, the dome burst, the cavity's roof falling
+  in, the front done, with the front's work so far by part); a fissure
+  charge's stages (blown open, let go, caved in, all loosened); and any
+  slow tick of blasts by part (`slow blast tick`: fissure charges,
+  countdowns, blasts, thrown ground, settling and pouring, with how many
+  cells settling looked at, fell and slumped). `DFT_SLOW=1` prints
   slow simulation steps (with a breakdown), slow steps of the flying
   ground (how many clumps and cells landed), and a slow list of what is
   drawn in the air. The sampler (`DFT_SAMPLE=from,to`, a build with line

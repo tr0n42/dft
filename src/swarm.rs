@@ -130,6 +130,56 @@ impl CellBits {
     pub fn len(&self) -> usize {
         self.len
     }
+    /// Each of `cells` put in, the tile found once for each run of them in
+    /// the same tile (cells in rows mostly come so); those that weren't
+    /// there before pushed onto `new`, in order.
+    pub fn insert_all(&mut self, cells: &[(i64, i64)], new: &mut Vec<(i64, i64)>) {
+        let mut i = 0;
+        while i < cells.len() {
+            let (t, _, _) = Self::at(cells[i]);
+            let b = self.tiles.entry(t).or_insert_with(|| Box::new([0u64; 64]));
+            while i < cells.len() {
+                let (t2, row, bit) = Self::at(cells[i]);
+                if t2 != t {
+                    break;
+                }
+                if b[row] & bit == 0 {
+                    b[row] |= bit;
+                    self.len += 1;
+                    new.push(cells[i]);
+                }
+                i += 1;
+            }
+        }
+    }
+    /// Each of `cells` taken out, the tile found once for each run of them
+    /// in the same tile.
+    pub fn remove_all(&mut self, cells: &[(i64, i64)]) {
+        let mut i = 0;
+        while i < cells.len() {
+            let (t, _, _) = Self::at(cells[i]);
+            let Some(b) = self.tiles.get_mut(&t) else {
+                while i < cells.len() && Self::at(cells[i]).0 == t {
+                    i += 1;
+                }
+                continue;
+            };
+            while i < cells.len() {
+                let (t2, row, bit) = Self::at(cells[i]);
+                if t2 != t {
+                    break;
+                }
+                if b[row] & bit != 0 {
+                    b[row] &= !bit;
+                    self.len -= 1;
+                }
+                i += 1;
+            }
+            if b.iter().all(|&r| r == 0) {
+                self.tiles.remove(&t);
+            }
+        }
+    }
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -315,6 +365,40 @@ impl<K: Ord + Copy> MinCells<K> {
     pub fn contains(&self, c: &(i64, i64)) -> bool {
         self.member.contains(c)
     }
+    /// The `n` smallest (at most) taken out, smallest first. Where that is
+    /// a good share of them, by picking them out of the whole heap at once
+    /// and building it again from the rest (taken one by one, 200,000 out
+    /// of half a million settling cells cost some 20 ms a tick: 2 Dec).
+    pub fn take_first(&mut self, n: usize) -> Vec<(i64, i64)> {
+        if n == 0 || self.member.is_empty() {
+            return Vec::new();
+        }
+        if n * 8 < self.heap.len() {
+            let mut out = Vec::with_capacity(n);
+            while out.len() < n {
+                let Some((_, c)) = self.pop_first() else { break };
+                out.push(c);
+            }
+            return out;
+        }
+        // (Left-over entries dropped, and each member once: the earliest
+        // entry of a cell put in again is as good as any.)
+        let mut seen = CellBits::default();
+        let mut v: Vec<(K, (i64, i64))> = std::mem::take(&mut self.heap).into_vec().into_iter().map(|e| e.0).filter(|e| self.member.contains(&e.1) && seen.insert(e.1)).collect();
+        let rest = if v.len() > n {
+            v.select_nth_unstable(n);
+            v.split_off(n)
+        } else {
+            Vec::new()
+        };
+        v.sort_unstable();
+        for e in &v {
+            self.member.remove(&e.1);
+        }
+        self.heap = BinaryHeap::from(rest.into_iter().map(Reverse).collect::<Vec<_>>());
+        v.into_iter().map(|e| e.1).collect()
+    }
+
     /// The smallest taken out.
     pub fn pop_first(&mut self) -> Option<(K, (i64, i64))> {
         while let Some(Reverse((k, c))) = self.heap.pop() {
@@ -963,6 +1047,16 @@ pub struct Sim {
     /// only, as in the tests, which must come out the same every run. Not
     /// saved.
     pub prime_time_s: Option<f64>,
+    /// What is left this tick of the blasts' fronts' own budget
+    /// (sapper::FRONT_BUDGET), and when this tick's fronts began (clock s).
+    pub(crate) front_left: u64,
+    pub(crate) front_t0: f64,
+    /// The most time a tick blasts' fronts may take (s), in the game; None:
+    /// their budget only, as in the tests. Not saved.
+    pub front_time_s: Option<f64>,
+    /// This tick's settling, for DFT_BLAST_LOG: falls and cells in them,
+    /// slumps and cells, single moves, cells looked at.
+    pub(crate) settle_log: [u64; 6],
     /// Fissure charges from when their darts are shot until their ground
     /// has slumped (see `fissure::FissureJob`). Not saved either.
     fissure_jobs: Vec<fissure::FissureJob>,
@@ -1411,6 +1505,10 @@ impl Sim {
             primed: Vec::new(),
             sand_logged: 0,
             prime_time_s: None,
+            front_left: 0,
+            front_t0: 0.0,
+            front_time_s: None,
+            settle_log: [0; 6],
             fissure_jobs: Vec::new(),
             next_tunnel_k: 0,
             tunnel_m: 0,
@@ -2142,11 +2240,17 @@ impl Sim {
                 self.liquid_landed(c, m);
                 continue;
             }
-            // Fallen and thrown rock lies loose, and may roll on.
+            // Fallen and thrown rock lies loose, and may roll on (queued to
+            // only where it could as things stand, and waking only what
+            // round it can act: a big crater's millions of landed cells,
+            // each queued and waking all round, were much of the slow
+            // seconds after a 10 Gt dome burst; 2 Dec).
             self.loose.insert(c);
             self.world.set_look(c.0, c.1, crate::world::Look::RUBBLE);
-            self.settling.insert(c);
-            self.sandbox.wake_around_filled(&self.world, c);
+            if self.could_settle(c) {
+                self.settling.insert(c);
+            }
+            self.sandbox.wake_poured(&self.world, c);
             landed.push(Change { cell: c, from: VACUUM, to: m });
         }
         self.apply_sandbox(landed);
@@ -2440,9 +2544,11 @@ impl Sim {
                     if self.is_exterior(n.0, n.1) || self.world.in_empty_region(n.0, n.1) || self.pour.holds(n) {
                         continue;
                     }
-                    // A natural void: it joins the open space.
+                    // A natural void: it joins the open space (a gap in
+                    // caved rock too, now open to it: see `Pour::pores`).
                     if budget > 0 {
                         budget -= 1;
+                        self.pour.pores.remove(&n);
                         self.open.insert(n);
                         queue.push(n);
                     }

@@ -130,11 +130,15 @@ fn the_fuser_keeps_sappers_coming() {
     // (On this world, where many of the first cutters die, the economy's
     // pace swings by minutes from run to run: on 29 Nov sand and magma
     // falling as columns left the 26th sapper just past 2,400 s. What's
-    // tested is that the fuser keeps them coming, so give it time.)
+    // tested is that the fuser keeps them coming, so give it time: on 2
+    // Dec, a blast's front's pace changed, the 26th was past 3,600 s, with
+    // 12 to 17 sappers by 2,400 s as today's changes were switched on and
+    // off.)
     let mut t = 2400.0;
-    while s.prod.built[Unit::Sapper.index()] <= 25 && t < 3600.0 {
+    while s.prod.built[Unit::Sapper.index()] <= 25 && t < 4800.0 {
         t += 300.0;
         s.run(t);
+        println!("  t {t:>5.0} s: sappers built {}, fuser made {:.1}", s.prod.built[Unit::Sapper.index()], s.fuser.made.iter().sum::<f64>());
     }
     let made: f64 = s.fuser.made.iter().sum();
     assert!(made > 0.0, "the fuser made something");

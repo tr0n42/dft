@@ -525,6 +525,40 @@ impl World {
         self.mark_look(x, y);
     }
 
+    /// Many cells given the same look (not 0) at once: as `set_look` for
+    /// each, the leaf found once for each run of cells in it (cells given
+    /// in rows, as a shell or a band walks them, mostly come in such runs).
+    pub fn set_looks(&mut self, cells: &[(i64, i64)], look: u8) {
+        debug_assert!(look != 0);
+        let mut i = 0;
+        while i < cells.len() {
+            let k = self.leaf_of(cells[i].0, cells[i].1);
+            let mut e = i + 1;
+            while e < cells.len() && self.leaf_of(cells[e].0, cells[e].1) == k {
+                e += 1;
+            }
+            let (x0, y0) = self.leaf_corner(k.0, k.1);
+            let l = self.looks.entry(k).or_insert_with(|| LeafLooks::new(x0, y0));
+            let mut changed = false;
+            for &(x, y) in &cells[i..e] {
+                changed |= l.set(x, y, look);
+            }
+            if changed {
+                if let Some(t) = &mut self.track {
+                    let mut last = None;
+                    for &(x, y) in &cells[i..e] {
+                        let b = (x >> 6, y >> 6);
+                        if last != Some(b) {
+                            t.blocks.insert(b);
+                            last = Some(b);
+                        }
+                    }
+                }
+            }
+            i = e;
+        }
+    }
+
     /// Cell (x, y)'s look (0: none).
     pub fn look(&self, x: i64, y: i64) -> u8 {
         self.looks.get(&self.leaf_of(x, y)).map_or(0, |l| l.get(x, y))

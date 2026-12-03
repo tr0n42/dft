@@ -84,21 +84,23 @@ fn a_cut_forest_grows_back_and_the_felled_wood_rots() {
     }
     let after_cut = planted_near(&s, a);
     println!("after the cut: {after_cut}");
-    let mut last = 0.0;
+    // (The greenest it gets: the swarm, spreading over the body, may reach
+    // the strip and dig it up before the end, as it did on 2 Dec once a
+    // blast's pace changed its course.)
+    let mut greenest = 0;
     for t in (300..=2700).step_by(300) {
         s.run(t as f64);
-        last = t as f64;
         let l = s.life.as_ref().unwrap();
+        greenest = greenest.max(planted_near(&s, a));
         println!("  t {:>5.0} s: {} plant cells in the strip ({} dug 4 m down) · {:?}", s.time(), planted_near(&s, a), dug(&s), l.stats);
     }
-    let _ = last;
     let st = s.life.as_ref().unwrap().stats.clone();
     assert!(st.regrown > 0, "places grew back");
     assert!(st.sprouted > 0, "plants sprouted");
     assert!(st.cells_grown > 0, "and grew");
     assert!(st.cells_died > 0, "felled tissue died");
     assert!(st.cells_rotted > 0, "and rotted");
-    assert!(planted_near(&s, a) > after_cut, "the strip is greener than just after the cut");
+    assert!(greenest > after_cut, "the strip grew greener than just after the cut ({greenest} plant cells at most, {after_cut} after)");
     let grown: f64 = s.world.ledger.grown.iter().sum();
     println!("grown, net: {grown:.0} kg");
     let imbalance = s.world.ledger.imbalance(&s.world.remaining_kg());

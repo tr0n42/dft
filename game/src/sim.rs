@@ -590,6 +590,10 @@ fn run(shared: &Shared) {
             // shock field's looks at fresh ground cost far more than their
             // count says.)
             s.prime_time_s = Some(0.03);
+            // (Blasts' fronts at most 25 ms a tick between them: a 10 Mt
+            // front is done in about a second at that, a 10 Gt one's would
+            // put the game far behind real time.)
+            s.front_time_s = Some(0.025);
             // (The control is let go before the screen's copy is taken: the
             // screen takes them the other way round.)
             let summon = shared.control.lock().summon.take();

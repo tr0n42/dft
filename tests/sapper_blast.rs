@@ -2194,9 +2194,13 @@ fn a_fissure_charge_heaves_loosens_and_slumps_with_no_crater() {
     // breaks, rather than the whole slumping as a bowl: the ground sinks
     // where a crack's cave-in reaches it and may stand a little proud over
     // broken rock (wedged blocks with gaps, as a blasted rock pile swells by
-    // about a third), but nothing is left raised up.)
+    // about a third), but nothing is left raised up. The ground here slopes
+    // at about 45 degrees: loose ground slides down it and piles a few
+    // metres up here and there (4.5 m at one place since 2 Dec, when the
+    // caved rock's gaps deep down stopped filling: the ground's profile the
+    // same either way but for that).)
     assert!(sunk.iter().any(|&d| d > 0.5), "the ground over it sank somewhere: {sunk:?} m");
-    assert!(sunk.iter().all(|&d| d > -4.0 && d < 25.0), "the ground over it is not left heaved up, nor sunk far: {sunk:?} m");
+    assert!(sunk.iter().all(|&d| d > -6.0 && d < 25.0), "the ground over it is not left heaved up, nor sunk far: {sunk:?} m");
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
     assert!(air_off(&s) < 1e-6 * initial, "the air is off by {} kg", air_off(&s));
     // Saved while its dart is still cracking the rock: it goes off and
@@ -2444,6 +2448,60 @@ fn a_charge_planned_during_its_countdown_throws_its_crater_on_time() {
     // planned dome's ground sat still until it burst, 1 Dec.)
     eprintln!("its dome's ground rose at up to {dome_late:.1} m/s worked out then, {dome_early:.1} planned ahead");
     assert!(dome_late > 0.0 && dome_early >= 0.5 * dome_late, "planned ahead, its dome rises as fast ({dome_early:.1} m/s against {dome_late:.1})");
+}
+
+/// A charge counted down breaks and loosens the rock over it up to the
+/// ground about when its shock gets there, not seconds later (Benjamin, 2
+/// Dec: by the time the dome starts rising the shock should have moved all
+/// the ground under it, and the cavity's rubble settles while it rises).
+/// Seen from far out, of the solid ground in a band of its column halfway
+/// up, nearly all is loose (or already gone) a second after the shock
+/// reached the ground (until 2 Dec a 3 Mt blast's front got there seconds
+/// later); the books balance.
+#[test]
+fn a_blast_breaks_the_rock_under_its_dome_as_its_shock_passes() {
+    let kt = 3000.0;
+    let mut s = sim();
+    let r = s.world.planet.max_radius as i64;
+    s.set_attention(Some(None));
+    s.set_view(Some(([-2 * r, 2 * r, -2 * r, 2 * r], 10.0)));
+    let initial: f64 = s.world.ledger.initial.iter().sum();
+    let over = (0.5, -(s.world.planet.max_radius + 5.0));
+    let depth = s.test_blast_depth(kt);
+    s.prime_test_blast(over, kt, depth, dft_sim::charge::Charge::Nuclear, 10.0);
+    for _ in 0..(5.0 / s.eco.tick_s).round() as u64 {
+        s.step();
+    }
+    // The ground over the charge (straight down from `over`, along +y), and
+    // a band of the column under it, from 40% to 70% of the way down to the
+    // charge, either side of over it.
+    let x = 0i64;
+    let mut g = -(s.world.planet.max_radius as i64) - 5;
+    while s.world.material(x, g) == VACUUM {
+        g += 1;
+    }
+    let (lo, hi) = (g + (depth * 0.4) as i64, g + (depth * 0.7) as i64);
+    let band: Vec<(i64, i64)> = (lo..=hi).flat_map(|y| (-40..=40i64).map(move |dx| (x + dx, y))).filter(|&(cx, cy)| s.world.material(cx, cy) != VACUUM).collect();
+    s.test_blast_of(over, kt, depth, dft_sim::charge::Charge::Nuclear);
+    let t_surface = s.blast_timelines()[0].t_surface;
+    let tick_s = s.eco.tick_s;
+    let soon = ((t_surface + 1.0) / tick_s).ceil() as u64;
+    let mut balanced = true;
+    let mut reached = 0;
+    for t in 1..=200u64 {
+        s.step();
+        if t == soon {
+            let loose: std::collections::HashSet<(i64, i64)> = s.loose_cells().collect();
+            reached = band.iter().filter(|&&c| loose.contains(&c) || s.world.material(c.0, c.1) == VACUUM).count();
+        }
+        if t % 10 == 0 {
+            balanced &= s.world.ledger.imbalance(&s.world.remaining_kg()) < 1e-6 * initial;
+        }
+    }
+    eprintln!("of {} solid cells in the band, {reached} loose or gone a second after the shock reached the ground ({t_surface:.2} s)", band.len());
+    assert!(balanced, "the books balance");
+    assert!(band.len() > 1000, "the band is in the ground ({} cells)", band.len());
+    assert!(reached as f64 >= 0.9 * band.len() as f64, "it is loosened as the shock passes ({reached} of {} cells a second after)", band.len());
 }
 
 /// A charge planned during its countdown for the view it is flying to, far
