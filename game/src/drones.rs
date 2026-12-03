@@ -1251,8 +1251,9 @@ fn draw(
                                 let up = un(1) * tall * (1.0 - 0.6 * back / trail);
                                 let gb = ga - side * back / r0;
                                 let gg = ground_at(gb).unwrap_or(r0) + up + 0.5;
-                                let tint = 0.9 + 0.2 * un(2) as f32;
-                                block(&mut pos, &mut col, gb.cos() * gg, gb.sin() * gg, m, [0.66 * tint, 0.62 * tint, 0.56 * tint, alpha * (1.0 - 0.5 * (up / tall) as f32)]);
+                                // (A puff of the world's own cells: look.rs rule 7.)
+                                let fm = crate::look::grid_m(&v);
+                                crate::look::puff(&v, (gb.cos() * gg, gb.sin() * gg), m as f64 * 1.8, fm, (gb.cos(), gb.sin()), &crate::look::DUST, 0.05 + 0.4 * un(2), alpha * (1.0 - 0.5 * (up / tall) as f32), seed ^ (k as u64 * 1000 + i), &under);
                             }
                         }
                     }
@@ -1283,8 +1284,9 @@ fn draw(
                             let ga = a0 + x / g0;
                             let rise = un(1) * (1.0 + 6.0 * sd) * (1.0 - x.abs() / (bm.spall_m as f64 + 1.0)).max(0.2);
                             let gg = ground_at(ga).unwrap_or(g0) + rise + 0.5;
-                            let tint = 0.85 + 0.25 * un(2) as f32;
-                            block(&mut pos, &mut col, ga.cos() * gg, ga.sin() * gg, m, [0.55 * tint, 0.52 * tint, 0.48 * tint, 0.5 * fade * (0.5 + 0.5 * un(3) as f32)]);
+                            // (A puff of the world's own cells: look.rs rule 7.)
+                            let fm = crate::look::fine_m(&v, n as f64, m as f64 * 1.8, 60_000.0);
+                            crate::look::puff(&v, (ga.cos() * gg, ga.sin() * gg), m as f64 * 1.8, fm, (ga.cos(), ga.sin()), &crate::look::DUST, 0.25 + 0.5 * un(2), 0.5 * fade * (0.5 + 0.5 * un(3) as f32), seed ^ i, &under);
                         }
                     }
                 }
@@ -1424,9 +1426,9 @@ fn draw(
                     // An antimatter charge's leftover core: plasma, drawn
                     // out into a teardrop as it rises away and fades,
                     // dulling and breaking up.
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 9_000.0 }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0 }
                 } else {
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: 0.22 + 0.35 * q, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 9_000.0 }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: 0.22 + 0.35 * q, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0 }
                 };
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
             }
@@ -1460,7 +1462,9 @@ fn draw(
                 let rise = (age * age * 1.2) * (0.5 + u(k + 3)) * q as f64 * 3.0;
                 let (x, y) = (bm.x + a.cos() * dist + ux * rise, bm.y + a.sin() * dist + uy * rise);
                 let c = pal(q * 1.05);
-                let m = (1.0 + 1.6 * u(k + 3) as f32) * (1.0 + 1.2 * q) * (size as f32 / 20.0).clamp(0.6, 2.5);
+                // (A metre or two, as the world's own cells: look.rs rule
+                // 7. Up to nine, they were squares 15 pixels across.)
+                let m = if u(k + 3) < 0.3 + 0.4 * q as f64 { 2.0 } else { 1.0 };
                 let alpha = if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 };
                 if anti {
                     // (Streaks of plasma, not squares: from where it was a
@@ -1597,7 +1601,7 @@ fn draw(
                     alpha: 0.9,
                     seed: seed ^ 0xC10D,
                     t: age,
-                    blocks: 3_000.0,
+                    blocks: 120_000.0,
                 };
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
                 // A nuclear charge's glowing gas in its heart, red and
@@ -1683,7 +1687,7 @@ fn draw(
                         alpha: 0.75 * fade,
                         seed: seed ^ k,
                         t: age,
-                        blocks: 400.0,
+                        blocks: 12_000.0,
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
                 }

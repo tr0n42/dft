@@ -124,8 +124,8 @@ pub fn disc(pos: &mut Pos, col: &mut Col, v: &View, c: (f64, f64), r: f64, f: im
 /// The ground, as the screen has it: its distance from the centre by
 /// direction, and whether a point is under it.
 pub struct Ground<'a> {
-    pub at: &'a dyn Fn(f64) -> Option<f64>,
-    pub under: &'a dyn Fn(f64, f64) -> bool,
+    pub at: &'a (dyn Fn(f64) -> Option<f64> + Sync),
+    pub under: &'a (dyn Fn(f64, f64) -> bool + Sync),
 }
 
 /// A hard-edged block on the ground's own grid: the square `m` metres a
@@ -136,9 +136,26 @@ pub fn cell_block(pos: &mut Pos, col: &mut Col, v: &View, x: f64, y: f64, m: f64
     block_at(v, x, y, m, c, false);
 }
 
+/// `cell_block`, with no mesh to hand (look.rs's puffs).
+pub fn cell_block_over(v: &View, x: f64, y: f64, m: f64, c: [f32; 4]) {
+    block_at(v, x, y, m, c, false);
+}
+
 /// `cell_block` drawn under the rock in the air (see rects.rs).
 pub fn cell_block_under(v: &View, x: f64, y: f64, m: f64, c: [f32; 4]) {
     block_at(v, x, y, m, c, true);
+}
+
+/// The run of `m`-metre blocks `i0` to `i1` across in row `j` (on the
+/// grid of that size), as one record for rects.rs, each placed as
+/// `cell_block` would place it (a row of blocks of one colour as one
+/// rectangle: look.rs's fine clouds).
+pub fn run_rec(v: &View, i0: i64, i1: i64, j: i64, m: f64, c: [f32; 4]) -> [u32; 4] {
+    let a = v.to_screen(i0 as f64 * m, j as f64 * m);
+    let z = v.to_screen((i1 + 1) as f64 * m, (j + 1) as f64 * m);
+    let (x0, y0) = (a.x.round(), a.y.round());
+    let (x1, y1) = (z.x.round().max(x0 + 1.0), z.y.round().max(y0 + 1.0));
+    crate::rects::record(x0, y0, x1, y1, c)
 }
 
 fn block_at(v: &View, x: f64, y: f64, m: f64, c: [f32; 4], under: bool) {

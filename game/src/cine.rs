@@ -28,7 +28,7 @@
 //!   second or so (Crossroads Able, Beirut 2020).
 //! - `Shake`: the screen shaking, dying away (as a share of the blast's
 //!   strength felt at the screen).
-use crate::paint::{cell_block, Col, Ground, Pos};
+use crate::paint::{Col, Ground, Pos};
 use crate::view::View;
 use dft_sim::charge::Charge;
 use dft_sim::swarm::Boom;
@@ -184,6 +184,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     let seen = |p: (f64, f64), m: f64| p.0 > l - m && p.0 < r + m && p.1 > b - m && p.1 < t + m;
     let seed = bm.seed;
     let u = |k: u64| crate::rnd::unit(seed ^ 0xC1_7E, k);
+    // Up (away from the body's middle) at a place.
+    let up_at = |p: (f64, f64)| {
+        let d = p.0.hypot(p.1).max(1.0);
+        (p.0 / d, p.1 / d)
+    };
     for (bi, beat) in beats.iter().enumerate() {
         let tt = age - beat.at;
         if tt < 0.0 {
@@ -207,6 +212,8 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // Puffs along the stretch the front has passed, each risen
                 // and spread by how long since it passed, fading.
                 let n = ((front / m) as u64).clamp(4, 900);
+                // (Each of the world's own cells: look.rs rule 7.)
+                let fm = crate::look::fine_m(v, 2.0 * n as f64, 2.0 * m, 120_000.0);
                 for i in 0..n {
                     for sg in [-1.0, 1.0] {
                         let k = key + i * 2 + if sg > 0.0 { 1 } else { 0 };
@@ -222,10 +229,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         if !seen(p, m) {
                             continue;
                         }
-                        let c = if tint > 0.0 { crate::look::FIRE.at(0.45 + 0.2 * u(k * 8 + 2)) } else { crate::look::DUST.at(u(k * 8 + 2)) };
+                        let (pal, cq) = if tint > 0.0 { (&crate::look::FIRE, 0.45 + 0.2 * u(k * 8 + 2)) } else { (&crate::look::DUST, u(k * 8 + 2)) };
                         let a = (0.75 * (1.0 - q * q)) as f32;
-                        let s = m * (1.0 + 2.0 * q * u(k * 8 + 3));
-                        cell_block(pos, col, v, p.0, p.1, s, [c[0], c[1], c[2], a]);
+                        let s = m * (1.0 + 2.0 * q * u(k * 8 + 3)) * 1.4;
+                        let up = up_at(p);
+                        crate::look::puff(v, p, s, fm, up, pal, cq, a, seed ^ k, gr.under);
                     }
                 }
             }
@@ -235,6 +243,8 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     continue;
                 }
                 let m = grid.max((high * 0.04).round());
+                // (Each of the world's own cells: look.rs rule 7.)
+                let fm = crate::look::fine_m(v, n as f64 * 40.0, 2.0 * m, 120_000.0);
                 for j in 0..n as u64 {
                     let k = key + j * 16;
                     let x = (u(k) * 2.0 - 1.0) * half;
@@ -262,13 +272,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             continue;
                         }
                         let hz = (z / top.max(1e-6)) as f32;
-                        let c = if hot > 0.0 && hz < 0.6 * hot {
-                            crate::look::FIRE.at(0.4 + 0.3 * (hz / (0.6 * hot).max(0.01)) as f64 + 0.3 * q)
+                        let (pal, cq) = if hot > 0.0 && hz < 0.6 * hot {
+                            (&crate::look::FIRE, 0.4 + 0.3 * (hz / (0.6 * hot).max(0.01)) as f64 + 0.3 * q)
                         } else {
-                            crate::look::DUST.at(0.2 + 0.6 * u(k + 5) as f64)
+                            (&crate::look::DUST, 0.2 + 0.6 * u(k + 5))
                         };
                         let a = (0.85 * (1.0 - q)) as f32 * (1.0 - 0.5 * hz);
-                        cell_block(pos, col, v, p.0, p.1, m * spread, [c[0], c[1], c[2], a]);
+                        crate::look::puff(v, p, m * spread * 1.4, fm, up_at(p), pal, cq, a, seed ^ (k + s), gr.under);
                     }
                     if hot > 0.0 && q < 0.5 {
                         let p = ground(x, top * 0.3);
@@ -291,8 +301,8 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // (From when its ground began to go: a big crater's, worked
                 // out late, rises late; see `Ejecta::rise_t`.)
                 let h = rise * (age - lift.0).clamp(0.0, (beat.at + dur - lift.0).max(0.0));
-                let m = crate::look::block_m(v, half.max(h), 6_000.0);
                 let up = (bm.x / rr, bm.y / rr);
+                let m = crate::look::block_m(v, (bm.x + up.0 * depth, bm.y + up.1 * depth), half + h + hole, 60_000.0);
                 if !seen((bm.x + up.0 * depth, bm.y + up.1 * depth), half + h + hole + m) {
                     continue;
                 }
@@ -334,6 +344,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             continue;
                         }
                         let dd = ((top - z) / (top - bot).max(1.0)).min(1.0);
+                        // (Dithered a step either way, as the ground is:
+                        // look.rs rule 7.)
+                        let n = n + 0.25 * crate::look::grain(seed, i, j);
                         let c = if hot > 0.0 {
                             // Glowing deep down, dusty up under the rock.
                             crate::look::FIRE.at(0.88 - 0.3 * dd + 0.08 * (tt / dur).min(1.0) + (n - 0.5) * 0.4)
@@ -389,7 +402,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         alpha: alpha * 0.85 * (tt / 2.5).min(1.0) as f32,
                         seed: seed ^ 0x57E4,
                         t: age,
-                        blocks: 1_500.0,
+                        blocks: 60_000.0,
                     };
                     crate::look::cloud(pos, col, v, &sc, gr.under);
                 }
@@ -411,7 +424,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     alpha,
                     seed: seed ^ 0x4C0D,
                     t: age,
-                    blocks: 4_000.0,
+                    blocks: 160_000.0,
                 };
                 crate::look::cloud(pos, col, v, &cap, gr.under);
             }
@@ -428,39 +441,63 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // along it (value noise, drifting). (Thin, for a small
                 // charge it drew as an outline circle: 30 Nov.)
                 let th = thick.max(0.07 * rad);
-                let m = grid.max((th / 3.5).round());
-                let rows = ((th / m).ceil() as u64).clamp(2, 8);
-                let n = ((std::f64::consts::PI * rad / m) as u64).clamp(16, 3000);
                 let up = (bm.x / rr, bm.y / rr);
                 let side = (-up.1, up.0);
-                for i in 0..n {
-                    // Over the ground only (a half circle).
-                    let ang = (i as f64 + 0.5) / n as f64 * std::f64::consts::PI;
-                    // (It clears from the bottom first.)
-                    if q > 0.5 && ang.sin() < (q - 0.5) * 1.6 {
-                        continue;
+                // In the world's own cells (look.rs rule 7), row by row
+                // across the band: as few as keep it to 150,000 on screen.
+                // (In puffs a few metres across, it read as a string of
+                // beads: 3 Dec.)
+                let (l, b, r, t) = v.bounds();
+                let area = (std::f64::consts::PI * rad * th).min((r - l) * (t - b));
+                let m = crate::look::block_m(v, (bm.x, bm.y), (area / std::f64::consts::PI).sqrt(), 150_000.0);
+                let (ri, ro) = ((rad - th).max(0.0), rad);
+                let (j0, j1) = (((bm.y - ro).max(b - m) / m).floor() as i64, ((bm.y + ro).min(t + m) / m).ceil() as i64);
+                let (il, ir) = (((l - m) / m).floor() as i64, ((r + m) / m).ceil() as i64);
+                let span = |j: i64| {
+                    let dy = (j as f64 + 0.5) * m - bm.y;
+                    if dy.abs() >= ro {
+                        return [(0, -1), (0, -1)];
                     }
+                    let xo = (ro * ro - dy * dy).sqrt();
+                    let xi = if dy.abs() < ri { (ri * ri - dy * dy).sqrt() } else { 0.0 };
+                    let cut = |x0: f64, x1: f64| (((x0 / m).floor() as i64).max(il), ((x1 / m).ceil() as i64).min(ir));
+                    // (One stretch where the band is solid across: two
+                    // overlapping drew its blocks twice, a bright seam.)
+                    if xi < 2.0 * m {
+                        return [cut(bm.x - xo, bm.x + xo), (0, -1)];
+                    }
+                    [cut(bm.x - xo, bm.x - xi + m), cut(bm.x + xi - m, bm.x + xo)]
+                };
+                let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
+                    let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
+                    let (dx, dy) = (x - bm.x, y - bm.y);
+                    let rd = dx.hypot(dy);
+                    // Thickest just behind the front, ragged inside.
+                    let depth = (rad - rd) / th;
+                    if !(0.0..1.0).contains(&depth) {
+                        return None;
+                    }
+                    // Over the ground only (a half circle), clearing from
+                    // the bottom first.
+                    let (h, s) = (dx * up.0 + dy * up.1, dx * side.0 + dy * side.1);
+                    let sin = h / rd.max(1e-6);
+                    if sin <= 0.0 || (q > 0.5 && sin < (q - 0.5) * 1.6) {
+                        return None;
+                    }
+                    let ang = h.atan2(s);
+                    // In clumps along it, drifting, ragged at every size.
                     let along = ang * rad / (th * 2.5);
-                    let clump = dft_sim::noise::value(seed ^ 0x3150, along, tt * 0.8);
-                    if clump < 0.38 {
-                        continue;
+                    let g = crate::look::grain(seed ^ 0x3152, i, j);
+                    let fine = dft_sim::noise::value(seed ^ 0x3153, along * 7.0, depth * 9.0 + tt * 2.0) - 0.5;
+                    let clump = dft_sim::noise::value(seed ^ 0x3150, along, tt * 0.8) + 0.25 * fine;
+                    if clump < 0.38 || dft_sim::noise::value(seed ^ 0x3151, along * 2.0, depth * 3.0 + tt) + 0.3 * fine < depth * 0.8 || (gr.under)(x, y) {
+                        return None;
                     }
-                    for d in 0..rows {
-                        // Thickest just behind the front, ragged inside.
-                        let depth = (d as f64 + 0.5) / rows as f64;
-                        if dft_sim::noise::value(seed ^ 0x3151, along * 2.0, depth * 3.0 + tt) < depth * 0.8 {
-                            continue;
-                        }
-                        let rd = rad - d as f64 * m;
-                        let p = (bm.x + side.0 * ang.cos() * rd + up.0 * ang.sin() * rd, bm.y + side.1 * ang.cos() * rd + up.1 * ang.sin() * rd);
-                        if !seen(p, m) || (gr.under)(p.0, p.1) {
-                            continue;
-                        }
-                        let w = crate::look::STEAM.at(depth * 0.7 + 0.3 * u(key + i * 8 + d));
-                        let al = a * ((clump - 0.38) / 0.3).min(1.0) as f32 * (0.85 - 0.3 * depth as f32);
-                        cell_block(pos, col, v, p.0, p.1, m, [w[0], w[1], w[2], crate::look::alpha_step(al)]);
-                    }
-                }
+                    let w = crate::look::STEAM.at(depth * 0.7 + 0.3 * (g + 0.5));
+                    let al = a * ((clump - 0.38) / 0.3).min(1.0) as f32 * (0.85 - 0.3 * depth as f32);
+                    Some([w[0], w[1], w[2], crate::look::alpha_step(al)])
+                };
+                crate::look::paint_rows(v, m, j0, j1, span, cell);
             }
         }
     }

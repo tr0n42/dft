@@ -96,8 +96,14 @@ pub fn put_under(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
     PUT_UNDER.with(|p| p.borrow_mut().push(rec));
 }
 
+/// Blocks worked out elsewhere (on other threads: see look.rs), put down
+/// over everything in the order given.
+pub fn put_all(recs: Vec<[u32; 4]>) {
+    PUT.with(|p| p.borrow_mut().extend(recs));
+}
+
 #[inline]
-fn record(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) -> [u32; 4] {
+pub fn record(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) -> [u32; 4] {
     let px = |v: f32| (v.clamp(-32_000.0, 32_000.0) as i32 as u32) & 0xFFFF;
     let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
     [px(x0) | (px(y0) << 16), px(x1) | (px(y1) << 16), b(c[0]) | (b(c[1]) << 8) | (b(c[2]) << 16) | (b(c[3]) << 24), 0]

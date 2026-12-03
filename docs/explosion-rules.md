@@ -147,11 +147,18 @@ things on each blast's timeline.
    gradients, soft discs, outline circles or thin lines. (The fireball was
    a smooth ball of triangles, a smudge; antimatter's glow a soft disc; the
    fissure's shocks outline circles.)
-2. **A block's size follows what it belongs to** (`look::block_m`: about a
-   given number of blocks over its area) **and the zoom** (never under a
-   pixel, never more than an 80th of the screen across). A cloud is a few
-   thousand blocks at any size: never a smear, never a wall of tiles (a
-   cloud far bigger than the screen was, until 1 Dec).
+2. **The world's own grain** (`look::block_m`, `look::fine_m`): blocks
+   are the ground's cells as drawn (a metre; zoomed out, a pixel's worth
+   of whole metres), coarser only as far as keeps what is on screen of one
+   thing to a set number (160,000 for a fireball or smoke cap, 150,000
+   for the condensation shell, fewer for small things). The churn goes
+   down to about three blocks across in finer and finer turns, and each
+   block's colour is dithered a step either way, as the ground's rock
+   is. (Until 3 Dec a block was a share of the thing's size, a few
+   thousand to a cloud: a 10 Mt fireball's blocks were 15 to 30 pixels
+   across and a 1 Gt cloud's smoke a wall of grey tiles, against ground
+   drawn a pixel a cell. Benjamin: "jarring against the detail built into
+   the world itself".)
 3. **Colour in steps down a named palette**, by how hot a block is:
    `FIRE` (white-hot, pale yellow, yellow, orange, red, dark red-brown,
    smoke, grey smoke), `PLASMA` (antimatter: white, lilac, violet, deep
@@ -168,7 +175,12 @@ things on each blast's timeline.
 7. **One painter per kind of thing**: `look::cloud` for any fireball,
    plasma core, vent gas, smoke cap, stem, surge puff (a palette and a
    shape: how tall over its middle, how flat under it, how ragged, how far
-   broken up); `look::glow` for a big faint glow (lit air). Every kind of
+   broken up); `look::glow` for a big faint glow (lit air); `look::puff`
+   for a small puff of dust, steam or fire (the dust skirt, the dome's
+   jets, the air blast's dust wall: each a ragged blob of fine blocks, not
+   one big square); `look::paint_rows` under all of these that work row by
+   row (on all the drawing threads, a row's blocks of one colour sent as
+   one rectangle; the cloud and the condensation shell). Every kind of
    charge uses these, so a change here changes all of them. How see-through
    a cloud is, is its caller's (`alpha`): a fireball thins as it cools, its
    smoke doesn't.

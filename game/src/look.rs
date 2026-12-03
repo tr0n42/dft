@@ -22,7 +22,18 @@
 //! 6. Lit from above: a cloud's top a step lighter, its underside a step
 //!    or two darker (in its own shadow), so it reads as a mass, not a
 //!    flat shape.
+//! 7. The world's own grain: blocks are the ground's cells as drawn (a
+//!    metre, or a pixel zoomed out), as fine as the ground beside them,
+//!    and coarser only as far as needed to keep what is on screen to a
+//!    few hundred thousand; the churn goes down to a few blocks across in
+//!    finer and finer turns, and each block's colour is dithered a step
+//!    either way, as the ground's rock is. (A blast's blocks were a share
+//!    of its size, a few thousand to a cloud: a 10 Mt fireball's were 15
+//!    to 30 pixels across, a 1 Gt cloud's smoke a wall of grey tiles,
+//!    against ground drawn a pixel a cell: Benjamin, 3 Dec, "jarring
+//!    against the detail built into the world itself".)
 use crate::paint::{cell_block, Col, Pos};
+use rayon::prelude::*;
 use crate::view::View;
 use dft_sim::noise::value;
 
@@ -78,23 +89,128 @@ pub fn alpha_step(a: f32) -> f32 {
     ((a.clamp(0.0, 1.0) * 4.0).ceil() / 4.0).min(1.0)
 }
 
-/// The block size for something `r` m across, as at most about `blocks`
-/// blocks over its area (rule 2): a whole number of the ground's cells as
-/// drawn, at least one.
-pub fn block_m(v: &View, r: f64, blocks: f64) -> f64 {
-    let grid = v.mpp.ceil().max(1.0);
-    // (At most a share of the screen across: a cloud far bigger than the
-    // screen, as a 1 Gt one is zoomed out, had blocks hundreds of pixels
-    // across, its holes big rectangles, a wall of tiles; 1 Dec. Only those
-    // on screen are drawn, so that is still a few thousand.)
-    let (l, _, rt, _) = v.bounds();
-    let most = ((rt - l) / BLOCKS_ACROSS_MIN).max(grid);
-    let want = (std::f64::consts::PI * r * r / blocks.max(1.0)).sqrt().min(most);
-    (want / grid).round().max(1.0) * grid
+/// The ground's cells as drawn: a metre, or a pixel's worth of whole
+/// metres zoomed out (rule 7).
+pub fn grid_m(v: &View) -> f64 {
+    v.mpp.ceil().max(1.0)
 }
 
-/// The fewest blocks of one thing across the screen (see `block_m`).
-const BLOCKS_ACROSS_MIN: f64 = 80.0;
+/// The block size for something reaching `reach` m round `c` (rule 7): the
+/// ground's cells as drawn, or a whole number of them, as few as keeps the
+/// part on screen to at most about `most` blocks.
+pub fn block_m(v: &View, c: (f64, f64), reach: f64, most: f64) -> f64 {
+    let grid = grid_m(v);
+    let (l, b, r, t) = v.bounds();
+    let w = ((c.0 + reach).min(r) - (c.0 - reach).max(l)).max(0.0);
+    let h = ((c.1 + reach).min(t) - (c.1 - reach).max(b)).max(0.0);
+    // (Something round fills about three quarters of its square.)
+    let want = (0.75 * w * h / most.max(1.0)).sqrt();
+    (want / grid).ceil().max(1.0) * grid
+}
+
+/// The block size for `n` puffs about `s` m across (see `puff`): the
+/// ground's cells as drawn, or as few of them as keeps them all to at most
+/// about `most` blocks, and never more than a puff across.
+pub fn fine_m(v: &View, n: f64, s: f64, most: f64) -> f64 {
+    let grid = grid_m(v);
+    let want = s * (n.max(1.0) / most.max(1.0)).sqrt();
+    ((want / grid).ceil().max(1.0) * grid).min((s / grid).round().max(1.0) * grid)
+}
+
+/// A block's own roll of the dice, -0.5 to 0.5 (its dither: rule 7).
+#[inline]
+pub fn grain(seed: u64, i: i64, j: i64) -> f64 {
+    crate::rnd::unit(seed ^ 0xD17E, ((i as u64) << 32) ^ (j as u64 & 0xFFFF_FFFF)) - 0.5
+}
+
+/// Paints rows `j0..j1` of `m`-metre blocks on the world's grid on all the
+/// drawing threads: `span(j)` gives the stretches of row `j` (first and
+/// last block) worth looking at, `cell(i, j)` each block's colour (sRGB
+/// and alpha), or None. Blocks of one colour side by side go to rects.rs
+/// as one rectangle.
+pub fn paint_rows(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync) {
+    type Run = Option<(i64, i64, [f32; 4], [u8; 4])>;
+    let row = |j: i64, out: &mut Vec<[u32; 4]>| {
+        let flush = |run: &mut Run, out: &mut Vec<[u32; 4]>| {
+            if let Some((i0, i1, c, _)) = run.take() {
+                out.push(crate::paint::run_rec(v, i0, i1, j, m, c));
+            }
+        };
+        for (a, b) in span(j) {
+            let mut run: Run = None;
+            for i in a..=b {
+                let Some(c) = cell(i, j).filter(|c| c[3] > 0.004) else {
+                    flush(&mut run, out);
+                    continue;
+                };
+                let key = [(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8];
+                match &mut run {
+                    Some(r) if r.1 + 1 == i && r.3 == key => r.1 = i,
+                    _ => {
+                        flush(&mut run, out);
+                        run = Some((i, i, c, key));
+                    }
+                }
+            }
+            flush(&mut run, out);
+        }
+    };
+    if j1 <= j0 {
+        return;
+    }
+    let rows: Vec<i64> = (j0..j1).collect();
+    let out: Vec<[u32; 4]> = crate::sim::draw_pool().install(|| {
+        rows.par_chunks(4)
+            .flat_map_iter(|js| {
+                let mut o = Vec::new();
+                for &j in js {
+                    row(j, &mut o);
+                }
+                o
+            })
+            .collect()
+    });
+    crate::rects::put_all(out);
+}
+
+/// A puff of dust, smoke, fire or steam `s` m across at `p`, in blocks `m`
+/// m on the world's grid (rules 1, 6 and 7; `fine_m`): ragged, a step
+/// lighter on top (`up`) and darker under, its colour `q` down `pal`
+/// dithered a step either way, `a` opaque, cut off by the ground. (Each
+/// puff was one block as big as itself.)
+#[allow(clippy::too_many_arguments)]
+pub fn puff(v: &View, p: (f64, f64), s: f64, m: f64, up: (f64, f64), pal: &Palette, q: f64, a: f32, seed: u64, under: &dyn Fn(f64, f64) -> bool) {
+    if a <= 0.004 {
+        return;
+    }
+    let r = 0.5 * s;
+    if r <= 0.75 * m {
+        if !under(p.0, p.1) {
+            let c = pal.at(q);
+            crate::paint::cell_block_over(v, p.0, p.1, m, [c[0], c[1], c[2], alpha_step(a)]);
+        }
+        return;
+    }
+    let (ic, jc) = ((p.0 / m).floor() as i64, (p.1 / m).floor() as i64);
+    let k = (r / m).ceil() as i64;
+    for dj in -k..=k {
+        for di in -k..=k {
+            let (x, y) = (((ic + di) as f64 + 0.5) * m, ((jc + dj) as f64 + 0.5) * m);
+            let (dx, dy) = (x - p.0, y - p.1);
+            // (Its own pattern, moving with it.)
+            let g = grain(seed, di, dj);
+            let d = (dx * dx + dy * dy).sqrt() / r;
+            if d > 0.85 + 0.35 * g || under(x, y) {
+                continue;
+            }
+            let lift = (dx * up.0 + dy * up.1) / r;
+            let step = if lift > 0.35 { -0.12 } else if lift < -0.35 { 0.12 } else { 0.0 };
+            let c = pal.at(q + step + 0.16 * grain(seed ^ 0x9E, di, dj));
+            let al = alpha_step(a * if d > 0.7 { 0.75 } else { 1.0 });
+            crate::paint::cell_block_over(v, x, y, m, [c[0], c[1], c[2], al]);
+        }
+    }
+}
 
 /// A cloud of fire or plasma (a fireball, an antimatter core, the gas out
 /// of a vent): rules 1 to 5 in one painter.
@@ -125,14 +241,16 @@ pub struct Cloud<'a> {
     pub blocks: f64,
 }
 
-/// Paints a cloud (cut off by the ground: `under`).
-pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &dyn Fn(f64, f64) -> bool) {
+/// Paints a cloud (cut off by the ground: `under`), on all the drawing
+/// threads, a row of blocks at a time.
+pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(f64, f64) -> bool + Sync)) {
+    let _ = (pos, col);
     if k.r <= 0.0 || k.alpha <= 0.0 {
         return;
     }
-    let m = block_m(v, k.r, k.blocks);
     let side = (-k.up.1, k.up.0);
     let reach = k.r * k.tall.max(k.low).max(1.0) * 1.35;
+    let m = block_m(v, k.c, reach, k.blocks);
     let (l, b, r, t) = v.bounds();
     let (x0, x1) = (((k.c.0 - reach).max(l - m) / m).floor() as i64, ((k.c.0 + reach).min(r + m) / m).ceil() as i64);
     let (y0, y1) = (((k.c.1 - reach).max(b - m) / m).floor() as i64, ((k.c.1 + reach).min(t + m) / m).ceil() as i64);
@@ -142,8 +260,11 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &dyn Fn(f
     // The churn: the noise drifting up through it, slowly (rule 4).
     let drift = k.t * 0.12;
     let sc = 1.0 / (k.r * 0.24).max(1.0);
-    for j in y0..y1 {
-        for i in x0..x1 {
+    // Finer turns of it, each 2.3 times smaller, down to about three
+    // blocks across (rule 7).
+    let oct = (((1.0 / sc) / (2.3 * 2.3 * 3.0 * m)).max(1.0).ln() / 2.3f64.ln()).ceil().min(6.0) as u32;
+    let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
+        {
             let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
             let (dx, dy) = (x - k.c.0, y - k.c.1);
             let h = dx * k.up.0 + dy * k.up.1;
@@ -152,40 +273,48 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &dyn Fn(f
             let ss = s / k.r;
             let d = (hs * hs + ss * ss).sqrt();
             if d > 1.4 {
-                continue;
+                return None;
             }
             // (In the cloud's own frame, so its pattern rises with it.)
             let (nx, ny) = (s * sc, h * sc - drift);
             let n = value(k.seed, nx, ny);
             let n2 = value(k.seed ^ 0x51DE, nx * 2.3 + 7.0, ny * 2.3);
-            // Its edge, ragged.
-            let edge = 1.0 + k.rag * (n - 0.5) * 0.9 + k.rag * (n2 - 0.5) * 0.35;
-            if d > edge {
-                continue;
+            let mut fine = 0.0;
+            let (mut f, mut amp) = (2.3 * 2.3, 0.5);
+            for o in 0..oct {
+                fine += amp * (value(k.seed ^ (0xF1E0 + o as u64), nx * f + 3.7 * o as f64, ny * f) - 0.5);
+                f *= 2.3;
+                amp *= 0.62;
             }
+            // Its edge, ragged at every size.
+            let edge = 1.0 + k.rag * (n - 0.5) * 0.9 + k.rag * (n2 - 0.5) * 0.35 + k.rag * fine * 0.55;
             // Holes as it breaks up, from the edge in (rule 5).
-            if k.holes > 0.0 && n2 < k.holes * (0.35 + 0.9 * d) {
-                continue;
-            }
-            if under(x, y) {
-                continue;
+            if d > edge || (k.holes > 0.0 && n2 + 0.6 * fine < k.holes * (0.35 + 0.9 * d)) || under(x, y) {
+                return None;
             }
             // How hot this block is: hottest at the heart; cooling with the
-            // cloud, and toward its edge; lumpy (rule 3).
-            let q = k.base + (1.0 - k.base) * (k.heat * 0.85 + d * (0.25 + 0.35 * k.heat) + (n - 0.5) * 0.4 + (n2 - 0.5) * 0.25);
+            // cloud, and toward its edge; lumpy, and dithered (rules 3, 7).
+            let g = grain(k.seed, i, j);
+            // (Its heat and place in it no further than just short of the
+            // palette's end, so the churn still shows once cooled to smoke:
+            // past it every block was its last colour, a 1 Gt cloud's smoke
+            // one flat grey.)
+            let hot = (k.heat * 0.85 + d * (0.25 + 0.35 * k.heat)).min(0.9);
+            let q = k.base + (1.0 - k.base) * (hot + (n - 0.5) * 0.4 + (n2 - 0.5) * 0.25 + fine * 0.35 + g * 0.1);
             let c = k.pal.at(q);
             // Lit from above (rule 6): its top a step lighter, its
             // underside a step or two darker, the more so once it has
             // cooled (fire lights itself). In steps, lumpy at the edges.
-            let hn = hs + (n2 - 0.5) * 0.3;
+            let hn = hs + (n2 - 0.5) * 0.3 + fine * 0.25;
             let step = if hn > 0.45 { 0.22 } else if hn > 0.15 { 0.1 } else if hn < -0.45 { -0.32 } else if hn < -0.1 { -0.16 } else { 0.0 };
             let f = (1.0 + step * (0.3 + 0.7 * k.heat.min(1.0))) as f32;
             let c = [(c[0] * f).min(1.0), (c[1] * f).min(1.0), (c[2] * f).min(1.0)];
             let rim = if d > edge - 0.08 { 0.75 } else { 1.0 };
             let a = alpha_step(k.alpha * rim);
-            cell_block(pos, col, v, x, y, m, [c[0], c[1], c[2], a]);
+            Some([c[0], c[1], c[2], a])
         }
-    }
+    };
+    paint_rows(v, m, y0, y1, |_| [(x0, x1 - 1), (0, -1)], cell);
 }
 
 /// A big faint glow (air lit up round a blast): rings of blocks in steps of
@@ -196,7 +325,7 @@ pub fn glow(pos: &mut Pos, col: &mut Col, v: &View, c: (f64, f64), r: f64, seed:
     if r <= 0.0 {
         return;
     }
-    let m = block_m(v, r, 9_000.0);
+    let m = block_m(v, c, r, 60_000.0);
     let (l, b, rr, t) = v.bounds();
     let (x0, x1) = (((c.0 - r).max(l - m) / m).floor() as i64, ((c.0 + r).min(rr + m) / m).ceil() as i64);
     let (y0, y1) = (((c.1 - r).max(b - m) / m).floor() as i64, ((c.1 + r).min(t + m) / m).ceil() as i64);
@@ -207,7 +336,7 @@ pub fn glow(pos: &mut Pos, col: &mut Col, v: &View, c: (f64, f64), r: f64, seed:
             if d > 1.0 || under(x, y) {
                 continue;
             }
-            let mut k = f(d);
+            let mut k = f((d + 0.08 * grain(seed, i, j)).clamp(0.0, 1.0));
             // (Its strength in steps; past the middle, thinned out block by
             // block, as dithered as the ground's own looks.)
             k[3] = alpha_step(k[3] * 1.15) * 0.8;

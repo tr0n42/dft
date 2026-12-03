@@ -2084,10 +2084,83 @@ tests/sapper_blast.rs's fissure charge allows 6 m piled up on its slope
 **Films:** out/film/stage/ (nuc-10mt-before and -after, -after-close: the
 first seconds; fis-100mt-before, -after and -pores; fis-1gt-letgo-after).
 
-## Last session's report (2 December 2026, from 1:30pm; going on until 9am on 3 December)
+## Explosions in the world's own grain (3 Dec)
+
+Benjamin: bring the fireball, smoke and shock front graphics in line with
+the game's look; big explosions' art had far less detail than the world
+round them, "jarring against the detail built into the world itself".
+
+**What was there:** every blast painter sized its blocks as a share of
+the thing drawn (a cloud a few thousand blocks at any size). A 10 Mt
+fireball's blocks were 15 to 30 pixels across, a 1 Gt cloud's smoke a
+wall of flat grey tiles, the dust skirt and jets single squares tens of
+metres across, the condensation shell a string of round beads, the fire
+flung out squares up to 9 m; the ground beside them is a pixel a cell.
+
+**What it does now** (docs/explosion-rules.md, look rules 2 and 7;
+game/src/look.rs rule 7):
+- Blocks are the ground's cells as drawn, coarser only as far as keeps
+  one thing's blocks on screen to a set number (`look::block_m`: 160,000
+  for a fireball or smoke cap). At 1920x1080 that is 1 to 4 pixels a
+  block for a cloud filling the screen.
+- Finer turns of the churn down to about three blocks across, and each
+  block dithered a step either way: the texture the ground has.
+- Cooled smoke keeps its churn (its heat was past the palette's end, so
+  every block was its last colour: one flat grey).
+- Puffs (dust skirt, dome jets, the air blast's dust wall, dust off
+  jumping ground) are ragged blobs of fine blocks (`look::puff`); the
+  condensation shell is painted as a band cell by cell; the fire flung
+  out is a metre or two a block.
+- The clouds are worked out on all the drawing threads, a row at a time,
+  a row's blocks of one colour sent as one rectangle (`look::paint_rows`).
+
+**Speed** (tools/bench-night/clouds.sh, full HD, out/look/): no second
+under 55 fps before or after in any case (10 kt close, 10 Mt on the
+ground and in the air, 1 Gt nuclear and conventional from far out); the
+main thread 1 to 2 ms more a frame.
+
+**Films:** out/film/look/ (surf-10mt-before and -a, surf-1gt-before, -a
+and -b: the same blasts before and after; surf-10kt-b and -c, air-1mt-b,
+air-10mt-a, bur-1gt-a).
+
+**Not changed:** the light pass's white-out of everything round a big
+fireball in its first seconds (the light, not the fireball's blocks), the
+buried shock's ring (already a pixel's worth of whole metres), fissure.rs's
+own painters (already on the grid), antimatter's sparks and streaks.
+
+## Last session's report (3 December 2026, morning)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The ask:** rebuild the configurable explosion tests to look at (done:
+the game is built, test-huge-blast.bat and test-big-blast.bat open at
+once); then bring the fireball, smoke and shock front graphics in line
+with the game's look, as big explosions had far less detail than the
+world round them.
+
+**Where it ended** (details in "Explosions in the world's own grain"
+above):
+- Fireballs, smoke caps and stems, vent clouds, the base surge, the dust
+  skirt and jets, the air blast's dust wall and the condensation shell
+  are drawn in the world's own cells (a metre, or a pixel zoomed out),
+  with fine churn and dithered colour like the ground's rock. Before, a
+  big blast's blocks were 15 to 30 pixels across.
+- A 1 Gt cloud's late smoke shows its churn instead of one flat grey.
+- No second under 55 fps in any case at full HD; about 1 to 2 ms more a
+  frame on the main thread.
+- Films: out/film/look/ (surf-10mt-before against surf-10mt-a is the
+  clearest).
+
+**Open questions for Benjamin:** whether the explosions now sit right
+against the world (test-huge-blast.bat: 10 Mt and 1 Gt on the ground and
+in the air); whether the white-out of everything round a big fireball in
+its first seconds should be toned down too (that is its light, not its
+blocks); and from 2 December, whether the order of things in a buried
+blast and a fissure charge looks right, and whether lit flying rock
+looks right.
+
+## Previous session's report (2 December 2026, from 1:30pm; until 10:30pm)
 
 **The ask:** work on settling until 9am on 3 December. "Everything happens
 in stages instead of when they would physically occur": by the time a
@@ -2143,7 +2216,7 @@ charge); whether flying rock lit by a blast's glow looks right; and, from
 before,
 how far thrown ground flies on small bodies, and the vents question.
 
-## Previous session's report (1 December 2026, from 9am; until 11:30pm)
+## Earlier session's report (1 December 2026, from 9am; until 11:30pm)
 
 **The ask:** since we always know when an explosion is about to happen,
 work out ahead of it what can be, so it plays out on time; then keep
@@ -2265,7 +2338,7 @@ cracks (fine cracks, less sinking: right?); and, from last night, on small
 bodies most of a big crater flies off into space: keep that, or should
 thrown ground fall back more?; and the vents question.
 
-## Earlier session's report (night of 1 December 2026)
+## Older session's report (night of 1 December 2026)
 
 **The ask:** until 8am, get the most out of the physics engine: any force
 on any amount of material, a level of detail system for bigger and bigger
@@ -2339,7 +2412,7 @@ or should thrown ground fall back more (a stronger pull of its own, as
 kicked-up ground has)?; and, still, the vents: should one hole give only
 its own charge, knowing the lava world's economy then runs slower?
 
-## Older session's report (night of 30 November to 1 December 2026)
+## Oldest session's report (night of 30 November to 1 December 2026)
 
 **The ask:** until 9am, put the bulk-movement work into every kind of
 explosion, make them more cinematic, check them against real footage and
@@ -2393,7 +2466,7 @@ ground and the fissure charge show the most change); and, still, the
 vents: should one hole give only its charge, knowing the lava world's
 economy then runs slower?
 
-## Oldest session's report (30 November 2026, until 5pm)
+## Session report (30 November 2026, until 5pm)
 
 **The asks:** pull and clear out the old .bat files (done: 15 removed, the
 basics, the speed checks, the ground units' and the blast and collapse
