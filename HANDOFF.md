@@ -1991,7 +1991,7 @@ should be collapsing at the same time as the surface slump."
 |---|---|---|
 | 10 Mt (shock there at 0.18 s) | 16.1 s | 0.9 to 1.3 s |
 | 100 Mt (0.5 s) | about 30 s | 4 s |
-| 1 Gt close (0.9 s; dome bursts 85 s) | not by 85 s | 26 s |
+| 1 Gt close (0.9 s; dome bursts 85 s) | not by 85 s | 20 s |
 | 100 Mt fissure: rubble let settle | 23 s | 1.7 s, as its cracks cave in |
 | 100 Mt fissure: rock all loosened | 23 s | 5.5 s |
 | 1 Gt fissure: rock all loosened | 101 s | 36 s |
@@ -2005,6 +2005,13 @@ of 0.19 s (15 to 23 s slow, all after its burst); 1 Gt surface 0 (0);
 settles, from 5 s, and its rock is loosened in 36 s instead of 101; the
 old code dropped rubble that wasn't loose yet when it came up to settle,
 and never looked at it again).
+
+**Later, 9pm:** ground made ahead gets at least half the countdown's time
+a tick, even when the crater planning has used it all, and 0.8 of it a
+tick once blasts go off up to 1 Gt (`PRIME_GROUND_SHARE`,
+`BLAST_GROUND_SHARE`), tapering to 0.5 by 10 Gt: 1 Gt's rock is worked out
+to the ground at 18 to 20 s (was 22 to 27), 2 to 3 s behind real time; at
+10 Gt the full share cost 21 s behind, tapered 4.
 
 **Soak** (twelve blasts, every kind at 1, 10 and 100 Mt, 400 m apart, five
 seconds apart, over 15 minutes, out/stage/soak.txt): no crash, never under
@@ -2075,7 +2082,7 @@ above; the rules in docs/explosion-rules.md, rules 5 and 11):
   |---|---|---|
   | 10 Mt (shock there at 0.18 s, dome bursts 18 s) | 16 s | about 1 s |
   | 100 Mt (0.5 s, bursts 39 s) | about 30 s | 4 s |
-  | 1 Gt (0.9 s, bursts 85 s) | not before it burst | 26 s |
+  | 1 Gt (0.9 s, bursts 85 s) | not before it burst | 20 s |
 
 - A fissure charge's ground slumps as its cracks cave in (1.7 s after it
   goes off at 100 Mt; until today 23 s), and its rock is all loosened by

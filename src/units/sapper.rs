@@ -1045,6 +1045,11 @@ const RUBBLE_KEPT: usize = 1_000_000;
 /// 0.4 s of work: at BLAST_BUDGET it reached the ground 14 to 16 s after the
 /// shock had, just before the dome burst; at this, in about a second.
 pub(super) const FRONT_BUDGET: u64 = 1_600_000;
+/// Of the countdown's time a tick (`Sim::prime_time_s`), the least its
+/// charges' ground made ahead gets during the countdown, and what blasts'
+/// ground gets a tick between them once they have gone off.
+const PRIME_GROUND_SHARE: f64 = 0.5;
+const BLAST_GROUND_SHARE: f64 = 0.8;
 /// Blasts up to this yield (kt) have their front's whole time a tick in the
 /// game (`Sim::front_time_s`); bigger ones less (see `blast_work`).
 const FRONT_FULL_KT: f64 = 1.0e7;
@@ -4548,8 +4553,13 @@ impl Sim {
         // Then the ground their shocks will break made ahead, with what
         // time is left (in the simulation alone, PREP_LEAVES leaves a tick
         // each).
+        // (At least PRIME_GROUND_SHARE of the countdown's time a tick, even
+        // once the craters have had theirs: nothing else is going on, and a
+        // 1 Gt blast's crater took the countdown's whole time, its ground a
+        // tenth made when it went off.)
+        let g0 = clock();
         for p in primed.iter_mut() {
-            let left = self.prime_time_s.map(|most| (most - (clock() - q0)).max(0.0));
+            let left = self.prime_time_s.map(|most| (most - (g0 - q0)).max(PRIME_GROUND_SHARE * most) - (clock() - g0));
             if left.is_some_and(|l| l <= 0.0) {
                 break;
             }
@@ -4995,7 +5005,11 @@ impl Sim {
             for j in jobs.iter_mut() {
                 // (Past 10 Gt less, as its front's time: see `blast_work`.)
                 let share = (FRONT_FULL_KT / j.yield_kt.max(1.0)).sqrt().min(1.0);
-                let left = self.prime_time_s.map(|most| (0.5 * most * share - (clock() - g0)).max(0.0));
+                // (Past 1 Gt tapering, to 0.5 at 10 Gt: at 0.8 a 10 Gt blast's
+                // rock was worked out to the ground at 51 s, not 73, but the
+                // game ran 21 s behind real time, not 2.)
+                let taper = (1.0e6 / j.yield_kt.max(1.0)).powf(0.2).min(1.0);
+                let left = self.prime_time_s.map(|most| (BLAST_GROUND_SHARE * taper * most * share - (clock() - g0)).max(0.0));
                 if left.is_some_and(|l| l <= 0.0) {
                     break;
                 }
