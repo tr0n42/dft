@@ -683,6 +683,10 @@ pub struct Boom {
     /// (m/s), how steeply (radians over the level), which way along the
     /// ground (+1 or -1), and how long it was (m).
     pub impact: [f32; 4],
+    /// Its crater's middle along the ground from over where it went off (m,
+    /// the way the angle grows; 0 but for a kinetic strike's, which runs
+    /// along its channel).
+    pub hole_x: f32,
 }
 
 /// Something worth a look happened (for the camera director).
@@ -1189,6 +1193,10 @@ pub struct Sim {
     /// Kinetic strikes called in and still on their way: when they hit, on
     /// what, and what.
     kinetic_calls: Vec<(f64, (f64, f64), Impactor)>,
+    /// Kinetic projectiles boring into the ground (units/kinetic.rs).
+    kinetic_jobs: Vec<kinetic::KineticJob>,
+    /// Impact craters growing (units/kinetic.rs).
+    impact_flows: Vec<kinetic::ImpactFlow>,
     /// Charges called in by a salvo and still on their way: when they go
     /// off, over what, how big, what kind, how deep (see units/salvo.rs).
     charge_calls: Vec<(f64, (f64, f64), f64, crate::charge::Charge, f64)>,
@@ -1580,6 +1588,8 @@ impl Sim {
             strikes: Vec::new(),
             impacts: Vec::new(),
             kinetic_calls: Vec::new(),
+            kinetic_jobs: Vec::new(),
+            impact_flows: Vec::new(),
             charge_calls: Vec::new(),
             landed_log: None,
             vents: Vec::new(),
@@ -1975,7 +1985,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4] });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4], hole_x: 0.0 });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);

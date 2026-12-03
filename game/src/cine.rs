@@ -358,6 +358,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // The ground over the charge as it lay, and how high the
                 // dome's top is over it (held at its edge).
                 let r0 = rr + depth;
+                // (Its crater's middle: over the charge, or for a kinetic
+                // strike half way along its channel.)
+                let a0 = a0 + bm.hole_x as f64 / r0;
                 // (From when its ground began to go: a big crater's, worked
                 // out late, rises late; see `Ejecta::rise_t`.)
                 let h = rise * (age - lift.0).clamp(0.0, (beat.at + dur - lift.0).max(0.0));

@@ -2659,9 +2659,10 @@ fn a_kinetic_strike_throws_downrange() {
         assert!(all > 0.0, "it threw rock");
         shares.push(share);
     }
-    // (Straight down it is not quite even: on this slope a crater throws a
-    // little more downhill, 24%. Coming in at 30 degrees: 90%.)
-    assert!(shares[0] > shares[1] + 0.4 && shares[0] > 0.6, "at 30 degrees {:.0}% net downrange, straight down {:.0}%", 100.0 * shares[0], 100.0 * shares[1]);
+    // (Since its impact crater: straight down 1% either way; at 30 degrees
+    // 57% net downrange, its uprange throw cut, the "forbidden zone" only
+    // beginning at that angle; it closes uprange off below about 25.)
+    assert!(shares[0] > shares[1] + 0.3 && shares[0] > 0.4, "at 30 degrees {:.0}% net downrange, straight down {:.0}%", 100.0 * shares[0], 100.0 * shares[1]);
     assert!(shares[1].abs() < 0.4, "straight down, {:.0}% net either way", 100.0 * shares[1]);
 }
 
@@ -2701,4 +2702,43 @@ fn a_salvo_sends_its_payloads_in_sequence() {
     println!("went off at {went:?} s");
     assert_eq!(went.len(), 6, "six strikes");
     assert!(went[0] >= 0.4 && went[2] < 1.2 && went[3] >= 1.4, "{went:?}");
+}
+
+/// A kinetic rod bores in before it goes off (units/kinetic.rs): its blast
+/// goes off where it stops, as deep as its whole path's way down; it blasts
+/// its channel's rock back out of the hole first; and its crater runs back
+/// along its channel, its middle uprange of the blast.
+#[test]
+fn a_kinetic_rod_bores_in_and_its_crater_runs_along_its_channel() {
+    use dft_sim::swarm::Impactor;
+    let rod = Impactor { mass_kg: 2.0e7, speed_mps: 10_000.0, aspect: 20.0, density: 19_300.0, angle_deg: 45.0, heading: 1.0 };
+    let mut s = dev_life();
+    let a = 0.7f64;
+    let g = s.world.planet.surface_radius(a.cos(), a.sin());
+    let over = (a.cos() * g, a.sin() * g);
+    let (_, depth, _) = s.kinetic_point(over, &rod);
+    s.kinetic_strike(over, rod);
+    let queued = s.ejecta_pending();
+    println!("{queued} pieces of its channel queued to blast out of the hole");
+    assert!(queued > 0, "its channel's rock is blasted out");
+    let mut boom = None;
+    let mut thrown_before = 0;
+    let mut t = 0;
+    while s.blasts_pending() > 0 || t < 30 {
+        if boom.is_none() {
+            thrown_before = s.bodies.flying().len();
+        }
+        s.step();
+        t += 1;
+        assert!(t < 1500, "the strike ran its course");
+        for b in s.take_booms() {
+            if b.charge == dft_sim::charge::Charge::Kinetic && boom.is_none() {
+                boom = Some(b);
+            }
+        }
+    }
+    let b = boom.expect("it went off");
+    println!("depth {depth:.1} m, went off {:.1} m down, crater's middle {:.1} m along, {thrown_before} pieces blasted out before", b.depth_m, b.hole_x);
+    assert!((b.depth_m as f64 - depth).abs() < 2.0, "it went off where it stopped: {} m down, its path {depth:.1} m", b.depth_m);
+    assert!(b.hole_x < -0.2 * depth as f32, "its crater runs back up its channel: middle {} m along", b.hole_x);
 }

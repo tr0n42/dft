@@ -515,6 +515,7 @@ impl Sim {
         let f = Fissures::new(tip, reach, seed, &ground);
         self.booms.push(Boom {
             impact: [0.0; 4],
+            hole_x: 0.0,
             x: tip.0,
             y: tip.1,
             size_m: (2.0 * reach) as f32,

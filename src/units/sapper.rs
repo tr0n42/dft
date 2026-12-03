@@ -919,6 +919,10 @@ pub struct BlastTimeline {
     /// for any other kind), and how fast it hit (m/s; 0 for any other).
     pub lean: f64,
     pub impact_mps: f64,
+    /// A kinetic strike's channel's run along the ground, from where it
+    /// went in to where it went off (m; signed the way along the ground it
+    /// was going; 0 for any other).
+    pub run_m: f64,
 }
 
 impl BlastTimeline {
@@ -1033,7 +1037,7 @@ impl BlastTimeline {
             (0.0, 0.0)
         };
         let glow_m = if anti && open && air { glow } else { 0.0 };
-        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d, glow_m, lean: 0.0, impact_mps: 0.0 }
+        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d, glow_m, lean: 0.0, impact_mps: 0.0, run_m: 0.0 }
     }
 
     /// Whether it goes off in the open (on the ground, just under it, or over
@@ -1065,6 +1069,40 @@ const KINETIC_THROW: [f64; 3] = [0.5, 0.5, 0.35];
 /// And carried on downrange by KINETIC_CARRY k of its speed (the
 /// projectile's own momentum, passed to the rock it throws).
 const KINETIC_CARRY: f64 = 0.35;
+/// A kinetic strike's crater along its channel: its floor down the line of
+/// attack, KINETIC_TROUGH times as deep as its bowl at the end it went off
+/// at.
+const KINETIC_TROUGH: f64 = 1.6;
+
+/// The ways a loose cell at `p` can fall besides `down` (the way to the
+/// body's centre rounded to the grid): the other neighbours within
+/// FALL_CONE of the true way down, nearest it first. (Rounded alone, away
+/// from the body's axes the way down was a diagonal, and a cell over an
+/// empty cell straight under it, or beside its diagonal, never fell:
+/// holes left standing, the more so the further round the body; Benjamin,
+/// 3 Dec.)
+pub(super) fn fall_ways(p: (f64, f64), down: (i64, i64)) -> Vec<(i64, i64)> {
+    let r = len(p).max(1e-9);
+    let dn = (-p.0 / r, -p.1 / r);
+    let mut out: Vec<((i64, i64), f64)> = Vec::new();
+    for d in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+        if d == down {
+            continue;
+        }
+        let l = ((d.0 * d.0 + d.1 * d.1) as f64).sqrt();
+        let dot = (d.0 as f64 * dn.0 + d.1 as f64 * dn.1) / l;
+        if dot >= FALL_CONE.cos() {
+            out.push((d, dot));
+        }
+    }
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out.into_iter().map(|e| e.0).collect()
+}
+
+/// How far off the true way down a loose cell still falls (radians: just
+/// over 45 degrees, so where the true way is a diagonal, the cells straight
+/// under and beside are both in; a corner way only past an open side).
+const FALL_CONE: f64 = 0.80;
 
 /// The shock front is worked out in shells this thick (m).
 const SHELL_M: f64 = 0.5;
@@ -1458,8 +1496,14 @@ pub(super) struct Crater {
     cells: crate::swarm::CellBits,
     stage: CraterStage,
     /// A kinetic strike's: how much it throws downrange (see
-    /// `BlastTimeline::lean`; 0 for any other blast).
+    /// `BlastTimeline::lean`; 0 for any other blast), and how much deeper
+    /// it is towards one side (the end its channel went off at: its depth
+    /// across times 1 + tilt x / reach, at least KINETIC_SHALLOW).
     lean: f64,
+    /// A kinetic strike's: the trough its crater follows down its channel,
+    /// across from and to (where it went in, where it went off) and how
+    /// deep at the far end (see `crater_for`).
+    trough: Option<(f64, f64, f64)>,
     /// Its cells that the loosened column holds in big pieces (see
     /// `column_piece`), by piece: the clump each is in (in `pieces`), and
     /// how it would fly on its own. Thrown out whole as rock bodies, where
@@ -1514,7 +1558,7 @@ pub(super) struct Ejecta {
 
 impl Ejecta {
     /// A piece thrown straight out: from `from` at `vel`, `lead` s along.
-    fn thrown(due: u64, cells: Vec<(i64, i64)>, from: (f64, f64), vel: (f64, f64), lead: f64) -> Ejecta {
+    pub(super) fn thrown(due: u64, cells: Vec<(i64, i64)>, from: (f64, f64), vel: (f64, f64), lead: f64) -> Ejecta {
         Ejecta { due, cells, from, vel, lead, whole: false, each: Vec::new(), at: from, dome: (0.0, 0.0), key: 0, rise_t: 0.0, hop: 0.0 }
     }
 }
@@ -3373,7 +3417,9 @@ impl Sim {
                 let r = len(p).max(1.0);
                 let st = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
                 let up = (st(p.0 / r), st(p.1 / r));
-                if self.world.material(c.0 + up.0, c.1 + up.1) == VACUUM {
+                // (Nor one left over a gap the pour's own way down, rounded
+                // to the grid, missed: see `fall_ways`.)
+                if self.world.material(c.0 + up.0, c.1 + up.1) == VACUUM || self.could_settle(c) {
                     self.settling.insert(c);
                 }
             } else {
@@ -3675,10 +3721,19 @@ impl Sim {
             let p = mid(c);
             let r = len(p).max(1.0);
             let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
-            let down = (-step(p.0 / r), -step(p.1 / r));
-            let side = (-down.1, down.0);
+            let mut down = (-step(p.0 / r), -step(p.1 / r));
             // (Nor the gaps in caved rock: see `Pour::pores`.)
             let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q) && !self.pour.pores.contains(&q);
+            // Blocked the one way down rounded to the grid, but open another
+            // way nearly as far down: it falls that way (see `fall_ways`).
+            if !open((c.0 + down.0, c.1 + down.1)) {
+                // (A corner way only past an open side: not squeezed
+                // between two corners.)
+                if let Some(d) = fall_ways(p, down).into_iter().find(|d| open((c.0 + d.0, c.1 + d.1)) && (d.0 == 0 || d.1 == 0 || open((c.0 + d.0, c.1)) || open((c.0, c.1 + d.1)))) {
+                    down = d;
+                }
+            }
+            let side = (-down.1, down.0);
             let h = hash(self.tick, c.0, c.1, 0x5E77);
             let s = if h & 1 == 0 { 1 } else { -1 };
             let below = (c.0 + down.0, c.1 + down.1);
@@ -4121,6 +4176,10 @@ impl Sim {
         if open(below) {
             return true;
         }
+        // (Nor only the one way down rounded to the grid: see `fall_ways`.)
+        if fall_ways(p, down).iter().any(|d| open((c.0 + d.0, c.1 + d.1)) && (d.0 == 0 || d.1 == 0 || open((c.0 + d.0, c.1)) || open((c.0, c.1 + d.1)))) {
+            return true;
+        }
         [1, -1].iter().any(|&k| open((c.0 + side.0 * k, c.1 + side.1 * k)) && open((below.0 + side.0 * k, below.1 + side.1 * k)))
     }
 
@@ -4393,6 +4452,26 @@ impl Sim {
                 cr.wr *= up;
             }
             cr.lean = time.lean;
+        }
+        // And along its channel (Benjamin, 3 Dec: "the geometry of the
+        // crater and bowl doesn't match the angle of penetration"): from
+        // over where it went in to past where it went off, its middle half
+        // way, deeper at the end it went off at (KINETIC_TILT_DEPTH).
+        // (Not a bowl turned over: the blast where it stops is a point, its
+        // shock about even all round; but the ground it vents through has
+        // been crushed along the channel, so it gives way there first, a
+        // trough down along the line of attack from where it went in to
+        // where it went off, deepest there: `Crater::trough`.)
+        // (Only where the channel runs some way along the ground: straight
+        // down, a run of a rounding error laid a trough's full depth all
+        // down one side.)
+        if time.run_m.abs() >= 1.0 {
+            let half = 0.5 * time.run_m.abs();
+            cr.a0 -= 0.5 * time.run_m / cr.g0;
+            cr.wl += half;
+            cr.wr += half;
+            // In its own frame: from where it went in to where it went off.
+            cr.trough = Some((-0.5 * time.run_m, 0.5 * time.run_m, KINETIC_TROUGH * cr.dmax));
         }
         Some(cr)
     }
@@ -4736,6 +4815,8 @@ impl Sim {
         if let Some(imp) = (charge == Charge::Kinetic).then(|| self.impact_at(at)).flatten() {
             time.lean = imp.lean();
             time.impact_mps = imp.speed_mps;
+            let a = imp.angle_deg.clamp(5.0, 90.0).to_radians();
+            time.run_m = imp.penetration_m(2_700.0) * a.cos() * imp.heading.signum();
         }
         // Only a charge that throws a crater (as a sapper's does, at its
         // cratering depth) loosens the ground up to the surface for the
@@ -4931,6 +5012,7 @@ impl Sim {
                 Some(imp) => [imp.speed_mps as f32, imp.angle_deg.to_radians() as f32, imp.heading.signum() as f32, imp.size_m().1 as f32],
                 None => [0.0; 4],
             },
+            hole_x: plan.as_ref().map_or(0.0, |cr| ((cr.a0 - at.1.atan2(at.0)) * cr.g0) as f32),
         };
         if !fissure {
             self.booms.push(boom);
@@ -5070,6 +5152,8 @@ impl Sim {
         // (Kinetic strikes and salvos' charges called in that are due go off
         // first.)
         self.kinetic_due();
+        self.kinetic_work();
+        self.impact_flows_step();
         self.charges_due();
         if self.blast_jobs.is_empty() {
             return;
@@ -5192,7 +5276,7 @@ impl Sim {
     }
 
     pub fn blasts_pending(&self) -> usize {
-        self.blast_jobs.len() + self.fissure_jobs.len() + self.kinetic_calls.len() + self.charge_calls.len()
+        self.blast_jobs.len() + self.fissure_jobs.len() + self.kinetic_calls.len() + self.kinetic_jobs.len() + self.impact_flows.len() + self.charge_calls.len()
     }
 
     /// How many pieces of ground blasts throw are still waiting to go (for
@@ -6561,6 +6645,7 @@ impl Sim {
             cells: crate::swarm::CellBits::default(),
             stage: CraterStage::Ground,
             lean: 0.0,
+            trough: None,
             held: Default::default(),
             v0: 0.0,
             depth: 0.0,
@@ -6587,7 +6672,15 @@ impl Sim {
                     let x = cr.x;
                     let gr = self.crater_ground(cr.a0 + x / cr.g0, 5.0 / cr.g0, &mut cr.near);
                     let e = if x < 0.0 { x / cr.wl } else { x / cr.wr };
-                    cr.cols.push((x, gr, cr.dmax * (1.0 - e * e) * (0.85 + 0.3 * cr.wander(x))));
+                    let mut d = cr.dmax * (1.0 - e * e) * (0.85 + 0.3 * cr.wander(x));
+                    // (A kinetic strike's: down its channel, its floor
+                    // following the line of attack.)
+                    if let Some((x_in, x_end, deep)) = cr.trough {
+                        let f = ((x - x_in) / (x_end - x_in)).clamp(0.0, 1.0);
+                        let fade = (1.0 - e.abs()).clamp(0.0, 0.3) / 0.3;
+                        d = d.max(deep * f.powf(0.8) * fade * (0.85 + 0.3 * cr.wander(x + 7.0)));
+                    }
+                    cr.cols.push((x, gr, d));
                     cr.x += 0.7;
                     *budget = budget.saturating_sub(40);
                 }

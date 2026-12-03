@@ -153,13 +153,46 @@ things on each blast's timeline.
    it as dust; in metre cells what shows is the top metres going.
 13. **A kinetic strike is all its motion** (src/units/kinetic.rs;
    Benjamin, 3 Dec: spotter drones will call in kinetic artillery from
-   space, its mass, shape and speed set freely). Its energy is ½mv². It gets
-   into the ground as far as its length times the square root of how much
-   denser it is than the ground (hydrodynamic penetration; less below
-   3 km/s), and its energy goes off half way along that path: a long rod's
-   as a buried charge (a dome, a vent), a ball's near the surface (a
-   crater). Coming in at an angle, its crater reaches further downrange
-   than up and what it throws goes downrange, faster and flatter, little of
+   space, its mass, shape and speed set freely). Its energy is ½mv². It
+   really goes in (Benjamin: "an actual projectile that buries itself and
+   displaces material before melting and breaking up"): as far as its
+   length times the square root of how much denser it is than the ground
+   (hydrodynamic penetration; less below 3 km/s), boring at the Tate speed
+   v / (1 + sqrt(ground / it)) (7 km/s for tungsten at 10), cutting a
+   channel twice its width whose rock is blasted back out of the hole and
+   whose walls melt (`KineticJob`); where it stops it breaks up and its
+   energy goes off there: a long rod's deep, as a buried charge (a dome,
+   a vent), a ball's near the surface (a crater). Its crater runs along its
+   channel (Benjamin: "the geometry of the crater and bowl doesn't match
+   the angle of penetration"): its middle half way between where it went in
+   and where it went off, as much longer, deeper at the end it went off at
+   (`BlastTimeline::run_m`, `Crater::trough`, `Boom::hole_x`). Its impact
+   crater is an impact's, not a blast's (Benjamin: "a pushing out and down
+   kind of thing emanating from the impact point and along the shaft";
+   asteroid impact cross-sections; `kinetic_crater`): the transient crater
+   sized by the smaller of gravity-regime pi-scaling (Collins, Melosh and
+   Marcus 2005) and strength-regime scaling (Holsapple 1993; on a small
+   body strength rules: a 12 kt slug, 70 to 80 m across), growing over
+   time (Benjamin: made at once it was a hole with straight up-and-down
+   seams, its throw not to be told from the ground it deformed): its
+   half-width R t^0.4 of its full over its growth time (the time to fall
+   its size, or where strength stops it twice its size over the rock's
+   strength speed: 2 to 4 s here); the cavity reaching what began over its
+   flow centre (the excavation zone, Maxwell's Z-model) throws it at the
+   ejecta speed for there, at 45 degrees, faster near the middle; what
+   began under it is pushed to the cavity's edge, and the room it takes
+   pushes the ground round it by the flow of a source under a free
+   surface (the source and its image sink: out and down under the
+   crater, straight up at the surface, falling off as the distance
+   squared), each cell following its place exactly and all that move in a
+   tick lifted and set down together (outermost first, or the nearest free
+   cell further out): a bowl, its rim's layers bent up, the layers under
+   it pushed down into a dish. Once grown, its walls are loosened and
+   slump in (the breccia lens). Every cell kept. The crushed band round its channel
+   (three channel half-widths) is loose: the blast where it stops (the
+   rest of its energy, at least a fifth) breaks and throws it the more
+   easily. Bigger than 300,000 cells in cross-section, the crater is left
+   to the blast. Coming in at an angle, its crater reaches further downrange than up and what it throws goes downrange, faster and flatter, little of
    it uprange (`BlastTimeline::lean`, on both the crater's throw and the
    rock its shock breaks; `KINETIC_REACH`, `KINETIC_TILT`, `KINETIC_THROW`,
    `KINETIC_CARRY`): at 30 degrees, 90% of what it throws goes downrange.

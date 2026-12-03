@@ -2242,6 +2242,45 @@ game/src/kinetic.rs):
   off, shown during the countdown, is gone with the countdown.)
 - The ground an air blast tears up is left under and beside plants left
   standing (cut loose, they hung in the air: two tests caught it).
+- It really goes in (his note: an actual projectile that buries itself,
+  displaces material, melts and breaks up; the crater should follow its
+  path): it bores in at the Tate speed (7 km/s for tungsten at 10 km/s),
+  cutting a channel twice its width, the rock blasted back out of the
+  hole, the walls melted, and goes off where it stops; its crater runs
+  along the channel, deeper at the far end. A 20,000 t rod 20:1 at 45°:
+  goes off 311 m down, its crater's middle 76 m back up the channel (test
+  `a_kinetic_rod_bores_in_and_its_crater_runs_along_its_channel`). At
+  real speeds it takes a fraction of a second: seen slowed down, or by the
+  glowing channel and the jet out of the hole it leaves. Film:
+  out/film/look/kin-rod-bore-a.
+- Its crater (his notes: the crater should follow its axis, the force at
+  the point and the angle of attack, the explosion at the end acting on
+  the disturbed ground; then "a pushing out and down kind of thing" as in
+  asteroid impact cross-sections, more ground moved; if right, to do for
+  ground bursts and air bursts too): an impact crater now
+  (`kinetic_crater`, physics rule 13), sized by the smaller of gravity-
+  and strength-regime scaling, carved along the shaft, its top thrown out
+  at 45 degrees, the rest pushed into the ground round it (raised rim,
+  layers bent up) and its walls slumping in; the band round its
+  channel crushed loose for the blast where it stops. It grows over
+  time (his note: made at once it was a hole with straight up-and-down
+  seams): its cavity widening as t^0.4 over 2 to 4 s, its excavation zone
+  thrown as the cavity reaches it, the rest pushed round it by a source
+  flow under the free surface (out and down under it, up at the surface):
+  the rim's layers bend up smoothly, the layers under it dish down. Film:
+  out/film/look/kin-frame-3s (a slug straight down, 1 s after). A 12 kt slug on the
+  Dev planet: a transient crater 70 to 80 m across (gravity alone said
+  1.4 km: the body's pull is 0.01 m/s2, so strength rules). Films:
+  out/film/look/kin-impact-a (slug), kin-impact-rod-b (rod).
+  Not yet: ground bursts and air bursts on the same rule (he suggested
+  it once this is right); craters over 300,000 cells in cross-section
+  fall back to the blast's.
+- Polka dots in a crater's smoke (his screenshot): the crater's gas was
+  painted in columns along the curved ground, snapped to the grid, and
+  some cells were missed; now painted cell by cell. Also fixed on the way:
+  the wave's painted rock (rows of identical dark squares), cooled crater
+  smoke keeping the odd fire-coloured block, and fading and colour steps
+  done block by block (now in patches).
 - Not done yet: spotter drones; a strike's call isn't saved in a save
   file.
 

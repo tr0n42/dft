@@ -115,6 +115,21 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             let fm = crate::look::fine_m(v, n_steps as f64 + 1.0, wide * (1.0 + 3.0 * q), 60_000.0);
             crate::look::puff(v, p, wide * (1.0 + 3.0 * q), fm, up, pal, cq, a, seed ^ k, gr.under);
         }
+        // Once in, its head boring down its channel, white-hot, lighting the
+        // rock round it, until it stops and breaks up (as the simulation
+        // has it: src/units/kinetic.rs; fractions of a second, seen slowed
+        // down).
+        if to_hit <= 0.0 {
+            let bore = s.imp.bore_mps(2_700.0).max(1.0);
+            let len = s.imp.penetration_m(2_700.0);
+            let d = -to_hit * bore;
+            if d < len {
+                let p = (s.ground.0 + s.way.0 * d, s.ground.1 + s.way.1 * d);
+                let hm = (w * 2.0).max(grid * 2.0);
+                crate::paint::cell_block_over(v, p.0, p.1, hm, [1.0, 1.0, 0.9, 1.0]);
+                crate::fx::emit(p.0, p.1, w * 15.0 + 40.0, [255.0, 220.0, 170.0], 2.0);
+            }
+        }
         // Its head, white-hot, lighting what is round it.
         if to_hit > 0.0 {
             let p = at(d_head);
