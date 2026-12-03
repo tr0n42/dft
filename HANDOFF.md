@@ -2048,11 +2048,26 @@ is made keeps its mark; gaps aren't saved (a loaded game lets rubble fill
 them); in the game one huge blast's front can use up the fronts' time a
 tick for others going off at once.
 
+**Found, left for a look:** in a buried blast's first second close in,
+the rubble pouring into the ring of holes round its heart shows as dark
+green-grey stripes (out/film/stage/nuc-10mt-streak-zoom.png, 0.5 m a
+pixel). It is the drawing: rock in the air and pouring ground are drawn
+at z 9 (air.rs, runs.rs), over the blasts' light, which is added at z 7.9
+under the fog (fx.rs; Benjamin, 26 Nov: nothing uncharted shows lit), so
+falling rock is never lit by a glow, and stands dark against the lit rock
+round it. Moving the light over z 9 would light the fog too. The fix is
+for air.wgsl and runs.wgsl to take the light themselves (the light pass's
+cells, as a texture), not done. (Not showing small falls didn't change
+it: they are big pours.)
+
 **Tried and left off:** queueing to settle every cell loosened over open
 room in a fissure charge's ground (it packed caved rock's gaps back down,
 which broken rock doesn't do, and was half a million cells a tick at
 1 Gt); waiting for the caved rock to come down before letting the rubble
-go (no gain: the cost is the settling itself).
+go (no gain: the cost is the settling itself); keeping the generator's
+nine nearest sites a square per thread (Glamour::nearest: the ground came
+out the same to the bit, and no faster: the hashes are cheap, the noise is
+the cost).
 
 **Tests:** tests/sapper_blast.rs
 `a_blast_breaks_the_rock_under_its_dome_as_its_shock_passes`.
@@ -2077,7 +2092,7 @@ in stages instead of when they would physically occur": by the time a
 dome starts rising, the shock should have moved all the ground under it,
 and the cavities should start settling while the blast goes on into the
 air; a fissure charge's tunnels should collapse at the same time as the
-surface slumps. (This report is brought up to date as the work goes on.)
+surface slumps. (Last brought up to date at 10:30pm.)
 
 **Where it ended** (details in "Things when they happen, not in stages"
 above; the rules in docs/explosion-rules.md, rules 5 and 11):
@@ -2114,8 +2129,9 @@ above; the rules in docs/explosion-rules.md, rules 5 and 11):
 
 **Open questions for Benjamin:** whether the order of things now looks
 right to you (test-huge-blast.bat, 10 Mt to 1 Gt buried, and a fissure
-charge); the streaks of rubble falling into the cavity in a blast's first
-second close in (columns falling, drawn as thin lines); and, from before,
+charge); the dark stripes of rubble pouring into the cavity in a blast's
+first second close in (falling rock isn't lit by the blast's glow: worth
+fixing in the drawing, see above); and, from before,
 how far thrown ground flies on small bodies, and the vents question.
 
 ## Previous session's report (1 December 2026, from 9am; until 11:30pm)
