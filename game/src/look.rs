@@ -22,6 +22,12 @@
 //! 6. Lit from above: a cloud's top a step lighter, its underside a step
 //!    or two darker (in its own shadow), so it reads as a mass, not a
 //!    flat shape.
+//! 8. Nothing pops: everything comes in and goes out over time, never in
+//!    a frame (`envelope`), and its opacity, still in quarters, is
+//!    dithered block by block (`alpha_dither`), so a fading cloud thins
+//!    out a block at a time, not in four steps over the whole of it.
+//!    (Benjamin, 3 Dec: "certain elements just jarringly stop or start",
+//!    "I can clearly see the steps of the explosions as they end".)
 //! 7. The world's own grain: blocks are the ground's cells as drawn (a
 //!    metre, or a pixel zoomed out), as fine as the ground beside them,
 //!    and coarser only as far as needed to keep what is on screen to a
@@ -84,10 +90,26 @@ pub const FUME: Palette = Palette(&[[0.7, 0.66, 0.58], [0.6, 0.56, 0.5], [0.5, 0
 /// Steam and condensation: white to pale grey.
 pub const STEAM: Palette = Palette(&[[0.97, 0.97, 0.99], [0.88, 0.88, 0.9], [0.78, 0.78, 0.8]]);
 
-/// Opacity in quarters (rule 3).
-pub fn alpha_step(a: f32) -> f32 {
-    ((a.clamp(0.0, 1.0) * 4.0).ceil() / 4.0).min(1.0)
+/// Opacity in quarters, dithered block by block (rule 8): `g` the block's
+/// own roll, -0.5 to 0.5 (`grain`). On average as opaque as `a`; as `a`
+/// falls, the blocks go down a quarter one by one, in their own order.
+pub fn alpha_dither(a: f32, g: f64) -> f32 {
+    ((a.clamp(0.0, 1.0) * 4.0 + g as f32).round() / 4.0).clamp(0.0, 1.0)
 }
+
+/// How far in and not yet out something is (0 to 1, eased both ends) at
+/// `t` s into a life of `life` s, coming in over `fade_in` s and going out
+/// over the last `fade_out` s (rule 8).
+pub fn envelope(t: f64, life: f64, fade_in: f64, fade_out: f64) -> f64 {
+    let ease = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let i = if fade_in > 0.0 { ease(t / fade_in) } else { 1.0 };
+    let o = if fade_out > 0.0 { ease((life - t) / fade_out) } else { 1.0 };
+    i * o
+}
+
 
 /// The ground's cells as drawn: a metre, or a pixel's worth of whole
 /// metres zoomed out (rule 7).
@@ -117,6 +139,17 @@ pub fn fine_m(v: &View, n: f64, s: f64, most: f64) -> f64 {
     ((want / grid).ceil().max(1.0) * grid).min((s / grid).round().max(1.0) * grid)
 }
 
+/// Where a fading thing thins first, and where its colour steps darker or
+/// lighter, -0.5 to 0.5 (rules 7, 8): in patches a few blocks across, the
+/// way smoke breaks up, with a touch of each block's own roll in it. (Each block's own roll alone, a fading cloud's
+/// big blocks stepped down one by one, and a step darker or lighter one by
+/// one where its colour changes: polka dots, Benjamin, 3 Dec.)
+pub fn patch(seed: u64, i: i64, j: i64) -> f64 {
+    let (x, y) = (i as f64 / 5.0, j as f64 / 5.0);
+    let n = 0.65 * value(seed, x, y) + 0.35 * value(seed ^ 0x9A7C, x * 2.7 + 3.1, y * 2.7);
+    ((n - 0.5) * 2.2 + 0.08 * grain(seed, i, j)).clamp(-0.5, 0.4999)
+}
+
 /// A block's own roll of the dice, -0.5 to 0.5 (its dither: rule 7).
 #[inline]
 pub fn grain(seed: u64, i: i64, j: i64) -> f64 {
@@ -129,6 +162,12 @@ pub fn grain(seed: u64, i: i64, j: i64) -> f64 {
 /// and alpha), or None. Blocks of one colour side by side go to rects.rs
 /// as one rectangle.
 pub fn paint_rows(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync) {
+    paint_rows_layer(v, m, j0, j1, span, cell, false);
+}
+
+/// `paint_rows`, over everything or (`under`) under the rock in the air
+/// (see rects.rs).
+pub fn paint_rows_layer(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync, under: bool) {
     type Run = Option<(i64, i64, [f32; 4], [u8; 4])>;
     let row = |j: i64, out: &mut Vec<[u32; 4]>| {
         let flush = |run: &mut Run, out: &mut Vec<[u32; 4]>| {
@@ -170,12 +209,16 @@ pub fn paint_rows(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i6
             })
             .collect()
     });
-    crate::rects::put_all(out);
+    if under {
+        crate::rects::put_all_under(out);
+    } else {
+        crate::rects::put_all(out);
+    }
 }
 
 /// A wave of material rolling out along the ground with a shock (an air
 /// blast's front, a crater's base surge): its front a tall wall of dust
-/// leaning forward as it rolls, churning, rock flung up off it; behind it
+/// leaning forward as it rolls, churning; behind it
 /// a body of dust lifted off the ground, back to where it started, thinning
 /// as it is left behind. (Until 3 Dec an air blast's front was 40 squares a
 /// few metres tall, and a base surge seven puffs a side with nothing
@@ -190,10 +233,9 @@ pub struct Wall<'a> {
     /// far its front has got, either way.
     pub from: f64,
     pub front: f64,
-    /// How fast its front is going now (m/s), how tall it is (m), how far
-    /// behind it its body stays thick (m) and how tall that is (a share of
-    /// the front), and how far behind it any is left at all (m).
-    pub speed: f64,
+    /// How tall it is (m), how far behind it its body stays thick (m) and
+    /// how tall that is (a share of the front), and how far behind it any
+    /// is left at all (m).
     pub high: f64,
     pub trail: f64,
     pub body: f64,
@@ -291,7 +333,7 @@ pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
         // Fading in, dithered, from where its body starts (a fireball's
         // edge: cut there, it stood in a straight line).
         let fade_in = (x - w.from) / (0.25 * high).max(m);
-        if fade_in < 1.0 && fade_in < grain(seed ^ 0xF00D, i, j) + 0.5 {
+        if fade_in < 1.0 && fade_in < patch(seed ^ 0xF00D, i, j) + 0.5 {
             return None;
         }
         // How tall here: tallest at the front, its body lower behind; its
@@ -328,42 +370,19 @@ pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
         // billow, dithered (rules 3, 6, 7): strong steps, a mass, not a
         // flat band.
         let step = if zf > 0.82 { -0.22 } else if zf > 0.6 { -0.1 } else if zf < 0.2 { 0.3 } else if zf < 0.4 { 0.14 } else { 0.0 };
-        let q = w.q0 + (n - 0.5) * 0.7 + fine * 0.5 + 0.14 * grain(seed, i, j) + step + 0.25 * left;
+        let q = w.q0 + (n - 0.5) * 0.7 + fine * 0.5 + 0.14 * patch(seed, i, j) + step + 0.25 * left;
         let col = w.pal.at(q);
-        let a = alpha_step(w.alpha * (1.0 - 0.6 * left) as f32 * if zf > 0.92 { 0.75 } else { 1.0 });
+        // (Thinning to nothing as it is left behind: held at 40%, it
+        // ended in a cut.)
+        let a = alpha_dither(w.alpha * (1.0 - left * left) as f32 * if zf > 0.92 { 0.75 } else { 1.0 }, patch(seed ^ 0xA1FA, i, j));
         Some([col[0], col[1], col[2], a])
     };
     let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);
     paint_rows(v, m, (y0 / m).floor() as i64, (y1 / m).ceil() as i64, |_| [(i0, i1), (0, -1)], cell);
-    // Rock flung up off its front, arcing over its body and falling back.
-    let gv = 9.8;
-    let rock = [[0.36, 0.32, 0.28], [0.27, 0.24, 0.21], [0.45, 0.4, 0.34]];
-    for (sg, (kh, kf, seed)) in [(-1.0f64, kl), (1.0, kr)] {
-        let front = w.from + (w.front - w.from) * kf;
-        let high = w.high * kh;
-        let n = ((front - w.from) / (0.15 * high).max(m)).clamp(0.0, 400.0) as u64;
-        for k in 0..n {
-            let uu = |s: u64| crate::rnd::unit(seed ^ 0xF1A6, k * 8 + s * 100_003);
-            // Where the front threw it, and how long ago.
-            let xb = w.from + uu(0) * (front - w.from);
-            let since = (front - xb) / w.speed.max(1.0);
-            let vz = (2.0 * gv * high * (0.3 + 1.2 * uu(1))).sqrt();
-            let z = vz * since - 0.5 * gv * since * since;
-            if z <= 0.0 {
-                continue;
-            }
-            let x = xb + w.speed.min(4.0 * vz) * (0.15 + 0.35 * uu(2)) * since;
-            let ga = w.a0 + sg * x / w.r0;
-            let g = (gr.at)(ga).unwrap_or(w.r0);
-            let p = (ga.cos() * (g + z), ga.sin() * (g + z));
-            if p.0 < l - m || p.0 > r + m || p.1 < b - m || p.1 > t + m {
-                continue;
-            }
-            let c = rock[(uu(3) * 3.0) as usize % 3];
-            let s = m * if uu(4) < 0.25 { 2.0 } else { 1.0 };
-            crate::paint::cell_block_over(v, p.0, p.1, s, [c[0], c[1], c[2], alpha_step(w.alpha.max(0.5))]);
-        }
-    }
+    // (No painted rock flung off its front: the simulation throws the
+    // ground it tears up, drawn as it flies. Painted too, at hundreds a
+    // side of one size and a few dark colours, it showed as polka dots
+    // over the smoke: Benjamin, 3 Dec.)
 }
 
 /// A puff of dust, smoke, fire or steam `s` m across at `p`, in blocks `m`
@@ -380,7 +399,7 @@ pub fn puff(v: &View, p: (f64, f64), s: f64, m: f64, up: (f64, f64), pal: &Palet
     if r <= 0.75 * m {
         if !under(p.0, p.1) {
             let c = pal.at(q);
-            crate::paint::cell_block_over(v, p.0, p.1, m, [c[0], c[1], c[2], alpha_step(a)]);
+            crate::paint::cell_block_over(v, p.0, p.1, m, [c[0], c[1], c[2], alpha_dither(a, patch(seed ^ 0xA1FA, 0, 0))]);
         }
         return;
     }
@@ -398,8 +417,8 @@ pub fn puff(v: &View, p: (f64, f64), s: f64, m: f64, up: (f64, f64), pal: &Palet
             }
             let lift = (dx * up.0 + dy * up.1) / r;
             let step = if lift > 0.35 { -0.12 } else if lift < -0.35 { 0.12 } else { 0.0 };
-            let c = pal.at(q + step + 0.16 * grain(seed ^ 0x9E, di, dj));
-            let al = alpha_step(a * if d > 0.7 { 0.75 } else { 1.0 });
+            let c = pal.at(q + step + 0.16 * patch(seed ^ 0x9E, di, dj));
+            let al = alpha_dither(a * if d > 0.7 { 0.75 } else { 1.0 }, patch(seed ^ 0xA1FA, di, dj));
             crate::paint::cell_block_over(v, x, y, m, [c[0], c[1], c[2], al]);
         }
     }
@@ -487,7 +506,7 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
             }
             // How hot this block is: hottest at the heart; cooling with the
             // cloud, and toward its edge; lumpy, and dithered (rules 3, 7).
-            let g = grain(k.seed, i, j);
+            let g = patch(k.seed, i, j);
             // (Its heat and place in it no further than just short of the
             // palette's end, so the churn still shows once cooled to smoke:
             // past it every block was its last colour, a 1 Gt cloud's smoke
@@ -503,7 +522,7 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
             let f = (1.0 + step * (0.3 + 0.7 * k.heat.min(1.0))) as f32;
             let c = [(c[0] * f).min(1.0), (c[1] * f).min(1.0), (c[2] * f).min(1.0)];
             let rim = if d > edge - 0.08 { 0.75 } else { 1.0 };
-            let a = alpha_step(k.alpha * rim);
+            let a = alpha_dither(k.alpha * rim, patch(k.seed ^ 0xA1FA, i, j));
             Some([c[0], c[1], c[2], a])
         }
     };
@@ -529,10 +548,10 @@ pub fn glow(pos: &mut Pos, col: &mut Col, v: &View, c: (f64, f64), r: f64, seed:
             if d > 1.0 || under(x, y) {
                 continue;
             }
-            let mut k = f((d + 0.08 * grain(seed, i, j)).clamp(0.0, 1.0));
+            let mut k = f((d + 0.08 * patch(seed, i, j)).clamp(0.0, 1.0));
             // (Its strength in steps; past the middle, thinned out block by
             // block, as dithered as the ground's own looks.)
-            k[3] = alpha_step(k[3] * 1.15) * 0.8;
+            k[3] = alpha_dither(k[3] * 1.15, patch(seed ^ 0xA1FA, i, j)) * 0.8;
             let thin = d * d;
             if crate::rnd::unit(seed ^ 0x6100, ((i as u64) << 32) ^ (j as u64 & 0xFFFF_FFFF)) < thin * 0.6 {
                 continue;

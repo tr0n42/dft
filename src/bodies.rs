@@ -1307,6 +1307,13 @@ impl Bodies {
     }
 
     /// Pieces of kicked-up ground in the air (see `Flight::fall`).
+    /// The drops thrown by a blast (not kicked-up ground, nor still rising
+    /// with a dome) in the air now: their places, velocities and how many
+    /// cells each is (for the tests).
+    pub fn flying(&self) -> Vec<((f64, f64), (f64, f64), usize)> {
+        self.drops.iter().filter(|d| d.fall <= 0.0 && d.vent == 0).map(|d| (d.p, d.v, d.mats.len())).collect()
+    }
+
     pub fn hopping(&self) -> usize {
         self.drops.iter().filter(|d| d.fall > 0.0).count()
     }

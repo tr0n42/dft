@@ -1108,6 +1108,8 @@ fn draw(
             surges.push(sg);
         }
     }
+    // Kinetic strikes on their way (see kinetic.rs).
+    crate::kinetic::take(std::mem::take(&mut run.0.out.lock().strikes), now);
     // A charge (buried, or in the open) is drawn by the game's own clock from
     // the moment it went off (`Boom::t`), as the simulation works it out, so
     // its flash, shock ring, fireball and glow keep step with the ground at
@@ -1235,7 +1237,7 @@ fn draw(
                     if ar > h {
                         let x = (ar * ar - h * h).sqrt();
                         let q = ar / air_m;
-                        let alpha = (0.85 * (1.0 - q).powf(0.35)) as f32;
+                        let alpha = (0.85 * crate::look::envelope(ar, air_m, 0.0, 0.5 * air_m)) as f32;
                         let seed = dft_sim::noise::hash((bm.x * 8.0) as i64 as u64, (bm.y * 8.0) as i64, (bm.t * 10.0) as i64, 0xA1_2B);
                         // A wave of the ground's dust and rock blasted along
                         // with it (look.rs `Wall`): its front a wall tens to
@@ -1255,7 +1257,6 @@ fn draw(
                             // (Inside the fireball still: not seen.)
                             from: if foot < 0.95 * x { foot } else { x },
                             front: x,
-                            speed: AIR_SOUND_MPS,
                             // (As tall as a good share of its fireball near in.)
                             high: (10.0 + 0.35 * bm.fireball_m as f64 + 0.06 * x.min(5_000.0)) * (1.0 - q).powf(0.35),
                             trail: 15.0 + 0.08 * x,
@@ -1438,7 +1439,7 @@ fn draw(
                 // triangles, which read as a smudge: Benjamin, 30 Nov.)
                 // (Thinning as it goes to smoke: its cloud, cine.rs's
                 // `Mushroom`, takes over.)
-                let alpha = (if q < 0.7 { 1.0 } else { 1.0 - (q as f32 - 0.7) / 0.3 }) * (1.0 - (q as f32 - 0.6).max(0.0) * 1.2);
+                let alpha = crate::look::envelope(age, ball_life, 0.0, 0.4 * ball_life) as f32;
                 let qq = q * q.sqrt();
                 let cl = if anti {
                     // An antimatter charge's leftover core: plasma, drawn
@@ -1556,6 +1557,8 @@ fn draw(
         for wl in &walls {
             crate::look::wall(&v, &crate::paint::Ground { at: &ground_at, under: &under }, wl);
         }
+        // Kinetic strikes coming in, their trails and the spotter's mark.
+        crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under });
         // A buried blast's dome bursting (the simulation's `Vent`), by the
         // game's clock: a nuclear charge's hot gas and glowing rock let out,
         // a glow over the crater and a column of glowing blocks rising and
@@ -1641,7 +1644,10 @@ fn draw(
                     base: 0.0,
                     rag: 0.35 + 0.3 * q,
                     holes: (q - 0.4).max(0.0) * 1.5,
-                    alpha: 0.9,
+                    // (Coming in quickly and thinning away over its last
+                    // half: at full strength to its last frame, it was
+                    // there and then gone: Benjamin, 3 Dec.)
+                    alpha: (0.9 * crate::look::envelope(age, life, 0.3, 0.5 * life)) as f32,
                     seed: seed ^ 0xC10D,
                     t: age,
                     blocks: 120_000.0,
@@ -1660,7 +1666,7 @@ fn draw(
                         low: (0.6 * lift / rw).max(0.6),
                         rag: 0.75,
                         holes: (q - 0.5).max(0.0) * 1.4,
-                        alpha: 0.92,
+                        alpha: cl.alpha,
                         seed: seed ^ 0x2007,
                         t: age * 6.0,
                         ..cl
@@ -1682,7 +1688,7 @@ fn draw(
                         heat: fq,
                         rag: 0.8,
                         holes: fq * 0.9,
-                        alpha: 0.95,
+                        alpha: (0.95 * crate::look::envelope(fq, 1.0, 0.05, 0.5)) as f32,
                         seed: seed ^ 0xF007,
                         t: age * 8.0,
                         ..cl
@@ -1693,7 +1699,7 @@ fn draw(
                 // dimming within a third of a second or so.
                 let gq = age / (0.5 + 0.002 * size);
                 if vn.nuclear && gq < 1.0 {
-                    let core = crate::look::Cloud { r: cl.r * 0.38, pal: &crate::look::FIRE, base: 0.42, heat: gq, holes: gq * 0.8, alpha: 1.0, seed: seed ^ 0xC0E, ..cl };
+                    let core = crate::look::Cloud { r: cl.r * 0.38, pal: &crate::look::FIRE, base: 0.42, heat: gq, holes: gq * 0.8, alpha: crate::look::envelope(gq, 1.0, 0.05, 0.5) as f32, seed: seed ^ 0xC0E, ..cl };
                     crate::look::cloud(&mut pos, &mut col, &v, &core, &under_v);
                 }
             }
@@ -1736,7 +1742,7 @@ fn draw(
             }
             let life = sg.life_s.max(1.0) as f64;
             let out = reach * (1.0 - (-age / sg.tau_s.max(0.1) as f64).exp());
-            let fade = ((age / 0.6).min(1.0) * (1.0 - age / life).clamp(0.0, 1.0)) as f32;
+            let fade = crate::look::envelope(age, life, 0.8, 0.5 * life) as f32;
             if fade <= 0.0 {
                 continue;
             }
@@ -1747,13 +1753,11 @@ fn draw(
             // crater, churning (look.rs `Wall`). (Until 3 Dec seven puffs a
             // side, with nothing between them and the crater: "calm at the
             // point of ejection", Benjamin.)
-            let tau = sg.tau_s.max(0.1) as f64;
             let wl = crate::look::Wall {
                 a0,
                 r0: ground_at(a0).unwrap_or(r0),
                 from: 0.0,
                 front: out,
-                speed: reach / tau * (-age / tau).exp(),
                 // (A base surge stands hundreds of metres tall a kilometre
                 // out: Sedan's.)
                 high: 10.0 + 0.35 * out,

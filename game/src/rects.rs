@@ -102,6 +102,11 @@ pub fn put_all(recs: Vec<[u32; 4]>) {
     PUT.with(|p| p.borrow_mut().extend(recs));
 }
 
+/// `put_all`, under the rock in the air (see `Z_UNDER`).
+pub fn put_all_under(recs: Vec<[u32; 4]>) {
+    PUT_UNDER.with(|p| p.borrow_mut().extend(recs));
+}
+
 #[inline]
 pub fn record(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) -> [u32; 4] {
     let px = |v: f32| (v.clamp(-32_000.0, 32_000.0) as i32 as u32) & 0xFFFF;

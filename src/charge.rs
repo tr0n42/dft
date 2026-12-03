@@ -32,11 +32,25 @@ pub enum Charge {
     /// Superheated acid that digests whatever it touches into a hot slurry
     /// that runs and eats its way down.
     Acid,
+    /// From orbit: a charged-particle beam boring a glass-lined shaft, or
+    /// cutting a trench as it sweeps (docs/destructive-toybox.md).
+    Ion,
+    /// From orbit: a mirror array's focused sunlight, slowly melting a
+    /// spreading pool of lava.
+    Lance,
+    /// From orbit: a magnetised plasma toroid hitting as a ball of fire, a
+    /// dazzling flash, a broad shallow melt and a strong air blast.
+    Plasma,
+    /// From orbit: a stream of antimatter pellets, a row of annihilation
+    /// blasts walking along the ground.
+    Annihilation,
+    /// Buried: shakes the ground until it slides, sinks and caves in.
+    Seismic,
 }
 
 impl Charge {
     /// Every kind, in the order they are built.
-    pub const ALL: [Charge; 8] = [Charge::Nuclear, Charge::Conventional, Charge::Antimatter, Charge::Fissure, Charge::Kinetic, Charge::Shaped, Charge::Gravity, Charge::Acid];
+    pub const ALL: [Charge; 13] = [Charge::Nuclear, Charge::Conventional, Charge::Antimatter, Charge::Fissure, Charge::Kinetic, Charge::Shaped, Charge::Gravity, Charge::Acid, Charge::Ion, Charge::Lance, Charge::Plasma, Charge::Annihilation, Charge::Seismic];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -48,6 +62,11 @@ impl Charge {
             Charge::Shaped => "shaped",
             Charge::Gravity => "gravity",
             Charge::Acid => "acid",
+            Charge::Ion => "ion cannon",
+            Charge::Lance => "solar lance",
+            Charge::Plasma => "plasma bolt",
+            Charge::Annihilation => "annihilation beam",
+            Charge::Seismic => "seismic resonator",
         }
     }
 
@@ -65,7 +84,7 @@ impl Charge {
 
     /// Whether its own sequence of events is built yet.
     pub fn built(self) -> bool {
-        matches!(self, Charge::Nuclear | Charge::Conventional | Charge::Antimatter | Charge::Fissure)
+        matches!(self, Charge::Nuclear | Charge::Conventional | Charge::Antimatter | Charge::Fissure | Charge::Kinetic)
     }
 
     /// Whether it goes off as a nuclear blast does (glowing gas, a fireball
@@ -73,7 +92,7 @@ impl Charge {
     /// own fireball, flash and radiation), and for now every kind not built
     /// yet. Not conventional or fissure (chemical: fumes, no glow).
     pub fn nuclear(self) -> bool {
-        !matches!(self, Charge::Conventional | Charge::Fissure)
+        !matches!(self, Charge::Conventional | Charge::Fissure | Charge::Kinetic)
     }
 
     /// Whether it holds uranium (some of it left in the rubble): nuclear,
@@ -130,5 +149,11 @@ mod tests {
         assert!((t.spall_v0 - 9.95).abs() < 0.01 && (t.spall_m - 90.5).abs() < 0.1, "{t:?}");
         assert!(t.kind == CraterKind::Subsidence && t.bowl_m == 0.0 && t.fireball_m == 0.0 && t.thermal_q == 0.0, "{t:?}");
         assert!(!Charge::Fissure.nuclear() && !Charge::Fissure.fissile() && Charge::Fissure.built());
+    }
+
+    /// A kinetic strike: built, no radiation, no uranium.
+    #[test]
+    fn kinetic_is_built_and_clean() {
+        assert!(Charge::Kinetic.built() && !Charge::Kinetic.nuclear() && !Charge::Kinetic.fissile());
     }
 }

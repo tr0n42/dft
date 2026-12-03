@@ -66,12 +66,28 @@ pub struct TestBlast {
     /// Over this point (metres; only its direction from the centre
     /// matters), or None: under the middle of the view.
     pub at: Option<(f64, f64)>,
+    /// A kinetic strike's projectile, and how long before it hits it is
+    /// called in (game s; see `Sim::kinetic_call`).
+    pub impact: Option<dft_sim::swarm::Impactor>,
+    pub lead_s: f64,
+    /// Sent as a salvo (a MIRV: see `Sim::salvo_call`), or one alone.
+    pub salvo: Option<dft_sim::swarm::Salvo>,
+}
+
+/// A kinetic strike's projectile when none is given: a tungsten rod ten
+/// times as long as wide at 10 km/s, coming down at 45 degrees, as heavy as
+/// gives `kt`.
+pub fn default_impactor(kt: f64) -> dft_sim::swarm::Impactor {
+    let v = 10_000.0;
+    dft_sim::swarm::Impactor { mass_kg: 2.0 * kt * dft_sim::swarm::KT_J / (v * v), speed_mps: v, aspect: 10.0, density: 19_300.0, angle_deg: 45.0, heading: 1.0 }
 }
 
 impl TestBlast {
-    /// From the option's text: `<kt>[,<depth_m>[,conv]]`.
+    /// From the option's text: `<kt>[,<depth_m>[,<kind>[,<mass_kg>,<km/s>,
+    /// <length over width>,<degrees>[,<kg/m3>]]]]` (the last for a kinetic
+    /// strike: its kt then follows from its mass and speed).
     pub fn parse(s: &str) -> Result<TestBlast, String> {
-        let bad = || format!("--test-blast takes kt[,depth_m[,conv]], not {s}");
+        let bad = || format!("--test-blast takes kt[,depth_m[,kind[,mass_kg,km_s,aspect,angle_deg[,density]]]], not {s}");
         let mut parts = s.split(',').map(str::trim);
         let kt: f64 = parts.next().and_then(|p| p.parse().ok()).filter(|k: &f64| *k > 0.0).ok_or_else(bad)?;
         let depth_m = match parts.next() {
@@ -82,10 +98,30 @@ impl TestBlast {
             None => dft_sim::charge::Charge::Nuclear,
             Some(p) => dft_sim::charge::Charge::parse(p).ok_or_else(bad)?,
         };
-        if parts.next().is_some() {
-            return Err(bad());
-        }
-        Ok(TestBlast { kt, depth_m, charge, at: None })
+        let rest: Vec<f64> = parts.map(|p| p.parse::<f64>().map_err(|_| bad())).collect::<Result<_, _>>()?;
+        let (kt, impact) = if charge == dft_sim::charge::Charge::Kinetic {
+            let mut imp = default_impactor(kt);
+            match rest.as_slice() {
+                [] => {}
+                [m, v, a, deg] | [m, v, a, deg, _] => {
+                    imp.mass_kg = *m;
+                    imp.speed_mps = v * 1000.0;
+                    imp.aspect = *a;
+                    imp.angle_deg = *deg;
+                    if let Some(d) = rest.get(4) {
+                        imp.density = *d;
+                    }
+                }
+                _ => return Err(bad()),
+            }
+            (imp.kt(), Some(imp))
+        } else {
+            if !rest.is_empty() {
+                return Err(bad());
+            }
+            (kt, None)
+        };
+        Ok(TestBlast { kt, depth_m, charge, at: None, impact, lead_s: 0.0, salvo: None })
     }
 }
 
@@ -245,6 +281,8 @@ pub struct Out {
     /// shown (drawn by the game's clock).
     pub pushes: Vec<dft_sim::swarm::Push>,
     pub surges: Vec<dft_sim::swarm::Surge>,
+    /// Kinetic strikes called in, not yet shown coming in.
+    pub strikes: Vec<dft_sim::swarm::Incoming>,
     /// The ground's height round the body (see Sim::ground_heights), and
     /// which sweep it is from.
     pub heights: Option<(u64, Arc<Vec<f32>>)>,
@@ -610,10 +648,11 @@ fn run(shared: &Shared) {
                 c.blast.take().map(|b| (b, c.attention.flatten().or(view)))
             };
             // (DFT_NO_PRIME: not worked out ahead, to measure the difference.)
+            let no_prime = std::env::var_os("DFT_NO_PRIME").is_some();
             let prime = {
                 let mut c = shared.control.lock();
                 let view = c.view.map(|(v, _)| v);
-                c.prime.take().map(|b| (b, c.attention.flatten().or(view))).filter(|_| std::env::var_os("DFT_NO_PRIME").is_none())
+                c.prime.take().map(|b| (b, c.attention.flatten().or(view)))
             };
             if let Some(((b, mpp), att)) = prime {
                 let over = b.at.or(match att {
@@ -621,8 +660,17 @@ fn run(shared: &Shared) {
                     _ => None,
                 });
                 if let Some(over) = over {
-                    let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
-                    s.prime_test_blast(over, b.kt, depth, b.charge, mpp);
+                    // (A kinetic strike is called in: the simulation sets it
+                    // off when it arrives, and tells the screen it is coming.)
+                    if let Some(salvo) = b.salvo {
+                        // (A salvo: all its charges called in at once.)
+                        s.salvo_call(over, b.charge, b.kt, b.depth_m, b.impact, &salvo, b.lead_s, mpp, !no_prime);
+                    } else if let Some(imp) = b.impact.filter(|_| b.charge == dft_sim::charge::Charge::Kinetic) {
+                        s.kinetic_call(over, imp, b.lead_s, mpp, !no_prime);
+                    } else if !no_prime {
+                        let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
+                        s.prime_test_blast(over, b.kt, depth, b.charge, mpp);
+                    }
                 }
             }
             let collapse = {
@@ -640,8 +688,12 @@ fn run(shared: &Shared) {
                     _ => None,
                 });
                 if let Some(over) = over {
-                    let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
-                    s.test_blast_of(over, b.kt, depth, b.charge);
+                    if let Some(imp) = b.impact.filter(|_| b.charge == dft_sim::charge::Charge::Kinetic) {
+                        s.kinetic_strike(over, imp);
+                    } else {
+                        let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
+                        s.test_blast_of(over, b.kt, depth, b.charge);
+                    }
                 }
             }
             // The molten rock's heat round the view, a few times a second,
@@ -845,6 +897,7 @@ fn run(shared: &Shared) {
                 let mut lifts = std::mem::take(&mut s.lifts);
                 let mut pushes = std::mem::take(&mut s.pushes);
                 let mut surges = std::mem::take(&mut s.surges);
+                let mut strikes = std::mem::take(&mut s.strikes);
                 let mut happenings = s.take_happenings();
                 // The screen's copy of the ground: the leaves changed since,
                 // then a few hundred of those waiting, nearest the view first.
@@ -1015,6 +1068,9 @@ fn run(shared: &Shared) {
                 }
                 if out.surges.len() < 200 {
                     out.surges.append(&mut surges);
+                }
+                if out.strikes.len() < 200 {
+                    out.strikes.append(&mut strikes);
                 }
                 if out.booms.len() < 2000 {
                     out.booms.append(&mut booms);

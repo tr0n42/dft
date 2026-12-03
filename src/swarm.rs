@@ -38,6 +38,10 @@ mod sapper;
 mod fissure;
 #[path = "units/cave.rs"]
 mod cave;
+#[path = "units/kinetic.rs"]
+mod kinetic;
+#[path = "units/salvo.rs"]
+mod salvo;
 #[path = "units/tunneler.rs"]
 mod tunneler;
 #[path = "units/opener.rs"]
@@ -60,6 +64,8 @@ pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerView};
 pub use platform::{GroundReport, Skills, UnitView};
 pub use fissure::{Fissures, FISSURE_GROUND_N, FISSURE_POOL, FISSURE_POOL_M, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP, FISSURE_CAVE_S};
+pub use kinetic::{Impactor, Incoming, HYDRO_MPS, KT_J, VAPOUR_MPS};
+pub use salvo::{Pattern, Salvo, SalvoDrop, SALVO_MAX, SALVO_TOTAL_MAX, SALVO_WAVES_MAX};
 pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport, SPALL_FALLOFF, SURGE_LIFE_S, SURGE_MPS, SURGE_RADII};
 
 /// A small, fast, deterministic hash for cell coordinates. The standard one is
@@ -673,6 +679,10 @@ pub struct Boom {
     /// A fissure charge's ground when its dart was shot (see
     /// `fissure::FISSURE_GROUND_N`; zeros for anything else).
     pub fissure_ground: [f32; fissure::FISSURE_GROUND_N],
+    /// A kinetic strike's projectile (0s for anything else): how fast it hit
+    /// (m/s), how steeply (radians over the level), which way along the
+    /// ground (+1 or -1), and how long it was (m).
+    pub impact: [f32; 4],
 }
 
 /// Something worth a look happened (for the camera director).
@@ -1171,6 +1181,19 @@ pub struct Sim {
     /// Animals burst by abductors' lasers (or flung by a blast) since the
     /// screen last looked: where, and their kg (for the red burst).
     pub gore: Vec<(f64, f64, f32)>,
+    /// Kinetic strikes called in since the screen last looked (to draw them
+    /// coming in), and the projectiles of strikes still to go off, by the
+    /// cell their blast goes off in (see units/kinetic.rs).
+    pub strikes: Vec<Incoming>,
+    impacts: Vec<((i64, i64), Impactor)>,
+    /// Kinetic strikes called in and still on their way: when they hit, on
+    /// what, and what.
+    kinetic_calls: Vec<(f64, (f64, f64), Impactor)>,
+    /// Charges called in by a salvo and still on their way: when they go
+    /// off, over what, how big, what kind, how deep (see units/salvo.rs).
+    charge_calls: Vec<(f64, (f64, f64), f64, crate::charge::Charge, f64)>,
+    /// Where thrown ground has landed, if asked (for tests: None, not kept).
+    pub landed_log: Option<Vec<(i64, i64)>>,
     /// Blasts' domes bursting since the screen last looked.
     pub vents: Vec<Vent>,
     /// Blasts' craters beginning to be lifted out, likewise.
@@ -1554,6 +1577,11 @@ impl Sim {
             life,
             plumes: Vec::new(),
             gore: Vec::new(),
+            strikes: Vec::new(),
+            impacts: Vec::new(),
+            kinetic_calls: Vec::new(),
+            charge_calls: Vec::new(),
+            landed_log: None,
             vents: Vec::new(),
             lifts: Vec::new(),
             pushes: Vec::new(),
@@ -1947,7 +1975,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N] });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4] });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);

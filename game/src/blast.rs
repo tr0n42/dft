@@ -1,9 +1,10 @@
 //! The test-blast panel (--blast-panel; Benjamin, 27 Nov): a yield slider
-//! from 10 kt to 1 Gt (10 Mt until 29 Nov) and a Detonate button. Pressed, it picks a spot on
-//! the ground within 1 km of where the view is but out of sight, counts
-//! down from five, and flies the view there (zoomed to suit the yield)
-//! before the charge goes off. Dragging or panning during the flight lets
-//! go of the view; the charge still goes off.
+//! from 10 kt to 10 Gt and a Detonate button (or B). Pressed, the charge
+//! goes off at once on the ground under the middle of the screen (Benjamin,
+//! 3 Dec; until then it picked a spot out of sight, counted down from five
+//! and flew the view there). A kinetic strike is called in to arrive a
+//! moment later (KINETIC_LEAD_S), to be seen coming in; a salvo arrives
+//! over its stagger.
 use crate::Run;
 use crate::view::View;
 use bevy::prelude::*;
@@ -36,15 +37,11 @@ const FLY_S: f64 = 3.0;
 pub fn count_s(kt: f64) -> f64 {
     COUNT_S * (kt / 1e6).max(1.0).powf(0.3)
 }
-/// How far from the view the spot may be (m along the ground), and the
-/// least (so it is never right under the view when zoomed far out).
-const REACH_M: f64 = 1000.0;
-const NEAR_M: f64 = 100.0;
+/// How long a kinetic strike fired from the panel takes to arrive (s): long
+/// enough to see it come in.
+const KINETIC_LEAD_S: f64 = 1.5;
 /// How high up a charge "in the air" goes off (m).
 const AIR_M: f64 = 150.0;
-/// How deep a sapper buries a charge, per cube root of its kt (m; as in
-/// data/economy.toml), for framing the view.
-const SAPPER_M_PER_CBRT_KT: f64 = 36.8;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Depth {
@@ -53,11 +50,20 @@ enum Depth {
     Air,
 }
 
+/// A kinetic strike's projectile's materials (name, kg/m3).
+const MATERIALS: [(&str, f64); 4] = [("Tungsten", 19_300.0), ("Iron", 7_800.0), ("Rock", 3_000.0), ("Ice", 900.0)];
+
 #[derive(Resource)]
 struct Panel {
     kt: f64,
     depth: Depth,
     charge: Charge,
+    /// A kinetic strike's projectile (set on the panel: mass, speed, shape,
+    /// material, angle, heading; its yield follows).
+    imp: dft_sim::swarm::Impactor,
+    /// Sent as a salvo (a MIRV), and how.
+    mirv: bool,
+    salvo: dft_sim::swarm::Salvo,
     count: Option<Count>,
     /// Why no spot could be picked, if one couldn't.
     note: Option<String>,
@@ -65,7 +71,7 @@ struct Panel {
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { kt: 10.0, depth: Depth::Buried, charge: Charge::Nuclear, count: None, note: None }
+        Panel { kt: 10.0, depth: Depth::Buried, charge: Charge::Nuclear, imp: crate::sim::default_impactor(1.0), mirv: false, salvo: dft_sim::swarm::Salvo { count: 6, spread_m: 1500.0, pattern: dft_sim::swarm::Pattern::Scatter, height_min_m: 0.0, height_max_m: 0.0, stagger_s: 2.0, waves: 1, interval_s: 3.0 }, count: None, note: None }
     }
 }
 
@@ -113,6 +119,8 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
         .anchor(egui::Align2::RIGHT_BOTTOM, [-10.0, -10.0])
         .show(ctx, |ui| {
             ui.add_enabled_ui(!counting, |ui| {
+                let kinetic = p.charge == Charge::Kinetic;
+                ui.add_enabled_ui(!kinetic, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Yield");
                     let s = egui::Slider::new(&mut p.kt, KT_MIN..=KT_MAX).logarithmic(true).custom_formatter(|v, _| label(v)).custom_parser(|t| {
@@ -128,8 +136,12 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                     });
                     ui.add(s);
                 });
-                // (A fissure charge's dart always goes in from the ground.)
-                let dart = p.charge == Charge::Fissure;
+                })
+                .response
+                .on_disabled_hover_text("A kinetic strike's yield is its projectile's motion: set it below");
+                // (A fissure charge's dart always goes in from the ground; a
+                // kinetic strike comes down from orbit.)
+                let dart = p.charge == Charge::Fissure || kinetic;
                 ui.add_enabled_ui(!dart, |ui| {
                     ui.horizontal(|ui| {
                         ui.radio_value(&mut p.depth, Depth::Buried, "Buried").on_hover_text("As deep as a sapper buries it");
@@ -138,7 +150,7 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                     })
                 })
                 .response
-                .on_disabled_hover_text("Its dart drives itself in from the ground");
+                .on_disabled_hover_text(if kinetic { "It comes down from orbit: how deep it gets is up to its shape and speed" } else { "Its dart drives itself in from the ground" });
                 ui.horizontal(|ui| {
                     ui.label("Kind");
                     egui::ComboBox::from_id_salt("blast-kind").selected_text(title(p.charge)).width(150.0).show_ui(ui, |ui| {
@@ -149,11 +161,19 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                         }
                     });
                 });
+                if kinetic {
+                    projectile(ui, &mut p.imp);
+                }
+                ui.checkbox(&mut p.mirv, "MIRV: send many").on_hover_text("Many of them at once, spread along the ground, at heights, a little apart in time");
+                if p.mirv {
+                    let air_ok = p.charge != Charge::Fissure && p.charge != Charge::Kinetic;
+                    mirv(ui, &mut p.salvo, air_ok);
+                }
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 let b = egui::Button::new(egui::RichText::new("DETONATE").strong().color(egui::Color32::WHITE)).fill(egui::Color32::from_rgb(170, 30, 25)).min_size(egui::vec2(120.0, 30.0));
-                if ui.add_enabled(!counting, b).clicked() {
+                if ui.add_enabled(!counting, b).on_hover_text("Fires at the ground under the middle of the screen (B)").clicked() {
                     detonate(&mut p, &run, &view, &body, now);
                 }
                 if let Some(c) = p.count {
@@ -170,6 +190,10 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                 ui.colored_label(egui::Color32::from_rgb(240, 170, 90), n);
             }
         });
+    // B fires too (unless typing in a box).
+    if !counting && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::B)) {
+        detonate(&mut p, &run, &view, &body, now);
+    }
     // The countdown, big in the middle of the screen.
     let big = p.count.map(|c| format!("{:.0}", (count_s(c.blast.kt) - (now - c.began)).ceil().clamp(1.0, count_s(c.blast.kt))));
     if let Some(t) = big {
@@ -180,34 +204,148 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
     Ok(())
 }
 
-/// The Detonate button: pick the spot and start the countdown.
+/// A kinetic strike's projectile on the panel: mass, speed, shape,
+/// material, angle and which way it comes from, and what they make (its
+/// yield, its size, how far it gets into rock).
+fn projectile(ui: &mut egui::Ui, imp: &mut dft_sim::swarm::Impactor) {
+    let mass = |v: f64| {
+        if v >= 1e9 {
+            format!("{:.1} Mt", v / 1e9)
+        } else if v >= 1e6 {
+            format!("{:.1} kt", v / 1e6)
+        } else if v >= 1e3 {
+            format!("{:.1} t", v / 1e3)
+        } else {
+            format!("{v:.0} kg")
+        }
+    };
+    ui.horizontal(|ui| {
+        ui.label("Mass");
+        ui.add(egui::Slider::new(&mut imp.mass_kg, 10.0..=1.0e13).logarithmic(true).custom_formatter(|v, _| mass(v)));
+    });
+    let mut kmps = imp.speed_mps / 1000.0;
+    ui.horizontal(|ui| {
+        ui.label("Speed");
+        ui.add(egui::Slider::new(&mut kmps, 1.0..=72.0).logarithmic(true).custom_formatter(|v, _| format!("{v:.1} km/s")));
+    });
+    imp.speed_mps = kmps * 1000.0;
+    ui.horizontal(|ui| {
+        ui.label("Shape");
+        ui.add(egui::Slider::new(&mut imp.aspect, 1.0..=30.0).logarithmic(true).custom_formatter(|v, _| if v < 1.5 { "slug".into() } else { format!("rod {v:.0}:1") }))
+            .on_hover_text("Length over width: a stubby slug stays near the top; a long rod goes in deep and goes off underground");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Made of");
+        let now = MATERIALS.iter().min_by(|a, b| (a.1 - imp.density).abs().total_cmp(&(b.1 - imp.density).abs())).map_or("?", |m| m.0);
+        egui::ComboBox::from_id_salt("kinetic-mat").selected_text(now).width(100.0).show_ui(ui, |ui| {
+            for (name, d) in MATERIALS {
+                ui.selectable_value(&mut imp.density, d, name);
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.label("Angle");
+        ui.add(egui::Slider::new(&mut imp.angle_deg, 10.0..=90.0).custom_formatter(|v, _| format!("{v:.0}°"))).on_hover_text("Over the level: 90° straight down. Shallow strikes throw downrange");
+        ui.radio_value(&mut imp.heading, -1.0, "◀");
+        ui.radio_value(&mut imp.heading, 1.0, "▶");
+    });
+    let (w, l) = imp.size_m();
+    ui.label(format!("= {}: {:.1} m long, {:.1} m wide, into rock {:.0} m", label(imp.kt()), l, w, imp.penetration_m(2_700.0)));
+}
+
+/// A salvo on the panel: how many, how far apart, how high (charges that
+/// can go off in the air), over how long, and how they lie.
+fn mirv(ui: &mut egui::Ui, s: &mut dft_sim::swarm::Salvo, air_ok: bool) {
+    let mut n = s.count as f64;
+    ui.horizontal(|ui| {
+        ui.label("Per payload");
+        ui.add(egui::Slider::new(&mut n, 1.0..=dft_sim::swarm::SALVO_MAX as f64).integer());
+    });
+    s.count = n.round() as u32;
+    // In sequence: several projectiles from orbit one after another, each
+    // with a payload of the above.
+    let mut seq = s.waves > 1;
+    ui.checkbox(&mut seq, "Sequential").on_hover_text("Several projectiles fired from orbit one after another, each splitting into a payload");
+    if seq {
+        let mut w = s.waves.max(2) as f64;
+        ui.horizontal(|ui| {
+            ui.label("Projectiles");
+            ui.add(egui::Slider::new(&mut w, 2.0..=dft_sim::swarm::SALVO_WAVES_MAX as f64).integer());
+        });
+        s.waves = w.round() as u32;
+        ui.horizontal(|ui| {
+            ui.label("Delay between");
+            ui.add(egui::Slider::new(&mut s.interval_s, 0.1..=30.0).logarithmic(true).custom_formatter(|v, _| format!("{v:.1} s")));
+        });
+        let total = (s.waves * s.count.max(1)).min(dft_sim::swarm::SALVO_TOTAL_MAX);
+        ui.label(format!("{total} in all"));
+    } else {
+        s.waves = 1;
+    }
+    ui.horizontal(|ui| {
+        ui.label(if s.waves > 1 { "Payload spread" } else { "Spread" });
+        ui.add(egui::Slider::new(&mut s.spread_m, 0.0..=50_000.0).logarithmic(true).custom_formatter(|v, _| if v >= 1000.0 { format!("±{:.1} km", v / 1000.0) } else { format!("±{v:.0} m") }));
+    });
+    ui.add_enabled_ui(air_ok, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Heights");
+            ui.add(egui::DragValue::new(&mut s.height_min_m).range(0.0..=20_000.0).speed(10.0).suffix(" m"));
+            ui.label("to");
+            ui.add(egui::DragValue::new(&mut s.height_max_m).range(0.0..=20_000.0).speed(10.0).suffix(" m"));
+        })
+        .response
+        .on_hover_text("Each goes off at a height between the two (0: as set above, on or in the ground)");
+    })
+    .response
+    .on_disabled_hover_text("These come down onto the ground (kinetic) or go in from it (fissure)");
+    ui.horizontal(|ui| {
+        ui.label("Over");
+        ui.add(egui::Slider::new(&mut s.stagger_s, 0.0..=20.0).custom_formatter(|v, _| format!("{v:.1} s")));
+        egui::ComboBox::from_id_salt("salvo-pattern").selected_text(s.pattern.name()).width(80.0).show_ui(ui, |ui| {
+            for pt in dft_sim::swarm::Pattern::ALL {
+                ui.selectable_value(&mut s.pattern, pt, pt.name());
+            }
+        });
+    });
+}
+
+/// The Detonate button (or B): the charge goes off at once over the ground
+/// under the middle of the screen (a kinetic strike and a salvo are called
+/// in, arriving a moment later).
 fn detonate(p: &mut Panel, run: &Run, view: &View, body: &crate::Body, now: f64) {
+    let _ = (body, now);
     p.note = None;
-    let heights = run.0.out.lock().heights.as_ref().map(|h| h.1.clone());
-    match pick(view, heights.as_deref().map(|v| v.as_slice()), body.0.max_radius, now) {
-        Some(spot) => {
+    let spot = (view.x, view.y);
+    {
+        {
             let depth_m = match p.depth {
                 Depth::Buried => None,
                 Depth::Ground => Some(0.0),
                 Depth::Air => Some(-AIR_M),
             };
-            let blast = crate::sim::TestBlast { kt: p.kt, depth_m, charge: p.charge, at: Some(spot) };
-            let count = start(blast, spot, view, now);
-            p.count = Some(count);
-            // Its crater worked out during the countdown (the view will be
-            // at the zoom it is flown to by then).
-            run.0.control.lock().prime = Some((blast, count.to.2));
-            // An antimatter charge: its trap fails in the last moments.
-            if blast.charge == Charge::Antimatter {
-                let depth = depth_m.unwrap_or(SAPPER_M_PER_CBRT_KT * blast.kt.cbrt());
-                let r = spot.0.hypot(spot.1).max(1.0);
-                let at = (spot.0 / r * (r - depth), spot.1 / r * (r - depth));
-                if let Ok(mut l) = crate::antimatter::PRELUDE.lock() {
-                    *l = Some(crate::antimatter::Prelude { at, r: 25.0 * (blast.kt / 10.0).powf(0.25), end: now + count_s(blast.kt) });
-                }
+            // (A kinetic strike: its yield from its projectile, called in to
+            // hit when the countdown ends.)
+            let kinetic = p.charge == Charge::Kinetic;
+            let kt = if kinetic { p.imp.kt() } else { p.kt };
+            let blast = crate::sim::TestBlast {
+                kt,
+                depth_m: if kinetic { Some(0.0) } else { depth_m },
+                charge: p.charge,
+                at: Some(spot),
+                impact: kinetic.then_some(p.imp),
+                lead_s: if kinetic { KINETIC_LEAD_S } else { 0.0 },
+                salvo: p.mirv.then_some(p.salvo),
+            };
+            // A kinetic strike or a salvo is called in (the simulation sets
+            // each off as it arrives); anything else goes off now.
+            let mut c = run.0.control.lock();
+            if kinetic || blast.salvo.is_some() {
+                c.prime = Some((blast, view.mpp));
+            } else {
+                c.blast = Some(blast);
             }
+            drop(c);
         }
-        None => p.note = Some("No ground near the view to put it on.".into()),
     }
 }
 
@@ -226,91 +364,14 @@ fn auto(o: Res<crate::Options>, run: Option<Res<Run>>, mut p: ResMut<Panel>, vie
         Some(_) => Depth::Ground,
     };
     p.charge = b.charge;
+    if let Some(imp) = b.impact {
+        p.imp = imp;
+    }
+    if let Some(s) = o.salvo {
+        p.mirv = true;
+        p.salvo = s;
+    }
     detonate(&mut p, &run, &view, &body, time.elapsed_secs_f64());
-}
-
-/// The ground's distance from the centre in direction `a`, from the
-/// screen's copy of the heights round the body.
-fn ground(heights: Option<&[f32]>, a: f64, fallback: f64) -> f64 {
-    match heights {
-        Some(h) if !h.is_empty() => {
-            let n = h.len();
-            let i = ((a.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU) * n as f64) as usize % n;
-            h[i] as f64
-        }
-        _ => fallback,
-    }
-}
-
-/// A spot on the ground within REACH_M (along the ground) of the point
-/// under the view, out of sight if any such spot is: tried at random a few
-/// dozen times; zoomed so far out that all of them are in sight, the
-/// furthest one.
-fn pick(view: &View, heights: Option<&[f32]>, radius: f64, now: f64) -> Option<(f64, f64)> {
-    let a0 = view.y.atan2(view.x);
-    let r0 = ground(heights, a0, radius);
-    if r0 <= 1.0 {
-        return None;
-    }
-    let (l, b, r, t) = view.bounds();
-    let seed = (now * 1e6) as u64 ^ 0x5EED_B1A5;
-    let at = |s: f64| {
-        let a = a0 + s / r0;
-        let g = ground(heights, a, radius);
-        (a.cos() * g, a.sin() * g)
-    };
-    for i in 0..64 {
-        let u = crate::rnd::unit(seed, i);
-        let s = (NEAR_M + (REACH_M - NEAR_M) * crate::rnd::unit(seed, 100 + i)) * if u < 0.5 { -1.0 } else { 1.0 };
-        let (x, y) = at(s);
-        if x < l || x > r || y < b || y > t {
-            return Some((x, y));
-        }
-    }
-    let side = if crate::rnd::unit(seed, 999) < 0.5 { -1.0 } else { 1.0 };
-    Some(at(side * REACH_M))
-}
-
-/// The countdown for a charge over `spot`: the view is flown to it, zoomed
-/// to suit the yield (0.6 m per pixel at 10 kt, a little further out for
-/// more, 2 m per pixel at 100 Mt, where everything is still worked cell by
-/// cell; past that further out, where ground moves in blocks: about 6 m a
-/// pixel at 1 Gt, 20 at 10 Gt),
-/// the ground a quarter of the way up the screen, or for a buried charge,
-/// the charge near the bottom and the ground over it.
-fn start(blast: crate::sim::TestBlast, spot: (f64, f64), view: &View, now: f64) -> Count {
-    // (Buried: the charge 15% of the way up, the ground over it; as deep
-    // as a sapper buries it, data/economy.toml's depth_m_per_cbrt_kt.)
-    // (Never past where it throws a crater: see Sim::test_blast_depth.)
-    let depth = blast.depth_m.unwrap_or((SAPPER_M_PER_CBRT_KT * blast.kt.cbrt()).min(0.9 * 65.0 * blast.kt.max(1e-3).powf(0.294)));
-    // (An antimatter charge in the open: out far enough to see the air it
-    // lights up glowing, the ground low on the screen.)
-    let tl = dft_sim::swarm::BlastTimeline::of(blast.charge, blast.kt, depth, 3_000.0, true);
-    let glow = tl.glow_m;
-    // (A fissure charge: out far enough to see all its fissures, and the
-    // view's middle a little under the ground, so the dart coming down and
-    // the fan under it both show.)
-    let fissure = if blast.charge == Charge::Fissure { dft_sim::swarm::Fissures::reach_of(blast.kt) } else { 0.0 };
-    let mpp = if fissure > 0.0 {
-        // (Past 100 Mt further out than 2 m a pixel, as the other kinds:
-        // held to 2, a 1 Gt charge's fissures didn't fit and the dart went
-        // in off the top of the screen, its heave never shown; 1 Dec.)
-        (2.6 * fissure / view.w.max(1.0)).max(2.2 * fissure / view.h.max(1.0)).clamp(0.3, if blast.kt > 100_000.0 { 24.0 } else { 2.0 })
-    } else {
-        let fine = (0.6 * (blast.kt / 10.0).cbrt()).max(2.0 * glow / view.w.max(1.0)).clamp(0.3, 2.0);
-        fine.max((2.0 * (blast.kt / 100_000.0).sqrt()).min(24.0))
-    };
-    let r = spot.0.hypot(spot.1).max(1.0);
-    let span = view.h * mpp;
-    let up = if fissure > 0.0 { -0.35 * fissure } else if depth > 0.0 { (0.35 * span - depth).max(-0.25 * span) } else if glow > 0.0 { 0.4 * span } else { 0.25 * span };
-    let to = (spot.0 + spot.0 / r * up, spot.1 + spot.1 / r * up, mpp);
-    let from = (view.x, view.y, view.mpp);
-    // Swing out midway so the way there can be seen: far enough that the
-    // screen spans the distance.
-    let d = (to.0 - from.0).hypot(to.1 - from.1);
-    let mid = from.2.max(to.2);
-    let swing = (d / (0.8 * view.w.max(1.0) * mid)).ln().max(0.0);
-    Count { began: now, blast, from, to, swing, flying: Some(from) }
 }
 
 fn smooth(t: f64) -> f64 {
@@ -343,7 +404,11 @@ fn fly(mut p: ResMut<Panel>, run: Option<Res<Run>>, mut view: ResMut<View>, mut 
         }
     }
     if now - c.began >= count_s(c.blast.kt) {
-        run.0.control.lock().blast = Some(c.blast);
+        // (A kinetic strike was called in when the countdown began: the
+        // simulation sets it off when it arrives.)
+        if c.blast.charge != Charge::Kinetic && c.blast.salvo.is_none() {
+            run.0.control.lock().blast = Some(c.blast);
+        }
         p.count = None;
     } else {
         p.count = Some(c);

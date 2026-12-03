@@ -2178,6 +2178,83 @@ simulation's own timing), so at 10 Mt it leaves the fireball only after
 about 6 s; ground torn up evenly over a wide stretch shows as ground a
 little lower, not as a scar.
 
+## Nothing pops; the shock is a sphere; more ground thrown (3 Dec, evening)
+
+Benjamin: the cloud "outright disappears after a while", elements
+"jarringly stop or start", the fade-outs show their steps, the stem "pops
+up suddenly"; more matter should blast to the sides; and the shock front
+stopped at the burst's height, a half circle that never met the ground.
+
+- **Nothing pops** (look rule 11): `look::envelope` eases every element
+  in and out (fireball, cloud, stem, vent cloud and its root and core,
+  crater fill, waves, jets, dust skirt, shell); `look::alpha_dither`
+  dithers the quarter steps of opacity block by block, so fading is a
+  thinning, not four steps. The buried burst's cloud was full strength to
+  its last frame: it now thins over its last half. The stem rises off the
+  ground over 4 to 20 s.
+- **The shock shell** is a whole sphere on the simulation's own air front,
+  cut off by the ground, there over an air burst until well after it
+  meets the ground; where it meets it, the ground is torn up and the wave
+  sets off.
+- **More ground thrown to the sides** (physics rule 12): from 25 kPa, 1.4
+  times more a metre, up to 8 m, at a quarter of the wind, flatter. A 1 Mt
+  burst 300 m up: 44,000 cells out to 5 km (was 26,000 to 4 km).
+- Speed: no second under 55 fps in the 8 bench cases. Films:
+  out/film/look/ (bur-10mt-end-a, air-10mt-end-a and -b, air-10mt-shell-b).
+
+## Kinetic strikes, and the destructive toybox (3 Dec, night)
+
+Benjamin: kinetic strikes next ("we'll be building spotter drones that
+call in kinetic artillery from space", with mass, shape and speed set
+freely); and a list of orbital weapons ordered in with the ones we have,
+with their efficacy and upgrade levers ("destructive toybox").
+
+**Kinetic** (built; physics rule 13; src/units/kinetic.rs,
+game/src/kinetic.rs):
+- A projectile (`Impactor`): mass, speed, shape (length over width),
+  material (density), angle, heading. Its yield is ½mv²; how deep it gets
+  is its length times the square root of its density over the ground's.
+  A 1,000 t tungsten rod 10:1 at 10 km/s: 12 kt, 19 m long, into rock
+  50 m. A 100,000 t rod 20:1 at 20 km/s: 4.8 Mt, 138 m long, into rock
+  369 m: it goes off 130 m down, a dome rises and bursts.
+- Its direction: the crater reaches further downrange, the rock goes that
+  way (test `a_kinetic_strike_throws_downrange`: at 30 degrees, 90% of
+  what is thrown along the ground goes downrange; straight down, 24% on
+  that slope).
+- Called in with a lead (`Sim::kinetic_call`): the test panel's countdown
+  is the lead. The screen shows a blinking target mark, the projectile
+  coming in at its angle, and its trail cooling from white-hot to smoke.
+- The test panel: kind "Kinetic", then Mass, Speed, Shape, Made of
+  (tungsten, iron, rock, ice), Angle and which way; it shows the yield,
+  the size and how far into rock. `--test-blast 1,0,kinetic,<kg>,<km/s>,<length
+  over width>,<degrees>` films one (with --blast-panel for its lead; out/film/look/salvo-kin-a: a
+  sequential salvo of three projectiles of five).
+- Salvos (physics rule 14, src/units/salvo.rs): a MIRV of any charge,
+  how many to a payload, spread, heights, stagger, pattern; "Sequential":
+  how many projectiles from orbit, the delay between them, each with a
+  payload. On the panel: "MIRV: send many". `--salvo count,spread_m,
+  hmin,hmax,stagger_s[,pattern[,projectiles,delay_s]]` films one. Test
+  `a_salvo_sends_its_payloads_in_sequence`.
+- The panel's Detonate (or the B key) now fires at once at the ground
+  under the middle of the screen (it counted down from five and flew the
+  view to a spot out of sight); a kinetic strike arrives 1.5 s later, to
+  be seen coming in. (An antimatter charge's trap failing before it goes
+  off, shown during the countdown, is gone with the countdown.)
+- The ground an air blast tears up is left under and beside plants left
+  standing (cut loose, they hung in the air: two tests caught it).
+- Not done yet: spotter drones; a strike's call isn't saved in a save
+  file.
+
+**The toybox** (docs/destructive-toybox.md): every kind in tiers with its
+explosion, effects, efficacy and upgrade levers. Five new kinds in the
+`Charge` list, greyed out as coming: ion cannon, solar lance, plasma bolt,
+annihilation beam, seismic resonator (and kinetic rain, the asteroid
+hammer and the singularity seed as upgrades of kinetic and gravity).
+
+**Films:** out/film/look/kin-30deg-c (a 12 kt rod at 30 degrees: mark,
+streak, trail, rock thrown downrange), kin-rod-5mt-a (4.8 Mt rod: buried,
+dome, burst).
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
@@ -2202,6 +2279,12 @@ crater fills, waves roll" above:
   light no longer washes the screen white for ten seconds.
 - Tests: all 157 pass, with the new one. The unit bench's sapper stage: the same fingerprint as before, normal play unchanged.
 
+**Then, in the evening** (details in "Nothing pops" above): nothing pops
+in or out any more, fading thins block by block instead of stepping, the
+stem rises from the ground, the shock is a whole sphere that meets the
+ground where the wave sets off, and air blasts throw more ground flatter
+to the sides (1 Mt: 44,000 cells out to 5 km). Tests: TESTS2.
+
 **Where the morning ended** (details in "Explosions in the world's own
 grain" above):
 - Fireballs, smoke caps and stems, vent clouds, the base surge, the dust
@@ -2215,7 +2298,17 @@ grain" above):
 - Films: out/film/look/ (surf-10mt-before against surf-10mt-a is the
   clearest).
 
-**Open questions for Benjamin:** whether a buried blast's burst and a
+**Then, at night** (details in "Kinetic strikes, and the destructive
+toybox" above): kinetic strikes are built (mass, speed, shape, material,
+angle and heading on the test panel; called in with a lead, seen coming
+in; rods go off underground, balls at the surface; shallow strikes throw
+downrange), and docs/destructive-toybox.md lists every weapon in tiers
+with its levers, five new orbital kinds in the list as coming.
+
+**Open questions for Benjamin:** how kinetic strikes look and feel
+(test-huge-blast.bat, kind Kinetic: try a slug against a long rod, and a
+shallow angle against straight down); whether the toybox's order and
+levers are right; whether a buried blast's burst and a
 big air burst now read as one explosion (test-huge-blast.bat: 10 Mt
 buried, and 10 Mt in the air); whether the ground an air burst tears up
 should go deeper or wider; and from 2 December, whether the order of things in a buried

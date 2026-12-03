@@ -564,8 +564,9 @@ fn plants_and_animals_on_thrown_ground_die() {
     }
     // (Rock breaking free of the crater's walls after, and shattering as
     // it lands, throws pieces that fall back the same way: a few seconds
-    // more for those.)
-    for _ in 0..50 {
+    // more for those; and, since 3 Dec, the ground its air blast tears up,
+    // thrown further.)
+    for _ in 0..400 {
         if s.bodies.hopping() == 0 {
             break;
         }
@@ -2606,4 +2607,98 @@ fn an_air_burst_tears_up_the_ground_under_it() {
     assert!(rep.scoured > 2_000, "it tore up {} cells of ground", rep.scoured);
     assert!(lower > before.len() / 3, "the ground under it is lower in {lower} of {} places", before.len());
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
+}
+
+/// A kinetic strike (units/kinetic.rs): its energy is its motion's; a long
+/// rod goes in deeper than a ball of the same mass; one coming in at 30
+/// degrees throws its rock mostly downrange, one straight down about evenly
+/// both ways but for the slope (the rock it throws, in the air over its
+/// first few seconds: its momentum along the ground, and how much of it is
+/// going downrange);
+/// and the books balance.
+#[test]
+fn a_kinetic_strike_throws_downrange() {
+    use dft_sim::swarm::Impactor;
+    let ball = Impactor { mass_kg: 1.0e6, speed_mps: 10_000.0, aspect: 1.0, density: 7_800.0, angle_deg: 30.0, heading: 1.0 };
+    assert!((ball.kt() - 11.95).abs() < 0.01, "{} kt", ball.kt());
+    let rod = Impactor { aspect: 20.0, ..ball };
+    assert!(rod.penetration_m(2_700.0) > 4.0 * ball.penetration_m(2_700.0), "rod {:.1} m, ball {:.1} m", rod.penetration_m(2_700.0), ball.penetration_m(2_700.0));
+    let mut shares = Vec::new();
+    for angle in [30.0, 90.0] {
+        let mut s = dev_life();
+        let initial: f64 = s.world.ledger.initial.iter().sum();
+        let a = 0.7f64;
+        let g = s.world.planet.surface_radius(a.cos(), a.sin());
+        s.kinetic_strike((a.cos() * g, a.sin() * g), Impactor { angle_deg: angle, ..ball });
+        // Along the ground, the way it was heading (the angle growing).
+        let (mut down, mut all) = (0.0, 0.0);
+        let mut t = 0;
+        while s.blasts_pending() > 0 || t < 100 {
+            s.step();
+            t += 1;
+            assert!(t < 1500, "the strike ran its course");
+            if t <= 40 {
+                for (p, v, n) in s.bodies.flying() {
+                    let l = p.0.hypot(p.1).max(1.0);
+                    let along = (-p.1 / l) * v.0 + (p.0 / l) * v.1;
+                    down += along * n as f64;
+                    all += along.abs() * n as f64;
+                }
+            }
+        }
+        for _ in 0..300 {
+            if s.bodies.hopping() == 0 {
+                break;
+            }
+            s.step();
+        }
+        let off = s.world.ledger.imbalance(&s.world.remaining_kg());
+        assert!(off < 1e-6 * initial, "the books are off by {off} kg");
+        let share = down / all.max(1e-9);
+        println!("{angle} degrees: net downrange momentum {:.0}% of all along the ground ({all:.0})", 100.0 * share);
+        assert!(all > 0.0, "it threw rock");
+        shares.push(share);
+    }
+    // (Straight down it is not quite even: on this slope a crater throws a
+    // little more downhill, 24%. Coming in at 30 degrees: 90%.)
+    assert!(shares[0] > shares[1] + 0.4 && shares[0] > 0.6, "at 30 degrees {:.0}% net downrange, straight down {:.0}%", 100.0 * shares[0], 100.0 * shares[1]);
+    assert!(shares[1].abs() < 0.4, "straight down, {:.0}% net either way", 100.0 * shares[1]);
+}
+
+/// A salvo (units/salvo.rs): two projectiles a second apart, each a payload
+/// of three kinetic slugs spread 200 m either side, go off as six strikes,
+/// the second three a second after the first, within the spread; the same
+/// drops for the same roll of the dice.
+#[test]
+fn a_salvo_sends_its_payloads_in_sequence() {
+    use dft_sim::swarm::{Impactor, Pattern, Salvo};
+    let salvo = Salvo { count: 3, spread_m: 200.0, pattern: Pattern::Scatter, height_min_m: 0.0, height_max_m: 0.0, stagger_s: 0.5, waves: 2, interval_s: 1.0 };
+    let d = salvo.drops(7);
+    assert_eq!(d.len(), 6);
+    assert_eq!(d, salvo.drops(7), "the same for the same roll");
+    assert!(d.iter().all(|x| x.along_m.abs() <= 200.0));
+    assert!(d[3..].iter().all(|x| x.delay_s >= 1.0) && d[..3].iter().all(|x| x.delay_s < 1.0), "{d:?}");
+    let mut s = dev_life();
+    let a = 0.7f64;
+    let g = s.world.planet.surface_radius(a.cos(), a.sin());
+    let slug = Impactor { mass_kg: 2.0e4, speed_mps: 5_000.0, aspect: 1.0, density: 7_800.0, angle_deg: 60.0, heading: 1.0 };
+    let t0 = s.time();
+    s.salvo_call((a.cos() * g, a.sin() * g), dft_sim::charge::Charge::Kinetic, slug.kt(), None, Some(slug), &salvo, 0.5, 1.0, true);
+    assert_eq!(s.strikes.len(), 6, "all six seen coming in");
+    let mut went = Vec::new();
+    let mut t = 0;
+    while s.blasts_pending() > 0 || t < 30 {
+        s.step();
+        t += 1;
+        assert!(t < 1500, "the salvo ran its course");
+        for b in s.take_booms() {
+            if b.charge == dft_sim::charge::Charge::Kinetic {
+                went.push(b.t - t0);
+            }
+        }
+    }
+    went.sort_by(f64::total_cmp);
+    println!("went off at {went:?} s");
+    assert_eq!(went.len(), 6, "six strikes");
+    assert!(went[0] >= 0.4 && went[2] < 1.2 && went[3] >= 1.4, "{went:?}");
 }

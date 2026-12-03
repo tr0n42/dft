@@ -81,6 +81,7 @@ mod antimatter;
 mod bench;
 mod blast;
 mod fissure;
+mod kinetic;
 mod paint;
 mod camera;
 mod dev;
@@ -156,6 +157,8 @@ pub struct Options {
     pub test_collapse: Option<(f64, f64, f64, bool)>,
     /// The test-blast panel: a yield slider and a Detonate button (--blast-panel).
     pub blast_panel: bool,
+    /// --salvo: the test blast sent as a salvo (see dft_sim::swarm::Salvo).
+    pub salvo: Option<dft_sim::swarm::Salvo>,
     /// Blocks drawn the 5 Nov way (--old-look), for comparison.
     pub old_look: bool,
     pub size: (u32, u32),
@@ -206,6 +209,7 @@ impl Options {
             more_blasts: Vec::new(),
             test_collapse: None,
             blast_panel: false,
+            salvo: None,
             old_look: false,
             size: (1600, 900),
             windowed: false,
@@ -337,6 +341,24 @@ impl Options {
                     } else {
                         o.more_blasts.push(b);
                     }
+                }
+                "--salvo" => {
+                    // count,spread_m,height_min_m,height_max_m,stagger_s[,pattern[,waves,interval_s]]
+                    let v = val(i)?;
+                    let parts: Vec<&str> = v.split(',').map(str::trim).collect();
+                    let num = |k: usize| parts.get(k).and_then(|x| x.parse::<f64>().ok());
+                    let bad = || format!("--salvo takes count,spread_m,height_min_m,height_max_m,stagger_s[,pattern[,waves,interval_s]], not {v}");
+                    let salvo = dft_sim::swarm::Salvo {
+                        count: num(0).ok_or_else(bad)? as u32,
+                        spread_m: num(1).ok_or_else(bad)?,
+                        height_min_m: num(2).unwrap_or(0.0),
+                        height_max_m: num(3).unwrap_or(0.0),
+                        stagger_s: num(4).unwrap_or(0.0),
+                        pattern: parts.get(5).and_then(|p| dft_sim::swarm::Pattern::parse(p)).unwrap_or_default(),
+                        waves: num(6).unwrap_or(1.0) as u32,
+                        interval_s: num(7).unwrap_or(0.0),
+                    };
+                    o.salvo = Some(salvo);
                 }
                 "--blast-panel" => {
                     o.blast_panel = true;

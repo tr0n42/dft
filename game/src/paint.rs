@@ -141,11 +141,6 @@ pub fn cell_block_over(v: &View, x: f64, y: f64, m: f64, c: [f32; 4]) {
     block_at(v, x, y, m, c, false);
 }
 
-/// `cell_block` drawn under the rock in the air (see rects.rs).
-pub fn cell_block_under(v: &View, x: f64, y: f64, m: f64, c: [f32; 4]) {
-    block_at(v, x, y, m, c, true);
-}
-
 /// The run of `m`-metre blocks `i0` to `i1` across in row `j` (on the
 /// grid of that size), as one record for rects.rs, each placed as
 /// `cell_block` would place it (a row of blocks of one colour as one

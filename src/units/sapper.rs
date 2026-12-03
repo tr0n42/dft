@@ -664,14 +664,17 @@ const PLANT_CLUMP: i64 = 3;
 /// of the dice. (A scaled game rule: real blast winds strip centimetres of
 /// soil and raise it as dust; in metre cells, what shows is the top metres
 /// going, as the crater's ejecta does.)
-const SCOUR_KPA: f64 = 40.0;
+// (More of it, and flatter, out to the sides: "make more actual matter
+// blast to the sides", Benjamin, 3 Dec. Was 40 kPa, 1.6 a metre, 6 m,
+// 0.15 of the wind at most 120 m/s, 0.35 of it up.)
+const SCOUR_KPA: f64 = 25.0;
 const SCOUR_HARD: f64 = 0.5;
-const SCOUR_DOWN: f64 = 1.6;
-const SCOUR_DEEP: usize = 6;
-const SCOUR_FLY: f64 = 0.15;
-const SCOUR_FLY_MAX: f64 = 120.0;
-const SCOUR_RISE: f64 = 0.35;
-const SCOUR_LIFT: f64 = 3.0;
+const SCOUR_DOWN: f64 = 1.4;
+const SCOUR_DEEP: usize = 8;
+const SCOUR_FLY: f64 = 0.25;
+const SCOUR_FLY_MAX: f64 = 160.0;
+const SCOUR_RISE: f64 = 0.15;
+const SCOUR_LIFT: f64 = 4.0;
 /// Animals: thrown from FLING_KPA (they get up and run); from KILL_KPA some
 /// are killed by what flies with them (ANIMAL_KILL_LOW of them there, all at
 /// KILL_ALL_KPA, where the blast itself kills: half of large animals die at
@@ -911,6 +914,11 @@ pub struct BlastTimeline {
     /// An antimatter charge in the open on a body with air: how far round
     /// the air its gamma rays light up glows (m; 0 otherwise).
     pub glow_m: f64,
+    /// A kinetic strike (see units/kinetic.rs): how much it throws downrange
+    /// (signed the way along the ground it was going; 0 straight down or
+    /// for any other kind), and how fast it hit (m/s; 0 for any other).
+    pub lean: f64,
+    pub impact_mps: f64,
 }
 
 impl BlastTimeline {
@@ -1025,7 +1033,7 @@ impl BlastTimeline {
             (0.0, 0.0)
         };
         let glow_m = if anti && open && air { glow } else { 0.0 };
-        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d, glow_m }
+        BlastTimeline { charge, nuclear, kt, depth_m, shock_mps, t_surface, t_vent, kind, spall_v0, spall_m, fireball_m, fireball_s, thermal_s, thermal_q, bowl_m, bowl_d, glow_m, lean: 0.0, impact_mps: 0.0 }
     }
 
     /// Whether it goes off in the open (on the ground, just under it, or over
@@ -1040,6 +1048,23 @@ impl BlastTimeline {
         self.depth_m > 0.0 && self.spall_v0 > 0.0 && self.t_vent >= self.t_surface + tick_s
     }
 }
+
+/// A kinetic strike's crater and throw by how shallow it came in (`k`, the
+/// cosine of its angle; units/kinetic.rs): its crater reaches 1 +
+/// KINETIC_REACH[0] k^2 times as far downrange and 1 - KINETIC_REACH[1] k^2
+/// times up; what it throws leaves KINETIC_TILT k degrees flatter
+/// downrange (steeper up), 1 + KINETIC_THROW[0] k times as fast downrange,
+/// 1 - KINETIC_THROW[1] k - KINETIC_THROW[2] k^2 times up (at least a
+/// tenth). (Oblique impacts: ejecta weighted downrange, a "forbidden zone"
+/// uprange from about 45 degrees and shallower; the crater stays round
+/// down to about 15 degrees, elongated shallower: Gault and Wedekind
+/// 1978, Pierazzo and Melosh 2000.)
+const KINETIC_REACH: [f64; 2] = [0.45, 0.3];
+const KINETIC_TILT: f64 = 25.0;
+const KINETIC_THROW: [f64; 3] = [0.5, 0.5, 0.35];
+/// And carried on downrange by KINETIC_CARRY k of its speed (the
+/// projectile's own momentum, passed to the rock it throws).
+const KINETIC_CARRY: f64 = 0.35;
 
 /// The shock front is worked out in shells this thick (m).
 const SHELL_M: f64 = 0.5;
@@ -1432,6 +1457,9 @@ pub(super) struct Crater {
     open: std::collections::BTreeMap<(u64, i64, i64), usize>,
     cells: crate::swarm::CellBits,
     stage: CraterStage,
+    /// A kinetic strike's: how much it throws downrange (see
+    /// `BlastTimeline::lean`; 0 for any other blast).
+    lean: f64,
     /// Its cells that the loosened column holds in big pieces (see
     /// `column_piece`), by piece: the clump each is in (in `pieces`), and
     /// how it would fly on its own. Thrown out whole as rock bodies, where
@@ -1625,6 +1653,9 @@ struct AirBlast {
     /// is wood (heavier, thrown less far); and which species are ground
     /// cover.
     grouped: CellSet,
+    /// The plant cells it has thrown (the ground under a plant left
+    /// standing is not torn up: see SCOUR_KPA).
+    thrown: CellSet,
     species: Vec<u16>,
     root: Vec<bool>,
     wood: Vec<bool>,
@@ -3322,6 +3353,9 @@ impl Sim {
         if landed.is_empty() {
             return;
         }
+        if let Some(log) = self.landed_log.as_mut() {
+            log.extend(landed.iter().map(|e| e.0));
+        }
         let mut changes = Vec::with_capacity(landed.len());
         // (Not queued to settle: a grain is set down only once it has
         // nowhere to slide; queued, every one was looked at again, and many
@@ -3519,6 +3553,9 @@ impl Sim {
     /// Rock thrown by a blast set down in the ground (out of sight, or with
     /// no room in the air): it lies there loose, as rubble.
     pub(super) fn thrown_landed(&mut self, landed: Vec<((i64, i64), MatId)>) {
+        if let Some(log) = self.landed_log.as_mut() {
+            log.extend(landed.iter().map(|e| e.0));
+        }
         for (t, _) in landed {
             self.loose.insert(t);
             self.world.set_look(t.0, t.1, Look::RUBBLE);
@@ -4338,11 +4375,26 @@ impl Sim {
     /// `crater_work` (see `crater_plan`, `crater_plan_at`).
     #[allow(clippy::too_many_arguments)]
     fn crater_for(&self, at: (f64, f64), yield_kt: f64, ground: f64, r: f64, column: bool, height: f64, time: &BlastTimeline, blast: u64) -> Option<Crater> {
-        if time.open() {
+        let mut cr = if time.open() {
             (time.bowl_d >= 1.0).then(|| self.crater_plan_at(at.1.atan2(at.0), ground, time.bowl_m, time.bowl_d, yield_kt, blast))
         } else {
             (column && time.kind == CraterKind::Crater).then(|| self.crater_plan(at, r, yield_kt, height, blast))
+        }?;
+        // A kinetic strike's crater reaches further downrange than up (more
+        // the shallower it came in: KINETIC_REACH), and throws that way.
+        if time.lean != 0.0 {
+            let k = time.lean.abs();
+            let (down, up) = (1.0 + KINETIC_REACH[0] * k * k, 1.0 - KINETIC_REACH[1] * k * k);
+            if time.lean > 0.0 {
+                cr.wr *= down;
+                cr.wl *= up;
+            } else {
+                cr.wl *= down;
+                cr.wr *= up;
+            }
+            cr.lean = time.lean;
         }
+        Some(cr)
     }
 
     /// The ground round a blast that its shock kicks up (see `Spall`), as
@@ -4679,7 +4731,12 @@ impl Sim {
         let fallback = (SHOCK_MPS_PER_HARDNESS * 10.0 * h + 100.0).clamp(SHOCK_LOOSE_MPS, SHOCK_HARD_MPS);
         let off = if column { SHAFT_HALF as f64 + 2.0 } else { 0.0 };
         let shock = self.shock_up(at, up, side, depth, off, r, fallback);
-        let time = BlastTimeline::of(charge, yield_kt, depth, shock, self.has_air());
+        let mut time = BlastTimeline::of(charge, yield_kt, depth, shock, self.has_air());
+        // (A kinetic strike: its projectile's way and speed.)
+        if let Some(imp) = (charge == Charge::Kinetic).then(|| self.impact_at(at)).flatten() {
+            time.lean = imp.lean();
+            time.impact_mps = imp.speed_mps;
+        }
         // Only a charge that throws a crater (as a sapper's does, at its
         // cratering depth) loosens the ground up to the surface for the
         // cutters. One deeper (a test blast) breaks the rock round it, and
@@ -4846,7 +4903,9 @@ impl Sim {
             t_surface: time.t_surface as f32,
             t_vent: time.t_vent as f32,
             depth_m: depth as f32,
-            nuclear: time.nuclear,
+            // (A kinetic strike fast enough to vaporise itself and the rock
+            // glows as a hot blast does: see units/kinetic.rs.)
+            nuclear: time.nuclear || (charge == Charge::Kinetic && time.impact_mps >= super::kinetic::VAPOUR_MPS),
             charge: time.charge,
             glow_m: time.glow_m as f32,
             fireball_m: time.fireball_m as f32,
@@ -4868,6 +4927,10 @@ impl Sim {
             fissure_m: 0.0,
             seed: blast,
             fissure_ground: [0.0; super::fissure::FISSURE_GROUND_N],
+            impact: match (charge == Charge::Kinetic).then(|| self.impact_at(at)).flatten() {
+                Some(imp) => [imp.speed_mps as f32, imp.angle_deg.to_radians() as f32, imp.heading.signum() as f32, imp.size_m().1 as f32],
+                None => [0.0; 4],
+            },
         };
         if !fissure {
             self.booms.push(boom);
@@ -5004,6 +5067,10 @@ impl Sim {
     /// of its share goes to the others, those on screen first, then the
     /// oldest first.
     pub(super) fn blasts_advance(&mut self) {
+        // (Kinetic strikes and salvos' charges called in that are due go off
+        // first.)
+        self.kinetic_due();
+        self.charges_due();
         if self.blast_jobs.is_empty() {
             return;
         }
@@ -5125,7 +5192,7 @@ impl Sim {
     }
 
     pub fn blasts_pending(&self) -> usize {
-        self.blast_jobs.len() + self.fissure_jobs.len()
+        self.blast_jobs.len() + self.fissure_jobs.len() + self.kinetic_calls.len() + self.charge_calls.len()
     }
 
     /// How many pieces of ground blasts throw are still waiting to go (for
@@ -5960,7 +6027,18 @@ impl Sim {
                 let dd = ((p.0 - j.at.0).powi(2) + (p.1 - j.at.1).powi(2)).sqrt().max(1e-6);
                 let (ox, oy) = ((p.0 - j.at.0) / dd, (p.1 - j.at.1) / dd);
                 let sp = (18.0 + 70.0 * e * (1.0 - 0.6 * h)) * (0.7 + 0.6 * crate::noise::unit(hash(blast, c.0, c.1, 12))) * j.power;
-                let vel = (ox * sp + j.up.0 * 6.0, oy * sp + j.up.1 * 6.0);
+                let mut vel = (ox * sp + j.up.0 * 6.0, oy * sp + j.up.1 * 6.0);
+                // A kinetic strike's: faster downrange and much slower up
+                // (KINETIC_THROW), and carried on downrange by what is left
+                // of the projectile's own way (KINETIC_CARRY).
+                let lean = j.time.lean;
+                if lean != 0.0 {
+                    let t = (-j.up.1 * lean.signum(), j.up.0 * lean.signum());
+                    let (k, down) = (lean.abs(), ox * t.0 + oy * t.1);
+                    let f = if down > 0.0 { 1.0 + KINETIC_THROW[0] * k * down } else { (1.0 + (KINETIC_THROW[1] * k + KINETIC_THROW[2] * k * k) * down).max(0.1) };
+                    let carry = KINETIC_CARRY * k * sp;
+                    vel = (vel.0 * f + t.0 * carry, vel.1 * f + t.1 * carry);
+                }
                 j.thrown += 1;
                 if let Some(t) = self.bodies.throw(&mut self.world, p, m, vel) {
                     self.loose.insert(t);
@@ -6482,6 +6560,7 @@ impl Sim {
             open: Default::default(),
             cells: crate::swarm::CellBits::default(),
             stage: CraterStage::Ground,
+            lean: 0.0,
             held: Default::default(),
             v0: 0.0,
             depth: 0.0,
@@ -6913,7 +6992,10 @@ impl Sim {
         // flatter, most of a big crater hit its own wall and fell
         // back in).
         let wall = (2.0 * cr.dmax * f / (if x < 0.0 { wl } else { wr })).atan().to_degrees() * 1.15;
-        let th = (82.0 - 40.0 * f).max(wall + 12.0).min(86.0);
+        // (A kinetic strike's: flatter downrange, steeper up: see
+        // KINETIC_TILT.)
+        let down = sgn * cr.lean;
+        let th = (82.0 - 40.0 * f - KINETIC_TILT * down).max(wall + 12.0).min(86.0);
         let th = (th + (u(1) - 0.5) * 12.0).clamp(wall + 6.0, 89.0);
         // That is measured from the slope; over the true level,
         // the ground it flies over rises at `rise` (uphill, the
@@ -6941,6 +7023,9 @@ impl Sim {
         let reach = (w - x.abs()).max(0.0) * 1.1 + 1.0;
         let need = (cr.pull * reach * rise.cos() / (2.0 * lift.cos().max(0.02) * th.sin().max(0.02))).sqrt();
         let v = fall.max(1.1 * need).min(fast);
+        // (A kinetic strike's: faster downrange, much slower up, where a
+        // shallow one throws next to nothing: see KINETIC_THROW.)
+        let v = if down > 0.0 { v * (1.0 + KINETIC_THROW[0] * down) } else { v * (1.0 + KINETIC_THROW[1] * down - KINETIC_THROW[2] * down * down).max(0.1) };
         let p = mid(c);
         let pr = len(p).max(1.0);
         let (ux, uy) = (p.0 / pr, p.1 / pr);
@@ -7745,6 +7830,7 @@ impl Sim {
             near: [g0; 2],
             walked: from_m >= rep.plant_m.max(rep.scour_m),
             grouped: CellSet::default(),
+            thrown: CellSet::default(),
             species,
             root,
             wood,
@@ -8036,53 +8122,13 @@ impl Sim {
             let kpa = a.rep.kpa(dist);
             let seen = self.sandbox.sees(cell_of(p));
             col.clear();
-            let (found, mut work) = if x >= a.from_m && x <= a.rep.plant_m { self.plants_over((ux, uy), gr, &mut col) } else { (Vec::new(), 0) };
+            // (Looked for out to where it scours too, to leave the ground
+            // under any left standing: inside where the ground's jump or its
+            // fireball takes them, not thrown here.)
+            let (found, mut work) = if x <= a.rep.plant_m.max(a.rep.scour_m) { self.plants_over((ux, uy), gr, &mut col) } else { (Vec::new(), 0) };
+            let found_cells: Vec<(i64, i64)> = found.iter().map(|e| e.0).collect();
+            let found = if x >= a.from_m && x <= a.rep.plant_m { found } else { Vec::new() };
             work += SPALL_GROUND_WORK;
-            // The ground's top torn up and thrown downwind (see SCOUR_KPA),
-            // a column at a time (in sight only: out of it, as a crater's
-            // ground, it is left).
-            if seen && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
-                let roll = |s: i64| crate::noise::unit(hash(a.blast, (x * 4.0) as i64, sign as i64 * 7 + s, 0x5C0B));
-                let mut cells = Vec::new();
-                for k in 0..SCOUR_DEEP {
-                    let z = gr - 0.5 - k as f64;
-                    let c = cell_of((ux * z, uy * z));
-                    work += WORK_LOOK;
-                    let m = self.world.material(c.0, c.1);
-                    // (Past a gap, or a plant's stem: the plant walk throws
-                    // what it throws; roots go with the soil they are in.)
-                    let root = a.root.get(m as usize).copied().unwrap_or(false);
-                    if m == VACUUM || a.grouped.contains(&c) || (!root && self.units.is_flora.get(m as usize).copied().unwrap_or(false)) {
-                        continue;
-                    }
-                    let mat = self.world.planet.mats.get(m);
-                    let hard = if root { 1.0 } else { match mat.state {
-                        State::Powder => 1.0,
-                        State::Solid => 1.0 + SCOUR_HARD * mat.hardness as f64,
-                        // (Molten ground the fireball left, or water: blown
-                        // off as spray.)
-                        State::Liquid => 0.5,
-                        State::Gas => break,
-                    } };
-                    if kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
-                        break;
-                    }
-                    a.grouped.insert(c);
-                    cells.push(c);
-                }
-                if !cells.is_empty() {
-                    let due = a.due(dist);
-                    let vh = (wind_mps(kpa) * SCOUR_FLY).min(SCOUR_FLY_MAX) * (0.6 + 0.8 * roll(10));
-                    let rise = (SCOUR_RISE * vh + SCOUR_LIFT) * (0.5 + roll(11));
-                    let dir = (-uy * sign, ux * sign);
-                    let vel = (dir.0 * vh + ux * rise, dir.1 * vh + uy * rise);
-                    let at = mid(cells[cells.len() / 2]);
-                    work += 3 * cells.len() as u64;
-                    a.rep.scoured += cells.len() as u64;
-                    j.lifted_by = j.lifted_by.max(due);
-                    pieces.push(Ejecta { hop: SPALL_FALL, ..Ejecta::thrown(due, cells, at, vel, 0.0) });
-                }
-            }
             for (c, _) in found {
                 if a.grouped.contains(&c) {
                     continue;
@@ -8158,8 +8204,76 @@ impl Sim {
                     pc.hop /= n;
                 }
                 a.rep.plant_cells += group.len() as u64;
+                for &q in &group {
+                    a.thrown.insert(q);
+                }
                 j.lifted_by = j.lifted_by.max(due);
                 j.plants.extend(group);
+            }
+            // The ground's top torn up and thrown downwind (see SCOUR_KPA),
+            // a column at a time (in sight only: out of it, as a crater's
+            // ground, it is left).
+            // (Not under a plant left standing: torn from under it, it hung
+            // in the air.)
+            // (Nor beside one: its roots and branches reach a few metres
+            // either way; roots alone don't count.)
+            let mut standing = found_cells.iter().any(|c| !a.thrown.contains(c));
+            if !standing && seen && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
+                let t = (-uy, ux);
+                'near: for side in -2..=2 {
+                    for dz in -3..=6 {
+                        let z = gr - 0.5 + dz as f64;
+                        let q = cell_of((ux * z + t.0 * side as f64, uy * z + t.1 * side as f64));
+                        let m = self.world.material(q.0, q.1);
+                        work += WORK_LOOK;
+                        if m != VACUUM && !a.root.get(m as usize).copied().unwrap_or(false) && self.units.is_flora.get(m as usize).copied().unwrap_or(false) && !a.thrown.contains(&q) {
+                            standing = true;
+                            break 'near;
+                        }
+                    }
+                }
+            }
+            if seen && !standing && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
+                let roll = |s: i64| crate::noise::unit(hash(a.blast, (x * 4.0) as i64, sign as i64 * 7 + s, 0x5C0B));
+                let mut cells = Vec::new();
+                for k in 0..SCOUR_DEEP {
+                    let z = gr - 0.5 - k as f64;
+                    let c = cell_of((ux * z, uy * z));
+                    work += WORK_LOOK;
+                    let m = self.world.material(c.0, c.1);
+                    // (Past a gap, or a plant's stem: the plant walk throws
+                    // what it throws; roots go with the soil they are in.)
+                    let root = a.root.get(m as usize).copied().unwrap_or(false);
+                    if m == VACUUM || a.grouped.contains(&c) || (!root && self.units.is_flora.get(m as usize).copied().unwrap_or(false)) {
+                        continue;
+                    }
+                    let mat = self.world.planet.mats.get(m);
+                    let hard = if root { 1.0 } else { match mat.state {
+                        State::Powder => 1.0,
+                        State::Solid => 1.0 + SCOUR_HARD * mat.hardness as f64,
+                        // (Molten ground the fireball left, or water: blown
+                        // off as spray.)
+                        State::Liquid => 0.5,
+                        State::Gas => break,
+                    } };
+                    if kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
+                        break;
+                    }
+                    a.grouped.insert(c);
+                    cells.push(c);
+                }
+                if !cells.is_empty() {
+                    let due = a.due(dist);
+                    let vh = (wind_mps(kpa) * SCOUR_FLY).min(SCOUR_FLY_MAX) * (0.6 + 0.8 * roll(10));
+                    let rise = (SCOUR_RISE * vh + SCOUR_LIFT) * (0.5 + roll(11));
+                    let dir = (-uy * sign, ux * sign);
+                    let vel = (dir.0 * vh + ux * rise, dir.1 * vh + uy * rise);
+                    let at = mid(cells[cells.len() / 2]);
+                    work += 3 * cells.len() as u64;
+                    a.rep.scoured += cells.len() as u64;
+                    j.lifted_by = j.lifted_by.max(due);
+                    pieces.push(Ejecta { hop: SPALL_FALL, ..Ejecta::thrown(due, cells, at, vel, 0.0) });
+                }
             }
             *budget = budget.saturating_sub(work);
         }

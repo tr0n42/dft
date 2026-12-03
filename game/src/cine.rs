@@ -131,14 +131,28 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         let rate = ball * if bm.nuclear { 0.12 } else { 0.3 };
         let from = 0.6 * life;
         let h0 = rate * (from - tf).max(0.0);
-        let (mlife, smoke) = if bm.nuclear { (25.0 + 3.0 * cb.min(30.0), 0.0) } else { (14.0 + 4.0 * cb.min(20.0), 1.0) };
+        // (A kinetic strike's cloud is rock dust, not an explosive's black
+        // smoke: between the two.)
+        let (mlife, smoke) = if bm.nuclear { (25.0 + 3.0 * cb.min(30.0), 0.0) } else if bm.charge == Charge::Kinetic { (18.0 + 4.0 * cb.min(20.0), 0.35) } else { (14.0 + 4.0 * cb.min(20.0), 1.0) };
         v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), v: rate, h0, life: mlife, stem: nuclear_stem(bm, ball), smoke } });
     }
     if bm.air_m > 0.0 && ball > 0.0 && bm.charge != Charge::Antimatter {
         // The condensation shell: just behind the air blast's front once it
-        // has left the fireball, there for about a second.
-        let c = 340.0 * 1.15;
-        v.push(Beat { at: 0.25 * cb.min(30.0) + 0.05, kind: BeatKind::Wilson { r0: ball * 1.05, speed: c, life: 0.7 + 0.25 * cb.min(20.0), thick: (ball * 0.18).max(3.0) } });
+        // has left the fireball, there for about a second, a whole sphere
+        // round where it went off, cut off by the ground; on the
+        // simulation's own front (the speed of sound from when it went
+        // off), so where it meets the ground is where the ground is torn
+        // up and the wave of it sets off (drones.rs). Over a burst in the
+        // air, there until it has reached the ground. (It was a half circle
+        // from the height it went off, an air burst's never reaching the
+        // ground: Benjamin, 3 Dec.)
+        let c = 340.0;
+        let from = (bm.air_t as f64).max(0.0) + ball * 1.05 / c;
+        let high = (-(bm.depth_m as f64)).max(0.0);
+        // (Still strong as it meets the ground: fading over its last
+        // half, gone about as long again after.)
+        let life = (0.7 + 0.25 * cb.min(20.0)).max(1.8 * (high - ball * 1.05).max(0.0) / c + 1.0);
+        v.push(Beat { at: from, kind: BeatKind::Wilson { r0: ball * 1.05, speed: c, life, thick: (ball * 0.18).max(3.0) } });
     }
     v
 }
@@ -250,7 +264,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             continue;
                         }
                         let (pal, cq) = if tint > 0.0 { (&crate::look::FIRE, 0.45 + 0.2 * u(k * 8 + 2)) } else { (&crate::look::DUST, u(k * 8 + 2)) };
-                        let a = (0.75 * (1.0 - q * q)) as f32;
+                        let a = (0.75 * crate::look::envelope(since, life, 0.1, 0.6 * life)) as f32;
                         let s = m * (1.0 + 2.0 * q * u(k * 8 + 3)) * 1.4;
                         let up = up_at(p);
                         crate::look::puff(v, p, s, fm, up, pal, cq, a, seed ^ k, gr.under);
@@ -316,7 +330,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         } else {
                             (&crate::look::DUST, 0.2 + 0.6 * u(k + 5))
                         };
-                        let a = (0.85 * (1.0 - q)) as f32 * (1.0 - 0.5 * hz);
+                        let a = (0.85 * crate::look::envelope(js, jl, 0.15, 0.6 * jl)) as f32 * (1.0 - 0.5 * hz);
                         crate::look::puff(v, p, m * spread * 1.4, fm, up_at(p), pal, cq, a, seed ^ (k + s), gr.under);
                     }
                     if hot > 0.0 && q < 0.5 {
@@ -340,7 +354,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     continue;
                 }
                 let aq = (after / fill).max(0.0);
-                let a_all = if after > 0.0 { if aq < 0.75 { 1.0 } else { 1.0 - (aq - 0.75) / 0.25 } } else { (tt / 0.08).min(1.0) };
+                let a_all = if after > 0.0 { crate::look::envelope(after, fill, 0.0, 0.3 * fill) } else { crate::look::envelope(tt, f64::INFINITY, 0.15, 0.0) };
                 // The ground over the charge as it lay, and how high the
                 // dome's top is over it (held at its edge).
                 let r0 = rr + depth;
@@ -358,83 +372,100 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // tapering to nothing there, a wedge of sky lay between the
                 // gas and the dome's lifted flank: Benjamin, 3 Dec.)
                 let wide = 1.15 * half;
-                let nx = (wide / m).ceil() as i64;
-                for i in -nx..=nx {
-                    let x = (i as f64 + 0.5) * m;
-                    let f = (x / half).abs();
+                // Painted cell by cell on the world's grid, each cell's
+                // place in the crater worked out from where it is (in
+                // columns along the curved ground, snapped to the grid,
+                // some cells were missed: dark dots all through it, and
+                // dark lines across the dome; 3 Dec).
+                let zmin = -hole * 1.1 - m;
+                let zmax = (0.9 * h).max(0.18 * half * 1.4) + m;
+                let (l, b, r, t) = v.bounds();
+                let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                for k in 0..=8 {
+                    let ang = a0 + (k as f64 / 4.0 - 1.0) * wide / r0;
+                    for rr in [r0 + zmin, r0 + zmax] {
+                        let q = (ang.cos() * rr, ang.sin() * rr);
+                        (x0, y0, x1, y1) = (x0.min(q.0), y0.min(q.1), x1.max(q.0), y1.max(q.1));
+                    }
+                }
+                let (x0, y0, x1, y1) = (x0.max(l - m), y0.max(b - m), x1.min(r + m), y1.min(t + m));
+                if x1 <= x0 || y1 <= y0 {
+                    continue;
+                }
+                let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);
+                let (j0, j1) = ((y0 / m).floor() as i64, (y1 / m).ceil() as i64);
+                let lift_k = ((age - lift.0) / lift.1.max(0.05)).clamp(0.0, 1.0);
+                let cell = |ci: i64, cj: i64| -> Option<[f32; 4]> {
+                    let (px, py) = ((ci as f64 + 0.5) * m, (cj as f64 + 0.5) * m);
+                    let mut da = py.atan2(px) - a0;
+                    if da > std::f64::consts::PI {
+                        da -= std::f64::consts::TAU;
+                    } else if da < -std::f64::consts::PI {
+                        da += std::f64::consts::TAU;
+                    }
+                    let x = da * r0;
+                    let z = px.hypot(py) - r0;
                     let fw = (x / wide).abs();
                     if fw > 1.0 {
-                        continue;
+                        return None;
                     }
+                    let f = (x / half).abs();
                     let e = (1.0 - f * f).max(0.0);
                     let ew = 1.0 - fw * fw;
                     // From the bottom of its crater (the ground lifted out
-                    // of it) up into the dome's lowest layers, as far as
-                    // the bottom of them has risen (see DOME_SWELL).
-                    // (As far down as its ground has been lifted out, the
-                    // top layer first: see `Lift`.)
-                    // (Burst: down to the bottom of the whole bowl, a little
-                    // past its edge, so no sky shows down its walls.)
-                    let bot = if after > 0.0 { -hole * 1.05 * ew } else { -hole * e * ((age - lift.0) / lift.1.max(0.05)).clamp(0.0, 1.0) };
-                    // (Up to about the top of the dome, which rises
-                    // slower away from its middle as the ground's jump does
-                    // and in pieces slower than its top: under its rock, so
-                    // it shows only in the room under it and through its
-                    // cracks.)
-                    // (Up to the dome's underside right out to its rim: the
-                    // rock over it hides what is above.)
+                    // of it, the top layer first: see `Lift`) up into the
+                    // dome's lowest layers; once burst, down to the bottom
+                    // of the whole bowl, a little past its edge, so no sky
+                    // shows down its walls.
+                    let bot = if after > 0.0 { -hole * 1.05 * ew } else { -hole * e * lift_k };
+                    // Up to the dome's underside right out to its rim (the
+                    // rock over it hides what is above); once burst, up over
+                    // where the ground was in billows, the dome's shape gone
+                    // within a couple of seconds.
                     let top = 0.9 * h * ew.powf(0.2) * (depth / depth.hypot(x).max(1e-6)).powf(dft_sim::swarm::SPALL_FALLOFF);
-                    // (Burst: up over where the ground was, in billows.)
-                    // (The dome's shape gone within a couple of seconds:
-                    // held, the smoke stood in a smooth dome a minute.)
                     let top = if after > 0.0 { (top * (-after / 1.5).exp()).max((0.08 + 0.1 * ew) * half * (0.6 + 0.8 * dft_sim::noise::value(seed ^ 0xCA73, x * sc * 0.7, tt * 0.6))) } else { top };
-                    if top <= bot {
-                        continue;
+                    if top <= bot || z < bot || z > top {
+                        return None;
                     }
-                    let nz = ((top - bot) / m).ceil() as i64;
-                    for j in 0..nz {
-                        let z = top - (j as f64 + 0.5) * m;
-                        let ang = a0 + x / r0;
-                        let p = (ang.cos() * (r0 + z), ang.sin() * (r0 + z));
-                        if !seen(p, m) {
-                            continue;
-                        }
-                        // Churning up through it; its top ragged.
-                        let n = dft_sim::noise::value(seed ^ 0xCA71, x * sc, z * sc - tt * 1.5) * 0.7 + dft_sim::noise::value(seed ^ 0xCA72, x * sc * 3.1, z * sc * 3.1 - tt * 3.0) * 0.3;
-                        if j < 2 && n < 0.3 + 0.2 * j as f64 {
-                            continue;
-                        }
-                        // (Breaking up as it thins.)
-                        if aq > 0.7 && n < (aq - 0.7) * 2.0 {
-                            continue;
-                        }
-                        let dd = ((top - z) / (top - bot).max(1.0)).min(1.0);
-                        // (Dithered a step either way, as the ground is:
-                        // look.rs rule 7.)
-                        let n = n + 0.25 * crate::look::grain(seed, i, j);
-                        let c = if hot > 0.0 && after > 0.0 {
-                            // Burst: white-hot to red deep down, smoky over,
-                            // cooling to smoke.
-                            // (Hot for its first several seconds, then
-                            // smoke and dust as long as it hangs there.)
-                            let cool = (after / (6.0 + 0.01 * half)).min(1.0);
-                            if cool < 1.0 || n > 0.75 {
-                                crate::look::FIRE.at((0.62 - 0.3 * dd + 0.4 * cool + (n - 0.5) * 0.45).min(0.97))
-                            } else {
-                                crate::look::DUST.at(0.35 + 0.5 * dd + (n - 0.5) * 0.5)
-                            }
-                        } else if hot > 0.0 {
-                            // Glowing deep down, dusty up under the rock.
-                            crate::look::FIRE.at(0.88 - 0.3 * dd + 0.08 * (tt / dur).min(1.0) + (n - 0.5) * 0.4)
-                        } else if after > 0.0 {
-                            crate::look::FUME.at(0.2 + 0.4 * dd + (n - 0.5) * 0.5)
+                    // Churning up through it; its top ragged.
+                    let n = dft_sim::noise::value(seed ^ 0xCA71, x * sc, z * sc - tt * 1.5) * 0.7 + dft_sim::noise::value(seed ^ 0xCA72, x * sc * 3.1, z * sc * 3.1 - tt * 3.0) * 0.3;
+                    let from_top = ((top - z) / m).floor();
+                    if from_top < 2.0 && n < 0.3 + 0.2 * from_top {
+                        return None;
+                    }
+                    // (Breaking up as it thins.)
+                    if aq > 0.7 && n < (aq - 0.7) * 2.0 {
+                        return None;
+                    }
+                    let dd = ((top - z) / (top - bot).max(1.0)).min(1.0);
+                    // (Varied a step either way, in patches: look.rs rule 7.)
+                    let n = n + 0.25 * crate::look::patch(seed, ci, cj);
+                    let c = if hot > 0.0 && after > 0.0 {
+                        // Burst: white-hot to red deep down, smoky over; hot
+                        // for its first several seconds, then smoke and
+                        // dust as long as it hangs there.
+                        let cool = (after / (6.0 + 0.01 * half)).min(1.0);
+                        if cool < 1.0 {
+                            crate::look::FIRE.at((0.62 - 0.3 * dd + 0.4 * cool + (n - 0.5) * 0.45).min(0.97))
                         } else {
-                            crate::look::DUST.at(n)
-                        };
-                        let a = crate::look::alpha_step(a_all as f32);
-                        crate::paint::cell_block_under(v, p.0, p.1, m, [c[0], c[1], c[2], a]);
-                    }
-                }
+                            crate::look::DUST.at(0.35 + 0.5 * dd + (n - 0.5) * 0.5)
+                        }
+                    } else if hot > 0.0 {
+                        // Glowing deep down, dusty up under the rock.
+                        crate::look::FIRE.at(0.88 - 0.3 * dd + 0.08 * (tt / dur).min(1.0) + (n - 0.5) * 0.4)
+                    } else if after > 0.0 {
+                        crate::look::FUME.at(0.2 + 0.4 * dd + (n - 0.5) * 0.5)
+                    } else {
+                        crate::look::DUST.at(n)
+                    };
+                    let a = crate::look::alpha_dither(a_all as f32, crate::look::patch(seed ^ 0xA1FA, ci, cj));
+                    Some([c[0], c[1], c[2], a])
+                };
+                // (Under the rock in the air while the dome is there,
+                // showing only under it and through its cracks; once burst,
+                // over the rubble falling back through it, hidden in its
+                // dust.)
+                crate::look::paint_rows_layer(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell, after <= 0.0);
                 if hot > 0.0 {
                     let p = (bm.x + up.0 * depth * 0.8, bm.y + up.1 * depth * 0.8);
                     crate::fx::emit(p.0, p.1, half + h, [255.0, 150.0, 80.0], (1.2 * hot as f64 * a_all) as f32);
@@ -458,17 +489,20 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 }
                 // In over a moment (over the cooling fireball), out slowly,
                 // breaking up (look.rs rule 5).
-                let a_in = (tt / 0.8).min(1.0);
-                let a_out = if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 };
-                let alpha = (0.92 * a_in * a_out) as f32;
+                let alpha = (0.92 * crate::look::envelope(tt, life, 1.2, 0.45 * life)) as f32;
                 // A stem of dust drawn up off the ground under it, as wide
                 // as a third of the cap, up to under the cap.
                 // (From the ground: under a burst in the air, the ground is
                 // below where it went off. Drawn from there, an air burst's
                 // stem hung in the sky.)
                 let bot = (g0 - rr).min(0.0);
-                if stem && h - bot > rad * 0.6 {
-                    let top = h - rad * 0.35;
+                // (Drawn up off the ground over some seconds, its top
+                // rising to the cap: it stood there whole from one frame
+                // to the next: Benjamin, 3 Dec.)
+                let rise_s = 4.0 + 0.04 * rad.sqrt() * 10.0;
+                let up_k = crate::look::envelope(tt, f64::INFINITY, rise_s, 0.0);
+                if stem && h - bot > rad * 0.6 && up_k > 0.02 {
+                    let top = bot + (h - rad * 0.35 - bot) * up_k;
                     let mid_h = 0.5 * (top + bot);
                     let half_h = 0.5 * (top - bot);
                     let sr = rad * 0.22 * (0.7 + 0.3 * (tt / 6.0).min(1.0));
@@ -483,7 +517,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         base: 0.0,
                         rag: 0.6,
                         holes: (q - 0.3).max(0.0) * 1.2,
-                        alpha: alpha * 0.85 * (tt / 2.5).min(1.0) as f32,
+                        alpha: alpha * 0.85 * up_k.sqrt() as f32,
                         seed: seed ^ 0x57E4,
                         t: age,
                         blocks: 60_000.0,
@@ -519,7 +553,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let rad = r0 + speed * tt;
                 let q = tt / life;
                 // Quick to appear, quicker to clear from below.
-                let a = ((q / 0.15).min(1.0) * (1.0 - q).powf(1.5)) as f32;
+                let a = (crate::look::envelope(tt, life, 0.1 * life, 0.5 * life)) as f32;
                 // A band of cloud, never a line: at least a fourteenth of
                 // its radius deep, in blocks a few across it, in clumps
                 // along it (value noise, drifting). (Thin, for a small
@@ -561,17 +595,17 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     if !(0.0..1.0).contains(&depth) {
                         return None;
                     }
-                    // Over the ground only (a half circle), clearing from
-                    // the bottom first.
                     let (h, s) = (dx * up.0 + dy * up.1, dx * side.0 + dy * side.1);
-                    let sin = h / rd.max(1e-6);
-                    if sin <= 0.0 || (q > 0.5 && sin < (q - 0.5) * 1.6) {
-                        return None;
-                    }
-                    let ang = h.atan2(s);
+                    // (All round; it thins out evenly, block by block,
+                    // not from the bottom first: cleared from below, an
+                    // air burst's was gone just as it met the ground.)
+                    let _ = q;
+                    // (Round from the top, either way: where it wraps,
+                    // at its bottom, is under the ground for most.)
+                    let ang = (-s).atan2(h);
                     // In clumps along it, drifting, ragged at every size.
                     let along = ang * rad / (th * 2.5);
-                    let g = crate::look::grain(seed ^ 0x3152, i, j);
+                    let g = crate::look::patch(seed ^ 0x3152, i, j);
                     let fine = dft_sim::noise::value(seed ^ 0x3153, along * 7.0, depth * 9.0 + tt * 2.0) - 0.5;
                     let clump = dft_sim::noise::value(seed ^ 0x3150, along, tt * 0.8) + 0.25 * fine;
                     if clump < 0.38 || dft_sim::noise::value(seed ^ 0x3151, along * 2.0, depth * 3.0 + tt) + 0.3 * fine < depth * 0.8 || (gr.under)(x, y) {
@@ -579,7 +613,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     }
                     let w = crate::look::STEAM.at(depth * 0.7 + 0.3 * (g + 0.5));
                     let al = a * ((clump - 0.38) / 0.3).min(1.0) as f32 * (0.85 - 0.3 * depth as f32);
-                    Some([w[0], w[1], w[2], crate::look::alpha_step(al)])
+                    Some([w[0], w[1], w[2], crate::look::alpha_dither(al, crate::look::patch(seed ^ 0xA1FA, i, j))])
                 };
                 crate::look::paint_rows(v, m, j0, j1, span, cell);
             }

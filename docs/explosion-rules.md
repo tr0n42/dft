@@ -140,16 +140,45 @@ things on each blast's timeline.
    matter", "a visual flair having little effect on the planet"). Where
    its overpressure is high enough it tears up the top of the ground and
    throws it downwind as its front passes (`SCOUR_KPA` and the rest in
-   sapper.rs): loose ground from 40 kPa, rock by its hardness (basalt three
-   times that), each metre down 1.6 times more, up to 6 m; thrown at a
-   share of the wind behind the front (at most 120 m/s) and lifted by its
-   reflection off the ground; roots go with their soil, molten ground and
+   sapper.rs): loose ground from 25 kPa, rock by its hardness (basalt three
+   times that), each metre down 1.4 times more, up to 8 m; thrown out to
+   the sides at a quarter of the wind behind the front (at most 160 m/s),
+   lifted a little by its reflection off the ground; roots go with their soil, molten ground and
    water as spray. Walked out along the ground from right under the
    blast, on the plants' walk; in sight only (out of sight the ground is
-   left, as a crater's is). A 1 Mt burst 300 m up tears up some 26,000
-   cells out to 4 km (`an_air_burst_tears_up_the_ground_under_it`). A
+   left, as a crater's is), and not under or beside a plant left standing
+   (torn from under it, it hung in the air). A 1 Mt burst 300 m up tears
+   up some 35,000 cells out to 5 km (`an_air_burst_tears_up_the_ground_under_it`). A
    scaled game rule: real blast winds strip centimetres of soil and raise
    it as dust; in metre cells what shows is the top metres going.
+13. **A kinetic strike is all its motion** (src/units/kinetic.rs;
+   Benjamin, 3 Dec: spotter drones will call in kinetic artillery from
+   space, its mass, shape and speed set freely). Its energy is ½mv². It gets
+   into the ground as far as its length times the square root of how much
+   denser it is than the ground (hydrodynamic penetration; less below
+   3 km/s), and its energy goes off half way along that path: a long rod's
+   as a buried charge (a dome, a vent), a ball's near the surface (a
+   crater). Coming in at an angle, its crater reaches further downrange
+   than up and what it throws goes downrange, faster and flatter, little of
+   it uprange (`BlastTimeline::lean`, on both the crater's throw and the
+   rock its shock breaks; `KINETIC_REACH`, `KINETIC_TILT`, `KINETIC_THROW`,
+   `KINETIC_CARRY`): at 30 degrees, 90% of what it throws goes downrange.
+   No radiation, no uranium; from 12 km/s it vaporises and glows. It is
+   called in with a lead (`Sim::kinetic_call`): its crater is worked out
+   meanwhile, the screen is told it is coming (`Sim::strikes`) and draws it
+   coming down at its angle, its trail through the air cooling to smoke,
+   and the spotter's mark on the target.
+14. **Salvos** (src/units/salvo.rs; Benjamin, 3 Dec: a MIRV, "multiple
+   objects at varying numbers, spread, and heights", "we'll need the
+   functionality later for more than just this"). `Salvo::drops` works out
+   where each of many things goes: how many in a payload, how far either
+   side of the aim (scatter, an even line, or bunched to the middle), at
+   what heights, over how long; and in sequence, how many projectiles from
+   orbit, how far apart in time (each with its own payload). It is apart
+   from what is sent, for anything that comes down in numbers.
+   `Sim::salvo_call` sends charges with it: kinetic projectiles as kinetic
+   strikes, any other charge as a blast at each height, each seen coming
+   in. At most 64 to a payload, 32 projectiles, 256 in all.
 8. **The screen is told, not left to guess.** Where the look depends on
    what the simulation is doing (when a crater's ground starts to go, how
    long it takes), the simulation sends it (`Lift`, `Vent`, `Surge`), and
@@ -224,7 +253,19 @@ things on each blast's timeline.
    root up into its cloud; the jets out of a burst crater come up from its
    bottom, not from where the ground was. A nuclear air burst low enough
    for its blast to raise the ground's dust (within six fireball radii)
-   has a dust stem from the ground up into its cloud.
+   has a dust stem from the ground up into its cloud, drawn up off the
+   ground over some seconds. The air blast's shock shows as a whole
+   sphere (the condensation shell) on the simulation's own front, cut off
+   only by the ground: where it meets the ground is where the ground is
+   torn up and the wave sets off.
+11. **Nothing pops** (Benjamin, 3 Dec: "certain elements just jarringly
+   stop or start", "I can clearly see the steps of the explosions as they
+   end"). Everything comes in and goes out over time, eased at both ends
+   (`look::envelope`); nothing is at full strength in its last frame. Its
+   opacity, still in quarters, is dithered block by block
+   (`look::alpha_dither`), so as it fades the blocks go down a quarter one
+   by one in their own order: a cloud thins out, it doesn't dim in four
+   steps over the whole of it.
 
 ## 3. Beats (game/src/cine.rs)
 
@@ -237,7 +278,7 @@ game's clock from when it went off, each a shared painter:
 | `Jets` | dust and gas jetting out of cracks across a stretch of ground (a dome cracking; hot gas as it bursts) |
 | `Cavity` | the hot gas and broken rock filling the room under a buried blast's rising dome (out past its crater's edge, up to the dome's underside), from when the simulation starts lifting its ground (`Lift`); once it bursts, the gas and dust filling the whole crater from its bottom to over where the ground was, until its base surge clears (`crater_fill_s`); drawn under the rock in the air, so it shows under the dome and through its cracks |
 | `Mushroom` | what a fireball leaves: its cap of smoke rising on, slowing, spreading and thinning over half a minute or more (lit from above), on a stem of dust drawn up off the ground (where the fireball touched it, or under a nuclear air burst within six of its radii); an explosive's smoke black |
-| `Wilson` | the condensation shell: a band of white cloud clumps (at least a fourteenth of its radius deep: never a line) just behind the air blast's front, there for about a second, clearing from below |
+| `Wilson` | the condensation shell: a band of white cloud clumps (at least a fourteenth of its radius deep: never a line) just behind the air blast's front, a whole sphere cut off by the ground, on the simulation's front (sound speed from when it went off); there a second or more, and over an air burst until well after it has met the ground; thinning evenly |
 | `Shake` | the screen shaking, dying away |
 
 A blast is kept on the screen as long as its last beat (`cine::life`).
