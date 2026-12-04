@@ -422,7 +422,7 @@ impl Plugin for TilesPlugin {
 
 /// The finest level worth drawing at this zoom: a texel at least 3/4 of a
 /// pixel (sharp, so detail doesn't arrive in visible jumps while zooming).
-fn level_for(mpp: f64) -> i8 {
+pub fn level_for(mpp: f64) -> i8 {
     let mut l = FINEST;
     while 2f64.powi(l as i32) < mpp * 0.75 && l < 40 {
         l += 1;
@@ -484,13 +484,33 @@ fn look_tint(p: &Planet, m: MatId, c: [u8; 3], look: u8, cx: i64, cy: i64) -> [u
     let comp = &p.mats.get(m).composition;
     let share = |e: &str| comp.get(e).copied().unwrap_or(0.0);
     let n = dft_sim::noise::unit(dft_sim::noise::hash(0x10C, cx, cy, 3)) as f32;
+    // (DFT_LOOKS=1: each look in a loud colour of its own, to see which
+    // marks are where: cracked magenta, held green, rubble blue, baked
+    // yellow, molten cyan, glass red.)
+    if std::env::var_os("DFT_LOOKS").is_some() {
+        return match look {
+            Look::CRACKED => [255, 0, 255],
+            Look::HELD => [0, 255, 0],
+            Look::RUBBLE => [0, 128, 255],
+            Look::BAKED => [255, 255, 0],
+            Look::MELT => [0, 255, 255],
+            Look::GLASS => [255, 0, 0],
+            _ => c,
+        };
+    }
     match look {
-        Look::CRACKED => f(c, 0.45),
+        // (A step darker, not near black: crowded beside a blast's column,
+        // near-black crack marks stood as streaks through the rock: 4 Dec.)
+        Look::CRACKED => f(c, 0.62),
         Look::HELD => f(c, 0.82),
         Look::RUBBLE => f(c, 0.75 + 0.25 * n),
         Look::BAKED => {
+            // (Limestone burned toward quicklime: paler and warmer, not
+            // near white. Mixed 85% toward quicklime's white, a blast's
+            // baked rubble stood as white specks and blocks all through the
+            // rock, glaring under its flash: Benjamin, 4 Dec.)
             let b = if share("Ca") > 0.15 {
-                mix(c, [228.0, 224.0, 214.0], 0.85)
+                mix(c, [196.0, 186.0, 168.0], 0.4)
             } else if share("Si") > 0.38 {
                 mix(c, [150.0, 176.0, 150.0], 0.6)
             } else {
@@ -779,6 +799,23 @@ pub fn build_area(p: &Planet, area: Area, live: Option<Arc<Shared>>, collapse: f
             let m = if fine { at(cx, cy) } else { cells[(j * tex + i) as usize] };
             // (A swaying plant is drawn over the tile: here, what's behind it.)
             let m = if sways(m) { VACUUM } else { m };
+            // A pinhole: an open cell with ground on all four sides (a gap a
+            // cell wide in a blast's rubble), drawn as a dark gap in the
+            // ground round it, not as the air. (As the air's haze, a blast's
+            // rubble was speckled pale all through, glaring white under its
+            // flash: "little checkerboards of white blocks underground",
+            // Benjamin, 4 Dec. Tunnels and caves, wider, keep their haze.)
+            let (m, pin) = if m == VACUUM && !under {
+                let n4 = if fine {
+                    [at(cx + 1, cy), at(cx - 1, cy), at(cx, cy + 1), at(cx, cy - 1)]
+                } else {
+                    let g = |ii: i64, jj: i64| if ii >= 0 && jj >= 0 && ii < tex && jj < tex { cells[(jj * tex + ii) as usize] } else { VACUUM };
+                    [g(i + 1, j), g(i - 1, j), g(i, j + 1), g(i, j - 1)]
+                };
+                if n4.iter().all(|&q| q != VACUUM && !sways(q)) { (n4[0], true) } else { (m, false) }
+            } else {
+                (m, false)
+            };
             let o = ((row * tex + i) * 4) as usize;
             let (fx, fy) = (cx as f64 + 0.5, cy as f64 + 0.5);
             let r = (fx * fx + fy * fy).sqrt().max(1e-9);
@@ -927,6 +964,7 @@ pub fn build_area(p: &Planet, area: Area, live: Option<Arc<Shared>>, collapse: f
                     };
                     c = tx::texel(kinds.get(m as usize).copied().unwrap_or(tx::Kind::Rock), c, cx, cy, u, v, ppc, sides);
                 }
+                let c = if pin { [c[0] / 2, c[1] / 2, c[2] / 2] } else { c };
                 [c[0], c[1], c[2], if hot.get(m as usize).copied().unwrap_or(false) { LAVA_ALPHA } else { 255 }]
             };
             px[o..o + 4].copy_from_slice(&rgba);

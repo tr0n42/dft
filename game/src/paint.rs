@@ -122,10 +122,14 @@ pub fn disc(pos: &mut Pos, col: &mut Col, v: &View, c: (f64, f64), r: f64, f: im
 }
 
 /// The ground, as the screen has it: its distance from the centre by
-/// direction, and whether a point is under it.
+/// direction, and whether a point is under it; whether a cell is open (the
+/// screen's copy of the world, cell by cell); and how far from the centre
+/// the ground lay as made, in the direction of a point.
 pub struct Ground<'a> {
     pub at: &'a (dyn Fn(f64) -> Option<f64> + Sync),
     pub under: &'a (dyn Fn(f64, f64) -> bool + Sync),
+    pub open: &'a (dyn Fn(i64, i64) -> bool + Sync),
+    pub was: &'a (dyn Fn(f64, f64) -> f64 + Sync),
 }
 
 /// A hard-edged block on the ground's own grid: the square `m` metres a

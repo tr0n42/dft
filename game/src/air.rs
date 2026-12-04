@@ -241,6 +241,8 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
 /// all cores, and sent to the card (into the buffer it has, grown if need
 /// be, with the mesh's count of corners).
 fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuffer>, body: &crate::Body, list: &[&AirCell], texels: usize, origin: (f64, f64)) {
+    // (DFT_HIDE=a: the rock in the air left out, to see what draws what.)
+    let list: &[&AirCell] = if crate::fx::hidden('a') { &[] } else { list };
     use dft_sim::texture::{self as tx, Sides};
     use rayon::prelude::*;
     let p = &body.0;
@@ -268,6 +270,35 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
     // (Lit by the blasts' light as the ground under it is: see
     // fx::LightField.)
     let light = crate::fx::LIGHT.lock().unwrap().clone();
+    // Blasts' infernos: rock in the air in one glows with its heat,
+    // yellow-orange near its heart to red further out, and darkens with
+    // its smoke (look::Inferno). (Drawn in its own colours, the dome's broken
+    // rock stood clean and striped over the fire and smoke: "they need to be
+    // blended into the inferno", Benjamin, 4 Dec.)
+    let infernos = crate::look::infernos();
+    let in_fire = |x: f64, y: f64, c: [u8; 3]| -> [u8; 3] {
+        let mut c = [c[0] as f32, c[1] as f32, c[2] as f32];
+        for f in &infernos {
+            let d = (x - f.x).hypot(y - f.y) / f.r.max(1.0);
+            if d >= 1.0 {
+                continue;
+            }
+            let k = (1.0 - d as f32).min(1.0);
+            let k = k * k * (3.0 - 2.0 * k);
+            if f.heat > 0.02 {
+                let e = crate::look::FIRE.at(0.3 + 0.45 * d + 0.3 * (1.0 - f.heat as f64));
+                let t = (0.75 * k * f.heat.sqrt()).min(0.8);
+                for i in 0..3 {
+                    c[i] += (e[i] * 255.0 - c[i]) * t;
+                }
+            }
+            let dark = 0.45 * k * f.smoke;
+            for i in 0..3 {
+                c[i] *= 1.0 - dark;
+            }
+        }
+        [c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8]
+    };
     // (The ground's radius over a cell, the dear part of its colour, kept
     // for the last metre of arc looked at: a falling column's cells are
     // listed one after another, nearly all under the same metre of ground.
@@ -320,6 +351,7 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                         Some(l) => l.lit(a.x, a.y, base),
                         None => base,
                     };
+                    let base = if infernos.is_empty() { base } else { in_fire(a.x, a.y, base) };
                     let (x, y) = ((a.x - origin.0) as f32, (a.y - origin.1) as f32);
                     let (kind, (hx, hy)) = (kinds.get(a.m as usize).copied().unwrap_or(tx::Kind::Rock), a.home);
                     let sides = if n >= 4 {

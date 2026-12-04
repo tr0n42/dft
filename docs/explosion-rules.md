@@ -277,9 +277,14 @@ things on each blast's timeline.
    smoke doesn't.
 8. **Layers**: effect blocks go over everything (rects.rs), or under the
    rock in the air (`paint::cell_block_under`, depth 8.5: over the ground,
-   under thrown rock) for what fills the room under it (the gas under a
-   dome, showing through its cracks).
-9. **Light** goes through the shared light pass (`fx::emit`); the screen
+   under thrown rock) for what fills the room under it, or (a blast's gas)
+   in the ground's open cells only (`rects::put_all_gas`, depth 4.2: over
+   the ground's pictures and the air's haze, under ground on the move).
+9. **Light** goes through the shared light pass (`fx::emit`); it lights
+   solid ground only near open space (`fx::SKIN_M`, 3 m, fading), so rock
+   glows at its face, never through the rock (a blast's light at its
+   charge shone up through 80 m of rock as a cone until 4 Dec). A buried
+   blast has no light at its charge after its flash. The screen
    shake through `fx::flash_now` (smooth, in whole pixels). A fireball's
    light is blinding as it forms and dims fast after (as the cube of how
    far it has cooled): at full strength all its life, a big one washed
@@ -313,6 +318,27 @@ things on each blast's timeline.
    (`look::alpha_dither`), so as it fades the blocks go down a quarter one
    by one in their own order: a cloud thins out, it doesn't dim in four
    steps over the whole of it.
+12. **Effects take the ground's real shape** (Benjamin, 4 Dec: the crater
+   art "static components that aren't conforming to the new shape",
+   "plasma should fill every gap", the side plumes "don't conform to the
+   terrain"). Nothing is drawn to a set shape where the ground is meant to
+   be: a buried blast's gas fills every open cell in its reach as the
+   screen's copy of the world has it that frame (the room round the
+   charge, gaps in the rubble, the shaft, the room under the dome, the
+   crater; `paint::Ground::open`), and boils up out of the crater only
+   where its mouth is open; jets rise from the crater's real floor; a wave
+   along the ground (`look::wall`) rolls over the ground's real top,
+   column by column (smoothed over a quarter of its height), never into
+   the ground's own top.
+13. **Steady while it changes** (Benjamin, 4 Dec: "lots of blinking",
+   "sprites that rotate by small amounts"). A thing's block size and the
+   scale of its churn are set once for its life (`Cloud::grain_r`,
+   `churn_r`; waves by the zoom alone), never by how big it is that frame;
+   anything laid out along the ground is on a fixed grid, not one that
+   moves with its front; the screen shakes at 4 to 8 swings a second.
+14. **Dust on the ground flows** (game/src/flow.rs): a base surge is a
+   fluid with the ground its walls, so it floods over and round the
+   terrain because the ground stops it; its detail is carried with it.
 
 ## 3. Beats (game/src/cine.rs)
 

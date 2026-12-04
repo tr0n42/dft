@@ -29,7 +29,7 @@ pub struct LavaPlugin;
 impl Plugin for LavaPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut().resource_mut::<Assets<Shader>>().insert(&LAVA_SHADER, Shader::from_wgsl(include_str!("shaders/lava.wgsl"), "shaders/lava.wgsl")).ok();
-        app.add_plugins(Material2dPlugin::<LavaMaterial>::default()).add_systems(Startup, setup).add_systems(Update, (take_heat, overlays).chain().after(crate::tiles::place));
+        app.add_plugins(Material2dPlugin::<LavaMaterial>::default()).add_systems(Startup, setup).add_systems(Update, (take_heat, overlays).chain().after(crate::tiles::place).after(crate::live::show));
     }
 }
 
@@ -78,6 +78,8 @@ struct Lava {
     heat_at: f64,
     quad: Handle<Mesh>,
     overlays: HashMap<crate::tiles::Key, (Entity, Handle<LavaMaterial>)>,
+    /// And over live.rs's squares with molten rock, by the square's sprite.
+    live: HashMap<Entity, (Entity, Handle<LavaMaterial>)>,
 }
 
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>) {
@@ -85,7 +87,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
     img.sampler = ImageSampler::nearest();
     let heat = images.add(img);
     let quad = meshes.add(Rectangle::new(1.0, 1.0));
-    commands.insert_resource(Lava { heat, at: (0.0, 0.0), side: 1.0, has_heat: false, heat_at: f64::NEG_INFINITY, quad, overlays: HashMap::new() });
+    commands.insert_resource(Lava { heat, at: (0.0, 0.0), side: 1.0, has_heat: false, heat_at: f64::NEG_INFINITY, quad, overlays: HashMap::new(), live: HashMap::new() });
 }
 
 /// The simulation's newest heat grid, into the texture.
@@ -117,11 +119,15 @@ fn overlays(
     mut lava: ResMut<Lava>,
     mut materials: ResMut<Assets<LavaMaterial>>,
     q: Query<(&Tile, &Transform, &Sprite, &Visibility), Without<LavaOverlay>>,
-    mut shown: Query<(&mut Transform, &mut Visibility), (With<LavaOverlay>, Without<Tile>)>,
+    mut shown: Query<(&mut Transform, &mut Visibility), (With<LavaOverlay>, Without<Tile>, Without<crate::live::LiveLava>)>,
+    squares: Query<(Entity, &crate::live::LiveLava, &Transform, &Sprite, &Visibility), (Without<LavaOverlay>, Without<Tile>)>,
     time: Res<Time<Real>>,
     mut perf: ResMut<crate::log::Perf>,
 ) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_LAVA);
+    if crate::fx::hidden('k') {
+        return;
+    }
     let t = (time.elapsed_secs_f64() % 3600.0) as f32;
     let mut seen: HashSet<crate::tiles::Key> = HashSet::new();
     for (tile, tf, sprite, vis) in q.iter() {
@@ -172,6 +178,54 @@ fn overlays(
             if n > 0 {
                 crate::fx::glow(x0 + (o % m) as f64 * q, y0 + (o / m) as f64 * q, q, n as f32 / 64.0, LIGHT, LIGHT_I);
             }
+        }
+    }
+    // Over live.rs's squares (laid over the tiles while their tiles catch
+    // up): the same, just over each square (and under the ground on its way
+    // and the blast's gas, rects.rs). No light of their own: their tiles'
+    // gives it.
+    let mut seen_live: HashSet<Entity> = HashSet::new();
+    // (Laid over a square before it is first shown: see live.rs's
+    // `lava_wait`; shown with it.)
+    for (se, ll, tf, sprite, vis) in squares.iter() {
+        let sv = if *vis == Visibility::Visible { Visibility::Visible } else { Visibility::Hidden };
+        let img = sprite.image.clone();
+        seen_live.insert(se);
+        let (x0, y0, s) = (ll.0, ll.1, ll.2);
+        let p = LavaParams {
+            origin: Vec4::new(x0.rem_euclid(PERIOD_M) as f32, y0.rem_euclid(PERIOD_M) as f32, 0.0, t),
+            heat: Vec4::new((x0 - lava.at.0) as f32, (y0 - lava.at.1) as f32, lava.side as f32, if lava.has_heat && time.elapsed_secs_f64() - lava.heat_at < 1.0 { 1.0 } else { 0.0 }),
+            size: Vec4::new(s as f32, 0.0, 0.0, 0.0),
+        };
+        let size = sprite.custom_size.unwrap_or(Vec2::ONE);
+        let place = Transform::from_translation(tf.translation + Vec3::Z * 0.1).with_scale(size.extend(1.0));
+        match lava.live.get(&se).cloned() {
+            Some((e, h)) => {
+                if let Some(mut m) = materials.get_mut(&h) {
+                    m.p = p;
+                    if m.tile != img {
+                        m.tile = img;
+                    }
+                }
+                if let Ok((mut otf, mut ov)) = shown.get_mut(e) {
+                    *otf = place;
+                    if *ov != sv {
+                        *ov = sv;
+                    }
+                }
+            }
+            None => {
+                let h = materials.add(LavaMaterial { p, tile: img, heat: lava.heat.clone() });
+                let e = commands.spawn((Mesh2d(lava.quad.clone()), MeshMaterial2d(h.clone()), place, sv, LavaOverlay)).id();
+                lava.live.insert(se, (e, h));
+            }
+        }
+    }
+    let gone: Vec<Entity> = lava.live.keys().filter(|k| !seen_live.contains(*k)).copied().collect();
+    for k in gone {
+        if let Some((e, h)) = lava.live.remove(&k) {
+            commands.entity(e).despawn();
+            materials.remove(&h);
         }
     }
     // Overlays of tiles not on screen now: hidden, and forgotten once there

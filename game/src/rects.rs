@@ -31,6 +31,15 @@ const Z_UNDER: f32 = 8.5;
 /// ground's pictures and live.rs's squares (4.0), under swaying plants (5),
 /// the light (7.9) and the fog (8).
 const Z_GROUND: f32 = 4.5;
+/// And a blast's gas in the ground's open cells (`put_all_gas`): over the
+/// ground's pictures (at 0 and below) and live.rs's squares (4.0), so over
+/// the air's haze in a fresh hole (behind them, it showed through it pink),
+/// and under ground on its way from cell to cell (4.5), so rock falling
+/// through it is drawn over it.
+const Z_GAS: f32 = 4.2;
+/// And a veil of a blast's gas over the rock in the air (air.rs, 9), under
+/// the effects (15): its broken rock in the inferno, not over it.
+const Z_VEIL: f32 = 9.5;
 
 /// This frame's blocks of ground on the move (live.rs).
 #[derive(Resource, Default)]
@@ -82,12 +91,14 @@ thread_local! {
     /// This frame's blocks so far, on the thread drawing the effects.
     static PUT: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
     static PUT_UNDER: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
+    static PUT_GAS: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
+    static PUT_VEIL: RefCell<Vec<[u32; 4]>> = const { RefCell::new(Vec::new()) };
 }
 
 /// This frame's blocks, as the effects' drawing left them (see `take`).
-/// (Over everything, and under the rock in the air.)
+/// (Over everything, under the rock in the air, and a blast's gas.)
 #[derive(Resource, Default)]
-pub struct Frame(pub [Vec<[u32; 4]>; 2]);
+pub struct Frame(pub [Vec<[u32; 4]>; 4]);
 
 /// An upright rectangle on screen, pixels from the window's middle (+y up),
 /// left, bottom, right and top, in sRGB colour `c` (0 to 1) with alpha.
@@ -102,6 +113,17 @@ pub fn put(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
 pub fn put_under(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) {
     let rec = record(x0, y0, x1, y1, c);
     PUT_UNDER.with(|p| p.borrow_mut().push(rec));
+}
+
+/// Blocks worked out elsewhere, a veil over the rock in the air (see
+/// `Z_VEIL`).
+pub fn put_all_veil(recs: Vec<[u32; 4]>) {
+    PUT_VEIL.with(|p| p.borrow_mut().extend(recs));
+}
+
+/// Blocks worked out elsewhere, a blast's gas in open cells (see `Z_GAS`).
+pub fn put_all_gas(recs: Vec<[u32; 4]>) {
+    PUT_GAS.with(|p| p.borrow_mut().extend(recs));
 }
 
 /// Blocks worked out elsewhere (on other threads: see look.rs), put down
@@ -124,8 +146,8 @@ pub fn record(x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]) -> [u32; 4] {
 
 /// The blocks put down on this thread since the last take (over
 /// everything, and under the rock in the air).
-pub fn take() -> [Vec<[u32; 4]>; 2] {
-    [PUT.with(|p| std::mem::take(&mut *p.borrow_mut())), PUT_UNDER.with(|p| std::mem::take(&mut *p.borrow_mut()))]
+pub fn take() -> [Vec<[u32; 4]>; 4] {
+    [PUT.with(|p| std::mem::take(&mut *p.borrow_mut())), PUT_UNDER.with(|p| std::mem::take(&mut *p.borrow_mut())), PUT_GAS.with(|p| std::mem::take(&mut *p.borrow_mut())), PUT_VEIL.with(|p| std::mem::take(&mut *p.borrow_mut()))]
 }
 
 struct Layer {
@@ -137,7 +159,7 @@ struct Layer {
 }
 
 #[derive(Resource)]
-struct Rects([Layer; 3]);
+struct Rects([Layer; 5]);
 
 /// A mesh of `room` blocks' corners, each only its block's number and which
 /// corner it is (see air.rs's `corners`).
@@ -157,7 +179,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, z), bevy::camera::visibility::NoFrustumCulling));
         Layer { mesh, material, buffer, room, z }
     };
-    let layers = [layer(Z), layer(Z_UNDER), layer(Z_GROUND)];
+    let layers = [layer(Z), layer(Z_UNDER), layer(Z_GROUND), layer(Z_GAS), layer(Z_VEIL)];
     commands.insert_resource(Rects(layers));
     commands.insert_resource(Frame::default());
     commands.insert_resource(Ground::default());
@@ -166,8 +188,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
 /// The frame's blocks to the card (the buffer grown, with the mesh's
 /// corners, when short).
 fn send(mut r: ResMut<Rects>, mut frame: ResMut<Frame>, mut ground: ResMut<Ground>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
-    let [a, b] = std::mem::take(&mut frame.0);
-    let lists = [a, b, std::mem::take(&mut ground.0)];
+    let [a, b, d, e] = std::mem::take(&mut frame.0);
+    let lists = [a, b, std::mem::take(&mut ground.0), d, e];
     for (r, list) in r.0.iter_mut().zip(lists) {
         let n = list.len();
         if n > r.room {

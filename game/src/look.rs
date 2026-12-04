@@ -168,6 +168,12 @@ pub fn paint_rows(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i6
 /// `paint_rows`, over everything or (`under`) under the rock in the air
 /// (see rects.rs).
 pub fn paint_rows_layer(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync, under: bool) {
+    paint_rows_to(v, m, j0, j1, span, cell, if under { 1 } else { 0 });
+}
+
+/// `paint_rows` to a layer: 0 over everything, 1 under the rock in the air,
+/// 2 a blast's gas.
+fn paint_rows_to(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync, layer: u8) {
     type Run = Option<(i64, i64, [f32; 4], [u8; 4])>;
     let row = |j: i64, out: &mut Vec<[u32; 4]>| {
         let flush = |run: &mut Run, out: &mut Vec<[u32; 4]>| {
@@ -209,10 +215,10 @@ pub fn paint_rows_layer(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -
             })
             .collect()
     });
-    if under {
-        crate::rects::put_all_under(out);
-    } else {
-        crate::rects::put_all(out);
+    match layer {
+        1 => crate::rects::put_all_under(out),
+        2 => crate::rects::put_all_gas(out),
+        _ => crate::rects::put_all(out),
     }
 }
 
@@ -251,6 +257,78 @@ pub struct Wall<'a> {
     pub t: f64,
 }
 
+/// Each value's most (`max`) or least over the `k` either side of it (a
+/// sliding window, kept in order in a queue: as quick for any `k`).
+fn slide(v: &[f64], k: usize, max: bool) -> Vec<f64> {
+    let n = v.len();
+    let mut out = vec![0.0; n];
+    let mut q: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    let better = |a: f64, b: f64| if max { a >= b } else { a <= b };
+    let mut next = 0;
+    for (i, o) in out.iter_mut().enumerate() {
+        while next < n && next <= i + k {
+            while q.back().is_some_and(|&b| better(v[next], v[b])) {
+                q.pop_back();
+            }
+            q.push_back(next);
+            next += 1;
+        }
+        while q.front().is_some_and(|&f| f + k < i) {
+            q.pop_front();
+        }
+        *o = v[*q.front().unwrap()];
+    }
+    out
+}
+
+/// A blast's inferno this frame: where (m), how far it reaches (m), how hot
+/// (0 to 1) and how smoky (0 to 1). Rock in the air in it glows and darkens
+/// with it (air.rs), so the dome's broken rock is in the fire, not over it.
+#[derive(Clone, Copy, Debug)]
+pub struct Inferno {
+    pub x: f64,
+    pub y: f64,
+    pub r: f64,
+    pub heat: f32,
+    pub smoke: f32,
+}
+
+static INFERNOS: std::sync::Mutex<Vec<(u64, Inferno)>> = std::sync::Mutex::new(Vec::new());
+static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A blast's inferno, for this frame.
+pub fn inferno(f: Inferno) {
+    let n = FRAME.load(std::sync::atomic::Ordering::Relaxed);
+    let mut v = INFERNOS.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|(k, _)| *k + 2 >= n);
+    if v.len() < 64 {
+        v.push((n, f));
+    }
+}
+
+/// A new frame: infernos older than a couple of frames forgotten.
+pub fn next_frame() {
+    FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The infernos of the last couple of frames.
+pub fn infernos() -> Vec<Inferno> {
+    let n = FRAME.load(std::sync::atomic::Ordering::Relaxed);
+    let mut v = INFERNOS.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|(k, _)| *k + 2 >= n);
+    // (The latest of each place.)
+    let mut out: Vec<Inferno> = Vec::new();
+    for (_, f) in v.iter().rev() {
+        if !out.iter().any(|o| (o.x - f.x).abs() < 1.0 && (o.y - f.y).abs() < 1.0) {
+            out.push(*f);
+        }
+    }
+    out
+}
+
+/// The most `fine_at`'s churn adds (its octaves' amplitudes, halved).
+const FINE_MAX: f64 = 0.5 * (0.5 + 0.31 + 0.193 + 0.12 + 0.074);
+
 /// Paints a wave (see `Wall`) on all the drawing threads, cell by cell on
 /// the world's grid (rule 7; in columns along the curved ground, cells were
 /// missed in curved seams), cut off by the ground.
@@ -276,10 +354,12 @@ pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
     if x1 <= x0 || y1 <= y0 {
         return;
     }
-    // Blocks of the world's own cells, as few as keep it to 150,000 on
-    // screen (rule 7): over the strip it fills, not its whole box.
-    let len = (reach - w.from).max(1.0);
-    let area = (2.0 * len * hmax * 0.8).min((x1 - x0) * (y1 - y0));
+    // Blocks of the world's own cells, as few as keep it to about 150,000
+    // over half the screen (rule 7): by the zoom alone, the same all its
+    // life. (By how far it had got, its blocks went a size up all at once
+    // as it grew: blinking, Benjamin, 4 Dec.)
+    let (vl, vb, vr, vt) = v.bounds();
+    let area = 0.5 * (vr - vl) * (vt - vb);
     let grid = grid_m(v);
     let m = ((area / 150_000.0).sqrt() / grid).ceil().max(1.0) * grid;
     let sc = 1.0 / (0.3 * w.high).max(2.0 * m);
@@ -293,6 +373,131 @@ pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
         }
         s
     };
+    // The ground's top along it, column by column, as the world's cells
+    // have it (crater, rim, rubble and all): it rolls over that. (By the
+    // ground's height round the body, the highest ground in each of a few
+    // thousand directions, it floated over hollows and craters and ran
+    // through mounds: "don't conform to the terrain", Benjamin, 4 Dec.)
+    let col_m = m.max(1.0);
+    // (On a fixed grid along the ground, whole blocks from its middle:
+    // laid out from its front, which moves every frame, the columns slid
+    // and its foot flickered.)
+    let k0 = (-span / col_m).floor() as i64 - 1;
+    let x_lo = k0 as f64 * col_m;
+    let cols = ((2.0 * span) / col_m).ceil() as usize + 3;
+    use rayon::prelude::*;
+    let tops: Vec<f64> = crate::sim::draw_pool().install(|| (0..cols)
+        .into_par_iter()
+        .map(|k| {
+            let xs = x_lo + k as f64 * col_m;
+            let a = w.a0 + xs / w.r0;
+            let (ux, uy) = (a.cos(), a.sin());
+            let g0 = (gr.at)(a).unwrap_or(w.r0);
+            // (Only where it can be seen.)
+            let p = (ux * g0, uy * g0);
+            if p.0 < l - hmax || p.0 > r + hmax || p.1 < b - hmax || p.1 > t + hmax {
+                return g0;
+            }
+            let open_at = |r: f64| (gr.open)((ux * r).floor() as i64, (uy * r).floor() as i64);
+            // The top of the ground there, in whole steps of a block from a
+            // fixed grid of heights (so the same ground gives the same top
+            // every frame, whatever the height said: from where the height
+            // put it, the wave's foot jittered a block up and down frame to
+            // frame), found by steps doubling then halving, about twenty
+            // looks a column. (A cell at a time, a big crater's surge
+            // looked hundreds of cells down each of thousands of columns
+            // every frame.)
+            let base = (g0 / col_m).round() as i64;
+            let solid_k = |k: i64| !open_at((k as f64 + 0.5) * col_m);
+            // The lowest open block over solid ground: from `base`, down
+            // while open, or up while solid.
+            let top = if !solid_k(base - 1) {
+                let limit = 400i64;
+                let mut s = 1i64;
+                while s < limit && !solid_k(base - 1 - s) {
+                    s *= 2;
+                }
+                // (`base - 1 - near` open, `base - 1 - far` solid.)
+                let (mut near, mut far) = (s / 2, s.min(limit));
+                while far - near > 1 {
+                    let mid = (near + far) / 2;
+                    if solid_k(base - 1 - mid) {
+                        far = mid;
+                    } else {
+                        near = mid;
+                    }
+                }
+                base - 1 - near
+            } else {
+                let limit = 100i64;
+                let mut s = 1i64;
+                while s < limit && solid_k(base - 1 + s) {
+                    s *= 2;
+                }
+                // (`base - 1 + near` solid, `base - 1 + far` open.)
+                let (mut near, mut far) = (s / 2, s.min(limit));
+                while far - near > 1 {
+                    let mid = (near + far) / 2;
+                    if solid_k(base - 1 + mid) {
+                        near = mid;
+                    } else {
+                        far = mid;
+                    }
+                }
+                base - 1 + far
+            };
+            top as f64 * col_m
+        })
+        .collect());
+    // (Smoothed over a share of its height: on each lump of rubble cell by
+    // cell, its top stood in spikes.)
+    let raw = tops;
+    // (Over hollows narrower than about half its reach as though filled,
+    // its crater's own gas filling its crater: following the ground down
+    // into it, a strike's surge was a V of dust down its walls. Broad
+    // ground it follows.)
+    let closed = {
+        // (At most about half its height: by a share of its reach, an air
+        // blast's wave kilometres out took whole valleys for hollows,
+        // floated over them and lost its body to its billowing underside.)
+        let k = ((0.25 * w.front.max(w.high)).min(0.5 * w.high) / col_m).round().max(1.0) as usize;
+        slide(&slide(&raw, k, true), k, false)
+    };
+    let tops = {
+        let k = ((0.25 * w.high) / col_m).round().max(1.0) as usize;
+        let mut sum = vec![0.0; cols + 1];
+        for (i, g) in closed.iter().enumerate() {
+            sum[i + 1] = sum[i] + g;
+        }
+        (0..cols).map(|i| {
+            let (a, z) = (i.saturating_sub(k), (i + k + 1).min(cols));
+            (sum[z] - sum[a]) / (z - a) as f64
+        }).collect::<Vec<f64>>()
+    };
+    let top_at = |xs: f64| {
+        let f = ((xs - x_lo) / col_m).clamp(0.0, (cols - 1) as f64);
+        tops[f.round() as usize]
+    };
+    // Its billows' tops along it, column by column (the same all the way
+    // up a column: worked out once a column, not once a cell).
+    let lobes: Vec<f64> = (0..cols)
+        .map(|k| {
+            let xs = x_lo + k as f64 * col_m;
+            value(w.seed ^ 0x10BE, xs / (0.5 * w.high).max(m), w.t * 0.15) + 0.5 * value(w.seed ^ 0x10BF, xs / (0.18 * w.high).max(m), w.t * 0.3)
+        })
+        .collect();
+    let lobe_at = |xs: f64| {
+        let f = ((xs - x_lo) / col_m).clamp(0.0, (cols - 1) as f64);
+        let i = (f.floor() as usize).min(cols - 2);
+        let k = f - i as f64;
+        lobes[i] * (1.0 - k) + lobes[i + 1] * k
+    };
+    // (The ground's own top in each column, unsmoothed: never painted into
+    // it.)
+    let raw_at = |xs: f64| {
+        let f = ((xs - x_lo) / col_m).clamp(0.0, (cols - 1) as f64);
+        raw[f.round() as usize]
+    };
     let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
         let (px, py) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
         let rr = px.hypot(py);
@@ -302,9 +507,18 @@ pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
         } else if da < -std::f64::consts::PI {
             da += std::f64::consts::TAU;
         }
-        let g = (gr.at)(w.a0 + da).unwrap_or(w.r0);
+        let g = top_at(da * w.r0);
         let z = rr - g;
-        if z < 0.0 || z > hmax {
+        let ground = raw_at(da * w.r0);
+        if z < 0.0 || z > hmax || rr < ground {
+            return None;
+        }
+        // Over a hollow it rolls over (a crater, full of its gas): its
+        // underside in billows, so what fills the hollow shows up into it
+        // (flat along where the ground lay, it stood on the crater's gas as
+        // a lid).
+        let hollow = (g - ground).min(0.35 * w.high);
+        if hollow > m && z < hollow * value(w.seed ^ 0x40B1, da * w.r0 / (0.15 * w.high).max(m), w.t * 0.3) {
             return None;
         }
         // Along the ground from its middle, either way (+ one side, - the
@@ -339,7 +553,11 @@ pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
         // How tall here: tallest at the front, its body lower behind; its
         // top in billows of every size (lobes half its height across).
         let hb = high * (w.body + (1.0 - w.body) * (-behind.max(0.0) / w.trail.max(1.0)).exp());
-        let lobe = value(seed ^ 0x10BE, xs / (0.5 * w.high).max(m), w.t * 0.15) + 0.5 * value(seed ^ 0x10BF, xs / (0.18 * w.high).max(m), w.t * 0.3);
+        let lobe = lobe_at(xs);
+        // (Over its highest top here, whatever its churn: done.)
+        if z > hb * (0.45 + 0.55 * lobe + 0.3 * FINE_MAX) {
+            return None;
+        }
         let left = (behind / w.fade.max(1.0)).clamp(0.0, 1.0);
         // The material rolls: its pattern lags the front (moving out either
         // way at 0.6 of its pace, smoothly across the middle) and rises
@@ -363,7 +581,7 @@ pub fn wall(v: &View, gr: &crate::paint::Ground, w: &Wall) {
         }
         // Holes as it thins, from behind and from the top.
         let hole = w.holes + 0.9 * left + 0.3 * (zf - 0.7).max(0.0);
-        if n2 + 0.6 * fine < hole * 0.8 || (gr.under)(px, py) {
+        if n2 + 0.6 * fine < hole * 0.8 {
             return None;
         }
         // Lit from above, in its own shadow at its foot and under each
@@ -451,6 +669,13 @@ pub struct Cloud<'a> {
     pub seed: u64,
     pub t: f64,
     pub blocks: f64,
+    /// The most it reaches over its life (m), which sets its blocks' size,
+    /// and its radius at full size, which sets its churn's: the same all
+    /// its life. (Set by how big it was that frame, its blocks went a size
+    /// up all at once as it grew, and its pattern zoomed about its middle:
+    /// "blinking", "sprites that rotate by small amounts", Benjamin, 4 Dec.)
+    pub grain_r: f64,
+    pub churn_r: f64,
 }
 
 /// Paints a cloud (cut off by the ground: `under`), on all the drawing
@@ -462,7 +687,7 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
     }
     let side = (-k.up.1, k.up.0);
     let reach = k.r * k.tall.max(k.low).max(1.0) * 1.35;
-    let m = block_m(v, k.c, reach, k.blocks);
+    let m = block_m(v, k.c, k.grain_r.max(reach), k.blocks);
     let (l, b, r, t) = v.bounds();
     let (x0, x1) = (((k.c.0 - reach).max(l - m) / m).floor() as i64, ((k.c.0 + reach).min(r + m) / m).ceil() as i64);
     let (y0, y1) = (((k.c.1 - reach).max(b - m) / m).floor() as i64, ((k.c.1 + reach).min(t + m) / m).ceil() as i64);
@@ -471,7 +696,7 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
     }
     // The churn: the noise drifting up through it, slowly (rule 4).
     let drift = k.t * 0.12;
-    let sc = 1.0 / (k.r * 0.24).max(1.0);
+    let sc = 1.0 / (k.churn_r * 0.24).max(1.0);
     // Finer turns of it, each 2.3 times smaller, down to about three
     // blocks across (rule 7).
     let oct = (((1.0 / sc) / (2.3 * 2.3 * 3.0 * m)).max(1.0).ln() / 2.3f64.ln()).ceil().min(6.0) as u32;

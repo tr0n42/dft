@@ -35,6 +35,12 @@ impl Plugin for FxPlugin {
 /// LIGHT_AIR), and the bands it is stepped in.
 const LIGHT_SOLID: f32 = 0.62;
 const LIGHT_AIR: f32 = 0.16;
+/// How far light gets into solid ground from open space (m): rock is lit at
+/// its face, fading to nothing this deep. (Until 4 Dec every solid block a
+/// light reached was lit, however much rock lay between: a blast's light
+/// underground shone up through the rock in a glowing cone, a light over
+/// the ground lit a half disc down into it. Molten rock glows all through.)
+const SKIN_M: f64 = 3.0;
 const BANDS: f32 = 6.0;
 /// Light-map cells drawn at most (coarser cells when zoomed out).
 const MAX_CELLS: f64 = 70_000.0;
@@ -104,10 +110,18 @@ fn rand(q: &mut Queue) -> f64 {
     (q.rng >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// Parts left out, to see what draws what (`DFT_HIDE`, letters): `l` lights,
+/// `g` glowing ground's light, `c` blasts' beats (cine.rs), `k` living lava,
+/// `s` sparks, `f` an open blast's flung fire, `a` rock in the air.
+pub fn hidden(c: char) -> bool {
+    static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    H.get_or_init(|| std::env::var("DFT_HIDE").unwrap_or_default()).contains(c)
+}
+
 /// A light at (x, y) this frame (world metres): reach `r` m, colour `c`
 /// (sRGB 0-255), strength `i` (the mockup's emit).
 pub fn emit(x: f64, y: f64, r: f64, c: [f32; 3], i: f32) {
-    if i <= 0.01 || r <= 0.0 {
+    if i <= 0.01 || r <= 0.0 || hidden('l') {
         return;
     }
     let mut q = QUEUE.lock().unwrap();
@@ -120,7 +134,7 @@ pub fn emit(x: f64, y: f64, r: f64, c: [f32; 3], i: f32) {
 /// `f` of it glowing, colour `c` (sRGB 0-255), strength `i`. Its light
 /// spills GLOW_REACH_M round it, the same in metres at every zoom.
 pub fn glow(x: f64, y: f64, q: f64, f: f32, c: [f32; 3], i: f32) {
-    if f <= 0.0 || i <= 0.01 {
+    if f <= 0.0 || i <= 0.01 || hidden('g') {
         return;
     }
     let mut g = QUEUE.lock().unwrap();
@@ -146,6 +160,9 @@ struct Glow {
 /// Sparks: `n` hot flecks thrown out from (x, y) at up to `speed` m/s
 /// (the mockup's spark), `up` the way up there.
 pub fn spark(x: f64, y: f64, n: usize, c: [f32; 3], speed: f64) {
+    if hidden('s') {
+        return;
+    }
     let mut q = QUEUE.lock().unwrap();
     for _ in 0..n {
         let a = rand(&mut q) * std::f64::consts::TAU;
@@ -203,7 +220,10 @@ fn flash_and_shake(mut commands: Commands, view: Res<View>, mut cams: Query<&mut
         let t = q.shake_t + 1.0 / 60.0;
         q.shake_t = t;
         let w = |a: f64, b: f64, p: f64| ((a * t + p).sin() * 0.62 + (b * t + 2.1 * p).sin() * 0.38) as f32 * 0.5;
-        let (a, b) = (w(71.0, 113.0, 0.3), w(83.0, 127.0, 1.7));
+        // (Four to eight swings a second: at 11 to 20, a new place every
+        // few frames, the whole screen strobed: "lots of blinking",
+        // Benjamin, 4 Dec.)
+        let (a, b) = (w(27.0, 43.0, 0.3), w(31.0, 51.0, 1.7));
         let (f, s) = (q.flash_now, q.shake_now);
         q.flash_now = 0.0;
         q.shake_now = 0.0;
@@ -307,6 +327,7 @@ fn draw(
     mut bits: Local<Vec<Bit>>,
     mut plumes: Local<Vec<(f64, f64, f32, f32)>>,
     mut ground: Local<std::collections::HashMap<(i64, i64), bool>>,
+    tiles: Res<crate::tiles::Tiles>,
     mut perf: ResMut<crate::log::Perf>,
 ) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_LIGHTS);
@@ -403,9 +424,21 @@ fn draw(
     }
     let mut pos = Vec::new();
     let mut col = Vec::new();
+    // (Sparks go out in solid ground: flying on through it, a blast's sparks
+    // twinkled white all through the rock under it: "little checkerboards of
+    // white blocks underground", Benjamin, 4 Dec.)
+    let spark_mirror = run.as_ref().map(|r| r.0.mirror.read());
+    let in_rock = |x: f64, y: f64| -> bool {
+        let (cx, cy) = (x.floor() as i64, y.floor() as i64);
+        let m = spark_mirror.as_ref().and_then(|m| m.get(cx, cy)).unwrap_or_else(|| body.0.material(cx, cy));
+        m != dft_sim::materials::VACUUM
+    };
     bits.retain_mut(|p| {
         p.age += dt;
         if p.age >= p.life {
+            return false;
+        }
+        if matches!(p.kind, Kind::Spark) && in_rock(p.x, p.y) {
             return false;
         }
         let (ux, uy) = up_of(p.x, p.y);
@@ -431,6 +464,7 @@ fn draw(
         p.y += p.vy * d;
         true
     });
+    drop(spark_mirror);
     let (mut spos, mut scol) = (Vec::new(), Vec::new());
     let mut spark_lights = 0;
     for p in bits.iter() {
@@ -661,31 +695,108 @@ fn draw(
         // (Which blocks are solid is looked up for every lit block, the
         // generator answering for untouched ground: on all cores.)
         use bevy::tasks::{ComputeTaskPool, ParallelSlice};
+        // Which lit blocks are solid (0 open, 1 solid; unlit ones are taken
+        // as solid: light reaches open space through open space).
+        let parts = lit.par_chunk_map(ComputeTaskPool::get(), 1024, |_, chunk| {
+            let mut out: Vec<(usize, bool)> = Vec::with_capacity(chunk.len());
+            let mut learnt: Vec<((i64, i64), bool)> = Vec::new();
+            for &o in chunk {
+                // (Too dim to be drawn: not looked up.)
+                let c = buf[o];
+                if c[0].max(c[1]).max(c[2]) < 1.0 / BANDS {
+                    continue;
+                }
+                let (i, j) = ((o % gw) as i64, (o / gw) as i64);
+                let (wx, wy) = (((i + gx0) as f64) * g, ((j + gy0) as f64) * g);
+                let half = (g / 2.0).floor();
+                let at = ((wx + half) as i64, (wy + half) as i64);
+                let (k, new) = solid_at(at.0, at.1);
+                if let Some(k) = new {
+                    learnt.push((at, k));
+                }
+                out.push((o, k));
+            }
+            (out, learnt)
+        });
+        let mut solid = vec![true; gw * gh];
+        let mut buried = vec![false; gw * gh];
+        for (out, learnt) in parts {
+            ground.extend(learnt);
+            for (o, k) in out {
+                solid[o] = k;
+            }
+        }
+        // Open space under the ground's top (a cave, a crack, a hole in a
+        // blast's rubble) is not open to the light: it neither lights its
+        // walls nor is lit. (Lit, under a fireball every buried hole's rim
+        // shone white, flickering with it: "little checkerboards of white
+        // blocks underground", Benjamin, 4 Dec.)
+        let (_, heights, _) = tiles.paint_params();
+        if let Some(h) = heights.filter(|h| !h.is_empty()) {
+            let n = h.len();
+            let top = |x: f64, y: f64| {
+                let t = (y.atan2(x).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU) * n as f64;
+                let i = t.floor() as usize % n;
+                let f = t - t.floor();
+                h[i] as f64 * (1.0 - f) + h[(i + 1) % n] as f64 * f
+            };
+            for &o in &lit {
+                if solid[o] {
+                    continue;
+                }
+                let (i, j) = ((o % gw) as i64, (o / gw) as i64);
+                let (wx, wy) = (((i + gx0) as f64 + 0.5) * g, ((j + gy0) as f64 + 0.5) * g);
+                if wx.hypot(wy) < top(wx, wy) - 2.0 * g {
+                    solid[o] = true;
+                    buried[o] = true;
+                }
+            }
+        }
+        // How many blocks into solid ground each lit block is (0 open or
+        // molten, then 1, 2, ... next to it), up to the skin's depth.
+        let skin = ((SKIN_M / g).ceil() as u8).max(1);
+        let mut depth = vec![u8::MAX; gw * gh];
+        for &o in &lit {
+            if !solid[o] || molten.get(o).copied().unwrap_or(false) {
+                depth[o] = 0;
+            }
+        }
+        let mut deep: Vec<usize> = lit.iter().copied().filter(|&o| depth[o] == u8::MAX).collect();
+        for d in 1..=skin {
+            deep.retain(|&o| depth[o] == u8::MAX);
+            for &o in &deep {
+                let (i, j) = (o % gw, o / gw);
+                let near = (i > 0 && depth[o - 1] == d - 1) || (i + 1 < gw && depth[o + 1] == d - 1) || (j > 0 && depth[o - gw] == d - 1) || (j + 1 < gh && depth[o + gw] == d - 1);
+                if near {
+                    depth[o] = d;
+                }
+            }
+        }
         let parts = lit.par_chunk_map(ComputeTaskPool::get(), 1024, |_, chunk| {
             let mut out: Vec<(usize, [f32; 4])> = Vec::with_capacity(chunk.len());
-            let mut learnt: Vec<((i64, i64), bool)> = Vec::new();
             for &o in chunk {
                 let c = buf[o];
                 let m = c[0].max(c[1]).max(c[2]);
                 if m < 1.0 / BANDS {
                     continue;
                 }
+                if buried[o] {
+                    continue;
+                }
                 let (i, j) = ((o % gw) as i64, (o / gw) as i64);
-                let (wx, wy) = (((i + gx0) as f64) * g, ((j + gy0) as f64) * g);
-                let half = (g / 2.0).floor();
-                let solid = molten.get(o).copied().unwrap_or(false) || {
-                    let at = ((wx + half) as i64, (wy + half) as i64);
-                    let (k, new) = solid_at(at.0, at.1);
-                    if let Some(k) = new {
-                        learnt.push((at, k));
-                    }
-                    k
-                };
+                let d = depth[o];
+                let solid = solid[o] || d > 0;
                 // Thin light in open space is dithered: every other block.
                 if !solid && m < 3.0 / BANDS && (i + j) & 1 == 1 {
                     continue;
                 }
-                let k = if solid { LIGHT_SOLID } else { LIGHT_AIR };
+                // Into solid ground, fading over the skin (whole for the
+                // block at its face).
+                let f = if d == 0 { 1.0 } else if d == u8::MAX { 0.0 } else { (1.0 - (d as f64 - 1.0) * g / SKIN_M).max(0.0) as f32 };
+                if f <= 0.0 {
+                    continue;
+                }
+                let k = if solid { LIGHT_SOLID } else { LIGHT_AIR } * f;
                 // Added over what is there: its own colour, as strong as it is.
                 let cc = [q(c[0]) * k, q(c[1]) * k, q(c[2]) * k];
                 if cc[0].max(cc[1]).max(cc[2]) <= 0.0 {
@@ -693,15 +804,8 @@ fn draw(
                 }
                 out.push((o, lin(cc, 1.0)));
             }
-            (out, learnt)
+            out
         });
-        let parts: Vec<Vec<(usize, [f32; 4])>> = parts
-            .into_iter()
-            .map(|(out, learnt)| {
-                ground.extend(learnt);
-                out
-            })
-            .collect();
         // Drawn in strips: a run of cells along a row lit the same is one
         // quad (a sea of lava is lit evenly, row on row).
         let mut run: Option<(usize, usize, [f32; 4])> = None;

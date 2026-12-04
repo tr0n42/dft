@@ -670,7 +670,11 @@ const PLANT_CLUMP: i64 = 3;
 const SCOUR_KPA: f64 = 25.0;
 const SCOUR_HARD: f64 = 0.5;
 const SCOUR_DOWN: f64 = 1.4;
-const SCOUR_DEEP: usize = 8;
+// (Up to 48 m: the strength decides, SCOUR_DOWN times more a metre down
+// (at most 8 until 4 Dec, so a 10 Mt burst tore up no more than a small one:
+// "a disconnect between the explosion size and the amount of terrain
+// deformed", Benjamin.)
+const SCOUR_DEEP: usize = 48;
 const SCOUR_FLY: f64 = 0.25;
 const SCOUR_FLY_MAX: f64 = 160.0;
 const SCOUR_RISE: f64 = 0.15;
@@ -685,9 +689,11 @@ const KILL_ALL_KPA: f64 = 200.0;
 const ANIMAL_KILL_LOW: f64 = 0.1;
 /// The base surge: a low cloud of dust rolling out along the ground from a
 /// crater, to SURGE_RADII crater radii either side, at SURGE_MPS at first and
-/// slowing, seen for at least SURGE_LIFE_S.
-pub const SURGE_RADII: f64 = 3.0;
-pub const SURGE_MPS: f64 = 30.0;
+/// slowing, seen for at least SURGE_LIFE_S. (Until 4 Dec 3 radii at 30 m/s:
+/// "move too slowly", Benjamin. Sedan's and Baker's rolled out at some 50
+/// m/s at first, for kilometres.)
+pub const SURGE_RADII: f64 = 4.0;
+pub const SURGE_MPS: f64 = 60.0;
 pub const SURGE_LIFE_S: f64 = 60.0;
 /// Most machines a blast's air blast throws on screen that the screen is
 /// told of at once (it takes them every frame; a test never does).
@@ -1701,6 +1707,9 @@ struct AirBlast {
     step: u32,
     near: [f64; 2],
     walked: bool,
+    /// Zoomed out, the last block (along the ground, either side) whose
+    /// ground was torn up (see `air_plants`).
+    scour_block: [i64; 2],
     /// The plant cells already gone through; each material's species (or
     /// u16::MAX), whether it is a root (left in the ground) and whether it
     /// is wood (heavier, thrown less far); and which species are ground
@@ -6111,7 +6120,18 @@ impl Sim {
         // Thrown clear, out from the blast: a random share of what could be
         // (the same every run, and at most THROW_MAX), so a blast on screen
         // never stalls the sim flying thousands of pieces.
-        let can = j.seen && e > 0.35 + 0.35 * h;
+        // (Only where it has a way out: near the ground over the charge. Thrown from deep in the rock, every ray left a
+        // dotted line of holes through the ground from the charge up, and
+        // a big blast's ground was streaked with them: Benjamin, 4 Dec.)
+        let way_out = {
+            let p = mid(c);
+            let hc = (p.0 - j.at.0) * j.up.0 + (p.1 - j.at.1) * j.up.1;
+            // (Not "or beside open space": each cell thrown opened the next
+            // beside it, and the rays chained down through the rock again,
+            // a spray of holes glinting under a ground burst's fireball.)
+            j.ground_h - hc < (0.35 * r).max(3.0)
+        };
+        let can = j.seen && way_out && e > 0.35 + 0.35 * h;
         j.cand += can as u64;
         if can && j.thrown < THROW_MAX && crate::noise::unit(hash(blast, c.0, c.1, 0x7E40)) < j.throw_share {
             let fresh = if self.world.dense_leaf(c.0, c.1).is_none() { FRESH_LEAF } else { 0 };
@@ -6177,7 +6197,20 @@ impl Sim {
                 let p = mid(c);
                 let (dx, dy) = (p.0 - at.0, p.1 - at.1);
                 let h = dx * up.0 + dy * up.1;
-                if h < -0.5 * r || h > height + 1.0 || (dx * side.0 + dy * side.1).abs() > r * (1.0 + (lt - 1.0) * (h / height).clamp(0.0, 1.0)) {
+                // (Its sides wandering in and out up the way, and ragged
+                // cell by cell at the very edge: straight-sided, its
+                // rubble and the cracks crowded against it stood in two
+                // straight bands from the charge to the ground: Benjamin,
+                // 4 Dec, "underground streaks".)
+                let w = r * (1.0 + (lt - 1.0) * (h / height).clamp(0.0, 1.0));
+                let s = dx * side.0 + dy * side.1;
+                let wander = crate::noise::value(blast ^ if s > 0.0 { 0xC01A } else { 0xC01B }, h / (0.6 * r).max(2.0), 0.0);
+                let w = w * (0.86 + 0.28 * wander);
+                if h < -0.5 * r || h > height + 1.0 || s.abs() > w {
+                    continue;
+                }
+                let fringe = 0.12 * w;
+                if s.abs() > w - fringe && crate::noise::unit(hash(blast, c.0, c.1, 0xC01C)) > (w - s.abs()) / fringe.max(1e-6) {
                     continue;
                 }
                 cells.push(c);
@@ -7369,8 +7402,22 @@ impl Sim {
                 // (Not over the ground over it: with no column too, or a blast
                 // with none cracked only the rock under its charge's level.)
                 let h = dx * up.0 + dy * up.1;
-                if h > ground_h + 1.0 || (dx * side.0 + dy * side.1).abs() > band(h) {
+                // (Its outer edge ragged and thinning: cracked evenly to a
+                // line, each side of the column stood as a straight band of
+                // speckle from the charge to the ground: "underground
+                // streaks", Benjamin, 4 Dec.)
+                let s = (dx * side.0 + dy * side.1).abs();
+                let bw = band(h);
+                if h > ground_h + 1.0 || s > bw {
                     continue;
+                }
+                if bw.is_finite() {
+                    let edge = 0.45 * bw;
+                    let lump = crate::noise::value(j.blast ^ 0xBA4D, p.0 / (0.3 * r).max(2.0), p.1 / (0.3 * r).max(2.0));
+                    let k = ((bw - s) / edge.max(1e-6)).min(1.0) * (0.55 + 0.9 * lump);
+                    if crate::noise::unit(hash(j.blast, c.0, c.1, 0xED6E)) > k {
+                        continue;
+                    }
                 }
                 all.push(c);
             }
@@ -7937,6 +7984,7 @@ impl Sim {
             step: 0,
             near: [g0; 2],
             walked: from_m >= rep.plant_m.max(rep.scour_m),
+            scour_block: [i64::MIN; 2],
             grouped: CellSet::default(),
             thrown: CellSet::default(),
             species,
@@ -8199,6 +8247,84 @@ impl Sim {
     /// after: see `blast_hang`); out of sight, a tree blown down is killed
     /// where it stands (lifted and set down again: cut off, it wilts), and
     /// low plants are left.
+    /// Zoomed out: the ground's top torn up along block `bi` (`block` m
+    /// along the ground, the side `sign`), as deep as the blast there is
+    /// strong enough (see SCOUR_KPA), each block-deep layer of it one clump
+    /// thrown downwind. Returns the work done.
+    fn scour_block(&mut self, a: &mut AirBlast, j: &mut BlastJob, bi: i64, block: i64, sign: f64, x_at: f64, pieces: &mut Vec<Ejecta>) -> u64 {
+        let b = block as f64;
+        let mut work = 0u64;
+        let x0 = bi as f64 * b;
+        let roll = |s: i64| crate::noise::unit(hash(a.blast, bi, sign as i64 * 7 + s, 0x5C0C));
+        // Its strength at the block's middle.
+        let xm = x0 + 0.5 * b;
+        let am = a.a0 + sign * xm / a.g0;
+        let gm = self.ground_from(am, true, a.near[if sign < 0.0 { 0 } else { 1 }]);
+        let (_, dist) = a.away((am.cos() * gm, am.sin() * gm));
+        let kpa = a.rep.kpa(dist);
+        // How deep: down while the blast is strong enough (as loose ground;
+        // each column's own rock checked as it goes).
+        let mut layers: Vec<Vec<(i64, i64)>> = Vec::new();
+        for sx in 0..block {
+            let x = x0 + sx as f64 + 0.5;
+            let ang = a.a0 + sign * x / a.g0;
+            let (ux, uy) = (ang.cos(), ang.sin());
+            let gr = self.ground_from(ang, true, gm);
+            work += SPALL_GROUND_WORK;
+            for k in 0..SCOUR_DEEP {
+                let z = gr - 0.5 - k as f64;
+                let c = cell_of((ux * z, uy * z));
+                work += WORK_LOOK;
+                let m = self.world.material(c.0, c.1);
+                let root = a.root.get(m as usize).copied().unwrap_or(false);
+                if m == VACUUM || a.grouped.contains(&c) {
+                    continue;
+                }
+                if !root && self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+                    break;
+                }
+                let mat = self.world.planet.mats.get(m);
+                let hard = if root { 1.0 } else { match mat.state {
+                    State::Powder => 1.0,
+                    State::Solid => 1.0 + SCOUR_HARD * mat.hardness as f64,
+                    State::Liquid => 0.5,
+                    State::Gas => break,
+                } };
+                if !root && kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
+                    break;
+                }
+                a.grouped.insert(c);
+                let layer = (k as i64 / block) as usize;
+                if layers.len() <= layer {
+                    layers.resize(layer + 1, Vec::new());
+                }
+                layers[layer].push(c);
+            }
+        }
+        let due = a.due(dist);
+        let vh = (wind_mps(kpa) * SCOUR_FLY).min(SCOUR_FLY_MAX) * (0.6 + 0.8 * roll(10));
+        let rise = (SCOUR_RISE * vh + SCOUR_LIFT) * (0.5 + roll(11));
+        let (ux, uy) = (am.cos(), am.sin());
+        let dir = (-uy * sign, ux * sign);
+        let vel = (dir.0 * vh + ux * rise, dir.1 * vh + uy * rise);
+        for cells in layers {
+            for part in cells.chunks(crate::bodies::CLUMP_MAX) {
+                let n = part.len() as f64;
+                let at = part.iter().fold((0.0, 0.0), |s, &c| {
+                    let p = mid(c);
+                    (s.0 + p.0, s.1 + p.1)
+                });
+                let at = (at.0 / n, at.1 / n);
+                work += 3 * part.len() as u64;
+                a.rep.scoured += part.len() as u64;
+                j.lifted_by = j.lifted_by.max(due);
+                pieces.push(Ejecta { hop: SPALL_FALL, ..Ejecta::thrown(due, part.to_vec(), at, vel, 0.0) });
+            }
+        }
+        let _ = x_at;
+        work
+    }
+
     fn air_plants(&mut self, j: &mut BlastJob, a: &mut AirBlast, budget: &mut u64) {
         let mut pieces: Vec<Ejecta> = Vec::new();
         let mut col = CellSet::default();
@@ -8341,6 +8467,19 @@ impl Sim {
                     }
                 }
             }
+            // Zoomed out (on screen, but past the box worked out cell by
+            // cell), a block at a time, as a crater's ground is: every
+            // column of the block, thrown as one clump a block deep. (Only
+            // cell by cell, a big burst seen whole tore up nothing at all:
+            // "scoured 0 cells" out to 11 km, 4 Dec.)
+            let block = if seen { 1 } else { self.sandbox.detail(cell_of(p)) };
+            if !seen && block > 1 && !standing && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
+                let bi = (x / block as f64).floor() as i64;
+                if bi != a.scour_block[k] {
+                    a.scour_block[k] = bi;
+                    work += self.scour_block(a, j, bi, block, sign, x, &mut pieces);
+                }
+            }
             if seen && !standing && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
                 let roll = |s: i64| crate::noise::unit(hash(a.blast, (x * 4.0) as i64, sign as i64 * 7 + s, 0x5C0B));
                 let mut cells = Vec::new();
@@ -8352,8 +8491,13 @@ impl Sim {
                     // (Past a gap, or a plant's stem: the plant walk throws
                     // what it throws; roots go with the soil they are in.)
                     let root = a.root.get(m as usize).copied().unwrap_or(false);
-                    if m == VACUUM || a.grouped.contains(&c) || (!root && self.units.is_flora.get(m as usize).copied().unwrap_or(false)) {
+                    if m == VACUUM || a.grouped.contains(&c) {
                         continue;
+                    }
+                    // (Under a plant's buried part, the ground stays: torn up
+                    // from under it, it hung in the air.)
+                    if !root && self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+                        break;
                     }
                     let mat = self.world.planet.mats.get(m);
                     let hard = if root { 1.0 } else { match mat.state {
@@ -8364,7 +8508,9 @@ impl Sim {
                         State::Liquid => 0.5,
                         State::Gas => break,
                     } };
-                    if kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
+                    // (Roots go with the soil torn up over them, however deep:
+                    // left, the deeper tearing-up laid them bare to the sky.)
+                    if !root && kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
                         break;
                     }
                     a.grouped.insert(c);

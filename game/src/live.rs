@@ -50,12 +50,32 @@ const HOLD_S: f64 = 4.0;
 const BUILD_S: f64 = 0.006;
 /// Squares kept, and moves drawn, at most.
 const SQUARES_MAX: usize = 8_000;
+/// Squares being painted in the background at once, at most. (256 at
+/// once, a 5 Mt blast's first seconds at 2 m a pixel crowded the processor
+/// and the frame rate fell to 37 a second.)
+const FLYING_MAX: usize = 16;
 const MOVERS_MAX: usize = 300_000;
-/// Only zoomed in this far or more (m a pixel): further out a cell is less
-/// than a pixel, its moving too small to see and the tiles' pictures cover
-/// so much each that they keep up (and marking and drawing hundreds of
-/// thousands of cells less than a pixel each cost the frame rate dearly).
+/// Cells drawn moving only zoomed in this far or more (m a pixel): further
+/// out a cell is less than a pixel, its moving too small to see (and
+/// marking and drawing hundreds of thousands of cells less than a pixel
+/// each cost the frame rate dearly).
 const MPP_MAX: f64 = 1.0;
+/// Changed ground painted again at once out to this far (m a pixel), in
+/// squares as many cells across as the zoom's texels (8 texels a side: 8 m
+/// at a metre a pixel, 16 at two, and so on), so as many on screen at any
+/// zoom. (Only zoomed in, until 4 Dec: further out, ground a big blast
+/// moved stood still in pieces until its tile was next drawn, then jumped:
+/// "pieces of terrain that don't move in larger explosions", Benjamin.)
+const MPP_SQUARES_MAX: f64 = 64.0;
+
+/// How many times SQ cells a square's side is at this zoom (a power of 2).
+fn q_for(mpp: f64) -> u32 {
+    if mpp <= 1.0 {
+        0
+    } else {
+        level_for(mpp).max(0) as u32
+    }
+}
 
 pub struct LivePlugin;
 
@@ -81,7 +101,30 @@ struct Square {
     changed: f64,
     /// Whether it is beyond the air (nothing to draw).
     empty: bool,
+    /// Whether its picture has molten rock in it (lava.rs draws it alive
+    /// over it, as over the tiles), and whether its sprite says so.
+    lava: bool,
+    lava_tagged: bool,
+    /// Its new picture, sent to the card a frame before it is shown (and
+    /// whether it has molten rock in it). (Changed in place, the picture
+    /// was missing for the frame it took to send, and the lava over it:
+    /// lava flickering flat, 4 Dec.)
+    next: Option<(Handle<Image>, u8, bool)>,
+    /// Frames since it was marked as having molten rock: shown only once
+    /// lava.rs has had time to lay its lava over it (shown at once, it was
+    /// flat orange for a frame or two).
+    lava_wait: u8,
+    /// How many times its cells have changed (a picture painted since the
+    /// last is still behind).
+    edits: u64,
 }
+
+/// A square's sprite with molten rock in it: its corner and side (m), for
+/// lava.rs to lay the living lava over it. (Without, the lava under a
+/// square flickered between alive and flat as squares came and went: 4
+/// Dec, Benjamin.)
+#[derive(Component)]
+pub struct LiveLava(pub f64, pub f64, pub f64);
 
 /// A cell on its way: from, to, and the game times it leaves and gets
 /// there.
@@ -106,7 +149,17 @@ pub struct Live {
     arrived: usize,
     hide: HashMap<(i64, i64), u32>,
     busy: HashMap<(i64, i64), u32>,
+    /// The squares' size now (see `q_for`).
+    q: u32,
+    /// Zoomed out, squares are painted in the background (see `paint`):
+    /// those on their way, and those done (size, square, level, its
+    /// changes' count when sent, texels a side, picture).
+    flying: std::collections::HashSet<(i64, i64)>,
+    done: std::sync::Arc<std::sync::Mutex<Vec<Painted>>>,
 }
+
+/// A square painted in the background.
+type Painted = (u32, (i64, i64), i8, u64, i64, Option<Vec<u8>>);
 
 fn sq(c: (i64, i64)) -> (i64, i64) {
     (c.0.div_euclid(SQ), c.1.div_euclid(SQ))
@@ -123,30 +176,50 @@ fn down(m: &mut HashMap<(i64, i64), u32>, k: (i64, i64)) {
 
 impl Live {
     fn mark(&mut self, c: (i64, i64), real: f64) {
-        let k = sq(c);
+        let span = SQ << self.q;
+        let k = (c.0.div_euclid(span), c.1.div_euclid(span));
         if self.squares.len() >= SQUARES_MAX && !self.squares.contains_key(&k) {
             return;
         }
-        let s = self.squares.entry(k).or_insert(Square { entity: None, image: None, level: i8::MIN, dirty: true, changed: real, empty: false });
+        let s = self.squares.entry(k).or_insert(Square { entity: None, image: None, level: i8::MIN, dirty: true, changed: real, empty: false, lava: false, lava_tagged: false, next: None, lava_wait: 0, edits: 0 });
         s.dirty = true;
         s.changed = real;
+        s.edits += 1;
     }
 }
 
 /// The simulation's news: squares changed, cells moved.
-fn take(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, view: Res<View>, time: Res<Time>, fleet: Res<crate::drones::Fleet>) {
+fn take(mut commands: Commands, mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, view: Res<View>, time: Res<Time>, fleet: Res<crate::drones::Fleet>) {
     let Some(run) = run else { return };
     let news = std::mem::take(&mut run.0.out.lock().live);
     let real = time.elapsed_secs_f64();
     let live = &mut *live;
-    if view.mpp > MPP_MAX {
-        // Zoomed out: nothing here (see MPP_MAX); what was on its way
-        // forgotten, the squares left to their time.
+    // A new size of square for a new zoom: the old ones dropped (their
+    // tiles show).
+    let q = q_for(view.mpp);
+    if q != live.q {
+        for (_, s) in live.squares.drain() {
+            if let Some(e) = s.entity {
+                commands.entity(e).despawn();
+            }
+        }
+        live.q = q;
+    }
+    if view.mpp > MPP_SQUARES_MAX {
         live.movers.clear();
         live.arrived = 0;
         live.hide.clear();
         live.busy.clear();
         return;
+    }
+    let moving = view.mpp <= MPP_MAX;
+    if !moving {
+        // Zoomed out: no cells drawn moving (see MPP_MAX); what was on its
+        // way forgotten; changed ground still painted again at once.
+        live.movers.clear();
+        live.arrived = 0;
+        live.hide.clear();
+        live.busy.clear();
     }
     let p = &body.0;
     let (l, b, r, t) = view.bounds();
@@ -166,7 +239,7 @@ fn take(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::B
             for &(sx, sy) in &n.fine {
                 live.mark((sx * SQ, sy * SQ), real);
             }
-            for &(a, z) in &n.moves {
+            for &(a, z) in n.moves.iter().filter(|_| moving) {
                 // (Only what is near the view.)
                 if !near(a) && !near(z) {
                     continue;
@@ -235,7 +308,9 @@ fn take(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::B
 /// The level to paint at for the view (as the tiles are: 2^level cells a
 /// texel; zoomed in, several texels a cell, at most 8).
 fn level_for(mpp: f64) -> i8 {
-    if mpp >= 1.0 {
+    if mpp > 1.0 {
+        crate::tiles::level_for(mpp)
+    } else if mpp >= 1.0 {
         0
     } else {
         (mpp.log2().floor() as i8).max(-3)
@@ -247,13 +322,39 @@ fn level_for(mpp: f64) -> i8 {
 #[allow(clippy::too_many_arguments)]
 fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, tiles: Res<crate::tiles::Tiles>, view: Res<View>, fleet: Res<crate::drones::Fleet>, mut images: ResMut<Assets<Image>>, time: Res<Time>) {
     let Some(run) = run else { return };
-    if view.mpp > MPP_MAX {
+    // What was painted in the background, taken in (for squares of this
+    // size still there; behind if they changed since it was sent).
+    {
+        let done = std::mem::take(&mut *live.done.lock().unwrap_or_else(|e| e.into_inner()));
+        let q = live.q;
+        for (dq, k, lv, edits, tex, px) in done {
+            live.flying.remove(&k);
+            if dq != q {
+                continue;
+            }
+            let Some(s) = live.squares.get_mut(&k) else { continue };
+            if s.edits == edits {
+                s.dirty = false;
+            }
+            s.level = lv;
+            match px {
+                Some(px) => {
+                    s.empty = false;
+                    let lava = px.chunks_exact(4).any(|c| c[3] == crate::tiles::LAVA_ALPHA);
+                    s.next = Some((images.add(crate::tiles::image_of(px, tex as u32)), 0, lava));
+                }
+                None => s.empty = true,
+            }
+        }
+    }
+    if view.mpp > MPP_SQUARES_MAX {
         return;
     }
     let t0 = std::time::Instant::now();
     let lv = level_for(view.mpp);
     let (l, b, r, t) = view.bounds();
-    let m = SQ as f64;
+    let span = SQ << live.q;
+    let m = span as f64;
     let in_view = |k: &(i64, i64)| {
         let (x0, y0) = (k.0 as f64 * m, k.1 as f64 * m);
         x0 < r + m && x0 + m > l - m && y0 < t + m && y0 + m > b - m
@@ -267,12 +368,37 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
     todo.sort_by(|a, b| ((a.0 as f64 - cx).powi(2) + (a.1 as f64 - cy).powi(2)).total_cmp(&((b.0 as f64 - cx).powi(2) + (b.1 as f64 - cy).powi(2))));
     // The cells on their way now: left open in the pictures.
     let _ = &fleet;
-    let hide = std::mem::take(&mut live.hide);
     let (collapse, heights, thin) = tiles.paint_params();
     let p = body.0.clone();
-    let ppc = 1i64 << (-lv).max(0);
-    let tex = SQ * ppc;
+    // (8 texels a side zoomed out, a texel 2^lv cells; zoomed in, several
+    // texels a cell.)
+    let tex = if lv >= 0 { span >> lv } else { span << (-lv) };
     let pool = crate::sim::draw_pool();
+    if view.mpp > MPP_MAX {
+        // Zoomed out (no cells drawn moving, nothing left open): painted in
+        // the background, the main thread only sending them off and taking
+        // what is done the next frame. (Painted while it waited, as zoomed
+        // in, a 10 Mt blast seen at 2 m a pixel lost 6 ms a frame to it.)
+        let q = live.q;
+        let want: Vec<(i64, i64)> = todo.iter().copied().filter(|k| !live.flying.contains(k)).take(FLYING_MAX.saturating_sub(live.flying.len())).collect();
+        for k in want {
+            let edits = live.squares.get(&k).map_or(0, |s| s.edits);
+            live.flying.insert(k);
+            let (p, run, heights, done) = (p.clone(), run.0.clone(), heights.clone(), live.done.clone());
+            // (On the background threads the tiles are built on, not the
+            // drawing helpers: there it held up the frame's effects.)
+            bevy::tasks::AsyncComputeTaskPool::get()
+                .spawn(async move {
+                    let area = crate::tiles::Area { level: lv, x0: k.0 * span, y0: k.1 * span, span, tex, under: false, sway: false, hide: None, no_air: true };
+                    let px = crate::tiles::build_area(&p, area, Some(run), collapse, heights.as_deref().map(|h| h.as_slice()), thin).map(|x| x.0);
+                    done.lock().unwrap_or_else(|e| e.into_inner()).push((q, k, lv, edits, tex, px));
+                })
+                .detach();
+        }
+        let _ = (t0, time);
+        return;
+    }
+    let hide = std::mem::take(&mut live.hide);
     let batch = pool.current_num_threads().max(1) * 4;
     let mut i = 0;
     while i < todo.len() && t0.elapsed().as_secs_f64() < BUILD_S {
@@ -281,7 +407,7 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
         let built: Vec<((i64, i64), Option<Vec<u8>>)> = pool.install(|| {
             some.par_iter()
                 .map(|&k| {
-                    let area = crate::tiles::Area { level: lv, x0: k.0 * SQ, y0: k.1 * SQ, span: SQ, tex, under: false, sway: false, hide: Some(&hide), no_air: true };
+                    let area = crate::tiles::Area { level: lv, x0: k.0 * span, y0: k.1 * span, span, tex, under: false, sway: false, hide: Some(&hide), no_air: true };
                     (k, crate::tiles::build_area(&p, area, Some(run.0.clone()), collapse, heights.as_deref().map(|h| h.as_slice()), thin).map(|x| x.0))
                 })
                 .collect()
@@ -293,15 +419,8 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
             match px {
                 Some(px) => {
                     s.empty = false;
-                    let img = crate::tiles::image_of(px, tex as u32);
-                    match &s.image {
-                        Some(h) => {
-                            if let Some(mut im) = images.get_mut(h) {
-                                *im = img;
-                            }
-                        }
-                        None => s.image = Some(images.add(img)),
-                    }
+                    let lava = px.chunks_exact(4).any(|c| c[3] == crate::tiles::LAVA_ALPHA);
+                    s.next = Some((images.add(crate::tiles::image_of(px, tex as u32)), 0, lava));
                 }
                 None => s.empty = true,
             }
@@ -314,15 +433,16 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
 /// Each square over its tile while its tile is behind; the cells on their
 /// way drawn going there.
 #[allow(clippy::too_many_arguments)]
-fn show(mut commands: Commands, mut live: ResMut<Live>, tiles: Res<crate::tiles::Tiles>, view: Res<View>, body: Res<crate::Body>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, time: Res<Time>, mut ground: ResMut<crate::rects::Ground>, mut q: Query<(&mut Transform, &mut Sprite, &mut Visibility)>) {
+pub fn show(mut commands: Commands, mut live: ResMut<Live>, tiles: Res<crate::tiles::Tiles>, view: Res<View>, body: Res<crate::Body>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, time: Res<Time>, mut ground: ResMut<crate::rects::Ground>, mut q: Query<(&mut Transform, &mut Sprite, &mut Visibility)>) {
     let real = time.elapsed_secs_f64();
     let lv = level_for(view.mpp);
     let (l, b, r, t) = view.bounds();
-    let m = SQ as f64;
+    let span = SQ << live.q;
+    let m = span as f64;
     // Done with: its tile caught up (or long enough).
     let mut gone = Vec::new();
     for (k, s) in live.squares.iter() {
-        let caught_up = !s.dirty && tiles.fresh_since(k.0 * SQ, k.1 * SQ, s.changed);
+        let caught_up = !s.dirty && tiles.fresh_since(k.0 * span, k.1 * span, s.changed);
         if caught_up || real - s.changed > HOLD_S {
             gone.push(*k);
         }
@@ -339,11 +459,32 @@ fn show(mut commands: Commands, mut live: ResMut<Live>, tiles: Res<crate::tiles:
         }
     }
     for (k, s) in live.squares.iter_mut() {
+        // A new picture sent last frame: shown now.
+        if let Some((h, n, lava)) = s.next.as_mut() {
+            if *n >= 1 {
+                s.image = Some(h.clone());
+                s.lava = *lava;
+                s.next = None;
+            } else {
+                *n += 1;
+            }
+        }
         let (x0, y0) = (k.0 as f64 * m, k.1 as f64 * m);
         let on = !s.empty && s.level == lv && s.image.is_some() && x0 < r && x0 + m > l && y0 < t && y0 + m > b;
         let Some(h) = s.image.clone() else { continue };
         let e = *s.entity.get_or_insert_with(|| commands.spawn((Sprite { image: h.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, Z), Visibility::Hidden)).id());
+        if s.lava != s.lava_tagged {
+            if s.lava {
+                commands.entity(e).insert(LiveLava(x0, y0, m));
+            } else {
+                commands.entity(e).remove::<LiveLava>();
+            }
+            s.lava_tagged = s.lava;
+            s.lava_wait = 0;
+        }
+        s.lava_wait = s.lava_wait.saturating_add(1);
         let Ok((mut tf, mut sprite, mut vis)) = q.get_mut(e) else { continue };
+        let on = on && (!s.lava || s.lava_wait > 3);
         let v = if on { Visibility::Visible } else { Visibility::Hidden };
         if *vis != v {
             *vis = v;

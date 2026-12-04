@@ -1208,6 +1208,14 @@ fn draw(
             Some(h[i] as f64 * (1.0 - f) + h[(i + 1) % n] as f64 * f)
         };
         let under = |x: f64, y: f64| ground_at(y.atan2(x)).is_some_and(|g| x.hypot(y) < g);
+        // Cell by cell, whether it is open, as the screen's copy of the
+        // world has it; and the ground as made (see paint::Ground).
+        let mirror = run.0.mirror.read();
+        let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) == dft_sim::materials::VACUUM;
+        let was = |x: f64, y: f64| {
+            let d = x.hypot(y).max(1e-9);
+            body.0.surface_radius(x / d, y / d)
+        };
         // An antimatter charge's trap failing, before it goes off.
         crate::antimatter::prelude(&mut pos, &mut col, &v, real);
         for (bm, at, _) in shown.iter() {
@@ -1255,10 +1263,24 @@ fn draw(
                             a0,
                             r0: ground_at(a0).unwrap_or(r0),
                             // (Inside the fireball still: not seen.)
-                            from: if foot < 0.95 * x { foot } else { x },
+                            // (Its front always: a wall of the ground's dust
+                            // and rock rolling out along the ground over the
+                            // fireball's foot from the start. Drawn only once
+                            // past the fireball, a 10 Mt burst's wave was
+                            // nowhere for its first ten seconds: "how could
+                            // such a massive explosion cause a tiny amount of
+                            // material be displaced?", Benjamin, 4 Dec.)
+                            from: if foot < 0.95 * x { foot.min((x - 0.5 * (10.0 + 0.35 * bm.fireball_m as f64)).max(0.0)) } else { (x - 0.5 * (10.0 + 0.35 * bm.fireball_m as f64)).max(0.0) },
                             front: x,
                             // (As tall as a good share of its fireball near in.)
-                            high: (10.0 + 0.35 * bm.fireball_m as f64 + 0.06 * x.min(5_000.0)) * (1.0 - q).powf(0.35),
+                            // (Growing as it rolls out, to full height once it has gone as far
+                            // as half of it: full height from its first frame, a 1 Gt
+                            // burst's stood kilometres tall over the middle at once, 80 ms
+                            // to draw.)
+                            high: {
+                                let h0 = (10.0 + 0.35 * bm.fireball_m as f64 + 0.06 * x.min(5_000.0)) * (1.0 - q).powf(0.35);
+                                h0 * (x / (0.5 * h0).max(1.0)).min(1.0)
+                            },
                             trail: 15.0 + 0.08 * x,
                             body: 0.3,
                             fade: AIR_SOUND_MPS * 6.0,
@@ -1313,16 +1335,18 @@ fn draw(
             // Its cinematic beats, shared by every kind (see cine.rs).
             {
                 let start = pos.len();
-                let gr = crate::paint::Ground { at: &ground_at, under: &under };
+                let gr = crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was };
                 let lift = lifts.iter().find(|l| l.seed == bm.seed).map(|l| (l.t - bm.t, l.dur));
-                crate::cine::draw(&mut pos, &mut col, &v, bm, age, &gr, lift);
+                if !crate::fx::hidden('c') {
+                    crate::cine::draw(&mut pos, &mut col, &v, bm, age, &gr, lift);
+                }
                 budget = budget.saturating_sub((pos.len() - start) / 6);
             }
             // A fissure charge: its dart, cracks, explosive and detonation,
             // all its own (see fissure.rs).
             if bm.fissure_m > 0.0 {
                 let start = pos.len();
-                let gr = crate::paint::Ground { at: &ground_at, under: &under };
+                let gr = crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was };
                 crate::fissure::draw(&mut pos, &mut col, &v, bm, age, &gr, (real * 60.0) as u64);
                 budget = budget.saturating_sub((pos.len() - start) / 6);
                 continue;
@@ -1333,7 +1357,13 @@ fn draw(
             // (An antimatter charge's in violet and white, never fire's
             // colours: see antimatter.rs.)
             let pal = |q: f32| if anti { crate::antimatter::violet(q) } else { heat(q) };
-            crate::fx::emit(bm.x, bm.y, size * 1.4 + 8.0, if anti { [210.0, 190.0, 255.0] } else { [255.0, 200.0, 140.0] }, 2.2 * fade * fade);
+            // (Not a buried one's, after its flash: a light at the charge
+            // for seconds lit the rock all round it, a glowing cone up
+            // through solid ground to the crater; its gas glows where the
+            // ground is open, cine.rs `Cavity`. 4 Dec.)
+            if !bm.buried {
+                crate::fx::emit(bm.x, bm.y, size * 1.4 + 8.0, if anti { [210.0, 190.0, 255.0] } else { [255.0, 200.0, 140.0] }, 2.2 * fade * fade);
+            }
             let seed = dft_sim::noise::hash((bm.x * 8.0) as i64 as u64, (bm.y * 8.0) as i64, (*at * 10.0) as i64, 0xB0_0B);
             let u = |k: u64| crate::rnd::unit(seed, k);
             // Up (away from the body), and along the ground.
@@ -1391,10 +1421,10 @@ fn draw(
                         }
                     }
                 }
-                if bm.nuclear {
-                    let heat = (1.0 - age / BURIED_LIFE_S).clamp(0.0, 1.0) as f32;
-                    crate::fx::emit(bm.x, bm.y, max * 0.75, [255.0, 150.0, 50.0], 1.8 * heat * heat);
-                }
+                // (Its heat's light after the flash comes from its gas, where
+                // the ground is open: cine.rs `Cavity`. Until 4 Dec a light
+                // at the charge lit the rock all round it, a glowing cone
+                // through solid ground.)
                 continue;
             }
             let start = pos.len();
@@ -1410,7 +1440,7 @@ fn draw(
             // camera speckled (see antimatter.rs).
             if bm.glow_m > 0.0 {
                 let kt = (bm.size_m as f64 / 2.2 / 14.0).powi(3);
-                let gr = crate::antimatter::Ground { at: &ground_at, under: &under };
+                let gr = crate::antimatter::Ground { at: &ground_at, under: &under, open: &open, was: &was };
                 crate::antimatter::draw(&mut pos, &mut col, &v, bm, age, kt, &gr, (real * 60.0) as u64);
             }
             let ball = bm.fireball_m as f64;
@@ -1445,9 +1475,9 @@ fn draw(
                     // An antimatter charge's leftover core: plasma, drawn
                     // out into a teardrop as it rises away and fades,
                     // dulling and breaking up.
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0 }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 2.4 * 1.35, churn_r: ball }
                 } else {
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: 0.22 + 0.35 * q, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0 }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: 0.22 + 0.35 * q, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 1.25 * 1.35, churn_r: ball }
                 };
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
             }
@@ -1466,7 +1496,7 @@ fn draw(
                 }
             }
             // The fire: blocks flung out, slowed by their own smoke, cooling.
-            let fire = ((40.0 + size * 10.0) as usize).min(1400);
+            let fire = if crate::fx::hidden('f') { 0 } else { ((40.0 + size * 10.0) as usize).min(1400) };
             for i in 0..fire {
                 let k = 1000 + i as u64 * 5;
                 let a = u(k) * std::f64::consts::TAU;
@@ -1480,6 +1510,12 @@ fn draw(
                 let dist = sp * (1.0 - (-age * 3.0).exp()) / 3.0 * 2.2;
                 let rise = (age * age * 1.2) * (0.5 + u(k + 3)) * q as f64 * 3.0;
                 let (x, y) = (bm.x + a.cos() * dist + ux * rise, bm.y + a.sin() * dist + uy * rise);
+                // (Not in the ground: flung down into it, they twinkled
+                // white all through the rock under a blast in the open:
+                // Benjamin, 4 Dec.)
+                if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
+                    continue;
+                }
                 let c = pal(q * 1.05);
                 // (A metre or two, as the world's own cells: look.rs rule
                 // 7. Up to nine, they were squares 15 pixels across.)
@@ -1510,7 +1546,11 @@ fn draw(
                     let a = (i as f64 + u(5000 + i as u64)) / n as f64 * std::f64::consts::TAU;
                     let d = rad * (0.93 + 0.1 * u(6000 + i as u64));
                     let c = [0.62, 0.58, 0.52];
-                    block(&mut pos, &mut col, bm.x + a.cos() * d, bm.y + a.sin() * d, 1.0, [c[0], c[1], c[2], (1.0 - q) * 0.55]);
+                    let (x, y) = (bm.x + a.cos() * d, bm.y + a.sin() * d);
+                    if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
+                        continue;
+                    }
+                    block(&mut pos, &mut col, x, y, 1.0, [c[0], c[1], c[2], (1.0 - q) * 0.55]);
                 }
             }
             // Embers: arcing out and falling back, with short trails.
@@ -1528,6 +1568,13 @@ fn draw(
                     let (vx, vy) = (a.cos() * sp, a.sin() * sp);
                     // Falling back toward the body.
                     let (x, y) = (bm.x + vx * tt - ux * 0.5 * g * tt * tt, bm.y + vy * tt - uy * 0.5 * g * tt * tt);
+                    // (Not in the ground: flung down into it, embers and the
+                    // swarm's blinking lights streaked white through the rock
+                    // under a blast in the open: "little checkerboards of
+                    // white blocks underground ... blinking", Benjamin, 4 Dec.)
+                    if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
+                        continue;
+                    }
                     let q = (tt / own) as f32;
                     let c = pal(0.08 + q * 0.4);
                     block(&mut pos, &mut col, x, y, 0.7, [c[0], c[1], c[2], (1.0 - q) * (1.0 - tr as f32 * 0.22)]);
@@ -1544,6 +1591,9 @@ fn draw(
                     continue;
                 }
                 let (x, y) = (bm.x + a.cos() * sp * age - ux * 0.5 * g * age * age, bm.y + a.sin() * sp * age - uy * 0.5 * g * age * age);
+                if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
+                    continue;
+                }
                 let blink = if ((age * (3.0 + 4.0 * u(k + 3))) as i64) % 2 == 0 { 1.0 } else { 0.35 };
                 let q = (age / own) as f32;
                 block(&mut pos, &mut col, x, y, 0.8, [lc[0], lc[1], lc[2], blink * (1.0 - q)]);
@@ -1555,10 +1605,10 @@ fn draw(
         // under them, a big one's fireball hid its wave, where it is most
         // seen: 3 Dec.)
         for wl in &walls {
-            crate::look::wall(&v, &crate::paint::Ground { at: &ground_at, under: &under }, wl);
+            crate::look::wall(&v, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was }, wl);
         }
         // Kinetic strikes coming in, their trails and the spotter's mark.
-        crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under });
+        crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
         // A buried blast's dome bursting (the simulation's `Vent`), by the
         // game's clock: a nuclear charge's hot gas and glowing rock let out,
         // a glow over the crater and a column of glowing blocks rising and
@@ -1651,6 +1701,8 @@ fn draw(
                     seed: seed ^ 0xC10D,
                     t: age,
                     blocks: 120_000.0,
+                    grain_r: size * 1.05 * 1.3 * 1.35,
+                    churn_r: size * 0.7,
                 };
                 // Its root: dust and gas boiling up out of the crater's
                 // mouth into it, as wide as the crater's middle, churning
@@ -1669,6 +1721,7 @@ fn draw(
                         alpha: cl.alpha,
                         seed: seed ^ 0x2007,
                         t: age * 6.0,
+                        churn_r: size * 0.4,
                         ..cl
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &root, &under_v);
@@ -1691,6 +1744,7 @@ fn draw(
                         alpha: (0.95 * crate::look::envelope(fq, 1.0, 0.05, 0.5)) as f32,
                         seed: seed ^ 0xF007,
                         t: age * 8.0,
+                        churn_r: size * 0.3,
                         ..cl
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &foot, &under_v);
@@ -1699,7 +1753,7 @@ fn draw(
                 // dimming within a third of a second or so.
                 let gq = age / (0.5 + 0.002 * size);
                 if vn.nuclear && gq < 1.0 {
-                    let core = crate::look::Cloud { r: cl.r * 0.38, pal: &crate::look::FIRE, base: 0.42, heat: gq, holes: gq * 0.8, alpha: crate::look::envelope(gq, 1.0, 0.05, 0.5) as f32, seed: seed ^ 0xC0E, ..cl };
+                    let core = crate::look::Cloud { r: cl.r * 0.38, pal: &crate::look::FIRE, base: 0.42, heat: gq, holes: gq * 0.8, alpha: crate::look::envelope(gq, 1.0, 0.05, 0.5) as f32, seed: seed ^ 0xC0E, churn_r: size * 0.27, ..cl };
                     crate::look::cloud(&mut pos, &mut col, &v, &core, &under_v);
                 }
             }
@@ -1735,43 +1789,32 @@ fn draw(
                 continue;
             }
             let reach = sg.reach_m.max(4.0) as f64;
-            let r0 = (sg.x * sg.x + sg.y * sg.y).sqrt().max(1.0);
             let span = reach + 60.0;
             if sg.x < l - span || sg.x > r + span || sg.y < b - span || sg.y > t + span {
                 continue;
             }
             let life = sg.life_s.max(1.0) as f64;
-            let out = reach * (1.0 - (-age / sg.tau_s.max(0.1) as f64).exp());
             let fade = crate::look::envelope(age, life, 0.8, 0.5 * life) as f32;
             if fade <= 0.0 {
                 continue;
             }
-            let a0 = sg.y.atan2(sg.x);
             let seed = dft_sim::noise::hash((sg.x * 8.0) as i64 as u64, (sg.y * 8.0) as i64, (sg.t * 10.0) as i64, 0x5E26);
-            // A wave of dust and rock rolling out from the crater either
-            // side, its front tallest, its body all the way back over the
-            // crater, churning (look.rs `Wall`). (Until 3 Dec seven puffs a
-            // side, with nothing between them and the crater: "calm at the
-            // point of ejection", Benjamin.)
-            let wl = crate::look::Wall {
-                a0,
-                r0: ground_at(a0).unwrap_or(r0),
-                from: 0.0,
-                front: out,
-                // (A base surge stands hundreds of metres tall a kilometre
-                // out: Sedan's.)
-                high: 10.0 + 0.35 * out,
-                trail: 20.0 + 0.3 * out,
-                body: 0.55,
-                fade: f64::INFINITY,
-                pal: if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME },
-                q0: 0.25 + 0.3 * (age / life).min(1.0),
-                alpha: (0.85 * fade).min(0.85),
-                holes: (age / life - 0.3).max(0.0) * 1.2,
-                seed,
-                t: age,
+            // Dust flowing out of the crater over the ground, a fluid of its
+            // own with the ground its walls (flow.rs). (Until 4 Dec a wave
+            // of a set shape laid along the ground: "acting like sprites
+            // that rotate by small amounts instead of flooding over
+            // terrain", Benjamin.)
+            let fs = crate::flow::Surge {
+                key: seed,
+                at: (sg.x, sg.y),
+                t0: sg.t,
+                reach,
+                tau: sg.tau_s.max(0.1) as f64,
+                life,
+                half: reach / dft_sim::swarm::SURGE_RADII,
+                nuclear: sg.nuclear,
             };
-            crate::look::wall(&v, &crate::paint::Ground { at: &ground_at, under: &under }, &wl);
+            crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open);
         }
         if pos.is_empty() {
             pos.extend_from_slice(&[[0.0; 3]; 3]);
@@ -1782,6 +1825,7 @@ fn draw(
     }
     // The upright blocks put down while drawing the effects, for rects.rs.
     rect_frame.0 = crate::rects::take();
+    crate::look::next_frame();
     perf.quads = quads;
     perf.add(crate::log::P_DRONES, t0);
 }

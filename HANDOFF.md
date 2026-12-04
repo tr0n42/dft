@@ -2364,6 +2364,242 @@ made it:
   once the settling fix moved where the cutters crowd). They are now
   wrecked by the clock the ground goes by.
 
+## Crater art in the ground's real shape (4 Dec, afternoon)
+
+Benjamin, of a 10 kt buried blast: "static components that aren't
+conforming to the new shape of the material that got deformed. the
+flames are tilted wrong. it's also plasma and plasma should fill every
+gap ... look clean instead of an animated GIF pasted on top"; then "lava
+on either side is flickering", and the side plumes "don't conform to the
+terrain and move too slowly". What each piece of his picture was (found
+by `DFT_HIDE`, below):
+- **The fire bowl and its tilted rim of flames:** cine.rs's `Cavity` beat
+  painted a bowl of a set shape where the crater was meant to be, over
+  whatever the ground really did.
+- **The glowing cone down to the charge:** two lights at the charge (the
+  blast's own for up to 6 s, and its heat's for 2.5 s), lighting every
+  solid block within 100 m, through the rock.
+- **The flame at the bottom:** the world itself, the charge's melt (cells
+  marked molten, drawn alive by the lava shader). Left as it is.
+
+What it is now:
+- **The gas fills every open cell in its reach**, as the screen's copy
+  of the world has it that frame: the room round the charge, the gaps in
+  the rubble, the shaft, the room under the dome, the crater. Plasma
+  (nuclear) fills whole cells, white-hot deep down, cooling over several
+  seconds to smoke and then breaking up; fume and cooled dust are seen
+  through in patches. It boils up out of the crater only where its mouth
+  is open. Under the rising dome, over where the ground lay, it is the
+  dome's broken rock and dust, glowing only low down (a smooth half ball
+  of fire there read as a fireball pasted on). The open cells in its
+  reach are worked out once a tick and coloured every frame.
+- **Its own layer** (rects.rs `Z_GAS`, 4.2): over the ground's pictures
+  and live.rs's squares, so over the air's haze (which reaches 100 m down
+  into any fresh hole: behind it, the gas showed pink), and under ground
+  on its way from cell to cell, which is drawn over it.
+- **Jets** out of a burst crater rise from its real floor.
+- **Light gets only 3 m into solid ground** (fx.rs `SKIN_M`, fading), for
+  every light: rock glows at its face, never through the rock. A buried
+  blast has no light at its charge after its flash. (A general change:
+  lava, sparks and fireballs light the ground's surface, not a half disc
+  down into it.)
+- **Waves along the ground** (`look::wall`: the base surge and the air
+  blast's dust wall) roll over the ground's real top, found column by
+  column in the world's cells (by halving, about twenty looks a column),
+  over hollows narrower than about half their reach as though filled (a
+  strike's surge was a V of dust down its crater's walls otherwise),
+  smoothed over a quarter of their height, never into the ground. Before,
+  they sat on the ground's height round the body, the highest ground in
+  each of a few thousand directions: floating over hollows, through mounds.
+- **The base surge** rolls out at 60 m/s at first, to 4 crater radii (was
+  30 m/s, 3 radii; Sedan's and Baker's went at some 50 m/s for
+  kilometres). `src/units/sapper.rs` `SURGE_MPS`, `SURGE_RADII`.
+- **Lava flickering:** last night's live squares (live.rs) were drawn over
+  the tiles' living lava with their own lava flat, and squares come and go
+  wherever lava flows. Now lava.rs lays its living lava over the squares
+  too (`live::LiveLava`); a square with lava shows only once its overlay
+  is there, and a square's new picture is sent to the card a frame before
+  it is shown. Measured (pictures 1/60 s apart, flat-lava pixels): 11 of
+  54 frames flashing before, 0 of 52 after.
+- `DFT_HIDE=lgck` leaves out lights, glowing ground's light, blasts' beats
+  (cine.rs) or living lava, to see what draws what.
+- Frame rate (clouds bench, out/look/clouds-gas2.txt): every case no
+  second under 55 fps, bar 10 Mt buried close at 1 m a pixel: 2 seconds at
+  51 to 54 fps (none last night) while its base surge is young. Drawn at
+  the old speed it has none: the cost is the faster surge covering more
+  ground sooner (its painter made cheaper meanwhile: billow tops once a
+  column, cells over them skipped early). The 10 Mt air case's one slow
+  frame of about 150 ms did not come this time.
+- Over a hollow, a wave's underside billows, so the crater's gas shows up
+  into it (on a flat underside where the ground lay, it stood on the gas
+  as a lid).
+- Tests: sapper_blast 31 pass (the full suite not run again: only the
+  surge's two numbers changed in the simulation).
+- Films: out/film/crater-before-after.png (his view, 3 s and 6 s);
+  out/film/buried10.png (before) against buried10h.png; checks of
+  the other kinds out/film/chk-all.png, chk-kin3.png, chk2.png.
+
+## Secondary effects: blinking, frozen ground, plumes that flow (4 Dec, evening)
+
+Benjamin: "lots of blinking, pieces of terrain that don't move in larger
+explosions, and plumes that wiggle and flicker as they change, failing to
+conform to the areas around them and acting like sprites that rotate by
+small amounts instead of flooding over terrain like they should."
+
+**Measuring blinking:** `tools/film/blink.py` over pictures 1/60 s apart
+(`--shots`): every pixel that changes and changes back within two frames,
+counted, and a map (the picture dimmed, blinking pixels magenta). Fast
+sparks and screen shake count too; read the map, not just the number.
+
+**Causes found and fixed:**
+- **Waves along the ground** (look.rs `wall`: the air blast's dust wall;
+  until this evening the surge too): their columns were laid out from the
+  front, which moves every frame, so the whole column grid slid and the
+  foot flickered; the ground search landed a block up or down depending on
+  where it started. Now on a fixed grid from the middle, the ground top in
+  whole blocks from a fixed grid of heights. Blinking, 10 Mt buried at 1 m
+  a pixel: 671 px a frame to 28; 10 Mt surface at 2 m a pixel: 1,374 to 29.
+- **Block sizes jumping:** clouds (`look::Cloud`), waves and the crater
+  gas sized their blocks by how big they were that frame, so as they grew
+  every block went up a size at once; a cloud's churn was scaled to its
+  radius that frame, so its pattern zoomed about its middle (the "sprites
+  that rotate by small amounts"). Now `Cloud::grain_r` (the most it
+  reaches) and `Cloud::churn_r` (its radius at full size) fix both for its
+  life; waves size blocks by the zoom alone; the crater gas by the dome at
+  its highest.
+- **Screen shake** swung 11 to 20 times a second, a new place every few
+  frames: the whole screen strobed. Now 4 to 8 (fx.rs), as strong.
+
+**The base surge flows** (game/src/flow.rs, new): a small fluid on a grid
+of its own round each crater (about 200 cells along its longer side,
+fixed for its life), the world's solid cells its walls (looked up ten
+times a second). Dust pours out over the crater's rim heavy and fast; its
+weight holds it down; thick dust pushes out towards thin along the ground
+(as water spreads), the ground turning it, so it runs along slopes, pours
+into hollows (a strike's crater fills with it) and wraps round peaks; heat
+lifts it; it is stirred a little (it thickens as it rolls), slows, and
+settles out over its life. Its lumpiness is picked up where it comes out
+and carried with it, so the detail moves with the flow. Drawn in the
+world's grain by the zoom, lit from above, never into the ground, thinning
+to nothing well inside its grid. Stepped on all the drawing threads (0.7
+ms a frame for a 10 Mt surge, drawing 1.5 to 2 ms). `DFT_FLOWDBG=1` prints
+its mass, extent and height twice a second; `DFT_FLOWT=1` its cost.
+Lessons on the way (films out/film/flow1 to flow6): a pressure solve
+cancelled the outward rush it was given (it rose as two puffs); spreading
+every way swelled it into round blobs; weight with nothing letting it
+thicken flattened it to a faint film; wind into the ground lost the dust
+beside it and it floated over the ground.
+
+**Frozen ground zoomed out:** live.rs repainted changed ground at once
+only zoomed in to a metre a pixel; further out a big blast's ground stood
+still in pieces until its tile was next drawn, then jumped. Now changed
+ground is painted again at once out to 64 m a pixel, in squares as many
+cells across as the zoom's texels (8 m at 1 m a pixel, 16 at 2), painted
+in the background on the tiles' own threads (painted while the frame
+waited, it cost a 10 Mt blast at 2 m a pixel 6 ms a frame; on the drawing
+helpers, it held up the effects). Cells drawn moving stay zoomed-in only.
+
+**Frame rate** (out/look/clouds-flow2.txt): no second under 55 fps bar 10
+Mt surface at 2 m a pixel (2 seconds at about 51) and 10 Mt buried close
+(4 seconds at about 50, as before the flow: its jets, burst cloud and
+surge together).
+
+**Still to do:** the jets of dust out of a dome's cracks and the burst
+cloud's root are still painted shapes (stacks of puffs, clouds), not part
+of the flow; the air blast's dust wall too.
+
+## A 5 Mt blast: streaks underground, the dome in the inferno (4 Dec, night)
+
+Benjamin: "lots of underground streaks and the chunks of material that
+are bulged out look ugly being in front of the smoke and flames. they
+need to be blended into the inferno. the streaks need to be gone, too."
+What the streaks were (`DFT_LOOKS=1` paints each look in a loud colour of
+its own: cracked magenta, held green, rubble blue, baked yellow):
+- **Dotted lines of holes** from the charge up: every ray threw some of
+  the cells it broke clear, from anywhere along it, deep in solid rock
+  too (sapper.rs `blast_broken`). Now only where a cell has a way out:
+  within about a third of a blast radius of the ground over the charge,
+  or beside open space; deeper, it stays as rubble.
+- **Two straight speckled bands** from the charge to the ground: the
+  loosened column had dead straight sides, and the cracks crowd against
+  them. Its sides now wander in and out up the way and are ragged cell by
+  cell at the edge (`blast_column_many`); the cracked band past the rays
+  thins out raggedly to its edge (`blast_cracks_many`); a crack's mark is
+  drawn a step darker, not near black (tiles.rs).
+- **Bright lines in cracks**: the crater gas filled every open cell, one
+  cell wide too. Now only cells open on at least three sides (rooms,
+  rubble gaps, the crater), not cracks a cell wide.
+The dome's broken rock in the air was drawn in its own clean striped
+colours over the fire: now rock in the air inside a blast's inferno
+(look.rs `Inferno`, from the crater gas each frame) takes the fire's glow,
+yellow-orange near its heart to red further out, and darkens with its
+smoke as it cools (air.rs), and a thin dithered veil of the gas is drawn
+over it (rects.rs `Z_VEIL`, 9.5: over the rock in the air, under the
+effects). Films: out/film/b5m.png (before) against b5m-c.png.
+Tests: all 161 pass (out/tests-full10.txt).
+Frame rate (out/look/clouds-night.txt): no second under 55 fps in any
+case bar 10 Mt buried close (4 seconds at about 47 to 54, as before). On
+the way: the veil, pushed block by block onto one shared list, and the
+gas's crack check (four more looks a block) cost 5 to 8 ms a frame, now
+each row its own list and one grid of open blocks a tick; and the
+zoomed-out repainting, 256 squares at once in the background, crowded the
+processor in a 5 Mt blast's first seconds (37 fps): now 16 at once.
+
+## A 10 Mt air burst moving next to no ground (4 Dec, late night)
+
+Benjamin: "how could such a massive explosion cause a tiny amount of
+material be displaced?" ... "I'd imagine a massive wave of material picked
+up along the shock front and blasted sideways in accordance to the
+explosion's size."
+- **The bug:** an air blast tears up the ground's top only where the
+  simulation works cell by cell (`sandbox.sees`: the attention box, which
+  exists only zoomed in to 2 m a pixel); a big burst is watched zoomed out,
+  and there it tore up nothing ("scoured 0 cells" out to 11 km at 4 m a
+  pixel). Now, on screen but past the box, it tears up a block at a time
+  (`scour_block`: each block-wide strip, each block-deep layer one clump,
+  as a crater's ground goes zoomed out): 10 Mt 150 m up at 4 m a pixel,
+  some 60,000 cells to 0 before; frame rate unchanged. Off screen it is
+  still left, as a crater's ground is.
+- **Deeper with the blast's strength:** SCOUR_DEEP 8 m to 48 m, the strength
+  deciding (SCOUR_DOWN, 1.4 times more a metre down): 10 Mt, some 22 m under
+  the middle, 13 m at 1.4 km, 9 m at 2.8 km, 6 m at 4 km. (Steeper, 1.25 or
+  1.3, failed the fireball test: plant cells left open to the sky in it.)
+  A plant's buried part now stops the tearing-up under it (as a standing
+  plant does), and roots go with the soil over them.
+- **The crater:** about right for dry ground (some 380 m across, 85 m
+  deep, against the table's ~450 m for 10 Mt on the surface; Ivy Mike's
+  1.9 km was in wet coral, several times wider). Left as it is.
+- **The wave:** the air blast's dust wall was drawn only once its front
+  had left the fireball (a 10 Mt burst's: nothing for ten seconds, then a
+  thin band). Now its rolling front is drawn from the start, sweeping out
+  along the ground over the fireball's foot (its body still from the
+  fireball's edge out), growing as it rolls out (full height once it has
+  gone half its height: full height at once, a 1 Gt burst's first frame
+  took 80 ms). Its ground line spans hollows of at most half its height
+  (a share of its reach took whole valleys for hollows kilometres out).
+- **Still to do:** the wave is a painted shape, not the thrown ground; it
+  should carry the torn-up ground (as the surge's flow does).
+- **White blocks underground** (Benjamin, 300 kt on the ground: "little
+  checkerboards of white blocks underground ... blinking"), traced frame by
+  frame (`tools/film/blink.py`, `DFT_HIDE` with new letters `s` sparks, `f`
+  flung fire, `a` rock in the air; `DFT_LOOKS` now molten cyan, glass red):
+  an open blast's embers, its flung fire blocks, its ring and the swarm's
+  blinking lights from the wreckage flew out every way, down through the
+  rock too (drawn over it: streaks and blinking blocks all through the
+  ground under it); now each stops at the ground. Sparks go out in solid
+  ground. Light no longer enters open space under the ground's top
+  (caves, cracks, holes in rubble): under a fireball every buried hole's
+  rim shone white with it (fx.rs). Also: rays throw only near the ground
+  (beside open space too, each thrown cell opened the next); a one-cell
+  gap enclosed by ground is drawn dark, not as the air's haze (tiles.rs);
+  baked limestone is paler and warmer, not near white. Blinking, 300 kt on
+  the ground at 2 m a pixel with the effects off: 4,456 px a frame to
+  1,406 (the rest the rock's layers moving with the screen shake).
+- Frame rate (out/look/clouds-wave.txt, re-runs): as before, bar 10 Mt
+  buried close at 6 seconds under 55 fps (4 to 5 earlier in the evening).
+- Tests: sapper_blast 31 pass; the full suite (161) passed before the last
+  throwing change.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
@@ -2421,6 +2657,29 @@ repainted at once); the gaps under an impact crater's floor are closed;
 the crushed band round a projectile's channel is ragged and narrows; the
 settling fix pushed in the evening broke four blast tests and is now
 narrowed to where it was needed. Tests: all 161 pass.
+
+**Then, on the afternoon of 4 December** (details in "Crater art in the
+ground's real shape" above): a blast's gas fills every open cell in its
+reach, in the ground's real shape that frame; light no longer shines
+through rock (for every light); waves along the ground roll over its real
+top; the base surge is twice as fast; the lava flicker from the live
+squares is gone.
+
+**Then, on the evening of 4 December** (details in "Secondary effects"
+above): blinking traced and fixed (waves along the ground, block sizes
+jumping as things grew, the screen shake strobing); the base surge is now
+a fluid that floods over the ground; changed ground is repainted at once
+when zoomed out too.
+
+**Then, at night on 4 December** (details in "A 5 Mt blast" above): the
+underground streaks traced to rays throwing cells from deep in the rock,
+a straight-sided loosened column with cracks crowded against it, and gas
+in one-cell cracks; all three fixed; the dome's rock now glows and dims
+in the inferno, under a veil of its gas.
+
+**Then, late at night on 4 December** (details in "A 10 Mt air burst"
+above): an air blast now tears up the ground zoomed out too (it tore up
+nothing past 2 m a pixel), and deeper the stronger it is.
 
 **Open questions for Benjamin:** whether ground now moves smoothly when
 watched frame by frame (test-huge-blast.bat, a kinetic slug straight down,
