@@ -2958,6 +2958,24 @@ lever 1, then the next kind. Nuclear surface, continued:
 - Checked, not faults: the fireball's flat top at 0.02 s (screen edge),
   the dithered halo (its light on the air).
 
+Nuclear air (100 kt at 300 m, 10 Mt at 2 km), all three passes:
+- Wind dust thinner than 0.08 not drawn (flow.rs, air blast fields only):
+  its lumps had scattered specks of it all over the sky.
+- Nuclear flung fire: none up to lever 0.35, all of it at 1 (a ring of
+  glitter round a 10 Mt fireball). Swarm lights hidden inside a glowing
+  fireball (the green dot).
+- Accuracy at 0: 100 kt leaves a 4 m dip, 10 Mt none (crater_profile with
+  HIGH); the Wilson shell lasts ~6 s at 10 Mt (cube-root scaling): real.
+- Lever part `slow_motion` (real 1, movie 0.35): drones.rs sets
+  `sim::SLOW` from blasts of 1 kt or more in view (held 1 + 0.4 log10 kt
+  s, easing back over 1 s); sim.rs paces by it at 1x and 2x only. The
+  world's steps are fixed, so replays match (checked on a lever-1 film).
+  Films run at 1x near shots, so lever-1 films take a few seconds longer.
+- Not faults: the lone dust plume off to one side at 2 s (the skirt lifting
+  at a slope break, both sides by 10 s); the stem starting late at lever 1
+  under a fireball that lives 3x as long.
+Next: conventional (buried, surface).
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

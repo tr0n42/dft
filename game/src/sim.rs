@@ -13,6 +13,11 @@ use std::time::{Duration, Instant};
 /// as the machine can go".
 pub const SPEEDS: [f64; 8] = [1.0, 2.0, 5.0, 10.0, 30.0, 100.0, 300.0, f64::INFINITY];
 
+/// Slow motion now (a share of the speed picked, 1 for none), set by the
+/// screen every frame from the big blasts in view (drones.rs, the lever's
+/// `slow_motion`), as f64 bits. Only how fast the world's steps come.
+pub static SLOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x3FF0_0000_0000_0000);
+
 /// How long the simulation holds the world in one go.
 const BATCH: Duration = Duration::from_millis(4);
 /// How often it publishes for the screen.
@@ -744,6 +749,9 @@ fn run(shared: &Shared) {
             if running {
                 // Never let a backlog build up: if the machine can't keep up,
                 // the game simply runs slower.
+                // (Slowed in a big blast's first seconds, at 1x and 2x only:
+                // the lever's `slow_motion`, set by the screen.)
+                let speed = if speed <= 2.0 { speed * f64::from_bits(SLOW.load(std::sync::atomic::Ordering::Relaxed)).clamp(0.05, 1.0) } else { speed };
                 target = if speed.is_finite() { (target + dt * speed).min(t_now + 0.25 * speed) } else { f64::INFINITY };
             } else {
                 target = t_now;

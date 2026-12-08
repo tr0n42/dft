@@ -37,6 +37,7 @@ pub enum Part {
     BigPieces,
     ShockRing,
     Scour,
+    SlowMotion,
 }
 
 /// A part's anchors.
@@ -71,6 +72,10 @@ pub const PARTS: &[Anchor] = &[
     // real winds strip centimetres.)
     Anchor { part: Part::Scour, key: "scour", real: 0.05, movie: 1.5, sim: true },
     Anchor { part: Part::ShockRing, key: "shock_ring", real: 0.1, movie: 3.5, sim: false },
+    // (The game's speed in a big blast's first seconds, as a share of the
+    // speed picked: none today or really, a movie's 0.35x at its end. Only
+    // how fast the world's fixed steps come, so recordings are untouched.)
+    Anchor { part: Part::SlowMotion, key: "slow_motion", real: 1.0, movie: 0.35, sim: false },
 ];
 
 /// A part's anchors.

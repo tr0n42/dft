@@ -636,7 +636,10 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         // with it as nothing, the dust's foot thinned to nothing and it
         // floated over the ground.)
         let d = f.sample_own(&f.d, gx, gy, f.d[ci]);
-        if d < 0.015 {
+        // (An air blast's wind dust, thin, not at all: its lumps lifted
+        // scattered specks of it all over the sky, confetti up to the
+        // fireball; 8 Dec.)
+        if d < if f.s.ring_mps > 0.0 { 0.08 } else { 0.015 } {
             return None;
         }
         let lump = f.sample_own(&f.lump, gx, gy, f.lump[ci]);

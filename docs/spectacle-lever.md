@@ -46,6 +46,7 @@ quantitative ways to do that."
 | ejecta_speed | 0.75 | 1.8 | sim | how fast crater rock is thrown | Our rim ejecta is already faster than real (`EJECTA_RIM_SHARE`) |
 | big_pieces | 1.0 | 3.0 | sim | big whole pieces thrown (CHUNKS_MAX 24) | Films throw hero chunks (cars, slabs) |
 | scour | 0.05 | 1.5 | sim | how deep the air blast tears up the ground (SCOUR_KPA / SCOUR_DOWN: from 1/k the strength, k times as deep) | Real winds strip centimetres; today's metres are a game rule (Benjamin, 3 Dec) |
+| slow_motion | 1.0 | 0.35 | | the game's speed in the first second or so of a blast of 1 kt or more in view, at 1x and 2x (drones.rs sets it, sim.rs `SLOW` paces by it) | Real time is real; the slowed peak is the most "movie" thing there is |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
 ## The parts still to wire, in order of how much they'd show
@@ -53,9 +54,7 @@ quantitative ways to do that."
 From the 8 Dec inventory of every blast component (numbers with file:line
 are in the session's inventory; the main ones):
 
-1. **Slow motion at the peak** (none yet): the game's speed dropping to
-   real 1.0x, movie 0.35x for the first second or two after a big blast.
-   The single most "movie" thing there is.
+1. **Slow motion at the peak**: wired (`slow_motion` above).
 2. **Secondary bursts** (none yet): a chain of smaller bursts after the
    first (real 0, movie 3-5, staggered 0.2-0.6 s), as fuel and debris go
    off. Additive, not a multiplier.

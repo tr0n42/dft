@@ -1116,6 +1116,7 @@ fn draw(
     // any game speed. (It can come in a moment before the clock drawn gets
     // there: it then waits.)
     let (vl, vb, vr, vt) = v.bounds();
+    let mut slow = 1.0f64;
     for (b, _, fired) in shown.iter_mut() {
         if !(b.buried || open_charge(b)) || now < b.t || b.fissure_m > 0.0 {
             continue;
@@ -1129,6 +1130,15 @@ fn draw(
             continue;
         }
         let kt = (b.size_m as f64 / 2.2 / 14.0).powi(3);
+        // Slow motion (the lever's `slow_motion`, none today): a blast of a
+        // kiloton or more in view, held for its first second or so (longer
+        // the bigger), easing back over the next.
+        if kt >= 1.0 {
+            let k = crate::tune::spectacle(dft_sim::spectacle::Part::SlowMotion);
+            let hold = 1.0 + 0.4 * kt.log10();
+            let w = if (now - b.t) < hold { 1.0 } else { (1.0 - ((now - b.t) - hold) / 1.0).max(0.0) };
+            slow = slow.min(1.0 - (1.0 - k) * w);
+        }
         if first {
             // Hot flecks thrown out of the broken rock.
             if b.charge == dft_sim::charge::Charge::Antimatter {
@@ -1171,6 +1181,7 @@ fn draw(
             crate::fx::flash_now(f as f32, s as f32);
         }
     }
+    crate::sim::SLOW.store(slow.to_bits(), std::sync::atomic::Ordering::Relaxed);
     if let Some(mut mm) = meshes.get_mut(&meshes_r.booms) {
         let mut pos = take_positions(&mut mm);
         let mut col = take_colours(&mut mm);
@@ -1512,7 +1523,14 @@ fn draw(
             }
             // The fire: blocks flung out, slowed by their own smoke, cooling.
             let ball_now = fireball_now(bm, age);
-            let fire = if crate::fx::hidden('f') { 0 } else { ((40.0 + size * 10.0) * crate::tune::spectacle(dft_sim::spectacle::Part::FlungFire)).min(4000.0) as usize };
+            // (A nuclear fireball's own fire is the fireball: blocks flung
+            // out of it, an explosive's look, with the lever only, none at
+            // its real end; a 10 Mt air burst rained glitter under it.)
+            // (None up to today's look: at it, a 10 Mt burst threw a ring of
+            // white specks 1.6 km out in half a second; from there to the
+            // movie end, all of them.)
+            let nuke_fire = if bm.nuclear { ((crate::tune::screen("spectacle", 0.35) - 0.35) / 0.65).clamp(0.0, 1.0) } else { 1.0 };
+            let fire = if crate::fx::hidden('f') { 0 } else { ((40.0 + size * 10.0) * crate::tune::spectacle(dft_sim::spectacle::Part::FlungFire) * nuke_fire).min(4000.0) as usize };
             for i in 0..fire {
                 let k = 1000 + i as u64 * 5;
                 let a = u(k) * std::f64::consts::TAU;
@@ -1621,6 +1639,11 @@ fn draw(
                 }
                 let (x, y) = (bm.x + a.cos() * sp * age - ux * 0.5 * g * age * age, bm.y + a.sin() * sp * age - uy * 0.5 * g * age * age);
                 if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
+                    continue;
+                }
+                // (Not inside a glowing fireball: a green dot in its middle
+                // in its first instants; 8 Dec.)
+                if ball_now.is_some_and(|(cx, cy, r)| (x - cx).hypot(y - cy) < 0.95 * r) {
                     continue;
                 }
                 let blink = if ((age * (3.0 + 4.0 * u(k + 3))) as i64) % 2 == 0 { 1.0 } else { 0.35 };
