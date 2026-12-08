@@ -45,6 +45,7 @@ quantitative ways to do that."
 | condensation | 1.0 | 1.6 | | condensation shell's thickness and life | Real ones show only in moist air; films keep the shell longer |
 | ejecta_speed | 0.75 | 1.8 | sim | how fast crater rock is thrown | Our rim ejecta is already faster than real (`EJECTA_RIM_SHARE`) |
 | big_pieces | 1.0 | 3.0 | sim | big whole pieces thrown (CHUNKS_MAX 24) | Films throw hero chunks (cars, slabs) |
+| scour | 0.05 | 1.5 | sim | how deep the air blast tears up the ground (SCOUR_KPA / SCOUR_DOWN: from 1/k the strength, k times as deep) | Real winds strip centimetres; today's metres are a game rule (Benjamin, 3 Dec) |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
 ## The parts still to wire, in order of how much they'd show

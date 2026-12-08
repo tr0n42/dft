@@ -1576,31 +1576,38 @@ fn draw(
                 }
             }
             // Embers: arcing out and falling back, with short trails.
-            let embers = ((14.0 + size * 2.5) * crate::tune::spectacle(dft_sim::spectacle::Part::Embers)).min(1600.0) as usize;
+            // (A nuclear fireball throws none really, it swallows what is
+            // near: with the lever, none at its real end. At most 60 to 180
+            // m/s, a streak from where each was a tenth of a second ago:
+            // flung at up to a kilometre a second, a 1 Mt blast's four
+            // trail points each lay 50 m apart, rays of dots all round it;
+            // the accuracy pass, 8 Dec.)
+            let lever = crate::tune::screen("spectacle", 0.35);
+            let nuke_k = if bm.nuclear { (lever / 0.35).clamp(0.0, 3.0) } else { 1.0 };
+            let embers = ((14.0 + size * 2.5) * crate::tune::spectacle(dft_sim::spectacle::Part::Embers) * nuke_k).min(1600.0) as usize;
             for i in 0..embers {
                 let k = 9000 + i as u64 * 5;
                 let a = u(k) * std::f64::consts::TAU;
-                let sp = size * (1.2 + 2.2 * u(k + 1)) + 10.0;
+                let sp = (size * (1.2 + 2.2 * u(k + 1)) + 10.0).min(60.0 + 120.0 * u(k + 3));
                 let own = life * (0.5 + 0.5 * u(k + 2));
-                for tr in 0..4 {
-                    let tt = age - tr as f64 * 0.05;
-                    if tt < 0.0 || tt > own {
-                        continue;
-                    }
-                    let (vx, vy) = (a.cos() * sp, a.sin() * sp);
-                    // Falling back toward the body.
-                    let (x, y) = (bm.x + vx * tt - ux * 0.5 * g * tt * tt, bm.y + vy * tt - uy * 0.5 * g * tt * tt);
-                    // (Not in the ground: flung down into it, embers and the
-                    // swarm's blinking lights streaked white through the rock
-                    // under a blast in the open: "little checkerboards of
-                    // white blocks underground ... blinking", Benjamin, 4 Dec.)
-                    if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
-                        continue;
-                    }
-                    let q = (tt / own) as f32;
-                    let c = pal(0.08 + q * 0.4);
-                    block(&mut pos, &mut col, x, y, 0.7, [c[0], c[1], c[2], (1.0 - q) * (1.0 - tr as f32 * 0.22)]);
+                if age > own {
+                    continue;
                 }
+                let (vx, vy) = (a.cos() * sp, a.sin() * sp);
+                let at = |tt: f64| (bm.x + vx * tt - ux * 0.5 * g * tt * tt, bm.y + vy * tt - uy * 0.5 * g * tt * tt);
+                let (x, y) = at(age);
+                // (Not in the ground: flung down into it, embers and the
+                // swarm's blinking lights streaked white through the rock
+                // under a blast in the open: "little checkerboards of
+                // white blocks underground ... blinking", Benjamin, 4 Dec.)
+                if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
+                    continue;
+                }
+                let back = at((age - 0.1).max(0.0));
+                let q = (age / own) as f32;
+                let c = pal(0.08 + q * 0.4);
+                let w = (0.7 * px).clamp(1.0, 2.0);
+                crate::paint::line(&mut pos, &mut col, &v, back, (x, y), w, [c[0], c[1], c[2], 0.0], [c[0], c[1], c[2], 1.0 - q]);
             }
             // The swarm's lights from the wreckage, blinking out as they fall.
             let lights_n = ((size * 0.8) as usize).clamp(4, 160);
@@ -1921,11 +1928,24 @@ pub(crate) fn fireball_life(bm: &dft_sim::swarm::Boom) -> f64 {
     }
     let tf = (bm.fireball_s as f64).max(0.01);
     let k = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife);
-    k * if bm.nuclear {
-        (3.0 + 6.0 * tf).min(14.0)
-    } else {
-        (0.5 + 10.0 * tf).min(2.5)
+    let today = if bm.nuclear { (3.0 + 6.0 * tf).min(14.0) } else { (0.5 + 10.0 * tf).min(2.5) };
+    if !bm.nuclear {
+        return k * today;
     }
+    // A nuclear one's real glow: some 25 times the time to its flash's peak
+    // (0.042 s x kt^0.44: 3 s at 10 kt, 21 s at 1 Mt). At the lever's real
+    // end that, at today's today's, past it today's times the lever: between
+    // real and today by the lever's own measure (its anchors). (Today's
+    // times the lever alone gave a 1 Mt fireball 6 s at the real end, a
+    // third of its real glow: the accuracy pass, 8 Dec.)
+    let kt = (bm.size_m as f64 / 2.2 / 14.0).powi(3).max(1e-3);
+    let real = 25.0 * 0.042 * kt.powf(0.44);
+    let a = dft_sim::spectacle::at(dft_sim::spectacle::Part::FireballLife, 0.0);
+    if k >= 1.0 || a >= 1.0 {
+        return k * today;
+    }
+    let s = ((k.max(a)).ln() - a.ln()) / -a.ln();
+    real * (today / real).powf(s)
 }
 
 /// A drone that may show this frame: where its leg and swirl put it, and how

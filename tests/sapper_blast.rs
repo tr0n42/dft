@@ -2753,7 +2753,9 @@ fn a_kinetic_rod_bores_in_and_its_crater_runs_along_its_channel() {
 /// drones.
 fn film_sim() -> Sim {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    let text = std::fs::read_to_string(data.join("bodies").join("dev-planet.toml")).unwrap();
+    // (BODY=dev-planet-earth-g for the Earth-gravity hill.)
+    let body = std::env::var("BODY").unwrap_or_else(|_| "dev-planet".into());
+    let text = std::fs::read_to_string(data.join("bodies").join(format!("{body}.toml"))).unwrap();
     let text = dft_sim::spec::resize_text(&text, 30_000.0).unwrap();
     let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy()).unwrap();
     let mut spec = dft_sim::spec::BodySpec::parse(&text).unwrap();
@@ -2915,4 +2917,72 @@ fn rod_probe() {
             eprintln!("   pouring: {} cells, highest {:.0} m at {}; in the air: highest {:.0} m at {}", s.pour.len(), pour.0, pour.1, air.0, air.1);
         }
     }
+}
+
+/// A blast's crater as it stands, measured (run by hand: cargo test
+/// --release --test sapper_blast -- --ignored --nocapture crater_profile):
+/// the film spot, KT (10) at HIGH m over the ground (0; negative under it),
+/// CHARGE (nuclear, conv, anti), BODY; the ground's height every 4 m,
+/// 200 m either side, before and CRATER_S (20) s after, and the crater's
+/// radius, depth and lip, to set against the test-site figures.
+#[test]
+#[ignore]
+fn crater_profile() {
+    let mut s = film_sim();
+    let over = (-2500.0, 30330.0);
+    s.set_attention(Some(Some([-2756, -2244, 30186, 30474])));
+    s.set_view(Some(([-2756, -2244, 30186, 30474], 0.4)));
+    for _ in 0..20 {
+        s.step();
+    }
+    let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    // (SPECTACLE: the lever, 0 real to 1 a movie's.)
+    if let Ok(v) = std::env::var("SPECTACLE") {
+        s.world.tune.set("spectacle", v.parse().unwrap());
+    }
+    let charge = match std::env::var("CHARGE").as_deref() {
+        Ok("conv") => dft_sim::charge::Charge::Conventional,
+        Ok("anti") => dft_sim::charge::Charge::Antimatter,
+        _ => dft_sim::charge::Charge::Nuclear,
+    };
+    let r0 = (over.0 * over.0 + over.1 * over.1 as f64).sqrt();
+    let a0 = over.1.atan2(over.0);
+    let top = |s: &Sim, a: f64| -> f64 {
+        let (ux, uy) = (a.cos(), a.sin());
+        let mut t = r0 + 900.0;
+        // (Plants not counted: the trees it blew away are not ground.)
+        let open = |t: f64| {
+            let m = s.world.material((ux * t).floor() as i64, (uy * t).floor() as i64);
+            m == VACUUM || s.world.planet.mats.get(m).name.starts_with("flora")
+        };
+        while t > r0 - 600.0 && open(t) {
+            t -= 0.5;
+        }
+        t
+    };
+    // (STEP_M apart, 50 either side.)
+    let step = env("STEP_M", 4.0);
+    let xs: Vec<f64> = (-50..=50).map(|i| i as f64 * step).collect();
+    let before: Vec<f64> = xs.iter().map(|x| top(&s, a0 + x / r0)).collect();
+    s.test_blast_of(over, env("KT", 10.0), env("HIGH", 0.0), charge);
+    let t0 = s.time();
+    while s.time() < t0 + env("CRATER_S", 20.0) {
+        s.step();
+    }
+    let after: Vec<f64> = xs.iter().map(|x| top(&s, a0 + x / r0)).collect();
+    let d: Vec<f64> = before.iter().zip(&after).map(|(b, a)| a - b).collect();
+    let line: Vec<String> = xs.iter().zip(&d).map(|(x, d)| format!("{x:.0}:{d:+.0}")).collect();
+    eprintln!("height change (m) by place (m along): {}", line.join(" "));
+    let lb: Vec<String> = xs.iter().zip(&before).map(|(x, b)| format!("{x:.0}:{:.0}", b - r0)).collect();
+    eprintln!("ground before (m over the blast's spot): {}", lb.join(" "));
+    let rough = after.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f64>() / (after.len() - 1) as f64;
+    let spikes = (1..after.len() - 1).filter(|&i| after[i] - after[i - 1].max(after[i + 1]) > 1.5 * step).count();
+    eprintln!("roughness {rough:.2} m a step; spikes (over both neighbours by 1.5 steps) {spikes}");
+    let mid = xs.len() / 2;
+    let deep = d.iter().cloned().fold(0.0, f64::min);
+    // Radius: first place out from the middle each way where the ground is no
+    // longer below where it was.
+    let rad = |dir: i64| (1..mid as i64).find(|&k| d[(mid as i64 + dir * k) as usize] >= 0.0).map_or(f64::NAN, |k| k as f64 * step);
+    let lip = |dir: i64| (1..mid as i64).map(|k| d[(mid as i64 + dir * k) as usize]).fold(0.0, f64::max);
+    eprintln!("crater: deepest {deep:.1} m; radius {:.0} / {:.0} m; highest lip {:.1} / {:.1} m", rad(-1), rad(1), lip(-1), lip(1));
 }

@@ -36,6 +36,7 @@ pub enum Part {
     EjectaSpeed,
     BigPieces,
     ShockRing,
+    Scour,
 }
 
 /// A part's anchors.
@@ -66,6 +67,9 @@ pub const PARTS: &[Anchor] = &[
     // (A shock in rock is not seen: drawn only to show where it is.)
     // (Today's is faint, 8 Dec: as strong as it was, it read as a ring
     // drawn round a buried charge.)
+    // (The air blast tearing up the ground's top metres: a game rule;
+    // real winds strip centimetres.)
+    Anchor { part: Part::Scour, key: "scour", real: 0.05, movie: 1.5, sim: true },
     Anchor { part: Part::ShockRing, key: "shock_ring", real: 0.1, movie: 3.5, sim: false },
 ];
 

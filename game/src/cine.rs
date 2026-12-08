@@ -132,7 +132,10 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         return v;
     }
     // In the open.
-    let ball = bm.fireball_m as f64;
+    // (As big as the fireball drawn, the lever's `fireball_size` in it: at
+    // the lever's movie end a cap of the real fireball's size took over
+    // from one over twice as big, its pieces left hanging round it; 8 Dec.)
+    let ball = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
     v.push(Beat { at: 0.0, kind: BeatKind::Shake { px: shake(if bm.nuclear || bm.charge == Charge::Antimatter { 1.0 } else { 0.8 }), dur: 0.6 + 0.2 * cb } });
     // What the fireball leaves (on a body with air, which is when there is
     // a fireball): its cloud, taking over as it cools, rising on.
@@ -859,7 +862,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // (Drawn up off the ground over some seconds, its top
                 // rising to the cap: it stood there whole from one frame
                 // to the next: Benjamin, 3 Dec.)
-                let rise_s = 4.0 + 0.04 * rad.sqrt() * 10.0;
+                // (By the real fireball's size: scaled up with the lever's
+                // `fireball_size`, a movie cap's stem lagged far under it.)
+                let fsz = crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize).max(0.1);
+                let rise_s = 4.0 + 0.04 * (rad / fsz).sqrt() * 10.0;
                 let up_k = crate::look::envelope(tt, f64::INFINITY, rise_s, 0.0);
                 if stem && h - bot > rad * 0.6 && up_k > 0.02 {
                     let top = bot + (h - rad * 0.35 - bot) * up_k;

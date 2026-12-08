@@ -92,6 +92,18 @@ impl Sim {
 
     /// The most big pieces a blast throws out whole (CHUNKS_MAX, by the
     /// spectacle lever).
+    /// The air blast's scouring (see SCOUR_KPA) as the spectacle lever's
+    /// `scour` (k) has it: from 1/k times the strength, k times as deep (the
+    /// depth goes as the log of the strength). Today's (1) is a game rule,
+    /// the top metres of a blast's ground going; real blast winds strip
+    /// centimetres (k 0.05: the top metre only, from 500 kPa, near the
+    /// crater). (8 Dec, the accuracy pass: at 10 kt it took 10 to 16 m of
+    /// ground off 70 m round, 7 m at 200 m.)
+    fn scour_rule(&self) -> (f64, f64) {
+        let k = self.spectacle(crate::spectacle::Part::Scour).max(1e-3);
+        (SCOUR_KPA / k, SCOUR_DOWN.powf(1.0 / k))
+    }
+
     fn chunks_max(&self) -> usize {
         (CHUNKS_MAX as f64 * self.spectacle(crate::spectacle::Part::BigPieces)).round().max(0.0) as usize
     }
@@ -731,6 +743,9 @@ const SCOUR_FLY: f64 = 0.25;
 const SCOUR_FLY_MAX: f64 = 160.0;
 const SCOUR_RISE: f64 = 0.15;
 const SCOUR_LIFT: f64 = 4.0;
+/// How far along the ground the scour's depth wanders (m; see `roll` in
+/// the air blast's walk).
+const SCOUR_ROLL_M: f64 = 14.0;
 /// Animals: thrown from FLING_KPA (they get up and run); from KILL_KPA some
 /// are killed by what flies with them (ANIMAL_KILL_LOW of them there, all at
 /// KILL_ALL_KPA, where the blast itself kills: half of large animals die at
@@ -1807,6 +1822,11 @@ pub struct AirReport {
     /// many cells of ground it threw.
     pub scour_m: f64,
     pub scoured: u64,
+    /// The overpressure that scours the top metre, and how many times more
+    /// for each metre down: SCOUR_KPA and SCOUR_DOWN as the spectacle
+    /// lever's `scour` has them (see `scour_rule`).
+    pub scour_kpa: f64,
+    pub scour_down: f64,
     /// What it did: plants blown down and stripped (and of those, killed
     /// where they stood, out of sight), and the plant cells thrown; animals
     /// thrown (and up again) and killed; machines blown away, cutters
@@ -8589,7 +8609,8 @@ impl Sim {
         let t_gas = if !time.open() && !time.nuclear { time.t_vent.max(t0) } else { t0 };
         let mut rep = AirReport { src, t0, t_gas, w13: (tnt_kg * GROUND_REFLECT).cbrt(), trans: transmit(l), depth_m: time.depth_m.max(0.0), piston_kpa: PISTON_KPA_PER_MPS * time.spall_v0, piston_m: time.depth_m.max(1.0), ..AirReport::default() };
         rep.push_m = rep.reach(PUSH_KPA);
-        rep.scour_m = rep.reach(SCOUR_KPA);
+        (rep.scour_kpa, rep.scour_down) = self.scour_rule();
+        rep.scour_m = rep.reach(rep.scour_kpa);
         // The plants' own materials.
         let mats = &self.world.planet.mats;
         let n = mats.len();
@@ -8901,7 +8922,7 @@ impl Sim {
         let b = block as f64;
         let mut work = 0u64;
         let x0 = bi as f64 * b;
-        let roll = |s: i64| crate::noise::unit(hash(a.blast, bi, sign as i64 * 7 + s, 0x5C0C));
+        let roll = |s: i64| crate::noise::value(a.blast ^ 0x5C0B, (x0 + 0.5 * b) / SCOUR_ROLL_M + 97.0 * sign, s as f64 * 0.61);
         // Its strength at the block's middle.
         let xm = x0 + 0.5 * b;
         let am = a.a0 + sign * xm / a.g0;
@@ -8936,7 +8957,7 @@ impl Sim {
                     State::Liquid => 0.5,
                     State::Gas => break,
                 } };
-                if !root && kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
+                if !root && kpa < a.rep.scour_kpa * hard * a.rep.scour_down.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
                     break;
                 }
                 a.grouped.insert(c);
@@ -9112,7 +9133,7 @@ impl Sim {
                     j.plants.push(c);
                 }
             }
-            if !standing && seen && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
+            if !standing && seen && x <= a.rep.scour_m && kpa >= a.rep.scour_kpa {
                 let t = (-uy, ux);
                 'near: for side in -2..=2 {
                     for dz in -3..=6 {
@@ -9133,15 +9154,19 @@ impl Sim {
             // cell by cell, a big burst seen whole tore up nothing at all:
             // "scoured 0 cells" out to 11 km, 4 Dec.)
             let block = if seen { 1 } else { self.sandbox.detail(cell_of(p)) };
-            if !seen && block > 1 && !standing && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
+            if !seen && block > 1 && !standing && x <= a.rep.scour_m && kpa >= a.rep.scour_kpa {
                 let bi = (x / block as f64).floor() as i64;
                 if bi != a.scour_block[k] {
                     a.scour_block[k] = bi;
                     work += self.scour_block(a, j, bi, block, sign, x, &mut pieces);
                 }
             }
-            if seen && !standing && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
-                let roll = |s: i64| crate::noise::unit(hash(a.blast, (x * 4.0) as i64, sign as i64 * 7 + s, 0x5C0B));
+            if seen && !standing && x <= a.rep.scour_m && kpa >= a.rep.scour_kpa {
+                // (Smooth along the ground, over SCOUR_ROLL_M: rolled for
+                // each quarter-metre column alone, deep columns stood beside
+                // shallow ones and the scoured ground was a comb of spikes,
+                // a crater's crown a saw blade; 8 Dec.)
+                let roll = |s: i64| crate::noise::value(a.blast ^ 0x5C0B, x / SCOUR_ROLL_M + 97.0 * sign, s as f64 * 0.61);
                 let mut cells = Vec::new();
                 for k in 0..SCOUR_DEEP {
                     let z = gr - 0.5 - k as f64;
@@ -9170,7 +9195,7 @@ impl Sim {
                     } };
                     // (Roots go with the soil torn up over them, however deep:
                     // left, the deeper tearing-up laid them bare to the sky.)
-                    if !root && kpa < SCOUR_KPA * hard * SCOUR_DOWN.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
+                    if !root && kpa < a.rep.scour_kpa * hard * a.rep.scour_down.powi(k as i32) * (0.7 + 0.6 * roll(k as i64)) {
                         break;
                     }
                     a.grouped.insert(c);

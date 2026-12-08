@@ -2936,6 +2936,28 @@ mushroom (`--view -2500,31600,4`, shots to 120 s).
   Wilson shell shows as tall white ribbons at 5 s.
 - New hide letters: `b` base surge, `e` vents, `x` fireball.
 
+Then Benjamin set the cadence (memory weapon-pass-cadence): per kind, fix
+everything seen, then an accuracy pass at lever 0, then a cinematic pass at
+lever 1, then the next kind. Nuclear surface, continued:
+- **Crater measured** (`crater_profile` probe in tests/sapper_blast.rs:
+  KT, HIGH, CHARGE, BODY, SPECTACLE, STEP_M, CRATER_S). Today's 10 kt:
+  a flat basin ~120 m wide, 12-16 m deep, 6-7 m stripped at 200 m: that's
+  the air blast's scour (a game rule). Now on the lever (`scour`, sim):
+  at 0 the crater is ~8 m deep, ~50-80 m wide, a low lip (Jangle S scaled:
+  52 m, 12 m). 1 Mt at 0: 59 m deep, ~90 m radius (formula 99 m, 46 m).
+  A +43 m heap 400 m out is debris sliding off the hill's 34° slope.
+- **Scour depth smooth along the ground** (SCOUR_ROLL_M 14 m), not rolled
+  per quarter-metre column. The crown's "peaks" are hummocks 10-20 m tall
+  and 40-60 m wide (probe), hummocky ejecta: left.
+- **Fireball life at lever 0** real: 25 × 0.042 s × kt^0.44 (3 s at
+  10 kt, 21 s at 1 Mt); between real and today's by the lever.
+- **Embers:** at most 60-180 m/s, drawn as streaks; a nuclear blast's
+  scale with the lever (none at 0). The 1 Mt's rays of dots are gone.
+- **Lever 1:** the mushroom (and Wilson shell) now sized from the drawn
+  fireball (with `fireball_size`), its stem rising by the real size.
+- Checked, not faults: the fireball's flat top at 0.02 s (screen edge),
+  the dithered halo (its light on the air).
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
