@@ -905,7 +905,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let spread = 1.0 + 1.6 * (1.0 - (-tt / (0.6 * tau)).exp());
                 let up = (bm.x / rr, bm.y / rr);
                 let c = (bm.x + up.0 * h, bm.y + up.1 * h);
-                let rad = r * spread;
+                // (And at least a fifth of its height over the ground wide,
+                // as a rising cloud draws in air: a fissure charge's pools,
+                // half a kiloton each, climbed to 600 m as caps 25 m
+                // across on long sticks; 8 Dec.)
+                let rad = (r * spread).max(0.2 * (h - (g0 - rr).min(0.0)));
                 if !seen(c, rad * 2.0 + h) {
                     continue;
                 }

@@ -3013,7 +3013,18 @@ Antimatter (10 kt buried, 100 kt surface and air), all three passes:
 - At lever 1 a buried charge's rubble stands as needles 40-60 m tall for
   about a minute (a big crater's worth settling; by 80 s ordinary 45
   degree heaps). Not stuck: the column print shows it pouring.
-Next: fissure.
+
+Fissure (100 kt), all three passes:
+- Its two tall pillars at 10-40 s are the smoke clouds of its explosive
+  pools (0.5% of the yield each, 0.5 kt at 100 kt), which go off as
+  ordinary surface charges: right that they climb ~1 km. Fixed: their caps
+  stayed 25 m wide on 600 m sticks; every mushroom cap is now at least a
+  fifth of its height over the ground across (cine.rs), as a rising cloud
+  draws in air. Big clouds (nuclear) are unchanged; they were wider anyway.
+- The dart, drillers, glowing explosive and burning cracks are the
+  weapon's own fiction and stay at every lever; the pools' parts (fireball,
+  bursts, shell) are already on the lever as a conventional charge's.
+Next: kinetic (slug, rod).
 
 ## Last session's report (3 December 2026, morning and afternoon)
 
