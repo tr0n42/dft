@@ -84,7 +84,8 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
     let kt = kt_of(bm);
     let cb = kt.cbrt();
     // How hard the screen shakes for this size (pixels).
-    let shake = |k: f32| ((3.0 + 5.0 * (kt * 10.0 + 1.0).log10()) as f32 * k).min(26.0);
+    let sk = crate::tune::spectacle(dft_sim::spectacle::Part::Shake) as f32;
+    let shake = |k: f32| ((3.0 + 5.0 * (kt * 10.0 + 1.0).log10()) as f32 * k).min(26.0) * sk;
     let mut v = Vec::new();
     if bm.fissure_m > 0.0 {
         // A fissure charge draws its own (fissure.rs): it runs along its
@@ -148,6 +149,7 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         // and hangs there: a nuclear one's some 5 km up at 10 kt, 12 km at
         // 1 Mt. Until 7 Dec it rose a few hundred metres and was gone in
         // under a minute; Benjamin's review.)
+        let sl = crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLife);
         let (mlife, smoke) = if bm.nuclear { (120.0 + 20.0 * cb.min(30.0), 0.0) } else if bm.charge == Charge::Kinetic { (60.0 + 10.0 * cb.min(20.0), 0.35) } else { (45.0 + 8.0 * cb.min(20.0), 1.0) };
         // (No higher than a few times the body's air: it spreads out at the
         // top of its sky. Our bodies' skies are thin, a few hundred metres
@@ -155,6 +157,7 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         // cloud stood 7 km up in black space.)
         let top = mushroom_top(kt, bm.nuclear).min((3.0 * crate::look::atmosphere()).max(4.0 * ball));
         let rate = ((top - h0).max(0.0) / mushroom_tau(mlife)).max(rate);
+        let mlife = mlife * sl;
         v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), v: rate, h0, life: mlife, stem: nuclear_stem(bm, ball), smoke } });
     }
     if bm.air_m > 0.0 && ball > 0.0 && bm.charge != Charge::Antimatter {
@@ -173,7 +176,8 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         // (Still strong as it meets the ground: fading over its last
         // half, gone about as long again after.)
         let life = (0.7 + 0.25 * cb.min(20.0)).max(1.8 * (high - ball * 1.05).max(0.0) / c + 1.0);
-        v.push(Beat { at: from, kind: BeatKind::Wilson { r0: ball * 1.05, speed: c, life, thick: (ball * 0.18).max(3.0) } });
+        let cd = crate::tune::spectacle(dft_sim::spectacle::Part::Condensation);
+        v.push(Beat { at: from, kind: BeatKind::Wilson { r0: ball * 1.05, speed: c, life: life * cd, thick: (ball * 0.18).max(3.0) * cd } });
     }
     v
 }
@@ -929,7 +933,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let (l, b, r, t) = v.bounds();
                 let area = (std::f64::consts::PI * rad * th).min((r - l) * (t - b));
                 let m = crate::look::block_m(v, (bm.x, bm.y), (area / std::f64::consts::PI).sqrt(), 150_000.0);
-                let (ri, ro) = ((rad - th).max(0.0), rad);
+                let (ri, ro) = ((rad - 1.5 * th).max(0.0), rad + 0.7 * th);
                 let (j0, j1) = (((bm.y - ro).max(b - m) / m).floor() as i64, ((bm.y + ro).min(t + m) / m).ceil() as i64);
                 let (il, ir) = (((l - m) / m).floor() as i64, ((r + m) / m).ceil() as i64);
                 let span = |j: i64| {
@@ -951,12 +955,17 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
                     let (dx, dy) = (x - bm.x, y - bm.y);
                     let rd = dx.hypot(dy);
-                    // Thickest just behind the front, ragged inside.
-                    let depth = (rad - rd) / th;
+                    let (h, s) = (dx * up.0 + dy * up.1, dx * side.0 + dy * side.1);
+                    // Thickest just behind the front, ragged inside, and
+                    // its front ragged too, in lumps at two sizes, drifting
+                    // (cut at one radius, it drew as a smooth, shiny
+                    // crescent: 8 Dec).
+                    let along0 = (-s).atan2(h) * rad / (th * 2.5);
+                    let jag = th * (0.9 * (dft_sim::noise::value(seed ^ 0x3154, along0 * 0.7, tt * 0.6) - 0.5) + 0.45 * (dft_sim::noise::value(seed ^ 0x3155, along0 * 3.0, tt * 1.3) - 0.5));
+                    let depth = (rad + jag - rd) / th;
                     if !(0.0..1.0).contains(&depth) {
                         return None;
                     }
-                    let (h, s) = (dx * up.0 + dy * up.1, dx * side.0 + dy * side.1);
                     // (All round; it thins out evenly, block by block,
                     // not from the bottom first: cleared from below, an
                     // air burst's was gone just as it met the ground.)

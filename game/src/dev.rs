@@ -82,15 +82,15 @@ fn speed_name(i: usize) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn panel(contexts: EguiContexts, dev: ResMut<Dev>, run: Res<Run>, tiles: Res<crate::tiles::Tiles>, view: ResMut<crate::view::View>, body: Res<Body>, fog: ResMut<crate::fog::Fog>, cam: ResMut<crate::camera::Camera>, saves: ResMut<crate::saves::Saves>, mut perf: ResMut<crate::log::Perf>) -> Result {
+fn panel(contexts: EguiContexts, dev: ResMut<Dev>, run: Res<Run>, tiles: Res<crate::tiles::Tiles>, view: ResMut<crate::view::View>, body: Res<Body>, fog: ResMut<crate::fog::Fog>, cam: ResMut<crate::camera::Camera>, saves: ResMut<crate::saves::Saves>, mut perf: ResMut<crate::log::Perf>, tuning: ResMut<crate::tune::Tuning>) -> Result {
     let t0 = std::time::Instant::now();
-    let r = panel_inner(contexts, dev, run, tiles, view, body, fog, cam, saves);
+    let r = panel_inner(contexts, dev, run, tiles, view, body, fog, cam, saves, tuning);
     perf.add(crate::log::P_PANEL, t0);
     r
 }
 
 #[allow(clippy::too_many_arguments)]
-fn panel_inner(mut contexts: EguiContexts, mut dev: ResMut<Dev>, run: Res<Run>, tiles: Res<crate::tiles::Tiles>, mut view: ResMut<crate::view::View>, body: Res<Body>, mut fog: ResMut<crate::fog::Fog>, mut cam: ResMut<crate::camera::Camera>, mut saves: ResMut<crate::saves::Saves>) -> Result {
+fn panel_inner(mut contexts: EguiContexts, mut dev: ResMut<Dev>, run: Res<Run>, tiles: Res<crate::tiles::Tiles>, mut view: ResMut<crate::view::View>, body: Res<Body>, mut fog: ResMut<crate::fog::Fog>, mut cam: ResMut<crate::camera::Camera>, mut saves: ResMut<crate::saves::Saves>, mut tuning: ResMut<crate::tune::Tuning>) -> Result {
     if !dev.open {
         return Ok(());
     }
@@ -121,6 +121,8 @@ fn panel_inner(mut contexts: EguiContexts, mut dev: ResMut<Dev>, run: Res<Run>, 
                 ui.monospace(l);
             }
         });
+        // (Live tuning: see tune.rs and data/tune.toml.)
+        egui::CollapsingHeader::new("tuning").default_open(true).show(ui, |ui| tuning.sliders(ui, &run));
         egui::CollapsingHeader::new("production").default_open(true).show(ui, |ui| {
             for l in &stats.production {
                 ui.monospace(l);

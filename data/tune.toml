@@ -1,0 +1,62 @@
+# Live tuning: numbers to try out while the game runs (src/tune.rs).
+# Change a value and save: the running game picks it up within a second.
+# Or use the sliders under F1 > tuning, and "save" there to keep them.
+# `sim = true`: the simulation's (kept in recordings); else the screen's.
+# Delete an entry to go back to the value in the code.
+
+[landing_slide_max_m]
+value = 24.0
+min = 0.0
+max = 24.0
+sim = true
+note = "The most a landing clump of rock runs along the ground (m)."
+
+[landing_slide_s]
+value = 0.2
+min = 0.0
+max = 1.0
+sim = true
+note = "How far a landing clump runs along the ground: this many seconds of its sideways speed."
+
+[glow_reach_m]
+value = 14.0
+min = 2.0
+max = 40.0
+note = "How far glowing ground's light spills (m)."
+
+[surge_rise]
+value = 0.25
+min = 0.0
+max = 0.6
+note = "Base surge: the share of its outward speed that goes upward as it leaves the rim."
+
+[surge_top]
+value = 0.9
+min = 0.1
+max = 1.5
+note = "Base surge: how high over the rim its dust comes out (crater half widths)."
+
+[surge_weight]
+value = 3.0
+min = 0.5
+max = 15.0
+note = "Base surge: how hard dust pulls it down onto the ground (m/s2 when thick)."
+
+[surge_lump]
+value = 0.9
+min = 0.0
+max = 3.0
+note = "Base surge: how much its lumpiness breaks it up (its edge most of all)."
+
+[surge_billow]
+value = 0.1
+min = 0.0
+max = 0.3
+note = "Base surge: how far its edge churns in lumps, a share of its reach; 0 a smooth outline."
+
+[spectacle]
+value = 0.35
+min = 0.0
+max = 1.0
+sim = true
+note = "The spectacle lever: 0 a real blast, 1 a movie's (src/spectacle.rs, docs/spectacle-lever.md). 0.35 is today's look. Add spectacle_<part> (fireball_size, fireball_life, flash, shake, flung_fire, embers, sparks, light, smoke_life, condensation, ejecta_speed, big_pieces) to set one part on its own."

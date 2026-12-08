@@ -510,6 +510,15 @@ impl Planet {
             let rho = density((i as f64 + 0.5) / n as f64);
             p[i] = p[i + 1] + rho * 0.5 * (g[i] + g[i + 1]) * dr;
         }
+        // (A test rig's pull in place of its own, the same shape inside:
+        // see `real_gravity_m_s2`. Set after the pressure, so its ground
+        // is the same.)
+        if let Some(want) = self.spec.real_gravity_m_s2 {
+            let k = want / g[n].max(1e-12);
+            for v in &mut g {
+                *v *= k;
+            }
+        }
         self.profile_g = g;
         self.profile_p = p;
     }

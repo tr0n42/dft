@@ -1,0 +1,110 @@
+//! The spectacle lever (Benjamin, 8 Dec): one number, `spectacle`, from 0
+//! (what a real blast would show) to 1 (a movie's: huge rolling fireballs,
+//! showers of sparks and burning debris, a hard camera shake), so "make it
+//! more spectacular" is a number to turn, not a guess.
+//!
+//! Every part of a blast that it moves has two anchors, written as times
+//! today's value: how it would really be (`real`) and how a movie would
+//! show it (`movie`). Today's look sits at `TODAY` on the lever, so nothing
+//! changes until it moves; below it a part slides towards `real`, above it
+//! towards `movie`, evenly on a log scale (each step multiplies it by the
+//! same amount). Each part can be set on its own too:
+//! `spectacle_<part>` (also 0 to 1) in data/tune.toml overrides the master
+//! for that part alone ("bigger fireball, same debris").
+//!
+//! Parts marked `sim` change the world (how far rock is thrown, how many
+//! big pieces): they go through the simulation's tuning, so recordings keep
+//! them. The rest only change what is drawn. See docs/spectacle-lever.md
+//! for what each anchor rests on and the parts still to wire.
+
+/// Where today's look sits on the lever.
+pub const TODAY: f64 = 0.35;
+
+/// A part of a blast the lever moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    FireballSize,
+    FireballLife,
+    Flash,
+    Shake,
+    FlungFire,
+    Embers,
+    Sparks,
+    Light,
+    SmokeLife,
+    Condensation,
+    EjectaSpeed,
+    BigPieces,
+}
+
+/// A part's anchors.
+pub struct Anchor {
+    pub part: Part,
+    /// Its name in data/tune.toml (`spectacle_<key>`).
+    pub key: &'static str,
+    /// Times today's value at the lever's 0 (real) and 1 (movie).
+    pub real: f64,
+    pub movie: f64,
+    /// Whether it changes the world (else only what is drawn).
+    pub sim: bool,
+}
+
+pub const PARTS: &[Anchor] = &[
+    Anchor { part: Part::FireballSize, key: "fireball_size", real: 0.8, movie: 2.2, sim: false },
+    Anchor { part: Part::FireballLife, key: "fireball_life", real: 0.4, movie: 3.0, sim: false },
+    Anchor { part: Part::Flash, key: "flash", real: 1.0, movie: 1.6, sim: false },
+    Anchor { part: Part::Shake, key: "shake", real: 0.3, movie: 2.5, sim: false },
+    Anchor { part: Part::FlungFire, key: "flung_fire", real: 0.3, movie: 3.0, sim: false },
+    Anchor { part: Part::Embers, key: "embers", real: 0.5, movie: 4.0, sim: false },
+    Anchor { part: Part::Sparks, key: "sparks", real: 0.5, movie: 4.0, sim: false },
+    Anchor { part: Part::Light, key: "light", real: 1.0, movie: 2.0, sim: false },
+    Anchor { part: Part::SmokeLife, key: "smoke_life", real: 1.0, movie: 1.8, sim: false },
+    Anchor { part: Part::Condensation, key: "condensation", real: 1.0, movie: 1.6, sim: false },
+    Anchor { part: Part::EjectaSpeed, key: "ejecta_speed", real: 0.75, movie: 1.8, sim: true },
+    Anchor { part: Part::BigPieces, key: "big_pieces", real: 1.0, movie: 3.0, sim: true },
+];
+
+/// A part's anchors.
+pub fn anchor(part: Part) -> &'static Anchor {
+    PARTS.iter().find(|a| a.part == part).expect("every part has anchors")
+}
+
+/// Times today's value, for `part` at lever position `s` (0 to 1).
+pub fn at(part: Part, s: f64) -> f64 {
+    let a = anchor(part);
+    let s = s.clamp(0.0, 1.0);
+    if s <= TODAY {
+        a.real.powf(1.0 - s / TODAY)
+    } else {
+        a.movie.powf((s - TODAY) / (1.0 - TODAY))
+    }
+}
+
+/// Times today's value for `part`, with the lever and any override for it
+/// read through `get` (a tuning lookup: name, default).
+pub fn factor(get: impl Fn(&str, f64) -> f64, part: Part) -> f64 {
+    let master = get("spectacle", TODAY);
+    let own = get(&format!("spectacle_{}", anchor(part).key), master);
+    at(part, own)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lever_leaves_today_alone_and_reaches_both_ends() {
+        for a in PARTS {
+            assert!((at(a.part, TODAY) - 1.0).abs() < 1e-12, "{}", a.key);
+            assert!((at(a.part, 0.0) - a.real).abs() < 1e-12, "{}", a.key);
+            assert!((at(a.part, 1.0) - a.movie).abs() < 1e-12, "{}", a.key);
+        }
+        let get = |k: &str, d: f64| match k {
+            "spectacle" => 1.0,
+            "spectacle_shake" => 0.0,
+            _ => d,
+        };
+        assert!((factor(get, Part::Shake) - 0.3).abs() < 1e-12);
+        assert!((factor(get, Part::Sparks) - 4.0).abs() < 1e-12);
+    }
+}

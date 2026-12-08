@@ -107,6 +107,7 @@ mod cargo;
 mod rnd;
 mod rig;
 mod tiles;
+mod tune;
 mod units;
 mod view;
 mod watch;
@@ -459,19 +460,18 @@ pub struct Start {
 }
 
 /// The body from its source, and the economy, from the data folder.
+/// (Built as its replays build it: `dft_sim::replay::build_planet`. Life is
+/// on in the game wherever a body's chemistry allows it.)
 pub fn build_body(src: &Source) -> Result<(Arc<dft_sim::planet::Planet>, dft_sim::economy::Economy), String> {
-    let data = data_dir();
-    let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy())?;
-    let mut spec = dft_sim::spec::BodySpec::parse(&src.text)?;
-    spec.seed = src.seed;
-    spec.glamour = Some(src.glamour);
-    // Life is on in the game wherever a body's chemistry allows it.
-    if spec.life.is_none() {
-        spec.life = Some(1.0);
+    let (planet, eco) = dft_sim::replay::build_planet(&data_dir(), &src.body_source())?;
+    Ok((Arc::new(planet), eco))
+}
+
+impl Source {
+    /// As a recording keeps it (src/replay.rs).
+    pub fn body_source(&self) -> dft_sim::replay::BodySource {
+        dft_sim::replay::BodySource { name: self.name.clone(), text: self.text.clone(), seed: self.seed, glamour: self.glamour }
     }
-    let planet = Arc::new(dft_sim::planet::Planet::new(spec, mats)?);
-    let eco = dft_sim::economy::Economy::load(&data.join("economy.toml").to_string_lossy())?;
-    Ok((planet, eco))
 }
 
 /// Build the body and a fresh simulation over it.
@@ -487,7 +487,12 @@ pub fn make(r: &Recipe) -> Result<Start, String> {
     };
     let source = Source { name: r.body.clone(), text, seed, glamour: r.glamour };
     let (planet, eco) = build_body(&source)?;
-    let sim = dft_sim::swarm::Sim::new(dft_sim::world::World::shared(planet.clone()), eco);
+    let mut sim = dft_sim::swarm::Sim::new(dft_sim::world::World::shared(planet.clone()), eco);
+    // Every fresh game is recorded, to be replayed in a test (F8 saves it:
+    // see `save_recording`). DFT_NO_RECORD=1 turns it off.
+    if std::env::var_os("DFT_NO_RECORD").is_none() {
+        sim.start_recording(source.body_source());
+    }
     Ok(Start { planet, sim, source, restore: None })
 }
 
@@ -587,7 +592,7 @@ fn main() {
         .insert_resource(Body(planet, Arc::new(source)))
         .insert_resource(Run(run))
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins(live::LivePlugin)
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
@@ -669,7 +674,23 @@ fn attention(view: Res<view::View>, heading: Res<view::Heading>, run: Res<Run>) 
 }
 
 /// Space pauses; 1 to 8 pick a speed; + and - step it.
+/// Saves the game's recording (see dft_sim::replay) to the logs folder:
+/// `name`.dftrec. Prints where, or why not.
+pub fn save_recording(run: &Run, name: &str) {
+    let path = crate::log::log_dir().join(format!("{name}.dftrec"));
+    let s = run.0.world();
+    match s.save_recording(&path) {
+        Ok(()) => println!("recording saved: {} (tick {})", path.display(), s.tick()),
+        Err(e) => eprintln!("recording not saved: {e}"),
+    }
+}
+
 fn speed_keys(keys: Res<ButtonInput<KeyCode>>, run: Res<Run>) {
+    // F8: the game so far saved as a recording, to be replayed in a test.
+    if keys.just_pressed(KeyCode::F8) {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        save_recording(&run, &format!("recording-{stamp}"));
+    }
     let mut c = run.0.control.lock();
     if keys.just_pressed(KeyCode::Space) {
         c.paused = !c.paused;
@@ -788,15 +809,46 @@ fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<dron
     }
     // (The moment drawn, which runs smoothly between the simulation's ticks:
     // shots between ticks show what is drawn between them.)
-    let _ = &run;
     let now = fleet.clock - base.unwrap_or(o.run_s.unwrap_or(30.0) + 2.0);
+    // Between shots far apart the game runs fast (30x, or 5x when the next
+    // is near), back to 1x 2.5 game s before each, so a film's long tail of
+    // a fading cloud takes seconds, not minutes (8 Dec, Benjamin: iterate
+    // faster). DFT_SHOTS_REALTIME=1 keeps 1x throughout.
+    // (The lead-in before a test blast's countdown runs fast too.)
+    if o.test_sapper.is_none() && o.test_blast.is_some() && now < -7.0 && std::env::var_os("DFT_SHOTS_REALTIME").is_none() {
+        let mut c = run.0.control.lock();
+        if !c.paused {
+            c.speed = 4;
+        }
+    } else if o.test_sapper.is_none() && o.test_blast.is_some() && now < 0.5 && std::env::var_os("DFT_SHOTS_REALTIME").is_none() {
+        run.0.control.lock().speed = 0;
+    } else if now >= 0.5 && std::env::var_os("DFT_SHOTS_REALTIME").is_none() {
+        if let Some(t) = o.shots.get(*next) {
+            let gap = t - now;
+            let want = if gap > 12.0 { 4 } else if gap > 2.5 { 2 } else { 0 };
+            let mut c = run.0.control.lock();
+            if !c.paused {
+                c.speed = want;
+            }
+        }
+    }
     while *next < o.shots.len() && now >= o.shots[*next] {
         let t = o.shots[*next];
         let path = crate::log::log_dir().join(format!("shot-{t:06.2}.png"));
         commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path));
+        // (DFT_COLUMN=x,y: the ground straight up from there printed at each
+        // shot, for tracking down what the screen shows.)
+        if let Some(at) = std::env::var("DFT_COLUMN").ok().and_then(|v| {
+            let p: Vec<f64> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+            (p.len() == 2).then(|| (p[0], p[1]))
+        }) {
+            eprintln!("column at {t} s:{}", run.0.world().column_report(at));
+        }
         *next += 1;
     }
     if *next >= o.shots.len() {
         *done_at = Some(time.elapsed_secs_f64());
+        // (The film's run, to replay in a test: logs/film.dftrec.)
+        save_recording(&run, "film");
     }
 }

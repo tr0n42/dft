@@ -84,6 +84,8 @@ impl LeafSnap {
 }
 
 pub struct World {
+    /// Numbers being tuned live (src/tune.rs): not saved or hashed.
+    pub tune: crate::tune::Tune,
     /// Shared, so a renderer can read the generator while the world runs.
     pub planet: std::sync::Arc<Planet>,
     pub tree: Tree,
@@ -468,7 +470,7 @@ impl World {
         let initial_kg = est.iter().enumerate().map(|(i, c)| c * planet.mats.get(i as crate::materials::MatId).density).collect();
         let mut nodes = NodeMap::default();
         nodes.insert(key(root), Entry { state: State::Untouched, totals: est });
-        World { ledger: Ledger::new(initial_kg), planet, tree, nodes, track: None, life_watch: Vec::new(), life_notes: LifeNotes::default(), looks: Default::default(), gen_cache: GenCache::default(), far: FarCut::default(), watches: Vec::new() }
+        World { tune: Default::default(), ledger: Ledger::new(initial_kg), planet, tree, nodes, track: None, life_watch: Vec::new(), life_notes: LifeNotes::default(), looks: Default::default(), gen_cache: GenCache::default(), far: FarCut::default(), watches: Vec::new() }
     }
 
     /// Note that cell (x, y) changed (if anyone is keeping track).

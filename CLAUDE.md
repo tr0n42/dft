@@ -25,8 +25,24 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
 - Game: `cd game && cargo build --release --ignore-rust-version`, or `run-game.bat`.
 - A generator change changes every body's fingerprint. Once the change is intended, re-lock with
   `BLESS=1 cargo test --release --test reference` (in PowerShell: `$env:BLESS=1; cargo test ...`).
-- Release builds use fat LTO and one codegen unit, so the first build is slow. Use
-  `cargo check --release` for quick compile checks.
+- Release builds are incremental, with no LTO and 16 codegen units, so a rebuild after an edit
+  takes about 20 s (the sim) or 12-26 s (the game). `--profile fullopt` is the old fat-LTO
+  build, for timing the fastest code. Use `cargo check --release` for quick compile checks.
+- Record/replay: every game run is recorded (inputs, the clock's answers, state hashes). F8
+  saves `logs/recording-<time>.dftrec`; a film saves `logs/film.dftrec` (review.sh keeps one
+  per kind). `cargo test --release --test replay -- --ignored --nocapture replay` replays it
+  in the sim alone and says whether it matches the game at every hash (REPLAY=path,
+  REPLAY_S=seconds, REPLAY_COLUMN=x,y). DFT_RECORD_PARTS=1 records per-tick part hashes to
+  find where a replay parts. Anything machine-dependent in the sim (the clock, the core count)
+  must go through `Sim::paced` or be fixed, or replays break.
+- Live tuning: `data/tune.toml` names numbers to try out; the game rereads it within half a
+  second of a save, and F1 > tuning has a slider for each. In code: `world.tune.get("name",
+  default)` (sim, `sim = true`) or `crate::tune::screen("name", default)` (game).
+- The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):
+  0 a real blast, 1 a movie's, 0.35 today's look. When Benjamin asks for "more spectacular",
+  move it (or one `spectacle_<part>`) and say the numbers. New weapons name their parts on it.
+- `dev-planet-earth-g`: the dev planet with Earth's pull for flying rock (`real_gravity_m_s2`),
+  for comparing blasts with real footage. `BODY=dev-planet-earth-g sh tools/film/review.sh ...`.
 - Data lives in `data/*.toml`. Some tables are generated (`tools/catalogue.py`,
   `tools/recipes.py`, `tools/tune_scarcity.py`), so edit the script, not its output.
 

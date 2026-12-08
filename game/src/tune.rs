@@ -1,0 +1,128 @@
+//! Live tuning (see the sim's src/tune.rs): data/tune.toml read at the start
+//! and again within half a second of being saved, and a slider for each of
+//! its numbers in the F1 panel. The simulation's numbers (`sim = true`) are
+//! handed to its thread (`Shared::tune`), which gives them to it as inputs,
+//! so recordings keep them; the screen's own are read with `screen`.
+use crate::Run;
+use bevy::prelude::*;
+use bevy_egui::egui;
+use dft_sim::tune::Entry;
+use std::collections::BTreeMap;
+use std::sync::RwLock;
+use std::time::SystemTime;
+
+pub struct TunePlugin;
+
+impl Plugin for TunePlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(Tuning::default()).add_systems(Update, watch_file);
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct Tuning {
+    pub entries: Vec<Entry>,
+    /// When the file was last read (its time as saved), None before.
+    read: Option<SystemTime>,
+    since: f64,
+    /// Why the file last failed to read, if it did.
+    pub error: Option<String>,
+    /// The sliders moved since it was last saved.
+    pub changed: bool,
+}
+
+/// The screen's tuned numbers, by name.
+static SCREEN: RwLock<BTreeMap<String, f64>> = RwLock::new(BTreeMap::new());
+
+/// The screen's number named `key`, or `default` (its value in the code) if
+/// data/tune.toml doesn't set it.
+pub fn screen(key: &str, default: f64) -> f64 {
+    SCREEN.read().ok().and_then(|m| m.get(key).copied()).unwrap_or(default)
+}
+
+/// Times today's value for a part of a blast, by the spectacle lever
+/// (dft_sim::spectacle) as data/tune.toml sets it.
+pub fn spectacle(part: dft_sim::spectacle::Part) -> f64 {
+    dft_sim::spectacle::factor(screen, part)
+}
+
+fn path() -> std::path::PathBuf {
+    crate::data_dir().join("tune.toml")
+}
+
+impl Tuning {
+    /// Hand `e`'s value on: to the simulation or the screen.
+    fn give(run: &Run, e: &Entry) {
+        // (The simulation's numbers are the screen's to read too: the
+        // spectacle lever is both.)
+        if e.sim {
+            run.0.tune.lock().push((e.key.clone(), e.value));
+        }
+        if let Ok(mut m) = SCREEN.write() {
+            m.insert(e.key.clone(), e.value);
+        }
+    }
+
+    /// The F1 panel's section: a slider for each number, and saving them.
+    pub fn sliders(&mut self, ui: &mut egui::Ui, run: &Run) {
+        if let Some(e) = &self.error {
+            ui.colored_label(egui::Color32::LIGHT_RED, format!("data/tune.toml: {e}"));
+        }
+        if self.entries.is_empty() {
+            ui.monospace("nothing to tune (data/tune.toml)");
+        }
+        for e in &mut self.entries {
+            let before = e.value;
+            ui.add(egui::Slider::new(&mut e.value, e.min..=e.max).text(format!("{}{}", e.key, if e.sim { "" } else { " (screen)" }))).on_hover_text(&e.note);
+            if e.value != before {
+                Self::give(run, e);
+                self.changed = true;
+            }
+        }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(self.changed, egui::Button::new("save to data/tune.toml")).clicked() {
+                match std::fs::write(path(), dft_sim::tune::write(&self.entries)) {
+                    Ok(()) => {
+                        self.changed = false;
+                        self.read = std::fs::metadata(path()).and_then(|m| m.modified()).ok();
+                    }
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
+            if ui.add_enabled(self.changed, egui::Button::new("undo to the file")).clicked() {
+                self.read = None;
+            }
+        });
+    }
+}
+
+/// Reads data/tune.toml at the start and whenever it's saved, and hands on
+/// every number that changed (all of them the first time).
+fn watch_file(time: Res<Time>, run: Option<Res<Run>>, mut t: ResMut<Tuning>) {
+    let Some(run) = run else { return };
+    t.since += time.delta_secs_f64();
+    if t.read.is_some() && t.since < 0.5 {
+        return;
+    }
+    t.since = 0.0;
+    let Ok(when) = std::fs::metadata(path()).and_then(|m| m.modified()) else { return };
+    if t.read == Some(when) {
+        return;
+    }
+    match dft_sim::tune::load(&path()) {
+        Ok(new) => {
+            let first = t.read.is_none() && !t.changed;
+            for e in &new {
+                let old = t.entries.iter().find(|o| o.key == e.key);
+                if first || old.is_none_or(|o| o.value != e.value) || t.changed {
+                    Tuning::give(&run, e);
+                }
+            }
+            t.entries = new;
+            t.error = None;
+            t.changed = false;
+        }
+        Err(e) => t.error = Some(e),
+    }
+    t.read = Some(when);
+}

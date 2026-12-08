@@ -289,6 +289,14 @@ impl Field {
             let side = (-up.1, up.0);
             let (half, deep) = (s.half as f32, (0.25 * s.half + 2.0 * hh) as f32);
             let ring = (0.6 * s.half + 2.0 * hh) as f32;
+            // (How high over the rim it comes out, in crater half widths, and
+            // how much of its speed is upward: tunable, data/tune.toml.)
+            let top = crate::tune::screen("surge_top", 0.9) as f32;
+            let rise = crate::tune::screen("surge_rise", 0.25) as f32;
+            // (The same dust whatever the band's height: thicker where it's
+            // lower.)
+            let band = |top: f32| 0.25 * s.half as f32 + 2.0 * h + top * s.half as f32;
+            let rate = rate * band(0.9) / band(top);
             let solid = &self.solid;
             self.d
                 .par_chunks_mut(nx)
@@ -306,7 +314,7 @@ impl Field {
                         let (a, z) = ((x as f32) * side.0 + (y as f32) * side.1, (x as f32) * up.0 + (y as f32) * up.1);
                         // (From its rim, either side, low over the ground,
                         // and up out of its bowl.)
-                        if (a.abs() - half).abs() > ring || z < -deep || z > 0.9 * half + 2.0 * h {
+                        if (a.abs() - half).abs() > ring || z < -deep || z > top * half + 2.0 * h {
                             continue;
                         }
                         let sg = a.signum();
@@ -315,7 +323,7 @@ impl Field {
                         if s.nuclear {
                             ht[i] += 0.25 * rate * w * dt;
                         }
-                        let (tu, tv) = (side.0 * sg * speed + up.0 * 0.25 * speed, side.1 * sg * speed + up.1 * 0.25 * speed);
+                        let (tu, tv) = (side.0 * sg * speed + up.0 * rise * speed, side.1 * sg * speed + up.1 * rise * speed);
                         let f = (w * dt * 8.0).min(1.0);
                         u[i] += (tu - u[i]) * f;
                         v[i] += (tv - v[i]) * f;
@@ -329,6 +337,7 @@ impl Field {
         // heat; its wind dying, its rising and falling more quickly than
         // its running along (it lies on the air under it); its heat going;
         // its dust settling out over its life.
+        let weight = crate::tune::screen("surge_weight", WEIGHT as f64) as f32;
         let keep = (-DRAG * dt).exp();
         let keep_up = (-DRAG_UP * dt).exp();
         let cool = (-dt / COOL_S).exp();
@@ -347,7 +356,7 @@ impl Field {
                         return;
                     }
                     let (ux, uy) = upv[k];
-                    let a = LIFT * ht.min(2.0) - WEIGHT * *d / (*d + 0.15);
+                    let a = LIFT * ht.min(2.0) - weight * *d / (*d + 0.15);
                     let (uu, vv) = (*u + a * ux * dt, *v + a * uy * dt);
                     let w = uu * ux + vv * uy;
                     *u = (uu - w * ux) * keep + w * keep_up * ux;
@@ -465,7 +474,13 @@ impl Field {
 
 /// Steps a crater's base surge to the game's clock `now` and paints it:
 /// its walls from `open`, faded by `fade` (0 to 1), in palette `pal`.
-pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+/// `ground_open`: whether a cell is clear of the ground (its walls);
+/// `open`: clear of anything drawn in front of it too (rock in the air),
+/// where it is painted. (Until 8 Dec its walls were `open`: every rock
+/// flying through it walled off 2 m round itself and wiped the dust there,
+/// ten times a second, so a blast's own debris ate its surge and held it
+/// up off the ground in two floating puffs.)
+pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ground_open: &(dyn Fn(i64, i64) -> bool + Sync)) {
     let mut fields = FIELDS.lock().unwrap_or_else(|e| e.into_inner());
     // (Forgotten once it is done, or long unseen.)
     fields.retain(|_, f| now - f.s.t0 < f.s.life + 1.0 && now >= f.s.t0 - 1.0);
@@ -478,7 +493,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
     let t_step = std::time::Instant::now();
     while now - f.t > 1e-6 {
         if now - f.walls_t > 0.1 || f.walls_t > now {
-            f.walls(open);
+            f.walls(ground_open);
             f.walls_t = now;
         }
         let dt = (now - f.t).min(STEP_S);
@@ -533,6 +548,8 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         return;
     }
     let seed = f.s.key;
+    let lumpy = crate::tune::screen("surge_lump", 0.9) as f32;
+    let billow = crate::tune::screen("surge_billow", 0.1) * f.s.reach;
     // Each cell's light, once (thin dust over it, its top; thick under it,
     // its foot in its own shadow), and its heat.
     let shade: Vec<f32> = {
@@ -560,10 +577,36 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
     };
     let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
         let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
-        let (gx, gy) = (((x - f.x0) / f.h) as f32, ((y - f.y0) / f.h) as f32);
-        if gx < 0.0 || gy < 0.0 {
+        // (Billowing: where each block looks into the dust pushed about by
+        // a coarse noise drifting with the clock, two octaves, so its edge
+        // churns in lumps instead of a smooth outline. Tunable,
+        // `surge_billow`: how far at most, a share of its reach; its
+        // noise scaled to its reach too, so a big one billows as much.)
+        // (The block's own place first: never painted into the ground. Tested where the
+        // billowing had moved it to, a 1 Mt surge's dust was painted over
+        // the hillside 100 m into the ground: 8 Dec.)
+        let (x_own, y_own) = (x, y);
+        let (ox, oy) = (((x - f.x0) / f.h) as f32, ((y - f.y0) / f.h) as f32);
+        if ox < 0.0 || oy < 0.0 {
             return None;
         }
+        let own = (ox as usize).min(f.nx - 1) + (oy as usize).min(f.ny - 1) * f.nx;
+        if f.solid[own] || near_wall(own) && !open(x_own.floor() as i64, y_own.floor() as i64) {
+            return None;
+        }
+        let (x, y) = if billow > 0.0 {
+            let tt = f.t - f.s.t0;
+            let sc = f.s.reach / 100.0;
+            let w = |k: u64, sz: f64| (value(seed ^ k, x / (sz * sc) + 0.31 * tt / sc.sqrt(), y / (sz * sc) - 0.23 * tt / sc.sqrt()) - 0.5) * 2.0;
+            (x + billow * (0.65 * w(0xB1, 14.0) + 0.35 * w(0xB3, 5.0)), y + billow * (0.65 * w(0xB2, 14.0) + 0.35 * w(0xB4, 5.0)))
+        } else {
+            (x, y)
+        };
+        let (gx, gy) = (((x - f.x0) / f.h) as f32, ((y - f.y0) / f.h) as f32);
+        // (Billowed into the ground or off the grid: its own place instead,
+        // so its foot stays on the ground. Unbillowed in every cell beside
+        // the ground, a 1 Mt surge's foot drew as pale squares: 8 Dec.)
+        let (gx, gy) = if gx < 0.0 || gy < 0.0 || gx as usize >= f.nx || gy as usize >= f.ny || f.solid[gx as usize + gy as usize * f.nx] { (ox, oy) } else { (gx, gy) };
         let ci = (gx as usize).min(f.nx - 1) + (gy as usize).min(f.ny - 1) * f.nx;
         // (Beside the ground, the ground counts as what is here: averaged
         // with it as nothing, the dust's foot thinned to nothing and it
@@ -572,16 +615,14 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         if d < 0.015 {
             return None;
         }
-        // (At the ground, cell by cell: never painted into it.)
-        if near_wall(ci) && !open(x.floor() as i64, y.floor() as i64) {
-            return None;
-        }
         let lump = f.sample_own(&f.lump, gx, gy, f.lump[ci]);
         let g = patch(seed, i, j);
         // (Thinning to nothing well inside its grid's edge: never cut off
         // in a straight line there.)
         let edge = (gx.min(gy).min(f.nx as f32 - gx).min(f.ny as f32 - gy) / 12.0).clamp(0.0, 1.0);
-        let dv = (d * (0.55 + 0.9 * lump) + 0.12 * g as f32) * edge;
+        // (How much its lumpiness breaks it up, edge most of all:
+        // tunable, `surge_lump`; at 0.9 its edge read as a smooth outline.)
+        let dv = (d * (1.0 + lumpy * (lump - 0.5)) + 0.12 * g as f32) * edge;
         if dv < 0.05 {
             return None;
         }

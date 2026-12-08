@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 05 · Ground in Bulk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 05 of 07</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 05 · 29 Nov – 2 Dec 2026</div>
+    <h1>Ground <em>in bulk</em></h1>
+    <div class="meta"><span class="pill done">Complete</span><span>commits <b>09e5f09</b> → <b>3b2c377</b></span><span>tests <b>156</b> passing</span></div>
+    <p class="lede">Most of an explosion isn't the explosion. It's millions of tonnes of ground falling back, caving in and settling. This milestone taught the ground to move as a mass: pouring like a liquid, caving in blocks, and moving at any zoom. It also wrote the rulebook every later blast follows.</p>
+  </header>
+
+  <div class="stats col">
+    <div class="stat"><div class="v">13 → 3.0<small> s</small></div><div class="k">work for a 690,000-cell collapse</div></div>
+    <div class="stat"><div class="v">40 → 2.6<small> s</small></div><div class="k">to plan a 1 Gt crater</div></div>
+    <div class="stat"><div class="v">16.1 → ~1<small> s</small></div><div class="k">10 Mt: rock worked out up to the ground</div></div>
+    <div class="stat"><div class="v">184M</div><div class="k">cells in a 1,000 Gt test blast, no crash</div></div>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">01</span>Why ration it?</h2>
+    <p>Benjamin's observation started it: most of an explosion's computing is the earth moving afterwards. Rubble was rationed at 20,000 cells a tick, so a 690,000-cell collapse was still trickling after a minute. His answer: "Spawn and generate as needed." Loose columns now fall whole, and that collapse comes down in about 4 s, 20 million cell moves.</p>
+    <p>Then he watched a 7 Mt fissure charge. It looked like screen tearing: ground hung in the air with gaps under it, and the result was craggy. His suggestion was to estimate more, simulate less, smooth it out, and look at how others do levels of detail. The slump now spreads room sideways like the settlement trough over a mine, after Peck (1969) and Litwiniszyn's stochastic medium. Seven separate causes of hanging ground were found and fixed. The worst step went from 1,050 ms to 82.</p>
+
+    <h2><span class="n">02</span>Pouring</h2>
+    <p>Benjamin compared it with Noita. There the ground flows almost like a liquid; here it stepped. Mass can't just disappear, he said (evaporating is fine), and the science can be put right once things come to rest. Claude spent six hours on it. Falling ground is lifted out of the grid as runs and grains, falls at up to 120 m/s, and glides at 60 fps on the graphics card. Matter with nowhere at all to go is sent up to the swarm in orbit. One note from the log says a lot about how this work is done: "Video of Noita and the like couldn't be watched from here, only written accounts."</p>
+    <p>The next day Claude could finally see the real game. It took screenshots from the window, run in a small corner window (<code>--corner</code>) at Benjamin's request, so tests don't open over his work. Every film on these pages comes from that.</p>
+
+    <h2><span class="n">03</span>Explosion foundations</h2>
+    <p>The night of 30 November began with a list of complaints. The fissure charge showed empty "vector art" cracks, a giant shockwave from its middle, and a collapse that ignored the cracks. Each kind had its own "clip-art" and "smudgy pinwheel" look. Then he proposed a fix:</p>
+    <blockquote>If both explosions were mapped to a common graphical presentation, we could modify that instead.<cite>Benjamin, 30 Nov</cite></blockquote>
+  </div>
+
+  <figure>
+    <img src="img/m4-fissure-old.jpg" alt="Eight frames of a fissure charge before the rework: black outline cracks, a round shockwave outline, a thin sheet of ground floating">
+    <figcaption><span class="k before">Before</span><b>Fissure charge, 30 Nov afternoon.</b> Every complaint is visible: empty black crack lines, outline-circle shocks, and a thin sheet of ground floating above the surface.</figcaption>
+  </figure>
+
+  <div class="col">
+    <p>The answer was <strong>Explosion rules</strong>, a document of physics rules, look rules and cinematic "beats" shared by every kind. To add a kind, you give it a recipe of beats and a palette. That night:</p>
+    <ul>
+      <li><strong>Physical caving.</strong> Broken rock bulks to about 1.35×, and a collapse climbs 2.9 times the height of the void (Rainier: 1.7 kt, a 19 m cavity, a 122 m chimney). Columns over the same 4 m stretch fall together and jam, so beds break into blocks instead of shearing into streaks.</li>
+      <li><strong>The dome is a blister.</strong> Layers swell only as broken rock bulks, held at the crater's edge, with glowing gas filling the room under it. The burst vents dust, not a fireball.</li>
+      <li><strong>The mushroom.</strong> A fireball leaves a rising cap on a dust stem. The condensation shell is a band of cloud clumps, "never a line."</li>
+      <li><strong>Beats:</strong> Skirt, Jets, Cavity, Mushroom, Wilson, Shake.</li>
+    </ul>
+  </div>
+
+  <figure>
+    <img src="img/m5-dome.jpg" alt="Eight frames of a 10 kt buried blast: the ground swelling into a layered blister over glowing rubble, then bursting">
+    <figcaption><span class="k">After</span><b>The dome as a blister, 10 kt.</b> The ground's own layers swell over glowing broken rock and burst at about 2.2 s.</figcaption>
+  </figure>
+  <div class="pair">
+    <figure><img src="img/m5-nocav.jpg" alt="A 10 Mt dome with a dark empty space beneath it"><figcaption><span class="k before">Before</span>A 10 Mt dome over an empty dark gap.</figcaption></figure>
+    <figure><img src="img/m5-cavity.jpg" alt="A 10 Mt dome with glowing gas beneath it"><figcaption><span class="k">After</span>The Cavity beat: hot gas fills the room under the rising rock, timed from the simulation's own lift event.</figcaption></figure>
+  </div>
+  <figure>
+    <img src="img/m5-mushroom.jpg" alt="Eight frames of a 10 kt surface blast: fireball, rising cap, dust stem, spreading cloud">
+    <figcaption><span class="k">After</span><b>The mushroom beat, 10 kt on the surface.</b> The fireball leaves a cap rising on a dust stem.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">04</span>Any force on any amount of ground</h2>
+    <p>On 1 December Benjamin raised the bar again. The engine should take any force on any amount of material. It should keep mass, with "light cheating", and be accurate to the pixel only where pixels are being looked at. Build it "for a player watching the destruction, not for the computer." Until then, nothing moved past 2 m a pixel: a buried 100 Mt seen from 6 m a pixel showed nothing at all.</p>
+    <p>Now there are three levels of detail: cell by cell on screen, in blocks of a screen pixel (up to 32 m) further out, and all at once out of sight. A 1 Gt crater is planned in 2.6 s instead of about 40. The crater cap became the whole bowl. Of 2 million cells thrown by a 1 Gt blast, 1.7 million leave the 30 km test planet for real, past its escape speed of about 37 m/s.</p>
+  </div>
+
+  <figure>
+    <img src="img/m5-lod-10gt.jpg" alt="Eight frames of a 10 Gt blast seen from 24 m a pixel: the whole region of ground domes and bursts">
+    <figcaption><span class="k">Far out</span><b>10 Gt at 24 m a pixel.</b> Ground moving in blocks a screen pixel across, so a blast this size reads at all.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">05</span>Working ahead, then in order</h2>
+    <p>"Since we always know when an explosion is going to take place," Benjamin said, work it out during the countdown. Before, a 1 Gt crater started 9.5 s late, and a 10 Gt crater 26 s late. Now both are on time. The planned ground is watched, and if 5% of it changes before the blast, the plan is redone. One attempt was dropped: making a fissure charge's loosened ground during the dart's descent put the game 3 s behind. The lesson was written down: <em>work ahead only what would otherwise come all at once.</em></p>
+  </div>
+  <div class="pair">
+    <figure><img src="img/m5-noprime.jpg" alt="A 1 Gt blast with no crater planned ahead: the ground sits still after the flash"><figcaption><span class="k before">Before</span>1 Gt at 10 m a pixel, not planned ahead: the crater's ground starts moving late.</figcaption></figure>
+    <figure><img src="img/m5-primed.jpg" alt="A 1 Gt blast planned during the countdown: the ground moves with the flash"><figcaption><span class="k">After</span>The same blast planned during its countdown: the ground moves on time.</figcaption></figure>
+  </div>
+
+  <div class="col">
+    <blockquote>Everything happens in stages instead of when they would physically occur normally. When the dome starts forming, the shock wave should have already moved all the earth beneath it, and the cavities formed should also start settling while the blast proceeds into the air.<cite>Benjamin, 2 Dec</cite></blockquote>
+    <p>The ground ahead of a blast is now made on all cores, and cracks and columns are decided in parallel. Rock worked out up to the ground: 10 Mt went from 16.1 s to about 1 s, 100 Mt from about 30 s to 4, and 1 Gt (whose dome bursts at 85 s) from not done by the burst to 20 s.</p>
+  </div>
+  <div class="pair">
+    <figure><img src="img/m5-stage-before.jpg" alt="Twelve frames of a 10 Mt buried blast where the dome rises before the ground beneath has moved"><figcaption><span class="k before">Before</span>10 Mt in stages.</figcaption></figure>
+    <figure><img src="img/m5-stage-after.jpg" alt="Twelve frames of a 10 Mt buried blast where the ground beneath moves with the shock"><figcaption><span class="k">After</span>10 Mt in order: the rock up to the ground is worked out within about a second, as the shock gets there.</figcaption></figure>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">06</span>The rules</h2>
+    <p>Two lists came out of this milestone, and later ones keep adding to them.</p>
+    <h3>Physics</h3>
+    <ul>
+      <li>Bulk falls are bodies under gravity.</li>
+      <li>Voids cave in from above, in blocks, and broken rock bulks.</li>
+      <li>Matter is never made or lost. Mass is kept, though where it goes may cheat a little.</li>
+      <li>Buried plants fall with their ground.</li>
+      <li>Detail follows the eye.</li>
+      <li>Gas-lifted ground swells; it doesn't pull apart.</li>
+      <li>The screen is told, not left to guess.</li>
+      <li>What can be worked out before a blast goes off is.</li>
+      <li>Things happen when they physically would.</li>
+    </ul>
+    <h3>Look</h3>
+    <ul>
+      <li>Hard-edged blocks on the world's grid.</li>
+      <li>Stepped palettes.</li>
+      <li>"Slow churn, never spin."</li>
+      <li>"Fast in, slow out."</li>
+      <li>Lit from above.</li>
+      <li>One painter per kind of thing.</li>
+    </ul>
+
+    <h2><span class="n">07</span>Research and references</h2>
+    <ul class="refs">
+      <li><span class="t">Peck (1969), the settlement trough over tunnels and mines; Litwiniszyn's stochastic medium</span><span class="w">How ground over a void sags as a smooth bowl. The basis of the smooth slump.</span></li>
+      <li><span class="t">The Sedan, Buggy and Rainier reports</span><span class="w">Chimney heights, cavity sizes and timings for buried blasts.</span></li>
+      <li><span class="t">Beirut 2020 studies (Aouad, Rigby)</span><span class="w">A large conventional surface blast, measured: the pattern for the conventional kind's timeline.</span></li>
+      <li><span class="t">Pre-split and line-charge blasting guides (OSMRE, Dyno Nobel); mine subsidence engineering</span><span class="w">How real fissure-like charges break rock along a line. Used for the fissure charge.</span></li>
+      <li><span class="t">Glasstone and Dolan, <em>The Effects of Nuclear Weapons</em> (1977)</span><span class="w">Still the timeline's spine, now for every kind's beats.</span></li>
+    </ul>
+
+    <h2><span class="n">08</span>Trajectory</h2>
+    <div class="insight">
+      <p><strong>Benjamin's notes kept moving the bar:</strong> from tearing and hanging ground, to "flows like Noita", to one shared presentation, to any amount of material, to "in order, not stages". Each step pushed work out of special cases and into shared rules.</p>
+      <p><strong>A rulebook means new kinds are recipes.</strong> That set up the next milestone: the world's own grain, one explosion instead of parts, and a whole arsenal.</p>
+      <p><strong>Left open:</strong> settling after the very biggest bursts (the game runs at 40–70% speed for about 20 s after 10 Gt), how much thrown ground should fall back on small bodies, and caved gaps not being saved.</p>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="04-blast-physics.html"><span class="k">← Previous</span><span class="t">Blast physics</span></a>
+    <a class="next" href="06-destructive-toybox.html"><span class="k">Next →</span><span class="t">One explosion, and the toybox</span></a>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. Written from the project's handoff notes, explosion rules and git history.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>

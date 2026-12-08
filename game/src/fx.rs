@@ -116,7 +116,8 @@ fn rand(q: &mut Queue) -> f64 {
 /// Parts left out, to see what draws what (`DFT_HIDE`, letters): `l` lights,
 /// `g` glowing ground's light, `c` blasts' beats (cine.rs), `k` living lava,
 /// `s` sparks, `f` an open blast's flung fire, `a` rock in the air, `u` the
-/// dust an air blast's wind lifts (flow.rs).
+/// dust an air blast's wind lifts (flow.rs), `r` big falling columns zoomed
+/// out (runs.rs).
 pub fn hidden(c: char) -> bool {
     static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     H.get_or_init(|| std::env::var("DFT_HIDE").unwrap_or_default()).contains(c)
@@ -167,6 +168,7 @@ pub fn spark(x: f64, y: f64, n: usize, c: [f32; 3], speed: f64) {
     if hidden('s') {
         return;
     }
+    let n = (n as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::Sparks)).round() as usize;
     let mut q = QUEUE.lock().unwrap();
     for _ in 0..n {
         let a = rand(&mut q) * std::f64::consts::TAU;
@@ -537,7 +539,7 @@ fn draw(
     let mut pos = Vec::new();
     let mut col = Vec::new();
     let lights: Vec<Emit> = lights.into_iter().filter(|e| e.x + e.r >= l && e.x - e.r <= r && e.y + e.r >= b && e.y - e.r <= t).collect();
-    let gr = GLOW_REACH_M;
+    let gr = crate::tune::screen("glow_reach_m", GLOW_REACH_M);
     let glows: Vec<Glow> = glows.into_iter().filter(|e| e.x + e.q + gr >= l && e.x - gr <= r && e.y + e.q + gr >= b && e.y - gr <= t).collect();
     // (No light this frame, until it is laid out below.)
     *LIGHT.lock().unwrap() = None;
@@ -632,7 +634,7 @@ fn draw(
                 }
             }
             molten = cover.iter().map(|&k| k >= 0.5).collect();
-            let h = (GLOW_REACH_M / (2.0 * g)).round() as usize;
+            let h = (gr / (2.0 * g)).round() as usize;
             if h >= 1 {
                 for _ in 0..2 {
                     blur(&mut gb, gw, gh, h, 1, gw);

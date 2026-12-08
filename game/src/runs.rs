@@ -163,7 +163,8 @@ pub(crate) fn draw(mut st: ResMut<Runs>, mut meshes: ResMut<Assets<Mesh>>, mut b
         st.from = Some(runs.clone());
         st.from_t = runs_t;
     }
-    let count = if on { st.count } else { 0 };
+    // (DFT_HIDE=r: left out, to see what draws what.)
+    let count = if on && !crate::fx::hidden('r') { st.count } else { 0 };
     let ppm = 1.0 / view.mpp;
     let ahead = (fleet.clock - st.from_t).clamp(-AHEAD_MAX, AHEAD_MAX);
     if let Some(mut m) = materials.get_mut(&st.material) {

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 04 · Blast Physics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 04 of 07</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 04 · 26 – 29 Nov 2026</div>
+    <h1>Blast <em>physics</em></h1>
+    <div class="meta"><span class="pill done">Complete</span><span>commits <b>0f62196</b> → <b>229cdff</b></span><span>tests <b>151</b> passing</span></div>
+    <p class="lede">A 10 Mt sapper blast froze the game for over three seconds in a single tick. Three days later, four kinds of charge each held 60 frames a second at a gigaton, going off together, with a million cutters still working round them.</p>
+  </header>
+
+  <div class="stats col">
+    <div class="stat"><div class="v">3,237 → ≤20<small> ms</small></div><div class="k">worst simulation tick, 10 Mt sapper blast</div></div>
+    <div class="stat"><div class="v">59.5<small> fps</small></div><div class="k">lowest second, four 1 Gt charges going off together</div></div>
+    <div class="stat"><div class="v">20k → 250k</div><div class="k">crater cells thrown (cap lifted, in clumps)</div></div>
+    <div class="stat"><div class="v">4</div><div class="k">charge kinds: nuclear, conventional, antimatter, fissure</div></div>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">01</span>Research first</h2>
+    <p>Benjamin asked how to make large shockwaves cheap. Before changing anything, Claude wrote a research note, "Big explosions: research and a plan." It surveyed how falling-sand games handle destruction, along with fast-marching fronts, voxel destruction and GPU sand, and what real underground tests did to rock. Its first finding set the course: "drawing is not the limit." Frames stayed under 6 ms even with 150,000 flying pieces. The cost was all in one simulation tick. At 10 kt it took 136 ms; at 1,000 kt, 871 ms; at 10,000 kt, 3,237 ms, touching 200,000 broken, 400,000 loosened and 218,000 cracked cells at once.</p>
+
+    <h2><span class="n">02</span>The blast as a moving front</h2>
+    <ol class="tl">
+      <li><span class="d">Step 1 · quick wins</span>Crater heights looked up once per column and cracks decided per block. 136 → 41 ms at 10 kt, 871 → 412 ms at 1,000 kt. <span class="h">0906b99</span></li>
+      <li><span class="d">Step 2 · the front</span>Benjamin's idea: the shock as a front moving out band by band. The blast became a job running 200 m per game second, half a metre per shell, on a fixed time budget, with what's on screen done first. No blast tick now costs more than about 10–20 ms at any yield. <span class="h">68204f0</span></li>
+      <li><span class="d">Step 4 · clumps</span>The crater's 20,000-cell cap became 250,000, thrown in clumps of 4–24 cells, so at most about 4,700 pieces fly. The 10 Mt crater went from cut off at 58 m deep to 161 m. <span class="h">a6b9914</span></li>
+      <li><span class="d">Step 5 · the shock field</span>Cracks reach 70–90 m per cube root of a kiloton, against 80–120 in real tests. Caves shade the rock behind them: a 4 m gap leaves about 1% broken behind it. Soft layers carry the blast, and water and lava carry the shock. Very hard rock held in big pieces is thrown whole. <span class="h">8fe2b35 · 478cee7</span></li>
+      <li><span class="d">Step 3 · scoped down</span>Keeping blast zones as shapes would have saved only about 11 ms over a whole 10 Mt blast. The cell lists went to bit tiles instead: 6.7 MB → 0.13 MB a minute after 1 Mt, and the save 938 → 590 KB. <span class="h">6c3d963</span></li>
+    </ol>
+    <p>In the game, 10 Mt held 59.9 fps in its worst second. Before, it stalled for about a second.</p>
+
+    <h2><span class="n">03</span>How a real blast unfolds</h2>
+    <p>Benjamin then pointed at what looked wrong. The crater formed before the shock reached the surface. The shock arriving at the surface did "a bunch of nothing." Plants were left standing with their roots blown away. Nothing carried on above ground. So came a second research pass, "How a blast unfolds", built on real test data. The Sedan test (104 kt, 194 m deep) gives the template: the shock reaches the surface at 0.24 s, the ground jumps at 32 m/s, and a dome 90 m high bursts just under 4 s in. Times scale as the cube root of the yield. The depth, divided by the yield to the 0.294, decides the result: a crater, a subsidence, a mound, or a contained blast.</p>
+    <p>Benjamin's decisions, 27 Nov:</p>
+    <ul>
+      <li>The shock runs at the rock's real speed, 1–6 km/s.</li>
+      <li>Radiation acts only when it happens, with no lasting hot ground.</li>
+      <li>Thrown ground wrecks drones and the pressure wave blows them away, but heat, EMP and radiation don't harm them.</li>
+      <li>More kinds of charge, "from science fiction, chosen for being spectacular." Not EMP: "it would wreck too many drones."</li>
+    </ul>
+  </div>
+
+  <figure>
+    <img src="img/m4-buried-10mt.jpg" alt="Four frames of a buried 10 Mt blast: layers of ground lifting as a dome, bursting into flying rock, and leaving a deep crater">
+    <figcaption><span class="k">30 Nov</span><b>Buried 10 Mt, 8 to 32 s.</b> The sequence from the research: the ground domes, bursts, and falls back into a crater. This film is from the morning after the milestone. The dome still lifts as a thin shell, which milestone 5 set out to fix.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">04</span>The kinds of charge</h2>
+    <p>Each blast now carries a <code>Charge</code> from the moment it's set to the moment it's drawn. A test panel lets Benjamin pick a kind and a yield from 10 kt (later 1 Gt), press Detonate, and watch a five-second countdown while the view flies to a random spot nearby.</p>
+    <ul>
+      <li><strong>Nuclear and conventional.</strong> The baseline pair. They differ in how fast they vent, how much heat they carry, and what's left behind.</li>
+      <li><strong>Antimatter.</strong> A violet glow of ionised air hundreds of metres round, a tight white-hot core, a weak air blast, and twice the crater. Benjamin "wanted all of these": lightning into the glow, needles, a shrinking glow, camera speckle, a nitrogen-dioxide haze, and the containment trap failing before it goes off. Its leftover core first had a swirl of colour, which "looked like a toy pinwheel." Now it dulls, mottles and rises into space as a lumpy teardrop.</li>
+      <li><strong>Thermobaric, then the fissure charge.</strong> Thermobaric was built and then replaced the same day. Benjamin wanted "explosives that don't need oxygen and can flow." The fissure charge drives a dart into the ground, cracks a fan of thirteen erratic fissures below it, fills them with a sickly yellow explosive, and fires them outward from the dart like detcord. An early cyan vein "looked like clip art." A separate fracture charge was dropped: "this one does what it would have done."</li>
+    </ul>
+  </div>
+
+  <figure>
+    <img src="img/m4-fissure-det.jpg" alt="Four frames of a fissure charge detonating: white-hot fronts racing out along branching cracks under the ground">
+    <figcaption><span class="k">30 Nov</span><b>A 10 Mt fissure charge going off, 5.1 to 5.7 s.</b> The fuse races out along each crack, every point sending its own shock ring into the rock, with white-hot knots at the fronts.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m4-anti.jpg" alt="Eight frames of a 100 kt antimatter air burst: a white flash, then a violet glow with lightning over a hill">
+    <figcaption><span class="k">7 Dec</span><b>Antimatter, 100 kt, 200 m up.</b> The violet ionised glow and its lightning, as the kind looks today.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">05</span>60 fps at a gigaton</h2>
+    <p>On the night of 28 November Benjamin set the goal: "host a whole suite of explosives and earth movers with 60fps response up to 1gt", with 10 Mt across the board as the first stop. The work went through the frame budget one item at a time:</p>
+  </div>
+  <div class="col pf">
+    <article>
+      <h3>Flying rock on the main thread</h3>
+      <div class="row"><span class="tag p">Problem</span><div>A 10 Mt dome is 89,000 flying cells, and moving them took 14 ms of the main thread a frame. A 100 Mt dome (215,000 cells) dropped the game to 43 fps.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Flying rock is drawn by the graphics card from a 32-byte record per square, moved on by its speed and turn since the simulation's last tick.</div></div>
+    </article>
+    <article>
+      <h3>2.5 million points a frame</h3>
+      <div class="row"><span class="tag p">Problem</span><div>The fissure charge's shock rings were 2.5 million points a frame at 1 Gt, making 86 ms frames.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Drawn only in view. Lowest second: 10 Mt 35 → 59 fps, 100 Mt 38 → 51, 1 Gt 16 → 54.</div></div>
+    </article>
+    <article>
+      <h3>The fog re-marked every frame</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Found with Bevy's trace profiler: the fog of war re-marked 1.8 million cells every frame at 1 Gt, 680 ms of every second. Separately, Bevy's mesh allocator was taking 321 ms of every second for effect blocks.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>A blast's disc is charted once. Effect blocks became 16-byte records drawn by the graphics card.</div></div>
+    </article>
+    <article>
+      <h3>A forever search</h3>
+      <div class="row"><span class="tag p">Problem</span><div>A blast's search for hanging plants never finished out of sight. It cost 44 ms a game second for as long as the game ran, with 850,000 entries 30 s in.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Bounded. Single shattered pieces now fall as simple drops instead of physics bodies. The bodies left after a 1 Mt blast went from 300 to under 20.</div></div>
+    </article>
+  </div>
+
+  <div class="col">
+    <p>The final table, 29 Nov at 05:45: every kind at 10 Mt, 100 Mt and 1 Gt had its lowest second between 59.5 and 59.9 fps. A million cutters with a 10 Mt blast: 59.8. All four kinds at 1 Gt, five seconds apart: 59.5. Full suite: 151 passed, 0 failed.</p>
+
+    <h2><span class="n">06</span>Research and references</h2>
+    <ul class="refs">
+      <li><span class="t">Glasstone and Dolan, <em>The Effects of Nuclear Weapons</em> (1977)</span><span class="w">The backbone of the blast timeline: fireball, shock, air blast, thermal and radiation reach.</span></li>
+      <li><span class="t">nuclearweaponarchive.org, "Underground Effects"</span><span class="w">The Sedan test's timeline, second by second.</span></li>
+      <li><span class="t">Nordyke and Vortman's cratering reports (OSTI); <a href="https://www.osti.gov/biblio/4171913">Rainier and Neptune geology</a></span><span class="w">Crater kinds by depth; cavity, crushed and cracked zones (melt cavity 4–12 m per cube root of a kiloton, cracking to 80–120).</span></li>
+      <li><span class="t">Housen and Holsapple ejecta scaling (<a href="https://arxiv.org/pdf/2006.00732">ejecta scaling</a>, <a href="https://arxiv.org/pdf/2104.04981">erosion by cratering</a>)</span><span class="w">How much is thrown and how fast. On small worlds most of it leaves for good.</span></li>
+      <li><span class="t">The Kinney-Graham air-blast fit; USBM blasting vibration rules</span><span class="w">Overpressure with distance; how hard the ground shakes.</span></li>
+      <li><span class="t">Noita (<a href="https://www.gdcvault.com/play/1025695/Exploring-the-Tech-and-Design">GDC talk</a>, <a href="https://noita.wiki.gg/wiki/Durability">durability</a>, <a href="https://80.lv/articles/noita-a-game-based-on-falling-sand-simulation/">80.lv write-up</a>), <a href="https://maxbittker.com/making-sandspiel">Making Sandspiel</a>, <a href="https://www.bryanbraun.com/2021/01/18/the-powder-toy">The Powder Toy</a></span><span class="w">How falling-sand games budget destruction.</span></li>
+      <li><span class="t">Tom Forsyth, <a href="https://tomforsyth1000.github.io/papers/cellular_automata_for_physical_modelling.html">Cellular Automata for Physical Modelling</a></span><span class="w">Pressure and fluids on a grid.</span></li>
+      <li><span class="t">Fast marching (<a href="https://arxiv.org/pdf/1506.03771">survey</a>), Red Faction's <a href="https://www.redfactionwiki.com/wiki/GeoMod_2.0">Geo-Mod 2.0</a>, NVIDIA's <a href="https://docs.nvidia.com/gameworks/content/gameworkslibrary/blast/1.1/api_docs/files/pageextstress.html">Blast stress solver</a></span><span class="w">Fronts through uneven media, and destruction in shipped games. The front idea came from here.</span></li>
+    </ul>
+
+    <h2><span class="n">07</span>Trajectory</h2>
+    <div class="insight">
+      <p><strong>The sapper's blast became an explosion engine:</strong> a timeline from real test data, charge kinds carried from the charge to the screen, and a test panel to fire any of them.</p>
+      <p><strong>Drawing was solved, so the ground was next.</strong> Once the graphics card drew the flying rock, what was left, both in cost and in ugliness, was the ground moving after a blast. Sand and heat ran on a single thread, taking 0.7–0.9 s of work per game second at 100 Mt, so there was no room for 2× speed. Ejecta was an open choice: "honest physics" gave a slow blanket that "hung over the crater like smoke for minutes", so a fast fan went in for Benjamin to judge.</p>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="03-ground-units.html"><span class="k">← Previous</span><span class="t">Ground units and the look</span></a>
+    <a class="next" href="05-ground-in-bulk.html"><span class="k">Next →</span><span class="t">Ground in bulk</span></a>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. Written from the project's handoff notes, research notes and git history.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>

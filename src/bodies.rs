@@ -251,7 +251,9 @@ fn land_thrown(w: &mut World, at: (f64, f64), mats: &[MatId], vel: (f64, f64), o
     match thrown_to(w, at, vel) {
         Some(land) => {
             let c = ground_below(w, land.0, land.1);
-            pile(w, c, mats, out);
+            // (Back at the height it left at, it goes along as fast as it
+            // did then: see `pile_spread`.)
+            pile_spread(w, c, mats, vel, out);
         }
         None => {
             for &m in mats {
@@ -331,6 +333,48 @@ fn land_flown(w: &mut World, at: (f64, f64), mats: &[MatId], vel: (f64, f64), ho
 /// cheating; until then a 1 Gt crater's big clumps lost some 3% of their
 /// cells to space, booked as vented, landing in narrow places). Only past
 /// that (four tries) is it lost. What was set down goes into `out`.
+/// The farthest a clump landing fast slides along the ground (m).
+const SPREAD_MAX: f64 = 24.0;
+
+/// A clump landing at `c` going at `vel`: it doesn't stop dead in a pile,
+/// it slides on the way it was going and strews itself along the ground,
+/// further the faster it went along (a fifth of a second's worth of its
+/// speed along the ground, up to SPREAD_MAX), in small piles a metre and a
+/// half apart. Landing as one pile each, a crater's clumps stood round its
+/// rim as a row of cones that settling only blunted: a rim in teeth (the
+/// second skeptical pass, 8 Dec). Slow or small, it piles as before.
+fn pile_spread(w: &mut World, c: Cell, mats: &[MatId], vel: (f64, f64), out: &mut Vec<(Cell, MatId)>) {
+    let p = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+    let r = (p.0 * p.0 + p.1 * p.1).sqrt().max(1.0);
+    let (ux, uy) = (p.0 / r, p.1 / r);
+    let (tx, ty) = (-uy, ux);
+    let vt = vel.0 * tx + vel.1 * ty;
+    // (Tunable live: data/tune.toml, `landing_slide_s` and
+    // `landing_slide_max_m`; SPREAD_MAX stays the most made ready for.)
+    let run = (vt.abs() * w.tune.get("landing_slide_s", 0.2)).min(w.tune.get("landing_slide_max_m", SPREAD_MAX).min(SPREAD_MAX));
+    if mats.len() < 3 || run < 3.0 {
+        pile(w, c, mats, out);
+        return;
+    }
+    let k = ((run / 1.5).ceil() as usize).min(mats.len());
+    let each = mats.len().div_ceil(k);
+    let s = vt.signum();
+    for (j, part) in mats.chunks(each).enumerate() {
+        if j == 0 {
+            pile(w, c, part, out);
+            continue;
+        }
+        // Along the ground from the hit, looked down on from over it (the
+        // ground there may stand higher or lower than at the hit).
+        let along = run * j as f64 / k as f64;
+        let a = s * along / r;
+        let (ca, sa) = (a.cos(), a.sin());
+        let (qx, qy) = (ux * ca - uy * sa, ux * sa + uy * ca);
+        let q = ground_below(w, qx * (r + 12.0), qy * (r + 12.0));
+        pile(w, q, part, out);
+    }
+}
+
 fn pile(w: &mut World, c: Cell, mats: &[MatId], out: &mut Vec<(Cell, MatId)>) {
     pile_at(w, c, mats, out, 0);
 }
@@ -1453,7 +1497,8 @@ impl Bodies {
         if !hits.is_empty() {
             let mut probe = Vec::with_capacity(hits.len() * 4);
             for (c, d) in &hits {
-                let r = 16i64.max(3 * (d.mats.len() as f64).sqrt().ceil() as i64);
+                // (Out to where it may slide to: see `pile_spread`.)
+                let r = 16i64.max(3 * (d.mats.len() as f64).sqrt().ceil() as i64) + SPREAD_MAX as i64;
                 for (dx, dy) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
                     probe.push((c.0 + dx, c.1 + dy));
                 }
@@ -1462,7 +1507,8 @@ impl Bodies {
             probe.dedup();
             w.prepare_leaves(&probe);
             for (c, d) in hits {
-                pile(w, c, d.mats(), &mut ev.landed);
+                let v = (d.v.0 as f64, d.v.1 as f64);
+                pile_spread(w, c, d.mats(), v, &mut ev.landed);
             }
         }
     }

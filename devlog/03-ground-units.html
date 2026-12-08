@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 03 · Ground Units</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 03 of 07</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 03 · 25 – 26 Nov 2026</div>
+    <h1>Ground units <em>and the look</em></h1>
+    <div class="meta"><span class="pill done">Complete</span><span>commits <b>f596b09</b> → <b>8beb21f</b></span></div>
+    <p class="lede">After a week away, the work came back to the specialists. Benjamin and Claude agreed each ground unit's behaviour, class by class, and over Thanksgiving night they were rebuilt to match. Then the game's world was redrawn in the mockup's grain, and the sapper became a maniacal little suicide bot.</p>
+  </header>
+
+  <div class="col">
+    <h2><span class="n">01</span>The design pass</h2>
+    <p>On 25 November the two went through every ground class one at a time. The result, "Ground units: agreed behaviour", says it wins over every older document. A git tag, <code>pre-ground-units</code>, marks the restore point. A handful of rules came out of it that the rest of the project still follows:</p>
+    <ul>
+      <li><strong>Off screen is pure math.</strong></li>
+      <li><strong>Mass is always kept.</strong> The flair doesn't have to be accurate, but the totals must be exact.</li>
+      <li><strong>Danger is real.</strong> Blasts kill cutters.</li>
+      <li><strong>Big machines are capped by performance first and materials second.</strong></li>
+      <li>For the sapper: <strong>yield is the single lever</strong>, and <strong>fewer, bigger booms beat many small ones.</strong></li>
+    </ul>
+
+    <h2><span class="n">02</span>What each unit became</h2>
+    <ul>
+      <li><strong>Sapper.</strong> Ordered only where a flock is struggling, meaning cutting is three times slower per kg than in ordinary rock. At most one every 90 s and three out at once. Depth comes from the yield. Benjamin raised it to 10 kt and set the depth at 80% of the cratering rule (79 m) "so more goes flying." A loosened rubble column runs from the charge to the surface, and the blast wrecks the cutters standing in it.</li>
+      <li><strong>Tunneler, now "the opener".</strong> It picks targets by value per cell, as seen through the fog, and bores curving shafts. It caps magma about 455 m down in ten minutes on the testbed. With nothing left to open anywhere, it sinks and goes off at 50 kt.</li>
+      <li><strong>Heat sink.</strong> Cools small lava pools completely and freezes passages through magma layers: 119 to 135 m through a 90 m layer, so tunnelers can go on past 1,300 m. It dies when idle.</li>
+      <li><strong>Forester and abductor.</strong> Tripods drawn and walked the mockup's way. The leg rig dropped its FABRIK solver for the mockup's gait: one leg at a time, the body sagging as a leg lifts and jolting down with dust as each foot lands. They retire when walking to the next job is slower than building and flying a new one. Abductors laser the animals that spit or run.</li>
+    </ul>
+  </div>
+
+  <figure class="c">
+    <img src="img/m3-guv2.jpg" alt="The Ground Units v2 review page, showing the sapper section with a live demo of a tunneler in a granite pit">
+    <figcaption><span class="k">Review page</span><b>Ground Units v2, 26 Nov.</b> Built overnight while Benjamin was away: a live demo of each unit, what was built, what went wrong and how it was fixed, the numbers, and open questions for him.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">03</span>Problems and fixes</h2>
+  </div>
+  <div class="col pf">
+    <article>
+      <h3>Tunnelers looking through the fog</h3>
+      <div class="row"><span class="tag p">Problem</span><div>In the 500,000-cutter benchmark, tunnelers cost 23 ms per game second (baseline 0.2). To see targets through the fog, they generated deep ground across a 35 km body.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Under 0.5 ms. Heat sinks went from 2.7 to 1.4 ms, and foresters from 1.25 to 0.65. With every unit at work, the benchmark ran in 277 s against the baseline's 278.</div></div>
+    </article>
+    <article>
+      <h3>The lava world's heat bill</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Once units opened the magma ocean, the heat simulation went from about 5 ms to 300–424 ms per game second.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Frozen cells are chilled to 300 K and left at rest.</div></div>
+    </article>
+    <article>
+      <h3>Cutters flying through the planet</h3>
+      <div class="row"><span class="tag p">Problem</span><div>At any moment, 100 to 1,500 cutters' flight legs went straight through rock, the worst for 5.3 km.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Flights are routed round rock: 10 to 50 legs at a time, the worst about 160 m (measured with a new tool, <code>legcheck</code>).</div></div>
+    </article>
+    <article>
+      <h3>Sappers blowing up on the surface</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Sappers were "set off by being destroyed" at the surface, because their own drill spoil counted as burial. Their rubble columns came out short, once only 1 m, because the surface was looked for straight down their own open shaft.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Both corrected. A third came up in the same tests: off screen almost no cutters died in blasts, because off-screen cutters do whole trips at once.</div></div>
+    </article>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">04</span>The Watch panel</h2>
+    <p>Benjamin asked for a button that makes the right specialist at once and follows it. There's now one per specialist, bottom left. The unit is launched free, and the camera glides for 1.5 s down to 0.25 m a pixel and locks on. If the unit dies or retires, the view holds for 3 s and lets go. It's the tool every later test is built on.</p>
+
+    <h2><span class="n">05</span>The world in the mockup's grain</h2>
+    <p>The browser mockups had a look the game didn't, so the game was brought to them in two steps.</p>
+    <ul>
+      <li><strong>Step 1.</strong> Each rock block is one flat colour, a little lighter or darker at random, in soft 9 m bands with 1.5% mineral flecks. The air is thinner and lies in haze layers. Space behind is a dark nebula in the body's air colour, "never jet black."</li>
+      <li><strong>Step 2.</strong> The game's first custom shaders. Light is added over what it falls on, the mockup's "lighter" blend, instead of being laid over it like tinted glass. The light pass went from 2.4 to 0.9 ms a frame. Sparks fall at the body's real gravity. Lava lives: two waves, a two-block jitter, five hard steps, and fresh flows burn brighter.</li>
+      <li><strong>Fixes.</strong> Light is drawn under the fog of war, because "nothing uncharted shows lit." Lights keep their size in metres at any zoom. The lava pattern is laid out in world metres, with crust cracks from 7 m to 900 m: "no checkerboard, no plaid."</li>
+    </ul>
+
+  </div>
+  <figure>
+    <img src="img/m3-units.jpg" alt="The Dev planet's surface at 0.3 m a pixel: flat-coloured rock beds, trees, cacti, small animals, a lava flow and a hazy violet sky">
+    <figcaption><span class="k">Today</span><b>The Dev planet's surface at 0.3 m a pixel.</b> Rock beds in flat block colours, plants and herds of placeholder animals, living lava on the right, and a hazy layered sky, never jet black.</figcaption>
+  </figure>
+  <div class="col">
+    <h2><span class="n">06</span>A maniacal suicide bot</h2>
+    <p>The sapper was redrawn with a personality: a squat canister with a window onto its sickly green core, thruster pods kicking it along in bursts, a darting eye, and it never holds still. Once armed, it heats from red to yellow-white, shakes harder, and melts down, hull sagging and dripping, before collapsing to a point and going off. The countdown went from 2.5 to 4.5 s so all of that can be seen. The blast lights the rock 70 m round with a white-hot flash and throws up to 500 pieces (it was 200), and it held 60 fps.</p>
+    <p>Benjamin asked for more on 26 November. He wanted the ground over the blast thrown off, the shock to crack rock "well outside ground zero", and the sapper to hover while it searches and to bore a wider shaft. It now hovers at 5 m, the shaft is 7 m wide (was 3), and cracks reach 1.2 blast radii.</p>
+
+    <h2><span class="n">07</span>Trajectory</h2>
+    <div class="insight">
+      <p><strong>The sapper became the testbed for destruction.</strong> A screen test on 26 November showed 10 kt to 3,000 kt holding 60 fps. But the blast's single simulation step grew to 611 ms at 10,000 kt. That one number started the next milestone. The research note opens: "Benjamin asked how to make large shockwaves cheap, since the sapper is the testbed for bigger destruction later."</p>
+      <p><strong>Left open:</strong> heat sinks still lose about 8 bots in 20 minutes on the lava world, and twenty local commits were waiting for his go-ahead to push.</p>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="02-swarm-at-scale.html"><span class="k">← Previous</span><span class="t">The swarm at scale</span></a>
+    <a class="next" href="04-blast-physics.html"><span class="k">Next →</span><span class="t">Blast physics</span></a>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. Written from the project's handoff notes, design documents and git history.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 02 · The Swarm at Scale</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 02 of 07</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 02 · 13 – 16 Nov 2026</div>
+    <h1>The swarm <em>at scale</em></h1>
+    <div class="meta"><span class="pill done">Complete</span><span>commits <b>197006e</b> → <b>dd236ce</b></span><span>tests <b>109 → 112</b> passing</span></div>
+    <p class="lede">A swarm that eats planets has to be big. In four days the target went from half a million cutters to "a planet covered in working drones", on every body up to four times the size of Earth, with the game never running below ten times real speed.</p>
+  </header>
+
+  <div class="stats col">
+    <div class="stat"><div class="v">815M</div><div class="k">working cutters covering 4× Earth, headless at 23–26×</div></div>
+    <div class="stat"><div class="v">134.8 → 79.1<small> s</small></div><div class="k">real time for 1M cutters, 800 game s</div></div>
+    <div class="stat"><div class="v">21 → 0.4<small> GB</small></div><div class="k">memory to start an Earth-size swarm</div></div>
+    <div class="stat"><div class="v">10×</div><div class="k">Earth in the game, 47–60 fps in every shot</div></div>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">01</span>Measuring before optimising</h2>
+    <p>The milestone opened with a stress test of 500,000 cutters, and it found the usual things. Every drone event scanned every hauler, and every cut checked every hub. Indexing both took a 20-game-minute run from 251 s to 166 s, with an identical game. Then Benjamin set the working rule:</p>
+    <blockquote>We need performance impacts more than we need actual performance now.<cite>Benjamin, 13 Nov</cite></blockquote>
+    <p>So every unit got its own file, and a tool called <code>samecheck</code> proved, by fingerprinting the whole world, that the split changed nothing. A benchmark, <code>bench-units.bat</code>, runs 500,000 cutters on a 35 km living world for 20 game minutes in five stages: cutters and haulers first, then each specialist added in turn. It logs each machine's cost to a history file. The stage-1 baseline was 189 s real. Per game second, cutters took 90 ms, sand and heat 35, the unit platform 22, rock bodies 8 and haulers 2.</p>
+    <p>The <strong>Dev planet</strong> came the same day: a 5 km world with work for every drone. It has uranium shale, 40 ore-ringed granite stocks, 60 to 80 open lava pools, forests, and herds of placeholder animals that flee at 7 m/s. Benjamin's rule: any new drone's abilities get added to it.</p>
+
+    <h2><span class="n">02</span>Haulers: the fleet commander</h2>
+    <p>Cutters fill up and need haulers to take their load to the mother swarm in orbit. Benjamin specified an "air traffic control" agent. Haulers are tied to activity, not to flocks. Calls are answered newest first. Each flock gets one to four drop-off points, and haulers stay a hauler's length apart. The first run had 3,342 cutters with none waiting. Then Benjamin watched it and found the seams. Haulers teleported, so they now glide at 6 m/s. They filled instantly, so they now load for at least 5 s. Cutters chased haulers that were already full, and piled into one dot where a drop-off point had been. Hauler capacity went from 1,000 t to 5,000 t, his call, which cut hauler calls to about a third.</p>
+    <p>He also asked that the drones "show their voracity, competing despite their recklessness". About every 12 to 18 seconds a drone in each flock lunges at a neighbour. Flights weave as boids, each heeding at most 12 neighbours. Real starlings heed about seven.</p>
+  </div>
+
+  <div class="col pf">
+    <article>
+      <h3>Water exploded when you zoomed in</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Benjamin: zooming in, the sea "explodes into more water." Out of sight, all loose matter waited, frozen, until it was seen, and then it all moved at once.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>It settles at once out of sight. 64,652 waiting cells became zero, for about one second more work over a 1,200 s run.</div></div>
+    </article>
+    <article>
+      <h3>The bottomless sea</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Past 100,000 cutters the game fell from 10× to 3×. The worst culprit: out of sight, the sea refilled from nothing, 1.6 Mt of water in five game minutes, "an endless conveyor" for the swarm to keep hauling away.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>The refill was stopped. On the Dev planet the game went from 4.5× to 13–19×.</div></div>
+    </article>
+    <article>
+      <h3>Drop-off points that wouldn't stay put</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Drop-off points moved 41,527 times in 800 s, turning 12.7 million cutters around.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>They're indexed now and stay put within 40 m: 41,000 moves became 7,000. Over the night's pass, 1M cutters on a 35 km world went from 134.8 s to 79.1 s real, and the whole-planet view with 300,000 cutters from 14.5 to 33 fps.</div></div>
+    </article>
+    <article>
+      <h3>Earth was blocked by design, not speed</h3>
+      <div class="row"><span class="tag p">Problem</span><div>On Earth, only 13,000 of 300,000 cutters were working after ten game minutes. New ground only opened beside existing flocks, and haulers climbed kilometres to a mother swarm parked 400 m above the body's highest point. On 4× Earth, every working cutter was waiting for a hauler by 200 game s.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Two gameplay changes Benjamin asked for: the mother swarm arrives over the highest ground, and long hauls are capped at about 1.5× a flat trip. On Earth after ten minutes, 13,000 working cutters became 53,000, and 315 kt mined became 2,262 kt.</div></div>
+    </article>
+  </div>
+
+  <div class="col">
+  </div>
+  <div class="pair">
+    <figure><img src="img/m2-planet.jpg" alt="The whole Dev planet in cross-section: crust, a green mantle with blocky inclusions, an orange molten core and a grey inner core"><figcaption><span class="k">Today</span><b>The whole Dev planet, 5 km across.</b> Every body is a full cross-section in 1 m cells, from the atmosphere to the inner core.</figcaption></figure>
+    <figure><img src="img/m2-swarm.jpg" alt="A planet's eaten face from 2 m a pixel, with flocks drawn as green marks along the surface"><figcaption><span class="k">Today</span><b>100,000 cutters, four game minutes in.</b> Zoomed out, flocks are drawn as marks (green squares) working along the eaten face.</figcaption></figure>
+  </div>
+  <div class="col">
+    <h2><span class="n">03</span>The far field</h2>
+    <p>Then the goal changed shape. Instead of fixed drone counts, Benjamin wanted a planet covered in working drones, at 15×, on every body up to 4× Earth. It only needs to be exact where the player looks. "Memory is the only real limit he accepts." Coverage was measured at about six cutters per metre of surface. That's 190,000 for the Dev planet, 1.3 million for the living world, 240 million for Earth and 960 million for 4× Earth.</p>
+    <p>The answer was the off-screen rule from milestone 1, at planet scale:</p>
+    <ul>
+      <li>The surface is cut into sectors about 1 km wide.</li>
+      <li>Beyond a time budget (60 ms per game second, never cutting what the camera shows), a sector's flocks fold into a single count. That count eats the ground from the top down, a bite every few seconds, highest ground first.</li>
+      <li>S-curve ramps join neighbouring sectors, and 300 m and 80 m pits make the result read as dug, not chopped.</li>
+      <li>Untouched ground is never generated. The cut rule is applied when a cell is read.</li>
+      <li>Sectors near the camera unfold back into real flocks, up to 20,000 cutters a game second. The wheel zoom glides, and the simulation is told where the view is heading, so those sectors are already flocks when they come into sight.</li>
+    </ul>
+    <p>Far cutters were tuned to mine at the pace of flown ones, about 160 kg/s each. When the far swarm ran out of land above sea level, it learned to drink seas from the top down. The fog of war had kept a map entry per charted cell, 5 GB in five minutes. Now it keeps one bit per cell, and Earth in the game went from 6.6 to 1.7 GB.</p>
+
+    <h3>Where it landed</h3>
+    <ul>
+      <li>Headless, zoomed out: the living world covered (1.5M cutters) at 28–43×, against about 1× before. Earth, 203M working, at 43×. 4× Earth, 815M working, at 23–26×.</li>
+      <li>In the game at 10×: the living world held 10× at 50–60 fps, and Earth 10× at 47–60 fps. 4× Earth reached 8.8–10×.</li>
+      <li>Asked for 30×: Earth gives 17–20×.</li>
+    </ul>
+
+    <h2><span class="n">04</span>Research and references</h2>
+    <ul class="refs">
+      <li><span class="t">Reynolds' boids and spatial hashing</span><span class="w">How the flights weave. Used.</span></li>
+      <li><span class="t">Topological neighbours, from the starling studies</span><span class="w">A bird heeds a fixed number of neighbours, not everyone within a distance. Used as the 12-neighbour cap.</span></li>
+      <li><span class="t">Sunshine-Hill and Badler, "alibi generation" (2010)</span><span class="w">Inventing a plausible past for agents as they come into view. Proposed for drones unfolding near the camera.</span></li>
+      <li><span class="t">Hybrid macro/micro crowd models</span><span class="w">A crowd simulated as a flow far away and as individuals up close. The far field became one.</span></li>
+    </ul>
+
+    <h2><span class="n">05</span>Trajectory</h2>
+    <div class="insight">
+      <p><strong>Scale became a design question.</strong> Big worlds were blocked by where the swarm lands and how far haulers climb, not by CPU time. The fixes were gameplay rules.</p>
+      <p><strong>The method stuck.</strong> Measure impacts per unit, prove refactors with fingerprints, and give Benjamin a <code>.bat</code> to watch (stress-big-swarm.bat, stress-earth.bat). Every later milestone works this way.</p>
+      <p><strong>The next wall is the economy.</strong> After four game hours on the living world only 11,000 cutters were alive. The factory had built 50,576, with 12 Mt of stock sitting unused. Holding an Earth covered, with cutters living 900 s, would take about 267,000 new cutters a second. So bays, haulers or cutter life have to scale with the meta progression. That was left as a design question. Meanwhile the unit-by-unit pass moved on to the ground units.</p>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="01-seed.html"><span class="k">← Previous</span><span class="t">The seed</span></a>
+    <a class="next" href="03-ground-units.html"><span class="k">Next →</span><span class="t">Ground units and the look</span></a>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. Written from the project's handoff notes, design documents and git history.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>

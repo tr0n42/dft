@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 07 · The Skeptical Pass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 07 of 07</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 07 · 7 Dec 2026 – now</div>
+    <h1>The <em>skeptical</em> pass</h1>
+    <div class="meta"><span class="pill live">In progress</span><span>commits <b>a45e8b3</b> →</span><span>tests <b>161</b> passing</span></div>
+    <p class="lede">After four days on explosions alone, the work went back to the drones, starting with the sapper. Using it at once showed gaps the test panel had hidden. So Benjamin asked for a skeptical look at every kind of blast, fixing what they share first, to "get a good baseline."</p>
+  </header>
+
+  <div class="col">
+    <h2><span class="n">01</span>Back to the sapper</h2>
+    <p>The demo launchers were cleared out, and one new one took their place: <code>test-sapper.bat</code>. It opens the Dev planet at 30 km radius with no fog, plus a "Sapper yield" box from 1 kt to 100 Mt. Press Sapper, and one drops in over the middle of the screen, lands, drills to its yield's depth, arms and goes off. The test spot moved to a wooded hill. The old one was a lava field, and lava ran down the sapper's shaft.</p>
+  </div>
+
+  <div class="col pf">
+    <article>
+      <h3>The wrong order</h3>
+      <div class="row"><span class="tag p">Problem</span><div>The test panel's charges are worked out during their countdown (rule 10), but a sapper's blast never was. For its first two seconds the ground jumped and domed over a charge where nothing seemed to have happened; the heart melted only afterwards.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>The blast is worked out while the sapper is armed. The heart now glows by 0.2–0.3 s, before the dome.</div></div>
+    </article>
+    <article>
+      <h3>18 fps at 100 kt</h3>
+      <div class="row"><span class="tag p">Problem</span><div>A 100 kt sapper seen at 1 m a pixel dropped the game to 18 fps for ten seconds. Every changed 8×8-cell square was drawn as its own picture: about 3,000 draw calls.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>The squares share 512-texel sheets, written in place. Through the blast: 10 kt at 0.3 m/px 57–60 fps, 100 kt at 1 m/px 60 (was 18), 1 Mt at 2 m/px 60, 10 Mt at 4 m/px 58–60.</div></div>
+    </article>
+    <article>
+      <h3>Settling in strips</h3>
+      <div class="row"><span class="tag p">Problem</span><div>"Shouldn't stuff settle from the bottom up instead of in vertical strips?" Each 1 m column of loose ground fell by its own gap, so the beds over a big charge came back stepped every few metres.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Broken rock over a gap up to 8 m across falls the middling gap of its neighbours, a few cells a tick, jamming like real rubble. Grains are set down after 6 s at most (was 15; "settle faster"). Two bolder settings were tried and broke the magma-vent and collapse tests, so they were backed out.</div></div>
+    </article>
+    <article>
+      <h3>Lines of fire, and spiky heaps</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Thin vertical lines of fire and light ran down the shaft and the settling column. The hot gas filled every open cell within 90 m of a 100 kt charge, including the sapper's shaft and every gap in the falling rock. Pale lines were the flash lighting rock as it poured. Rubble heaps stood at 45°.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Gas only fills the room the charge really blew, the simulation's melt radius plus the crater's bowl, and only spaces at least 4 m wide. Falling rock isn't lit by the inferno. Broken rock at the top of a step goes two over and one down, so heaps lie at about 27°.</div></div>
+    </article>
+  </div>
+
+  <figure>
+    <img src="img/m7-lines.jpg" alt="Eight frames of a 100 kt sapper blast with thin vertical lines of fire running down the shaft">
+    <figcaption><span class="k before">Before</span><b>100 kt sapper, 0.15 to 3.5 s.</b> Vertical lines of fire and light down the shaft and the settling column, with the molten heart far below.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-sapper10mt.jpg" alt="Eight frames of a 10 Mt sapper blast in a hill: the heart glows, the ground domes and bursts, dust settles">
+    <figcaption><span class="k">After</span><b>A 10 Mt sapper, 7 Dec afternoon.</b> The heart glows first, then the dome rises and bursts, and the beds come back unbroken by strips.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">02</span>Every kind, skeptically</h2>
+    <p>Twelve test films: nuclear on the surface and in the air, conventional buried and on the surface, antimatter three ways, the fissure charge, and kinetic strikes steep and shallow. Each was filmed at the wooded hill and looked over for anything that read as fake. The rule for fixing: what they share comes first.</p>
+  </div>
+  <figure>
+    <img src="img/m7-pass1.jpg" alt="Twelve frames of a 10 kt nuclear surface blast from the first review pass">
+    <figcaption><span class="k">7 Dec</span><b>Review film: nuclear, 10 kt, surface, 0.02 to 160 s.</b> One of the twelve contact sheets in the first pass.</figcaption>
+  </figure>
+
+  <div class="col">
+    <ul>
+      <li><strong>The sky ghost over craters.</strong> The sky was drawn down to the ground's old height, so a fresh crater showed a ghost of sky where ground had been. The heights round a blast are now read again every 2 s for a minute.</li>
+      <li><strong>Round shapes.</strong> The fireball's first frames, the molten heart and the baked zone were clean circles. They now have lobed, ragged edges, and antimatter's lightning is drawn in world blocks.</li>
+      <li><strong>Plants.</strong> The air blast started knocking plants down at the fireball's edge, leaving trees standing up the hill beside it. It now walks out from ground zero. Plants whose ground settles away later are checked for hanging.</li>
+      <li><strong>Ground zero's scar.</strong> Glass under the fireball, and a new charred look out to 2.5× the distance that lights a plant. It's thin, three or four cells, as a real scorch is.</li>
+      <li><strong>The mushroom cloud</strong> climbs for minutes, to 3 km × kt<sup>0.2</sup> for nuclear (half for chemical), capped at three times the body's atmosphere, spreading as it slows. It lives 2 to 10 minutes.</li>
+      <li><strong>The air blast's dust.</strong> A painted wall of material was removed. Benjamin called it "a drawn shape," and it doubled what was already there. Flowing dust lifted off the ground at the front, made stronger, reads as ground being carried out, and follows the hills.</li>
+    </ul>
+  </div>
+  <figure>
+    <img src="img/m7-mushroom.jpg" alt="Six frames of a mushroom cloud rising for minutes and thinning out">
+    <figcaption><span class="k">After</span><b>The long-lived mushroom.</b> Fireball, cap, then a stem that stands and thins for minutes instead of vanishing.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-ring6.jpg" alt="Eight frames of an air burst with flowing dust rolling out along the curved ground">
+    <figcaption><span class="k">After</span><b>An air burst, 2 to 50 s, with no painted wall.</b> Fireball, shock shell, then flowing dust rolling out along the curve of the ground.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-scar.jpg" alt="Close-up of scorched ground and glass at ground zero">
+    <figcaption><span class="k">After</span><b>Ground zero's scar, close in.</b> Charred ground and glass a few cells deep.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">03</span>Spires and a dark line in the sky</h2>
+    <p>A 10 Mt kinetic strike seen at 5 m a pixel left rubble heaps 400 m tall at 60° that stood for minutes. There were three causes, all in the zoomed-out settling. Only a column's top cell ever moved. The four-wide block slump cut slopes into teeth that sliding cells stopped in. And cells resting on a slope were never woken again. Now any face cell that finds a way down sends the top of its column sliding down the slope, looking eight columns ahead. Broken rock no longer block-slumps. Every 2 s for two minutes, the ground round a blast is swept for anything left loose or hanging. The crater side went from 60° to 27°, settled within a minute.</p>
+    <p>A dark radial line in the sky over the heap turned out to be the haze. It's thinner higher over the ground, and the height lookup had taken a shortcut past the new heap to the old floor below it, so the haze was drawn as if the ground were far down. The ground is now looked for from the top.</p>
+  </div>
+  <div class="pair">
+    <figure><img src="img/m7-spire-before.jpg" alt="Rubble heaps at 40 and 140 seconds, steep and spiky"><figcaption><span class="k before">Before</span>Heaps at 40 s and 140 s.</figcaption></figure>
+    <figure><img src="img/m7-spire-after.jpg" alt="The same crater with slopes settled to a gentle angle"><figcaption><span class="k">After</span>Slopes slide down to about 27° and settle within a minute.</figcaption></figure>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">04</span>Live log</h2>
+    <ol class="tl" id="live">
+      <li><span class="d">8 Dec, morning</span>Everything above committed and pushed (<b>a45e8b3</b>). A second pass started: all twelve kinds filmed again with today's code, to see what still reads as fake once the shared fixes are in.</li>
+      <li><span class="d">8 Dec, midday</span><b>Second pass: what still reads as fake.</b> Shared by several kinds:
+        <ul>
+          <li><strong>Buried blasts flash the whole sky.</strong> At 0.02 s a buried conventional or antimatter charge washes the screen pale, though nothing has reached the air yet. A thin, smooth circle is drawn round the charge, breaking the no-round-shapes rule.</li>
+          <li><strong>Crater rims come back as rows of teeth.</strong> 10 kt nuclear on the surface, both buried 10 kt charges, and the shallow kinetic rod's slope all settle into sharp triangular spikes instead of a rounded rim.</li>
+          <li><strong>Specks hang in the sky for minutes</strong> beside surface and buried craters.</li>
+          <li><strong>Ground hangs:</strong> a pale stone pillar hundreds of metres tall stands on the ridge after the shallow kinetic rod, for the whole 160 s; a thin pale arch spans the steep kinetic slug's crater.</li>
+          <li><strong>A straight vertical seam</strong> cuts through the rock beds in several films.</li>
+        </ul>
+        One kind only:
+        <ul>
+          <li>Two grey round blobs sit inside the nuclear surface fireball (10 kt and 1 Mt), like eyes.</li>
+          <li>The shallow kinetic rod's fire cloud is cut off by a straight vertical edge.</li>
+          <li>The fissure charge's fume rises as two straight-sided columns.</li>
+          <li>A conventional surface blast whips the nearby lava into tall spikes that last a minute.</li>
+          <li>Antimatter on the surface shows two tan rectangles beside its glow; in the air it leaves no visible trace on the ground at all.</li>
+        </ul>
+      </li>
+      <li><span class="d">8 Dec, afternoon</span><b>Faster films first.</b> Each test film used to sit through minutes of a fading cloud. Now the game runs at 30x between shots far apart and drops back to 1x just before each, and the countdown before the blast runs fast too. One kind's blast film went from about 3½ minutes to 28 s, with identical frames. The fading tail is filmed separately, on three kinds only (<code>tools/film/review.sh quick</code> / <code>tail</code>).</li>
+      <li><span class="d">8 Dec, afternoon</span><b>First round of shared fixes.</b>
+        <ul>
+          <li><strong>Buried flash: fixed.</strong> A buried charge no longer lights the sky. Its shock ring is now ragged and drawn only in rock. It still reads as roughly round, so the ring stays on the list.</li>
+          <li><strong>Toothed rims: fixed.</strong> In the debug colours the teeth were loose rubble under a crust of blast-charred ground. Two causes: charred rubble had stopped counting as rubble for settling, and every thrown clump landed as one small pile, so a rim became a row of cones. Now charred rubble settles like rubble, and a clump landing fast slides on the way it was going, laying a blanket up to 24 m long instead of a cone. Loose ground is no longer glazed. The rim comes back as rounded humps.</li>
+          <li><strong>Hanging specks: not a bug.</strong> They are rock in the air, and the test hill's gravity is 0.028 m/s², because a 30 km body has asteroid gravity, about 1/400 of Earth's. A piece thrown up at 3 m/s takes about 200 s to come down. That's the right physics for this body.</li>
+          <li><strong>The slug's arch: a cloud, not ground.</strong> With the clouds hidden the arch is gone, so it moves to the one-kind list.</li>
+          <li><strong>The rod's pillar: found, not fixed.</strong> It is real loose rubble, deep rock piled about 200 m high, and it grows for 20 s. The game printed the column under it: the cells around its top are held by ground that is still pouring down, and at this gravity that ground falls about 1 m in its first 8 seconds. The rubble can't slide into held cells, so it stacks.</li>
+          <li><strong>The seam: found, not fixed.</strong> It is in the simulation's ground, not the drawing: a straight line through the strike point, with cracked rock on one side and rubble on the other.</li>
+        </ul>
+        New tools for this: <code>DFT_COLUMN=x,y</code> makes the game print the ground under a point at each shot and how its settling stands; <code>DFT_HIDE=r</code> hides the falling columns; two simulation probes (<code>rim_probe</code>, <code>rod_probe</code>) build the test body exactly as the game does.</li>
+      <li><span class="d">8 Dec, evening</span><b>Faster iteration, before round two.</b> Benjamin asked how to prototype faster. The research pointed at three things, done in this order:
+        <ul>
+          <li><strong>Faster builds.</strong> Rebuilding after an edit took minutes because every build was the slowest, most optimised kind. Now builds reuse their earlier work: rebuilding the simulation's tests went from 150 s to 20 s, the game after a simulation edit from 51 s to 26 s, after a game edit from 24 s to 12 s.</li>
+          <li><strong>Record and replay.</strong> Every game run now records what it was told and what the clock said, with a fingerprint of the whole world every second. A film's recording can be replayed in the simulation alone, with no window, in about 10 s, and the replay says whether it came out the same as the game at every fingerprint. Getting there showed the game wasn't repeatable: how much ground was prepared ahead of a blast depended on the number of processor cores, and re-sending the unchanged view mattered. Both fixed: rod, nuclear and buried films now replay exactly.</li>
+          <li><strong>The rod's pillar: fixed, found by the replay.</strong> The probe never reproduced the pillar because the films were striking twice: the test called the strike in, then struck again when it was due. The pillar was the second strike's rubble. Now it strikes once, and the pillar is gone.</li>
+          <li><strong>Live tuning.</strong> Numbers worth trying out are listed in <code>data/tune.toml</code>, each with a range and a note. The running game rereads the file within half a second of a save, and the F1 panel has a slider for each. Simulation numbers are recorded with the run, so a replay still matches. First three: how far a landing clump slides, its longest slide, and how far glowing ground's light spills.</li>
+        </ul>
+        Still open for round two: the seam, the roundish ring, and the one-kind list.</li>
+      <li><span class="d">8 Dec, night</span><b>Round two: shared faults only; an Earth-gravity test hill; the spectacle lever.</b> Benjamin's rule for this round: fix what several kinds share, and move anything unique to one weapon to that weapon's own pass.
+        <ul>
+          <li><strong>Earth-gravity test hill.</strong> The 30 km test planet pulls at 1/350 of Earth's, so thrown rock hangs for minutes and nothing compares with real footage. <code>dev-planet-earth-g</code> is the same hill, same ground, with flying rock falling at 9.81 m/s². At that pull the hill is clean by 10 s.</li>
+          <li><strong>Twin puffs (six kinds): cause found and fixed.</strong> The base surge's dust is a small fluid with the ground as its walls, but it counted every flying rock as a wall too. Each chunk wiped out the dust around itself ten times a second, so the blast's own debris ate the surge and held it off the ground. Now only the ground is a wall: about twice the dust survives, it lies on the ground, and its edge billows. At 2 s it still shows as two lobes, which is what a rolling ring looks like from the side.</li>
+          <li><strong>Smooth crescents (four kinds): fixed.</strong> The condensation shell was cut at one exact radius. Its front is ragged now.</li>
+          <li><strong>Still open:</strong> buried charges' dome bursting into a sharp "tent", and their thin ring at the first instant.</li>
+          <li><strong>Moved to the per-weapon pass:</strong> the rod's hard-edged fire cloud, the slug's arch, the fissure's columns, antimatter's lightning and invisible air burst.</li>
+          <li><strong>The spectacle lever.</strong> One number from 0 (a real blast) to 1 (a movie's), with today's look at 0.35. Each part of a blast has a real and a movie value: fireball size (0.8x to 2.2x today's), fireball life (0.4x to 3x), shake (0.3x to 2.5x), sparks and embers (0.5x to 4x), flung fire, light reach, smoke life, condensation, and in the world itself how fast rock is thrown and how many big pieces fly. Any part can be set on its own. Next to wire: slow motion at the peak and secondary bursts.</li>
+        </ul></li>
+    </ol>
+  </div>
+  <figure>
+    <img src="img/m7-pass2.jpg" alt="Ten full-resolution frames from the second review pass showing the problems listed">
+    <figcaption><span class="k before">Found</span><b>Second pass, full-resolution frames.</b> Left to right, top to bottom: the kinetic rod's pillar and cut-off fire (10 s), its toothed slope (40 s); blobs in the 10 kt fireball (0.8 s), its toothed rim and hanging specks (40 s); the buried charge's sky flash and circle (0.02 s); lava spikes (5 s); the fissure's straight fume columns (20 s); the slug's arch (40 s); 1 Mt's vertical seam (70 s); antimatter's tan rectangles (2 s).</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-spectacle.jpg" alt="The same 10 kt surface blast at spectacle 0, 0.35 and 1">
+    <figcaption><span class="k after">New</span><b>The spectacle lever, one 10 kt blast at 0.1 s and 0.8 s</b>. Top: 0, a real blast (small fireball, gone by 0.8 s). Middle: 0.35, today's look. Bottom: 1, a movie's (fireball over twice the size, still rolling at 0.8 s, more sparks).</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-surge-fix.jpg" alt="A 10 kt surface blast's base surge at 2 s and 5 s, before and after">
+    <figcaption><span class="k after">Fixed</span><b>The base surge at 2 s and 5 s</b>. Above, before: flying rock counted as walls and ate the dust, leaving two floating puffs. Below, after: more of it survives and it billows into one bank by 5 s. At 2 s it is still two lobes: a ring seen from the side.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-pillar-fix.jpg" alt="The rod strike at 20 s: above, a rubble pillar hundreds of metres tall; below, no pillar">
+    <figcaption><span class="k after">Fixed</span><b>The rod strike at 20 s</b>. Above, before: a pillar of rubble a few hundred metres tall. It came from a second strike the test films called in by mistake, which the replay showed. Below, after: one strike, no pillar.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-rim-fix.jpg" alt="A 10 kt crater rim before and after the fix, in debug colours: sharp teeth above, rounded humps below">
+    <figcaption><span class="k after">Fixed</span><b>The 10 kt rim at 40 s, debug colours</b> (rubble blue, glass red, charred orange). Above, before: a row of sharp cones. Below, after: clumps slide as they land, and charred rubble settles, so the rim comes back as rounded humps.</figcaption>
+  </figure>
+  <div class="col">
+
+    <h3>Still to look at</h3>
+    <ul>
+      <li>Thin vertical lines over the broken column as the dome starts to lift: the gaps between columns rising at different speeds, with gas showing through.</li>
+      <li>The 1 Mt and 10 Mt domes rise as a sharp-peaked tent.</li>
+      <li>The cavity is a clean round disc, orange and then black with a red ring, that reads as pasted on.</li>
+      <li>The scar only reads close in. Saves don't keep a sapper's yield.</li>
+    </ul>
+
+    <h2><span class="n">05</span>Trajectory</h2>
+    <div class="insight">
+      <p><strong>Using a unit finds what a test panel hides.</strong> Within hours of going back to the sapper, the unprimed blast and the 18 fps drop both turned up. Both were invisible from the panel.</p>
+      <p><strong>General cures over special cases.</strong> Shared texture sheets, shared settling, a shared scar and shared dust: each fix lands on every kind at once. The pass also started removing painted stand-ins once the simulated thing reads on its own, like the wall.</p>
+      <p><strong>Where it's heading:</strong> a clean baseline across every explosion, then back to the drones, the economy that has to scale with the meta progression, and the spotters that will call in the toybox.</p>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="06-destructive-toybox.html"><span class="k">← Previous</span><span class="t">One explosion, and the toybox</span></a>
+    <span class="next"><span class="k">Next</span><span class="pending">The next milestone starts when this one is done.</span></span>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. This page is updated as the work lands.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>

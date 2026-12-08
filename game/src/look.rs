@@ -593,6 +593,11 @@ impl Falling {
         if !self.air.is_empty() && self.air.contains(&(((x as f64 + 0.5) / AIR_BIN).floor() as i64, ((y as f64 + 0.5) / AIR_BIN).floor() as i64)) {
             return true;
         }
+        self.holds_ground(x, y)
+    }
+
+    /// Whether cell (x, y) is ground falling in place (not rock in the air).
+    pub fn holds_ground(&self, x: i64, y: i64) -> bool {
         if self.lines.is_empty() {
             return false;
         }

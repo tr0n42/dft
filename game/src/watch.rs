@@ -192,9 +192,23 @@ fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, view: Res<crate::v
             b.at = Some((x - y / r * s, y + x / r * s));
         }
     }
+    // A kinetic strike or a salvo is called in once, to arrive when the
+    // countdown ends, as the panel's button does; the simulation sets it
+    // off itself. (Until 8 Dec it was called in with no lead, hitting at
+    // once, and then struck again at the countdown's end: every film of a
+    // kinetic strike was two strikes 5 s apart on the same spot.)
+    let called = b.salvo.is_some() || (b.charge == dft_sim::charge::Charge::Kinetic && b.impact.is_some());
     if *primed == k && now >= due - crate::blast::count_s(b.kt) {
         *primed += 1;
-        run.0.control.lock().prime = Some((b, view.mpp));
+        let mut p = b;
+        if called {
+            p.lead_s = (due - now).max(0.0);
+        }
+        run.0.control.lock().prime = Some((p, view.mpp));
+        if called {
+            *done += 1;
+            return;
+        }
     }
     if now < due {
         return;

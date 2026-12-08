@@ -1187,6 +1187,10 @@ pub struct Sim {
     /// (Benchmarks, with `free_drones`) specialists kept at these counts for
     /// free: one launched a second while short (see src/bin/unitbench.rs).
     pub free_units: Vec<(crate::production::Unit, u32)>,
+    /// A recording under way (src/replay.rs), and how paced work asks the
+    /// clock (`Sim::paced`). Not saved or hashed.
+    pub(crate) recording: Option<crate::replay::Recorder>,
+    pub(crate) pace: std::sync::Mutex<crate::replay::Pace>,
     /// For a renderer keeping its own copy of every drone's flight leg: the
     /// drones whose leg changed since it last looked. None keeps no record.
     pub leg_track: Option<LegTrack>,
@@ -1597,6 +1601,8 @@ impl Sim {
             counts: [0; 6],
             free_drones: None,
             free_units: Vec::new(),
+            recording: None,
+            pace: Default::default(),
             leg_track: None,
             life,
             plumes: Vec::new(),
@@ -1618,8 +1624,13 @@ impl Sim {
         sim
     }
 
-    fn ticks(&self, s: f64) -> u64 {
+    pub fn ticks(&self, s: f64) -> u64 {
         (s / self.eco.tick_s).ceil().max(1.0) as u64
+    }
+
+    /// Ticks run so far.
+    pub fn tick(&self) -> u64 {
+        self.tick
     }
 
     pub fn time(&self) -> f64 {
@@ -4417,6 +4428,7 @@ impl Sim {
         }
         self.far.busy_s += clock() - t0;
         self.tick += 1;
+        self.record_tick();
     }
 
     /// Run until launch or the time limit (seconds of game time).
@@ -4457,6 +4469,40 @@ impl Sim {
         orig.sort_by(|a, b| a.total_cmp(b));
         let r_star = orig[left.len().min(orig.len() - 1)];
         left.iter().filter(|&&r| r > r_star).count() as f64 / left.len() as f64
+    }
+
+    /// The state hash in parts, for finding where two runs part (see
+    /// src/replay.rs): the ground, the rock in the air, the units, the
+    /// animals, the settling and loose ground, and the rest.
+    pub fn state_parts(&self) -> [u64; 6] {
+        let part = |f: &dyn Fn(&mut dyn FnMut(u64))| {
+            let mut h = 0x9E37u64;
+            f(&mut |v| h = hash(h, v as i64, 0, 0x5B));
+            h
+        };
+        let settle = part(&|mix| {
+            mix(self.loose.len() as u64);
+            mix(self.settling.len() as u64);
+            mix(self.settle_wait.len() as u64);
+            mix(self.pour.len() as u64);
+            mix(self.sandbox.awake() as u64);
+        });
+        [
+            self.world.state_hash(),
+            hash(self.bodies.hash(), self.bodies.stats.cells_landed as i64, 0, 0),
+            part(&|mix| self.units_hash(|v| mix(v))),
+            part(&|mix| self.fauna_hash(|v| mix(v))),
+            settle,
+            part(&|mix| {
+                mix(self.tick);
+                mix(self.energy.to_bits());
+                mix(self.mass.to_bits());
+                for d in &self.drones {
+                    mix(d.alive as u64);
+                    mix(d.life_left.to_bits());
+                }
+            }),
+        ]
     }
 
     pub fn state_hash(&self) -> u64 {

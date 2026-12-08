@@ -546,6 +546,12 @@ pub struct BodySpec {
     /// physics table's deep-space value; a body near its star sees a warmer sky.
     #[serde(default)]
     pub space_k: Option<f64>,
+    /// A test rig's real pull at the surface (m/s2), in place of the one its
+    /// size and makeup give: what flying rock falls by. Only the pull is
+    /// changed, not the rock's pressure, so its ground is generated the
+    /// same. For comparing blasts with ones on Earth (dev-planet-earth-g).
+    #[serde(default)]
+    pub real_gravity_m_s2: Option<f64>,
     /// Share of the air that is oxygen (0, no air to burn with, on most
     /// bodies; about 0.21 on an Earth-like world).
     #[serde(default)]

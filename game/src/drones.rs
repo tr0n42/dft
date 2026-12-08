@@ -1143,12 +1143,12 @@ fn draw(
         // dying away by the game's clock (at normal speed as fast as the
         // proving ground's, by 3 and 18 pixels a second), set every frame.
         let (fl, sh, fl_s) = if b.buried {
-            // A charge going off underground: a white flash over
-            // everything, the screen shaking (the proving ground's flash
-            // and shake); a conventional charge's flash is small.
-            let k = if b.nuclear { 1.0 } else { 0.45 };
-            let f = (0.35 + (kt + 1.0).log10() * 0.22).min(1.0) * k;
-            (f, (3.0 + 5.0 * (kt * 10.0 + 1.0).log10()).min(22.0), f / 3.0)
+            // A charge going off underground: no flash over the screen.
+            // (Until 8 Dec the proving ground's white flash over everything:
+            // the second skeptical pass, a buried 10 kt washing the sky pale
+            // at 0.02 s, before anything reaches the air. Its light is the
+            // glow in the rock, which stops 3 m into it: look rule 13.)
+            (0.0, (3.0 + 5.0 * (kt * 10.0 + 1.0).log10()).min(22.0), 1.0)
         } else if b.charge == dft_sim::charge::Charge::Antimatter {
             // An antimatter charge in the open: a short white flash (its
             // core is small), leaving the violet glow of the air.
@@ -1163,7 +1163,7 @@ fn draw(
             (f, (4.0 + 6.0 * (kt * 10.0 + 1.0).log10()).min(26.0), f / 3.0)
         };
         let age = now - b.t;
-        let f = fl * (1.0 - age / fl_s).max(0.0);
+        let f = (fl * crate::tune::spectacle(dft_sim::spectacle::Part::Flash)).min(1.0) * (1.0 - age / fl_s).max(0.0);
         // (The shake is the blast's cinematic beats' now: cine.rs.)
         let _ = sh;
         let s = 0.0;
@@ -1221,6 +1221,9 @@ fn draw(
         };
         let mirror = run.0.mirror.read();
         let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) == dft_sim::materials::VACUUM && !falling.holds(x, y);
+        // (Clear of the ground alone, rock in the air aside: the dust's
+        // walls, see flow::surge.)
+        let ground_open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) == dft_sim::materials::VACUUM && !falling.holds_ground(x, y);
         let was = |x: f64, y: f64| {
             let d = x.hypot(y).max(1e-9);
             body.0.surface_radius(x / d, y / d)
@@ -1271,7 +1274,7 @@ fn draw(
                             nuclear: false,
                             ring_mps: AIR_SOUND_MPS,
                         };
-                        crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open);
+                        crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open);
                     }
                 }
                 // A buried charge on a body with no air (no air blast to
@@ -1342,7 +1345,7 @@ fn draw(
             // through solid ground to the crater; its gas glows where the
             // ground is open, cine.rs `Cavity`. 4 Dec.)
             if !bm.buried {
-                crate::fx::emit(bm.x, bm.y, size * 1.4 + 8.0, if anti { [210.0, 190.0, 255.0] } else { [255.0, 200.0, 140.0] }, 2.2 * fade * fade);
+                crate::fx::emit(bm.x, bm.y, (size * 1.4 + 8.0) * crate::tune::spectacle(dft_sim::spectacle::Part::Light), if anti { [210.0, 190.0, 255.0] } else { [255.0, 200.0, 140.0] }, 2.2 * fade * fade);
             }
             let seed = dft_sim::noise::hash((bm.x * 8.0) as i64 as u64, (bm.y * 8.0) as i64, (*at * 10.0) as i64, 0xB0_0B);
             let u = |k: u64| crate::rnd::unit(seed, k);
@@ -1384,6 +1387,15 @@ fn draw(
                     // blocks a frame, a thirtieth of a pixel each zoomed out,
                     // 10 to 30 ms frames for its first seconds; 1 Dec.)
                     let bs = v.mpp.max(1.0).round();
+                    // Ragged, in the rock only: its radius wanders by a few
+                    // per cent round the charge (the rock is not the same
+                    // everywhere), a block in four left out, none drawn in
+                    // the open (the air over the ground, the shaft). (Until
+                    // 8 Dec a clean circle of pixel blocks, carried on up
+                    // into the sky: the second skeptical pass, "a thin
+                    // smooth circle".)
+                    let ph = [u(70) * 6.283, u(71) * 6.283, u(72) * 6.283];
+                    let wander = |ang: f64| 1.0 + 0.045 * (3.0 * ang + ph[0]).sin() + 0.03 * (7.0 * ang + ph[1]).sin() + 0.02 * (13.0 * ang + ph[2]).sin();
                     // (Its dust trails it by a share of how far it goes, as
                     // the proving ground's did by a metre or two at 10 kt.)
                     for (k, (back, c)) in [(0.0, [1.0, 0.94, 0.82]), (0.02, [0.85, 0.6, 0.35]), (0.04, [0.55, 0.5, 0.45])].into_iter().enumerate() {
@@ -1391,11 +1403,16 @@ fn draw(
                         let n = ((rr_ * 6.0 / bs) as usize).max(24);
                         for i in 0..n {
                             let ang = (i as f64 + 0.5 * k as f64) / n as f64 * std::f64::consts::TAU;
-                            let cc = (((bm.x + ang.cos() * rr_) / bs).round() * bs, ((bm.y + ang.sin() * rr_) / bs).round() * bs);
+                            let r_here = rr_ * wander(ang);
+                            let cc = (((bm.x + ang.cos() * r_here) / bs).round() * bs, ((bm.y + ang.sin() * r_here) / bs).round() * bs);
                             if cc.0 < vl - bs || cc.0 > vr + bs || cc.1 < vb - bs || cc.1 > vt + bs {
                                 continue;
                             }
-                            if seen.insert(((cc.0 / bs) as i64, (cc.1 / bs) as i64)) {
+                            let key = ((cc.0 / bs) as i64, (cc.1 / bs) as i64);
+                            if dft_sim::noise::hash(key.0 as u64, key.1, k as i64, seed) % 4 == 0 || open(cc.0.floor() as i64, cc.1.floor() as i64) {
+                                continue;
+                            }
+                            if seen.insert(key) {
                                 block(&mut pos, &mut col, cc.0, cc.1, bs as f32, [c[0], c[1], c[2], a * (0.9 - 0.25 * k as f32)]);
                             }
                         }
@@ -1423,7 +1440,7 @@ fn draw(
                 let gr = crate::antimatter::Ground { at: &ground_at, under: &under, open: &open, was: &was };
                 crate::antimatter::draw(&mut pos, &mut col, &v, bm, age, kt, &gr, (real * 60.0) as u64);
             }
-            let ball = bm.fireball_m as f64;
+            let ball = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
             let ball_life = fireball_life(bm);
             if ball > 0.0 && age < ball_life {
                 let tf = (bm.fireball_s as f64).max(0.01);
@@ -1442,7 +1459,7 @@ fn draw(
                 // two and a half of its radii pure white for ten seconds and
                 // more, the ground and what it threw lost in it: 3 Dec.)
                 let dim = if age < tf { 1.0 } else { glow * glow * glow };
-                crate::fx::emit(cx, cy, rad * 2.5 + 20.0, light, if bm.nuclear { 2.6 } else { 1.6 } * dim);
+                crate::fx::emit(cx, cy, (rad * 2.5 + 20.0) * crate::tune::spectacle(dft_sim::spectacle::Part::Light), light, if bm.nuclear { 2.6 } else { 1.6 } * dim);
                 // The shared cloud (look.rs): fire's or plasma's blocks,
                 // hottest at its heart, boiling, cooling down the palette
                 // and breaking up from its edge. (It was a smooth ball of
@@ -1481,7 +1498,7 @@ fn draw(
                 }
             }
             // The fire: blocks flung out, slowed by their own smoke, cooling.
-            let fire = if crate::fx::hidden('f') { 0 } else { ((40.0 + size * 10.0) as usize).min(1400) };
+            let fire = if crate::fx::hidden('f') { 0 } else { ((40.0 + size * 10.0) * crate::tune::spectacle(dft_sim::spectacle::Part::FlungFire)).min(4000.0) as usize };
             for i in 0..fire {
                 let k = 1000 + i as u64 * 5;
                 let a = u(k) * std::f64::consts::TAU;
@@ -1539,7 +1556,7 @@ fn draw(
                 }
             }
             // Embers: arcing out and falling back, with short trails.
-            let embers = ((14.0 + size * 2.5) as usize).min(400);
+            let embers = ((14.0 + size * 2.5) * crate::tune::spectacle(dft_sim::spectacle::Part::Embers)).min(1600.0) as usize;
             for i in 0..embers {
                 let k = 9000 + i as u64 * 5;
                 let a = u(k) * std::f64::consts::TAU;
@@ -1793,7 +1810,7 @@ fn draw(
                 nuclear: sg.nuclear,
                 ring_mps: 0.0,
             };
-            crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open);
+            crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open, &ground_open);
         }
         if pos.is_empty() {
             pos.extend_from_slice(&[[0.0; 3]; 3]);
@@ -1858,7 +1875,8 @@ pub(crate) fn fireball_life(bm: &dft_sim::swarm::Boom) -> f64 {
         return 0.0;
     }
     let tf = (bm.fireball_s as f64).max(0.01);
-    if bm.nuclear {
+    let k = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife);
+    k * if bm.nuclear {
         (3.0 + 6.0 * tf).min(14.0)
     } else {
         (0.5 + 10.0 * tf).min(2.5)

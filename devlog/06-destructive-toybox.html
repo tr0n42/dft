@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 06 · The Destructive Toybox</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 06 of 07</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 06 · 3 – 4 Dec 2026</div>
+    <h1>One explosion, <em>and the toybox</em></h1>
+    <div class="meta"><span class="pill done">Complete</span><span>commits <b>b5a4df5</b> → <b>d7de5fe</b></span><span>tests <b>161</b> passing</span></div>
+    <p class="lede">Two days in which every complaint about how a blast looked was traced back to its cause and fixed there. Art stopped being pasted on top of the world. Ground started moving at the frame rate. Tungsten rods started falling out of orbit.</p>
+  </header>
+
+  <div class="col">
+    <h2><span class="n">01</span>In the world's own grain</h2>
+    <p>Benjamin's first note of 3 December: the explosions were "jarring against the detail built into the world itself." Each painter sized its blocks as a share of what it drew, so a 10 Mt fireball's blocks were 15 to 30 pixels across and a gigaton cloud's smoke was a wall of flat grey tiles. Now every effect is drawn in the ground's own 1 m cells. They only get coarser to keep one thing under 160,000 blocks on screen. Churn goes down to about three blocks across, dithered a step either way. The cost: 1–2 ms a frame, and no second under 55 fps in any benchmark.</p>
+  </div>
+  <figure>
+    <img src="img/m6-grain-before.jpg" alt="Eight frames of a 10 Mt surface blast drawn in huge flat tiles">
+    <figcaption><span class="k before">Before</span><b>10 Mt on the surface, 0.5 to 25 s.</b> Fireball and smoke in tiles tens of metres across, coarser than the ground under them.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m6-grain-after.jpg" alt="The same eight frames drawn in fine dithered blocks matching the ground">
+    <figcaption><span class="k">After</span><b>The same blast in the world's grain.</b> Fine dithered churn at the scale of the rock it's tearing up.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">02</span>One explosion, not parts</h2>
+    <blockquote>Look at the explosion holistically and not as a series of parts.<cite>Benjamin, 3 Dec</cite></blockquote>
+    <p>He'd noticed an air burst was "displacing just a tiny amount of matter", "a visual flair having little effect on the planet." Now it tears up the top of the ground, up to 6 m deep depending on hardness, and throws it downwind. A 1 Mt burst 300 m up moves 26,000 cells out to 4 km; later, from 25 kPa and up to 8 m deep, 44,000 cells out to 5 km. A buried blast's crater stays full of gas and dust until its base surge clears. A fireball's light dims fast; before, it washed the screen white for 10 s or more.</p>
+    <p>That evening came another rule: <strong>nothing pops.</strong> The cloud "outright disappears after a while." Things "jarringly stop or start." The stem "pops up suddenly." Every element now eases in and out, and opacity fades are dithered block by block, so a fade thins out instead of dimming in steps. The shock is a whole sphere on the simulation's real air front, cut off only by the ground.</p>
+  </div>
+  <figure>
+    <img src="img/m6-air-whole.jpg" alt="Four frames of a 10 Mt air burst, a vast fireball over scoured ground">
+    <figcaption><span class="k">3 Dec</span><b>The 10 Mt air burst, made whole.</b> The fireball, the shock shell and the ground beneath it all part of one event.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">03</span>Kinetic strikes</h2>
+    <p>"We'll be building spotter drones that call in kinetic artillery from space," Benjamin said, and he wanted "an actual projectile that buries itself and displaces material before melting and breaking up." So the physics came first:</p>
+    <ul>
+      <li><strong>Yield</strong> is the rod's kinetic energy, ½mv². A 1,000 t tungsten rod at 10 km/s is 12 kt. A 100,000 t rod at 20 km/s is 4.8 Mt.</li>
+      <li><strong>Penetration</strong> is the rod's length × √(rod density ÷ ground density). The 12 kt rod gets 50 m into rock; the 4.8 Mt rod gets 369 m, goes off 130 m down, and raises a dome that bursts.</li>
+      <li>It bores in at the Tate speed (7 km/s for tungsten arriving at 10 km/s) and cuts a channel twice its width. Fired at 30°, 90% of what's thrown along the ground goes downrange.</li>
+      <li><strong>The impact crater</strong> is the smaller of gravity-regime and strength-regime scaling. On the Dev planet, with its 0.01 m/s² gravity, gravity scaling alone said a 12 kt slug makes a 1.4 km crater. Rock strength says 70–80 m. It grows as t<sup>0.4</sup> over 2–4 s, bending the rim's layers up and dishing the layers below down.</li>
+      <li><strong>Salvos</strong>, MIRV or sequential, up to 256 projectiles in all. Strikes are called in with a lead time. That's the hook the spotter drones will use.</li>
+    </ul>
+  </div>
+  <figure>
+    <img src="img/m6-kin30.jpg" alt="Eight frames of a tungsten rod striking a hillside at 30 degrees: a white-hot streak, impact flash, rock thrown downrange">
+    <figcaption><span class="k">3 Dec</span><b>A 12 kt tungsten rod at 30°.</b> A white-hot streak cooling to a smoke trail, the impact, and rock thrown downrange.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m6-rod5mt.jpg" alt="Eight frames of a huge rod impact: the rod buries itself, a dome rises and bursts into a dust cloud">
+    <figcaption><span class="k">3 Dec</span><b>A 4.8 Mt rod.</b> It buries itself 130 m down before going off, so the ground domes and bursts like a buried charge.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>The destructive toybox</h3>
+    <p>Benjamin's phrase became a design document: weapons as levers, in five tiers. First chemical, then nuclear and kinetic, then orbital platforms, then exotic, then end-game. Each has <strong>efficacy</strong> levers set per shot and <strong>upgrades</strong> bought with research. Five more kinds sit greyed out in the test panel as "coming": ion cannon, solar lance, plasma bolt, annihilation beam and seismic resonator. Kinetic rain, the asteroid hammer and the singularity seed are planned as upgrades of existing kinds. All of them run on the shared physics, so each new weapon is mostly a recipe.</p>
+
+    <h2><span class="n">04</span>Ground at the frame rate</h2>
+    <p>Benjamin asked for "a one size fits all solution that we can apply to terrain deformation in general." The simulation ticks ten times a second, but the screen's tiles were rebuilt behind it: 285 rebuilds a second at 2.4 ms each, so each tile was redrawn only two or three times a second. Ground jumped. Now every changed 8×8-cell square is repainted at once (at most 6 ms a frame), and every cell move is journalled and slid across the next tick. Measured on a kinetic crater: before, almost nothing for several frames, then 6,000–10,000 pixels changing at once. After, 1,000–4,000 pixels every frame. Nothing moves ground silently any more, and every explosion gets this for free.</p>
+
+    <h2><span class="n">05</span>Effects in the ground's real shape</h2>
+    <p>On 4 December the complaints got precise: "static components that aren't conforming to the new shape… plasma should fill every gap… look clean instead of an animated GIF pasted on top." A new debug switch, <code>DFT_HIDE</code>, hides one layer at a time to show what draws what. The fire bowl turned out to be a pasted shape. The glowing cone was two lights shining through 100 m of solid rock.</p>
+  </div>
+  <figure class="c">
+    <img src="img/m6-crater-ba.jpg" alt="A 10 kt buried blast at 3 and 6 seconds, before and after: a glowing cone through rock versus gas in the broken ground">
+    <figcaption><span class="k">Before / after</span><b>10 kt buried, at 3 s and 6 s.</b> Before: a glowing cone through the rock and a pasted fire bowl. After: gas filling the real broken ground, and light stopping 3 m into rock, for every light in the game.</figcaption>
+  </figure>
+
+  <div class="col pf">
+    <article>
+      <h3>Blinking</h3>
+      <div class="row"><span class="tag p">Problem</span><div>"Lots of blinking… acting like sprites that rotate by small amounts instead of flooding over terrain like they should." A new tool, <code>blink.py</code>, counts the pixels that flip from frame to frame.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Block sizes and churn scale are fixed for a thing's whole life. Blinking pixels per frame: 10 Mt buried 671 → 28, 10 Mt surface 1,374 → 29. Lava flicker: 11 of 54 frames flashing → 0 of 52. Screen shake: 11–20 swings a second → 4–8.</div></div>
+    </article>
+    <article>
+      <h3>The base surge as a fluid</h3>
+      <div class="row"><span class="tag p">Problem</span><div>The surge of dust rolling out along the ground was a drawn shape.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>A small fluid simulation (about 200 cells across, 0.7 ms a frame) with the real ground as its walls, at 60 m/s out to four crater radii, after the Sedan and Baker tests. It took six filmed tries. One pressure solve cancelled the outward rush; others gave round blobs, a faint film, and dust floating over the ground.</div></div>
+      <div class="row"><span class="tag r">Note</span><div>The failures are kept on film below, because they're how the right answer was found.</div></div>
+    </article>
+    <article>
+      <h3>Streaks in a 5 Mt blast</h3>
+      <div class="row"><span class="tag p">Problem</span><div>"Lots of underground streaks… need to be blended into the inferno." Rays threw cells from deep in solid rock, the loosened column had straight sides, and gas was drawn in one-cell cracks.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>All three fixed. The dome's rock in the air now takes the inferno's glow under a veil of gas.</div></div>
+    </article>
+    <article>
+      <h3>"How could such a massive explosion cause a tiny amount of material be displaced?"</h3>
+      <div class="row"><span class="tag p">Problem</span><div>A 10 Mt air burst seen from far out scoured nothing. Ground was only scoured inside the attention box, which exists only when zoomed in to 2 m a pixel, so it reported "scoured 0 cells" out to 11 km.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Scouring in blocks at any zoom, about 60,000 cells, with depth scaling by pressure: about 22 m under the middle, 13 m at 1.4 km, 6 m at 4 km. White checkerboard blocks blinking underground went from 4,456 to 1,406 pixels a frame.</div></div>
+    </article>
+  </div>
+
+  <div class="pair">
+    <figure><img src="img/m6-b5m-before.jpg" alt="A 5 Mt buried blast with vertical streaks in the rising dome"><figcaption><span class="k before">Before</span>5 Mt buried: striped streaks in the rising dome.</figcaption></figure>
+    <figure><img src="img/m6-b5m-after.jpg" alt="A 5 Mt buried blast with the dome rock glowing inside the inferno"><figcaption><span class="k">After</span>The dome's rock glows inside the inferno.</figcaption></figure>
+  </div>
+  <figure>
+    <img src="img/m6-flow3.jpg" alt="Twelve frames of an early base-surge fluid attempt, a dust cloud that rises and fades instead of rolling out">
+    <figcaption><span class="k before">A failed try</span><b>Base surge, attempt three of six.</b> The dust rises and fades instead of rushing out along the ground.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">06</span>The rules that emerged</h2>
+    <ul>
+      <li>Art is in the world's own grain.</li>
+      <li>One explosion, not parts.</li>
+      <li>Nothing pops.</li>
+      <li>Effects take the ground's real shape.</li>
+      <li>Steady while it changes: sizes fixed for a thing's life, layouts on a fixed grid.</li>
+      <li>Dust on the ground flows.</li>
+      <li>Light stops 3 m into rock.</li>
+      <li>Ground moves through the world and is seen moving. Nothing moves ground silently.</li>
+      <li>Weapons are levers in tiers, built on the shared physics.</li>
+    </ul>
+
+    <h2><span class="n">07</span>Research and references</h2>
+    <ul class="refs">
+      <li><span class="t">Tate's penetration model</span><span class="w">How fast a long rod bores into a target: 7 km/s for tungsten arriving at 10 km/s.</span></li>
+      <li><span class="t">Collins, Melosh and Marcus (2005)</span><span class="w">Gravity-regime pi-scaling for impact craters.</span></li>
+      <li><span class="t">Holsapple (1993)</span><span class="w">Strength-regime crater scaling: why a strike on a low-gravity world doesn't make a 1.4 km hole.</span></li>
+      <li><span class="t">Maxwell's Z-model</span><span class="w">The flow field under a growing crater, which bends the rim up and dishes the layers below.</span></li>
+      <li><span class="t">The Sedan and Baker base surges</span><span class="w">"Some 50 m/s for kilometres": the speed and reach of the surge fluid.</span></li>
+      <li><span class="t">Ivy Mike's 1.9 km crater "in wet coral"</span><span class="w">A check on the size of the biggest surface craters.</span></li>
+    </ul>
+
+    <h2><span class="n">08</span>Trajectory</h2>
+    <div class="insight">
+      <p><strong>From cosmetic to causal.</strong> It began as "make the art match the grain." Every complaint after that was traced to the simulation or to a pasted shape, and fixed at its source. The air blast really moves ground, the crater art reads the real cells, and the surge is a fluid with the ground as its walls.</p>
+      <p><strong>Benjamin judges frame by frame,</strong> which is why so many fixes are about steadiness: no popping, no blinking, no stepping.</p>
+      <p><strong>Left open:</strong> spotter drones, and saving a strike's call in save files. The dome jets and the burst cloud's root are still painted shapes. A 10 Mt buried blast seen close in dips to 47–54 fps for 4–6 s.</p>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="05-ground-in-bulk.html"><span class="k">← Previous</span><span class="t">Ground in bulk</span></a>
+    <a class="next" href="07-skeptical-pass.html"><span class="k">Next →</span><span class="t">The skeptical pass</span></a>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. Written from the project's handoff notes, explosion rules, the destructive-toybox design and git history.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>

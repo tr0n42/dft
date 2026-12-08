@@ -33,6 +33,9 @@ opt-level = 3
 [profile.release]
 opt-level = 3
 codegen-units = 16
+# (Rebuilt incrementally: without, a change anywhere recompiled the whole
+# game crate, 24 to 50 s a rebuild; 8 Dec.)
+incremental = true
 
 # (DFT_SAMPLE: the developer-only stack sampler, sampler.rs.)
 [target.'cfg(windows)'.dependencies]

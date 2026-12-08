@@ -228,7 +228,7 @@ fn snapshot(run: &Run, body: &Body, fog: &crate::fog::Fog, view: &crate::view::V
     let (time, drones, eaten) = {
         let mut s = run.0.world();
         // (A blast going off is finished first: a save keeps none half done.)
-        s.finish_blasts();
+        s.apply(dft_sim::replay::Input::FinishBlasts);
         s.write_save(&mut o);
         (s.time(), s.drone_count() as u64 + s.packet, s.consumed_share())
     };

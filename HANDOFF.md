@@ -2751,6 +2751,147 @@ out/review/*.png (`out/review/run.sh` makes them). Fixed so far:
   `ground_from` also looks upward when ground stands at its start (64 m
   over the old surface), so tall heaps aren't cut off.
 
+### Second pass (8 Dec, midday) and the dev log
+
+- **Dev log:** Benjamin asked for a running "dev log" site chronicling the
+  game, a page per milestone, each linking to the next when it's done. Source
+  in `devlog/` (index.html, 01-...07-*.html, log.css, log.js, img/*.jpg made
+  by `tools/devlog_img.py`), published as one artifact:
+  https://claude.ai/artifact/MdeFLZ2W8w6SGGDpuSsDwL (publish devlog/index.html
+  with root devlog/ and the changed pages and images in `files`). Milestone 7
+  (the skeptical pass) is the live page: add to its "Live log" as work lands.
+- **Second pass films:** out/review/pass2/*.png (`out/review/run2.sh`), all
+  twelve kinds with the 8 Dec code. Found, shared by several kinds:
+  buried charges wash the whole screen pale at 0.02 s and draw a thin smooth
+  circle round the charge; crater rims and the kinetic rod's slope settle into
+  rows of sharp teeth; dark specks hang in the sky for minutes beside
+  craters; a pale pillar hundreds of metres tall stands on the ridge after
+  kin-rod-shallow for all 160 s, and a thin pale arch spans kin-slug-steep's
+  crater; a straight vertical seam cuts the beds (nuc-surface-1mt, the rod).
+  One kind: two grey round blobs in the nuclear surface fireball (10 kt, 1 Mt);
+  the rod's fire cloud cut off by a straight vertical edge; the fissure fume
+  as two straight-sided columns; lava beside a conventional surface blast
+  whipped into tall spikes for a minute; antimatter surface shows two tan
+  rectangles, and its air burst leaves no visible trace on the ground.
+  Crops: devlog/img/m7-pass2.jpg.
+
+### First round of shared fixes (8 Dec, afternoon)
+
+- **Faster films:** main.rs `shots` runs the game at 30x between shots far
+  apart (5x when near), 1x from 2.5 game s before each; the lead-in before
+  a test blast's countdown runs fast too. `DFT_SHOTS_REALTIME=1` turns it
+  off. `tools/film/review.sh <outdir> quick|tail|all [names]`: quick is
+  every kind to 20 s (~30 s a film), tail is three kinds 30-160 s.
+- **Project skills** (`.claude/skills/`): `film-review` (how to film, hide,
+  probe and judge blasts, with the checklist of faults seen) and
+  `devlog-update` (dev log + HANDOFF + republish). Use them.
+- **Fixed:** buried charges no longer flash the screen; their shock ring is
+  ragged and drawn in rock only (still reads roughly round: open). Toothed
+  rims: charred rubble (Look::SCORCHED) now settles as rubble (`rubbly` in
+  sapper.rs), loose ground is no longer glazed by `blast_scar`, and a
+  landing clump slides along the ground the way it flew
+  (`bodies::pile_spread`, a fifth of a second of its speed along, up to
+  24 m, small piles 1.5 m apart). Rims come back as rounded humps.
+- **Not a bug:** hanging specks are rock in the air under the 30 km dev
+  planet's 0.028 m/s2 pull (asteroid gravity, the body's own mass).
+- **Moved to one-kind:** the slug's arch is a cloud beat (gone with
+  `DFT_HIDE=cfm`), not ground.
+- **Open, round two:** (1) the rod's pillar: loose rubble ~200 m tall, still
+  growing at 20 s; the cells round its top are held by ground pouring
+  down (`Pour::holds`), which at this pull falls ~1 m in its first 8 s,
+  so the rubble can't slide and stacks. Not reproduced in `rod_probe` yet
+  (it builds the body as the game does, `film_sim`, but the strike comes
+  out differently). (2) The seam: a straight line through the rod's strike
+  point, cracked rock one side and rubble the other, in the simulation's
+  ground (survives `DFT_NO_LIVE=1`): look at how kinetic_crater /
+  the follow-on blast make the two halves.
+- **New tools:** `DFT_COLUMN=x,y` (game prints the ground column and
+  `Sim::settle_report` at each shot), `DFT_HIDE=r` (runs.rs columns),
+  `rim_probe` / `rod_probe` / `film_sim` in tests/sapper_blast.rs;
+  `could_settle` is pub. Probes: `set_attention` takes [x0, x1, y0, y1],
+  and call `set_view` too.
+
+### Faster iteration: builds, record/replay, live tuning (8 Dec, evening)
+
+Benjamin asked for ways to iterate and prototype faster. Done, in order:
+
+- **Builds:** release is now incremental, no LTO, 16 codegen units (both
+  crates). Rebuilds: sim tests 150 s to 20 s; the game after a sim edit
+  51 s to 26 s, after a game edit 24 s to 12 s. `--profile fullopt` keeps
+  the fat-LTO build for timing.
+- **Record/replay** (src/replay.rs, tests/replay.rs): every game run
+  records its inputs (all the screen's orders now go through `Sim::apply`),
+  the clock's yes/no answers (`Sim::paced` wraps every time budget), and a
+  state hash every 10 ticks. F8 saves one; films save logs/film.dftrec, and
+  review.sh keeps one per kind next to its sheet. The replay test runs it
+  in the sim alone, with no window, and says whether it matches the game at
+  every hash. Rod, nuclear and buried films all replay exactly. What it
+  took: attention given again unchanged counts (it wakes rubble waiting out
+  of sight); ground prep's batch was 2 x the core count (now a set 16: the
+  sim must not depend on the machine); plant prep stays clock-only (it only
+  fills a cache). `DFT_RECORD_PARTS=1` records ground/air/units/animals/
+  settling hashes every tick to find the first one that parts.
+  `Sim::column_report` (the DFT_COLUMN printout) works in replays too
+  (REPLAY_COLUMN=x,y).
+- **Double strike found by it:** films called a kinetic strike twice (primed
+  with no lead, then struck again at the due time); the rod's "pillar" was
+  the second strike's rubble. press_blast now calls it once. Pillar gone.
+- **Live tuning** (src/tune.rs, game/src/tune.rs, data/tune.toml): named
+  numbers with a range and note; the game rereads the file within half a
+  second of a save, and F1 > tuning has a slider for each, with "save to
+  data/tune.toml". Sim numbers (`sim = true`) go in as inputs, so
+  recordings keep them. Tuned so far: `landing_slide_s`,
+  `landing_slide_max_m` (bodies::pile_spread), `glow_reach_m` (fx.rs, the
+  screen). Add one: `w.tune.get("name", OLD_CONST)` in the sim, or
+  `crate::tune::screen("name", OLD_CONST)` in the game, plus its entry.
+- **Next (from the same review, later):** number-based checks in tests,
+  splitting sapper.rs (10k lines) and swarm.rs, Bevy Remote Protocol.
+  Then round two of the explosion fixes (the seam; the ring; the one-kind
+  list in the film-review skill).
+
+### Round two (shared faults), the Earth-gravity rig, the spectacle lever (8 Dec, night)
+
+Benjamin: round two takes only faults several kinds share; anything unique
+to one weapon waits for the per-weapon pass. Also asked for a "Michael Bay
+lever", and an Earth-gravity test planet for apples-to-apples comparisons.
+
+- **Earth-gravity rig:** `data/bodies/dev-planet-earth-g.toml` is the dev
+  planet with `real_gravity_m_s2 = 9.81` (new body-file field: scales the
+  real pull flying rock falls by, after the pressure, so the ground is the
+  same). Only flying rock used the body's real pull; pouring, spall and
+  clouds use set game values. Fingerprint locked. `BODY=` in review.sh.
+- **Twin puffs (6 kinds): found and fixed.** The base surge (flow.rs) took
+  rock in the air as its walls: every flying chunk walled off 2 m and wiped
+  the dust there ten times a second, so the blast's own debris ate the surge
+  and held it off the ground as two floating puffs. Its walls are now the
+  ground alone (`ground_open`, `Falling::holds_ground`). It also billows now
+  (`surge_billow`, 0.1 of its reach: the draw samples the dust through a
+  drifting two-octave warp), tested against the ground at each block's own
+  place. Tunable: surge_top/rise/weight/lump/billow. Open: a few faint pale
+  squares at a 1 Mt surge's foot; the antimatter surge still reads as two
+  dust banks (physically a ring's cross-section).
+- **Smooth crescents (4 kinds): fixed.** The condensation shell (cine.rs
+  Wilson) was cut at one radius; its front is ragged now, at two sizes.
+- **Still open, shared:** the buried "tent": over a buried charge the dome
+  bursts into a sharp peak with straight flanks at 0.8 s (at 0.3 s it is a
+  rounded mound; the dome-shape formula in crater_flight is not what makes
+  the peak: tried, no change, reverted). The buried 0.02 s ring (lever item
+  8 would remove it at spectacle 0). Toothed rims: not seen again clearly.
+- **Moved to the per-weapon pass:** rod's hard-edged fire cloud and path
+  line; slug's arch; fissure's columns; antimatter lightning and invisible
+  air burst; fireball blobs.
+- **Spectacle lever:** `spectacle` (0 real, 1 movie, 0.35 today) in
+  data/tune.toml; `src/spectacle.rs` has each part's real/movie anchors as
+  times today's value (log-scale between), `spectacle_<part>` overrides one.
+  Wired: fireball size and life, flash, shake, flung fire, embers, sparks,
+  light reach, smoke life, condensation, and in the sim ejecta speed and big
+  pieces. docs/spectacle-lever.md: anchors, how to answer "more
+  spectacular", and the parts still to wire (slow motion, secondary bursts,
+  black smoke, crater size: pass the yield in Boom first, the screen infers
+  it from size_m).
+- **Tests:** lib, sapper_blast, bodies, pour, reference pass; replay of a
+  fresh film matches the game at every hash.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

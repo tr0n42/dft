@@ -2742,3 +2742,172 @@ fn a_kinetic_rod_bores_in_and_its_crater_runs_along_its_channel() {
     assert!((b.depth_m as f64 - depth).abs() < 2.0, "it went off where it stopped: {} m down, its path {depth:.1} m", b.depth_m);
     assert!(b.hole_x < -0.2 * depth as f32, "its crater runs back up its channel: middle {} m along", b.hole_x);
 }
+
+/// The body as the game builds it for its films (`--body dev-planet
+/// --radius-km 30`: resized as a whole, life on, glamour 0.4), with no
+/// drones.
+fn film_sim() -> Sim {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let text = std::fs::read_to_string(data.join("bodies").join("dev-planet.toml")).unwrap();
+    let text = dft_sim::spec::resize_text(&text, 30_000.0).unwrap();
+    let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy()).unwrap();
+    let mut spec = dft_sim::spec::BodySpec::parse(&text).unwrap();
+    spec.glamour = Some(0.4);
+    if spec.life.is_none() {
+        spec.life = Some(1.0);
+    }
+    let p = dft_sim::planet::Planet::new(spec, mats).unwrap();
+    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let mut s = Sim::new(World::new(p), eco);
+    s.free_drones = Some(0);
+    s
+}
+
+/// What a 10 kt surface blast's crater rim is made of (run by hand: cargo
+/// test --release --test sapper_blast -- --ignored --nocapture rim_probe):
+/// the game's skeptical-pass spot (the 30 km dev planet's wooded hill, as
+/// seen at 0.4 m a pixel), RIM_S game seconds on: the ground's top along
+/// 160 m either side, how steep each step is, and what the top cells of the
+/// steep ones are (look, loose or not). (8 Dec: rims standing in teeth.)
+#[test]
+#[ignore]
+fn rim_probe() {
+    let mut s = film_sim();
+    let over = (-2500.0, 30330.0);
+    s.set_attention(Some(Some([-2756, -2244, 30186, 30474])));
+    s.set_view(Some(([-2756, -2244, 30186, 30474], 0.4)));
+    for _ in 0..20 {
+        s.step();
+    }
+    s.test_blast_of(over, 10.0, 0.0, dft_sim::charge::Charge::Nuclear);
+    let secs: f64 = std::env::var("RIM_S").ok().and_then(|v| v.parse().ok()).unwrap_or(40.0);
+    while s.time() < 2.0 + secs {
+        s.step();
+    }
+    let loose: std::collections::HashSet<(i64, i64)> = s.loose_cells().collect();
+    let r0 = (over.0 * over.0 + over.1 * over.1 as f64).sqrt();
+    let a0 = over.1.atan2(over.0);
+    let top = |a: f64| -> (f64, (i64, i64)) {
+        let (ux, uy) = (a.cos(), a.sin());
+        let mut t = r0 + 400.0;
+        loop {
+            let c = ((ux * t).floor() as i64, (uy * t).floor() as i64);
+            if s.world.material(c.0, c.1) != VACUUM || t < r0 - 600.0 {
+                return (t, c);
+            }
+            t -= 0.5;
+        }
+    };
+    let tops: Vec<(f64, (i64, i64))> = (-320..=320).map(|i| top(a0 + i as f64 * 0.5 / r0)).collect();
+    let (mut steep, mut steep_loose, mut steep_rubble) = (0, 0, 0);
+    let mut hist = [0usize; 6];
+    for w in tops.windows(2) {
+        let d = (w[1].0 - w[0].0).abs() / 0.5;
+        hist[(d as usize).min(5)] += 1;
+        if d > 1.5 {
+            steep += 1;
+            let c = if w[1].0 > w[0].0 { w[1].1 } else { w[0].1 };
+            steep_loose += loose.contains(&c) as usize;
+            steep_rubble += (s.world.look(c.0, c.1) == dft_sim::world::Look::RUBBLE) as usize;
+        }
+    }
+    eprintln!("rim at {secs} s: slope histogram (rise per run, 0..5+): {hist:?}; steeper than ~56 deg: {steep}, their top cell loose {steep_loose}, rubble-looking {steep_rubble}");
+    let mut line = String::new();
+    for (i, (h, c)) in tops.iter().enumerate().step_by(4) {
+        let lk = s.world.look(c.0, c.1);
+        line += &format!("{:+.0}:{:.0}/{}{} ", (i as f64 - 320.0) * 0.5, h - r0, lk, if loose.contains(c) { "L" } else { "" });
+    }
+    eprintln!("{line}");
+    // What is still in the air, and how it moves (8 Dec: specks hanging).
+    let g = dft_sim::bodies::pull(&s.world.planet, over.0, over.1);
+    let air = s.bodies.drawn();
+    let mut fly: Vec<(f64, f64, f64)> = air.iter().filter(|c| c.size == 1).map(|c| {
+        let r = (c.x * c.x + c.y * c.y).sqrt();
+        let up = (c.vx as f64 * c.x + c.vy as f64 * c.y) / r;
+        (r - r0, up, (c.vx as f64).hypot(c.vy as f64))
+    }).collect();
+    fly.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    eprintln!("pull {:.3} m/s2; {} air cells; height/up-speed/speed of a sample: {:?}", g.0.hypot(g.1), fly.len(), fly.iter().step_by((fly.len() / 12).max(1)).map(|f| (f.0 as i64, f.1 as i64, f.2 as i64)).collect::<Vec<_>>());
+}
+
+/// The skeptical pass's shallow rod (2e9 kg at 15 km/s, 20 long to wide,
+/// 25 degrees) at the game's spot and view (1.5 m a pixel), ROD_S game
+/// seconds on: the tallest ground standing over where the ground was, and
+/// the column under its top (run by hand: cargo test --release --test
+/// sapper_blast -- --ignored --nocapture rod_probe). (8 Dec: a pale pillar
+/// of rubble 150 m tall stood over its crater for good.)
+#[test]
+#[ignore]
+fn rod_probe() {
+    use dft_sim::swarm::Impactor;
+    let mut s = film_sim();
+    let over = (-2500.0, 30330.0);
+    s.set_attention(Some(Some([-3460, -1540, 29790, 30870])));
+    s.set_view(Some(([-3460, -1540, 29790, 30870], 1.5)));
+    for _ in 0..20 {
+        s.step();
+    }
+    let r0 = (over.0 * over.0 + over.1 * over.1 as f64).sqrt();
+    let a0 = over.1.atan2(over.0);
+    let top = |s: &Sim, a: f64| -> f64 {
+        let (ux, uy) = (a.cos(), a.sin());
+        let mut t = r0 + 900.0;
+        while t > r0 - 1500.0 && s.world.material((ux * t).floor() as i64, (uy * t).floor() as i64) == VACUUM {
+            t -= 1.0;
+        }
+        t
+    };
+    let before: Vec<f64> = (-900..=900).map(|i| top(&s, a0 + i as f64 / r0)).collect();
+    // (As the game calls it in: primed, hitting 2 s on.)
+    s.kinetic_call(over, Impactor { mass_kg: 2.0e9, speed_mps: 15_000.0, aspect: 20.0, density: 19_300.0, angle_deg: 25.0, heading: 1.0 }, 2.0, 1.5, true);
+    let t0 = s.time() + 2.0;
+    while s.time() < t0 {
+        s.step();
+    }
+    let secs: f64 = std::env::var("ROD_S").ok().and_then(|v| v.parse().ok()).unwrap_or(20.0);
+    let mut next = 1.0;
+    while s.time() < t0 + secs {
+        s.step();
+        if s.time() >= t0 + next || s.time() >= t0 + secs {
+            next *= 2.0;
+            let loose: std::collections::HashSet<(i64, i64)> = s.loose_cells().collect();
+            let (mut best, mut at) = (f64::MIN, 0);
+            for i in -900..=900i64 {
+                let h = top(&s, a0 + i as f64 / r0) - before[(i + 900) as usize];
+                if h > best {
+                    best = h;
+                    at = i;
+                }
+            }
+            let a = a0 + at as f64 / r0;
+            let (ux, uy) = (a.cos(), a.sin());
+            let t = top(&s, a);
+            let mut col = String::new();
+            for d in [0, 1, 2, 5, 10, 20, 40, 80, 120] {
+                let c = ((ux * (t - d as f64)).floor() as i64, (uy * (t - d as f64)).floor() as i64);
+                let m = s.world.material(c.0, c.1);
+                let side = |k: f64| {
+                    let b = a + k / r0;
+                    let q = ((b.cos() * (t - d as f64)).floor() as i64, (b.sin() * (t - d as f64)).floor() as i64);
+                    if s.world.material(q.0, q.1) == VACUUM { '.' } else { '#' }
+                };
+                col += &format!(" -{d}:{}{}{}{}{}", if m == VACUUM { "air".into() } else { format!("{}", s.world.look(c.0, c.1)) }, if loose.contains(&c) { "L" } else { "" }, side(-2.0), side(2.0), if s.could_settle(c) { "s" } else { "" });
+            }
+            eprintln!("t {:.1}: tallest {best:.0} m over the old ground, {at} m along; column:{col}", s.time() - t0);
+            // Pouring ground and what is in the air, highest over the old
+            // ground near the strike.
+            let over_old = |x: f64, y: f64| {
+                let r = x.hypot(y);
+                let i = (((y.atan2(x) - a0) * r0).round() as i64).clamp(-900, 900);
+                (r - before[(i + 900) as usize], i)
+            };
+            let pour = s.pour.drawn(0.0).iter().map(|c| over_old(c.x, c.y)).fold((f64::MIN, 0), |m, v| if v.0 > m.0 { v } else { m });
+            let air = s.bodies.drawn().iter().map(|c| over_old(c.x, c.y)).fold((f64::MIN, 0), |m, v| if v.0 > m.0 { v } else { m });
+            let still: Vec<(f64, i64)> = s.bodies.drawn().iter().filter(|c| (c.vx as f64).hypot(c.vy as f64) < 0.5).map(|c| over_old(c.x, c.y)).filter(|h| h.0 > 3.0).collect();
+            let (lo, hi) = still.iter().fold((f64::MAX, f64::MIN), |m, h| (m.0.min(h.0), m.1.max(h.0)));
+            let (x0, x1) = still.iter().fold((i64::MAX, i64::MIN), |m, h| (m.0.min(h.1), m.1.max(h.1)));
+            eprintln!("   still in the air over the ground: {} cells, {lo:.0} to {hi:.0} m up, {x0} to {x1} m along; drops {}", still.len(), s.bodies.drops());
+            eprintln!("   pouring: {} cells, highest {:.0} m at {}; in the air: highest {:.0} m at {}", s.pour.len(), pour.0, pour.1, air.0, air.1);
+        }
+    }
+}

@@ -11,10 +11,23 @@ rayon = "1.10"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 
+# (Until 8 Dec fat LTO and one codegen unit: a change to the simulation
+# took 150 s to rebuild a test. Nothing here is shipped, the game builds
+# with its own profile in game/Cargo.toml, so release is set for the edit,
+# build, test loop: split into parallel units and rebuilt incrementally.)
 [profile.release]
 opt-level = 3
+lto = false
+codegen-units = 16
+incremental = true
+
+# The old fully optimised build, for measuring the simulation's speed
+# (cargo build --profile fullopt).
+[profile.fullopt]
+inherits = "release"
 lto = "fat"
 codegen-units = 1
+incremental = false
 
 [profile.test]
 opt-level = 3

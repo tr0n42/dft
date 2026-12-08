@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 01 · The Seed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 01 of 07</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 01 · 10 – 13 Nov 2026</div>
+    <h1>The <em>seed</em></h1>
+    <div class="meta"><span class="pill done">Complete</span><span>commits <b>e34fb0c</b> → <b>d9521e9</b></span><span>tests <b>96 → 99</b> passing</span></div>
+    <p class="lede">The universe is silent because anything that shows itself gets destroyed. In this game the swarm is the thing in the dark: a mass of drones that lands on a planet and eats it, one-metre cell by one-metre cell, down to the last pixel at the centre of the core.</p>
+  </header>
+
+  <div class="col">
+    <p>The repository begins on 10 November, but the game doesn't. The first commit already held 195 files and 61,625 lines, built over the previous weeks in a cloud workspace: the planet generator and geology passes, the first game client, the first plants, and a benchmark dated 2 November. On 10 November the work moved onto Benjamin's own PC under Claude Code. Benjamin designs and plays; Claude writes the code. This page picks the story up there, and starts with what the game is meant to be.</p>
+
+    <h2><span class="n">01</span>What the game is</h2>
+    <p>It's an idle game. The player never steers the swarm. The design calls the swarm "unrelenting but unaligned: pure consumption, never a villain or a hero." The player buys upgrades, drone classes and tiers, chooses when to launch, picks the next world, and spends <strong>Hearts</strong> in a meta tech tree. A Heart is the final cell at the exact centre of a body's core, a collectible to be caught like a rare creature. One rule sits over everything: <strong>the player always wins eventually.</strong></p>
+    <p>Every world is a 2D cross-section of a whole body, core at the middle, cut into 1 m cells. The ladder runs from 2, 5 and 10 km asteroids, to a geologically active planetoid (the first Heart), to rocky planets, to inhabited planets from the stone age up to Earth-level technology. There are thirteen planet types plus three exotic ones. Bodies run from 1 km across up to four times the size of Earth.</p>
+  </div>
+
+  <figure>
+    <img src="img/m1-foundry.jpg" alt="Pixel-art refinery machines, one per planet type, built from hammers, centrifuges, ribcages and veins">
+    <figcaption><span class="k">Mockup</span><b>The swarm foundry, 10 Nov.</b> A refinery per planet type, assembled from one shared parts library. A metallic world gets crushers and rolling mills; a living world grows bone mills, veins and ribcages. Every machine is one welded piece in 1 m blocks.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">02</span>The pillars</h2>
+    <h3>Real matter, real books</h3>
+    <ul>
+      <li><strong>Mass is literal kilograms.</strong> A cell of gold pays about 19,300 kg, iron about 7,900, common rock about 2,700.</li>
+      <li><strong>Real elements only.</strong> Refining breaks compounds into atoms, with no transmutation, at least to begin with (see the uranium story below).</li>
+      <li><strong>The books balance.</strong> Mass and energy go through a ledger that must come to zero every tick. The simulation is deterministic, on a fixed tick.</li>
+      <li><strong>Abundance tied to Earth.</strong> Every element an ore brings sits between 0.5 and 3 times its share of Earth's crust. This was checked by sampling each of 23 bodies' generators two million times per zone.</li>
+      <li><strong>Ore is scarce.</strong> Each ore forms in only some of the places it could. A tuning script (<code>tune_scarcity.py</code>) cut platinum nuggets to 1 in 100,000 of their old spots, and gold to 2 in 1,000.</li>
+    </ul>
+    <p>The grounding feeds the play. What a planet is made of decides what the swarm can build: rare elements make better parts, and a world's uranium decides how many sappers it gets.</p>
+
+    <h3>Chunky, one light, biomechanical</h3>
+    <p>Benjamin set the art rules on day one. Everything is drawn in 1 m blocks: no smooth circles, clean gradients or thin lines. Bloom, smoke, lasers and liquids are blocks too. Smooth shapes, he said, "conflict with the chunky look of everything else." There is one lighting engine: emitters add to a light map, which is applied in stepped bands. Every machine is <strong>biomechanical</strong>, after the machines of <em>The Matrix</em>: carapace plates, ribs, vertebrae as joints, sagging sinew, tendrils, eye clusters, and no long rigid bars.</p>
+    <blockquote>Adjust your elements in general to have a more biomechanical appearance instead of purely industrial… we'll keep this mandate for future machines.<cite>Benjamin, 10 Nov</cite></blockquote>
+
+    <h3>Production that leaves no buildings</h3>
+    <p>"The swarm shrinks with the planet, so anything built on the ground would be left behind." So production happens in the swarm itself: ore goes to refiners, refiners make element blocks, fabricators turn those into ten kinds of part (neural core, servo, power cell, cutting head, lift vane and so on), factories turn parts into drones, and couriers carry one block per trip. A hidden director "decides, then waits." Energy gates every machine. Magma layers are the soft wall between the swarm and a big planet's core.</p>
+
+    <h2><span class="n">03</span>What got built</h2>
+    <ol class="tl">
+      <li><span class="d">10 Nov</span><b>The economy-only start.</b> The swarm arrives as a fleet: 1,000 free cutters, about 97 t of refined elements and 6,000 energy. A fabricator makes one kind of part at a time; the factory has four cutter bays and two hauler bays. On the tutorial body the first hauler is out at one minute, and by ten minutes 1,902 cutters and 49 haulers have been built. The full element table also went in: 75 elements and 33 new minerals, with recipes priced by rarity. <span class="h">4bdf29a</span></li>
+      <li><span class="d">11 Nov</span><b>The Universal Drone Replicator and the specialists.</b> The replicator is a stand-in for the meta tree: extra bays that build each specialist only where its skill has work. <strong>Sappers</strong> bury a 2 kt charge. <strong>Tunnelers</strong> bore shafts. <strong>Heat-sink bots</strong> freeze magma round their tentacles (12,600 t on a lava world in testing). <strong>Foresters</strong> shear plants. Haulers now hover on six squid tentacles. <span class="h">5b56e31</span></li>
+      <li><span class="d">12 Nov</span><b>Plants live and die.</b> Felled plants wilt and rot to humus, regrowth spreads from living neighbours, and plants near the camera sway. The forester becomes a sideways crab on procedural legs; in a 20-minute test it took 1,675 t of plants. The sapper's blast is ported one for one from the proving-ground mockup: rays, cracks, held chunks, a molten heart cooling to glass. The lighting engine reaches the game. <span class="h">5000ec7</span></li>
+      <li><span class="d">12 – 13 Nov</span><b>The fuser, conventional charges, uranium doping, and the CPU fix.</b> <span class="h">d9521e9</span></li>
+    </ol>
+  </div>
+
+  <figure>
+    <img src="img/m1-proving.jpg" alt="Mockup of a karst moon cross-section with sappers on the surface and cave channels below">
+    <figcaption><span class="k">Mockup</span><b>The sapper proving ground.</b> A browser mockup where the sapper's blast was worked out first, on a karst moon riddled with caves. On 12 Nov its rays, cracks and molten heart were ported into the real simulation.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2><span class="n">04</span>Problems and fixes</h2>
+  </div>
+  <div class="col pf">
+    <article>
+      <h3>The uranium ran out</h3>
+      <div class="row"><span class="tag p">Problem</span><div>A sapper's nuclear charge needs 8 kg of uranium, with no substitute; plutonium isn't in the element table. The fleet brought 200 kg, enough for 25 charges, and mining never returned enough for another.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Three changes. <strong>The fuser</strong>, a refinery module, fuses two atoms into a heavier one: atomic numbers add, kilograms in equal kilograms out, at 250 energy per kg (Fe+Fe→Te, Ca+Ca→Zr, Te+Zr→U). <strong>Conventional 5 kt charges</strong> are cast from stock when there's no uranium: RDX, or an aluminium or magnesium slurry with oxygen, thousands of tonnes per charge. <strong>Doping:</strong> a blast fissions only about 0.3 kg, and half the unspent rest is spread through the rubble for cutters to bring back.</div></div>
+      <div class="row"><span class="tag r">Result</span><div>72 sappers instead of 25 in 40 minutes on a lava world, from 384 kg fused. This was the first deliberate break from "no transmutation", made so the economy can't stall.</div></div>
+    </article>
+    <article>
+      <h3>The game started eating the CPU</h3>
+      <div class="row"><span class="tag p">Problem</span><div>Benjamin noticed it. The same 30-game-minute run took 8 s before the 12 Nov commit, 22 s after it, and 25 s with the fuser. The specialists did all their work in full even off screen, and the foresters' first plant scan stalled for 1.7 s.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>Blasts out of sight skip melting, throwing and the plume; rubble waits to settle until it's seen; the plant scan looks in 8 of 256 directions per pass.</div></div>
+      <div class="row"><span class="tag r">Result</span><div>13 s in the game, 10 s headless. More important, it set a rule that shaped the next month.</div></div>
+    </article>
+    <article>
+      <h3>Blasts hitched on screen</h3>
+      <div class="row"><span class="tag p">Problem</span><div>"The sim must keep going, at least to the eye." The blast's own maths took about 20 ms. The stall came from flying more than 1,000 thrown cells as physics pieces.</div></div>
+      <div class="row"><span class="tag f">Fix</span><div>A blast throws at most 200 pieces, plus 200 from its plume. Ten game minutes, watched everywhere, went from about 40 s to 28 s.</div></div>
+    </article>
+  </div>
+
+  <div class="col">
+    <blockquote>Off screen can almost always be approximated.<cite>Benjamin, 12 Nov, the rule that became the far field</cite></blockquote>
+
+    <h2><span class="n">05</span>Research and references</h2>
+    <ul class="refs">
+      <li><span class="t"><a href="https://en.wikipedia.org/wiki/Abundance_of_elements_in_Earth%27s_crust">Abundance of elements in Earth's crust</a></span><span class="w">CRC Handbook (97th edition) values, the baseline for every ore. Also Turekian and Wedepohl 1961 (igneous and sedimentary rocks), Rudnick and Gao 2003 (crust), Lodders 2003 (CI chondrites) and McDonough 2003 (core). The abundance table itself notes these were recalled, so approximate.</span></li>
+      <li><span class="t"><a href="http://algorithmicbotany.org/papers/abop/abop.pdf">The Algorithmic Beauty of Plants</a></span><span class="w">Prusinkiewicz and Lindenmayer. L-systems for branching plants.</span></li>
+      <li><span class="t"><a href="https://diglib.eg.org/items/b5d756ee-0ab3-436e-a5cb-617d50df78fb/full">Space colonization (Runions et al. 2007)</a></span><span class="w">Growing tree crowns toward open space.</span></li>
+      <li><span class="t"><a href="https://www.cs.purdue.edu/homes/bbenes/papers/Cordonnier18TVCG.pdf">Sculpting Mountains (Cordonnier et al. 2018)</a></span><span class="w">Geology for the planet generator's earlier passes.</span></li>
+      <li><span class="t">FABRIK</span><span class="w">The usual game method for reaching limbs, used for the crab forester's procedural legs.</span></li>
+      <li><span class="t">The Powder Toy, Noita, Terraria, Dwarf Fortress, Oxygen Not Included</span><span class="w">Named inspirations: falling-sand worlds, simulated matter, layered geology.</span></li>
+    </ul>
+
+    <h2><span class="n">06</span>Trajectory</h2>
+    <div class="insight">
+      <p><strong>The specialists came early.</strong> The plan of 10 November said the next step was production, step two. Instead the sapper, tunneler, heat sink and forester arrived in three days as testing stand-ins. On 13 November the roadmap admitted it: "We went elsewhere for three days." Those detours set the direction. The sapper's blast would turn into the project's biggest piece of work.</p>
+      <p><strong>The CPU fix set the doctrine.</strong> "Off screen can almost always be approximated" means being exact where the player looks and doing cheap bookkeeping everywhere else. The next milestone takes that rule to planet scale.</p>
+      <p><strong>Left open:</strong> production steps two to four, energy as an economy, plants panicking, real animals, and the tech trees.</p>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="index.html"><span class="k">← Back</span><span class="t">All milestones</span></a>
+    <a class="next" href="02-swarm-at-scale.html"><span class="k">Next →</span><span class="t">The swarm at scale</span></a>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. Written from the project's handoff notes, design documents and git history.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>

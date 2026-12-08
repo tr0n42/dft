@@ -29,6 +29,7 @@ pub mod production;
 pub mod reference;
 pub mod relief;
 pub mod render;
+pub mod replay;
 pub mod sandbox;
 pub mod save;
 pub mod spec;
@@ -36,6 +37,8 @@ pub mod specialty;
 pub mod swarm;
 pub mod texture;
 pub mod totals;
+pub mod spectacle;
+pub mod tune;
 pub mod world;
 
 use std::path::Path;

@@ -1,0 +1,86 @@
+# The spectacle lever
+
+Benjamin, 8 Dec: "a Michael Bay lever that lets us size explosions somewhere
+between scientific accuracy and the bombastic cinematic explosions that defy
+reality, so when I ask for something to be more spectacular, you have
+quantitative ways to do that."
+
+## How it works
+
+- One number, `spectacle`, 0 to 1, in `data/tune.toml` (F1 > tuning has a
+  slider). **0** = what the blast would really show. **1** = a movie's.
+  **0.35** = today's look, so nothing changes until it moves.
+- Every part it moves has two anchors, as times today's value: `real` and
+  `movie`. Below 0.35 a part slides towards `real`, above towards `movie`,
+  evenly on a log scale. Code: `src/spectacle.rs` (`PARTS`, `factor`).
+- One part on its own: add `spectacle_<part>` (0 to 1) to data/tune.toml.
+  It overrides the master for that part only.
+- Parts marked **sim** change the world (where rock lands, how many big
+  pieces fly): they are kept in recordings. The rest only change the
+  drawing.
+
+## When Benjamin asks for "more spectacular"
+
+1. Ask (or judge from his words) which kind: bigger and longer fire, more
+   stuff flying, more punch (shake, flash), more lingering smoke.
+2. Move the master by 0.15 for "more", 0.3 for "much more"; or move only
+   the parts he named (`spectacle_<part>`), one step at a time.
+3. Film before and after at the same yield (film-review skill), on
+   `dev-planet-earth-g` for comparing with real footage.
+4. Say the numbers: "fireball 1.6x today's size, lasting 2.1x".
+
+## The parts (wired now)
+
+| part (`spectacle_…`) | real | movie | sim | what moves | why these anchors |
+|---|---|---|---|---|---|
+| fireball_size | 0.8 | 2.2 | | fireball radius (drones.rs) | High explosive makes a small, brief fireball; films use fuel (petrol, naphtha) for huge rolling ones |
+| fireball_life | 0.4 | 3.0 | | how long it burns (`fireball_life`) | A real HE fireball is gone in tens of ms; ours is already stretched to be seen; a fuel fireball rolls up for seconds |
+| flash | 1.0 | 1.6 | | screen flash strength (capped at full white) | The real flash is already near full; films add a bit of bloom |
+| shake | 0.3 | 2.5 | | screen shake (cine.rs) | A real camera far off barely moves; films shake hard on every hit |
+| flung_fire | 0.3 | 3.0 | | burning blocks flung out | Real HE throws little burning matter; films are full of it |
+| embers | 0.5 | 4.0 | | embers arcing out with trails | Film signature: spark showers and burning debris arcs |
+| sparks | 0.5 | 4.0 | | hot flecks (fx::spark, every blast) | Same |
+| light | 1.0 | 2.0 | | how far the blast's light reaches | Films light whole sets with each blast |
+| smoke_life | 1.0 | 1.8 | | how long the mushroom/smoke cloud lasts | Films linger on thick black smoke |
+| condensation | 1.0 | 1.6 | | condensation shell's thickness and life | Real ones show only in moist air; films keep the shell longer |
+| ejecta_speed | 0.75 | 1.8 | sim | how fast crater rock is thrown | Our rim ejecta is already faster than real (`EJECTA_RIM_SHARE`) |
+| big_pieces | 1.0 | 3.0 | sim | big whole pieces thrown (CHUNKS_MAX 24) | Films throw hero chunks (cars, slabs) |
+
+## The parts still to wire, in order of how much they'd show
+
+From the 8 Dec inventory of every blast component (numbers with file:line
+are in the session's inventory; the main ones):
+
+1. **Slow motion at the peak** (none yet): the game's speed dropping to
+   real 1.0x, movie 0.35x for the first second or two after a big blast.
+   The single most "movie" thing there is.
+2. **Secondary bursts** (none yet): a chain of smaller bursts after the
+   first (real 0, movie 3-5, staggered 0.2-0.6 s), as fuel and debris go
+   off. Additive, not a multiplier.
+3. **Black smoke share** (cine.rs `smoke`, look.rs FUME): how much of the
+   cloud is black. Real HE white-grey dust; movie black and orange.
+4. **Dust skirt and base surge size** (cine.rs Skirt; flow.rs surge
+   reach): real 1.0, movie 1.5.
+5. **Crater size** (economy.toml `radius_m_per_cbrt_kt`, sim): real 1.0,
+   movie 1.3. Careful: the screen works a blast's yield out from its size
+   (`(size_m/2.2/14)^3`, cine.rs:78, drones.rs:1131 and 1436), so pass the
+   yield in `Boom` first, or every screen beat grows with it.
+6. **Plume height** (sapper.rs `blast_plume`, fx.rs plume, sim): real 1.0,
+   movie 1.6.
+7. **Hang time of debris** (a lower effective pull on flying rock, sim):
+   real 1.0, movie 0.6.
+8. **Shock ring and buried glow** (drones.rs 1375-1416 and 1363): real 0
+   (a shock in rock is not seen), movie 1.5. At 0 the buried ring that
+   reads as a circle is gone.
+9. **Air blast dust wall, flattening plants** (sapper.rs SCOUR_*, STRIP_KPA,
+   sim): real 1.0, movie 1.5.
+10. **Colour**: fire palette hotter (more yellow-white at movie, duller
+    orange-red at real).
+
+## Future destructive features
+
+Every new weapon (toybox: annihilation beam, ion cannon, solar lance,
+plasma bolt, gravity collapse, singularity seed, acid, seismic resonator,
+asteroid hammer, lance barrage) should name its parts on this lever when
+it's built: at least its fire/glow size and life, its flung matter, its
+shake and flash. Then one lever moves every weapon the same way.

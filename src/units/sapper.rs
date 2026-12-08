@@ -82,6 +82,20 @@ pub(super) const PLUME_MAX: usize = 500;
 /// they are, cracked. (Each is a physics body; the game keeps at most 400
 /// small bodies in the air at once.)
 const CHUNKS_MAX: usize = 24;
+
+impl Sim {
+    /// Times today's value for a part of a blast, by the spectacle lever
+    /// (src/spectacle.rs) as the world's tuning sets it.
+    pub(crate) fn spectacle(&self, part: crate::spectacle::Part) -> f64 {
+        crate::spectacle::factor(|k, d| self.world.tune.get(k, d), part)
+    }
+
+    /// The most big pieces a blast throws out whole (CHUNKS_MAX, by the
+    /// spectacle lever).
+    fn chunks_max(&self) -> usize {
+        (CHUNKS_MAX as f64 * self.spectacle(crate::spectacle::Part::BigPieces)).round().max(0.0) as usize
+    }
+}
 /// A thrown piece flies at this share of the speed the blast throws its
 /// crater's ground at the middle (35 m/s x its power): heavy, so a good deal
 /// slower than even the crater's rim (EJECTA_RIM_SHARE of it), and slower
@@ -238,6 +252,17 @@ const REPOSE_FAR: f64 = 1.0;
 /// How many columns ahead a cell sliding down a heap zoomed out looks for
 /// the ground to go on dropping (see `settle`).
 const SLIDE_LOOK: i64 = 8;
+
+/// Leaves of ground made at once ahead of a blast (see `ground_prep`).
+const PREP_BATCH: usize = 16;
+
+/// Whether a look is broken rock's for settling: rubble, or rubble charred
+/// by a blast's flash (`blast_scar`). (Until 8 Dec charred rubble settled
+/// as other loose ground, no sliding, no gentle slope: a crater's rim
+/// charred while still settling stood in teeth.)
+fn rubbly(look: u8) -> bool {
+    look == Look::RUBBLE || look == Look::SCORCHED
+}
 
 /// Whether broken rock at `c` is a piece that goes two over and one down
 /// (see `settle`): decided by where it is, so the same each time it is
@@ -4014,7 +4039,7 @@ impl Sim {
                 let own = self.void_below(below, down, FALL_LOOK_MAX);
                 // (Broken rock only: a blast's, or caved; not other loose
                 // ground, as round a magma vent.)
-                let stop = if look == Look::RUBBLE { self.shared_fall(c, down, own) } else { own };
+                let stop = if rubbly(look) { self.shared_fall(c, down, own) } else { own };
                 if stop < own {
                     // (Looked at again next tick.)
                     self.settling.insert(c);
@@ -4091,7 +4116,7 @@ impl Sim {
                 // across, now and then it goes two over and one down. (At
                 // 45 the heaps a big blast's dome fell back in stood as a
                 // row of spikes 20 m tall: Benjamin, 7 Dec.)
-                if to.is_none() && !melt && look == Look::RUBBLE && repose_far(c) {
+                if to.is_none() && !melt && rubbly(look) && repose_far(c) {
                     for k in [s, -s] {
                         let sd = (c.0 + side.0 * k, c.1 + side.1 * k);
                         let sd2 = (c.0 + side.0 * 2 * k, c.1 + side.1 * 2 * k);
@@ -4172,7 +4197,7 @@ impl Sim {
                     for _ in 0..4096 {
                         let u = (q.0 - down.0, q.1 - down.1);
                         let lk = self.world.look(u.0, u.1);
-                        if moved.contains(&u) || !self.loose.contains(&u) || self.world.material(u.0, u.1) == VACUUM || lk != Look::RUBBLE {
+                        if moved.contains(&u) || !self.loose.contains(&u) || self.world.material(u.0, u.1) == VACUUM || !rubbly(lk) {
                             break;
                         }
                         q = u;
@@ -4180,7 +4205,7 @@ impl Sim {
                     q
                 };
                 let tc_up = (tc.0 - down.0, tc.1 - down.1);
-                if look == Look::RUBBLE && low < 3 && open(tc_up) {
+                if rubbly(look) && low < 3 && open(tc_up) {
                     let at = |j: i64, l: i64| (tc.0 + dir.0 * j - down.0 * l, tc.1 + dir.1 * j - down.1 * l);
                     // The level of the first ground at or under level `l` in
                     // column `j` (levels count up from `tc`'s); None, `l`
@@ -4228,7 +4253,7 @@ impl Sim {
                 // (Not broken rock, which slides, above: slumped a block
                 // over at a time, its slopes were left in teeth a block
                 // apart, that the cells sliding down them stopped in.)
-                let mut done = if detail >= SLUMP_WIDE_FROM && !far && !slid && look != Look::RUBBLE { self.slump_shown(b, down, dir, detail, &mut moved) } else { 0 };
+                let mut done = if detail >= SLUMP_WIDE_FROM && !far && !slid && !rubbly(look) { self.slump_shown(b, down, dir, detail, &mut moved) } else { 0 };
                 if done == 0 && !slid {
                     done = self.slump_shown(b, down, dir, if far { 2 } else { 1 }, &mut moved);
                 }
@@ -4660,7 +4685,58 @@ impl Sim {
     /// (`unsettle_around`): queued all the same, a 10 Gt blast's tens of
     /// millions of loosened cells were each looked at once for nothing (2
     /// Dec).
-    pub(crate) fn could_settle(&self, c: (i64, i64)) -> bool {
+    /// The ground straight up from `at` (60 m under it to 300 m over it),
+    /// along five lines 3 m apart: where it changes, each stretch's
+    /// material/look and L if loose; then how settling stands at the
+    /// middle line's top (`settle_report`). For tracking down what the
+    /// screen shows (the game's DFT_COLUMN, and replays: tests/replay.rs).
+    pub fn column_report(&self, at: (f64, f64)) -> String {
+        let r0 = at.0.hypot(at.1);
+        let (ux, uy) = (at.0 / r0, at.1 / r0);
+        let mut line = String::new();
+        for dx in [-6.0, -3.0, 0.0, 3.0, 6.0] {
+            line += &format!("
+  {dx:+} m across:");
+            let mut last = String::new();
+            for k in -60..=300 {
+                let d = k as f64;
+                let c = ((ux * (r0 + d) - uy * dx).floor() as i64, (uy * (r0 + d) + ux * dx).floor() as i64);
+                let m = self.world.material(c.0, c.1);
+                let tag = if m == VACUUM { "air".to_string() } else { format!("{}/{}{}", self.world.planet.mats.get(m).name, self.world.look(c.0, c.1), if self.loose.contains(&c) { "L" } else { "" }) };
+                if tag != last {
+                    line += &format!(" {k}:{tag}");
+                    last = tag;
+                }
+            }
+        }
+        let mut k = 300.0;
+        while k > -60.0 && self.world.material((ux * (r0 + k)).floor() as i64, (uy * (r0 + k)).floor() as i64) == VACUUM {
+            k -= 1.0;
+        }
+        let c = ((ux * (r0 + k)).floor() as i64, (uy * (r0 + k)).floor() as i64);
+        line += &format!("
+  top at {k} m: {}", self.settle_report(c));
+        line
+    }
+
+    /// For tracking down ground that won't settle: whether the cell at `c`
+    /// is loose, could settle, is queued to, is shown, is held for a
+    /// fissure's slump; and how many cells are queued to settle.
+    pub fn settle_report(&self, c: (i64, i64)) -> String {
+        // Round it, a row at a time from above: '#' ground, 'p' a pore
+        // kept open (`Pour::pores`), 'h' pouring ground, '.' open.
+        let mut round = String::new();
+        for j in (-2..=2).rev() {
+            round.push(' ');
+            for i in -2..=2 {
+                let q = (c.0 + i, c.1 + j);
+                round.push(if self.world.material(q.0, q.1) != VACUUM { '#' } else if self.pour.pores.contains(&q) { 'p' } else if self.pour.holds(q) { 'h' } else { '.' });
+            }
+        }
+        format!("loose {} could {} queued {} shown {} held {} detail {}; {} queued in all; round it (rows down, +x across):{round}", self.loose.contains(&c), self.could_settle(c), self.settling.contains(&c), self.sandbox.shows(c), self.fissure_holds(c), self.sandbox.detail(c), self.settling.len())
+    }
+
+    pub fn could_settle(&self, c: (i64, i64)) -> bool {
         let p = mid(c);
         let r = len(p).max(1.0);
         let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
@@ -4683,7 +4759,7 @@ impl Sim {
         // (Two over and one down, broken rock now and then: see `settle`.)
         let up = (c.0 - down.0, c.1 - down.1);
         repose_far(c)
-            && self.world.look(c.0, c.1) == Look::RUBBLE
+            && rubbly(self.world.look(c.0, c.1))
             && open(up)
             && [1, -1].iter().any(|&k| open((c.0 + side.0 * k, c.1 + side.1 * k)) && open((c.0 + side.0 * 2 * k, c.1 + side.1 * 2 * k)) && open((below.0 + side.0 * 2 * k, below.1 + side.1 * 2 * k)))
     }
@@ -4797,7 +4873,12 @@ impl Sim {
             return;
         };
         let t0 = clock();
-        let batch = 2 * rayon::current_num_threads().max(1);
+        // (By the clock, not paced (see `Sim::paced`): this only fills the
+        // plants' cache, which the screen fills too from its own thread, so
+        // it changes nothing in the world, and paced, the number of times
+        // it asked differed between the game and its replays and put the
+        // clock's other answers out of step; 8 Dec.)
+        let batch = PREP_BATCH;
         while !self.flora_todo.is_empty() && clock() - t0 < FLORA_PREP_S {
             let n = batch.min(self.flora_todo.len());
             let keys: Vec<(i64, i64)> = self.flora_todo.drain(..n).collect();
@@ -5069,7 +5150,10 @@ impl Sim {
             return;
         }
         let q0 = clock();
-        let batch = 2 * rayon::current_num_threads().max(1);
+        // (A set number, not one per core: how much is made between two
+        // looks at the clock must not depend on the machine, or a replay
+        // parts from the game; 8 Dec.)
+        let batch = PREP_BATCH;
         let mut n = 0;
         loop {
             // (In the simulation alone, never past PREP_LEAVES a tick,
@@ -5083,7 +5167,7 @@ impl Sim {
             self.world.prepare_leaves(&some);
             n += end - p.done;
             p.done = end;
-            if end >= p.list.len() || (!all && most_s.map_or(n >= PREP_LEAVES, |m| clock() - q0 >= m)) {
+            if end >= p.list.len() || (!all && self.paced(|| most_s.map_or(n >= PREP_LEAVES, |m| clock() - q0 >= m))) {
                 break;
             }
         }
@@ -5214,7 +5298,8 @@ impl Sim {
         // count says: a whole budget's worth at once took 0.4 to 0.8 s).
         let q0 = clock();
         let mut left = PRIME_BUDGET;
-        while left > 0 && self.prime_time_s.is_none_or(|most| clock() - q0 < most) {
+        // (Paced: see `Sim::paced`.)
+        while left > 0 && self.paced(|| self.prime_time_s.is_none_or(|most| clock() - q0 < most)) {
             let n = primed.iter().filter(|p| !p.ready()).count() as u64;
             if n == 0 {
                 break;
@@ -5256,7 +5341,7 @@ impl Sim {
         let g0 = clock();
         for p in primed.iter_mut() {
             let left = self.prime_time_s.map(|most| (most - (g0 - q0)).max(PRIME_GROUND_SHARE * most) - (clock() - g0));
-            if left.is_some_and(|l| l <= 0.0) {
+            if self.paced(|| left.is_some_and(|l| l <= 0.0)) {
                 break;
             }
             self.ground_prep(&mut p.ground, left, false);
@@ -5734,7 +5819,7 @@ impl Sim {
                 // game ran 21 s behind real time, not 2.)
                 let taper = (1.0e6 / j.yield_kt.max(1.0)).powf(0.2).min(1.0);
                 let left = self.prime_time_s.map(|most| (BLAST_GROUND_SHARE * taper * most * share - (clock() - g0)).max(0.0));
-                if left.is_some_and(|l| l <= 0.0) {
+                if self.paced(|| left.is_some_and(|l| l <= 0.0)) {
                     break;
                 }
                 let mut g = std::mem::replace(&mut j.ground, GroundPrep { list: Vec::new(), done: 0, secs: 0.0 });
@@ -6116,7 +6201,7 @@ impl Sim {
         // behind real time in 400; 2 Dec.)
         let finishing = j.front.is_infinite();
         let share = (FRONT_FULL_KT / j.yield_kt.max(1.0)).sqrt().min(1.0);
-        let in_time = |s: &Sim| finishing || s.front_time_s.is_none_or(|most| clock() - s.front_t0 < most * share);
+        let in_time = |s: &Sim| s.paced(|| finishing || s.front_time_s.is_none_or(|most| clock() - s.front_t0 < most * share));
         while j.field.ready() && !j.front_done && *budget > 0 && j.shell as f64 * SHELL_M < j.front.min(made) && in_time(self) {
             let lo = j.shell as f64 * SHELL_M;
             let hi = lo + SHELL_M;
@@ -6995,7 +7080,7 @@ impl Sim {
                     j.chunks = Chunks::Next(order.into_iter().map(|o| o.1).collect(), 0);
                 }
                 Chunks::Next(order, k) => {
-                    if j.front.is_infinite() || k >= order.len() || j.flung >= CHUNKS_MAX {
+                    if j.front.is_infinite() || k >= order.len() || j.flung >= self.chunks_max() {
                         break;
                     }
                     if *budget == 0 {
@@ -7114,7 +7199,7 @@ impl Sim {
         // size. (Only CHUNK_CLEAR, a piece beside a narrow shaft or tunnel
         // went across it into the far wall.)
         let u = |k: u64| crate::noise::unit(hash(j.blast, part[0].0, part[0].1, 0xC4A0 + k));
-        let fast = 35.0 * (0.8 + 0.35 * j.yield_kt.max(0.0).cbrt()).min(6.0);
+        let fast = 35.0 * (0.8 + 0.35 * j.yield_kt.max(0.0).cbrt()).min(6.0) * self.spectacle(crate::spectacle::Part::EjectaSpeed);
         let v = CHUNK_SHARE * fast * (0.7 + 0.6 * u(0)) * (60.0 / n).sqrt().clamp(0.6, 1.2);
         let size = {
             let (x0, x1) = part.iter().fold((i64::MAX, i64::MIN), |a, c| (a.0.min(c.0), a.1.max(c.0)));
@@ -7707,7 +7792,7 @@ impl Sim {
         // Fast in the middle, slower towards the rim
         // (EJECTA_RIM_SHARE), the deep ground slower again.
         let w = if x < 0.0 { wl } else { wr };
-        let fast = 35.0 * cr.pw;
+        let fast = 35.0 * cr.pw * self.spectacle(crate::spectacle::Part::EjectaSpeed);
         let fall = fast * (EJECTA_RIM_SHARE + (1.0 - EJECTA_RIM_SHARE) * (1.0 - f).powf(1.5)) * (1.0 - 0.45 * q) * (0.85 + 0.3 * u(2));
         // But never too slow to get past the rim over the ground
         // as it really lies (the rule above is for level ground:
@@ -7838,7 +7923,7 @@ impl Sim {
         // (Stable: in the order of their keys, among those due together.)
         parts.sort_by_key(|p| p.0);
         let mut whole = Vec::new();
-        for (_, part) in parts.into_iter().take(CHUNKS_MAX) {
+        for (_, part) in parts.into_iter().take(self.chunks_max()) {
             let n = part.len() as f64;
             let (mut at, mut sum, mut due, mut dome) = ((0.0, 0.0), (0.0, 0.0), 0, (0.0, 0.0));
             for (i, e) in &part {
@@ -9319,10 +9404,16 @@ impl Sim {
                             continue;
                         }
                         let look = self.world.look(c.0, c.1);
-                        if glass && look != Look::GLASS && look != Look::MELT {
+                        // (Loose ground is never glazed: glass doesn't settle
+                        // and holds up what is over it, and loose rubble
+                        // glazed while still to settle froze a crater's rim
+                        // in teeth (the second skeptical pass, 8 Dec). It is
+                        // charred instead, and settles as rubble does.)
+                        let loose = self.loose.contains(&c);
+                        if glass && !loose && look != Look::GLASS && look != Look::MELT {
                             self.world.set_look(c.0, c.1, Look::GLASS);
                             n_glass += 1;
-                        } else if scorched && (look == 0 || look == Look::RUBBLE || look == Look::CRACKED) {
+                        } else if (scorched || glass) && (look == 0 || look == Look::RUBBLE || look == Look::CRACKED) {
                             self.world.set_look(c.0, c.1, Look::SCORCHED);
                             n_scorch += 1;
                         }

@@ -463,6 +463,9 @@ pub struct Shared {
     /// Blasts the screen sets off in the world (a storage drone crashing):
     /// where, how big across (m), and how many cells of wreckage.
     pub blasts: Mutex<Vec<((f64, f64), f32, u32)>>,
+    /// The simulation's numbers tuned live (data/tune.toml, the F1 panel's
+    /// sliders: see tune.rs), to give it before its next tick.
+    pub tune: Mutex<Vec<(String, f64)>>,
 }
 
 impl Shared {
@@ -531,7 +534,7 @@ pub fn start(mut sim: Sim, control: Control) -> Arc<Shared> {
     sim.world.track = Some(Default::default());
     sim.leg_track = Some(Default::default());
     let mirror = Mirror { origin: sim.world.leaf_corner(0, 0), leaves: Default::default(), looks: Default::default(), far: sim.world.far.clone() };
-    let shared = Arc::new(Shared { sim: Mutex::new(sim), mirror: parking_lot::RwLock::new(mirror), readers: AtomicUsize::new(0), out: Mutex::new(Out::default()), control: Mutex::new(control), blasts: Mutex::new(Vec::new()) });
+    let shared = Arc::new(Shared { sim: Mutex::new(sim), mirror: parking_lot::RwLock::new(mirror), readers: AtomicUsize::new(0), out: Mutex::new(Out::default()), control: Mutex::new(control), blasts: Mutex::new(Vec::new()), tune: Mutex::new(Vec::new()) });
     let s = shared.clone();
     std::thread::Builder::new()
         .name("simulation".into())
@@ -606,26 +609,26 @@ fn run(shared: &Shared) {
             let mut s = shared.sim.lock();
             let held = Instant::now();
             perf.wait_s += (held - tw).as_secs_f64();
-            if s.free_drones.is_some() && c.free_drones.is_none() {
-                // Back to the real economy: drop the free energy.
-                s.energy = s.eco.seed_swarm.start_energy;
-            }
-            s.free_drones = c.free_drones;
-            s.set_attention(if c.full_detail { None } else { c.attention });
-            s.set_focus(if c.full_detail { None } else { c.focus });
-            s.set_view(if c.full_detail { None } else { c.view });
+            // (Everything the game gives the simulation goes through
+            // `apply`, so a recording has it: see dft_sim::replay.)
+            use dft_sim::replay::Input;
+            s.apply(Input::FreeDrones(c.free_drones));
+            s.apply(Input::Attention(if c.full_detail { None } else { c.attention }));
+            s.apply(Input::Focus(if c.full_detail { None } else { c.focus }));
+            s.apply(Input::View(if c.full_detail { None } else { c.view }));
             // Only the specialists being worked on (economy.toml
             // `game_deploys`), in a loaded save too.
             if s.deploy_only.is_none() {
-                s.deploy_only = s.eco.units.game_deploys.clone();
+                let d = s.eco.units.game_deploys.clone();
+                s.apply(Input::DeployOnly(d));
             }
             // (--units: these instead; with free drones, kept out for free
             // as the director would want them.)
             if let Some(list) = crate::UNITS.get() {
-                s.deploy_only = Some(list.clone());
+                s.apply(Input::DeployOnly(Some(list.clone())));
                 if s.free_drones.is_some() && s.free_units.is_empty() {
                     let u = &s.eco.units;
-                    s.free_units = list
+                    let free = list
                         .iter()
                         .map(|&k| {
                             use dft_sim::production::Unit;
@@ -639,28 +642,33 @@ fn run(shared: &Shared) {
                             (k, n)
                         })
                         .collect();
+                    s.apply(Input::FreeUnits(free));
                 }
             }
             // No fabricator or bays yet: units are built the moment they're ordered.
-            s.instant_build = true;
+            s.apply(Input::InstantBuild(true));
             // (Charges counting down worked out at most 30 ms a tick: the
             // shock field's looks at fresh ground cost far more than their
             // count says.)
-            s.prime_time_s = Some(0.03);
+            s.apply(Input::PrimeTime(Some(0.03)));
             // (Blasts' fronts at most 25 ms a tick between them: a 10 Mt
             // front is done in about a second at that, a 10 Gt one's would
             // put the game far behind real time.)
-            s.front_time_s = Some(0.025);
+            s.apply(Input::FrontTime(Some(0.025)));
+            let tuned = std::mem::take(&mut *shared.tune.lock());
+            for (key, value) in tuned {
+                s.apply(Input::Tune { key, value });
+            }
             // (The control is let go before the screen's copy is taken: the
             // screen takes them the other way round.)
             let summon = shared.control.lock().summon.take();
             if let Some(u) = summon {
-                let r = s.summon(u);
+                let r = s.apply(Input::Summon(u)).unwrap_or_else(|| Err("no answer".into()));
                 shared.out.lock().summoned = Some((u, r));
             }
             let sapper = shared.control.lock().sapper.take();
             if let Some((kt, over)) = sapper {
-                let r = s.send_sapper(over, kt);
+                let r = s.apply(Input::SendSapper { over, kt }).unwrap_or_else(|| Err("no answer".into()));
                 shared.out.lock().summoned = Some((dft_sim::production::Unit::Sapper, r));
             }
             let blast = {
@@ -688,12 +696,12 @@ fn run(shared: &Shared) {
                     // off when it arrives, and tells the screen it is coming.)
                     if let Some(salvo) = b.salvo {
                         // (A salvo: all its charges called in at once.)
-                        s.salvo_call(over, b.charge, b.kt, b.depth_m, b.impact, &salvo, b.lead_s, mpp, !no_prime);
+                        s.apply(Input::SalvoCall { over, charge: b.charge, kt: b.kt, depth_m: b.depth_m, imp: b.impact, salvo, lead_s: b.lead_s, mpp, prime: !no_prime });
                     } else if let Some(imp) = b.impact.filter(|_| b.charge == dft_sim::charge::Charge::Kinetic) {
-                        s.kinetic_call(over, imp, b.lead_s, mpp, !no_prime);
+                        s.apply(Input::KineticCall { over, imp, lead_s: b.lead_s, mpp, prime: !no_prime });
                     } else if !no_prime {
                         let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
-                        s.prime_test_blast(over, b.kt, depth, b.charge, mpp);
+                        s.apply(Input::PrimeTestBlast { over, kt: b.kt, depth_m: depth, charge: b.charge, mpp });
                     }
                 }
             }
@@ -704,7 +712,7 @@ fn run(shared: &Shared) {
             if let Some(((w, h, d, sand), Some(Some([x0, x1, y0, y1])))) = collapse {
                 let a = ((y0 + y1) as f64 / 2.0).atan2((x0 + x1) as f64 / 2.0);
                 let powder = if sand { s.world.planet.mats.id("regolith").ok() } else { None };
-                s.test_collapse_of(a, w, h, d, powder);
+                s.apply(Input::TestCollapse { a, w, h, depth: d, powder });
             }
             if let Some((b, att)) = blast {
                 let over = b.at.or(match att {
@@ -713,10 +721,10 @@ fn run(shared: &Shared) {
                 });
                 if let Some(over) = over {
                     if let Some(imp) = b.impact.filter(|_| b.charge == dft_sim::charge::Charge::Kinetic) {
-                        s.kinetic_strike(over, imp);
+                        s.apply(Input::KineticStrike { over, imp });
                     } else {
                         let depth = b.depth_m.unwrap_or_else(|| s.test_blast_depth(b.kt));
-                        s.test_blast_of(over, b.kt, depth, b.charge);
+                        s.apply(Input::TestBlastOf { over, kt: b.kt, depth_m: depth, charge: b.charge });
                     }
                 }
             }
@@ -730,7 +738,7 @@ fn run(shared: &Shared) {
                 }
             }
             for (at, size, scrap) in std::mem::take(&mut *shared.blasts.lock()) {
-                s.big_boom(at, size, scrap);
+                s.apply(Input::BigBoom { at, size_m: size, scrap });
             }
             let t_now = s.time();
             if running {
