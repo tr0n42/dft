@@ -72,6 +72,10 @@ pub enum BeatKind {
     Wilson { r0: f64, speed: f64, life: f64, thick: f64 },
     /// The screen shaking `px` pixels, dying away over `dur` s.
     Shake { px: f32, dur: f64 },
+    /// A secondary burst (the lever's `bursts`): a small fireball `r` m
+    /// across, `dx` m along the ground and `dz` m up from the blast, for
+    /// `life` s.
+    Burst { dx: f64, dz: f64, r: f64, life: f64 },
 }
 
 /// How strong a blast is felt (its yield in kt from its size).
@@ -137,6 +141,25 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
     // from one over twice as big, its pieces left hanging round it; 8 Dec.)
     let ball = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
     v.push(Beat { at: 0.0, kind: BeatKind::Shake { px: shake(if bm.nuclear || bm.charge == Charge::Antimatter { 1.0 } else { 0.8 }), dur: 0.6 + 0.2 * cb } });
+    // Secondary bursts, a movie's (the lever's `bursts`: none up to today's
+    // look, up to five at its end): smaller fireballs going off round the
+    // first as it fades, staggered, as fuel and debris go off. A
+    // conventional charge's only.
+    if ball > 0.0 && bm.charge == Charge::Conventional {
+        let pos = dft_sim::spectacle::position(crate::tune::screen, dft_sim::spectacle::Part::Bursts);
+        let n = (5.0 * ((pos - dft_sim::spectacle::TODAY) / (1.0 - dft_sim::spectacle::TODAY)).clamp(0.0, 1.0)).round() as u64;
+        let tf = (bm.fireball_s as f64).max(0.05);
+        let u = |k: u64| crate::rnd::unit(bm.seed ^ 0xB0_57, k);
+        for i in 0..n {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let at = tf * (0.5 + 0.45 * i as f64 + 0.3 * u(i * 4));
+            let r = ball * (0.3 + 0.25 * u(i * 4 + 1));
+            let dx = side * ball * (0.6 + 0.9 * u(i * 4 + 2));
+            let dz = ball * (0.2 + 0.9 * u(i * 4 + 3));
+            v.push(Beat { at, kind: BeatKind::Burst { dx, dz, r, life: 2.5 * tf + 0.4 } });
+            v.push(Beat { at, kind: BeatKind::Shake { px: shake(0.25), dur: 0.3 } });
+        }
+    }
     // What the fireball leaves (on a body with air, which is when there is
     // a fireball): its cloud, taking over as it cools, rising on.
     if ball > 0.0 && bm.charge != Charge::Antimatter {
@@ -198,6 +221,7 @@ pub fn life(bm: &Boom) -> f64 {
                 BeatKind::Mushroom { life, .. } => life,
                 BeatKind::Wilson { life, .. } => life,
                 BeatKind::Shake { dur, .. } => dur,
+                BeatKind::Burst { life, .. } => life,
             }
         })
         .fold(0.0, f64::max)
@@ -284,6 +308,41 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
             continue;
         }
         match beat.kind {
+            BeatKind::Burst { dx, dz, r, life } => {
+                if tt > life {
+                    continue;
+                }
+                let c = ground(dx, dz);
+                if !seen(c, r * 2.0) {
+                    continue;
+                }
+                let q = tt / life;
+                // Growing fast, white-orange to black smoke, breaking up.
+                let rr = r * (0.35 + 0.65 * (tt / (0.25 * life)).min(1.0).sqrt());
+                let cl = crate::look::Cloud {
+                    c,
+                    up: up_at(c),
+                    r: rr,
+                    tall: 1.0,
+                    low: 0.9,
+                    heat: (0.15 + 1.0 * q).min(1.15),
+                    pal: &crate::look::FIRE,
+                    base: 0.2,
+                    rag: 0.55,
+                    holes: (q - 0.5).max(0.0) * 1.6,
+                    alpha: (0.95 * crate::look::envelope(tt, life, 0.03, 0.4 * life)) as f32,
+                    seed: seed ^ (0xB0_58 + bi as u64),
+                    t: age,
+                    blocks: 20_000.0,
+                    grain_r: r * 1.35,
+                    churn_r: r,
+                };
+                crate::look::cloud(pos, col, v, &cl, gr.under);
+                if q < 0.4 {
+                    let p = c;
+                    crate::fx::emit(p.0, p.1, r * 2.5, [255.0, 170.0, 90.0], (1.0 - q / 0.4) as f32 * 0.6);
+                }
+            }
             BeatKind::Shake { px, dur } => {
                 if tt < dur && seen((bm.x, bm.y), bm.size_m as f64 * 3.0 + 200.0) {
                     let k = 1.0 - tt / dur;
@@ -935,7 +994,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // its radius deep, in blocks a few across it, in clumps
                 // along it (value noise, drifting). (Thin, for a small
                 // charge it drew as an outline circle: 30 Nov.)
-                let th = thick.max(0.07 * rad);
+                // (A seventh: at a fourteenth, zigzagging by most of its
+                // depth, a conventional charge's read as white lightning
+                // round it; 8 Dec.)
+                let th = thick.max(0.14 * rad);
                 let up = (bm.x / rr, bm.y / rr);
                 let side = (-up.1, up.0);
                 // In the world's own cells (look.rs rule 7), row by row
@@ -973,7 +1035,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // (cut at one radius, it drew as a smooth, shiny
                     // crescent: 8 Dec).
                     let along0 = (-s).atan2(h) * rad / (th * 2.5);
-                    let jag = th * (0.9 * (dft_sim::noise::value(seed ^ 0x3154, along0 * 0.7, tt * 0.6) - 0.5) + 0.45 * (dft_sim::noise::value(seed ^ 0x3155, along0 * 3.0, tt * 1.3) - 0.5));
+                    let jag = th * (0.75 * (dft_sim::noise::value(seed ^ 0x3154, along0 * 0.7, tt * 0.6) - 0.5) + 0.3 * (dft_sim::noise::value(seed ^ 0x3155, along0 * 3.0, tt * 1.3) - 0.5));
                     let depth = (rad + jag - rd) / th;
                     if !(0.0..1.0).contains(&depth) {
                         return None;
@@ -990,11 +1052,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let g = crate::look::patch(seed ^ 0x3152, i, j);
                     let fine = dft_sim::noise::value(seed ^ 0x3153, along * 7.0, depth * 9.0 + tt * 2.0) - 0.5;
                     let clump = dft_sim::noise::value(seed ^ 0x3150, along, tt * 0.8) + 0.25 * fine;
-                    if clump < 0.38 || dft_sim::noise::value(seed ^ 0x3151, along * 2.0, depth * 3.0 + tt) + 0.3 * fine < depth * 0.8 || (gr.under)(x, y) {
+                    if clump < 0.38 || dft_sim::noise::value(seed ^ 0x3151, along * 2.0, depth * 3.0 + tt) + 0.3 * fine < depth * 1.1 || (gr.under)(x, y) {
                         return None;
                     }
                     let w = crate::look::STEAM.at(depth * 0.7 + 0.3 * (g + 0.5));
-                    let al = a * ((clump - 0.38) / 0.3).min(1.0) as f32 * (0.85 - 0.3 * depth as f32);
+                    // (A veil, fading inwards: solid across, it drew as a
+                    // white ring.)
+                    let al = a * ((clump - 0.38) / 0.3).min(1.0) as f32 * (0.75 - 0.6 * depth as f32);
                     Some([w[0], w[1], w[2], crate::look::alpha_dither(al, crate::look::patch(seed ^ 0xA1FA, i, j))])
                 };
                 crate::look::paint_rows(v, m, j0, j1, span, cell);

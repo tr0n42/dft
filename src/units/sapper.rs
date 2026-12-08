@@ -90,6 +90,27 @@ impl Sim {
         crate::spectacle::factor(|k, d| self.world.tune.get(k, d), part)
     }
 
+    /// The crater a buried charge throws out, half-width and depth at its
+    /// middle (m), `depth` m down: today's (`CRATER_W` of its loosened
+    /// column's top, `CRATER_D` of that deep), and on the spectacle lever's
+    /// `crater` the cratering shots' (SHOT_CRATER) at its real end, and 1.3
+    /// times the bigger at its movie end. (Today's is the loosened column's,
+    /// for the cutters: at 10 kt 41 m by 16 m, and 7 m once its fallback
+    /// was in, where the shots make 88 m by 55 m; the accuracy pass, 8 Dec.)
+    pub(super) fn buried_crater(&self, r: f64, lt: f64, yield_kt: f64, depth: f64, nuclear: bool) -> (f64, f64) {
+        let wt = r * lt * CRATER_W;
+        let today = (wt, wt * CRATER_D);
+        let w = yield_kt.max(1e-3).powf(0.294);
+        let l = depth.max(0.0) / w / if nuclear { 1.0 } else { CONVENTIONAL_DEEPER };
+        let i = SHOT_CRATER.iter().rposition(|t| t.0 <= l).unwrap_or(0);
+        let (a, b) = (SHOT_CRATER[i], SHOT_CRATER[(i + 1).min(SHOT_CRATER.len() - 1)]);
+        let f = if b.0 > a.0 { ((l - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 0.0 };
+        let real = ((a.1 + (b.1 - a.1) * f) * w, (a.2 + (b.2 - a.2) * f) * w);
+        let s = crate::spectacle::position(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::Crater);
+        let pick = |r: f64, t: f64| crate::spectacle::blend(r, t, 1.3 * r.max(t), s);
+        (pick(real.0, today.0), pick(real.1, today.1))
+    }
+
     /// The most big pieces a blast throws out whole (CHUNKS_MAX, by the
     /// spectacle lever).
     /// The air blast's scouring (see SCOUR_KPA) as the spectacle lever's
@@ -516,6 +537,10 @@ const VENT_FULL_DEPTH: f64 = 30.0;
 /// to SUBSIDE_TO, a low mound (a retarc) up to MOUND_TO, and deeper nothing
 /// at the surface (contained: about 92 to 122 m/kt^1/3).
 const CRATER_TO: f64 = 65.0;
+/// The cratering shots' fit itself (the same table): by λ', the crater's
+/// radius and depth at its middle, each over W^0.294 (m). A conventional
+/// charge's λ' is over CONVENTIONAL_DEEPER first.
+const SHOT_CRATER: [(f64, f64, f64); 6] = [(0.0, 13.0, 6.0), (5.0, 37.0, 15.0), (20.0, 43.0, 30.0), (45.0, 47.0, 25.0), (70.0, 25.0, 10.0), (90.0, 0.0, 0.0)];
 const SUBSIDE_TO: f64 = 90.0;
 const MOUND_TO: f64 = 120.0;
 /// A conventional charge makes the same shapes of hole about this many times
@@ -1547,6 +1572,9 @@ pub(super) struct Crater {
     /// slope, and the body's pull there (m/s2).
     period: f64,
     pw: f64,
+    /// How far out round it its ground comes down (0: just past its rim;
+    /// 1: thinning out to four radii): see `crater_plan`.
+    blanket: f64,
     slope: f64,
     pull: f64,
     /// The ground looked up so far (where the next look starts, and the
@@ -5083,7 +5111,7 @@ impl Sim {
         let mut cr = if time.open() {
             (time.bowl_d >= 1.0).then(|| self.crater_plan_at(at.1.atan2(at.0), ground, time.bowl_m, time.bowl_d, yield_kt, blast))
         } else {
-            (column && time.kind == CraterKind::Crater).then(|| self.crater_plan(at, r, yield_kt, height, blast))
+            (column && time.kind == CraterKind::Crater).then(|| self.crater_plan(at, r, yield_kt, height, time.nuclear, blast))
         }?;
         // A kinetic strike's crater reaches further downrange than up (more
         // the shallower it came in: KINETIC_REACH), and throws that way.
@@ -5272,7 +5300,7 @@ impl Sim {
         // air blast's wind on its plants as it will blow).
         let spall = self.spall_for(at, ground_h, &time, plan.as_ref().map(|cr| (cr.wl, cr.wr)), true, fissure).map(|mut sp| {
             (sp.root, sp.wood) = self.plant_mats();
-            let hole_m = if time.open() { time.bowl_m } else if column && time.kind == CraterKind::Crater { r * lt * CRATER_W } else { 0.0 };
+            let hole_m = if time.open() { time.bowl_m } else if column && time.kind == CraterKind::Crater { self.buried_crater(r, lt, yield_kt, time.depth_m, time.nuclear).0 } else { 0.0 };
             let flash = self.flash_new(&time, at);
             sp.air = (self.has_air() && !fissure).then(|| {
                 let taken = time.spall_m.max(hole_m).max(flash.as_ref().map_or(0.0, |f| f.ground_r));
@@ -5580,7 +5608,7 @@ impl Sim {
         // any depth until 27 Nov: popping out of the ground 250 m over a
         // contained shot, with no vent to show why.)
         let crater = time.kind == CraterKind::Crater;
-        let hole_m = if open { time.bowl_m } else if column && crater { r * lt * CRATER_W } else { 0.0 };
+        let hole_m = if open { time.bowl_m } else if column && crater { self.buried_crater(r, lt, yield_kt, time.depth_m, time.nuclear).0 } else { 0.0 };
         // (Planned during its countdown, if it was and the ground under it
         // has not changed much since: see `prime_blast`.)
         let mut plan = match primed_plan {
@@ -7301,11 +7329,16 @@ impl Sim {
     /// the rim out at about 45 degrees, coming down round the crater.
     /// `height` is how far the ground is over the charge. This only sets it
     /// up: `crater_work` works it out, `crater_throw` throws it.
-    pub(super) fn crater_plan(&self, at: (f64, f64), r: f64, yield_kt: f64, height: f64, blast: u64) -> Crater {
+    pub(super) fn crater_plan(&self, at: (f64, f64), r: f64, yield_kt: f64, height: f64, nuclear: bool, blast: u64) -> Crater {
         let lt = self.eco.units.sapper.loosen_top.max(1.0);
-        let w0 = (r * lt * CRATER_W).max(2.0);
-        let dmax = (w0 * CRATER_D).min(height * 0.8).max(1.0);
-        self.crater_plan_at(at.1.atan2(at.0), len(at) + height, w0, dmax, yield_kt, blast)
+        let (w0, dmax) = self.buried_crater(r, lt, yield_kt, height, nuclear);
+        let (w0, dmax) = (w0.max(2.0), dmax.min(height * 0.8).max(1.0));
+        let mut cr = self.crater_plan_at(at.1.atan2(at.0), len(at) + height, w0, dmax, yield_kt, blast);
+        // (Spread out round it as far as it is bigger than today's, up to
+        // twice: piled just past the rim, the lever's bigger craters left
+        // walls and spires round them, 50 to 70 m tall; 8 Dec.)
+        cr.blanket = ((w0 / (r * lt * CRATER_W).max(1.0)).ln() / 2f64.ln()).clamp(0.0, 1.0);
+        cr
     }
 
     /// A crater as `crater_plan` sets one up, over the ground at angle `a0`
@@ -7339,6 +7372,7 @@ impl Sim {
             period: (w0 / 5.0).max(6.0),
             // How hard it throws (as the plume does).
             pw: (0.8 + 0.35 * yield_kt.max(0.0).cbrt()).min(6.0),
+            blanket: 0.0,
             slope,
             pull,
             near: g0,
@@ -7827,9 +7861,23 @@ impl Sim {
         // 2 v^2 cos(lift) sin(lift - rise) / (g cos(rise))
         // across (measured level, as the crater's own across
         // is); it should get 10% past the rim, and a metre.
-        let reach = (w - x.abs()).max(0.0) * 1.1 + 1.0;
+        // (A crater bigger than today's (the lever's `crater`), out over
+        // the ground round it too, up to two and a half radii from its middle, a
+        // blanket thinning outwards: the cratering shots' lip is about
+        // a quarter of the crater's depth high, the rest spread round it.
+        // Just past the rim, a real-sized crater's ground piled into
+        // walls 50 to 70 m tall round a 55 m hole; 8 Dec.)
+        let blanket = cr.blanket;
+        // (Aimed: where it comes down is how far out, thinning outwards
+        // to four radii. This is a slice of the world, so all of a hole's
+        // ground lands on its two sides, not round a widening ring as a
+        // real one's does: spread only to two radii it stood 40 to 48 m
+        // tall.)
+        let out = blanket * w * 3.0 * u(5).powi(3);
+        let reach = (w - x.abs()).max(0.0) * 1.1 + 1.0 + out;
         let need = (cr.pull * reach * rise.cos() / (2.0 * lift.cos().max(0.02) * th.sin().max(0.02))).sqrt();
-        let v = fall.max(1.1 * need).min(fast);
+        let v0 = fall.max(1.1 * need).min(fast);
+        let v = v0 + (1.1 * need - v0) * blanket;
         // (A kinetic strike's: faster downrange, much slower up, where a
         // shallow one throws next to nothing: see KINETIC_THROW.)
         let v = if down > 0.0 { v * (1.0 + KINETIC_THROW[0] * down) } else { v * (1.0 + KINETIC_THROW[1] * down - KINETIC_THROW[2] * down * down).max(0.1) };
@@ -8985,6 +9033,15 @@ impl Sim {
                 work += 3 * part.len() as u64;
                 a.rep.scoured += part.len() as u64;
                 j.lifted_by = j.lifted_by.max(due);
+                // (Each clump its own way, as the kicked-up ground's
+                // (`spall_scatter`): with the depth smooth along the ground
+                // its speed was too, the ground round a 10 kt blast flew
+                // as one sheet and came back down as rows of pale posts
+                // of its deeper rock; 8 Dec.)
+                let sc = self.world.tune.get("spall_scatter", 0.25);
+                let r = |k: u64| crate::noise::unit(hash(a.blast, part[0].0, part[0].1, 0x5CA8 + k)) * 2.0 - 1.0;
+                let (k, turn) = (1.0 + 1.6 * sc * r(0), 1.4 * sc * r(1));
+                let vel = (k * (vel.0 * turn.cos() - vel.1 * turn.sin()), k * (vel.0 * turn.sin() + vel.1 * turn.cos()));
                 pieces.push(Ejecta { hop: SPALL_FALL, ..Ejecta::thrown(due, part.to_vec(), at, vel, 0.0) });
             }
         }

@@ -2964,7 +2964,9 @@ fn crater_profile() {
     let step = env("STEP_M", 4.0);
     let xs: Vec<f64> = (-50..=50).map(|i| i as f64 * step).collect();
     let before: Vec<f64> = xs.iter().map(|x| top(&s, a0 + x / r0)).collect();
-    s.test_blast_of(over, env("KT", 10.0), env("HIGH", 0.0), charge);
+    // (HIGH=buried: the depth a buried test charge goes in at, as the game's.)
+    let high = if std::env::var("HIGH").as_deref() == Ok("buried") { s.test_blast_depth(env("KT", 10.0)) } else { env("HIGH", 0.0) };
+    s.test_blast_of(over, env("KT", 10.0), high, charge);
     let t0 = s.time();
     while s.time() < t0 + env("CRATER_S", 20.0) {
         s.step();

@@ -38,6 +38,8 @@ pub enum Part {
     ShockRing,
     Scour,
     SlowMotion,
+    Crater,
+    Bursts,
 }
 
 /// A part's anchors.
@@ -75,6 +77,13 @@ pub const PARTS: &[Anchor] = &[
     // (The game's speed in a big blast's first seconds, as a share of the
     // speed picked: none today or really, a movie's 0.35x at its end. Only
     // how fast the world's fixed steps come, so recordings are untouched.)
+    // (A buried charge's crater: not a multiplier, see `blend`. At 0 the
+    // cratering shots' size, today's as it was, at 1 this times the bigger.)
+    Anchor { part: Part::Crater, key: "crater", real: 1.0, movie: 1.3, sim: true },
+    // (Secondary bursts after a conventional charge's fireball: not a
+    // multiplier, a count by the lever's position past today's, none
+    // before; see game/src/cine.rs.)
+    Anchor { part: Part::Bursts, key: "bursts", real: 1.0, movie: 1.0, sim: false },
     Anchor { part: Part::SlowMotion, key: "slow_motion", real: 1.0, movie: 0.35, sim: false },
 ];
 
@@ -91,6 +100,25 @@ pub fn at(part: Part, s: f64) -> f64 {
         a.real.powf(1.0 - s / TODAY)
     } else {
         a.movie.powf((s - TODAY) / (1.0 - TODAY))
+    }
+}
+
+/// Where the lever is for `part` (0 to 1): its own override, else the
+/// master; read through `get` as `factor`.
+pub fn position(get: impl Fn(&str, f64) -> f64, part: Part) -> f64 {
+    let master = get("spectacle", TODAY);
+    get(&format!("spectacle_{}", anchor(part).key), master).clamp(0.0, 1.0)
+}
+
+/// For a part whose real value is worked out on its own (not a share of
+/// today's): `real` at 0, `today` at TODAY, `movie` at 1, evenly on a log
+/// scale between.
+pub fn blend(real: f64, today: f64, movie: f64, s: f64) -> f64 {
+    let (real, today, movie) = (real.max(1e-9), today.max(1e-9), movie.max(1e-9));
+    if s <= TODAY {
+        today * (real / today).powf(1.0 - s / TODAY)
+    } else {
+        today * (movie / today).powf((s - TODAY) / (1.0 - TODAY))
     }
 }
 

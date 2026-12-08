@@ -46,6 +46,8 @@ quantitative ways to do that."
 | ejecta_speed | 0.75 | 1.8 | sim | how fast crater rock is thrown | Our rim ejecta is already faster than real (`EJECTA_RIM_SHARE`) |
 | big_pieces | 1.0 | 3.0 | sim | big whole pieces thrown (CHUNKS_MAX 24) | Films throw hero chunks (cars, slabs) |
 | scour | 0.05 | 1.5 | sim | how deep the air blast tears up the ground (SCOUR_KPA / SCOUR_DOWN: from 1/k the strength, k times as deep) | Real winds strip centimetres; today's metres are a game rule (Benjamin, 3 Dec) |
+| crater | shots' | 1.3x | sim | a buried charge's crater (sapper.rs `buried_crater`): not a multiplier. At 0 the cratering shots' size by scaled depth (SHOT_CRATER, docs/explosion-sequence.md), today's at 0.35, 1.3 times the bigger at 1; the bigger it is than today's, the further its ground is spread round it (to four radii) | Today's is the loosened column's (41 m by 16 m at 10 kt, 7 m deep once its fallback is in); the shots make 88 m by 55 m |
+| bursts | 0 | 5 | | secondary bursts round a conventional charge's fireball (cine.rs `Burst`): a count, none up to 0.35, five at 1, staggered over its fireball's life | A movie's fuel and debris going off; nothing real |
 | slow_motion | 1.0 | 0.35 | | the game's speed in the first second or so of a blast of 1 kt or more in view, at 1x and 2x (drones.rs sets it, sim.rs `SLOW` paces by it) | Real time is real; the slowed peak is the most "movie" thing there is |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
@@ -55,15 +57,13 @@ From the 8 Dec inventory of every blast component (numbers with file:line
 are in the session's inventory; the main ones):
 
 1. **Slow motion at the peak**: wired (`slow_motion` above).
-2. **Secondary bursts** (none yet): a chain of smaller bursts after the
-   first (real 0, movie 3-5, staggered 0.2-0.6 s), as fuel and debris go
-   off. Additive, not a multiplier.
+2. **Secondary bursts**: wired for conventional charges (`bursts` above).
 3. **Black smoke share** (cine.rs `smoke`, look.rs FUME): how much of the
    cloud is black. Real HE white-grey dust; movie black and orange.
 4. **Dust skirt and base surge size** (cine.rs Skirt; flow.rs surge
    reach): real 1.0, movie 1.5.
-5. **Crater size** (economy.toml `radius_m_per_cbrt_kt`, sim): real 1.0,
-   movie 1.3. Careful: the screen works a blast's yield out from its size
+5. **Crater size**: wired for buried charges (`crater` above); a charge
+   in the open's bowl is still today's (OPEN_CRATER_R, already real). Careful: the screen works a blast's yield out from its size
    (`(size_m/2.2/14)^3`, cine.rs:78, drones.rs:1131 and 1436), so pass the
    yield in `Boom` first, or every screen beat grows with it.
 6. **Plume height** (sapper.rs `blast_plume`, fx.rs plume, sim): real 1.0,

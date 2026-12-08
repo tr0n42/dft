@@ -2974,7 +2974,31 @@ Nuclear air (100 kt at 300 m, 10 Mt at 2 km), all three passes:
 - Not faults: the lone dust plume off to one side at 2 s (the skirt lifting
   at a slope break, both sides by 10 s); the stem starting late at lever 1
   under a fireball that lives 3x as long.
-Next: conventional (buried, surface).
+
+Conventional (10 kt buried and on the surface), all three passes:
+- **Buried crater on the lever** (`crater`, sim; sapper.rs
+  `buried_crater`, SHOT_CRATER): today's is the loosened column's (41 m x
+  16 m at 10 kt, filled back to 7 m deep), the shots' 88 m x 55 m. At 0 it
+  measures 55 m deep, ~88 m radius; at 1, 67 m deep. `crater_profile`
+  takes HIGH=buried now. The crater's ground is aimed out to four radii
+  as far as the crater is bigger than today's (`Crater::blanket`): just
+  past the rim it piled into 50-70 m walls (a slice: all of it lands on
+  two sides). Lip now 15-36 m, blanket 20-30 m to 3 radii.
+- **The condensation shell** at least a seventh of its radius thick,
+  calmer edge, fading inwards: a conventional charge's was white
+  lightning.
+- **Scoured clumps** each fly their own way (`spall_scatter`): with the
+  scour's depth smooth, its speeds were too, and the ground flew as a
+  sheet.
+- **Secondary bursts** (`bursts`, screen): none up to 0.35, five at 1,
+  conventional only (cine.rs `Burst`).
+- Still open (Benjamin's eye): rows of pale "posts" on the forested hill
+  250 m from a 10 kt surface blast at 0.5 m/px. Limestone the scour threw
+  lands among fallen tree parts, which hold it up (plant cells aren't
+  loose), so it doesn't slump. Gone with scour at its real end.
+- Lesson: after a sim change, rebuild the game too before filming (the
+  first lever-0 films ran the old game).
+Next: antimatter (buried, surface, air).
 
 ## Last session's report (3 December 2026, morning and afternoon)
 
