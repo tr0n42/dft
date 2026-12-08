@@ -1395,25 +1395,37 @@ fn draw(
                     // into the sky: the second skeptical pass, "a thin
                     // smooth circle".)
                     let ph = [u(70) * 6.283, u(71) * 6.283, u(72) * 6.283];
-                    let wander = |ang: f64| 1.0 + 0.045 * (3.0 * ang + ph[0]).sin() + 0.03 * (7.0 * ang + ph[1]).sin() + 0.02 * (13.0 * ang + ph[2]).sin();
+                    let wander = |ang: f64| 1.0 + 0.07 * (3.0 * ang + ph[0]).sin() + 0.045 * (7.0 * ang + ph[1]).sin() + 0.03 * (13.0 * ang + ph[2]).sin();
+                    // (A broken band of the rock crumbling, an eighth of
+                    // its radius deep, not a line traced round: one block
+                    // wide it still read as a drawn circle, 8 Dec. How
+                    // strong: the spectacle lever's `shock_ring`; a shock in
+                    // rock is not really seen.)
+                    let ring_k = 0.45 * crate::tune::spectacle(dft_sim::spectacle::Part::ShockRing) as f32;
+                    let band = (0.12 * ring_r).max(3.0 * bs) / bs;
                     // (Its dust trails it by a share of how far it goes, as
                     // the proving ground's did by a metre or two at 10 kt.)
                     for (k, (back, c)) in [(0.0, [1.0, 0.94, 0.82]), (0.02, [0.85, 0.6, 0.35]), (0.04, [0.55, 0.5, 0.45])].into_iter().enumerate() {
                         let rr_ = (ring_r - back * ring_end).max(0.0);
                         let n = ((rr_ * 6.0 / bs) as usize).max(24);
-                        for i in 0..n {
+                        let deep = (band.ceil() as usize).clamp(1, 12);
+                        for i in 0..n * deep {
+                            let (i, dj) = (i / deep, i % deep);
                             let ang = (i as f64 + 0.5 * k as f64) / n as f64 * std::f64::consts::TAU;
-                            let r_here = rr_ * wander(ang);
+                            let r_here = rr_ * wander(ang) - dj as f64 * bs;
                             let cc = (((bm.x + ang.cos() * r_here) / bs).round() * bs, ((bm.y + ang.sin() * r_here) / bs).round() * bs);
                             if cc.0 < vl - bs || cc.0 > vr + bs || cc.1 < vb - bs || cc.1 > vt + bs {
                                 continue;
                             }
                             let key = ((cc.0 / bs) as i64, (cc.1 / bs) as i64);
-                            if dft_sim::noise::hash(key.0 as u64, key.1, k as i64, seed) % 4 == 0 || open(cc.0.floor() as i64, cc.1.floor() as i64) {
+                            // (Half its blocks left out, more of them deeper
+                            // in the band: it frays behind its front.)
+                            let keep = 0.5 * (1.0 - dj as f64 / deep as f64);
+                            if crate::rnd::unit(dft_sim::noise::hash(key.0 as u64, key.1, k as i64, seed), 3) > keep || open(cc.0.floor() as i64, cc.1.floor() as i64) {
                                 continue;
                             }
                             if seen.insert(key) {
-                                block(&mut pos, &mut col, cc.0, cc.1, bs as f32, [c[0], c[1], c[2], a * (0.9 - 0.25 * k as f32)]);
+                                block(&mut pos, &mut col, cc.0, cc.1, bs as f32, [c[0], c[1], c[2], (a * (0.9 - 0.25 * k as f32) * ring_k).min(1.0)]);
                             }
                         }
                     }

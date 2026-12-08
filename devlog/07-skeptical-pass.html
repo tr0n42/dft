@@ -148,11 +148,16 @@
           <li><strong>Moved to the per-weapon pass:</strong> the rod's hard-edged fire cloud, the slug's arch, the fissure's columns, antimatter's lightning and invisible air burst.</li>
           <li><strong>The spectacle lever.</strong> One number from 0 (a real blast) to 1 (a movie's), with today's look at 0.35. Each part of a blast has a real and a movie value: fireball size (0.8x to 2.2x today's), fireball life (0.4x to 3x), shake (0.3x to 2.5x), sparks and embers (0.5x to 4x), flung fire, light reach, smoke life, condensation, and in the world itself how fast rock is thrown and how many big pieces fly. Any part can be set on its own. Next to wire: slow motion at the peak and secondary bursts.</li>
         </ul></li>
+          <li><span class="d">8 Dec, late night</span><b>The two buried faults.</b> Everything above committed and pushed (<b>d2ec50f</b>). Then the buried blast was filmed with its layers hidden one at a time to see which drew what. <strong>The "tent"</strong> (two ruled lines up to a peak at 0.8 s) was the ground's top layer kicked up round the crater: every piece flew exactly the same way, so the layer went up as one thin sheet. Now each piece flies a little faster or slower and a few degrees off (a new tuning number, <code>spall_scatter</code>), and the flanks break into scattered rubble. The dome still comes to a point; that's left for the buried charges' own pass. <strong>The ring at 0.01 s</strong> was a one-block line traced round the charge. Now it's a faint, ragged, fraying band, and it sits on the spectacle lever (<code>shock_ring</code>: nearly gone at 0, strong at 1). The blast tests (31) and a replay of a buried film still pass; one test had to learn that rubble landing on top of the ground isn't the chimney.</li>
     </ol>
   </div>
   <figure>
     <img src="img/m7-pass2.jpg" alt="Ten full-resolution frames from the second review pass showing the problems listed">
     <figcaption><span class="k before">Found</span><b>Second pass, full-resolution frames.</b> Left to right, top to bottom: the kinetic rod's pillar and cut-off fire (10 s), its toothed slope (40 s); blobs in the 10 kt fireball (0.8 s), its toothed rim and hanging specks (40 s); the buried charge's sky flash and circle (0.02 s); lava spikes (5 s); the fissure's straight fume columns (20 s); the slug's arch (40 s); 1 Mt's vertical seam (70 s); antimatter's tan rectangles (2 s).</figcaption>
+  </figure>
+  <figure>
+    <img src="img/m7-buried.jpg" alt="A buried 10 kt blast: the kicked-up ground at 0.8 s and the shock ring at 0.01 s, before and after">
+    <figcaption><span class="k after">Fixed</span><b>Two buried faults</b>. Top: the ground thrown up at 0.8 s, before flying as one sheet (two straight lines to a peak), after breaking into rubble. Bottom: the shock in the rock at 0.01 s, before a ring drawn round the charge, after a faint ragged band.</figcaption>
   </figure>
   <figure>
     <img src="img/m7-spectacle.jpg" alt="The same 10 kt surface blast at spectacle 0, 0.35 and 1">

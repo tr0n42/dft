@@ -35,6 +35,7 @@ pub enum Part {
     Condensation,
     EjectaSpeed,
     BigPieces,
+    ShockRing,
 }
 
 /// A part's anchors.
@@ -62,6 +63,10 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::Condensation, key: "condensation", real: 1.0, movie: 1.6, sim: false },
     Anchor { part: Part::EjectaSpeed, key: "ejecta_speed", real: 0.75, movie: 1.8, sim: true },
     Anchor { part: Part::BigPieces, key: "big_pieces", real: 1.0, movie: 3.0, sim: true },
+    // (A shock in rock is not seen: drawn only to show where it is.)
+    // (Today's is faint, 8 Dec: as strong as it was, it read as a ring
+    // drawn round a buried charge.)
+    Anchor { part: Part::ShockRing, key: "shock_ring", real: 0.1, movie: 3.5, sim: false },
 ];
 
 /// A part's anchors.

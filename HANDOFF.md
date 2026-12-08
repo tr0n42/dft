@@ -2872,11 +2872,20 @@ lever", and an Earth-gravity test planet for apples-to-apples comparisons.
   dust banks (physically a ring's cross-section).
 - **Smooth crescents (4 kinds): fixed.** The condensation shell (cine.rs
   Wilson) was cut at one radius; its front is ragged now, at two sizes.
-- **Still open, shared:** the buried "tent": over a buried charge the dome
-  bursts into a sharp peak with straight flanks at 0.8 s (at 0.3 s it is a
-  rounded mound; the dome-shape formula in crater_flight is not what makes
-  the peak: tried, no change, reverted). The buried 0.02 s ring (lever item
-  8 would remove it at spectacle 0). Toothed rims: not seen again clearly.
+- **Buried "tent": softened, 8 Dec late.** Filmed with layers hidden one
+  by one: the two ruled lines up to a peak were the ground's top layer
+  kicked up round the crater (spall), every piece flying exactly the same
+  way, so the layer flew as one thin sheet. Now each piece goes a share
+  faster or slower and turned a few degrees (`spall_scatter`, 0.25, sim,
+  in data/tune.toml), the deeper a little slower: the flanks break into
+  scattered rubble. The dome itself still comes to a point at 0.8 s (its
+  speed follows the spall's, fastest straight over the charge, which is
+  real: Sedan's mound was domed, so this may want a look in the per-weapon
+  pass). The chimney test now ignores rubble landed on top of the ground.
+- **Buried 0.02 s ring: fixed.** It was a one-block line traced round the
+  charge; now a ragged band an eighth of its radius deep, fraying behind
+  its front, faint, and on the spectacle lever (`shock_ring`: real 0.1,
+  movie 3.5). Toothed rims: not seen again clearly.
 - **Moved to the per-weapon pass:** rod's hard-edged fire cloud and path
   line; slug's arch; fissure's columns; antimatter lightning and invisible
   air burst; fireball blobs.
@@ -2890,7 +2899,8 @@ lever", and an Earth-gravity test planet for apples-to-apples comparisons.
   black smoke, crater size: pass the yield in Boom first, the screen infers
   it from size_m).
 - **Tests:** lib, sapper_blast, bodies, pour, reference pass; replay of a
-  fresh film matches the game at every hash.
+  fresh film matches the game at every hash (rechecked after the tent and
+  ring changes: lib 22, sapper_blast 31, replay of a buried film matches).
 
 ## Last session's report (3 December 2026, morning and afternoon)
 

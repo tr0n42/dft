@@ -45,6 +45,7 @@ quantitative ways to do that."
 | condensation | 1.0 | 1.6 | | condensation shell's thickness and life | Real ones show only in moist air; films keep the shell longer |
 | ejecta_speed | 0.75 | 1.8 | sim | how fast crater rock is thrown | Our rim ejecta is already faster than real (`EJECTA_RIM_SHARE`) |
 | big_pieces | 1.0 | 3.0 | sim | big whole pieces thrown (CHUNKS_MAX 24) | Films throw hero chunks (cars, slabs) |
+| shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
 ## The parts still to wire, in order of how much they'd show
 
@@ -69,9 +70,8 @@ are in the session's inventory; the main ones):
    movie 1.6.
 7. **Hang time of debris** (a lower effective pull on flying rock, sim):
    real 1.0, movie 0.6.
-8. **Shock ring and buried glow** (drones.rs 1375-1416 and 1363): real 0
-   (a shock in rock is not seen), movie 1.5. At 0 the buried ring that
-   reads as a circle is gone.
+8. **Buried glow** (drones.rs, the flash at the charge): real 0, movie 1.5.
+   (The shock ring is wired now: `shock_ring` above.)
 9. **Air blast dust wall, flattening plants** (sapper.rs SCOUR_*, STRIP_KPA,
    sim): real 1.0, movie 1.5.
 10. **Colour**: fire palette hotter (more yellow-white at movie, duller

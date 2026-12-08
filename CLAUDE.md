@@ -48,8 +48,11 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
 
 ## Git
 
-GitHub remote `origin` = https://github.com/tr0n42/dft, branch `main`. Commit and push only when
-he asks. Build output, logs, saves, `out/` and run reports are ignored (`.gitignore`).
+GitHub remote `origin` = https://github.com/tr0n42/dft, branch `main`. Commit every finished stretch of work without
+asking (8 Dec: "commit everything from here on out"); push only after 4pm Eastern time,
+that day's commits together (`[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow,
+'Eastern Standard Time')` in PowerShell). Build output, logs, saves, `out/` and run reports
+are ignored (`.gitignore`).
 
 ## Handoff digestion
 

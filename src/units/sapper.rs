@@ -9718,7 +9718,19 @@ impl Sim {
                         let v = super::fissure::heave_v(sp.v0, sp.heave, x).min(hop_v(HEAVE_SWELL * thick));
                         super::fissure::heave_vel(p, x, sp.heave, v * (1.0 - 0.7 * (z.max(0.0) / thick).min(1.0)))
                     } else {
-                        spall_vel(p, x, sp.depth, spall_v(sp.v0, sp.depth, x))
+                        // (Each piece its own way: a share faster or slower,
+                        // turned a few degrees, the deeper a little slower,
+                        // so the layer breaks up as it flies. All alike, the
+                        // ground's top flew as one thin sheet, drawn as two
+                        // ruled lines up to a peak over a buried charge,
+                        // a "tent": 8 Dec. `spall_scatter`, tunable.)
+                        let sc = self.world.tune.get("spall_scatter", 0.25);
+                        let r = |k: u64| crate::noise::unit(hash(0x5CA7, c.0, c.1, k)) * 2.0 - 1.0;
+                        let thick = if spall_v(sp.v0, sp.depth, x) >= SPALL_DEEP_FROM { SPALL_DEEP_M } else { SPALL_THIN_M };
+                        let k = (1.0 + sc * r(1)) * (1.0 - 0.6 * sc * (z.max(0.0) / thick).min(1.0));
+                        let v = spall_vel(p, x, sp.depth, spall_v(sp.v0, sp.depth, x) * k);
+                        let turn = 0.7 * sc * r(2);
+                        (v.0 * turn.cos() - v.1 * turn.sin(), v.0 * turn.sin() + v.1 * turn.cos())
                     };
                     // A plant on it is torn away downwind too, by the air
                     // blast's wind there (as `air_plants` throws those past

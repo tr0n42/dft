@@ -1570,9 +1570,14 @@ fn columnless_blast(s: &mut Sim, kt: f64) -> (f64, f64) {
 }
 
 /// The highest loose cell over a charge at (0.5, `at_y`) (m over it),
-/// within `w` m either side of straight up.
-fn loose_top(s: &Sim, at_y: f64, w: f64) -> f64 {
-    s.loose_cells().filter(|c| (c.0 as f64).abs() < w).map(|c| at_y - (c.1 as f64 + 0.5)).fold(0.0, f64::max)
+/// within `w` m either side of straight up, and under the ground as it
+/// lay (the charge's radius `r` and its cover under it): kicked-up
+/// ground landing on top from the side is not the chimney (once its
+/// pieces flew each their own way, `spall_scatter`, some landed over the
+/// charge: 8 Dec).
+fn loose_top(s: &Sim, at_y: f64, w: f64, r: f64) -> f64 {
+    let ground = r + s.eco.units.sapper.bury_m;
+    s.loose_cells().filter(|c| (c.0 as f64).abs() < w).map(|c| at_y - (c.1 as f64 + 0.5)).filter(|&h| h < ground).fold(0.0, f64::max)
 }
 
 /// With no loosened column, the roof of the blast's cavity falls in a
@@ -1592,7 +1597,7 @@ fn a_blast_with_no_column_leaves_a_rubble_chimney_and_keeps_the_books() {
         t += 1;
         assert!(t < 600, "the blast ran its course within a minute");
         if t == 9 {
-            broken = loose_top(&s, at_y, 0.25 * r);
+            broken = loose_top(&s, at_y, 0.25 * r, r);
             cells = s.loose_cells().count();
         }
         if t % 3 == 0 {
@@ -1601,7 +1606,7 @@ fn a_blast_with_no_column_leaves_a_rubble_chimney_and_keeps_the_books() {
         }
     }
     assert!(t > 15, "the roof fell in after the shock ({t} ticks)");
-    let top = loose_top(&s, at_y, 0.25 * r);
+    let top = loose_top(&s, at_y, 0.25 * r, r);
     assert!(top > broken + 0.3 * r && top < 2.6 * r, "the chimney rises to {:.2} radii over the charge, from {:.2} before the roof fell", top / r, broken / r);
     let more = s.loose_cells().count() - cells;
     assert!(more > 200, "{more} cells fell in");
@@ -1617,7 +1622,7 @@ fn a_blast_with_no_column_leaves_a_rubble_chimney_and_keeps_the_books() {
     }
     let mut s = save_and_load(&mut s);
     assert_eq!(s.blasts_pending(), 0);
-    let top2 = loose_top(&s, at_y, 0.25 * r);
+    let top2 = loose_top(&s, at_y, 0.25 * r, r);
     assert!(top2 > broken + 0.3 * r, "finished at once, the chimney rises to {:.2} radii", top2 / r);
     assert!(off(&s) < 1e-6 * initial, "loaded: the books are off by {} kg", off(&s));
     for _ in 0..100 {
@@ -1648,10 +1653,10 @@ fn blast_chimney_reach() {
             ticks += 1;
             if ticks == 9 {
                 early = s.loose_cells().count();
-                early_top = loose_top(&s, at_y, 0.25 * r);
+                early_top = loose_top(&s, at_y, 0.25 * r, r);
             }
         }
-        let top = loose_top(&s, at_y, 0.25 * r);
+        let top = loose_top(&s, at_y, 0.25 * r, r);
         let k = kt.cbrt();
         eprintln!(
             "{kt} kt (radius {r:.0} m): {ticks} ticks ({:.1} game s), blast work {:.0} ms in all, at most {:.1} ms a tick; loose cells {early} at 0.9 s, {} at the end; loose straight over the charge to {:.0} m/kt^1/3 ({:.2} radii) at 0.9 s, {:.0} m/kt^1/3 ({:.2} radii) at the end",
