@@ -384,6 +384,8 @@ impl Look {
     pub const BAKED: u8 = 4;
     pub const MELT: u8 = 5;
     pub const GLASS: u8 = 6;
+    /// Ground scorched by a blast's heat flash.
+    pub const SCORCHED: u8 = 7;
 }
 
 /// What happened to living plant cells since the life cycle last looked.

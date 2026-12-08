@@ -67,6 +67,38 @@ const MPP_MAX: f64 = 1.0;
 /// moved stood still in pieces until its tile was next drawn, then jumped:
 /// "pieces of terrain that don't move in larger explosions", Benjamin.)
 const MPP_SQUARES_MAX: f64 = 64.0;
+/// The squares' pictures are kept on shared sheets this many texels a side,
+/// each picture in a slot with a texel's border round it (its edge texels
+/// again, so nothing of the next slot shows at its edge), so the card draws
+/// a sheet's squares together. (Until 7 Dec each square was a picture of its
+/// own, a draw of its own: a 100 kt blast seen at a metre a pixel changed
+/// 3,000 of them and the frame rate fell from 60 to 18.)
+const PAGE: u32 = 512;
+
+/// A sheet of squares' pictures, all `tex` texels a side.
+struct Page {
+    image: Handle<Image>,
+    free: Vec<u32>,
+}
+
+/// Where a square's picture is: its size (texels a side), sheet and slot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Slot {
+    tex: u32,
+    page: u32,
+    at: u32,
+}
+
+/// Slots a side on a sheet of pictures `tex` texels a side.
+fn per_side(tex: u32) -> u32 {
+    (PAGE / (tex + 2)).max(1)
+}
+
+/// A slot's picture's corner on its sheet (texels, from the top left).
+fn slot_corner(s: Slot) -> (u32, u32) {
+    let per = per_side(s.tex);
+    ((s.at % per) * (s.tex + 2) + 1, (s.at / per) * (s.tex + 2) + 1)
+}
 
 /// How many times SQ cells a square's side is at this zoom (a power of 2).
 fn q_for(mpp: f64) -> u32 {
@@ -92,7 +124,10 @@ impl Plugin for LivePlugin {
 /// A square drawn over its tile.
 struct Square {
     entity: Option<Entity>,
-    image: Option<Handle<Image>>,
+    /// Where its picture is (see `Page`).
+    slot: Option<Slot>,
+    /// The slot its sprite (and its lava, `LiveLava`) were last set to.
+    shown: Option<Slot>,
     /// The level its picture is painted at (tiles.rs's: 2^level cells a
     /// texel), and whether it needs painting again.
     level: i8,
@@ -105,11 +140,6 @@ struct Square {
     /// over it, as over the tiles), and whether its sprite says so.
     lava: bool,
     lava_tagged: bool,
-    /// Its new picture, sent to the card a frame before it is shown (and
-    /// whether it has molten rock in it). (Changed in place, the picture
-    /// was missing for the frame it took to send, and the lava over it:
-    /// lava flickering flat, 4 Dec.)
-    next: Option<(Handle<Image>, u8, bool)>,
     /// Frames since it was marked as having molten rock: shown only once
     /// lava.rs has had time to lay its lava over it (shown at once, it was
     /// flat orange for a frame or two).
@@ -120,11 +150,13 @@ struct Square {
 }
 
 /// A square's sprite with molten rock in it: its corner and side (m), for
-/// lava.rs to lay the living lava over it. (Without, the lava under a
+/// lava.rs to lay the living lava over it, and where its picture is on its
+/// sheet (the corner and side as shares of the sheet's).
+/// (Over its square's own picture until 7 Dec: see `PAGE`.) (Without, the lava under a
 /// square flickered between alive and flat as squares came and went: 4
 /// Dec, Benjamin.)
 #[derive(Component)]
-pub struct LiveLava(pub f64, pub f64, pub f64);
+pub struct LiveLava(pub f64, pub f64, pub f64, pub [f32; 3]);
 
 /// A cell on its way: from, to, and the game times it leaves and gets
 /// there.
@@ -156,6 +188,79 @@ pub struct Live {
     /// changes' count when sent, texels a side, picture).
     flying: std::collections::HashSet<(i64, i64)>,
     done: std::sync::Arc<std::sync::Mutex<Vec<Painted>>>,
+    /// The sheets of pictures, by their pictures' size (see `PAGE`).
+    pages: HashMap<u32, Vec<Page>>,
+}
+
+/// A slot freed.
+fn free_slot(pages: &mut HashMap<u32, Vec<Page>>, s: Slot) {
+    if let Some(p) = pages.get_mut(&s.tex).and_then(|v| v.get_mut(s.page as usize)) {
+        p.free.push(s.at);
+    }
+}
+
+/// Square `k`'s new picture (`tex` texels a side, `px` its texels, top row
+/// first), written onto its sheet, in its slot (a new one if it had none of
+/// this size); or, with none, its slot given back.
+fn put_picture(squares: &mut HashMap<(i64, i64), Square>, pages: &mut HashMap<u32, Vec<Page>>, images: &mut Assets<Image>, k: (i64, i64), tex: u32, px: Option<Vec<u8>>) {
+    let Some(s) = squares.get_mut(&k) else { return };
+    let Some(px) = px else {
+        s.empty = true;
+        if let Some(old) = s.slot.take() {
+            free_slot(pages, old);
+        }
+        return;
+    };
+    s.empty = false;
+    s.lava = px.chunks_exact(4).any(|c| c[3] == crate::tiles::LAVA_ALPHA);
+    if s.slot.is_some_and(|o| o.tex != tex) {
+        free_slot(pages, s.slot.take().unwrap());
+    }
+    let slot = match s.slot {
+        Some(o) => o,
+        None => {
+            let list = pages.entry(tex).or_default();
+            let at = list.iter().position(|p| !p.free.is_empty());
+            let page = match at {
+                Some(i) => i,
+                None => {
+                    let mut img = Image::new_fill(
+                        bevy::render::render_resource::Extent3d { width: PAGE, height: PAGE, depth_or_array_layers: 1 },
+                        bevy::render::render_resource::TextureDimension::D2,
+                        &[0, 0, 0, 0],
+                        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                        bevy::asset::RenderAssetUsages::all(),
+                    );
+                    img.sampler = bevy::image::ImageSampler::nearest();
+                    let n = per_side(tex) * per_side(tex);
+                    list.push(Page { image: images.add(img), free: (0..n).rev().collect() });
+                    list.len() - 1
+                }
+            };
+            let at = list[page].free.pop().unwrap_or(0);
+            let o = Slot { tex, page: page as u32, at };
+            s.slot = Some(o);
+            o
+        }
+    };
+    let Some(mut img) = pages.get(&tex).and_then(|v| v.get(slot.page as usize)).and_then(|p| images.get_mut(&p.image)) else { return };
+    let Some(data) = img.data.as_mut() else { return };
+    let (cx, cy) = slot_corner(slot);
+    let (t, w) = (tex as usize, PAGE as usize);
+    if px.len() < t * t * 4 {
+        return;
+    }
+    // Its rows, and a border round them of its edge texels again.
+    for r in 0..t + 2 {
+        let sr = r.saturating_sub(1).min(t - 1);
+        let src = &px[sr * t * 4..(sr + 1) * t * 4];
+        let y = cy as usize - 1 + r;
+        let row = y * w * 4;
+        let x = cx as usize;
+        data[row + x * 4..row + (x + t) * 4].copy_from_slice(src);
+        data[row + (x - 1) * 4..row + x * 4].copy_from_slice(&src[0..4]);
+        data[row + (x + t) * 4..row + (x + t + 1) * 4].copy_from_slice(&src[(t - 1) * 4..t * 4]);
+    }
 }
 
 /// A square painted in the background.
@@ -181,7 +286,7 @@ impl Live {
         if self.squares.len() >= SQUARES_MAX && !self.squares.contains_key(&k) {
             return;
         }
-        let s = self.squares.entry(k).or_insert(Square { entity: None, image: None, level: i8::MIN, dirty: true, changed: real, empty: false, lava: false, lava_tagged: false, next: None, lava_wait: 0, edits: 0 });
+        let s = self.squares.entry(k).or_insert(Square { entity: None, slot: None, shown: None, level: i8::MIN, dirty: true, changed: real, empty: false, lava: false, lava_tagged: false, lava_wait: 0, edits: 0 });
         s.dirty = true;
         s.changed = real;
         s.edits += 1;
@@ -201,6 +306,9 @@ fn take(mut commands: Commands, mut live: ResMut<Live>, run: Option<Res<crate::R
         for (_, s) in live.squares.drain() {
             if let Some(e) = s.entity {
                 commands.entity(e).despawn();
+            }
+            if let Some(o) = s.slot {
+                free_slot(&mut live.pages, o);
             }
         }
         live.q = q;
@@ -337,14 +445,8 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
                 s.dirty = false;
             }
             s.level = lv;
-            match px {
-                Some(px) => {
-                    s.empty = false;
-                    let lava = px.chunks_exact(4).any(|c| c[3] == crate::tiles::LAVA_ALPHA);
-                    s.next = Some((images.add(crate::tiles::image_of(px, tex as u32)), 0, lava));
-                }
-                None => s.empty = true,
-            }
+            let Live { squares, pages, .. } = &mut *live;
+            put_picture(squares, pages, &mut images, k, tex as u32, px);
         }
     }
     if view.mpp > MPP_SQUARES_MAX {
@@ -416,14 +518,8 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
             let Some(s) = live.squares.get_mut(&k) else { continue };
             s.dirty = false;
             s.level = lv;
-            match px {
-                Some(px) => {
-                    s.empty = false;
-                    let lava = px.chunks_exact(4).any(|c| c[3] == crate::tiles::LAVA_ALPHA);
-                    s.next = Some((images.add(crate::tiles::image_of(px, tex as u32)), 0, lava));
-                }
-                None => s.empty = true,
-            }
+            let Live { squares, pages, .. } = &mut *live;
+            put_picture(squares, pages, &mut images, k, tex as u32, px);
         }
     }
     live.hide = hide;
@@ -456,32 +552,33 @@ pub fn show(mut commands: Commands, mut live: ResMut<Live>, tiles: Res<crate::ti
             if let Some(e) = s.entity {
                 commands.entity(e).despawn();
             }
-        }
-    }
-    for (k, s) in live.squares.iter_mut() {
-        // A new picture sent last frame: shown now.
-        if let Some((h, n, lava)) = s.next.as_mut() {
-            if *n >= 1 {
-                s.image = Some(h.clone());
-                s.lava = *lava;
-                s.next = None;
-            } else {
-                *n += 1;
+            if let Some(o) = s.slot {
+                free_slot(&mut live.pages, o);
             }
         }
+    }
+    let Live { squares, pages, .. } = &mut *live;
+    for (k, s) in squares.iter_mut() {
         let (x0, y0) = (k.0 as f64 * m, k.1 as f64 * m);
-        let on = !s.empty && s.level == lv && s.image.is_some() && x0 < r && x0 + m > l && y0 < t && y0 + m > b;
-        let Some(h) = s.image.clone() else { continue };
-        let e = *s.entity.get_or_insert_with(|| commands.spawn((Sprite { image: h.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, Z), Visibility::Hidden)).id());
-        if s.lava != s.lava_tagged {
+        let on = !s.empty && s.level == lv && s.slot.is_some() && x0 < r && x0 + m > l && y0 < t && y0 + m > b;
+        let Some(slot) = s.slot else { continue };
+        let Some(h) = pages.get(&slot.tex).and_then(|v| v.get(slot.page as usize)).map(|p| p.image.clone()) else { continue };
+        let (cx, cy) = slot_corner(slot);
+        let rect = Rect::new(cx as f32, cy as f32, (cx + slot.tex) as f32, (cy + slot.tex) as f32);
+        let e = *s.entity.get_or_insert_with(|| commands.spawn((Sprite { image: h.clone(), rect: Some(rect), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, Z), Visibility::Hidden)).id());
+        if s.lava != s.lava_tagged || (s.lava && s.shown != Some(slot)) {
             if s.lava {
-                commands.entity(e).insert(LiveLava(x0, y0, m));
+                let k = PAGE as f32;
+                commands.entity(e).insert(LiveLava(x0, y0, m, [cx as f32 / k, cy as f32 / k, slot.tex as f32 / k]));
             } else {
                 commands.entity(e).remove::<LiveLava>();
             }
+            if s.lava != s.lava_tagged {
+                s.lava_wait = 0;
+            }
             s.lava_tagged = s.lava;
-            s.lava_wait = 0;
         }
+        s.shown = Some(slot);
         s.lava_wait = s.lava_wait.saturating_add(1);
         let Ok((mut tf, mut sprite, mut vis)) = q.get_mut(e) else { continue };
         let on = on && (!s.lava || s.lava_wait > 3);
@@ -500,6 +597,9 @@ pub fn show(mut commands: Commands, mut live: ResMut<Live>, tiles: Res<crate::ti
         sprite.custom_size = Some(Vec2::new((zx - ax).max(1.0), (zy - ay).max(1.0)));
         if sprite.image != h {
             sprite.image = h;
+        }
+        if sprite.rect != Some(rect) {
+            sprite.rect = Some(rect);
         }
     }
     // The cells on their way, each a block of its own colour sliding from

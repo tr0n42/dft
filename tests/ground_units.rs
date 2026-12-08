@@ -171,3 +171,21 @@ fn a_tunneler_with_nothing_left_goes_off() {
     assert_eq!(s.specialists_out(Unit::Tunneler), 0);
     assert!(r.blasts >= 1);
 }
+
+/// The sapper test (Benjamin, 7 Dec): a sapper sent with its own yield to a
+/// spot, no flock needed, buries it as deep as that yield wants and goes
+/// off with it.
+#[test]
+fn a_sapper_sent_with_its_own_yield_goes_off() {
+    let mut s = lab("test-sappers", &[Unit::Sapper], 0);
+    s.run(5.0);
+    let r = s.world.planet.radius;
+    let id = s.send_sapper((0.0, r), 100.0).unwrap();
+    assert!(id > 0);
+    // 46 m x 100^(1/3) = 214 m down at 3.5 m/s, then armed 4.5 s.
+    s.run(150.0);
+    let g = s.ground_report();
+    println!("one 100 kt sapper: {g:?}");
+    assert_eq!(g.blasts, 1, "it went off");
+    assert_eq!(s.specialists_out(Unit::Sapper), 0);
+}

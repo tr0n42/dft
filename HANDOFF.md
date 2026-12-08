@@ -2600,6 +2600,157 @@ explosion's size."
 - Tests: sapper_blast 31 pass; the full suite (161) passed before the last
   throwing change.
 
+## Back to the drones: the sapper test (7 Dec)
+
+Benjamin asked to go back to the drones, starting with the sapper. The demo
+launchers were cleared out (test-big-blast, test-collapse-rubble,
+test-collapse-sand, test-pour-closeup, run-test-all-units,
+run-test-sappers, run-test-tunnelers, run-test-walkers; all in git history).
+Kept: run-game, continue-game, run-dev-planet, run-tests, bench-units,
+lab-units, the two stress tests, test-huge-blast (the blast panel), and the
+new **test-sapper.bat**: the Dev planet at 30 km, no fog. The Watch panel's
+Sapper button now uses a "Sapper yield" box (1 kt to 100 Mt) and sends that
+sapper to the ground under the middle of the screen (`Sim::send_sapper`, no
+flock needed), dropping it in from up to 300 m straight above. Each sapper
+carries its own yield (`Sapper::kt`). Chained blasts keep it too. Saves
+don't keep it, so a loaded sapper gets the economy's yield. A test sapper
+drills as deep as its yield wants, past `drill_m`.
+
+Then (same day) Benjamin asked for frame rates and the order of effects,
+working up the sapper's yields. Filmed with `tools/film/sapper.sh <kt>
+<mpp> "<shots>"` (the game's new `--test-sapper <kt>`: a sapper sent under
+the view 2 game s in, the game at full speed until it arms, then 1x; shots
+count from its blast; it prints fps second by second from the log). The
+spot is a wooded hill at (-2500, 30330) on the 30 km Dev planet (the old
+view, 0,30100, is a lava field: lava ran down the sapper's shaft).
+- **Order:** a sapper's blast was never worked out ahead (the panel's
+  charges are, during their countdown: rule 10), so for its first ~2 s
+  nothing happened round the charge while the ground over it jumped and
+  domed, and its heart melted only after. Now worked out while it is armed
+  (`prime_sapper`, from `SapState::Arm`; nothing off screen). The heart now
+  glows by 0.2-0.3 s, before the dome.
+- **Frame rate:** 100 kt seen at 1 m a pixel fell to 18 fps for 10 s (the
+  panel's test blast too). Cause: live.rs drew every changed 8 x 8-cell
+  square as its own picture, a draw call each, ~3,000 of them. Now the
+  pictures share 512-texel sheets (`PAGE`, slots with a texel's border),
+  written in place; lava.wgsl reads its square's part of a sheet
+  (`size.yzw`). Measured after (fps through the blast): 10 kt at 0.3 m/px 57
+  to 60; 100 kt at 1 m/px 60 (was 18); 1 Mt at 2 m/px 60; 10 Mt at 4 m/px
+  58 to 60.
+- **Sappers fly high** (Benjamin): `FLY_HIGH_M` = 45 m over the ground
+  (`high_over`) to over where they land, then along the stretch of their
+  way down that lies open to the sky (`sapper_drop_at`), still up there,
+  then drop onto where it goes under and crawl, drill or arm. (Until then
+  they came down at once and crept along a few metres up.)
+- **Settling in strips** (Benjamin: "shouldn't stuff settle from the
+  bottom up instead of in vertical strips?"): loose ground over open space
+  fell a one-metre column at a time, each by its own gap, so the beds over a
+  big sapper's charge came back stepped every few metres, top to bottom.
+  Now a column falls the middling gap of itself and the 4 columns either
+  side (`shared_fall`), at most its own; the rest of its gap is kept as
+  broken rock's pores deeper than 12 m (`keep_gap`, `Pour::pores`), as
+  cave.rs did for the fissure charge on 30 Nov. Filmed at 100 kt, 1 Mt and
+  10 Mt: the beds run through unbroken; over the charge a jumbled mass.
+- **Lines of fire and light, and spiky heaps** (Benjamin: fix both, for
+  every explosion). What made the lines, found by hiding parts
+  (`DFT_HIDE` now also takes `v` cavity gas, `j` jets, `w` skirts, `m`
+  mushrooms): the Cavity beat's gas filled every open cell within 1.6 x
+  0.4 x its size of the charge (90 m for 100 kt, up to just under the
+  ground): the sapper's shaft and every gap in the settling rock. Now under
+  where the ground lay it fills only the room the charge really blew
+  (`Boom::cavity_m`, the simulation's melt radius, new) and the crater's
+  bowl (`hole_m`); open space must also be 4 m wide both ways
+  (`look::wide_open`, `wide_min`); ground falling in place and rock in the
+  air count as there (`look::Falling`, also for the light). (Final form of
+  the settling, superseding the notes above and below: a jammed column
+  falls in the grid by `stop`, a few cells a tick, and is looked at again;
+  no gaps are kept as pores (kept, rock hung over a kinetic strike's
+  crater as spires); no sharing over a gap more than 8 m across; the far
+  repose move is skipped within 3 cells of a liquid (the magma vent test);
+  grains are set down after 6 s at most (`POUR_AGE_MAX`, was 15: Benjamin,
+  settle faster). RUBBLE_FALL 16 and POUR_STILL 2 were tried and broke the
+  vent and collapse tests. Full suite: 161 passed, then the one failure
+  (pour.rs, POUR_STILL 2) fixed and re-run. Frame rate, sapper films:
+  10 kt at 0.5 m/px, 100 kt at 1, 1 Mt at 2, 10 Mt at 4: median 60; 100 kt
+  at 0.35 m/px: 57.6.) The pale lines
+  were the flash lighting rock pouring down in place: `between` air cells
+  are no longer lit or tinted by the inferno (air.rs); the light's "under
+  the ground" top is the highest within 6 m (`fx::TOP_SPAN_M`). Settling:
+  `shared_fall` only for broken rock (`Look::RUBBLE`), only over a gap no
+  more than 8 m across, only with loose (or fallen) neighbours, at least a
+  third of its own gap, never within 12 m of the surface (the magma vent
+  and pour tests broke without these). Heaps: broken rock at the top of a
+  step two across goes two over and one down (`REPOSE_FAR`, settle and
+  pour.rs grains), so heaps lie at about 27 degrees, not 45.
+- **Still to look at:** thin vertical lines over the broken column as the
+  dome starts to lift (the gaps between columns rising at different
+  speeds, gas showing in them; there before today too); the 1 Mt and 10 Mt
+  domes rise as a sharp-peaked tent; the cavity is a clean round disc
+  (orange, then black with a red ring once drained) that reads as pasted
+  on.
+
+## Skeptical pass of every explosion, then the shared problems (7 Dec)
+
+Benjamin asked for a skeptical pass over every built kind, then to fix the
+problems they share first ("get a good baseline"). Films of each kind:
+out/review/*.png (`out/review/run.sh` makes them). Fixed so far:
+- **Sky ghost over craters:** the air drawn down to the ground's heights
+  (tiles.rs `air_floor`, now no higher than the heights); the heights round
+  a blast looked at again every 2 s for a minute (`Sim::heights_near`,
+  `fresh_spots`; they were swept once a minute, only ever lower). A crater's
+  cooled gas over its mouth fades in a few seconds (cine.rs `Cavity`).
+- **Round shapes:** the fireball's first frames have grain sized to the
+  growing ball; the molten heart and the baked zone round a buried charge
+  have lobed, ragged edges (sapper.rs `blast_broken`, the left-loose rock);
+  antimatter's lightning and gamma streaks are drawn in world blocks
+  (`paint::block_line`).
+- **Plants:** the air blast walks plants from ground zero (it started at the
+  fireball's edge, leaving trees up the hill beside it); plants it leaves
+  standing and plants whose ground settles away later (`hang_queue`,
+  `hang_queued`, from `unsettle_around`) are checked for hanging.
+- **Ground zero's scar:** `blast_scar` (once the ground has moved, and again
+  at 12 and 30 s as thrown ground lands): glass under the fireball, a new
+  `Look::SCORCHED` (charred) out to 2.5 x what lights a plant, plants there
+  burned away. Thin (3 to 4 cells), as a real scorch is; it reads close in.
+- **Mushroom cloud:** climbs for minutes to its top (3 km x kt^0.2 nuclear,
+  half for explosives), capped at 3 x the body's air (`look::atmosphere`),
+  spreading as it slows; lives 2 to 10 minutes.
+- **Air blast's ground dust:** flowing dust picked up off the ground at the
+  front (flow.rs `Surge::ring_mps`), out to 8 x the fireball + 500 m (or
+  0.6 x `air_m`), in clumps, in a low box (3.5% of its reach tall), lasting
+  15 s + reach/250. On 8 Dec the painted wall (look::Wall, look.rs `wall`)
+  was removed: with it hidden the flowing dust, made stronger, reads as
+  ground carried out and follows the hills; the wall was a drawn shape
+  (Benjamin's complaint) and doubled it. Films: out/review/ring6.png,
+  dust-check.png. `DFT_HIDE=u` hides the flowing dust.
+
+### Spires and the dark sky line (8 Dec)
+
+- **Zoomed-out heaps:** a 10 Mt kinetic strike (5 m/px) left rubble heaps
+  400 m tall at 60 degrees that stood for minutes. Three causes, all in
+  sapper.rs `settle`'s zoomed-out branch: only a column's top cell ever
+  moved, a few metres a time; the 4-wide block slump cut slopes into teeth
+  (3 columns of ridge, a 1-column pit) that sliding cells stopped in; and
+  cells resting on a slope were never woken again. Now: any face cell that
+  finds a way down sends the top of its column *sliding* down the slope
+  (looking `SLIDE_LOOK` = 8 columns ahead, going on while the drop is 1 in
+  2 or steeper) to where it lands; broken rock no longer block-slumps
+  (`SLUMP_WIDE_FROM` is for other loose ground only); faces 3+ cells tall
+  still slump a column over. Result: the crater side went from 60 to 27
+  degrees, settled by 60 s (out/review/spire-seq5.png, spire-fix.png).
+- **`strays_near`** (every 2 s for 2 minutes round a blast, with
+  `heights_near`; `FRESH_S` = 120): each column's top cell: loose and able
+  to settle, queued again; rubble-looking but not marked loose, loosened;
+  hanging in the air, queued (loose), hang-checked (plant) or loosened (a
+  lone cell).
+- **Dark radial line in the sky** over a kinetic heap: `heights_near` used
+  `ground_from`'s shortcut (jump down to just over the old height), which
+  looked past a heap thrown up since over open ground and took the gap's
+  floor for the ground; the haze (thinner with height over the ground) was
+  drawn as though the ground was far down. Now looked for from the top.
+  `ground_from` also looks upward when ground stands at its start (64 m
+  over the old surface), so tall heaps aren't cut off.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

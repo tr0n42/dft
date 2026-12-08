@@ -4,6 +4,10 @@
 //! panning the view lets go; the wheel still zooms, about the unit. If the
 //! unit can't be made (no magma for a heat sink, no plants for a
 //! forester...), the panel says why.
+//!
+//! The sapper (Benjamin, 7 Dec): its yield box sets its charge (10 kt by
+//! default; type "500 kt", "2 mt"...), and it is sent to the ground under
+//! the middle of the screen, no flock needed.
 use crate::Run;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
@@ -13,16 +17,46 @@ pub struct WatchPlugin;
 
 impl Plugin for WatchPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Watch>().add_systems(EguiPrimaryContextPass, panel).add_systems(Update, (press, press_blast, press_collapse, answer));
+        app.init_resource::<Watch>().add_systems(EguiPrimaryContextPass, panel).add_systems(Update, (press, press_sapper, press_blast, press_collapse, answer));
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 struct Watch {
+    /// The next sapper's yield (kt).
+    sapper_kt: f64,
     /// Asked for and not answered yet.
     asked: Option<Unit>,
     /// The last answer that wasn't a unit to follow, and when (real s).
     note: Option<(String, f64)>,
+}
+
+impl Default for Watch {
+    fn default() -> Watch {
+        Watch { sapper_kt: 10.0, asked: None, note: None }
+    }
+}
+
+/// A sapper's yield: from 1 kt to 100 Mt.
+const SAPPER_KT: std::ops::RangeInclusive<f64> = 1.0..=100_000.0;
+
+fn kt_label(kt: f64) -> String {
+    if kt >= 1000.0 {
+        let mt = kt / 1000.0;
+        if mt >= 10.0 { format!("{mt:.0} Mt") } else { format!("{mt:.1} Mt") }
+    } else {
+        format!("{kt:.0} kt")
+    }
+}
+
+fn kt_parse(t: &str) -> Option<f64> {
+    let t = t.trim().to_ascii_lowercase();
+    let (n, k) = if let Some(n) = t.strip_suffix("mt") {
+        (n, 1000.0)
+    } else {
+        (t.strip_suffix("kt").unwrap_or(&t), 1.0)
+    };
+    n.trim().parse::<f64>().ok().map(|v| v * k)
 }
 
 /// The buttons, in the order the units go into the ground.
@@ -31,7 +65,7 @@ const KINDS: [(Unit, &str); 5] = [(Unit::Sapper, "Sapper"), (Unit::Tunneler, "Tu
 /// How long a note stays up (s).
 const NOTE_S: f64 = 8.0;
 
-fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, time: Res<Time<Real>>) -> Result {
+fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>) -> Result {
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let now = time.elapsed_secs_f64();
@@ -46,12 +80,22 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
                     let busy = watch.asked.is_some();
                     let following = cam.follow.is_some_and(|f| f.kind == u);
                     let b = egui::Button::new(label).selected(following);
-                    if ui.add_enabled(!busy, b).on_hover_text(format!("Make a {} now and follow it", u.name())).clicked() {
-                        run.0.control.lock().summon = Some(u);
+                    let hint = if u == Unit::Sapper { "Make a sapper now with the yield below, send it to the ground under the middle of the screen, and follow it".to_string() } else { format!("Make a {} now and follow it", u.name()) };
+                    if ui.add_enabled(!busy, b).on_hover_text(hint).clicked() {
+                        if u == Unit::Sapper {
+                            run.0.control.lock().sapper = Some((watch.sapper_kt, (view.x, view.y)));
+                        } else {
+                            run.0.control.lock().summon = Some(u);
+                        }
                         watch.asked = Some(u);
                         watch.note = None;
                     }
                 }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Sapper yield");
+                let s = egui::Slider::new(&mut watch.sapper_kt, SAPPER_KT).logarithmic(true).custom_formatter(|v, _| kt_label(v)).custom_parser(kt_parse);
+                ui.add(s).on_hover_text("Drag, or click the number and type (\"50 kt\", \"2 mt\"). Bigger charges are buried deeper: 46 m times the cube root of the kt");
             });
             if let Some(f) = cam.follow {
                 ui.horizontal(|ui| {
@@ -87,6 +131,32 @@ fn press(o: Res<crate::Options>, run: Option<Res<Run>>, mut watch: ResMut<Watch>
     };
     run.0.control.lock().summon = Some(u);
     watch.asked = Some(u);
+}
+
+/// With --test-sapper: one sent under the middle of the view 2 game s in,
+/// the game run as fast as it goes until it is armed, then at 1x.
+fn press_sapper(o: Res<crate::Options>, run: Option<Res<Run>>, view: Res<crate::view::View>, mut step: Local<u8>) {
+    let (Some(kt), Some(run)) = (o.test_sapper, run) else { return };
+    let (t, armed) = {
+        let out = run.0.out.lock();
+        (out.stats.time, out.stats.sapper_armed)
+    };
+    if *step == 0 && t >= 2.0 {
+        *step = 1;
+        let mut c = run.0.control.lock();
+        let at = o.view.map_or((view.x, view.y), |v| (v.0, v.1));
+        c.sapper = Some((kt, at));
+        // (DFT_SHOT_SEND=1: at 1x throughout, the pictures from now: to film
+        // it coming in.)
+        if std::env::var_os("DFT_SHOT_SEND").is_none() {
+            c.speed = crate::sim::SPEEDS.len() - 1;
+        }
+    } else if *step == 1 && armed {
+        *step = 2;
+        run.0.control.lock().speed = 0;
+        let at = run.0.out.lock().units.iter().find(|u| u.kind == Unit::Sapper && u.state == 3).map(|u| u.to);
+        eprintln!("test sapper: armed at game {t:.1}, at {at:?}");
+    }
 }
 
 /// With --test-blast: the charge goes off once, 2 game seconds after --run-s.
@@ -134,12 +204,13 @@ fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, view: Res<crate::v
 }
 
 /// The simulation's answer: follow the new unit, or say why there is none.
-fn answer(run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>) {
+fn answer(o: Res<crate::Options>, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>) {
     let Some(run) = run else { return };
     let Some((u, r)) = run.0.out.lock().summoned.take() else { return };
     watch.asked = None;
     let now = time.elapsed_secs_f64();
     match r {
+        Ok(_) if o.test_sapper.is_some() => watch.note = None,
         Ok(id) => {
             cam.follow = Some(crate::camera::Follow::new(id, u, now, &view));
             watch.note = None;

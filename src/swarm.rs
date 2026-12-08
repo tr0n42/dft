@@ -687,6 +687,9 @@ pub struct Boom {
     /// the way the angle grows; 0 but for a kinetic strike's, which runs
     /// along its channel).
     pub hole_x: f32,
+    /// A buried charge's room it melts and blows round itself (m; 0: not
+    /// known, see cine.rs).
+    pub cavity_m: f32,
 }
 
 /// Something worth a look happened (for the camera director).
@@ -873,13 +876,23 @@ pub struct Sim {
     pub far: Far,
     /// The ground's height in evenly spaced directions, as last checked
     /// (it only goes down), for finding the highest point.
-    peaks: Vec<f64>,
+    pub(crate) peaks: Vec<f64>,
     /// Around the highest of those, the highest ground found between each
     /// direction and the next (NaN: not looked at yet).
-    fine_peaks: Vec<f64>,
+    pub(crate) fine_peaks: Vec<f64>,
     /// Where the sweep over `peaks` has got to, and how many sweeps done.
     peaks_cursor: usize,
     pub peaks_version: u64,
+    /// Where blasts went off lately (game time, place, how far round their
+    /// ground changes, m): the ground's heights there looked at again every
+    /// couple of seconds for a minute (see `Sim::heights_near`).
+    pub(crate) fresh_spots: Vec<(f64, (f64, f64), f64)>,
+    /// Plants whose ground settled from under them, to look at for hanging
+    /// (see `Sim::hang_queued`).
+    pub(crate) hang_queue: Vec<(i64, i64)>,
+    /// Blasts' scars to lay again once what they threw has come down (game
+    /// time, and the scar: see `Sim::blast_scar`).
+    pub(crate) scars: Vec<(f64, (f64, f64, f64, f64))>,
     flock: Vec<FlockStats>,
     /// Flocks split off, merged, and cutters sent to help.
     pub splits: u64,
@@ -1047,7 +1060,7 @@ pub struct Sim {
     /// ahead of it (see Flora::prepare), nearest its crater first.
     pub(crate) flora_todo: std::collections::VecDeque<(i64, i64)>,
     /// Sappers caught in a blast, going off a moment later: (tick, where).
-    chain: Vec<(u64, (f64, f64), f64)>,
+    chain: Vec<(u64, (f64, f64), f64, f64)>,
     /// Blasts going off, their shock fronts running out over the ticks
     /// (see `sapper::BlastJob`). Not saved: `finish_blasts` before a save.
     blast_jobs: Vec<sapper::BlastJob>,
@@ -1436,6 +1449,9 @@ impl Sim {
             far: Far::default(),
             peaks: Vec::new(),
             fine_peaks: Vec::new(),
+            fresh_spots: Vec::new(),
+            hang_queue: Vec::new(),
+            scars: Vec::new(),
             peaks_cursor: 0,
             peaks_version: 0,
             booms: Vec::new(),
@@ -1985,7 +2001,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4], hole_x: 0.0 });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4], hole_x: 0.0, cavity_m: 0.0 });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);
@@ -5582,6 +5598,11 @@ impl Sim {
         }
         if version >= 16 {
             s.read_units_16(r)?;
+        }
+        // (Saves keep no sapper's own yield: each loads with the economy's.)
+        let kt = s.eco.units.sapper.yield_kt;
+        for sp in s.units.sappers.iter_mut() {
+            sp.kt = kt;
         }
         // (Older saves left the drops in flight out, and their mass stayed
         // booked as in the air.)

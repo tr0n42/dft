@@ -1,7 +1,7 @@
 @echo off
-rem Test blasts up to 10 Gt (1 Dec), on the Dev planet made 30 km in radius
-rem so the biggest fit (fog of war off). The same panel as
-rem test-big-blast.bat at the bottom right: drag the slider for the yield
+rem Test blasts up to 10 Gt, on the Dev planet made 30 km in radius
+rem so the biggest fit (fog of war off). A panel at the bottom right:
+rem drag the slider for the yield
 rem (10 kt to 10 Gt, or type "500 mt", "1 gt", "10 gt"), pick buried, on the
 rem ground or in the air, and the kind of charge, and press DETONATE. It
 rem counts down from five (longer past 1 Gt: ten at 10 Gt; its crater is

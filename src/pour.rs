@@ -52,9 +52,14 @@ const POUR_FRICTION: f32 = 0.93;
 /// aside down it.
 const POUR_SPLASH: f32 = 0.25;
 /// Short steps a grain lies still before it is set back into the ground.
+/// (2 tried on 7 Dec: set down sooner on a slope, grains were lifted again
+/// and a collapse went on pouring longer.)
 const POUR_STILL: u8 = 3;
 /// The longest a grain stays a grain (s): then it is set down where it is.
-const POUR_AGE_MAX: f32 = 15.0;
+/// (15 until 7 Dec: a big blast's heaps went on sliding for a quarter of
+/// a minute; "resolve the settling faster, we don't need to-the-inch
+/// accuracy", Benjamin.)
+const POUR_AGE_MAX: f32 = 6.0;
 /// Most grains at once (more are moved the old way, cell by cell).
 pub const POUR_MAX: usize = 3_000_000;
 /// Ticks a landed grain is still drawn where it landed.
@@ -177,7 +182,7 @@ const NONE: u32 = u32::MAX;
 /// under the ground as generated (m): nearer the top, ground falling back on
 /// it (a fissure charge's heave) settles into them, or it stood several
 /// metres proud.
-const PORE_DEEP_M: f64 = 12.0;
+pub(crate) const PORE_DEEP_M: f64 = 12.0;
 /// A grid square's state, as the pouring knows it: not looked at yet,
 /// open, or holding something.
 const UNKNOWN: u8 = 0;
@@ -880,6 +885,25 @@ impl Pour {
                         vt = sg * vt.abs().max(vn.max(0.0) * POUR_SPLASH).min(POUR_RUN);
                         moved = true;
                         break;
+                    }
+                }
+                // Broken rock rests well under 45 degrees: at the top of a
+                // step two across, two over and one down (as
+                // `Sim::settle` does; at 45 a big blast's fallen-back
+                // heaps stood as spikes: 7 Dec).
+                if !moved && self.free_cell(w, (cur.0 - dn.0, cur.1 - dn.1)) {
+                    for sg in [pref, -pref] {
+                        let k = sg as i64;
+                        let side = (cur.0 + sd.0 * k, cur.1 + sd.1 * k);
+                        let side2 = (cur.0 + sd.0 * 2 * k, cur.1 + sd.1 * 2 * k);
+                        let dg2 = (side2.0 + dn.0, side2.1 + dn.1);
+                        if self.free_cell(w, side) && self.free_cell(w, side2) && self.free_cell(w, dg2) {
+                            self.go(i, cur, dg2);
+                            cur = dg2;
+                            vt = sg * vt.abs().max(vn.max(0.0) * POUR_SPLASH).min(POUR_RUN);
+                            moved = true;
+                            break;
+                        }
                     }
                 }
                 let mut vn2 = if moved { vn.max(0.0) * 0.3 } else { 0.0 };

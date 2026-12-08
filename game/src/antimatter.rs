@@ -133,9 +133,14 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
                 let off = walk[j as usize] - last * f;
                 pts.push((from.0 + dx * f + px * off, from.1 + dy * f + py * off));
             }
+            // (In blocks: see paint::block_line. A faint wide glow, a
+            // bright core.)
+            let core = (1.0 * wk as f64).max(1.0);
             for w in pts.windows(2) {
-                line(pos, col, v, w[0], w[1], 9.0 * wk, [0.6, 0.5, 1.0, 0.18 * al], [0.6, 0.5, 1.0, 0.18 * al]);
-                line(pos, col, v, w[0], w[1], 2.2 * wk, [0.93, 0.92, 1.0, al], [0.93, 0.92, 1.0, al]);
+                crate::paint::block_line(pos, col, v, w[0], w[1], 3.0 * core, [0.6, 0.5, 1.0, 0.18 * al]);
+            }
+            for w in pts.windows(2) {
+                crate::paint::block_line(pos, col, v, w[0], w[1], core, [0.93, 0.92, 1.0, al]);
             }
             pts
         };
@@ -172,7 +177,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
             continue;
         }
         let al = (1.0 - s / 1.3) as f32;
-        line(pos, col, v, tp, hp, 1.6, [0.7, 0.75, 1.0, 0.0], [0.88, 0.92, 1.0, al]);
+        // (In blocks, brightest at its head: see paint::block_line.)
+        let mid = (0.5 * (tp.0 + hp.0), 0.5 * (tp.1 + hp.1));
+        crate::paint::block_line(pos, col, v, tp, mid, 1.0, [0.78, 0.82, 1.0, 0.35 * al]);
+        crate::paint::block_line(pos, col, v, mid, hp, 1.0, [0.88, 0.92, 1.0, al]);
     }
 
     // Sparks twinkling across the glow, where showers start.

@@ -195,7 +195,8 @@ fn overlays(
         let p = LavaParams {
             origin: Vec4::new(x0.rem_euclid(PERIOD_M) as f32, y0.rem_euclid(PERIOD_M) as f32, 0.0, t),
             heat: Vec4::new((x0 - lava.at.0) as f32, (y0 - lava.at.1) as f32, lava.side as f32, if lava.has_heat && time.elapsed_secs_f64() - lava.heat_at < 1.0 { 1.0 } else { 0.0 }),
-            size: Vec4::new(s as f32, 0.0, 0.0, 0.0),
+            // (Its picture's place on its sheet: see live.rs's PAGE.)
+            size: Vec4::new(s as f32, ll.3[0], ll.3[1], ll.3[2]),
         };
         let size = sprite.custom_size.unwrap_or(Vec2::ONE);
         let place = Transform::from_translation(tf.translation + Vec3::Z * 0.1).with_scale(size.extend(1.0));

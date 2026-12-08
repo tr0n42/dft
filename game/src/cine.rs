@@ -144,7 +144,17 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         let h0 = rate * (from - tf).max(0.0);
         // (A kinetic strike's cloud is rock dust, not an explosive's black
         // smoke: between the two.)
-        let (mlife, smoke) = if bm.nuclear { (25.0 + 3.0 * cb.min(30.0), 0.0) } else if bm.charge == Charge::Kinetic { (18.0 + 4.0 * cb.min(20.0), 0.35) } else { (14.0 + 4.0 * cb.min(20.0), 1.0) };
+        // (It climbs for minutes, slowing, toward its top (`mushroom_top`)
+        // and hangs there: a nuclear one's some 5 km up at 10 kt, 12 km at
+        // 1 Mt. Until 7 Dec it rose a few hundred metres and was gone in
+        // under a minute; Benjamin's review.)
+        let (mlife, smoke) = if bm.nuclear { (120.0 + 20.0 * cb.min(30.0), 0.0) } else if bm.charge == Charge::Kinetic { (60.0 + 10.0 * cb.min(20.0), 0.35) } else { (45.0 + 8.0 * cb.min(20.0), 1.0) };
+        // (No higher than a few times the body's air: it spreads out at the
+        // top of its sky. Our bodies' skies are thin, a few hundred metres
+        // over a small world; climbing on to the real height, a 100 kt
+        // cloud stood 7 km up in black space.)
+        let top = mushroom_top(kt, bm.nuclear).min((3.0 * crate::look::atmosphere()).max(4.0 * ball));
+        let rate = ((top - h0).max(0.0) / mushroom_tau(mlife)).max(rate);
         v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), v: rate, h0, life: mlife, stem: nuclear_stem(bm, ball), smoke } });
     }
     if bm.air_m > 0.0 && ball > 0.0 && bm.charge != Charge::Antimatter {
@@ -191,6 +201,20 @@ pub fn life(bm: &Boom) -> f64 {
 /// enough that its blast, reflected off the ground, raises the ground's
 /// dust and its afterwinds draw it up (within six of its radii: a city
 /// burst's stem; until 3 Dec only one touching the ground had one).
+/// How high a fireball's cloud climbs (m over the burst): 3 km times the
+/// fifth root of its yield (kt) for a nuclear one (about 4.7 km at 10 kt,
+/// 12 km at 1 Mt, 19 km at 10 Mt, as the clouds of tests topped out), half
+/// that for an explosive's.
+fn mushroom_top(kt: f64, nuclear: bool) -> f64 {
+    (if nuclear { 3000.0 } else { 1500.0 }) * kt.max(0.001).powf(0.2)
+}
+
+/// How long a fireball's cloud takes to climb most of the way (s): a third
+/// of its life.
+fn mushroom_tau(life: f64) -> f64 {
+    (0.33 * life).max(12.0)
+}
+
 fn nuclear_stem(bm: &Boom, ball: f64) -> bool {
     bm.depth_m as f64 > -ball || (bm.nuclear && bm.depth_m as f64 > -6.0 * ball)
 }
@@ -240,6 +264,18 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
             continue;
         }
         let key = bi as u64 * 1_000_003;
+        // (DFT_HIDE: `v` the cavity's gas, `j` jets, `w` skirts, `m`
+        // mushrooms, to see which beat draws what.)
+        let letter = match beat.kind {
+            BeatKind::Cavity { .. } => 'v',
+            BeatKind::Jets { .. } => 'j',
+            BeatKind::Skirt { .. } => 'w',
+            BeatKind::Mushroom { .. } => 'm',
+            _ => ' ',
+        };
+        if letter != ' ' && crate::fx::hidden(letter) {
+            continue;
+        }
         match beat.kind {
             BeatKind::Shake { px, dur } => {
                 if tt < dur && seen((bm.x, bm.y), bm.size_m as f64 * 3.0 + 200.0) {
@@ -421,6 +457,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // The room the charge blew (its melted heart and more), and
                 // how far out and down the gas can reach.
                 let cav = (0.4 * bm.size_m as f64).max(3.0);
+                // The room it really blew round itself (the simulation's
+                // melt), where its gas is under the ground; as far as it
+                // can reach (`cav`) only to size what is looked at. (The
+                // gas filled every gap in the broken rock within 1.6 `cav`,
+                // 90 m of a 100 kt charge, up to just under the ground, as
+                // stripes of fire: 7 Dec.)
+                let room = if bm.cavity_m > 0.0 { 1.3 * bm.cavity_m as f64 + 2.0 } else { 1.6 * cav };
                 let wide = 1.3 * half.max(cav);
                 let deep = depth + cav;
                 let mid = (ac.cos() * (r0 - 0.5 * deep), ac.sin() * (r0 - 0.5 * deep));
@@ -484,9 +527,18 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // Whether a point (`x` along, `z` over the ground as it lay,
                 // `d` m from the charge) is in the gas's reach under the
                 // ground (`wob` its edge's roll, 0 to 1).
+                // In its crater's bowl (the ground the dome lifts, then
+                // throws out), by the crater's width and depth.
+                let (bh, bd) = ((bm.hole_m[0] as f64).max(1.0), bm.hole_m[1] as f64);
+                let in_bowl = |x: f64, z: f64| {
+                    let f = x / bh;
+                    f.abs() < 1.0 && z > -bd * (1.0 - f * f) - 2.0
+                };
                 let in_reach = |x: f64, z: f64, d: f64, wob: f64| {
                     let e = (x / wide).powi(2) + (z / deep).powi(2);
-                    e < 0.85 + 0.3 * wob || d < cav * (1.2 + 0.3 * wob)
+                    // (The room round the charge; once the dome has burst,
+                    // its crater too: see `reach_c`.)
+                    d < room * (0.8 + 0.2 * wob) || (e < 0.85 + 0.3 * wob && in_bowl(x, z))
                 };
                 let (l, b, r, t) = v.bounds();
                 let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
@@ -559,7 +611,12 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         // cooled dust are a gas, seen through in patches:
                         // drawn whole, a strike's crater stood full of pale
                         // sand.)
-                        let a = if hot > 0.0 && cool < 1.0 { 1.0 } else { crate::look::alpha_dither(0.6 * a_all, crate::look::patch(seed ^ 0xA1FB, ci, cj)) };
+                        // (Thinning upward to nothing at where the ground lay,
+                        // its top ragged: full up to there, a crater's smoke
+                        // stood with a flat top along the old ground, a
+                        // ghost of the hill it threw out; 7 Dec.)
+                        let rise = ((-z) / (0.45 * bd.max(4.0 * m)) + 0.35 * (wob - 0.5)).clamp(0.0, 1.0);
+                        let a = if hot > 0.0 && cool < 1.0 { 1.0 } else { crate::look::alpha_dither(0.6 * a_all * rise as f32, crate::look::patch(seed ^ 0xA1FB, ci, cj)) };
                         (colour((-z / deep).clamp(0.0, 1.0), 0.0, n + 0.25 * crate::look::patch(seed, ci, cj)), a)
                     } else {
                         // Over the ground as it lay: under the dome while it
@@ -588,7 +645,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         if from_top < 2.0 && n < 0.3 + 0.2 * from_top {
                             return None;
                         }
-                        let a = crate::look::alpha_dither(a_all, crate::look::patch(seed ^ 0xA1FA, ci, cj));
+                        // (Once burst and cooled, gone over a few seconds,
+                        // thinning from its top: the cloud over the crater is
+                        // the Mushroom's. Filled on for its crater's whole
+                        // fill time, it sat over a strike's crater for 40 s as
+                        // a flat-topped band in the old ground's shape; 7 Dec.)
+                        let fade = if after > 0.0 && !(hot > 0.0 && cool < 1.0) { ((-after / 2.5).exp() * (1.2 - z / top.max(1e-6))).clamp(0.0, 1.0) as f32 } else { 1.0 };
+                        let a = crate::look::alpha_dither(a_all * fade, crate::look::patch(seed ^ 0xA1FA, ci, cj));
                         (colour(0.0, (z / top.max(1e-6)).clamp(0.0, 1.0), n + 0.25 * crate::look::patch(seed, ci, cj)), a)
                     };
                     Some([c[0], c[1], c[2], a])
@@ -616,7 +679,17 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                     return false;
                                 }
                                 let z = px.hypot(py) - r0 - lay_at(x);
-                                if z < 0.0 && (x / wide).powi(2) + (z / deep).powi(2) > 1.2 && (px - bm.x).hypot(py - bm.y) > 1.6 * cav {
+                                if z < 0.0 && (x / wide).powi(2) + (z / deep).powi(2) > 1.2 && (px - bm.x).hypot(py - bm.y) > room {
+                                    return false;
+                                }
+                                // Under where the ground lay, only the room
+                                // round the charge, and once the dome has
+                                // burst its crater's mouth: not a shaft or the
+                                // gaps in the broken rock between. (Filled,
+                                // they stood as tall stripes of fire down
+                                // through the rock while the dome rose:
+                                // Benjamin, 7 Dec.)
+                                if z < -2.0 * m && (px - bm.x).hypot(py - bm.y) > room && !in_bowl(x, z) {
                                     return false;
                                 }
                                 z <= ztop + m
@@ -638,6 +711,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                     })
                                     .collect()
                             });
+                            // (Only open space wide both ways: see
+                            // `look::wide_open`. Open on three sides of four
+                            // until 7 Dec, which let slots two blocks wide
+                            // through.)
+                            let open_grid = crate::look::wide_open(&open_grid, gw, gh, crate::look::wide_min(m));
                             let og = |ci: i64, cj: i64| -> bool {
                                 let (a, b) = (ci - (i0 - 1), cj - (j0 - 1));
                                 a >= 0 && b >= 0 && (a as usize) < gw && (b as usize) < gh && open_grid[a as usize + b as usize * gw]
@@ -647,7 +725,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                     .into_par_iter()
                                     .flat_map_iter(|j| {
                                         (i0..=i1)
-                                            .filter(move |&i| og(i, j) && [og(i + 1, j), og(i - 1, j), og(i, j + 1), og(i, j - 1)].iter().filter(|o| **o).count() >= 3 && reach_c(i, j))
+                                            .filter(move |&i| og(i, j) && reach_c(i, j))
                                             .map(move |i| (i, j))
                                             .collect::<Vec<_>>()
                                     })
@@ -755,9 +833,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let q = tt / life;
                 // Rising on, slowing (as it cools, its lift spent), and
                 // spreading as it slows.
-                let tau = 12.0;
+                let tau = mushroom_tau(life);
                 let h = h0 + rate * tau * (1.0 - (-tt / tau).exp());
-                let spread = 1.0 + 0.8 * (1.0 - (-tt / 10.0).exp());
+                // (Spreading as it slows: its cap flattens out wide at the top.)
+                let spread = 1.0 + 1.6 * (1.0 - (-tt / (0.6 * tau)).exp());
                 let up = (bm.x / rr, bm.y / rr);
                 let c = (bm.x + up.0 * h, bm.y + up.1 * h);
                 let rad = r * spread;

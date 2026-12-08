@@ -42,6 +42,10 @@ pub struct Control {
     /// Make one of these now, free, to watch it (the Watch panel); the
     /// answer comes back in `Out::summoned`.
     pub summon: Option<dft_sim::production::Unit>,
+    /// A sapper with a charge of this yield (kt), sent to the ground under
+    /// this point (the Watch panel's yield box); answered in
+    /// `Out::summoned` too.
+    pub sapper: Option<(f64, (f64, f64))>,
     /// A test blast under the middle of the view (--test-blast).
     pub blast: Option<TestBlast>,
     /// A test blast that `blast` will be in a few seconds (the panel's
@@ -171,6 +175,8 @@ pub struct Stats {
     pub explosions: u64,
     /// Blasts still going off (their shock fronts running out).
     pub blasts: usize,
+    /// A sapper is armed (about to go off).
+    pub sapper_armed: bool,
     pub mother_share: f64,
     /// Cells burned away so far, and cutters lost to heat.
     pub burned_cells: u64,
@@ -652,6 +658,11 @@ fn run(shared: &Shared) {
                 let r = s.summon(u);
                 shared.out.lock().summoned = Some((u, r));
             }
+            let sapper = shared.control.lock().sapper.take();
+            if let Some((kt, over)) = sapper {
+                let r = s.send_sapper(over, kt);
+                shared.out.lock().summoned = Some((dft_sim::production::Unit::Sapper, r));
+            }
             let blast = {
                 let mut c = shared.control.lock();
                 // (Zoomed out past 2 m a pixel there is no attention box: the
@@ -814,6 +825,7 @@ fn run(shared: &Shared) {
                 stats.blasts = s.blasts_pending();
                 let haulers = s.hauler_views();
                 let units = s.unit_views();
+                stats.sapper_armed = units.iter().any(|u| u.kind == dft_sim::production::Unit::Sapper && u.state == 3);
                 let animals = s.animal_views();
                 stats.haulers = haulers.len();
                 stats.haulers_away = haulers.iter().filter(|h| h.state != dft_sim::swarm::HaulerState::Working).count();

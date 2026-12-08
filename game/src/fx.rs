@@ -41,6 +41,9 @@ const LIGHT_AIR: f32 = 0.16;
 /// underground shone up through the rock in a glowing cone, a light over
 /// the ground lit a half disc down into it. Molten rock glows all through.)
 const SKIN_M: f64 = 3.0;
+/// The ground's top, for what open space is under it (not lit), is the
+/// highest within this far either side (m).
+const TOP_SPAN_M: f64 = 6.0;
 const BANDS: f32 = 6.0;
 /// Light-map cells drawn at most (coarser cells when zoomed out).
 const MAX_CELLS: f64 = 70_000.0;
@@ -112,7 +115,8 @@ fn rand(q: &mut Queue) -> f64 {
 
 /// Parts left out, to see what draws what (`DFT_HIDE`, letters): `l` lights,
 /// `g` glowing ground's light, `c` blasts' beats (cine.rs), `k` living lava,
-/// `s` sparks, `f` an open blast's flung fire, `a` rock in the air.
+/// `s` sparks, `f` an open blast's flung fire, `a` rock in the air, `u` the
+/// dust an air blast's wind lifts (flow.rs).
 pub fn hidden(c: char) -> bool {
     static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     H.get_or_init(|| std::env::var("DFT_HIDE").unwrap_or_default()).contains(c)
@@ -662,6 +666,19 @@ fn draw(
             *LIGHT.lock().unwrap() = Some(std::sync::Arc::new(LightField { gx0, gy0, g, gw, gh, add }));
         }
         let p = &body.0;
+        // (Ground falling in place counts as there: see look::Falling.)
+        let falling = match run.as_ref() {
+            Some(r) => {
+                let (runs, chunks) = {
+                    let o = r.0.out.lock();
+                    (o.runs.clone(), o.chunks.clone())
+                };
+                let (l, b, rr, t) = view.bounds();
+                let (mw, mh) = (0.5 * (rr - l), 0.5 * (t - b));
+                crate::look::Falling::new(&runs).with_air(&chunks, (l - mw, b - mh, rr + mw, t + mh))
+            }
+            None => crate::look::Falling::default(),
+        };
         let mirror = run.as_ref().map(|r| r.0.mirror.read());
         // Ground as generated: under the body's surface there or not,
         // kept from frame to frame (it never changes). (Asked of the
@@ -677,7 +694,7 @@ fn draw(
         let rough = lit.len() > 8_000;
         let solid_at = |x: i64, y: i64| -> (bool, Option<bool>) {
             if let Some(m) = mirror.as_ref().and_then(|m| m.get(x, y)) {
-                return (m != dft_sim::materials::VACUUM, None);
+                return (m != dft_sim::materials::VACUUM || falling.holds(x, y), None);
             }
             if let Some(&k) = known.get(&(x, y)) {
                 return (k, None);
@@ -734,11 +751,16 @@ fn draw(
         let (_, heights, _) = tiles.paint_params();
         if let Some(h) = heights.filter(|h| !h.is_empty()) {
             let n = h.len();
+            // (The highest within TOP_SPAN_M either side: a shaft or a slot
+            // between columns of broken rock dips the ground's height there,
+            // and the light shone down it as pale lines through the rock:
+            // Benjamin, 7 Dec.)
             let top = |x: f64, y: f64| {
+                let r = x.hypot(y).max(1.0);
                 let t = (y.atan2(x).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU) * n as f64;
-                let i = t.floor() as usize % n;
-                let f = t - t.floor();
-                h[i] as f64 * (1.0 - f) + h[(i + 1) % n] as f64 * f
+                let span = ((TOP_SPAN_M / (std::f64::consts::TAU * r)) * n as f64).ceil() as i64;
+                let i = t.floor() as i64;
+                (i - span..=i + span + 1).map(|k| h[k.rem_euclid(n as i64) as usize] as f64).fold(f64::MIN, f64::max)
             };
             for &o in &lit {
                 if solid[o] {
@@ -747,6 +769,24 @@ fn draw(
                 let (i, j) = ((o % gw) as i64, (o / gw) as i64);
                 let (wx, wy) = (((i + gx0) as f64 + 0.5) * g, ((j + gy0) as f64 + 0.5) * g);
                 if wx.hypot(wy) < top(wx, wy) - 2.0 * g {
+                    solid[o] = true;
+                    buried[o] = true;
+                }
+            }
+        }
+        // Nor is open space too narrow to see into (a crack, the slot beside
+        // a column of broken rock falling): only open space wide both ways
+        // takes the light (see `look::wide_open`; blocks not lit are taken
+        // as open, so the sky running out of the lit patch is still wide).
+        {
+            let mut is_lit = vec![false; gw * gh];
+            for &o in &lit {
+                is_lit[o] = true;
+            }
+            let open: Vec<bool> = (0..gw * gh).map(|o| !is_lit[o] || !solid[o]).collect();
+            let wide = crate::look::wide_open(&open, gw, gh, crate::look::wide_min(g));
+            for &o in &lit {
+                if !solid[o] && !wide[o] {
                     solid[o] = true;
                     buried[o] = true;
                 }

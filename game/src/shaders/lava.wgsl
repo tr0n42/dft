@@ -17,7 +17,9 @@ struct LavaParams {
     // x, y: the tile's corner from the heat grid's (m); z: the grid's side
     // (m); w: 1 when there is a heat grid.
     heat: vec4<f32>,
-    // x: the tile's side (m).
+    // x: the tile's side (m); y, z: where its picture's corner is on its
+    // texture and w its side, as shares of the texture's (0: the whole
+    // texture; live.rs's squares share sheets).
     size: vec4<f32>,
 };
 
@@ -101,7 +103,8 @@ fn cracks(n: f32) -> f32 {
 
 @fragment
 fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
-    let c = textureSample(tile_tex, tile_smp, in.uv);
+    let part = select(p.size.w, 1.0, p.size.w == 0.0);
+    let c = textureSample(tile_tex, tile_smp, p.size.yz + in.uv * part);
     let span = p.size.x;
     // A texel's side (m), and the blocks the pattern is drawn in: texels,
     // but never finer than a metre (the world's cells).

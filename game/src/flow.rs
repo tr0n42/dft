@@ -52,6 +52,10 @@ pub struct Surge {
     /// The crater's half width (m) and whether it is a nuclear charge's.
     pub half: f64,
     pub nuclear: bool,
+    /// An air blast's dust (0 for a crater's base surge): the ground's dust
+    /// raised where its front passes, running out along the ground at this
+    /// speed (m/s) to `reach`, and blown on out with it.
+    pub ring_mps: f64,
 }
 
 struct Field {
@@ -85,7 +89,11 @@ impl Field {
         let up = (s.at.0 / rr, s.at.1 / rr);
         let side = (-up.1, up.0);
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for (a, z) in [(-1.15 * r, -0.35 * r), (1.15 * r, -0.35 * r), (-1.15 * r, 0.75 * r), (1.15 * r, 0.75 * r)] {
+        // (An air blast's dust: a low band over the ground, a tenth of its
+        // reach tall. As tall as a crater's surge's box, it rose into a haze
+        // over the whole sky; 7 Dec.)
+        let (lo, hi) = if s.ring_mps > 0.0 { (-0.1 * r, 0.035 * r + 30.0) } else { (-0.35 * r, 0.75 * r) };
+        for (a, z) in [(-1.15 * r, lo), (1.15 * r, lo), (-1.15 * r, hi), (1.15 * r, hi)] {
             let p = (s.at.0 + side.0 * a + up.0 * z, s.at.1 + side.1 * a + up.1 * z);
             (x0, y0, x1, y1) = (x0.min(p.0), y0.min(p.1), x1.max(p.0), y1.max(p.1));
         }
@@ -209,7 +217,71 @@ impl Field {
         // first moments), dust heavy with rock, hot for a nuclear charge's,
         // driven out over its rim either way along the ground, a little up.
         let pour = (0.8 * s.tau as f32).max(0.5);
-        if age < pour {
+        // An air blast's dust: raised off the ground at its front as it
+        // passes, thrown on out and up with its wind. (Until 7 Dec a shape
+        // drawn along the ground, look::Wall: "the wave is still a drawn
+        // shape, not the actual torn-up ground being carried outward".)
+        let ring_front = (s.ring_mps * age as f64).min(s.reach);
+        if s.ring_mps > 0.0 && ring_front < s.reach && age > 0.0 {
+            let fade_out = (1.0 - ring_front / s.reach) as f32;
+            let speed = (0.25 * s.ring_mps) as f32 * fade_out.sqrt();
+            let rate = 1.5 * fade_out;
+            let rr = s.at.0.hypot(s.at.1).max(1.0);
+            let up = ((s.at.0 / rr) as f32, (s.at.1 / rr) as f32);
+            let side = (-up.1, up.0);
+            let w_ring = (2.5 * hh + 0.02 * ring_front) as f32;
+            let low = (3.0 * hh + 0.04 * ring_front) as f32;
+            let front = ring_front as f32;
+            let solid = &self.solid;
+            let up_v = &self.up;
+            self.d
+                .par_chunks_mut(nx)
+                .zip(self.heat.par_chunks_mut(nx))
+                .zip(self.u.par_chunks_mut(nx))
+                .zip(self.v.par_chunks_mut(nx))
+                .zip(self.lump.par_chunks_mut(nx))
+                .enumerate()
+                .for_each(|(j, ((((d, _ht), u), v), lump))| {
+                    for i in 0..nx {
+                        let k = i + j * nx;
+                        if solid[k] {
+                            continue;
+                        }
+                        // (Only just over the ground: a cell with ground
+                        // under it within `low`.)
+                        let (x, y) = (x0 + (i as f64 + 0.5) * hh - s.at.0, y0 + (j as f64 + 0.5) * hh - s.at.1);
+                        let a = (x as f32) * side.0 + (y as f32) * side.1;
+                        if (a.abs() - front).abs() > w_ring {
+                            continue;
+                        }
+                        let (ux, uy) = up_v[k];
+                        let mut near_ground = false;
+                        let steps = (low / h).ceil().max(1.0) as i32;
+                        for st in 1..=steps {
+                            let (fi, fj) = (i as f32 - ux * st as f32, j as f32 - uy * st as f32);
+                            if fi >= 0.0 && fj >= 0.0 && (fi as usize) < nx && (fj as usize) < ny && solid[fi as usize + fj as usize * nx] {
+                                near_ground = true;
+                                break;
+                            }
+                        }
+                        if !near_ground {
+                            continue;
+                        }
+                        let sg = a.signum();
+                        // (In clumps along the ground, not an even sheet.)
+                        let clump = value(s.key ^ 0x1D59, a as f64 / (0.03 * s.reach + 8.0), 0.0) as f32;
+                        let w = (1.0 - ((a.abs() - front).abs() / w_ring).min(1.0)) * (clump * 1.6 - 0.3).clamp(0.0, 1.0);
+                        d[i] += rate * w * dt;
+                        let (tu, tv) = (side.0 * sg * speed + ux * 0.06 * speed, side.1 * sg * speed + uy * 0.06 * speed);
+                        let f = (w * dt * 6.0).min(1.0);
+                        u[i] += (tu - u[i]) * f;
+                        v[i] += (tv - v[i]) * f;
+                        let n = value(s.key ^ 0x1D58, (x + t * 5.0) / (0.05 * s.reach + 2.0), y / (0.05 * s.reach + 2.0)) as f32;
+                        lump[i] += (n - lump[i]) * f;
+                    }
+                });
+        }
+        if age < pour && s.ring_mps <= 0.0 {
             let speed = (s.reach / s.tau) as f32 * (-age / s.tau as f32).exp();
             let rate = 6.0 * (1.0 - age / pour) / pour;
             let rr = s.at.0.hypot(s.at.1).max(1.0);

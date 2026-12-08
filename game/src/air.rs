@@ -347,11 +347,18 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                 let mut k = 0;
                 for a in cells {
                     let base = colour_of(a, &mut new, &mut last);
+                    // (Ground pouring down in place, `between`, is in the
+                    // ground: a blast's flash lit it as pale lines down
+                    // through the rock; 7 Dec.)
                     let base = match &light {
-                        Some(l) => l.lit(a.x, a.y, base),
-                        None => base,
+                        Some(l) if !a.between => l.lit(a.x, a.y, base),
+                        _ => base,
                     };
-                    let base = if infernos.is_empty() { base } else { in_fire(a.x, a.y, base) };
+                    // (Not ground pouring down in place, `between`: the
+                    // broken rock over a charge settling into its room while
+                    // the dome rose glowed as a curtain of orange streaks;
+                    // 7 Dec.)
+                    let base = if infernos.is_empty() || a.between { base } else { in_fire(a.x, a.y, base) };
                     let (x, y) = ((a.x - origin.0) as f32, (a.y - origin.1) as f32);
                     let (kind, (hx, hy)) = (kinds.get(a.m as usize).copied().unwrap_or(tx::Kind::Rock), a.home);
                     let sides = if n >= 4 {

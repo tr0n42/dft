@@ -58,6 +58,35 @@ pub fn line(pos: &mut Pos, col: &mut Col, v: &View, a: (f64, f64), b: (f64, f64)
     line_px(pos, col, v.to_screen(a.0, a.1), v.to_screen(b.0, b.1), w, ca, cb);
 }
 
+/// A line between two world points (m) drawn in the world's own blocks:
+/// squares `side` m across (at least a metre and two pixels), snapped to
+/// the grid, one each along it. (Smooth thin lines broke the rule that
+/// everything is drawn in blocks: antimatter's lightning and gamma
+/// streaks; 7 Dec.)
+#[allow(clippy::too_many_arguments)]
+pub fn block_line(pos: &mut Pos, col: &mut Col, v: &View, a: (f64, f64), b: (f64, f64), side: f64, c: [f32; 4]) {
+    if c[3] <= 0.004 {
+        return;
+    }
+    let m = side.max(1.0).max(2.0 * v.mpp);
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx.hypot(dy);
+    let n = ((len / (0.5 * m)).ceil() as usize).clamp(1, 4096);
+    let px = (m / v.mpp) as f32;
+    let mut last = (i64::MIN, i64::MIN);
+    for k in 0..=n {
+        let f = k as f64 / n as f64;
+        let (x, y) = (a.0 + dx * f, a.1 + dy * f);
+        let cell = ((x / m).floor() as i64, (y / m).floor() as i64);
+        if cell == last {
+            continue;
+        }
+        last = cell;
+        let mid = ((cell.0 as f64 + 0.5) * m, (cell.1 as f64 + 0.5) * m);
+        dot_px(pos, col, v.to_screen(mid.0, mid.1), px, c);
+    }
+}
+
 /// A square `px` pixels across at a screen point.
 pub fn dot_px(pos: &mut Pos, col: &mut Col, s: Vec2, px: f32, c: [f32; 4]) {
     if c[3] <= 0.004 {

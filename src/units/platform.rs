@@ -454,6 +454,17 @@ impl Sim {
             m != VACUUM && !(under_plants && self.units.is_flora.get(m as usize).copied().unwrap_or(false))
         };
         let mut r = (self.world.planet.surface_radius(ux, uy) + 64.0).min(self.world.planet.max_radius + 1.0);
+        // (Ground there already, a blast's heap standing higher: up to its
+        // top. Looked for no higher, the sky was drawn down over the heaps
+        // a big blast left: 7 Dec.)
+        if ground(r) {
+            let mut k = 0;
+            while k < 4000 && ground(r + 1.0) {
+                r += 1.0;
+                k += 1;
+            }
+            return r + 0.5;
+        }
         // (Whole metres down from the top, so it meets the same cells.)
         let skip = (r - near - 4.0).floor();
         let skip = if skip >= 1.0 && skip < 4000.0 && !ground(r - skip) { skip } else { 0.0 };
@@ -1034,7 +1045,7 @@ impl Sim {
             for _ in 0..r.u32()? {
                 path.push(get_cell(r)?);
             }
-            u.sappers.push(Sapper { id, state, pos: (f[0], f[1]), prev: (f[0], f[1]), moved_at: tick, goal: (f[2], f[3]), path, along: f[4], drilled: f[5], armed_s: f[6], want: f[7], ground_r: f[8], fissile: 0.0, side: (0.0, 0.0), sideways: 0.0 });
+            u.sappers.push(Sapper { id, state, pos: (f[0], f[1]), prev: (f[0], f[1]), moved_at: tick, goal: (f[2], f[3]), path, along: f[4], drilled: f[5], armed_s: f[6], want: f[7], ground_r: f[8], fissile: 0.0, side: (0.0, 0.0), sideways: 0.0, kt: 0.0 });
         }
         for _ in 0..r.u32()? {
             let id = r.u32()?;

@@ -495,6 +495,7 @@ fn look_tint(p: &Planet, m: MatId, c: [u8; 3], look: u8, cx: i64, cy: i64) -> [u
             Look::BAKED => [255, 255, 0],
             Look::MELT => [0, 255, 255],
             Look::GLASS => [255, 0, 0],
+            Look::SCORCHED => [255, 128, 0],
             _ => c,
         };
     }
@@ -504,6 +505,9 @@ fn look_tint(p: &Planet, m: MatId, c: [u8; 3], look: u8, cx: i64, cy: i64) -> [u
         Look::CRACKED => f(c, 0.62),
         Look::HELD => f(c, 0.82),
         Look::RUBBLE => f(c, 0.75 + 0.25 * n),
+        // Scorched by a blast's flash: charred toward a warm near-black, in
+        // patches.
+        Look::SCORCHED => mix(f(c, 0.55 + 0.2 * n), [34.0, 26.0, 22.0], 0.45),
         Look::BAKED => {
             // (Limestone burned toward quicklime: paler and warmer, not
             // near white. Mixed 85% toward quicklime's white, a blast's
@@ -632,7 +636,11 @@ fn air_floor(p: &Planet, h: &[f32]) -> Vec<f32> {
             d = out;
         }
     }
-    (0..n).map(|i| (ground[i] - d[i]) as f32).collect()
+    // (No higher than the ground there: smoothed over AIR_SMOOTH_M, a blast's
+    // crater narrower than that was filled with haze in the shape of the
+    // ground it threw out, a pale ghost of the old hill over it for good;
+    // Benjamin's review, 7 Dec.)
+    (0..n).map(|i| ((ground[i] - d[i]) as f32).min(h[i])).collect()
 }
 
 fn build_inner(p: &Planet, k: Key, live: Option<Arc<Shared>>, collapse: f64, heights: Option<&[f32]>, thin: f64) -> Option<(Vec<u8>, bool, Vec<SwayCell>)> {

@@ -176,6 +176,10 @@ pub struct Options {
     /// the test blast (or collapse) is set off, to logs/shot-<t>.png, then
     /// quit (Claude's filming of explosions: the same moments at any load).
     pub shots: Vec<f64>,
+    /// --test-sapper <kt>: a sapper of that yield sent under the middle of
+    /// the view 2 game s in, the game run fast until it arms, then at 1x;
+    /// --shots then count from its blast (Claude's sapper filming, 7 Dec).
+    pub test_sapper: Option<f64>,
     /// A small window in the top right corner of the main screen (tests run
     /// while Benjamin works: opened over his work, it was in the way).
     pub corner: bool,
@@ -220,6 +224,7 @@ impl Options {
             background: false,
             corner: false,
             shots: Vec::new(),
+            test_sapper: None,
         };
         let a: Vec<String> = std::env::args().skip(1).collect();
         let mut i = 0;
@@ -308,6 +313,7 @@ impl Options {
                     o.background = true;
                     used = 1;
                 }
+                "--test-sapper" => o.test_sapper = Some(val(i)?.parse().map_err(|_| "--test-sapper takes kt")?),
                 "--shots" => {
                     o.shots = val(i)?.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                 }
@@ -520,7 +526,7 @@ fn main() {
         }
     };
     let Start { planet, sim, source, restore } = start;
-    let control = sim::Control { speed: if o.run_s.is_some() { sim::SPEEDS.len() - 1 } else { o.speed }, paused: o.paused, pause_at: o.run_s, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, blast: None, prime: None, collapse: None, quit: false };
+    let control = sim::Control { speed: if o.run_s.is_some() { sim::SPEEDS.len() - 1 } else { o.speed }, paused: o.paused, pause_at: o.run_s, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, sapper: None, blast: None, prime: None, collapse: None, quit: false };
     let script = match o.camera.as_deref().map(bench::parse) {
         Some(Ok(steps)) => Some(bench::Script::new(steps)),
         Some(Err(e)) => {
@@ -758,9 +764,21 @@ fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy:
 
 /// --shots: a picture at each of those game seconds after the test blast
 /// (game second 2 after the start's run), then quit.
-fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<drones::Fleet>, mut next: Local<usize>, mut done_at: Local<Option<f64>>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
+#[allow(clippy::too_many_arguments)]
+fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<drones::Fleet>, mut next: Local<usize>, mut done_at: Local<Option<f64>>, mut base: Local<Option<f64>>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
     if o.shots.is_empty() {
         return;
+    }
+    // (A test sapper: from when its blast starts.)
+    if o.test_sapper.is_some() && base.is_none() && std::env::var_os("DFT_SHOT_SEND").is_some() {
+        *base = Some(2.0);
+    }
+    if o.test_sapper.is_some() && base.is_none() {
+        if run.0.out.lock().stats.blasts == 0 {
+            return;
+        }
+        *base = Some(fleet.clock);
+        eprintln!("test sapper: blast at game {:.2}", fleet.clock);
     }
     if let Some(t) = *done_at {
         if time.elapsed_secs_f64() > t + 1.5 {
@@ -771,7 +789,7 @@ fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<dron
     // (The moment drawn, which runs smoothly between the simulation's ticks:
     // shots between ticks show what is drawn between them.)
     let _ = &run;
-    let now = fleet.clock - (o.run_s.unwrap_or(30.0) + 2.0);
+    let now = fleet.clock - base.unwrap_or(o.run_s.unwrap_or(30.0) + 2.0);
     while *next < o.shots.len() && now >= o.shots[*next] {
         let t = o.shots[*next];
         let path = crate::log::log_dir().join(format!("shot-{t:06.2}.png"));

@@ -1175,9 +1175,6 @@ fn draw(
         let mut pos = take_positions(&mut mm);
         let mut col = take_colours(&mut mm);
         let mut budget = 120_000usize;
-        // The air blasts' waves of dust and rock, painted once the
-        // fireballs are (see below).
-        let mut walls: Vec<crate::look::Wall<'static>> = Vec::new();
         let px = (1.0 / v.mpp) as f32;
         let block = |pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, x: f64, y: f64, m: f32, c: [f32; 4]| {
             if c[3] <= 0.01 {
@@ -1210,8 +1207,20 @@ fn draw(
         let under = |x: f64, y: f64| ground_at(y.atan2(x)).is_some_and(|g| x.hypot(y) < g);
         // Cell by cell, whether it is open, as the screen's copy of the
         // world has it; and the ground as made (see paint::Ground).
+        // (Ground falling in place counts as there: see look::Falling.
+        // Taken before the screen's copy is read: the simulation takes them
+        // the other way round.)
+        let falling = {
+            let (runs, chunks) = {
+                let o = run.0.out.lock();
+                (o.runs.clone(), o.chunks.clone())
+            };
+            let (l, b, r, t) = v.bounds();
+            let (mw, mh) = (0.5 * (r - l), 0.5 * (t - b));
+            crate::look::Falling::new(&runs).with_air(&chunks, (l - mw, b - mh, r + mw, t + mh))
+        };
         let mirror = run.0.mirror.read();
-        let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) == dft_sim::materials::VACUUM;
+        let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) == dft_sim::materials::VACUUM && !falling.holds(x, y);
         let was = |x: f64, y: f64| {
             let d = x.hypot(y).max(1e-9);
             body.0.surface_radius(x / d, y / d)
@@ -1229,69 +1238,40 @@ fn draw(
             // first: it reaches far past the rest).
             if budget > 0 {
                 let start = pos.len();
-                // A charge's air blast (on a body with air): a low wall of
-                // dust running out along the ground either side at the speed
-                // of sound, from when and where its front leaves (over a
-                // charge in the air, from where the front first meets the
-                // ground), thinning as it weakens, as the simulation has it
-                // blow machines and plants away, out to where it no longer
-                // moves them (`Boom::air_m`; kilometres at 10 kt).
+                // A charge's air blast (on a body with air): the ground's
+                // dust it raises as its front passes, running out along the
+                // ground either side at the speed of sound from when and
+                // where its front leaves (over a charge in the air, from
+                // where the front first meets the ground), carried on out
+                // and settling, flowing over the ground (flow.rs, as a
+                // crater's base surge). (Until 8 Dec a wall painted along
+                // the ground, look::Wall, as well: "the wave is still a drawn
+                // shape, not the actual torn-up ground being carried
+                // outward", Benjamin's review.)
                 let air_m = bm.air_m as f64;
-                let ar = AIR_SOUND_MPS * (age - bm.air_t as f64);
-                if air_m > 0.0 && ar > 0.0 && ar < air_m {
+                if air_m > 0.0 && !bm.buried && bm.fireball_m > 0.0 && age >= bm.air_t as f64 {
                     let a0 = bm.air_y.atan2(bm.air_x);
                     let r0 = bm.air_x.hypot(bm.air_y).max(1.0);
-                    let h = (r0 - ground_at(a0).unwrap_or(r0)).max(0.0);
-                    if ar > h {
-                        let x = (ar * ar - h * h).sqrt();
-                        let q = ar / air_m;
-                        let alpha = (0.85 * crate::look::envelope(ar, air_m, 0.0, 0.5 * air_m)) as f32;
-                        let seed = dft_sim::noise::hash((bm.x * 8.0) as i64 as u64, (bm.y * 8.0) as i64, (bm.t * 10.0) as i64, 0xA1_2B);
-                        // A wave of the ground's dust and rock blasted along
-                        // with it (look.rs `Wall`): its front a wall tens to
-                        // a couple of hundred metres tall, lower as it
-                        // weakens; dust lifted behind it settling out over
-                        // a few seconds. (Until 3 Dec 40 squares a few
-                        // metres tall: "very muted", Benjamin.)
-                        // (Its body from the fireball's edge along the ground,
-                        // a little under it: run back over it, its dust lay
-                        // across the fireball's middle in grey planks.)
-                        let ball = bm.fireball_m as f64;
-                        let fr = ball * (age / (bm.fireball_s as f64).max(0.01)).min(1.0).powf(0.4);
-                        let foot = if fr > h { (fr * fr - h * h).sqrt() } else { 0.0 };
-                        let wl = crate::look::Wall {
-                            a0,
-                            r0: ground_at(a0).unwrap_or(r0),
-                            // (Inside the fireball still: not seen.)
-                            // (Its front always: a wall of the ground's dust
-                            // and rock rolling out along the ground over the
-                            // fireball's foot from the start. Drawn only once
-                            // past the fireball, a 10 Mt burst's wave was
-                            // nowhere for its first ten seconds: "how could
-                            // such a massive explosion cause a tiny amount of
-                            // material be displaced?", Benjamin, 4 Dec.)
-                            from: if foot < 0.95 * x { foot.min((x - 0.5 * (10.0 + 0.35 * bm.fireball_m as f64)).max(0.0)) } else { (x - 0.5 * (10.0 + 0.35 * bm.fireball_m as f64)).max(0.0) },
-                            front: x,
-                            // (As tall as a good share of its fireball near in.)
-                            // (Growing as it rolls out, to full height once it has gone as far
-                            // as half of it: full height from its first frame, a 1 Gt
-                            // burst's stood kilometres tall over the middle at once, 80 ms
-                            // to draw.)
-                            high: {
-                                let h0 = (10.0 + 0.35 * bm.fireball_m as f64 + 0.06 * x.min(5_000.0)) * (1.0 - q).powf(0.35);
-                                h0 * (x / (0.5 * h0).max(1.0)).min(1.0)
-                            },
-                            trail: 15.0 + 0.08 * x,
-                            body: 0.3,
-                            fade: AIR_SOUND_MPS * 6.0,
-                            pal: &crate::look::DUST,
-                            q0: 0.15,
-                            alpha: alpha.min(0.8) * 1.2,
-                            holes: 0.5 * q,
-                            seed,
-                            t: age - bm.air_t as f64,
+                    let g = ground_at(a0).unwrap_or(r0).min(r0);
+                    let reach = (0.6 * air_m).min(8.0 * bm.fireball_m as f64 + 500.0);
+                    let life = 15.0 + reach / 250.0;
+                    let fade = crate::look::envelope(age, life, 0.5, 0.5 * life) as f32;
+                    let span = reach * 1.2;
+                    let at = (a0.cos() * g, a0.sin() * g);
+                    // (DFT_HIDE=u: left out.)
+                    if fade > 0.0 && !crate::fx::hidden('u') && at.0 > l - span && at.0 < r + span && at.1 > b - span && at.1 < t + span {
+                        let fs = crate::flow::Surge {
+                            key: dft_sim::noise::hash((bm.x * 8.0) as i64 as u64, (bm.y * 8.0) as i64, (bm.t * 10.0) as i64, 0xD0A1),
+                            at,
+                            t0: bm.t + bm.air_t as f64,
+                            reach,
+                            tau: reach / AIR_SOUND_MPS,
+                            life,
+                            half: (0.3 * bm.fireball_m as f64).max(5.0),
+                            nuclear: false,
+                            ring_mps: AIR_SOUND_MPS,
                         };
-                        walls.push(wl);
+                        crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open);
                     }
                 }
                 // A buried charge on a body with no air (no air blast to
@@ -1477,7 +1457,12 @@ fn draw(
                     // dulling and breaking up.
                     crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 2.4 * 1.35, churn_r: ball }
                 } else {
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: 0.22 + 0.35 * q, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 1.25 * 1.35, churn_r: ball }
+                    // (Its grain no bigger than it is while it grows: sized
+                    // for the grown ball, the first moments' small ball had
+                    // no lumps at all, a smooth disc pasted on; 7 Dec.)
+                    let grain = ball * 1.35 * 1.25 * 1.35;
+                    let grain = if age < tf { grain.min(rad * 2.0).max(grain * 0.08) } else { grain };
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: if age < tf { 0.3 } else { 0.22 + 0.35 * q }, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: grain, churn_r: ball }
                 };
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
             }
@@ -1599,13 +1584,6 @@ fn draw(
                 block(&mut pos, &mut col, x, y, 0.8, [lc[0], lc[1], lc[2], blink * (1.0 - q)]);
             }
             budget = budget.saturating_sub((pos.len() - start) / 6);
-        }
-        // The air blasts' waves along the ground, over the fireballs: the
-        // dust and rock they raise is in front of a fireball's foot. (Drawn
-        // under them, a big one's fireball hid its wave, where it is most
-        // seen: 3 Dec.)
-        for wl in &walls {
-            crate::look::wall(&v, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was }, wl);
         }
         // Kinetic strikes coming in, their trails and the spotter's mark.
         crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
@@ -1813,6 +1791,7 @@ fn draw(
                 life,
                 half: reach / dft_sim::swarm::SURGE_RADII,
                 nuclear: sg.nuclear,
+                ring_mps: 0.0,
             };
             crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open);
         }
@@ -1826,6 +1805,7 @@ fn draw(
     // The upright blocks put down while drawing the effects, for rects.rs.
     rect_frame.0 = crate::rects::take();
     crate::look::next_frame();
+    crate::look::set_atmosphere(body.0.spec.atmosphere_m);
     perf.quads = quads;
     perf.add(crate::log::P_DRONES, t0);
 }

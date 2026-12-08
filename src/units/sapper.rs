@@ -59,6 +59,9 @@ pub struct Sapper {
     pub(super) side: (f64, f64),
     /// Metres drilled sideways so far.
     pub(super) sideways: f64,
+    /// Its charge's yield (kt): the economy's `yield_kt`, or what the test
+    /// panel asked for (`send_sapper`).
+    pub(super) kt: f64,
 }
 
 /// Farthest a sapper drills sideways to keep clear of tunnelers (m).
@@ -139,6 +142,9 @@ const EJECTA_RIM_SHARE: f64 = 0.45;
 /// A sapper hovers this high over the ground while it moves along it
 /// looking for its way down (less under a low roof) (Benjamin, 26 Nov).
 pub(super) const HOVER_M: f64 = 5.0;
+/// How high a sapper flies over the ground until it drops onto where it goes
+/// under (m; Benjamin, 7 Dec: 40 to 50 m).
+pub(super) const FLY_HIGH_M: f64 = 45.0;
 /// Half the width of the shaft a sapper bores (m either side of its middle):
 /// as wide as its hull (it was 3 m wide; Benjamin, 26 Nov: wider).
 pub(super) const SHAFT_HALF: i64 = 3;
@@ -217,8 +223,29 @@ const POUR_SLIDE_V: f64 = 1.5;
 const POUR_BULK: usize = 5_000;
 
 /// Most cells a piece of loose rubble falls in one tick through open space
-/// (as `sandbox::FALL_MAX`).
+/// (as `sandbox::FALL_MAX`). (16 tried on 7 Dec, to settle sooner: a tapped
+/// magma vent then flared up again once rubble slid into it.)
 const RUBBLE_FALL: usize = 8;
+/// Loose ground over open space falls with the columns this many either
+/// side (see `shared_fall`), looking this far down for the gaps.
+const FALL_SHARE_W: i64 = 4;
+/// How often broken rock at the top of a step two across goes two over and
+/// one down (see `settle`): always, for slopes of about 27 degrees. (Half
+/// the time, by where it lay, a peak whose top was one that didn't stood
+/// on at 45.)
+const REPOSE_FAR: f64 = 1.0;
+
+/// How many columns ahead a cell sliding down a heap zoomed out looks for
+/// the ground to go on dropping (see `settle`).
+const SLIDE_LOOK: i64 = 8;
+
+/// Whether broken rock at `c` is a piece that goes two over and one down
+/// (see `settle`): decided by where it is, so the same each time it is
+/// looked at.
+fn repose_far(c: (i64, i64)) -> bool {
+    REPOSE_FAR >= 1.0 || crate::noise::unit(hash(0x2E90, c.0, c.1, 0)) < REPOSE_FAR
+}
+const FALL_LOOK_MAX: usize = 512;
 /// Zoomed out, where the screen's blocks are this many cells or more, a
 /// slope's loose rubble slumps a block over at once (see `slump_shown`):
 /// a column over at a time, the slopes of a 1 Gt fissure charge's
@@ -762,6 +789,9 @@ const THERMAL_BARE: f64 = 6.0;
 const IGNITE_CAL: f64 = 3.0;
 const IGNITE_POW: f64 = 0.11;
 const BURN_CAL: f64 = 8.0;
+/// Ground is scorched dark out to where the flash is this many times what
+/// lights a plant (see `blast_scar`).
+const SCORCH_X: f64 = 2.5;
 /// Its prompt radiation (the moment it goes off) kills animals in sight
 /// within RADIATION_M (W/10)^RADIATION_POW m (500 rem). Buried, the rock
 /// stops it all. (Benjamin, 27 Nov: radiation acts only when it happens, and
@@ -2494,6 +2524,11 @@ pub(super) struct BlastJob {
     /// A nuclear blast in the open: its fireball and flash, until they have
     /// run their course (see `Flash`).
     flash: Option<Flash>,
+    /// Once its flash is done: the ground to scar once the blast's ground
+    /// has all moved (see `blast_scar`): the angle round the body of over
+    /// the blast, the ground's distance from the centre there, and how far
+    /// along it the ground is glazed and scorched (m).
+    scar: Option<(f64, f64, f64, f64)>,
     /// How far its crater reaches either side (m; 0 for none), for its base
     /// surge.
     hole_m: f64,
@@ -2816,8 +2851,33 @@ impl Sim {
         let start = self.mother_over(a);
         let id = self.units.new_id();
         let want = self.sapper_depth();
-        self.units.sappers.push(Sapper { id, state: SapState::Fly, pos: start, prev: start, moved_at: self.tick, goal, path: Vec::new(), along: 0.0, drilled: 0.0, armed_s: 0.0, want, ground_r: g, fissile, side: (0.0, 0.0), sideways: 0.0 });
-        self.director_log_push(format!("a sapper is sent where the cutters struggle ({:.0} m deep, {} kt)", want, self.eco.units.sapper.yield_kt));
+        let kt = self.eco.units.sapper.yield_kt;
+        self.units.sappers.push(Sapper { id, state: SapState::Fly, pos: start, prev: start, moved_at: self.tick, goal, path: Vec::new(), along: 0.0, drilled: 0.0, armed_s: 0.0, want, ground_r: g, fissile, side: (0.0, 0.0), sideways: 0.0, kt });
+        self.director_log_push(format!("a sapper is sent where the cutters struggle ({:.0} m deep, {} kt)", want, kt));
+    }
+
+    /// The sapper test (Benjamin, 7 Dec): a sapper made at once, free, with
+    /// a charge of `kt`, sent to the ground under `over` (no flock needed).
+    /// It flies down from the mother swarm, crawls or drills to its yield's
+    /// depth, arms and goes off as any sapper does. Its id.
+    pub fn send_sapper(&mut self, over: (f64, f64), kt: f64) -> Result<u32, String> {
+        if !(kt > 0.0) {
+            return Err("a sapper's yield must be more than 0".into());
+        }
+        let a = over.1.atan2(over.0);
+        let g = self.ground_at(a, true);
+        let goal = (a.cos() * (g + 1.0), a.sin() * (g + 1.0));
+        // (Dropped in from straight above, a few hundred metres up, not
+        // flown from wherever the mother swarm is: there to be watched.)
+        let h = (self.mother_radius() - g).clamp(50.0, 300.0);
+        let start = (a.cos() * (g + h), a.sin() * (g + h));
+        let id = self.units.new_id();
+        let sp = &self.eco.units.sapper;
+        let want = if sp.depth_m_per_cbrt_kt > 0.0 { sp.depth_m_per_cbrt_kt * kt.cbrt() } else { sp.radius_m_per_cbrt_kt * kt.cbrt() + sp.bury_m };
+        let fissile = self.fissile_per_charge();
+        self.units.sappers.push(Sapper { id, state: SapState::Fly, pos: start, prev: start, moved_at: self.tick, goal, path: Vec::new(), along: 0.0, drilled: 0.0, armed_s: 0.0, want, ground_r: g, fissile, side: (0.0, 0.0), sideways: 0.0, kt });
+        self.director_log_push(format!("a test sapper is sent ({:.0} m deep, {} kt)", want, kt));
+        Ok(id)
     }
 
     /// Where a blast at `at` would catch a tunneler (its head or its body
@@ -2906,21 +2966,46 @@ impl Sim {
             }
             if !matches!(s.state, SapState::Fly | SapState::Drill) && s.armed_s >= 0.0 && !(s.state == SapState::Arm && s.armed_s >= sp.arm_s) && self.sapper_destroyed(s.pos) {
                 self.units.destroyed += 1;
-                blasts.push((s.pos, s.fissile));
+                blasts.push((s.pos, s.fissile, s.kt));
                 s.armed_s = -1.0;
                 self.units.sappers[k] = s;
                 continue;
             }
             match s.state {
                 SapState::Fly => {
-                    let over = self.hover_over(s.goal);
-                    if approach(&mut s.pos, over, sp.fly_speed) {
-                        s.state = SapState::Crawl;
-                        // Where the others are going (the end of their way).
-                        let taken: Vec<(f64, f64)> = self.units.sappers.iter().filter(|o| o.id != s.id && !o.path.is_empty()).map(|o| mid(*o.path.last().unwrap())).collect();
-                        let r = sp.radius_m_per_cbrt_kt * sp.yield_kt.max(0.0).cbrt();
-                        s.path = self.sapper_path(s.goal, s.ground_r, s.want, sp.crawl_m, &taken, 0.7 * r);
-                        s.along = 0.0;
+                    // It flies FLY_HIGH_M over the ground (Benjamin, 7 Dec:
+                    // 40 to 50 m up until it is ready to drop), first to
+                    // over where it lands, where it works out its way down;
+                    // then along the part of that way that lies open to the
+                    // sky, still up there; then it drops onto where its way
+                    // goes under, and crawls, drills or arms from there.
+                    // (Until 7 Dec it came down at once and crept along the
+                    // ground a few metres up.)
+                    if s.path.is_empty() {
+                        let over = self.high_over(s.goal);
+                        if approach(&mut s.pos, over, sp.fly_speed) {
+                            // Where the others are going (the end of their way).
+                            let taken: Vec<(f64, f64)> = self.units.sappers.iter().filter(|o| o.id != s.id && !o.path.is_empty()).map(|o| mid(*o.path.last().unwrap())).collect();
+                            let r = sp.radius_m_per_cbrt_kt * s.kt.max(0.0).cbrt();
+                            s.path = self.sapper_path(s.goal, s.ground_r, s.want, sp.crawl_m, &taken, 0.7 * r);
+                            s.along = 0.0;
+                        }
+                    } else {
+                        let drop = self.sapper_drop_at(&s.path);
+                        if (s.along as usize) < drop {
+                            // Along its way, high up.
+                            s.along = (s.along + sp.fly_speed).min(drop as f64);
+                            let i = (s.along as usize).min(s.path.len() - 1);
+                            s.pos = self.high_over(mid(s.path[i]));
+                        } else {
+                            // Dropping onto it.
+                            let c = s.path[drop.min(s.path.len() - 1)];
+                            let to = if drop + 1 >= s.path.len() { mid(c) } else { self.hover_over(mid(c)) };
+                            if approach(&mut s.pos, to, sp.fly_speed) {
+                                s.state = SapState::Crawl;
+                                s.along = drop as f64;
+                            }
+                        }
                     }
                 }
                 SapState::Crawl => {
@@ -2991,7 +3076,9 @@ impl Sim {
                             }
                         } else {
                             s.drilled += 1.0;
-                            if s.ground_r - len(s.pos) >= s.want || s.drilled >= sp.drill_m {
+                            // (As deep as its yield wants, up to drill_m; a
+                            // test sapper's bigger charge deeper still.)
+                            if s.ground_r - len(s.pos) >= s.want || s.drilled >= sp.drill_m.max(s.want) {
                                 stop = true;
                                 break;
                             }
@@ -3019,9 +3106,20 @@ impl Sim {
                         s.state = SapState::Drill;
                         s.armed_s = 0.0;
                     } else {
+                        // Armed where it stays: its blast worked out during
+                        // its countdown, as the test panel's charges are
+                        // (rule 10). (Not until 7 Dec: a sapper's blast was
+                        // worked out only once it went off, so for its first
+                        // two seconds nothing happened round the charge while
+                        // the ground over it jumped and domed; its heart
+                        // melted only after that: "the effects don't happen
+                        // in the proper order", Benjamin.)
+                        if s.armed_s == 0.0 {
+                            self.prime_sapper(s.pos, s.kt, s.fissile);
+                        }
                         s.armed_s += 1.0;
                         if s.armed_s >= sp.arm_s {
-                            blasts.push((s.pos, s.fissile));
+                            blasts.push((s.pos, s.fissile, s.kt));
                             s.armed_s = -1.0;
                         }
                     }
@@ -3030,9 +3128,44 @@ impl Sim {
             self.units.sappers[k] = s;
         }
         self.units.sappers.retain(|s| s.armed_s >= 0.0);
-        for (at, fissile) in blasts {
-            self.sapper_blast(at, sp.yield_kt, fissile);
+        for (at, fissile, kt) in blasts {
+            self.sapper_blast(at, kt, fissile);
         }
+    }
+
+    /// A sapper's charge at `at`, about to go off: its crater, kicked-up
+    /// ground and shock field worked out ahead (see `prime_blast`), in the
+    /// blocks the screen shows it in. Off screen there is nothing to plan.
+    fn prime_sapper(&mut self, at: (f64, f64), kt: f64, fissile: f64) {
+        let block = self.sandbox.detail(cell_of(at));
+        if block == 0 {
+            return;
+        }
+        let charge = Charge::of_fissile(fissile);
+        let depth = self.blast_setup(at, kt, charge, None).depth;
+        self.prime_blast(at, kt, charge, depth, block.max(1));
+    }
+
+    /// Where a flying sapper is over `p`: FLY_HIGH_M over the ground there.
+    pub(super) fn high_over(&self, p: (f64, f64)) -> (f64, f64) {
+        let a = p.1.atan2(p.0);
+        let g = self.ground_at(a, true) + FLY_HIGH_M;
+        (a.cos() * g, a.sin() * g)
+    }
+
+    /// How far along its way (cells) a sapper flies before it drops: to the
+    /// last of the first stretch lying open to the sky (within a few metres
+    /// of the top of the ground), where its way goes under.
+    pub(super) fn sapper_drop_at(&self, path: &[(i64, i64)]) -> usize {
+        let mut drop = 0;
+        for (i, &c) in path.iter().enumerate() {
+            let p = mid(c);
+            if len(p) < self.ground_at(p.1.atan2(p.0), true) - 3.0 {
+                break;
+            }
+            drop = i;
+        }
+        drop
     }
 
     /// Where a sapper hovers over the ground at `p`: HOVER_M up, or less
@@ -3307,14 +3440,14 @@ impl Sim {
                 // Gone from the field; it goes off a moment later.
                 s.armed_s = -1.0;
                 self.units.destroyed += 1;
-                caught.push((s.id, s.pos, s.fissile));
+                caught.push((s.id, s.pos, s.fissile, s.kt));
             }
         }
         self.units.sappers.retain(|s| s.armed_s >= 0.0);
-        for (id, pos, fissile) in caught {
+        for (id, pos, fissile, kt) in caught {
             let d = 0.12 + 0.1 * crate::noise::unit(hash(self.tick, id as i64, 0, 0xC4A1));
             let due = self.tick + self.ticks(d);
-            self.chain.push((due, pos, fissile));
+            self.chain.push((due, pos, fissile, kt));
         }
     }
 
@@ -3322,14 +3455,123 @@ impl Sim {
     /// off, the shock fronts of blasts going off, the crater's ground thrown
     /// out, broken rock pouring out of a plume, and loose rubble and melt
     /// settling.
+    /// The ground's heights (see `ground_heights`) round `at`, `reach` m
+    /// either way along the ground, looked at again now, up as well as down,
+    /// and told to the screen. (Only the minute's sweep, and only ever
+    /// lower, the screen's sky over a blast's crater stood for a minute in
+    /// the shape of the ground it threw out: Benjamin's review, 7 Dec.)
+    pub(crate) fn heights_near(&mut self, at: (f64, f64), reach: f64) {
+        let n = self.peaks.len();
+        if n == 0 {
+            return;
+        }
+        let tau = std::f64::consts::TAU;
+        let r = (at.0 * at.0 + at.1 * at.1).sqrt().max(1.0);
+        let a0 = at.1.atan2(at.0).rem_euclid(tau);
+        let half = ((reach / r) / tau * n as f64).ceil() as i64 + 1;
+        let k0 = (a0 / tau * n as f64).round() as i64;
+        for k in k0 - half..=k0 + half {
+            let k = k.rem_euclid(n as i64) as usize;
+            let a = tau * k as f64 / n as f64;
+            // (Looked for from the top, not from just over the height it
+            // had: a heap thrown up since over open ground was looked past,
+            // the open ground under it taken for the ground, and the sky's
+            // haze drawn down to there, a dark line in the sky over it.)
+            self.peaks[k] = self.ground_from(a, true, f64::INFINITY);
+            self.fine_peaks[k] = f64::NAN;
+        }
+        self.peaks_version += 1;
+    }
+
+    /// Ground left hanging in the air round `at` (`reach` m either way along
+    /// the ground): the top cell of each column, open under it, comes down.
+    /// Loose, it is queued to settle; a plant is looked at for hanging; a
+    /// lone cell of anything else, nothing round it, is loosened. (Single
+    /// cells of a 10 Mt kinetic strike's rubble hung 100 m up over its heaps
+    /// for good, specks in the sky: 7 Dec.)
+    fn strays_near(&mut self, at: (f64, f64), reach: f64) {
+        let r0 = at.0.hypot(at.1).max(1.0);
+        let a0 = at.1.atan2(at.0);
+        let n = reach.ceil() as i64;
+        for i in -n..=n {
+            let a = a0 + i as f64 / r0;
+            let (ux, uy) = (a.cos(), a.sin());
+            // (From well over the ground: what was thrown highest.)
+            let mut t = (self.world.planet.surface_radius(ux, uy) + 600.0).min(self.world.planet.max_radius + 1.0);
+            let cell = |t: f64| ((ux * t).floor() as i64, (uy * t).floor() as i64);
+            let mut k = 0;
+            while k < 4000 && t > 1.0 && self.world.material(cell(t).0, cell(t).1) == VACUUM {
+                t -= 1.0;
+                k += 1;
+            }
+            let c = cell(t);
+            let m = self.world.material(c.0, c.1);
+            if m == VACUUM {
+                continue;
+            }
+            let p = mid(c);
+            let r = len(p).max(1.0);
+            let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+            let down = (-step(p.0 / r), -step(p.1 / r));
+            let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q);
+            // (Loose on a slope steeper than it rests at, nothing round it
+            // moving to wake it: looked at again. Left, a heap's flanks a
+            // slump had left at 45 degrees stood so for good.)
+            if !open((c.0 + down.0, c.1 + down.1)) {
+                // (Broken rock not marked loose, set down whole somewhere
+                // along the way: it is loose. Left whole, a cell of it
+                // capped a heap's top as a point.)
+                if !self.loose.contains(&c) && self.world.look(c.0, c.1) == Look::RUBBLE {
+                    self.loose.insert(c);
+                }
+                if self.loose.contains(&c) && self.could_settle(c) {
+                    self.settling.insert(c);
+                }
+                continue;
+            }
+            if self.loose.contains(&c) {
+                self.settling.insert(c);
+            } else if self.units.is_flora.get(m as usize).copied().unwrap_or(false) {
+                if self.hang_queue.len() < 100_000 {
+                    self.hang_queue.push(c);
+                }
+            } else if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|d| open((c.0 + d.0, c.1 + d.1))) {
+                self.loose.insert(c);
+                self.world.set_look(c.0, c.1, Look::RUBBLE);
+                self.settling.insert(c);
+            }
+        }
+    }
+
     pub(super) fn blast_tick(&mut self) {
+        // (How long a blast's ground is looked over: see `heights_near` and
+        // `strays_near`.)
+        const FRESH_S: f64 = 120.0;
+        self.hang_queued();
+        if !self.scars.is_empty() {
+            let now = self.time();
+            let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.scars).into_iter().partition(|s| s.0 <= now);
+            self.scars = later;
+            for (_, scar) in due {
+                self.blast_scar(scar);
+            }
+        }
+        // The ground's heights round blasts of the last minute, every couple
+        // of seconds (see `heights_near`).
+        if !self.fresh_spots.is_empty() && self.tick % self.ticks(2.0) == 0 {
+            let now = self.time();
+            self.fresh_spots.retain(|s| now - s.0 < FRESH_S);
+            for (_, at, reach) in self.fresh_spots.clone() {
+                self.heights_near(at, reach);
+                self.strays_near(at, reach);
+            }
+        }
         if !self.chain.is_empty() {
             let tick = self.tick;
             let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.chain).into_iter().partition(|c| c.0 <= tick);
             self.chain = later;
-            let y = self.eco.units.sapper.yield_kt;
-            for (_, at, fissile) in now {
-                self.sapper_blast(at, y, fissile);
+            for (_, at, fissile, kt) in now {
+                self.sapper_blast(at, kt, fissile);
             }
         }
         let bt0 = clock();
@@ -3764,6 +4006,20 @@ impl Sim {
                 continue;
             }
             if open(below) && !melt {
+                // How far it falls this time: no further than the columns
+                // round it (see `shared_fall`), so they come down together;
+                // the rest of its gap the next time it is looked at. (Kept
+                // open as broken rock's pores, the rock over them hung over
+                // a kinetic strike's crater as spires: 7 Dec.)
+                let own = self.void_below(below, down, FALL_LOOK_MAX);
+                // (Broken rock only: a blast's, or caved; not other loose
+                // ground, as round a magma vent.)
+                let stop = if look == Look::RUBBLE { self.shared_fall(c, down, own) } else { own };
+                if stop < own {
+                    // (Looked at again next tick.)
+                    self.settling.insert(c);
+                }
+                let open = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q) && !self.pour.pores.contains(&q);
                 // Straight down through open space it falls up to
                 // RUBBLE_FALL cells a tick, as the sandbox's sand does
                 // (one a tick, rubble poured into a crater or a blown-open
@@ -3787,7 +4043,7 @@ impl Sim {
                 // the rubble of a 10 Gt crater seen from far out was some
                 // 25 s of a five-minute blast's work (1 Dec).
                 if self.sandbox.detail(c) > 1 {
-                    let k = self.fall_column_shown(c, down, &mut moved);
+                    let k = self.fall_column_shown(c, down, stop, &mut moved);
                     moves += k;
                     self.settle_log[0] += 1;
                     self.settle_log[1] += k as u64;
@@ -3795,12 +4051,21 @@ impl Sim {
                 }
                 // It pours: the column lifted out to fall as one (see
                 // pour.rs), all of it at once.
+                // (Held back by the columns round it, see `shared_fall`: it
+                // moves down in the grid by as much as it may, a few cells
+                // a tick, shown sliding, and is looked at again. Poured as
+                // runs falling a set way short, a collapse's last runs
+                // never came to rest.)
+                if stop < own {
+                    moves += self.fall_column(c, down, stop.min(d), &mut moved);
+                    continue;
+                }
                 if POUR_ON && self.pour.room(RUN_POUR) {
                     let run = self.loose_column(c, down, &moved);
                     moves += self.pour_lift_run(&run, down);
                     continue;
                 }
-                moves += self.fall_column(c, down, d, &mut moved);
+                moves += self.fall_column(c, down, d.min(stop), &mut moved);
                 continue;
             } else if open(below) {
                 let mut n = below;
@@ -3821,6 +4086,29 @@ impl Sim {
                         break;
                     }
                 }
+                // Broken rock rests at about 35 degrees, not the 45 that a
+                // step down a diagonal makes: at the top of a step two
+                // across, now and then it goes two over and one down. (At
+                // 45 the heaps a big blast's dome fell back in stood as a
+                // row of spikes 20 m tall: Benjamin, 7 Dec.)
+                if to.is_none() && !melt && look == Look::RUBBLE && repose_far(c) {
+                    for k in [s, -s] {
+                        let sd = (c.0 + side.0 * k, c.1 + side.1 * k);
+                        let sd2 = (c.0 + side.0 * 2 * k, c.1 + side.1 * 2 * k);
+                        let dg2 = (below.0 + side.0 * 2 * k, below.1 + side.1 * 2 * k);
+                        let up = (c.0 - down.0, c.1 - down.1);
+                        // (Not by a liquid: rock slid off into a magma
+                        // vent at that angle and set it going again.)
+                        let wet = || (-3..=3).any(|i| (-3..=3).any(|j| {
+                            let m = self.world.material(dg2.0 + i, dg2.1 + j);
+                            m != VACUUM && self.world.planet.mats.get(m).state == State::Liquid
+                        }));
+                        if open(up) && open(sd) && open(sd2) && open(dg2) && !wet() {
+                            to = Some(dg2);
+                            break;
+                        }
+                    }
+                }
                 if to.is_none() && melt {
                     let sd = (c.0 + side.0 * s, c.1 + side.1 * s);
                     if open(sd) && crate::noise::unit(hash(h, 1, 0, 0)) < 0.6 {
@@ -3828,7 +4116,10 @@ impl Sim {
                     }
                 }
             }
-            let Some(n) = to else { continue };
+            let Some(mut n) = to else { continue };
+            // (The cell that moves: `c`, or the top of its column, see the
+            // slide below.)
+            let mut src = c;
             // Zoomed out, a slope slumps in blocks: the column resting here
             // sheds the top half of what it stands over the drop beside it,
             // all at once, shown falling (`slump_shown`). (A cell a tick
@@ -3836,12 +4127,110 @@ impl Sim {
             // spires for minutes; 1 Dec.)
             let k = (n.0 - below.0, n.1 - below.1);
             let detail = self.sandbox.detail(c);
-            if !melt && (k == side || k == (-side.0, -side.1)) && detail > 1 {
+            let far = k == (2 * side.0, 2 * side.1) || k == (-2 * side.0, -2 * side.1);
+            if !melt && (k == side || k == (-side.0, -side.1) || far) && detail > 1 {
+                let dir = if far { (k.0 / 2, k.1 / 2) } else { k };
+                // The whole face open beside it slumps, not only its top
+                // cell: from the lowest loose cell under it that the drop
+                // beside still opens onto. (From the top cell alone, a cell
+                // a column at a time, a 10 Mt kinetic strike's heaps stood
+                // 400 m tall at 60 degrees for minutes; 7 Dec.)
+                let b = {
+                    let face = |q: (i64, i64)| {
+                        let s1 = (q.0 + dir.0, q.1 + dir.1);
+                        if far {
+                            let s2 = (s1.0 + dir.0, s1.1 + dir.1);
+                            open(s1) && open(s2) && open((s2.0 + down.0, s2.1 + down.1))
+                        } else {
+                            open(s1) && open((s1.0 + down.0, s1.1 + down.1))
+                        }
+                    };
+                    let mut b = c;
+                    for _ in 0..4096 {
+                        let nb = (b.0 + down.0, b.1 + down.1);
+                        let lk = self.world.look(nb.0, nb.1);
+                        if moved.contains(&nb) || !self.loose.contains(&nb) || lk == Look::GLASS || lk == Look::MELT || !face(nb) {
+                            break;
+                        }
+                        b = nb;
+                    }
+                    b
+                };
+                // A loose cell on top of a heap's slope (no tall face under
+                // it) runs down the slope as far as it is steeper than
+                // broken rock rests (`settle`'s ways down, diagonal or two
+                // over and one down, taken over and over), and lands there
+                // in one go. (Slumped a column over at a time, a few cells
+                // a time, a 10 Mt kinetic strike's heaps took minutes to
+                // come down from 60 degrees; 7 Dec.)
+                // (A cell in the face, loose ground over it: the top of its
+                // column runs down. Only the top cells moving, a slope's
+                // face a few cells a column, the rest of it stood.)
+                let low = (b.0 - c.0).abs().max((b.1 - c.1).abs());
+                let tc = {
+                    let mut q = c;
+                    for _ in 0..4096 {
+                        let u = (q.0 - down.0, q.1 - down.1);
+                        let lk = self.world.look(u.0, u.1);
+                        if moved.contains(&u) || !self.loose.contains(&u) || self.world.material(u.0, u.1) == VACUUM || lk != Look::RUBBLE {
+                            break;
+                        }
+                        q = u;
+                    }
+                    q
+                };
+                let tc_up = (tc.0 - down.0, tc.1 - down.1);
+                if look == Look::RUBBLE && low < 3 && open(tc_up) {
+                    let at = |j: i64, l: i64| (tc.0 + dir.0 * j - down.0 * l, tc.1 + dir.1 * j - down.1 * l);
+                    // The level of the first ground at or under level `l` in
+                    // column `j` (levels count up from `tc`'s); None, `l`
+                    // itself is ground.
+                    let top = |j: i64, l: i64| -> Option<i64> {
+                        if !open(at(j, l)) {
+                            return None;
+                        }
+                        let mut t = l;
+                        for _ in 0..4096 {
+                            t -= 1;
+                            if !open(at(j, t)) {
+                                return Some(t);
+                            }
+                        }
+                        None
+                    };
+                    // (Over the next few columns, not only the next one or
+                    // two: a block slump leaves a slope in steps, a few
+                    // columns flat and a drop, and a cell going a column or
+                    // two at a time stopped on the first step.)
+                    let (mut j, mut t) = (0i64, -1i64);
+                    for _ in 0..1024 {
+                        let mut next = None;
+                        for d in 1..=SLIDE_LOOK {
+                            let Some(td) = top(j + d, t + 1) else { break };
+                            if 2 * (t - td) >= d {
+                                next = Some((j + d, td));
+                                break;
+                            }
+                        }
+                        let Some((jj, tt)) = next else { break };
+                        j = jj;
+                        t = tt;
+                    }
+                    if j >= 2 {
+                        n = at(j, t + 1);
+                        src = tc;
+                    }
+                }
                 // (A screen block over at once where the screen's blocks are
-                // SLUMP_WIDE_FROM cells or more, else a column over.)
-                let mut done = if detail >= SLUMP_WIDE_FROM { self.slump_shown(c, down, k, detail, &mut moved) } else { 0 };
-                if done == 0 {
-                    done = self.slump_shown(c, down, k, 1, &mut moved);
+                // SLUMP_WIDE_FROM cells or more, else a column over; two over,
+                // for broken rock's gentler rest, see REPOSE_FAR.)
+                let slid = src != c;
+                // (Not broken rock, which slides, above: slumped a block
+                // over at a time, its slopes were left in teeth a block
+                // apart, that the cells sliding down them stopped in.)
+                let mut done = if detail >= SLUMP_WIDE_FROM && !far && !slid && look != Look::RUBBLE { self.slump_shown(b, down, dir, detail, &mut moved) } else { 0 };
+                if done == 0 && !slid {
+                    done = self.slump_shown(b, down, dir, if far { 2 } else { 1 }, &mut moved);
                 }
                 if done > 0 {
                     self.settle_log[2] += 1;
@@ -3866,6 +4255,7 @@ impl Sim {
                 moves += self.pour_lift(&[c], (way.0 as f64 / l * POUR_SLIDE_V, way.1 as f64 / l * POUR_SLIDE_V));
                 continue;
             }
+            let (c, m) = (src, self.world.material(src.0, src.1));
             if !self.world.swap_cells(c, n) {
                 continue;
             }
@@ -4009,10 +4399,99 @@ impl Sim {
     /// `fall_column` all the way down to what is under the open space at
     /// once (up to 4 km), shown falling there on screen. Returns how many
     /// cells moved.
-    fn fall_column_shown(&mut self, c: (i64, i64), down: (i64, i64), moved: &mut crate::swarm::CellBits) -> usize {
+    /// How many open cells there are from `from` on down (`down`), at most
+    /// `most` (open: nothing there, falling through, or kept as a gap in
+    /// broken rock).
+    fn void_below(&self, from: (i64, i64), down: (i64, i64), most: usize) -> usize {
+        let mut n = 0;
+        let mut q = from;
+        while n < most && self.world.in_bounds(q.0, q.1) && self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q) && !self.pour.pores.contains(&q) {
+            n += 1;
+            q = (q.0 + down.0, q.1 + down.1);
+        }
+        n
+    }
+
+    /// How far loose ground at `c` falls this time into the `own` open cells
+    /// under it (the rest later, see `settle`):
+    /// the middling of the gaps under it and under the FALL_SHARE_W columns
+    /// either side at its level (or a cell lower), at least one cell and at
+    /// most its own. Broken rock is wedged against its neighbours, so a
+    /// column falls with them, not on its own; where its gap is taller than
+    /// theirs it falls the rest once they have come down too.
+    /// (Each one-metre column falling by its own gap, the rock over a big
+    /// sapper's charge settled into vertical strips, its beds stepped up and
+    /// down a few metres every few metres: "shouldn't stuff settle from the
+    /// bottom up instead of in vertical strips?", Benjamin, 7 Dec. The
+    /// fissure charge's caving had the same cure: see cave.rs.)
+    fn shared_fall(&self, c: (i64, i64), down: (i64, i64), own: usize) -> usize {
+        if own <= 1 {
+            return own;
+        }
+        // (Its gap kept only deep enough down: see `keep_gap`. Nearer the
+        // top, falling short it would only fall again, a cell at a time.)
+        let g = (c.0 + down.0 * own as i64, c.1 + down.1 * own as i64);
+        let (fx, fy) = (g.0 as f64 + 0.5, g.1 as f64 + 0.5);
+        let l = fx.hypot(fy).max(1.0);
+        if self.world.planet.surface_radius(fx / l, fy / l) - l <= crate::pour::PORE_DEEP_M {
+            return own;
+        }
+        let side = (-down.1, down.0);
+        let below = (c.0 + down.0, c.1 + down.1);
+        // (Only a narrow gap, closed in by broken rock: over a wide one, a
+        // crater or a cave or the room round a charge, nothing wedges it,
+        // and it falls. Held up over a crater's open side, the broken rock
+        // of a kinetic strike's crater wall hung over it as spires.)
+        let open_at = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.holds(q);
+        let mut across = 1;
+        for s in [1, -1] {
+            let mut k = 1;
+            while k <= 2 * FALL_SHARE_W && open_at((below.0 + side.0 * k * s, below.1 + side.1 * k * s)) {
+                k += 1;
+                across += 1;
+            }
+        }
+        if across > 2 * FALL_SHARE_W {
+            return own;
+        }
+        let mut gaps = Vec::with_capacity(2 * FALL_SHARE_W as usize + 1);
+        gaps.push(own);
+        for k in 1..=FALL_SHARE_W {
+            for s in [1, -1] {
+                // (Not beside whole rock: wedged against it, or alone in a
+                // crack, it just falls. Loose ground, or open where the
+                // ground beside has fallen already, it falls with.)
+                let n = (c.0 + side.0 * k * s, c.1 + side.1 * k * s);
+                let fallen = || {
+                    // (Open under loose ground a few cells up: not a shaft
+                    // or a crack open to the sky.)
+                    let up = (-down.0, -down.1);
+                    (1..=4).map(|u| (n.0 + up.0 * u, n.1 + up.1 * u)).find(|q| self.world.material(q.0, q.1) != VACUUM).is_some_and(|q| self.loose.contains(&q))
+                };
+                if !self.loose.contains(&n) && !(self.world.material(n.0, n.1) == VACUUM && fallen()) {
+                    continue;
+                }
+                let q = (below.0 + side.0 * k * s, below.1 + side.1 * k * s);
+                let mut h = self.void_below(q, down, own);
+                if h == 0 {
+                    h = self.void_below((q.0 + down.0, q.1 + down.1), down, own);
+                }
+                gaps.push(h);
+            }
+        }
+        if gaps.len() < 5 {
+            return own;
+        }
+        gaps.sort_unstable();
+        // (At least a third of its own: jammed much shorter, the steps it
+        // left had grains sliding off them for a minute after.)
+        gaps[gaps.len() / 2].max(own / 3).clamp(1, own)
+    }
+
+    fn fall_column_shown(&mut self, c: (i64, i64), down: (i64, i64), most: usize, moved: &mut crate::swarm::CellBits) -> usize {
         let mut d = 1usize;
         let mut n = (c.0 + down.0, c.1 + down.1);
-        while d < 4096 {
+        while d < 4096.min(most.max(1)) {
             let f = (n.0 + down.0, n.1 + down.1);
             if !self.world.in_bounds(f.0, f.1) || self.world.material(f.0, f.1) != VACUUM || self.pour.holds(f) || self.pour.pores.contains(&f) {
                 break;
@@ -4198,7 +4677,15 @@ impl Sim {
         if fall_ways(p, down).iter().any(|d| open((c.0 + d.0, c.1 + d.1)) && (d.0 == 0 || d.1 == 0 || open((c.0 + d.0, c.1)) || open((c.0, c.1 + d.1)))) {
             return true;
         }
-        [1, -1].iter().any(|&k| open((c.0 + side.0 * k, c.1 + side.1 * k)) && open((below.0 + side.0 * k, below.1 + side.1 * k)))
+        if [1, -1].iter().any(|&k| open((c.0 + side.0 * k, c.1 + side.1 * k)) && open((below.0 + side.0 * k, below.1 + side.1 * k))) {
+            return true;
+        }
+        // (Two over and one down, broken rock now and then: see `settle`.)
+        let up = (c.0 - down.0, c.1 - down.1);
+        repose_far(c)
+            && self.world.look(c.0, c.1) == Look::RUBBLE
+            && open(up)
+            && [1, -1].iter().any(|&k| open((c.0 + side.0 * k, c.1 + side.1 * k)) && open((c.0 + side.0 * 2 * k, c.1 + side.1 * 2 * k)) && open((below.0 + side.0 * 2 * k, below.1 + side.1 * 2 * k)))
     }
 
     pub(super) fn unsettle_around(&mut self, c: (i64, i64)) {
@@ -4221,6 +4708,41 @@ impl Sim {
         let q = (c.0 + up.0, c.1 + up.1);
         if !self.loose.contains(&q) && self.tear_up_buried(q, up) {
             self.settling.insert(q);
+        }
+        // A plant standing on it: looked at for hanging (see
+        // `hang_queued`). (Only while a blast's own look was going on, the
+        // ground that settled from under trees afterwards left them
+        // standing in the air for good; Benjamin's review, 7 Dec.)
+        let m = self.world.material(q.0, q.1);
+        if m != VACUUM && self.units.is_flora.get(m as usize).copied().unwrap_or(false) && self.hang_queue.len() < 100_000 {
+            self.hang_queue.push(q);
+        }
+    }
+
+    /// Plants whose ground settled away from under them (see
+    /// `unsettle_around`), looked at for hanging, a few thousand a tick;
+    /// what falls is looked round in turn.
+    pub(super) fn hang_queued(&mut self) {
+        if self.hang_queue.is_empty() {
+            return;
+        }
+        let mut cells = std::mem::take(&mut self.hang_queue);
+        cells.sort_unstable();
+        cells.dedup();
+        let mut held = CellSet::default();
+        let mut more = Vec::new();
+        let mut work = 0u64;
+        for (i, c) in cells.iter().enumerate() {
+            if work > 400_000 {
+                self.hang_queue.extend_from_slice(&cells[i..]);
+                break;
+            }
+            let (w, fell) = self.hang_round(*c, &mut held);
+            work += w;
+            more.extend(fell);
+        }
+        if more.len() + self.hang_queue.len() < 100_000 {
+            self.hang_queue.extend(more);
         }
     }
 
@@ -4990,6 +5512,12 @@ impl Sim {
             sp.air = air.as_ref().map(|a| a.rep);
         }
         let air_rep = air.as_ref().map(|a| a.rep).unwrap_or_default();
+        // (Its ground's heights looked at again for two minutes: see
+        // `heights_near`.)
+        if self.fresh_spots.len() < 64 {
+            let reach = (2.0 * r).max(1.5 * hole_m).max(time.spall_m).max(time.fireball_m) + 20.0;
+            self.fresh_spots.push((self.time(), at, reach));
+        }
         let boom = Boom {
             x: at.0,
             y: at.1,
@@ -5031,6 +5559,7 @@ impl Sim {
                 None => [0.0; 4],
             },
             hole_x: plan.as_ref().map_or(0.0, |cr| ((cr.a0 - at.1.atan2(at.0)) * cr.g0) as f32),
+            cavity_m: inner as f32,
         };
         if !fissure {
             self.booms.push(boom);
@@ -5087,6 +5616,7 @@ impl Sim {
             vented: false,
             air,
             flash,
+            scar: None,
             hole_m,
             plants: Vec::new(),
             lifted_by: 0,
@@ -5154,7 +5684,7 @@ impl Sim {
         // caught when its shock gets there: see `spall_harm`.)
         self.blast_harm(at, top, r);
         if blast_log() {
-            eprintln!("blast log: {yield_kt:.0} kt {charge:?} {depth:.0} m deep set off in {:.1} ms (seen {seen}, shock at the ground {:.2} s, dome bursts {:.2} s)", t_start.elapsed().as_secs_f64() * 1e3, time.t_surface, time.t_vent);
+            eprintln!("blast log: {yield_kt:.0} kt {charge:?} {depth:.0} m deep at ({:.0}, {:.0}) set off in {:.1} ms (seen {seen}, shock at the ground {:.2} s, dome bursts {:.2} s)", at.0, at.1, t_start.elapsed().as_secs_f64() * 1e3, time.t_surface, time.t_vent);
         }
     }
 
@@ -5246,9 +5776,8 @@ impl Sim {
     pub fn finish_blasts(&mut self) {
         self.fissures_finish();
         while !self.chain.is_empty() {
-            let y = self.eco.units.sapper.yield_kt;
-            for (_, at, fissile) in std::mem::take(&mut self.chain) {
-                self.sapper_blast(at, y, fissile);
+            for (_, at, fissile, kt) in std::mem::take(&mut self.chain) {
+                self.sapper_blast(at, kt, fissile);
             }
         }
         let mut jobs = std::mem::take(&mut self.blast_jobs);
@@ -5457,6 +5986,12 @@ impl Sim {
             self.flash_last = Some(f.rep);
             if over {
                 let r = f.rep;
+                // Its scar on the ground, for when the ground is done moving.
+                let scorch = (f.q / (SCORCH_X * f.ignite).max(1e-9)).sqrt() * 1000.0;
+                j.scar = Some((f.a0, f.g0, f.ground_r, scorch.min(f.reach)));
+                if blast_log() {
+                    eprintln!("blast log: flash done: fireball {:.0} m (ground {:.0} m), ignites from {:.1} cal/cm2 out to {:.0} m, walked {:.0} m; vaporised {}, glazed {}, lit {} (+{} unseen), scorched {}", r.fireball_m, r.ground_m, r.ignite_cal, r.ignite_m, r.reach_m, r.vaporised, r.glazed, r.lit, r.lit_unseen, r.scorched);
+                }
                 if r.vaporised + r.lit + r.lit_unseen + r.scorched + r.animals_vaporised + r.animals_burned + r.animals_irradiated > 0 {
                     self.director_log_push(format!(
                         "a blast's fireball vaporises {} plant cells and {} animals; its flash sets {} plant cells alight and scorches {}, burns {} animals to death, and its radiation kills {}",
@@ -6085,7 +6620,17 @@ impl Sim {
         // The heart melts (a nuclear charge's: a conventional one's hot gas
         // only crushes it, and leaves it where it was, as rubble baked by its
         // heat; nothing further out is baked).
-        let heart = d < r * 0.3 * (1.15 - 0.4 * h);
+        // (Its edge in lobes, by the direction from the charge: a circle
+        // cut clean, the molten heart showed as a round disc pasted in the
+        // rock, and stayed one; Benjamin's review, 7 Dec.)
+        let lobe = {
+            let p = mid(c);
+            let (dx, dy) = (p.0 - j.at.0, p.1 - j.at.1);
+            let l = dx.hypot(dy).max(1e-9);
+            let n = 0.6 * crate::noise::value(blast ^ 0x4EA7, 2.2 * dx / l, 2.2 * dy / l) + 0.4 * crate::noise::value(blast ^ 0x4EA8, 6.0 * dx / l, 6.0 * dy / l);
+            0.72 + 0.56 * n
+        };
+        let heart = d < r * 0.3 * (1.15 - 0.4 * h) * lobe;
         if heart && !j.time.nuclear {
             self.loose.insert(c);
             if self.could_settle(c) {
@@ -6173,7 +6718,18 @@ impl Sim {
         if self.could_settle(c) {
             self.settling.insert(c);
         }
-        self.world.set_look(c.0, c.1, if d < r * 0.6 && j.time.nuclear { Look::BAKED } else { Look::RUBBLE });
+        // (Out to a ragged edge, in lobes as the heart's, and thinning out
+        // cell by cell: cut to a circle it stood as a round pale disc
+        // round the charge; 7 Dec.)
+        let baked = j.time.nuclear && {
+            let p = mid(c);
+            let (dx, dy) = (p.0 - j.at.0, p.1 - j.at.1);
+            let l = dx.hypot(dy).max(1e-9);
+            let n = 0.6 * crate::noise::value(blast ^ 0xBA6E, 2.2 * dx / l, 2.2 * dy / l) + 0.4 * crate::noise::value(blast ^ 0xBA6F, 7.0 * dx / l, 7.0 * dy / l);
+            let edge = r * 0.6 * (0.7 + 0.6 * n);
+            d < edge * (0.75 + 0.35 * crate::noise::unit(hash(blast, c.0, c.1, 0xBA70)))
+        };
+        self.world.set_look(c.0, c.1, if baked { Look::BAKED } else { Look::RUBBLE });
         j.keep_rubble(c);
         10
     }
@@ -8331,8 +8887,8 @@ impl Sim {
         while *budget > 0 {
             // (From right under it when it scours the ground: the ground's
             // jump or the fireball took the plants there, not the ground.)
-            let start = if a.rep.scour_m > 0.0 { 0.0 } else { a.from_m };
-            let x = start + 0.35 + 0.7 * (a.step / 2) as f64;
+            // (From right under it always now: see `found` below.)
+            let x = 0.35 + 0.7 * (a.step / 2) as f64;
             if x > a.rep.plant_m.max(a.rep.scour_m) {
                 a.walked = true;
                 break;
@@ -8361,7 +8917,12 @@ impl Sim {
             // fireball takes them, not thrown here.)
             let (found, mut work) = if x <= a.rep.plant_m.max(a.rep.scour_m) { self.plants_over((ux, uy), gr, &mut col) } else { (Vec::new(), 0) };
             let found_cells: Vec<(i64, i64)> = found.iter().map(|e| e.0).collect();
-            let found = if x >= a.from_m && x <= a.rep.plant_m { found } else { Vec::new() };
+            // (Right in to under it: what the fireball didn't take (out of
+            // its sphere, standing up the hill beside it) the wind does.
+            // From `from_m` only until 7 Dec, trees there were left standing
+            // in the air once the ground under them was torn away;
+            // Benjamin's review.)
+            let found = if x <= a.rep.plant_m { found } else { Vec::new() };
             work += SPALL_GROUND_WORK;
             for (c, _) in found {
                 if a.grouped.contains(&c) {
@@ -8452,6 +9013,15 @@ impl Sim {
             // (Nor beside one: its roots and branches reach a few metres
             // either way; roots alone don't count.)
             let mut standing = found_cells.iter().any(|c| !a.thrown.contains(c));
+            // Plants it left standing looked at again once the blast's
+            // ground has all moved (see `blast_hang`): the ground it kicked
+            // up from under them, they hung in the air (Benjamin's review,
+            // 7 Dec).
+            if standing && seen && j.plants.len() < 200_000 {
+                if let Some(&c) = found_cells.iter().find(|c| !a.thrown.contains(*c)) {
+                    j.plants.push(c);
+                }
+            }
             if !standing && seen && x <= a.rep.scour_m && kpa >= SCOUR_KPA {
                 let t = (-uy, ux);
                 'near: for side in -2..=2 {
@@ -8689,6 +9259,83 @@ impl Sim {
     /// once its heat is at its strongest. Plant cells it vaporises are added
     /// to `plants` (looked round for plants left hanging after). Returns
     /// whether it has run its course.
+    /// A blast's scar, once its ground has all moved: under where its
+    /// fireball touched the ground the top of what is left is glass (the
+    /// melt it sucked up and rained down); out to where its flash was
+    /// SCORCH_X times what lights a plant, the ground's top is scorched
+    /// dark. Only on screen. (Glazed when the flash passed, the glass was
+    /// torn away with the ground by its air blast a moment later, and
+    /// nothing marked ground zero but a small bowl: Benjamin's review,
+    /// 7 Dec.)
+    fn blast_scar(&mut self, (a0, g0, glass_m, scorch_m): (f64, f64, f64, f64)) {
+        let reach = glass_m.max(scorch_m);
+        if reach <= 0.0 {
+            return;
+        }
+        let step = (reach / 6000.0).max(0.7);
+        let flora = |s: &Self, m: MatId| s.units.is_flora.get(m as usize).copied().unwrap_or(false);
+        let (mut n_glass, mut n_scorch, mut n_seen) = (0u64, 0u64, 0u64);
+        for sign in [-1.0, 1.0] {
+            let mut near = g0;
+            let mut x = 0.35;
+            while x <= reach {
+                let ang = a0 + sign * x / g0;
+                let (ux, uy) = (ang.cos(), ang.sin());
+                let gr = self.ground_from(ang, false, near);
+                near = gr;
+                let top = cell_of((ux * (gr - 0.5), uy * (gr - 0.5)));
+                if self.sandbox.sees(top) {
+                    n_seen += 1;
+                    // (Ragged at the edges, in patches.)
+                    let k = crate::noise::value(0x5CA7, top.0 as f64 / 9.0, top.1 as f64 / 9.0);
+                    let glass = x < glass_m * (0.85 + 0.3 * k);
+                    let scorched = !glass && x < scorch_m * (0.8 + 0.4 * k);
+                    // Plants here burn away, standing or fallen (the flash
+                    // set them alight at many times what lights them; the
+                    // blast's wind out and back fans it): bare black ground.
+                    if glass || scorched {
+                        let mut burned = Vec::new();
+                        for h in -3..40 {
+                            let c = cell_of((ux * (gr - 0.5 + h as f64), uy * (gr - 0.5 + h as f64)));
+                            let m = self.world.material(c.0, c.1);
+                            if m != VACUUM && flora(self, m) {
+                                if let Some(gone) = self.world.lift_cell(c.0, c.1) {
+                                    self.world.lose_aloft(gone);
+                                    self.cell_lifted(c);
+                                    burned.push(crate::sandbox::Change { cell: c, from: m, to: VACUUM });
+                                }
+                            }
+                        }
+                        if !burned.is_empty() {
+                            self.apply_sandbox(burned);
+                        }
+                    }
+                    let gr = self.ground_from(ang, false, gr);
+                    let depth = if glass { 4 } else { 3 };
+                    for d in 0..depth {
+                        let c = cell_of((ux * (gr - 0.5 - d as f64), uy * (gr - 0.5 - d as f64)));
+                        let m = self.world.material(c.0, c.1);
+                        if m == VACUUM || flora(self, m) || !matches!(self.world.planet.mats.get(m).state, State::Solid | State::Powder) {
+                            continue;
+                        }
+                        let look = self.world.look(c.0, c.1);
+                        if glass && look != Look::GLASS && look != Look::MELT {
+                            self.world.set_look(c.0, c.1, Look::GLASS);
+                            n_glass += 1;
+                        } else if scorched && (look == 0 || look == Look::RUBBLE || look == Look::CRACKED) {
+                            self.world.set_look(c.0, c.1, Look::SCORCHED);
+                            n_scorch += 1;
+                        }
+                    }
+                }
+                x += step;
+            }
+        }
+        if blast_log() {
+            eprintln!("blast log: scar: glass out to {glass_m:.0} m, scorched out to {scorch_m:.0} m: {n_seen} places seen, {n_glass} cells glazed, {n_scorch} scorched");
+        }
+    }
+
     fn flash_work(&mut self, f: &mut Flash, age: f64, plants: &mut Vec<(i64, i64)>, budget: &mut u64) -> bool {
         let flora = |s: &Self, m: MatId| m != VACUUM && s.units.is_flora.get(m as usize).copied().unwrap_or(false);
         let (src, at, q) = (f.src, f.at, f.q);
@@ -9065,6 +9712,14 @@ impl Sim {
                     if j.spall.is_some() || !j.crater_done || self.tick <= j.lifted_by || j.air.as_ref().is_some_and(|a| !a.walked) || j.flash.is_some() {
                         j.hang = Hang::Wait;
                         return;
+                    }
+                    // (Once now, and again as what it threw has come down
+                    // over it: see `blast_scar`.)
+                    if let Some(scar) = j.scar.take() {
+                        let now = self.time();
+                        self.blast_scar(scar);
+                        self.scars.push((now + 12.0, scar));
+                        self.scars.push((now + 30.0, scar));
                     }
                     if j.plants.is_empty() {
                         return;
