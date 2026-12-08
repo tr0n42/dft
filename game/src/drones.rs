@@ -1522,7 +1522,9 @@ fn draw(
                 }
             }
             // The fire: blocks flung out, slowed by their own smoke, cooling.
-            let ball_now = fireball_now(bm, age);
+            // (An antimatter charge's small white core too, while its air
+            // glows: the swarm's lights showed through it as a green dot.)
+            let ball_now = fireball_now(bm, age).or_else(|| (bm.charge == dft_sim::charge::Charge::Antimatter && bm.fireball_m > 0.0 && age < 0.5 * crate::antimatter::GLOW_LIFE_S).then(|| (bm.x, bm.y, bm.fireball_m as f64 * 1.2)));
             // (A nuclear fireball's own fire is the fireball: blocks flung
             // out of it, an explosive's look, with the lever only, none at
             // its real end; a 10 Mt air burst rained glitter under it.)

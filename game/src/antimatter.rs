@@ -74,13 +74,16 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
     let g0 = (gr.at)(a0).unwrap_or(rr);
     let h = (rr - g0).max(0.0);
     let o = (bm.x, bm.y);
-    let k = (age / GLOW_LIFE_S).clamp(0.0, 1.0);
+    // (Really a few thousandths of a second: by the lever's `fireball_life`
+    // shorter towards its real end, never longer than today's.)
+    let glow_life = GLOW_LIFE_S * crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife).min(1.0);
+    let k = (age / glow_life).clamp(0.0, 1.0);
     // How far the glow reaches now: shrinking in on the core.
     let edge = glow_r * (1.0 - 0.85 * k.powf(0.6));
 
     // The glowing air, white-violet in the middle, deep violet at its edge,
     // cut off at the ground.
-    if age < GLOW_LIFE_S {
+    if age < glow_life {
         let fade = (age / 0.03).min(1.0) * (1.0 - k).powf(0.6);
         crate::fx::emit(bm.x, bm.y, edge * 1.3, [170.0, 140.0, 255.0], (3.5 * fade) as f32);
         // (In blocks, its strength in steps: look.rs. A soft disc was the
@@ -161,7 +164,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
 
     // Needles: straight streaks shot out from the core across the glow in
     // its first moments.
-    for i in 0..100u64 {
+    // (Not physics: none at the lever's real end, `sparks`.)
+    let fake = crate::tune::unreal(dft_sim::spectacle::Part::Sparks);
+    for i in 0..(100.0 * fake) as u64 {
         let t0 = 0.12 * u(500 + i * 3);
         let s = (age - t0) / 0.3;
         if !(0.0..=1.3).contains(&s) {
@@ -173,7 +178,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
         let tail = (head - glow_r * 0.22).max(0.0);
         let hp = (bm.x + dx * head, bm.y + dy * head);
         let tp = (bm.x + dx * tail, bm.y + dy * tail);
-        if (gr.under)(hp.0, hp.1) && (gr.under)(tp.0, tp.1) {
+        // (Light doesn't go through rock: with either end in it, none.
+        // Drawn unless both were, needles ran down through the hill.)
+        if (gr.under)(hp.0, hp.1) || (gr.under)(tp.0, tp.1) || (gr.under)(0.5 * (hp.0 + tp.0), 0.5 * (hp.1 + tp.1)) {
             continue;
         }
         let al = (1.0 - s / 1.3) as f32;
@@ -186,8 +193,8 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
     // Sparks twinkling across the glow, where showers start.
     if age < 1.6 {
         let tw = (age * 30.0) as u64;
-        let p_on = 0.35 * (1.0 - age / 1.6);
-        for i in 0..600u64 {
+        let p_on = 0.35 * (1.0 - age / 1.6) * fake.min(1.0);
+        for i in 0..(600.0 * fake.max(1.0)) as u64 {
             if crate::rnd::unit(seed ^ tw.wrapping_mul(0x9E37_79B9_7F4A), i) > p_on {
                 continue;
             }

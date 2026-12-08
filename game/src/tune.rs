@@ -46,6 +46,14 @@ pub fn spectacle(part: dft_sim::spectacle::Part) -> f64 {
     dft_sim::spectacle::factor(screen, part)
 }
 
+/// For what a real blast doesn't show at all: 0 at the lever's real end
+/// (for `part`), 1 at today's look, 2 at the movie end, evenly between.
+pub fn unreal(part: dft_sim::spectacle::Part) -> f64 {
+    let s = dft_sim::spectacle::position(screen, part);
+    let t = dft_sim::spectacle::TODAY;
+    if s <= t { s / t } else { 1.0 + (s - t) / (1.0 - t) }
+}
+
 fn path() -> std::path::PathBuf {
     crate::data_dir().join("tune.toml")
 }

@@ -2998,7 +2998,22 @@ Conventional (10 kt buried and on the surface), all three passes:
   loose), so it doesn't slump. Gone with scour at its real end.
 - Lesson: after a sim change, rebuild the game too before filming (the
   first lever-0 films ran the old game).
-Next: antimatter (buried, surface, air).
+
+Antimatter (10 kt buried, 100 kt surface and air), all three passes:
+- The swarm's lights hidden inside its small white core (the green dot).
+- Needles stop at the ground (they ran down through the hill).
+- What isn't physics on the lever: needles and twinkling sparks by
+  `tune::unreal(Sparks)` (none at 0, today's at 0.35, twice at 1); the
+  glowing air's life times `fireball_life` (at most today's). Lightning,
+  the camera's speckle and the trap's bubble (the device, from the test
+  panel) stay: Benjamin loved the set (27 Nov).
+- Buried crater at 0 (shared `crater` lever): 53 m deep, ~80 m radius
+  (the shots: 51 m, 91 m). The orange glow in its cavity is molten rock,
+  heat underground, not the violet radiation in the air: right.
+- At lever 1 a buried charge's rubble stands as needles 40-60 m tall for
+  about a minute (a big crater's worth settling; by 80 s ordinary 45
+  degree heaps). Not stuck: the column print shows it pouring.
+Next: fissure.
 
 ## Last session's report (3 December 2026, morning and afternoon)
 
