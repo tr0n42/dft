@@ -47,9 +47,14 @@ Environment switches, set before `sh tools/film/film.sh`:
 - `DFT_HIDE=<letters>` leaves parts out. `l` lights, `g` glowing ground's
   light, `c` blasts' beats (cine.rs), `k` living lava, `s` sparks, `f` an
   open blast's flung fire, `a` rock in the air (air.rs), `u` dust an air
-  blast lifts, `r` big falling columns zoomed out (runs.rs); the beats:
+  blast lifts, `r` big falling columns zoomed out (runs.rs), `b` a crater's
+  base surge, `e` a crater's vented gas and dust, `x` an open blast's
+  fireball; the beats:
   `v` cavity gas, `j` jets, `w` skirts, `m` mushrooms. `DFT_HIDE=uacfm`
   clears the clouds and flying rock to show the ground alone.
+- `DFT_FLOWDBG=1 DFT_FLOWCOL=<m>` prints a surge's dust up a column that
+  many metres along from its middle (S solid, digits density), to tell
+  whether dust really floats or is only hidden behind ground.
 - `DFT_LOOKS=1` paints each kind of ground in a loud colour: cracked
   magenta, held green, rubble blue, baked yellow, molten cyan, glass red,
   scorched orange.

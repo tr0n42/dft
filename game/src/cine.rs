@@ -899,7 +899,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // explosive's black from the first.)
                     heat: ((0.78 + 0.1 * smoke) + 0.4 * tt / 5.0).min(1.15),
                     pal: &crate::look::FIRE,
-                    base: 0.0,
+                    // (Its last red gone over its first dozen seconds or
+                    // so, to brown and grey smoke: with the heat alone its
+                    // lumps kept glowing red patches for a minute and more
+                    // (8 Dec; a real cloud's glow is gone in seconds). How
+                    // long, with the fireball's life on the spectacle
+                    // lever.)
+                    base: 0.62 * (tt / (12.0 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife))).clamp(0.0, 1.0),
                     rag: 0.45 + 0.3 * q,
                     holes: (q - 0.45).max(0.0) * 1.5,
                     alpha,

@@ -2902,6 +2902,40 @@ lever", and an Earth-gravity test planet for apples-to-apples comparisons.
   fresh film matches the game at every hash (rechecked after the tent and
   ring changes: lib 22, sapper_blast 31, replay of a buried film matches).
 
+## Per-weapon pass (8 Dec, evening on)
+
+Benjamin: "begin with the first explosion type", fresh eyes, use the
+spectacle lever. Commit as each stretch finishes; push after 4pm Eastern.
+Order: nuclear surface (10 kt, 1 Mt) → nuclear air → conventional (buried,
+surface) → antimatter (buried, surface, air) → fissure → kinetic (slug,
+rod). Filmed on dev-planet-earth-g (BODY=...), plus a wide view for the
+mushroom (`--view -2500,31600,4`, shots to 120 s).
+
+**1. Nuclear surface.** Numbers: fireball radius 88 m × kt^0.4 (221 m at
+10 kt, Glasstone's surface-burst figure); cloud top 3 km × kt^0.2; the
+10 kt cap ~1 km wide at 30 s, top ~3 km at 60 s: about right.
+- **Grey "eyes" in the fireball: fixed.** The base surge's dust drawn over
+  the white-hot fireball. The surge (and the air blast's wind dust) is now
+  not drawn inside a glowing fireball, thinning into its edge
+  (drones.rs `fireball_now`, flow.rs `surge(.., ball)`).
+- **Red pepper through a 1 Mt fireball: fixed.** Flung fire (thousands of
+  1 px blocks) inside the fireball is skipped now.
+- **Mushroom cap red-hot for a minute: fixed.** Its colour now goes to
+  brown-grey smoke over ~12 s × the lever's fireball_life (cine.rs cap
+  `base`).
+- **Ghost "tent" of haze over a fresh crater: mostly fixed.** The sky's
+  haze used the ground's heights from before the blast for up to 2 s
+  (heights_near ran every 2 s). Now every 0.25 s for a blast's first 6 s.
+  A faint darker dome remains at 1-2 s: the heights still count ground
+  queued to be thrown (hidden on screen). Same cause likely in the
+  buried tent.
+- **Not a fault:** the 10 kt "floating band" at 10 s is the surge lying
+  on the ground, its foot hidden behind the crater's rim (DFT_FLOWCOL).
+- **Open:** at Earth gravity the crown ends as a row of sharp rubble peaks
+  (all blue in DFT_LOOKS; a longer landing slide barely helps); the 1 Mt
+  Wilson shell shows as tall white ribbons at 5 s.
+- New hide letters: `b` base surge, `e` vents, `x` fireball.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

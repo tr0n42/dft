@@ -480,7 +480,9 @@ impl Field {
 /// flying through it walled off 2 m round itself and wiped the dust there,
 /// ten times a second, so a blast's own debris ate its surge and held it
 /// up off the ground in two floating puffs.)
-pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ground_open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+/// `ball`: a glowing fireball's middle and radius (m), where it is not
+/// drawn (its dust there hidden in the white-hot gas).
+pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ground_open: &(dyn Fn(i64, i64) -> bool + Sync), ball: Option<(f64, f64, f64)>) {
     let mut fields = FIELDS.lock().unwrap_or_else(|e| e.into_inner());
     // (Forgotten once it is done, or long unseen.)
     fields.retain(|_, f| now - f.s.t0 < f.s.life + 1.0 && now >= f.s.t0 - 1.0);
@@ -521,6 +523,23 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
                 }
             }
         }
+        if let Some(col) = std::env::var("DFT_FLOWCOL").ok().and_then(|c| c.parse::<f64>().ok()) {
+            // (The dust up a column `col` m along from its middle: S solid,
+            // digits its density in tenths.)
+            let mut line = String::new();
+            for zs in 0..60 {
+                let z = -40.0 + zs as f64 * 3.0;
+                let (x, y) = (f.s.at.0 + side.0 * col + up.0 * z, f.s.at.1 + side.1 * col + up.1 * z);
+                let (gi, gj) = (((x - f.x0) / f.h).floor(), ((y - f.y0) / f.h).floor());
+                if gi < 0.0 || gj < 0.0 || gi as usize >= f.nx || gj as usize >= f.ny {
+                    line.push('-');
+                    continue;
+                }
+                let k = gi as usize + gj as usize * f.nx;
+                line.push(if f.solid[k] { 'S' } else { char::from_digit(((f.d[k] * 30.0) as u32).min(9), 10).unwrap() });
+            }
+            eprintln!("FLOWCOL reach {:.0} age {:.1} z -40.. by 3: {line}", f.s.reach, f.t - f.s.t0);
+        }
         eprintln!("FLOW age {:.1} h {} n {}x{} mass {:.0} dmax {:.2} vmax {:.0} along {:.0}..{:.0} top {:.0} reach {:.0} half {:.0} tau {:.1}", f.t - f.s.t0, f.h, f.nx, f.ny, mass, dmax, vmax, lo, hi, top, f.s.reach, f.s.half, f.s.tau);
     }
     let step_ms = t_step.elapsed().as_secs_f64() * 1e3;
@@ -528,7 +547,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
         return;
     }
     let t_draw = std::time::Instant::now();
-    draw(v, f, fade, pal, open);
+    draw(v, f, fade, pal, open, ball);
     if std::env::var_os("DFT_FLOWT").is_some() {
         eprintln!("FLOWT step {:.2} draw {:.2} cells {}x{}", step_ms, t_draw.elapsed().as_secs_f64() * 1e3, f.nx, f.ny);
     }
@@ -537,7 +556,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
 /// Paints it in blocks of the world's grain (by the zoom alone: the same
 /// all its life), its dust between the cells' values, its lumpiness and
 /// a block's own roll in it; lit from above, darker at its foot.
-fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ball: Option<(f64, f64, f64)>) {
     let (l, b, r, t) = v.bounds();
     let grid = grid_m(v);
     let m = ((0.5 * (r - l) * (t - b) / 150_000.0).sqrt() / grid).ceil().max(1.0) * grid;
@@ -594,6 +613,11 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         if f.solid[own] || near_wall(own) && !open(x_own.floor() as i64, y_own.floor() as i64) {
             return None;
         }
+        // (Thinning into a glowing fireball's edge, none inside it.)
+        let in_ball = ball.map_or(1.0, |(cx, cy, r)| (((x_own - cx).hypot(y_own - cy) / r - 0.8) / 0.25).clamp(0.0, 1.0) as f32);
+        if in_ball <= 0.0 {
+            return None;
+        }
         let (x, y) = if billow > 0.0 {
             let tt = f.t - f.s.t0;
             let sc = f.s.reach / 100.0;
@@ -636,7 +660,7 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         };
         // (Thin dust not at all: drawn, the whole of its grid stood in a
         // faint box.)
-        let a = alpha_dither(((dv - 0.05) / 0.35).clamp(0.0, 0.88) * fade, patch(seed ^ 0xA1FA, i, j));
+        let a = alpha_dither(((dv - 0.05) / 0.35).clamp(0.0, 0.88) * fade * in_ball, patch(seed ^ 0xA1FA, i, j));
         Some([c[0], c[1], c[2], a])
     };
     let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);

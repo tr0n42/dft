@@ -1274,7 +1274,7 @@ fn draw(
                             nuclear: false,
                             ring_mps: AIR_SOUND_MPS,
                         };
-                        crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open);
+                        crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open, fireball_now(bm, age));
                     }
                 }
                 // A buried charge on a body with no air (no air blast to
@@ -1454,7 +1454,8 @@ fn draw(
             }
             let ball = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
             let ball_life = fireball_life(bm);
-            if ball > 0.0 && age < ball_life {
+            // (DFT_HIDE=x: left out.)
+            if ball > 0.0 && age < ball_life && !crate::fx::hidden('x') {
                 let tf = (bm.fireball_s as f64).max(0.01);
                 let grow = (age / tf).min(1.0).powf(0.4);
                 let q = if age < tf { 0.0 } else { ((age - tf) / (ball_life - tf).max(0.1)).clamp(0.0, 1.0) };
@@ -1510,6 +1511,7 @@ fn draw(
                 }
             }
             // The fire: blocks flung out, slowed by their own smoke, cooling.
+            let ball_now = fireball_now(bm, age);
             let fire = if crate::fx::hidden('f') { 0 } else { ((40.0 + size * 10.0) * crate::tune::spectacle(dft_sim::spectacle::Part::FlungFire)).min(4000.0) as usize };
             for i in 0..fire {
                 let k = 1000 + i as u64 * 5;
@@ -1528,6 +1530,12 @@ fn draw(
                 // white all through the rock under a blast in the open:
                 // Benjamin, 4 Dec.)
                 if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
+                    continue;
+                }
+                // (Nor inside a glowing fireball, hidden in its white-hot
+                // gas: drawn over it, a 1 Mt one's were thousands of red
+                // pixels peppered through it; 8 Dec.)
+                if ball_now.is_some_and(|(cx, cy, r)| (x - cx).hypot(y - cy) < 0.9 * r) {
                     continue;
                 }
                 let c = pal(q * 1.05);
@@ -1623,7 +1631,8 @@ fn draw(
         // with no glow. (The ground itself flies as the simulation throws it.)
         for (vn, fired) in vents.iter_mut() {
             let age = now - vn.t;
-            if age < 0.0 {
+            // (DFT_HIDE=e: left out.)
+            if age < 0.0 || crate::fx::hidden('e') {
                 continue;
             }
             let size = vn.size_m.max(4.0) as f64;
@@ -1792,7 +1801,8 @@ fn draw(
         // browner for a conventional one).
         for sg in surges.iter() {
             let age = now - sg.t;
-            if age < 0.0 || budget == 0 {
+            // (DFT_HIDE=b: left out.)
+            if age < 0.0 || budget == 0 || crate::fx::hidden('b') {
                 continue;
             }
             let reach = sg.reach_m.max(4.0) as f64;
@@ -1822,7 +1832,12 @@ fn draw(
                 nuclear: sg.nuclear,
                 ring_mps: 0.0,
             };
-            crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open, &ground_open);
+            // (Not drawn inside its own fireball while that glows: the dust
+            // there is in the white-hot gas, hidden by it. Drawn over it, a
+            // 1 Mt blast's surge sat in its fireball as two grey blobs, like
+            // eyes: the per-weapon pass, 8 Dec.)
+            let ball = shown.iter().filter(|(bm, _, _)| (bm.t - sg.t).abs() < 0.5 && (bm.x - sg.x).hypot(bm.y - sg.y) < 2.0 * reach).find_map(|(bm, _, _)| fireball_now(bm, now - bm.t));
+            crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open, &ground_open, ball);
         }
         if pos.is_empty() {
             pos.extend_from_slice(&[[0.0; 3]; 3]);
@@ -1877,6 +1892,24 @@ fn ground_ring_life(bm: &dft_sim::swarm::Boom) -> f64 {
 /// wreck: drawn by the game's clock, as the simulation has it.
 fn open_charge(bm: &dft_sim::swarm::Boom) -> bool {
     !bm.buried && bm.shock_mps > 0.0
+}
+
+/// Where a charge in the open's fireball is `age` s after it went off and
+/// how big (its middle and radius, m), while it is seen and not yet thinned
+/// to smoke (the first two thirds of its life); none otherwise. (As drawn
+/// in `draw`; antimatter's core excepted.)
+fn fireball_now(bm: &dft_sim::swarm::Boom, age: f64) -> Option<(f64, f64, f64)> {
+    let ball = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
+    let life = fireball_life(bm);
+    if ball <= 0.0 || age < 0.0 || age > 0.67 * life || bm.charge == dft_sim::charge::Charge::Antimatter {
+        return None;
+    }
+    let tf = (bm.fireball_s as f64).max(0.01);
+    let grow = (age / tf).min(1.0).powf(0.4);
+    let q = if age < tf { 0.0 } else { ((age - tf) / (life - tf).max(0.1)).clamp(0.0, 1.0) };
+    let rise = (age - tf).max(0.0) * ball * if bm.nuclear { 0.12 } else { 0.3 };
+    let rr = bm.x.hypot(bm.y).max(1.0);
+    Some((bm.x + bm.x / rr * rise, bm.y + bm.y / rr * rise, ball * grow.max(0.03) * (1.0 + 0.35 * q)))
 }
 
 /// How long a charge in the open's fireball is seen (game s; 0 for none): a

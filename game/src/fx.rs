@@ -117,7 +117,8 @@ fn rand(q: &mut Queue) -> f64 {
 /// `g` glowing ground's light, `c` blasts' beats (cine.rs), `k` living lava,
 /// `s` sparks, `f` an open blast's flung fire, `a` rock in the air, `u` the
 /// dust an air blast's wind lifts (flow.rs), `r` big falling columns zoomed
-/// out (runs.rs).
+/// out (runs.rs), `e` a crater's vented gas and dust (drones.rs `vents`),
+/// `b` a crater's base surge, `x` an open blast's fireball.
 pub fn hidden(c: char) -> bool {
     static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     H.get_or_init(|| std::env::var("DFT_HIDE").unwrap_or_default()).contains(c)

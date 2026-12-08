@@ -3582,8 +3582,13 @@ impl Sim {
             }
         }
         // The ground's heights round blasts of the last minute, every couple
-        // of seconds (see `heights_near`).
-        if !self.fresh_spots.is_empty() && self.tick % self.ticks(2.0) == 0 {
+        // of seconds (see `heights_near`), every quarter second over a
+        // blast's first few. (Every two from the first, the screen's sky
+        // haze lay over the ground as it was before the blast for its first
+        // two seconds, a pale ghost of the hill over the crater; seen as a
+        // "tent" over buried and surface blasts alike, 8 Dec.)
+        let early = self.fresh_spots.iter().any(|s| self.time() - s.0 < 6.0);
+        if !self.fresh_spots.is_empty() && self.tick % self.ticks(if early { 0.25 } else { 2.0 }) == 0 {
             let now = self.time();
             self.fresh_spots.retain(|s| now - s.0 < FRESH_S);
             for (_, at, reach) in self.fresh_spots.clone() {
