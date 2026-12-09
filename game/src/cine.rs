@@ -180,9 +180,11 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         // top of its sky. Our bodies' skies are thin, a few hundred metres
         // over a small world; climbing on to the real height, a 100 kt
         // cloud stood 7 km up in black space.)
-        // (Its own top, by its buoyancy, comes from `thermal_rise`; this is
-        // the drawn sky's.)
-        let top = (3.0 * crate::look::atmosphere()).max(4.0 * ball);
+        // (Its own top, by its buoyancy, comes from `thermal_rise`, not the
+        // drawn sky: past the sky it rises on and fades out into space.
+        // Benjamin, 9 Dec: "fade out over time as it floats into space. The
+        // spectacle of orbit is the swarm". `top` is where it is gone by.)
+        let top = SPACE_FADE * crate::look::atmosphere().max(ball);
         let mlife = mlife * sl;
         v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), from: from - tf, top, life: mlife, stem: nuclear_stem(bm, ball), smoke } });
     }
@@ -279,6 +281,9 @@ const THERMAL_SHARE: [f64; 4] = [0.45, 0.3, 0.25, 0.2];
 /// A thermal's rise in open air, z = THERMAL_C (B t^2)^1/4: a puff that
 /// takes in the air round it as it climbs.
 const THERMAL_C: f64 = 2.5;
+/// A cloud that has risen past the drawn sky fades out as it goes on into
+/// space, gone by this many times the sky's depth.
+const SPACE_FADE: f64 = 2.5;
 
 /// How long a fireball's cloud takes to climb most of the way (s): a third
 /// of its life.
@@ -981,7 +986,14 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // Rising on, slowing (as it cools, its lift spent), and
                 // spreading as it slows.
                 let tau = mushroom_tau(life);
-                let h = thermal_rise(bm, from + tt).min(top);
+                let h = thermal_rise(bm, from + tt);
+                // Into space, fading: gone by `top`, from the drawn sky's
+                // edge (its cap's middle at the sky's top).
+                let sky = top / SPACE_FADE;
+                let space = (1.0 - ((h - sky) / (top - sky).max(1.0)).clamp(0.0, 1.0)) as f32;
+                if space <= 0.0 {
+                    continue;
+                }
                 // (Spreading as it slows: its cap flattens out wide at the top.)
                 let spread = 1.0 + 1.6 * (1.0 - (-tt / (0.6 * tau)).exp());
                 let up = (bm.x / rr, bm.y / rr);
@@ -996,7 +1008,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 }
                 // In over a moment (over the cooling fireball), out slowly,
                 // breaking up (look.rs rule 5).
-                let alpha = (0.92 * crate::look::envelope(tt, life, 1.2, 0.45 * life)) as f32;
+                let alpha = (0.92 * crate::look::envelope(tt, life, 1.2, 0.45 * life)) as f32 * space;
                 // A stem of dust drawn up off the ground under it, as wide
                 // as a third of the cap, up to under the cap.
                 // (From the ground: under a burst in the air, the ground is
