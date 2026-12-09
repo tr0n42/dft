@@ -3044,9 +3044,18 @@ Kinetic (100 kt slug steep, rod shallow), all three passes:
   near its top, against the crater wall at 80 s (the face below it now
   runs down and its flanks spread; before, a needle at 80 degrees that
   didn't change for 4 minutes). Wide view: two ~55 degree peaks at 4 min.
-  Next step: trace why the peak's top cells don't step down their 45
-  degree diagonal (the "DBGF" trace pattern in this session's notes:
-  print to/sd/dg per face cell in `settle`).
+  Measured overnight (Earth's pull; the same on the dev planet): nothing
+  is still flying after ~6 s, so the heap isn't fed; it slumps, slowly,
+  its top 140 m down over 110 s and slowing. On its steep face, grains
+  pouring down it and the face's own cells block each other: a face cell
+  finds its way blocked by a grain most ticks, and grains land back on the
+  face's steps. Pouring a blocked cell out as a grain too (tried) changed
+  nothing. The real fix is mass failure: a heap steeper than broken rock
+  rests should avalanche in bulk (whole slices down the slope at once, as
+  `slump_shown` does zoomed out for sheer faces), not cell by cell. A
+  settling redesign; worth doing with Benjamin's eye on it, since every
+  blast's heaps would change. A cell-state map dump (loose, queued, pouring)
+  over a box at set times was the tool that showed it.
 - Kept: the rod's white-hot head drawn boring through the rock (the
   cross-section view shows what's underground); the slug's dark violet
   "ball" at lever 1 is its open crater bowl. Crater sizes follow Collins,
