@@ -252,15 +252,34 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
     let jr = |j: i64, k: i64| dft_sim::noise::unit(dft_sim::noise::hash(seed, j, k, 0x7E5));
     let n_jets = 3 + (jr(0, 0) * 3.0) as i64;
     let t = now - s.t_on;
+    // Which side each jet goes this pulse: tossed afresh every pulse, the
+    // toss biased one way for the whole beam (so it leans, never mirrors):
+    // cinematic critic, round six ("a mirror-image butterfly").
+    let bias = 0.25 + 0.5 * jr(0, 9);
+    // Now and then a shove: one jet torn hard sideways.
+    let shove = rnd(210) < 0.28;
+    let shoved = (rnd(211) * n_jets as f64) as i64;
     for j in 0..n_jets + if burst { 1 } else { 0 } {
-        let (sg, a0) = if j >= n_jets { (lop, 45.0) } else { (if j % 2 == 0 { -1.0 } else { 1.0 }, 12.0 + 60.0 * jr(j, 1)) };
-        let a = (a0 + 12.0 * (t / (6.0 + 4.0 * jr(j, 2)) + 6.0 * jr(j, 3)).sin() + 6.0 * (rnd(100 + j) - 0.5) + 20.0 * broad).clamp(5.0, 85.0).to_radians();
-        let sp = vs * (1.8 + 1.5 * jr(j, 4)) * (0.85 + 0.3 * rnd(110 + j));
-        let buoy = (0.2 + 0.6 * jr(j, 5)) * (1.0 - 0.4 * broad);
-        th.push((s.id, i, Thermal { at: base, born: now, r: r0 * (0.45 + 0.4 * jr(j, 6)) * (0.9 + 0.2 * rnd(120 + j)), seed: sd ^ (0x10B0 + j as u64), side_v: sg * sp * a.sin(), buoy, up_v: sp * a.cos(), life: (0.55 + 0.35 * jr(j, 7)) * THERMAL_S, grain }));
+        let sg = if j >= n_jets { lop } else if rnd(150 + j) < bias { 1.0 } else { -1.0 };
+        // A narrow beam: a fast, tall, ragged jet; a wide one: a low,
+        // rolling surge (cinematic critic, round six: width gave the same
+        // thing bigger).
+        let (a_lo, a_hi) = (8.0 + 40.0 * broad, 35.0 + 50.0 * broad);
+        let a0 = a_lo + (a_hi - a_lo) * jr(j, 1);
+        let a = (a0 + 12.0 * (t / (6.0 + 4.0 * jr(j, 2)) + 6.0 * jr(j, 3)).sin() + 14.0 * (rnd(100 + j) - 0.5)).clamp(5.0, 88.0).to_radians();
+        let hard: f64 = if shove && j == shoved { 3.0 } else { 1.0 };
+        let sp = vs * (1.8 + 1.5 * jr(j, 4)) * (0.7 + 0.6 * rnd(110 + j));
+        let buoy = (0.2 + 0.6 * jr(j, 5)) * (1.0 - 0.6 * broad);
+        let up_v = sp * a.cos() * (1.5 - 0.8 * broad);
+        th.push((s.id, i, Thermal { at: base, born: now, r: r0 * (0.45 + 0.4 * jr(j, 6)) * (0.8 + 0.4 * rnd(120 + j)) * hard.sqrt(), seed: sd ^ (0x10B0 + j as u64), side_v: sg * sp * a.sin() * hard, buoy, up_v, life: (0.55 + 0.35 * jr(j, 7)) * THERMAL_S, grain }));
     }
-    if i % 2 == 0 || big > 1.0 {
-        for (k, sg) in [(3, -1.0), (4, 1.0)] {
+    // Runners along the ground: more of them, and every pulse, for a wide
+    // beam's rolling surge.
+    if i % 2 == 0 || big > 1.0 || broad > 0.5 {
+        let n_run = 2 + (3.0 * broad) as i64;
+        for k in 0..n_run {
+            let sg = if rnd(300 + k) < bias { 1.0 } else { -1.0 };
+            let k = k + 3;
             let v = sg * vs * (2.6 + 1.0 * rnd(k)) * (1.0 + 0.6 * broad);
             let low = (entry.0 + up.0 * (0.35 * r0), entry.1 + up.1 * (0.35 * r0));
             th.push((s.id, i, Thermal { at: low, born: now, r: 0.5 * r0 * (1.0 + broad), seed: sd ^ (0x2B0 + k as u64), side_v: v, buoy: 0.12, up_v: 0.0, life: 0.5 * THERMAL_S, grain }));
@@ -323,12 +342,16 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             if now < s.t_on {
                 return None;
             }
-            let fade = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| crate::look::envelope(now - e.1, 1.2, 0.0, 1.2));
+            let fade = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| crate::look::envelope(now - e.1, 2.0, 0.0, 1.7));
             if fade <= 0.0 {
                 return None;
             }
             let (entry, way) = st.now.iter().find(|n| n.id == s.id).map_or((s.entry, s.way), |n| (n.entry, n.way));
-            let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.55 + 0.45 * pulse_of(s, now)) * fade;
+            // (Each pulse swings it hard: lit, then dim: cinematic critic,
+            // round six. At switch-off a last surge, then dying away.)
+            let after = st.ended.iter().find(|e| e.0 == s.id).map(|e| now - e.1);
+            let surge = after.map_or(1.0, |a| if a < 0.3 { 2.2 } else { 1.0 });
+            let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.2 + 0.8 * pulse_of(s, now)) * fade * surge;
             Some((entry, way, s.beam.width_m * k_beam, glow))
         })
         .collect();
@@ -377,6 +400,21 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     // each thermal's churned density added into one grid at the ground's
     // grain, then stepped, coloured by its heat, lit from above, and lit by
     // the one light pass, where it is thick.
+    // Debris tearing through the smoke: each hero chunk in flight cuts a
+    // hole in the field along its path (cinematic critic, round six: "the
+    // material disrupts the smoke").
+    {
+        let g = crate::tune::screen("ion_blob_pull", 9.81);
+        for bl in st.blobs.iter().filter(|b| b.hero) {
+            let age = now - bl.born;
+            if !(0.1..8.0).contains(&age) {
+                continue;
+            }
+            let u = up_of(bl.from);
+            let p = (bl.from.0 + bl.vel.0 * age - u.0 * 0.5 * g * age * age, bl.from.1 + bl.vel.1 * age - u.1 * 0.5 * g * age * age);
+            parts.push(crate::look::FieldPuff { c: p, rr: (4.0 * bl.n as f64 * grid.max(1.0)).max(8.0), low: 1.0, heat: 1.0, holes: 0.0, alpha: -1.4, seed: bl.seed });
+        }
+    }
     let shafts: Vec<crate::look::Shaft> = beams.iter().map(|&(entry, way, bw, glow)| crate::look::Shaft { entry, way, w: bw, k: glow }).collect();
     let field = crate::look::field(v, &parts, up_of(((l + r) * 0.5, (b + t) * 0.5)), grid, now, gr.under, &shafts);
     let _ = &field;
@@ -551,7 +589,9 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                         for k in 0..n_bolts {
                             let (c1, r1) = near[(rb(10 + k) * near.len() as f64) as usize % near.len()];
                             let a = (c1.0 + (rb(20 + k) - 0.5) * r1, c1.1 + (rb(30 + k) - 0.5) * r1);
-                            let b = if rb(40 + k) < 0.5 && near.len() > 1 {
+                            // (Between knots of smoke, out where they show,
+                            // not onto the beam: art critic, round six.)
+                            let b = if near.len() > 1 {
                                 let (c2, r2) = near[(rb(50 + k) * near.len() as f64) as usize % near.len()];
                                 (c2.0 + (rb(60 + k) - 0.5) * r2, c2.1 + (rb(70 + k) - 0.5) * r2)
                             } else {
@@ -574,7 +614,19 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             // Its end (cinematic critic, round three: an end is a sequence):
             // one last, bigger exhale out of the mouth,
             if st.let_go.iter().find(|e| e.0 == s.id).map_or(0, |e| e.1) < 99_999 && after < 1.0 {
-                pulse_out(s, 99_999, now, entry, up, w, grid, k_plume, 2.0, &mut new_thermals, &mut new_blobs);
+                pulse_out(s, 99_999, now, entry, up, w, grid, k_plume, 2.5, &mut new_thermals, &mut new_blobs);
+            }
+            // a last bright pulse down the beam's line as it pinches off,
+            if after < 0.35 {
+                let k = 1.0 - after / 0.35;
+                let mut d = 0.0;
+                while d < 1500.0 {
+                    let p = (entry.0 - way.0 * d, entry.1 - way.1 * d);
+                    if seen(p, 8.0 * w + 80.0) {
+                        crate::fx::emit(p.0, p.1, 6.0 * w + 60.0, pal255(&crate::look::ION, 0.1), (2.5 * k) as f32);
+                    }
+                    d += 4.0 * w + 40.0;
+                }
             }
             // a last flare at the face,
             if after < 0.5 {

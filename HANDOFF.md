@@ -3318,6 +3318,23 @@ Design and build reviews: docs/critiques/2026-12-09-ion-design/ and
   4. Lever parts ion_mouth, ion_heat_halo, ion_last_gout.
   5. Palette colours for sparks/steam/lights across every weapon.
 
+  Later the same night (commits 05744af..): Benjamin's rulings on the smoke
+  ("flashlight through smoke"; not "a fatter version of the beam"; "weather
+  balloon"; "far more chaotic") and six rounds of art and cinematic
+  critics (docs/critiques/2026-12-09-ion-smoke-light*, -ion-chaos*). Now:
+  `look::field` paints the plume as one body from many puffs (texture
+  carried in each puff's frame), lit by the beams through its own density
+  (`Shaft`, `beam_lit`), catching the light pass (`LightField::at_smooth`);
+  `look::cloud` catches the light pass too (cooled smoke only). ion.rs
+  `pulse_out`: jets with sides tossed per pulse, shoves, bursts, hero
+  chunks with ember trails cutting holes in the field, runners; lightning
+  (`Bolt`, `ion_arcs`); switch-off: last pulse down the beam, exhale,
+  glazed cells glowing (fx::glow). Critics learn: docs/critiques/taste/.
+  GIFs: tools/film/gif.sh. Still open from the critics: carry the smoke as
+  a fluid (art's challenge, flow.rs-style); the beam's light through the
+  light pass, not its own (art); the widest beam's own payoff (a glazed
+  bowl); blobs fading on landing; the lever parts both proposed.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

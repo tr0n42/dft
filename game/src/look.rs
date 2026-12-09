@@ -745,11 +745,14 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
     let (nx, ny) = (((bb.2 / m).ceil() as i64 - i0 + 1) as usize, ((bb.3 / m).ceil() as i64 - j0 + 1) as usize);
     let mut dens = vec![0.0f32; nx * ny];
     let mut heat = vec![0.0f32; nx * ny];
+    // (Its mottling, sampled in each puff's own frame and carried with it,
+    // not laid over the plume in the world's: art critic, round six.)
+    let mut tex = vec![0.0f32; nx * ny];
     let side = (-up.1, up.0);
     // (The churn: drifting up, and rolling, each turn of it its own way.)
     let drift = now * 0.25;
     let roll = now * 0.09;
-    dens.par_chunks_mut(nx).zip(heat.par_chunks_mut(nx)).enumerate().for_each(|(jj, (drow, hrow))| {
+    dens.par_chunks_mut(nx).zip(heat.par_chunks_mut(nx)).zip(tex.par_chunks_mut(nx)).enumerate().for_each(|(jj, ((drow, hrow), trow))| {
         let y = ((j0 + jj as i64) as f64 + 0.5) * m;
         for p in parts {
             let e = 1.4 * p.rr;
@@ -779,6 +782,17 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
                 }
                 drow[ii as usize] += k;
                 hrow[ii as usize] += k * p.heat;
+                if k > 0.0 {
+                    let (u3, w3) = (sd * sc * 3.1, h * sc * 3.1);
+                    let mut nn = 0.0;
+                    let (mut f, mut amp) = (1.0, 1.0);
+                    for o in 0..4u64 {
+                        nn += amp * value(p.seed ^ (0x7E70 + o), u3 * f, w3 * f);
+                        f *= 2.1;
+                        amp *= 0.55;
+                    }
+                    trow[ii as usize] += k * (nn / 1.95) as f32;
+                }
             }
         }
     });
@@ -810,7 +824,7 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
                     }
                     let off = ex * sh.way.1 - ey * sh.way.0;
                     let past = (off.abs() - 0.5 * sh.w).max(0.0);
-                    let reach = 3.0 * sh.w + 30.0;
+                    let reach = 4.0 * sh.w + 40.0;
                     if past > 4.0 * reach {
                         continue;
                     }
@@ -823,7 +837,7 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
                         let q = (x - tx * st * k as f64, y - ty * st * k as f64);
                         tau += at((q.0 / m).floor() as i64, (q.1 / m).floor() as i64) as f64 * st;
                     }
-                    let depth = 2.5 * sh.w + 20.0;
+                    let depth = 5.0 * sh.w + 50.0;
                     best = best.max(sh.k * (-past / reach).exp() * (-tau / depth).exp());
                 }
                 best as f32
@@ -843,19 +857,12 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
         let o = (j - j0) as usize * nx + (i - i0) as usize;
         let hq = (heat[o] / dn) as f64;
         let g = patch(0x5EED, i, j);
-        // (Several turns of churn, finer and finer, so the inside isn't two
-        // flat tones.)
-        let mut n = 0.0;
-        let (mut f, mut amp, mut tot) = (0.03, 1.0, 0.0);
-        for o in 0..5 {
-            n += amp * value(0x9107 + o, x * f + roll * (1.0 + o as f64 * 0.4), y * f - drift * (1.0 + 0.3 * o as f64));
-            tot += amp;
-            f *= 2.1;
-            amp *= 0.6;
-        }
-        let n = n / tot;
+        // (Its mottling, carried with each puff.)
+        let n = ((tex[o] / dn.max(1e-3)) as f64).clamp(0.0, 1.0);
+        // (A block's own roll, for dithering its edge block by block.)
+        let gb = dft_sim::noise::unit(dft_sim::noise::hash(0xED6E, i, j, 0)) - 0.5;
         // Its thickness, torn by the fine churn: no even rim round its edge.
-        let dn_e = dn * (0.75 + 0.5 * n as f32);
+        let dn_e = dn * (0.7 + 0.6 * n as f32) + 0.15 * gb as f32;
         if dn_e < FIELD_EDGE {
             return None;
         }
@@ -864,16 +871,24 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
         } else {
             DUST.at(0.15 + 0.6 * ((hq - 0.8) / 0.35).min(1.0) + (n - 0.5) * 0.45 + (g - 0.5) * 0.1)
         };
-        // Lit by a beam through it, in ION's steps, dithered a step.
+        // Lit by a beam through it: the beam's light added to the smoke's
+        // own colour (the smoke stays smoke, with a blue cast; only its
+        // faces nearest the beam go bright), in quarter steps dithered a
+        // step (art and cinematic critics, round six: replacing it with the
+        // beam's own colours read as a fatter beam).
         let bl = if beam_lit.is_empty() { 0.0 } else { beam_lit[o] };
-        let lv = ((bl * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) as usize;
-        let c = match lv {
-            0 => c,
-            1 => ION.0[5],
-            2 => ION.0[3],
-            3 => ION.0[2],
-            _ => ION.0[1],
+        let lv = ((bl * 4.0 + g as f32).round().clamp(0.0, 4.0)) / 4.0;
+        let c = if lv > 0.0 {
+            let ion = ION.0[2];
+            let li = bevy::prelude::Color::srgb(ion[0], ion[1], ion[2]).to_linear();
+            let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
+            let k = 0.55 * lv;
+            let oc = bevy::prelude::Color::linear_rgb(lc.red + li.red * k, lc.green + li.green * k, lc.blue + li.blue * k).to_srgba();
+            [oc.red.clamp(0.0, 1.0), oc.green.clamp(0.0, 1.0), oc.blue.clamp(0.0, 1.0)]
+        } else {
+            c
         };
+        let lv = (lv * 4.0) as usize;
         // Lit from above: its top faces a step lighter, its undersides a
         // step darker (cooled smoke the more).
         let (above, below) = (at(i + ui, j + uj), at(i - ui, j - uj));
@@ -886,7 +901,7 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
                 let top = lt[0].max(lt[1]).max(lt[2]);
                 if top > 0.004 {
                     let cool = ((hq - 0.5) / 0.4).clamp(0.0, 1.0) as f32;
-                    let lev = ((top * SMOKE_CATCH * dn.min(1.0) * cool / SMOKE_CAP * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
+                    let lev = ((top * SMOKE_CATCH * dn.min(1.0) * cool / SMOKE_CAP * 4.0 + g as f32).round().clamp(0.0, 4.0)) / 4.0;
                     let k = lev * SMOKE_CAP / top;
                     let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
                     let oc = bevy::prelude::Color::linear_rgb(lc.red + lt[0] * k, lc.green + lt[1] * k, lc.blue + lt[2] * k).to_srgba();
@@ -895,7 +910,7 @@ pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64,
             }
         }
         let a = if dn_e < 0.6 { 0.5 } else if dn_e < 0.9 { 0.75 } else { 1.0 };
-        Some([c[0], c[1], c[2], alpha_dither(a, patch(0xA1FA, i, j))])
+        Some([c[0], c[1], c[2], alpha_dither(a, gb)])
     };
     paint_rows(v, m, j0, j0 + ny as i64, |_| [(i0, i0 + nx as i64 - 1), (0, -1)], cell);
     Some(Field { m, i0, j0, nx, ny, dens })
