@@ -176,6 +176,31 @@
             <li>Challenge: make the plasma ring itself the picture, flattening along the ground into the scorch.</li></ul></div>
           <p class="answer"><b>What I did with it:</b> checked every code claim (they held), fixed my brief's errors (the contact sheets are at twice the metres a pixel I gave; full-size frames are now kept), and listed the seven new faults for the weapons' next passes. <b>For Benjamin to settle:</b> buried antimatter's colour. The accuracy critic says orange is right (no air underground to glow violet), the art critic says the rules forbid it. A lever part (fire at 0, violet at 1) would give both.</p>
         </div></li>
+      <li><span class="d">8 Dec, late night</span><b>Round two: who leads depends on how real the thing is.</b> Benjamin's rule: science leads on what is real and measurable, spectacle and art on science fiction, and art always decides how a thing is drawn. Each kind now has a grade (<code>docs/destructive-toybox.md</code>, "How real each kind is"): conventional, nuclear and kinetic are <strong>real</strong>, antimatter is <strong>real physics, never built</strong>, and fissure is an <strong>invented device</strong>. Fifteen blind reviews followed, three critics on each of five kinds. The comparison is in <code>docs/critiques/round2.md</code>.
+        <p><strong>What the rule changed.</strong> Last round's open quarrel, buried antimatter's colour, settled itself. All three critics now give orange underground to science, and the cinematic critic put violet on the lever as <code>plasma_tint</code>. On the real kinds, the cinematic critic left lever 0 alone and asked for named lever parts, each with its real value at 0. In two places it asked for <em>less</em> spectacle: the nuclear fireball at the movie end fills the screen, and the mushroom comes 20 s late. On the fissure, the accuracy critic handed the device (the dart, the drillers, the pumped explosive) to spectacle. It kept the chemistry: the detonation runs at 244 m/s, which is burning speed, not detonation speed.</p>
+        <p><strong>Consistent with round one:</strong> every kinetic and antimatter fault from last time was found again by fresh critics. <strong>Shared faults across kinds</strong>, each checked in the code:</p>
+        <ul>
+          <li>crater sites end as peaks: six critics, over four kinds;</li>
+          <li>the full-screen flash lights rock hundreds of metres down: four critics;</li>
+          <li>embers drawn as smooth lines, and outline rings in the rock;</li>
+          <li>the dust flow blanks whole squares;</li>
+          <li>clouds rise at the wrong speed: too slow for nuclear, 17 g for antimatter, both from one line.</li>
+        </ul>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">all five: rework</span></h4><ul>
+            <li>The craters come out too small or as cones. Ground in the middle is thrown nearly straight up and lands back on the centre, so fallback is counted twice. Check against Scooter and Snowball.</li>
+            <li>The conventional fireball is several times too small at 10 kt (kilogram figures never scaled up), and the air-blast front runs at a fixed speed of sound.</li>
+            <li>Challenge (kinetic): a strike is a line charge along its channel. That conserves energy and removes two special cases.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">all five: rework</span></h4><ul>
+            <li>The nuke never makes its mushroom on screen: its 5-20 s looks like the conventional charge's.</li>
+            <li>The scar reads as a peak; the payoff after the dust clears is weak on every kind.</li>
+            <li>Challenge (nuclear): make the mushroom from the fireball itself, rising, rolling into a ring and drawing up its stem.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">all five: rework</span></h4><ul>
+            <li>The charge-only drawing in <code>drones.rs</code> (flash, rings, embers, lights) skips the shared painters. It is the source of most style faults.</li>
+            <li>Thrown rock is drawn as rotated tiles off the grid, so the long rod looks like a different weapon from the steep one.</li>
+            <li>Challenge (antimatter): take the smooth shapes out of blast drawing, so the compiler refuses them.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> checked the critics' code claims (all held), fixed the brief's one slip (the fissure films timed from the dart, not the blast), and listed the faults for each weapon's next pass. <b>For Benjamin, one question the grade can't settle:</b> how thick a planet's air is. The dev planet's sky is drawn 600 m deep, and the mushroom is capped to it. The blast, though, is worked out in Earth's air, where a 10 kt cloud would climb about 5 km. Either the air is thin (weaker blasts, low clouds) or the sky is drawn kilometres deep. Every disagreement between critics was settled by the grade. The nearest, conventional's brown NOx fume, follows the explosive's recipe: an ammonium nitrate slurry, like the real ones, gives the brown honestly.</p>
+        </div></li>
     </ol>
   </div>
   <figure>

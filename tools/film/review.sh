@@ -19,7 +19,7 @@ f() {
   cp logs/film.dftrec "$out/$name.dftrec" 2>/dev/null
   echo "$name done in $(( $(date +%s) - t0 )) s"
 }
-Q="0.02,0.1,0.3,0.8,2,5,10,20"
+Q="${QS:-0.02,0.1,0.3,0.8,2,5,10,20}"
 T="30,60,110,160"
 if [ "$mode" = quick ] || [ "$mode" = all ]; then
   f nuc-surface-10kt 0.6 "$Q" --test-blast 10,0

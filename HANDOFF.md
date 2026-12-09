@@ -3093,10 +3093,9 @@ overrides such as `--radius-km`.
 New faults it found, checked in the code, for the weapons' next passes:
 - Buried antimatter is drawn as nuclear: none of antimatter.rs runs
   (`glow_m` 0 unless in the open, sapper.rs:1143); its cavity gas and
-  jets take FIRE (cine.rs:113, 133, 641). **Benjamin to decide:** physics
-  says buried hot rock glows orange (no air to glow violet); the art rule
-  says antimatter is never fire's colours. The cinematic critic's
-  `anti_palette` lever part (FIRE at 0, PLASMA at 1) would give both.
+  jets take FIRE (cine.rs:113, 133, 641). Settled in round two by the
+  grade (below): orange underground is physics' call at lever 0; violet
+  goes on the lever as `plasma_tint`.
 - The kinetic impact-crater model returns early over 600,000 cells
   (kinetic.rs:471), so big rods are a buried blast at the channel's end.
   The accuracy critic's alternative: release the energy along the
@@ -3113,6 +3112,83 @@ New faults it found, checked in the code, for the weapons' next passes:
   equals a nuclear one's, not twice (the toybox row); the shock reaches
   the ground at 10 kt in 15 to 26 ms, not 0.1 to 0.3 s
   (explosion-rules.md:374, 387).
+
+## Critics round two: who leads by how real it is (8 Dec, late night)
+
+Benjamin's rule: "If it is science fiction then you can defer to
+spectacle and art. If it is real and has measurable effects then science
+takes precedence. Art is always the arbiter of the visual
+representation."
+- It is in common.md ("How real is it? Who leads"), in each critic's
+  definition, and as grades in docs/destructive-toybox.md ("How real each
+  kind is").
+- Every brief now states the grade and what time zero is.
+
+Fifteen blind reviews, three critics on each of five kinds, are in
+`docs/critiques/2026-12-08-round2-<kind>/`. The comparison is
+`docs/critiques/round2.md`. Every verdict was rework. The code claims I
+checked all held.
+
+**Shared faults to fix first,** since one fix serves every kind (details
+and line numbers in round2.md):
+1. **Crater sites end as peaks** or cones (six critics, four kinds).
+   - Likely cause: the middle's ground is thrown at 82-89°
+     (sapper.rs:7873), so it lands back on the centre, and fallback is
+     counted twice on an apparent-crater table.
+   - The accuracy critic's fix: dig the true crater, throw the middle
+     outward, and lock it with a test against Scooter (conventional
+     buried) and Snowball (surface).
+   - This is the rod's open peak too.
+2. **The full-screen flash** (fx.rs:246) lights rock hundreds of metres
+   down and can't move on the lever. Make it an `fx::emit` light.
+3. **Charge-only drawing in drones.rs 1348-1655** skips the painters:
+   embers as `paint::line`, the rock shock ring as an outline, blinking
+   lights, off-palette colours. Move them into `cine::recipe` beats.
+4. **The air-blast front runs at a fixed 340 m/s** (sapper.rs:1916). Two
+   accuracy critics found this separately: the real front is 2-3x faster
+   close in.
+5. **Cloud rise** (drones.rs:1476): nuclear is too slow (no mushroom on
+   screen), antimatter is 17 g. All three critics ask for a buoyant
+   thermal. The nuclear accuracy critic's sum gives about 4.6 km at
+   10 kt.
+6. **The dust flow** (flow.rs:149, 613) blanks whole coarse cells, and
+   thrown rock is drawn as rotated tiles (air.rs).
+
+**Per kind** (in round2.md):
+- **Conventional:**
+  - the surface bowl is 3.5x too small against Snowball;
+  - the fireball is 26 m per kt^1/3, where large C-4 shots scale to
+    150-320 m at 10 kt;
+  - FUME = DUST;
+  - the lever's crater shrinks from 0 to 0.35;
+  - the slurry recipe has no nitrogen, so it can't make the brown fumes.
+    Make it an ammonium nitrate slurry, as real ones are.
+- **Fissure:**
+  - the detonation runs at 244 m/s;
+  - it vents rock as gas;
+  - there is no bulking, so voids stand under rubble roofs;
+  - the cracks vanish when filled;
+  - films must cover 5-8 s (it fires at 5 s).
+- **Kinetic:**
+  - a line charge along the channel replaces the IMPACT_CELLS cliff and
+    BLAST_LEAST;
+  - the strength formula divides by the projectile's density;
+  - the target is judged by one cell.
+- **Antimatter:**
+  - `PRELUDE` is dead code;
+  - the ground skin reaches far too far;
+  - a Sedan-depth burst vents fire;
+  - it has no spectacle-table row;
+  - `glow_life` should be its own lever part.
+- **Nuclear:**
+  - black FIRE smoke where it should cool to brown, then white;
+  - the early fireball is half Taylor's size;
+  - the constants are 1.2x G&D's.
+
+**For Benjamin:** how thick a planet's air is. The mushroom is capped to
+the drawn sky (`atmosphere_m` 600 m on the dev planet), while the blast
+uses Earth's air. The grade can't settle it, because it is a choice
+about the worlds.
 
 ## Last session's report (3 December 2026, morning and afternoon)
 

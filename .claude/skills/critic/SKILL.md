@@ -37,12 +37,18 @@ The brief is the only thing a critic gets from you. It must hold **facts
 about the subject, and none of your opinions.** Copy
 `.claude/skills/critic/brief.md` and fill it in:
 
+- the subject's **grade** (how real it is: docs/destructive-toybox.md,
+  "How real each kind is"). It settles who leads: science for real
+  things, spectacle and art for fiction, and art always for how it's
+  drawn (Benjamin, 8 Dec). A new kind gets its grade in that table first;
 - the subject, its stage, and what it is meant to do, **quoted** from the
   spec (docs/destructive-toybox.md row, the proposal file, Benjamin's
   words with their date), with path:line;
 - the code: the commit range and the files it touches;
-- the evidence: each picture's path, and for each frame the time after
-  the blast, the scale (m a pixel), the body, the lever and the settings.
+- the evidence: each picture's path, and for each frame its time,
+  saying what time zero is for this kind (the shot fired, the impact,
+  the detonation: a fissure's dart is shot at 0 and fires at 5 s, so
+  film past the moment it fires as well), the scale (m a pixel), the body, the lever and the settings.
   Say that the view is a cross-section of the ground. **Mind the scale:**
   film.sh renders 1280 wide and the contact sheet shrinks each frame to
   640, so a sheet is at twice the view's metres a pixel. Give both, and
@@ -87,6 +93,12 @@ Write `response.md` in the same folder: for each finding, one of
   say so in the dev log;
 - **deferred:** to Benjamin's eye test, or to later work, and where it's
   written down.
+
+When critics disagree, the grade settles it: on a real thing the accuracy
+critic wins at spectacle 0 (the others' wishes go on the lever); on
+fiction the cinematic critic wins on what happens; on how anything is
+drawn the art critic wins. Only a disagreement the grade doesn't settle
+goes to Benjamin.
 
 Take the challenge seriously: if a critic's alternative is better, change
 course. If it's worth offering as an option, put it on the spectacle lever.

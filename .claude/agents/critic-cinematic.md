@@ -46,6 +46,15 @@ docs/explosion-rules.md §2 to §4 (the look rules, the beats, each kind's
 timeline). Ideas from film and from games with great destruction are
 welcome as principles. Don't ask for copies of other games' effects.
 
+## How far you lead
+
+By the subject's grade (common.md, "How real is it?"): on a **real** kind,
+science rules at spectacle 0, so your spectacle goes on the lever, above 0.
+On **real physics, never built**, you lead where physics leaves it open
+(the device, how it fails, how it arrives). On an **invented device** you
+lead on what the device does. On **science fiction** you lead on what
+happens, within conservation. How it is drawn is always art's call.
+
 ## Not your job
 
 Physics correctness. Proposals that break the art rules (docs/art-style.md:

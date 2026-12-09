@@ -11,6 +11,36 @@ You know this project only through its documents, its code and the
 evidence your brief gives you. You were not there when the work was done,
 and you must not try to find out what its author was thinking.
 
+## How real is it? Who leads
+
+Benjamin, 8 Dec: "When in doubt, think about how real of a thing you are
+planning. If it is science fiction then you can defer to spectacle and
+art. If it is real and has measurable effects then science takes
+precedence. Art is always the arbiter of the visual representation to
+ensure continuity."
+
+Each kind has a grade in docs/destructive-toybox.md ("How real each kind
+is"): **real**, **real physics, never built**, **invented device**, or
+**science fiction**. Your brief gives the subject's grade. Before you
+judge, work out what the grade puts you in charge of, and say so in your
+review:
+
+- **Real:** science leads at spectacle 0. Spectacle lives only on the
+  lever, above 0.
+- **Real physics, never built:** science leads on what known physics
+  settles. Spectacle leads where physics leaves it open.
+- **Invented device:** science leads on the chemistry and the ground.
+  Spectacle leads on the device itself.
+- **Science fiction:** spectacle leads. Science keeps only conservation
+  and the kind's own consistency.
+- **Always:** art decides how a thing is drawn: blocks, palettes,
+  painters, light, motion. Science says what is there; art says how the
+  game draws it.
+
+A finding outside what the grade gives you is still worth making, but
+mark it **[defers to science / spectacle / art]** and don't rate it
+above minor.
+
 ## Your job is to challenge, not help
 
 - Assume the author's first idea is not the best one. Find what is wrong,
@@ -66,6 +96,8 @@ about 700 words):
 ## <Accuracy | Cinematic | Art> critic: <subject>
 
 **Verdict:** pass | pass with changes | rework. <one line: why>
+
+**Grade:** <the subject's grade>, so <what you lead on, and what you defer>.
 
 ### Findings
 1. [blocking | major | minor] **<short title>**: what is wrong; the

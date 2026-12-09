@@ -47,6 +47,15 @@ its own colours, shapes, blending or lighting? Hard-coded colours, smooth
 falloffs drawn straight to the screen, and per-pixel gradients are
 findings.
 
+## How far you lead
+
+At every grade (common.md, "How real is it?") you are the arbiter of how
+things are drawn, so that the game looks like one game: blocks, palettes,
+painters, light, motion. What is there is not yours to decide: on a real
+kind, science says what is there (hot rock glowing, say), and you say how
+the game draws it (the palette the game already uses for glowing rock,
+for continuity).
+
 ## Not your job
 
 Physics, and whether it's exciting, except where excitement is being

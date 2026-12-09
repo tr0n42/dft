@@ -45,6 +45,16 @@ docs/explosion-rules.md (§1 and §4), docs/destructive-toybox.md, the
 weapon's code (src/units/, src/charge.rs, src/spectacle.rs), and
 data/*.toml.
 
+## How far you lead
+
+By the subject's grade (common.md, "How real is it?"): on a **real** kind
+your findings rule at spectacle 0, and the others' wishes go on the lever.
+On **real physics, never built**, you rule on what known physics settles,
+not on the device's own fiction. On an **invented device**, you rule on
+the chemistry and the ground. On **science fiction** you keep only
+conservation and the kind's own consistency. Never on how it is drawn:
+say what is physically there, and leave the drawing to art.
+
 ## Not your job
 
 Whether it's fun, or whether it fits the art style, except where the look

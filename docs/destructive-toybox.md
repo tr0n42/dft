@@ -30,6 +30,25 @@ by **what its energy does to the ground**, and the shared pieces do the rest:
   fires on it.
 - **Swarm-made:** the swarm makes it on the ground.
 
+**How real each kind is** (Benjamin, 8 Dec: "When in doubt, think about
+how real of a thing you are planning. If it is science fiction then you can
+defer to spectacle and art. If it is real and has measurable effects then
+science takes precedence. Art is always the arbiter of the visual
+representation to ensure continuity."). Every kind has a grade, and the
+grade settles who leads when physics, spectacle and art pull apart:
+
+| Grade | What it means | Who leads | Kinds |
+|---|---|---|---|
+| **Real** | It exists, and its effects are measured (tests, footage, craters on record) | **Science**, at spectacle 0. Spectacle goes only on the lever, above 0 | conventional, nuclear, kinetic strike, kinetic rain, solar lance, seismic resonator |
+| **Real physics, never built** | Nobody has built one, but known physics says what it would do | **Science** for what that physics settles (energy, craters, what glows and why). **Spectacle** where physics leaves it open (the device itself, how it fails, what it looks like coming in) | antimatter, annihilation beam, ion cannon, plasma bolt, shaped charge |
+| **Invented device** | A made-up machine doing real things (real chemistry, real ground) | **Science** for the chemistry and the ground. **Spectacle** for the device | fissure, acid |
+| **Science fiction** | No known physics behind it | **Spectacle**. Science keeps only conservation (matter and energy are budgeted) and the kind's own consistency | gravity collapse, singularity seed |
+
+At every grade, **art decides how it is drawn**: blocks, palettes,
+painters, light, motion. That keeps the game looking like one game.
+Science says what is there (hot rock glowing at 1,500 K, say). Art says
+how the game draws it (the palette the game uses for glowing rock).
+
 Orbital shots have a **lead time**: the strike is on its way for seconds,
 so its crater is worked out ahead and the screen shows it coming. Within
 each tier, the order is roughly the order to build them.
