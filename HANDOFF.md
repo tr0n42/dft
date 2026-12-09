@@ -3213,12 +3213,24 @@ shared faults, answered"), pictures in the dev log.
 6. **Dust grid** majority-solid (flow.rs `walls`); air.wgsl snaps squares
    to the metre grid, no turn; fire tint on thrown rock in dithered quarters.
 
-Open from this: the 1 Mt air blast's dust hangs over the ground downhill
-at 30 s; the kinetic rod's heap/wall waits for its line-charge rework.
-Two tests fail, both already failing on 27b88e0 before these changes
-(checked): `tunnelers_and_heat_sinks_open_the_magma_layer` (no tunneler
-gets below the layer in 40 min) and `a_collapse_in_sight_pours_...` (16
-cells still pouring after 30 s). Everything else passes.
+Afternoon, the open items (Benjamin: "keep working on the still open
+items"; on the air: clouds fade out into space, no weather yet):
+- Clouds past the sky fade out (cine.rs SPACE_FADE).
+- Both failing tests came from 2f79295: `POUR_DROP_OUT` (removed) and the
+  frozen-lava rule (now only over a blob in the air, FROZEN_BLOB_DEEP).
+  All tests pass.
+- Thrown ground lands out to BLANKET_REACH (8) half widths, u^1.5: 50 Mt
+  rims 490 -> 170 m, no refilled middle.
+- Kinetic: `goes_off_share` lets a rod too big for its flow crater go off
+  at CENTROID (0.5) of its channel: no 400 m wall; a trough to ~380 m.
+- Air-blast dust raised thickest at the ground, wind slightly down
+  (`air_dust_down`).
+- **Still open, next:** loose rubble on steep heaps settles a cell at a
+  time (the rod's trough stands full of 70-200 m peaks for minutes; settle
+  moves ~1,000 of ~66,000 cells looked at a tick, the rest blocked by
+  pouring grains). Tried and undone: the zoomed-out slide at detail 1, and
+  short drops in the grid (worse). It needs bulk failure of over-steep
+  heaps (a settling redesign; every blast's heaps would change).
 Next: each kind's own list (round2.md "New faults, by kind"), then the
 critics again. Benjamin's air-thickness question is still open.
 
