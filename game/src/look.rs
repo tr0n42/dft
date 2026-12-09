@@ -448,7 +448,7 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
             // and cinematic critics, 9 Dec: one engine, so smoke and ground
             // agree; the ion cannon's "flashlight through smoke", Benjamin).
             let c = match &light {
-                Some(lf) => match lf.at(x, y) {
+                Some(lf) => match Some(lf.at_smooth(x, y)).filter(|l| l[0].max(l[1]).max(l[2]) > 0.004) {
                     Some(l) => {
                         let thick = (((edge - d) * 2.0).clamp(0.0, 1.0) * (0.6 + 0.9 * (n - 0.5) + 0.6 * fine).clamp(0.2, 1.0)) as f32;
                         let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
@@ -659,4 +659,244 @@ impl Falling {
             self.lines.get(&(dn, key)).is_some_and(|v| v.iter().any(|&(a, b)| t >= a && t <= b))
         })
     }
+}
+
+/// One puff of a field's smoke this frame (see `field`): its middle, reach,
+/// how flat-bottomed (its reach under it, as a share), how far cooled (0
+/// white-hot .. over 1 smoke), how broken up, how opaque, its dice.
+pub struct FieldPuff {
+    pub c: (f64, f64),
+    pub rr: f64,
+    pub low: f64,
+    pub heat: f32,
+    pub holes: f32,
+    pub alpha: f32,
+    pub seed: u64,
+}
+
+/// A beam lighting the smoke of a field from inside it (the ion cannon's:
+/// Benjamin, 9 Dec, "a flashlight through smoke"): where it enters the
+/// ground and its way down, its width (m) and strength (0..2).
+#[derive(Clone, Copy)]
+pub struct Shaft {
+    pub entry: (f64, f64),
+    pub way: (f64, f64),
+    pub w: f64,
+    pub k: f64,
+}
+
+/// A field's density grid, as painted (for what lights or strikes in it).
+pub struct Field {
+    pub m: f64,
+    i0: i64,
+    j0: i64,
+    nx: usize,
+    ny: usize,
+    dens: Vec<f32>,
+}
+
+impl Field {
+    /// How thick the smoke is at `p` (0 none; about 0.3 its edge).
+    pub fn at(&self, p: (f64, f64)) -> f32 {
+        let (i, j) = ((p.0 / self.m).floor() as i64 - self.i0, (p.1 / self.m).floor() as i64 - self.j0);
+        if i < 0 || j < 0 || i >= self.nx as i64 || j >= self.ny as i64 {
+            return 0.0;
+        }
+        self.dens[j as usize * self.nx + i as usize]
+    }
+}
+
+/// The density a field's cells must reach to be drawn.
+const FIELD_EDGE: f32 = 0.38;
+
+/// Paints many puffs of smoke as one body (the art critic's challenge, 9
+/// Dec: hundreds of separate clouds, each with its own holes, averaged into
+/// static): their churned densities added into one grid at the ground's
+/// grain (coarser only past 600,000 cells), then each cell over the edge
+/// stepped in opacity by how thick it is (its edge torn by fine churn, not
+/// an even rim), coloured by its heat (FIRE cooling to DUST), lit from
+/// above, catching the one light pass where thick and cooled, and lit by
+/// the beams through it (`Shaft`): each cell by how near the beam and how
+/// little smoke lies between, so thick clumps throw shadows outward, the
+/// light reaching further for a wider beam (art and cinematic critics'
+/// challenge, 9 Dec).
+#[allow(clippy::too_many_arguments)]
+pub fn field(v: &View, parts: &[FieldPuff], up: (f64, f64), grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft]) -> Option<Field> {
+    if parts.is_empty() {
+        return None;
+    }
+    let (l, b, r, t) = v.bounds();
+    let mut bb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in parts {
+        let e = 1.4 * p.rr;
+        bb = (bb.0.min(p.c.0 - e), bb.1.min(p.c.1 - e), bb.2.max(p.c.0 + e), bb.3.max(p.c.1 + e));
+    }
+    let bb = (bb.0.max(l), bb.1.max(b), bb.2.min(r), bb.3.min(t));
+    if bb.2 <= bb.0 || bb.3 <= bb.1 {
+        return None;
+    }
+    let g0 = grid.max(1.0);
+    let mut m = g0;
+    let cells = (bb.2 - bb.0) * (bb.3 - bb.1) / (m * m);
+    if cells > 600_000.0 {
+        m = ((m * (cells / 600_000.0).sqrt()) / g0).ceil() * g0;
+    }
+    let (i0, j0) = ((bb.0 / m).floor() as i64, (bb.1 / m).floor() as i64);
+    let (nx, ny) = (((bb.2 / m).ceil() as i64 - i0 + 1) as usize, ((bb.3 / m).ceil() as i64 - j0 + 1) as usize);
+    let mut dens = vec![0.0f32; nx * ny];
+    let mut heat = vec![0.0f32; nx * ny];
+    let side = (-up.1, up.0);
+    // (The churn: drifting up, and rolling, each turn of it its own way.)
+    let drift = now * 0.25;
+    let roll = now * 0.09;
+    dens.par_chunks_mut(nx).zip(heat.par_chunks_mut(nx)).enumerate().for_each(|(jj, (drow, hrow))| {
+        let y = ((j0 + jj as i64) as f64 + 0.5) * m;
+        for p in parts {
+            let e = 1.4 * p.rr;
+            if (y - p.c.1).abs() > e {
+                continue;
+            }
+            let sc = 1.0 / (p.rr * 0.3).max(1.0);
+            let (ia, ib) = ((((p.c.0 - e) / m).floor() as i64 - i0).max(0), (((p.c.0 + e) / m).ceil() as i64 - i0).min(nx as i64 - 1));
+            for ii in ia..=ib {
+                let x = ((i0 + ii) as f64 + 0.5) * m;
+                let (dx, dy) = (x - p.c.0, y - p.c.1);
+                let h = dx * up.0 + dy * up.1;
+                let sd = dx * side.0 + dy * side.1;
+                let hs = h / (p.rr * if h > 0.0 { 1.0 } else { p.low });
+                let ss = sd / p.rr;
+                let d = (hs * hs + ss * ss).sqrt();
+                if d > 1.4 {
+                    continue;
+                }
+                let (u, w) = (sd * sc + roll, h * sc - drift);
+                let n = value(p.seed, u, w);
+                let n2 = value(p.seed ^ 0x51DE, u * 2.3 + 7.0 - roll, w * 2.3);
+                let edge = 1.0 + 0.45 * (n - 0.5) + 0.2 * (n2 - 0.5);
+                let mut k = (((edge - d) * 2.2).clamp(0.0, 1.0)) as f32 * p.alpha;
+                if p.holes > 0.0 && (n2 as f32) < p.holes * (0.4 + 0.8 * d as f32) {
+                    k *= 0.3;
+                }
+                drow[ii as usize] += k;
+                hrow[ii as usize] += k * p.heat;
+            }
+        }
+    });
+    let light = crate::fx::LIGHT.lock().unwrap().clone();
+    let at = |i: i64, j: i64| -> f32 {
+        let (a, c) = (i - i0, j - j0);
+        if a < 0 || c < 0 || a >= nx as i64 || c >= ny as i64 { 0.0 } else { dens[c as usize * nx + a as usize] }
+    };
+    // The beams' light in each cell: the nearest beam (over where it
+    // enters), falling off with distance past its edge and with the smoke
+    // between (marched cell by cell to the beam's axis).
+    let beam_lit: Vec<f32> = if shafts.is_empty() {
+        Vec::new()
+    } else {
+        (0..nx * ny)
+            .into_par_iter()
+            .map(|o| {
+                if dens[o] < FIELD_EDGE {
+                    return 0.0;
+                }
+                let (i, j) = (i0 + (o % nx) as i64, j0 + (o / nx) as i64);
+                let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
+                let mut best = 0.0f64;
+                for sh in shafts {
+                    let (ex, ey) = (x - sh.entry.0, y - sh.entry.1);
+                    let along = ex * sh.way.0 + ey * sh.way.1;
+                    if along > 0.0 {
+                        continue;
+                    }
+                    let off = ex * sh.way.1 - ey * sh.way.0;
+                    let past = (off.abs() - 0.5 * sh.w).max(0.0);
+                    let reach = 3.0 * sh.w + 30.0;
+                    if past > 4.0 * reach {
+                        continue;
+                    }
+                    // (Toward the axis, step by step: the smoke in the way.)
+                    let n = ((past / m).ceil() as i64).clamp(0, 80);
+                    let st = if n > 0 { past / n as f64 } else { 0.0 };
+                    let (tx, ty) = (-sh.way.1 * off.signum(), sh.way.0 * off.signum());
+                    let mut tau = 0.0f64;
+                    for k in 1..n {
+                        let q = (x - tx * st * k as f64, y - ty * st * k as f64);
+                        tau += at((q.0 / m).floor() as i64, (q.1 / m).floor() as i64) as f64 * st;
+                    }
+                    let depth = 2.5 * sh.w + 20.0;
+                    best = best.max(sh.k * (-past / reach).exp() * (-tau / depth).exp());
+                }
+                best as f32
+            })
+            .collect()
+    };
+    let (ui, uj) = ((up.0 * 2.0).round() as i64, (up.1 * 2.0).round() as i64);
+    let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
+        let dn = at(i, j);
+        if dn < FIELD_EDGE {
+            return None;
+        }
+        let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
+        if under(x, y) {
+            return None;
+        }
+        let o = (j - j0) as usize * nx + (i - i0) as usize;
+        let hq = (heat[o] / dn) as f64;
+        let g = patch(0x5EED, i, j);
+        // (Several turns of churn, finer and finer, so the inside isn't two
+        // flat tones.)
+        let mut n = 0.0;
+        let (mut f, mut amp, mut tot) = (0.03, 1.0, 0.0);
+        for o in 0..5 {
+            n += amp * value(0x9107 + o, x * f + roll * (1.0 + o as f64 * 0.4), y * f - drift * (1.0 + 0.3 * o as f64));
+            tot += amp;
+            f *= 2.1;
+            amp *= 0.6;
+        }
+        let n = n / tot;
+        // Its thickness, torn by the fine churn: no even rim round its edge.
+        let dn_e = dn * (0.75 + 0.5 * n as f32);
+        if dn_e < FIELD_EDGE {
+            return None;
+        }
+        let c = if hq < 0.8 {
+            FIRE.at(0.25 + 0.75 * ((hq * 0.85).min(0.9) + (n - 0.5) * 0.45 + (g - 0.5) * 0.12))
+        } else {
+            DUST.at(0.15 + 0.6 * ((hq - 0.8) / 0.35).min(1.0) + (n - 0.5) * 0.45 + (g - 0.5) * 0.1)
+        };
+        // Lit by a beam through it, in ION's steps, dithered a step.
+        let bl = if beam_lit.is_empty() { 0.0 } else { beam_lit[o] };
+        let lv = ((bl * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) as usize;
+        let c = match lv {
+            0 => c,
+            1 => ION.0[5],
+            2 => ION.0[3],
+            3 => ION.0[2],
+            _ => ION.0[1],
+        };
+        // Lit from above: its top faces a step lighter, its undersides a
+        // step darker (cooled smoke the more).
+        let (above, below) = (at(i + ui, j + uj), at(i - ui, j - uj));
+        let step = if above < FIELD_EDGE { 0.2 } else if below < FIELD_EDGE { -0.25 } else { 0.0 };
+        let fz = (1.0 + step * (0.3 + 0.7 * hq.min(1.0))) as f32;
+        let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
+        if lv == 0 {
+            if let Some(lf) = &light {
+                let lt = lf.at_smooth(x, y);
+                let top = lt[0].max(lt[1]).max(lt[2]);
+                if top > 0.004 {
+                    let cool = ((hq - 0.5) / 0.4).clamp(0.0, 1.0) as f32;
+                    let lev = ((top * SMOKE_CATCH * dn.min(1.0) * cool / SMOKE_CAP * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
+                    let k = lev * SMOKE_CAP / top;
+                    let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
+                    let oc = bevy::prelude::Color::linear_rgb(lc.red + lt[0] * k, lc.green + lt[1] * k, lc.blue + lt[2] * k).to_srgba();
+                    c = [oc.red.clamp(0.0, 1.0), oc.green.clamp(0.0, 1.0), oc.blue.clamp(0.0, 1.0)];
+                }
+            }
+        }
+        let a = if dn_e < 0.6 { 0.5 } else if dn_e < 0.9 { 0.75 } else { 1.0 };
+        Some([c[0], c[1], c[2], alpha_dither(a, patch(0xA1FA, i, j))])
+    };
+    paint_rows(v, m, j0, j0 + ny as i64, |_| [(i0, i0 + nx as i64 - 1), (0, -1)], cell);
+    Some(Field { m, i0, j0, nx, ny, dens })
 }

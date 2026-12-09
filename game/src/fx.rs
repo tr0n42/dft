@@ -275,6 +275,26 @@ impl LightField {
         (c != [0.0; 3]).then_some(c)
     }
 
+    /// The light at (x, y), read between the cells' middles (bilinear), for
+    /// what is drawn finer than the cells (smoke at the ground's grain): the
+    /// caller steps it at its own grain, so it doesn't show the cells as
+    /// tiles (art critic, 9 Dec).
+    pub fn at_smooth(&self, x: f64, y: f64) -> [f32; 3] {
+        let (fx, fy) = (x / self.g - 0.5, y / self.g - 0.5);
+        let (i, j) = (fx.floor() as i64, fy.floor() as i64);
+        let (tx, ty) = ((fx - i as f64) as f32, (fy - j as f64) as f32);
+        let get = |i: i64, j: i64| -> [f32; 3] {
+            let (a, b) = (i - self.gx0, j - self.gy0);
+            if a < 0 || b < 0 || a >= self.gw as i64 || b >= self.gh as i64 { [0.0; 3] } else { self.add[b as usize * self.gw + a as usize] }
+        };
+        let (c00, c10, c01, c11) = (get(i, j), get(i + 1, j), get(i, j + 1), get(i + 1, j + 1));
+        let mut o = [0.0f32; 3];
+        for k in 0..3 {
+            o[k] = (c00[k] * (1.0 - tx) + c10[k] * tx) * (1.0 - ty) + (c01[k] * (1.0 - tx) + c11[k] * tx) * ty;
+        }
+        o
+    }
+
     /// Colour `c` (sRGB) with the light at (x, y) added, as the light pass
     /// adds it to the ground.
     pub fn lit(&self, x: f64, y: f64, c: [u8; 3]) -> [u8; 3] {
