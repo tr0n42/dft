@@ -90,3 +90,26 @@ How far an effect goes toward a movie's look is a lever (docs/spectacle-lever.md
 0 a real blast, 1 a movie's, 0.35 today's default. Style rules hold at every
 lever. The lever changes how big, bright, long and plentiful things are,
 never whether they are made of blocks.
+
+## 7. Readable chaos (9 Dec 2026)
+
+Benjamin, 9 Dec: "We only need VISUAL accuracy, not sim accuracy... this is
+about destruction and mass conservation and not necessarily about pinpoint
+accuracy." What a player can read in the chaos is what counts. From VFX
+practice (the League of Legends VFX style guide; Groundzero's "readable
+chaos" passes; Vlambeer's "Art of Screenshake"):
+
+- **Blockout first:** each beat's value, scale, silhouette and timing read
+  before its detail. A beat that doesn't read as a shape at the viewing
+  zoom isn't there.
+- **One focus:** one focal point at a time; the brightest values kept for
+  the blast's core, everything around it a step or more darker.
+- **One body:** what moves together reads as one mass at the viewing zoom
+  (a slide, a column, a cloud), not as speckle shimmering in place.
+- **Follow-through:** secondary motion (dust rolling out, debris settling,
+  a slope letting go) is not cut short.
+- **Consequence:** what stays after (the scar, the smoke, the dust, slopes
+  failing) lasts long enough to read, and the aftermath holds events, not
+  only things fading out.
+- **Stages:** damage reads as it builds: cracks, then breaking, then
+  falling.

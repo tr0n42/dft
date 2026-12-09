@@ -49,6 +49,7 @@ quantitative ways to do that."
 | crater | shots' | 1.3x | sim | a buried charge's crater (sapper.rs `buried_crater`): not a multiplier. At 0 the cratering shots' size by scaled depth (SHOT_CRATER, docs/explosion-sequence.md), today's at 0.35, 1.3 times the bigger at 1; the bigger it is than today's, the further its ground is spread round it (to four radii) | Today's is the loosened column's (41 m by 16 m at 10 kt, 7 m deep once its fallback is in); the shots make 88 m by 55 m |
 | bursts | 0 | 5 | | secondary bursts round a conventional charge's fireball (cine.rs `Burst`): a count, none up to 0.35, five at 1, staggered over its fireball's life | A movie's fuel and debris going off; nothing real |
 | slow_motion | 1.0 | 0.35 | | the game's speed in the first second or so of a blast of 1 kt or more in view, at 1x and 2x (drones.rs sets it, sim.rs `SLOW` paces by it) | Real time is real; the slowed peak is the most "movie" thing there is |
+| slide_dust | 1.0 | 3.0 | | the dust a slope of loose rubble raises when it slides (talus.rs reports each slide; drones.rs makes it a small base surge, flow.rs), its reach and life | A real slide's dust is as its mass and drop give; a movie's rolls out far and slow |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
 ## The parts still to wire, in order of how much they'd show

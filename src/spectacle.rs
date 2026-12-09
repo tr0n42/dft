@@ -40,6 +40,13 @@ pub enum Part {
     SlowMotion,
     Crater,
     Bursts,
+    SlideDust,
+    IonBeam,
+    IonContact,
+    IonLining,
+    IonSpray,
+    IonPlume,
+    IonMouth,
 }
 
 /// A part's anchors.
@@ -85,6 +92,26 @@ pub const PARTS: &[Anchor] = &[
     // before; see game/src/cine.rs.)
     Anchor { part: Part::Bursts, key: "bursts", real: 1.0, movie: 1.0, sim: false },
     Anchor { part: Part::SlowMotion, key: "slow_motion", real: 1.0, movie: 0.35, sim: false },
+    // (The dust a slope's slide raises where it comes down: as much as its
+    // mass and drop give at the real end, three times it and a rolling
+    // cloud at the movie end; the cinematic critic, 9 Dec.)
+    Anchor { part: Part::SlideDust, key: "slide_dust", real: 1.0, movie: 3.0, sim: false },
+    // (The ion cannon, docs/critiques/2026-12-09-ion-design: the beam and its
+    // sheath's width and brightness; its first contact's dust ring; its
+    // shaft's glass lining, in cells (one at the real end: a real glazed
+    // skin is millimetres); the droplets' speed out of the mouth; the vapour
+    // column over it.)
+    Anchor { part: Part::IonBeam, key: "ion_beam", real: 1.0, movie: 2.5, sim: false },
+    Anchor { part: Part::IonContact, key: "ion_contact", real: 0.2, movie: 3.0, sim: true },
+    Anchor { part: Part::IonLining, key: "ion_lining", real: 1.0, movie: 4.0, sim: true },
+    Anchor { part: Part::IonSpray, key: "ion_spray", real: 1.0, movie: 1.5, sim: true },
+    Anchor { part: Part::IonPlume, key: "ion_plume", real: 1.0, movie: 1.8, sim: false },
+    // (Its mouth blown out into a funnel by the vapour's pressure, how wide
+    // over the beam's own radius at the ground: a jet at some 1e8 Pa against
+    // no confinement flares the mouth by tens of metres, the build accuracy
+    // critic; Benjamin, 9 Dec, "lots of material blasting out from the area
+    // itself".)
+    Anchor { part: Part::IonMouth, key: "ion_mouth", real: 2.0, movie: 4.0, sim: true },
 ];
 
 /// A part's anchors.

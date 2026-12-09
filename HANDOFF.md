@@ -3225,7 +3225,8 @@ items"; on the air: clouds fade out into space, no weather yet):
   at CENTROID (0.5) of its channel: no 400 m wall; a trough to ~380 m.
 - Air-blast dust raised thickest at the ground, wind slightly down
   (`air_dust_down`).
-- **Still open, next:** loose rubble on steep heaps settles a cell at a
+- (Done later that afternoon, below.)
+- **Was open:** loose rubble on steep heaps settles a cell at a
   time (the rod's trough stands full of 70-200 m peaks for minutes; settle
   moves ~1,000 of ~66,000 cells looked at a tick, the rest blocked by
   pouring grains). Tried and undone: the zoomed-out slide at detail 1, and
@@ -3233,6 +3234,89 @@ items"; on the air: clouds fade out into space, no weather yet):
   heaps (a settling redesign; every blast's heaps would change).
 Next: each kind's own list (round2.md "New faults, by kind"), then the
 critics again. Benjamin's air-thickness question is still open.
+
+## Slopes that fail as a whole (9 Dec, afternoon)
+
+Benjamin: "We only need VISUAL accuracy, not sim accuracy... destruction and
+mass conservation" (memory: visual-not-sim-accuracy), and "run through it
+all with critic input". Research, then a proposal and design review, a build
+and build review: docs/critiques/2026-12-09-settling-design/ and -build/
+(word-for-word reviews and responses).
+- src/units/talus.rs: near fresh blasts (`fresh_spots`, 180 s), columns a
+  metre apart, heights against true down; a loose-rubble top steeper than
+  37° (±3) over 1-8 m, on a face at least 12 m tall (walked down the slope,
+  TALUS_FACE_LOOK), has its wedge over the 31° line lifted into the pour at
+  2 m/s. Only loose, solid, rubble-looking cells (loose clay slid the
+  hillside away); only in sight and in the attention box (grains out of it
+  land at once and churned). Each slide reported in `Sim::slides`.
+- src/pour.rs: grains don't rest where the ground drops away steeper than
+  31° within 4 cells (POUR_STOP_*). POUR_DROP_OUT stays gone.
+- game: slides become small base surges (drones.rs, `Surge::slide`), drawn
+  by flow.rs; lever part `slide_dust`. docs/art-style.md §7 readable chaos.
+- Tests: a test collapse marks its spot fresh (slopes fail there too); the
+  grains' stop rule acts in their first 2 s only (POUR_STOP_AGE: longer, a
+  narrow slot's grains never came to rest). The fissure test's sink bound is
+  40 m (was 25): its 45° slope's loose rubble now slides away.
+- Probes: `heap_probe` (a pillar of loose rock, HEAP_X/W/H), `rod_probe`
+  (ground ±2400 m, slopes over 40° in view, ROD_PEAK=1 the tallest point's
+  column), `crater_profile` primes now; DFT_NO_TALUS=1 to compare.
+- **Open, next, in order:**
+  1. Twin peaks of intact (not loose) rock layers on the rod's rim: find
+     where those layers come from (column report shows look 0/1 layers
+     between loose bands at 60 s).
+  2. Rectangular ground dropouts blinking on spire tops (before this too).
+  3. A loose pillar's cells end out of the probe's sight (±300 m); trace.
+  4. Critics' lever parts: slide_delay, slide_warning, slide_rumble,
+     runout; the hero collapse; slide dust in the slid rock's colour.
+  5. For Benjamin: grains fall at POUR_G 45 m/s² everywhere (4.6 g on the
+     Earth-pull rig): keep it (visual) or a `pour_pull` lever part.
+  Then each kind's own list (round2.md).
+
+## The ion cannon and the spotter drone (9 Dec, evening)
+
+Benjamin: "something that strikes the earth, burrows into it, and melts the
+sidewalls while also vaporizing a lot of material... conserve as much as
+possible... glass, obsidian... different angles" (memory: ion-cannon-spec);
+then "program in the spotter [drone] too" (memory: spotter-drone-spec).
+Design and build reviews: docs/critiques/2026-12-09-ion-design/ and
+-ion-build/ (reviews word for word, response.md answers every finding).
+- src/units/ion.rs: `IonBeam` (power, width, time on target, angle and
+  heading, pulses, sweep); `ion_call` (input `IonCall`, recorded). Each tick
+  the beam's energy marches down its axis: the core boiled/melted at the
+  face (a round beam's costs: core x pi w/4, wall x pi r), the wall turned to
+  the rock's glass twin (`MaterialTable::generate_glasses`, `glass_of`;
+  only a 5 mm skin paid for, SKIN_PAID_M), what it takes out thrown back
+  up the shaft at ~300 m/s (JET_MPS) as glass beads; vapour vented with no
+  air; water steams; over BLOWOUT_W_M2 the walls by the face spall once a
+  pulse, thrown as rock. Mass balances (tests/ion.rs: 377 m in 6 s at 90°,
+  337 m at 40°, books off 3e-5 kg of 1.1e13).
+- game/src/ion.rs: precharge, the beam dropping from the sky, pulses easing
+  half to full (never off), white only at the face, light down the shaft;
+  contact shakes the screen and lights the hill; each pulse lets go a
+  `look::cloud` thermal that rises upright on its own. Lever parts
+  ion_beam/contact/lining/spray/plume.
+- Test panel: Kind "Ion cannon" (game/src/blast.rs); test-ion-cannon.bat.
+  Benjamin's levers for it (9 Dec): Intensity (100 GW-1 PW), Thickness
+  (1-100 m), Duration (1-300 s). Where the beam crosses its own thermals the
+  smoke is lit blue round it, a flashlight's shaft (Benjamin, 9 Dec).
+- Spotter drone (game/src/units.rs `spotters`, targets from kinetic.rs and
+  ion.rs `targets`): screen-only, invincible. Flies down 6 s before a strike
+  (3 s before a beam's precharge), hovers 2.5 blow-reaches away (uprange of
+  steep shots, downrange of shallow), 2 m blocks: bone-ridged carapace hood,
+  sinew, one great eye whose iris darts over the ground and locks on while
+  it lases; four swaying tendrils. Laser + rings racing out over the
+  ground's surface + pulsing spot in `spotter_hue` (tune.toml, 120 green).
+  Not yet reviewed by the critics.
+- **Open, next, in order:**
+  1. Run the spotter past the critics (design was Benjamin's brief). Films
+     at 0.25-0.5 m a pixel missed it (film.sh's view drifts to the blast):
+     frame it with a camera that follows the spotter.
+  2. Ion vent model (accuracy challenge): face pressure, exit speed, spall
+     depth and mouth flare from one model; droplets' arrival delayed by depth.
+  3. Ion ending: last gout, melt pool at the face that drains and freezes to
+     a glowing plug (cinematic challenge); glass tinted by its rock.
+  4. Lever parts ion_mouth, ion_heat_halo, ion_last_gout.
+  5. Palette colours for sparks/steam/lights across every weapon.
 
 ## Last session's report (3 December 2026, morning and afternoon)
 

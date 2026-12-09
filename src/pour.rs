@@ -51,6 +51,14 @@ const POUR_FRICTION: f32 = 0.93;
 /// Of its speed down, the share a grain landing on a slope keeps going
 /// aside down it.
 const POUR_SPLASH: f32 = 0.25;
+/// The steepest a grain rests on (degrees), how far that varies by place,
+/// how many cells along it looks for the ground dropping away, and the
+/// least it then goes along (m/s). (See `step`.)
+const POUR_STOP_DEG: f32 = 31.0;
+const POUR_STOP_VARY: f32 = 3.0;
+const POUR_STOP_LOOK: i64 = 4;
+const POUR_STOP_STEP: f32 = 1.0;
+const POUR_STOP_AGE: f32 = 2.0;
 /// Short steps a grain lies still before it is set back into the ground.
 /// (2 tried on 7 Dec: set down sooner on a slope, grains were lifted again
 /// and a collapse went on pouring longer.)
@@ -908,6 +916,46 @@ impl Pour {
                             vt = sg * vt.abs().max(vn.max(0.0) * POUR_SPLASH).min(POUR_RUN);
                             moved = true;
                             break;
+                        }
+                    }
+                }
+                // Nor does it rest on a slope steeper than broken rock
+                // rests at (POUR_STOP_DEG, a few degrees either way by
+                // place): open along the top of it for a few cells, the
+                // ground there dropping away faster than that, it goes a
+                // cell along toward the drop. (Resting wherever its next
+                // step was blocked, grains came to rest on 45 degree
+                // staircases, and a slope lifted to slide came back as
+                // steep as it was; the accuracy critic, 9 Dec: a grain may
+                // set down only below the stop angle.)
+                // (In its first POUR_STOP_AGE s only: on and on, grains in a
+                // narrow slot stepped back and forth and a collapse never
+                // came to rest.)
+                if !moved && g.age < POUR_STOP_AGE && self.free_cell(w, (cur.0 - dn.0, cur.1 - dn.1)) {
+                    let vary = POUR_STOP_VARY * (2.0 * crate::noise::unit(crate::noise::hash(0x57A9, cur.0 >> 3, cur.1 >> 3, 0)) as f32 - 1.0);
+                    let tan = (POUR_STOP_DEG + vary).to_radians().tan();
+                    'way: for sg in [pref, -pref] {
+                        let k = sg as i64;
+                        for j in 1..=POUR_STOP_LOOK {
+                            let side = (cur.0 + sd.0 * k * j, cur.1 + sd.1 * k * j);
+                            if !self.free_cell(w, side) {
+                                break;
+                            }
+                            // (How far the ground drops there under this level.)
+                            let mut drop = 0;
+                            let mut q = (side.0 + dn.0, side.1 + dn.1);
+                            while drop < POUR_STOP_LOOK + 2 && self.free_cell(w, q) {
+                                drop += 1;
+                                q = (q.0 + dn.0, q.1 + dn.1);
+                            }
+                            if drop as f32 > tan * j as f32 {
+                                let first = (cur.0 + sd.0 * k, cur.1 + sd.1 * k);
+                                self.go(i, cur, first);
+                                cur = first;
+                                vt = sg * vt.abs().max(POUR_STOP_STEP);
+                                moved = true;
+                                break 'way;
+                            }
                         }
                     }
                 }

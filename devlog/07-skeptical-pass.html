@@ -224,6 +224,59 @@
         </ul>
         <i>Still open:</i> loose rubble on steep heaps settles a cell at a time and stands in peaks for a minute or more: the rod's trough is full of them. Neither a faster slide down slopes nor settling short drops in the grid helped; it needs heaps that fail in bulk, the settling redesign the handoff describes.
       </li>
+      <li><span class="d">9 Dec, afternoon</span><b>Slopes that fail as a whole, run past the critics twice.</b> Benjamin: "We only need VISUAL accuracy, not sim accuracy... this is about destruction and mass conservation." I researched how games and terrain tools do it (thermal erosion's talus angle, falling-sand games' moving and static pixels, VFX readability practice), wrote a proposal, and put it to the three critics before building.
+        <ul>
+          <li><strong>Why heaps stood:</strong> settling moves one cell at a time by its neighbours, so a 45° staircase of loose rubble, each cell with ground beside it, never moves. Bits of soil and clay mixed through a heap held it up as well.</li>
+          <li><strong>What was built</strong> (src/units/talus.rs), along the lines all three critics asked for. Near a fresh blast, each metre of ground is measured against true down, over 8 m either way. Where loose rubble stands steeper than about 37° over a face at least 12 m tall, the wedge above about 31° is cut loose and handed to the pour as grains, starting almost at rest. The pour's pull times the slide and its momentum gives the run-out. Grains now rest only on ground gentler than about 31°. Each slide's dust is a small base surge, flowing over the ground like every other surge. Its size is on a new lever part, <code>slide_dust</code>. Readability rules went into the art style (§7).</li>
+          <li><strong>What it looks like:</strong> the rod's overhanging hook and its tall loose spires are gone by 30 s, settling into rounded humps. The buried 10 kt's rubble cone slumps lower. A 60 m pillar of loose rock on bare ground still flattens.</li>
+          <li><strong>What went wrong on the way:</strong> loose clay was first allowed to slide, and the hillside's own clay slid away 30 m deep. Then slides launched fast came back as lumps and were lifted again and again. Both are fixed.</li>
+          <li><i>Still open:</i> twin peaks of intact (not loose) rock layers still stand on the rod's rim, and where those layers come from isn't found yet. A loose pillar's cells end up out of sight of the probe. Rectangular dropouts blink on spire tops; they were there before this change.</li>
+        </ul>
+        <figure><img src="img/m7-slopes-fail.jpg" alt="Kinetic rod's trough, 30 to 160 s, before and after"><figcaption><span class="k">Fixed</span><b>Spires that never fell.</b> The shallow kinetic rod, 30, 60, 110 and 160 s after impact. Before, a hook and spires of loose rubble stand for minutes. After, they fail as slides and settle into humps.</figcaption></figure>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">design: rework; build: rework</span></h4><ul>
+            <li>On a metre grid you can't tell 35° from 45° by neighbours alone: compare over several columns, against true down. Done.</li>
+            <li>A 12 m drop measured within 8 m only lets faces over 56° fail: measure the face down the slope. Done.</li>
+            <li>A slide launched at the speed of its whole drop gets that energy twice: start from rest. Done.</li>
+            <li>Challenge: settle by mass, solving the repose shape the area must end in.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">design: pass with changes; build: pass with changes</span></h4><ul>
+            <li>An even quarter moved each pass reads as melting: fail in bursts, hold then let go. Done, with two angles.</li>
+            <li>Slides happen under the blast's own dust: stage some later (a <code>slide_delay</code> lever part).</li>
+            <li>Challenge: one hero collapse per blast, with a crack, a sag and a dust wall.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">design: rework; build: rework</span></h4><ul>
+            <li><code>show_fall</code> can't draw a diagonal move: slide through the pour. Done.</li>
+            <li>Slide dust drawn as particle squares over rock, off the grid: use the surge flow. Done.</li>
+            <li>Rectangles of ground blink in and out at spire tops (there before this change).</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> took all three critics' shared challenge (wedges handed to the pour), and fixed the blocking findings: the face measure, the double energy and the dust. Rejected for now: real Earth pull for grains (Benjamin's visual-accuracy rule; it's a lever option) and slopes failing off camera (ground out of sight waits, as it always has). Deferred: the critics' lever parts, the hero collapse, the intact rock spires and the blinking rectangles. All of it is in <code>docs/critiques/2026-12-09-settling-design/</code> and <code>-build/</code>.</p>
+        </div>
+      </li>
+      <li><span class="d">9 Dec, evening</span><b>The ion cannon, and the spotter drone.</b> Benjamin asked for a beam that "strikes the earth, burrows into it, and melts the sidewalls while also vaporizing a lot of material", keeps as much mass as it can, turns the walls to glass and obsidian, and can come in at an angle. Then a spotter drone to mark where any strike will land.
+        <ul>
+          <li><strong>The beam</strong> (src/units/ion.rs) follows its energy down its own axis each tick. It boils and melts the rock at the face, turns the wall to that rock's own glass (each rock now has a glass twin: obsidian, tachylite, silica glass), and throws what it took out back up the shaft at about 300 m/s as glass beads. It works at any angle, in pulses or steady, and can sweep along the ground. Measured: 377 m deep in 6 s straight down, 337 m at 40°, and the mass books balance to 3e-5 kg out of 1.1e13 kg.</li>
+          <li><strong>On screen</strong> (game/src/ion.rs): a second of the air glowing along the path, the beam dropping from the sky, a shake and a flash at contact, pulses that swell and ease back, white only at the face, and light down the shaft. Each pulse lets go a bubble of hot vapour that rises upright on its own.</li>
+          <li><strong>The spotter drone</strong>: invincible, drawn only on screen. It flies down before each strike or beam and hovers well clear. It has a bone-ridged carapace over one great eye whose iris darts over the ground, then locks on and lases the spot in the player's colour, with rings racing out over the ground. Green by default, because red is lost in fire; <code>spotter_hue</code> changes it. The critics haven't seen it yet.</li>
+          <li><i>Still open:</i> one model for the vent (pressure, exit speed, wall spalling and a flared mouth); an ending, with a last gout and a melt pool that freezes into a glowing plug; glass tinted by the rock it came from.</li>
+        </ul>
+        <figure><img src="img/m7-ion-v90.jpg" alt="Ion cannon straight down, -1 to 50 s"><figcaption><span class="k">Built</span><b>Straight down, 20 TW, 6 m wide, 20 s.</b> 2 m a pixel. The spotter's laser marks the spot. The beam drops at 1 s and bores a glass-lined shaft, and the plume rises and drifts off after it ends.</figcaption></figure>
+        <figure><img src="img/m7-ion-sweep.jpg" alt="Ion cannon sweeping at 20 degrees"><figcaption><span class="k">Built</span><b>At 20°, sweeping 15 m/s.</b> The spotter hovers on the far side, with its green laser on the spot. The plume rises where it was let go.</figcaption></figure>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">design: pass with changes; build: pass with changes</span></h4><ul>
+            <li>The energy per kilogram and the bore rate check out.</li>
+            <li>The spray left at 35-50 m/s; the vapour's recoil gives about 300 m/s. Fixed.</li>
+            <li>Paying for a whole metre of melted wall took 23% of the energy, when a real glazed skin is about 5 mm thick. Fixed: the shaft is 30% deeper.</li>
+            <li>The plume was far too low and followed the beam's slant instead of rising. Fixed.</li>
+            <li>Challenge: one vent model for the spray, spalling, the mouth and the plume.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">build: rework</span></h4><ul>
+            <li>No impact beat: partly the brief's own time-zero error (the beam lands at 1 s). Contact now shakes and lights the hill.</li>
+            <li>The plume hid the beam. Fixed.</li>
+            <li>Challenge: a travelling white-hot head, then a melt pool that freezes into a glowing plug.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">build: rework</span></h4><ul>
+            <li>The whole 600 m beam blinked with each pulse. Fixed: it eases between half and full.</li>
+            <li>The whole shaft was drawn pure white. Fixed: white only at the face.</li>
+            <li>Challenge, taken: each pulse lets go a cloud that rises on its own.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> fixed every blocking finding and most of the major ones. Rejected the glass's lower density, because a cell keeps its mass when it changes material. Deferred: the vent model, the ending and melt plug, glass tinted by its rock, and a camera that follows the face. All of it is in <code>docs/critiques/2026-12-09-ion-design/</code> and <code>-ion-build/</code>.</p>
+        </div>
+      </li>
     </ol>
   </div>
   <figure>

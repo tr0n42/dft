@@ -44,6 +44,10 @@
 //!                         ",antimatter"...: see dft_sim::charge)
 //!                         (--test-blast 100,40,conv); given again, each further
 //!                         charge goes off 5 game s after the last, 400 m along
+//!   --test-blast 1,0,ion[,GW,width_m,seconds,angle_deg,pulse_s,duty,sweep_m_s]
+//!                         an ion cannon's beam on the middle of the view
+//!                         (default 20000 GW, 6 m, 20 s, 90 degrees, 0.8 s
+//!                         pulses half on, no sweep): see dft_sim units/ion.rs
 //!   --test-collapse <w>,<h>,<depth>[,sand]
 //!                         the ground under the middle of the view hollowed (w m
 //!                         wide, h m tall, depth m down) 2 game seconds after
@@ -83,6 +87,7 @@ mod blast;
 mod fissure;
 mod flow;
 mod kinetic;
+mod ion;
 mod live;
 mod paint;
 mod camera;

@@ -61,6 +61,8 @@ struct Panel {
     /// A kinetic strike's projectile (set on the panel: mass, speed, shape,
     /// material, angle, heading; its yield follows).
     imp: dft_sim::swarm::Impactor,
+    /// An ion cannon's beam (set on the panel).
+    beam: dft_sim::swarm::IonBeam,
     /// Sent as a salvo (a MIRV), and how.
     mirv: bool,
     salvo: dft_sim::swarm::Salvo,
@@ -71,7 +73,7 @@ struct Panel {
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { kt: 10.0, depth: Depth::Buried, charge: Charge::Nuclear, imp: crate::sim::default_impactor(1.0), mirv: false, salvo: dft_sim::swarm::Salvo { count: 6, spread_m: 1500.0, pattern: dft_sim::swarm::Pattern::Scatter, height_min_m: 0.0, height_max_m: 0.0, stagger_s: 2.0, waves: 1, interval_s: 3.0 }, count: None, note: None }
+        Panel { kt: 10.0, depth: Depth::Buried, charge: Charge::Nuclear, imp: crate::sim::default_impactor(1.0), beam: dft_sim::swarm::IonBeam::default(), mirv: false, salvo: dft_sim::swarm::Salvo { count: 6, spread_m: 1500.0, pattern: dft_sim::swarm::Pattern::Scatter, height_min_m: 0.0, height_max_m: 0.0, stagger_s: 2.0, waves: 1, interval_s: 3.0 }, count: None, note: None }
     }
 }
 
@@ -119,7 +121,7 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
         .anchor(egui::Align2::RIGHT_BOTTOM, [-10.0, -10.0])
         .show(ctx, |ui| {
             ui.add_enabled_ui(!counting, |ui| {
-                let kinetic = p.charge == Charge::Kinetic;
+                let kinetic = p.charge == Charge::Kinetic || p.charge == Charge::Ion;
                 ui.add_enabled_ui(!kinetic, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Yield");
@@ -161,8 +163,11 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                         }
                     });
                 });
-                if kinetic {
+                if p.charge == Charge::Kinetic {
                     projectile(ui, &mut p.imp);
+                }
+                if p.charge == Charge::Ion {
+                    ion_beam(ui, &mut p.beam);
                 }
                 ui.checkbox(&mut p.mirv, "MIRV: send many").on_hover_text("Many of them at once, spread along the ground, at heights, a little apart in time");
                 if p.mirv {
@@ -202,6 +207,42 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
         });
     }
     Ok(())
+}
+
+/// An ion cannon's beam on the panel: power, width, time on target, angle
+/// and which way it leans, its pulses, and how fast it sweeps; and how fast
+/// it bores (see dft_sim units/ion.rs).
+fn ion_beam(ui: &mut egui::Ui, b: &mut dft_sim::swarm::IonBeam) {
+    ui.horizontal(|ui| {
+        ui.label("Intensity");
+        ui.add(egui::Slider::new(&mut b.power_gw, 100.0..=1_000_000.0).logarithmic(true).custom_formatter(|v, _| if v >= 1.0e6 { format!("{:.1} PW", v / 1.0e6) } else if v >= 1000.0 { format!("{:.1} TW", v / 1000.0) } else { format!("{v:.0} GW") })).on_hover_text("The beam's power: how hard and fast it bores");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Thickness");
+        ui.add(egui::Slider::new(&mut b.width_m, 1.0..=100.0).logarithmic(true).custom_formatter(|v, _| format!("{v:.0} m"))).on_hover_text("How wide the beam is: a wider shaft, bored slower");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Duration");
+        ui.add(egui::Slider::new(&mut b.dur_s, 1.0..=300.0).logarithmic(true).custom_formatter(|v, _| format!("{v:.0} s"))).on_hover_text("How long it stays on target");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Angle");
+        ui.add(egui::Slider::new(&mut b.angle_deg, 10.0..=90.0).custom_formatter(|v, _| format!("{v:.0}°"))).on_hover_text("Over the level: 90° straight down");
+        ui.radio_value(&mut b.heading, -1.0, "◀");
+        ui.radio_value(&mut b.heading, 1.0, "▶");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Pulses");
+        ui.add(egui::Slider::new(&mut b.period_s, 0.2..=3.0).custom_formatter(|v, _| format!("every {v:.1} s")));
+        ui.add(egui::Slider::new(&mut b.duty, 0.1..=1.0).custom_formatter(|v, _| if v >= 0.999 { "steady".into() } else { format!("{:.0}% on", v * 100.0) }));
+    });
+    ui.horizontal(|ui| {
+        ui.label("Sweep");
+        ui.add(egui::Slider::new(&mut b.sweep_mps, -40.0..=40.0).custom_formatter(|v, _| if v.abs() < 0.5 { "none".into() } else { format!("{v:.0} m/s") })).on_hover_text("Moving along the ground as it fires: a trench");
+    });
+    let a = std::f64::consts::PI * b.width_m * b.width_m / 4.0;
+    let rate = b.ground_w() / (a * 2700.0 * (0.3 * 8.0e6 + 0.7 * 1.6e6));
+    ui.label(format!("bores about {:.0} m/s into rock, {:.0} m in all", rate, rate * b.dur_s));
 }
 
 /// A kinetic strike's projectile on the panel: mass, speed, shape,
@@ -325,21 +366,23 @@ fn detonate(p: &mut Panel, run: &Run, view: &View, body: &crate::Body, now: f64)
             };
             // (A kinetic strike: its yield from its projectile, called in to
             // hit when the countdown ends.)
+            let ion = p.charge == Charge::Ion;
             let kinetic = p.charge == Charge::Kinetic;
             let kt = if kinetic { p.imp.kt() } else { p.kt };
             let blast = crate::sim::TestBlast {
                 kt,
-                depth_m: if kinetic { Some(0.0) } else { depth_m },
+                depth_m: if kinetic || ion { Some(0.0) } else { depth_m },
                 charge: p.charge,
                 at: Some(spot),
                 impact: kinetic.then_some(p.imp),
-                lead_s: if kinetic { KINETIC_LEAD_S } else { 0.0 },
-                salvo: p.mirv.then_some(p.salvo),
+                lead_s: if kinetic || ion { KINETIC_LEAD_S } else { 0.0 },
+                salvo: p.mirv.then_some(p.salvo).filter(|_| !ion),
+                ion: ion.then_some(p.beam),
             };
             // A kinetic strike or a salvo is called in (the simulation sets
             // each off as it arrives); anything else goes off now.
             let mut c = run.0.control.lock();
-            if kinetic || blast.salvo.is_some() {
+            if kinetic || ion || blast.salvo.is_some() {
                 c.prime = Some((blast, view.mpp));
             } else {
                 c.blast = Some(blast);
@@ -406,7 +449,7 @@ fn fly(mut p: ResMut<Panel>, run: Option<Res<Run>>, mut view: ResMut<View>, mut 
     if now - c.began >= count_s(c.blast.kt) {
         // (A kinetic strike was called in when the countdown began: the
         // simulation sets it off when it arrives.)
-        if c.blast.charge != Charge::Kinetic && c.blast.salvo.is_none() {
+        if c.blast.charge != Charge::Kinetic && c.blast.ion.is_none() && c.blast.salvo.is_none() {
             run.0.control.lock().blast = Some(c.blast);
         }
         p.count = None;

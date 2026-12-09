@@ -296,7 +296,7 @@ const PREP_BATCH: usize = 16;
 /// by a blast's flash (`blast_scar`). (Until 8 Dec charred rubble settled
 /// as other loose ground, no sliding, no gentle slope: a crater's rim
 /// charred while still settling stood in teeth.)
-fn rubbly(look: u8) -> bool {
+pub(super) fn rubbly(look: u8) -> bool {
     look == Look::RUBBLE || look == Look::SCORCHED
 }
 
@@ -3445,6 +3445,10 @@ impl Sim {
                 self.settling.insert(c);
             }
         }
+        // (Its slopes fail as a blast's do: see talus.rs.)
+        if self.fresh_spots.len() < 64 {
+            self.fresh_spots.push((self.time(), (ux * g, uy * g), w + 2.0 * (h + depth)));
+        }
         (n_hollow, n_loose)
     }
 
@@ -3778,6 +3782,9 @@ impl Sim {
             }
         }
         let bt4 = clock();
+        // (Over-steep loose rubble near fresh blasts slumping in bulk: see
+        // talus.rs.)
+        self.talus();
         if !self.settling.is_empty() {
             let q0 = clock();
             self.settle();
@@ -5971,6 +5978,7 @@ impl Sim {
         self.kinetic_due();
         self.kinetic_work();
         self.impact_flows_step();
+        self.ion_work();
         self.charges_due();
         if self.blast_jobs.is_empty() {
             return;
@@ -6343,6 +6351,7 @@ impl Sim {
                     tau_s: tau as f32,
                     life_s: SURGE_LIFE_S.max(4.0 * tau) as f32,
                     nuclear: j.time.nuclear,
+                    slide: false,
                 });
             }
         }

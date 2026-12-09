@@ -72,6 +72,8 @@ pub enum Input {
     SendSapper { over: (f64, f64), kt: f64 },
     SalvoCall { over: (f64, f64), charge: Charge, kt: f64, depth_m: Option<f64>, imp: Option<Impactor>, salvo: Salvo, lead_s: f64, mpp: f64, prime: bool },
     KineticCall { over: (f64, f64), imp: Impactor, lead_s: f64, mpp: f64, prime: bool },
+    /// An ion cannon's beam called in (see `Sim::ion_call`).
+    IonCall { over: (f64, f64), beam: crate::swarm::IonBeam, lead_s: f64 },
     PrimeTestBlast { over: (f64, f64), kt: f64, depth_m: f64, charge: Charge, mpp: f64 },
     TestCollapse { a: f64, w: f64, h: f64, depth: f64, powder: Option<MatId> },
     KineticStrike { over: (f64, f64), imp: Impactor },
@@ -256,6 +258,7 @@ impl Sim {
             Input::SendSapper { over, kt } => return Some(self.send_sapper(over, kt)),
             Input::SalvoCall { over, charge, kt, depth_m, imp, salvo, lead_s, mpp, prime } => self.salvo_call(over, charge, kt, depth_m, imp, &salvo, lead_s, mpp, prime),
             Input::KineticCall { over, imp, lead_s, mpp, prime } => self.kinetic_call(over, imp, lead_s, mpp, prime),
+            Input::IonCall { over, beam, lead_s } => self.ion_call(over, beam, lead_s),
             Input::PrimeTestBlast { over, kt, depth_m, charge, mpp } => self.prime_test_blast(over, kt, depth_m, charge, mpp),
             Input::TestCollapse { a, w, h, depth, powder } => {
                 self.test_collapse_of(a, w, h, depth, powder);
@@ -520,6 +523,7 @@ fn write_input(i: &Input) -> String {
             imp.as_ref().map_or("-".into(), imp_text)
         ),
         Input::KineticCall { over, imp, lead_s, mpp, prime } => format!("kcall {} {} {} {} {} {}", f(over.0), f(over.1), f(*lead_s), f(*mpp), *prime as u8, imp_text(imp)),
+        Input::IonCall { over, beam: b, lead_s } => format!("ion {} {} {} {} {} {} {} {} {} {} {}", f(over.0), f(over.1), f(*lead_s), f(b.power_gw), f(b.width_m), f(b.dur_s), f(b.angle_deg), f(b.heading), f(b.period_s), f(b.duty), f(b.sweep_mps)),
         Input::PrimeTestBlast { over, kt, depth_m, charge, mpp } => format!("prime {} {} {} {} {} {}", f(over.0), f(over.1), f(*kt), f(*depth_m), charge.name().replace(' ', "_"), f(*mpp)),
         Input::TestCollapse { a, w, h, depth, powder } => format!("collapse {} {} {} {} {}", f(*a), f(*w), f(*h), f(*depth), powder.map_or("-".into(), |m| m.to_string())),
         Input::KineticStrike { over, imp } => format!("strike {} {} {}", f(over.0), f(over.1), imp_text(imp)),
@@ -588,6 +592,7 @@ fn read_input(s: &str) -> Result<Input, String> {
             let imp = if word(20)? == "-" { None } else { Some(imp(20)?) };
             Input::SalvoCall { over: (num(1)?, num(2)?), charge: charge(word(3)?)?, kt: num(4)?, depth_m: opt_num(5)?, imp, salvo, lead_s: num(6)?, mpp: num(7)?, prime: word(8)? == "1" }
         }
+        "ion" => Input::IonCall { over: (num(1)?, num(2)?), lead_s: num(3)?, beam: crate::swarm::IonBeam { power_gw: num(4)?, width_m: num(5)?, dur_s: num(6)?, angle_deg: num(7)?, heading: num(8)?, period_s: num(9)?, duty: num(10)?, sweep_mps: num(11)? } },
         "kcall" => Input::KineticCall { over: (num(1)?, num(2)?), lead_s: num(3)?, mpp: num(4)?, prime: word(5)? == "1", imp: imp(6)? },
         "prime" => Input::PrimeTestBlast { over: (num(1)?, num(2)?), kt: num(3)?, depth_m: num(4)?, charge: charge(word(5)?)?, mpp: num(6)? },
         "collapse" => Input::TestCollapse { a: num(1)?, w: num(2)?, h: num(3)?, depth: num(4)?, powder: if word(5)? == "-" { None } else { Some(int(5)? as MatId) } },
@@ -630,6 +635,7 @@ mod tests {
             Input::SalvoCall { over: (0.1, 0.2), charge: Charge::Kinetic, kt: 100.0, depth_m: None, imp: Some(imp), salvo, lead_s: 3.0, mpp: 0.4, prime: true },
             Input::SalvoCall { over: (0.1, 0.2), charge: Charge::Nuclear, kt: 100.0, depth_m: Some(-20.0), imp: None, salvo, lead_s: 3.0, mpp: 0.4, prime: false },
             Input::KineticCall { over: (-2500.0, 30330.0), imp, lead_s: 0.0, mpp: 1.5, prime: true },
+            Input::IonCall { over: (-2500.0, 30330.0), beam: crate::swarm::IonBeam { angle_deg: 35.0, heading: -1.0, sweep_mps: 2.5, ..Default::default() }, lead_s: 1.5 },
             Input::PrimeTestBlast { over: (1.0, 2.0), kt: 10.0, depth_m: 0.0, charge: Charge::Conventional, mpp: 0.5 },
             Input::TestCollapse { a: 1.25, w: 30.0, h: 20.0, depth: 5.0, powder: Some(7) },
             Input::KineticStrike { over: (3.0, 4.0), imp },

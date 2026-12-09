@@ -81,6 +81,18 @@ pub const PLASMA: Palette = Palette(&[
     [0.3, 0.27, 0.36],
 ]);
 
+/// The ion cannon's beam: white, pale blue-white, ice blue, steel blue,
+/// deep blue, blue-grey haze. Blue all the way down, never PLASMA's violet
+/// (the art critic, 9 Dec).
+pub const ION: Palette = Palette(&[
+    [1.0, 1.0, 1.0],
+    [0.85, 0.93, 1.0],
+    [0.6, 0.82, 1.0],
+    [0.35, 0.55, 0.85],
+    [0.18, 0.28, 0.6],
+    [0.32, 0.36, 0.45],
+]);
+
 /// Rock dust, light (lit) to dark (in its own shadow).
 pub const DUST: Palette = Palette(&[[0.7, 0.65, 0.57], [0.63, 0.58, 0.5], [0.56, 0.51, 0.44], [0.49, 0.45, 0.39], [0.42, 0.38, 0.34], [0.34, 0.31, 0.28]]);
 
@@ -352,6 +364,25 @@ pub struct Cloud<'a> {
     /// "blinking", "sprites that rotate by small amounts", Benjamin, 4 Dec.)
     pub grain_r: f64,
     pub churn_r: f64,
+    /// A beam shining through it, if any: its smoke lit near the beam.
+    pub lit: Option<Shaft>,
+}
+
+/// A beam of light through a cloud (the ion cannon's, through its own
+/// smoke: Benjamin, 9 Dec, "a flashlight through smoke"). Not drawn as a
+/// shape of its own: the cloud's own blocks are lit, stepped down the ION
+/// palette, the nearer the beam and the thicker the smoke the more, within
+/// about a beam's width of its edge; so the lit part keeps the smoke's
+/// ragged edge, billows and holes.
+#[derive(Clone, Copy, Debug)]
+pub struct Shaft {
+    /// A point on its axis and the axis's way (a unit vector).
+    pub at: (f64, f64),
+    pub way: (f64, f64),
+    /// The beam's width (m): the light falls off over a few of these.
+    pub w: f64,
+    /// Its strength (0-1).
+    pub k: f64,
 }
 
 /// Paints a cloud (cut off by the ground: `under`), on all the drawing
@@ -415,6 +446,33 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
             let hot = (k.heat * 0.85 + d * (0.25 + 0.35 * k.heat)).min(0.9);
             let q = k.base + (1.0 - k.base) * (hot + (n - 0.5) * 0.4 + (n2 - 0.5) * 0.25 + fine * 0.35 + g * 0.1);
             let c = k.pal.at(q);
+            // Lit by a beam through it (art critic, 9 Dec): as bright as the
+            // smoke is thick there (the billows' own churn; thin smoke
+            // barely lit), falling off over two or three beam widths from its
+            // edge (a beam thinner than a block lights only the blocks it
+            // passes through), stepped down ION a step at a time and
+            // dithered between steps.
+            let c = match k.lit {
+                Some(sh) => {
+                    let (ex, ey) = (x - sh.at.0, y - sh.at.1);
+                    let off = (ex * sh.way.1 - ey * sh.way.0).abs();
+                    let past = (off - 0.5 * sh.w - 0.5 * m).max(0.0);
+                    let fall = (-past / (2.5 * sh.w)).exp();
+                    let thick = ((edge - d) * 2.0).clamp(0.0, 1.0) * (0.55 + 0.9 * (n - 0.5) + 0.6 * fine).clamp(0.0, 1.0);
+                    let light = (1.3 * sh.k * fall * thick).min(1.0);
+                    let lv = (light * 4.0 + patch(k.seed ^ 0x5CA7, i, j) - 0.5).round().clamp(0.0, 4.0) as usize;
+                    // (0 unlit; then a dim blue-grey, a deep blue, pale
+                    // blue, palest: ION's 6th, 4th, 3rd and 2nd steps.)
+                    match lv {
+                        0 => c,
+                        1 => ION.0[5],
+                        2 => ION.0[3],
+                        3 => ION.0[2],
+                        _ => ION.0[1],
+                    }
+                }
+                None => c,
+            };
             // Lit from above (rule 6): its top a step lighter, its
             // underside a step or two darker, the more so once it has
             // cooled (fire lights itself). In steps, lumpy at the edges.

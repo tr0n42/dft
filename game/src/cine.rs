@@ -381,6 +381,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     blocks: 20_000.0,
                     grain_r: r * 1.35,
                     churn_r: r,
+                    lit: None,
                 };
                 crate::look::cloud(pos, col, v, &cl, gr.under);
                 if q < 0.4 {
@@ -1046,6 +1047,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         // (Up to under the cap at its highest.)
                         grain_r: 0.5 * (thermal_rise(bm, from + life).min(top) - bot) * 1.35,
                         churn_r: r * 1.8 * 0.22,
+                        lit: None,
                     };
                     crate::look::cloud(pos, col, v, &sc, gr.under);
                 }
@@ -1076,6 +1078,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     blocks: 160_000.0,
                     grain_r: r * 1.8 * 1.35,
                     churn_r: r * 1.4,
+                    lit: None,
                 };
                 crate::look::cloud(pos, col, v, &cap, gr.under);
             }

@@ -81,6 +81,9 @@ pub struct TestBlast {
     pub lead_s: f64,
     /// Sent as a salvo (a MIRV: see `Sim::salvo_call`), or one alone.
     pub salvo: Option<dft_sim::swarm::Salvo>,
+    /// An ion cannon's beam (see `Sim::ion_call`), called in as a kinetic
+    /// strike is.
+    pub ion: Option<dft_sim::swarm::IonBeam>,
 }
 
 /// A kinetic strike's projectile when none is given: a tungsten rod ten
@@ -108,6 +111,19 @@ impl TestBlast {
             Some(p) => dft_sim::charge::Charge::parse(p).ok_or_else(bad)?,
         };
         let rest: Vec<f64> = parts.map(|p| p.parse::<f64>().map_err(|_| bad())).collect::<Result<_, _>>()?;
+        // An ion cannon: ion,<GW>,<width m>,<seconds>,<angle deg>,<pulse s>,
+        // <duty>,<sweep m/s>, each optional.
+        if charge == dft_sim::charge::Charge::Ion {
+            let mut beam = dft_sim::swarm::IonBeam::default();
+            let set: [&mut f64; 7] = [&mut beam.power_gw, &mut beam.width_m, &mut beam.dur_s, &mut beam.angle_deg, &mut beam.period_s, &mut beam.duty, &mut beam.sweep_mps];
+            if rest.len() > set.len() {
+                return Err(bad());
+            }
+            for (v, x) in rest.iter().zip(set) {
+                *x = *v;
+            }
+            return Ok(TestBlast { kt, depth_m: Some(0.0), charge, at: None, impact: None, lead_s: 0.0, salvo: None, ion: Some(beam) });
+        }
         let (kt, impact) = if charge == dft_sim::charge::Charge::Kinetic {
             let mut imp = default_impactor(kt);
             match rest.as_slice() {
@@ -130,7 +146,7 @@ impl TestBlast {
             }
             (kt, None)
         };
-        Ok(TestBlast { kt, depth_m, charge, at: None, impact, lead_s: 0.0, salvo: None })
+        Ok(TestBlast { kt, depth_m, charge, at: None, impact, lead_s: 0.0, salvo: None, ion: None })
     }
 }
 
@@ -281,6 +297,8 @@ pub struct Out {
     pub booms: Vec<dft_sim::swarm::Boom>,
     /// Sapper plumes (where, how hard), for the dust columns.
     pub plumes: Vec<(f64, f64, f32)>,
+    /// Slopes that slid (where they came down, cells, drop m), for dust.
+    pub slides: Vec<(f64, f64, f32, f32)>,
     /// Animals burst by abductors' lasers or flung by a blast (where, kg),
     /// for the red bursts.
     pub gore: Vec<(f64, f64, f32)>,
@@ -294,6 +312,10 @@ pub struct Out {
     pub surges: Vec<dft_sim::swarm::Surge>,
     /// Kinetic strikes called in, not yet shown coming in.
     pub strikes: Vec<dft_sim::swarm::Incoming>,
+    /// Ion cannon beams: called in, each one's foot now, what they did.
+    pub ion_shows: Vec<dft_sim::swarm::IonShow>,
+    pub ion_now: Vec<dft_sim::swarm::IonNow>,
+    pub ion_events: Vec<dft_sim::swarm::IonEvent>,
     /// The ground's height round the body (see Sim::ground_heights), and
     /// which sweep it is from.
     pub heights: Option<(u64, Arc<Vec<f32>>)>,
@@ -702,6 +724,8 @@ fn run(shared: &Shared) {
                     if let Some(salvo) = b.salvo {
                         // (A salvo: all its charges called in at once.)
                         s.apply(Input::SalvoCall { over, charge: b.charge, kt: b.kt, depth_m: b.depth_m, imp: b.impact, salvo, lead_s: b.lead_s, mpp, prime: !no_prime });
+                    } else if let Some(beam) = b.ion {
+                        s.apply(Input::IonCall { over, beam, lead_s: b.lead_s });
                     } else if let Some(imp) = b.impact.filter(|_| b.charge == dft_sim::charge::Charge::Kinetic) {
                         s.apply(Input::KineticCall { over, imp, lead_s: b.lead_s, mpp, prime: !no_prime });
                     } else if !no_prime {
@@ -933,12 +957,14 @@ fn run(shared: &Shared) {
                 };
                 let mut booms = s.take_booms();
                 let mut plumes = std::mem::take(&mut s.plumes);
+                let mut slides = std::mem::take(&mut s.slides);
                 let mut gore = std::mem::take(&mut s.gore);
                 let mut vents = std::mem::take(&mut s.vents);
                 let mut lifts = std::mem::take(&mut s.lifts);
                 let mut pushes = std::mem::take(&mut s.pushes);
                 let mut surges = std::mem::take(&mut s.surges);
                 let mut strikes = std::mem::take(&mut s.strikes);
+                let (mut ion_shows, ion_now, mut ion_events) = s.take_ion();
                 let mut happenings = s.take_happenings();
                 // The screen's copy of the ground: the leaves changed since,
                 // then a few hundred of those waiting, nearest the view first.
@@ -1096,6 +1122,9 @@ fn run(shared: &Shared) {
                 if out.plumes.len() < 200 {
                     out.plumes.append(&mut plumes);
                 }
+                if out.slides.len() < 2000 {
+                    out.slides.append(&mut slides);
+                }
                 if out.gore.len() < 200 {
                     out.gore.append(&mut gore);
                 }
@@ -1113,6 +1142,15 @@ fn run(shared: &Shared) {
                 }
                 if out.strikes.len() < 200 {
                     out.strikes.append(&mut strikes);
+                }
+                if out.ion_shows.len() < 64 {
+                    out.ion_shows.append(&mut ion_shows);
+                }
+                if !ion_now.is_empty() {
+                    out.ion_now = ion_now;
+                }
+                if out.ion_events.len() < 512 {
+                    out.ion_events.append(&mut ion_events);
                 }
                 if out.booms.len() < 2000 {
                     out.booms.append(&mut booms);

@@ -40,6 +40,11 @@ mod fissure;
 mod cave;
 #[path = "units/kinetic.rs"]
 mod kinetic;
+#[path = "units/talus.rs"]
+mod talus;
+#[path = "units/ion.rs"]
+mod ion;
+pub use ion::{IonBeam, IonEvent, IonEventKind, IonNow, IonShow};
 #[path = "units/salvo.rs"]
 mod salvo;
 #[path = "units/tunneler.rs"]
@@ -618,6 +623,8 @@ pub struct Surge {
     pub tau_s: f32,
     pub life_s: f32,
     pub nuclear: bool,
+    /// Dust off a slope that slid (the screen's own; never from a blast).
+    pub slide: bool,
 }
 
 /// Something blew up: where, and how big (metres across), for the screen.
@@ -1210,6 +1217,10 @@ pub struct Sim {
     /// Sapper plumes since the screen last looked: where the broken rock
     /// blasts out of the ground, and how hard (for the dust column).
     pub plumes: Vec<(f64, f64, f32)>,
+    /// Slopes of loose ground that failed since the screen last looked
+    /// (talus.rs): where the slide comes down, how many cells, and how far
+    /// it dropped (m), for the dust it raises.
+    pub slides: Vec<(f64, f64, f32, f32)>,
     /// Animals burst by abductors' lasers (or flung by a blast) since the
     /// screen last looked: where, and their kg (for the red burst).
     pub gore: Vec<(f64, f64, f32)>,
@@ -1223,6 +1234,12 @@ pub struct Sim {
     kinetic_calls: Vec<(f64, (f64, f64), Impactor)>,
     /// Kinetic projectiles boring into the ground (units/kinetic.rs).
     kinetic_jobs: Vec<kinetic::KineticJob>,
+    /// Ion cannon beams (units/ion.rs): at work, and for the screen, those
+    /// called in, each tick's, and what they did.
+    ion_jobs: Vec<ion::IonJob>,
+    ion_shows: Vec<IonShow>,
+    ion_now: Vec<IonNow>,
+    ion_events: Vec<IonEvent>,
     /// Impact craters growing (units/kinetic.rs).
     impact_flows: Vec<kinetic::ImpactFlow>,
     /// Charges called in by a salvo and still on their way: when they go
@@ -1617,11 +1634,16 @@ impl Sim {
             leg_track: None,
             life,
             plumes: Vec::new(),
+            slides: Vec::new(),
             gore: Vec::new(),
             strikes: Vec::new(),
             impacts: Vec::new(),
             kinetic_calls: Vec::new(),
             kinetic_jobs: Vec::new(),
+            ion_jobs: Vec::new(),
+            ion_shows: Vec::new(),
+            ion_now: Vec::new(),
+            ion_events: Vec::new(),
             impact_flows: Vec::new(),
             charge_calls: Vec::new(),
             landed_log: None,

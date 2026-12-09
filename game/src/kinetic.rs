@@ -23,6 +23,21 @@ const TRAIL_BARE_S: f64 = 0.35;
 /// How high up its trail is drawn from (m over the ground), at most.
 const TRAIL_TOP_M: f64 = 40_000.0;
 
+/// What a spotter drone marks for each strike on its way (units.rs
+/// `spotters`).
+pub fn targets() -> Vec<crate::units::SpotTarget> {
+    SHOWN
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let id = dft_sim::noise::hash((s.ground.0 * 4.0) as i64 as u64, (s.ground.1 * 4.0) as i64, (s.t_hit * 10.0) as i64, 0x5907);
+            let reach = (60.0 + 40.0 * s.imp.kt().max(0.001).cbrt()).min(1500.0);
+            crate::units::SpotTarget { id, ground: s.ground, heading: s.imp.heading, angle_deg: s.imp.angle_deg, t_from: s.t_hit - 6.0, t_lase: s.t_hit - 4.5, t_end: s.t_hit + 0.4, reach }
+        })
+        .collect()
+}
+
 /// Takes newly called strikes, drops those long done.
 pub fn take(new: Vec<Incoming>, now: f64) {
     let mut s = SHOWN.lock().unwrap();

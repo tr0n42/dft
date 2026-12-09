@@ -247,6 +247,9 @@ pub struct MaterialTable {
     /// The table as loaded, before a body's specialties changed it: a body
     /// built again from this table starts from here, so nothing applies twice.
     pub pristine: Option<std::sync::Arc<MaterialTable>>,
+    /// Per material, the glass it melts and quenches to (an ion cannon's
+    /// shaft lining, see `generate_glasses`), or VACUUM for none.
+    pub glass: Vec<MatId>,
 }
 
 pub const VACUUM: MatId = 0;
@@ -268,8 +271,9 @@ impl MaterialTable {
                 }
             }
         }
-        let mut t = MaterialTable { elements, list: f.material, phases: Vec::new(), reactions: Vec::new(), burns: Vec::new(), oxidizer: Vec::new(), physics: f.physics, geology: Default::default(), glamour: None, life: f.life.clone(), specialties: None, pristine: None };
+        let mut t = MaterialTable { elements, list: f.material, phases: Vec::new(), reactions: Vec::new(), burns: Vec::new(), oxidizer: Vec::new(), physics: f.physics, geology: Default::default(), glamour: None, life: f.life.clone(), specialties: None, pristine: None, glass: Vec::new() };
         t.generate_phases()?;
+        t.generate_glasses();
         if t.list.len() > MatId::MAX as usize {
             return Err(format!("{} materials with their phases; at most {}", t.list.len(), MatId::MAX));
         }
@@ -336,6 +340,80 @@ impl MaterialTable {
 
     /// Generate the molten and vapour forms every material needs but doesn't
     /// name, appended after the written materials (so their ids never move).
+    /// For each rock (solid or powder, that melts, mostly silicon and
+    /// oxygen: not metal, ice or what lives), the glass it becomes melted
+    /// and cooled fast, as an ion cannon's shaft walls are: the same density
+    /// and makeup (a cell keeps its mass), black and glassy. By its
+    /// chemistry: near-pure silica, **silica glass** (lechatelierite);
+    /// silica-rich, **obsidian**; rich in iron and magnesium, **tachylite**
+    /// (basaltic glass); else fused glass; a carbonate none. Each named for its rock ("granite obsidian"), so the
+    /// eyedropper tells them apart; remelting as its rock does. Added after
+    /// every other material, so no material's number changes.
+    fn generate_glasses(&mut self) {
+        let n = self.list.len();
+        self.glass = vec![VACUUM; n];
+        for i in 1..n {
+            let m = self.list[i].clone();
+            if !matches!(m.state, State::Solid | State::Powder) || m.melts_at_k.is_none() || m.source.is_some() {
+                continue;
+            }
+            let f = |e: &str| m.composition.get(e).copied().unwrap_or(0.0);
+            if f("Si") + f("O") < 0.4 || self.elements.metal_fraction(&m.composition) > 0.5 || m.name.starts_with("flora") {
+                continue;
+            }
+            // (A carbonate makes no glass: its CO2 leaves as it burns to
+            // lime. Near-pure silica, sand and quartzite, fuses to silica
+            // glass, milky, not black; the accuracy critic, 9 Dec.)
+            if f("C") > 0.05 {
+                continue;
+            }
+            let (kind, colour) = if f("Si") > 0.42 {
+                ("silica glass", [m.colour[0] / 2 + 100, m.colour[1] / 2 + 100, m.colour[2] / 2 + 104])
+            } else if f("Si") > 0.30 {
+                ("obsidian", [m.colour[0] / 8 + 14, m.colour[1] / 8 + 12, m.colour[2] / 8 + 18])
+            } else if f("Fe") + f("Mg") > 0.10 {
+                ("tachylite", [m.colour[0] / 6 + 26, m.colour[1] / 6 + 18, m.colour[2] / 6 + 14])
+            } else {
+                ("fused glass", [m.colour[0] / 4 + 20, m.colour[1] / 4 + 22, m.colour[2] / 4 + 26])
+            };
+            let name = format!("{} {kind}", m.name);
+            if self.list.iter().any(|x| x.name == name) {
+                continue;
+            }
+            let id = self.list.len() as MatId;
+            self.list.push(Material {
+                name,
+                state: State::Solid,
+                density: m.density,
+                hardness: m.hardness.max(5),
+                colour,
+                multiplier: m.multiplier,
+                composition: m.composition.clone(),
+                melts_at_k: m.melts_at_k,
+                melts_to: m.melts_to.clone(),
+                freezes_at_k: None,
+                freezes_to: None,
+                boils_at_k: None,
+                boils_to: None,
+                condenses_at_k: None,
+                condenses_to: None,
+                latent_melt_k: m.latent_melt_k,
+                latent_boil_k: m.latent_boil_k,
+                buoyancy: None,
+                conduct: m.conduct,
+                flow: 1.0,
+                source: Some(i as MatId),
+            });
+            self.glass[i] = id;
+        }
+        self.glass.resize(self.list.len(), VACUUM);
+    }
+
+    /// The glass `m` melts and quenches to, if any (see `generate_glasses`).
+    pub fn glass_of(&self, m: MatId) -> Option<MatId> {
+        self.glass.get(m as usize).copied().filter(|&g| g != VACUUM)
+    }
+
     fn generate_phases(&mut self) -> Result<(), String> {
         let mut i = 0;
         while i < self.list.len() {

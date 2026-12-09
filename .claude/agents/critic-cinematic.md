@@ -31,6 +31,9 @@ fiftieth. Judge it as a VFX supervisor and a game-feel designer would.
   satisfying?
 - **Variety:** do its options (yield, angle, depth...) give looks that are
   really different, or the same thing bigger?
+- **Readable chaos:** docs/art-style.md §7 (blockout, one focus, one body,
+  follow-through, consequence, stages). Benjamin wants visual accuracy, not
+  pixel-perfect simulation: judge what a player can read in the chaos.
 
 ## The spectacle lever
 

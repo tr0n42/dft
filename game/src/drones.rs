@@ -1045,6 +1045,12 @@ fn draw(
             }
         }
         crate::units::draw(&units.0, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &mut pos, &mut col);
+        // (Spotter drones: one for each strike or beam called in.)
+        {
+            let mut tg = crate::kinetic::targets();
+            tg.extend(crate::ion::targets(now));
+            crate::units::spotters(&tg, now, real_t, &v, [l, b, r, t], cell_px, &solid, &mut pos, &mut col);
+        }
         crate::units::draw_animals(&units.1, now, real_t, &v, [l, b, r, t], cell_px, &mut pos, &mut col);
         drop(mirror);
         if pos.is_empty() {
@@ -1112,8 +1118,37 @@ fn draw(
             surges.push(sg);
         }
     }
+    // Slopes that slid (dft_sim talus.rs): the dust they raise flows over
+    // the ground as a small base surge from where they came down, drawn as
+    // every surge is (flow.rs), one to each 100 m stretch at a time, as big
+    // as the drop and the lever's `slide_dust` make it. (Drawn as particles,
+    // each one square growing to five, the dust lay over the rock in flat
+    // tiles off the ground's grid: the art critic, 9 Dec.)
+    {
+        let k = crate::tune::spectacle(dft_sim::spectacle::Part::SlideDust) as f32;
+        let mut stretch: std::collections::HashMap<(i64, i64), (f64, f64, f32, f32)> = Default::default();
+        for (x, y, n, drop) in std::mem::take(&mut run.0.out.lock().slides) {
+            let key = ((x / 100.0).floor() as i64, (y / 100.0).floor() as i64);
+            let e = stretch.entry(key).or_insert((x, y, 0.0, 0.0));
+            e.2 += n;
+            e.3 = e.3.max(drop);
+        }
+        for (_, (x, y, n, drop)) in stretch {
+            if k <= 0.0 || surges.len() >= 50 || n < 20.0 || surges.iter().any(|sg| sg.slide && now - sg.t < 2.0 && (sg.x - x).hypot(sg.y - y) < 80.0) {
+                continue;
+            }
+            let reach = ((0.8 * drop + 0.4 * n.sqrt()) * k).clamp(8.0, 160.0);
+            surges.push(dft_sim::swarm::Surge { x, y, t: now, reach_m: reach, tau_s: 1.2, life_s: (4.0 + 0.05 * drop) * k.sqrt(), nuclear: false, slide: true });
+        }
+    }
     // Kinetic strikes on their way (see kinetic.rs).
     crate::kinetic::take(std::mem::take(&mut run.0.out.lock().strikes), now);
+    {
+        let mut o = run.0.out.lock();
+        let (shows, nows, events) = (std::mem::take(&mut o.ion_shows), std::mem::take(&mut o.ion_now), std::mem::take(&mut o.ion_events));
+        drop(o);
+        crate::ion::take(shows, nows, events, now);
+    }
     // A charge (buried, or in the open) is drawn by the game's own clock from
     // the moment it went off (`Boom::t`), as the simulation works it out, so
     // its flash, shock ring, fireball and glow keep step with the ground at
@@ -1526,14 +1561,14 @@ fn draw(
                     // An antimatter charge's leftover core: plasma, drawn
                     // out into a teardrop as it rises away and fades,
                     // dulling and breaking up.
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 2.4 * 1.35, churn_r: ball }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 2.4 * 1.35, churn_r: ball, lit: None }
                 } else {
                     // (Its grain no bigger than it is while it grows: sized
                     // for the grown ball, the first moments' small ball had
                     // no lumps at all, a smooth disc pasted on; 7 Dec.)
                     let grain = ball * 1.35 * 1.25 * 1.35;
                     let grain = if age < tf { grain.min(rad * 2.0).max(grain * 0.08) } else { grain };
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: if age < tf { 0.3 } else { 0.22 + 0.35 * q }, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: grain, churn_r: ball }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: if age < tf { 0.3 } else { 0.22 + 0.35 * q }, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: grain, churn_r: ball, lit: None }
                 };
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
             }
@@ -1690,6 +1725,7 @@ fn draw(
         }
         // Kinetic strikes coming in, their trails and the spotter's mark.
         crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
+        crate::ion::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
         // A buried blast's dome bursting (the simulation's `Vent`), by the
         // game's clock: a nuclear charge's hot gas and glowing rock let out,
         // a glow over the crater and a column of glowing blocks rising and
@@ -1785,6 +1821,7 @@ fn draw(
                     blocks: 120_000.0,
                     grain_r: size * 1.05 * 1.3 * 1.35,
                     churn_r: size * 0.7,
+                    lit: None,
                 };
                 // Its root: dust and gas boiling up out of the crater's
                 // mouth into it, as wide as the crater's middle, churning
@@ -1804,6 +1841,7 @@ fn draw(
                         seed: seed ^ 0x2007,
                         t: age * 6.0,
                         churn_r: size * 0.4,
+                        lit: None,
                         ..cl
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &root, &under_v);
@@ -1827,6 +1865,7 @@ fn draw(
                         seed: seed ^ 0xF007,
                         t: age * 8.0,
                         churn_r: size * 0.3,
+                        lit: None,
                         ..cl
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &foot, &under_v);

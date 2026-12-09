@@ -2208,7 +2208,11 @@ fn a_fissure_charge_heaves_loosens_and_slumps_with_no_crater() {
     // caved rock's gaps deep down stopped filling: the ground's profile the
     // same either way but for that).)
     assert!(sunk.iter().any(|&d| d > 0.5), "the ground over it sank somewhere: {sunk:?} m");
-    assert!(sunk.iter().all(|&d| d > -6.0 && d < 25.0), "the ground over it is not left heaved up, nor sunk far: {sunk:?} m");
+    // (Since 9 Dec loose broken rock can't stand steeper than about 37
+    // degrees (talus.rs): on this 45 degree slope the loosened ground slides
+    // away as a whole, and the ground over it sinks by up to some 33 m, not
+    // the 25 it did when loose rock stood at 45.)
+    assert!(sunk.iter().all(|&d| d > -6.0 && d < 40.0), "the ground over it is not left heaved up, nor sunk far: {sunk:?} m");
     assert!(off(&s) < 1e-6 * initial, "the books are off by {} kg", off(&s));
     assert!(air_off(&s) < 1e-6 * initial, "the air is off by {} kg", air_off(&s));
     // Saved while its dart is still cracking the rock: it goes off and
@@ -2901,6 +2905,7 @@ fn rod_probe() {
                 col += &format!(" -{d}:{}{}{}{}{}", if m == VACUUM { "air".into() } else { format!("{}", s.world.look(c.0, c.1)) }, if loose.contains(&c) { "L" } else { "" }, side(-2.0), side(2.0), if s.could_settle(c) { "s" } else { "" });
             }
             eprintln!("t {:.1}: tallest {best:.0} m over the old ground, {at} m along; column:{col}", s.time() - t0);
+            eprintln!("   pores kept open: {}; loose {}", s.pour.pores.len(), loose.len());
             // Pouring ground and what is in the air, highest over the old
             // ground near the strike.
             let over_old = |x: f64, y: f64| {
@@ -2937,6 +2942,45 @@ fn rod_probe() {
     }
     eprintln!("ground at the end (m over the old ground, by m along): {line}");
     eprintln!("cells over the ground with air under them (on the lines looked down): {lone}");
+    // Slopes over 8 m along, every metre: the steepest, and the share of
+    // the changed ground steeper than 40 degrees (against true down).
+    let tops: Vec<f64> = (-2400..=2400i64).map(|i| {
+        let a = a0 + i as f64 / r0;
+        let (ux, uy) = (a.cos(), a.sin());
+        let mut t = r0 + 900.0;
+        while t > r0 - 1500.0 && !(0..4).all(|k| solid(&s, ux, uy, t - k as f64)) {
+            t -= 1.0;
+        }
+        t
+    }).collect();
+    let (mut steep, mut changed, mut most, mut steep_loose) = (0usize, 0usize, 0.0f64, 0usize);
+    let loose_end: std::collections::HashSet<(i64, i64)> = s.loose_cells().collect();
+    // (Within the attention box only, ±960 m: past it the ground settles
+    // as it does out of sight.)
+    for i in 2400 - 960..2400 + 960 - 8 {
+        if (tops[i] - before[i]).abs() < 2.0 && (tops[i + 8] - before[i + 8]).abs() < 2.0 {
+            continue;
+        }
+        changed += 1;
+        let deg = ((tops[i] - tops[i + 8]).abs() / 8.0).atan().to_degrees();
+        most = most.max(deg);
+        steep += (deg > 40.0) as usize;
+        if deg > 40.0 {
+            let hi = if tops[i] > tops[i + 8] { i } else { i + 8 };
+            let a = a0 + (hi as f64 - 2400.0) / r0;
+            let c = ((a.cos() * (tops[hi] - 0.5)).floor() as i64, (a.sin() * (tops[hi] - 0.5)).floor() as i64);
+            steep_loose += loose_end.contains(&c) as usize;
+        }
+    }
+    eprintln!("   of the steep, top cell loose: {steep_loose}");
+    eprintln!("slopes over 8 m where the ground changed: steepest {most:.0} deg; {steep} of {changed} m steeper than 40 deg");
+    // (ROD_PEAK=1: what the tallest point in view, over the old ground, is
+    // made of.)
+    if std::env::var_os("ROD_PEAK").is_some() {
+        let i = (2400 - 960..2400 + 960).max_by(|&a, &b| (tops[a] - before[a]).partial_cmp(&(tops[b] - before[b])).unwrap()).unwrap();
+        let a = a0 + (i as f64 - 2400.0) / r0;
+        eprintln!("tallest in view: {:.0} m over the old ground, {} m along; column from 150 m under its top:{}", tops[i] - before[i], i as i64 - 2400, s.column_report((a.cos() * (tops[i] - 150.0), a.sin() * (tops[i] - 150.0))));
+    }
 }
 
 /// A blast's crater as it stands, measured (run by hand: cargo test
@@ -3082,4 +3126,58 @@ fn a_buried_crater_ends_as_a_bowl() {
     assert!((-75.0..=-40.0).contains(&deepest), "crater {deepest:.0} m deep, where the shots give about 55");
     assert!(mid <= 0.75 * deepest, "a mound in the middle: {mid:.0} m against {deepest:.0} m at the deepest");
     assert!((60.0..=130.0).contains(&rl) && (60.0..=130.0).contains(&rr), "crater {rl:.0} / {rr:.0} m in radius, where the shots give about 88");
+}
+
+/// A pillar of loose rubble on flat ground, slumping (run by hand: cargo
+/// test --release --test sapper_blast -- --ignored --nocapture heap_probe):
+/// HEAP_W by HEAP_H m on the film hill under Earth's pull, its height every
+/// 4 m at set times; DFT_NO_TALUS=1 for settling alone.
+#[test]
+#[ignore]
+fn heap_probe() {
+    let mut s = film_sim();
+    let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    // (A flat stretch west of the hill.)
+    let over: (f64, f64) = (env("HEAP_X", -2500.0), 30330.0);
+    let (w, h) = (env("HEAP_W", 10.0), env("HEAP_H", 60.0));
+    s.set_attention(Some(Some([over.0 as i64 - 400, over.0 as i64 + 400, 29900, 30700])));
+    s.set_view(Some(([over.0 as i64 - 400, over.0 as i64 + 400, 29900, 30700], 0.5)));
+    for _ in 0..10 {
+        s.step();
+    }
+    let r0 = over.0.hypot(over.1);
+    let a0 = over.1.atan2(over.0);
+    let top = |s: &Sim, x: f64| {
+        let a = a0 + x / r0;
+        let (ux, uy) = (a.cos(), a.sin());
+        let mut t = r0 + 400.0;
+        // (Plants not counted.)
+        let open = |t: f64| {
+            let m = s.world.material((ux * t).floor() as i64, (uy * t).floor() as i64);
+            m == VACUUM || s.world.planet.mats.get(m).name.starts_with("flora")
+        };
+        while t > r0 - 400.0 && open(t) {
+            t -= 0.5;
+        }
+        t
+    };
+    let xs: Vec<f64> = (-75..=75).map(|i| i as f64 * 4.0).collect();
+    let before: Vec<f64> = xs.iter().map(|&x| top(&s, x)).collect();
+    eprintln!("loose cells before the heap: {}", s.loose_cells().count());
+    let n = s.test_heap(a0, w, h);
+    eprintln!("heap of {n} cells, {w} by {h} m");
+    let t0 = s.time();
+    for at in [1.0, 2.0, 4.0, 8.0, 16.0, 32.0] {
+        while s.time() < t0 + at {
+            s.step();
+        }
+        let line: Vec<String> = xs.iter().zip(&before).filter(|(x, _)| x.abs() <= 100.0).map(|(&x, b)| format!("{x:.0}:{:.0}", top(&s, x) - b)).collect();
+        let sent: f64 = s.world.ledger.sent_up.iter().sum::<f64>() / 2600.0;
+        let area: f64 = xs.iter().zip(&before).map(|(&x, b)| (top(&s, x) - b) * 4.0).sum();
+        eprintln!("{at} s, pouring {}, sent up about {sent:.0} cells, heights summed {area:.0} m2: {}", s.pour.len(), line.join(" "));
+        if std::env::var_os("HEAP_COL").is_some() && at == 4.0 {
+            let a = a0 - 30.0 / r0;
+            eprintln!("column 30 m along at 4 s:{}", s.column_report((a.cos() * (r0 + 100.0), a.sin() * (r0 + 100.0))));
+        }
+    }
 }

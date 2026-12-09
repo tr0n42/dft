@@ -84,7 +84,7 @@ impl Charge {
 
     /// Whether its own sequence of events is built yet.
     pub fn built(self) -> bool {
-        matches!(self, Charge::Nuclear | Charge::Conventional | Charge::Antimatter | Charge::Fissure | Charge::Kinetic)
+        matches!(self, Charge::Nuclear | Charge::Conventional | Charge::Antimatter | Charge::Fissure | Charge::Kinetic | Charge::Ion)
     }
 
     /// Whether it goes off as a nuclear blast does (glowing gas, a fireball

@@ -197,7 +197,7 @@ fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, view: Res<crate::v
     // off itself. (Until 8 Dec it was called in with no lead, hitting at
     // once, and then struck again at the countdown's end: every film of a
     // kinetic strike was two strikes 5 s apart on the same spot.)
-    let called = b.salvo.is_some() || (b.charge == dft_sim::charge::Charge::Kinetic && b.impact.is_some());
+    let called = b.salvo.is_some() || b.ion.is_some() || (b.charge == dft_sim::charge::Charge::Kinetic && b.impact.is_some());
     if *primed == k && now >= due - crate::blast::count_s(b.kt) {
         *primed += 1;
         let mut p = b;

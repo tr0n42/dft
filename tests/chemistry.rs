@@ -44,8 +44,12 @@ fn every_meltable_solid_gets_a_molten_form_that_freezes_back() {
                 assert_eq!(molten.density, m.density);
                 if molten.source.is_some() {
                     generated += 1;
-                    // ...and the melt remembers what it was.
-                    assert_eq!(mats.phases[melt.to as usize].down[0].unwrap().to as usize, i, "{}", molten.name);
+                    // ...and the melt remembers what it was. (A rock's glass,
+                    // an ion cannon's shaft lining, melts as its rock does,
+                    // and that melt freezes back to the rock: see
+                    // `MaterialTable::generate_glasses`.)
+                    let was = if m.state == State::Solid && m.source.is_some() { m.source.unwrap() as usize } else { i };
+                    assert_eq!(mats.phases[melt.to as usize].down[0].unwrap().to as usize, was, "{}", molten.name);
                 }
             }
         }
