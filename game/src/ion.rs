@@ -32,7 +32,32 @@ struct State {
     /// beam has let go so far (by id).
     thermals: Vec<Thermal>,
     let_go: Vec<(u64, u32)>,
+    /// Blobs of molten rock flung out of the mouth.
+    blobs: Vec<Blob>,
 }
+
+/// A blob of molten rock flung out of the mouth with each pulse, arcing
+/// down onto the slopes and cooling as it flies (cinematic critic, round
+/// two: the crown's 1 m droplets were fainter than the stars; Benjamin:
+/// "lots of material blasting out"). On screen only: the simulation's own
+/// droplets land as the glass they are.
+#[derive(Clone, Copy)]
+struct Blob {
+    from: (f64, f64),
+    vel: (f64, f64),
+    born: f64,
+    /// Its size in blocks across (2 to 4).
+    n: i32,
+    seed: u64,
+    /// The smoke it drags through the plume: how many puffs so far, their
+    /// size (m) and their plume's grain.
+    trail: u32,
+    r_trail: f64,
+    grain: f64,
+}
+
+/// How long a blob may fly (s).
+const BLOB_S: f64 = 25.0;
 
 /// A bubble of hot vapour and dust a pulse lets go at the mouth (critics,
 /// 9 Dec: a plume that rises on its own, upright whatever the beam's
@@ -48,11 +73,30 @@ struct Thermal {
     /// the runners along the ground).
     side_v: f64,
     buoy: f64,
+    /// Thrown upward at first (m/s), slowing over a few seconds.
+    up_v: f64,
     /// How long it lasts (s).
     life: f64,
+    /// The whole plume's reach (m), which sets the size of its blocks: the
+    /// same for every thermal of a beam, so they share one grid (art
+    /// critic, round two: a mosaic of grains).
+    grain: f64,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new() });
+static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), blobs: Vec::new() });
+
+/// How long its shaft glows after it ends, cooling (s).
+const AFTERGLOW_S: f64 = 7.0;
+/// How long the mouth keeps breathing a thinning stem after the beam
+/// ends (s).
+const STEM_S: f64 = 8.0;
+/// The reach of a beam's whole plume from its pulses' thermals' size
+/// (m): how high the middle ones rise and how wide they grow in their
+/// life.
+fn plume_grain(r0: f64) -> f64 {
+    let rise = 1.3 * (9.8 * r0).sqrt() * THERMAL_S * (1.0 + THERMAL_S / 20.0).sqrt();
+    (r0 + 0.25 * rise) * 1.2
+}
 
 /// How long a thermal lasts (s).
 const THERMAL_S: f64 = 40.0;
@@ -94,17 +138,17 @@ pub fn take(shows: Vec<IonShow>, now_list: Vec<IonNow>, events: Vec<IonEvent>, n
         let w = e.size as f64;
         match e.kind {
             IonEventKind::Contact => {
-                crate::fx::spark(mouth.0, mouth.1, 80, [220.0, 235.0, 255.0], 60.0);
-                crate::fx::spark(mouth.0, mouth.1, 40, [255.0, 200.0, 120.0], 40.0);
-                crate::fx::emit(mouth.0, mouth.1, 30.0 * w + 120.0, [210.0, 230.0, 255.0], 3.0);
+                crate::fx::spark(mouth.0, mouth.1, 80, pal255(&crate::look::ION, 0.2), 60.0);
+                crate::fx::spark(mouth.0, mouth.1, 40, pal255(&crate::look::FIRE, 0.3), 40.0);
+                crate::fx::emit(mouth.0, mouth.1, 30.0 * w + 120.0, pal255(&crate::look::ION, 0.2), 3.0);
             }
             IonEventKind::Pulse => {
-                crate::fx::spark(mouth.0, mouth.1, 14, [255.0, 210.0, 140.0], 35.0);
-                crate::fx::emit(mouth.0, mouth.1, 15.0 * w + 60.0, [200.0, 225.0, 255.0], 2.2);
+                crate::fx::spark(mouth.0, mouth.1, 14, pal255(&crate::look::FIRE, 0.25), 35.0);
+                crate::fx::emit(mouth.0, mouth.1, 15.0 * w + 60.0, pal255(&crate::look::ION, 0.2), 2.2);
             }
             IonEventKind::Steam => {
                 for _ in 0..(8.0 + (e.size as f64).sqrt() * 2.0).min(40.0) as usize {
-                    crate::fx::dust(mouth.0, mouth.1, [235.0, 238.0, 242.0], 25.0, 4.0 * w + 6.0, 4.0);
+                    crate::fx::dust(mouth.0, mouth.1, pal255(&crate::look::STEAM, 0.1), 25.0, 4.0 * w + 6.0, 4.0);
                 }
             }
             IonEventKind::End => {}
@@ -116,6 +160,7 @@ pub fn take(shows: Vec<IonShow>, now_list: Vec<IonNow>, events: Vec<IonEvent>, n
     st.ended.retain(|e| keep.contains(&e.0));
     st.let_go.retain(|e| keep.contains(&e.0));
     st.thermals.retain(|h| now - h.born < h.life);
+    st.blobs.retain(|b| now - b.born < BLOB_S);
 }
 
 /// What a spotter drone marks for each beam (units.rs `spotters`): from a
@@ -132,6 +177,64 @@ pub fn targets(now: f64) -> Vec<crate::units::SpotTarget> {
         .collect()
 }
 
+/// What a pulse lets go at the mouth (Benjamin, 9 Dec: "bifurcated, or at
+/// least more outward ejection on the sides... lots of material blasting
+/// out", then "far more chaotic... a lot of material would be caught up in
+/// the smoke, disrupting it, and making it go in all kinds of directions",
+/// against the beam's order): molten blobs flung out either side, the
+/// column's middle knocked about, a spray of thermals thrown every which
+/// way at their own speeds, sizes and buoyancy, and every other pulse a
+/// pair running out low along the ground. A wider beam heaves a broader,
+/// lower plume and bigger blobs; now and then a pulse bursts bigger and
+/// lopsided (cinematic critic, round three: width barely showed, and every
+/// pulse was the same). `big` scales it all (the last exhale at switch-off).
+#[allow(clippy::too_many_arguments)]
+fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w: f64, grid: f64, k_plume: f64, big: f64, th: &mut Vec<(u64, u32, Thermal)>, bl: &mut Vec<Blob>) {
+    let seed = s.id;
+    let rnd = |k: i64| dft_sim::noise::unit(dft_sim::noise::hash(seed, i as i64, k, 0x7E4));
+    let e_pulse = s.beam.power_gw * 1e9 * s.beam.period_s.max(0.2) * s.beam.duty.clamp(0.05, 1.0);
+    let wk = (s.beam.width_m / 6.0).max(0.2);
+    let r_base = (6.0 * (e_pulse / 1e11).cbrt() * k_plume * wk.powf(0.3)).clamp(6.0, 220.0);
+    // (One grain for the whole plume, from its ordinary pulses.)
+    let grain = plume_grain(r_base);
+    let burst = big > 1.0 || rnd(200) < 0.18;
+    let bm = if big > 1.0 { big } else if burst { 1.7 } else { 1.0 };
+    let lop = if rnd(201) < 0.5 { -1.0 } else { 1.0 };
+    let r0 = r_base * bm.sqrt();
+    let jit = (rnd(0) - 0.5) * w;
+    let base = (entry.0 + up.0 * (r0 * 0.5) + up.1 * jit, entry.1 + up.1 * (r0 * 0.5) - up.0 * jit);
+    let sd = seed ^ ((i as u64) << 20);
+    let vs = (9.8 * r0).sqrt();
+    let along = (-up.1, up.0);
+    // How flat and broad (a wide beam), from 0 to 1.
+    let broad = (wk.ln() / 10f64.ln()).clamp(0.0, 1.0);
+    let k_spray = crate::tune::spectacle(dft_sim::spectacle::Part::IonSpray);
+    let nb = ((6.0 + 3.0 * wk.sqrt()) * bm).min(30.0) as i64;
+    for k in 0..nb {
+        let sg = if burst && rnd(41 + k) < 0.75 { lop } else if k % 2 == 0 { -1.0 } else { 1.0 };
+        let a = (20.0 + 45.0 * rnd(40 + k)).to_radians();
+        let sp = (40.0 + 70.0 * rnd(60 + k)) * k_spray;
+        let vel = (up.0 * a.cos() * sp + along.0 * sg * a.sin() * sp, up.1 * a.cos() * sp + along.1 * sg * a.sin() * sp);
+        let n = 2 + (rnd(80 + k) * 3.0) as i32 + (wk / 4.0).min(3.0) as i32;
+        bl.push(Blob { from: (entry.0 + up.0 * 2.0, entry.1 + up.1 * 2.0), vel, born: now + 0.15 * rnd(90 + k), n, seed: sd ^ (k as u64) << 8, trail: 0, r_trail: (0.3 * r0).max(5.0 * grid), grain });
+    }
+    th.push((s.id, i, Thermal { at: base, born: now, r: r0, seed: sd, side_v: (rnd(30) - 0.5) * vs + if burst { lop * vs } else { 0.0 }, buoy: 1.0 - 0.4 * broad, up_v: vs * rnd(31), life: THERMAL_S, grain }));
+    let n_spray = ((4.0 + rnd(32) * 4.0) * bm.sqrt()) as i64;
+    for k in 0..n_spray {
+        let sg = if burst && rnd(99 + k) < 0.7 { lop } else if (k + i as i64) % 2 == 0 { -1.0 } else { 1.0 };
+        let a = (10.0 + 25.0 * broad + (70.0 - 25.0 * broad) * rnd(100 + k)).to_radians();
+        let sp = vs * (1.5 + 3.0 * rnd(110 + k));
+        th.push((s.id, i, Thermal { at: base, born: now, r: r0 * (0.35 + 0.55 * rnd(120 + k)), seed: sd ^ (0x10B0 + k as u64), side_v: sg * sp * a.sin(), buoy: (0.15 + 0.65 * rnd(130 + k)) * (1.0 - 0.4 * broad), up_v: sp * a.cos(), life: (0.5 + 0.4 * rnd(140 + k)) * THERMAL_S, grain }));
+    }
+    if i % 2 == 0 || big > 1.0 {
+        for (k, sg) in [(3, -1.0), (4, 1.0)] {
+            let v = sg * vs * (2.6 + 1.0 * rnd(k)) * (1.0 + 0.6 * broad);
+            let low = (entry.0 + up.0 * (0.35 * r0), entry.1 + up.1 * (0.35 * r0));
+            th.push((s.id, i, Thermal { at: low, born: now, r: 0.5 * r0 * (1.0 + broad), seed: sd ^ (0x2B0 + k as u64), side_v: v, buoy: 0.12, up_v: 0.0, life: 0.5 * THERMAL_S, grain }));
+        }
+    }
+}
+
 /// How strong a beam is this moment: each pulse eases up to full and back
 /// to half (never off).
 fn pulse_of(s: &IonShow, now: f64) -> f64 {
@@ -143,6 +246,12 @@ fn pulse_of(s: &IonShow, now: f64) -> f64 {
         let ph = ((now - s.t_on).max(0.0) / per).fract() * per;
         0.5 + 0.5 * crate::look::envelope(ph, duty * per, 0.25 * duty * per, 0.35 * duty * per)
     }
+}
+
+/// A palette's step at `q`, 0-255 (for sparks and lights).
+fn pal255(p: &crate::look::Palette, q: f64) -> [f32; 3] {
+    let c = p.at(q);
+    [c[0] * 255.0, c[1] * 255.0, c[2] * 255.0]
 }
 
 fn up_of(p: (f64, f64)) -> (f64, f64) {
@@ -167,10 +276,14 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     // (Drawn first, so the beam shows over and through them; each one's
     // middle, reach and opacity kept for the light through the smoke.)
     let (mut pos, mut col) = (Vec::new(), Vec::new());
-    // The beams firing now, each a light through its smoke (Benjamin,
-    // 9 Dec), within about its own width (as drawn) of its edge; dying away
-    // over a second once it ends (art critic: no pop).
-    let shafts: Vec<(crate::look::Shaft, (f64, f64))> = st
+    // Each thermal's middle and reach this frame: where the beam lights
+    // its smoke (below, through the one light pass).
+    let mut smoke: Vec<((f64, f64), f64)> = Vec::new();
+    // The beams firing (or just ended, dying away over a second), each
+    // lighting the knots of its smoke it passes through: lights at their
+    // middles, not along its own line (cinematic and art critics, round
+    // three: lights along the beam drew a lit tube round it).
+    let beams: Vec<((f64, f64), (f64, f64), f64, f64)> = st
         .shows
         .iter()
         .filter_map(|s| {
@@ -182,8 +295,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 return None;
             }
             let (entry, way) = st.now.iter().find(|n| n.id == s.id).map_or((s.entry, s.way), |n| (n.entry, n.way));
-            let w = s.beam.width_m * k_beam;
-            Some((crate::look::Shaft { at: entry, way, w, k: (0.55 + 0.45 * pulse_of(s, now)) * fade }, entry))
+            let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.55 + 0.45 * pulse_of(s, now)) * fade;
+            Some((entry, way, s.beam.width_m * k_beam, glow))
         })
         .collect();
     for h in &st.thermals {
@@ -197,10 +310,30 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // of the way it has risen: Morton, Taylor and Turner. Hot vapour of
         // some 1e13 W makes a plume kilometres high: build accuracy critic.
         // Those thrown out sideways slow over a few seconds, then rise.)
-        let rise = h.buoy * 1.3 * (9.8 * h.r).sqrt() * age * (1.0 + age / 20.0).sqrt();
-        let out = h.side_v * 4.0 * (1.0 - (-age / 4.0).exp());
+        let rise = h.buoy * 1.3 * (9.8 * h.r).sqrt() * age * (1.0 + age / 20.0).sqrt() + h.up_v * 3.0 * (1.0 - (-age / 3.0).exp());
+        // Each one torn about on its own path by the debris in it (Benjamin,
+        // 9 Dec: "far more chaotic... a lot of material would be caught up
+        // in the smoke, disrupting it, and making it go in all kinds of
+        // directions"): a slow wander, growing as it does.
+        let wander = 0.45 * (h.r + 0.25 * rise) * (age / 3.0).min(1.0);
+        let wu = (dft_sim::noise::value(h.seed ^ 0x3A1, age * 0.22, 0.0) - 0.5) * 2.0 * wander;
+        let ww = (dft_sim::noise::value(h.seed ^ 0x3A2, age * 0.22, 5.0) - 0.5) * 1.2 * wander;
+        let rise = rise + ww;
+        let out = h.side_v * 4.0 * (1.0 - (-age / 4.0).exp()) + wu;
         let c = (h.at.0 + up.0 * rise + along.0 * out, h.at.1 + up.1 * rise + along.1 * out);
         let rr = h.r + 0.25 * rise + 0.15 * out.abs();
+        smoke.push((c, rr));
+        for &(entry, way, bw, glow) in &beams {
+            let (ex, ey) = (c.0 - entry.0, c.1 - entry.1);
+            let off = (ex * way.1 - ey * way.0).abs();
+            let reach = rr + 2.0 * bw;
+            if ex * way.0 + ey * way.1 < rr && off < reach {
+                let knot = 1.0 - off / reach;
+                let a = crate::look::envelope(age, h.life, 0.1, 0.6 * h.life);
+                let ion = crate::look::ION.at(0.4);
+                crate::fx::emit(c.0, c.1, 1.1 * rr, [ion[0] * 255.0, ion[1] * 255.0, ion[2] * 255.0], (glow * knot * a) as f32);
+            }
+        }
         if !seen(c, rr * 2.0) {
             continue;
         }
@@ -209,34 +342,74 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             c,
             up,
             r: rr,
+            // (Those that hang low go flat-bottomed: a lumpy skirt, not
+            // round balls under the column.)
             tall: 1.0,
-            low: 0.85,
+            low: if h.buoy < 0.6 { 0.45 } else { 0.85 },
             heat: (0.25 + age / 4.0).min(1.15),
             pal: &crate::look::FIRE,
             base: 0.25,
-            rag: 0.5,
-            holes: (q - 0.35).max(0.0) * 1.5,
+            rag: 0.8,
+            holes: (q - 0.25).max(0.0) * 1.6,
             alpha: (0.85 * crate::look::envelope(age, h.life, 0.1, 0.6 * h.life)) as f32,
             seed: h.seed,
             t: now,
             // (Finer blocks than before: the art critic measured them at
             // 5-6 times the ground's grain.)
-            blocks: if h.buoy >= 0.99 { 16_000.0 } else { 9_000.0 },
-            grain_r: (h.r + 0.25 * h.buoy * 1.3 * (9.8 * h.r).sqrt() * h.life * (1.0 + h.life / 20.0).sqrt() + 0.6 * h.side_v.abs() * 4.0) * 1.1,
+            // (The ground's grain: art critic, round three.)
+            blocks: 90_000.0,
+            grain_r: h.grain,
             churn_r: h.r,
-            // (Lit by the beam nearest it whose path it is over: the falloff
-            // alone decides how much, no yes/no gate.)
-            lit: shafts
-                .iter()
-                .filter(|(sh, entry)| (c.0 - entry.0) * sh.way.0 + (c.1 - entry.1) * sh.way.1 < rr)
-                .min_by(|a, b| {
-                    let off = |(sh, e): &(crate::look::Shaft, (f64, f64))| ((c.0 - e.0) * sh.way.1 - (c.1 - e.1) * sh.way.0).abs();
-                    off(a).total_cmp(&off(b))
-                })
-                .map(|x| x.0),
         };
         crate::look::cloud(&mut pos, &mut col, v, &cl, gr.under);
     }
+    // The blobs: thrown, falling under the pull, orange cooling to dark red
+    // and then the dark of glass; gone where they meet the ground, with a
+    // spit of sparks.
+    let g = crate::tune::screen("ion_blob_pull", 9.81);
+    let gm = grid.max(1.0);
+    let mut landed = Vec::new();
+    let mut trails: Vec<(usize, u32, Thermal)> = Vec::new();
+    for (bi, b) in st.blobs.iter().enumerate() {
+        let age = now - b.born;
+        if age < 0.0 {
+            continue;
+        }
+        let up = up_of(b.from);
+        let p = (b.from.0 + b.vel.0 * age - up.0 * 0.5 * g * age * age, b.from.1 + b.vel.1 * age - up.1 * 0.5 * g * age * age);
+        if age > 0.3 && (gr.under)(p.0, p.1) {
+            landed.push(bi);
+            crate::fx::spark(p.0, p.1, 3, pal255(&crate::look::FIRE, 0.35), 12.0);
+            continue;
+        }
+        // (A puff of smoke left behind it every 0.8 s of its flight.)
+        let due = (age / 0.8) as u32;
+        if due > b.trail && age < 10.0 {
+            trails.push((bi, due, Thermal { at: p, born: now, r: b.r_trail, seed: b.seed ^ ((due as u64) << 12), side_v: 0.0, buoy: 0.15, up_v: 0.0, life: 9.0, grain: b.grain }));
+        }
+        if !seen(p, 10.0) {
+            continue;
+        }
+        let q = (age / 6.0).min(1.0);
+        let side = (-up.1, up.0);
+        for du in 0..b.n {
+            for dw in 0..b.n {
+                // (Rounded off at the corners of the bigger ones.)
+                if b.n >= 3 && (du == 0 || du == b.n - 1) && (dw == 0 || dw == b.n - 1) {
+                    continue;
+                }
+                let (ou, ow) = ((du as f64 - 0.5 * b.n as f64 + 0.5) * gm, (dw as f64 - 0.5 * b.n as f64 + 0.5) * gm);
+                let c = (p.0 + side.0 * ou + up.0 * ow, p.1 + side.1 * ou + up.1 * ow);
+                let jit = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, du as i64, dw as i64, 0xB10B)) - 0.5;
+                let col = crate::look::FIRE.at(0.2 + 0.45 * q + 0.15 * jit);
+                crate::paint::cell_block_over(v, c.0, c.1, gm, [col[0], col[1], col[2], 1.0]);
+            }
+        }
+        if q < 0.8 {
+            crate::fx::emit(p.0, p.1, 6.0 * b.n as f64 * gm, pal255(&crate::look::FIRE, 0.35), (0.8 * (1.0 - q)) as f32);
+        }
+    }
+    let mut new_blobs = Vec::new();
     let mut new_thermals = Vec::new();
     for s in &st.shows {
         let cur = st.now.iter().find(|n| n.id == s.id).copied();
@@ -274,7 +447,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             let k = (1.0 - q) * (1.0 - q);
             crate::fx::flash_now(0.0, (6.0 * k_contact.sqrt() * k) as f32);
             let mouth = (entry.0 + up.0 * (w + 4.0), entry.1 + up.1 * (w + 4.0));
-            crate::fx::emit(mouth.0, mouth.1, 40.0 * w + 150.0, [210.0, 230.0, 255.0], (4.0 * k) as f32);
+            crate::fx::emit(mouth.0, mouth.1, 8.0 * w + 120.0, pal255(&crate::look::ION, 0.2), (3.0 * k) as f32);
         }
         if pre || firing || (ended.is_some() && d_end.is_finite()) {
             let a_pre = if pre { 0.25 * crate::look::envelope(now - s.t_pre, PRECHARGE_S, 0.3, 0.0) } else { 0.0 };
@@ -321,53 +494,80 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             // lighting its own walls.
             if firing {
                 let mouth = (entry.0 + up.0 * (w + 4.0), entry.1 + up.1 * (w + 4.0));
-                crate::fx::emit(mouth.0, mouth.1, 10.0 * w + 40.0, [190.0, 220.0, 255.0], (1.2 + 1.3 * pulse) as f32);
+                crate::fx::emit(mouth.0, mouth.1, 3.0 * w + 30.0, pal255(&crate::look::ION, 0.25), (0.7 + 0.6 * pulse) as f32);
                 let mut d = 0.0;
                 let gap = (6.0 * w).max(30.0);
                 while d < front {
                     let p = at(d);
                     if seen(p, 4.0 * w) {
                         let k = if d > front - 2.0 * w { 1.6 } else { 0.7 };
-                        crate::fx::emit(p.0, p.1, 3.0 * w + 12.0, [200.0, 225.0, 255.0], (k * (0.6 + 0.4 * pulse)) as f32);
+                        crate::fx::emit(p.0, p.1, 3.0 * w + 12.0, pal255(&crate::look::ION, 0.2), (k * (0.6 + 0.4 * pulse)) as f32);
                     }
                     d += gap;
                 }
                 let f = at(front);
-                crate::fx::emit(f.0, f.1, 4.0 * w + 20.0, [255.0, 235.0, 200.0], (1.4 * pulse) as f32);
+                crate::fx::emit(f.0, f.1, 4.0 * w + 20.0, pal255(&crate::look::FIRE, 0.1), (1.4 * pulse) as f32);
                 // A thermal let go at the mouth each pulse (or each period,
                 // steady), as big as the energy a pulse puts in gives.
                 let i = ((now - s.t_on) / s.beam.period_s.max(0.2)) as u32 + 1;
                 let done = st.let_go.iter().find(|e| e.0 == s.id).map_or(0, |e| e.1);
                 if i > done {
+                    pulse_out(s, i, now, entry, up, w, grid, k_plume, 1.0, &mut new_thermals, &mut new_blobs);
+                }
+            }
+        }
+        // After it switches off, the shaft's mouth still breathes vapour for
+        // a while: a thinning stem, so the plume stays tied to the ground
+        // (cinematic critic, round two: it floated off as a balloon).
+        if let Some(te) = ended {
+            let after = now - te;
+            // Its end (cinematic critic, round three: an end is a sequence):
+            // one last, bigger exhale out of the mouth,
+            if st.let_go.iter().find(|e| e.0 == s.id).map_or(0, |e| e.1) < 99_999 && after < 1.0 {
+                pulse_out(s, 99_999, now, entry, up, w, grid, k_plume, 2.0, &mut new_thermals, &mut new_blobs);
+            }
+            // and its shaft glowing down all its depth as it cools, showing
+            // how deep it dug.
+            if after < AFTERGLOW_S {
+                let q = after / AFTERGLOW_S;
+                let c = crate::look::FIRE.at(0.15 + 0.6 * q);
+                let gap = (6.0 * w).max(20.0);
+                let mut d = 0.0;
+                while d < front {
+                    let p = at(d);
+                    if seen(p, 4.0 * w + 30.0) {
+                        crate::fx::emit(p.0, p.1, 2.5 * w + 14.0, [c[0] * 255.0, c[1] * 255.0, c[2] * 255.0], (1.3 * (1.0 - q) * (1.0 - q)) as f32);
+                    }
+                    d += gap;
+                }
+            }
+            if after < STEM_S {
+                let per = 0.6;
+                let i = 100_000 + (after / per) as u32;
+                let done = st.let_go.iter().find(|e| e.0 == s.id).map_or(0, |e| e.1);
+                if i > done {
                     let e_pulse = s.beam.power_gw * 1e9 * s.beam.period_s.max(0.2) * s.beam.duty.clamp(0.05, 1.0);
-                    let r0 = (6.0 * (e_pulse / 1e11).cbrt() * k_plume).clamp(6.0, 150.0);
-                    let jit = (dft_sim::noise::unit(dft_sim::noise::hash(seed, i as i64, 0, 0x7E3)) - 0.5) * w;
-                    let base = (entry.0 + up.0 * (r0 * 0.5) + up.1 * jit, entry.1 + up.1 * (r0 * 0.5) - up.0 * jit);
-                    let sd = seed ^ ((i as u64) << 20);
-                    let rnd = |k: i64| dft_sim::noise::unit(dft_sim::noise::hash(seed, i as i64, k, 0x7E4));
-                    let vs = (9.8 * r0).sqrt();
-                    // The column's middle,
-                    new_thermals.push((s.id, i, Thermal { at: base, born: now, r: r0, seed: sd, side_v: 0.0, buoy: 1.0, life: THERMAL_S }));
-                    // two lobes thrown out either side, then rising: the
-                    // plume forks (Benjamin, 9 Dec: "bifurcated, or at least
-                    // more outward ejection on the sides"),
-                    for (k, sg) in [(1, -1.0), (2, 1.0)] {
-                        let v = sg * vs * (1.8 + 1.2 * rnd(k));
-                        new_thermals.push((s.id, i, Thermal { at: base, born: now, r: 0.75 * r0, seed: sd ^ (0x10B0 + k as u64), side_v: v, buoy: 0.7 + 0.2 * rnd(k + 10), life: 0.8 * THERMAL_S }));
-                    }
-                    // and, every other pulse, a pair running out low along
-                    // the ground, as a blast's base surge does.
-                    if i % 2 == 0 {
-                        for (k, sg) in [(3, -1.0), (4, 1.0)] {
-                            let v = sg * vs * (2.6 + 1.0 * rnd(k));
-                            let low = (entry.0 + up.0 * (0.35 * r0), entry.1 + up.1 * (0.35 * r0));
-                            new_thermals.push((s.id, i, Thermal { at: low, born: now, r: 0.5 * r0, seed: sd ^ (0x2B0 + k as u64), side_v: v, buoy: 0.12, life: 0.5 * THERMAL_S }));
-                        }
-                    }
+                    let fade = 1.0 - after / STEM_S;
+                    let grain = plume_grain((6.0 * (e_pulse / 1e11).cbrt() * k_plume).clamp(6.0, 150.0));
+                    let r0 = (6.0 * (e_pulse / 1e11).cbrt() * k_plume * (0.25 + 0.4 * fade)).clamp(4.0, 90.0);
+                    let base = (entry.0 + up.0 * (r0 * 0.6), entry.1 + up.1 * (r0 * 0.6));
+                    new_thermals.push((s.id, i, Thermal { at: base, born: now, r: r0, seed: seed ^ ((i as u64) << 20), side_v: 0.0, buoy: 0.5 + 0.4 * fade, up_v: 0.0, life: 0.6 * THERMAL_S, grain }));
                 }
             }
         }
         let _ = energy;
+    }
+    for (bi, due, h) in trails {
+        st.blobs[bi].trail = due;
+        if st.thermals.len() < 900 {
+            st.thermals.push(h);
+        }
+    }
+    for i in landed.into_iter().rev() {
+        st.blobs.swap_remove(i);
+    }
+    if st.blobs.len() < 600 {
+        st.blobs.extend(new_blobs);
     }
     for (id, i, h) in new_thermals {
         if let Some(e) = st.let_go.iter_mut().find(|e| e.0 == id) {
@@ -375,7 +575,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         } else {
             st.let_go.push((id, i));
         }
-        if st.thermals.len() < 600 {
+        if st.thermals.len() < 900 {
             st.thermals.push(h);
         }
     }

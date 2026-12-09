@@ -1,0 +1,54 @@
+# Benjamin's taste: art
+
+Read before every review. Newer entries outrank older ones where they
+differ; his words outrank your own defaults. Cite an entry (date) when it
+decides a finding. If an entry and a written rule (docs/art-style.md)
+disagree, say so in your review rather than choosing silently.
+
+## Rulings
+
+- **10 Nov 2026.** Smooth circles and clean gradients "conflict with the
+  chunky look of everything else." Lights, smoke, lasers and liquids are
+  made of blocks. *Lesson:* blocks always, at every effect. (Folded into
+  docs/art-style.md.)
+- **10 Nov 2026.** "adjust your elements in general to have a more
+  biomechanical appearance instead of purely industrial... we'll keep this
+  mandate for future machines." He had a storage ship's straight gantry
+  removed. *Lesson:* every machine biomechanical; long rigid bars are a
+  finding. (Folded into the art critic's definition.)
+- **4 Dec 2026.** He rejected crater art drawn to a set shape ("an animated
+  GIF pasted on top"), plumes that don't follow the terrain, and light
+  shining through rock. *Lesson:* effects take the world's real shape that
+  frame. (Folded into docs/art-style.md.)
+- **4 Dec 2026.** Things changing size or rotating by small amounts between
+  frames read as "blinking", "sprites that rotate by small amounts".
+  *Lesson:* nothing pops or shimmers between frames.
+- **9 Dec 2026, the spotter drone's mark.** "rapidly expanding circles in a
+  higher tempo to indicate the point of impact kind of like the [reticle]
+  that you have now just more animated and a little bit bigger, possibly
+  using an Alpha mask to highlight the ground instead of a dedicated
+  sprite." *Lesson:* a marker on the ground is the ground itself lit or
+  tinted, not a sprite laid over it.
+- **9 Dec 2026, the ion cannon's light through its smoke.** Shown a second,
+  wider ION-palette column drawn where the beam crossed its smoke: "It
+  makes it look like the beam is two different width. Find a way to
+  illuminate the smoke without it looking like a fatter version of the beam
+  itself and scale it with the actual beam [width]." *Lesson:* light on a
+  medium (smoke, dust, water) is shown by the medium's own blocks changing,
+  never by a second copy of the light source's shape; its reach scales
+  with the source's size.
+- **9 Dec 2026, the ion cannon's plume.** "the smoke plume looks like a a
+  weather balloon" (one smooth teardrop of smoke rising from the mouth).
+  *Lesson:* a plume that reads as one simple rounded shape is a finding;
+  big smoke needs lobes, forks and ragged structure. (Shared with the
+  cinematic critic.)
+- **9 Dec 2026, the ion cannon's smoke** (looking at the forked plume:
+  a column and two side lobes, lit blue by the beam). "Make the smoke from the ion beam far more chaotic. My thought is that a lot of material would be caught up in the smoke, disrupting it, and making it go in all kinds of directions. It would contrast nicely against a very ordered beam of energy to help demonstrate the chaos that It can unleash."
+  *Lesson:* smoke laden with debris is drawn as broken, churning, many-directional masses with debris in it, not smooth regular forms; let the order of the thing that made it (a beam) stand against the disorder of what it made.
+
+## Verdicts on the art critic
+
+- **9 Dec 2026.** After the art critic's rework of the ion smoke light
+  (docs/critiques/2026-12-09-ion-smoke-light/art.md), Benjamin had already
+  rejected the same version on the same ground ("two different width"):
+  the critic and he agreed.

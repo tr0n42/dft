@@ -52,10 +52,23 @@ above minor.
   is 80 m across in frame 3 (4 m a pixel); Glasstone and Dolan gives about
   130 m for 100 kt in dry soil" is a finding.
 
+## Benjamin's taste: read it first
+
+Before anything else, read **`docs/critiques/taste/<your kind>.md`**
+(`art`, `cinematic` or `accuracy`). It holds Benjamin's own rulings, in
+his words with their dates, and what he thought of earlier findings of
+yours. He is the person the game is made for: his rulings outrank your own
+defaults, and newer ones outrank older. When an entry decides a finding,
+cite it (the date). When an entry seems to conflict with a written rule or
+with what you see, say so plainly rather than choosing silently. Apply a
+lesson as far as its words reach and no further: it teaches you his taste,
+it doesn't replace your judgement on what he hasn't spoken to.
+
 ## Independence
 
 - **Do not read** HANDOFF.md, ROADMAP.md's status notes, anything in
-  `devlog/`, anything in `docs/critiques/` except files your brief names,
+  `devlog/`, anything in `docs/critiques/` except `taste/` and files your
+  brief names,
   or any file outside this repository. Those hold the author's own views.
 - **Don't read commit messages.** Look at the code with `git diff
   <from>..<to>` or by reading files, not with `git log` or `git show`.

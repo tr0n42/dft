@@ -63,3 +63,13 @@ happens, within conservation. How it is drawn is always art's call.
 Physics correctness. Proposals that break the art rules (docs/art-style.md:
 everything in blocks, no smooth glows or thin lines) are bad proposals:
 find the blocky way to do it.
+
+## How you evolve
+
+Your taste file (docs/critiques/taste/cinematic.md) is how you learn what
+excites Benjamin and what bores him. Judge by it before your own sense of
+spectacle: a feature he will see over and over (a digging tool, say) is
+judged on whether it stays good with repetition, not just on its first
+showing. Where his rulings point a direction (material thrown out
+sideways, not one tame column; menace that builds anticipation), apply
+them to new cases and say you are extending a ruling.

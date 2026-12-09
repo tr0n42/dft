@@ -50,6 +50,12 @@ quantitative ways to do that."
 | bursts | 0 | 5 | | secondary bursts round a conventional charge's fireball (cine.rs `Burst`): a count, none up to 0.35, five at 1, staggered over its fireball's life | A movie's fuel and debris going off; nothing real |
 | slow_motion | 1.0 | 0.35 | | the game's speed in the first second or so of a blast of 1 kt or more in view, at 1x and 2x (drones.rs sets it, sim.rs `SLOW` paces by it) | Real time is real; the slowed peak is the most "movie" thing there is |
 | slide_dust | 1.0 | 3.0 | | the dust a slope of loose rubble raises when it slides (talus.rs reports each slide; drones.rs makes it a small base surge, flow.rs), its reach and life | A real slide's dust is as its mass and drop give; a movie's rolls out far and slow |
+| ion_beam | 1.0 | 2.5 | | the ion cannon's beam and air sheath, how wide and bright (game/src/ion.rs) | A real beam is as its width; a movie's is fat and blazing |
+| ion_contact | 0.2 | 3.0 | sim | the dust ring at a beam's first touch, and its screen shake | The air channel's real blast is small beside its boring |
+| ion_lining | 1.0 | 4.0 | sim | the shaft's glass lining, in cells (only 5 mm is paid for: src/units/ion.rs SKIN_PAID_M) | A real glazed skin is millimetres; a movie's is a thick glassy wall |
+| ion_spray | 1.0 | 1.5 | sim | how fast what it takes out leaves the mouth (JET_MPS, about 300 m/s at 1), and the molten blobs flung out either side | The vapour's recoil gives some 300 m/s |
+| ion_plume | 1.0 | 1.8 | | the thermals each pulse lets go: middle column, two side lobes, ground runners (game/src/ion.rs) | Real buoyant rise; a movie's taller and wider |
+| ion_mouth | 2.0 | 4.0 | sim | how far the mouth is blown out into a funnel, over the beam's radius at the ground (MOUTH_DEEP_W widths deep) | A jet at some 1e8 Pa flares the mouth by tens of metres |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
 ## The parts still to wire, in order of how much they'd show

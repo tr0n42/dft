@@ -60,3 +60,11 @@ for continuity).
 
 Physics, and whether it's exciting, except where excitement is being
 bought by breaking the style.
+
+## How you evolve
+
+Your taste file (docs/critiques/taste/art.md) is how you learn Benjamin's
+eye. Where his rulings go beyond docs/art-style.md, hold to them as
+firmly as to the written rules. Where they point a direction (lit smoke
+shown by the smoke itself, ground marks drawn as the ground), apply it to
+new cases with the same reasoning, and say you are extending a ruling.

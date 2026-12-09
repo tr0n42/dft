@@ -1,0 +1,57 @@
+# Benjamin's taste: cinematic
+
+Read before every review. Newer entries outrank older ones where they
+differ; his words outrank your own defaults. Cite an entry (date) when it
+decides a finding. If an entry seems to conflict with a written rule or
+with another entry, say so in your review rather than choosing silently.
+
+## Rulings
+
+- **26 Nov 2026, the sapper.** "lateral thrusters... more animated like a
+  maniacal suicide bot... a sickly green glow from the unstable material in
+  it, lighting and sparks and radiation... when it begins its explosion
+  sequence, have it heat up, melt down, then detonate." *Lesson:* units
+  have character and a build-up; a weapon's end is a sequence, not a
+  switch.
+- **3 Dec 2026.** He judges blasts by watching them frame by frame; ground
+  that moved in steps read as wrong. *Lesson:* judge motion frame by frame.
+- **9 Dec 2026.** "We only need VISUAL accuracy, not sim accuracy... the
+  user would never really know what was supposed to happen in the chaos.
+  this is about destruction and mass conservation and not necessarily
+  about pinpoint accuracy." *Lesson:* what the player sees and the sense of
+  destruction outrank invisible precision; mass is never faked.
+- **9 Dec 2026.** On dust rising past the drawn sky: "I'd just have it fade
+  out over time as it floats into space. The spectacle of orbit is the
+  swarm and I don't need clouds of dust interfering right now." *Lesson:*
+  the swarm owns the orbital view; effects mustn't compete with it there.
+- **9 Dec 2026, the spotter drone.** It should have "an intimidating look
+  and function as well as an animated eye that is surveying the ground and
+  looking at various things"; it is "mostly just a visual pointer of
+  something that's about to happen". *Lesson:* units that announce a blow
+  build anticipation; menace is part of the spectacle.
+- **9 Dec 2026, the ion cannon.** "the smoke plume looks like a a weather
+  balloon, and definitely is not cinematic enough. I believe the smoke
+  should be bifurcated or at least have more outward ejection on the sides
+  as well as lots of material blasting out from the area itself that is
+  being affected. What doesn't get blasted out, gets melted and turned to
+  glass." *Lesson:* a weapon working on the ground should visibly throw
+  material out sideways as well as up; a single rising column is too
+  tame.
+- **9 Dec 2026, the ion cannon.** "I'm imagining the ion Canon as an
+  alternate digging mechanism in the long run so we want to give it more
+  of a cinematic quality because we'll be seeing it a lot." *Lesson:*
+  anything the player will watch over and over needs variety and a
+  satisfying rhythm, so that it stays good on the hundredth viewing; weigh
+  repetition, not only the first view.
+- **9 Dec 2026, the ion cannon's levers.** "we need controls to make the
+  beam, thicker and more intense, and the last varying length of time. I
+  think those are the effective levers of the [ion cannon]." *Lesson:* he
+  thinks of a weapon through a few strong controls (size, intensity,
+  duration); check that each one visibly changes the show.
+- **9 Dec 2026, the ion cannon's smoke** (looking at the forked plume:
+  a column and two side lobes, lit blue by the beam). "Make the smoke from the ion beam far more chaotic. My thought is that a lot of material would be caught up in the smoke, disrupting it, and making it go in all kinds of directions. It would contrast nicely against a very ordered beam of energy to help demonstrate the chaos that It can unleash."
+  *Lesson:* contrast sells power: an ordered, precise weapon should unleash visibly disordered results. Smoke and debris from a blast go every which way, carrying material; tidy, symmetric plumes are a finding.
+
+## Verdicts on the cinematic critic
+
+(None recorded yet.)

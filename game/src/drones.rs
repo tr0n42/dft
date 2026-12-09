@@ -1561,14 +1561,14 @@ fn draw(
                     // An antimatter charge's leftover core: plasma, drawn
                     // out into a teardrop as it rises away and fades,
                     // dulling and breaking up.
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 2.4 * 1.35, churn_r: ball, lit: None }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad * (1.0 - 0.3 * qq), tall: 1.0 + 0.4 * qq, low: 1.0 + 1.4 * qq, heat: q, pal: &crate::look::PLASMA, base: 0.0, rag: 0.3 + 0.5 * q, holes: (q - 0.35).max(0.0) * 1.4, alpha, seed, t: age, blocks: 160_000.0, grain_r: ball * 1.35 * 2.4 * 1.35, churn_r: ball }
                 } else {
                     // (Its grain no bigger than it is while it grows: sized
                     // for the grown ball, the first moments' small ball had
                     // no lumps at all, a smooth disc pasted on; 7 Dec.)
                     let grain = ball * 1.35 * 1.25 * 1.35;
                     let grain = if age < tf { grain.min(rad * 2.0).max(grain * 0.08) } else { grain };
-                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: if age < tf { 0.3 } else { 0.22 + 0.35 * q }, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: grain, churn_r: ball, lit: None }
+                    crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: if age < tf { 0.3 } else { 0.22 + 0.35 * q }, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: grain, churn_r: ball }
                 };
                 crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
             }
@@ -1821,7 +1821,6 @@ fn draw(
                     blocks: 120_000.0,
                     grain_r: size * 1.05 * 1.3 * 1.35,
                     churn_r: size * 0.7,
-                    lit: None,
                 };
                 // Its root: dust and gas boiling up out of the crater's
                 // mouth into it, as wide as the crater's middle, churning
@@ -1841,7 +1840,6 @@ fn draw(
                         seed: seed ^ 0x2007,
                         t: age * 6.0,
                         churn_r: size * 0.4,
-                        lit: None,
                         ..cl
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &root, &under_v);
@@ -1865,7 +1863,6 @@ fn draw(
                         seed: seed ^ 0xF007,
                         t: age * 8.0,
                         churn_r: size * 0.3,
-                        lit: None,
                         ..cl
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &foot, &under_v);

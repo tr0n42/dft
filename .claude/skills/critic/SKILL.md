@@ -124,6 +124,27 @@ Keep each critic to its two or three strongest findings and its challenge,
 in plain words, and link the folder in docs/critiques/. Then republish the
 dev log and commit.
 
+## 6. Teach the critics (Benjamin, 9 Dec: "the critics learn and adapt")
+
+The critics learn Benjamin's taste through `docs/critiques/taste/`
+(README.md says the form). Add an entry to the right critic's file,
+**the same day**, whenever Benjamin:
+
+- asks for or rules out a look, a style, a feel or a behaviour (art: how
+  it's drawn; cinematic: what makes it exciting or dull; accuracy: what
+  must be real), in a review or out of one, even in passing;
+- agrees with, overrules or goes past a critic's finding (under "Verdicts
+  on the ... critic"), including when he rejects something a critic
+  passed, or likes something a critic called a fault.
+
+Quote his words with the date and what he was looking at, then the
+narrowest lesson they support. Never put the author's own opinions in.
+One ruling can teach two critics (a plume "like a weather balloon" is art
+and cinematic). Commit the files with the work. When a lesson has held
+across several features, fold it into the standing rules
+(docs/art-style.md, or the critic's definition) and mark the entry
+"folded in"; keep each taste file short enough to read in a minute.
+
 ## Trust
 
 How well the critics did on cases with known answers is recorded in
