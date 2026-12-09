@@ -34,7 +34,24 @@ struct State {
     let_go: Vec<(u64, u32)>,
     /// Blobs of molten rock flung out of the mouth.
     blobs: Vec<Blob>,
+    /// Lightning in the plume.
+    bolts: Vec<Bolt>,
 }
+
+/// A bolt of lightning in the plume, between two knots of its smoke or
+/// from one down to the beam (cinematic critic's challenge, 9 Dec: ash
+/// plumes make their own lightning). Jagged, in ION's palest steps, on the
+/// world's grid; lit for a few frames, then a restrike.
+#[derive(Clone, Copy)]
+struct Bolt {
+    a: (f64, f64),
+    b: (f64, f64),
+    born: f64,
+    seed: u64,
+}
+
+/// How long a bolt lasts, with its restrike (s).
+const BOLT_S: f64 = 0.22;
 
 /// A blob of molten rock flung out of the mouth with each pulse, arcing
 /// down onto the slopes and cooling as it flies (cinematic critic, round
@@ -54,6 +71,9 @@ struct Blob {
     trail: u32,
     r_trail: f64,
     grain: f64,
+    /// A hero chunk: big, fast, with a long trail of embers and smoke; the
+    /// rest are small and darker (cinematic critic, round four: confetti).
+    hero: bool,
 }
 
 /// How long a blob may fly (s).
@@ -77,13 +97,16 @@ struct Thermal {
     up_v: f64,
     /// How long it lasts (s).
     life: f64,
+    /// (Unused since the plume is painted as one field; kept for the
+    /// blobs' trails.)
+    #[allow(dead_code)]
     /// The whole plume's reach (m), which sets the size of its blocks: the
     /// same for every thermal of a beam, so they share one grid (art
     /// critic, round two: a mosaic of grains).
     grain: f64,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), blobs: Vec::new() });
+static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), blobs: Vec::new(), bolts: Vec::new() });
 
 /// How long its shaft glows after it ends, cooling (s).
 const AFTERGLOW_S: f64 = 7.0;
@@ -161,6 +184,7 @@ pub fn take(shows: Vec<IonShow>, now_list: Vec<IonNow>, events: Vec<IonEvent>, n
     st.let_go.retain(|e| keep.contains(&e.0));
     st.thermals.retain(|h| now - h.born < h.life);
     st.blobs.retain(|b| now - b.born < BLOB_S);
+    st.bolts.retain(|b| now - b.born < BOLT_S);
 }
 
 /// What a spotter drone marks for each beam (units.rs `spotters`): from a
@@ -210,21 +234,30 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
     let broad = (wk.ln() / 10f64.ln()).clamp(0.0, 1.0);
     let k_spray = crate::tune::spectacle(dft_sim::spectacle::Part::IonSpray);
     let nb = ((6.0 + 3.0 * wk.sqrt()) * bm).min(30.0) as i64;
+    let heroes = 1 + (rnd(39) * 2.0) as i64 + if burst { 3 } else { 0 };
     for k in 0..nb {
+        let hero = k < heroes;
         let sg = if burst && rnd(41 + k) < 0.75 { lop } else if k % 2 == 0 { -1.0 } else { 1.0 };
         let a = (20.0 + 45.0 * rnd(40 + k)).to_radians();
-        let sp = (40.0 + 70.0 * rnd(60 + k)) * k_spray;
+        let sp = (40.0 + 70.0 * rnd(60 + k)) * k_spray * if hero { 1.4 } else { 0.8 };
         let vel = (up.0 * a.cos() * sp + along.0 * sg * a.sin() * sp, up.1 * a.cos() * sp + along.1 * sg * a.sin() * sp);
-        let n = 2 + (rnd(80 + k) * 3.0) as i32 + (wk / 4.0).min(3.0) as i32;
-        bl.push(Blob { from: (entry.0 + up.0 * 2.0, entry.1 + up.1 * 2.0), vel, born: now + 0.15 * rnd(90 + k), n, seed: sd ^ (k as u64) << 8, trail: 0, r_trail: (0.3 * r0).max(5.0 * grid), grain });
+        let n = if hero { 4 + (rnd(80 + k) * 2.0) as i32 + (wk / 4.0).min(3.0) as i32 } else { 1 + (rnd(80 + k) * 2.0) as i32 };
+        bl.push(Blob { from: (entry.0 + up.0 * 2.0, entry.1 + up.1 * 2.0), vel, born: now + 0.15 * rnd(90 + k), n, seed: sd ^ (k as u64) << 8, trail: 0, r_trail: (0.06 * r0).max(2.0 * grid), grain, hero });
     }
     th.push((s.id, i, Thermal { at: base, born: now, r: r0, seed: sd, side_v: (rnd(30) - 0.5) * vs + if burst { lop * vs } else { 0.0 }, buoy: 1.0 - 0.4 * broad, up_v: vs * rnd(31), life: THERMAL_S, grain }));
-    let n_spray = ((4.0 + rnd(32) * 4.0) * bm.sqrt()) as i64;
-    for k in 0..n_spray {
-        let sg = if burst && rnd(99 + k) < 0.7 { lop } else if (k + i as i64) % 2 == 0 { -1.0 } else { 1.0 };
-        let a = (10.0 + 25.0 * broad + (70.0 - 25.0 * broad) * rnd(100 + k)).to_radians();
-        let sp = vs * (1.5 + 3.0 * rnd(110 + k));
-        th.push((s.id, i, Thermal { at: base, born: now, r: r0 * (0.35 + 0.55 * rnd(120 + k)), seed: sd ^ (0x10B0 + k as u64), side_v: sg * sp * a.sin(), buoy: (0.15 + 0.65 * rnd(130 + k)) * (1.0 - 0.4 * broad), up_v: sp * a.cos(), life: (0.5 + 0.4 * rnd(140 + k)) * THERMAL_S, grain }));
+    // The beam's own jets: 3 to 5 directions it keeps, each drifting slowly,
+    // so the plume stays split into distinct leaning bodies with sky
+    // between them instead of averaging into one oval (cinematic critic,
+    // round four); a burst throws one more, lopsided.
+    let jr = |j: i64, k: i64| dft_sim::noise::unit(dft_sim::noise::hash(seed, j, k, 0x7E5));
+    let n_jets = 3 + (jr(0, 0) * 3.0) as i64;
+    let t = now - s.t_on;
+    for j in 0..n_jets + if burst { 1 } else { 0 } {
+        let (sg, a0) = if j >= n_jets { (lop, 45.0) } else { (if j % 2 == 0 { -1.0 } else { 1.0 }, 12.0 + 60.0 * jr(j, 1)) };
+        let a = (a0 + 12.0 * (t / (6.0 + 4.0 * jr(j, 2)) + 6.0 * jr(j, 3)).sin() + 6.0 * (rnd(100 + j) - 0.5) + 20.0 * broad).clamp(5.0, 85.0).to_radians();
+        let sp = vs * (1.8 + 1.5 * jr(j, 4)) * (0.85 + 0.3 * rnd(110 + j));
+        let buoy = (0.2 + 0.6 * jr(j, 5)) * (1.0 - 0.4 * broad);
+        th.push((s.id, i, Thermal { at: base, born: now, r: r0 * (0.45 + 0.4 * jr(j, 6)) * (0.9 + 0.2 * rnd(120 + j)), seed: sd ^ (0x10B0 + j as u64), side_v: sg * sp * a.sin(), buoy, up_v: sp * a.cos(), life: (0.55 + 0.35 * jr(j, 7)) * THERMAL_S, grain }));
     }
     if i % 2 == 0 || big > 1.0 {
         for (k, sg) in [(3, -1.0), (4, 1.0)] {
@@ -233,6 +266,153 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
             th.push((s.id, i, Thermal { at: low, born: now, r: 0.5 * r0 * (1.0 + broad), seed: sd ^ (0x2B0 + k as u64), side_v: v, buoy: 0.12, up_v: 0.0, life: 0.5 * THERMAL_S, grain }));
         }
     }
+}
+
+/// One thermal's share of the plume this frame (see `plume_field`).
+struct Puff {
+    c: (f64, f64),
+    rr: f64,
+    low: f64,
+    heat: f32,
+    holes: f32,
+    alpha: f32,
+    seed: u64,
+}
+
+/// The plume's density grid: what was painted, for the beam's light.
+struct Field {
+    m: f64,
+    i0: i64,
+    j0: i64,
+    nx: usize,
+    ny: usize,
+    dens: Vec<f32>,
+}
+
+impl Field {
+    fn at(&self, p: (f64, f64)) -> f32 {
+        let (i, j) = ((p.0 / self.m).floor() as i64 - self.i0, (p.1 / self.m).floor() as i64 - self.j0);
+        if i < 0 || j < 0 || i >= self.nx as i64 || j >= self.ny as i64 {
+            return 0.0;
+        }
+        self.dens[j as usize * self.nx + i as usize]
+    }
+}
+
+/// Paints the plume's thermals as one body: their churned densities added
+/// into one grid at the ground's grain (coarser only past 600,000 cells),
+/// then each cell over a threshold stepped in opacity by how thick it is,
+/// coloured down FIRE by its heat (fire cooling to smoke), lit from above
+/// (a step lighter on its top faces, darker under), and catching the light
+/// pass where thick and cooled (as `look::cloud` does). The art critic's
+/// challenge, round four.
+fn plume_field(v: &View, parts: &[Puff], up: (f64, f64), grid: f64, now: f64, gr: &Ground) -> Option<Field> {
+    if parts.is_empty() {
+        return None;
+    }
+    let (l, b, r, t) = v.bounds();
+    let mut bb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in parts {
+        let e = 1.4 * p.rr;
+        bb = (bb.0.min(p.c.0 - e), bb.1.min(p.c.1 - e), bb.2.max(p.c.0 + e), bb.3.max(p.c.1 + e));
+    }
+    let bb = (bb.0.max(l), bb.1.max(b), bb.2.min(r), bb.3.min(t));
+    if bb.2 <= bb.0 || bb.3 <= bb.1 {
+        return None;
+    }
+    let mut m = grid.max(1.0);
+    let cells = (bb.2 - bb.0) * (bb.3 - bb.1) / (m * m);
+    if cells > 600_000.0 {
+        m = ((m * (cells / 600_000.0).sqrt()) / grid.max(1.0)).ceil() * grid.max(1.0);
+    }
+    let (i0, j0) = ((bb.0 / m).floor() as i64, (bb.1 / m).floor() as i64);
+    let (nx, ny) = (((bb.2 / m).ceil() as i64 - i0 + 1) as usize, ((bb.3 / m).ceil() as i64 - j0 + 1) as usize);
+    let mut dens = vec![0.0f32; nx * ny];
+    let mut heat = vec![0.0f32; nx * ny];
+    let side = (-up.1, up.0);
+    let drift = now * 0.12;
+    {
+        use rayon::prelude::*;
+        dens.par_chunks_mut(nx).zip(heat.par_chunks_mut(nx)).enumerate().for_each(|(jj, (drow, hrow))| {
+            let y = ((j0 + jj as i64) as f64 + 0.5) * m;
+            for p in parts {
+                let e = 1.4 * p.rr;
+                if (y - p.c.1).abs() > e {
+                    continue;
+                }
+                let sc = 1.0 / (p.rr * 0.3).max(1.0);
+                let (ia, ib) = ((((p.c.0 - e) / m).floor() as i64 - i0).max(0), (((p.c.0 + e) / m).ceil() as i64 - i0).min(nx as i64 - 1));
+                for ii in ia..=ib {
+                    let x = ((i0 + ii) as f64 + 0.5) * m;
+                    let (dx, dy) = (x - p.c.0, y - p.c.1);
+                    let h = dx * up.0 + dy * up.1;
+                    let sd = dx * side.0 + dy * side.1;
+                    let hs = h / (p.rr * if h > 0.0 { 1.0 } else { p.low });
+                    let ss = sd / p.rr;
+                    let d = (hs * hs + ss * ss).sqrt();
+                    if d > 1.4 {
+                        continue;
+                    }
+                    let (nx_, ny_) = (sd * sc, h * sc - drift);
+                    let n = dft_sim::noise::value(p.seed, nx_, ny_);
+                    let n2 = dft_sim::noise::value(p.seed ^ 0x51DE, nx_ * 2.3 + 7.0, ny_ * 2.3);
+                    let edge = 1.0 + 0.45 * (n - 0.5) + 0.2 * (n2 - 0.5);
+                    let mut k = (((edge - d) * 2.5).clamp(0.0, 1.0)) as f32 * p.alpha;
+                    if p.holes > 0.0 && (n2 as f32) < p.holes * (0.4 + 0.8 * d as f32) {
+                        k *= 0.3;
+                    }
+                    drow[ii as usize] += k;
+                    hrow[ii as usize] += k * p.heat;
+                }
+            }
+        });
+    }
+    let light = crate::fx::LIGHT.lock().unwrap().clone();
+    let at = |i: i64, j: i64| -> f32 {
+        let (a, c) = (i - i0, j - j0);
+        if a < 0 || c < 0 || a >= nx as i64 || c >= ny as i64 { 0.0 } else { dens[c as usize * nx + a as usize] }
+    };
+    // (Which neighbouring cell is "up" from a cell, two cells away.)
+    let (ui, uj) = ((up.0 * 2.0).round() as i64, (up.1 * 2.0).round() as i64);
+    let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
+        let dn = at(i, j);
+        if dn < 0.3 {
+            return None;
+        }
+        let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
+        if (gr.under)(x, y) {
+            return None;
+        }
+        let o = (j - j0) as usize * nx + (i - i0) as usize;
+        let hq = (heat[o] / dn) as f64;
+        let g = crate::look::patch(0x5EED, i, j);
+        let n = dft_sim::noise::value(0x9107, x * 0.03, y * 0.03 - drift);
+        let q = 0.25 + 0.75 * ((hq * 0.85).min(0.9) + (n - 0.5) * 0.35 + (g - 0.5) * 0.12);
+        // (Fire cooling to dust: once cooled, the rock's own dust, as the
+        // ground surge beside it is: art critic, round two.)
+        let c = if hq < 0.8 { crate::look::FIRE.at(q) } else { crate::look::DUST.at(0.15 + 0.6 * ((hq - 0.8) / 0.35).min(1.0) + (n - 0.5) * 0.3 + (g - 0.5) * 0.1) };
+        // Lit from above: its top faces a step lighter, its undersides a
+        // step darker (cooled smoke the more).
+        let (above, below) = (at(i + ui, j + uj), at(i - ui, j - uj));
+        let step = if above < 0.3 { 0.2 } else if below < 0.3 { -0.25 } else { 0.0 };
+        let f = (1.0 + step * (0.3 + 0.7 * hq.min(1.0))) as f32;
+        let mut c = [(c[0] * f).min(1.0), (c[1] * f).min(1.0), (c[2] * f).min(1.0)];
+        if let Some(lf) = &light {
+            if let Some(lv) = lf.at(x, y) {
+                let cool = ((hq - 0.5) / 0.4).clamp(0.0, 1.0) as f32;
+                let top = lv[0].max(lv[1]).max(lv[2]).max(1e-6);
+                let lev = ((top * 0.85 * dn.min(1.0) * cool / 0.32 * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
+                let k = lev * 0.32 / top;
+                let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
+                let oc = bevy::prelude::Color::linear_rgb(lc.red + lv[0] * k, lc.green + lv[1] * k, lc.blue + lv[2] * k).to_srgba();
+                c = [oc.red.clamp(0.0, 1.0), oc.green.clamp(0.0, 1.0), oc.blue.clamp(0.0, 1.0)];
+            }
+        }
+        let a = if dn < 0.55 { 0.5 } else if dn < 0.85 { 0.75 } else { 1.0 };
+        Some([c[0], c[1], c[2], crate::look::alpha_dither(a, crate::look::patch(0xA1FA, i, j))])
+    };
+    crate::look::paint_rows(v, m, j0, j0 + ny as i64, |_| [(i0, i0 + nx as i64 - 1), (0, -1)], cell);
+    Some(Field { m, i0, j0, nx, ny, dens })
 }
 
 /// How strong a beam is this moment: each pulse eases up to full and back
@@ -275,10 +455,10 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     // fire cooling to dust, breaking up and thinning out.
     // (Drawn first, so the beam shows over and through them; each one's
     // middle, reach and opacity kept for the light through the smoke.)
-    let (mut pos, mut col) = (Vec::new(), Vec::new());
     // Each thermal's middle and reach this frame: where the beam lights
     // its smoke (below, through the one light pass).
     let mut smoke: Vec<((f64, f64), f64)> = Vec::new();
+    let mut parts: Vec<Puff> = Vec::new();
     // The beams firing (or just ended, dying away over a second), each
     // lighting the knots of its smoke it passes through: lights at their
     // middles, not along its own line (cinematic and art critics, round
@@ -315,7 +495,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // 9 Dec: "far more chaotic... a lot of material would be caught up
         // in the smoke, disrupting it, and making it go in all kinds of
         // directions"): a slow wander, growing as it does.
-        let wander = 0.45 * (h.r + 0.25 * rise) * (age / 3.0).min(1.0);
+        let wander = 0.25 * (h.r + 0.25 * rise) * (age / 3.0).min(1.0);
         let wu = (dft_sim::noise::value(h.seed ^ 0x3A1, age * 0.22, 0.0) - 0.5) * 2.0 * wander;
         let ww = (dft_sim::noise::value(h.seed ^ 0x3A2, age * 0.22, 5.0) - 0.5) * 1.2 * wander;
         let rise = rise + ww;
@@ -323,45 +503,49 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let c = (h.at.0 + up.0 * rise + along.0 * out, h.at.1 + up.1 * rise + along.1 * out);
         let rr = h.r + 0.25 * rise + 0.15 * out.abs();
         smoke.push((c, rr));
-        for &(entry, way, bw, glow) in &beams {
-            let (ex, ey) = (c.0 - entry.0, c.1 - entry.1);
-            let off = (ex * way.1 - ey * way.0).abs();
-            let reach = rr + 2.0 * bw;
-            if ex * way.0 + ey * way.1 < rr && off < reach {
-                let knot = 1.0 - off / reach;
-                let a = crate::look::envelope(age, h.life, 0.1, 0.6 * h.life);
-                let ion = crate::look::ION.at(0.4);
-                crate::fx::emit(c.0, c.1, 1.1 * rr, [ion[0] * 255.0, ion[1] * 255.0, ion[2] * 255.0], (glow * knot * a) as f32);
-            }
-        }
         if !seen(c, rr * 2.0) {
             continue;
         }
         let q = age / h.life;
-        let cl = crate::look::Cloud {
+        parts.push(Puff {
             c,
-            up,
-            r: rr,
+            rr,
             // (Those that hang low go flat-bottomed: a lumpy skirt, not
             // round balls under the column.)
-            tall: 1.0,
             low: if h.buoy < 0.6 { 0.45 } else { 0.85 },
-            heat: (0.25 + age / 4.0).min(1.15),
-            pal: &crate::look::FIRE,
-            base: 0.25,
-            rag: 0.8,
-            holes: (q - 0.25).max(0.0) * 1.6,
-            alpha: (0.85 * crate::look::envelope(age, h.life, 0.1, 0.6 * h.life)) as f32,
+            heat: (0.25 + age / 4.0).min(1.15) as f32,
+            holes: ((q - 0.45).max(0.0) * 1.2) as f32,
+            alpha: crate::look::envelope(age, h.life, 0.1, 0.6 * h.life) as f32,
             seed: h.seed,
-            t: now,
-            // (Finer blocks than before: the art critic measured them at
-            // 5-6 times the ground's grain.)
-            // (The ground's grain: art critic, round three.)
-            blocks: 90_000.0,
-            grain_r: h.grain,
-            churn_r: h.r,
-        };
-        crate::look::cloud(&mut pos, &mut col, v, &cl, gr.under);
+        });
+    }
+    // The plume painted once, as one body (art critic, round four: hundreds
+    // of separate clouds, each with its own holes, averaged into static):
+    // each thermal's churned density added into one grid at the ground's
+    // grain, then stepped, coloured by its heat, lit from above, and lit by
+    // the one light pass, where it is thick.
+    let field = plume_field(v, &parts, up_of(((l + r) * 0.5, (b + t) * 0.5)), grid, now, gr);
+    // The beam's light in it: small lights on the beam's own line where it
+    // crosses thick smoke, reaching two or three of its widths (art and
+    // cinematic critics, round four: lanterns at the knots' middles read as
+    // discs, not a beam through smoke). Placed at fixed steps along the
+    // beam, so they don't slide.
+    if let Some(f) = &field {
+        for &(entry, way, bw, glow) in &beams {
+            let step = (3.0 * bw).max(2.0 * f.m);
+            let mut k = 1.0;
+            while k * step < 4000.0 {
+                let p = (entry.0 - way.0 * k * step, entry.1 - way.1 * k * step);
+                k += 1.0;
+                if !seen(p, 3.0 * bw) {
+                    continue;
+                }
+                let dn = f.at(p);
+                if dn > 0.45 {
+                    crate::fx::emit(p.0, p.1, (3.0 * bw).max(3.0 * f.m), pal255(&crate::look::ION, 0.35), (glow * (dn.min(1.6) as f64) * 1.3) as f32);
+                }
+            }
+        }
     }
     // The blobs: thrown, falling under the pull, orange cooling to dark red
     // and then the dark of glass; gone where they meet the ground, with a
@@ -383,9 +567,12 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             continue;
         }
         // (A puff of smoke left behind it every 0.8 s of its flight.)
-        let due = (age / 0.8) as u32;
-        if due > b.trail && age < 10.0 {
-            trails.push((bi, due, Thermal { at: p, born: now, r: b.r_trail, seed: b.seed ^ ((due as u64) << 12), side_v: 0.0, buoy: 0.15, up_v: 0.0, life: 9.0, grain: b.grain }));
+        // (Close together and overlapping, so the trail is one streak in
+        // the plume's field, not a dotted line: art critic, round four.)
+        let due = (age / 0.12) as u32;
+        if b.hero && due > b.trail && age < 10.0 {
+            crate::fx::spark(p.0, p.1, 2, pal255(&crate::look::FIRE, 0.25), 6.0);
+            trails.push((bi, due, Thermal { at: p, born: now, r: b.r_trail, seed: b.seed ^ ((due as u64) << 12), side_v: 0.0, buoy: 0.15, up_v: 0.0, life: 6.0, grain: b.grain }));
         }
         if !seen(p, 10.0) {
             continue;
@@ -401,16 +588,17 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 let (ou, ow) = ((du as f64 - 0.5 * b.n as f64 + 0.5) * gm, (dw as f64 - 0.5 * b.n as f64 + 0.5) * gm);
                 let c = (p.0 + side.0 * ou + up.0 * ow, p.1 + side.1 * ou + up.1 * ow);
                 let jit = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, du as i64, dw as i64, 0xB10B)) - 0.5;
-                let col = crate::look::FIRE.at(0.2 + 0.45 * q + 0.15 * jit);
+                let col = crate::look::FIRE.at(if b.hero { 0.15 + 0.45 * q } else { 0.4 + 0.35 * q } + 0.15 * jit);
                 crate::paint::cell_block_over(v, c.0, c.1, gm, [col[0], col[1], col[2], 1.0]);
             }
         }
-        if q < 0.8 {
+        if b.hero && q < 0.8 {
             crate::fx::emit(p.0, p.1, 6.0 * b.n as f64 * gm, pal255(&crate::look::FIRE, 0.35), (0.8 * (1.0 - q)) as f32);
         }
     }
     let mut new_blobs = Vec::new();
     let mut new_thermals = Vec::new();
+    let mut new_bolts: Vec<Bolt> = Vec::new();
     for s in &st.shows {
         let cur = st.now.iter().find(|n| n.id == s.id).copied();
         let ended = st.ended.iter().find(|e| e.0 == s.id).map(|e| e.1);
@@ -513,6 +701,35 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 let done = st.let_go.iter().find(|e| e.0 == s.id).map_or(0, |e| e.1);
                 if i > done {
                     pulse_out(s, i, now, entry, up, w, grid, k_plume, 1.0, &mut new_thermals, &mut new_blobs);
+                    // Lightning in the plume, between its knots or down to
+                    // the beam.
+                    let k_arcs = crate::tune::spectacle(dft_sim::spectacle::Part::IonArcs);
+                    let rb = |k: i64| dft_sim::noise::unit(dft_sim::noise::hash(seed, i as i64, k, 0xB017));
+                    let near: Vec<((f64, f64), f64)> = smoke
+                        .iter()
+                        .copied()
+                        .filter(|&(c, rr)| {
+                            let (ex, ey) = (c.0 - entry.0, c.1 - entry.1);
+                            ex * way.0 + ey * way.1 < 0.0 && (ex * way.1 - ey * way.0).abs() < 1.5 * rr + 40.0
+                        })
+                        .collect();
+                    let n_bolts = (k_arcs * (0.6 + 1.6 * rb(0))).round() as i64;
+                    if !near.is_empty() {
+                        for k in 0..n_bolts {
+                            let (c1, r1) = near[(rb(10 + k) * near.len() as f64) as usize % near.len()];
+                            let a = (c1.0 + (rb(20 + k) - 0.5) * r1, c1.1 + (rb(30 + k) - 0.5) * r1);
+                            let b = if rb(40 + k) < 0.5 && near.len() > 1 {
+                                let (c2, r2) = near[(rb(50 + k) * near.len() as f64) as usize % near.len()];
+                                (c2.0 + (rb(60 + k) - 0.5) * r2, c2.1 + (rb(70 + k) - 0.5) * r2)
+                            } else {
+                                let al = (a.0 - entry.0) * way.0 + (a.1 - entry.1) * way.1;
+                                (entry.0 + way.0 * al, entry.1 + way.1 * al)
+                            };
+                            if (a.0 - b.0).hypot(a.1 - b.1) > 8.0 {
+                                new_bolts.push(Bolt { a, b, born: now + 0.25 * rb(80 + k), seed: seed ^ ((i as u64) << 16) ^ k as u64 });
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -526,8 +743,34 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             if st.let_go.iter().find(|e| e.0 == s.id).map_or(0, |e| e.1) < 99_999 && after < 1.0 {
                 pulse_out(s, 99_999, now, entry, up, w, grid, k_plume, 2.0, &mut new_thermals, &mut new_blobs);
             }
-            // and its shaft glowing down all its depth as it cools, showing
-            // how deep it dug.
+            // a last flare at the face,
+            if after < 0.5 {
+                let f = at(front);
+                crate::fx::emit(f.0, f.1, 8.0 * w + 60.0, pal255(&crate::look::FIRE, 0.05), (3.0 * (1.0 - after / 0.5)) as f32);
+            }
+            // its glass lining itself glowing white, then orange, then dark,
+            // down all its depth (cinematic critic, round four: light in an
+            // empty shaft lit nothing),
+            if after < AFTERGLOW_S {
+                let q = after / AFTERGLOW_S;
+                let m = grid.max(1.0);
+                let side = (-way.1, way.0);
+                let rr = 0.5 * s.beam.width_m + 0.5;
+                let c = crate::look::FIRE.at(0.05 + 0.7 * q);
+                let alpha = (1.0 - q * q) as f32;
+                let mut d = 0.0;
+                while d < front {
+                    let p = at(d);
+                    if seen(p, rr + 2.0 * m) {
+                        for sg in [-1.0, 1.0] {
+                            let x = (p.0 + side.0 * sg * rr, p.1 + side.1 * sg * rr);
+                            crate::paint::cell_block_over(v, x.0, x.1, m, [c[0], c[1], c[2], crate::look::alpha_dither(alpha, dft_sim::noise::unit(dft_sim::noise::hash(seed, (d / m) as i64, sg as i64, 0xAF7)) - 0.5)]);
+                        }
+                    }
+                    d += m;
+                }
+            }
+            // and the light of it, too.
             if after < AFTERGLOW_S {
                 let q = after / AFTERGLOW_S;
                 let c = crate::look::FIRE.at(0.15 + 0.6 * q);
@@ -556,6 +799,56 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             }
         }
         let _ = energy;
+    }
+    // The lightning: a jagged path (each segment's middle pushed aside a
+    // little, five times over), with a fork, in ION's palest steps on the
+    // world's grid; lit, dark a moment, then a restrike, then gone.
+    if st.bolts.len() < 64 {
+        st.bolts.extend(new_bolts);
+    }
+    for b in &st.bolts {
+        let age = now - b.born;
+        let lit = (0.0..0.07).contains(&age) || (0.12..0.2).contains(&age);
+        if !lit || !seen(((b.a.0 + b.b.0) * 0.5, (b.a.1 + b.b.1) * 0.5), (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1)) {
+            continue;
+        }
+        let jag = |from: (f64, f64), to: (f64, f64), key: u64, rough: f64| -> Vec<(f64, f64)> {
+            let mut pts = vec![from, to];
+            for it in 0..5 {
+                let mut next = Vec::with_capacity(pts.len() * 2);
+                for (k, w2) in pts.windows(2).enumerate() {
+                    let (p0, p1) = (w2[0], w2[1]);
+                    let len = (p1.0 - p0.0).hypot(p1.1 - p0.1);
+                    let n = ((p0.1 - p1.1) / len.max(1e-6), (p1.0 - p0.0) / len.max(1e-6));
+                    let o = (dft_sim::noise::unit(dft_sim::noise::hash(key, it, k as i64, 0xB0B)) - 0.5) * len * rough;
+                    next.push(p0);
+                    next.push(((p0.0 + p1.0) * 0.5 + n.0 * o, (p0.1 + p1.1) * 0.5 + n.1 * o));
+                }
+                next.push(*pts.last().unwrap());
+                pts = next;
+            }
+            pts
+        };
+        let m = grid.max(1.0);
+        let main = jag(b.a, b.b, b.seed, 0.5);
+        let fork_at = main[main.len() / 3 + (b.seed % 7) as usize];
+        let len = (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1);
+        let fa = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, 1, 2, 0xF0)) * std::f64::consts::TAU;
+        let fork = jag(fork_at, (fork_at.0 + fa.cos() * 0.35 * len, fork_at.1 + fa.sin() * 0.35 * len), b.seed ^ 0xF0F, 0.6);
+        let c0 = crate::look::ION.at(0.0);
+        let c1 = crate::look::ION.at(0.25);
+        for (path, c) in [(&main, c0), (&fork, c1)] {
+            for w2 in path.windows(2) {
+                let (p0, p1) = (w2[0], w2[1]);
+                let n = ((p1.0 - p0.0).hypot(p1.1 - p0.1) / m).ceil().max(1.0) as i64;
+                for k in 0..=n {
+                    let f = k as f64 / n as f64;
+                    crate::paint::cell_block_over(v, p0.0 + (p1.0 - p0.0) * f, p0.1 + (p1.1 - p0.1) * f, m, [c[0], c[1], c[2], 1.0]);
+                }
+            }
+        }
+        let mid = main[main.len() / 2];
+        crate::fx::emit(mid.0, mid.1, 0.7 * len + 30.0, pal255(&crate::look::ION, 0.2), 2.2);
     }
     for (bi, due, h) in trails {
         st.blobs[bi].trail = due;

@@ -47,6 +47,7 @@ pub enum Part {
     IonSpray,
     IonPlume,
     IonMouth,
+    IonArcs,
 }
 
 /// A part's anchors.
@@ -112,6 +113,11 @@ pub const PARTS: &[Anchor] = &[
     // critic; Benjamin, 9 Dec, "lots of material blasting out from the area
     // itself".)
     Anchor { part: Part::IonMouth, key: "ion_mouth", real: 2.0, movie: 4.0, sim: true },
+    // (Lightning in its plume, how many bolts a pulse: volcanic ash plumes
+    // make their own as grains collide and charge (Eyjafjallajokull 2010,
+    // Sakurajima); a charged-particle beam through rock dust more so. The
+    // cinematic critic's challenge, 9 Dec.)
+    Anchor { part: Part::IonArcs, key: "ion_arcs", real: 0.5, movie: 3.0, sim: false },
 ];
 
 /// A part's anchors.

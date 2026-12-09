@@ -127,3 +127,11 @@ F1 > tuning sliders in the running game, or edit the file between films.
   --no-fail-fast --test sapper_blast --test bodies ...`).
 - Add the round to the dev log (the `devlog-update` skill) and HANDOFF.md.
 - Commit only when Benjamin asks.
+
+## Show Benjamin as you go (9 Dec)
+
+While reviewing films, send him what you are looking at in the chat
+(SendUserFile): the contact sheets or crops that show a finding, and an
+animated GIF where motion matters (`tools/film/gif.sh`: frames every 1/FPS
+game seconds, cropped and scaled, one shared palette so blocks stay hard).
+A caption of one line says what it is and when.

@@ -23,6 +23,11 @@ https://claude.ai/artifact/MdeFLZ2W8w6SGGDpuSsDwL.
 - The newest page is "In progress". Its "Live log" is `<ol class="tl"
   id="live">`: one `<li>` per stretch of work, `<span class="d">` the date
   and time of day, `<b>` the headline, then the details.
+- Animated GIFs (Benjamin, 9 Dec): where motion is the point (a plume
+  churning, a slide, a pulse, a switch-off), film one with
+  `FPS=10 CROP=x0,y0,x1,y1 W=480 sh tools/film/gif.sh devlog/img/m<N>-<what>.gif <from_s> <to_s> <game args>`
+  (5-8 s, under about 3 MB) and put it in a figure like a picture. Use
+  them at the moments that matter, not for every entry.
 - Figures: `<figure><img ...><figcaption><span class="k before">Found</span>`
   or `<span class="k">Fixed</span>` and a `<b>` title, then plain words.
 
