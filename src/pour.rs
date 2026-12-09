@@ -48,9 +48,6 @@ pub const POUR_FLUID_S: f32 = 2.0;
 /// a grain's sideways speed each short step on the ground.
 const POUR_RUN: f32 = 14.0;
 const POUR_FRICTION: f32 = 0.93;
-/// How fast a grain sliding off an edge into a drop goes on out over it,
-/// at least (m/s).
-const POUR_DROP_OUT: f32 = 7.0;
 /// Of its speed down, the share a grain landing on a slope keeps going
 /// aside down it.
 const POUR_SPLASH: f32 = 0.25;
@@ -886,14 +883,11 @@ impl Pour {
                         self.go(i, cur, dg);
                         cur = dg;
                         vt = sg * vt.abs().max(vn.max(0.0) * POUR_SPLASH).min(POUR_RUN);
-                        // (Off an edge into a drop, it goes on out over it:
-                        // dropping straight, grains slid down a steep face a
-                        // cell at a time hugging it, and kept the face's own
-                        // cells from moving, a kinetic rod's crater's heap
-                        // 200 m tall at 80 degrees for minutes; 8 Dec.)
-                        if self.free_cell(w, (dg.0 + dn.0, dg.1 + dn.1)) {
-                            vt = sg * vt.abs().max(POUR_DROP_OUT);
-                        }
+                        // (Not pushed out over a drop: tried 8 Dec for a
+                        // kinetic rod's steep heap, which it did not cure,
+                        // grains pushed across narrow slots never came to
+                        // rest and tunnelers stalled at the magma layer;
+                        // taken out 9 Dec.)
                         moved = true;
                         break;
                     }

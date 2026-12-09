@@ -682,6 +682,17 @@ const HANG_MAX: usize = 4_000;
 const AIR_KPA: f64 = 101.325;
 const SOUND_MPS: f64 = 340.0;
 
+/// How far out past a crater's rim its thrown ground comes down, at most
+/// (crater half widths), and how it thins outwards: out = BLANKET_REACH
+/// u^BLANKET_POW, u even in 0 to 1. This is a slice of the world, so all of a
+/// crater's ground lands on its two sides, where a real one's spreads round
+/// a ring that widens outwards: to keep its rim as low as a real one's,
+/// about a tenth of its depth, it has to go further, thinner. (Out to 3
+/// half widths at u^3, the rims stood as high as the craters were deep, 400
+/// to 500 m round a 50 Mt one, and slid back in to fill them; 9 Dec.)
+const BLANKET_REACH: f64 = 8.0;
+const BLANKET_POW: f64 = 1.5;
+
 /// How many distances an air blast's front's times are kept for (see
 /// `AirFront`): from FRONT_FIRST_M out, each FRONT_STEP times the last
 /// (out to about 100 km).
@@ -5608,11 +5619,11 @@ impl Sim {
         let shock = self.shock_up(at, up, side, depth, off, r, fallback);
         let mut time = BlastTimeline::of(charge, yield_kt, depth, shock, self.has_air());
         // (A kinetic strike: its projectile's way and speed.)
-        if let Some(imp) = (charge == Charge::Kinetic).then(|| self.impact_at(at)).flatten() {
+        if let Some((imp, share)) = (charge == Charge::Kinetic).then(|| self.impact_at(at)).flatten() {
             time.lean = imp.lean();
             time.impact_mps = imp.speed_mps;
             let a = imp.angle_deg.clamp(5.0, 90.0).to_radians();
-            time.run_m = imp.penetration_m(2_700.0) * a.cos() * imp.heading.signum();
+            time.run_m = imp.penetration_m(2_700.0) * share * a.cos() * imp.heading.signum();
         }
         // Only a charge that throws a crater (as a sapper's does, at its
         // cratering depth) loosens the ground up to the surface for the
@@ -5811,7 +5822,7 @@ impl Sim {
             fissure_m: 0.0,
             seed: blast,
             fissure_ground: [0.0; super::fissure::FISSURE_GROUND_N],
-            impact: match (charge == Charge::Kinetic).then(|| self.impact_at(at)).flatten() {
+            impact: match (charge == Charge::Kinetic).then(|| self.impact_at(at).map(|e| e.0)).flatten() {
                 Some(imp) => [imp.speed_mps as f32, imp.angle_deg.to_radians() as f32, imp.heading.signum() as f32, imp.size_m().1 as f32],
                 None => [0.0; 4],
             },
@@ -7999,7 +8010,7 @@ impl Sim {
         // ground lands on its two sides, not round a widening ring as a
         // real one's does: spread only to two radii it stood 40 to 48 m
         // tall.)
-        let out = blanket * w * 3.0 * u(5).powi(3);
+        let out = blanket * w * BLANKET_REACH * u(5).powf(BLANKET_POW);
         let reach = (w - x.abs()).max(0.0) * 1.1 + 1.0 + out;
         // Too steep to get past the rim even at the fastest the blast
         // throws, it is thrown flatter: at the steepest angle that clears

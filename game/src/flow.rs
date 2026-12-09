@@ -256,6 +256,7 @@ impl Field {
             let front = ring_front as f32;
             let solid = &self.solid;
             let up_v = &self.up;
+            let dn = crate::tune::screen("air_dust_down", 0.1) as f32;
             self.d
                 .par_chunks_mut(nx)
                 .zip(self.heat.par_chunks_mut(nx))
@@ -277,24 +278,35 @@ impl Field {
                             continue;
                         }
                         let (ux, uy) = up_v[k];
-                        let mut near_ground = false;
+                        // (How high over the ground it is, in cells: none
+                        // raised further up than `low`, and less the higher.
+                        // Raised alike all the way up, a 1 Mt blast's dust
+                        // was a sheet 100 m deep whose thin foot didn't
+                        // show, and it hung over the falling slopes; 9 Dec.)
+                        let mut over = None;
                         let steps = (low / h).ceil().max(1.0) as i32;
                         for st in 1..=steps {
                             let (fi, fj) = (i as f32 - ux * st as f32, j as f32 - uy * st as f32);
                             if fi >= 0.0 && fj >= 0.0 && (fi as usize) < nx && (fj as usize) < ny && solid[fi as usize + fj as usize * nx] {
-                                near_ground = true;
+                                over = Some(st);
                                 break;
                             }
                         }
-                        if !near_ground {
-                            continue;
-                        }
+                        let Some(over) = over else { continue };
+                        let foot = 1.0 - (over - 1) as f32 / steps as f32;
                         let sg = a.signum();
-                        // (In clumps along the ground, not an even sheet.)
+                        // (Along the ground where it is, not along the
+                        // ground's line at the blast: blown straight along
+                        // that, a 1 Mt blast's dust left the hill's falling
+                        // slopes and hung hundreds of metres over them; 9 Dec.)
+                        let side = (-uy, ux);
                         let clump = value(s.key ^ 0x1D59, a as f64 / (0.03 * s.reach + 8.0), 0.0) as f32;
                         let w = (1.0 - ((a.abs() - front).abs() / w_ring).min(1.0)) * (clump * 1.6 - 0.3).clamp(0.0, 1.0);
-                        d[i] += rate * w * dt;
-                        let (tu, tv) = (side.0 * sg * speed + ux * 0.06 * speed, side.1 * sg * speed + uy * 0.06 * speed);
+                        d[i] += rate * w * dt * foot * foot * 2.0;
+                        // (A little down, not up: where the ground rises
+                        // the walls turn it along it, where it falls away it
+                        // follows it down; `air_dust_down`.)
+                        let (tu, tv) = (side.0 * sg * speed - ux * dn * speed, side.1 * sg * speed - uy * dn * speed);
                         let f = (w * dt * 6.0).min(1.0);
                         u[i] += (tu - u[i]) * f;
                         v[i] += (tv - v[i]) * f;

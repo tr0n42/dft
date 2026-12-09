@@ -2864,7 +2864,7 @@ fn rod_probe() {
         }
         t
     };
-    let before: Vec<f64> = (-900..=900).map(|i| top(&s, a0 + i as f64 / r0)).collect();
+    let before: Vec<f64> = (-2400..=2400).map(|i| top(&s, a0 + i as f64 / r0)).collect();
     // (As the game calls it in: primed, hitting 2 s on.)
     s.kinetic_call(over, Impactor { mass_kg: 2.0e9, speed_mps: 15_000.0, aspect: 20.0, density: 19_300.0, angle_deg: 25.0, heading: 1.0 }, 2.0, 1.5, true);
     let t0 = s.time() + 2.0;
@@ -2879,8 +2879,8 @@ fn rod_probe() {
             next *= 2.0;
             let loose: std::collections::HashSet<(i64, i64)> = s.loose_cells().collect();
             let (mut best, mut at) = (f64::MIN, 0);
-            for i in -900..=900i64 {
-                let h = top(&s, a0 + i as f64 / r0) - before[(i + 900) as usize];
+            for i in -2400..=2400i64 {
+                let h = top(&s, a0 + i as f64 / r0) - before[(i + 2400) as usize];
                 if h > best {
                     best = h;
                     at = i;
@@ -2905,8 +2905,8 @@ fn rod_probe() {
             // ground near the strike.
             let over_old = |x: f64, y: f64| {
                 let r = x.hypot(y);
-                let i = (((y.atan2(x) - a0) * r0).round() as i64).clamp(-900, 900);
-                (r - before[(i + 900) as usize], i)
+                let i = (((y.atan2(x) - a0) * r0).round() as i64).clamp(-2400, 2400);
+                (r - before[(i + 2400) as usize], i)
             };
             let pour = s.pour.drawn(0.0).iter().map(|c| over_old(c.x, c.y)).fold((f64::MIN, 0), |m, v| if v.0 > m.0 { v } else { m });
             let air = s.bodies.drawn().iter().map(|c| over_old(c.x, c.y)).fold((f64::MIN, 0), |m, v| if v.0 > m.0 { v } else { m });
@@ -2923,7 +2923,7 @@ fn rod_probe() {
     let solid = |s: &Sim, ux: f64, uy: f64, t: f64| s.world.material((ux * t).floor() as i64, (uy * t).floor() as i64) != VACUUM;
     let mut line = String::new();
     let mut lone = 0;
-    for i in (-900..=900i64).step_by(20) {
+    for i in (-2400..=2400i64).step_by(40) {
         let a = a0 + i as f64 / r0;
         let (ux, uy) = (a.cos(), a.sin());
         let mut t = r0 + 900.0;
@@ -2933,7 +2933,7 @@ fn rod_probe() {
             }
             t -= 1.0;
         }
-        line += &format!("{i}:{:+.0} ", t - before[(i + 900) as usize]);
+        line += &format!("{i}:{:+.0} ", t - before[(i + 2400) as usize]);
     }
     eprintln!("ground at the end (m over the old ground, by m along): {line}");
     eprintln!("cells over the ground with air under them (on the lines looked down): {lone}");

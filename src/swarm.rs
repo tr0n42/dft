@@ -757,6 +757,11 @@ pub fn route_len(from: (f64, f64), to: (f64, f64), cruise: f64) -> f64 {
     up + across / HAULER_CRUISE_X + down
 }
 
+/// Lava freezing over liquid counts as loose (and falls) only where the
+/// liquid under it hangs over open space within this many cells: a blob
+/// in the air, not a magma layer.
+const FROZEN_BLOB_DEEP: usize = 8;
+
 /// Where a hauler is a share `k` (0 to 1) of the way along.
 pub fn route_at(from: (f64, f64), to: (f64, f64), cruise: f64, k: f64) -> (f64, f64) {
     let (up, across, down, a0, da) = route_parts(from, to, cruise);
@@ -1212,7 +1217,7 @@ pub struct Sim {
     /// coming in), and the projectiles of strikes still to go off, by the
     /// cell their blast goes off in (see units/kinetic.rs).
     pub strikes: Vec<Incoming>,
-    impacts: Vec<((i64, i64), Impactor)>,
+    impacts: Vec<((i64, i64), Impactor, f64)>,
     /// Kinetic strikes called in and still on their way: when they hit, on
     /// what, and what.
     kinetic_calls: Vec<(f64, (f64, f64), Impactor)>,
@@ -2183,7 +2188,29 @@ impl Sim {
             let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
             let below = (c.0 - step(fx / l), c.1 - step(fy / l));
             let m = self.world.material(below.0, below.1);
-            let under = m == VACUUM || self.loose.contains(&below) || self.world.planet.mats.get(m).state == crate::materials::State::Liquid;
+            // (Over liquid only where that liquid is a blob in the air, open
+            // space within a few cells under it: over a magma layer, the
+            // plug a heat sink froze in it came loose and sank, and the
+            // tunnelers found no way through; 9 Dec.)
+            let liquid = |m: crate::materials::MatId| m != VACUUM && self.world.planet.mats.get(m).state == crate::materials::State::Liquid;
+            let blob = liquid(m) && {
+                let d = (below.0 - c.0, below.1 - c.1);
+                let mut q = below;
+                let mut open = false;
+                for _ in 0..FROZEN_BLOB_DEEP {
+                    q = (q.0 + d.0, q.1 + d.1);
+                    let mq = self.world.material(q.0, q.1);
+                    if mq == VACUUM {
+                        open = true;
+                        break;
+                    }
+                    if !liquid(mq) {
+                        break;
+                    }
+                }
+                open
+            };
+            let under = m == VACUUM || self.loose.contains(&below) || blob;
             if under && self.loose.insert(c) {
                 self.settling.insert(c);
             }

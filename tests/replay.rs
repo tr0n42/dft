@@ -39,12 +39,14 @@ fn replay() {
         let p: Vec<f64> = v.split(',').filter_map(|x| x.parse().ok()).collect();
         (p.len() == 2).then(|| (p[0], p[1]))
     });
+    // (REPLAY_STEP: metres between places, 4 by default.)
+    let step: f64 = std::env::var("REPLAY_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(4.0);
     let tops = |s: &dft_sim::swarm::Sim, at: (f64, f64)| -> Vec<f64> {
         let r0 = at.0.hypot(at.1);
         let a0 = at.1.atan2(at.0);
         (-50..=50)
             .map(|i| {
-                let a = a0 + i as f64 * 4.0 / r0;
+                let a = a0 + i as f64 * step / r0;
                 let (ux, uy) = (a.cos(), a.sin());
                 let mut t = r0 + 900.0;
                 let open = |t: f64| {
@@ -77,7 +79,7 @@ fn replay() {
     }
     if let (Some(at), Some(b)) = (profile, &before) {
         let a = tops(&s, at);
-        let line: Vec<String> = (-50..=50).zip(b.iter().zip(&a)).map(|(i, (b, a))| format!("{}:{:+.0}", i * 4, a - b)).collect();
+        let line: Vec<String> = (-50..=50).zip(b.iter().zip(&a)).map(|(i, (b, a))| format!("{:.0}:{:+.0}", i as f64 * step, a - b)).collect();
         eprintln!("height change at {:.1} s (m by m along): {}", s.time(), line.join(" "));
     }
     if let Some((t, p)) = &first {

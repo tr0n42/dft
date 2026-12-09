@@ -258,7 +258,38 @@ pub(super) struct KineticJob {
     /// The share of its energy that goes off where it stops (the rest made
     /// its impact crater: see `kinetic_crater`).
     blast_share: f64,
+    /// How far down its channel it lets its energy go (m: `len`, or its
+    /// energy's middle; see `goes_off_share`).
+    stop: f64,
 }
+
+/// A projectile's transient crater (see `Sim::transient`): across (m), as
+/// the gravity and strength regimes give it, the ground's density, the
+/// pull, the rock's strength, the projectile's size as a ball and its angle.
+#[derive(Clone, Copy)]
+struct Transient {
+    dt: f64,
+    d_gravity: f64,
+    d_strength: f64,
+    rho_t: f64,
+    g: f64,
+    y: f64,
+    l: f64,
+    theta: f64,
+}
+
+impl Transient {
+    /// Too much ground round it to move cell by cell (see IMPACT_CELLS).
+    fn too_big(&self) -> bool {
+        let out = FLOW_OUT * 0.5 * self.dt;
+        0.5 * self.dt >= 1.5 && std::f64::consts::PI * out * out > 2.0 * IMPACT_CELLS
+    }
+}
+
+/// Where along its channel a projectile too big for its impact crater to be
+/// moved lets its energy go: half way, its energy's middle (it wears away at
+/// about the same rate all the way down).
+const CENTROID: f64 = 0.5;
 
 /// A kinetic strike on its way (for the screen): where it hits, its way
 /// down, and when it hits (game s).
@@ -290,11 +321,53 @@ impl Sim {
         let a = over.1.atan2(over.0);
         let g = self.ground_at(a, true);
         let ground = (a.cos() * g, a.sin() * g);
-        let p = imp.penetration_m(self.ground_density(ground));
+        let p = imp.penetration_m(self.ground_density(ground)) * self.goes_off_share(imp, ground);
         let w = imp.way(ground);
         let at = (ground.0 + w.0 * p, ground.1 + w.1 * p);
         let depth = p * imp.angle_deg.clamp(5.0, 90.0).to_radians().sin();
         (at, depth, ground)
+    }
+
+    /// How far along its channel a projectile hitting the ground at `entry`
+    /// lets its energy go (a share of the way): where it stops, or, too big
+    /// for its impact crater to be moved cell by cell (see IMPACT_CELLS), at
+    /// its energy's middle, CENTROID of the way. (A long rod spends its
+    /// energy all along its channel as it wears away; let go all at its far
+    /// end, a 54 Mt rod's was one charge 611 m down, its crater a pit with
+    /// walls 400 m tall at 70 to 80 degrees; the accuracy critic's
+    /// challenge, 8 Dec: release it along the channel, or at its centroid.)
+    pub(super) fn goes_off_share(&self, imp: &Impactor, entry: (f64, f64)) -> f64 {
+        if self.transient(imp, entry).too_big() { CENTROID } else { 1.0 }
+    }
+
+    /// A projectile's transient crater hitting the ground at `entry` (see
+    /// COLLINS_K and STRENGTH_K).
+    fn transient(&self, imp: &Impactor, entry: (f64, f64)) -> Transient {
+        let rho_t = self.ground_density(entry);
+        let g = {
+            let p = crate::bodies::pull(&self.world.planet, entry.0, entry.1);
+            p.0.hypot(p.1).max(0.01)
+        };
+        // Its diameter as a ball of its mass.
+        let l = (6.0 * imp.mass_kg.max(1e-3) / (std::f64::consts::PI * imp.density.max(1.0))).cbrt();
+        let theta = imp.angle_deg.clamp(5.0, 90.0).to_radians();
+        let d_gravity = COLLINS_K * (imp.density / rho_t).cbrt() * l.powf(0.78) * imp.speed_mps.powf(0.44) * g.powf(-0.22) * theta.sin().cbrt();
+        // (The rock's strength under where it went in.)
+        let y = {
+            let u = unit_of(entry);
+            let c = cell_of((entry.0 - u.0 * 1.5, entry.1 - u.1 * 1.5));
+            let m = self.world.material(c.0, c.1);
+            let mat = self.world.planet.mats.get(m);
+            match mat.state {
+                State::Solid => STRENGTH_PA_PER_HARDNESS * (mat.hardness as f64).max(0.5),
+                _ => STRENGTH_LOOSE_PA,
+            }
+        };
+        let v_n = imp.speed_mps * theta.sin().cbrt().powf(1.5);
+        let vol = STRENGTH_K * (y / (rho_t * v_n * v_n)).powf(-1.5 * STRENGTH_MU) * imp.mass_kg / imp.density.max(1.0);
+        // (A bowl D / 2 sqrt 2 deep: V = pi D^3 / (16 sqrt 2).)
+        let d_strength = (16.0 * std::f64::consts::SQRT_2 * vol / std::f64::consts::PI).cbrt();
+        Transient { dt: d_gravity.min(d_strength), d_gravity, d_strength, rho_t, g, y, l, theta }
     }
 
     /// A projectile called in to hit the ground under `over` at game time
@@ -311,8 +384,9 @@ impl Sim {
     /// Its crater worked out ahead, as a test charge's is (see
     /// `prime_test_blast`), with the view on its way to `mpp` m a pixel.
     pub fn prime_kinetic(&mut self, over: (f64, f64), imp: Impactor, mpp: f64) {
-        let (at, depth, _) = self.kinetic_point(over, &imp);
-        self.impact_note(at, imp);
+        let (at, depth, entry) = self.kinetic_point(over, &imp);
+        let share = self.goes_off_share(&imp, entry);
+        self.impact_note(at, imp, share);
         let block = if mpp <= 2.0 { 1 } else { crate::sandbox::block_for_mpp(mpp) };
         self.prime_blast(at, imp.kt(), Charge::Kinetic, depth, block);
     }
@@ -352,9 +426,12 @@ impl Sim {
     /// (`kinetic_work`), and goes off where it stops.
     pub fn kinetic_strike(&mut self, over: (f64, f64), imp: Impactor) {
         let (at, _, entry) = self.kinetic_point(over, &imp);
-        self.impact_note(at, imp);
+        let share = self.goes_off_share(&imp, entry);
+        self.impact_note(at, imp, share);
         let rho = self.ground_density(entry);
         let len = imp.penetration_m(rho);
+        // (Where it lets its energy go: see `goes_off_share`.)
+        let stop = len * share;
         let (w, _) = imp.size_m();
         // (In sight if any of it is: round where it went in, as far as its
         // crater could reach, and where it stops.)
@@ -377,6 +454,7 @@ impl Sim {
             crushed: 0,
             looked: CellSet::default(),
             blast_share: 1.0,
+            stop,
         });
         // Its impact crater, pushed out and down at once (it forms in a
         // fraction of the time it takes to bore down).
@@ -401,15 +479,16 @@ impl Sim {
         let mut keep = Vec::new();
         let mut pieces: Vec<Ejecta> = Vec::new();
         for mut j in jobs.drain(..) {
-            let to = (j.bore * (now - j.t0)).clamp(0.0, j.len);
+            let to = (j.bore * (now - j.t0)).clamp(0.0, j.stop);
             if j.seen && to > j.done {
                 self.kinetic_cut(&mut j, to, &mut pieces);
             }
             j.done = to;
-            if to >= j.len {
-                // Stopped: broken up, its energy let go here.
-                let at = (j.entry.0 + j.way.0 * j.len, j.entry.1 + j.way.1 * j.len);
-                let depth = j.len * j.imp.angle_deg.clamp(5.0, 90.0).to_radians().sin();
+            if to >= j.stop {
+                // Stopped (or at its energy's middle: see `goes_off_share`):
+                // broken up, its energy let go here.
+                let at = (j.entry.0 + j.way.0 * j.stop, j.entry.1 + j.way.1 * j.stop);
+                let depth = j.stop * j.imp.angle_deg.clamp(5.0, 90.0).to_radians().sin();
                 self.blast_start(at, j.imp.kt() * j.blast_share, 0.0, Charge::Kinetic, &[], 0.0, Some(depth));
                 let c0 = cell_of(at);
                 self.impacts.retain(|e| e.0 != c0);
@@ -430,31 +509,8 @@ impl Sim {
     /// energy left to go off where it stops.
     fn kinetic_crater(&mut self, j: &KineticJob) -> f64 {
         let imp = j.imp;
-        let rho_t = self.ground_density(j.entry);
-        let g = {
-            let p = crate::bodies::pull(&self.world.planet, j.entry.0, j.entry.1);
-            p.0.hypot(p.1).max(0.01)
-        };
-        // Its diameter as a ball of its mass.
-        let l = (6.0 * imp.mass_kg.max(1e-3) / (std::f64::consts::PI * imp.density.max(1.0))).cbrt();
-        let theta = imp.angle_deg.clamp(5.0, 90.0).to_radians();
-        let d_gravity = COLLINS_K * (imp.density / rho_t).cbrt() * l.powf(0.78) * imp.speed_mps.powf(0.44) * g.powf(-0.22) * theta.sin().cbrt();
-        // (The rock's strength under where it went in.)
-        let y = {
-            let u = unit_of(j.entry);
-            let c = cell_of((j.entry.0 - u.0 * 1.5, j.entry.1 - u.1 * 1.5));
-            let m = self.world.material(c.0, c.1);
-            let mat = self.world.planet.mats.get(m);
-            match mat.state {
-                State::Solid => STRENGTH_PA_PER_HARDNESS * (mat.hardness as f64).max(0.5),
-                _ => STRENGTH_LOOSE_PA,
-            }
-        };
-        let v_n = imp.speed_mps * theta.sin().cbrt().powf(1.5);
-        let vol = STRENGTH_K * (y / (rho_t * v_n * v_n)).powf(-1.5 * STRENGTH_MU) * imp.mass_kg / imp.density.max(1.0);
-        // (A bowl D / 2 sqrt 2 deep: V = pi D^3 / (16 sqrt 2).)
-        let d_strength = (16.0 * std::f64::consts::SQRT_2 * vol / std::f64::consts::PI).cbrt();
-        let dt = d_gravity.min(d_strength);
+        let tr = self.transient(&imp, j.entry);
+        let Transient { dt, d_gravity, d_strength, rho_t, g, y, l, theta } = tr;
         let r_t = 0.5 * dt;
         let depth = dt / (2.0 * std::f64::consts::SQRT_2);
         // How long it takes to grow (s): the time to fall its own depth
@@ -468,7 +524,7 @@ impl Sim {
         if super::sapper::blast_log() {
             eprintln!("blast log: kinetic transient crater {dt:.0} m across, {depth:.0} m deep, growing over {t_grow:.1} s (ball {l:.1} m, pull {g:.2}; gravity regime {d_gravity:.0} m, strength {d_strength:.0} m)");
         }
-        if r_t < 1.5 || std::f64::consts::PI * out * out > 2.0 * IMPACT_CELLS {
+        if r_t < 1.5 || tr.too_big() {
             return 1.0;
         }
         // Its flow centre: a little under where it went in, a little along
@@ -901,18 +957,21 @@ impl Sim {
     }
 
     /// The projectile whose blast goes off at `at` (see `blast_setup`).
-    fn impact_note(&mut self, at: (f64, f64), imp: Impactor) {
+    /// A projectile whose blast goes off at `at`, `share` of the way down
+    /// its channel (see `goes_off_share`).
+    fn impact_note(&mut self, at: (f64, f64), imp: Impactor, share: f64) {
         let c0 = cell_of(at);
         self.impacts.retain(|e| e.0 != c0);
         if self.impacts.len() >= 64 {
             self.impacts.remove(0);
         }
-        self.impacts.push((c0, imp));
+        self.impacts.push((c0, imp, share));
     }
 
-    /// The projectile, if any, whose blast goes off at `at`.
-    pub(super) fn impact_at(&self, at: (f64, f64)) -> Option<Impactor> {
+    /// The projectile, if any, whose blast goes off at `at`, and how far
+    /// down its channel that is (a share of the way).
+    pub(super) fn impact_at(&self, at: (f64, f64)) -> Option<(Impactor, f64)> {
         let c0 = cell_of(at);
-        self.impacts.iter().find(|e| e.0 == c0).map(|e| e.1)
+        self.impacts.iter().find(|e| e.0 == c0).map(|e| (e.1, e.2))
     }
 }
