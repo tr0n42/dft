@@ -3064,6 +3064,56 @@ Per-weapon passes all done; open for Benjamin's eye test: the rod's peak,
 the conventional pale posts on forested hills, the rubble spires at lever
 1 (antimatter buried).
 
+## The critic engine (8 Dec, night)
+
+Benjamin asked for three critics that challenge a feature rather than
+help: accuracy (physics), cinematic (entertainment), art (the style).
+They are independent agents that know only the docs and code:
+`.claude/agents/critic-{accuracy,cinematic,art}.md`, their shared rules in
+`.claude/skills/critic/common.md`, and the procedure in the `critic`
+skill (`.claude/skills/critic/SKILL.md`). They get a brief of facts only
+(`brief.md` template) and may not read this file, the dev log or commit
+messages. The art rules from conversations are now written down in
+`docs/art-style.md`, which the art critic reads. Reviews are kept word
+for word in `docs/critiques/<date>-<subject>/`, with the author's answer
+in `response.md`, and summarised in the dev log as a "critics" block
+(styles in devlog/log.css).
+
+When: new weapons and kinds, new visible effects, design proposals before
+building, and changes that alter blasts widely. Not for bug fixes or small
+tunings. The first real use is the next weapon, at its design stage.
+
+Calibrated blind (docs/critiques/calibration.md): 6 of 6 planted faults
+caught, both known open faults found, 7 faults the author didn't know
+about, 1 false alarm (the brief's fault). Briefs must give a contact
+sheet's real scale (twice the view's m a pixel: film.sh now keeps the
+full-size frames in `<sheet>-frames/`), a before frame, and launch
+overrides such as `--radius-km`.
+
+New faults it found, checked in the code, for the weapons' next passes:
+- Buried antimatter is drawn as nuclear: none of antimatter.rs runs
+  (`glow_m` 0 unless in the open, sapper.rs:1143); its cavity gas and
+  jets take FIRE (cine.rs:113, 133, 641). **Benjamin to decide:** physics
+  says buried hot rock glows orange (no air to glow violet); the art rule
+  says antimatter is never fire's colours. The cinematic critic's
+  `anti_palette` lever part (FIRE at 0, PLASMA at 1) would give both.
+- The kinetic impact-crater model returns early over 600,000 cells
+  (kinetic.rs:471), so big rods are a buried blast at the channel's end.
+  The accuracy critic's alternative: release the energy along the
+  channel (Tate erosion), or one charge at the energy's centroid.
+- The rod's 2 million tonnes of tungsten never enter the world (rule 3).
+- After a buried blast bursts, `roofed` is always true (cine.rs:807): the
+  rod's gas slab at 2 to 5 s comes back.
+- The kinetic trail's block size grows with its age and with puffs off
+  screen (game/src/kinetic.rs:115): 5 to 10 times the ground's grain.
+- Antimatter's NO2 haze is a smooth `paint::disc` in a colour from no
+  palette (antimatter.rs:241); the trap prelude's rim is thin lines.
+- The rod's head: a hard-coded white block over everything, popping off.
+- Accuracy notes on the game's own docs: a buried antimatter crater
+  equals a nuclear one's, not twice (the toybox row); the shock reaches
+  the ground at 10 kt in 15 to 26 ms, not 0.1 to 0.3 s
+  (explosion-rules.md:374, 387).
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

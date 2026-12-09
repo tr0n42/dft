@@ -9,3 +9,6 @@ cd "$S/../../game"
 rm -f ../logs/shot-*.png
 timeout 400 ./target/release/dark-forest.exe --corner --size 1280x720 --background --no-fog --no-autosave --shots "$shots" "$@" > /dev/null 2>&1
 python "$S/sheet.py" "$out" ${COLS:-4} ${W:-640}
+# The full-size frames too (1280 wide: the sheet's are W wide, so at
+# 1280/W times the view's metres a pixel), for looking at pixel edges.
+fr="${out%.png}-frames"; rm -rf "$fr"; mkdir -p "$fr"; cp ../logs/shot-*.png "$fr"/ 2>/dev/null

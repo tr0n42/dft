@@ -1,0 +1,119 @@
+---
+name: critic
+description: Run a feature past the three independent critics (accuracy, cinematic, art), record their reviews, answer them, and put their observations in the dev log. Use for anything worth evaluating, a new weapon or kind, a new visible effect, a design proposal before building it, a rule or tuning change that alters how blasts look or behave widely. Not for bug fixes, refactors, speed work or small tunings.
+---
+
+# The critic engine
+
+Benjamin, 8 Dec: three critics that challenge the author's first thoughts
+on a feature. They aren't there to help:
+
+- the **accuracy critic** holds to science and the laws of physics;
+- the **cinematic critic** holds entertainment value most valuable;
+- the **art critic** makes sure everything conforms to the game's art style.
+
+They are independent agents that know nothing of the author's context:
+third-party evaluators programmed with the project's knowledge (its
+documents and code), not with the author's ideas. The point is the
+tension: stay physically accurate at the lever's real end, offer
+entertaining options on the spectacle lever, and keep to the art style.
+
+Their definitions are `.claude/agents/critic-{accuracy,cinematic,art}.md`
+and the rules they share are `.claude/skills/critic/common.md`. Edit those
+files to change what they know; never brief them with it.
+
+## When
+
+- **Design stage:** before building a new weapon or feature, write its
+  proposal and run the critics on it. That's when challenging the first
+  idea is cheapest.
+- **Build stage:** when it's built and filmed, run them again on the
+  films and the code.
+- Not for bug fixes, refactors, speed work, or small tunings.
+
+## 1. Write the brief (facts only)
+
+The brief is the only thing a critic gets from you. It must hold **facts
+about the subject, and none of your opinions.** Copy
+`.claude/skills/critic/brief.md` and fill it in:
+
+- the subject, its stage, and what it is meant to do, **quoted** from the
+  spec (docs/destructive-toybox.md row, the proposal file, Benjamin's
+  words with their date), with path:line;
+- the code: the commit range and the files it touches;
+- the evidence: each picture's path, and for each frame the time after
+  the blast, the scale (m a pixel), the body, the lever and the settings.
+  Say that the view is a cross-section of the ground. **Mind the scale:**
+  film.sh renders 1280 wide and the contact sheet shrinks each frame to
+  640, so a sheet is at twice the view's metres a pixel. Give both, and
+  the full-size frames (`<sheet>-frames/`, which film.sh keeps): the
+  critics need them to judge edges pixel by pixel. Give a frame from
+  before the blast too, to measure change against, and any launch
+  setting that overrides a data file (`--radius-km 30` over the body's
+  own radius, say);
+- the scope: which parts are new and up for review.
+
+**Never put in the brief:** what you think is right or wrong with it, what
+you tried, known issues, your plans, earlier critics' reviews, or "focus
+on X" steering. Facts about how to read a picture are fine ("the dark
+band at the top is the sky"); judgements are not.
+
+## 2. Spawn the three at once
+
+In one message, three Agent calls, each with the same brief:
+`subagent_type: critic-accuracy`, `critic-cinematic`, `critic-art`. If
+those types aren't loaded (a session started before they existed), use
+`general-purpose` with the prompt starting: "Your instructions are in
+.claude/agents/critic-<kind>.md in this repo. Read that file and follow it
+exactly; then review this:" followed by the brief.
+
+Never pass one critic's review to another. A second round, after changes,
+is a fresh spawn with a fresh brief (the new evidence), not told about the
+first round.
+
+## 3. Record them, word for word
+
+Save each review **unedited** to
+`docs/critiques/<yyyy-mm-dd>-<subject>/<accuracy|cinematic|art>.md`, the
+brief to `brief.md`, and the proposal, if there was one, to `proposal.md`.
+
+## 4. Answer every finding
+
+Write `response.md` in the same folder: for each finding, one of
+
+- **accepted:** what you changed (commit), and the evidence it's fixed;
+- **rejected:** why, with evidence (a source, a measurement, a rule). A
+  rejected **blocking** finding is a disagreement for Benjamin to settle:
+  say so in the dev log;
+- **deferred:** to Benjamin's eye test, or to later work, and where it's
+  written down.
+
+Take the challenge seriously: if a critic's alternative is better, change
+course. If it's worth offering as an option, put it on the spectacle lever.
+Then run the films and tests again.
+
+## 5. Put it in the dev log
+
+On the current page's live log (see the devlog-update skill), the entry
+for the feature gets a critics block:
+
+```html
+<div class="critics">
+  <div class="critic acc"><h4>Accuracy <span class="v">pass with changes</span></h4>
+    <ul><li>finding in plain words</li>...</ul></div>
+  <div class="critic cin"><h4>Cinematic <span class="v">...</span></h4><ul>...</ul></div>
+  <div class="critic art"><h4>Art <span class="v">...</span></h4><ul>...</ul></div>
+  <p class="answer"><b>What I did with it:</b> accepted ..., rejected ... because ...,
+    left for Benjamin: ...</p>
+</div>
+```
+
+Keep each critic to its two or three strongest findings and its challenge,
+in plain words, and link the folder in docs/critiques/. Then republish the
+dev log and commit.
+
+## Trust
+
+How well the critics did on cases with known answers is recorded in
+`docs/critiques/calibration.md`. Re-run a calibration case when you change
+a critic's definition.
