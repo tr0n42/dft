@@ -2133,6 +2133,7 @@ impl Sim {
     /// Bring the swarm's picture of the dig face up to date after the sandbox
     /// moved or changed cells.
     fn apply_sandbox(&mut self, changes: Vec<Change>) {
+        let mut froze: Vec<(i64, i64)> = Vec::new();
         for ch in changes {
             let c = ch.cell;
             self.bodies.touched(c);
@@ -2160,14 +2161,25 @@ impl Sim {
                 // rock, it hung in the air where it froze (29 Nov).
                 let mats = &self.world.planet.mats;
                 if mats.get(ch.from).state == crate::materials::State::Liquid && mats.get(ch.to).state == crate::materials::State::Solid {
-                    let (fx, fy) = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
-                    let l = fx.hypot(fy).max(1.0);
-                    let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
-                    let below = (c.0 - step(fx / l), c.1 - step(fy / l));
-                    if self.world.material(below.0, below.1) == VACUUM && self.loose.insert(c) {
-                        self.settling.insert(c);
-                    }
+                    froze.push(c);
                 }
+            }
+        }
+        // (Lowest first, and loose too over a cell that is loose or still
+        // liquid: only the bottom of a blob of lava that froze in the air
+        // was loose, and fell, and the rest hung there and held up the
+        // rubble that landed on it, a kinetic rod's crater's spires
+        // 150 m tall for minutes; 8 Dec.)
+        froze.sort_by_key(|c| c.0 * c.0 + c.1 * c.1);
+        for c in froze {
+            let (fx, fy) = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+            let l = fx.hypot(fy).max(1.0);
+            let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+            let below = (c.0 - step(fx / l), c.1 - step(fy / l));
+            let m = self.world.material(below.0, below.1);
+            let under = m == VACUUM || self.loose.contains(&below) || self.world.planet.mats.get(m).state == crate::materials::State::Liquid;
+            if under && self.loose.insert(c) {
+                self.settling.insert(c);
             }
         }
     }

@@ -285,6 +285,9 @@ const REPOSE_FAR: f64 = 1.0;
 /// How many columns ahead a cell sliding down a heap zoomed out looks for
 /// the ground to go on dropping (see `settle`).
 const SLIDE_LOOK: i64 = 8;
+/// A drop beside loose ground at least this deep (cells): with only grains
+/// in its way, it pours out over it (see `settle`).
+const SLIDE_TALL: usize = 6;
 
 /// Leaves of ground made at once ahead of a blast (see `ground_prep`).
 const PREP_BATCH: usize = 16;
@@ -4193,6 +4196,37 @@ impl Sim {
                         to = Some(sd);
                     }
                 }
+            }
+            // (Kept from its way down only by grains pouring past, it looks
+            // again next tick: dropped, nothing woke it once they had gone
+            // (grains moving aren't changes to the ground), and a steep face
+            // with grains sliding down it slept behind them for good, a
+            // kinetic rod's crater's heap 200 m tall at 80 degrees for
+            // minutes; 8 Dec.)
+            if to.is_none() && [below, (c.0 + side.0, c.1 + side.1), (c.0 - side.0, c.1 - side.1), (below.0 + side.0, below.1 + side.1), (below.0 - side.0, below.1 - side.1)].iter().any(|&q| self.pour.holds(q)) {
+                // (On a tall face, with only grains in its way, it goes too,
+                // poured out over the drop: the face runs down as one, as a
+                // steep heap fails, not a cell at a time as gaps open in the
+                // grains already going down it.)
+                let air = |q: (i64, i64)| self.world.material(q.0, q.1) == VACUUM && !self.pour.pores.contains(&q);
+                let tall = |k: i64| {
+                    let mut q = (below.0 + side.0 * k, below.1 + side.1 * k);
+                    let mut d = 0;
+                    while d < SLIDE_TALL && air(q) {
+                        d += 1;
+                        q = (q.0 + down.0, q.1 + down.1);
+                    }
+                    d >= SLIDE_TALL
+                };
+                let way = [1i64, -1].into_iter().find(|&k| air((c.0 + side.0 * k, c.1 + side.1 * k)) && tall(k));
+                if let (Some(k), true, false) = (way, rubbly(look), melt) {
+                    if POUR_ON && self.pour.room(1) {
+                        let v = (side.0 as f64 * k as f64 * POUR_SLIDE_V, side.1 as f64 * k as f64 * POUR_SLIDE_V);
+                        moves += self.pour_lift(&[c], v);
+                        continue;
+                    }
+                }
+                self.settling.insert(c);
             }
             let Some(mut n) = to else { continue };
             // (The cell that moves: `c`, or the top of its column, see the

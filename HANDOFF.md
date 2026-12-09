@@ -3024,7 +3024,36 @@ Fissure (100 kt), all three passes:
 - The dart, drillers, glowing explosive and burning cracks are the
   weapon's own fiction and stay at every lever; the pools' parts (fireball,
   bursts, shell) are already on the lever as a conventional charge's.
-Next: kinetic (slug, rod).
+
+Kinetic (100 kt slug steep, rod shallow), all three passes:
+- The rod's crater gas: its glowing gas boiling out of the long crater
+  stood as a wall with sheer ends (a 0.15 floor at the mouth's ends) and
+  was clipped in a straight line at its reach; now rounded to nothing at
+  both (cine.rs Cavity). Before the dome bursts, the gas fills only the
+  room under the lifted rock (its top less the charge's depth), and only
+  where there is ground over it: it filled the rising rock (drawn as rock
+  in the air, open in the grid) as a flat yellow slab 100 m tall.
+- Settling (sim): a face cell kept from sliding only by grains pouring
+  past was dropped from the queue and never woken (moving grains aren't
+  ground changes): it now looks again next tick, and on a face over a
+  drop 6+ cells deep it pours out itself (the face runs down as one).
+  Grains sliding off an edge into a drop go out over it at 7 m/s at least.
+  Frozen lava is loose over loose or liquid ground too, lowest first.
+  Tests: lib 22, sapper_blast 31 pass; the rod's film replays exactly.
+- OPEN: the rod's crater still leaves a rubble peak ~150 m tall, steep
+  near its top, against the crater wall at 80 s (the face below it now
+  runs down and its flanks spread; before, a needle at 80 degrees that
+  didn't change for 4 minutes). Wide view: two ~55 degree peaks at 4 min.
+  Next step: trace why the peak's top cells don't step down their 45
+  degree diagonal (the "DBGF" trace pattern in this session's notes:
+  print to/sd/dg per face cell in `settle`).
+- Kept: the rod's white-hot head drawn boring through the rock (the
+  cross-section view shows what's underground); the slug's dark violet
+  "ball" at lever 1 is its open crater bowl. Crater sizes follow Collins,
+  Melosh and Marcus already (kinetic.rs), so lever 0 is right.
+Per-weapon passes all done; open for Benjamin's eye test: the rod's peak,
+the conventional pale posts on forested hills, the rubble spires at lever
+1 (antimatter buried).
 
 ## Last session's report (3 December 2026, morning and afternoon)
 

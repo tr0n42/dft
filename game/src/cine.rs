@@ -692,17 +692,28 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         // couple of seconds.
                         let dome = {
                             let ew = (1.0 - (x / wide).powi(2)).max(0.0);
-                            0.9 * h * ew.powf(0.2) * (depth / depth.hypot(x).max(1e-6)).powf(dft_sim::swarm::SPALL_FALLOFF)
+                            // (Under the rock it lifts, as thick as the charge
+                            // was deep: to its full height, a kinetic rod's
+                            // filled the rising rock, seen through its gaps
+                            // as a yellow slab 100 m tall; 8 Dec.)
+                            (0.9 * h * ew.powf(0.2) * (depth / depth.hypot(x).max(1e-6)).powf(dft_sim::swarm::SPALL_FALLOFF) - 0.9 * (-depth).max(0.0)).max(0.0)
                         };
                         let top = match mouth {
                             Some((mc, mh)) => {
                                 let ew = 1.0 - ((x - mc) / mh).powi(2);
-                                let billow = if ew > 0.0 { (0.15 + 0.2 * ew) * (mh + 0.3 * half) * (0.6 + 0.8 * dft_sim::noise::value(seed ^ 0xCA73, x * sc * 0.7, tt * 0.6)) } else { 0.0 };
+                                // (Rounded down to nothing at the mouth's ends: a
+                                // floor of 0.15 there stood a kinetic rod's long
+                                // crater's fire as a wall with sheer ends, 45 m
+                                // and more; 8 Dec.)
+                                let billow = if ew > 0.0 { 0.35 * ew.sqrt() * (mh + 0.3 * half) * (0.6 + 0.8 * dft_sim::noise::value(seed ^ 0xCA73, x * sc * 0.7, tt * 0.6)) } else { 0.0 };
                                 (dome * (-after / 1.5).exp()).max(billow)
                             }
                             None if after > 0.0 => dome * (-after / 1.5).exp(),
                             None => dome,
                         };
+                        // (Down to nothing by the edge of its reach, not cut
+                        // off there in a straight line.)
+                        let top = top * (1.0 - (x.abs() / (wide * 1.15)).powi(6)).max(0.0);
                         if z > top {
                             return None;
                         }
@@ -786,12 +797,42 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                 let (a, b) = (ci - (i0 - 1), cj - (j0 - 1));
                                 a >= 0 && b >= 0 && (a as usize) < gw && (b as usize) < gh && open_grid[a as usize + b as usize * gw]
                             };
+                            // (Over where the ground lay, before the dome has
+                            // burst, only under the dome's rock: some ground
+                            // over it. Where the rock had already been thrown
+                            // off, it filled the open sky up to the dome's
+                            // reckoned height, a kinetic rod's as a flat-topped
+                            // yellow slab 100 m tall; 8 Dec.)
+                            let roofed = |ci: i64, cj: i64| -> bool {
+                                if after > 0.0 {
+                                    return true;
+                                }
+                                let (px, py) = ((ci as f64 + 0.5) * m, (cj as f64 + 0.5) * m);
+                                let d = px.hypot(py).max(1.0);
+                                let up = (px / d, py / d);
+                                let mut da = py.atan2(px) - ac;
+                                if da > std::f64::consts::PI {
+                                    da -= std::f64::consts::TAU;
+                                } else if da < -std::f64::consts::PI {
+                                    da += std::f64::consts::TAU;
+                                }
+                                let z = d - r0 - lay_at(da * r0);
+                                if z <= m {
+                                    return true;
+                                }
+                                let reach = (ztop - z).max(0.0) + 0.3 * h.max(h_c) + 3.0 * m;
+                                let n = (reach / m).ceil() as i64;
+                                (1..=n).any(|k| {
+                                    let q = (px + up.0 * k as f64 * m, py + up.1 * k as f64 * m);
+                                    !(gr.open)(q.0.floor() as i64, q.1.floor() as i64)
+                                })
+                            };
                             let c: std::sync::Arc<Vec<(i64, i64)>> = std::sync::Arc::new(crate::sim::draw_pool().install(|| {
                                 (j0..j1)
                                     .into_par_iter()
                                     .flat_map_iter(|j| {
                                         (i0..=i1)
-                                            .filter(move |&i| og(i, j) && reach_c(i, j))
+                                            .filter(move |&i| og(i, j) && reach_c(i, j) && roofed(i, j))
                                             .map(move |i| (i, j))
                                             .collect::<Vec<_>>()
                                     })
