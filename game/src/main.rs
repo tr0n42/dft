@@ -88,6 +88,7 @@ mod fissure;
 mod flow;
 mod kinetic;
 mod ion;
+mod plume;
 mod live;
 mod paint;
 mod camera;
