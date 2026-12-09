@@ -2917,6 +2917,26 @@ fn rod_probe() {
             eprintln!("   pouring: {} cells, highest {:.0} m at {}; in the air: highest {:.0} m at {}", s.pour.len(), pour.0, pour.1, air.0, air.1);
         }
     }
+    // The ground as it stands at the end, every 20 m (its top: the first of
+    // four solid cells in a row, so a lone cell left in the air is not
+    // counted), and the lone cells over it.
+    let solid = |s: &Sim, ux: f64, uy: f64, t: f64| s.world.material((ux * t).floor() as i64, (uy * t).floor() as i64) != VACUUM;
+    let mut line = String::new();
+    let mut lone = 0;
+    for i in (-900..=900i64).step_by(20) {
+        let a = a0 + i as f64 / r0;
+        let (ux, uy) = (a.cos(), a.sin());
+        let mut t = r0 + 900.0;
+        while t > r0 - 1500.0 && !(0..4).all(|k| solid(&s, ux, uy, t - k as f64)) {
+            if solid(&s, ux, uy, t) {
+                lone += 1;
+            }
+            t -= 1.0;
+        }
+        line += &format!("{i}:{:+.0} ", t - before[(i + 900) as usize]);
+    }
+    eprintln!("ground at the end (m over the old ground, by m along): {line}");
+    eprintln!("cells over the ground with air under them (on the lines looked down): {lone}");
 }
 
 /// A blast's crater as it stands, measured (run by hand: cargo test
@@ -2966,6 +2986,16 @@ fn crater_profile() {
     let before: Vec<f64> = xs.iter().map(|x| top(&s, a0 + x / r0)).collect();
     // (HIGH=buried: the depth a buried test charge goes in at, as the game's.)
     let high = if std::env::var("HIGH").as_deref() == Ok("buried") { s.test_blast_depth(env("KT", 10.0)) } else { env("HIGH", 0.0) };
+    // (Primed 5 s ahead, as the game always does, unless PRIME=0: unprimed,
+    // a 10 kt crater was a clean bowl while the game's had a mound in it,
+    // its shock's work done ahead; 9 Dec.)
+    if env("PRIME", 1.0) > 0.0 {
+        s.prime_test_blast(over, env("KT", 10.0), high, charge, 0.4);
+        let t = s.time();
+        while s.time() < t + 5.0 {
+            s.step();
+        }
+    }
     s.test_blast_of(over, env("KT", 10.0), high, charge);
     let t0 = s.time();
     while s.time() < t0 + env("CRATER_S", 20.0) {
@@ -2987,4 +3017,69 @@ fn crater_profile() {
     let rad = |dir: i64| (1..mid as i64).find(|&k| d[(mid as i64 + dir * k) as usize] >= 0.0).map_or(f64::NAN, |k| k as f64 * step);
     let lip = |dir: i64| (1..mid as i64).map(|k| d[(mid as i64 + dir * k) as usize]).fold(0.0, f64::max);
     eprintln!("crater: deepest {deep:.1} m; radius {:.0} / {:.0} m; highest lip {:.1} / {:.1} m", rad(-1), rad(1), lip(-1), lip(1));
+}
+
+/// A buried charge's crater ends as a bowl, not a heap: a 10 kt
+/// conventional charge at the game's depth, primed 5 s ahead as the game
+/// does, on the film hill under Earth's pull, at spectacle 0. Twenty
+/// seconds on, its middle is near its deepest (no mound where the charge
+/// was), and it is about the cratering shots' size (88 m by 55 m at this
+/// depth; Scooter scaled to hard rock about 99 m by 57 m). (8 Dec: its
+/// rock loosened by the shock ahead of the crater's turn, a fifth of it
+/// slid into the hole and stood as a mound 16 to 29 m over the floor.)
+#[test]
+fn a_buried_crater_ends_as_a_bowl() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let text = std::fs::read_to_string(data.join("bodies").join("dev-planet-earth-g.toml")).unwrap();
+    let text = dft_sim::spec::resize_text(&text, 30_000.0).unwrap();
+    let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy()).unwrap();
+    let mut spec = dft_sim::spec::BodySpec::parse(&text).unwrap();
+    spec.glamour = Some(0.4);
+    let p = dft_sim::planet::Planet::new(spec, mats).unwrap();
+    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let mut s = Sim::new(World::new(p), eco);
+    s.free_drones = Some(0);
+    s.world.tune.set("spectacle", 0.0);
+    let over: (f64, f64) = (-2500.0, 30330.0);
+    s.set_attention(Some(Some([-2756, -2244, 30186, 30474])));
+    s.set_view(Some(([-2756, -2244, 30186, 30474], 0.5)));
+    let r0 = over.0.hypot(over.1);
+    let a0 = over.1.atan2(over.0);
+    let top = |s: &Sim, x: f64| -> f64 {
+        let a = a0 + x / r0;
+        let (ux, uy) = (a.cos(), a.sin());
+        let mut t = r0 + 900.0;
+        let open = |t: f64| {
+            let m = s.world.material((ux * t).floor() as i64, (uy * t).floor() as i64);
+            m == VACUUM || s.world.planet.mats.get(m).name.starts_with("flora")
+        };
+        while t > r0 - 600.0 && open(t) {
+            t -= 0.5;
+        }
+        t
+    };
+    let xs: Vec<f64> = (-40..=40).map(|i| i as f64 * 4.0).collect();
+    let before: Vec<f64> = xs.iter().map(|&x| top(&s, x)).collect();
+    let depth = s.test_blast_depth(10.0);
+    let charge = dft_sim::charge::Charge::Conventional;
+    s.prime_test_blast(over, 10.0, depth, charge, 0.5);
+    let t = s.time();
+    while s.time() < t + 5.0 {
+        s.step();
+    }
+    s.test_blast_of(over, 10.0, depth, charge);
+    let t = s.time();
+    while s.time() < t + 20.0 {
+        s.step();
+    }
+    let d: Vec<f64> = xs.iter().zip(&before).map(|(&x, b)| top(&s, x) - b).collect();
+    let deepest = d.iter().cloned().fold(0.0, f64::min);
+    // The middle 20 m either side: its shallowest place.
+    let mid = (35..=45).map(|i| d[i]).fold(f64::MIN, f64::max);
+    let radius = |dir: i64| (1..40i64).find(|&k| d[(40 + dir * k) as usize] >= 0.0).map_or(160.0, |k| k as f64 * 4.0);
+    let (rl, rr) = (radius(-1), radius(1));
+    eprintln!("crater: deepest {deepest:.0} m, middle's shallowest {mid:.0} m, radius {rl:.0} / {rr:.0} m");
+    assert!((-75.0..=-40.0).contains(&deepest), "crater {deepest:.0} m deep, where the shots give about 55");
+    assert!(mid <= 0.75 * deepest, "a mound in the middle: {mid:.0} m against {deepest:.0} m at the deepest");
+    assert!((60.0..=130.0).contains(&rl) && (60.0..=130.0).contains(&rr), "crater {rl:.0} / {rr:.0} m in radius, where the shots give about 88");
 }

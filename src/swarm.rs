@@ -66,7 +66,7 @@ pub use platform::{GroundReport, Skills, UnitView};
 pub use fissure::{Fissures, FISSURE_GROUND_N, FISSURE_POOL, FISSURE_POOL_M, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP, FISSURE_CAVE_S};
 pub use kinetic::{Impactor, Incoming, HYDRO_MPS, KT_J, VAPOUR_MPS};
 pub use salvo::{Pattern, Salvo, SalvoDrop, SALVO_MAX, SALVO_TOTAL_MAX, SALVO_WAVES_MAX};
-pub use sapper::{AirReport, BlastTimeline, CraterKind, FlashReport, SPALL_FALLOFF, SURGE_LIFE_S, SURGE_MPS, SURGE_RADII};
+pub use sapper::{AirFront, AirReport, BlastTimeline, CraterKind, FlashReport, SPALL_FALLOFF, SURGE_LIFE_S, SURGE_MPS, SURGE_RADII};
 
 /// A small, fast, deterministic hash for cell coordinates. The standard one is
 /// built to resist attacks, which costs time we don't need to spend here.
@@ -656,11 +656,14 @@ pub struct Boom {
     /// does its work leaves (s after `t`: a buried conventional charge's
     /// when its dome bursts), and how far out it blows machines away (m; 0
     /// for none). The screen draws a ring of dust running out along the
-    /// ground at the speed of sound to there.
+    /// ground at the front's own speed to there.
     pub air_x: f64,
     pub air_y: f64,
     pub air_t: f32,
     pub air_m: f32,
+    /// How fast its front runs out from `air_t` on (faster close in, by its
+    /// strength: see `AirFront`).
+    pub air_front: sapper::AirFront,
     /// A buried charge's: how far either side of over it the ground jumps
     /// (m; 0 for none), for the dust it throws up as the shock gets there
     /// (drawn on a body with no air, which has no air blast to draw).
@@ -690,6 +693,9 @@ pub struct Boom {
     /// A buried charge's room it melts and blows round itself (m; 0: not
     /// known, see cine.rs).
     pub cavity_m: f32,
+    /// The body's pull where it went off (m/s2; 0 not known): what its hot
+    /// gas rises by (cine.rs `thermal_rise`).
+    pub pull: f32,
 }
 
 /// Something worth a look happened (for the camera director).
@@ -2012,7 +2018,7 @@ impl Sim {
     }
 
     fn explode(&mut self, at: (f64, f64), cells: u32, size_m: f32) {
-        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4], hole_x: 0.0, cavity_m: 0.0 });
+        self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, air_front: Default::default(), spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4], hole_x: 0.0, cavity_m: 0.0, pull: 0.0 });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
         self.crater(at, size_m as f64 * 0.45);

@@ -81,8 +81,13 @@ fn vertex(@location(0) which: u32) -> Out {
         code = code - 400u;
         t = clamp(t, 0.0, p.b.w);
     }
-    let mid = sq.a.xy + sq.b.xy * t;
-    let turn = sq.a.z + sq.b.z * t;
+    // On the world's own grid, whole metres (the list's origin is on it),
+    // and never turned: everything is drawn in the world's blocks. (Until 9
+    // Dec at its exact place, turned by its spin: tiles off any grid, their
+    // seams falling anywhere; the critics, 8 Dec.)
+    let size_m = max(big, 1.0);
+    let mid = floor(sq.a.xy + sq.b.xy * t - vec2<f32>(0.5 * size_m) + vec2<f32>(0.5)) + vec2<f32>(0.5 * size_m);
+    let turn = 0.0;
     let n = f32(1u << (code / 81u));
     let u = -0.5 + f32(code % 9u + ci[corner]) / n;
     let w = -0.5 + f32((code / 9u) % 9u + cj[corner]) / n;

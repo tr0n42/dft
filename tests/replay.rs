@@ -33,6 +33,32 @@ fn replay() {
     let t0 = std::time::Instant::now();
     // (With the state's parts kept every tick: the first tick, and which
     // parts, that differ.)
+    // (REPLAY_PROFILE=x,y: the ground's height change every 4 m, 200 m
+    // either side of there, from the start to the end.)
+    let profile = std::env::var("REPLAY_PROFILE").ok().and_then(|v| {
+        let p: Vec<f64> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+        (p.len() == 2).then(|| (p[0], p[1]))
+    });
+    let tops = |s: &dft_sim::swarm::Sim, at: (f64, f64)| -> Vec<f64> {
+        let r0 = at.0.hypot(at.1);
+        let a0 = at.1.atan2(at.0);
+        (-50..=50)
+            .map(|i| {
+                let a = a0 + i as f64 * 4.0 / r0;
+                let (ux, uy) = (a.cos(), a.sin());
+                let mut t = r0 + 900.0;
+                let open = |t: f64| {
+                    let m = s.world.material((ux * t).floor() as i64, (uy * t).floor() as i64);
+                    m == dft_sim::materials::VACUUM || s.world.planet.mats.get(m).name.starts_with("flora")
+                };
+                while t > r0 - 600.0 && open(t) {
+                    t -= 0.5;
+                }
+                t
+            })
+            .collect()
+    };
+    let before = profile.map(|at| tops(&s, at));
     let mut first: Option<(u64, Vec<String>)> = None;
     let off = r.run_to(&mut s, to, |s| {
         if first.is_none() {
@@ -48,6 +74,11 @@ fn replay() {
         (p.len() == 2).then(|| (p[0], p[1]))
     }) {
         eprintln!("column at tick {}:{}", s.tick(), s.column_report(at));
+    }
+    if let (Some(at), Some(b)) = (profile, &before) {
+        let a = tops(&s, at);
+        let line: Vec<String> = (-50..=50).zip(b.iter().zip(&a)).map(|(i, (b, a))| format!("{}:{:+.0}", i * 4, a - b)).collect();
+        eprintln!("height change at {:.1} s (m by m along): {}", s.time(), line.join(" "));
     }
     if let Some((t, p)) = &first {
         eprintln!("first parted at tick {t}: {}", p.join(", "));

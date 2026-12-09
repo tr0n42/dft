@@ -677,9 +677,81 @@ const HANG_MAX: usize = 4_000;
 /// The air blast, on a body with air (docs/explosion-sequence.md, step 7):
 /// the air's pressure at the ground (kPa; the bodies give none of their own
 /// yet, so every body with air is taken to have the Earth's) and the speed
-/// its front runs out at (m/s; faster close in, which is left out).
+/// of sound in it (m/s): the speed its front runs out at once it is weak.
+/// Close in it runs faster, by its strength (see `AirFront`).
 const AIR_KPA: f64 = 101.325;
 const SOUND_MPS: f64 = 340.0;
+
+/// How many distances an air blast's front's times are kept for (see
+/// `AirFront`): from FRONT_FIRST_M out, each FRONT_STEP times the last
+/// (out to about 100 km).
+pub const FRONT_N: usize = 32;
+const FRONT_FIRST_M: f64 = 1.0;
+const FRONT_STEP: f64 = 1.4495;
+
+/// How long an air blast's front takes to get out to each of FRONT_N
+/// distances (s after it leaves; see FRONT_STEP): its speed there, by
+/// Rankine-Hugoniot from its strength there, U = c0 sqrt(1 + 6 dP / 7 P0),
+/// added up along the way. A strong front runs well over the speed of
+/// sound: 10 kt of TNT on the ground gets some 400 m out in 0.3 s, where
+/// at 340 m/s it got 100 m (until 9 Dec; the accuracy critics, 8 Dec, two
+/// of them separately). The screen draws its ring by the same table (it is
+/// carried on `Boom`), so the wave drawn is where trees are blown down.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AirFront(pub [f32; FRONT_N]);
+
+impl AirFront {
+    /// How long its front takes to get `d` m out (s after it leaves).
+    pub fn secs(&self, d: f64) -> f64 {
+        let t = &self.0;
+        if d <= FRONT_FIRST_M {
+            return t[0] as f64 * d.max(0.0) / FRONT_FIRST_M;
+        }
+        let k = (d / FRONT_FIRST_M).ln() / FRONT_STEP.ln();
+        let i = k.floor() as usize;
+        if i + 1 >= FRONT_N {
+            let last = FRONT_FIRST_M * FRONT_STEP.powi(FRONT_N as i32 - 1);
+            return t[FRONT_N - 1] as f64 + (d - last) / SOUND_MPS;
+        }
+        let (d0, d1) = (FRONT_FIRST_M * FRONT_STEP.powi(i as i32), FRONT_FIRST_M * FRONT_STEP.powi(i as i32 + 1));
+        t[i] as f64 + (t[i + 1] - t[i]) as f64 * (d - d0) / (d1 - d0)
+    }
+
+    /// How far out its front is `s` s after it leaves (m).
+    pub fn reach(&self, s: f64) -> f64 {
+        let t = &self.0;
+        if s <= 0.0 {
+            return 0.0;
+        }
+        if s <= t[0] as f64 {
+            return FRONT_FIRST_M * s / (t[0] as f64).max(1e-9);
+        }
+        if s >= t[FRONT_N - 1] as f64 {
+            return FRONT_FIRST_M * FRONT_STEP.powi(FRONT_N as i32 - 1) + (s - t[FRONT_N - 1] as f64) * SOUND_MPS;
+        }
+        let i = t.partition_point(|&x| (x as f64) <= s) - 1;
+        let (d0, d1) = (FRONT_FIRST_M * FRONT_STEP.powi(i as i32), FRONT_FIRST_M * FRONT_STEP.powi(i as i32 + 1));
+        d0 + (d1 - d0) * (s - t[i] as f64) / (t[i + 1] - t[i]).max(1e-9) as f64
+    }
+
+    /// The front of a blast whose strength `d` m out is `kpa(d)`.
+    fn new(kpa: impl Fn(f64) -> f64) -> AirFront {
+        let speed = |r: f64| SOUND_MPS * (1.0 + 6.0 * kpa(r) / (7.0 * AIR_KPA)).sqrt();
+        let mut t = [0.0f32; FRONT_N];
+        let (mut acc, mut from) = (0.0f64, 0.0f64);
+        for (k, slot) in t.iter_mut().enumerate() {
+            let to = FRONT_FIRST_M * FRONT_STEP.powi(k as i32);
+            // (Eight steps between each pair, each at its middle.)
+            for j in 0..8 {
+                let (a, b) = (from + (to - from) * j as f64 / 8.0, from + (to - from) * (j + 1) as f64 / 8.0);
+                acc += (b - a) / speed(0.5 * (a + b));
+            }
+            *slot = acc as f32;
+            from = to;
+        }
+        AirFront(t)
+    }
+}
 /// Its strength by the Kinney-Graham fit for TNT in the open, taking a
 /// nuclear charge's blast as half its yield's worth of TNT (the rest leaves
 /// as heat and radiation; a conventional charge's yield is already counted
@@ -1836,6 +1908,8 @@ pub struct AirReport {
     pub src: (f64, f64),
     pub t0: f64,
     pub t_gas: f64,
+    /// How fast its front runs out (see `AirFront`).
+    pub front: AirFront,
     /// The cube root of its TNT (kg, reflected by the ground), the share the
     /// burial lets out, and how deep it was (m; 0 on or over the ground);
     /// and the ground's push: kPa over the charge, and how far from where it
@@ -1913,7 +1987,7 @@ impl AirReport {
     /// work, when that front gets there.
     pub fn t_at(&self, d: f64) -> f64 {
         let (fit, piston) = self.parts(d);
-        (if fit >= piston { self.t_gas } else { self.t0 }) + d / SOUND_MPS
+        (if fit >= piston { self.t_gas } else { self.t0 }) + self.front.secs(d)
     }
 }
 
@@ -2722,6 +2796,16 @@ pub(super) struct BlastJob {
 }
 
 impl BlastJob {
+    /// Whether its crater will throw the ground at `c` (planned, or thrown
+    /// and still to go). The shock leaves that ground as it is: loosened
+    /// first, it slid and poured into the holes the crater's upper layers
+    /// had left before its own turn came, and was skipped as gone, a fifth
+    /// of a 10 kt crater left lying in its middle as a mound (8 Dec; only
+    /// when the shock's work was ready ahead, the charge primed).
+    fn will_throw(&self, c: (i64, i64)) -> bool {
+        self.crater.contains(&c) || self.plan.as_ref().is_some_and(|cr| cr.cells.contains(&c))
+    }
+
     /// Whether it has run its course: its front, all it does after, its
     /// chimney, and its held pieces thrown out.
     fn done(&self) -> bool {
@@ -5713,6 +5797,7 @@ impl Sim {
             air_y: air_rep.src.1,
             air_t: air_rep.t_gas as f32,
             air_m: air_rep.push_m as f32,
+            air_front: air_rep.front,
             spall_m: time.spall_m as f32,
             hole_m: plan.as_ref().map_or([0.0; 2], |cr| [(0.5 * (cr.wl + cr.wr)) as f32, cr.dmax as f32]),
             // (Its middle's speed, capped as the crater's own: see DOME_RISE_MAX.)
@@ -5732,6 +5817,7 @@ impl Sim {
             },
             hole_x: plan.as_ref().map_or(0.0, |cr| ((cr.a0 - at.1.atan2(at.0)) * cr.g0) as f32),
             cavity_m: inner as f32,
+            pull: { let p = crate::bodies::pull(&self.world.planet, at.0, at.1); p.0.hypot(p.1) as f32 },
         };
         if !fissure {
             self.booms.push(boom);
@@ -6715,6 +6801,9 @@ impl Sim {
                     break;
                 }
                 j.broken.insert(c);
+                if j.will_throw(c) {
+                    continue;
+                }
                 self.units.cracked += 1;
                 work += self.blast_broken(j, c, h, e, step as f64);
             }
@@ -6939,6 +7028,9 @@ impl Sim {
                 }
                 let fringe = 0.12 * w;
                 if s.abs() > w - fringe && crate::noise::unit(hash(blast, c.0, c.1, 0xC01C)) > (w - s.abs()) / fringe.max(1e-6) {
+                    continue;
+                }
+                if j.will_throw(c) {
                     continue;
                 }
                 cells.push(c);
@@ -7909,6 +8001,21 @@ impl Sim {
         // tall.)
         let out = blanket * w * 3.0 * u(5).powi(3);
         let reach = (w - x.abs()).max(0.0) * 1.1 + 1.0 + out;
+        // Too steep to get past the rim even at the fastest the blast
+        // throws, it is thrown flatter: at the steepest angle that clears
+        // it at that speed (or, too far even for that, at the angle that
+        // carries furthest). The crater dug is the table's apparent one, its
+        // fallback already counted, so none of it may come back down in the
+        // hole: thrown at 82 to 89 degrees at 41 m/s, a 10 kt charge's
+        // middle came down 24 m out and stood as a cone 16 to 29 m over the
+        // floor (the critics, 8 Dec). Over ground rising at `rise`, at
+        // `lift` over the level it lands v^2 (sin(2 lift - rise) - sin rise)
+        // / (g cos rise) across.
+        let (th, lift) = {
+            let s = cr.pull * 1.21 * reach * rise.cos() / (fast * fast).max(1e-9) + rise.sin();
+            let steepest = if s < 1.0 { 0.5 * (std::f64::consts::PI - s.asin() + rise) } else { 0.5 * (std::f64::consts::FRAC_PI_2 + rise) };
+            if steepest < lift { (steepest - rise, steepest) } else { (th, lift) }
+        };
         let need = (cr.pull * reach * rise.cos() / (2.0 * lift.cos().max(0.02) * th.sin().max(0.02))).sqrt();
         let v0 = fall.max(1.1 * need).min(fast);
         let v = v0 + (1.1 * need - v0) * blanket;
@@ -8690,6 +8797,7 @@ impl Sim {
         // (A buried conventional charge's gas comes out when its dome bursts.)
         let t_gas = if !time.open() && !time.nuclear { time.t_vent.max(t0) } else { t0 };
         let mut rep = AirReport { src, t0, t_gas, w13: (tnt_kg * GROUND_REFLECT).cbrt(), trans: transmit(l), depth_m: time.depth_m.max(0.0), piston_kpa: PISTON_KPA_PER_MPS * time.spall_v0, piston_m: time.depth_m.max(1.0), ..AirReport::default() };
+        rep.front = AirFront::new(|d| rep.kpa(d));
         rep.push_m = rep.reach(PUSH_KPA);
         (rep.scour_kpa, rep.scour_down) = self.scour_rule();
         rep.scour_m = rep.reach(rep.scour_kpa);
@@ -10423,7 +10531,21 @@ mod tests {
         // In the air, from the charge at once (20 m up).
         let air = s.air_blast(&BlastTimeline::new(true, 10.0, -20.0, 3_000.0, true), at, up, 1, 0.0).rep;
         assert_eq!((air.src, air.t0, air.trans), (at, 0.0, 1.0));
-        assert!((air.t_at(340.0) - 1.0).abs() < 1e-9);
+        // Its front runs out faster than sound close in, at the speed of
+        // sound once weak.
+        assert!(air.t_at(340.0) < 0.9, "340 m out at {} s", air.t_at(340.0));
+        let far = air.t_at(20_000.0) - air.t_at(19_000.0);
+        assert!((far * SOUND_MPS / 1_000.0 - 1.0).abs() < 0.02, "far out it runs 1 km in {far} s");
+        // 10 kt of TNT on the ground: stepped through Rankine-Hugoniot by
+        // hand from the Kinney-Graham pressures (the accuracy critics, 8
+        // Dec): about 226 m at 0.1 s, 403 m at 0.3 s and 681 m at 0.8 s.
+        let tnt = s.air_blast(&BlastTimeline::new(false, 10.0, 0.0, 3_000.0, true), at, up, 1, 0.0).rep;
+        for (t, want) in [(0.1, 226.0), (0.3, 403.0), (0.8, 681.0)] {
+            let got = tnt.front.reach(t);
+            eprintln!("10 kt of TNT on the ground: front {got:.0} m out at {t} s (the sum: {want} m)");
+            assert!((got / want - 1.0).abs() < 0.15, "10 kt of TNT's front at {t} s: {got:.0} m, where the sum gives {want} m");
+            assert!((tnt.front.secs(got) - t).abs() < 1e-3 * t.max(1.0), "secs and reach agree");
+        }
     }
 
     /// A blast in the open follows the research (docs/explosion-sequence.md,
@@ -10470,7 +10592,7 @@ mod tests {
         let cb = BlastTimeline::new(false, 10.0, 79.0, 3_000.0, true);
         let rep = s.air_blast(&cb, at, (0.0, 1.0), 1, 0.0).rep;
         assert!((rep.t_gas - cb.t_vent).abs() < 1e-12 && rep.t_gas > rep.t0 + 0.5, "{rep:?}");
-        assert!((rep.t_at(300.0) - (cb.t_vent + 300.0 / SOUND_MPS)).abs() < 1e-9, "its blast 300 m out comes with its gas");
+        assert!((rep.t_at(300.0) - (cb.t_vent + rep.front.secs(300.0))).abs() < 1e-9, "its blast 300 m out comes with its gas");
         let nb = s.air_blast(&buried, at, (0.0, 1.0), 1, 0.0).rep;
         assert_eq!(nb.t_gas, nb.t0);
     }

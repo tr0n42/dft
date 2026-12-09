@@ -35,22 +35,6 @@ pub const HAZE_LIFE_S: f64 = 30.0;
 /// How long the trap takes to fail before the blast (real s).
 pub const PRELUDE_S: f64 = 1.0;
 
-/// Its colours as they fade (0 white .. 1 a dark, dusty violet), in place
-/// of fire's white, yellow, orange, red and smoke: white-violet while hot,
-/// then duller and darker (28 Nov: a clean bright violet left behind looked
-/// like candy; the colour stays, the shine goes).
-pub fn violet(q: f32) -> [f32; 3] {
-    let stops: [(f32, [f32; 3]); 6] = [(0.0, [1.0, 1.0, 1.0]), (0.1, [0.86, 0.84, 1.0]), (0.25, [0.62, 0.52, 0.95]), (0.45, [0.46, 0.38, 0.62]), (0.7, [0.32, 0.27, 0.4]), (1.0, [0.18, 0.16, 0.21])];
-    let q = q.clamp(0.0, 1.0);
-    for w in stops.windows(2) {
-        if q <= w[1].0 {
-            let f = (q - w[0].0) / (w[1].0 - w[0].0);
-            return [w[0].1[0] + (w[1].1[0] - w[0].1[0]) * f, w[0].1[1] + (w[1].1[1] - w[0].1[1]) * f, w[0].1[2] + (w[1].1[2] - w[0].1[2]) * f];
-        }
-    }
-    stops[5].1
-}
-
 /// How long after it went off something of an antimatter charge in the
 /// open is still drawn (game s; 0 for anything else).
 pub fn life(bm: &Boom) -> f64 {

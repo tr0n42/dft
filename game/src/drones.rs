@@ -204,6 +204,10 @@ impl Catch {
 
 /// The smallest a drone is drawn, in pixels across.
 const MIN_PX: f32 = 3.0;
+/// How strong a blast's flash is as a light (`fx::emit`'s strength) at its
+/// brightest, before the lever: at the screen's far corners, its light
+/// falls to about half that.
+const FLASH_LIGHT: f64 = 2.0;
 /// Zoomed out to this many metres a pixel or more, each flock is drawn as
 /// one mark rather than drone by drone (a drone is a fifth of a pixel or
 /// less: only a smear of marks could be drawn anyway), from ICON_MIN_PX
@@ -1173,12 +1177,26 @@ fn draw(
             (f, (4.0 + 6.0 * (kt * 10.0 + 1.0).log10()).min(26.0), f / 3.0)
         };
         let age = now - b.t;
-        let f = (fl * crate::tune::spectacle(dft_sim::spectacle::Part::Flash)).min(1.0) * (1.0 - age / fl_s).max(0.0);
+        let f = fl * crate::tune::spectacle(dft_sim::spectacle::Part::Flash) * (1.0 - age / fl_s).max(0.0);
         // (The shake is the blast's cinematic beats' now: cine.rs.)
         let _ = sh;
-        let s = 0.0;
-        if f > 0.0 || s > 0.0 {
-            crate::fx::flash_now(f as f32, s as f32);
+        // The flash is a light, in the one lighting engine: from the blast,
+        // reaching well past the screen's far corners so it falls off
+        // little over the view, it lights the ground's face and the air,
+        // and rock only its skin deep. (Until 9 Dec a white sheet over the
+        // whole window, which lit rock hundreds of metres down as brightly
+        // as the sky, and was capped at 1 so the lever's `flash` part could
+        // not raise it: the critics, 8 Dec.)
+        if f > 0.0 {
+            let far = [(vl, vb), (vl, vt), (vr, vb), (vr, vt)].iter().map(|c| (c.0 - b.x).hypot(c.1 - b.y)).fold(0.0, f64::max);
+            let c = if b.charge == dft_sim::charge::Charge::Antimatter {
+                [235.0, 228.0, 255.0]
+            } else if b.nuclear {
+                [255.0, 248.0, 232.0]
+            } else {
+                [255.0, 228.0, 185.0]
+            };
+            crate::fx::emit(b.x, b.y, 3.0 * far + m, c, (FLASH_LIGHT * f) as f32);
         }
     }
     crate::sim::SLOW.store(slow.to_bits(), std::sync::atomic::Ordering::Relaxed);
@@ -1279,11 +1297,12 @@ fn draw(
                             at,
                             t0: bm.t + bm.air_t as f64,
                             reach,
-                            tau: reach / AIR_SOUND_MPS,
+                            tau: bm.air_front.secs(reach),
                             life,
                             half: (0.3 * bm.fireball_m as f64).max(5.0),
                             nuclear: false,
                             ring_mps: AIR_SOUND_MPS,
+                            front: bm.air_front,
                         };
                         crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open, fireball_now(bm, age));
                     }
@@ -1350,7 +1369,9 @@ fn draw(
             let anti = bm.charge == dft_sim::charge::Charge::Antimatter;
             // (An antimatter charge's in violet and white, never fire's
             // colours: see antimatter.rs.)
-            let pal = |q: f32| if anti { crate::antimatter::violet(q) } else { heat(q) };
+            // (In steps of the palette: until 9 Dec antimatter's blended
+            // smoothly between its stops, colours on no palette.)
+            let pal = |q: f32| if anti { crate::look::PLASMA.at(q as f64) } else { heat(q) };
             // (Not a buried one's, after its flash: a light at the charge
             // for seconds lit the rock all round it, a glowing cone up
             // through solid ground to the crater; its gas glows where the
@@ -1360,6 +1381,8 @@ fn draw(
             }
             let seed = dft_sim::noise::hash((bm.x * 8.0) as i64 as u64, (bm.y * 8.0) as i64, (*at * 10.0) as i64, 0xB0_0B);
             let u = |k: u64| crate::rnd::unit(seed, k);
+            // Opacity in quarters, dithered by each piece's own roll (rule 8).
+            let quarter = |a: f32, k: u64| crate::look::alpha_dither(a, u(k) - 0.5);
             // Up (away from the body), and along the ground.
             let rr = (bm.x * bm.x + bm.y * bm.y).sqrt().max(1.0);
             let (ux, uy) = (bm.x / rr, bm.y / rr);
@@ -1416,7 +1439,12 @@ fn draw(
                     let band = (0.12 * ring_r).max(3.0 * bs) / bs;
                     // (Its dust trails it by a share of how far it goes, as
                     // the proving ground's did by a metre or two at 10 kt.)
-                    for (k, (back, c)) in [(0.0, [1.0, 0.94, 0.82]), (0.02, [0.85, 0.6, 0.35]), (0.04, [0.55, 0.5, 0.45])].into_iter().enumerate() {
+                    // (The rock crumbling, in dust's colours: until 9 Dec
+                    // white, orange and grey of no palette painted over the
+                    // strata, fire-coloured round antimatter too; at the
+                    // lever's top an opaque ring. At most half opaque, in
+                    // quarters.)
+                    for (k, (back, c)) in [(0.0, crate::look::DUST.at(0.0)), (0.02, crate::look::DUST.at(0.4)), (0.04, crate::look::DUST.at(0.8))].into_iter().enumerate() {
                         let rr_ = (ring_r - back * ring_end).max(0.0);
                         let n = ((rr_ * 6.0 / bs) as usize).max(24);
                         let deep = (band.ceil() as usize).clamp(1, 12);
@@ -1436,7 +1464,8 @@ fn draw(
                                 continue;
                             }
                             if seen.insert(key) {
-                                block(&mut pos, &mut col, cc.0, cc.1, bs as f32, [c[0], c[1], c[2], (a * (0.9 - 0.25 * k as f32) * ring_k).min(1.0)]);
+                                let g = crate::rnd::unit(dft_sim::noise::hash(key.0 as u64, key.1, k as i64, seed), 4) - 0.5;
+                                block(&mut pos, &mut col, cc.0, cc.1, bs as f32, [c[0], c[1], c[2], crate::look::alpha_dither((a * (0.9 - 0.25 * k as f32) * ring_k).min(0.5), g)]);
                             }
                         }
                     }
@@ -1470,10 +1499,11 @@ fn draw(
                 let tf = (bm.fireball_s as f64).max(0.01);
                 let grow = (age / tf).min(1.0).powf(0.4);
                 let q = if age < tf { 0.0 } else { ((age - tf) / (ball_life - tf).max(0.1)).clamp(0.0, 1.0) };
-                // (An antimatter charge's leftover core rises away faster
-                // and faster, up into space, as it fades: 28 Nov.)
+                // (Its hot gas rising as a buoyant thermal: cine.rs. Until 9
+                // Dec a nuclear one rose at a set 0.12 of its radius a
+                // second, and an antimatter charge's core sped up at 17 g.)
                 let tt = (age - tf).max(0.0);
-                let rise = if anti { ball * (0.5 * tt + 0.8 * tt * tt) } else { tt * ball * if bm.nuclear { 0.12 } else { 0.3 } };
+                let rise = crate::cine::thermal_rise(bm, tt);
                 let rad = ball * grow.max(0.03) * (1.0 + 0.35 * q);
                 let (cx, cy) = (bm.x + ux * rise, bm.y + uy * rise);
                 let glow = (1.0 - q) as f32;
@@ -1562,7 +1592,7 @@ fn draw(
                 // (A metre or two, as the world's own cells: look.rs rule
                 // 7. Up to nine, they were squares 15 pixels across.)
                 let m = if u(k + 3) < 0.3 + 0.4 * q as f64 { 2.0 } else { 1.0 };
-                let alpha = if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 };
+                let alpha = quarter(if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 } * 0.95, k + 4);
                 if anti {
                     // (Streaks of plasma, not squares: from where it was a
                     // moment ago to where it is.)
@@ -1570,10 +1600,11 @@ fn draw(
                     let da = sp * (1.0 - (-ta * 3.0).exp()) / 3.0 * 2.2;
                     let ra = (ta * ta * 1.2) * (0.5 + u(k + 3)) * q as f64 * 3.0;
                     let back = (bm.x + a.cos() * da + ux * ra, bm.y + a.sin() * da + uy * ra);
-                    let w = (m * px).clamp(1.0, 3.0);
-                    crate::antimatter::line(&mut pos, &mut col, &v, back, (x, y), w, [c[0], c[1], c[2], 0.0], [c[0], c[1], c[2], alpha * 0.95]);
+                    // (In the world's blocks: until 9 Dec smooth lines fading
+                    // from nothing along their length.)
+                    crate::paint::block_line(&mut pos, &mut col, &v, back, (x, y), m, [c[0], c[1], c[2], alpha]);
                 } else {
-                    block(&mut pos, &mut col, x, y, m, [c[0], c[1], c[2], alpha * 0.95]);
+                    block(&mut pos, &mut col, x, y, m as f32, [c[0], c[1], c[2], alpha]);
                 }
             }
             // The shock: a ring of dust racing out and thinning. (Not for a
@@ -1587,12 +1618,12 @@ fn draw(
                 for i in 0..n {
                     let a = (i as f64 + u(5000 + i as u64)) / n as f64 * std::f64::consts::TAU;
                     let d = rad * (0.93 + 0.1 * u(6000 + i as u64));
-                    let c = [0.62, 0.58, 0.52];
+                    let c = crate::look::DUST.at(0.2 + 0.6 * q as f64);
                     let (x, y) = (bm.x + a.cos() * d, bm.y + a.sin() * d);
                     if under(x, y) || !open(x.floor() as i64, y.floor() as i64) {
                         continue;
                     }
-                    block(&mut pos, &mut col, x, y, 1.0, [c[0], c[1], c[2], (1.0 - q) * 0.55]);
+                    block(&mut pos, &mut col, x, y, 1.0, [c[0], c[1], c[2], quarter((1.0 - q) * 0.55, 7000 + i as u64)]);
                 }
             }
             // Embers: arcing out and falling back, with short trails.
@@ -1626,10 +1657,11 @@ fn draw(
                 let back = at((age - 0.1).max(0.0));
                 let q = (age / own) as f32;
                 let c = pal(0.08 + q * 0.4);
-                let w = (0.7 * px).clamp(1.0, 2.0);
-                crate::paint::line(&mut pos, &mut col, &v, back, (x, y), w, [c[0], c[1], c[2], 0.0], [c[0], c[1], c[2], 1.0 - q]);
+                // (In the world's blocks, a metre: until 9 Dec smooth thin
+                // lines fading in along their length, off the grid.)
+                crate::paint::block_line(&mut pos, &mut col, &v, back, (x, y), 1.0, [c[0], c[1], c[2], quarter(1.0 - q, k + 4)]);
             }
-            // The swarm's lights from the wreckage, blinking out as they fall.
+            // The swarm's lights from the wreckage, going out as they fall.
             let lights_n = ((size * 0.8) as usize).clamp(4, 160);
             for i in 0..lights_n {
                 let k = 20000 + i as u64 * 4;
@@ -1648,9 +1680,11 @@ fn draw(
                 if ball_now.is_some_and(|(cx, cy, r)| (x - cx).hypot(y - cy) < 0.95 * r) {
                     continue;
                 }
-                let blink = if ((age * (3.0 + 4.0 * u(k + 3))) as i64) % 2 == 0 { 1.0 } else { 0.35 };
+                // (Fading in quarters, not blinking: until 9 Dec they
+                // switched between full and a third three to seven times a
+                // second; "nothing blinks", art-style.md.)
                 let q = (age / own) as f32;
-                block(&mut pos, &mut col, x, y, 0.8, [lc[0], lc[1], lc[2], blink * (1.0 - q)]);
+                block(&mut pos, &mut col, x, y, 0.8, [lc[0], lc[1], lc[2], quarter(1.0 - q, k + 3)]);
             }
             budget = budget.saturating_sub((pos.len() - start) / 6);
         }
@@ -1863,6 +1897,7 @@ fn draw(
                 half: reach / dft_sim::swarm::SURGE_RADII,
                 nuclear: sg.nuclear,
                 ring_mps: 0.0,
+                front: Default::default(),
             };
             // (Not drawn inside its own fireball while that glows: the dust
             // there is in the white-hot gas, hidden by it. Drawn over it, a
@@ -1904,7 +1939,8 @@ fn vent_life(size_m: f32) -> f64 {
     (3.0 + 0.02 * size_m as f64).min(40.0)
 }
 
-/// How fast a charge's air blast runs out (m/s; the simulation's SOUND_MPS).
+/// How fast a charge's air blast runs out once weak (m/s; the simulation's
+/// SOUND_MPS): faster close in, by `Boom::air_front`.
 const AIR_SOUND_MPS: f64 = 340.0;
 
 /// How long the dust thrown up off a buried charge's jumping ground is seen
@@ -1915,7 +1951,7 @@ const SPALL_DUST_S: f64 = 1.5;
 /// run: its air blast's out to where it no longer moves machines, or the
 /// dust off its jumping ground (0 for neither).
 fn ground_ring_life(bm: &dft_sim::swarm::Boom) -> f64 {
-    let air = if bm.air_m > 0.0 { bm.air_t as f64 + bm.air_m as f64 / AIR_SOUND_MPS } else { 0.0 };
+    let air = if bm.air_m > 0.0 { bm.air_t as f64 + bm.air_front.secs(bm.air_m as f64) } else { 0.0 };
     let dust = if bm.spall_m > 0.0 { bm.t_surface as f64 + SPALL_DUST_S } else { 0.0 };
     air.max(dust)
 }
@@ -1939,7 +1975,7 @@ fn fireball_now(bm: &dft_sim::swarm::Boom, age: f64) -> Option<(f64, f64, f64)> 
     let tf = (bm.fireball_s as f64).max(0.01);
     let grow = (age / tf).min(1.0).powf(0.4);
     let q = if age < tf { 0.0 } else { ((age - tf) / (life - tf).max(0.1)).clamp(0.0, 1.0) };
-    let rise = (age - tf).max(0.0) * ball * if bm.nuclear { 0.12 } else { 0.3 };
+    let rise = crate::cine::thermal_rise(bm, (age - tf).max(0.0));
     let rr = bm.x.hypot(bm.y).max(1.0);
     Some((bm.x + bm.x / rr * rise, bm.y + bm.y / rr * rise, ball * grow.max(0.03) * (1.0 + 0.35 * q)))
 }

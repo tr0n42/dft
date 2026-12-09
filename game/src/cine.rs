@@ -66,10 +66,10 @@ pub enum BeatKind {
     /// dust is drawn up under it, `smoke` how dark (0 a nuclear cloud's
     /// grey-brown, 1 an explosive's black smoke). (A stem only where the
     /// fireball touched the ground.)
-    Mushroom { r: f64, v: f64, h0: f64, life: f64, stem: bool, smoke: f64 },
+    Mushroom { r: f64, from: f64, top: f64, life: f64, stem: bool, smoke: f64 },
     /// Round the blast in the air, at the air blast's front (leaving at
     /// `speed` m/s from `r0` m), for `life` s, `thick` m deep.
-    Wilson { r0: f64, speed: f64, life: f64, thick: f64 },
+    Wilson { front: dft_sim::swarm::AirFront, lead: f64, life: f64, thick: f64 },
     /// The screen shaking `px` pixels, dying away over `dur` s.
     Shake { px: f32, dur: f64 },
     /// A secondary burst (the lever's `bursts`): a small fireball `r` m
@@ -165,26 +165,26 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
     if ball > 0.0 && bm.charge != Charge::Antimatter {
         let life = crate::drones::fireball_life(bm);
         let tf = (bm.fireball_s as f64).max(0.01);
-        // (As the fireball rises: see drones.rs.)
-        let rate = ball * if bm.nuclear { 0.12 } else { 0.3 };
+        // (Rising on as the fireball did: `thermal_rise`, from when it
+        // formed.)
         let from = 0.6 * life;
-        let h0 = rate * (from - tf).max(0.0);
         // (A kinetic strike's cloud is rock dust, not an explosive's black
         // smoke: between the two.)
-        // (It climbs for minutes, slowing, toward its top (`mushroom_top`)
-        // and hangs there: a nuclear one's some 5 km up at 10 kt, 12 km at
-        // 1 Mt. Until 7 Dec it rose a few hundred metres and was gone in
-        // under a minute; Benjamin's review.)
+        // (It climbs for minutes, slowing, toward its top (`thermal_rise`)
+        // and hangs there: a nuclear one's some 4 km up at 10 kt. Until 7
+        // Dec it rose a few hundred metres and was gone in under a minute;
+        // Benjamin's review.)
         let sl = crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLife);
         let (mlife, smoke) = if bm.nuclear { (120.0 + 20.0 * cb.min(30.0), 0.0) } else if bm.charge == Charge::Kinetic { (60.0 + 10.0 * cb.min(20.0), 0.35) } else { (45.0 + 8.0 * cb.min(20.0), 1.0) };
         // (No higher than a few times the body's air: it spreads out at the
         // top of its sky. Our bodies' skies are thin, a few hundred metres
         // over a small world; climbing on to the real height, a 100 kt
         // cloud stood 7 km up in black space.)
-        let top = mushroom_top(kt, bm.nuclear).min((3.0 * crate::look::atmosphere()).max(4.0 * ball));
-        let rate = ((top - h0).max(0.0) / mushroom_tau(mlife)).max(rate);
+        // (Its own top, by its buoyancy, comes from `thermal_rise`; this is
+        // the drawn sky's.)
+        let top = (3.0 * crate::look::atmosphere()).max(4.0 * ball);
         let mlife = mlife * sl;
-        v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), v: rate, h0, life: mlife, stem: nuclear_stem(bm, ball), smoke } });
+        v.push(Beat { at: from, kind: BeatKind::Mushroom { r: ball * (1.2 + 0.8 * smoke), from: from - tf, top, life: mlife, stem: nuclear_stem(bm, ball), smoke } });
     }
     if bm.air_m > 0.0 && ball > 0.0 && bm.charge != Charge::Antimatter {
         // The condensation shell: just behind the air blast's front once it
@@ -196,14 +196,17 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
         // air, there until it has reached the ground. (It was a half circle
         // from the height it went off, an air burst's never reaching the
         // ground: Benjamin, 3 Dec.)
-        let c = 340.0;
-        let from = (bm.air_t as f64).max(0.0) + ball * 1.05 / c;
+        // (On the simulation's front, faster than sound close in: until 9
+        // Dec at 340 m/s, some 300 m short of where it was at 0.8 s.)
+        let front = bm.air_front;
+        let lead = front.secs(ball * 1.05);
+        let from = (bm.air_t as f64).max(0.0) + lead;
         let high = (-(bm.depth_m as f64)).max(0.0);
         // (Still strong as it meets the ground: fading over its last
         // half, gone about as long again after.)
-        let life = (0.7 + 0.25 * cb.min(20.0)).max(1.8 * (high - ball * 1.05).max(0.0) / c + 1.0);
+        let life = (0.7 + 0.25 * cb.min(20.0)).max(1.8 * (front.secs(high.max(ball * 1.05)) - lead) + 1.0);
         let cd = crate::tune::spectacle(dft_sim::spectacle::Part::Condensation);
-        v.push(Beat { at: from, kind: BeatKind::Wilson { r0: ball * 1.05, speed: c, life: life * cd, thick: (ball * 0.18).max(3.0) * cd } });
+        v.push(Beat { at: from, kind: BeatKind::Wilson { front, lead, life: life * cd, thick: (ball * 0.18).max(3.0) * cd } });
     }
     v
 }
@@ -232,13 +235,50 @@ pub fn life(bm: &Boom) -> f64 {
 /// enough that its blast, reflected off the ground, raises the ground's
 /// dust and its afterwinds draw it up (within six of its radii: a city
 /// burst's stem; until 3 Dec only one touching the ground had one).
-/// How high a fireball's cloud climbs (m over the burst): 3 km times the
-/// fifth root of its yield (kt) for a nuclear one (about 4.7 km at 10 kt,
-/// 12 km at 1 Mt, 19 km at 10 Mt, as the clouds of tests topped out), half
-/// that for an explosive's.
-fn mushroom_top(kt: f64, nuclear: bool) -> f64 {
-    (if nuclear { 3000.0 } else { 1500.0 }) * kt.max(0.001).powf(0.2)
+/// How far a fireball's hot gas has risen `t` s after it formed (m), as a
+/// buoyant thermal (the critics' challenge, 8 Dec: the fireball rose at a
+/// set 0.12 of its radius a second, too slow for a mushroom on screen, and
+/// antimatter's core at 17 g):
+/// - its buoyancy B = g Q / (rho c_p T), Q the heat its gas keeps (THERMAL_SHARE
+///   of the yield, by kind), in the air at the ground (Earth's: 1.2 kg/m3,
+///   1005 J/kg K, 288 K), g the body's pull;
+/// - at first it rises no faster than a hot bubble can be pushed up, 2 g;
+/// - then as a thermal in open air, sqrt(t): z = THERMAL_C B^1/4 t^1/2;
+/// - levelling off in the air's layers at 3 (B / N^2)^1/4, N the air's
+///   buoyancy frequency (Earth's 0.0115 per s, by the pull).
+/// At 10 kt nuclear that is some 600 m by 10 s, 2.1 km by a minute, and
+/// about 4.3 km at its top (the accuracy critic's sum: 4.6 km; Glasstone and
+/// Dolan: 5.8 km).
+pub(crate) fn thermal_rise(bm: &Boom, t: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    let kt = kt_of(bm);
+    let g = if bm.pull > 0.0 { bm.pull as f64 } else { 9.81 };
+    let share = match bm.charge {
+        Charge::Antimatter => THERMAL_SHARE[2],
+        Charge::Kinetic => THERMAL_SHARE[3],
+        _ if bm.nuclear => THERMAL_SHARE[0],
+        _ => THERMAL_SHARE[1],
+    };
+    let b = g * share * kt * 4.184e12 / (1.2 * 1005.0 * 288.0);
+    let n = 0.0115 * g / 9.81;
+    let top = 3.0 * (b / (n * n)).powf(0.25);
+    let c = THERMAL_C * b.powf(0.25);
+    // (Where 2 g t, its speed pushed, meets c / 2 sqrt t, a thermal's.)
+    let tc = (c / (4.0 * g)).powf(2.0 / 3.0);
+    let z = if t < tc { g * t * t } else { g * tc * tc + c * (t.sqrt() - tc.sqrt()) };
+    top * (z / top).tanh()
 }
+
+/// The share of a blast's yield its rising gas keeps as heat (see
+/// `thermal_rise`): nuclear (after its flash and blast: 2e13 J at 10 kt,
+/// the accuracy critic's), conventional, antimatter in the open (a quarter,
+/// heating the air within some 50 m: its accuracy critic), kinetic.
+const THERMAL_SHARE: [f64; 4] = [0.45, 0.3, 0.25, 0.2];
+/// A thermal's rise in open air, z = THERMAL_C (B t^2)^1/4: a puff that
+/// takes in the air round it as it climbs.
+const THERMAL_C: f64 = 2.5;
 
 /// How long a fireball's cloud takes to climb most of the way (s): a third
 /// of its life.
@@ -933,7 +973,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     }
                 }
             }
-            BeatKind::Mushroom { r, v: rate, h0, life, stem, smoke } => {
+            BeatKind::Mushroom { r, from, top, life, stem, smoke } => {
                 if tt > life {
                     continue;
                 }
@@ -941,7 +981,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // Rising on, slowing (as it cools, its lift spent), and
                 // spreading as it slows.
                 let tau = mushroom_tau(life);
-                let h = h0 + rate * tau * (1.0 - (-tt / tau).exp());
+                let h = thermal_rise(bm, from + tt).min(top);
                 // (Spreading as it slows: its cap flattens out wide at the top.)
                 let spread = 1.0 + 1.6 * (1.0 - (-tt / (0.6 * tau)).exp());
                 let up = (bm.x / rr, bm.y / rr);
@@ -992,7 +1032,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         t: age,
                         blocks: 60_000.0,
                         // (Up to under the cap at its highest.)
-                        grain_r: 0.5 * (h0 + rate * tau - bot) * 1.35,
+                        grain_r: 0.5 * (thermal_rise(bm, from + life).min(top) - bot) * 1.35,
                         churn_r: r * 1.8 * 0.22,
                     };
                     crate::look::cloud(pos, col, v, &sc, gr.under);
@@ -1027,11 +1067,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 };
                 crate::look::cloud(pos, col, v, &cap, gr.under);
             }
-            BeatKind::Wilson { r0, speed, life, thick } => {
+            BeatKind::Wilson { front, lead, life, thick } => {
                 if tt > life {
                     continue;
                 }
-                let rad = r0 + speed * tt;
+                let rad = front.reach(lead + tt);
                 let q = tt / life;
                 // Quick to appear, quicker to clear from below.
                 let a = (crate::look::envelope(tt, life, 0.1 * life, 0.5 * life)) as f32;

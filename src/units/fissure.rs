@@ -517,6 +517,7 @@ impl Sim {
             impact: [0.0; 4],
             hole_x: 0.0,
             cavity_m: 0.0,
+            pull: 0.0,
             x: tip.0,
             y: tip.1,
             size_m: (2.0 * reach) as f32,
@@ -535,6 +536,7 @@ impl Sim {
             air_y: 0.0,
             air_t: 0.0,
             air_m: 0.0,
+            air_front: Default::default(),
             // (Its heave's dust is drawn by its own clock: see game/src/fissure.rs.)
             spall_m: 0.0,
             dome_mps: 0.0,

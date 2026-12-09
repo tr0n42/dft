@@ -393,8 +393,9 @@ bursting at about 18.3 s, the crater open by 26 s, surge banks to 45 s.
 
 **On or over the ground.** Flash; the fireball (full size at about
 0.0417 W^0.44 s for its heat peak); colour white, yellow, orange, red-brown
-to smoke; the air blast's front leaves the fireball and runs on at about
-the speed of sound; the condensation shell flashes into being just behind
+to smoke; the air blast's front leaves the fireball and runs on, faster
+than sound close in by its strength, slowing to it (`AirFront`); the
+condensation shell flashes into being just behind
 it for about a second (in moist air); the fireball cools to a cap of smoke
 that rises on, slowing and spreading, on a stem of dust drawn up off the
 ground (`Mushroom`), thinning out over half a minute or more (a nuclear

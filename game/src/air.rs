@@ -276,7 +276,7 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
     // rock stood clean and striped over the fire and smoke: "they need to be
     // blended into the inferno", Benjamin, 4 Dec.)
     let infernos = crate::look::infernos();
-    let in_fire = |x: f64, y: f64, c: [u8; 3]| -> [u8; 3] {
+    let in_fire = |x: f64, y: f64, c: [u8; 3], g: f32| -> [u8; 3] {
         let mut c = [c[0] as f32, c[1] as f32, c[2] as f32];
         for f in &infernos {
             let d = (x - f.x).hypot(y - f.y) / f.r.max(1.0);
@@ -285,14 +285,19 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
             }
             let k = (1.0 - d as f32).min(1.0);
             let k = k * k * (3.0 - 2.0 * k);
+            // (In quarters, dithered by each cell's own roll `g`: blended
+            // smoothly, the rock's colour ran through shades on no palette
+            // (the critics, 8 Dec); stepped alike everywhere, the steps drew
+            // arcs round the fire.)
+            let quarter = |x: f32| ((x * 4.0 + g).round() / 4.0).max(0.0);
             if f.heat > 0.02 {
                 let e = crate::look::FIRE.at(0.3 + 0.45 * d + 0.3 * (1.0 - f.heat as f64));
-                let t = (0.75 * k * f.heat.sqrt()).min(0.8);
+                let t = quarter((0.75 * k * f.heat.sqrt()).min(0.8));
                 for i in 0..3 {
                     c[i] += (e[i] * 255.0 - c[i]) * t;
                 }
             }
-            let dark = 0.45 * k * f.smoke;
+            let dark = quarter(0.45 * k * f.smoke);
             for i in 0..3 {
                 c[i] *= 1.0 - dark;
             }
@@ -358,7 +363,7 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                     // broken rock over a charge settling into its room while
                     // the dome rose glowed as a curtain of orange streaks;
                     // 7 Dec.)
-                    let base = if infernos.is_empty() || a.between { base } else { in_fire(a.x, a.y, base) };
+                    let base = if infernos.is_empty() || a.between { base } else { in_fire(a.x, a.y, base, dft_sim::noise::unit(dft_sim::noise::hash(0xF1AE, a.home.0, a.home.1, 0)) as f32 - 0.5) };
                     let (x, y) = ((a.x - origin.0) as f32, (a.y - origin.1) as f32);
                     let (kind, (hx, hy)) = (kinds.get(a.m as usize).copied().unwrap_or(tx::Kind::Rock), a.home);
                     let sides = if n >= 4 {

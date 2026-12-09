@@ -54,8 +54,10 @@ pub struct Surge {
     pub nuclear: bool,
     /// An air blast's dust (0 for a crater's base surge): the ground's dust
     /// raised where its front passes, running out along the ground at this
-    /// speed (m/s) to `reach`, and blown on out with it.
+    /// speed (m/s) once weak, to `reach`, and blown on out with it; and its
+    /// front, faster close in (the simulation's: see `AirFront`).
     pub ring_mps: f64,
+    pub front: dft_sim::swarm::AirFront,
 }
 
 struct Field {
@@ -136,7 +138,11 @@ impl Field {
     }
 
     /// Its walls: which cells are solid ground, as the screen's copy of the
-    /// world has it (looked up ten times a second).
+    /// world has it (looked up ten times a second): those mostly ground,
+    /// three of four places in them. (Until 9 Dec judged by the world's
+    /// cell at the middle alone: a cell mostly air with its middle in the
+    /// hillside held no dust, a sky gap the cell's size along every face,
+    /// and a clear rectangle 140 m across in a 1 Mt surge; the critics.)
     fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
         use rayon::prelude::*;
         let (nx, x0, y0, h) = (self.nx, self.x0, self.y0, self.h);
@@ -145,8 +151,14 @@ impl Field {
                 .into_par_iter()
                 .map(|k| {
                     let (i, j) = (k % nx, k / nx);
-                    let (x, y) = (x0 + (i as f64 + 0.5) * h, y0 + (j as f64 + 0.5) * h);
-                    !open(x.floor() as i64, y.floor() as i64)
+                    let ground = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+                        .iter()
+                        .filter(|(a, b)| {
+                            let (x, y) = (x0 + (i as f64 + a) * h, y0 + (j as f64 + b) * h);
+                            !open(x.floor() as i64, y.floor() as i64)
+                        })
+                        .count();
+                    ground >= 3
                 })
                 .collect()
         });
@@ -221,11 +233,21 @@ impl Field {
         // passes, thrown on out and up with its wind. (Until 7 Dec a shape
         // drawn along the ground, look::Wall: "the wave is still a drawn
         // shape, not the actual torn-up ground being carried outward".)
-        let ring_front = (s.ring_mps * age as f64).min(s.reach);
+        // (Where the simulation's front is, faster close in: until 9 Dec at
+        // the speed of sound, a ring hundreds of metres behind the trees it
+        // blew down.)
+        let ring_front = s.front.reach(age as f64).min(s.reach);
         if s.ring_mps > 0.0 && ring_front < s.reach && age > 0.0 {
             let fade_out = (1.0 - ring_front / s.reach) as f32;
+            // (The front's own speed there: the dust it raises a second.)
+            let front_v = ((s.front.reach(age as f64 + 0.05) - s.front.reach(age as f64)) / 0.05).max(s.ring_mps);
+            // (Its dust blown out at a quarter of the speed of sound, as
+            // before the front ran faster close in: at a quarter of the
+            // front's speed it was thrown up off the ground and hung there.)
             let speed = (0.25 * s.ring_mps) as f32 * fade_out.sqrt();
-            let rate = 1.5 * fade_out;
+            // (As much raised off each metre of ground as when it ran at the
+            // speed of sound: the faster it passes, the more a second.)
+            let rate = 1.5 * fade_out * (front_v / s.ring_mps) as f32;
             let rr = s.at.0.hypot(s.at.1).max(1.0);
             let up = ((s.at.0 / rr) as f32, (s.at.1 / rr) as f32);
             let side = (-up.1, up.0);
@@ -610,9 +632,28 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
             return None;
         }
         let own = (ox as usize).min(f.nx - 1) + (oy as usize).min(f.ny - 1) * f.nx;
-        if f.solid[own] || near_wall(own) && !open(x_own.floor() as i64, y_own.floor() as i64) {
+        // (By the world's own cell where it is drawn, by the ground: a
+        // block in the open in a cell mostly ground takes its open
+        // neighbours' dust, below.)
+        if (f.solid[own] || near_wall(own)) && !open(x_own.floor() as i64, y_own.floor() as i64) {
             return None;
         }
+        // (The dust beside a cell mostly ground, for the blocks in the
+        // open in it: the most of its open neighbours'.)
+        let beside = |k: usize, of: &[f32]| -> f32 {
+            let (i, j) = (k % f.nx, k / f.nx);
+            let mut best = 0.0f32;
+            for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                if ni >= 0 && nj >= 0 && (ni as usize) < f.nx && (nj as usize) < f.ny {
+                    let q = ni as usize + nj as usize * f.nx;
+                    if !f.solid[q] {
+                        best = best.max(of[q]);
+                    }
+                }
+            }
+            best
+        };
         // (Thinning into a glowing fireball's edge, none inside it.)
         let in_ball = ball.map_or(1.0, |(cx, cy, r)| (((x_own - cx).hypot(y_own - cy) / r - 0.8) / 0.25).clamp(0.0, 1.0) as f32);
         if in_ball <= 0.0 {
@@ -635,14 +676,14 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         // (Beside the ground, the ground counts as what is here: averaged
         // with it as nothing, the dust's foot thinned to nothing and it
         // floated over the ground.)
-        let d = f.sample_own(&f.d, gx, gy, f.d[ci]);
+        let d = if f.solid[ci] { beside(ci, &f.d) } else { f.sample_own(&f.d, gx, gy, f.d[ci]) };
         // (An air blast's wind dust, thin, not at all: its lumps lifted
         // scattered specks of it all over the sky, confetti up to the
         // fireball; 8 Dec.)
         if d < if f.s.ring_mps > 0.0 { 0.08 } else { 0.015 } {
             return None;
         }
-        let lump = f.sample_own(&f.lump, gx, gy, f.lump[ci]);
+        let lump = if f.solid[ci] { beside(ci, &f.lump) } else { f.sample_own(&f.lump, gx, gy, f.lump[ci]) };
         let g = patch(seed, i, j);
         // (Thinning to nothing well inside its grid's edge: never cut off
         // in a straight line there.)

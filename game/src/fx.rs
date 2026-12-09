@@ -87,24 +87,20 @@ struct Queue {
     glows: Vec<Glow>,
     new: Vec<Bit>,
     rng: u64,
-    /// A white flash over the whole screen, and the screen shaking (pixels),
+    /// The screen shaking (pixels),
     /// this frame (see `flash_now`).
-    flash_now: f32,
     shake_now: f32,
     shake_t: f64,
 }
 
-static QUEUE: Mutex<Queue> = Mutex::new(Queue { lights: Vec::new(), glows: Vec::new(), new: Vec::new(), rng: 0x5EED, flash_now: 0.0, shake_now: 0.0, shake_t: 0.0 });
+static QUEUE: Mutex<Queue> = Mutex::new(Queue { lights: Vec::new(), glows: Vec::new(), new: Vec::new(), rng: 0x5EED, shake_now: 0.0, shake_t: 0.0 });
 
-/// A white flash over the whole screen (0 to 1) and the screen shaking (up
-/// to `s` pixels), this frame only, at least `f` and `s`: what makes them
-/// (a charge going off) sets them every frame as they die away by the game's
-/// clock. (Set once and dying away by the real clock, a charge's flash was
-/// gone before its fireball had grown when slowed down, and lingered after
-/// it when sped up.)
-pub fn flash_now(f: f32, s: f32) {
+/// The screen shaking (up to `s` pixels), this frame only, at least `s`:
+/// what makes it (a charge going off) sets it every frame as it dies away
+/// by the game's clock. (A blast's flash is a light now, `emit`: until 9 Dec
+/// it was a white sheet over the whole window, `f` here.)
+pub fn flash_now(_f: f32, s: f32) {
     let mut q = QUEUE.lock().unwrap();
-    q.flash_now = q.flash_now.max(f);
     q.shake_now = q.shake_now.max(s);
 }
 
@@ -214,13 +210,10 @@ fn up_of(x: f64, y: f64) -> (f64, f64) {
     (x / r, y / r)
 }
 
-#[derive(Component)]
-struct Flash;
-
-/// The flash over the screen and the camera's shake this frame (see
-/// `flash_now`; as they die away is up to what sets them).
-fn flash_and_shake(mut commands: Commands, view: Res<View>, mut cams: Query<&mut Transform, (With<Camera2d>, Without<Flash>)>, mut flashes: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<Flash>>) {
-    let (f, s, j) = {
+/// The camera's shake this frame (see `flash_now`; as it dies away is up
+/// to what sets it).
+fn flash_and_shake(mut cams: Query<&mut Transform, With<Camera2d>>) {
+    let (s, j) = {
         let mut q = QUEUE.lock().unwrap();
         // (Smooth: two waves each way at shaking speeds, in whole pixels.
         // A fresh random jump every frame read as jitter, not a shock.)
@@ -231,29 +224,13 @@ fn flash_and_shake(mut commands: Commands, view: Res<View>, mut cams: Query<&mut
         // few frames, the whole screen strobed: "lots of blinking",
         // Benjamin, 4 Dec.)
         let (a, b) = (w(27.0, 43.0, 0.3), w(31.0, 51.0, 1.7));
-        let (f, s) = (q.flash_now, q.shake_now);
-        q.flash_now = 0.0;
+        let s = q.shake_now.round();
         q.shake_now = 0.0;
-        let s = s.round();
-        (f, s, ((a * s).round() / s.max(1.0), (b * s).round() / s.max(1.0)))
+        (s, ((a * s).round() / s.max(1.0), (b * s).round() / s.max(1.0)))
     };
     for mut tf in cams.iter_mut() {
         tf.translation.x = j.0 * s;
         tf.translation.y = j.1 * s;
-    }
-    match flashes.iter_mut().next() {
-        Some((mut sp, mut tf, mut vis)) => {
-            sp.color = Color::srgba(1.0, 0.97, 0.9, f * 0.55);
-            sp.custom_size = Some(Vec2::new(view.w as f32 * 1.2, view.h as f32 * 1.2));
-            tf.translation = Vec3::new(j.0 * s, j.1 * s, 30.0);
-            let v = if f > 0.001 { Visibility::Visible } else { Visibility::Hidden };
-            if *vis != v {
-                *vis = v;
-            }
-        }
-        None => {
-            commands.spawn((Sprite { color: Color::srgba(1.0, 1.0, 1.0, 0.0), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, 30.0), Visibility::Hidden, Flash));
-        }
     }
 }
 

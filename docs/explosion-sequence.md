@@ -135,7 +135,8 @@ event times worked out at the start, not by how far the work has got.
    (crater, subsidence, mound, contained) taken from the scaled depth.
 7. **The air blast**, on worlds with air only: overpressure by the
    Kinney-Graham fit, cut by the burial's transmission factor (or worked
-   from the ground's rise), running out at the speed of sound. It knocks
+   from the ground's rise), running out faster than sound close in by its
+   strength (Rankine-Hugoniot), slowing to it as it weakens. It knocks
    plants down (flattened, then dying), throws and kills animals, and
    harms drones and haulers by overpressure. Surface and shallow shots
    get the full air blast.
@@ -397,7 +398,11 @@ tunneler test bodies.
 - **Where and when.** A buried charge's front leaves the ground over it
   when its shock gets there. The jump's push and the gas that follows at the
   vent are not drawn as separate fronts. A charge on or over the ground
-  sends its front from the charge at once. The front runs out at 340 m/s.
+  sends its front from the charge at once. The front runs out at
+  U = 340 sqrt(1 + 6 dP / 7 P0) m/s by its strength there, added up along
+  the way (`AirFront`, kept for 32 distances and carried to the screen on
+  `Boom::air_front`): 10 kt of TNT on the ground reaches about 220 m at
+  0.1 s, 400 m at 0.3 s and 670 m at 0.8 s. (Until 9 Dec a flat 340 m/s.)
 - **How far it reaches.**
 
   | Charge | Trees 90% down (35 kPa) | Plants stripped (12 kPa) | Machines thrown (2 kPa) |
@@ -736,7 +741,7 @@ otherwise.
   Their speed isn't their own until then.
 - **On the screen** (not yet seen in the game):
   - The air blast is drawn as a low wall of dust running out along the
-    ground either side at the speed of sound, from when and where its front
+    ground either side on the simulation's front (`AirFront`), from when and where its front
     leaves. It thins out to where the front stops moving machines (1.2 km
     at 10 kt buried, about 9 km at 10 kt on the ground). It replaces the
     open blast's old dust ring and part 4's conventional pulse ring.

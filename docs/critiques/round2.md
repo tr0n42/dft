@@ -256,3 +256,60 @@ say what time zero is.
   - thin air: weaker blasts, low clouds, for a real reason;
   - Earth-like air: the sky drawn kilometres deep, so a real cloud has
     somewhere to go.
+
+## The shared faults, answered (9 Dec)
+
+Each was fixed once for every kind, then checked on films (out/fix9/) and,
+where it is a number, in a test.
+
+1. **Crater sites ending as peaks.** Not fallback, as first thought. The
+   game plans every blast's crater during its 5 s countdown, and with it
+   the shock's work, so the shock turned the crater's own ground to loose
+   rubble at 0.1 s, before the crater's deeper layers had been thrown.
+   That rubble slid and poured into the holes the upper layers left, and
+   was skipped as gone when its turn came: a fifth of a 10 kt crater
+   (1,300 cells) stayed in the hole as the mound. The probe that measured
+   craters didn't prime its charge, so it never saw it. Now the shock
+   leaves the ground its crater will throw as it is (`BlastJob::will_throw`),
+   and ground the blast can't throw past the rim at its fastest is thrown
+   flatter, at the steepest angle that clears it. At lever 0 under Earth's
+   pull: conventional 10 kt buried 59-61 m deep and about 100 m in radius
+   (the shots: 88 by 55; Scooter scaled, about 99 by 57), nuclear and
+   antimatter buried 54 m by about 88 m, no mound in any. Locked by
+   `a_buried_crater_ends_as_a_bowl` (primed, as the game does), which fails
+   on the old code (a 21 m mound in a 40 m hole). The kinetic rod's heap is
+   its own crater model's (a near-vertical wall 420 m tall), left for the
+   line-charge rework the kinetic critics asked for.
+2. **The full-screen flash.** Gone. A blast's flash is a light in the one
+   lighting engine (`fx::emit`), from the blast, reaching three times past
+   the screen's far corners: it lights the ground's face and the air, and
+   rock only its 3 m skin. No cap at 1, so `flash` on the lever raises it.
+3. **Charge-only drawing in drones.rs.** Embers and flung plasma in
+   `block_line` (no smooth lines), antimatter's colours in PLASMA's steps
+   (`violet()` removed), every opacity there in dithered quarters, the dust
+   ring in DUST, the buried shock ring as dust in the rock at most half
+   opaque (no fire colours over strata, none round antimatter), and the
+   swarm's falling lights fading instead of blinking. Not moved into
+   `cine::recipe` beats as such: the faults were in how they draw, which
+   is fixed where they are.
+4. **The air-blast front at 340 m/s.** Now `AirFront`: Rankine-Hugoniot
+   speed from the front's own strength, added up along the way, shared by
+   the simulation (when trees fall, machines are thrown) and the screen
+   (the dust wave, the condensation shell). 10 kt of TNT on the ground:
+   221 m at 0.1 s, 399 m at 0.3 s, 674 m at 0.8 s, against the critics'
+   226, 403 and 681 (unit test). The dust it raises is per metre of ground,
+   as before.
+5. **Cloud rise.** One buoyant thermal for the fireball, its cloud and
+   antimatter's core (`cine::thermal_rise`): buoyancy from the heat its gas
+   keeps, pushed up no faster than 2 g, rising as a thermal (z ~ (B t^2)^1/4)
+   and levelling off at 3 (B/N^2)^1/4. Nuclear 10 kt: about 600 m by 10 s,
+   2.1 km by a minute, 4.3 km at its top; a mushroom on a stem by 20 s
+   (out/fix9/f5/nuc10-wide.png). Antimatter's core no longer races off at
+   17 g. The drawn sky still caps it (the open question for Benjamin).
+6. **Dust and rock in the air.** The dust's grid cells are solid only when
+   mostly ground (three of four places), and blocks in the open in a cell
+   mostly ground take their neighbours' dust: no square holes, the dust
+   meets the hill's faces. Thrown rock is drawn on the world's metre grid,
+   never turned, its fire tint in dithered quarters. Still open: the air
+   blast's dust hangs some way over the ground downhill of a 1 Mt blast at
+   30 s.

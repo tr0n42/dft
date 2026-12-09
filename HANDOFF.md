@@ -3190,6 +3190,38 @@ the drawn sky (`atmosphere_m` 600 m on the dev planet), while the blast
 uses Earth's air. The grade can't settle it, because it is a choice
 about the worlds.
 
+## The six shared faults fixed (9 Dec, morning)
+
+Benjamin: "let's address the six issues". All six from round two's shared
+list are done; details and numbers in `docs/critiques/round2.md` ("The
+shared faults, answered"), pictures in the dev log.
+1. **Crater peaks:** a priming bug. The shock's work, ready ahead,
+   loosened the crater's own ground before it was thrown; it slid into the
+   hole and was skipped. `BlastJob::will_throw` keeps the shock off it;
+   `crater_flight` throws flatter what can't clear the rim. Test:
+   `a_buried_crater_ends_as_a_bowl`. **Lesson:** probes must prime as the
+   game does (`crater_profile` now does; PRIME=0 to skip), and replaying a
+   film's `.dftrec` with `REPLAY_PROFILE=x,y` measures exactly what the
+   critics saw.
+2. **Flash:** an `fx::emit` light (drones.rs, FLASH_LIGHT); the sprite is
+   gone from fx.rs (`flash_now` only shakes now).
+3. **drones.rs drawing:** block_line, PLASMA steps (`violet()` gone),
+   dithered quarters, DUST ring, no blinking.
+4. **Air front:** `AirFront` (sapper.rs), on `Boom::air_front` for the
+   screen (cine Wilson shell, flow.rs dust wave, ring life).
+5. **Cloud rise:** `cine::thermal_rise` (needs `Boom::pull`, new).
+6. **Dust grid** majority-solid (flow.rs `walls`); air.wgsl snaps squares
+   to the metre grid, no turn; fire tint on thrown rock in dithered quarters.
+
+Open from this: the 1 Mt air blast's dust hangs over the ground downhill
+at 30 s; the kinetic rod's heap/wall waits for its line-charge rework.
+Two tests fail, both already failing on 27b88e0 before these changes
+(checked): `tunnelers_and_heat_sinks_open_the_magma_layer` (no tunneler
+gets below the layer in 40 min) and `a_collapse_in_sight_pours_...` (16
+cells still pouring after 30 s). Everything else passes.
+Next: each kind's own list (round2.md "New faults, by kind"), then the
+critics again. Benjamin's air-thickness question is still open.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
