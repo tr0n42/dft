@@ -9,9 +9,11 @@ All three asked for rework. Changes in 4ca7c44; films out/retro/r8-1kt.png, r8-1
 
 - **Sky light snaps to a grid axis; ignores rock** (art 5): fixed in the next commit. The light is carried along the true up, cells taken in order from the top, each lit between the already-lit cells one step up; rock cells stop it. Filmed 45 degrees round the planet (out/retro/r9-45deg.png): lit along its own up.
 
+- **Two smooth balloons, no billows** (cinematic 2, art 3): fixed in bf26b90. The cap is 150 smaller knots that grow less (from 90), and each block is shaded by the knot it is deepest inside: lighter on that knot's top, darker under it, over SOOT's whole ladder (one step either way didn't show: SOOT spans about 28 levels). It reads as a cauliflower cap (out/retro/r12-1kt.png; before and after at 14 s: out/retro/billows-before-after.png). Knots cost about 1 ms a frame more at 10 kt.
+
 ## Deferred
 - **The cloud's life and its mass at lever 0** (accuracy 1 and 2, both blocking, and its challenge: conserve the fluid's mass, settle the rock dust at its fall speed onto the ground, draw opacity from column density, with no timed fades): this is the design for the cloud's ending. It makes every cloud last minutes at the real end and changes `smoke_life` from a timer into a rate. That is Benjamin's call; it also costs the fluid's work for minutes, not one, which needs the painter on the GPU first. Written in HANDOFF.md. Note for him: knots dropping their rock in mid-air (`load` decaying) runs against his 9 Dec mass ruling.
-- **Two balloons; the same picture at every yield** (cinematic 2, art 3): the ring's two cores are the physics of a vortex ring in section; what is missing is mid-scale billows. Next round, with the debris challenge below.
+- **Same picture at every yield** (cinematic 2): next round, with the debris challenge below.
 - **No beats after 5 s; side throws unseen at 1 kt** (cinematic 3): next round.
 - **Lever 1 heads towards a nuclear look** (cinematic 4) and its parts (`cloud_fire`, `cloud_black`, `cloud_shred`, `side_throw`, `smoke_lean`'s anchor at 4): with the lever pass for the cloud.
 - **Cost** (cinematic 5): re-measured on 233b009 while three critics ran on the same machine: 25.9 ms against 10.3 painted; not a clean figure. The move of the painter to the GPU is the fix.

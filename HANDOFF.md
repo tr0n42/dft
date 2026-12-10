@@ -3491,6 +3491,10 @@ lands) a first retrofit trial behind `fluid_smoke`.
   challenge: a blast's thrown rock is in the sim's moving cells, and nothing
   hands the screen a list of it yet); THERMAL_SHARE 0.3 vs afterburn
   (Halifax 2.9 kt reached 3.6 km; the model 2.8 km): Benjamin's.
+- **Billows** (after round five, at Benjamin's "Try again", 10 Dec, ~5 am):
+  150 smaller knots growing less, and each block shaded by the knot it is
+  deepest inside (`kb` in plume.rs `draw`: lit on that knot's top, shadowed
+  under it, over SOOT's whole ladder): a cauliflower cap. Out/retro/r12-1kt.
 
 ## Last session's report (night of 9 to 10 December 2026)
 
