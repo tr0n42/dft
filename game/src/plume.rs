@@ -110,7 +110,15 @@ struct Plume {
     /// knots' gas moves the fluid but is drawn as the knots.
     show: Vec<f32>,
     knots: Vec<Knot>,
+    /// The beam's light in it last frame, and when: it fades out over
+    /// LIT_FADE_S, so a pulse doesn't blink the whole plume (art critic,
+    /// round ten).
+    lit_prev: Vec<f32>,
+    lit_t: f64,
 }
+
+/// How long the light in the smoke takes to fade (s).
+const LIT_FADE_S: f32 = 0.45;
 
 static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -131,7 +139,7 @@ impl Plume {
         let nx = ((x1 - x0) / h).ceil() as usize + 1;
         let ny = ((y1 - y0) / h).ceil() as usize + 1;
         let n = nx * ny;
-        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new() }
+        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -204,7 +212,7 @@ impl Plume {
                 self.d[k] += s.dust * w;
                 // (Knots' gas shown faintly too: a veil joining them, so
                 // knots rising in a line read as one torn column, not beads.)
-                self.show[k] += s.dust * w * if s.knot { 0.25 } else { 1.0 };
+                self.show[k] += s.dust * w * if s.knot { 0.12 } else { 1.0 };
                 // (Its heat as much as its dust carries: `heat` per dust is
                 // how hot it is.)
                 self.heat[k] += s.heat * s.dust * w;
@@ -243,6 +251,12 @@ impl Plume {
                 let (ex, ey) = (x - at.0, y - at.1);
                 let ahead = ex * vel.0 + ey * vel.1;
                 if ahead < 0.0 {
+                    // Behind it: its wake, the gas dragged along after it
+                    // (cinematic critic's challenge, round ten: debris that
+                    // drags the smoke, not only punches it).
+                    let f = (q * 3.0 * dt).min(1.0);
+                    self.u[k] += (0.45 * vel.0 as f32 - self.u[k]) * f;
+                    self.v[k] += (0.45 * vel.1 as f32 - self.v[k]) * f;
                     continue;
                 }
                 let sp = vel.0.hypot(vel.1).max(1e-6);
@@ -473,10 +487,10 @@ pub type Flash = ((f64, f64), (f64, f64), f32);
 /// Paints every plume, lit by `shafts` and `flashes`, cut off by the ground
 /// (`under`). At `now`.
 pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash], ids: &[u64]) {
-    let ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     let light = crate::fx::LIGHT.lock().unwrap().clone();
     let (l, b, r, t) = v.bounds();
-    for (id, p) in ps.iter() {
+    for (id, p) in ps.iter_mut() {
         if !ids.contains(id) {
             continue;
         }
@@ -548,13 +562,31 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                         if i + 1 < nx { m = m.max(prev[k + 1]); }
                         if j > 0 { m = m.max(prev[k - nx]); }
                         if j + 1 < ny { m = m.max(prev[k + nx]); }
-                        // (Dimmed by the smoke in this cell.)
-                        let att = fall * (-p.d[k] * h as f32 / (1.5 * reach as f32)).exp();
+                        // (Dimmed by the smoke in this cell, but never
+                        // starved: thick smoke beside the beam must glow
+                        // (both critics, round ten). Through clear air it
+                        // hardly goes, so it can't wrap round the cloud and
+                        // outline it.)
+                        let dk = p.d[k];
+                        let att = if dk < 0.05 { fall * 0.35 } else { fall * (-(dk.min(2.5)) * h as f32 / (0.8 * reach as f32)).exp() };
                         row[i] = src[k].max(m * att);
                     }
                 });
             }
         }
+        // (Fast in, slow out: the light never drops faster than LIT_FADE_S.)
+        {
+            let dt = (now - p.lit_t).clamp(0.0, 1.0) as f32;
+            let keep = (-dt / LIT_FADE_S).exp();
+            if p.lit_prev.len() == lit.len() {
+                for (a, b) in lit.iter_mut().zip(p.lit_prev.iter()) {
+                    *a = a.max(b * keep);
+                }
+            }
+            p.lit_prev = lit.clone();
+            p.lit_t = now;
+        }
+        let p = &*p;
         // ---- The knots, rasterised at the ground's grain, with the gas
         // that is drawn as gas.
         let g0 = grid.max(1.0);
@@ -652,11 +684,12 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 let k = if ii >= 0 && jj >= 0 && (ii as usize) < bw && (jj as usize) < bh { kd[jj as usize * bw + ii as usize] } else { 0.0 };
                 k + p.at(&p.show, q)
             };
-            let hs = 2.0 * m;
-            let (above, below) = (dd((x + up.0 * hs, y + up.1 * hs)), dd((x - up.0 * hs, y - up.1 * hs)));
-            let slope = (below - above) / dn.max(0.05);
-            let step = if slope > 0.35 { 0.18 } else if slope < -0.35 { -0.22 } else { 0.0 };
-            let fz = (1.0 + step * (0.4 + 0.6 * q.min(1.0))) as f32;
+            // (The smoke over it, out to some 80 m: the sky's light gets in
+            // from above, so deep inside and underneath is darker, its tops
+            // lighter: volume, not an even mottle (art critic, round ten).)
+            let over: f32 = [10.0, 22.0, 40.0, 70.0].iter().map(|&o| dd((x + up.0 * o, y + up.1 * o)).min(1.5)).sum();
+            let shade = if over < 0.3 { 0.2 } else if over < 1.5 { 0.07 } else if over < 3.5 { -0.08 } else { -0.2 };
+            let fz = (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32;
             let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
             // Lit by the beam (and bolts): its light field, in quarter steps,
             // dithered, as a blue cast on the smoke's own colours.
@@ -664,19 +697,28 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // thick the smoke is there, so thick smoke beside the beam glows
             // hardest; tinted toward ION's deeper blues, a step darker than
             // the beam itself: cinematic and art critics, round nine.)
-            let bl = p.sample(&lit, fx, fy, 0.0) * (dn / 0.8).min(1.5);
+            let bl = p.sample(&lit, fx, fy, 0.0) * (dn / 1.2).min(1.2);
             let lv = ((bl * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
+            // (On ION's own steps, brighter than the smoke round it: light
+            // reads by value, not only colour (cinematic critic, round ten);
+            // its first step dithered with the smoke's own colour.)
             if lv > 0.0 {
-                let ion = if lv > 0.6 { ION.0[2] } else { ION.0[3] };
-                let t = 0.25 + 0.45 * lv;
-                let lum = 0.45 + 0.55 * (c[0] + c[1] + c[2]) / 3.0;
-                c = [c[0] + (ion[0] * lum * 1.25 - c[0]) * t, c[1] + (ion[1] * lum * 1.25 - c[1]) * t, c[2] + (ion[2] * lum * 1.25 - c[2]) * t].map(|v| v.clamp(0.0, 1.0));
+                // (Mixed in among the smoke's own blocks, more of them the
+                // brighter: a quarter, a half, three quarters, then all.)
+                let roll = gb + 0.5;
+                c = match (lv * 4.0).round() as i32 {
+                    1 => if roll < 0.25 { ION.0[3] } else { c },
+                    2 => if roll < 0.5 { ION.0[3] } else { c },
+                    3 => if roll < 0.75 { if roll < 0.3 { ION.0[2] } else { ION.0[3] } } else { c },
+                    _ => if roll < 0.5 { ION.0[2] } else { ION.0[3] },
+                };
             }
             if let Some(lf) = &light {
                 let lt = lf.at_smooth(x, y);
                 let top = lt[0].max(lt[1]).max(lt[2]);
                 if top > 0.004 {
-                    let cap = crate::look::SMOKE_CAP / 3.0;
+                    // (The same catch as every other smoke's.)
+                    let cap = crate::look::SMOKE_CAP;
                     let lev = ((top * crate::look::SMOKE_CATCH * dn.min(1.0) / cap * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
                     let k = lev * cap / top;
                     let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();

@@ -252,7 +252,7 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
         let sp = (40.0 + 70.0 * rnd(60 + k)) * k_spray * if hero { 1.4 } else { 0.8 };
         let vel = (up.0 * a.cos() * sp + along.0 * sg * a.sin() * sp, up.1 * a.cos() * sp + along.1 * sg * a.sin() * sp);
         let slab = !hero && rnd(85 + k) < 0.35;
-        let n = if hero { 4 + (rnd(80 + k) * 2.0) as i32 + (wk / 4.0).min(3.0) as i32 } else if slab { 3 + (rnd(80 + k) * 3.0) as i32 + (wk / 6.0).min(3.0) as i32 } else { 1 };
+        let n = if hero { 4 + (rnd(80 + k) * 2.0) as i32 + (wk / 4.0).min(3.0) as i32 } else if slab { 2 + (rnd(80 + k) * 5.0) as i32 + (wk / 6.0).min(3.0) as i32 } else { 1 };
         let vel = if slab { (vel.0 * 0.6, vel.1 * 0.6) } else if !hero { (vel.0 * 1.3, vel.1 * 1.3) } else { vel };
         bl.push(Blob { id: s.id, from: (entry.0 + up.0 * 2.0, entry.1 + up.1 * 2.0), vel, born: now + 0.15 * rnd(90 + k), n, seed: sd ^ (k as u64) << 8, trail: 0, r_trail: (0.12 * r0).max(3.0 * grid), grain, hero, slab });
     }
@@ -277,7 +277,12 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
         // rolling surge (cinematic critic, round six: width gave the same
         // thing bigger).
         let (a_lo, a_hi) = (8.0 + 40.0 * broad, 35.0 + 50.0 * broad);
-        let a0 = a_lo + (a_hi - a_lo) * jr(j, 1);
+        // (Even a narrow beam throws one jet low and wide each pulse, its
+        // side tossed afresh: the base the widest, dirtiest part, not a
+        // pinched spindle: cinematic critic, round ten.)
+        let low = j == (rnd(160) * n_jets as f64) as i64;
+        let (a_lo, a_hi) = if low { (55.0, 80.0) } else { (a_lo, a_hi) };
+        let a0 = a_lo + (a_hi - a_lo) * if low { rnd(161) } else { jr(j, 1) };
         let a = (a0 + 12.0 * (t / (6.0 + 4.0 * jr(j, 2)) + 6.0 * jr(j, 3)).sin() + 14.0 * (rnd(100 + j) - 0.5)).clamp(5.0, 88.0).to_radians();
         let hard: f64 = if shove && j == shoved { 3.0 } else { 1.0 };
         let sp = vs * (1.8 + 1.5 * jr(j, 4)) * (0.7 + 0.6 * rnd(110 + j));
@@ -481,8 +486,12 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 // (Each its own ragged shape: blocks off its edge dropped by
                 // its own dice, not the same cross every time: art critic,
                 // round eight.)
-                let edge_b = du == 0 || du == b.n - 1 || dw == 0 || dw == b.n - 1;
-                if b.n >= 3 && edge_b && dft_sim::noise::unit(dft_sim::noise::hash(b.seed, du as i64, dw as i64, 0xB10C)) < 0.45 {
+                // (A ragged outline: each block kept if it lies within a
+                // radius that wanders round the chunk by its own dice.)
+                let (cu, cw) = (du as f64 - 0.5 * (b.n - 1) as f64, dw as f64 - 0.5 * (b.n - 1) as f64);
+                let ang = cw.atan2(cu);
+                let rad = 0.5 * b.n as f64 * (0.65 + 0.5 * dft_sim::noise::value(b.seed ^ 0xB10C, ang.cos() * 1.3 + 2.0, ang.sin() * 1.3 + 2.0));
+                if b.n >= 3 && cu.hypot(cw) > rad {
                     continue;
                 }
                 let (ou, ow) = ((du as f64 - 0.5 * b.n as f64 + 0.5) * gm, (dw as f64 - 0.5 * b.n as f64 + 0.5) * gm);
@@ -494,7 +503,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             }
         }
         if b.hero && q < 0.8 {
-            crate::fx::emit(p.0, p.1, 6.0 * b.n as f64 * gm, pal255(&crate::look::FIRE, 0.35), (0.8 * (1.0 - q)) as f32);
+            crate::fx::emit(p.0, p.1, 6.0 * b.n as f64 * gm, pal255(&crate::look::FIRE, 0.35), (0.4 * (1.0 - q)) as f32);
         }
     }
     let mut new_blobs = Vec::new();
@@ -634,7 +643,14 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                             let a = (c1.0 + (rb(20 + k) - 0.5) * r1, c1.1 + (rb(30 + k) - 0.5) * r1);
                             // (Between knots of smoke, out where they show,
                             // not onto the beam: art critic, round six.)
-                            let b = if near.len() > 1 {
+                            // (Now and then down to the ground beside the
+                            // mouth instead: disorder against the beam's
+                            // order: cinematic critic, round ten.)
+                            let b = if rb(90 + k) < 0.35 {
+                                let side = (-way.1, way.0);
+                                let o = (if rb(91 + k) < 0.5 { -1.0 } else { 1.0 }) * (60.0 + 150.0 * rb(92 + k));
+                                (entry.0 + side.0 * o + up.0 * 2.0, entry.1 + side.1 * o + up.1 * 2.0)
+                            } else if near.len() > 1 {
                                 let (c2, r2) = near[(rb(50 + k) * near.len() as f64) as usize % near.len()];
                                 (c2.0 + (rb(60 + k) - 0.5) * r2, c2.1 + (rb(70 + k) - 0.5) * r2)
                             } else {
@@ -822,7 +838,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let st_: Vec<((f64, f64), (f64, f64), f64)> = stirs.iter().filter(|x| x.0 == s.id).map(|x| (x.1, x.2, x.3)).collect();
         // (After it ends, its dust settles out: heavier and heavier, its
         // underside sagging into curtains: cinematic critic, round seven.)
-        let settle = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| 1.0 + 2.0 * ((now - e.1) / 8.0).clamp(0.0, 1.0)) as f32;
+        let settle = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| 1.0 + 5.0 * ((now - e.1) / 5.0).clamp(0.0, 1.0)) as f32;
         crate::plume::feed(s.id, entry, reach, now, &src, &st_, settle, gr.open);
     }
 }
