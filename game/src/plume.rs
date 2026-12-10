@@ -59,7 +59,13 @@ const WIND_1KM: f64 = 10.0;
 /// inner motion runs at about its rise speed (the accuracy critic,
 /// break-up round), and it is what billows its cap, in the fluid itself
 /// (Benjamin, 10 Dec: no knots drawn over it).
-const CHURN: f64 = 0.6;
+/// (0.6 until Benjamin, 10 Dec: "the smoke movement is way too fast within
+/// the cloud".)
+const CHURN: f64 = 0.15;
+/// How fast a thermal's gas rolls round its ring inside it, as a share of
+/// Hill's vortex's (Benjamin, 10 Dec, as above: a game rule; at 1, its
+/// texture spun round in seconds).
+const ROLL: f64 = 0.4;
 const AIR_EPS: f64 = 0.0043;
 /// Breaking up: its tears, from its carried texture, take the whole of it
 /// by the end (past the texture's highest, its thick parts' lean included).
@@ -1120,7 +1126,10 @@ impl Hill {
         let rr2 = r * r + z * z;
         let (ur, uz) = if rr2 < a * a {
             // Inside (in its own frame, then plus its rise).
-            (1.5 * self.u * r * z / (a * a), 1.5 * self.u * (1.0 - (2.0 * r * r + z * z) / (a * a)) + self.u)
+            // (Its roll slowed to ROLL of Hill's (Benjamin, 10 Dec: "the
+            // smoke movement is way too fast within the cloud"); its rise
+            // kept.)
+            (ROLL * 1.5 * self.u * r * z / (a * a), ROLL * 1.5 * self.u * (1.0 - (2.0 * r * r + z * z) / (a * a)) + self.u)
         } else {
             let rr = rr2.sqrt();
             let k = self.u * a.powi(3) / rr.powi(3);

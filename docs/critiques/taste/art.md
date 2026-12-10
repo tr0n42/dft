@@ -53,6 +53,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* a beam (or any ordered energy) is one continuous body with straight, steady edges; never a string of round puffs. Its order is the contrast with the chaos round it.
 - **10 Dec 2026, the blast's fluid cloud** (looking at the 1 kt cloud with its knots: round lumps of smoke drawn as bodies of their own over the fluid, for a cauliflower cap). "I don't like those puffs of smoke coming off the muschroom cloud. it kind of usurps the fluid concept of the smoke." "looks like there's sprites drawn over the fluid sim and it's ugly." Shown the cloud with no knots (a smooth thumb, thick or thin), he chose pure fluid, with its churn made in the fluid itself.
   *Lesson:* nothing drawn over the fluid as a separate body: any lump, billow or texture must come out of the fluid itself. A detail layer that reads as a sprite breaks the whole idea, however much texture it adds.
+- **10 Dec 2026, the pure-fluid blast cloud** (watching it at real speed, its cap rolling round Hill's vortex at full strength plus a churn at 0.6 of its rise speed). "the smoke movement is way too fast within the cloud." The roll inside was slowed to 0.4 of Hill's and the churn to 0.15 of its rise speed; its rise and drift kept.
+  *Lesson:* motion inside a big cloud should read slow and heavy; churn you can watch spin round in a few seconds reads as small and fast, whatever the physics gives. A game rule over the physics here.
 
 ## Verdicts on the art critic
 
