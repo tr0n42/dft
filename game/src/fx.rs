@@ -188,6 +188,23 @@ pub fn smoke(x: f64, y: f64, c: [f32; 3]) {
     q.new.push(Bit { kind: Kind::Smoke, x: x + tx * off, y: y + ty * off, vx: tx * side + ux * rise, vy: ty * side + uy * rise, age: 0.0, life, size: 1.0, max: 5.0, c });
 }
 
+/// A blast's dust thrown up from (x, y) (a fissure's, a vent's): with the
+/// fluid smoke on, poured into the fluid over that ground (dustplume.rs)
+/// rather than flung as loose blocks (Benjamin, 10 Dec: "looks like there's
+/// sprites drawn over the fluid sim"); else as `dust`.
+pub fn blast_dust(x: f64, y: f64, c: [f32; 3], rise: f64, spread: f64, life: f32) {
+    blast_dust_sized(x, y, c, rise, spread, life, 1.0);
+}
+
+/// `blast_dust` in blocks starting `size` metres across.
+pub fn blast_dust_sized(x: f64, y: f64, c: [f32; 3], rise: f64, spread: f64, life: f32, size: f32) {
+    if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
+        crate::dustplume::pour(x, y, rise, spread, life, size);
+    } else {
+        dust_sized(x, y, c, rise, spread, life, size);
+    }
+}
+
 /// Dust thrown up from (x, y): a pillar of it from a plume or a drill hole.
 pub fn dust(x: f64, y: f64, c: [f32; 3], rise: f64, spread: f64, life: f32) {
     dust_sized(x, y, c, rise, spread, life, 1.0);

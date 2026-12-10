@@ -64,7 +64,7 @@ fn pop(at: (f64, f64), k: f64) {
     crate::fx::spark(at.0, at.1, n, [255.0, 215.0, 150.0], 8.0 + 14.0 * k);
     crate::fx::spark(at.0, at.1, n / 3 + 1, [255.0, 245.0, 220.0], 4.0 + 6.0 * k);
     for _ in 0..(1 + (2.0 * k) as usize) {
-        crate::fx::dust(at.0, at.1, [118.0, 104.0, 88.0], 2.0 + 3.0 * k, 3.0 + 4.0 * k, 1.6);
+        crate::fx::blast_dust(at.0, at.1, [118.0, 104.0, 88.0], 2.0 + 3.0 * k, 3.0 + 4.0 * k, 1.6);
     }
 }
 
@@ -183,7 +183,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     if happened(FISSURE_FALL_S) {
         pop(mouth, 1.0 + 0.5 * sc);
         for _ in 0..(8.0 + 6.0 * sc) as usize {
-            crate::fx::dust(mouth.0, mouth.1, [125.0, 110.0, 92.0], 6.0 + 8.0 * sc, 6.0 + 10.0 * sc, 2.5);
+            crate::fx::blast_dust(mouth.0, mouth.1, [125.0, 110.0, 92.0], 6.0 + 8.0 * sc, 6.0 + 10.0 * sc, 2.5);
         }
     }
     let t = age - FISSURE_FALL_S;
@@ -436,7 +436,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 if !fine && n % 3 == 0 && happened(t_here + dft_sim::swarm::FISSURE_CAVE_S + 0.15) {
                     let r = |j: u64| crate::rnd::unit(bm.seed ^ 0xCA7E, key * 4 + j);
                     let o = (r(0) - 0.5) * 2.0 * f.wide;
-                    crate::fx::dust_sized(p.0 + side.0 * o + up.0 * f.wide, p.1 + side.1 * o + up.1 * f.wide, [112.0, 100.0, 86.0], 2.0 + 0.012 * reach, 2.0 + 0.02 * reach, 2.2, dust_m as f32);
+                    crate::fx::blast_dust_sized(p.0 + side.0 * o + up.0 * f.wide, p.1 + side.1 * o + up.1 * f.wide, [112.0, 100.0, 86.0], 2.0 + 0.012 * reach, 2.0 + 0.02 * reach, 2.2, dust_m as f32);
                 }
                 // Where a crack runs near the ground, the ground over it
                 // throws dust up as the detonation passes under.
@@ -449,7 +449,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             let k = 1.0 - d / (0.3 * reach);
                             let at = (ga.cos() * (g + 0.5), ga.sin() * (g + 0.5));
                             for _ in 0..2 {
-                                crate::fx::dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (3.0 + 0.06 * reach) * k, 3.0 + 0.03 * reach, 3.5, dust_m as f32);
+                                crate::fx::blast_dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (3.0 + 0.06 * reach) * k, 3.0 + 0.03 * reach, 3.5, dust_m as f32);
                             }
                         }
                     }
@@ -457,7 +457,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 if happened(t_here) && n % 4 == 0 {
                     crate::fx::spark(p.0, p.1, if fine { 1 } else { 2 }, [255.0, 200.0, 120.0], 10.0 + 0.1 * reach);
                     if n % 6 == 0 {
-                        crate::fx::dust(p.0, p.1, [118.0, 104.0, 88.0], 3.0 + 0.03 * reach, 4.0 + 0.04 * reach, 1.8);
+                        crate::fx::blast_dust(p.0, p.1, [118.0, 104.0, 88.0], 3.0 + 0.03 * reach, 4.0 + 0.04 * reach, 1.8);
                     }
                 }
                 // Fire flung out either side of it.
@@ -574,7 +574,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
             crate::fx::emit(mouth.0, mouth.1, 10.0 + 0.15 * reach, [255.0, 180.0, 90.0], (1.5 * (1.0 - k)) as f32);
             if happened(FISSURE_DET_S + 0.05) {
                 for _ in 0..(6.0 + 4.0 * sc) as usize {
-                    crate::fx::dust(mouth.0, mouth.1, [110.0, 98.0, 84.0], 10.0 + 0.2 * reach, 4.0 + 0.04 * reach, 3.0);
+                    crate::fx::blast_dust(mouth.0, mouth.1, [110.0, 98.0, 84.0], 10.0 + 0.2 * reach, 4.0 + 0.04 * reach, 3.0);
                 }
             }
         }
@@ -588,7 +588,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let mid = 1.0 - (x / reach).powi(2);
                 let at = ground(x, 0.5);
                 for _ in 0..(1.0 + 3.0 * mid) as usize {
-                    crate::fx::dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (4.0 + 0.1 * reach) * mid, 3.0 + 0.03 * reach, 3.5, dust_m as f32);
+                    crate::fx::blast_dust_sized(at.0, at.1, [128.0, 114.0, 96.0], (4.0 + 0.1 * reach) * mid, 3.0 + 0.03 * reach, 3.5, dust_m as f32);
                 }
             }
         }

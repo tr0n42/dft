@@ -95,6 +95,7 @@ mod paint;
 mod camera;
 mod dev;
 mod drones;
+mod dustplume;
 mod eyedropper;
 mod finder;
 mod fx;

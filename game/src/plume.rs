@@ -1151,6 +1151,15 @@ pub fn hill(id: u64, h: Option<Hill>) {
     }
 }
 
+/// Plume `id`'s billows `l` m across (a blast cloud's take its thermal's
+/// size from `hill`; a plume with none, this).
+pub fn billow(id: u64, l: f64) {
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = ps.get_mut(&id) {
+        p.billow = l;
+    }
+}
+
 /// How far the body's wind has carried plume `id`'s thermal sideways (m,
 /// world): what it pours in at its thermal's middle goes there too.
 pub fn drift(id: u64) -> (f64, f64) {

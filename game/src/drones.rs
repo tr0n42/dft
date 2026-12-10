@@ -1730,6 +1730,9 @@ fn draw(
         // Kinetic strikes coming in, their trails and the spotter's mark.
         crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
         crate::ion::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
+        // (A blast's loose dust, poured into the fluid over its ground with
+        // the fluid smoke on: fx::blast_dust.)
+        crate::dustplume::draw(&v, now, &under, &open);
         // A buried blast's dome bursting (the simulation's `Vent`), by the
         // game's clock: a nuclear charge's hot gas and glowing rock let out,
         // a glow over the crater and a column of glowing blocks rising and
@@ -1773,7 +1776,7 @@ fn draw(
                     crate::fx::spark(vn.x, vn.y, 40, [255.0, 170.0, 80.0], size * 0.6 + 10.0);
                 } else {
                     for _ in 0..12 {
-                        crate::fx::dust(vn.x, vn.y, [120.0, 92.0, 60.0], size * 0.3 + 4.0, size * 0.4, 2.5);
+                        crate::fx::blast_dust(vn.x, vn.y, [120.0, 92.0, 60.0], size * 0.3 + 4.0, size * 0.4, 2.5);
                     }
                 }
             }
