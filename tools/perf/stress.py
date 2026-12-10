@@ -53,6 +53,10 @@ SCENES = [
     ("10x100kt in 1s", EARTH + ["--view", "-2300,33000,8", "--test-blast", "100,0,conv", "--salvo", "10,3000,0,0,0.1"], "fluid_smoke=1", (-0.5, 40)),
     ("ion 60s", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", "1,0,ion,20000,20,60,90"], "fluid_smoke=0", (-0.5, 75)),
     ("salvo 8x1kt movie", EARTH + ["--view", "-2300,31000,4", "--test-blast", "1,0,conv", "--salvo", "8,1600,0,0,0.4"], "fluid_smoke=1,spectacle=1", (-0.5, 40)),
+    # (A swarm as well, at the performance critic's asking: the drones grown
+    # over a longer lead-in, --run-s 90, so the blast goes off at game 92.)
+    ("swarm 100k + 1Mt", EARTH + ["--run-s", "90", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
+    ("swarm 300k + 10Mt", ["--body", "dev-planet", "--radius-km", "20", "--run-s", "90", "--bench-drones", "300000", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
 ]
 BLAST_AT = 32.0
 
@@ -73,10 +77,17 @@ def run(args, tune, last):
     return new[-1] if new else None
 
 
-def measure(log, t0, t1):
+def blast_at(args):
+    # (A test blast goes off 2 game s after --run-s, 30 unless given.)
+    if "--run-s" in args:
+        return float(args[args.index("--run-s") + 1]) + 2.0
+    return BLAST_AT
+
+
+def measure(log, t0, t1, at=BLAST_AT):
     rows = [json.loads(l) for l in open(log, encoding="utf-8")]
     samples = [d for d in rows if d.get("kind") == "sample"]
-    win = [d for d in samples if BLAST_AT + t0 <= d["sim"]["game_s"] <= BLAST_AT + t1]
+    win = [d for d in samples if at + t0 <= d["sim"]["game_s"] <= at + t1]
     if len(win) < 2:
         return None
     fps = [d["fps"] for d in win]
@@ -130,7 +141,7 @@ def main():
                 continue
             for _ in range(runs):
                 log = run(args, tune, BLAST_AT + t1 + 1 - 32.0)
-                r = measure(log, t0, t1) if log else None
+                r = measure(log, t0, t1, blast_at(args)) if log else None
                 if r is None:
                     print(f"{name:22s} no samples", flush=True)
                     continue

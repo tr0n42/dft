@@ -3594,6 +3594,42 @@ lands) a first retrofit trial behind `fluid_smoke`.
   deeper charges not filmed; lever ideas from the cinematic critic;
   capture sometimes gives 1x1 blank shots (desktop focus?): re-film.
 
+- **Performance bedrock, sub-milestone 07b** (10 Dec, 3 pm to 9 am the
+  11th; Benjamin: "take until 9am tomorrow to work on performance. Include
+  the critics on this ... massive changes in short periods of time with the
+  effects thereof happening in order, at 60+fps, with enough smoke and
+  mirrors"). Dev log page devlog/07b-performance.html (linked from 07).
+  - Tools: tools/perf/stress.py (scenes of massive change at 1x, window
+    from 0.5 s before the blast, worst frames, seconds over budget, the
+    simulation's real-time share and how far behind; perf/stress2.csv,
+    one row a run, tagged); DFT_NOVSYNC (the display still holds 60 here);
+    DFT_FAST_LEADIN; frame times on the real clock; `slow` logged.
+    Bevy trace build: `cargo build --release --features bevy/trace_chrome
+    --target-dir target-trace` (spans "fx cine", "fx air dust", "fx
+    dustplume"... round each effect in drones.rs); DFT_SAMPLE with
+    DFT_SAMPLE_ONLY=simulation or drawing and DFT_SAMPLE_CHAIN=1 for the
+    simulation and drawing pools.
+  - docs/perf/frame-map.md (where a frame's time goes), research.md
+    (sourced techniques); a fourth critic, critic-performance
+    (taste/performance.md); design-stage reviews and response in
+    docs/critiques/2026-12-10-perf-bedrock/.
+  - Done (each measured, before -> after in the commit and dev log):
+    plumes stepped off the frame on the drawing pool (Ghost/Inbox/DONE in
+    plume.rs; at most 3 steps a job, never more than a second dropped);
+    their sky light and their painting done in that job too, for the view
+    last drawn (paint_plume, PaintCtx, plume::ground); the big blast's
+    first-frame freeze (fluid walls building plant chunks far out:
+    `open`/`ground_open` take base_material outside the mirror); falling
+    ground looked up by halving; a blast's stray scan steps over untouched
+    sky (World::leaf_untouched; 10 Mt 14.6 -> 1.9 s behind); texture kinds
+    cached per planet; cached blocks sent without a clone.
+  - Open: the fissure's live ground repaint on the frame when zoomed in
+    (kept synchronous for cells in motion); 10 Mt still ~1.7 s behind
+    (GenCache churn in blast scans); swarm scenes; the shader port of the
+    plume's per-block painting (the art critic's spec in the review);
+    the ion's knots (Benjamin's call: 10 Dec ruled out knots on the blast
+    cloud, 9 Dec signed the ion off with them).
+
 ## Last session's report (night of 9 to 10 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
