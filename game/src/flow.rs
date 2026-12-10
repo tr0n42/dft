@@ -459,8 +459,14 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         return;
     }
     let seed = f.s.key;
-    let lumpy = crate::tune::screen("surge_lump", 0.9) as f32;
-    let billow = crate::tune::screen("surge_billow", 0.1) * f.s.reach;
+    // (With the fluid smoke on, no billowing by a noise drifting with the
+    // clock: its lumps slid over the flowing dust as if drawn on it, the
+    // knots' fault (Benjamin, 10 Dec: "looks like there's sprites drawn
+    // over the fluid sim"). Its texture only the lumpiness its own flow
+    // carries, a little stronger.)
+    let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
+    let lumpy = crate::tune::screen("surge_lump", 0.9) as f32 * if fluid { 1.4 } else { 1.0 };
+    let billow = if fluid { 0.0 } else { crate::tune::screen("surge_billow", 0.1) * f.s.reach };
     // Each cell's light, once (thin dust over it, its top; thick under it,
     // its foot in its own shadow), and its heat.
     let shade: Vec<f32> = {
@@ -569,12 +575,27 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         let heat = f.heat[ci];
         let c = if heat > 0.35 {
             crate::look::FIRE.at((0.75 - 0.25 * (heat as f64 - 0.35) + 0.2 * (lump as f64 - 0.5)).clamp(0.45, 0.95))
+        } else if fluid {
+            // (As the fluid smoke's gas is drawn (plume.rs): its tone, its
+            // light, its texture, one body with the cloud over it.)
+            pal.at(0.45 + 0.5 * (lump as f64 - 0.5) + step + 0.08 * g)
         } else {
             pal.at(0.25 + 0.45 * (dv as f64 - 0.5).clamp(-0.5, 0.5) + 0.35 * (lump as f64 - 0.5) + step + 0.12 * g)
         };
+        // (With the fluid smoke on, as its gas is drawn: a hard edge and its
+        // opacity in quarter steps by its thickness, not a soft dithered
+        // ramp, which read as fluffy puffs beside it.)
+        if fluid && dv < 0.14 {
+            return None;
+        }
+        let a0 = if fluid {
+            if dv < 0.25 { 0.5 } else if dv < 0.45 { 0.75 } else { 1.0 }
+        } else {
+            ((dv - 0.05) / 0.35).clamp(0.0, 0.88)
+        };
         // (Thin dust not at all: drawn, the whole of its grid stood in a
         // faint box.)
-        let a = alpha_dither(((dv - 0.05) / 0.35).clamp(0.0, 0.88) * fade * in_ball, patch(seed ^ 0xA1FA, i, j));
+        let a = alpha_dither(a0 * fade * in_ball, patch(seed ^ 0xA1FA, i, j));
         Some([c[0], c[1], c[2], a])
     };
     let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);
