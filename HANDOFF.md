@@ -3389,8 +3389,8 @@ lands) a first retrofit trial behind `fluid_smoke`.
   (one change in `Pen`). (2) The rings expand, as his words said; the
   cinematic critic offered closing rings as a countdown. (3) The lead time:
   5 s on the panel; a real orbital strike is minutes out.
-- **Open, deferred:** plants don't block the laser (the screen's `solid` has
-  no plants); the mark and hover from the sim's own worked-out crater; the
+- **Plants now block its laser and view** (an `opaque` lookup beside
+  `solid`, 10 Dec). **Open, deferred:** the mark and hover from the sim's own worked-out crater; the
   spotter's lever parts (`spot_mark`, `spot_knock`, `spot_flare`,
   `spot_lock`, `spot_arrival`); a spotter on station taking the next call;
   the ground flinching under the rings (cinematic challenge, round four).
@@ -3411,7 +3411,9 @@ lands) a first retrofit trial behind `fluid_smoke`.
   several times a frame and overstated everything. At 1x, game work per
   frame, b720a99 -> now: ion 6 m 11.8 -> 7.0 ms; 20 m 14.6 -> 6.9; 60 m
   15.7 -> 8.0 (60 fps); 3 x 20 m 43.2 (21 fps) -> 18.2 (45 fps); 10 kt fluid
-  smoke 18.0 -> 15.0 against 12.3-12.8 painted. Still open: the plume's
+  smoke 18.0 -> 15.2 against 12.3 painted (49.5 fps at its worst second;
+  measured with the round-three cloud, whose knots were trimmed from 14 ms
+  to 1 ms a frame: 60 knots, growth 0.035, bodies for at most 15 s). Still open: the plume's
   per-block work is CPU (paint ~5 ms, put out ~3.5 ms, knots ~2.7 ms with
   three beams at 2 m a pixel); moving it to a shader is the next big step.
 - **Retrofit, step 3, first trial: a conventional charge's rising cloud**
