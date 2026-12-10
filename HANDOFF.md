@@ -3579,6 +3579,21 @@ lands) a first retrofit trial behind `fluid_smoke`.
   haze and dust dots, the kinetic rod's incoming trail (not a blast), a
   small surge box in the first second; nuclear look; then the default.
 
+- **Buried and fissure fluid, critics' round** (10 Dec, late afternoon;
+  commit 58a3303; docs/critiques/2026-12-10-buried-fissure-fluid/ with
+  response.md). The dust fluid (dustplume.rs) now has weight (SETTLE 1),
+  DRAG 0.35, SOOT with a DUST tracer, life AFTER_S 30 x smoke_life after
+  its last pour with no fade, billows by what is poured, JOIN 0.9.
+  `pour_amount` is cold ground dust; `pour_hot(.., heat, tint)` a charge's
+  gas (0.25 chemical, 1.2 nuclear); `pour_full` takes a velocity (the
+  surge). The base surge under the switch is poured into it (drones.rs
+  surge loop), not flow.rs. The burst is poured along its column
+  (vent_fluid `col`); jets up their columns. Sky light: rock stops it, a
+  solid run of 2 cells or less dims it (`deep`). Films out/crit7/r3-bur.png,
+  r2-fis.png. Open: the fissure's dart breath not standing out; 10 Mt and
+  deeper charges not filmed; lever ideas from the cinematic critic;
+  capture sometimes gives 1x1 blank shots (desktop focus?): re-film.
+
 ## Last session's report (night of 9 to 10 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
