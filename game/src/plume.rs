@@ -130,6 +130,8 @@ struct Plume {
     shade_steps: bool,
     /// How quickly its rock dust mixes into its soot (s; 0 never).
     tint_fade: f32,
+    /// Its knots' area budget (m², 0 none).
+    knot_area: f64,
     /// A knot's body as a share of the source it came from (0.22), and how
     /// much of its smoke is laid down as gas round it, a veil (0.12).
     knot_r: f64,
@@ -206,6 +208,9 @@ static VIEW: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
 /// How long the light in the smoke takes to fade (s).
 const LIT_FADE_S: f32 = 0.45;
 
+/// Knot density past which a cell takes no more knots (perf).
+const KNOT_FULL: f32 = 1.5;
+
 /// Time spent per stage (DFT_PLUMEPROF): walls, step, light, knots, paint, put out (ns).
 pub static PROF: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 fn prof(i: usize, t: std::time::Instant) {
@@ -273,7 +278,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -627,8 +632,30 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     // its own: a level of detail, as old smoke is diffuse anyway; perf.)
     let mut handed = Vec::new();
     let own = p.knot_own;
+    // (Knots cost by their area at the ground's grain: over the plume's
+    // budget, the oldest, the biggest, hand over first, newest kept; perf,
+    // 10 Dec.)
+    // (By place in the list, not birth time: a blast's knots are all born
+    // in one instant.)
+    let over = if p.knot_area > 0.0 {
+        let mut sum = 0.0;
+        let mut cut = 0usize;
+        for (i, k) in p.knots.iter().enumerate().rev() {
+            let rr = k.r0 * (1.0 + (now - k.born) / 4.0).powf(0.45) + p.grow * k.travel;
+            sum += (2.8 * rr) * (2.8 * rr);
+            if sum > p.knot_area {
+                cut = i + 1;
+                break;
+            }
+        }
+        cut
+    } else {
+        0
+    };
+    let mut idx = 0usize;
     p.knots.retain(|k| {
-        if now - k.born >= if crowded { 0.5 * own } else { own } {
+        idx += 1;
+        if now - k.born >= if crowded { 0.5 * own } else { own } || idx <= over {
             handed.push(*k);
             false
         } else {
@@ -689,6 +716,7 @@ pub fn style(id: u64, st: Style) {
         p.project = st.project;
         p.shade_steps = st.shade_steps;
         p.tint_fade = st.tint_fade_s;
+        p.knot_area = st.knot_area_m2;
         p.knot_r = st.knot_r;
         p.veil = st.veil;
     }
@@ -719,6 +747,9 @@ pub struct Style {
     pub shade_steps: bool,
     /// How quickly its rock dust mixes into its soot (s; 0 never).
     pub tint_fade_s: f32,
+    /// Its knots' area budget (m², 0 none): over it the oldest hand over to
+    /// the gas; perf.
+    pub knot_area_m2: f64,
     /// A knot's body as a share of its source's size, and the share of its
     /// smoke laid round it as gas.
     pub knot_r: f64,
@@ -727,7 +758,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade_s: 0.0, knot_r: 0.22, veil: 0.12 }
+        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade_s: 0.0, knot_area_m2: 0.0, knot_r: 0.22, veil: 0.12 }
     }
 }
 
@@ -1091,6 +1122,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 let sc = 1.0 / (rr * 0.3).max(1.0);
                 let (ia, ib) = ((((c.0 - e) / m).floor() as i64 - i0).max(0), (((c.0 + e) / m).ceil() as i64 - i0).min(bw as i64 - 1));
                 for ii in ia..=ib {
+                    // (Already well past solid under the knots before it:
+                    // deep in a cloud dozens overlap; perf, 10 Dec.)
+                    if drow[ii as usize] > KNOT_FULL {
+                        continue;
+                    }
                     let x = ((i0 + ii) as f64 + 0.5) * m;
                     let (dx, dy) = (x - c.0, y - c.1);
                     let hh = dx * up.0 + dy * up.1;

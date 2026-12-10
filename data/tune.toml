@@ -79,3 +79,9 @@ value = 0.0
 min = 0.0
 max = 80.0
 note = "Pressure-solve passes for a blast's fluid cloud (0 none); a trial (10 Dec)."
+
+[fluid_knot_area]
+value = 0.0
+min = 0.0
+max = 4000000.0
+note = "A blast's fluid cloud: how much area (m²) its knots may cover before the oldest hand over to the gas (0 no limit); perf (10 Dec)."
