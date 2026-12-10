@@ -1003,6 +1003,13 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // (Its channel while it fires.)
         let channel = if st.ended.iter().all(|e| e.0 != s.id) { Some((entry, st.now.iter().find(|n| n.id == s.id).map_or(s.way, |n| n.way), s.beam.width_m * k_beam, 0.5 + 0.5 * pulse_of(s, now))) } else { None };
         crate::plume::feed(s.id, entry, reach, now, &src, &st_, settle, channel, gr.open);
+        // (Once the beam is off and its stem done, it breaks up into the air
+        // over the rest of its time, torn into wisps, until nothing is left
+        // to see: cut off at AFTER_S, it was a still haze that vanished;
+        // Benjamin, 10 Dec.)
+        if let Some(e) = st.ended.iter().find(|e| e.0 == s.id) {
+            crate::plume::disperse(s.id, e.1 + STEM_S, AFTER_S - STEM_S, 0.25 * reach);
+        }
     }
     iprof(4, tq);
     if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {

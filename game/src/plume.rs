@@ -46,6 +46,18 @@ const CURL: f32 = 3.2;
 /// How fast it spreads into the air round it (m^2/s): a plume drawing in
 /// air and swelling as it goes (entrainment), which the grid can't.
 const SPREAD: f32 = 140.0;
+/// Breaking up into the air (`disperse`): how much it thins by out of the
+/// slice over its break-up (e^-DILUTE/3 left at the end), how long the air's
+/// biggest eddies take to turn over (a share of the break-up), and how far
+/// its wind carries it over the break-up (its heights over the ground).
+const DILUTE: f32 = 9.0;
+const EDDY_TURNS: f64 = 0.6;
+const SHEAR: f64 = 0.7;
+/// How much of it is broken into holes at the end of its break-up.
+const BREAK_HOLES: f32 = 0.45;
+/// The thickest a knot's hand-over leaves the gas (a little past
+/// `KNOT_FULL`, as drawn).
+const HAND_FULL: f32 = 2.0;
 /// How thick a cell must be to be drawn.
 const EDGE: f32 = 0.14;
 
@@ -158,6 +170,11 @@ struct Plume {
     /// own height, so dust near the ground doesn't fade because its cap
     /// is high (accuracy critic, 10 Dec).
     space: Option<(f64, f64)>,
+    /// Its break-up into the air (`disperse`): from when (game s), over how
+    /// long (s), and the size of the air's eddies that tear it apart (m).
+    disperse: Option<(f64, f64, f64)>,
+    /// Its mouth's height (from the body's middle, m).
+    base: f64,
     up: (f32, f32),
     u: Vec<f32>,
     v: Vec<f32>,
@@ -205,6 +222,17 @@ struct Plume {
 
 /// How long a knot is drawn as its own body (s).
 const KNOT_OWN_S: f64 = 6.0;
+/// How thick knot `k` is drawn at `age` (0 to 1): in at once, then out over
+/// its last half life; or (`keep`, a blast's cloud) never out, its smoke all
+/// handed to the gas at the end: thinned on its own first, a kiloton cap's
+/// knots handed on almost nothing at 20 s, and the cloud was gone at once
+/// (Benjamin, 10 Dec: it "just disappears").
+fn knot_a(k: &Knot, age: f64, keep: bool) -> f32 {
+    let out = if keep { 0.0 } else { 0.5 * k.life };
+    let life = if keep { f64::INFINITY } else { k.life };
+    (k.dust / 24.0).min(1.0) * crate::look::envelope(age, life, 0.15, out) as f32
+}
+
 /// The most knots drawn as bodies of their own, all plumes together.
 const KNOTS_MOST: usize = 700;
 
@@ -287,7 +315,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, disperse: None, base: mouth.0.hypot(mouth.1), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -296,6 +324,62 @@ impl Plume {
 
     fn at(&self, f: &[f32], p: (f64, f64)) -> f32 {
         self.g.at(f, p)
+    }
+
+    /// How far through its break-up into the air it is at `t` (0 not
+    /// started, 1 done).
+    fn dispersing(&self, t: f64) -> f32 {
+        self.disperse.map_or(0.0, |(from, over, _)| ((t - from) / over.max(1e-3)).clamp(0.0, 1.0) as f32)
+    }
+
+    /// The air's own wind through it as it breaks up (`ds` of the way), cell
+    /// by cell (m/s, world): eddies the size of its `disperse` scale, turning
+    /// over in some ten seconds and changing as they go, that stretch it into
+    /// streaks and wisps (a stream function's curl, so they neither pile it
+    /// up nor empty it); and a wind growing with height, shearing it over to
+    /// one side.
+    fn air_wind(&self, ds: f32) -> (Vec<f32>, Vec<f32>) {
+        let (nx, ny, h, x0, y0) = (self.g.nx, self.g.ny, self.g.h, self.g.x0, self.g.y0);
+        let (from, over, scale) = self.disperse.unwrap_or((0.0, 1.0, 100.0));
+        let el = (self.t - from).max(0.0);
+        let l = scale.max(4.0 * h);
+        // (Up to its full strength over the first third of the break-up.)
+        let ramp = (ds as f64 * 3.0).min(1.0);
+        let speed = ramp * l / (EDDY_TURNS * over).max(1.0);
+        let seed = self.seed ^ 0xA1E5;
+        // Its stream function at the cells' corners, in m²/s.
+        let psi: Vec<f64> = (0..(nx + 1) * (ny + 1))
+            .into_par_iter()
+            .map(|k| {
+                let (x, y) = ((x0 + (k % (nx + 1)) as f64 * h) / l, (y0 + (k / (nx + 1)) as f64 * h) / l);
+                let a = value(seed, x + el / 23.0, y);
+                let b = value(seed ^ 0x5A, x, y - el / 29.0);
+                let c = value(seed ^ 0x77, 2.7 * x - el / 9.0, 2.7 * y + el / 13.0);
+                let d = value(seed ^ 0x99, 6.1 * x + el / 5.0, 6.1 * y);
+                speed * l * (a + b + 0.6 * c + 0.25 * d)
+            })
+            .collect();
+        // Its winds, still at the ground and growing with height (about
+        // its middle, its stem's foot slid back along the ground).
+        let up = (self.up.0 as f64, self.up.1 as f64);
+        let zc = self.base;
+        let sg = if self.seed & 0x40 == 0 { 1.0 } else { -1.0 };
+        let shear = sg * SHEAR * ramp / over.max(1.0);
+        let side = (-up.1, up.0);
+        let mut au = vec![0.0f32; nx * ny];
+        let mut av = vec![0.0f32; nx * ny];
+        au.par_chunks_mut(nx).zip(av.par_chunks_mut(nx)).enumerate().for_each(|(j, (ru, rv))| {
+            for i in 0..nx {
+                let c = |a: usize, b: usize| psi[a + b * (nx + 1)];
+                let dy = 0.5 * ((c(i, j + 1) + c(i + 1, j + 1)) - (c(i, j) + c(i + 1, j))) / h;
+                let dx = 0.5 * ((c(i + 1, j) + c(i + 1, j + 1)) - (c(i, j) + c(i, j + 1))) / h;
+                let (x, y) = (x0 + (i as f64 + 0.5) * h, y0 + (j as f64 + 0.5) * h);
+                let s = shear * (x * up.0 + y * up.1 - zc).max(0.0);
+                ru[i] = (dy + s * side.0) as f32;
+                rv[i] = (-dx + s * side.1) as f32;
+            }
+        });
+        (au, av)
     }
 
     fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
@@ -371,7 +455,11 @@ impl Plume {
                 if q <= 0.0 {
                     continue;
                 }
-                let add = 2.6 * a * q;
+                // (No thicker than a stack of knots is drawn (`KNOT_FULL`):
+                // where a cap's hundred knots overlapped, handing all of each
+                // on piled the gas up a hundred times past opaque, a flat
+                // block that could not thin out.)
+                let add = 2.6 * a * q * (1.0 - self.show[k] / HAND_FULL).max(0.0);
                 self.tint[k] += (tint - self.tint[k]) * (add / (self.show[k] + add).max(1e-4));
                 self.show[k] += add;
                 self.heat[k] += 0.3 * heat * a * q;
@@ -431,7 +519,14 @@ impl Plume {
         // dust thinning.
         let keep = (-self.drag * dt).exp();
         let cool = (-dt / COOL_S).exp();
-        let thin = (-dt / self.thin_s).exp();
+        // (Breaking up into the air (`disperse`, Benjamin, 10 Dec: "it
+        // eventually becomes homogenous, hangs in the air doing nothing, and
+        // then just disappears"): spreading out of the slice into the air
+        // in front and behind, which the slice can't show, so it thins,
+        // more and more as it goes; its thin parts drop out of sight first.)
+        let ds = self.dispersing(self.t);
+        let dil = (-dt * DILUTE * ds * ds / self.disperse.map_or(1.0, |d| d.1 as f32)).exp();
+        let thin = (-dt / self.thin_s).exp() * dil;
         let fade = (-dt / GLOW_S).exp();
         self.glow.par_iter_mut().for_each(|g| *g *= fade);
         {
@@ -461,15 +556,21 @@ impl Plume {
         // (Carried, all of it, by its frame's own motion as well (`carry`: a
         // blast's cloud rising as a body), its wind its own churn within it.)
         let (cu, cv) = if self.hill.is_some() { (0.0, 0.0) } else { self.carry };
-        let (wu, wv): (std::borrow::Cow<[f32]>, std::borrow::Cow<[f32]>) = if let Some(hv) = self.hill {
+        // (Breaking up, it is torn by the air's own eddies and sheared by
+        // its winds (`air_wind`), and its thermal's roll dies away.)
+        let amb = if ds > 0.0 { Some(self.air_wind(ds)) } else { None };
+        let hk = 1.0 - ds as f64;
+        let (wu, wv): (std::borrow::Cow<[f32]>, std::borrow::Cow<[f32]>) = if self.hill.is_some() || amb.is_some() {
             // (Its own wind plus a rising thermal's: a Hill's vortex.)
             let (x0, y0, hh, nx) = (self.g.x0, self.g.y0, self.g.h, self.g.nx);
+            let hill = self.hill;
             let field: Vec<(f32, f32)> = (0..self.g.n())
                 .into_par_iter()
                 .map(|k| {
                     let (x, y) = (x0 + ((k % nx) as f64 + 0.5) * hh, y0 + ((k / nx) as f64 + 0.5) * hh);
-                    let w = hv.at((x, y));
-                    (w.0 as f32, w.1 as f32)
+                    let w = hill.map_or((0.0, 0.0), |hv| hv.at((x, y)));
+                    let a = amb.as_ref().map_or((0.0, 0.0), |a| (a.0[k], a.1[k]));
+                    ((w.0 * hk) as f32 + a.0 + cu, (w.1 * hk) as f32 + a.1 + cv)
                 })
                 .collect();
             (std::borrow::Cow::Owned(self.u.iter().zip(&field).map(|(x, f)| x + f.0).collect()), std::borrow::Cow::Owned(self.v.iter().zip(&field).map(|(x, f)| x + f.1).collect()))
@@ -547,7 +648,11 @@ impl Plume {
         let me_u = self.u.clone();
         let me_v = self.v.clone();
         let sampler = |f: &[f32], p: (f64, f64)| self.sample(f, ((p.0 - x0) / self.g.h) as f32, ((p.1 - y0) / self.g.h) as f32, 0.0);
-        let moves: Vec<(f64, f64)> = self.knots.iter().map(|kn| (sampler(&me_u, kn.p) as f64, sampler(&me_v, kn.p) as f64)).collect();
+        // (And the air's eddies and winds, breaking up.)
+        let moves: Vec<(f64, f64)> = self.knots.iter().map(|kn| {
+            let aw = amb.as_ref().map_or((0.0, 0.0), |a| (sampler(&a.0, kn.p) as f64, sampler(&a.1, kn.p) as f64));
+            (sampler(&me_u, kn.p) as f64 + aw.0, sampler(&me_v, kn.p) as f64 + aw.1)
+        }).collect();
         let (upx, upy) = (self.up.0 as f64, self.up.1 as f64);
         let carry = if self.hill.is_some() { (0.0, 0.0) } else { self.carry };
         let hill = self.hill;
@@ -590,7 +695,8 @@ impl Plume {
             // (In proportion: a dust knot lags its cloud and drips from it
             // rather than parking under it; art critic, round three.)
             let cf = 1.0 - (kn.load as f64).powi(2).min(1.0);
-            let hw = hill.map_or((0.0, 0.0), |hv| hv.at(kn.p));
+            let hw = hill.map_or((0.0, 0.0), |hv| { let w = hv.at(kn.p); (w.0 * hk, w.1 * hk) });
+            kn.dust *= dil;
             let (mu, mv) = (u + upx * kn.w_own + sx * kn.run + cf * (carry.0 as f64 + hw.0), v + upy * kn.w_own + sy * kn.run + cf * (carry.1 as f64 + hw.1));
             kn.p.0 += mu * dtf;
             kn.p.1 += mv * dtf;
@@ -677,7 +783,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
         for (k, f) in part {
             let age = now - k.born;
             let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
-            let a = (k.dust / 24.0).min(1.0) * crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32;
+            let a = knot_a(&k, age, p.shade_steps);
             p.hand_over(k.p, rr, a * f, k.heat * (-(age / 6.0) as f32).exp(), k.seed, k.tint);
         }
     }
@@ -694,7 +800,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     for k in handed {
         let age = now - k.born;
         let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
-        let a = (k.dust / 24.0).min(1.0) * crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32;
+        let a = knot_a(&k, age, p.shade_steps);
         p.hand_over(k.p, rr, a * (1.0 - k.handed), k.heat * (-(age / 6.0) as f32).exp(), k.seed, k.tint);
     }
     let mut first = true;
@@ -854,6 +960,18 @@ pub fn space(id: u64, from: f64, to: f64) {
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = ps.get_mut(&id) {
         p.space = Some((from, to));
+    }
+}
+
+/// Plume `id` breaking up into the air from game time `from`, over `over` s,
+/// torn by eddies some `scale` m across: thinning as it spreads out of the
+/// slice, stretched into streaks and wisps, sheared over by the wind, its
+/// thin parts going first, until nothing is left to see (Benjamin, 10 Dec:
+/// "an expiration where it disseminates into the atmosphere").
+pub fn disperse(id: u64, from: f64, over: f64, scale: f64) {
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = ps.get_mut(&id) {
+        p.disperse = Some((from, over, scale));
     }
 }
 
@@ -1088,7 +1206,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             for k in &p.knots {
                 let age = now - k.born;
                 let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
-                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0) * (1.0 - k.handed);
+                let a = knot_a(k, age, p.shade_steps) * (1.0 - k.handed);
                 let (ci, cj) = ((k.p.0 - p.g.x0) / h, (k.p.1 - p.g.y0) / h);
                 let rc = (rr / h).max(0.5);
                 let (ia, ib) = ((ci - rc).floor().max(0.0) as usize, ((ci + rc).ceil() as usize).min(nx - 1));
@@ -1210,7 +1328,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             .map(|k| {
                 let age = now - k.born;
                 let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
-                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0) * (1.0 - k.handed);
+                let a = knot_a(k, age, p.shade_steps) * (1.0 - k.handed);
                 let hot = k.heat * (-(age as f32 / p.knot_cool)).exp();
                 // (Stretched along its way, the faster the more: a knot
                 // shooting up is a streak, not a ball.)
@@ -1304,6 +1422,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 m
             })
             .collect();
+        let ds_now = p.dispersing(now);
         let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
             let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
             let o = (j - j0) as usize * bw + (i - i0) as usize;
@@ -1361,14 +1480,26 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // past opaque in its cores, it held, then went in seconds: all
             // three critics, round four.)
             let dn = (kn + gas_e * clear) * ef * if p.shade_steps { 1.0 } else { p.fade } * sp;
-            if dn + 0.05 * gb < EDGE || under(x, y) {
+            // (Breaking up, its thinning veil drawn down to half the edge,
+            // a quarter opaque: cut at the edge, it shrank as it thinned,
+            // where a spreading cloud grows.)
+            if dn + 0.05 * gb < EDGE * (1.0 - 0.5 * ds_now) || under(x, y) {
                 return None;
             }
             // (Fading, a blast's cloud breaks up into holes across its whole
             // body, riding with it, rather than thinning evenly and leaving
             // its densest cores standing: art critic's challenge, round
             // three.)
-            if p.fade < 1.0 && p.shade_steps && (dn / (dn + 0.6)) * (0.45 + 0.8 * (0.6 * fine + 0.4 * lump) as f32) + 0.12 * gb < (1.0 - p.fade) * 0.95 {
+            // (And breaking up into the air (`disperse`), more and more of
+            // it: the holes torn by its carried texture, which the air's
+            // eddies stretch into streaks.)
+            // (By its texture alone: by its thickness as well, as it thinned
+            // out the holes took the lot at once.)
+            let brk = if p.shade_steps { 1.0 - p.fade } else { 0.0 };
+            if brk > 0.0 && (dn / (dn + 0.6)) * (0.45 + 0.8 * (0.6 * fine + 0.4 * lump) as f32) + 0.12 * gb < brk * 0.95 {
+                return None;
+            }
+            if ds_now > 0.0 && 0.6 * fine + 0.4 * lump + 0.15 * gb < BREAK_HOLES * ds_now * ds_now {
                 return None;
             }
             // How hot (knots fresh from the mouth only), down FIRE's whole
@@ -1489,7 +1620,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (Its opacity from its thickness torn by fine churn, so the steps
             // don't ring each knot.)
             let dn_e = dn * (0.7 + 0.6 * fine) + 0.12 * gb;
-            let a = if dn_e < 0.25 { 0.5 } else if dn_e < 0.45 { 0.75 } else { 1.0 };
+            let a = if ds_now > 0.0 && dn_e < 0.14 { 0.25 } else if dn_e < 0.25 { 0.5 } else if dn_e < 0.45 { 0.75 } else { 1.0 };
             // (Its fade folded into each block's opacity before the dither,
             // so it thins block by block: capped in quarter steps, the whole
             // cloud dropped a quarter in one frame; art and cinematic

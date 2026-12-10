@@ -1093,7 +1093,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let now = bm.t + age;
                     let dt = fluid_dt(key, now);
                     let mouth = ground(0.0, 0.0);
-                    let reach = (thermal_rise(bm, from + life) * 0.75).max(rad * 3.0).clamp(150.0, 6000.0);
+                    // (Tall enough for its top at its end, under the grid's
+                    // thinning top edge (its top seventh): at 0.75 of its
+                    // height at `life`, a kiloton's cloud rose into that edge
+                    // at 50 s and was gone by 55, 13 s early, breaking up
+                    // or not.)
+                    let h_end = thermal_rise(bm, from + life + 15.0);
+                    let reach = (thermal_rise(bm, from + life) * 0.75).max(rad * 3.0).max((h_end - bot + (2.6 * r).max(0.2 * (h_end - bot))) / 1.45).clamp(150.0, 6000.0);
                     let side = (-up.1, up.0);
                     let mut src: Vec<crate::plume::Source> = Vec::new();
                     let rise_v = ((thermal_rise(bm, from + tt + 0.5) - h) / 0.5).max(0.0);
@@ -1226,18 +1232,24 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         }
                         // Knots torn off the rim now and then, cooler as it
                         // cools.
+                        // (Fewer and fainter once it starts to break up, none
+                        // after a quarter of its life more: torn off to the
+                        // end, a fresh knot hung on, a round ball beside
+                        // the wisps.)
                         let kk = (now * 2.5) as i64;
-                        if tt < life && fluid_tick(key, kk) {
+                        let t_br = (0.5 * life).min(20.0);
+                        let tail = (1.0 - (tt - t_br) / (0.25 * life)).min(1.0);
+                        if tail > 0.0 && fluid_tick(key, kk) {
                             let sg = if rnd(kk as u64 * 7) < 0.5 { -1.0 } else { 1.0 };
                             let at = at_(sg * (core_x + rc), rc * (rnd(kk as u64 * 7 + 2) - 0.3));
                             let sv = sg * (0.3 + 0.5 * rnd(kk as u64 * 7 + 1)) * rise_v.max(4.0) * side_k(sg);
-                            src.push(crate::plume::Source { at, vel: vel_(sv, -0.3 * rise_v), r: rad * 0.22, dust: 16.0 * (1.0 - q as f32).max(0.2), heat: glow, knot: true, load: 0.0, tint: 0.0 });
+                            src.push(crate::plume::Source { at, vel: vel_(sv, -0.3 * rise_v), r: rad * 0.22, dust: 16.0 * (1.0 - q as f32).max(0.2) * tail as f32, heat: glow, knot: true, load: 0.0, tint: 0.0 });
                         }
                         // Dirt rain: rock lifted into the cloud falling back
                         // out of its underside as ragged streamers, lagging
                         // its rising frame by their load.
                         let kd = (now * 1.5) as i64;
-                        if stem && tt < 0.6 * life && fluid_tick(dkey, kd) {
+                        if stem && tt < (0.6 * life).min(20.0) && fluid_tick(dkey, kd) {
                             let x = (rnd(kd as u64 * 11) - 0.5) * 2.0 * core_x;
                             src.push(crate::plume::Source { at: at_(x, -0.45 * rad), vel: vel_(0.0, -0.2 * rise_v), r: rad * (0.12 + 0.1 * rnd(kd as u64 * 11 + 1)), dust: 16.0, heat: 0.0, knot: true, load: 0.7, tint: 1.0 });
                         }
@@ -1258,7 +1270,24 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // parts first: it held, then went in eight seconds; all
                     // three critics, round four. How long it lasts at the
                     // real end is `smoke_life`'s, for Benjamin.)
-                    let fa = crate::look::envelope(tt, life + 15.0, 1.2, 0.75 * life + 15.0) as f32;
+                    // (Then it breaks up into the air, from when its knots
+                    // have all gone to gas to its end: torn into streaks
+                    // and wisps by the air's eddies, from three times its
+                    // spread-out cap (stretching it) down to a fifth of it,
+                    // leant over by a wind still at the ground and growing
+                    // with height, thinning until nothing is left to see;
+                    // the fade only its last tenth, for what little is
+                    // left. Its knots keep their smoke and hand it all to
+                    // the gas (`plume::knot_a`). It had thinned
+                    // evenly on a timer, a still, smooth haze that then went:
+                    // Benjamin, 10 Dec: "it eventually becomes homogenous,
+                    // hangs in the air doing nothing, and then just
+                    // disappears".)
+                    let t_br = (0.5 * life).min(20.0);
+                    let over = life + 15.0 - t_br;
+                    let h_br = thermal_rise(bm, from + t_br) - bot;
+                    crate::plume::disperse(key, now - tt + t_br, over, 3.0 * (2.6 * r).max(0.2 * h_br));
+                    let fa = crate::look::envelope(tt, life + 15.0, 1.2, 0.1 * over) as f32;
                     crate::plume::fade(key, fa);
                     crate::plume::space(key, g0 + sky, g0 + top);
                     crate::plume::carry(key, (up.0 * rise_v, up.1 * rise_v));
