@@ -354,6 +354,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
     let rr = bm.x.hypot(bm.y).max(1.0);
     let a0 = bm.y.atan2(bm.x);
     let g0 = (gr.at)(a0).unwrap_or(rr);
+    // (The fluid smoke's switch, and the game's clock for its steps.)
+    let fluid_on = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
+    let now_g = bm.t + age;
     // The ground `x` m along from over the blast, `z` m over it.
     let ground = |x: f64, z: f64| {
         let ga = a0 + x / g0;
@@ -433,6 +436,25 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let front = (speed * tt).min(reach);
                 let end = reach / speed + life;
                 if tt > end {
+                    continue;
+                }
+                // (With the fluid smoke on, its dust poured into the fluid
+                // over the ground (dustplume.rs) where the front passes,
+                // not painted as puffs: Benjamin, 10 Dec, "sprites drawn
+                // over the fluid sim".)
+                if fluid_on {
+                    let dtf = fluid_dt(key ^ 0x5C1A, now_g);
+                    if dtf > 0.0 && front < reach {
+                        let m = grid.max((reach * 0.006).round());
+                        for i in 0..6u64 {
+                            for sg in [-1.0, 1.0] {
+                                let x = (front - u(key ^ (i * 3 + (tt * 60.0) as u64)) * speed * 0.15).max(0.0);
+                                let fall = 1.0 - (x / reach).powi(2) * 0.7;
+                                let p = ground(x0 + sg * x, 0.5 * m);
+                                crate::dustplume::pour_amount(p.0, p.1, 3.0 * high * fall, 0.5 * high, m as f32, (2.5 * dtf) as f32);
+                            }
+                        }
+                    }
                     continue;
                 }
                 let m = grid.max((reach * 0.006).round());
@@ -543,6 +565,16 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let q = js / jl;
                     let top = high * (0.4 + 0.6 * u(k + 2)) * (1.0 - (-js * 3.0).exp());
                     let lean = (u(k + 3) - 0.5) * 0.25;
+                    // (With the fluid smoke on, its dust poured into the
+                    // fluid at its foot, rising as fast as it would have:
+                    // only a hot jet's glowing foot painted.)
+                    if fluid_on {
+                        let dtf = fluid_dt(key ^ 0x7E75 ^ j, now_g);
+                        if dtf > 0.0 && q < 0.7 {
+                            let p = ground(x, 0.5 * m);
+                            crate::dustplume::pour_amount(p.0, p.1, 3.0 * high * (0.4 + 0.6 * u(k + 2)), 0.3 * high, m as f32, (6.0 * dtf) as f32);
+                        }
+                    }
                     // A column of blocks, thinning and spreading as it
                     // rises; flickering.
                     let steps = ((top / m) as u64).clamp(1, 60);
@@ -555,6 +587,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             continue;
                         }
                         let hz = (z / top.max(1e-6)) as f32;
+                        if fluid_on && !(hot > 0.0 && hz < 0.6 * hot) {
+                            continue;
+                        }
                         let (pal, cq) = if hot > 0.0 && hz < 0.6 * hot {
                             (&crate::look::FIRE, 0.4 + 0.3 * (hz / (0.6 * hot).max(0.01)) as f64 + 0.3 * q)
                         } else {

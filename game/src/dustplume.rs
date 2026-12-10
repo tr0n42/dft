@@ -26,6 +26,8 @@ struct Pour {
     rise: f64,
     spread: f64,
     size: f32,
+    amount: f32,
+    heat: f32,
 }
 
 struct Patch {
@@ -40,9 +42,20 @@ static PATCHES: Mutex<Vec<Patch>> = Mutex::new(Vec::new());
 /// Dust thrown up from (x, y) at `rise` m/s, `spread` m/s to the sides, in
 /// blocks `size` m across (fx::blast_dust's): poured in at the next draw.
 pub fn pour(x: f64, y: f64, rise: f64, spread: f64, _life: f32, size: f32) {
+    pour_amount(x, y, rise, spread, size, 1.2);
+}
+
+/// As `pour`, `amount` of it (a beat pouring every frame gives its rate
+/// times the frame's time).
+pub fn pour_amount(x: f64, y: f64, rise: f64, spread: f64, size: f32, amount: f32) {
+    pour_hot(x, y, rise, spread, size, amount, 0.15);
+}
+
+/// As `pour_amount`, as hot as `heat` (a vent's gas, rising on it).
+pub fn pour_hot(x: f64, y: f64, rise: f64, spread: f64, size: f32, amount: f32, heat: f32) {
     let mut q = POURS.lock().unwrap_or_else(|e| e.into_inner());
-    if q.len() < 4000 {
-        q.push(Pour { at: (x, y), rise, spread, size });
+    if q.len() < 4000 && amount > 0.0 {
+        q.push(Pour { at: (x, y), rise, spread, size, amount, heat });
     }
 }
 
@@ -77,9 +90,9 @@ pub fn draw(v: &View, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), open:
         by.entry(key).or_default().push(crate::plume::Source {
             at: p.at,
             vel: (up.0 * w + side.0 * sd, up.1 * w + side.1 * sd),
-            r: (3.0 * p.size as f64).max(3.0),
-            dust: 1.2,
-            heat: 0.15,
+            r: (if p.heat > 0.5 { 1.0 } else { 3.0 } * p.size as f64).max(3.0),
+            dust: p.amount,
+            heat: p.heat,
             knot: false,
             load: 0.0,
             tint: 1.0,

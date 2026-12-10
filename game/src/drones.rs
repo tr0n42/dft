@@ -2023,12 +2023,13 @@ fn vent_fluid_life(size_m: f32) -> f64 {
     (18.0 + 0.08 * size_m as f64).min(75.0)
 }
 
-/// A buried charge's vented cloud as a fluid (plume.rs): its gas and dust
-/// poured in at the crater's mouth as the dome bursts and boiling out of it
-/// for a while after, lifted as a thermal (Hill's vortex, as a blast
-/// cloud's) to some its own size up, carried by the body's wind, breaking
-/// up over its second half.
-fn vent_fluid(vn: &dft_sim::swarm::Vent, now: f64, seed: u64, v: &View, under: &(dyn Fn(f64, f64) -> bool + Sync), open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+/// A buried charge's vented cloud as a fluid: its gas and dust poured in at
+/// the crater's mouth as the dome bursts and boiling out of it for a while
+/// after, hot, into the one fluid that takes all of a blast's loose dust
+/// (dustplume.rs), so its jets, skirt and vent are one cloud. (In a plume of
+/// its own, it overlapped that one and was drawn twice over, a dark box,
+/// and held in a thermal's sphere with no stem it was a smooth egg.)
+fn vent_fluid(vn: &dft_sim::swarm::Vent, now: f64, seed: u64, _v: &View, _under: &(dyn Fn(f64, f64) -> bool + Sync), _open: &(dyn Fn(i64, i64) -> bool + Sync)) {
     let age = now - vn.t;
     let size = vn.size_m.max(4.0) as f64;
     let life = vent_fluid_life(vn.size_m);
@@ -2037,55 +2038,26 @@ fn vent_fluid(vn: &dft_sim::swarm::Vent, now: f64, seed: u64, v: &View, under: &
     }
     let key = seed ^ 0x7E47_F1D0;
     let dt = crate::cine::fluid_dt(key, now);
-    let mouth = (vn.x, vn.y);
-    let rr = mouth.0.hypot(mouth.1).max(1.0);
-    let up = (mouth.0 / rr, mouth.1 / rr);
+    let rr = vn.x.hypot(vn.y).max(1.0);
+    let up = (vn.x / rr, vn.y / rr);
     let side = (-up.1, up.0);
-    // Its rise: out fast as the dome bursts, then climbing on slowly as a
-    // thermal, to about its crater's size up.
-    let pace = 1.2 / (size / 100.0).sqrt().max(1.0);
-    let rise_at = |t: f64| size * (0.2 + 0.5 * (1.0 - (-t * pace).exp()) + 0.4 * (1.0 - (-t / (0.3 * life)).exp()));
-    let rise = rise_at(age);
-    let rise_v = ((rise_at(age + 0.5) - rise) / 0.5).max(0.0);
-    let grow = (age / (0.15 * life)).min(1.0).powf(0.5);
-    let spread = 1.0 + 0.6 * (age / life).min(1.0);
-    let r = size * (0.25 + 0.4 * grow) * spread;
-    let reach = (rise_at(life) + 2.0 * r).max(1.6 * size).clamp(120.0, 6000.0) / 1.45;
-    let fl = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife) as f32;
-    let st = crate::plume::Style { pal: if vn.nuclear { &crate::look::DUST } else { &crate::look::FUME }, knot_own_s: 1.0, drag: 0.9, stretch: 0.25, grow: 0.06, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: 0, shade_steps: true, tint_fade_s: 6.0, knot_area_m2: 0.0, knot_r: 0.8, veil: 0.03 };
-    crate::plume::style(key, st);
-    // Its middle where the body's wind has carried it.
-    let dr = crate::plume::drift(key);
-    let c = (mouth.0 + up.0 * rise + dr.0, mouth.1 + up.1 * rise + dr.1);
     let rnd = |k: u64| crate::rnd::unit(seed ^ 0x7E4F, k);
-    let mut src: Vec<crate::plume::Source> = Vec::new();
     // Poured in as the dome bursts (its first seconds), then boiling out of
     // the mouth, less and less, for a third of its life.
     let t_burst = (0.08 * life).clamp(1.0, 4.0);
     let boil = if age < t_burst { 1.0 } else { (1.0 - (age - t_burst) / (0.33 * life)).max(0.0) * 0.25 };
-    if boil > 0.0 && dt > 0.0 {
-        let n = 8;
-        let k0 = (age * 30.0) as u64 * 16;
-        for i in 0..n {
-            let k = k0 + i as u64;
-            let x = (rnd(k) - 0.5) * size * 0.5;
-            let z = size * 0.05 + rnd(k + 7) * size * 0.15 * (1.0 + 2.0 * (age / t_burst).min(1.0));
-            let at = (mouth.0 + side.0 * x + up.0 * z, mouth.1 + side.1 * x + up.1 * z);
-            let w = rise_v.max(0.3 * size / t_burst) * (0.8 + 0.6 * rnd(k + 3));
-            let vel = (up.0 * w + side.0 * x * 0.3, up.1 * w + side.1 * x * 0.3);
-            src.push(crate::plume::Source { at, vel, r: size * (0.14 + 0.1 * rnd(k + 5)), dust: (6.0 * boil * dt) as f32, heat: 0.5, knot: false, load: 0.0, tint: 1.0 });
-        }
+    if boil <= 0.0 || dt <= 0.0 {
+        return;
     }
-    crate::plume::feed(key, mouth, reach, now, &src, &[], 0.0, None, open);
-    crate::plume::carry(key, (0.0, 0.0));
-    crate::plume::hill(key, Some(crate::plume::Hill { c, a: r, wide: 1.0 + 0.3 * (age / life).min(1.0), u: rise_v, up }));
-    // Breaking up over its second half, into eddies its own size and
-    // smaller; its last tenth faded out.
-    crate::plume::disperse(key, vn.t + 0.45 * life, 0.55 * life, 2.0 * r);
-    crate::plume::fade(key, crate::look::envelope(age, life, 0.3, 0.1 * life) as f32);
-    let atm = crate::look::atmosphere();
-    crate::plume::space(key, rr + atm, rr + crate::cine::SPACE_FADE * atm);
-    crate::plume::draw(v, crate::look::grid_m(v), now, under, &[], &[], &[key]);
+    let k0 = (age * 30.0) as u64 * 16;
+    for i in 0..8u64 {
+        let k = k0 + i;
+        let x = (rnd(k) - 0.5) * size * 0.5;
+        let z = size * 0.05 + rnd(k + 7) * size * 0.1;
+        let at = (vn.x + side.0 * x + up.0 * z, vn.y + side.1 * x + up.1 * z);
+        let w = (size / t_burst) * (0.5 + 0.8 * rnd(k + 3));
+        crate::dustplume::pour_hot(at.0, at.1, w, 0.3 * w, (size * 0.15) as f32, (6.0 * boil * dt) as f32, 1.2);
+    }
 }
 
 fn vent_life(size_m: f32) -> f64 {
