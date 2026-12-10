@@ -425,7 +425,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             }
         }
     }
-    crate::plume::draw(v, grid, now, gr.under, &shafts, &flashes);
+    let ids: Vec<u64> = st.shows.iter().map(|s| s.id).collect();
+    crate::plume::draw(v, grid, now, gr.under, &shafts, &flashes, &ids);
     // The chunks flying through it, shoving it along their paths and tearing
     // holes in it (Benjamin, 9 Dec: "a lot of material would be caught up in
     // the smoke, disrupting it").

@@ -47,6 +47,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* smoke laden with debris is drawn as broken, churning, many-directional masses with debris in it, not smooth regular forms; let the order of the thing that made it (a beam) stand against the disorder of what it made.
 - **9 Dec 2026, the ion cannon's fluid plume** (shown side by side with the earlier puff version). "That fluid smoke system is fantastic. Can we retrofit it into other explosions?"
   *Lesson:* smoke that moves as a fluid (carried by its own wind, curling, torn by debris, its texture travelling with it) is the look he wants for smoke; prefer it over shapes painted on.
+- **9 Dec 2026, choosing the fluid plume (B) over the puff painter (A).** "I like B for its subtle changes in density making it appear way more volume metric and alive than the A-frames. Treating smoke like a fluid with real gasses seems to be a great system if we can make it perform well."
+  *Lesson:* subtle variation in density inside the smoke is what makes it read as volume and alive; prefer density-driven shading over flat fills or painted shapes. Performance matters: it must run well.
 
 ## Verdicts on the art critic
 

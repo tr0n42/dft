@@ -310,6 +310,38 @@ fn crater_fill_s(half: f64) -> f64 {
 /// screen shaken), round the ground `gr`; `lift`, when its crater's ground
 /// began to be lifted out (s after it went off) and how long that takes,
 /// once the simulation has said (see `Lift`).
+/// The game time each fluid smoke was last fed (by key): its frame's step.
+static FLUID_T: std::sync::Mutex<Vec<(u64, f64, i64)>> = std::sync::Mutex::new(Vec::new());
+
+/// The time since fluid smoke `key` was last fed (0 the first time).
+fn fluid_dt(key: u64, now: f64) -> f64 {
+    let mut v = FLUID_T.lock().unwrap();
+    v.retain(|e| (now - e.1).abs() < 120.0);
+    match v.iter_mut().find(|e| e.0 == key) {
+        Some(e) => {
+            let dt = (now - e.1).clamp(0.0, 0.25);
+            e.1 = now;
+            dt
+        }
+        None => {
+            v.push((key, now, i64::MIN));
+            0.0
+        }
+    }
+}
+
+/// Whether tick `k` of fluid smoke `key` is new (once each).
+fn fluid_tick(key: u64, k: i64) -> bool {
+    let mut v = FLUID_T.lock().unwrap();
+    match v.iter_mut().find(|e| e.0 == key) {
+        Some(e) if e.2 < k => {
+            e.2 = k;
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Ground, lift: Option<(f64, f64)>) {
     let beats = recipe(bm);
     if beats.is_empty() {
@@ -1023,6 +1055,45 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let fsz = crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize).max(0.1);
                 let rise_s = 4.0 + 0.04 * (rad / fsz).sqrt() * 10.0;
                 let up_k = crate::look::envelope(tt, f64::INFINITY, rise_s, 0.0);
+                // The fluid smoke (plume.rs; Benjamin, 9 Dec: "That fluid
+                // smoke system is fantastic. Can we retrofit it into other
+                // explosions?"): on trial behind `fluid_smoke` in
+                // data/tune.toml. The rising cloud pours hot, dusty gas into a
+                // fluid round the blast, with fresh knots churning its cap and
+                // dust drawn up the stem off the ground; the fluid carries it
+                // and paints it.
+                if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
+                    let key = seed ^ 0xF1D0_5E0E;
+                    let now = bm.t + age;
+                    let dt = fluid_dt(key, now);
+                    let mouth = ground(0.0, 0.0);
+                    let reach = (thermal_rise(bm, from + life) * 0.75).max(rad * 3.0).clamp(300.0, 6000.0);
+                    let mut src: Vec<crate::plume::Source> = Vec::new();
+                    let feed_k = crate::look::envelope(tt, 2.0 * rise_s + 4.0, 0.3, rise_s) as f32;
+                    if feed_k > 0.01 && dt > 0.0 {
+                        let rise_v = (h - bot).max(0.0) / tt.max(0.5);
+                        // The cap's gas, hot, where it is rising now.
+                        src.push(crate::plume::Source { at: c, vel: (up.0 * rise_v, up.1 * rise_v), r: rad * 0.7, dust: 2.5 * feed_k * dt as f32, heat: 1.2, knot: false });
+                        // A knot now and then, thrown off its rim.
+                        let kk = (now * 3.0) as i64;
+                        if fluid_tick(key, kk) {
+                            let a = crate::rnd::unit(seed ^ 0xA7, kk as u64) * std::f64::consts::TAU;
+                            let at = (c.0 + a.cos() * rad * 0.6, c.1 + a.sin() * rad * 0.4);
+                            let side = (-up.1, up.0);
+                            let sv = (crate::rnd::unit(seed ^ 0xA8, kk as u64) - 0.5) * rise_v * 1.5;
+                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.8 + side.0 * sv, up.1 * rise_v * 0.8 + side.1 * sv), r: rad * 0.5, dust: 6.0 * feed_k, heat: 0.9, knot: true });
+                        }
+                        // The stem: dust drawn up off the ground under it.
+                        if stem {
+                            let sr = rad * 0.22;
+                            let at = ground(0.0, (0.25 * (h - bot)).max(sr));
+                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.9, up.1 * rise_v * 0.9), r: sr, dust: 3.0 * feed_k * dt as f32, heat: 0.6, knot: false });
+                        }
+                    }
+                    crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, gr.open);
+                    crate::plume::draw(v, grid.max(crate::look::grid_m(v)), now, gr.under, &[], &[], &[key]);
+                    continue;
+                }
                 if stem && h - bot > rad * 0.6 && up_k > 0.02 {
                     let top = bot + (h - rad * 0.35 - bot) * up_k;
                     let mid_h = 0.5 * (top + bot);

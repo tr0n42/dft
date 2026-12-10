@@ -469,11 +469,14 @@ pub type Flash = ((f64, f64), (f64, f64), f32);
 
 /// Paints every plume, lit by `shafts` and `flashes`, cut off by the ground
 /// (`under`). At `now`.
-pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash]) {
+pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash], ids: &[u64]) {
     let ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     let light = crate::fx::LIGHT.lock().unwrap().clone();
     let (l, b, r, t) = v.bounds();
-    for p in ps.values() {
+    for (id, p) in ps.iter() {
+        if !ids.contains(id) {
+            continue;
+        }
         let (px1, py1) = (p.x0 + p.nx as f64 * p.h, p.y0 + p.ny as f64 * p.h);
         let bb = (p.x0.max(l), p.y0.max(b), px1.min(r), py1.min(t));
         if bb.2 <= bb.0 || bb.3 <= bb.1 {
