@@ -402,7 +402,12 @@ ground (`Mushroom`), thinning out over half a minute or more (a nuclear
 cloud grey-brown, its glow gone in a few seconds; an explosive's black).
 
 Seen at 10 kt on the ground: fireball to about 3.5 s, cap over it from
-about 2 s, stem from about 10 s, thinned out by about 30 s.
+about 2 s, stem from about 10 s, thinned out by about 30 s in the game
+today. That is a game choice, not the real thing: a real cloud stabilises
+over minutes and stays visible far longer (Glasstone and Dolan 1977, §2.16,
+for nuclear clouds; turbulent spreading of a cloud a few hundred metres
+across takes some 7 to 10 min). How long it lasts at the lever's real end
+(`smoke_life`) is Benjamin's call (the accuracy critic, 10 Dec).
 
 **Fissure charge (a line charge, our own).** Detonation runs out from the
 dart along every crack (slowed to be seen; real cord runs 7 km/s). Every
