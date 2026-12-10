@@ -97,9 +97,10 @@ pub const ION: Palette = Palette(&[
 pub const DUST: Palette = Palette(&[[0.7, 0.65, 0.57], [0.63, 0.58, 0.5], [0.56, 0.51, 0.44], [0.49, 0.45, 0.39], [0.42, 0.38, 0.34], [0.34, 0.31, 0.28]]);
 
 /// An explosive's soot, its smoke once cooled: FIRE's two smoke steps
-/// spread over six, grey to near black (the fluid smoke's cooled colour for
-/// a chemical blast).
-pub const SOOT: Palette = Palette(&[[0.42, 0.40, 0.38], [0.37, 0.35, 0.33], [0.32, 0.29, 0.27], [0.27, 0.23, 0.21], [0.23, 0.20, 0.18], [0.19, 0.17, 0.16]]);
+/// (dark smoke [0.27, 0.22, 0.2], grey smoke [0.38, 0.36, 0.35]) with the
+/// steps between them, so the fluid smoke of a chemical blast keeps fire's
+/// own smoke colours (art critic, 10 Dec: an earlier SOOT ran past both).
+pub const SOOT: Palette = Palette(&[[0.38, 0.36, 0.35], [0.36, 0.34, 0.32], [0.34, 0.31, 0.29], [0.31, 0.28, 0.26], [0.29, 0.25, 0.23], [0.27, 0.22, 0.2]]);
 
 /// An explosive's fume: pale grey-brown.
 pub const FUME: Palette = Palette(&[[0.7, 0.66, 0.58], [0.6, 0.56, 0.5], [0.5, 0.47, 0.43]]);

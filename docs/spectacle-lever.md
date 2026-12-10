@@ -67,7 +67,9 @@ are in the session's inventory; the main ones):
 1. **Slow motion at the peak**: wired (`slow_motion` above).
 2. **Secondary bursts**: wired for conventional charges (`bursts` above).
 3. **Black smoke share** (cine.rs `smoke`, look.rs FUME): how much of the
-   cloud is black. Real HE white-grey dust; movie black and orange.
+   cloud is black. Real TNT black smoke (it is short of oxygen: its carbon
+   leaves as soot; ANFO and RDX burn cleaner, white-grey); movie black and
+   orange (accuracy critic, 10 Dec).
 4. **Dust skirt and base surge size** (cine.rs Skirt; flow.rs surge
    reach): real 1.0, movie 1.5.
 5. **Crater size**: wired for buried charges (`crater` above); a charge

@@ -20,7 +20,8 @@ detailed rules for effects; this page is the whole of the style.
   stepped brightness bands, dithered edges, rings of blocks. No visible
   seams between blocks.
 - Colour comes in steps down a **named palette** (game/src/look.rs: `FIRE`,
-  `PLASMA`, `DUST`, `FUME`, `STEAM`), dithered a step either way per block,
+  `PLASMA`, `ION`, `DUST`, `FUME`, `STEAM`, `SOOT`: an explosive's cooled
+  smoke, FIRE's two smoke steps and those between them), dithered a step either way per block,
   as the ground's rock is. Opacity comes in quarters. Pure white only for
   the hottest instant.
 - Generated machines, ships and facilities are one contiguous piece:
@@ -68,9 +69,10 @@ removed). The mockup's bio helpers (`sinew`, `bone`, `cableSag`, `rib`,
 - **Nothing pops, nothing blinks.** Things grow and fade; they don't
   appear or vanish from one frame to the next.
 - Slow churn, never spin. Fast in, slow out. Lit from above.
-- One painter per kind of thing (`look::cloud` for any fireball, smoke or
-  dust cloud). A new effect reuses the shared painters and palettes, not
-  its own.
+- One painter per kind of thing. Smoke and dust clouds: the fluid smoke
+  (`plume::draw` on the one fluid core, fluid.rs; Benjamin chose it, 9 Dec),
+  `look::cloud` until each kind is retrofitted; fireballs `look::cloud`. A
+  new effect reuses the shared painters and palettes, not its own.
 
 Detail: docs/explosion-rules.md §2 (look rules) and §3 (beats).
 

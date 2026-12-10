@@ -112,6 +112,18 @@ struct Plume {
     /// How quickly its smoke thins out (s; THIN_S by default): a blast's
     /// cloud fed as it rises, what it leaves behind soon gone.
     thin_s: f32,
+    /// How quickly a knot's fire cools (s; 1.6 by default).
+    knot_cool: f32,
+    /// A knot's body as a share of the source it came from (0.22), and how
+    /// much of its smoke is laid down as gas round it, a veil (0.12).
+    knot_r: f64,
+    veil: f32,
+    /// How much of it is drawn (0 to 1): a blast's cloud fading out as it
+    /// leaves (`fade`).
+    fade: f32,
+    /// Its frame's motion (m/s, world): everything in it carried along
+    /// besides its own wind (`carry`).
+    carry: (f32, f32),
     up: (f32, f32),
     u: Vec<f32>,
     v: Vec<f32>,
@@ -233,7 +245,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -274,7 +286,7 @@ impl Plume {
                 self.d[k] += s.dust * w;
                 // (Knots' gas shown faintly too: a veil joining them, so
                 // knots rising in a line read as one torn column, not beads.)
-                self.show[k] += s.dust * w * if s.knot { 0.12 } else { 1.0 };
+                self.show[k] += s.dust * w * if s.knot { self.veil } else { 1.0 };
                 // (Its heat as much as its dust carries: `heat` per dust is
                 // how hot it is.)
                 self.heat[k] += s.heat * s.dust * w;
@@ -284,8 +296,15 @@ impl Plume {
                 self.v[k] += (s.vel.1 as f32 - self.v[k]) * f;
                 // (Its lumpiness, picked up where it comes in: each puff its
                 // own.)
+                // (Mixed in as much as the smoke poured is of what is there:
+                // a source that only pushes air, or pours a little each
+                // frame into thick smoke, leaves its lumpiness be. Reset
+                // wherever a source passed, a blast's cloud fed every frame
+                // reshuffled its texture every quarter second: art critic,
+                // 10 Dec.)
+                let fl = if s.dust > 0.0 { (s.dust * w / self.d[k].max(1e-4)).min(1.0) * f } else { 0.0 };
                 let n = value(self.seed ^ ((s.at.0 * 7.0 + s.at.1 * 3.0) as i64 as u64), x / (0.3 * r + 2.0), y / (0.3 * r + 2.0)) as f32;
-                self.lump[k] += (n - self.lump[k]) * f;
+                self.lump[k] += (n - self.lump[k]) * fl;
             }
         }
     }
@@ -390,7 +409,19 @@ impl Plume {
         self.g.stop_at_walls(&mut self.u, &mut self.v);
         // Carried by its own wind (traced back along it), and swelling into
         // the air round it.
-        let mut all = self.g.advect_all(&[(&self.u, false, false), (&self.v, false, false), (&self.d, true, false), (&self.heat, true, false), (&self.glow, true, false), (&self.lump, true, true), (&self.show, true, false)], &self.u, &self.v, dt);
+        // (Carried, all of it, by its frame's own motion as well (`carry`: a
+        // blast's cloud rising as a body), its wind its own churn within it.)
+        let (cu, cv) = self.carry;
+        let (wu, wv): (std::borrow::Cow<[f32]>, std::borrow::Cow<[f32]>) = if cu == 0.0 && cv == 0.0 {
+            (std::borrow::Cow::Borrowed(&self.u[..]), std::borrow::Cow::Borrowed(&self.v[..]))
+        } else {
+            (std::borrow::Cow::Owned(self.u.iter().map(|x| x + cu).collect()), std::borrow::Cow::Owned(self.v.iter().map(|x| x + cv).collect()))
+        };
+        // (A carried plume takes nothing from the ground it is carried
+        // away from: counted as its own there, the cells over the ground
+        // kept their smoke as the frame rose, a column standing on it.)
+        let own = cu == 0.0 && cv == 0.0;
+        let mut all = self.g.advect_all(&[(&self.u, false, false), (&self.v, false, false), (&self.d, own, false), (&self.heat, own, false), (&self.glow, own, false), (&self.lump, true, true), (&self.show, own, false)], &wu, &wv, dt);
         let mut ns = all.pop().unwrap();
         let mut nl = all.pop().unwrap();
         let ng = all.pop().unwrap();
@@ -447,6 +478,7 @@ impl Plume {
         let sampler = |f: &[f32], p: (f64, f64)| self.sample(f, ((p.0 - x0) / self.g.h) as f32, ((p.1 - y0) / self.g.h) as f32, 0.0);
         let moves: Vec<(f64, f64)> = self.knots.iter().map(|kn| (sampler(&me_u, kn.p) as f64, sampler(&me_v, kn.p) as f64)).collect();
         let (upx, upy) = (self.up.0 as f64, self.up.1 as f64);
+        let carry = self.carry;
         let (sx, sy) = (-upy, upx);
         let centre = self.channel.map(|c| c.0);
         let t_now = self.t;
@@ -478,7 +510,7 @@ impl Plume {
                 kn.run += away * (kn.w_own.abs() * 0.9 + 4.0);
                 kn.w_own = kn.w_own.abs() * 0.1;
             }
-            let (mu, mv) = (u + upx * kn.w_own + sx * kn.run, v + upy * kn.w_own + sy * kn.run);
+            let (mu, mv) = (u + upx * kn.w_own + sx * kn.run + carry.0 as f64, v + upy * kn.w_own + sy * kn.run + carry.1 as f64);
             kn.p.0 += mu * dtf;
             kn.p.1 += mv * dtf;
             kn.travel += mu.hypot(mv) * dtf;
@@ -520,7 +552,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     for s in sources.iter().filter(|s| s.knot) {
         if p.knots.len() < 400 {
             let k = p.knots.len() as u64;
-            p.knots.push(Knot { p: s.at, r0: (s.r * 0.22).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 13.0f64.max(p.knot_own + 1.0), seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0 });
+            p.knots.push(Knot { p: s.at, r0: (s.r * p.knot_r).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 13.0f64.max(p.knot_own + 1.0), seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0 });
         }
     }
     // (A knot is its own body while young and churning; after KNOT_OWN_S it
@@ -575,15 +607,64 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
 }
 
 /// Plume `id`'s smoke colours once cooled (an explosive's soot, rock dust).
-pub fn style(id: u64, pal: &'static crate::look::Palette, knot_own_s: f64, drag: f32, stretch: f64, grow: f64, thin_s: f32) {
+pub fn style(id: u64, st: Style) {
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = ps.get_mut(&id) {
-        p.pal = pal;
-        p.knot_own = knot_own_s;
-        p.drag = drag;
-        p.stretch = stretch;
-        p.grow = grow;
-        p.thin_s = thin_s;
+        p.pal = st.pal;
+        p.knot_own = st.knot_own_s;
+        p.drag = st.drag;
+        p.stretch = st.stretch;
+        p.grow = st.grow;
+        p.thin_s = st.thin_s;
+        p.knot_cool = st.knot_cool_s;
+        p.knot_r = st.knot_r;
+        p.veil = st.veil;
+    }
+}
+
+/// How a plume looks and moves (`style`); the default is the ion cannon's.
+#[derive(Clone, Copy)]
+pub struct Style {
+    /// Its smoke's colours once cooled.
+    pub pal: &'static crate::look::Palette,
+    /// How long its knots are drawn as bodies of their own (s).
+    pub knot_own_s: f64,
+    /// How quickly its wind dies (a share a second).
+    pub drag: f32,
+    /// How much its knots stretch along their way (1 the ion's).
+    pub stretch: f64,
+    /// How much a knot grows with the way it has come (a share of it).
+    pub grow: f64,
+    /// How quickly its smoke thins out (s).
+    pub thin_s: f32,
+    /// How quickly a knot's fire cools (s).
+    pub knot_cool_s: f32,
+    /// A knot's body as a share of its source's size, and the share of its
+    /// smoke laid round it as gas.
+    pub knot_r: f64,
+    pub veil: f32,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, knot_r: 0.22, veil: 0.12 }
+    }
+}
+
+/// Plume `id`'s frame moving at `vel` (m/s): a blast's cloud rising as a
+/// body at its thermal's rise, the fluid churning and rolling within it.
+pub fn carry(id: u64, vel: (f64, f64)) {
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = ps.get_mut(&id) {
+        p.carry = (vel.0 as f32, vel.1 as f32);
+    }
+}
+
+/// How much of plume `id` is drawn (0 to 1), as its blast's cloud fades.
+pub fn fade(id: u64, a: f32) {
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = ps.get_mut(&id) {
+        p.fade = a.clamp(0.0, 1.0);
     }
 }
 
@@ -845,7 +926,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 let age = now - k.born;
                 let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
                 let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
-                let hot = k.heat * (-(age / 1.6) as f32).exp();
+                let hot = k.heat * (-(age as f32 / p.knot_cool)).exp();
                 // (Stretched along its way, the faster the more: a knot
                 // shooting up is a streak, not a ball.)
                 let sp = k.vel.0.hypot(k.vel.1);
@@ -968,7 +1049,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let (bx, by) = ((x - p.g.x0) / h, (y - p.g.y0) / h);
             let edge_cells = bx.min(by).min(p.g.nx as f64 - bx).min(p.g.ny as f64 - by);
             let ef = ((edge_cells / (0.15 * p.g.nx.min(p.g.ny) as f64)) + 0.3 * (fine as f64 - 0.5)).clamp(0.0, 1.0) as f32;
-            let dn = (kn + gas_e * clear) * ef;
+            let dn = (kn + gas_e * clear) * ef * p.fade;
             if dn + 0.05 * gb < EDGE || under(x, y) {
                 return None;
             }
