@@ -237,6 +237,17 @@ impl FarCut {
         self.state(x, y) == 2
     }
 
+    /// Whether any cell of the leaf with corner (x0, y0) (LEAF cells square)
+    /// could be other than generated because of the far field: false only
+    /// when nothing is cut, or the whole leaf lies under anything cut.
+    pub fn touches_leaf(&self, x0: i64, y0: i64) -> bool {
+        if !self.any {
+            return false;
+        }
+        let far2 = [(x0, y0), (x0 + LEAF, y0), (x0, y0 + LEAF), (x0 + LEAF, y0 + LEAF)].iter().map(|&(x, y)| (x as f64).powi(2) + (y as f64).powi(2)).fold(0.0, f64::max);
+        far2 >= self.floor2
+    }
+
     /// Cell (x, y) as the far field leaves it: 0 in a sector not cut (or
     /// below anything cut), 1 left standing in a cut sector (its plants
     /// went with the surface eaten above it), 2 eaten.
@@ -746,6 +757,15 @@ impl World {
     /// Lets a renderer keep its own cache of generated cells.
     pub fn material_stored(&self, x: i64, y: i64) -> Option<MatId> {
         self.stored(x, y, true)
+    }
+
+    /// Whether the whole leaf (LEAF cells square) holding cell (x, y) is
+    /// still as generated: nothing stored for it, nothing eaten out of sight
+    /// in it, without asking the generator. (Lets a scan skip ground no blast
+    /// has reached; performance sub-milestone, 10 Dec.)
+    pub fn leaf_untouched(&self, x: i64, y: i64) -> bool {
+        let (x0, y0) = (x.div_euclid(LEAF) * LEAF, y.div_euclid(LEAF) * LEAF);
+        self.stored(x0, y0, false).is_none() && !self.far.touches_leaf(x0, y0)
     }
 
     /// `material_stored`, with or without ground eaten out of sight (see

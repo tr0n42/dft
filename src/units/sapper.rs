@@ -3668,14 +3668,36 @@ impl Sim {
         let r0 = at.0.hypot(at.1).max(1.0);
         let a0 = at.1.atan2(at.0);
         let n = reach.ceil() as i64;
+        // (Leaves still as generated, looked up once each this pass: in
+        // one, a cell more than plants can stand (flora::REACH) over the
+        // generated ground is air, passed over without asking the generator.
+        // Read cell by cell from 600 m up, a 10 Mt blast's twenty thousand
+        // columns held the simulation 600-850 ms a step for half a minute
+        // (performance sub-milestone, 10 Dec). The same cells found.)
+        let mut untouched: std::collections::HashMap<(i64, i64), bool, crate::swarm::Fast> = Default::default();
+        let lf = crate::totals::LEAF;
         for i in -n..=n {
             let a = a0 + i as f64 / r0;
             let (ux, uy) = (a.cos(), a.sin());
             // (From well over the ground: what was thrown highest.)
             let mut t = (self.world.planet.surface_radius(ux, uy) + 600.0).min(self.world.planet.max_radius + 1.0);
             let cell = |t: f64| ((ux * t).floor() as i64, (uy * t).floor() as i64);
+            let sky = self.world.planet.surface_radius(ux, uy) + crate::flora::REACH + 4.0;
             let mut k = 0;
-            while k < 4000 && t > 1.0 && self.world.material(cell(t).0, cell(t).1) == VACUUM {
+            while k < 4000 && t > 1.0 {
+                let c = cell(t);
+                if t > sky {
+                    let lk = (c.0.div_euclid(lf), c.1.div_euclid(lf));
+                    let w = &self.world;
+                    if *untouched.entry(lk).or_insert_with(|| w.leaf_untouched(lk.0 * lf, lk.1 * lf)) {
+                        t -= 1.0;
+                        k += 1;
+                        continue;
+                    }
+                }
+                if self.world.material(c.0, c.1) != VACUUM {
+                    break;
+                }
                 t -= 1.0;
                 k += 1;
             }
