@@ -1273,7 +1273,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // (Then it breaks up into the air, from when its knots
                     // have all gone to gas to its end: torn into streaks
                     // and wisps by the air's eddies, from three times its
-                    // spread-out cap (stretching it) down to a fifth of it,
+                    // spread-out cap (stretching it) down to half of it,
                     // leant over by a wind still at the ground and growing
                     // with height, thinning until nothing is left to see;
                     // the fade only its last tenth, for what little is

@@ -3495,6 +3495,27 @@ lands) a first retrofit trial behind `fluid_smoke`.
   150 smaller knots growing less, and each block shaded by the knot it is
   deepest inside (`kb` in plume.rs `draw`: lit on that knot's top, shadowed
   under it, over SOOT's whole ladder): a cauliflower cap. Out/retro/r12-1kt.
+- **Breaking up into the air** (10 Dec, morning; Benjamin: "it eventually
+  becomes homogenous, hangs in the air doing nothing, and then just
+  disappears after 30 seconds or so"): `plume::disperse(id, from, over,
+  scale)`, one stage in the core for every fluid smoke. From `from`, the
+  air's eddies (a stream function's curl, `air_wind`: biggest `scale`,
+  turning over in 0.6 of the break-up, smaller octaves for tearing) and a
+  wind still at the ground and growing with height (SHEAR) carry it; it
+  thins out of the slice (DILUTE, rising as the break-up's square); holes
+  grow by its own texture (BREAK_HOLES); its veil is drawn down to half
+  the edge, a quarter opaque. Hill's roll fades out over it. Blast cloud:
+  from min(life/2, 20 s) to life+15, scale three caps; the old opacity
+  fade is now only the last tenth. Ion: from the stem's end (end+STEM_S)
+  to AFTER_S, scale reach/4. Cost 0.47 ms a fluid step (~0.16 ms a frame).
+  Found on the way: a blast's knots faded themselves out over their last
+  half life and handed almost nothing on (`knot_a`: they now keep their
+  smoke, capped at HAND_FULL in the gas); the cap's grid was too short (it
+  rose into the grid's thinning top edge at 50 s; `reach` now fits its end
+  height); rim knots taper off over a quarter life once it breaks up.
+  Films: out/retro/d11-1kt.gif, breakup-1kt.png, ion-d2.png. Open: the ion
+  column is still smooth until it thins, and its top is cut flat by its
+  grid's ceiling (before today too); no critic round on the break-up yet.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

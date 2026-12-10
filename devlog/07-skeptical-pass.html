@@ -425,6 +425,16 @@
           <p class="answer"><b>What I did with it:</b> fixed the pops, the lighting and its direction; put the made-up wake on the lever; left the cloud's real lifetime and mass, and the TNT cloud's height, for Benjamin; the billows, the late beats and the debris challenge for the next round. Reviews and answers: <code>docs/critiques/2026-12-10-conv-fluid-5/</code>.</p>
         </div>
       </li>
+      <li><span class="d">10 Dec, morning</span><b>The fluid smoke breaks up into the air instead of vanishing.</b> Benjamin: "it eventually becomes homogenous, hangs in the air doing nothing, and then just disappears after 30 seconds or so." Three causes, all found by logging how much smoke was left against what was drawn:
+        <ul>
+          <li><strong>The smoke was being deleted, not spread.</strong> Each lump of a blast cloud faded itself out over the last half of its life and handed almost nothing on to the gas. A kiloton cap's lumps all reach that age at 20 s, so the cloud was kept up only by fresh lumps added at its rim to the end. Now each lump keeps its smoke and hands all of it on (no thicker than a stack of lumps is drawn).</li>
+          <li><strong>The cloud rose out of its own box.</strong> The fluid's grid was too short: a kiloton cloud reached its fading top edge at 50 s. It is now sized to the cloud's height at the end.</li>
+          <li><strong>A real end, shared by every fluid smoke:</strong> from a set time, the air's own eddies (from three times the cloud's size down to half of it) stretch it and tear it, and a wind that is still at the ground and grows with height leans it over. It thins as it spreads out of the slice we see, holes grow along its own texture, and its last thin haze is drawn a quarter opaque, so it fades away instead of vanishing. The blast cloud breaks up from 20 s to about 68 s at 1 kt. The ion plume does the same after the beam stops, instead of being cut off at 40 s. Cost: about 0.16 ms a frame.</li>
+          <li><i>Still open:</i> the ion column stays smooth until it thins, and its top is cut flat by its box's ceiling (as before). No critic round on the break-up yet.</li>
+        </ul>
+        <figure><img src="img/m7-breakup.jpg" alt="A 1 kt fluid cloud breaking up from 30 to 66 s"><figcaption><span class="k">Fixed</span><b>Breaking up</b>: 1 kt from 30 to 66 s. It leans downwind from its foot, its cap tears and drifts, and it thins to a haze until nothing is left.</figcaption></figure>
+        <figure><img src="img/m7-breakup.gif" alt="The 1 kt fluid cloud breaking up, animated"><figcaption><span class="k">Fixed</span><b>The whole break-up</b>, 15 to 68 s, two frames a second.</figcaption></figure>
+      </li>
     </ol>
   </div>
   <figure>
