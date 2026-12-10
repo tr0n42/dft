@@ -1273,6 +1273,8 @@ fn draw(
             Some(h[i] as f64 * (1.0 - f) + h[(i + 1) % n] as f64 * f)
         };
         let under = |x: f64, y: f64| ground_at(y.atan2(x)).is_some_and(|g| x.hypot(y) < g);
+        // (The same ground for plumes painted off the frame: plume::ground.)
+        crate::plume::ground(heights.clone());
         // Cell by cell, whether it is open, as the screen's copy of the
         // world has it; and the ground as made (see paint::Ground).
         // (Ground falling in place counts as there: see look::Falling.

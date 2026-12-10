@@ -363,6 +363,44 @@ static OUT: LazyLock<Mutex<HashMap<u64, Ghost>>> = LazyLock::new(|| Mutex::new(H
 static INBOX: LazyLock<Mutex<HashMap<u64, Inbox>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static DONE: LazyLock<Mutex<Vec<(u64, Plume)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
+/// What a plume was last drawn with: its view, the beams through it and the
+/// flashes in it, for its step's job to paint its next picture off the
+/// frame for the same view (performance sub-milestone, 10 Dec).
+#[derive(Clone)]
+struct PaintCtx {
+    v: View,
+    grid: f64,
+    shafts: Vec<Shaft>,
+    flashes: Vec<Flash>,
+}
+
+static PAINT_CTX: LazyLock<Mutex<HashMap<u64, PaintCtx>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The ground's heights round the body, as drawn this frame (the screen's
+/// `under`: below them is ground): see `ground`.
+static GROUND: Mutex<Option<std::sync::Arc<Vec<f32>>>> = Mutex::new(None);
+
+/// The ground's heights round the body (one radius a step of angle, from
+/// +x) as the screen has them this frame: what is under them is ground, as
+/// the drawing's `under` (drones.rs) has it, for plumes painted off the
+/// frame.
+pub fn ground(h: Option<std::sync::Arc<Vec<f32>>>) {
+    *GROUND.lock().unwrap_or_else(|e| e.into_inner()) = h;
+}
+
+/// Whether (x, y) is under `h`'s ground (as drones.rs's `under`).
+fn under_heights(h: &[f32], x: f64, y: f64) -> bool {
+    let n = h.len();
+    if n == 0 {
+        return false;
+    }
+    let a = y.atan2(x);
+    let tt = (a.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU) * n as f64;
+    let i = tt.floor() as usize % n;
+    let f = tt - tt.floor();
+    let g = h[i] as f64 * (1.0 - f) + h[(i + 1) % n] as f64 * f;
+    x.hypot(y) < g
+}
+
 /// The plumes stepped since the last look, back in `ps` with their pictures.
 fn reclaim(ps: &mut HashMap<u64, Plume>) {
     let done = std::mem::take(&mut *DONE.lock().unwrap_or_else(|e| e.into_inner()));
@@ -372,8 +410,10 @@ fn reclaim(ps: &mut HashMap<u64, Plume>) {
     let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
     for (id, mut p) in done {
         if let Some(g) = out.remove(&id) {
-            p.runs = g.runs;
-            p.runs_ver = g.runs_ver;
+            // (Painted in its job: its new picture kept; else its last.)
+            if p.runs_ver == g.runs_ver {
+                p.runs = g.runs;
+            }
             p.recs = g.recs;
         }
         ps.insert(id, p);
@@ -1195,6 +1235,9 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
     OUT.lock().unwrap_or_else(|e| e.into_inner()).insert(id, g);
     drop(ps);
     let stirs = stirs.to_vec();
+    let ctx = PAINT_CTX.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+    let ground = GROUND.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let light = crate::fx::LIGHT.lock().unwrap().clone();
     crate::sim::draw_pool().spawn(move || {
         for _ in 0..n {
             for &(at, vel, r) in &stirs {
@@ -1214,6 +1257,15 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
             p.sky = p.sky_light(p.t);
             p.sky_t = p.t;
             prof(2, tl);
+        }
+        // (And its picture, for the view it was last drawn in: painted on
+        // the frame after its step, a plume's blocks were most of that
+        // frame's work. If the view has moved on by then, the frame paints
+        // it again as before.)
+        if let (Some(ctx), Some(h)) = (ctx, ground) {
+            let under = |x: f64, y: f64| under_heights(&h, x, y);
+            let pt = p.t;
+            let _ = paint_plume(&mut p, &ctx.v, ctx.grid, pt, &under, &ctx.shafts, &ctx.flashes, &light);
         }
         DONE.lock().unwrap_or_else(|e| e.into_inner()).push((id, p));
     });
@@ -1420,31 +1472,27 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
     draw_on(v, grid, now, under, shafts, flashes, ids)
 }
 
-fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash], ids: &[u64]) {
-    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
-    reclaim(&mut ps);
+/// What `paint_plume` did.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Painted {
+    /// Nothing of it to draw in the view.
+    Skip,
+    /// Its picture as it was: to send again.
+    Cached,
+    /// Painted anew: to send.
+    New,
+}
+
+/// Paints plume `p` for view `v` (its picture's runs and key, see `draw`):
+/// on the frame, or in its step's job, off the frame, for the view last
+/// drawn (performance sub-milestone, 10 Dec).
+#[allow(clippy::too_many_arguments)]
+fn paint_plume(p: &mut Plume, v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash], light: &Option<std::sync::Arc<crate::fx::LightField>>) -> Painted {
     let (l, b, r, t) = v.bounds();
-    *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some((l, b, r, t));
-    // (Those out being stepped: their last picture, carried on as it rises.)
     {
-        let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
-        for (id, g) in out.iter_mut() {
-            if !ids.contains(id) || g.runs.is_empty() || g.m <= 0.0 {
-                continue;
-            }
-            let g0 = g.m;
-            let sh = ((g.carry.0 as f64 * (now - g.t).max(0.0) / g0).round() as i64, (g.carry.1 as f64 * (now - g.t).max(0.0) / g0).round() as i64);
-            crate::look::put_runs_cached(v, g0, &g.runs, g.runs_ver, sh, &mut g.recs);
-        }
-    }
-    let light = crate::fx::LIGHT.lock().unwrap().clone();
-    for (id, p) in ps.iter_mut() {
-        if !ids.contains(id) {
-            continue;
-        }
         let (px1, py1) = (p.g.x0 + p.g.nx as f64 * p.g.h, p.g.y0 + p.g.ny as f64 * p.g.h);
         if p.g.x0.max(l) >= px1.min(r) || p.g.y0.max(b) >= py1.min(t) {
-            continue;
+            return Painted::Skip;
         }
         // (Worked out over the view and a margin round it, in steps of 64
         // blocks, so a small pan or a shake doesn't make it work it all out
@@ -1455,15 +1503,11 @@ fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sy
         let vb = (((l - mx) / q).floor() * q, ((b - my) / q).floor() * q, ((r + mx) / q).ceil() * q, ((t + my) / q).ceil() * q);
         let bb = (p.g.x0.max(vb.0), p.g.y0.max(vb.1), px1.min(vb.2), py1.min(vb.3));
         if bb.2 <= bb.0 || bb.3 <= bb.1 {
-            continue;
+            return Painted::Skip;
         }
         let key = (p.t, g0, (vb.0 / q) as i64, (vb.1 / q) as i64, (vb.2 / q) as i64, (vb.3 / q) as i64);
         if key == p.runs_key {
-            let tp = std::time::Instant::now();
-            let sh = ((p.carry.0 as f64 * (now - p.t).max(0.0) / g0).round() as i64, (p.carry.1 as f64 * (now - p.t).max(0.0) / g0).round() as i64);
-            crate::look::put_runs_cached(v, g0, &p.runs, p.runs_ver, sh, &mut p.recs);
-            prof(5, tp);
-            continue;
+            return Painted::Cached;
         }
         p.runs_key = key;
         let (nx, ny, h) = (p.g.nx, p.g.ny, p.g.h);
@@ -1673,7 +1717,7 @@ fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sy
         let bb = (bb.0.max(sb.0), bb.1.max(sb.1), bb.2.min(sb.2), bb.3.min(sb.3));
         if bb.2 <= bb.0 || bb.3 <= bb.1 {
             pm.runs.clear();
-            continue;
+            return Painted::Skip;
         }
         // (Always the ground's grain: no doubling mid-shot as the smoke
         // grows: art critic, round fourteen.)
@@ -2028,9 +2072,47 @@ fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sy
         };
         let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);
         prof(4, tp);
-        let tq = std::time::Instant::now();
         pm.runs = runs;
         pm.runs_ver += 1;
+    }
+    Painted::New
+}
+
+fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash], ids: &[u64]) {
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    reclaim(&mut ps);
+    let (l, b, r, t) = v.bounds();
+    *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some((l, b, r, t));
+    {
+        let mut c = PAINT_CTX.lock().unwrap_or_else(|e| e.into_inner());
+        c.retain(|k, _| ps.contains_key(k) || OUT.lock().unwrap_or_else(|e| e.into_inner()).contains_key(k));
+        for &id in ids {
+            c.insert(id, PaintCtx { v: *v, grid, shafts: shafts.to_vec(), flashes: flashes.to_vec() });
+        }
+    }
+    // (Those out being stepped: their last picture, carried on as it rises.)
+    {
+        let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, g) in out.iter_mut() {
+            if !ids.contains(id) || g.runs.is_empty() || g.m <= 0.0 {
+                continue;
+            }
+            let g0 = g.m;
+            let sh = ((g.carry.0 as f64 * (now - g.t).max(0.0) / g0).round() as i64, (g.carry.1 as f64 * (now - g.t).max(0.0) / g0).round() as i64);
+            crate::look::put_runs_cached(v, g0, &g.runs, g.runs_ver, sh, &mut g.recs);
+        }
+    }
+    let light = crate::fx::LIGHT.lock().unwrap().clone();
+    for (id, p) in ps.iter_mut() {
+        if !ids.contains(id) {
+            continue;
+        }
+        if paint_plume(p, v, grid, now, under, shafts, flashes, &light) == Painted::Skip {
+            continue;
+        }
+        let tq = std::time::Instant::now();
+        let m = p.runs_key.1;
+        let pm = &mut *p;
         let sh = ((pm.carry.0 as f64 * (now - pm.t).max(0.0) / m).round() as i64, (pm.carry.1 as f64 * (now - pm.t).max(0.0) / m).round() as i64);
         crate::look::put_runs_cached(v, m, &pm.runs, pm.runs_ver, sh, &mut pm.recs);
         prof(5, tq);

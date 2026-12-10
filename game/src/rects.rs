@@ -132,6 +132,12 @@ pub fn put_all(recs: Vec<[u32; 4]>) {
     PUT.with(|p| p.borrow_mut().extend(recs));
 }
 
+/// `put_all` from a slice kept elsewhere (a cache): copied once, not cloned
+/// first.
+pub fn put_slice(recs: &[[u32; 4]]) {
+    PUT.with(|p| p.borrow_mut().extend_from_slice(recs));
+}
+
 /// `put_all`, under the rock in the air (see `Z_UNDER`).
 pub fn put_all_under(recs: Vec<[u32; 4]>) {
     PUT_UNDER.with(|p| p.borrow_mut().extend(recs));

@@ -315,7 +315,9 @@ pub fn put_runs_cached(v: &View, m: f64, runs: &[BlockRun], version: u64, shift:
         });
         cache.0 = key;
     }
-    crate::rects::put_all(cache.1.clone());
+    // (Copied once from the cache: cloned first, a plume's hundreds of
+    // thousands of blocks were copied twice every frame.)
+    crate::rects::put_slice(&cache.1);
 }
 
 /// A blast's inferno this frame: where (m), how far it reaches (m), how hot
