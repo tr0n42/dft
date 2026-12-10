@@ -354,6 +354,30 @@
           <li>Plumes out of sight step half as often, and there is a cap on detailed knots across all plumes.</li>
         </ul>
         Measured at normal speed, the game's own work per frame, last night against now: one 6 m beam 11.8 to 7.0 ms; one 20 m beam 14.6 to 6.9 ms; one 60 m beam 15.7 to 8.0 ms (now 60 fps throughout); three 20 m beams at once 43.2 ms (21 fps) to 18.2 ms (45 fps). A 10 kt blast with fluid smoke now costs 15.0 ms against 12.8 ms for today's painted smoke, so putting the fluid smoke into other explosions is affordable.</li>
+      <li><span class="d">10 Dec, night</span><b>First retrofit trial: an ordinary blast's cloud as fluid smoke.</b> Behind the <code>fluid_smoke</code> switch (off as shipped), the rising cloud of a conventional (TNT) charge is now drawn with the ion cannon's fluid smoke, through three rounds of critics. Where it stands:
+        <ul>
+          <li><strong>One body of soot and dust:</strong> the explosive's black-brown soot and the ground's pale dust in one fluid, the dust drawn up the stem into the cap.</li>
+          <li><strong>It rises as a real thermal does:</strong> the cloud is lifted by the textbook flow of a rising thermal (Hill's vortex), so the cap rolls over and spreads as one body while the air near the ground stays still. Its height over time matches the game's own physics, which the accuracy critic checked against the Minor Scale test.</li>
+          <li><strong>One load of soot, kept:</strong> it thins over minutes, breaks into holes as it fades, fades into space by its height, and its fire cools in tenths of a second at the lever's real end.</li>
+          <li><strong>A new lever part, <code>smoke_lean</code>:</strong> how lopsided the cloud rolls (none at the real end; in still air a thermal has no preferred side).</li>
+          <li><i>Not solved:</i> at 100 t the soot gathers in the ring's two cores with pale dust between them, which reads as a face; the 1 kt stem stands apart from its cap after about 20 s; all three critics' last verdict was rework. <i>For Benjamin:</i> whether the cloud should last minutes at the real end (the accuracy critic: a kiloton TNT cloud does), and whether the Earth-gravity test rig should have Earth's depth of air.</li>
+        </ul>
+        <figure><img src="img/m7-conv-ab.jpg" alt="Painted and fluid clouds of a 1 kt conventional charge at four times"><figcaption><span class="k">Trial</span><b>Today's painted cloud (top) against the fluid trial (bottom)</b>, 1 kt conventional on the surface, at 4, 14, 22 and 32 s, 2.6 m a pixel.</figcaption></figure>
+        <figure><img src="img/m7-conv-painted.gif" alt="The painted cloud of a 1 kt conventional charge, animated"><figcaption><span class="k">Today</span><b>Painted</b>, 1 to 50 s.</figcaption></figure>
+        <figure><img src="img/m7-conv-fluid.gif" alt="The fluid cloud of a 1 kt conventional charge, animated"><figcaption><span class="k">Trial</span><b>Fluid</b>, 1 to 50 s, the same view.</figcaption></figure>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">three rounds: pass with changes, rework, rework</span></h4><ul>
+            <li>The rise is right; the fire lasted ten times too long; soot and dust were deleted on timers; the fluid had no pressure solve; the whole frame was lifted. Fixed in turn, the last by the challenge: a rising thermal's own flow (Hill's vortex).</li>
+            <li>Left for Benjamin: a real kiloton cloud stands for minutes; the test rig's thin air.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">pass with changes, pass with changes, rework</span></h4><ul>
+            <li>A weather balloon, then two bodies, then an egg on a stick ending as two eyes. Partly fixed: one body, a wider cap that rolls, side throws.</li>
+            <li>Challenges taken: dirt rain; the ring's roll. Lever parts proposed: smoke_roll, smoke_throw, dirt_rain, smoke_fire.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">rework, three rounds</span></h4><ul>
+            <li>Texture that reshuffled, a smooth balloon, grain fixed to the screen, colour outside the palette, a pop at the end. All fixed.</li>
+            <li>Challenges taken: one plume with two tracers; holes as it fades. Still open: it breaks into parts late in life.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> the above; the trial stays behind its switch, off, for Benjamin's eye. Reviews and answers: <code>docs/critiques/2026-12-10-conv-fluid*</code>.</p>
+        </div>
+      </li>
     </ol>
   </div>
   <figure>

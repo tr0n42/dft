@@ -3414,17 +3414,27 @@ lands) a first retrofit trial behind `fluid_smoke`.
   smoke 18.0 -> 15.0 against 12.3-12.8 painted. Still open: the plume's
   per-block work is CPU (paint ~5 ms, put out ~3.5 ms, knots ~2.7 ms with
   three beams at 2 m a pixel); moving it to a shader is the next big step.
-- **Retrofit, step 3, first trial: the rising cloud** (cine.rs `Mushroom`,
-  behind `fluid_smoke`, off). Reworked for a conventional charge: the cap
-  is fed where it rises (`thermal_rise`) and driven as a rolling pair (up
-  through its middle, down its outer edges, in and up underneath), so its
-  underside curls; what it leaves thins in 5 s (`plume::style`: per-plume
-  palette, drag, knot stretch and growth, knot life, thinning); knots thrown
-  off its rim are born cooler as it cools (no fire at 14 s); its stem is
-  pale dust in a plume of its own (key ^ 0x57E4); an explosive's soot is
-  `look::SOOT`. Films: out/retro/ (conv100t-a/h, conv1kt-a/d and GIFs).
-  Critic round: docs/critiques/2026-12-10-conv-fluid/. Nuclear, kinetic and
-  buried still to do, in that order after conventional.
+- **Retrofit, step 3, first trial: a conventional charge's rising cloud**
+  (cine.rs `Mushroom`, behind `fluid_smoke`, off; three critic rounds,
+  docs/critiques/2026-12-10-conv-fluid*). One plume, two tracers
+  (`Source::tint`: soot 0, rock dust 1); the fireball's gas poured once as
+  knots and kept (thinning over 150 s); lifted by Hill's spherical vortex
+  (`plume::Hill`, as wide as the cap, widening as it slows, rising at
+  `thermal_rise`) so it rolls as one body and the ground's air stays still;
+  a dust stem drawn up its axis; dirt rain and laden side throws; holes as
+  it fades (`Style::shade_steps`), into space by height (`plume::space`),
+  grain in its carried frame, shifted between steps (no 20 Hz judder).
+  `plume::Style` holds a plume's palette, drag, knot stretch/growth/size/
+  veil/cooling, thinning, tone, palette-step shading and an optional
+  pressure solve (`fluid.rs Grid::project`; `fluid_project` in tune.toml,
+  off). New lever part `smoke_lean` (real 0.1). Films and A/B GIFs:
+  out/retro/ (final-painted.gif, final-fluid.gif, conv1kt-r, conv100t-k).
+  **Not solved:** at 100 t the soot gathers in the ring's two cores with
+  pale dust between (reads as a face); the 1 kt stem stands apart from its
+  cap after ~20 s; last verdicts all rework. **For Benjamin:** a kiloton TNT
+  cloud really stands for minutes (smoke_life's real anchor); the Earth
+  rig's 600 m of air fades the cap at ~1.5 km. Then buried, kinetic,
+  fissure, nuclear in that order.
 
 ## Last session's report (3 December 2026, morning and afternoon)
 
