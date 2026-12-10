@@ -1093,28 +1093,49 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 }
             }
             let kx = 10.0 / ext * h as f32;
+            // (Carried down along its true up, cell by cell from the top,
+            // each lit from where its light came from one cell up, between
+            // the cells there that are already lit; rock stops it: marched
+            // along the nearer grid axis, a blast round the planet was lit
+            // from the side, and light went through the ground; art
+            // critic, round five.)
+            let (ux, uy) = (p.up.0 as f64, p.up.1 as f64);
+            let proj = |k: usize| ((k % nx) as f64) * ux + ((k / nx) as f64) * uy;
+            let mut order: Vec<u32> = (0..(nx * ny) as u32).collect();
+            order.sort_unstable_by(|&a, &b| proj(b as usize).total_cmp(&proj(a as usize)));
+            // (Each cell's light is what reached it (`l`); what it passes on
+            // is dimmed by its own smoke (`lo`).)
             let mut l = vec![1.0f32; nx * ny];
-            let (ux, uy) = (p.up.0, p.up.1);
-            if uy.abs() >= ux.abs() {
-                for i in 0..nx {
-                    let mut t = 1.0f32;
-                    for jj in 0..ny {
-                        let j = if uy > 0.0 { ny - 1 - jj } else { jj };
-                        let k = i + j * nx;
-                        l[k] = t;
-                        t *= (-kx * ld[k]).exp();
+            let mut lo = vec![1.0f32; nx * ny];
+            for &k in &order {
+                let k = k as usize;
+                let (i, j) = ((k % nx) as f64, (k / nx) as f64);
+                let pk = proj(k);
+                let (fx, fy) = (i + ux, j + uy);
+                let (x0, y0) = (fx.floor(), fy.floor());
+                let (tx, ty) = (fx - x0, fy - y0);
+                let mut sum = 0.0f64;
+                let mut wsum = 0.0f64;
+                let mut outside = 0.0f64;
+                for (di, dj, w) in [(0.0, 0.0, (1.0 - tx) * (1.0 - ty)), (1.0, 0.0, tx * (1.0 - ty)), (0.0, 1.0, (1.0 - tx) * ty), (1.0, 1.0, tx * ty)] {
+                    if w <= 1e-6 {
+                        continue;
+                    }
+                    let (ci, cj) = (x0 + di, y0 + dj);
+                    if ci < 0.0 || cj < 0.0 || ci >= nx as f64 || cj >= ny as f64 {
+                        outside += w;
+                        continue;
+                    }
+                    let q = ci as usize + cj as usize * nx;
+                    if proj(q) > pk {
+                        sum += w * lo[q] as f64;
+                        wsum += w;
                     }
                 }
-            } else {
-                for j in 0..ny {
-                    let mut t = 1.0f32;
-                    for ii in 0..nx {
-                        let i = if ux > 0.0 { nx - 1 - ii } else { ii };
-                        let k = i + j * nx;
-                        l[k] = t;
-                        t *= (-kx * ld[k]).exp();
-                    }
-                }
+                let came = if wsum + outside > 1e-6 { ((sum + outside) / (wsum + outside)) as f32 } else { 1.0 };
+                let dens = if p.g.solid[k] { 1e3 } else { ld[k] };
+                l[k] = came;
+                lo[k] = came * (-kx * dens).exp();
             }
             l
         } else {
