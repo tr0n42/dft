@@ -335,6 +335,23 @@ fn lin(c: [f32; 3], a: f32) -> [f32; 4] {
 /// A plume shorter than this on screen (pixels) isn't drawn.
 const PLUME_MIN_PX: f64 = 20.0;
 
+/// (Profiling, DFT_LIGHTPROF) the light pass's stages, ns: lights laid out,
+/// glowing ground, banding, solid lookups set up, solid looked up, ground's
+/// top, skin depth, strips; printed every 60 frames.
+static LPROF: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
+
+fn lprof(i: usize, t: &mut std::time::Instant) {
+    LPROF[i].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+    *t = std::time::Instant::now();
+    if i == 7 && std::env::var_os("DFT_LIGHTPROF").is_some() {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 {
+            let v: Vec<f64> = LPROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6 / 60.0).collect();
+            eprintln!("lightprof per frame: lights {:.2} glows {:.2} bands {:.2} setup {:.2} solid {:.2} top {:.2} skin {:.2} strips {:.2} ms", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+        }
+    }
+}
+
 fn draw(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -559,6 +576,7 @@ fn draw(
     // (No light this frame, until it is laid out below.)
     *LIGHT.lock().unwrap() = None;
     if !lights.is_empty() || !glows.is_empty() {
+        let mut lpt = std::time::Instant::now();
         // The visible cells, coarser when zoomed far out.
         let (vx0, vx1, vy0, vy1) = (l.floor() - 1.0, r.ceil() + 1.0, b.floor() - 1.0, t.ceil() + 1.0);
         let g = ((vx1 - vx0) * (vy1 - vy0) / MAX_CELLS).sqrt().ceil().max(1.0);
@@ -621,6 +639,7 @@ fn draw(
                 }
             }
         }
+        lprof(0, &mut lpt);
         // Glowing ground: laid on the cells by how much of each glows, then
         // spread GLOW_REACH_M round (two passes of a box blur each way).
         // (Cells mostly glowing are molten: solid, no need to look them up.)
@@ -668,6 +687,7 @@ fn draw(
                 buf[o][2] += c[2].min(1.5);
             }
         }
+        lprof(1, &mut lpt);
         let q = |v: f32| (v * BANDS).floor().min(BANDS * 1.5) / BANDS;
         // (Laid out for what is drawn over it to take too: see LightField.)
         {
@@ -682,6 +702,7 @@ fn draw(
             }
             *LIGHT.lock().unwrap() = Some(std::sync::Arc::new(LightField { gx0, gy0, g, gw, gh, add }));
         }
+        lprof(2, &mut lpt);
         let p = &body.0;
         // (Ground falling in place counts as there: see look::Falling.)
         let falling = match run.as_ref() {
@@ -731,6 +752,7 @@ fn draw(
         use bevy::tasks::{ComputeTaskPool, ParallelSlice};
         // Which lit blocks are solid (0 open, 1 solid; unlit ones are taken
         // as solid: light reaches open space through open space).
+        lprof(3, &mut lpt);
         let parts = lit.par_chunk_map(ComputeTaskPool::get(), 1024, |_, chunk| {
             let mut out: Vec<(usize, bool)> = Vec::with_capacity(chunk.len());
             let mut learnt: Vec<((i64, i64), bool)> = Vec::new();
@@ -760,6 +782,7 @@ fn draw(
                 solid[o] = k;
             }
         }
+        lprof(4, &mut lpt);
         // Open space under the ground's top (a cave, a crack, a hole in a
         // blast's rubble) is not open to the light: it neither lights its
         // walls nor is lit. (Lit, under a fireball every buried hole's rim
@@ -809,6 +832,7 @@ fn draw(
                 }
             }
         }
+        lprof(5, &mut lpt);
         // How many blocks into solid ground each lit block is (0 open or
         // molten, then 1, 2, ... next to it), up to the skin's depth.
         let skin = ((SKIN_M / g).ceil() as u8).max(1);
@@ -863,6 +887,7 @@ fn draw(
             }
             out
         });
+        lprof(6, &mut lpt);
         // Drawn in strips: a run of cells along a row lit the same is one
         // quad (a sea of lava is lit evenly, row on row).
         let mut run: Option<(usize, usize, [f32; 4])> = None;
@@ -889,6 +914,7 @@ fn draw(
         if let Some(r) = run.take() {
             strip(&mut pos, &mut col, r);
         }
+        lprof(7, &mut lpt);
     }
     if pos.is_empty() {
         pos.extend_from_slice(&[[0.0; 3]; 3]);

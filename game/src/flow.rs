@@ -72,6 +72,15 @@ struct Field {
     /// When its walls were last looked up, and it last stepped (game s).
     walls_t: f64,
     t: f64,
+    /// With the fluid smoke on, its last picture (runs of blocks) and what
+    /// it was painted for (time, block, blocks spanned, fade and fireball,
+    /// rounded), sent again while they hold: its picture changes only when
+    /// it steps. (Painted afresh every frame, a 10 Mt air blast's dust seen
+    /// close in was 6.5 ms a frame; performance sub-milestone, 10 Dec.)
+    runs: Vec<crate::look::BlockRun>,
+    runs_key: (f64, f64, i64, i64, i64, i64, i64, i64),
+    runs_ver: u64,
+    recs: (u64, Vec<[u32; 4]>),
 }
 
 static FIELDS: LazyLock<Mutex<HashMap<u64, Field>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -95,7 +104,7 @@ impl Field {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 1.0);
         let n = g.n();
-        Field { s, g, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], walls_t: f64::NEG_INFINITY, t: s.t0 }
+        Field { s, g, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], walls_t: f64::NEG_INFINITY, t: s.t0, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     /// A field's value at (fx, fy) in cells, between cells; nothing in
@@ -385,7 +394,10 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
         f.t = now - 0.5;
     }
     let t_step = std::time::Instant::now();
-    while now - f.t > 1e-6 {
+    // (With the fluid smoke on, in whole steps, 30 a second, its picture
+    // painted once a step: see `runs`.)
+    let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
+    while if fluid { now - f.t >= STEP_S } else { now - f.t > 1e-6 } {
         if now - f.walls_t > 0.1 || f.walls_t > now {
             let tw = std::time::Instant::now();
             f.walls(ground_open);
@@ -443,7 +455,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
         return;
     }
     let t_draw = std::time::Instant::now();
-    draw(v, f, fade, pal, open, ball);
+    draw(v, f, fade, pal, open, ball, fluid);
     if std::env::var_os("DFT_FLOWT").is_some() {
         eprintln!("FLOWT step {:.2} draw {:.2} cells {}x{}", step_ms, t_draw.elapsed().as_secs_f64() * 1e3, f.g.nx, f.g.ny);
     }
@@ -452,13 +464,17 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
 /// Paints it in blocks of the world's grain (by the zoom alone: the same
 /// all its life), its dust between the cells' values, its lumpiness and
 /// a block's own roll in it; lit from above, darker at its foot.
-fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ball: Option<(f64, f64, f64)>) {
+fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ball: Option<(f64, f64, f64)>, cached: bool) {
     let (l, b, r, t) = v.bounds();
     let grid = grid_m(v);
     let m = ((0.5 * (r - l) * (t - b) / 150_000.0).sqrt() / grid).ceil().max(1.0) * grid;
     let (fx1, fy1) = (f.g.x0 + f.g.nx as f64 * f.g.h, f.g.y0 + f.g.ny as f64 * f.g.h);
-    let (x0, x1) = (f.g.x0.max(l - m), fx1.min(r + m));
-    let (y0, y1) = (f.g.y0.max(b - m), fy1.min(t + m));
+    // (The view and a block round it: a margin of 64-block steps, as
+    // plume.rs's, painted two and a half times the blocks each step, and a
+    // field this big steps nearly every frame anyway.)
+    let (vl, vb, vr, vt) = (l - m, b - m, r + m, t + m);
+    let (x0, x1) = (f.g.x0.max(vl), fx1.min(vr));
+    let (y0, y1) = (f.g.y0.max(vb), fy1.min(vt));
     if x1 <= x0 || y1 <= y0 {
         return;
     }
@@ -603,5 +619,22 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         Some([c[0], c[1], c[2], a])
     };
     let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);
-    crate::look::paint_rows(v, m, (y0 / m).floor() as i64, (y1 / m).ceil() as i64, |_| [(i0, i1), (0, -1)], cell);
+    let (j0, j1) = ((y0 / m).floor() as i64, (y1 / m).ceil() as i64);
+    if !cached {
+        crate::look::paint_rows(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell);
+        return;
+    }
+    // (The fireball beside it, rounded to 8 blocks: it thins into its edge.)
+    let bq = ball.map_or(0, |b| ((b.2 / (8.0 * m)).round() as i64) << 20 ^ ((b.0 / (8.0 * m)).round() as i64) ^ ((b.1 / (8.0 * m)).round() as i64) << 40);
+    let key = (f.t, m, i0, i1, j0, j1, (fade * 64.0).round() as i64, bq);
+    if key != f.runs_key {
+        if std::env::var_os("DFT_FLOWKEY").is_some() {
+            eprintln!("FLOWKEY old {:?} new {:?}", f.runs_key, key);
+        }
+        let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);
+        f.runs = runs;
+        f.runs_ver += 1;
+        f.runs_key = key;
+    }
+    crate::look::put_runs_cached(v, m, &f.runs, f.runs_ver, (0, 0), &mut f.recs);
 }

@@ -54,9 +54,11 @@ SCENES = [
     ("ion 60s", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", "1,0,ion,20000,20,60,90"], "fluid_smoke=0", (-0.5, 75)),
     ("salvo 8x1kt movie", EARTH + ["--view", "-2300,31000,4", "--test-blast", "1,0,conv", "--salvo", "8,1600,0,0,0.4"], "fluid_smoke=1,spectacle=1", (-0.5, 40)),
     # (A swarm as well, at the performance critic's asking: the drones grown
-    # over a longer lead-in, --run-s 90, so the blast goes off at game 92.)
-    ("swarm 100k + 1Mt", EARTH + ["--run-s", "90", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
-    ("swarm 300k + 10Mt", ["--body", "dev-planet", "--radius-km", "20", "--run-s", "90", "--bench-drones", "300000", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
+    # over a longer lead-in (about 400 a game second), so the blast goes off
+    # at run_s + 2; how many there were is reported.)
+    ("swarm 100k + 1Mt", EARTH + ["--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
+    ("10Mt close", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 30)),
+    ("swarm 300k + 10Mt", ["--body", "dev-planet", "--radius-km", "20", "--run-s", "900", "--bench-drones", "300000", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
 ]
 BLAST_AT = 32.0
 
@@ -110,10 +112,11 @@ def measure(log, t0, t1, at=BLAST_AT):
         "behind": max(0.0, real_span - game_span),
         "slow": slow,
         "mem": samples[-1].get("process", {}).get("mem_gib", 0.0),
+        "drones": float(win[0]["sim"].get("drones", 0)),
     }
 
 
-COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem"]
+COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones"]
 
 
 def main():
@@ -145,7 +148,7 @@ def main():
                 if r is None:
                     print(f"{name:22s} no samples", flush=True)
                     continue
-                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f}", flush=True)
+                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f} | drones {r['drones']:.0f}", flush=True)
                 f.write(",".join([time.strftime("%Y-%m-%d %H:%M"), c, tag, name] + [f"{r[k]:.3f}" for k in COLS]) + "\n")
                 f.flush()
 
