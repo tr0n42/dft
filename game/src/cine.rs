@@ -1120,7 +1120,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             // body, thickest round the two cores.
                             for i in 0..90u64 {
                                 let a = rnd(i * 3) * std::f64::consts::TAU;
-                                let rr = 0.9 * rad * rnd(i * 3 + 1).sqrt();
+                                // (Its outline lopsided and lobed, per shot, from
+                                // its first frame: a round ball read as a weather
+                                // balloon; cinematic critic, round four.)
+                                let lobe = 1.0 + 0.22 * (2.0 * a + 6.3 * rnd(961)).sin() + 0.14 * (3.0 * a + 6.3 * rnd(962)).sin() + 0.1 * (5.0 * a + 6.3 * rnd(963)).sin();
+                                let rr = 0.9 * rad * lobe * rnd(i * 3 + 1).sqrt();
                                 let (x, z) = (a.cos() * rr * spread_c, a.sin() * rr);
                                 // (Fuller on its strong side: not a mirror image.)
                                 let x = if x * strong > 0.0 { x * (1.0 + 0.15 * lean) } else { x };
