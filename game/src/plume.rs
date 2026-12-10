@@ -125,6 +125,9 @@ struct Plume {
     tone: f64,
     /// Jacobi passes of the pressure solve each step (0 none: the ion's).
     project: usize,
+    /// Shaded by its palette's steps, and broken into holes as it fades (a
+    /// blast's cloud), not by a multiplier (the ion's).
+    shade_steps: bool,
     /// A knot's body as a share of the source it came from (0.22), and how
     /// much of its smoke is laid down as gas round it, a veil (0.12).
     knot_r: f64,
@@ -137,6 +140,9 @@ struct Plume {
     /// all (m), so each block's grain rides with it.
     carry: (f32, f32),
     carried: (f64, f64),
+    /// A rising thermal's own flow added to its wind (`hill`), in place of
+    /// carrying it all (the accuracy critic's challenge, 10 Dec).
+    hill: Option<Hill>,
     /// Where its smoke fades into space (from the body's middle, m: gone
     /// from the first to nothing at the second; `space`): by each block's
     /// own height, so dust near the ground doesn't fade because its cap
@@ -265,7 +271,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -438,8 +444,20 @@ impl Plume {
         // the air round it.
         // (Carried, all of it, by its frame's own motion as well (`carry`: a
         // blast's cloud rising as a body), its wind its own churn within it.)
-        let (cu, cv) = self.carry;
-        let (wu, wv): (std::borrow::Cow<[f32]>, std::borrow::Cow<[f32]>) = if cu == 0.0 && cv == 0.0 {
+        let (cu, cv) = if self.hill.is_some() { (0.0, 0.0) } else { self.carry };
+        let (wu, wv): (std::borrow::Cow<[f32]>, std::borrow::Cow<[f32]>) = if let Some(hv) = self.hill {
+            // (Its own wind plus a rising thermal's: a Hill's vortex.)
+            let (x0, y0, hh, nx) = (self.g.x0, self.g.y0, self.g.h, self.g.nx);
+            let field: Vec<(f32, f32)> = (0..self.g.n())
+                .into_par_iter()
+                .map(|k| {
+                    let (x, y) = (x0 + ((k % nx) as f64 + 0.5) * hh, y0 + ((k / nx) as f64 + 0.5) * hh);
+                    let w = hv.at((x, y));
+                    (w.0 as f32, w.1 as f32)
+                })
+                .collect();
+            (std::borrow::Cow::Owned(self.u.iter().zip(&field).map(|(x, f)| x + f.0).collect()), std::borrow::Cow::Owned(self.v.iter().zip(&field).map(|(x, f)| x + f.1).collect()))
+        } else if cu == 0.0 && cv == 0.0 {
             (std::borrow::Cow::Borrowed(&self.u[..]), std::borrow::Cow::Borrowed(&self.v[..]))
         } else {
             (std::borrow::Cow::Owned(self.u.iter().map(|x| x + cu).collect()), std::borrow::Cow::Owned(self.v.iter().map(|x| x + cv).collect()))
@@ -508,7 +526,8 @@ impl Plume {
         let sampler = |f: &[f32], p: (f64, f64)| self.sample(f, ((p.0 - x0) / self.g.h) as f32, ((p.1 - y0) / self.g.h) as f32, 0.0);
         let moves: Vec<(f64, f64)> = self.knots.iter().map(|kn| (sampler(&me_u, kn.p) as f64, sampler(&me_v, kn.p) as f64)).collect();
         let (upx, upy) = (self.up.0 as f64, self.up.1 as f64);
-        let carry = self.carry;
+        let carry = if self.hill.is_some() { (0.0, 0.0) } else { self.carry };
+        let hill = self.hill;
         let (sx, sy) = (-upy, upx);
         let centre = self.channel.map(|c| c.0);
         let t_now = self.t;
@@ -541,8 +560,11 @@ impl Plume {
                 kn.w_own = kn.w_own.abs() * 0.1;
             }
             // (Laden with rock, it falls out of a carried frame: dirt rain.)
-            let cf = 1.0 - (2.0 * kn.load as f64).min(1.0);
-            let (mu, mv) = (u + upx * kn.w_own + sx * kn.run + cf * carry.0 as f64, v + upy * kn.w_own + sy * kn.run + cf * carry.1 as f64);
+            // (In proportion: a dust knot lags its cloud and drips from it
+            // rather than parking under it; art critic, round three.)
+            let cf = 1.0 - (kn.load as f64).powi(2).min(1.0);
+            let hw = hill.map_or((0.0, 0.0), |hv| hv.at(kn.p));
+            let (mu, mv) = (u + upx * kn.w_own + sx * kn.run + cf * (carry.0 as f64 + hw.0), v + upy * kn.w_own + sy * kn.run + cf * (carry.1 as f64 + hw.1));
             kn.p.0 += mu * dtf;
             kn.p.1 += mv * dtf;
             kn.travel += mu.hypot(mv) * dtf;
@@ -652,6 +674,7 @@ pub fn style(id: u64, st: Style) {
         p.knot_cool = st.knot_cool_s;
         p.tone = st.tone;
         p.project = st.project;
+        p.shade_steps = st.shade_steps;
         p.knot_r = st.knot_r;
         p.veil = st.veil;
     }
@@ -678,6 +701,8 @@ pub struct Style {
     pub tone: f64,
     /// Jacobi passes of a pressure solve each step (0: none, the ion's).
     pub project: usize,
+    /// Shaded by its palette's steps and broken into holes as it fades.
+    pub shade_steps: bool,
     /// A knot's body as a share of its source's size, and the share of its
     /// smoke laid round it as gas.
     pub knot_r: f64,
@@ -686,7 +711,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, project: 0, knot_r: 0.22, veil: 0.12 }
+        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, project: 0, shade_steps: false, knot_r: 0.22, veil: 0.12 }
     }
 }
 
@@ -696,6 +721,54 @@ pub fn carry(id: u64, vel: (f64, f64)) {
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = ps.get_mut(&id) {
         p.carry = (vel.0 as f32, vel.1 as f32);
+    }
+}
+
+/// A rising thermal's flow, Hill's spherical vortex (Batchelor 1967,
+/// §7.2), in the slice through its axis: a sphere of radius `a` (widened
+/// sideways by `wide`) rising at `u` along `up`, centred at `c`. Inside, its
+/// gas rolls round a ring: up its middle, out over its crown, down its
+/// sides, in under it, so a cloud stays one body and rolls of itself;
+/// outside, the air is pushed aside as by a moving sphere, falling off as
+/// the cube of the distance, so the air near the ground stays still but
+/// for an updraft along its axis, which feeds its stem.
+#[derive(Clone, Copy)]
+pub struct Hill {
+    pub c: (f64, f64),
+    pub a: f64,
+    pub wide: f64,
+    pub u: f64,
+    pub up: (f64, f64),
+}
+
+impl Hill {
+    /// Its flow at world point `p` (m/s, world).
+    pub fn at(&self, p: (f64, f64)) -> (f64, f64) {
+        let side = (-self.up.1, self.up.0);
+        let (dx, dy) = (p.0 - self.c.0, p.1 - self.c.1);
+        let x = (dx * side.0 + dy * side.1) / self.wide.max(0.2);
+        let z = dx * self.up.0 + dy * self.up.1;
+        let r = x.abs();
+        let a = self.a.max(1.0);
+        let rr2 = r * r + z * z;
+        let (ur, uz) = if rr2 < a * a {
+            // Inside (in its own frame, then plus its rise).
+            (1.5 * self.u * r * z / (a * a), 1.5 * self.u * (1.0 - (2.0 * r * r + z * z) / (a * a)) + self.u)
+        } else {
+            let rr = rr2.sqrt();
+            let k = self.u * a.powi(3) / rr.powi(3);
+            (1.5 * k * r * z / rr2, k * (1.0 - 1.5 * r * r / rr2))
+        };
+        let ux = ur * x.signum() * self.wide.max(0.2);
+        (side.0 * ux + self.up.0 * uz, side.1 * ux + self.up.1 * uz)
+    }
+}
+
+/// Plume `id` lifted by a rising thermal's flow (`Hill`), or not.
+pub fn hill(id: u64, h: Option<Hill>) {
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = ps.get_mut(&id) {
+        p.hill = h;
     }
 }
 
@@ -1110,6 +1183,13 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             if dn + 0.05 * gb < EDGE || under(x, y) {
                 return None;
             }
+            // (Fading, a blast's cloud breaks up into holes across its whole
+            // body, riding with it, rather than thinning evenly and leaving
+            // its densest cores standing: art critic's challenge, round
+            // three.)
+            if p.fade < 1.0 && p.shade_steps && (0.6 * fine + 0.4 * lump) as f32 + 0.15 * gb < (1.0 - p.fade) * 1.15 {
+                return None;
+            }
             // How hot (knots fresh from the mouth only), down FIRE's whole
             // ladder (white, yellow, orange, red, its smoke) into the dust,
             // block by block (art critic, round eight: white rings that
@@ -1129,7 +1209,14 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // one plume, two tracers.)
             let tn = if kd[o] > 0.05 { (ktn[o] / kd[o]).clamp(0.0, 1.0) } else { p.sample(&p.tint, fx, fy, 0.0) };
             let pal = if tn + 0.5 * gb > 0.5 { &DUST } else { p.pal };
-            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { pal.at(p.tone + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05) };
+            let over: f32 = p.sample(&over_cell, fx, fy, 0.0);
+            let shade = ((0.22 - 0.5 * over as f64 + 0.12 * (tex - 0.5)) / 0.07 + gb as f64).round() * 0.07;
+            // (A blast's cloud shaded by its palette's own steps, lit tops a
+            // step or two lighter, never past its ends: multiplied, its soot
+            // ran four or five steps past SOOT's darkest; art critic, round
+            // three. The ion's keeps its multiplied shade.)
+            let shade_q = if p.shade_steps { -shade * 2.2 } else { 0.0 };
+            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { pal.at(p.tone + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05 + shade_q) };
             // (The smoke over it, out to some 80 m: the sky's light gets in
             // from above, so deep inside and underneath is darker, its tops
             // lighter: volume, not an even mottle (art critic, round ten).)
@@ -1139,10 +1226,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (Read from the plume's own whole grid, not the blocks drawn on
             // screen: clipped to the view, its top lightened in bands
             // toward the screen's edge: art critic, round thirteen.)
-            let over: f32 = p.sample(&over_cell, fx, fy, 0.0);
             // (Its steps dithered block by block, so no contour arcs.)
-            let shade = ((0.22 - 0.5 * over as f64 + 0.12 * (tex - 0.5)) / 0.07 + gb as f64).round() * 0.07;
-            let fz = (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32;
+            let fz = if p.shade_steps && q >= 0.85 { 1.0 } else { (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32 };
             let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
             // Lit by the beam (and bolts): its light field, in quarter steps,
             // dithered, as a blue cast on the smoke's own colours.

@@ -1070,17 +1070,25 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // dust drawn up the stem off the ground; the fluid carries it
                 // and paints it.
                 if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
-                    // (10 Dec, the conventional charge first: the fluid
-                    // makes the cloud's shape. The fireball's hot, sooty gas
-                    // is poured in once as knots; the cap is carried up at
-                    // the cloud's own rise (`thermal_rise`), faster in its
-                    // middle than at its rim, so its rim rolls over (a
-                    // rising thermal's ring); the inflow under it draws a
-                    // stem of dust up off the ground; knots thrown off the
-                    // cap later are born cooler, so its fire is gone in
-                    // seconds. Until 10 Dec gas was poured where the cap
-                    // should be each frame, hot, all its life: a pale soft
-                    // column with fire on top at 14 s.)
+                    // The fluid smoke (plume.rs; Benjamin, 9 Dec: "That fluid
+                    // smoke system is fantastic... retrofit it onto other
+                    // explosion models"), on trial behind `fluid_smoke`.
+                    // (10 Dec, three rounds of critics.) One plume, two
+                    // tracers (`Source::tint`): the explosive's soot (0) and
+                    // rock dust (1). The fireball's gas is poured in once,
+                    // as knots, and kept (thinning over minutes: a real
+                    // cloud stays opaque); its frame is carried up at the
+                    // thermal's rise (`plume::carry`, `thermal_rise`), and
+                    // within it the cloud is a ring seen in a slice: two
+                    // cores at its flanks, the gas going up between them,
+                    // out over the crown, down the rim and in under it
+                    // (cinematic critic's challenge, round three: the ring's
+                    // roll as its heartbeat), so the cap is wide, its rim
+                    // curls under, and its knots can be followed round.
+                    // Under it, dust drawn up off the ground into it; dirt
+                    // raining out of it; laden knots thrown low to the
+                    // sides. As it fades it breaks into holes across its
+                    // body (`Style::shade_steps`).
                     let key = seed ^ 0xF1D0_5E0E;
                     let now = bm.t + age;
                     let dt = fluid_dt(key, now);
@@ -1088,179 +1096,111 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let reach = (thermal_rise(bm, from + life) * 0.75).max(rad * 3.0).clamp(150.0, 6000.0);
                     let side = (-up.1, up.0);
                     let mut src: Vec<crate::plume::Source> = Vec::new();
-                    // (Rock dust and the explosive's soot in one plume, two
-                    // tracers (`Source::tint`): the dust drawn up under the
-                    // cap and its wake read as one body with it; art
-                    // critic's challenge, round two. Until then the stem was
-                    // a plume of its own, a pale cone under a floating cap.)
-                    // How fast it rises now.
                     let rise_v = ((thermal_rise(bm, from + tt + 0.5) - h) / 0.5).max(0.0);
-                    // Its fire fading as it cools (a few seconds; with the
-                    // fireball's life on the lever).
+                    // Its fire fading as it cools (a few tenths of a second
+                    // at the lever's real end, with the fireball's life).
                     let glow = (-tt / (2.5 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife))).exp() as f32;
                     let rnd = |k: u64| crate::rnd::unit(seed ^ 0xF1D1, k);
+                    // How lopsided (the lever's `smoke_lean`; none real).
+                    let lean = (crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLean) as f64).clamp(0.0, 2.0);
+                    let strong = if rnd(899) < 0.5 { -1.0 } else { 1.0 };
+                    let side_k = |sg: f64| if sg == strong { 1.0 } else { (1.0 - lean * (0.3 + 0.3 * rnd(900))).max(0.15) };
+                    // The ring's two cores: at the cap's flanks, spreading out
+                    // as it slows (its cap flattening).
+                    let spread_c = 1.0 + 0.7 * (tt / tau).min(1.0);
+                    let core_x = 0.6 * rad * spread_c;
+                    let rc = 0.38 * rad;
+                    let at_ = |x: f64, z: f64| (c.0 + side.0 * x + up.0 * z, c.1 + side.1 * x + up.1 * z);
+                    let vel_ = |x: f64, z: f64| (side.0 * x + up.0 * z, side.1 * x + up.1 * z);
+                    let dkey = key ^ 0xD127;
+                    let _ = fluid_dt(dkey, now);
                     if dt > 0.0 {
-                        // The fireball's gas, once; and a few knots thrown
-                        // out low to the sides, laden with rock, to fall back
-                        // and run along the ground (cinematic critic: not one
-                        // tame column).
                         if fluid_tick(key, 1) {
-                            for i in 0..6u64 {
-                                let sg = if i % 2 == 0 { 1.0 } else { -1.0 };
-                                let sp = rise_v.max(8.0) * (1.0 + 1.0 * rnd(40 + i));
-                                let at = ground(sg * rad * 0.4, rad * 0.25);
-                                let vel = (side.0 * sg * sp + up.0 * 0.4 * sp, side.1 * sg * sp + up.1 * 0.4 * sp);
-                                src.push(crate::plume::Source { at, vel, r: rad * (0.3 + 0.2 * rnd(50 + i)), dust: 24.0, heat: 0.5 * glow, knot: true, load: 0.6 + 0.3 * rnd(60 + i) as f32, tint: 1.0 });
-                            }
-                            let n = 60;
-                            for i in 0..n {
-                                // (In clusters round the lobes (below), so the
-                                // cap starts as a cauliflower of thermals, not
-                                // a smooth ball: art critic's challenge.)
-                                let lobe = i % 7;
-                                let lsz = rad * [0.5, 0.5, 0.25, 0.25, 0.25, 0.125, 0.125][lobe as usize];
-                                let th = (rnd(700 + lobe) - 0.5) * 2.6;
+                            // The fireball's gas: knots in a wide, flattened
+                            // body, thickest round the two cores.
+                            for i in 0..64u64 {
                                 let a = rnd(i * 3) * std::f64::consts::TAU;
-                                let rr = lsz * rnd(i * 3 + 1).sqrt();
-                                let (ox, oz) = (th.sin() * rad * 0.6 + a.cos() * rr, th.cos() * rad * 0.45 + a.sin() * rr);
-                                let at = (c.0 + side.0 * ox + up.0 * oz, c.1 + side.1 * ox + up.1 * oz);
-                                let out = 0.25 * rise_v.max(5.0) * (0.5 + rnd(i * 3 + 2));
-                                let vel = (side.0 * a.cos() * out + up.0 * a.sin() * out * 0.5, side.1 * a.cos() * out + up.1 * a.sin() * out * 0.5);
-                                // (Many small knots, not a few big ones: big,
-                                // they drew as stepped discs; art critic.)
-                                // (Some of it rock dust the fireball took up:
-                                // accuracy critic, round two.)
-                                src.push(crate::plume::Source { at, vel, r: rad * (0.15 + 0.2 * rnd(i * 5 + 7)), dust: 24.0, heat: glow, knot: true, load: 0.0, tint: if rnd(i * 5 + 9) < 0.25 { 1.0 } else { 0.0 } });
+                                let rr = 0.9 * rad * rnd(i * 3 + 1).sqrt();
+                                let (x, z) = (a.cos() * rr * spread_c, a.sin() * rr);
+                                src.push(crate::plume::Source { at: at_(x, z), vel: (0.0, 0.0), r: rad * (0.16 + 0.16 * rnd(i * 5 + 7)), dust: 24.0, heat: glow, knot: true, load: 0.0, tint: 0.0 });
                             }
-                            src.push(crate::plume::Source { at: c, vel: (0.0, 0.0), r: rad * 0.9, dust: 3.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
-                        }
-                        // The cap fed as it rises (what it leaves behind thins
-                        // out in seconds: `style`), dimming over its life.
-                        let feed_k = 0.0f32;
-                        // The cap a cluster of thermals, not one: lobes at three
-                        // sizes (1:2:4) round its top and flanks, each fed and
-                        // pushed out at its own pace, swelling and slackening,
-                        // drifting round it; so its outline comes out lobed at
-                        // every size from the fluid's own motion (art critic's
-                        // challenge, 10 Dec: "a weather balloon").
-                        if tt < life {
-                            for i in 0..7u64 {
-                                let sz = rad * [0.5, 0.5, 0.25, 0.25, 0.25, 0.125, 0.125][i as usize];
-                                let th = (rnd(700 + i) - 0.5) * 2.6 + 0.25 * (dft_sim::noise::value(seed ^ (0x10B0 + i), tt / 9.0, 0.0) - 0.5);
-                                let dir = (side.0 * th.sin() + up.0 * th.cos(), side.1 * th.sin() + up.1 * th.cos());
-                                let at = (c.0 + dir.0 * rad * 0.7, c.1 + dir.1 * rad * 0.7);
-                                let beat = 0.5 + 0.5 * (tt * (0.6 + 0.8 * rnd(710 + i)) + 6.3 * rnd(720 + i)).sin();
-                                let vo = (rise_v.max(4.0)) * (0.3 + 0.6 * beat) * crate::look::envelope(tt, life, 0.0, 0.6 * life);
-                                let _ = feed_k;
-                                src.push(crate::plume::Source { at, vel: (dir.0 * vo, dir.1 * vo), r: sz, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
+                            src.push(crate::plume::Source { at: c, vel: (0.0, 0.0), r: rad * 0.9, dust: 2.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
+                            // Laden knots thrown out low to the sides at about
+                            // 45 degrees, dark with soot and rock, to fall and
+                            // run along the ground (critics: not one tame
+                            // column).
+                            for i in 0..8u64 {
+                                let sg = if i % 2 == 0 { 1.0 } else { -1.0 };
+                                let sp = rise_v.max(10.0) * (1.2 + 1.2 * rnd(40 + i));
+                                let at = ground(sg * rad * 0.5, rad * 0.5);
+                                let vel = (side.0 * sg * sp + up.0 * sp, side.1 * sg * sp + up.1 * sp);
+                                src.push(crate::plume::Source { at, vel, r: rad * (0.35 + 0.2 * rnd(50 + i)), dust: 24.0, heat: 0.4 * glow, knot: true, load: 0.75 + 0.2 * rnd(60 + i) as f32, tint: 0.35 });
                             }
                         }
-                        // The cap carried up, its middle faster than its rim:
-                        // the rim rolls over and down round it.
-                        let drive = if tt < life { crate::look::envelope(tt, life, 0.0, 0.6 * life) } else { 0.0 };
-                        if drive > 0.01 {
-                            // (A rolling pair, as a rising thermal's ring
-                            // is seen in a slice: up through the middle,
-                            // down the outer edges, in underneath.)
-                            let vm = 0.6 * rise_v * drive;
-                            let at_ = |x: f64, z: f64| (c.0 + side.0 * x + up.0 * z, c.1 + side.1 * x + up.1 * z);
-                            let vel_ = |x: f64, z: f64| (side.0 * x + up.0 * z, side.1 * x + up.1 * z);
-                            // (Velocities within the cloud's own frame, which
-                            // rises at its thermal's pace: `plume::carry`.)
-                            src.push(crate::plume::Source { at: c, vel: vel_(0.0, 0.5 * vm), r: rad * 0.7, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
-                            // (The two sides unequal, each shot its own, and
-                            // shifting as it rises: pushed alike, it rose a
-                            // mirror-symmetric dome, a weather balloon;
-                            // cinematic critic, 10 Dec.)
-                            // (One side strong, the other weak, which is which
-                            // by the shot.)
-                            // (How lopsided on the lever, `smoke_lean`: none at
-                            // its real end (still air has no preferred side:
-                            // accuracy critic, round two).)
-                            let lean = (crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLean) as f64).clamp(0.0, 2.0);
-                            let strong = if rnd(899) < 0.5 { 0 } else { 1 };
-                            let lop = |k: u64| (if k == strong { 1.0 } else { 1.0 - lean * (0.35 + 0.35 * rnd(900)) }.max(0.1)) * (1.0 + lean * 0.4 * (dft_sim::noise::value(seed ^ (0x10B + k), tt / 7.0, 0.0) - 0.5));
-                            for sg in [-1.0, 1.0] {
-                                let vm = vm * lop(if sg < 0.0 { 0 } else { 1 });
-                                // (Its rim pushed out as it slows: the cap
-                                // flattens and spreads.)
-                                let out = 0.25 * (tt / tau).min(1.0) * rise_v.max(3.0);
-                                src.push(crate::plume::Source { at: at_(sg * rad * 1.1, 0.0), vel: vel_(sg * out, -0.5 * vm), r: rad * 0.35, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
-                                // (Drawn in and up under it: what lags is
-                                // pulled back into the cap, as a ring
-                                // entrains its wake.)
-                                src.push(crate::plume::Source { at: at_(sg * rad * 0.55, -0.75 * rad), vel: vel_(-sg * 0.5 * vm, 0.3 * vm), r: rad * 0.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
-                            }
-                        }
-                        // The stem: air drawn in and up under the cap, lifting
-                        // dust off the ground.
+                        // The stem: dust drawn up off the ground into it,
+                        // for as long as it draws air in (kiloton HE shots
+                        // photograph with stems).
                         if stem && h - bot > rad * 0.6 {
-                            // (A nuclear cloud's stem stands for most of its life; an
-                            // explosive's is gone in some seconds.)
-                            // (Kiloton HE surface shots photograph as mushrooms
-                            // with stems: fed for most of its life (accuracy
-                            // critic, round two).)
-                            let stem_life = if bm.nuclear { 0.75 * life } else { 0.6 * life };
+                            let stem_life = if bm.nuclear { 0.75 * life } else { 0.8 * life };
                             let k_stem = crate::look::envelope(tt, stem_life, 0.5, 0.4 * stem_life) as f32;
                             if k_stem > 0.01 {
                                 let sr = rad * 0.11;
                                 let n = 10;
                                 for i in 0..n {
                                     let z = bot + (h - rad * 0.4 - bot) * (i as f64 + 0.5) / n as f64;
-                                    let vz = (rise_v * (1.4 + 0.6 * (i as f64 / n as f64))).max(8.0);
-                                    // (Within the frame carried at its rise.)
-                                    let vz = vz - rise_v;
+                                    // (Drawn up the axis into the cap: the thermal's own
+                    // updraft there falls off as the cube of the height.)
+                    let vz = rise_v * (0.9 + 0.6 * (i as f64 / n as f64));
                                     src.push(crate::plume::Source { at: (bm.x + up.0 * z, bm.y + up.1 * z), vel: (up.0 * vz, up.1 * vz), r: sr * 1.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 1.0 });
                                 }
                                 let at = ground(0.0, sr.max(4.0));
                                 src.push(crate::plume::Source { at, vel: (0.0, 0.0), r: sr * 1.4, dust: 3.0 * k_stem * dt as f32, heat: 0.0, knot: false, load: 0.0, tint: 1.0 });
+                                // Dust knots drawn up the stem into the ring, to
+                                // be followed round (cinematic challenge).
+                                let ks = (now * 1.2) as i64;
+                                if fluid_tick(key ^ 0x57E5, ks) {
+                                    src.push(crate::plume::Source { at: ground((rnd(ks as u64 * 13) - 0.5) * sr * 2.0, sr * 3.0), vel: (up.0 * rise_v * 0.4, up.1 * rise_v * 0.4), r: sr * 2.2, dust: 18.0 * k_stem, heat: 0.0, knot: true, load: 0.0, tint: 1.0 });
+                                }
                             }
+                            let _ = fluid_dt(key ^ 0x57E5, now);
                         }
-                        // Knots thrown off the cap's rim now and then, cooler
-                        // as it cools.
+                        // Knots torn off the rim now and then, cooler as it
+                        // cools.
                         let kk = (now * 2.5) as i64;
                         if tt < life && fluid_tick(key, kk) {
-                            let sg = if rnd(kk as u64 * 7) < 0.3 + 0.4 * rnd(903) { -1.0 } else { 1.0 };
-                            let at = (c.0 + side.0 * sg * rad * 0.7 + up.0 * rad * 0.2, c.1 + side.1 * sg * rad * 0.7 + up.1 * rad * 0.2);
-                            let sv = sg * (0.3 + 0.5 * rnd(kk as u64 * 7 + 1)) * rise_v.max(4.0);
-                            src.push(crate::plume::Source { at, vel: (-up.0 * rise_v * 0.3 + side.0 * sv, -up.1 * rise_v * 0.3 + side.1 * sv), r: rad * 0.25, dust: 18.0 * (1.0 - q as f32).max(0.2), heat: glow, knot: true, load: 0.0, tint: 0.0 });
+                            let sg = if rnd(kk as u64 * 7) < 0.5 { -1.0 } else { 1.0 };
+                            let at = at_(sg * (core_x + rc), rc * (rnd(kk as u64 * 7 + 2) - 0.3));
+                            let sv = sg * (0.3 + 0.5 * rnd(kk as u64 * 7 + 1)) * rise_v.max(4.0) * side_k(sg);
+                            src.push(crate::plume::Source { at, vel: vel_(sv, -0.3 * rise_v), r: rad * 0.22, dust: 16.0 * (1.0 - q as f32).max(0.2), heat: glow, knot: true, load: 0.0, tint: 0.0 });
                         }
                         // Dirt rain: rock lifted into the cloud falling back
-                        // out of its underside as ragged streamers, dropping
-                        // out of its rising frame by their load (cinematic
-                        // critic's challenge, round two: what joins the cap to
-                        // the crater, different every shot).
+                        // out of its underside as ragged streamers, lagging
+                        // its rising frame by their load.
                         let kd = (now * 1.5) as i64;
-                        let dkey = key ^ 0xD127;
-                        let _ = fluid_dt(dkey, now);
                         if stem && tt < 0.6 * life && fluid_tick(dkey, kd) {
-                            let x = (rnd(kd as u64 * 11) - 0.5) * 1.4 * rad;
-                            let at = (c.0 + side.0 * x - up.0 * rad * 0.45, c.1 + side.1 * x - up.1 * rad * 0.45);
-                            src.push(crate::plume::Source { at, vel: (-up.0 * 0.2 * rise_v, -up.1 * 0.2 * rise_v), r: rad * (0.12 + 0.1 * rnd(kd as u64 * 11 + 1)), dust: 16.0, heat: 0.0, knot: true, load: 0.7, tint: 1.0 });
+                            let x = (rnd(kd as u64 * 11) - 0.5) * 2.0 * core_x;
+                            src.push(crate::plume::Source { at: at_(x, -0.45 * rad), vel: vel_(0.0, -0.2 * rise_v), r: rad * (0.12 + 0.1 * rnd(kd as u64 * 11 + 1)), dust: 16.0, heat: 0.0, knot: true, load: 0.7, tint: 1.0 });
                         }
                     }
                     // (Its style first, so knots born now take it; the first
-                    // frame makes the plume and pours nothing. One load of
-                    // soot, kept: it fades by spreading and thinning over
-                    // 40 s, not by being fed and deleted (the accuracy
-                    // critic: a real cloud stays opaque for minutes); its
-                    // knots' fire cooling on the fireball's own time, with the
-                    // lever's; knots big and few in veil, a cauliflower of
-                    // bodies, not a smooth ball.)
+                    // frame makes the plume and pours nothing.)
                     let fl = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife) as f32;
-                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: 0.5 * life, drag: 0.9, stretch: 0.25, grow: 0.08, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.68, project: crate::tune::screen("fluid_project", 0.0) as usize, knot_r: 0.8, veil: 0.03 };
+                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: 0.5 * life, drag: 0.9, stretch: 0.25, grow: 0.06, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: crate::tune::screen("fluid_project", 0.0) as usize, shade_steps: true, knot_r: 0.8, veil: 0.03 };
                     crate::plume::style(key, cap_style);
                     crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, None, gr.open);
-                    // (Its knots drawn as bodies of their own for most of its
-                    // rise: its churning texture, not a flat wash.)
-                    // (Fading out as the painted cloud does (its envelope and
-                    // its fade into space), over 15 s more: art critic.)
-                    // (Into space by each block's own height: `top` is where
-                    // it is gone, from the drawn sky's edge.)
+                    // (Fading out as the painted cloud does, over 15 s more,
+                    // and into space by each block's own height.)
                     let fa = crate::look::envelope(tt, life + 15.0, 1.2, 0.45 * life + 15.0) as f32;
                     crate::plume::fade(key, fa);
                     crate::plume::space(key, g0 + sky, g0 + top);
                     crate::plume::carry(key, (up.0 * rise_v, up.1 * rise_v));
+                    // (Lifted by a rising thermal's own flow, Hill's
+                    // vortex, as wide as its cap and spreading as it slows:
+                    // the cloud rolls as one body, the ground's air stays
+                    // still, and its axis draws a stem up; the accuracy
+                    // critic's challenge, round three, in place of carrying
+                    // the whole frame and of placed pushes.)
+                    crate::plume::hill(key, Some(crate::plume::Hill { c, a: rad, wide: spread_c, u: rise_v, up }));
                     crate::plume::draw(v, grid.max(crate::look::grid_m(v)), now, gr.under, &[], &[], &[key]);
                     continue;
                 }
