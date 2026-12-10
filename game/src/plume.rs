@@ -1040,6 +1040,60 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let pm = &mut *p;
         let p = &*pm;
         prof(2, tl);
+        // (A blast's cloud lit from the sky: light carried down along its
+        // up through its own density, knots and all, dimmed by how much
+        // there is over each cell, scaled to the cloud's own size: lit tops,
+        // shadowed undersides, lighter thin edges, dark pockets; the art
+        // critic's challenge, round four.)
+        let sky: Vec<f32> = if p.shade_steps {
+            let ext = (p.g.nx.max(p.g.ny) as f64 * h) as f32;
+            let mut ld: Vec<f32> = p.d.iter().zip(p.show.iter()).map(|(a, b)| a + b).collect();
+            for k in &p.knots {
+                let age = now - k.born;
+                let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
+                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
+                let (ci, cj) = ((k.p.0 - p.g.x0) / h, (k.p.1 - p.g.y0) / h);
+                let rc = (rr / h).max(0.5);
+                let (ia, ib) = ((ci - rc).floor().max(0.0) as usize, ((ci + rc).ceil() as usize).min(nx - 1));
+                let (ja, jb) = ((cj - rc).floor().max(0.0) as usize, ((cj + rc).ceil() as usize).min(ny - 1));
+                if ci + rc < 0.0 || cj + rc < 0.0 {
+                    continue;
+                }
+                for j in ja..=jb {
+                    for i in ia..=ib {
+                        let q = 1.0 - ((i as f64 + 0.5 - ci).hypot(j as f64 + 0.5 - cj) / rc).min(1.0);
+                        ld[i + j * nx] += 2.0 * a * q as f32;
+                    }
+                }
+            }
+            let kx = 10.0 / ext * h as f32;
+            let mut l = vec![1.0f32; nx * ny];
+            let (ux, uy) = (p.up.0, p.up.1);
+            if uy.abs() >= ux.abs() {
+                for i in 0..nx {
+                    let mut t = 1.0f32;
+                    for jj in 0..ny {
+                        let j = if uy > 0.0 { ny - 1 - jj } else { jj };
+                        let k = i + j * nx;
+                        l[k] = t;
+                        t *= (-kx * ld[k]).exp();
+                    }
+                }
+            } else {
+                for j in 0..ny {
+                    let mut t = 1.0f32;
+                    for ii in 0..nx {
+                        let i = if ux > 0.0 { nx - 1 - ii } else { ii };
+                        let k = i + j * nx;
+                        l[k] = t;
+                        t *= (-kx * ld[k]).exp();
+                    }
+                }
+            }
+            l
+        } else {
+            Vec::new()
+        };
         // (The smoke over each fluid cell, once a frame, not per block.)
         let over_cell: Vec<f32> = {
             let upc = (p.up.0 as f64, p.up.1 as f64);
@@ -1049,7 +1103,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             (0..nx * ny)
                 .into_par_iter()
                 .map(|k| {
-                    if p.d[k] < 0.01 && p.show[k] < 0.01 {
+                    // (A blast's cloud is lit by `sky` instead.)
+                    if p.shade_steps || (p.d[k] < 0.01 && p.show[k] < 0.01) {
                         return 0.0;
                     }
                     let (x, y) = (p.g.x0 + ((k % nx) as f64 + 0.5) * h, p.g.y0 + ((k / nx) as f64 + 0.5) * h);
@@ -1277,7 +1332,12 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (At most a step lighter, two darker, so its texture still
             // moves it: clamped past SOOT's end, a big cloud was one flat
             // colour; art critic, round four.)
-            let shade_q = if p.shade_steps { (-shade * 2.2).clamp(-1.0 / p.pal.0.len() as f64, 2.0 / p.pal.0.len() as f64) } else { 0.0 };
+            let shade_q = if p.shade_steps {
+                let lt = p.sample(&sky, fx, fy, 1.0) as f64;
+                (2.0 - 3.0 * lt + 0.8 * gb as f64).round().clamp(-1.0, 2.0) / p.pal.0.len() as f64
+            } else {
+                0.0
+            };
             let qq = p.tone + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05 + shade_q;
             let c = if q < 0.85 {
                 FIRE.at(0.12 + 0.75 * q)
