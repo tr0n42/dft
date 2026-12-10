@@ -435,6 +435,30 @@
         <figure><img src="img/m7-breakup.jpg" alt="A 1 kt fluid cloud breaking up from 30 to 66 s"><figcaption><span class="k">Fixed</span><b>Breaking up</b>: 1 kt from 30 to 66 s. It leans downwind from its foot, its cap tears and drifts, and it thins to a haze until nothing is left.</figcaption></figure>
         <figure><img src="img/m7-breakup.gif" alt="The 1 kt fluid cloud breaking up, animated"><figcaption><span class="k">Fixed</span><b>The whole break-up</b>, 15 to 68 s, two frames a second.</figcaption></figure>
       </li>
+      <li><span class="d">10 Dec, afternoon</span><b>The critics on the break-up, and the cloud goes pure fluid.</b> A blind round on the morning's break-up: all three said rework. Partway through, Benjamin looked at the cloud's knots, the round lumps drawn over the fluid to make its cauliflower cap: "looks like there's sprites drawn over the fluid sim and it's ugly." Shown it without them, he chose pure fluid with the churn made in the fluid itself.
+        <ul>
+          <li><strong>No knots:</strong> all the cloud's smoke is poured into the fluid. Its lumps are a texture fixed in the gas, in coordinates the gas carries with it, so they roll, stretch and tear with the flow; their tops are lit. The rising thermal churns on its own, with eddies in its cap and stem at a share of its rise speed.</li>
+          <li><strong>One wind for the planet</strong>, still at the ground and growing with height, acting from the first second; the cloud drifts with it as one body. (A first try held the cloud's roll still while the wind blew its smoke through it, which bent the cap into a hook.)</li>
+          <li><strong>It tears instead of fading:</strong> holes from a texture carried in the gas grow until it is rags, and rags thinner than a couple of cells go. The air's eddies are now its own size and smaller, at real turbulence's speeds times four on the lever. It thins only as it spreads, and no smoke is thrown away.</li>
+          <li><strong>Cost</strong> (10 kt, at 1x): 21.4 ms a frame while it rises (24.5 before), 13.7 ms while it breaks up (7.5: it now stays whole until it tears), the ion plume's break-up 6.8 ms (6.4).</li>
+          <li><i>Still open:</i> Benjamin's eye on the pure-fluid look; the ion column stays a smooth column for a few seconds before it tears, and its top is flat. <i>For Benjamin:</i> the accuracy critic's blocking finding, that a real cloud's dust stays for many minutes (<code>smoke_life</code>'s real anchor, and the ion's 40 s).</li>
+        </ul>
+        <figure><img src="img/m7-knots-abc.jpg" alt="The 1 kt cloud with knots, and with no knots in thick and thinner gas"><figcaption><span class="k before">Found</span><b>The knots</b> (top) read as sprites on the fluid; with none, thick (middle) or thinner (bottom), the cloud was a smooth thumb until it got a churn of its own.</figcaption></figure>
+        <figure><img src="img/m7-purefluid.jpg" alt="The pure-fluid 1 kt cloud at 8 to 48 s"><figcaption><span class="k">Fixed</span><b>Pure fluid</b>: 1 kt at 8, 16, 24, 32, 40 and 48 s. The cap rolls and swirls, then tears into rags.</figcaption></figure>
+        <figure><img src="img/m7-purefluid.gif" alt="The pure-fluid 1 kt cloud, animated"><figcaption><span class="k">Fixed</span><b>Its whole life</b>, 1 to 62 s, three frames a second.</figcaption></figure>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">rework</span></h4><ul>
+            <li>It breaks up while still a rising thermal and is gone about ten times too early: a real kiloton cloud's dust stays for many minutes. For Benjamin.</li>
+            <li>Its wind and eddies came from its timer (15 to 25 m/s); real air is a few m/s. It thinned twenty times while it widened one and a half, and smoke was thrown away when its lumps went to gas.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">rework</span></h4><ul>
+            <li>It goes uniform instead of tearing, and shrinks where it should spread; its eddies slide it whole.</li>
+            <li>Challenge: let the wind take it into a long banner. Proposed lever parts for shear, tearing, fallout and spread.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">rework</span></h4><ul>
+            <li>It ends as a dithered veil; its grain slides under the drifting smoke; the ion ends as a smooth pillar.</li>
+            <li>Challenge: end it by tearing, not thinning: hard-edged rags that shrink and go.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> the tearing, the carried grain, physical wind and eddies (on the lever as <code>smoke_wind</code> and <code>smoke_stir</code>), thinning tied to its spread, no smoke dropped. Left for Benjamin: how long a cloud lasts at the real end. Rejected for now: a wind per shot (one per planet, the accuracy critic, at a real grade) and a shelf cap (it is still rising). Reviews and answers: <code>docs/critiques/2026-12-10-fluid-breakup/</code>.</p>
+        </div>
+      </li>
     </ol>
   </div>
   <figure>

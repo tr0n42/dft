@@ -3517,6 +3517,34 @@ lands) a first retrofit trial behind `fluid_smoke`.
   column is still smooth until it thins, and its top is cut flat by its
   grid's ceiling (before today too); no critic round on the break-up yet.
 
+- **Break-up critics' round and pure fluid** (10 Dec, afternoon; commit
+  fd3c282; docs/critiques/2026-12-10-fluid-breakup/ with response.md). All
+  three critics said rework (a veil of speckle, eddies too big that slid it
+  whole, grain sliding under the drift, smoke dropped at hand-over, air
+  speeds off the cloud's timer, the ion a tidy pillar). Benjamin, mid-round:
+  "looks like there's sprites drawn over the fluid sim and it's ugly"; he
+  chose pure fluid, churn made in the fluid (taste/art.md, cinematic.md).
+  Now: no knots on the blast cloud (`fluid_knots` 1 brings them back;
+  `fluid_gas_k` 0.3 how thick its gas is poured); its lumps a billow
+  texture keyed to coordinates the gas carries (`grain`, from its start on
+  a blast cloud), tops lit; the thermal's own churn (`churn`, CHURN 0.6 of
+  its rise speed, eddies half, a third and a sixth of its cap, in cap and
+  stem); the body's wind from 0 s (WIND_1KM 10, 1/7 power), the thermal
+  drifting with it as one body (`plume::drift`, added to the cap's middle
+  in cine.rs); eddies at (AIR_EPS L)^1/3, its size and 2.5 and 5 times
+  smaller; tears from the carried texture, computed per cell and eroded on
+  the grid (`tear`), TEAR_END x ds^1.6, thin parts first; thinning only as
+  it widens (`width`, `widest`); HAND_FULL, DILUTE, the veil and lowered
+  edge gone. New lever parts smoke_wind, smoke_stir, smoke_churn. Ion
+  eddies at 0.12 reach. Bench (1x, 10 kt): rising 21.4 ms (24.5 before),
+  breaking up 13.7 ms (7.5: it stays whole until it tears), ion break-up
+  6.8 (6.4). Films: out/crit6/c3-1kt.gif, c2-1kt.png, knots-abc.png,
+  n3-10kt.png, n3-ion.png. Open: Benjamin's eye on the pure-fluid look;
+  `smoke_life` and the ion's AFTER_S real anchors (accuracy's blocking
+  finding, his); the ion column smooth from 34 to 42 s and flat-topped;
+  lit-from-above at the end and an ion pop not measured; 10 kt not yet
+  filmed as pure fluid; no critic round on the pure-fluid cloud yet.
+
 ## Last session's report (night of 9 to 10 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
