@@ -1474,7 +1474,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     }
                 }
                 let came = if wsum + outside > 1e-6 { ((sum + outside) / (wsum + outside)) as f32 } else { 1.0 };
-                let dens = if p.g.solid[k] { 1e3 } else { ld[k] };
+                // (Solid ground dims it as thick smoke does, cell by cell:
+                // stopped dead, a tree over a fissure's dust cast a
+                // straight-sided dark column down through it, a box; 10 Dec.
+                // A deep overhang still shades.)
+                let dens = if p.g.solid[k] { 1.0 + ld[k] } else { ld[k] };
                 l[k] = came;
                 lo[k] = came * (-kx * dens).exp();
             }
