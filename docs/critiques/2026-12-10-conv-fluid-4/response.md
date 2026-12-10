@@ -12,6 +12,8 @@ Accuracy rework, cinematic pass with changes, art rework. All three found the sa
 - **Hot knots** (art 7): no FIRE multiplier in a blast's cloud; its fire stays on FIRE's own steps.
 - **Documents** (accuracy 4): explosion-rules.md now says the ~30 s cloud is the game's choice and cites the real one. spectacle-lever.md already says today's life is not the real anchor; that stays until Benjamin sets one.
 
+- **Second bubble** (cinematic challenge): taken. A smaller thermal rises up the stem at a per-shot time (8 to 15 s), off the axis to a per-shot side, its knots riding an updraft that travels with it at twice the cap's speed. At 1 kt it keeps the stem drawn up into the cap through about 30 s (out/retro/r5-1kt-f.png); at 100 t it is a smaller ball climbing the stem at 22 to 28 s (r5-100t-f.png). It does not yet visibly break through the crown.
+
 ## Rejected
 - None.
 
@@ -20,6 +22,6 @@ Accuracy rework, cinematic pass with changes, art rework. All three found the sa
 - **The rig's air** (accuracy 3): his 9 Dec ruling, and his call.
 - **20 Hz picture** (art 4): the cloud is painted when the fluid steps (20 a second), shifted by whole blocks between. Painting every frame roughly doubles its cost (paint ~5 ms a frame at 10 kt); the art critic also asked for a 60 fps capture to confirm it in play. With the bench at 28 fps at 10 kt, deferred to the move of the painter onto the GPU.
 - **Same arc at every yield** (cinematic 5), **round early ball** (cinematic 6), **value contrast** (cinematic 7), **clutter at the foot** (cinematic 9), **possible pop at the fireball hand-off** (art 8): next round.
-- **Second bubble** (cinematic challenge) and **a light pass from above** (art challenge): both worth building; written in HANDOFF.md.
+- **A light pass from above** (art challenge): worth building; written in HANDOFF.md.
 - **Lever parts** (`smoke_black`, `smoke_throw`, `smoke_roll`, `dirt_rain`): with the lever pass for the cloud.
 - **Speed** (cinematic 8): 28 fps at its worst second at 10 kt close in; written as the trial's open cost.
