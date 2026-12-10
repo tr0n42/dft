@@ -86,6 +86,7 @@ mod bench;
 mod blast;
 mod fissure;
 mod flow;
+mod fluid;
 mod kinetic;
 mod ion;
 mod plume;

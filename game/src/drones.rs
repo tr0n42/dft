@@ -1954,6 +1954,7 @@ fn draw(
     crate::look::next_frame();
     crate::look::set_atmosphere(body.0.spec.atmosphere_m);
     perf.quads = quads;
+    crate::plume::dprof(2, t0);
     perf.add(crate::log::P_DRONES, t0);
 }
 

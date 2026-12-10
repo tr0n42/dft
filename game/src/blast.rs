@@ -40,8 +40,9 @@ pub fn count_s(kt: f64) -> f64 {
 /// How long a kinetic strike or ion beam fired from the panel takes to
 /// arrive (s): long enough for the spotter drone to fly down and paint the
 /// spot for a couple of seconds first (units.rs `spotters`; until 10 Dec
-/// 1.5 s, and the spotter was already lasing when the button was pressed).
-const KINETIC_LEAD_S: f64 = 4.0;
+/// 1.5 s, and the spotter was already lasing when the button was pressed;
+/// 5 s so it can look the ground over first: the critics).
+const KINETIC_LEAD_S: f64 = 5.0;
 /// How high up a charge "in the air" goes off (m).
 const AIR_M: f64 = 150.0;
 

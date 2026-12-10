@@ -234,6 +234,7 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
             b: Vec4::new(ppm.max(1.0) as f32, Z, air.count as f32, TICK_S),
         };
     }
+    crate::plume::dprof(0, t0);
     perf.add(crate::log::P_DRONES, t0);
 }
 

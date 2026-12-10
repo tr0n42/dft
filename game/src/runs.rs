@@ -173,6 +173,7 @@ pub(crate) fn draw(mut st: ResMut<Runs>, mut meshes: ResMut<Assets<Mesh>>, mut b
             b: Vec4::new(ppm.max(1.0) as f32, Z, count as f32, TICK_S),
         };
     }
+    crate::plume::dprof(1, t0);
     perf.add(crate::log::P_DRONES, t0);
 }
 

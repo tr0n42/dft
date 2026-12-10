@@ -33,10 +33,11 @@ pub fn targets() -> Vec<crate::units::SpotTarget> {
         .map(|s| {
             let id = dft_sim::noise::hash((s.ground.0 * 4.0) as i64 as u64, (s.ground.1 * 4.0) as i64, (s.t_hit * 10.0) as i64, 0x5907);
             let reach = (60.0 + 40.0 * s.imp.kt().max(0.001).cbrt()).min(1500.0);
-            // (Over the 45 degree ejecta curtain; its rings out to about the
-            // crater's rim (0.64 of the reach is some 64 m for 1 kt: Collins,
-            // Melosh and Marcus 2005, the accuracy critic's sums).)
-            crate::units::SpotTarget { id, ground: s.ground, heading: s.imp.heading, angle_deg: s.imp.angle_deg, t_from: s.t_hit - 4.0, t_lase: s.t_hit - 1.6, t_hit: s.t_hit, t_laser_off: s.t_hit + 0.3, t_end: s.t_hit + 0.4, reach, elev_deg: 60.0, dist_m: (1.1 * reach).max(160.0), mark_m: 0.64 * reach, shock_m: 8.0, pulse_s: 0.0 }
+            // (Over the 45 degree ejecta curtain; its rings out to the final
+            // crater's rim: 1.25 of the transient crater, some 77 m for 1 kt
+            // (Collins, Melosh and Marcus 2005 eq. 21, the accuracy critic's
+            // sums, round three), scaled as the yield to the 0.29.)
+            crate::units::SpotTarget { id, ground: s.ground, heading: s.imp.heading, angle_deg: s.imp.angle_deg, t_from: s.t_hit - 5.0, t_lase: s.t_hit - 1.6, t_hit: s.t_hit, t_laser_off: s.t_hit + 0.3, t_end: s.t_hit + 0.4, reach, elev_deg: 60.0, dist_m: (1.1 * reach).max(160.0), mark_m: 77.0 * s.imp.kt().max(1e-4).powf(0.29), shock_m: 3.0, pulse_s: 0.0 }
         })
         .collect()
 }

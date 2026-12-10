@@ -62,22 +62,16 @@ pub struct Surge {
 
 struct Field {
     s: Surge,
-    x0: f64,
-    y0: f64,
-    h: f64,
-    nx: usize,
-    ny: usize,
+    /// Its grid (fluid.rs): where, how fine, its walls, up at each cell.
+    g: crate::fluid::Grid,
     u: Vec<f32>,
     v: Vec<f32>,
     d: Vec<f32>,
     heat: Vec<f32>,
     lump: Vec<f32>,
-    solid: Vec<bool>,
     /// When its walls were last looked up, and it last stepped (game s).
     walls_t: f64,
     t: f64,
-    /// Up (away from the body's middle) at each cell.
-    up: Vec<(f32, f32)>,
 }
 
 static FIELDS: LazyLock<Mutex<HashMap<u64, Field>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -99,119 +93,26 @@ impl Field {
             let p = (s.at.0 + side.0 * a + up.0 * z, s.at.1 + side.1 * a + up.1 * z);
             (x0, y0, x1, y1) = (x0.min(p.0), y0.min(p.1), x1.max(p.0), y1.max(p.1));
         }
-        let h = ((x1 - x0).max(y1 - y0) / CELLS).ceil().max(1.0);
-        let (x0, y0) = ((x0 / h).floor() * h, (y0 / h).floor() * h);
-        let nx = ((x1 - x0) / h).ceil() as usize + 1;
-        let ny = ((y1 - y0) / h).ceil() as usize + 1;
-        let n = nx * ny;
-        let mut upv = Vec::with_capacity(n);
-        for j in 0..ny {
-            for i in 0..nx {
-                let (x, y) = (x0 + (i as f64 + 0.5) * h, y0 + (j as f64 + 0.5) * h);
-                let d = x.hypot(y).max(1.0);
-                upv.push(((x / d) as f32, (y / d) as f32));
-            }
-        }
-        Field { s, x0, y0, h, nx, ny, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: s.t0, up: upv }
+        let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 1.0);
+        let n = g.n();
+        Field { s, g, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], walls_t: f64::NEG_INFINITY, t: s.t0 }
     }
 
-    /// A field's value at (fx, fy) in cells (a cell's middle at +0.5),
-    /// between the four cells round it; nothing outside the grid.
+    /// A field's value at (fx, fy) in cells, between cells; nothing in
+    /// the walls.
     fn sample(&self, f: &[f32], fx: f32, fy: f32) -> f32 {
-        let (gx, gy) = (fx - 0.5, fy - 0.5);
-        let (i0, j0) = (gx.floor(), gy.floor());
-        let (tx, ty) = (gx - i0, gy - j0);
-        let get = |i: f32, j: f32| -> f32 {
-            if i < 0.0 || j < 0.0 || i >= self.nx as f32 || j >= self.ny as f32 {
-                return 0.0;
-            }
-            let k = i as usize + j as usize * self.nx;
-            if self.solid[k] {
-                0.0
-            } else {
-                f[k]
-            }
-        };
-        let a = get(i0, j0) * (1.0 - tx) + get(i0 + 1.0, j0) * tx;
-        let b = get(i0, j0 + 1.0) * (1.0 - tx) + get(i0 + 1.0, j0 + 1.0) * tx;
-        a * (1.0 - ty) + b * ty
-    }
-
-    /// Its walls: which cells are solid ground, as the screen's copy of the
-    /// world has it (looked up ten times a second): those mostly ground,
-    /// three of four places in them. (Until 9 Dec judged by the world's
-    /// cell at the middle alone: a cell mostly air with its middle in the
-    /// hillside held no dust, a sky gap the cell's size along every face,
-    /// and a clear rectangle 140 m across in a 1 Mt surge; the critics.)
-    fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
-        use rayon::prelude::*;
-        let (nx, x0, y0, h) = (self.nx, self.x0, self.y0, self.h);
-        let solid: Vec<bool> = crate::sim::draw_pool().install(|| {
-            (0..self.nx * self.ny)
-                .into_par_iter()
-                .map(|k| {
-                    let (i, j) = (k % nx, k / nx);
-                    let ground = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
-                        .iter()
-                        .filter(|(a, b)| {
-                            let (x, y) = (x0 + (i as f64 + a) * h, y0 + (j as f64 + b) * h);
-                            !open(x.floor() as i64, y.floor() as i64)
-                        })
-                        .count();
-                    ground >= 3
-                })
-                .collect()
-        });
-        self.solid = solid;
-        for k in 0..self.solid.len() {
-            if self.solid[k] {
-                self.u[k] = 0.0;
-                self.v[k] = 0.0;
-                self.d[k] = 0.0;
-                self.heat[k] = 0.0;
-            }
-        }
-    }
-
-    /// No wind into the ground beside a cell: it runs along it.
-    fn walls_stop(&mut self) {
-        let (nx, ny) = (self.nx, self.ny);
-        for j in 0..ny {
-            for i in 0..nx {
-                let k = i + j * nx;
-                if self.solid[k] {
-                    continue;
-                }
-                if i + 1 < nx && self.solid[k + 1] && self.u[k] > 0.0 || i > 0 && self.solid[k - 1] && self.u[k] < 0.0 {
-                    self.u[k] = 0.0;
-                }
-                if j + 1 < ny && self.solid[k + nx] && self.v[k] > 0.0 || j > 0 && self.solid[k - nx] && self.v[k] < 0.0 {
-                    self.v[k] = 0.0;
-                }
-            }
-        }
+        self.g.sample(f, fx, fy, 0.0)
     }
 
     /// Like `sample`, but a solid cell counts as `own` (what the cell being
     /// worked out holds): dust beside the ground isn't thinned by it.
     fn sample_own(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
-        let (gx, gy) = (fx - 0.5, fy - 0.5);
-        let (i0, j0) = (gx.floor(), gy.floor());
-        let (tx, ty) = (gx - i0, gy - j0);
-        let get = |i: f32, j: f32| -> f32 {
-            if i < 0.0 || j < 0.0 || i >= self.nx as f32 || j >= self.ny as f32 {
-                return 0.0;
-            }
-            let k = i as usize + j as usize * self.nx;
-            if self.solid[k] {
-                own
-            } else {
-                f[k]
-            }
-        };
-        let a = get(i0, j0) * (1.0 - tx) + get(i0 + 1.0, j0) * tx;
-        let b = get(i0, j0 + 1.0) * (1.0 - tx) + get(i0 + 1.0, j0 + 1.0) * tx;
-        a * (1.0 - ty) + b * ty
+        self.g.sample(f, fx, fy, own)
+    }
+
+    /// Its walls (looked up ten times a second): see fluid.rs.
+    fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+        self.g.walls(open, &mut [&mut self.u, &mut self.v, &mut self.d, &mut self.heat]);
     }
 
     fn step(&mut self, dt: f32) {
@@ -221,10 +122,10 @@ impl Field {
     /// One step, on all the drawing threads, row by row.
     fn step_par(&mut self, dt: f32) {
         use rayon::prelude::*;
-        let (nx, ny, h) = (self.nx, self.ny, self.h as f32);
+        let (nx, ny, h) = (self.g.nx, self.g.ny, self.g.h as f32);
         let s = self.s;
         let age = (self.t - s.t0) as f32;
-        let (x0, y0, hh, t) = (self.x0, self.y0, self.h, self.t);
+        let (x0, y0, hh, t) = (self.g.x0, self.g.y0, self.g.h, self.t);
         // Out of the crater's mouth: while it pours out (most of it in its
         // first moments), dust heavy with rock, hot for a nuclear charge's,
         // driven out over its rim either way along the ground, a little up.
@@ -254,8 +155,8 @@ impl Field {
             let w_ring = (2.5 * hh + 0.02 * ring_front) as f32;
             let low = (3.0 * hh + 0.04 * ring_front) as f32;
             let front = ring_front as f32;
-            let solid = &self.solid;
-            let up_v = &self.up;
+            let solid = &self.g.solid;
+            let up_v = &self.g.up;
             let dn = crate::tune::screen("air_dust_down", 0.1) as f32;
             self.d
                 .par_chunks_mut(nx)
@@ -331,7 +232,7 @@ impl Field {
             // lower.)
             let band = |top: f32| 0.25 * s.half as f32 + 2.0 * h + top * s.half as f32;
             let rate = rate * band(0.9) / band(top);
-            let solid = &self.solid;
+            let solid = &self.g.solid;
             self.d
                 .par_chunks_mut(nx)
                 .zip(self.heat.par_chunks_mut(nx))
@@ -377,7 +278,7 @@ impl Field {
         let cool = (-dt / COOL_S).exp();
         let settle = if age > pour { (-dt / (0.35 * s.life as f32).max(1.0)).exp() } else { 1.0 };
         {
-            let (solid, upv) = (&self.solid, &self.up);
+            let (solid, upv) = (&self.g.solid, &self.g.up);
             self.u
                 .par_iter_mut()
                 .zip(self.v.par_iter_mut())
@@ -402,63 +303,20 @@ impl Field {
         // Carried along by its own wind (none into the ground: let into it,
         // the dust next to the ground went into it and was lost, and the
         // surge floated over the ground on nothing).
-        self.walls_stop();
-        let n = nx * ny;
-        let mut nu = vec![0.0f32; n];
-        let mut nv = vec![0.0f32; n];
-        let mut nd = vec![0.0f32; n];
-        let mut nh = vec![0.0f32; n];
-        let mut nl = vec![0.5f32; n];
-        {
-            let me = &*self;
-            nu.par_chunks_mut(nx)
-                .zip(nv.par_chunks_mut(nx))
-                .zip(nd.par_chunks_mut(nx))
-                .zip(nh.par_chunks_mut(nx))
-                .zip(nl.par_chunks_mut(nx))
-                .enumerate()
-                .for_each(|(j, ((((ou, ov), od), oh), ol))| {
-                    for i in 0..nx {
-                        let k = i + j * nx;
-                        if me.solid[k] {
-                            ol[i] = me.lump[k];
-                            continue;
-                        }
-                        let (fx, fy) = ((i as f32 + 0.5) - me.u[k] * dt / h, (j as f32 + 0.5) - me.v[k] * dt / h);
-                        ou[i] = me.sample(&me.u, fx, fy);
-                        ov[i] = me.sample(&me.v, fx, fy);
-                        od[i] = me.sample_own(&me.d, fx, fy, me.d[k]);
-                        oh[i] = me.sample_own(&me.heat, fx, fy, me.heat[k]);
-                        // (Where it carries dust, its lumpiness; elsewhere
-                        // left be.)
-                        let l = me.sample_own(&me.lump, fx, fy, me.lump[k]);
-                        ol[i] = if od[i] > 1e-3 { l } else { me.lump[k] };
-                    }
-                });
-        }
+        self.g.stop_at_walls(&mut self.u, &mut self.v);
+        let mut all = self.g.advect_all(&[(&self.u, false, false), (&self.v, false, false), (&self.d, true, false), (&self.heat, true, false), (&self.lump, true, true)], &self.u, &self.v, dt);
+        let mut nl = all.pop().unwrap();
+        let nh = all.pop().unwrap();
+        let nd = all.pop().unwrap();
+        let mut nv = all.pop().unwrap();
+        let mut nu = all.pop().unwrap();
+        self.g.keep_where_thin(&mut nl, &self.lump, &nd);
         // Stirred: its dust and heat spreading a little into the air round
         // it (a surge thickens as it rolls, its top billowing).
         let dm = ((0.004 * s.reach * s.reach / s.tau) as f32 * dt / (h * h)).min(0.2);
-        let solid = &self.solid;
-        let stir = |src: &Vec<f32>| -> Vec<f32> {
-            let mut out = src.clone();
-            out.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
-                if j == 0 || j + 1 >= ny {
-                    return;
-                }
-                for i in 1..nx.saturating_sub(1) {
-                    let k = i + j * nx;
-                    if solid[k] {
-                        continue;
-                    }
-                    let n = |kk: usize| if solid[kk] { src[k] } else { src[kk] };
-                    row[i] = src[k] + dm * (n(k - 1) + n(k + 1) + n(k - nx) + n(k + nx) - 4.0 * src[k]);
-                }
-            });
-            out
-        };
-        let nd = stir(&nd);
-        let nh = stir(&nh);
+        let nd = self.g.spread(&nd, dm);
+        let nh = self.g.spread(&nh, dm);
+        let solid = &self.g.solid;
         // Thick dust pushing out towards thin (a heavy current spreading
         // under its own weight, as water does), along the ground only
         // (pushing up as well, it swelled into round blobs); the ground
@@ -466,7 +324,7 @@ impl Field {
         // it.
         let spread = (0.15 * (s.reach / s.tau).powi(2)) as f32;
         {
-            let upv = &self.up;
+            let upv = &self.g.up;
             let d = &nd;
             let g = |k: usize, kk: Option<usize>| -> f32 {
                 match kk {
@@ -541,14 +399,14 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
         let up = (f.s.at.0 / rr, f.s.at.1 / rr);
         let side = (-up.1, up.0);
         let (mut mass, mut dmax, mut lo, mut hi, mut top, mut vmax) = (0.0f64, 0.0f32, 0.0f64, 0.0f64, 0.0f64, 0.0f32);
-        for j in 0..f.ny {
-            for i in 0..f.nx {
-                let k = i + j * f.nx;
-                mass += f.d[k] as f64 * f.h * f.h;
+        for j in 0..f.g.ny {
+            for i in 0..f.g.nx {
+                let k = i + j * f.g.nx;
+                mass += f.d[k] as f64 * f.g.h * f.g.h;
                 dmax = dmax.max(f.d[k]);
                 vmax = vmax.max(f.u[k].hypot(f.v[k]));
                 if f.d[k] > 0.05 {
-                    let (x, y) = (f.x0 + (i as f64 + 0.5) * f.h - f.s.at.0, f.y0 + (j as f64 + 0.5) * f.h - f.s.at.1);
+                    let (x, y) = (f.g.x0 + (i as f64 + 0.5) * f.g.h - f.s.at.0, f.g.y0 + (j as f64 + 0.5) * f.g.h - f.s.at.1);
                     let a = x * side.0 + y * side.1;
                     let z = x * up.0 + y * up.1;
                     lo = lo.min(a);
@@ -564,17 +422,17 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
             for zs in 0..60 {
                 let z = -40.0 + zs as f64 * 3.0;
                 let (x, y) = (f.s.at.0 + side.0 * col + up.0 * z, f.s.at.1 + side.1 * col + up.1 * z);
-                let (gi, gj) = (((x - f.x0) / f.h).floor(), ((y - f.y0) / f.h).floor());
-                if gi < 0.0 || gj < 0.0 || gi as usize >= f.nx || gj as usize >= f.ny {
+                let (gi, gj) = (((x - f.g.x0) / f.g.h).floor(), ((y - f.g.y0) / f.g.h).floor());
+                if gi < 0.0 || gj < 0.0 || gi as usize >= f.g.nx || gj as usize >= f.g.ny {
                     line.push('-');
                     continue;
                 }
-                let k = gi as usize + gj as usize * f.nx;
-                line.push(if f.solid[k] { 'S' } else { char::from_digit(((f.d[k] * 30.0) as u32).min(9), 10).unwrap() });
+                let k = gi as usize + gj as usize * f.g.nx;
+                line.push(if f.g.solid[k] { 'S' } else { char::from_digit(((f.d[k] * 30.0) as u32).min(9), 10).unwrap() });
             }
             eprintln!("FLOWCOL reach {:.0} age {:.1} z -40.. by 3: {line}", f.s.reach, f.t - f.s.t0);
         }
-        eprintln!("FLOW age {:.1} h {} n {}x{} mass {:.0} dmax {:.2} vmax {:.0} along {:.0}..{:.0} top {:.0} reach {:.0} half {:.0} tau {:.1}", f.t - f.s.t0, f.h, f.nx, f.ny, mass, dmax, vmax, lo, hi, top, f.s.reach, f.s.half, f.s.tau);
+        eprintln!("FLOW age {:.1} h {} n {}x{} mass {:.0} dmax {:.2} vmax {:.0} along {:.0}..{:.0} top {:.0} reach {:.0} half {:.0} tau {:.1}", f.t - f.s.t0, f.g.h, f.g.nx, f.g.ny, mass, dmax, vmax, lo, hi, top, f.s.reach, f.s.half, f.s.tau);
     }
     let step_ms = t_step.elapsed().as_secs_f64() * 1e3;
     if fade <= 0.004 {
@@ -583,7 +441,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
     let t_draw = std::time::Instant::now();
     draw(v, f, fade, pal, open, ball);
     if std::env::var_os("DFT_FLOWT").is_some() {
-        eprintln!("FLOWT step {:.2} draw {:.2} cells {}x{}", step_ms, t_draw.elapsed().as_secs_f64() * 1e3, f.nx, f.ny);
+        eprintln!("FLOWT step {:.2} draw {:.2} cells {}x{}", step_ms, t_draw.elapsed().as_secs_f64() * 1e3, f.g.nx, f.g.ny);
     }
 }
 
@@ -594,9 +452,9 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
     let (l, b, r, t) = v.bounds();
     let grid = grid_m(v);
     let m = ((0.5 * (r - l) * (t - b) / 150_000.0).sqrt() / grid).ceil().max(1.0) * grid;
-    let (fx1, fy1) = (f.x0 + f.nx as f64 * f.h, f.y0 + f.ny as f64 * f.h);
-    let (x0, x1) = (f.x0.max(l - m), fx1.min(r + m));
-    let (y0, y1) = (f.y0.max(b - m), fy1.min(t + m));
+    let (fx1, fy1) = (f.g.x0 + f.g.nx as f64 * f.g.h, f.g.y0 + f.g.ny as f64 * f.g.h);
+    let (x0, x1) = (f.g.x0.max(l - m), fx1.min(r + m));
+    let (y0, y1) = (f.g.y0.max(b - m), fy1.min(t + m));
     if x1 <= x0 || y1 <= y0 {
         return;
     }
@@ -608,15 +466,15 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
     let shade: Vec<f32> = {
         use rayon::prelude::*;
         crate::sim::draw_pool().install(|| {
-            (0..f.nx * f.ny)
+            (0..f.g.nx * f.g.ny)
                 .into_par_iter()
                 .map(|k| {
                     let d = f.d[k];
                     if d < 0.015 {
                         return 0.0;
                     }
-                    let (i, j) = ((k % f.nx) as f32 + 0.5, (k / f.nx) as f32 + 0.5);
-                    let (ux, uy) = f.up[k];
+                    let (i, j) = ((k % f.g.nx) as f32 + 0.5, (k / f.g.nx) as f32 + 0.5);
+                    let (ux, uy) = f.g.up[k];
                     let above = f.sample(&f.d, i + ux * 1.5, j + uy * 1.5);
                     let below = f.sample_own(&f.d, i - ux * 1.5, j - uy * 1.5, d);
                     (if above < 0.35 * d { -0.18 } else if below < 0.35 * d { 0.12 } else { 0.0 }) + if above > d * 1.2 { 0.1 } else { 0.0 }
@@ -625,8 +483,8 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         })
     };
     let near_wall = |k: usize| {
-        let (i, j) = (k % f.nx, k / f.nx);
-        f.solid[k] || (i > 0 && f.solid[k - 1]) || (i + 1 < f.nx && f.solid[k + 1]) || (j > 0 && f.solid[k - f.nx]) || (j + 1 < f.ny && f.solid[k + f.nx])
+        let (i, j) = (k % f.g.nx, k / f.g.nx);
+        f.g.solid[k] || (i > 0 && f.g.solid[k - 1]) || (i + 1 < f.g.nx && f.g.solid[k + 1]) || (j > 0 && f.g.solid[k - f.g.nx]) || (j + 1 < f.g.ny && f.g.solid[k + f.g.nx])
     };
     let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
         let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
@@ -639,27 +497,27 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         // billowing had moved it to, a 1 Mt surge's dust was painted over
         // the hillside 100 m into the ground: 8 Dec.)
         let (x_own, y_own) = (x, y);
-        let (ox, oy) = (((x - f.x0) / f.h) as f32, ((y - f.y0) / f.h) as f32);
+        let (ox, oy) = (((x - f.g.x0) / f.g.h) as f32, ((y - f.g.y0) / f.g.h) as f32);
         if ox < 0.0 || oy < 0.0 {
             return None;
         }
-        let own = (ox as usize).min(f.nx - 1) + (oy as usize).min(f.ny - 1) * f.nx;
+        let own = (ox as usize).min(f.g.nx - 1) + (oy as usize).min(f.g.ny - 1) * f.g.nx;
         // (By the world's own cell where it is drawn, by the ground: a
         // block in the open in a cell mostly ground takes its open
         // neighbours' dust, below.)
-        if (f.solid[own] || near_wall(own)) && !open(x_own.floor() as i64, y_own.floor() as i64) {
+        if (f.g.solid[own] || near_wall(own)) && !open(x_own.floor() as i64, y_own.floor() as i64) {
             return None;
         }
         // (The dust beside a cell mostly ground, for the blocks in the
         // open in it: the most of its open neighbours'.)
         let beside = |k: usize, of: &[f32]| -> f32 {
-            let (i, j) = (k % f.nx, k / f.nx);
+            let (i, j) = (k % f.g.nx, k / f.g.nx);
             let mut best = 0.0f32;
             for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
                 let (ni, nj) = (i as i64 + di, j as i64 + dj);
-                if ni >= 0 && nj >= 0 && (ni as usize) < f.nx && (nj as usize) < f.ny {
-                    let q = ni as usize + nj as usize * f.nx;
-                    if !f.solid[q] {
+                if ni >= 0 && nj >= 0 && (ni as usize) < f.g.nx && (nj as usize) < f.g.ny {
+                    let q = ni as usize + nj as usize * f.g.nx;
+                    if !f.g.solid[q] {
                         best = best.max(of[q]);
                     }
                 }
@@ -679,27 +537,27 @@ fn draw(v: &View, f: &Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) 
         } else {
             (x, y)
         };
-        let (gx, gy) = (((x - f.x0) / f.h) as f32, ((y - f.y0) / f.h) as f32);
+        let (gx, gy) = (((x - f.g.x0) / f.g.h) as f32, ((y - f.g.y0) / f.g.h) as f32);
         // (Billowed into the ground or off the grid: its own place instead,
         // so its foot stays on the ground. Unbillowed in every cell beside
         // the ground, a 1 Mt surge's foot drew as pale squares: 8 Dec.)
-        let (gx, gy) = if gx < 0.0 || gy < 0.0 || gx as usize >= f.nx || gy as usize >= f.ny || f.solid[gx as usize + gy as usize * f.nx] { (ox, oy) } else { (gx, gy) };
-        let ci = (gx as usize).min(f.nx - 1) + (gy as usize).min(f.ny - 1) * f.nx;
+        let (gx, gy) = if gx < 0.0 || gy < 0.0 || gx as usize >= f.g.nx || gy as usize >= f.g.ny || f.g.solid[gx as usize + gy as usize * f.g.nx] { (ox, oy) } else { (gx, gy) };
+        let ci = (gx as usize).min(f.g.nx - 1) + (gy as usize).min(f.g.ny - 1) * f.g.nx;
         // (Beside the ground, the ground counts as what is here: averaged
         // with it as nothing, the dust's foot thinned to nothing and it
         // floated over the ground.)
-        let d = if f.solid[ci] { beside(ci, &f.d) } else { f.sample_own(&f.d, gx, gy, f.d[ci]) };
+        let d = if f.g.solid[ci] { beside(ci, &f.d) } else { f.sample_own(&f.d, gx, gy, f.d[ci]) };
         // (An air blast's wind dust, thin, not at all: its lumps lifted
         // scattered specks of it all over the sky, confetti up to the
         // fireball; 8 Dec.)
         if d < if f.s.ring_mps > 0.0 { 0.08 } else { 0.015 } {
             return None;
         }
-        let lump = if f.solid[ci] { beside(ci, &f.lump) } else { f.sample_own(&f.lump, gx, gy, f.lump[ci]) };
+        let lump = if f.g.solid[ci] { beside(ci, &f.lump) } else { f.sample_own(&f.lump, gx, gy, f.lump[ci]) };
         let g = patch(seed, i, j);
         // (Thinning to nothing well inside its grid's edge: never cut off
         // in a straight line there.)
-        let edge = (gx.min(gy).min(f.nx as f32 - gx).min(f.ny as f32 - gy) / 12.0).clamp(0.0, 1.0);
+        let edge = (gx.min(gy).min(f.g.nx as f32 - gx).min(f.g.ny as f32 - gy) / 12.0).clamp(0.0, 1.0);
         // (How much its lumpiness breaks it up, edge most of all:
         // tunable, `surge_lump`; at 0.9 its edge read as a smooth outline.)
         let dv = (d * (1.0 + lumpy * (lump - 0.5)) + 0.12 * g as f32) * edge;

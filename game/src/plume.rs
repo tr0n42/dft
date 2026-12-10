@@ -95,11 +95,8 @@ struct Knot {
 }
 
 struct Plume {
-    x0: f64,
-    y0: f64,
-    h: f64,
-    nx: usize,
-    ny: usize,
+    /// Its grid (fluid.rs): where, how fine, its walls.
+    g: crate::fluid::Grid,
     up: (f32, f32),
     u: Vec<f32>,
     v: Vec<f32>,
@@ -109,17 +106,10 @@ struct Plume {
     /// (which lifts it) lasts.
     glow: Vec<f32>,
     lump: Vec<f32>,
-    /// Where each cell's gas was poured in (m, from the grid's corner),
-    /// carried with it: its texture is drawn from these, so it travels
-    /// with the gas instead of the gas sliding under a fixed pattern (art
-    /// critic's challenge, round eleven).
-    tu: Vec<f32>,
-    tv: Vec<f32>,
     /// A channel the beam bores through its own smoke (where it enters,
     /// its way, its width, how hard): the air it heats shoves the smoke
     /// aside (cinematic critic's challenge, round eleven).
     channel: Option<((f64, f64), (f64, f64), f64, f64)>,
-    solid: Vec<bool>,
     walls_t: f64,
     t: f64,
     /// When it was last fed (game s): forgotten a while after.
@@ -148,6 +138,11 @@ struct Plume {
 
 /// How long a knot is drawn as its own body (s).
 const KNOT_OWN_S: f64 = 6.0;
+/// The most knots drawn as bodies of their own, all plumes together.
+const KNOTS_MOST: usize = 700;
+
+/// The view the plumes were last drawn in (left, bottom, right, top).
+static VIEW: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
 
 /// How long the light in the smoke takes to fade (s).
 const LIT_FADE_S: f32 = 0.45;
@@ -169,6 +164,40 @@ fn l2s(c: f32) -> f32 {
     TO_SRGB[(c.clamp(0.0, 1.0) * 16383.0 + 0.5) as usize]
 }
 
+/// The drawing pass's parts' times (DFT_PLUMEPROF; ns): rock in the air,
+/// the ground's runs, the drones' pass.
+pub static DPROF: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+pub fn dprof(i: usize, t: std::time::Instant) {
+    DPROF[i].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Value noise in [0, 1) for drawing only (the knots' mottle, block by
+/// block): a 32-bit hash, not the simulation's 64-bit one, which must agree
+/// across machines; the same kind of noise, about twice as quick (perf,
+/// 10 Dec).
+#[inline]
+fn vfast(seed: u64, x: f64, y: f64) -> f64 {
+    #[inline]
+    fn h(s: u32, i: i32, j: i32) -> f32 {
+        let mut z = s ^ (i as u32).wrapping_mul(0x8DA6_B343) ^ (j as u32).wrapping_mul(0xD816_3841);
+        z ^= z >> 16;
+        z = z.wrapping_mul(0x7FEB_352D);
+        z ^= z >> 15;
+        z = z.wrapping_mul(0x846C_A68B);
+        z ^= z >> 16;
+        (z >> 8) as f32 * (1.0 / 16_777_216.0)
+    }
+    let s32 = (seed ^ (seed >> 32)) as u32;
+    let (xf, yf) = (x.floor(), y.floor());
+    let (xi, yi) = (xf as i32, yf as i32);
+    let (tx, ty) = ((x - xf) as f32, (y - yf) as f32);
+    let (tx, ty) = (tx * tx * (3.0 - 2.0 * tx), ty * ty * (3.0 - 2.0 * ty));
+    let (v00, v10, v01, v11) = (h(s32, xi, yi), h(s32, xi + 1, yi), h(s32, xi, yi + 1), h(s32, xi + 1, yi + 1));
+    let a = v00 + (v10 - v00) * tx;
+    let b = v01 + (v11 - v01) * tx;
+    (a + (b - a) * ty) as f64
+}
+
 static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 impl Plume {
@@ -183,76 +212,35 @@ impl Plume {
             let p = (mouth.0 + side.0 * a + up.0 * z, mouth.1 + side.1 * a + up.1 * z);
             (x0, y0, x1, y1) = (x0.min(p.0), y0.min(p.1), x1.max(p.0), y1.max(p.1));
         }
-        let h = ((x1 - x0).max(y1 - y0) / CELLS).ceil().max(2.0);
-        let (x0, y0) = ((x0 / h).floor() * h, (y0 / h).floor() * h);
-        let nx = ((x1 - x0) / h).ceil() as usize + 1;
-        let ny = ((y1 - y0) / h).ceil() as usize + 1;
-        let n = nx * ny;
-        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tu: vec![0.0; n], tv: vec![0.0; n], channel: None, solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0) }
+        let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
+        let n = g.n();
+        Plume { g, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
-        let (gx, gy) = (fx - 0.5, fy - 0.5);
-        let (i0, j0) = (gx.floor(), gy.floor());
-        let (tx, ty) = (gx - i0, gy - j0);
-        let get = |i: f32, j: f32| -> f32 {
-            if i < 0.0 || j < 0.0 || i >= self.nx as f32 || j >= self.ny as f32 {
-                return 0.0;
-            }
-            let k = i as usize + j as usize * self.nx;
-            if self.solid[k] {
-                own
-            } else {
-                f[k]
-            }
-        };
-        let a = get(i0, j0) * (1.0 - tx) + get(i0 + 1.0, j0) * tx;
-        let b = get(i0, j0 + 1.0) * (1.0 - tx) + get(i0 + 1.0, j0 + 1.0) * tx;
-        a * (1.0 - ty) + b * ty
+        self.g.sample(f, fx, fy, own)
     }
 
-    /// Its value at a world point, between cells.
     fn at(&self, f: &[f32], p: (f64, f64)) -> f32 {
-        self.sample(f, ((p.0 - self.x0) / self.h) as f32, ((p.1 - self.y0) / self.h) as f32, 0.0)
+        self.g.at(f, p)
     }
 
     fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
-        let (nx, x0, y0, h) = (self.nx, self.x0, self.y0, self.h);
-        self.solid = (0..self.nx * self.ny)
-            .into_par_iter()
-            .map(|k| {
-                let (i, j) = (k % nx, k / nx);
-                [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
-                    .iter()
-                    .filter(|(a, b)| !open((x0 + (i as f64 + a) * h).floor() as i64, (y0 + (j as f64 + b) * h).floor() as i64))
-                    .count()
-                    >= 3
-            })
-            .collect();
-        for k in 0..self.solid.len() {
-            if self.solid[k] {
-                self.u[k] = 0.0;
-                self.v[k] = 0.0;
-                self.d[k] = 0.0;
-                self.show[k] = 0.0;
-                self.heat[k] = 0.0;
-                self.glow[k] = 0.0;
-            }
-        }
+        self.g.walls(open, &mut [&mut self.u, &mut self.v, &mut self.d, &mut self.show, &mut self.heat, &mut self.glow]);
     }
 
     /// Pours a source in.
     fn inject(&mut self, s: &Source) {
-        let r = s.r.max(self.h * 1.2);
-        let (ia, ib) = ((((s.at.0 - r - self.x0) / self.h).floor() as i64).max(0), (((s.at.0 + r - self.x0) / self.h).ceil() as i64).min(self.nx as i64 - 1));
-        let (ja, jb) = ((((s.at.1 - r - self.y0) / self.h).floor() as i64).max(0), (((s.at.1 + r - self.y0) / self.h).ceil() as i64).min(self.ny as i64 - 1));
+        let r = s.r.max(self.g.h * 1.2);
+        let (ia, ib) = ((((s.at.0 - r - self.g.x0) / self.g.h).floor() as i64).max(0), (((s.at.0 + r - self.g.x0) / self.g.h).ceil() as i64).min(self.g.nx as i64 - 1));
+        let (ja, jb) = ((((s.at.1 - r - self.g.y0) / self.g.h).floor() as i64).max(0), (((s.at.1 + r - self.g.y0) / self.g.h).ceil() as i64).min(self.g.ny as i64 - 1));
         for j in ja..=jb {
             for i in ia..=ib {
-                let k = i as usize + j as usize * self.nx;
-                if self.solid[k] {
+                let k = i as usize + j as usize * self.g.nx;
+                if self.g.solid[k] {
                     continue;
                 }
-                let (x, y) = (self.x0 + (i as f64 + 0.5) * self.h, self.y0 + (j as f64 + 0.5) * self.h);
+                let (x, y) = (self.g.x0 + (i as f64 + 0.5) * self.g.h, self.g.y0 + (j as f64 + 0.5) * self.g.h);
                 let q = 1.0 - ((x - s.at.0).hypot(y - s.at.1) / r).min(1.0);
                 if q <= 0.0 {
                     continue;
@@ -279,8 +267,6 @@ impl Plume {
                 // own.)
                 let n = value(self.seed ^ ((s.at.0 * 7.0 + s.at.1 * 3.0) as i64 as u64), x / (0.3 * r + 2.0), y / (0.3 * r + 2.0)) as f32;
                 self.lump[k] += (n - self.lump[k]) * f;
-                self.tu[k] += ((x - self.x0) as f32 - self.tu[k]) * f;
-                self.tv[k] += ((y - self.y0) as f32 - self.tv[k]) * f;
             }
         }
     }
@@ -288,16 +274,16 @@ impl Plume {
     /// A knot's smoke laid into the shown gas where it is (its body as it
     /// stands, a ragged disc), its lumpiness from its own dice.
     fn hand_over(&mut self, at: (f64, f64), rr: f64, a: f32, heat: f32, seed: u64) {
-        let r = rr.max(self.h * 1.5);
-        let (ia, ib) = ((((at.0 - r - self.x0) / self.h).floor() as i64).max(0), (((at.0 + r - self.x0) / self.h).ceil() as i64).min(self.nx as i64 - 1));
-        let (ja, jb) = ((((at.1 - r - self.y0) / self.h).floor() as i64).max(0), (((at.1 + r - self.y0) / self.h).ceil() as i64).min(self.ny as i64 - 1));
+        let r = rr.max(self.g.h * 1.5);
+        let (ia, ib) = ((((at.0 - r - self.g.x0) / self.g.h).floor() as i64).max(0), (((at.0 + r - self.g.x0) / self.g.h).ceil() as i64).min(self.g.nx as i64 - 1));
+        let (ja, jb) = ((((at.1 - r - self.g.y0) / self.g.h).floor() as i64).max(0), (((at.1 + r - self.g.y0) / self.g.h).ceil() as i64).min(self.g.ny as i64 - 1));
         for j in ja..=jb {
             for i in ia..=ib {
-                let k = i as usize + j as usize * self.nx;
-                if self.solid[k] {
+                let k = i as usize + j as usize * self.g.nx;
+                if self.g.solid[k] {
                     continue;
                 }
-                let (x, y) = (self.x0 + (i as f64 + 0.5) * self.h, self.y0 + (j as f64 + 0.5) * self.h);
+                let (x, y) = (self.g.x0 + (i as f64 + 0.5) * self.g.h, self.g.y0 + (j as f64 + 0.5) * self.g.h);
                 let d = (x - at.0).hypot(y - at.1) / r;
                 let n = value(seed ^ 0x4A0D, x / (0.4 * r + 2.0), y / (0.4 * r + 2.0));
                 let q = ((1.0 + 0.4 * (n - 0.5) - d) * 2.0).clamp(0.0, 1.0) as f32;
@@ -314,16 +300,16 @@ impl Plume {
     /// A chunk flying through: the gas shoved along with it and thinned
     /// where it passes (a hole torn behind it).
     fn stir(&mut self, at: (f64, f64), vel: (f64, f64), r: f64, dt: f32) {
-        let r = r.max(self.h * 1.5);
-        let (ci, cj) = (((at.0 - self.x0) / self.h) as i64, ((at.1 - self.y0) / self.h) as i64);
-        let n = (r / self.h).ceil() as i64;
-        for j in (cj - n).max(0)..=(cj + n).min(self.ny as i64 - 1) {
-            for i in (ci - n).max(0)..=(ci + n).min(self.nx as i64 - 1) {
-                let k = i as usize + j as usize * self.nx;
-                if self.solid[k] {
+        let r = r.max(self.g.h * 1.5);
+        let (ci, cj) = (((at.0 - self.g.x0) / self.g.h) as i64, ((at.1 - self.g.y0) / self.g.h) as i64);
+        let n = (r / self.g.h).ceil() as i64;
+        for j in (cj - n).max(0)..=(cj + n).min(self.g.ny as i64 - 1) {
+            for i in (ci - n).max(0)..=(ci + n).min(self.g.nx as i64 - 1) {
+                let k = i as usize + j as usize * self.g.nx;
+                if self.g.solid[k] {
                     continue;
                 }
-                let (x, y) = (self.x0 + (i as f64 + 0.5) * self.h, self.y0 + (j as f64 + 0.5) * self.h);
+                let (x, y) = (self.g.x0 + (i as f64 + 0.5) * self.g.h, self.g.y0 + (j as f64 + 0.5) * self.g.h);
                 let q = (1.0 - ((x - at.0).hypot(y - at.1) / r).min(1.0)) as f32;
                 if q <= 0.0 {
                     continue;
@@ -355,7 +341,7 @@ impl Plume {
     }
 
     fn step(&mut self, dt: f32) {
-        let (nx, ny, h) = (self.nx, self.ny, self.h as f32);
+        let (nx, h) = (self.g.nx, self.g.h as f32);
         let up = self.up;
         let weight = WEIGHT * self.settle;
         // Heat lifts it, dust weighs it down; its wind dying; heat going;
@@ -366,7 +352,7 @@ impl Plume {
         let fade = (-dt / GLOW_S).exp();
         self.glow.par_iter_mut().for_each(|g| *g *= fade);
         {
-            let solid = &self.solid;
+            let solid = &self.g.solid;
             self.u.par_iter_mut().zip(self.v.par_iter_mut()).zip(self.d.par_iter_mut()).zip(self.heat.par_iter_mut()).enumerate().with_min_len(4096).for_each(|(k, (((u, v), d), ht))| {
                 if solid[k] {
                     return;
@@ -380,124 +366,34 @@ impl Plume {
         }
         // Curling: the spin the grid would smear out, put back (vorticity
         // confinement), where there is gas.
-        {
-            let (u, v, d, solid) = (&self.u, &self.v, &self.d, &self.solid);
-            let w: Vec<f32> = (0..nx * ny)
-                .into_par_iter()
-                .map(|k| {
-                    let (i, j) = (k % nx, k / nx);
-                    if i == 0 || j == 0 || i + 1 >= nx || j + 1 >= ny || solid[k] {
-                        return 0.0;
-                    }
-                    (v[k + 1] - v[k - 1] - u[k + nx] + u[k - nx]) * 0.5 / h
-                })
-                .collect();
-            let f: Vec<(f32, f32)> = (0..nx * ny)
-                .into_par_iter()
-                .map(|k| {
-                    let (i, j) = (k % nx, k / nx);
-                    if i < 2 || j < 2 || i + 2 >= nx || j + 2 >= ny || solid[k] || d[k] < 0.02 {
-                        return (0.0, 0.0);
-                    }
-                    let (gx, gy) = ((w[k + 1].abs() - w[k - 1].abs()) * 0.5, (w[k + nx].abs() - w[k - nx].abs()) * 0.5);
-                    let l = (gx * gx + gy * gy).sqrt() + 1e-6;
-                    let (nxv, nyv) = (gx / l, gy / l);
-                    (CURL * h * nyv * w[k], -CURL * h * nxv * w[k])
-                })
-                .collect();
-            self.u.par_iter_mut().zip(self.v.par_iter_mut()).zip(f.par_iter()).for_each(|((u, v), &(fx, fy))| {
-                *u += fx * dt;
-                *v += fy * dt;
-            });
-        }
+        self.g.confine(&mut self.u, &mut self.v, &self.d, CURL, dt);
         // No wind into the ground beside a cell.
-        for j in 0..ny {
-            for i in 0..nx {
-                let k = i + j * nx;
-                if self.solid[k] {
-                    continue;
-                }
-                if i + 1 < nx && self.solid[k + 1] && self.u[k] > 0.0 || i > 0 && self.solid[k - 1] && self.u[k] < 0.0 {
-                    self.u[k] = 0.0;
-                }
-                if j + 1 < ny && self.solid[k + nx] && self.v[k] > 0.0 || j > 0 && self.solid[k - nx] && self.v[k] < 0.0 {
-                    self.v[k] = 0.0;
-                }
-            }
+        self.g.stop_at_walls(&mut self.u, &mut self.v);
+        // Carried by its own wind (traced back along it), and swelling into
+        // the air round it.
+        let mut all = self.g.advect_all(&[(&self.u, false, false), (&self.v, false, false), (&self.d, true, false), (&self.heat, true, false), (&self.glow, true, false), (&self.lump, true, true), (&self.show, true, false)], &self.u, &self.v, dt);
+        let mut ns = all.pop().unwrap();
+        let mut nl = all.pop().unwrap();
+        let ng = all.pop().unwrap();
+        let nh = all.pop().unwrap();
+        let nd = all.pop().unwrap();
+        let nv = all.pop().unwrap();
+        let nu = all.pop().unwrap();
+        self.g.keep_where_thin(&mut nl, &self.lump, &nd);
+        for x in ns.iter_mut() {
+            *x *= thin;
         }
-        // Carried by its own wind (traced back along it).
-        let n = nx * ny;
-        let mut nu = vec![0.0f32; n];
-        let mut nv = vec![0.0f32; n];
-        let mut nd = vec![0.0f32; n];
-        let mut nh = vec![0.0f32; n];
-        let mut nl = vec![0.5f32; n];
-        let mut ng = vec![0.0f32; n];
-        let mut ns = vec![0.0f32; n];
-        {
-            let me = &*self;
-            nu.par_chunks_mut(nx).zip(nv.par_chunks_mut(nx)).zip(nd.par_chunks_mut(nx)).zip(nh.par_chunks_mut(nx)).zip(nl.par_chunks_mut(nx)).zip(ng.par_chunks_mut(nx)).enumerate().for_each(|(j, (((((ou, ov), od), oh), ol), og))| {
-                for i in 0..nx {
-                    let k = i + j * nx;
-                    if me.solid[k] {
-                        ol[i] = me.lump[k];
-                        continue;
-                    }
-                    let (fx, fy) = ((i as f32 + 0.5) - me.u[k] * dt / h, (j as f32 + 0.5) - me.v[k] * dt / h);
-                    ou[i] = me.sample(&me.u, fx, fy, 0.0);
-                    ov[i] = me.sample(&me.v, fx, fy, 0.0);
-                    od[i] = me.sample(&me.d, fx, fy, me.d[k]);
-                    oh[i] = me.sample(&me.heat, fx, fy, me.heat[k]);
-                    og[i] = me.sample(&me.glow, fx, fy, me.glow[k]);
-                    let l = me.sample(&me.lump, fx, fy, me.lump[k]);
-                    ol[i] = if od[i] > 1e-3 { l } else { me.lump[k] };
-                }
-            });
-        }
-        // Swelling into the air round it.
         let dm = (SPREAD * dt / (h * h)).min(0.2);
-        let solid = &self.solid;
-        let spread = |src: &Vec<f32>| -> Vec<f32> {
-            let mut out = src.clone();
-            out.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
-                if j == 0 || j + 1 >= ny {
-                    return;
-                }
-                for i in 1..nx - 1 {
-                    let k = i + j * nx;
-                    if solid[k] {
-                        continue;
-                    }
-                    let n = |kk: usize| if solid[kk] { src[k] } else { src[kk] };
-                    row[i] = src[k] + dm * (n(k - 1) + n(k + 1) + n(k - nx) + n(k + nx) - 4.0 * src[k]);
-                }
-            });
-            out
-        };
-        self.d = spread(&nd);
-        self.heat = spread(&nh);
-        self.glow = spread(&ng);
-        // (The shown gas carried the same way.)
-        {
-            let me = &*self;
-            ns.par_chunks_mut(nx).enumerate().for_each(|(j, os)| {
-                for i in 0..nx {
-                    let k = i + j * nx;
-                    if me.solid[k] {
-                        continue;
-                    }
-                    let (fx, fy) = ((i as f32 + 0.5) - me.u[k] * dt / h, (j as f32 + 0.5) - me.v[k] * dt / h);
-                    os[i] = me.sample(&me.show, fx, fy, me.show[k]) * thin;
-                }
-            });
-        }
-        self.show = spread(&ns);
+        self.d = self.g.spread(&nd, dm);
+        self.heat = self.g.spread(&nh, dm);
+        self.glow = self.g.spread(&ng, dm);
+        self.show = self.g.spread(&ns, dm);
         // The beam's channel: the air it heats shoving the smoke aside.
         if let Some((entry, way, bw, kc)) = self.channel {
-            let half = 2.0 * bw + 3.0 * self.h;
+            let half = 2.0 * bw + 3.0 * self.g.h;
             let push = (32.0 + 1.0 * bw) as f32 * kc as f32;
-            let (x0, y0, hh) = (self.x0, self.y0, self.h);
-            let solid = &self.solid;
+            let (x0, y0, hh) = (self.g.x0, self.g.y0, self.g.h);
+            let solid = &self.g.solid;
             self.u.par_chunks_mut(nx).zip(self.v.par_chunks_mut(nx)).zip(self.d.par_chunks_mut(nx)).zip(self.show.par_chunks_mut(nx)).enumerate().for_each(|(j, (((u, v), d), sh))| {
                 for i in 0..nx {
                     let k = i + j * nx;
@@ -526,19 +422,19 @@ impl Plume {
             });
         }
         // The knots: carried by the wind where they are, growing as they go.
-        let (x0, y0) = (self.x0, self.y0);
+        let (x0, y0) = (self.g.x0, self.g.y0);
         let me_u = self.u.clone();
         let me_v = self.v.clone();
-        let sampler = |f: &[f32], p: (f64, f64)| self.sample(f, ((p.0 - x0) / self.h) as f32, ((p.1 - y0) / self.h) as f32, 0.0);
+        let sampler = |f: &[f32], p: (f64, f64)| self.sample(f, ((p.0 - x0) / self.g.h) as f32, ((p.1 - y0) / self.g.h) as f32, 0.0);
         let moves: Vec<(f64, f64)> = self.knots.iter().map(|kn| (sampler(&me_u, kn.p) as f64, sampler(&me_v, kn.p) as f64)).collect();
         let (upx, upy) = (self.up.0 as f64, self.up.1 as f64);
         let (sx, sy) = (-upy, upx);
         let centre = self.channel.map(|c| c.0);
         let t_now = self.t;
-        let (nx_, ny_, hh_) = (self.nx, self.ny, self.h);
+        let (nx_, ny_, hh_) = (self.g.nx, self.g.ny, self.g.h);
         let solid_at = |p: (f64, f64)| -> bool {
             let (i, j) = (((p.0 - x0) / hh_) as i64, ((p.1 - y0) / hh_) as i64);
-            i >= 0 && j >= 0 && (i as usize) < nx_ && (j as usize) < ny_ && self.solid[i as usize + j as usize * nx_]
+            i >= 0 && j >= 0 && (i as usize) < nx_ && (j as usize) < ny_ && self.g.solid[i as usize + j as usize * nx_]
         };
         let hits: Vec<bool> = self.knots.iter().zip(moves.iter()).map(|(kn, &(u, v))| {
             let q = (kn.p.0 + (u + upx * kn.w_own + sx * kn.run) * dt as f64, kn.p.1 + (v + upy * kn.w_own + sy * kn.run) * dt as f64);
@@ -581,6 +477,18 @@ impl Plume {
 pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source], stirs: &[((f64, f64), (f64, f64), f64)], settle: f32, channel: Option<((f64, f64), (f64, f64), f64, f64)>, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     ps.retain(|_, p| now - p.fed_t < 60.0 && now >= p.t - 1.0);
+    // (All the plumes' knots together kept to KNOTS_MOST: over it, this
+    // one's hand over sooner; perf, 10 Dec.)
+    let crowded = ps.values().map(|q| q.knots.len()).sum::<usize>() > KNOTS_MOST;
+    // (Out of sight, stepped half as often; perf, 10 Dec.)
+    let seen = {
+        let vw = *VIEW.lock().unwrap_or_else(|e| e.into_inner());
+        vw.is_none_or(|(l, b, r, t)| {
+            let (mx, my) = (0.5 * (r - l), 0.5 * (t - b));
+            ps.get(&id).is_none_or(|q| q.g.x0 < r + mx && q.g.x0 + q.g.nx as f64 * q.g.h > l - mx && q.g.y0 < t + my && q.g.y0 + q.g.ny as f64 * q.g.h > b - my)
+        })
+    };
+    let step_s = if seen { STEP_S } else { 2.0 * STEP_S };
     let p = ps.entry(id).or_insert_with(|| Plume::new(id, mouth, reach, now));
     p.settle = settle;
     p.channel = channel;
@@ -601,7 +509,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     // its own: a level of detail, as old smoke is diffuse anyway; perf.)
     let mut handed = Vec::new();
     p.knots.retain(|k| {
-        if now - k.born >= KNOT_OWN_S {
+        if now - k.born >= if crowded { 0.5 * KNOT_OWN_S } else { KNOT_OWN_S } {
             handed.push(*k);
             false
         } else {
@@ -617,14 +525,14 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     let mut first = true;
     // (Stepped 20 times a second, not every frame: the fluid is coarse and
     // slow beside the frame rate; perf, 9 Dec.)
-    while now - p.t >= STEP_S {
+    while now - p.t >= step_s {
         if now - p.walls_t > 0.5 || p.walls_t > now {
             let tw = std::time::Instant::now();
             p.walls(open);
             prof(0, tw);
             p.walls_t = now;
         }
-        let dt = STEP_S as f32;
+        let dt = step_s as f32;
         if first {
             for s in sources {
                 p.inject(s);
@@ -662,12 +570,13 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     let light = crate::fx::LIGHT.lock().unwrap().clone();
     let (l, b, r, t) = v.bounds();
+    *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some((l, b, r, t));
     for (id, p) in ps.iter_mut() {
         if !ids.contains(id) {
             continue;
         }
-        let (px1, py1) = (p.x0 + p.nx as f64 * p.h, p.y0 + p.ny as f64 * p.h);
-        if p.x0.max(l) >= px1.min(r) || p.y0.max(b) >= py1.min(t) {
+        let (px1, py1) = (p.g.x0 + p.g.nx as f64 * p.g.h, p.g.y0 + p.g.ny as f64 * p.g.h);
+        if p.g.x0.max(l) >= px1.min(r) || p.g.y0.max(b) >= py1.min(t) {
             continue;
         }
         // (Worked out over the view and a margin round it, in steps of 64
@@ -677,7 +586,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let q = 64.0 * g0;
         let (mx, my) = (0.3 * (r - l), 0.3 * (t - b));
         let vb = (((l - mx) / q).floor() * q, ((b - my) / q).floor() * q, ((r + mx) / q).ceil() * q, ((t + my) / q).ceil() * q);
-        let bb = (p.x0.max(vb.0), p.y0.max(vb.1), px1.min(vb.2), py1.min(vb.3));
+        let bb = (p.g.x0.max(vb.0), p.g.y0.max(vb.1), px1.min(vb.2), py1.min(vb.3));
         if bb.2 <= bb.0 || bb.3 <= bb.1 {
             continue;
         }
@@ -689,7 +598,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             continue;
         }
         p.runs_key = key;
-        let (nx, ny, h) = (p.nx, p.ny, p.h);
+        let (nx, ny, h) = (p.g.nx, p.g.ny, p.g.h);
         // ---- The beam's light, worked out on the plume's own grid (the art
         // critic's challenge, round eight): the cells the beam (and any bolt)
         // passes through are its sources; from them it passes cell to cell,
@@ -702,18 +611,18 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let mut reach = 0.0f64;
         for sh in shafts {
             reach = reach.max(2.5 * sh.w + 3.0 * h);
-            let n = ((1.8 * (px1 - p.x0 + py1 - p.y0)) / h) as i64;
+            let n = ((1.8 * (px1 - p.g.x0 + py1 - p.g.y0)) / h) as i64;
             for k in 0..n {
                 let d = k as f64 * 0.5 * h;
                 let q = (sh.entry.0 - sh.way.0 * d, sh.entry.1 - sh.way.1 * d);
-                let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
+                let (i, j) = (((q.0 - p.g.x0) / h) as i64, ((q.1 - p.g.y0) / h) as i64);
                 if i < 0 || j < 0 || i >= nx as i64 || j >= ny as i64 {
                     continue;
                 }
                 let half = ((0.5 * sh.w / h).floor() as i64).max(0);
                 let side = (-sh.way.1, sh.way.0);
                 for o in -half..=half {
-                    let (ii, jj) = (((q.0 + side.0 * o as f64 * h - p.x0) / h) as i64, ((q.1 + side.1 * o as f64 * h - p.y0) / h) as i64);
+                    let (ii, jj) = (((q.0 + side.0 * o as f64 * h - p.g.x0) / h) as i64, ((q.1 + side.1 * o as f64 * h - p.g.y0) / h) as i64);
                     if ii >= 0 && jj >= 0 && (ii as usize) < nx && (jj as usize) < ny {
                         let kk = ii as usize + jj as usize * nx;
                         lit[kk] = lit[kk].max(sh.k as f32);
@@ -729,8 +638,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (Only round the beams, out to three reaches: perf.)
             let mut rb = (nx as i64, ny as i64, 0i64, 0i64);
             for sh in shafts {
-                for q in [(sh.entry.0, sh.entry.1), (sh.entry.0 - sh.way.0 * 4.0 * (p.nx + p.ny) as f64 * h, sh.entry.1 - sh.way.1 * 4.0 * (p.nx + p.ny) as f64 * h)] {
-                    let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
+                for q in [(sh.entry.0, sh.entry.1), (sh.entry.0 - sh.way.0 * 4.0 * (p.g.nx + p.g.ny) as f64 * h, sh.entry.1 - sh.way.1 * 4.0 * (p.g.nx + p.g.ny) as f64 * h)] {
+                    let (i, j) = (((q.0 - p.g.x0) / h) as i64, ((q.1 - p.g.y0) / h) as i64);
                     rb = (rb.0.min(i), rb.1.min(j), rb.2.max(i), rb.3.max(j));
                 }
             }
@@ -745,7 +654,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let att: Vec<f32> = (0..nx * ny)
                 .into_par_iter()
                 .map(|k| {
-                    if p.solid[k] {
+                    if p.g.solid[k] {
                         return 0.0;
                     }
                     // (Dimmed by the smoke in this cell, but never starved:
@@ -810,7 +719,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 for s in 0..=n {
                     let f = s as f64 / n as f64;
                     let q = (a.0 + (bpt.0 - a.0) * f, a.1 + (bpt.1 - a.1) * f);
-                    let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
+                    let (i, j) = (((q.0 - p.g.x0) / h) as i64, ((q.1 - p.g.y0) / h) as i64);
                     if i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny {
                         let kk = i as usize + j as usize * nx;
                         fl[kk] = fl[kk].max(k * 0.6);
@@ -823,7 +732,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 for j in 1..ny.saturating_sub(1) {
                     for i in 1..nx - 1 {
                         let k = i + j * nx;
-                        if p.solid[k] || p.d[k] < 0.05 {
+                        if p.g.solid[k] || p.d[k] < 0.05 {
                             continue;
                         }
                         let m = prev[k - 1].max(prev[k + 1]).max(prev[k - nx]).max(prev[k + nx]);
@@ -847,7 +756,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     if p.d[k] < 0.01 && p.show[k] < 0.01 {
                         return 0.0;
                     }
-                    let (x, y) = (p.x0 + ((k % nx) as f64 + 0.5) * h, p.y0 + ((k / nx) as f64 + 0.5) * h);
+                    let (x, y) = (p.g.x0 + ((k % nx) as f64 + 0.5) * h, p.g.y0 + ((k / nx) as f64 + 0.5) * h);
                     [12.0, 45.0, 140.0].iter().map(|&o| ((p.at(&p.d, (x + upc.0 * o, y + upc.1 * o)) + p.at(&p.show, (x + upc.0 * o, y + upc.1 * o))) * 0.15).min(1.0)).sum::<f32>() / 3.0
                 })
                 .collect()
@@ -867,7 +776,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         for j in 0..ny {
             for i in 0..nx {
                 if p.show[i + j * nx] > 0.03 {
-                    let (x, y) = (p.x0 + i as f64 * h, p.y0 + j as f64 * h);
+                    let (x, y) = (p.g.x0 + i as f64 * h, p.g.y0 + j as f64 * h);
                     sb = (sb.0.min(x), sb.1.min(y), sb.2.max(x + h), sb.3.max(y + h));
                 }
             }
@@ -929,16 +838,16 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                         continue;
                     }
                     let (u, w) = (sd * sc, hh * sc - drift);
-                    let n = value(seed, u, w);
-                    let n3 = value(seed ^ 0x51DF, u * 5.3, w * 5.3 + 3.0);
+                    let n = vfast(seed, u, w);
+                    let n3 = vfast(seed ^ 0x51DF, u * 5.3, w * 5.3 + 3.0);
                     // (The finer turns only near the edge, where they show:
                     // deep inside it is solid whatever they are; perf.)
                     let base = 1.0 + 0.55 * (n - 0.5) + 0.25 * (n3 - 0.5);
                     let edge = if d < base - 0.7 {
                         base
                     } else {
-                        let n2 = value(seed ^ 0x51DE, u * 2.3 + 7.0, w * 2.3);
-                        let n4 = value(seed ^ 0x51E0, u * 11.0 - 2.0, w * 11.0);
+                        let n2 = vfast(seed ^ 0x51DE, u * 2.3 + 7.0, w * 2.3);
+                        let n4 = vfast(seed ^ 0x51E0, u * 11.0 - 2.0, w * 11.0);
                         base + 0.35 * (n2 - 0.5) + 0.15 * (n4 - 0.5)
                     };
                     let k = (((edge - d) * 2.2).clamp(0.0, 1.0)) as f32 * a;
@@ -972,7 +881,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
             let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
             let o = (j - j0) as usize * bw + (i - i0) as usize;
-            let (fx, fy) = (((x - p.x0) / h) as f32, ((y - p.y0) / h) as f32);
+            let (fx, fy) = (((x - p.g.x0) / h) as f32, ((y - p.g.y0) / h) as f32);
             // (Nothing here: no knot, and too little gas round it to reach
             // the edge, whatever its churn.)
             if kd[o] < 0.03 {
@@ -1013,9 +922,9 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (Thinning out before the edge of its grid, torn there like its
             // other edges, never a straight wall: art and cinematic critics,
             // round fourteen.)
-            let (bx, by) = ((x - p.x0) / h, (y - p.y0) / h);
-            let edge_cells = bx.min(by).min(p.nx as f64 - bx).min(p.ny as f64 - by);
-            let ef = ((edge_cells / (0.15 * p.nx.min(p.ny) as f64)) + 0.3 * (fine as f64 - 0.5)).clamp(0.0, 1.0) as f32;
+            let (bx, by) = ((x - p.g.x0) / h, (y - p.g.y0) / h);
+            let edge_cells = bx.min(by).min(p.g.nx as f64 - bx).min(p.g.ny as f64 - by);
+            let ef = ((edge_cells / (0.15 * p.g.nx.min(p.g.ny) as f64)) + 0.3 * (fine as f64 - 0.5)).clamp(0.0, 1.0) as f32;
             let dn = (kn + gas_e * clear) * ef;
             if dn + 0.05 * gb < EDGE || under(x, y) {
                 return None;
@@ -1111,6 +1020,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
     }
     if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {
         let v: Vec<f64> = PROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6).collect();
+        let dv: Vec<f64> = DPROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6).collect();
+        eprintln!("drawprof air {:.1} runs {:.1} drones {:.1} ms (per 60 frames)", dv[0], dv[1], dv[2]);
         eprintln!("plumeprof walls {:.1} step {:.1} light {:.1} knots {:.1} paint {:.1} put {:.1} ms (per 60 frames)", v[0], v[1], v[2], v[3], v[4], v[5]);
     }
 }

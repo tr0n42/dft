@@ -49,8 +49,10 @@ painters, light, motion. That keeps the game looking like one game.
 Science says what is there (hot rock glowing at 1,500 K, say). Art says
 how the game draws it (the palette the game uses for glowing rock).
 
-Orbital shots have a **lead time**: the strike is on its way for seconds,
-so its crater is worked out ahead and the screen shows it coming. Within
+Orbital shots have a **lead time**: the screen gives the strike a few
+seconds' warning (a real one from orbit would be on its way for a minute
+or more; the accuracy critic, 10 Dec), so its crater is worked out ahead
+and the screen shows it coming. Within
 each tier, the order is roughly the order to build them.
 
 ## Tier 1: chemical (the start)

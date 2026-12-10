@@ -215,11 +215,11 @@ pub fn targets(now: f64) -> Vec<crate::units::SpotTarget> {
             // to it, unless the beam sweeps: then it leads the beam along:
             // cinematic critic, 10 Dec.)
             let off = if s.beam.sweep_mps > 0.0 { end } else { (s.t_on + 0.5).min(end) };
-            // (It hovers at 78 degrees over the spot, above the spray thrown as
-            // steep as 70 degrees (ion.rs `pulse_out`), and beside the plume,
-            // close enough in to be seen with the beam: accuracy critic,
-            // 10 Dec; a knock every pulse.)
-            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_on - 4.0, t_lase: s.t_on - 1.6, t_hit: s.t_on, t_laser_off: off, t_end: end, reach, elev_deg: 78.0, dist_m: (0.4 * reach).max(100.0 + 2.0 * s.beam.width_m), mark_m: 0.6 * reach, shock_m: 3.0, pulse_s: s.beam.period_s.max(0.2) }
+            // (It hovers at 72 degrees over the spot, above the spray thrown
+            // as steep as 70 degrees (ion.rs `pulse_out`) and outside the
+            // cap of the rising plume (about 14 degrees off the beam): the
+            // accuracy critic, round three; a knock every pulse.)
+            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_on - 5.0, t_lase: s.t_on - 1.6, t_hit: s.t_on, t_laser_off: off, t_end: end, reach, elev_deg: 72.0, dist_m: (0.75 * reach).max(100.0 + 2.0 * s.beam.width_m), mark_m: 0.6 * reach, shock_m: 2.0, pulse_s: s.beam.period_s.max(0.2) }
         })
         .collect()
 }
@@ -507,6 +507,12 @@ fn up_of(p: (f64, f64)) -> (f64, f64) {
     (p.0 / d, p.1 / d)
 }
 
+/// Time spent per part of `draw` (DFT_PLUMEPROF; ns).
+static IPROF: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+fn iprof(i: usize, t: std::time::Instant) {
+    IPROF[i].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Draws the beams, at game time `now`.
 pub fn draw(v: &View, now: f64, gr: &Ground) {
     let mut st = STATE.lock().unwrap();
@@ -519,6 +525,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     let k_plume = crate::tune::spectacle(dft_sim::spectacle::Part::IonPlume);
     let k_contact = crate::tune::spectacle(dft_sim::spectacle::Part::IonContact);
     let seen = |p: (f64, f64), m: f64| !(p.0 < l - m || p.0 > r + m || p.1 < b - m || p.1 > t + m);
+    let tq = std::time::Instant::now();
     // The plume: a fluid round each beam's mouth (plume.rs), drawn first so
     // the beam shows over and through it.
     // The beams firing (or just ended, dying away over a second), each
@@ -583,6 +590,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             stirs.push((bl.id, p, vel, (if bl.hero { 7.0 } else if bl.slab { 4.0 } else { 1.5 }) * bl.n as f64 * grid.max(1.0)));
         }
     }
+    iprof(0, tq);
+    let tq = std::time::Instant::now();
     // The blobs: thrown, falling under the pull, orange cooling to dark red
     // and then the dark of glass; gone where they meet the ground, with a
     // spit of sparks.
@@ -643,6 +652,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     let mut new_blobs = Vec::new();
     let mut new_thermals = Vec::new();
     let mut new_bolts: Vec<Bolt> = Vec::new();
+    iprof(1, tq);
+    let tq = std::time::Instant::now();
     for s in &st.shows {
         let cur = st.now.iter().find(|n| n.id == s.id).copied();
         let ended = st.ended.iter().find(|e| e.0 == s.id).map(|e| e.1);
@@ -888,6 +899,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         }
         let _ = energy;
     }
+    iprof(2, tq);
+    let tq = std::time::Instant::now();
     // The lightning: a jagged path (each segment's middle pushed aside a
     // little, five times over), with a fork, in ION's palest steps on the
     // world's grid; lit, dark a moment, then a restrike, then gone.
@@ -971,6 +984,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let h = Thermal { born: now, ..h };
         sources.push((id, to_source(&h, 24.0)));
     }
+    iprof(3, tq);
+    let tq = std::time::Instant::now();
     // Each beam's plume fed and stepped to now.
     for s in &st.shows {
         if now < s.t_on {
@@ -988,5 +1003,10 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // (Its channel while it fires.)
         let channel = if st.ended.iter().all(|e| e.0 != s.id) { Some((entry, st.now.iter().find(|n| n.id == s.id).map_or(s.way, |n| n.way), s.beam.width_m * k_beam, 0.5 + 0.5 * pulse_of(s, now))) } else { None };
         crate::plume::feed(s.id, entry, reach, now, &src, &st_, settle, channel, gr.open);
+    }
+    iprof(4, tq);
+    if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {
+        let v: Vec<f64> = IPROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6).collect();
+        eprintln!("ionprof plume+stirs {:.1} blobs {:.1} beams {:.1} bolts+new {:.1} feed {:.1} ms (per 60 frames)", v[0], v[1], v[2], v[3], v[4]);
     }
 }
