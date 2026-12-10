@@ -1118,7 +1118,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         if fluid_tick(key, 1) {
                             // The fireball's gas: knots in a wide, flattened
                             // body, thickest round the two cores.
-                            for i in 0..90u64 {
+                            for i in 0..60u64 {
                                 let a = rnd(i * 3) * std::f64::consts::TAU;
                                 let rr = 0.9 * rad * rnd(i * 3 + 1).sqrt();
                                 let (x, z) = (a.cos() * rr * spread_c, a.sin() * rr);
@@ -1185,7 +1185,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // (Its style first, so knots born now take it; the first
                     // frame makes the plume and pours nothing.)
                     let fl = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife) as f32;
-                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: (0.5 * life).min(20.0), drag: 0.9, stretch: 0.25, grow: 0.1, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: crate::tune::screen("fluid_project", 0.0) as usize, shade_steps: true, tint_fade_s: 6.0, knot_r: 0.8, veil: 0.03 };
+                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: (0.5 * life).min(15.0), drag: 0.9, stretch: 0.25, grow: 0.035, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: crate::tune::screen("fluid_project", 0.0) as usize, shade_steps: true, tint_fade_s: 6.0, knot_r: 0.8, veil: 0.03 };
                     crate::plume::style(key, cap_style);
                     crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, None, gr.open);
                     // (Fading out as the painted cloud does, over 15 s more,
