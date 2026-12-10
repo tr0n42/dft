@@ -331,6 +331,51 @@ fn vfast(seed: u64, x: f64, y: f64) -> f64 {
 
 static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
+// Stepped off the frame (the performance critic's challenge, 10 Dec: "Take
+// the fluid off the frame"): a plume due a step is taken out of `PLUMES` and
+// stepped on the drawing pool while the frame goes on; meanwhile its last
+// picture is drawn from its `Ghost`, and what is poured in waits in its
+// `Inbox`. Stepped inline, every third frame paid a whole step: the drawing's
+// worst frame was 3-4 times its mean.
+
+/// A plume being stepped off the frame: its last picture, drawn meanwhile.
+struct Ghost {
+    runs: Vec<crate::look::BlockRun>,
+    runs_ver: u64,
+    recs: (u64, Vec<[u32; 4]>),
+    carry: (f32, f32),
+    t: f64,
+    drift: (f64, f64),
+    m: f64,
+}
+
+/// What reached a plume while it was out, poured in when it is back.
+#[derive(Default)]
+struct Inbox {
+    sources: Vec<Source>,
+}
+
+static OUT: LazyLock<Mutex<HashMap<u64, Ghost>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static INBOX: LazyLock<Mutex<HashMap<u64, Inbox>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static DONE: LazyLock<Mutex<Vec<(u64, Plume)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// The plumes stepped since the last look, back in `ps` with their pictures.
+fn reclaim(ps: &mut HashMap<u64, Plume>) {
+    let done = std::mem::take(&mut *DONE.lock().unwrap_or_else(|e| e.into_inner()));
+    if done.is_empty() {
+        return;
+    }
+    let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
+    for (id, mut p) in done {
+        if let Some(g) = out.remove(&id) {
+            p.runs = g.runs;
+            p.runs_ver = g.runs_ver;
+            p.recs = g.recs;
+        }
+        ps.insert(id, p);
+    }
+}
+
 impl Plume {
     fn new(seed: u64, mouth: (f64, f64), reach: f64, now: f64) -> Plume {
         let rr = mouth.0.hypot(mouth.1).max(1.0);
@@ -903,8 +948,24 @@ impl Plume {
 /// Pours `sources` into beam `id`'s plume (made round `mouth`, `reach` m
 /// either side, if it isn't there yet) and has `stirs` (chunks: where, their
 /// speed, their radius) shove it; steps it to the game's clock `now`.
+/// Pours `sources` into beam `id`'s plume and steps it (see `feed_on`), on
+/// the drawing pool: on the global pool its parallel loops took threads
+/// from the simulation (performance sub-milestone, 10 Dec).
+#[allow(clippy::too_many_arguments)]
 pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source], stirs: &[((f64, f64), (f64, f64), f64)], settle: f32, channel: Option<((f64, f64), (f64, f64), f64, f64)>, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+    crate::sim::draw_pool().install(|| feed_on(id, mouth, reach, now, sources, stirs, settle, channel, open))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source], stirs: &[((f64, f64), (f64, f64), f64)], settle: f32, channel: Option<((f64, f64), (f64, f64), f64, f64)>, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    reclaim(&mut ps);
+    // (Out being stepped: what is poured in waits for it; the rest is told
+    // again next frame.)
+    if OUT.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
+        INBOX.lock().unwrap_or_else(|e| e.into_inner()).entry(id).or_default().sources.extend_from_slice(sources);
+        return;
+    }
     ps.retain(|_, p| now - p.fed_t < 60.0 && now >= p.t - 1.0);
     // (All the plumes' knots together kept to KNOTS_MOST: over it, this
     // one's hand over sooner; perf, 10 Dec.)
@@ -924,9 +985,15 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     if !sources.is_empty() {
         p.fed_t = now;
     }
-    if now - p.t > 0.5 {
-        p.t = now - 0.5;
+    // (Far behind (a second), it starts again from now; nearer, it catches
+    // up with longer steps, never losing the time: accuracy critic, 10 Dec,
+    // dropping half a second left a cloud younger than its blast.)
+    if now - p.t > 1.0 {
+        p.t = now - 1.0;
     }
+    let inbox: Vec<Source> = INBOX.lock().unwrap_or_else(|e| e.into_inner()).remove(&id).map(|b| b.sources).unwrap_or_default();
+    let sources: Vec<Source> = inbox.into_iter().chain(sources.iter().copied()).collect();
+    let sources = &sources[..];
     for s in sources.iter().filter(|s| s.knot) {
         if p.knots.len() < 400 {
             let k = p.knots.len() as u64;
@@ -994,37 +1061,46 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
         let a = knot_a(&k, age, p.shade_steps);
         p.hand_over(k.p, rr, a * (1.0 - k.handed), k.heat * (-(age / 6.0) as f32).exp(), k.seed, k.tint);
     }
-    let mut first = true;
     // (Stepped 20 times a second, not every frame: the fluid is coarse and
     // slow beside the frame rate; perf, 9 Dec.)
-    while now - p.t >= step_s {
-        if now - p.walls_t > 0.5 || p.walls_t > now {
-            let tw = std::time::Instant::now();
-            p.walls(open);
-            prof(0, tw);
-            p.walls_t = now;
-        }
-        let dt = step_s as f32;
-        if first {
-            for s in sources {
-                p.inject(s);
+    for s in sources {
+        p.inject(s);
+    }
+    let behind = now - p.t;
+    if behind < step_s {
+        return;
+    }
+    if now - p.walls_t > 0.5 || p.walls_t > now {
+        let tw = std::time::Instant::now();
+        p.walls(open);
+        prof(0, tw);
+        p.walls_t = now;
+    }
+    // (At most three steps a job, longer ones when behind, up to three of
+    // its own: caught up a step at a time, a plume behind took ten steps in
+    // one frame and fell further behind (performance critic, 10 Dec).)
+    let n = ((behind / step_s).floor() as usize).clamp(1, 3);
+    let dt = ((behind / n as f64).min(3.0 * step_s)) as f32;
+    // Out of the map, stepped on the drawing pool; its picture meanwhile in
+    // its ghost.
+    let Some(mut p) = ps.remove(&id) else { return };
+    let g = Ghost { runs: std::mem::take(&mut p.runs), runs_ver: p.runs_ver, recs: std::mem::take(&mut p.recs), carry: p.carry, t: p.t, drift: p.drift, m: p.runs_key.1 };
+    OUT.lock().unwrap_or_else(|e| e.into_inner()).insert(id, g);
+    drop(ps);
+    let stirs = stirs.to_vec();
+    crate::sim::draw_pool().spawn(move || {
+        for _ in 0..n {
+            for &(at, vel, r) in &stirs {
+                p.stir(at, vel, r, dt);
             }
-            first = false;
+            let ts = std::time::Instant::now();
+            p.step(dt);
+            p.carried = (p.carried.0 + (p.carry.0 * dt) as f64, p.carried.1 + (p.carry.1 * dt) as f64);
+            prof(1, ts);
+            p.t += dt as f64;
         }
-        for &(at, vel, r) in stirs {
-            p.stir(at, vel, r, dt);
-        }
-        let ts = std::time::Instant::now();
-        p.step(dt);
-        p.carried = (p.carried.0 + (p.carry.0 * dt) as f64, p.carried.1 + (p.carry.1 * dt) as f64);
-        prof(1, ts);
-        p.t += dt as f64;
-    }
-    if first {
-        for s in sources {
-            p.inject(s);
-        }
-    }
+        DONE.lock().unwrap_or_else(|e| e.into_inner()).push((id, p));
+    });
 }
 
 /// Plume `id`'s smoke colours once cooled (an explosive's soot, rock dust).
@@ -1164,7 +1240,10 @@ pub fn billow(id: u64, l: f64) {
 /// world): what it pours in at its thermal's middle goes there too.
 pub fn drift(id: u64) -> (f64, f64) {
     let ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
-    ps.get(&id).map_or((0.0, 0.0), |p| p.drift)
+    match ps.get(&id) {
+        Some(p) => p.drift,
+        None => OUT.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map_or((0.0, 0.0), |g| g.drift),
+    }
 }
 
 /// Plume `id`'s smoke fading into space from `from` to `to` m from the
@@ -1219,10 +1298,30 @@ pub type Flash = ((f64, f64), (f64, f64), f32);
 /// Paints every plume, lit by `shafts` and `flashes`, cut off by the ground
 /// (`under`). At `now`.
 pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash], ids: &[u64]) {
+    // (On the calling thread: rects' queues are the thread's own, so run on
+    // a pool thread its blocks were never sent and piled up, 2.6 GiB in a
+    // minute; 10 Dec. Its parallel loops go to the pool by themselves.)
+    draw_on(v, grid, now, under, shafts, flashes, ids)
+}
+
+fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash], ids: &[u64]) {
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
-    let light = crate::fx::LIGHT.lock().unwrap().clone();
+    reclaim(&mut ps);
     let (l, b, r, t) = v.bounds();
     *VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some((l, b, r, t));
+    // (Those out being stepped: their last picture, carried on as it rises.)
+    {
+        let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, g) in out.iter_mut() {
+            if !ids.contains(id) || g.runs.is_empty() || g.m <= 0.0 {
+                continue;
+            }
+            let g0 = g.m;
+            let sh = ((g.carry.0 as f64 * (now - g.t).max(0.0) / g0).round() as i64, (g.carry.1 as f64 * (now - g.t).max(0.0) / g0).round() as i64);
+            crate::look::put_runs_cached(v, g0, &g.runs, g.runs_ver, sh, &mut g.recs);
+        }
+    }
+    let light = crate::fx::LIGHT.lock().unwrap().clone();
     for (id, p) in ps.iter_mut() {
         if !ids.contains(id) {
             continue;

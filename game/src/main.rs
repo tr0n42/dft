@@ -832,7 +832,10 @@ fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<dron
         if !c.paused {
             c.speed = 4;
         }
-    } else if o.test_sapper.is_none() && o.test_blast.is_some() && now < 0.5 && std::env::var_os("DFT_SHOTS_REALTIME").is_none() {
+    } else if o.test_sapper.is_none() && o.test_blast.is_some() && now < 0.5 && (std::env::var_os("DFT_SHOTS_REALTIME").is_none() || std::env::var_os("DFT_FAST_LEADIN").is_some()) {
+        // (Back to 1x for the countdown: with DFT_FAST_LEADIN alone the
+        // fast lead-in ran on through the blast and the stress bench timed
+        // a game at 4x; 10 Dec.)
         run.0.control.lock().speed = 0;
     } else if now >= 0.5 && std::env::var_os("DFT_SHOTS_REALTIME").is_none() {
         if let Some(t) = o.shots.get(*next) {
