@@ -754,11 +754,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             continue;
         }
         let g0 = grid.max(1.0);
-        let mut m = g0;
+        let m = g0;
         let cells = (bb.2 - bb.0) * (bb.3 - bb.1) / (m * m);
-        if cells > 700_000.0 {
-            m = ((m * (cells / 700_000.0).sqrt()) / g0).ceil() * g0;
-        }
+        // (Always the ground's grain: no doubling mid-shot as the smoke
+        // grows: art critic, round fourteen.)
+        let _ = cells;
         let (i0, i1) = ((bb.0 / m).floor() as i64, (bb.2 / m).ceil() as i64);
         let (j0, j1) = ((bb.1 / m).floor() as i64, (bb.3 / m).ceil() as i64);
         let (bw, bh) = ((i1 - i0 + 1) as usize, (j1 - j0 + 1) as usize);
@@ -783,8 +783,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             .collect();
         let mut kd = vec![0.0f32; bw * bh];
         let mut kh = vec![0.0f32; bw * bh];
+        // (Each knot's mottle, in its own frame, carried with it: the
+        // smoke's texture, not coordinates stretched into grain.)
+        let mut kt = vec![0.0f32; bw * bh];
         let drift = now * 0.2;
-        kd.par_chunks_mut(bw).zip(kh.par_chunks_mut(bw)).enumerate().for_each(|(jj, (drow, hrow))| {
+        kd.par_chunks_mut(bw).zip(kh.par_chunks_mut(bw)).zip(kt.par_chunks_mut(bw)).enumerate().for_each(|(jj, ((drow, hrow), trow))| {
             let y = ((j0 + jj as i64) as f64 + 0.5) * m;
             for &(c, rr, a, hot, seed, dir, stretch) in &ks {
                 let e = 1.4 * rr * stretch;
@@ -812,6 +815,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     let edge = 1.0 + 0.55 * (n - 0.5) + 0.35 * (n2 - 0.5) + 0.25 * (n3 - 0.5) + 0.15 * (n4 - 0.5);
                     let k = (((edge - d) * 2.2).clamp(0.0, 1.0)) as f32 * a;
                     drow[ii as usize] += k;
+                    trow[ii as usize] += k * (0.6 * n + 0.4 * n3) as f32;
                     hrow[ii as usize] += k * hot;
                 }
             }
@@ -843,10 +847,19 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 let off = (ex * sh.way.1 - ey * sh.way.0).abs();
                 let (lo, hi) = (0.6 * sh.w + m, 1.6 * sh.w + 4.0 * m);
                 let tear = 0.35 * (fine as f64 - 0.5) * (hi - lo);
-                clear = clear.min((((off + tear) - lo) / (hi - lo)).clamp(0.0, 1.0) as f32);
+                // (Only partly clear: knots drift across the beam's path and
+                // light up there: cinematic critic's challenge, round
+                // fourteen.)
+                clear = clear.min((((off + tear) - lo) / (hi - lo)).clamp(0.35, 1.0) as f32);
             }
             let kn = kd[o] * clear;
-            let dn = kn + gas_e * clear;
+            // (Thinning out before the edge of its grid, torn there like its
+            // other edges, never a straight wall: art and cinematic critics,
+            // round fourteen.)
+            let (bx, by) = ((x - p.x0) / h, (y - p.y0) / h);
+            let edge_cells = bx.min(by).min(p.nx as f64 - bx).min(p.ny as f64 - by);
+            let ef = ((edge_cells / (0.15 * p.nx.min(p.ny) as f64)) + 0.3 * (fine as f64 - 0.5)).clamp(0.0, 1.0) as f32;
+            let dn = (kn + gas_e * clear) * ef;
             if dn + 0.05 * gb < EDGE || under(x, y) {
                 return None;
             }
@@ -862,18 +875,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // was stepped rings, a soft disc: art critic, round nine.)
             // (Its mottle from where its gas came in, carried with it.)
             let (tu, tv) = (p.sample(&p.tu, fx, fy, 0.0) as f64, p.sample(&p.tv, fx, fy, 0.0) as f64);
-            let tex = {
-                let mut n = 0.0;
-                let (mut f, mut amp, mut tot) = (1.0 / 9.0, 1.0, 0.0);
-                for o in 0..3u64 {
-                    n += amp * value(p.seed ^ (0x7E71 + o), tu * f, tv * f);
-                    tot += amp;
-                    f *= 2.2;
-                    amp *= 0.55;
-                }
-                n / tot
-            };
-            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.36 + (tex - 0.5) * 0.6 + (lump as f64 - 0.5) * 0.4 + g * 0.05) };
+            // (Its mottle: the knots' own, carried with them, or the gas's
+            // carried lumpiness.)
+            let tex = if kd[o] > 0.05 { (kt[o] / kd[o]).clamp(0.0, 1.0) as f64 } else { lump as f64 };
+            let _ = (tu, tv);
+            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.52 + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05) };
             // Lit from above, by the knots' and gas's own thickness.
             let dd = |q: (f64, f64)| -> f32 {
                 let (ii, jj) = (((q.0 / m).floor() as i64 - i0), ((q.1 / m).floor() as i64 - j0));
@@ -928,7 +934,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     let ion = ION.0[3];
                     let li = bevy::prelude::Color::srgb(ion[0], ion[1], ion[2]).to_linear();
                     let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
-                    let k = 0.3 * stepi as f32;
+                    let k = 0.45 * stepi as f32;
                     let oc = bevy::prelude::Color::linear_rgb(lc.red + li.red * k, lc.green + li.green * k, lc.blue + li.blue * k).to_srgba();
                     let cap = ION.0[2];
                     c = [oc.red.min(cap[0]).max(c[0]), oc.green.min(cap[1]).max(c[1]), oc.blue.min(cap[2]).max(c[2])];

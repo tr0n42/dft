@@ -304,6 +304,21 @@
           <p class="answer"><b>What I did with it:</b> everything above, round by round; deferred the fluid smoke, the vent model and the wide beam's own payoff. Reviews and answers: <code>docs/critiques/2026-12-09-ion-*</code>.</p>
         </div>
       </li>
+      <li><span class="d">9 Dec, late night</span><b>The ion cannon's smoke as a fluid, and Benjamin's choice.</b> After the puff-painted plume, the art critic's challenge was to carry the smoke as a real fluid. Shown both side by side, Benjamin chose the fluid: "I like B for its subtle changes in density making it appear way more volume metric and alive"; "That fluid smoke system is fantastic". He wants it on every explosion, once the fluid systems are finished.
+        <ul>
+          <li><strong>The fluid</strong> (game/src/plume.rs): a grid of gas round the beam's mouth, the ground its walls. Each pulse pours in knots of smoke and rock; the gas rises by its heat, sinks by its dust, curls, and the flying chunks shove and tear it.</li>
+          <li><strong>Column collapse</strong>, as in a volcanic eruption: knots heavy with rock fall back and race out along the ground, then lift off again as they drop it.</li>
+          <li><strong>The beam bores a clear channel</strong> through its own smoke (the air it heats pushes the smoke aside), so the plume parts round it; knots still drift across it.</li>
+          <li><strong>The beam is one continuous column</strong> (Benjamin: "Thicker beams look like blobs"), pale blue with white only at its face; its light spreads into the smoke cell by cell, dimmed by the smoke in the way, and added to the smoke's own colours.</li>
+          <li><strong>Lightning</strong> crackles in the plume and discharges to the ground when the beam cuts out.</li>
+          <li>Fourteen rounds with the art and cinematic critics; both now pass with changes most rounds. The critics also now learn Benjamin's taste (docs/critiques/taste/).</li>
+          <li><i>Next:</i> one fluid system for the ground dust waves and this plume, then the other explosions one by one.</li>
+        </ul>
+        <figure><img src="img/m7-ion-fluid-w6.gif" alt="The default 6 m ion beam firing, animated"><figcaption><span class="k">Built</span><b>The default 6 m beam</b>, 8 to 14 s after the call, 2 m a pixel.</figcaption></figure>
+        <figure><img src="img/m7-ion-fluid-w60.gif" alt="A 60 m ion beam firing, animated"><figcaption><span class="k">Built</span><b>A 60 m beam</b>: the plume parted round its channel.</figcaption></figure>
+        <figure><img src="img/m7-ion-fluid-end.gif" alt="A 20 m ion beam switching off, animated"><figcaption><span class="k">Built</span><b>Switch-off</b>: lightning discharging, the plume falling back.</figcaption></figure>
+        <figure><img src="img/m7-ion-fluid-widths.jpg" alt="6, 20 and 60 m beams at five times"><figcaption><span class="k">Built</span><b>Three widths</b> (rows) at 3, 9, 13, 17 and 21 s after they hit.</figcaption></figure>
+      </li>
     </ol>
   </div>
   <figure>

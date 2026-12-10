@@ -269,7 +269,9 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
     // cinematic critic, round six ("a mirror-image butterfly").
     let bias = 0.25 + 0.5 * jr(0, 9);
     // Now and then a shove: one jet torn hard sideways.
-    let shove = rnd(210) < 0.28;
+    // (A shove most pulses: the plume knocked off balance each beat, no
+    // two alike: cinematic critic, round fourteen.)
+    let shove = rnd(210) < 0.6;
     let shoved = (rnd(211) * n_jets as f64) as i64;
     for j in 0..n_jets + if burst { 1 } else { 0 } {
         let sg = if j >= n_jets { lop } else if rnd(150 + j) < bias { 1.0 } else { -1.0 };
@@ -362,6 +364,10 @@ struct BeamPaint<'a> {
     air: bool,
     seed: u64,
     now: f64,
+    /// How far it has gone out (0 on .. 1 off): its core steps down ION as
+    /// it pinches off, never gone at full strength (art critic, round
+    /// fourteen).
+    off_k: f64,
     bucket: f64,
     smoky: &'a [bool],
 }
@@ -431,10 +437,14 @@ fn paint_beam(v: &View, b: BeamPaint, gr: &Ground) {
                 return Some([c[0], c[1], c[2], crate::look::alpha_dither(b.a_pre as f32, roll)]);
             }
             let face = d > b.d_end - 1.5 * b.w && b.d_end > 0.0;
-            let q = if face { 0.05 + 0.12 * band + 0.2 * (1.0 - b.pulse) } else { 0.1 + 0.12 * band + 0.12 * (1.0 - b.pulse) + 0.1 * ripple };
+            // (White only at the face; its body from ION's second step (art
+            // critic, round fourteen); a wide beam paler and softer, a
+            // narrow one a needle (cinematic critic, round fourteen).)
+            let soft = (0.16 * (b.w / 6.0).max(0.2).log10()).clamp(-0.03, 0.12);
+            let q = if face { 0.05 + 0.12 * band + 0.2 * (1.0 - b.pulse) } else { 0.19 + soft + 0.12 * band + 0.12 * (1.0 - b.pulse) + 0.08 * ripple } + 0.4 * b.off_k;
             // (Its core solid and the brightest thing about it, a step over
             // any lit smoke: art critic, round thirteen, "one focus".)
-            let a = if face || band < 0.5 { 1.0 } else { 0.85 * (0.7 + 0.3 * b.pulse) * (1.0 - 0.15 * band) };
+            let a = (if face || band < 0.5 { 1.0 } else { 0.85 * (0.7 + 0.3 * b.pulse) * (1.0 - 0.15 * band) }) * (1.0 - b.off_k * b.off_k);
             let c = crate::look::ION.at(q.clamp(0.0, 0.95));
             return Some([c[0], c[1], c[2], crate::look::alpha_dither(a as f32, roll)]);
         }
@@ -678,6 +688,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 air: s.air,
                 seed,
                 now,
+                off_k: ended.map_or(0.0, |te| ((now - te) / PINCH_S).clamp(0.0, 1.0)),
                 bucket,
                 smoky: &smoky,
             }, gr);

@@ -3342,8 +3342,15 @@ Benjamin chose the fluid plume (game/src/plume.rs) over the puff painter:
 volume metric and alive"; "That fluid smoke system is fantastic"; "we
 should finalize the fluid systems first before putting them back into
 other systems". **In order:**
-  1. Finish the ion cannon's plume (open: the 6 m beam's knots read as a
-     string of beads; the 60 m plume's lit top; then a critic round).
+  1. Finish the ion cannon's plume. Done through 14 critic rounds
+     (docs/critiques/2026-12-09-ion-fluid*): knots carried by the fluid,
+     column collapse, the beam's clear channel (partly clear), the beam as
+     one continuous column (`paint_beam`), its light a field on the plume
+     grid added to the smoke's colours, lightning, switch-off sequence.
+     Open from round 14: the light is still its own engine (art wants it
+     in fx as an occluded line light); the plume's box should be fixed for
+     its life and big enough (edges now fade); the aftermath still settles
+     into one column; the wide beam's scar is small.
   2. One fluid core and painter for flow.rs's surges and plume.rs (the art
      critic's finding: two fluid systems, two painters), performing well.
   3. Then retrofit blast by blast, each with critics: conventional first,
