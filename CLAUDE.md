@@ -37,7 +37,8 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   must go through `Sim::paced` or be fixed, or replays break.
 - Live tuning: `data/tune.toml` names numbers to try out; the game rereads it within half a
   second of a save, and F1 > tuning has a slider for each. In code: `world.tune.get("name",
-  default)` (sim, `sim = true`) or `crate::tune::screen("name", default)` (game).
+  default)` (sim, `sim = true`) or `crate::tune::screen("name", default)` (game). A .bat can force a
+  screen number at launch with `set DFT_TUNE=name=value,...` (over the file and its sliders).
 - The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):
   0 a real blast, 1 a movie's, 0.35 today's look. When Benjamin asks for "more spectacular",
   move it (or one `spectacle_<part>`) and say the numbers. New weapons name their parts on it.
