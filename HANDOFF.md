@@ -3414,6 +3414,17 @@ lands) a first retrofit trial behind `fluid_smoke`.
   smoke 18.0 -> 15.0 against 12.3-12.8 painted. Still open: the plume's
   per-block work is CPU (paint ~5 ms, put out ~3.5 ms, knots ~2.7 ms with
   three beams at 2 m a pixel); moving it to a shader is the next big step.
+- **Retrofit, step 3, first trial: the rising cloud** (cine.rs `Mushroom`,
+  behind `fluid_smoke`, off). Reworked for a conventional charge: the cap
+  is fed where it rises (`thermal_rise`) and driven as a rolling pair (up
+  through its middle, down its outer edges, in and up underneath), so its
+  underside curls; what it leaves thins in 5 s (`plume::style`: per-plume
+  palette, drag, knot stretch and growth, knot life, thinning); knots thrown
+  off its rim are born cooler as it cools (no fire at 14 s); its stem is
+  pale dust in a plume of its own (key ^ 0x57E4); an explosive's soot is
+  `look::SOOT`. Films: out/retro/ (conv100t-a/h, conv1kt-a/d and GIFs).
+  Critic round: docs/critiques/2026-12-10-conv-fluid/. Nuclear, kinetic and
+  buried still to do, in that order after conventional.
 
 ## Last session's report (3 December 2026, morning and afternoon)
 

@@ -1140,7 +1140,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         // The stem: air drawn in and up under the cap, lifting
                         // dust off the ground.
                         if stem && h - bot > rad * 0.6 {
-                            let k_stem = crate::look::envelope(tt, 2.0 * rise_s + 8.0, 0.5, rise_s + 4.0) as f32;
+                            // (A nuclear cloud's stem stands for most of its life; an
+                            // explosive's is gone in some seconds.)
+                            let stem_life = if bm.nuclear { 0.75 * life } else { 2.0 * rise_s + 8.0 };
+                            let k_stem = crate::look::envelope(tt, stem_life, 0.5, 0.4 * stem_life) as f32;
                             if k_stem > 0.01 {
                                 let sr = rad * 0.11;
                                 let n = 10;

@@ -12,9 +12,11 @@ rem (obsidian, tachylite, silica glass: point at it to see which), and what
 rem it takes out comes back up the shaft and rains down as glass beads. Its
 rem smoke rises in puffs, and the beam shines blue through it like a
 rem flashlight through smoke.
-rem A spotter drone flies down first, hovers well clear and points a laser
-rem at the spot, with rings racing out over the ground, until the beam ends.
-rem Its colour is yours: F1 > tuning > spotter_hue (120 green, 0 red...).
+rem A spotter drone dives in first (the beam comes 5 s after DETONATE),
+rem searches the ground, locks on and points a laser at the spot, rings
+rem racing out along the ground faster and faster until the beam lands;
+rem then it watches, backs away from the plume and leaves. It wears the
+rem swarm's colour: F8 opens the colour wheel.
 rem Scroll to zoom (zoom out to see the beam come down from the sky and the
 rem plume rise). The first build is slow.
 cd /d "%~dp0game"
