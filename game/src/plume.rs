@@ -128,6 +128,8 @@ struct Plume {
     /// Shaded by its palette's steps, and broken into holes as it fades (a
     /// blast's cloud), not by a multiplier (the ion's).
     shade_steps: bool,
+    /// How quickly its rock dust mixes into its soot (s; 0 never).
+    tint_fade: f32,
     /// A knot's body as a share of the source it came from (0.22), and how
     /// much of its smoke is laid down as gas round it, a veil (0.12).
     knot_r: f64,
@@ -271,7 +273,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -477,6 +479,13 @@ impl Plume {
         let nu = all.pop().unwrap();
         self.g.keep_where_thin(&mut nl, &self.lump, &nd);
         self.g.keep_where_thin(&mut nt, &self.tint, &nd);
+        // (Rock dust mixing into the soot as it rises: `Style::tint_fade_s`.)
+        if self.tint_fade > 0.0 {
+            let k = (-dt / self.tint_fade).exp();
+            for x in nt.iter_mut() {
+                *x *= k;
+            }
+        }
         self.tint = nt;
         for x in ns.iter_mut() {
             *x *= thin;
@@ -528,6 +537,7 @@ impl Plume {
         let (upx, upy) = (self.up.0 as f64, self.up.1 as f64);
         let carry = if self.hill.is_some() { (0.0, 0.0) } else { self.carry };
         let hill = self.hill;
+        let tint_fade = self.tint_fade;
         let (sx, sy) = (-upy, upx);
         let centre = self.channel.map(|c| c.0);
         let t_now = self.t;
@@ -549,6 +559,9 @@ impl Plume {
             kn.w_own *= (-0.5 * dtf).exp();
             kn.run *= (-dtf / 6.0).exp();
             kn.load *= (-dt / 5.0).exp();
+            if tint_fade > 0.0 {
+                kn.tint *= (-dt / tint_fade).exp();
+            }
             if hit {
                 // Fallen back onto the ground: it runs out along it, away
                 // from the beam, as a current.
@@ -675,6 +688,7 @@ pub fn style(id: u64, st: Style) {
         p.tone = st.tone;
         p.project = st.project;
         p.shade_steps = st.shade_steps;
+        p.tint_fade = st.tint_fade_s;
         p.knot_r = st.knot_r;
         p.veil = st.veil;
     }
@@ -703,6 +717,8 @@ pub struct Style {
     pub project: usize,
     /// Shaded by its palette's steps and broken into holes as it fades.
     pub shade_steps: bool,
+    /// How quickly its rock dust mixes into its soot (s; 0 never).
+    pub tint_fade_s: f32,
     /// A knot's body as a share of its source's size, and the share of its
     /// smoke laid round it as gas.
     pub knot_r: f64,
@@ -711,7 +727,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, project: 0, shade_steps: false, knot_r: 0.22, veil: 0.12 }
+        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade_s: 0.0, knot_r: 0.22, veil: 0.12 }
     }
 }
 
