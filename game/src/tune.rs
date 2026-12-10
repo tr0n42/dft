@@ -37,7 +37,26 @@ static SCREEN: RwLock<BTreeMap<String, f64>> = RwLock::new(BTreeMap::new());
 /// The screen's number named `key`, or `default` (its value in the code) if
 /// data/tune.toml doesn't set it.
 pub fn screen(key: &str, default: f64) -> f64 {
+    if let Some(v) = forced().get(key) {
+        return *v;
+    }
     SCREEN.read().ok().and_then(|m| m.get(key).copied()).unwrap_or(default)
+}
+
+/// Numbers set at launch, over data/tune.toml and its sliders:
+/// `DFT_TUNE=fluid_smoke=1,fluid_project=20` (a .bat's trial switch).
+fn forced() -> &'static BTreeMap<String, f64> {
+    static F: std::sync::OnceLock<BTreeMap<String, f64>> = std::sync::OnceLock::new();
+    F.get_or_init(|| {
+        std::env::var("DFT_TUNE")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                Some((k.trim().to_string(), v.trim().parse().ok()?))
+            })
+            .collect()
+    })
 }
 
 /// Times today's value for a part of a blast, by the spectacle lever

@@ -25,7 +25,7 @@ fn on(o: Res<crate::Options>) -> bool {
 
 /// Yield range (kt): 10 kt to 10 Gt (1 Gt until 1 Dec, when ground started
 /// moving in blocks zoomed out: any force on any amount of ground).
-const KT_MIN: f64 = 10.0;
+const KT_MIN: f64 = 0.1;
 const KT_MAX: f64 = 10_000_000.0;
 /// The countdown (s), and how long of it the view takes to fly there.
 const COUNT_S: f64 = 5.0;
@@ -106,8 +106,10 @@ fn label(kt: f64) -> String {
         format!("{:.2} Gt", kt / 1_000_000.0)
     } else if kt >= 1000.0 {
         format!("{:.1} Mt", kt / 1000.0)
-    } else {
+    } else if kt >= 1.0 {
         format!("{kt:.0} kt")
+    } else {
+        format!("{:.0} t", kt * 1000.0)
     }
 }
 
@@ -134,8 +136,12 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
                             (n, 1_000_000.0)
                         } else if let Some(n) = t.strip_suffix("mt") {
                             (n, 1000.0)
+                        } else if let Some(n) = t.strip_suffix("kt") {
+                            (n, 1.0)
+                        } else if let Some(n) = t.strip_suffix('t') {
+                            (n, 0.001)
                         } else {
-                            (t.strip_suffix("kt").unwrap_or(&t), 1.0)
+                            (t.as_str(), 1.0)
                         };
                         n.trim().parse::<f64>().ok().map(|v| v * k)
                     });
