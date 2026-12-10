@@ -32,20 +32,20 @@ const CELLS: f64 = 240.0;
 /// The longest step (game s).
 const STEP_S: f64 = 1.0 / 30.0;
 /// How hard its heat lifts it and its dust pulls it down (m/s^2 at 1).
-const LIFT: f32 = 7.0;
-const WEIGHT: f32 = 2.5;
+const LIFT: f32 = 13.0;
+const WEIGHT: f32 = 3.5;
 /// How quickly its wind dies (a share a second), its heat goes (s), and its
 /// dust thins out (s).
-const DRAG: f32 = 0.22;
+const DRAG: f32 = 0.14;
 const COOL_S: f32 = 9.0;
 /// How quickly its glow fades (s).
 const GLOW_S: f32 = 0.6;
-const THIN_S: f32 = 45.0;
+const THIN_S: f32 = 70.0;
 /// How hard it curls (vorticity confinement, in cells).
 const CURL: f32 = 3.2;
 /// How fast it spreads into the air round it (m^2/s): a plume drawing in
 /// air and swelling as it goes (entrainment), which the grid can't.
-const SPREAD: f32 = 60.0;
+const SPREAD: f32 = 140.0;
 /// How thick a cell must be to be drawn.
 const EDGE: f32 = 0.14;
 
@@ -81,6 +81,9 @@ struct Plume {
     /// When it was last fed (game s): forgotten a while after.
     fed_t: f64,
     seed: u64,
+    /// How much heavier its dust is than at first (1; up to 3 as it settles
+    /// out after the beam ends).
+    settle: f32,
 }
 
 static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -102,7 +105,7 @@ impl Plume {
         let nx = ((x1 - x0) / h).ceil() as usize + 1;
         let ny = ((y1 - y0) / h).ceil() as usize + 1;
         let n = nx * ny;
-        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed }
+        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0 }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -156,7 +159,7 @@ impl Plume {
 
     /// Pours a source in.
     fn inject(&mut self, s: &Source) {
-        let r = (1.7 * s.r).max(self.h * 3.0);
+        let r = s.r.max(self.h * 1.2);
         let (ia, ib) = ((((s.at.0 - r - self.x0) / self.h).floor() as i64).max(0), (((s.at.0 + r - self.x0) / self.h).ceil() as i64).min(self.nx as i64 - 1));
         let (ja, jb) = ((((s.at.1 - r - self.y0) / self.h).floor() as i64).max(0), (((s.at.1 + r - self.y0) / self.h).ceil() as i64).min(self.ny as i64 - 1));
         for j in ja..=jb {
@@ -204,9 +207,20 @@ impl Plume {
                 if q <= 0.0 {
                     continue;
                 }
+                // (Ahead of it only: what lies behind, its own trail, is
+                // left where it was laid; ahead, the gas is pushed aside and
+                // torn: art critic, round seven.)
+                let (ex, ey) = (x - at.0, y - at.1);
+                let ahead = ex * vel.0 + ey * vel.1;
+                if ahead < 0.0 {
+                    continue;
+                }
+                let sp = vel.0.hypot(vel.1).max(1e-6);
+                let (px, py) = (-vel.1 / sp, vel.0 / sp);
+                let sg = if ex * px + ey * py >= 0.0 { 1.0 } else { -1.0 };
                 let f = (q * 6.0 * dt).min(1.0);
-                self.u[k] += (0.6 * vel.0 as f32 - self.u[k]) * f;
-                self.v[k] += (0.6 * vel.1 as f32 - self.v[k]) * f;
+                self.u[k] += ((0.35 * px * sg * sp) as f32 - self.u[k]) * f;
+                self.v[k] += ((0.35 * py * sg * sp) as f32 - self.v[k]) * f;
                 self.d[k] *= 1.0 - 0.8 * f;
             }
         }
@@ -215,6 +229,7 @@ impl Plume {
     fn step(&mut self, dt: f32) {
         let (nx, ny, h) = (self.nx, self.ny, self.h as f32);
         let up = self.up;
+        let weight = WEIGHT * self.settle;
         // Heat lifts it, dust weighs it down; its wind dying; heat going;
         // dust thinning.
         let keep = (-DRAG * dt).exp();
@@ -228,7 +243,7 @@ impl Plume {
                 if solid[k] {
                     return;
                 }
-                let a = if *d > 1e-3 { LIFT * (*ht / (*d + 0.3)).min(2.0) - WEIGHT * *d / (*d + 2.0) } else { 0.0 };
+                let a = if *d > 1e-3 { LIFT * (*ht / (*d + 0.3)).min(2.0) - weight * *d / (*d + 2.0) } else { 0.0 };
                 *u = (*u + a * up.0 * dt) * keep;
                 *v = (*v + a * up.1 * dt) * keep;
                 *ht *= cool;
@@ -342,10 +357,11 @@ impl Plume {
 /// Pours `sources` into beam `id`'s plume (made round `mouth`, `reach` m
 /// either side, if it isn't there yet) and has `stirs` (chunks: where, their
 /// speed, their radius) shove it; steps it to the game's clock `now`.
-pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source], stirs: &[((f64, f64), (f64, f64), f64)], open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source], stirs: &[((f64, f64), (f64, f64), f64)], settle: f32, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
     let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     ps.retain(|_, p| now - p.fed_t < 60.0 && now >= p.t - 1.0);
     let p = ps.entry(id).or_insert_with(|| Plume::new(id, mouth, reach, now));
+    p.settle = settle;
     if !sources.is_empty() {
         p.fed_t = now;
     }
@@ -414,8 +430,14 @@ pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shaf
             let lump = p.sample(&p.lump, fx, fy, 0.5);
             // (A block's own roll, for dithering block by block.)
             let gb = (dft_sim::noise::unit(dft_sim::noise::hash(p.seed, i, j, 0xED6E)) - 0.5) as f32;
-            // Its thickness, torn by the lumpiness it carries.
-            let dn_e = dn * (0.55 + 0.9 * lump) + 0.04 * gb;
+            // Its thickness, torn by the lumpiness it carries, and by a fine
+            // churn down to a few blocks whose pattern is keyed to that
+            // lumpiness, so it moves with the gas (explosion rules §2: churn
+            // to about three blocks).
+            let ph = lump as f64 * 9.0;
+            let fine = value(p.seed ^ 0xC4A2, x / (3.0 * m) + ph, y / (3.0 * m) - ph) as f32;
+            let fine2 = value(p.seed ^ 0xC4A3, x / (7.0 * m) - ph, y / (7.0 * m) + ph) as f32;
+            let dn_e = dn * (0.45 + 0.7 * lump + 0.35 * (fine2 - 0.5) + 0.25 * (fine - 0.5)) + 0.04 * gb;
             if dn_e < EDGE || under(x, y) {
                 return None;
             }
@@ -427,9 +449,12 @@ pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shaf
             let g = patch(p.seed, i, j);
             // Hot: FIRE (only fresh out of the mouth); cooled: the rock's
             // dust, darker where thicker.
-            let cool = (1.0 - (hq - 0.7) / 0.6).clamp(0.0, 1.0);
-            let c = if cool < 0.3 {
-                FIRE.at(0.3 + 0.5 * cool / 0.3 + (lump as f64 - 0.5) * 0.3 + g * 0.1)
+            // (Only where thick, too: thin glowing wisps read as letters.)
+            let cool = if dn < 0.8 { 1.0 } else { (1.0 - (hq - 0.7) / 0.6).clamp(0.0, 1.0) };
+            // (Hot gas in FIRE's light steps only, never its reds; the line
+            // to dust dithered block by block, so no outline: art critic.)
+            let c = if cool + 0.25 * (gb as f64) < 0.3 {
+                FIRE.at(0.1 + 0.35 * cool / 0.3 + (lump as f64 - 0.5) * 0.2 + g * 0.08)
             } else {
                 DUST.at(0.3 + 0.3 * (dn as f64 / 3.0).min(1.0) + (lump as f64 - 0.5) * 0.5 + g * 0.12)
             };
@@ -451,7 +476,9 @@ pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shaf
                 }
                 let off = ex * sh.way.1 - ey * sh.way.0;
                 let past = (off.abs() - 0.5 * sh.w).max(0.0);
-                let reach = 4.0 * sh.w + 40.0;
+                // (Reaching some way at any width: at 6 m it died within
+                // 64 m and read as a fatter beam: cinematic critic.)
+                let reach = (4.0 * sh.w + 40.0).max(140.0);
                 if past > 4.0 * reach {
                     continue;
                 }
@@ -462,7 +489,7 @@ pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shaf
                 for k in 1..n {
                     tau += p.at(&p.d, (x - tx * st * k as f64, y - ty * st * k as f64)) as f64 * st;
                 }
-                bl = bl.max(sh.k * (-past / reach).exp() * (-tau / (2.5 * sh.w + 25.0)).exp());
+                bl = bl.max(sh.k * (-past / reach).exp() * (-tau / (2.5 * sh.w + 25.0).max(70.0)).exp());
             }
             let lv = ((bl as f32 * 4.0 + g as f32).round().clamp(0.0, 4.0)) / 4.0;
             if lv > 0.0 {

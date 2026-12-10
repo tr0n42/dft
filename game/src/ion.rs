@@ -75,6 +75,10 @@ struct Blob {
     grain: f64,
     /// Its beam.
     id: u64,
+    /// A slab: a big dark tumbling lump of rock, not glowing (the others:
+    /// hero streaks, and fine molten droplets): cinematic critic, round
+    /// seven ("the same shape repeated reads as stamped").
+    slab: bool,
     /// A hero chunk: big, fast, with a long trail of embers and smoke; the
     /// rest are small and darker (cinematic critic, round four: confetti).
     hero: bool,
@@ -223,7 +227,7 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
     let rnd = |k: i64| dft_sim::noise::unit(dft_sim::noise::hash(seed, i as i64, k, 0x7E4));
     let e_pulse = s.beam.power_gw * 1e9 * s.beam.period_s.max(0.2) * s.beam.duty.clamp(0.05, 1.0);
     let wk = (s.beam.width_m / 6.0).max(0.2);
-    let r_base = (6.0 * (e_pulse / 1e11).cbrt() * k_plume * wk.powf(0.3)).clamp(6.0, 220.0);
+    let r_base = (6.0 * (e_pulse / 1e11).cbrt() * k_plume * wk.powf(0.5)).clamp(6.0, 260.0);
     // (One grain for the whole plume, from its ordinary pulses.)
     let grain = plume_grain(r_base);
     let burst = big > 1.0 || rnd(200) < 0.18;
@@ -246,8 +250,10 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
         let a = (20.0 + 45.0 * rnd(40 + k)).to_radians();
         let sp = (40.0 + 70.0 * rnd(60 + k)) * k_spray * if hero { 1.4 } else { 0.8 };
         let vel = (up.0 * a.cos() * sp + along.0 * sg * a.sin() * sp, up.1 * a.cos() * sp + along.1 * sg * a.sin() * sp);
-        let n = if hero { 4 + (rnd(80 + k) * 2.0) as i32 + (wk / 4.0).min(3.0) as i32 } else { 1 + (rnd(80 + k) * 2.0) as i32 };
-        bl.push(Blob { id: s.id, from: (entry.0 + up.0 * 2.0, entry.1 + up.1 * 2.0), vel, born: now + 0.15 * rnd(90 + k), n, seed: sd ^ (k as u64) << 8, trail: 0, r_trail: (0.12 * r0).max(3.0 * grid), grain, hero });
+        let slab = !hero && rnd(85 + k) < 0.35;
+        let n = if hero { 4 + (rnd(80 + k) * 2.0) as i32 + (wk / 4.0).min(3.0) as i32 } else if slab { 3 + (rnd(80 + k) * 3.0) as i32 + (wk / 6.0).min(3.0) as i32 } else { 1 };
+        let vel = if slab { (vel.0 * 0.6, vel.1 * 0.6) } else if !hero { (vel.0 * 1.3, vel.1 * 1.3) } else { vel };
+        bl.push(Blob { id: s.id, from: (entry.0 + up.0 * 2.0, entry.1 + up.1 * 2.0), vel, born: now + 0.15 * rnd(90 + k), n, seed: sd ^ (k as u64) << 8, trail: 0, r_trail: (0.12 * r0).max(3.0 * grid), grain, hero, slab });
     }
     th.push((s.id, i, Thermal { at: base, born: now, r: r0, seed: sd, side_v: (rnd(30) - 0.5) * vs + if burst { lop * vs } else { 0.0 }, buoy: 1.0 - 0.4 * broad, up_v: vs * rnd(31), life: THERMAL_S, grain }));
     // The beam's own jets: 3 to 5 directions it keeps, each drifting slowly,
@@ -278,9 +284,17 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
         let up_v = sp * a.cos() * (1.5 - 0.8 * broad);
         th.push((s.id, i, Thermal { at: base, born: now, r: r0 * (0.45 + 0.4 * jr(j, 6)) * (0.8 + 0.4 * rnd(120 + j)) * hard.sqrt(), seed: sd ^ (0x10B0 + j as u64), side_v: sg * sp * a.sin() * hard, buoy, up_v, life: (0.55 + 0.35 * jr(j, 7)) * THERMAL_S, grain }));
     }
+    // A heavy share every pulse: thrown up and out, too laden with rock to
+    // rise, slumping back over the mouth and rolling out along the ground,
+    // unevenly either way.
+    for k in 0..2 {
+        let sg = if rnd(400 + k) < bias { 1.0 } else { -1.0 };
+        let sp = vs * (1.2 + 1.0 * rnd(410 + k));
+        th.push((s.id, i, Thermal { at: base, born: now, r: r0 * (0.5 + 0.3 * rnd(420 + k)), seed: sd ^ (0x3B0 + k as u64), side_v: sg * sp * 0.7, buoy: 0.03, up_v: sp, life: 0.5 * THERMAL_S, grain }));
+    }
     // Runners along the ground: more of them, and every pulse, for a wide
     // beam's rolling surge.
-    if i % 2 == 0 || big > 1.0 || broad > 0.5 {
+    {
         let n_run = 2 + (3.0 * broad) as i64;
         for k in 0..n_run {
             let sg = if rnd(300 + k) < bias { 1.0 } else { -1.0 };
@@ -349,7 +363,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             // (Each pulse swings it hard: lit, then dim: cinematic critic,
             // round six. At switch-off a last surge, then dying away.)
             let after = st.ended.iter().find(|e| e.0 == s.id).map(|e| now - e.1);
-            let surge = after.map_or(1.0, |a| if a < 0.3 { 2.2 } else { 1.0 });
+            let surge = after.map_or(1.0, |a| 1.0 + 1.2 * crate::look::envelope(a, 0.6, 0.05, 0.45));
             let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.2 + 0.8 * pulse_of(s, now)) * fade * surge;
             Some((entry, way, s.beam.width_m * k_beam, glow))
         })
@@ -370,7 +384,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             let u = up_of(bl.from);
             let p = (bl.from.0 + bl.vel.0 * age - u.0 * 0.5 * g * age * age, bl.from.1 + bl.vel.1 * age - u.1 * 0.5 * g * age * age);
             let vel = (bl.vel.0 - u.0 * g * age, bl.vel.1 - u.1 * g * age);
-            stirs.push((bl.id, p, vel, (if bl.hero { 5.0 } else { 2.0 }) * bl.n as f64 * grid.max(1.0)));
+            stirs.push((bl.id, p, vel, (if bl.hero { 7.0 } else if bl.slab { 4.0 } else { 1.5 }) * bl.n as f64 * grid.max(1.0)));
         }
     }
     // The blobs: thrown, falling under the pull, orange cooling to dark red
@@ -414,7 +428,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 let (ou, ow) = ((du as f64 - 0.5 * b.n as f64 + 0.5) * gm, (dw as f64 - 0.5 * b.n as f64 + 0.5) * gm);
                 let c = (p.0 + side.0 * ou + up.0 * ow, p.1 + side.1 * ou + up.1 * ow);
                 let jit = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, du as i64, dw as i64, 0xB10B)) - 0.5;
-                let col = crate::look::FIRE.at(if b.hero { 0.15 + 0.45 * q } else { 0.4 + 0.35 * q } + 0.15 * jit);
+                let col = crate::look::FIRE.at(if b.slab { 0.72 + 0.2 * q } else if b.hero { 0.15 + 0.45 * q } else { 0.25 + 0.5 * q } + 0.15 * jit);
                 crate::paint::cell_block_over(v, c.0, c.1, gm, [col[0], col[1], col[2], 1.0]);
             }
         }
@@ -499,9 +513,17 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 let core_a = if face { 1.0 } else { 0.75 * (0.55 + 0.45 * pulse) };
                 crate::look::puff(v, p, w * (0.8 + 0.2 * pulse), fm, up, &crate::look::ION, core_q, core_a as f32, seed ^ k, clip);
                 // The sheath of ionised air round it (where there is air).
+                // (Only in clear air: inside the smoke the smoke's own
+                // blocks carry the light, never a wider column of the beam's
+                // colour: art critic, round seven; Benjamin, 9 Dec, "two
+                // different width".)
                 if s.air && d < 0.0 {
-                    let sa = (0.12 + 0.18 * pulse) * (0.7 + 0.3 * flick);
-                    crate::look::puff(v, p, w * 3.0, fm_sheath, up, &crate::look::ION, 0.6 + 0.2 * flick, sa as f32, seed ^ k ^ 0x5EA7, gr.under);
+                    let side = (-way.1, way.0);
+                    let in_smoke = [-1.5, 0.0, 1.5].iter().any(|&o| crate::plume::density(s.id, (p.0 + side.0 * o * w, p.1 + side.1 * o * w)) > 0.1);
+                    if !in_smoke {
+                        let sa = (0.12 + 0.18 * pulse) * (0.7 + 0.3 * flick);
+                        crate::look::puff(v, p, w * 3.0, fm_sheath, up, &crate::look::ION, 0.6 + 0.2 * flick, sa as f32, seed ^ k ^ 0x5EA7, gr.under);
+                    }
                 }
             }
             // Its light: over the mouth, at the face, and down its shaft,
@@ -542,7 +564,9 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                             near.push((q, 25.0));
                         }
                     }
-                    let n_bolts = (k_arcs * (0.6 + 1.6 * rb(0))).round() as i64;
+                    // (Fewer and bigger: one long bolt every few pulses is a
+                    // beat, many small ones noise: cinematic critic.)
+                    let n_bolts = if rb(0) < 0.4 * k_arcs { 1 } else { 0 };
                     if !near.is_empty() {
                         for k in 0..n_bolts {
                             let (c1, r1) = near[(rb(10 + k) * near.len() as f64) as usize % near.len()];
@@ -556,7 +580,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                                 let al = (a.0 - entry.0) * way.0 + (a.1 - entry.1) * way.1;
                                 (entry.0 + way.0 * al, entry.1 + way.1 * al)
                             };
-                            if (a.0 - b.0).hypot(a.1 - b.1) > 8.0 {
+                            if (a.0 - b.0).hypot(a.1 - b.1) > 120.0 {
                                 new_bolts.push(Bolt { id: s.id, a, b, born: now + 0.25 * rb(80 + k), seed: seed ^ ((i as u64) << 16) ^ k as u64 });
                             }
                         }
@@ -607,7 +631,13 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                     let p = at(d);
                     if seen(p, rr + 2.0 * m) {
                         for sg in [-1.0, 1.0] {
-                            let x = (p.0 + side.0 * sg * rr, p.1 + side.1 * sg * rr);
+                            // (The first rock out from its axis: its glazed
+                            // wall, wherever the shaft's edge really is.)
+                            let mut o = 0.5 * s.beam.width_m;
+                            while o < rr + 40.0 && (gr.open)((p.0 + side.0 * sg * o).floor() as i64, (p.1 + side.1 * sg * o).floor() as i64) {
+                                o += 1.0;
+                            }
+                            let x = (p.0 + side.0 * sg * o, p.1 + side.1 * sg * o);
                             if !(gr.open)(x.0.floor() as i64, x.1.floor() as i64) {
                                 crate::fx::glow(x.0.floor(), x.1.floor(), 1.0, 1.0, c, (2.0 * (1.0 - q) * (1.0 - q)) as f32);
                             }
@@ -715,11 +745,17 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     let to_source = |h: &Thermal, dust: f32| -> crate::plume::Source {
         let u = up_of(h.at);
         let along = (-u.1, u.0);
-        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: h.r, dust, heat: (0.3 + 1.2 * h.buoy) as f32 }
+        // (The heavy, rock-choked share, little buoyancy, carries more dust
+        // and hardly any heat: it slumps back and rolls out along the
+        // ground; the light share rises: cinematic critic's challenge,
+        // round seven.)
+        let heavy = (0.35 - h.buoy).max(0.0) as f32;
+        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32 }
     };
     for (bi, due, h) in trails {
         st.blobs[bi].trail = due;
-        sources.push((st.blobs[bi].id, crate::plume::Source { r: 0.5 * h.r, heat: 0.2, ..to_source(&h, 0.3) }));
+        // (A thin, faint streak: a hero chunk's wake, not a tube.)
+        sources.push((st.blobs[bi].id, crate::plume::Source { r: 1.5 * grid.max(1.0), heat: 0.1, ..to_source(&h, 0.12) }));
     }
     for i in landed.into_iter().rev() {
         st.blobs.swap_remove(i);
@@ -733,7 +769,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         } else {
             st.let_go.push((id, i));
         }
-        sources.push((id, to_source(&h, 12.0)));
+        sources.push((id, to_source(&h, 24.0)));
     }
     // Each beam's plume fed and stepped to now.
     for s in &st.shows {
@@ -742,10 +778,13 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         }
         let entry = st.now.iter().find(|n| n.id == s.id).map_or(s.entry, |n| n.entry);
         let e_pulse = s.beam.power_gw * 1e9 * s.beam.period_s.max(0.2) * s.beam.duty.clamp(0.05, 1.0);
-        let r0 = (6.0 * (e_pulse / 1e11).cbrt() * k_plume * (s.beam.width_m / 6.0).max(0.2).powf(0.3)).clamp(6.0, 220.0);
+        let r0 = (6.0 * (e_pulse / 1e11).cbrt() * k_plume * (s.beam.width_m / 6.0).max(0.2).powf(0.5)).clamp(6.0, 260.0);
         let reach = (plume_grain(r0) * 1.4).clamp(500.0, 3500.0);
         let src: Vec<crate::plume::Source> = sources.iter().filter(|x| x.0 == s.id).map(|x| x.1).collect();
         let st_: Vec<((f64, f64), (f64, f64), f64)> = stirs.iter().filter(|x| x.0 == s.id).map(|x| (x.1, x.2, x.3)).collect();
-        crate::plume::feed(s.id, entry, reach, now, &src, &st_, gr.open);
+        // (After it ends, its dust settles out: heavier and heavier, its
+        // underside sagging into curtains: cinematic critic, round seven.)
+        let settle = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| 1.0 + 2.0 * ((now - e.1) / 8.0).clamp(0.0, 1.0)) as f32;
+        crate::plume::feed(s.id, entry, reach, now, &src, &st_, settle, gr.open);
     }
 }
