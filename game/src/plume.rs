@@ -1043,6 +1043,9 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         // (The smoke over each fluid cell, once a frame, not per block.)
         let over_cell: Vec<f32> = {
             let upc = (p.up.0 as f64, p.up.1 as f64);
+            // (A blast's cloud looks over itself by its own size, not fixed
+            // metres: a big one went one flat colour; art critic, round four.)
+            let over_k = if p.shade_steps { (p.g.ny.max(p.g.nx) as f64 * p.g.h / 1500.0).max(1.0) } else { 1.0 };
             (0..nx * ny)
                 .into_par_iter()
                 .map(|k| {
@@ -1050,7 +1053,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                         return 0.0;
                     }
                     let (x, y) = (p.g.x0 + ((k % nx) as f64 + 0.5) * h, p.g.y0 + ((k / nx) as f64 + 0.5) * h);
-                    [12.0, 45.0, 140.0].iter().map(|&o| ((p.at(&p.d, (x + upc.0 * o, y + upc.1 * o)) + p.at(&p.show, (x + upc.0 * o, y + upc.1 * o))) * 0.15).min(1.0)).sum::<f32>() / 3.0
+                    [12.0, 45.0, 140.0].iter().map(|&o| o * over_k).map(|o| ((p.at(&p.d, (x + upc.0 * o, y + upc.1 * o)) + p.at(&p.show, (x + upc.0 * o, y + upc.1 * o))) * 0.15).min(1.0)).sum::<f32>() / 3.0
                 })
                 .collect()
         };
@@ -1231,7 +1234,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let edge_cells = bx.min(by).min(p.g.nx as f64 - bx).min(p.g.ny as f64 - by);
             let ef = ((edge_cells / (0.15 * p.g.nx.min(p.g.ny) as f64)) + 0.3 * (fine as f64 - 0.5)).clamp(0.0, 1.0) as f32;
             let sp = p.space.map_or(1.0, |(a, b)| (1.0 - ((x.hypot(y) - a) / (b - a).max(1.0)).clamp(0.0, 1.0)) as f32);
-            let dn = (kn + gas_e * clear) * ef * p.fade * sp;
+            // (A blast's cloud fades by its opacity and by holes from its
+            // thin parts in, below; multiplied into a density that stood
+            // past opaque in its cores, it held, then went in seconds: all
+            // three critics, round four.)
+            let dn = (kn + gas_e * clear) * ef * if p.shade_steps { 1.0 } else { p.fade } * sp;
             if dn + 0.05 * gb < EDGE || under(x, y) {
                 return None;
             }
@@ -1239,7 +1246,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // body, riding with it, rather than thinning evenly and leaving
             // its densest cores standing: art critic's challenge, round
             // three.)
-            if p.fade < 1.0 && p.shade_steps && (0.6 * fine + 0.4 * lump) as f32 + 0.15 * gb < (1.0 - p.fade) * 1.15 {
+            if p.fade < 1.0 && p.shade_steps && (dn / (dn + 0.6)) * (0.45 + 0.8 * (0.6 * fine + 0.4 * lump) as f32) + 0.12 * gb < (1.0 - p.fade) * 0.95 {
                 return None;
             }
             // How hot (knots fresh from the mouth only), down FIRE's whole
@@ -1267,8 +1274,26 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // step or two lighter, never past its ends: multiplied, its soot
             // ran four or five steps past SOOT's darkest; art critic, round
             // three. The ion's keeps its multiplied shade.)
-            let shade_q = if p.shade_steps { -shade * 2.2 } else { 0.0 };
-            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { pal.at(p.tone + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05 + shade_q) };
+            // (At most a step lighter, two darker, so its texture still
+            // moves it: clamped past SOOT's end, a big cloud was one flat
+            // colour; art critic, round four.)
+            let shade_q = if p.shade_steps { (-shade * 2.2).clamp(-1.0 / p.pal.0.len() as f64, 2.0 / p.pal.0.len() as f64) } else { 0.0 };
+            let qq = p.tone + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05 + shade_q;
+            let c = if q < 0.85 {
+                FIRE.at(0.12 + 0.75 * q)
+            } else if p.shade_steps && p.pal.0[0] == crate::look::SOOT.0[0] {
+                // (Soot and rock dust on one ladder, DUST's light steps
+                // then SOOT's, the dust moving it up by its share: picked
+                // block by block between the two, dust was pale confetti in
+                // the soot; art critic, round four.)
+                let i = (qq.clamp(0.0, 0.9999) * crate::look::SOOT.0.len() as f64) as i64 + (DUST.0.len() - 1) as i64;
+                let i = i - (tn as f64 * 4.0 + 0.6 * gb as f64).round() as i64;
+                let l = (DUST.0.len() - 1 + crate::look::SOOT.0.len()) as i64;
+                let i = i.clamp(0, l - 1) as usize;
+                if i < DUST.0.len() - 1 { DUST.0[i] } else { crate::look::SOOT.0[i + 1 - DUST.0.len()] }
+            } else {
+                pal.at(qq)
+            };
             // (The smoke over it, out to some 80 m: the sky's light gets in
             // from above, so deep inside and underneath is darker, its tops
             // lighter: volume, not an even mottle (art critic, round ten).)
@@ -1279,7 +1304,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // screen: clipped to the view, its top lightened in bands
             // toward the screen's edge: art critic, round thirteen.)
             // (Its steps dithered block by block, so no contour arcs.)
-            let fz = if p.shade_steps && q >= 0.85 { 1.0 } else { (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32 };
+            let fz = if p.shade_steps { 1.0 } else { (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32 };
             let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
             // Lit by the beam (and bolts): its light field, in quarter steps,
             // dithered, as a blue cast on the smoke's own colours.
@@ -1331,6 +1356,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // don't ring each knot.)
             let dn_e = dn * (0.7 + 0.6 * fine) + 0.12 * gb;
             let a = if dn_e < 0.25 { 0.5 } else if dn_e < 0.45 { 0.75 } else { 1.0 };
+            let a: f32 = if p.shade_steps { f32::min(a, if p.fade > 0.7 { 1.0 } else if p.fade > 0.4 { 0.75 } else { 0.5 }) } else { a };
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
         let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);

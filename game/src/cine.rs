@@ -1122,6 +1122,8 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                 let a = rnd(i * 3) * std::f64::consts::TAU;
                                 let rr = 0.9 * rad * rnd(i * 3 + 1).sqrt();
                                 let (x, z) = (a.cos() * rr * spread_c, a.sin() * rr);
+                                // (Fuller on its strong side: not a mirror image.)
+                                let x = if x * strong > 0.0 { x * (1.0 + 0.15 * lean) } else { x };
                                 src.push(crate::plume::Source { at: at_(x, z), vel: (0.0, 0.0), r: rad * (0.16 + 0.16 * rnd(i * 5 + 7)), dust: 24.0, heat: glow, knot: true, load: 0.0, tint: 0.0 });
                             }
                             src.push(crate::plume::Source { at: c, vel: (0.0, 0.0), r: rad * 0.9, dust: 2.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
@@ -1147,19 +1149,43 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                 let sr = rad * 0.11;
                                 let n = 10;
                                 for i in 0..n {
-                                    let z = bot + (h - rad * 0.4 - bot) * (i as f64 + 0.5) / n as f64;
-                                    // (Drawn up the axis into the cap: the thermal's own
-                    // updraft there falls off as the cube of the height.)
-                    let vz = rise_v * (0.9 + 0.6 * (i as f64 / n as f64));
+                                    let z = bot + (h - rad * 0.15 - bot) * (i as f64 + 0.5) / n as f64;
+                                    // (Drawn up the axis by the blast's own inflow,
+                                    // dying over its first ten seconds or so; after
+                                    // that the thermal's own flow (`plume::Hill`)
+                                    // draws it: forced for most of its life, the
+                                    // updraft was a hundred times too strong at the
+                                    // ground; accuracy critic, round four.)
+                                    // (And the thermal's wake: air drawn up just
+                                    // behind the cap, at its speed there and dying
+                                    // off over three cap radii below it, so the
+                                    // stem's top stays drawn up into it and its foot
+                                    // thins: driven only early, the stem broke away
+                                    // from the cap; cinematic critic, round four.)
+                                    // (Faster than the cap: a starting plume's
+                                    // head moves at about 0.6 of the flow behind
+                                    // it (Turner 1962); at the cap's own speed the
+                                    // stem never reached it, Hill's vortex being
+                                    // closed underneath.)
+                                    let below = (h - rad * 0.15 - z).max(0.0);
+                                    let vz = (rise_v * (0.9 + 0.6 * (i as f64 / n as f64)) * (-tt / 10.0).exp()).max(1.6 * rise_v * (-below / (3.0 * rad)).exp());
                                     src.push(crate::plume::Source { at: (bm.x + up.0 * z, bm.y + up.1 * z), vel: (up.0 * vz, up.1 * vz), r: sr * 1.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 1.0 });
                                 }
                                 let at = ground(0.0, sr.max(4.0));
-                                src.push(crate::plume::Source { at, vel: (0.0, 0.0), r: sr * 1.4, dust: 3.0 * k_stem * dt as f32, heat: 0.0, knot: false, load: 0.0, tint: 1.0 });
+                                // (Dust lifted off the ground while the blast's
+                                // inflow lasts: fed for most of its life, it piled
+                                // up on the crater as a still lump; cinematic and
+                                // art critics, round four.)
+                                src.push(crate::plume::Source { at, vel: (0.0, 0.0), r: sr * 1.4, dust: 3.0 * k_stem * (-tt / 12.0).exp() as f32 * dt as f32, heat: 0.0, knot: false, load: 0.0, tint: 1.0 });
                                 // Dust knots drawn up the stem into the ring, to
                                 // be followed round (cinematic challenge).
                                 let ks = (now * 1.2) as i64;
-                                if fluid_tick(key ^ 0x57E5, ks) {
-                                    src.push(crate::plume::Source { at: ground((rnd(ks as u64 * 13) - 0.5) * sr * 2.0, sr * 3.0), vel: (up.0 * rise_v * 0.4, up.1 * rise_v * 0.4), r: sr * 2.2, dust: 18.0 * k_stem, heat: 0.0, knot: true, load: 0.0, tint: 1.0 });
+                                // (While the inflow lifts dust: born on the crater
+                                // all its life, they gathered there as a still
+                                // lump; cinematic and art critics, round four.)
+                                let lift = (-tt / 12.0).exp();
+                                if lift > 0.15 && fluid_tick(key ^ 0x57E5, ks) {
+                                    src.push(crate::plume::Source { at: ground((rnd(ks as u64 * 13) - 0.5) * sr * 2.0, sr * 3.0), vel: (up.0 * rise_v * 0.8, up.1 * rise_v * 0.8), r: sr * 2.2, dust: 18.0 * k_stem * lift as f32, heat: 0.0, knot: true, load: 0.0, tint: 1.0 });
                                 }
                             }
                             let _ = fluid_dt(key ^ 0x57E5, now);
@@ -1187,10 +1213,18 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let fl = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife) as f32;
                     let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: (0.5 * life).min(20.0), drag: 0.9, stretch: 0.25, grow: 0.1, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: crate::tune::screen("fluid_project", 0.0) as usize, shade_steps: true, tint_fade_s: 6.0, knot_area_m2: crate::tune::screen("fluid_knot_area", 4.0e5), knot_r: 0.8, veil: 0.03 };
                     crate::plume::style(key, cap_style);
-                    crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, None, gr.open);
+                    // (Its fine dust weightless in the gas: opaque dusty air is
+                    // heavier than clear by about 1e-4 of g, and weighted as a
+                    // plume's grit, the stem slumped onto the crater; accuracy
+                    // critic, round four. Dirt rain falls as laden knots.)
+                    crate::plume::feed(key, mouth, reach, now, &src, &[], 0.0, None, gr.open);
                     // (Fading out as the painted cloud does, over 15 s more,
                     // and into space by each block's own height.)
-                    let fa = crate::look::envelope(tt, life + 15.0, 1.2, 0.45 * life + 15.0) as f32;
+                    // (Fast in, slow out: thinning from about 20 s, its thin
+                    // parts first: it held, then went in eight seconds; all
+                    // three critics, round four. How long it lasts at the
+                    // real end is `smoke_life`'s, for Benjamin.)
+                    let fa = crate::look::envelope(tt, life + 15.0, 1.2, 0.75 * life + 15.0) as f32;
                     crate::plume::fade(key, fa);
                     crate::plume::space(key, g0 + sky, g0 + top);
                     crate::plume::carry(key, (up.0 * rise_v, up.1 * rise_v));
@@ -1200,7 +1234,14 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // still, and its axis draws a stem up; the accuracy
                     // critic's challenge, round three, in place of carrying
                     // the whole frame and of placed pushes.)
-                    crate::plume::hill(key, Some(crate::plume::Hill { c, a: rad, wide: spread_c, u: rise_v, up }));
+                    // (Lopsided by the lever's `smoke_lean`: its centre off to
+                    // its strong side and its axis leaning that way, so the cap
+                    // rolls over to one side; it reached only the rim knots;
+                    // cinematic and art critics, round four.)
+                    let lean_a = strong * 0.06 * lean;
+                    let up_l = (up.0 * lean_a.cos() + side.0 * lean_a.sin(), up.1 * lean_a.cos() + side.1 * lean_a.sin());
+                    let c_l = (c.0 + side.0 * strong * 0.15 * lean * rad, c.1 + side.1 * strong * 0.15 * lean * rad);
+                    crate::plume::hill(key, Some(crate::plume::Hill { c: c_l, a: rad, wide: spread_c, u: rise_v, up: up_l }));
                     crate::plume::draw(v, grid.max(crate::look::grid_m(v)), now, gr.under, &[], &[], &[key]);
                     continue;
                 }
