@@ -32,6 +32,10 @@ struct State {
     /// beam has let go so far (by id).
     thermals: Vec<Thermal>,
     let_go: Vec<(u64, u32)>,
+    /// What each pulse throws, let go over the first part of the pulse
+    /// rather than all at once (by beam, when, what): its smoke blends
+    /// into the last pulse's.
+    pending: Vec<(u64, f64, Thermal)>,
     /// Blobs of molten rock flung out of the mouth.
     blobs: Vec<Blob>,
     /// Lightning in the plume.
@@ -115,7 +119,7 @@ struct Thermal {
     grain: f64,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), blobs: Vec::new(), bolts: Vec::new() });
+static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), pending: Vec::new(), blobs: Vec::new(), bolts: Vec::new() });
 
 /// How long its shaft glows after it ends, cooling (s).
 const AFTERGLOW_S: f64 = 11.0;
@@ -472,8 +476,13 @@ fn pulse_of(s: &IonShow, now: f64) -> f64 {
     if duty >= 0.999 {
         1.0
     } else {
-        let ph = ((now - s.t_on).max(0.0) / per).fract() * per;
-        0.5 + 0.5 * crate::look::envelope(ph, duty * per, 0.25 * duty * per, 0.35 * duty * per)
+        // (A smooth wave, peaking mid-way through its on-time, its swell
+        // and ebb blending one pulse into the next: Benjamin, 9 Dec,
+        // "add blending to the pulses".)
+        let ph = ((now - s.t_on).max(0.0) / per).fract();
+        let x = ph - 0.5 * duty;
+        let b = 0.5 + 0.5 * (std::f64::consts::TAU * x).cos();
+        0.5 + 0.5 * b.powf(0.8 + 0.6 * (1.0 - duty))
     }
 }
 
@@ -933,12 +942,23 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     if st.blobs.len() < 600 {
         st.blobs.extend(new_blobs);
     }
-    for (id, i, h) in new_thermals {
+    for (n, (id, i, h)) in new_thermals.into_iter().enumerate() {
         if let Some(e) = st.let_go.iter_mut().find(|e| e.0 == id) {
             e.1 = i;
         } else {
             st.let_go.push((id, i));
         }
+        // (Spread over the first half of the pulse.)
+        let per = st.shows.iter().find(|s| s.id == id).map_or(0.8, |s| s.beam.period_s.max(0.2));
+        let lag = 0.5 * per * dft_sim::noise::unit(dft_sim::noise::hash(id, i as i64, n as i64, 0x8B1E));
+        if st.pending.len() < 2000 {
+            st.pending.push((id, now + lag, h));
+        }
+    }
+    let due: Vec<(u64, f64, Thermal)> = st.pending.iter().filter(|p| p.1 <= now).copied().collect();
+    st.pending.retain(|p| p.1 > now);
+    for (id, _, h) in due {
+        let h = Thermal { born: now, ..h };
         sources.push((id, to_source(&h, 24.0)));
     }
     // Each beam's plume fed and stepped to now.

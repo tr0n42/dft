@@ -55,6 +55,8 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* fluid smoke that moves, curls and is torn by debris sells the chaos he wants; it is the house style for smoke going forward.
 - **9 Dec 2026, choosing the fluid plume (B) over the puff painter (A).** "I like B for its subtle changes in density making it appear way more volume metric and alive than the A-frames. Treating smoke like a fluid with real gasses seems to be a great system if we can make it perform well."
   *Lesson:* smoke that feels alive (density shifting inside it, moving like a gas) beats a bigger or busier but static-looking one.
+- **9 Dec 2026, signing off the ion cannon** (after fourteen critic rounds). "Okay, add blending to the pulses and we are good."
+  *Lesson:* a pulsed weapon's beats should flow into one another (a smooth swell and ebb, output spread over the beat), not step; rhythm without hard edges.
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.
