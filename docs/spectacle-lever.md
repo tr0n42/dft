@@ -56,6 +56,7 @@ quantitative ways to do that."
 | ion_spray | 1.0 | 1.5 | sim | how fast what it takes out leaves the mouth (JET_MPS, about 300 m/s at 1), and the molten blobs flung out either side | The vapour's recoil gives some 300 m/s |
 | ion_plume | 1.0 | 1.8 | | the thermals each pulse lets go: middle column, two side lobes, ground runners (game/src/ion.rs) | Real buoyant rise; a movie's taller and wider |
 | ion_mouth | 2.0 | 4.0 | sim | how far the mouth is blown out into a funnel, over the beam's radius at the ground (MOUTH_DEEP_W widths deep) | A jet at some 1e8 Pa flares the mouth by tens of metres |
+| ion_arcs | 0.5 | 3.0 | | lightning in the ion cannon's plume: the chance of a bolt each pulse (game/src/ion.rs `Bolt`) | Volcanic ash plumes make their own lightning; a movie's crackles |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
 ## The parts still to wire, in order of how much they'd show

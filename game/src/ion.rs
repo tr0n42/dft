@@ -242,7 +242,8 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
     // How flat and broad (a wide beam), from 0 to 1.
     let broad = (wk.ln() / 10f64.ln()).clamp(0.0, 1.0);
     let k_spray = crate::tune::spectacle(dft_sim::spectacle::Part::IonSpray);
-    let nb = ((6.0 + 3.0 * wk.sqrt()) * bm).min(30.0) as i64;
+    // (Lots of it: 30-80 pieces a pulse, cinematic critic, round nine.)
+    let nb = ((26.0 + 12.0 * wk.sqrt()) * bm * k_spray.sqrt()).min(90.0) as i64;
     let heroes = 1 + (rnd(39) * 2.0) as i64 + if burst { 3 } else { 0 };
     for k in 0..nb {
         let hero = k < heroes;
@@ -304,6 +305,43 @@ fn pulse_out(s: &IonShow, i: u32, now: f64, entry: (f64, f64), up: (f64, f64), w
             th.push((s.id, i, Thermal { at: low, born: now, r: 0.5 * r0 * (1.0 + broad), seed: sd ^ (0x2B0 + k as u64), side_v: v, buoy: 0.12, up_v: 0.0, life: 0.5 * THERMAL_S, grain }));
         }
     }
+}
+
+/// A bolt's path: its main stroke, jagged (each segment's middle pushed
+/// aside a little, five times over), and its fork (only into thick smoke).
+/// The same path is drawn and lights the smoke (art critic, round nine).
+fn bolt_path(b: &Bolt) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+    let jag = |from: (f64, f64), to: (f64, f64), key: u64, rough: f64| -> Vec<(f64, f64)> {
+        let mut pts = vec![from, to];
+        for it in 0..5 {
+            let mut next = Vec::with_capacity(pts.len() * 2);
+            for (k, w2) in pts.windows(2).enumerate() {
+                let (p0, p1) = (w2[0], w2[1]);
+                let len = (p1.0 - p0.0).hypot(p1.1 - p0.1);
+                let n = ((p0.1 - p1.1) / len.max(1e-6), (p1.0 - p0.0) / len.max(1e-6));
+                let o = (dft_sim::noise::unit(dft_sim::noise::hash(key, it, k as i64, 0xB0B)) - 0.5) * len * rough;
+                next.push(p0);
+                next.push(((p0.0 + p1.0) * 0.5 + n.0 * o, (p0.1 + p1.1) * 0.5 + n.1 * o));
+            }
+            next.push(*pts.last().unwrap());
+            pts = next;
+        }
+        pts
+    };
+    let main = jag(b.a, b.b, b.seed, 0.5);
+    let fork_at = main[main.len() / 3 + (b.seed % 7) as usize];
+    let len = (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1);
+    let fa = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, 1, 2, 0xF0)) * std::f64::consts::TAU;
+    let fork_end = (fork_at.0 + fa.cos() * 0.3 * len, fork_at.1 + fa.sin() * 0.3 * len);
+    let fork = if crate::plume::density(b.id, fork_end) > 0.35 { jag(fork_at, fork_end, b.seed ^ 0xF0F, 0.6) } else { Vec::new() };
+    (main, fork)
+}
+
+/// When a bolt is lit (its strike, dark a moment, its restrike), eased.
+fn bolt_lit(age: f64) -> f64 {
+    let a = crate::look::envelope(age, 0.07, 0.01, 0.02);
+    let b = crate::look::envelope(age - 0.12, 0.08, 0.01, 0.03);
+    a.max(b)
 }
 
 /// How strong a beam is this moment: each pulse eases up to full and back
@@ -373,14 +411,20 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         .collect();
     let shafts: Vec<crate::look::Shaft> = beams.iter().map(|&(entry, way, bw, glow)| crate::look::Shaft { entry, way, w: bw, k: glow }).collect();
     // (Lightning lights the smoke round it too.)
-    let flashes: Vec<crate::plume::Flash> = st
-        .bolts
-        .iter()
-        .filter_map(|b| {
-            let age = now - b.born;
-            (0.0..BOLT_S).contains(&age).then(|| (b.a, b.b, (1.3 * crate::look::envelope(age, BOLT_S, 0.03, 0.12)) as f32))
-        })
-        .collect();
+    let mut flashes: Vec<crate::plume::Flash> = Vec::new();
+    for b in &st.bolts {
+        let age = now - b.born;
+        let k = bolt_lit(age);
+        if !(0.0..BOLT_S).contains(&age) || k <= 0.01 {
+            continue;
+        }
+        let (main, fork) = bolt_path(b);
+        for path in [&main, &fork] {
+            for w2 in path.windows(2) {
+                flashes.push((w2[0], w2[1], (1.4 * k) as f32));
+            }
+        }
+    }
     crate::plume::draw(v, grid, now, gr.under, &shafts, &flashes);
     // The chunks flying through it, shoving it along their paths and tearing
     // holes in it (Benjamin, 9 Dec: "a lot of material would be caught up in
@@ -538,7 +582,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                     let in_smoke = [-1.5, 0.0, 1.5].iter().any(|&o| crate::plume::density(s.id, (p.0 + side.0 * o * w, p.1 + side.1 * o * w)) > 0.1);
                     if !in_smoke {
                         let sa = (0.12 + 0.18 * pulse) * (0.7 + 0.3 * flick);
-                        crate::look::puff(v, p, w * 3.0, fm_sheath, up, &crate::look::ION, 0.6 + 0.2 * flick, sa as f32, seed ^ k ^ 0x5EA7, gr.under);
+                        crate::look::puff(v, p, w * 1.6, fm_sheath, up, &crate::look::ION, 0.6 + 0.2 * flick, sa as f32, seed ^ k ^ 0x5EA7, gr.under);
                     }
                 }
             }
@@ -709,32 +753,9 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         if !lit || !seen(((b.a.0 + b.b.0) * 0.5, (b.a.1 + b.b.1) * 0.5), (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1)) {
             continue;
         }
-        let jag = |from: (f64, f64), to: (f64, f64), key: u64, rough: f64| -> Vec<(f64, f64)> {
-            let mut pts = vec![from, to];
-            for it in 0..5 {
-                let mut next = Vec::with_capacity(pts.len() * 2);
-                for (k, w2) in pts.windows(2).enumerate() {
-                    let (p0, p1) = (w2[0], w2[1]);
-                    let len = (p1.0 - p0.0).hypot(p1.1 - p0.1);
-                    let n = ((p0.1 - p1.1) / len.max(1e-6), (p1.0 - p0.0) / len.max(1e-6));
-                    let o = (dft_sim::noise::unit(dft_sim::noise::hash(key, it, k as i64, 0xB0B)) - 0.5) * len * rough;
-                    next.push(p0);
-                    next.push(((p0.0 + p1.0) * 0.5 + n.0 * o, (p0.1 + p1.1) * 0.5 + n.1 * o));
-                }
-                next.push(*pts.last().unwrap());
-                pts = next;
-            }
-            pts
-        };
         let m = grid.max(1.0);
-        let main = jag(b.a, b.b, b.seed, 0.5);
-        let fork_at = main[main.len() / 3 + (b.seed % 7) as usize];
-        let len = (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1);
-        let fa = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, 1, 2, 0xF0)) * std::f64::consts::TAU;
-        let fork_end = (fork_at.0 + fa.cos() * 0.3 * len, fork_at.1 + fa.sin() * 0.3 * len);
-        // (Its fork only where the smoke is thick at its end: no bolts into
-        // clear sky.)
-        let fork = if crate::plume::density(b.id, fork_end) > 0.35 { jag(fork_at, fork_end, b.seed ^ 0xF0F, 0.6) } else { Vec::new() };
+        let (main, fork) = bolt_path(b);
+
         // Two blocks wide (as wide as the beam beside it): a core in ION's
         // second step, its edge a step down, dithered.
         let c0 = crate::look::ION.at(0.2);

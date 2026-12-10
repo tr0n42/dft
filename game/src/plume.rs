@@ -491,7 +491,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let mut lit = vec![0.0f32; nx * ny];
         let mut reach = 0.0f64;
         for sh in shafts {
-            reach = reach.max(2.5 * sh.w + 20.0);
+            reach = reach.max((4.0 * sh.w).max(40.0) + 20.0);
             let n = ((1.8 * (px1 - p.x0 + py1 - p.y0)) / h) as i64;
             for k in 0..n {
                 let d = k as f64 * 0.5 * h;
@@ -570,7 +570,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 let age = now - k.born;
                 let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel;
                 let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
-                let hot = k.heat * (-(age / 0.9) as f32).exp();
+                let hot = k.heat * (-(age / 1.6) as f32).exp();
                 (k.p, rr, a, hot, k.seed)
             })
             .collect();
@@ -599,7 +599,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     let n = value(seed, u, w);
                     let n2 = value(seed ^ 0x51DE, u * 2.3 + 7.0, w * 2.3);
                     let n3 = value(seed ^ 0x51DF, u * 5.3, w * 5.3 + 3.0);
-                    let edge = 1.0 + 0.5 * (n - 0.5) + 0.3 * (n2 - 0.5) + 0.2 * (n3 - 0.5);
+                    let n4 = value(seed ^ 0x51E0, u * 11.0 - 2.0, w * 11.0);
+                    let edge = 1.0 + 0.55 * (n - 0.5) + 0.35 * (n2 - 0.5) + 0.25 * (n3 - 0.5) + 0.15 * (n4 - 0.5);
                     let k = (((edge - d) * 2.2).clamp(0.0, 1.0)) as f32 * a;
                     drow[ii as usize] += k;
                     hrow[ii as usize] += k * hot;
@@ -628,7 +629,10 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let hot = (kh[o] / kn.max(0.3)) as f64;
             let g = patch(p.seed, i, j);
             let q = (1.0 - hot.min(1.0)) + 0.18 * g;
-            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.3 + 0.3 * (dn as f64 / 3.0).min(1.0) + (lump as f64 - 0.5) * 0.5 + g * 0.12) };
+            // (Its shade from the lumpiness it carries and the block's own
+            // roll, not from how thick it is: graded by thickness, each knot
+            // was stepped rings, a soft disc: art critic, round nine.)
+            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.38 + (lump as f64 - 0.5) * 0.7 + g * 0.2) };
             // Lit from above, by the knots' and gas's own thickness.
             let dd = |q: (f64, f64)| -> f32 {
                 let (ii, jj) = (((q.0 / m).floor() as i64 - i0), ((q.1 / m).floor() as i64 - j0));
@@ -643,16 +647,19 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
             // Lit by the beam (and bolts): its light field, in quarter steps,
             // dithered, as a blue cast on the smoke's own colours.
-            let bl = p.sample(&lit, fx, fy, 0.0);
+            // (Scattered by the smoke: the light the cell gets times how
+            // thick the smoke is there, so thick smoke beside the beam glows
+            // hardest; tinted toward ION's deeper blues, a step darker than
+            // the beam itself: cinematic and art critics, round nine.)
+            let bl = p.sample(&lit, fx, fy, 0.0) * (dn / 0.8).min(1.5);
             let lv = ((bl * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
             if lv > 0.0 {
-                let ion = ION.0[2];
-                let li = bevy::prelude::Color::srgb(ion[0], ion[1], ion[2]).to_linear();
-                let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
-                let k = 0.55 * lv;
-                let oc = bevy::prelude::Color::linear_rgb(lc.red + li.red * k, lc.green + li.green * k, lc.blue + li.blue * k).to_srgba();
-                c = [oc.red.clamp(0.0, 1.0), oc.green.clamp(0.0, 1.0), oc.blue.clamp(0.0, 1.0)];
-            } else if let Some(lf) = &light {
+                let ion = if lv > 0.6 { ION.0[2] } else { ION.0[3] };
+                let t = 0.25 + 0.45 * lv;
+                let lum = 0.45 + 0.55 * (c[0] + c[1] + c[2]) / 3.0;
+                c = [c[0] + (ion[0] * lum * 1.25 - c[0]) * t, c[1] + (ion[1] * lum * 1.25 - c[1]) * t, c[2] + (ion[2] * lum * 1.25 - c[2]) * t].map(|v| v.clamp(0.0, 1.0));
+            }
+            if let Some(lf) = &light {
                 let lt = lf.at_smooth(x, y);
                 let top = lt[0].max(lt[1]).max(lt[2]);
                 if top > 0.004 {
@@ -664,8 +671,10 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     c = [oc.red.clamp(0.0, 1.0), oc.green.clamp(0.0, 1.0), oc.blue.clamp(0.0, 1.0)];
                 }
             }
-            let dn_e = dn + 0.1 * gb;
-            let a = if dn_e < 0.3 { 0.5 } else if dn_e < 0.55 { 0.75 } else { 1.0 };
+            // (Its opacity from its thickness torn by fine churn, so the steps
+            // don't ring each knot.)
+            let dn_e = dn * (0.7 + 0.6 * fine) + 0.12 * gb;
+            let a = if dn_e < 0.25 { 0.5 } else if dn_e < 0.45 { 0.75 } else { 1.0 };
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
         crate::look::paint_rows(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell);
