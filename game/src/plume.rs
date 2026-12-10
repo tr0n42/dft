@@ -135,6 +135,9 @@ struct Plume {
     tint_fade: f32,
     /// Its knots' area budget (m², 0 none).
     knot_area: f64,
+    /// Its cells from the top down along its up (the sky light's order,
+    /// worked out once).
+    sky_order: Vec<u32>,
     /// A knot's body as a share of the source it came from (0.22), and how
     /// much of its smoke is laid down as gas round it, a veil (0.12).
     knot_r: f64,
@@ -284,7 +287,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -918,6 +921,13 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         }
         p.runs_key = key;
         let (nx, ny, h) = (p.g.nx, p.g.ny, p.g.h);
+        if p.shade_steps && p.sky_order.len() != nx * ny {
+            let (ux, uy) = (p.up.0 as f64, p.up.1 as f64);
+            let proj = |k: usize| ((k % nx) as f64) * ux + ((k / nx) as f64) * uy;
+            let mut order: Vec<u32> = (0..(nx * ny) as u32).collect();
+            order.sort_unstable_by(|&a, &b| proj(b as usize).total_cmp(&proj(a as usize)));
+            p.sky_order = order;
+        }
         // ---- The beam's light, worked out on the plume's own grid (the art
         // critic's challenge, round eight): the cells the beam (and any bolt)
         // passes through are its sources; from them it passes cell to cell,
@@ -1071,6 +1081,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         // there is over each cell, scaled to the cloud's own size: lit tops,
         // shadowed undersides, lighter thin edges, dark pockets; the art
         // critic's challenge, round four.)
+        let tsky = std::time::Instant::now();
         let sky: Vec<f32> = if p.shade_steps {
             let ext = (p.g.nx.max(p.g.ny) as f64 * h) as f32;
             let mut ld: Vec<f32> = p.d.iter().zip(p.show.iter()).map(|(a, b)| a + b).collect();
@@ -1101,13 +1112,12 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // critic, round five.)
             let (ux, uy) = (p.up.0 as f64, p.up.1 as f64);
             let proj = |k: usize| ((k % nx) as f64) * ux + ((k / nx) as f64) * uy;
-            let mut order: Vec<u32> = (0..(nx * ny) as u32).collect();
-            order.sort_unstable_by(|&a, &b| proj(b as usize).total_cmp(&proj(a as usize)));
+            let order = &p.sky_order;
             // (Each cell's light is what reached it (`l`); what it passes on
             // is dimmed by its own smoke (`lo`).)
             let mut l = vec![1.0f32; nx * ny];
             let mut lo = vec![1.0f32; nx * ny];
-            for &k in &order {
+            for &k in order.iter() {
                 let k = k as usize;
                 let (i, j) = ((k % nx) as f64, (k / nx) as f64);
                 let pk = proj(k);
@@ -1141,6 +1151,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         } else {
             Vec::new()
         };
+        prof(2, tsky);
         // (The smoke over each fluid cell, once a frame, not per block.)
         let over_cell: Vec<f32> = {
             let upc = (p.up.0 as f64, p.up.1 as f64);
