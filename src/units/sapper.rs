@@ -3635,6 +3635,7 @@ impl Sim {
     /// and told to the screen. (Only the minute's sweep, and only ever
     /// lower, the screen's sky over a blast's crater stood for a minute in
     /// the shape of the ground it threw out: Benjamin's review, 7 Dec.)
+    #[inline(never)]
     pub(crate) fn heights_near(&mut self, at: (f64, f64), reach: f64) {
         let n = self.peaks.len();
         if n == 0 {
@@ -3664,6 +3665,7 @@ impl Sim {
     /// lone cell of anything else, nothing round it, is loosened. (Single
     /// cells of a 10 Mt kinetic strike's rubble hung 100 m up over its heaps
     /// for good, specks in the sky: 7 Dec.)
+    #[inline(never)]
     fn strays_near(&mut self, at: (f64, f64), reach: f64) {
         let r0 = at.0.hypot(at.1).max(1.0);
         let a0 = at.1.atan2(at.0);
@@ -3674,34 +3676,52 @@ impl Sim {
         // Read cell by cell from 600 m up, a 10 Mt blast's twenty thousand
         // columns held the simulation 600-850 ms a step for half a minute
         // (performance sub-milestone, 10 Dec). The same cells found.)
-        let mut untouched: std::collections::HashMap<(i64, i64), bool, crate::swarm::Fast> = Default::default();
+        // (Each column's top found first, on the simulation's helper
+        // threads: it only reads the world, and nothing below changes what a
+        // cell is, only its look and which cells are loose, so the tops and
+        // all that follows are as they were. One column after another, a
+        // 10 Mt blast's seven thousand took half a second a pass; 10 Dec.)
         let lf = crate::totals::LEAF;
-        for i in -n..=n {
-            let a = a0 + i as f64 / r0;
-            let (ux, uy) = (a.cos(), a.sin());
-            // (From well over the ground: what was thrown highest.)
-            let mut t = (self.world.planet.surface_radius(ux, uy) + 600.0).min(self.world.planet.max_radius + 1.0);
-            let cell = |t: f64| ((ux * t).floor() as i64, (uy * t).floor() as i64);
-            let sky = self.world.planet.surface_radius(ux, uy) + crate::flora::REACH + 4.0;
-            let mut k = 0;
-            while k < 4000 && t > 1.0 {
-                let c = cell(t);
-                if t > sky {
-                    let lk = (c.0.div_euclid(lf), c.1.div_euclid(lf));
-                    let w = &self.world;
-                    if *untouched.entry(lk).or_insert_with(|| w.leaf_untouched(lk.0 * lf, lk.1 * lf)) {
+        let tops: Vec<(i64, i64)> = {
+            use rayon::prelude::*;
+            let w = &self.world;
+            (0..(2 * n + 1) as usize)
+                .into_par_iter()
+                .with_min_len(64)
+                .map(|k| {
+                    let i = k as i64 - n;
+                    let a = a0 + i as f64 / r0;
+                    let (ux, uy) = (a.cos(), a.sin());
+                    // (From well over the ground: what was thrown highest.)
+                    let mut t = (w.planet.surface_radius(ux, uy) + 600.0).min(w.planet.max_radius + 1.0);
+                    let cell = |t: f64| ((ux * t).floor() as i64, (uy * t).floor() as i64);
+                    let sky = w.planet.surface_radius(ux, uy) + crate::flora::REACH + 4.0;
+                    let mut k = 0;
+                    let mut last: ((i64, i64), bool) = ((i64::MIN, i64::MIN), false);
+                    while k < 4000 && t > 1.0 {
+                        let c = cell(t);
+                        if t > sky {
+                            let lk = (c.0.div_euclid(lf), c.1.div_euclid(lf));
+                            if lk != last.0 {
+                                last = (lk, w.leaf_untouched(lk.0 * lf, lk.1 * lf));
+                            }
+                            if last.1 {
+                                t -= 1.0;
+                                k += 1;
+                                continue;
+                            }
+                        }
+                        if w.material(c.0, c.1) != VACUUM {
+                            break;
+                        }
                         t -= 1.0;
                         k += 1;
-                        continue;
                     }
-                }
-                if self.world.material(c.0, c.1) != VACUUM {
-                    break;
-                }
-                t -= 1.0;
-                k += 1;
-            }
-            let c = cell(t);
+                    cell(t)
+                })
+                .collect()
+        };
+        for c in tops {
             let m = self.world.material(c.0, c.1);
             if m == VACUUM {
                 continue;
@@ -3740,6 +3760,7 @@ impl Sim {
         }
     }
 
+    #[inline(never)]
     pub(super) fn blast_tick(&mut self) {
         // (How long a blast's ground is looked over: see `heights_near` and
         // `strays_near`.)
@@ -3764,8 +3785,13 @@ impl Sim {
             let now = self.time();
             self.fresh_spots.retain(|s| now - s.0 < FRESH_S);
             for (_, at, reach) in self.fresh_spots.clone() {
+                let t0 = clock();
                 self.heights_near(at, reach);
+                let t1 = clock();
                 self.strays_near(at, reach);
+                if std::env::var_os("DFT_SCANT").is_some() {
+                    eprintln!("SCANT heights {:.1} strays {:.1} ms reach {:.0}", (t1 - t0) * 1e3, (clock() - t1) * 1e3, reach);
+                }
             }
         }
         if !self.chain.is_empty() {
