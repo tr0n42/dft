@@ -3439,11 +3439,71 @@ lands) a first retrofit trial behind `fluid_smoke`.
   cloud really stands for minutes (smoke_life's real anchor); the Earth
   rig's 600 m of air fades the cap at ~1.5 km. Then buried, kinetic,
   fissure, nuclear in that order.
+- **Round four** (docs/critiques/2026-12-10-conv-fluid-4, with response.md;
+  accuracy rework, cinematic pass with changes, art rework; all three: it
+  held opaque, then went in 8 s). Fixed: a blast cloud's fade caps its
+  opacity and cuts holes from its thin parts in (not multiplied into a
+  density past opaque), the envelope's tail 0.75 of the life + 15 s, so it
+  thins over ~20 s; fine dust weightless (`feed` settle 0); the stem driven
+  by the inflow for ~10 s, then the thermal's wake (1.6x the cap's speed
+  under it, dying over 3 cap radii; Turner), dust off the crater only while
+  the inflow lasts; a second thermal up the stem at 8-15 s per shot
+  (cinematic challenge), which keeps the stem in the cap to ~30 s at 1 kt;
+  shading at most a step lighter / two darker over the cloud's own size;
+  soot and dust on one ladder (DUST's light steps, then SOOT's); `smoke_lean`
+  moves the vortex's centre and axis; a lobed starting outline; no FIRE
+  multiplier on hot knots. Knots skip cells already solid (`KNOT_FULL`);
+  `fluid_knot_area` (off) hands knots to the gas over an area budget, but
+  doing so early makes a smooth column. Films out/retro/r5-*.
+  **Open:** the cost (10 kt close in 21-25 ms a frame against 11 painted,
+  25-28 fps at the worst second; plume ~14 ms at its peak: knots ~6, paint
+  ~5); redrawn at 20 Hz (art 4); same arc at every yield; value contrast;
+  the 100 t second bubble reads as a ball below the cap. Both are for moving
+  the painter to the GPU. **Designs written, not built:** (1) the accuracy
+  critic's ending with no timer: once the cap's rise drops below a few m/s,
+  freeze its density as an aged cloud that spreads by Richardson's law,
+  drops coarse dust at Stokes speeds and thins as its column density falls;
+  the grid follows the cap; no 60 s drop (plume.rs `feed` retains plumes
+  60 s after their last feed). It needs `smoke_life`'s real anchor in
+  minutes: Benjamin's call. (2) the art critic's light pass from above: the
+  beam's light sweep (plume.rs, `lit`) with a sky source along the grid's
+  top, carried down through the density, in place of `over_cell`'s three
+  samples. **Try it:** test-fluid-smoke.bat (`DFT_TUNE=fluid_smoke=1`; the
+  panel's yield now goes down to 100 t).
 
-## Last session's report (3 December 2026, morning and afternoon)
+## Last session's report (night of 9 to 10 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The ask** (9 Dec, 11 pm): work overnight, in order: the spotter drone's
+critic review, one fluid core, then a first retrofit of the fluid smoke
+onto an ordinary blast, behind a switch, off. Details in "Night of 9 to 10
+Dec" above.
+
+- **Spotter drone:** four critic rounds, rebuilt (1 m blocks, the swarm's
+  colour, one great eye, laser, rings racing out to the hit); plants now
+  block its laser. Three questions for Benjamin: draw machines unturned
+  (the art critic's house-wide rule), rings expanding or closing, the 5 s
+  lead.
+- **One fluid core** (fluid.rs) under both the surges and the plumes, and
+  the plume about twice as fast. The bench now runs at real speed (it had
+  measured the films' fast-forward): ion beams 60 fps, three beams 44-50.
+- **The fluid cloud trial on a conventional blast:** four critic rounds.
+  It now rises as a real thermal does (within a few per cent of the model),
+  rolls as one body, keeps its stem in its cap, thins over about 20 s, and
+  differs shot to shot. Last verdicts: accuracy rework (a real cloud stands
+  for minutes), cinematic pass with changes, art rework (20 Hz redraw).
+  It costs about twice the painted cloud at 10 kt close in (25-28 fps at
+  its worst second). Off unless test-fluid-smoke.bat.
+- **For Benjamin:** look at test-fluid-smoke.bat and the dev log's GIFs;
+  how long a cloud should last at the lever's real end (minutes, the
+  critic says; it changes every blast); whether the Earth-gravity test
+  planet gets Earth's depth of air.
+- **Tests:** sim suite 149 passed, 0 failed. Commits not pushed (push after
+  4 pm).
+
+## Session report (3 December 2026, morning and afternoon)
 
 **The ask:** rebuild the configurable explosion tests to look at (done:
 the game is built, test-huge-blast.bat and test-big-blast.bat open at
