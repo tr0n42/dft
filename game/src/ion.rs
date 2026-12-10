@@ -219,7 +219,7 @@ pub fn targets(now: f64) -> Vec<crate::units::SpotTarget> {
             // as steep as 70 degrees (ion.rs `pulse_out`) and outside the
             // cap of the rising plume (about 14 degrees off the beam): the
             // accuracy critic, round three; a knock every pulse.)
-            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_on - 5.0, t_lase: s.t_on - 1.6, t_hit: s.t_on, t_laser_off: off, t_end: end, reach, elev_deg: 72.0, dist_m: (0.75 * reach).max(100.0 + 2.0 * s.beam.width_m), mark_m: 0.6 * reach, shock_m: 2.0, pulse_s: s.beam.period_s.max(0.2) }
+            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_on - crate::units::SPOT_LEAD_S, t_lase: s.t_on - 1.6, t_hit: s.t_on, t_laser_off: off, t_end: end, reach, elev_deg: 72.0, dist_m: (0.75 * reach).max(100.0 + 2.0 * s.beam.width_m), mark_m: 0.6 * reach, shock_m: 2.0, pulse_s: s.beam.period_s.max(0.2), air: s.air }
         })
         .collect()
 }

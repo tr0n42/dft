@@ -166,7 +166,7 @@ impl Sim {
                 let at = (a.cos() * (g - depth), a.sin() * (g - depth));
                 let look = Impactor { heading: if crate::noise::unit(hash(seed, i as i64, 9, 0x5A18)) < 0.5 { -1.0 } else { 1.0 }, ..warhead_look() };
                 let air = self.has_air();
-                self.strikes.push(Incoming { ground: at, way: look.way(at), t_hit: self.time() + lead, imp: look, air });
+                self.strikes.push(Incoming { ground: at, way: look.way(at), t_hit: self.time() + lead, imp: look, air, rim_m: 0.0 });
             }
             self.charge_calls.push((self.time() + lead, p, kt, charge, depth));
         }

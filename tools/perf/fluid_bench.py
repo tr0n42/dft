@@ -31,7 +31,11 @@ def set_fluid(v):
 def run(args, last):
     before = set(glob.glob(os.path.join(ROOT, "logs", "game-*.jsonl")))
     exe = os.path.join(GAME, "target", "release", "dark-forest.exe")
-    subprocess.run([exe] + BASE + ["--shots", str(last)] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    # (At 1x throughout: the shots otherwise run the game fast between far-apart
+    # shots, and a fast game steps the fluid several times a frame. Until
+    # 10 Dec the bench measured that, not play.)
+    env = dict(os.environ, DFT_SHOTS_REALTIME="1")
+    subprocess.run([exe] + BASE + ["--shots", str(last)] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600, env=env)
     new = sorted(set(glob.glob(os.path.join(ROOT, "logs", "game-*.jsonl"))) - before)
     return new[-1] if new else None
 

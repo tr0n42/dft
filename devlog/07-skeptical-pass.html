@@ -319,6 +319,41 @@
         <figure><img src="img/m7-ion-fluid-end.gif" alt="A 20 m ion beam switching off, animated"><figcaption><span class="k">Built</span><b>Switch-off</b>: lightning discharging, the plume falling back.</figcaption></figure>
         <figure><img src="img/m7-ion-fluid-widths.jpg" alt="6, 20 and 60 m beams at five times"><figcaption><span class="k">Built</span><b>Three widths</b> (rows) at 3, 9, 13, 17 and 21 s after they hit.</figcaption></figure>
       </li>
+      <li><span class="d">9 Dec, night</span><b>The fluid smoke measured, and made cheaper.</b> Before putting the fluid smoke into other explosions, I measured what it costs (<code>tools/perf/fluid_bench.py</code>: the same scene run several ways, timing the game's own work each frame; under 16.7 ms holds 60 fps). One ion beam cost 12-16 ms a frame and three at once 43 ms (21 fps). The fluid steps 20 times a second instead of every frame, and old smoke knots hand themselves to the fluid after 6 s. <i>(The first bench ran the game fast-forwarded between shots, which overstated every number; fixed 10 Dec, and the numbers below are all measured at normal speed.)</i></li>
+      <li><span class="d">10 Dec, night</span><b>The spotter drone, through four rounds of critics.</b> The drone that marks a strike (Benjamin's brief, 9 Dec: a laser pointer in the player's colour, "rapidly expanding circles in a higher tempo", "an Alpha mask to highlight the ground", hovering "far enough away so it doesn't get caught up", "an intimidating look", "an animated eye that is surveying the ground") had never been reviewed. The first round sent it back. It was drawn in 2 m blocks against the world's 1 m, in a colour of its own rather than the swarm's, and its eye barely moved. Its mark couldn't be seen at play zoom, and it hovered where the incoming strike and the ejecta would pass through it. Rebuilt and reviewed again three times; all three critics now pass it with changes.
+        <ul>
+          <li><strong>The drone:</strong> 1 m blocks, an angry bone brow in a V over one great eye, pincers curling in, telltales in the swarm's own colour (the F8 wheel), tendrils that trail as it moves and whip as it brakes.</li>
+          <li><strong>The eye:</strong> a stepped iris that searches the ground, narrowing in on the target as the moment nears. Its gaze is a faint searchlight of the game's own light. It glances up the line the strike will come in on, then locks on: the pupil turns to a slit and the veins kindle. After the hit it holds on the blow, then watches only the destruction.</li>
+          <li><strong>The mark:</strong> rings race out from the spot along the ground's own surface, faster and faster (one every 0.5 s down to one every 0.16 s), with one on the moment it lands and a flash across the whole reach. Rings run further downrange than uprange for a slanting strike. For a kinetic strike they run out to the rim of the crater the simulation works out for it.</li>
+          <li><strong>Where it hovers:</strong> high over the spot, above the strike's flying rock (60° up for a kinetic strike, 72° for the beam), on the side the strike doesn't come in from. Its laser ends at the first rock or smoke in its way. The blast's air shock shoves it, and it backs away as the plume grows.</li>
+          <li><strong>The lead time</strong> is now 5 s from the panel, so it is seen diving in, searching and locking on before the blow.</li>
+        </ul>
+        <figure><img src="img/m7-spotter-wide.gif" alt="The spotter drone calling in an ion beam, animated"><figcaption><span class="k">Built</span><b>Calling in the beam</b>: it dives in, searches (its gaze a faint light), locks on and lases; rings race out along the ground; the beam lands on the beat. 1 m a pixel.</figcaption></figure>
+        <figure><img src="img/m7-spotter-close.gif" alt="The spotter drone close up, animated"><figcaption><span class="k">Built</span><b>Close up</b>: the dive and brake, the searching eye, the lock-on (slit pupil, veins kindling), the laser, the flare on the hit.</figcaption></figure>
+        <figure><img src="img/m7-spotter-close.jpg" alt="The spotter drone searching, locked on, and as the beam lands"><figcaption><span class="k">Built</span><b>Searching, locked on, the hit</b>, 0.12 m a pixel.</figcaption></figure>
+        <figure><img src="img/m7-spotter-kinetic.gif" alt="The spotter drone calling in a kinetic strike, animated"><figcaption><span class="k">Built</span><b>A kinetic strike</b>: the drone hovers over the rod's path, its rings run to the crater's rim, the shock shoves it.</figcaption></figure>
+        <figure><img src="img/m7-spotter-linger.jpg" alt="The spotter drone backing away from the plume"><figcaption><span class="k">Built</span><b>Backing away</b> as the plume grows, then leaving (2 to 25.5 s).</figcaption></figure>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">four rounds: pass with changes</span></h4><ul>
+            <li>It hovered where the strike and its ejecta pass, its laser went through rock, and the mark was twice the real crater. Fixed: hover by each weapon's ejecta, laser stops at rock, mark from the simulation's own crater.</li>
+            <li>Still open: plants don't block the laser; a real orbital strike would be a minute out, not 5 s.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">rework, rework, then pass with changes</span></h4><ul>
+            <li>The mark couldn't be seen, the countdown slowed when it should speed up, and the eye looked away at the climax. Fixed.</li>
+            <li>Challenges taken: the gaze as a searchlight narrowing into the laser; one beat for the rings and the hit. Deferred: the ground flinching under the rings; lever parts.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">rework, rework, then pass with changes</span></h4><ul>
+            <li>2 m blocks, its own colour, half-circles painted through the rock, rings painted opaque. Fixed: 1 m blocks, the swarm's colour, the mark as the ground's own surface at half strength plus the game's light.</li>
+            <li>For Benjamin: every machine in the game is drawn turned to the planet's local up, which the critic says breaks "no rotated shapes"; its challenge is to draw them unturned and show tilt as shifted rows.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> all the above, over four rounds; left for Benjamin: the house-wide rotation question, rings expanding (his words) versus closing (the cinematic critic's countdown), and the lead time. Reviews and answers: <code>docs/critiques/2026-12-10-spotter-build*</code>.</p>
+        </div>
+      </li>
+      <li><span class="d">10 Dec, night</span><b>One fluid core, and the smoke two to two and a half times cheaper.</b> The ground's dust surges and the ion cannon's plume were two separate fluids. Now they share one core (<code>game/src/fluid.rs</code>): the grid, its walls, carrying the smoke along its wind, spreading and curling. A 1 Mt surge and the ion plume were filmed before and after the change and look the same. Then speed:
+        <ul>
+          <li>Each plume's picture is worked out only when its fluid steps, and the frames between reuse it.</li>
+          <li>The beam's light spreads through the smoke in four sweeps instead of twenty passes.</li>
+          <li>Empty air in a plume's box is skipped at once, and blocks are put on screen on all threads.</li>
+          <li>Plumes out of sight step half as often, and there is a cap on detailed knots across all plumes.</li>
+        </ul>
+        Measured at normal speed, the game's own work per frame, last night against now: one 6 m beam 11.8 to 7.0 ms; one 20 m beam 14.6 to 6.9 ms; one 60 m beam 15.7 to 8.0 ms (now 60 fps throughout); three 20 m beams at once 43.2 ms (21 fps) to 18.2 ms (45 fps). A 10 kt blast with fluid smoke now costs 15.0 ms against 12.8 ms for today's painted smoke, so putting the fluid smoke into other explosions is affordable.</li>
     </ol>
   </div>
   <figure>

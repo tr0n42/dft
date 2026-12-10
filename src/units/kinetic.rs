@@ -301,6 +301,10 @@ pub struct Incoming {
     pub imp: Impactor,
     /// Whether the body has air (a glowing trail through it).
     pub air: bool,
+    /// The rim of the crater it will dig (m from the middle; 0 unknown):
+    /// 1.25 of its transient crater's half width, for the spotter's mark
+    /// (the accuracy critic, 10 Dec).
+    pub rim_m: f64,
 }
 
 impl Sim {
@@ -377,7 +381,8 @@ impl Sim {
         let way = imp.way(ground);
         if self.strikes.len() < 64 {
             let air = self.has_air();
-            self.strikes.push(Incoming { ground, way, t_hit, imp, air });
+            let rim_m = 1.25 * self.transient(&imp, ground).dt / 2.0;
+            self.strikes.push(Incoming { ground, way, t_hit, imp, air, rim_m });
         }
     }
 

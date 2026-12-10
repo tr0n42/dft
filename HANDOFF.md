@@ -3358,6 +3358,63 @@ other systems". **In order:**
      is behind `fluid_smoke` (data/tune.toml, off): mushroom caps only;
      knots' glow lingers, a conventional charge's smoke is pale.
 
+## Night of 9 to 10 Dec: the spotter reviewed, one fluid core, speed
+
+Benjamin (9 Dec, 11 pm): "Go ahead and work until it's done", in the order
+agreed: the spotter's critic review, then one fluid core, then (if it
+lands) a first retrofit trial behind `fluid_smoke`.
+- **Spotter drone, four critic rounds** (docs/critiques/2026-12-10-spotter-build*,
+  each with response.md). Rebuilt in game/src/units.rs (`SpotTarget`,
+  `SPOT_ROWS`, `spotters`): 1 m blocks, the swarm's own colour
+  (lights.rs; `spotter_hue` removed), an angry bone brow over one great eye
+  (a 7x5 stepped iris, veins kindling at lock-on), pincers, tendrils as
+  edge-joined curves that trail and whip. It is called 5 s ahead (the panel's
+  `KINETIC_LEAD_S` is 5 s), dives in from the swarm, brakes with a puff,
+  searches the ground (its gaze a faint light, narrowing in on the spot),
+  glances up the blow's incoming line, locks on (slit pupil, flare), lases
+  (laser ends at rock or drawn smoke; flares on each beat; three blocks wide
+  at the end), then holds on the hit, watches the plume, backs off as it
+  grows, takes a last look and peels away. Each weapon sets where it hovers:
+  kinetic 60 deg over the spot (above the 45 deg ejecta), ion 72 deg at 0.75
+  reach (above the spray, outside the plume's cap). The mark: rings racing
+  out along the ground's own skin (half opacity at most, never down holes),
+  faster to the hit (0.5 s down to 0.16 s a ring), longer downrange of a
+  slanting strike, the ground within reach lit, the spot growing, a stamp
+  across the reach on the hit. The blast's shock shoves it along the line
+  from the spot. Test films: `DFT_TEST_SHIFT=dx,dy` puts a test blast that
+  far from the view's middle (to film the drone and the spot together).
+- **Open for Benjamin:** (1) every unit is drawn turned to its local up,
+  which the art critic calls a breach of "no rotated shapes" house-wide; its
+  challenge is to draw every machine unturned with tilt as a shear of rows
+  (one change in `Pen`). (2) The rings expand, as his words said; the
+  cinematic critic offered closing rings as a countdown. (3) The lead time:
+  5 s on the panel; a real orbital strike is minutes out.
+- **Open, deferred:** plants don't block the laser (the screen's `solid` has
+  no plants); the mark and hover from the sim's own worked-out crater; the
+  spotter's lever parts (`spot_mark`, `spot_knock`, `spot_flare`,
+  `spot_lock`, `spot_arrival`); a spotter on station taking the next call;
+  the ground flinching under the rings (cinematic challenge, round four).
+- **One fluid core** (game/src/fluid.rs `Grid`): the grid, its walls,
+  sampling, carrying fields along the wind in one pass (`advect_all`),
+  spreading, curling. flow.rs's surges and plume.rs's plumes both run on
+  it; a 1 Mt surface blast's surge and the ion plume filmed the same before
+  and after (out/core/). The painters stay two for now: the retrofit step
+  decides how surges are drawn.
+- **Speed** (tools/perf/fluid_bench.py, perf/fluid.csv): plume pictures kept
+  between fluid steps (`look::paint_runs`/`put_runs`), the beam's light by
+  four sweeps, empty air skipped at once, colour tables, putting blocks out
+  on all threads, fields carried in one pass, a drawing-only noise, plumes
+  off screen stepped half as often, knots capped at 700 across plumes.
+  DFT_PLUMEPROF=1 prints the plume's stages, the ion draw's parts and the
+  drawing pass's parts. **The bench now runs at 1x** (DFT_SHOTS_REALTIME):
+  until 10 Dec it measured the films' fast-forward, which stepped the fluid
+  several times a frame and overstated everything. At 1x, game work per
+  frame, b720a99 -> now: ion 6 m 11.8 -> 7.0 ms; 20 m 14.6 -> 6.9; 60 m
+  15.7 -> 8.0 (60 fps); 3 x 20 m 43.2 (21 fps) -> 18.2 (45 fps); 10 kt fluid
+  smoke 18.0 -> 15.0 against 12.3-12.8 painted. Still open: the plume's
+  per-block work is CPU (paint ~5 ms, put out ~3.5 ms, knots ~2.7 ms with
+  three beams at 2 m a pixel); moving it to a shader is the next big step.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

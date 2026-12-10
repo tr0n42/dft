@@ -560,6 +560,16 @@ pub fn density(id: u64, p: (f64, f64)) -> f32 {
     ps.get(&id).map_or(0.0, |pl| pl.at(&pl.d, p))
 }
 
+/// How much of beam `id`'s plume is drawn at `p` as gas and knots' veil
+/// (what shows; `density` runs ahead of it).
+pub fn shown(id: u64, p: (f64, f64)) -> f32 {
+    let ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    ps.get(&id).map_or(0.0, |pl| {
+        let near = pl.knots.iter().any(|k| (k.p.0 - p.0).hypot(k.p.1 - p.1) < k.r0 * 2.0 + 0.12 * k.travel);
+        pl.at(&pl.show, p) + if near { 1.0 } else { 0.0 }
+    })
+}
+
 /// A light in the plume besides the beams: a lightning bolt's path (from,
 /// to) and its strength this frame.
 pub type Flash = ((f64, f64), (f64, f64), f32);
