@@ -827,7 +827,7 @@ fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<dron
     // a fading cloud takes seconds, not minutes (8 Dec, Benjamin: iterate
     // faster). DFT_SHOTS_REALTIME=1 keeps 1x throughout.
     // (The lead-in before a test blast's countdown runs fast too.)
-    if o.test_sapper.is_none() && o.test_blast.is_some() && now < -7.0 && std::env::var_os("DFT_SHOTS_REALTIME").is_none() {
+    if o.test_sapper.is_none() && o.test_blast.is_some() && now < -7.0 && (std::env::var_os("DFT_SHOTS_REALTIME").is_none() || std::env::var_os("DFT_FAST_LEADIN").is_some()) {
         let mut c = run.0.control.lock();
         if !c.paused {
             c.speed = 4;

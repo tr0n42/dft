@@ -321,8 +321,11 @@ fn mark_update_start(log: Option<ResMut<Log>>) {
 }
 
 /// Every frame: sum up; once a second, write a sample.
-fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Option<ResMut<Log>>, mut perf: ResMut<Perf>, time: Res<Time>, run: Res<crate::Run>, view: Res<crate::view::View>, tiles: Res<crate::tiles::Tiles>, diags: Res<DiagnosticsStore>) {
+fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Option<ResMut<Log>>, mut perf: ResMut<Perf>, time: Res<Time<Real>>, run: Res<crate::Run>, view: Res<crate::view::View>, tiles: Res<crate::tiles::Tiles>, diags: Res<DiagnosticsStore>) {
     let Some(mut log) = log else { return };
+    // (The real clock's frame: the game's own clock is clamped at a quarter
+    // of a second, so a longer freeze read as 250 ms; performance critic,
+    // 10 Dec.)
     let dt = time.delta_secs_f64();
     let main = log.update_start.map_or(0.0, |s| s.elapsed().as_secs_f64());
     log.frames_total += 1;
@@ -494,6 +497,10 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
     // window in the background).
     let focused = windows.single().map(|w| w.focused).unwrap_or(true);
     l.insert_str(l.len() - 1, &format!(",\"focused\":{focused}"));
+    // (The slow motion asked for this second (sim.rs `SLOW`, 1 none): told
+    // apart from the simulation falling behind its clock.)
+    let slow = f64::from_bits(crate::sim::SLOW.load(std::sync::atomic::Ordering::Relaxed));
+    l.insert_str(l.len() - 1, &format!(",\"slow\":{}", num(slow)));
     log.write(&l);
     log.parts = [0.0; PARTS.len()];
     log.parts_max = [0.0; PARTS.len()];
