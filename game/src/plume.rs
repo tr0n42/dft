@@ -162,6 +162,10 @@ struct Plume {
     /// Its cells from the top down along its up (the sky light's order,
     /// worked out once).
     sky_order: Vec<u32>,
+    /// Its sky light (`sky_light`) as worked out after its last step, and
+    /// the time it was worked out at.
+    sky: Vec<f32>,
+    sky_t: f64,
     /// A knot's body as a share of the source it came from (0.22), and how
     /// much of its smoke is laid down as gas round it, a veil (0.12).
     knot_r: f64,
@@ -390,7 +394,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, disperse: None, base: mouth.0.hypot(mouth.1), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], grain: None, widest: 0.0, tear: Vec::new(), billow: 0.0, drift: (0.0, 0.0), tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), sky: Vec::new(), sky_t: f64::NAN, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, disperse: None, base: mouth.0.hypot(mouth.1), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], grain: None, widest: 0.0, tear: Vec::new(), billow: 0.0, drift: (0.0, 0.0), tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -399,6 +403,109 @@ impl Plume {
 
     fn at(&self, f: &[f32], p: (f64, f64)) -> f32 {
         self.g.at(f, p)
+    }
+
+    /// Its cells' light from the sky (see `draw`), at `now` for its knots'
+    /// ages: from its own density, knots and walls alone, so its step's job
+    /// can work it out off the frame.
+    fn sky_light(&self, now: f64) -> Vec<f32> {
+        let p = self;
+        let (nx, ny, h) = (p.g.nx, p.g.ny, p.g.h);
+        let _ = ny;
+        if p.shade_steps {
+            let ext = (p.g.nx.max(p.g.ny) as f64 * h) as f32;
+            let mut ld: Vec<f32> = p.d.iter().zip(p.show.iter()).map(|(a, b)| a + b).collect();
+            for k in &p.knots {
+                let age = now - k.born;
+                let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
+                let a = knot_a(k, age, p.shade_steps) * (1.0 - k.handed);
+                let (ci, cj) = ((k.p.0 - p.g.x0) / h, (k.p.1 - p.g.y0) / h);
+                let rc = (rr / h).max(0.5);
+                let (ia, ib) = ((ci - rc).floor().max(0.0) as usize, ((ci + rc).ceil() as usize).min(nx - 1));
+                let (ja, jb) = ((cj - rc).floor().max(0.0) as usize, ((cj + rc).ceil() as usize).min(ny - 1));
+                if ci + rc < 0.0 || cj + rc < 0.0 {
+                    continue;
+                }
+                for j in ja..=jb {
+                    for i in ia..=ib {
+                        let q = 1.0 - ((i as f64 + 0.5 - ci).hypot(j as f64 + 0.5 - cj) / rc).min(1.0);
+                        ld[i + j * nx] += 2.0 * a * q as f32;
+                    }
+                }
+            }
+            let kx = 10.0 / ext * h as f32;
+            // (Carried down along its true up, cell by cell from the top,
+            // each lit from where its light came from one cell up, between
+            // the cells there that are already lit; rock stops it: marched
+            // along the nearer grid axis, a blast round the planet was lit
+            // from the side, and light went through the ground; art
+            // critic, round five.)
+            let (ux, uy) = (p.up.0 as f64, p.up.1 as f64);
+            let proj = |k: usize| ((k % nx) as f64) * ux + ((k / nx) as f64) * uy;
+            let order = &p.sky_order;
+            // (Each cell's light is what reached it (`l`); what it passes on
+            // is dimmed by its own smoke (`lo`).)
+            let mut l = vec![1.0f32; nx * ny];
+            let mut lo = vec![1.0f32; nx * ny];
+            // (How many solid cells deep each is along the light, counted
+            // down from the last open one: see `dens` below.)
+            let mut deep = vec![0.0f32; nx * ny];
+            for &k in order.iter() {
+                let k = k as usize;
+                let (i, j) = ((k % nx) as f64, (k / nx) as f64);
+                let pk = proj(k);
+                let (fx, fy) = (i + ux, j + uy);
+                let (x0, y0) = (fx.floor(), fy.floor());
+                let (tx, ty) = (fx - x0, fy - y0);
+                let mut sum = 0.0f64;
+                let mut wsum = 0.0f64;
+                let mut outside = 0.0f64;
+                let mut dsum = 0.0f64;
+                for (di, dj, w) in [(0.0, 0.0, (1.0 - tx) * (1.0 - ty)), (1.0, 0.0, tx * (1.0 - ty)), (0.0, 1.0, (1.0 - tx) * ty), (1.0, 1.0, tx * ty)] {
+                    if w <= 1e-6 {
+                        continue;
+                    }
+                    let (ci, cj) = (x0 + di, y0 + dj);
+                    if ci < 0.0 || cj < 0.0 || ci >= nx as f64 || cj >= ny as f64 {
+                        outside += w;
+                        continue;
+                    }
+                    let q = ci as usize + cj as usize * nx;
+                    if proj(q) > pk {
+                        sum += w * lo[q] as f64;
+                        dsum += w * deep[q] as f64;
+                        wsum += w;
+                    }
+                }
+                let came = if wsum + outside > 1e-6 { ((sum + outside) / (wsum + outside)) as f32 } else { 1.0 };
+                // (Rock stops it. A thin solid, two cells or less along the
+                // light (a tree's canopy), lets a fifth or so through:
+                // stopped dead, a tree over a fissure's dust cast a
+                // straight-sided dark column down through it, a box; let
+                // through all rock as smoke, 100 m of it passed half the
+                // light (art and accuracy critics, 10 Dec).)
+                let dk = if p.g.solid[k] { 1.0 + if wsum > 1e-6 { (dsum / wsum) as f32 } else { 0.0 } } else { 0.0 };
+                deep[k] = dk;
+                let dens = if dk > 2.5 { 1e3 } else if dk > 0.0 { 20.0 + ld[k] } else { ld[k] };
+                l[k] = came;
+                lo[k] = came * (-kx * dens).exp();
+            }
+            l
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Its cells in order down from the sky (see `sky_order`).
+    fn ensure_sky_order(&mut self) {
+        let (nx, ny) = (self.g.nx, self.g.ny);
+        if self.shade_steps && self.sky_order.len() != nx * ny {
+            let (ux, uy) = (self.up.0 as f64, self.up.1 as f64);
+            let proj = |k: usize| ((k % nx) as f64) * ux + ((k / nx) as f64) * uy;
+            let mut order: Vec<u32> = (0..(nx * ny) as u32).collect();
+            order.sort_unstable_by(|&a, &b| proj(b as usize).total_cmp(&proj(a as usize)));
+            self.sky_order = order;
+        }
     }
 
     /// How wide its shown smoke is across (m): its spread sideways,
@@ -1099,6 +1206,15 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
             prof(1, ts);
             p.t += dt as f64;
         }
+        // (Its light from the sky too, off the frame: on the frame after a
+        // step it was most of a dust fluid's drawing.)
+        if p.shade_steps {
+            let tl = std::time::Instant::now();
+            p.ensure_sky_order();
+            p.sky = p.sky_light(p.t);
+            p.sky_t = p.t;
+            prof(2, tl);
+        }
         DONE.lock().unwrap_or_else(|e| e.into_inner()).push((id, p));
     });
 }
@@ -1512,88 +1628,9 @@ fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sy
         // shadowed undersides, lighter thin edges, dark pockets; the art
         // critic's challenge, round four.)
         let tsky = std::time::Instant::now();
-        let sky: Vec<f32> = if p.shade_steps {
-            let ext = (p.g.nx.max(p.g.ny) as f64 * h) as f32;
-            let mut ld: Vec<f32> = p.d.iter().zip(p.show.iter()).map(|(a, b)| a + b).collect();
-            for k in &p.knots {
-                let age = now - k.born;
-                let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
-                let a = knot_a(k, age, p.shade_steps) * (1.0 - k.handed);
-                let (ci, cj) = ((k.p.0 - p.g.x0) / h, (k.p.1 - p.g.y0) / h);
-                let rc = (rr / h).max(0.5);
-                let (ia, ib) = ((ci - rc).floor().max(0.0) as usize, ((ci + rc).ceil() as usize).min(nx - 1));
-                let (ja, jb) = ((cj - rc).floor().max(0.0) as usize, ((cj + rc).ceil() as usize).min(ny - 1));
-                if ci + rc < 0.0 || cj + rc < 0.0 {
-                    continue;
-                }
-                for j in ja..=jb {
-                    for i in ia..=ib {
-                        let q = 1.0 - ((i as f64 + 0.5 - ci).hypot(j as f64 + 0.5 - cj) / rc).min(1.0);
-                        ld[i + j * nx] += 2.0 * a * q as f32;
-                    }
-                }
-            }
-            let kx = 10.0 / ext * h as f32;
-            // (Carried down along its true up, cell by cell from the top,
-            // each lit from where its light came from one cell up, between
-            // the cells there that are already lit; rock stops it: marched
-            // along the nearer grid axis, a blast round the planet was lit
-            // from the side, and light went through the ground; art
-            // critic, round five.)
-            let (ux, uy) = (p.up.0 as f64, p.up.1 as f64);
-            let proj = |k: usize| ((k % nx) as f64) * ux + ((k / nx) as f64) * uy;
-            let order = &p.sky_order;
-            // (Each cell's light is what reached it (`l`); what it passes on
-            // is dimmed by its own smoke (`lo`).)
-            let mut l = vec![1.0f32; nx * ny];
-            let mut lo = vec![1.0f32; nx * ny];
-            // (How many solid cells deep each is along the light, counted
-            // down from the last open one: see `dens` below.)
-            let mut deep = vec![0.0f32; nx * ny];
-            for &k in order.iter() {
-                let k = k as usize;
-                let (i, j) = ((k % nx) as f64, (k / nx) as f64);
-                let pk = proj(k);
-                let (fx, fy) = (i + ux, j + uy);
-                let (x0, y0) = (fx.floor(), fy.floor());
-                let (tx, ty) = (fx - x0, fy - y0);
-                let mut sum = 0.0f64;
-                let mut wsum = 0.0f64;
-                let mut outside = 0.0f64;
-                let mut dsum = 0.0f64;
-                for (di, dj, w) in [(0.0, 0.0, (1.0 - tx) * (1.0 - ty)), (1.0, 0.0, tx * (1.0 - ty)), (0.0, 1.0, (1.0 - tx) * ty), (1.0, 1.0, tx * ty)] {
-                    if w <= 1e-6 {
-                        continue;
-                    }
-                    let (ci, cj) = (x0 + di, y0 + dj);
-                    if ci < 0.0 || cj < 0.0 || ci >= nx as f64 || cj >= ny as f64 {
-                        outside += w;
-                        continue;
-                    }
-                    let q = ci as usize + cj as usize * nx;
-                    if proj(q) > pk {
-                        sum += w * lo[q] as f64;
-                        dsum += w * deep[q] as f64;
-                        wsum += w;
-                    }
-                }
-                let came = if wsum + outside > 1e-6 { ((sum + outside) / (wsum + outside)) as f32 } else { 1.0 };
-                // (Rock stops it. A thin solid, two cells or less along the
-                // light (a tree's canopy), lets a fifth or so through:
-                // stopped dead, a tree over a fissure's dust cast a
-                // straight-sided dark column down through it, a box; let
-                // through all rock as smoke, 100 m of it passed half the
-                // light (art and accuracy critics, 10 Dec).)
-                let dk = if p.g.solid[k] { 1.0 + if wsum > 1e-6 { (dsum / wsum) as f32 } else { 0.0 } } else { 0.0 };
-                deep[k] = dk;
-                let dens = if dk > 2.5 { 1e3 } else if dk > 0.0 { 20.0 + ld[k] } else { ld[k] };
-                l[k] = came;
-                lo[k] = came * (-kx * dens).exp();
-            }
-            l
-        } else {
-            Vec::new()
-        };
+        // (Worked out in its step's job, off the frame, when it can be;
+        // performance sub-milestone, 10 Dec.)
+        let sky: Vec<f32> = if p.sky_t == p.t && p.sky.len() == p.g.n() { p.sky.clone() } else { p.sky_light(now) };
         prof(2, tsky);
         // (The smoke over each fluid cell, once a frame, not per block.)
         let over_cell: Vec<f32> = {

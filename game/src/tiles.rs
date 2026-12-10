@@ -670,6 +670,25 @@ pub struct Area<'a> {
 
 /// Paints a square of ground (a tile, or one of live.rs's squares: the same
 /// colouring for both, so they match), RGBA, top row first.
+/// Each material's texture kind, and whether it is molten rock (a liquid
+/// that freezes well above room heat: marked in the picture, alpha
+/// LAVA_ALPHA, for lava.rs to draw alive over it), cached for the planet.
+fn mat_kinds(p: &Planet) -> (Arc<Vec<dft_sim::texture::Kind>>, Arc<Vec<bool>>) {
+    type Cache = Option<(usize, usize, Arc<Vec<dft_sim::texture::Kind>>, Arc<Vec<bool>>)>;
+    static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(None);
+    let key = (p as *const Planet as usize, p.mats.list.len());
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((a, n, k, h)) = c.as_ref() {
+        if (*a, *n) == key {
+            return (k.clone(), h.clone());
+        }
+    }
+    let k = Arc::new(dft_sim::texture::kinds(&p.mats));
+    let h: Arc<Vec<bool>> = Arc::new(p.mats.list.iter().map(|m| m.state == dft_sim::materials::State::Liquid && m.freezes_at_k.is_some_and(|f| f > 500.0)).collect());
+    *c = Some((key.0, key.1, k.clone(), h.clone()));
+    (k, h)
+}
+
 pub fn build_area(p: &Planet, area: Area, live: Option<Arc<Shared>>, collapse: f64, heights: Option<&[f32]>, thin: f64) -> Option<(Vec<u8>, bool, Vec<SwayCell>)> {
     use dft_sim::texture::{self as tx, Sides};
     let Area { level, x0, y0, span, tex, under, sway, hide, no_air } = area;
@@ -683,10 +702,13 @@ pub fn build_area(p: &Planet, area: Area, live: Option<Arc<Shared>>, collapse: f
     if near_x * near_x + near_y * near_y > reach * reach {
         return None;
     }
-    let kinds = tx::kinds(&p.mats);
-    // Molten rock (a liquid that freezes well above room heat): marked in
-    // the picture (alpha LAVA_ALPHA) for lava.rs to draw alive over it.
-    let hot: Vec<bool> = p.mats.list.iter().map(|m| m.state == dft_sim::materials::State::Liquid && m.freezes_at_k.is_some_and(|f| f > 500.0)).collect();
+    // (Each material's texture kind, and whether it is molten rock, worked
+    // out once a planet: worked out again for every square built, by the
+    // materials' names (dozens of substring searches each), they were a
+    // sixth of the drawing threads' time while a fissure's ground moved;
+    // performance sub-milestone, 10 Dec.)
+    let (kinds, hot) = mat_kinds(p);
+    let (kinds, hot) = (&kinds[..], &hot[..]);
     // The cells this tile needs: one per texel when zoomed out (sampled at the
     // middle of its block); when zoomed in, every cell it covers and a ring
     // around (the bevels look at neighbours).
