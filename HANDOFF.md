@@ -3545,6 +3545,40 @@ lands) a first retrofit trial behind `fluid_smoke`.
   lit-from-above at the end and an ion pop not measured; 10 kt not yet
   filmed as pure fluid; no critic round on the pure-fluid cloud yet.
 
+- **Slower, and the retrofit to every kind begun** (10 Dec, afternoon,
+  after the pure-fluid commit). Benjamin: "the smoke movement is way too
+  fast within the cloud": ROLL 0.4 (Hill's inner roll) and CHURN 0.15
+  (77abdaf). He expected fluid on every explosion; chose (asked): retrofit
+  every kind in order, films and critics each, then switch `fluid_smoke`
+  on in every game. Done today, all behind the switch:
+  - Buried charges (and kinetic strikes, which go off under the ground and
+    take the same path): the base surge drawn as the fluid's gas (flow.rs
+    `draw` under the switch: no clock-drifting billows, a hard edge,
+    opacity in quarter steps, the plume's tone); the skirt, the jets and
+    the vent's gas poured into one shared dust fluid (dustplume.rs, through
+    `dustplume::pour_amount` / `pour_hot`, scaled by the frame's time), and
+    what boils out of the crater's mouth after the burst likewise
+    (cine.rs `Cavity`); its gas under the ground and under the dome stays
+    painted (a slice through rock). A hot jet's glowing foot and a nuclear
+    vent's glow stay painted, as the fireball does. (A vent plume of its own
+    overlapped the dust fluid and drew twice, a dark box; held in Hill's
+    sphere with no stem it was an egg.) `vent_fluid_life` keeps vents.
+  - Fissures: their dust (fx::blast_dust, blasts only; drill dust is
+    untouched) into the shared dust fluid; one plume per stretch of ground
+    (dust within 420 m of one joins it; 500 m squares overlapped and drew
+    dark boxes). Its pools are surface conventional charges, so their
+    clouds are already the blast cloud's fluid.
+  - Nuclear: its mushroom already takes the fluid path with the switch on
+    (the same block as conventional, smoke 0, DUST); not tuned (reserved
+    for Benjamin, last in the order).
+  - Film tools take DFT_EXE (a build in target-b while the game is open).
+  Films: out/crit6/s1-1kt.gif (slower), bur10-s5-close.png (buried),
+  fis-close2.png (fissure), k-nuc10.png, k-kin.png. Open: critics on the
+  buried and fissure fluid; still painted: the fissure's burning crack
+  cells cooling to fume and the gas blown out of its dart hole, antimatter's
+  haze and dust dots, the kinetic rod's incoming trail (not a blast), a
+  small surge box in the first second; nuclear look; then the default.
+
 ## Last session's report (night of 9 to 10 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
