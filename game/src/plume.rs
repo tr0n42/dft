@@ -30,7 +30,7 @@ use std::sync::{LazyLock, Mutex};
 /// Cells along the grid's longer side.
 const CELLS: f64 = 240.0;
 /// The longest step (game s).
-const STEP_S: f64 = 1.0 / 30.0;
+const STEP_S: f64 = 1.0 / 20.0;
 /// How hard its heat lifts it and its dust pulls it down (m/s^2 at 1).
 const LIFT: f32 = 13.0;
 const WEIGHT: f32 = 3.5;
@@ -139,8 +139,17 @@ struct Plume {
     lit_t: f64,
 }
 
+/// How long a knot is drawn as its own body (s).
+const KNOT_OWN_S: f64 = 6.0;
+
 /// How long the light in the smoke takes to fade (s).
 const LIT_FADE_S: f32 = 0.45;
+
+/// Time spent per stage (DFT_PLUMEPROF): walls, step, light, knots, paint (ns).
+pub static PROF: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+fn prof(i: usize, t: std::time::Instant) {
+    PROF[i].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+}
 
 static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -254,6 +263,32 @@ impl Plume {
                 self.lump[k] += (n - self.lump[k]) * f;
                 self.tu[k] += ((x - self.x0) as f32 - self.tu[k]) * f;
                 self.tv[k] += ((y - self.y0) as f32 - self.tv[k]) * f;
+            }
+        }
+    }
+
+    /// A knot's smoke laid into the shown gas where it is (its body as it
+    /// stands, a ragged disc), its lumpiness from its own dice.
+    fn hand_over(&mut self, at: (f64, f64), rr: f64, a: f32, heat: f32, seed: u64) {
+        let r = rr.max(self.h * 1.5);
+        let (ia, ib) = ((((at.0 - r - self.x0) / self.h).floor() as i64).max(0), (((at.0 + r - self.x0) / self.h).ceil() as i64).min(self.nx as i64 - 1));
+        let (ja, jb) = ((((at.1 - r - self.y0) / self.h).floor() as i64).max(0), (((at.1 + r - self.y0) / self.h).ceil() as i64).min(self.ny as i64 - 1));
+        for j in ja..=jb {
+            for i in ia..=ib {
+                let k = i as usize + j as usize * self.nx;
+                if self.solid[k] {
+                    continue;
+                }
+                let (x, y) = (self.x0 + (i as f64 + 0.5) * self.h, self.y0 + (j as f64 + 0.5) * self.h);
+                let d = (x - at.0).hypot(y - at.1) / r;
+                let n = value(seed ^ 0x4A0D, x / (0.4 * r + 2.0), y / (0.4 * r + 2.0));
+                let q = ((1.0 + 0.4 * (n - 0.5) - d) * 2.0).clamp(0.0, 1.0) as f32;
+                if q <= 0.0 {
+                    continue;
+                }
+                self.show[k] += 2.6 * a * q;
+                self.heat[k] += 0.3 * heat * a * q;
+                self.lump[k] += (n as f32 - self.lump[k]) * (0.5 * q);
             }
         }
     }
@@ -439,31 +474,6 @@ impl Plume {
             });
         }
         self.show = spread(&ns);
-        // (Its texture's coordinates carried the same way, unspread.)
-        {
-            let me = &*self;
-            let mut nt_u = me.tu.clone();
-            let mut nt_v = me.tv.clone();
-            nt_u.par_chunks_mut(nx).zip(nt_v.par_chunks_mut(nx)).enumerate().for_each(|(j, (ou, ov))| {
-                for i in 0..nx {
-                    let k = i + j * nx;
-                    if me.solid[k] || me.d[k] < 1e-3 {
-                        continue;
-                    }
-                    let (fx, fy) = ((i as f32 + 0.5) - me.u[k] * dt / h, (j as f32 + 0.5) - me.v[k] * dt / h);
-                    // (Settling back toward where the cell is now over a few
-                    // seconds, so stretching can't draw it out into grain.)
-                    let relax = (dt / 3.0).min(1.0);
-                    let (cx, cy) = ((i as f32 + 0.5) * h, (j as f32 + 0.5) * h);
-                    let su = me.sample(&me.tu, fx, fy, me.tu[k]);
-                    let sv = me.sample(&me.tv, fx, fy, me.tv[k]);
-                    ou[i] = su + (cx - su) * relax;
-                    ov[i] = sv + (cy - sv) * relax;
-                }
-            });
-            self.tu = nt_u;
-            self.tv = nt_v;
-        }
         // The beam's channel: the air it heats shoving the smoke aside.
         if let Some((entry, way, bw, kc)) = self.channel {
             let half = 2.0 * bw + 3.0 * self.h;
@@ -565,17 +575,38 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     for s in sources.iter().filter(|s| s.knot) {
         if p.knots.len() < 400 {
             let k = p.knots.len() as u64;
-            p.knots.push(Knot { p: s.at, r0: (s.r * 0.22).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 16.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0 });
+            p.knots.push(Knot { p: s.at, r0: (s.r * 0.22).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 13.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0 });
         }
     }
-    p.knots.retain(|k| now - k.born < k.life);
+    // (A knot is its own body while young and churning; after KNOT_OWN_S it
+    // hands its smoke to the fluid's shown gas and is no longer drawn on
+    // its own: a level of detail, as old smoke is diffuse anyway; perf.)
+    let mut handed = Vec::new();
+    p.knots.retain(|k| {
+        if now - k.born >= KNOT_OWN_S {
+            handed.push(*k);
+            false
+        } else {
+            now - k.born < k.life
+        }
+    });
+    for k in handed {
+        let age = now - k.born;
+        let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel;
+        let a = (k.dust / 24.0).min(1.0) * crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32;
+        p.hand_over(k.p, rr, a, k.heat * (-(age / 6.0) as f32).exp(), k.seed);
+    }
     let mut first = true;
-    while now - p.t > 1e-6 {
-        if now - p.walls_t > 0.1 || p.walls_t > now {
+    // (Stepped 20 times a second, not every frame: the fluid is coarse and
+    // slow beside the frame rate; perf, 9 Dec.)
+    while now - p.t >= STEP_S {
+        if now - p.walls_t > 0.5 || p.walls_t > now {
+            let tw = std::time::Instant::now();
             p.walls(open);
+            prof(0, tw);
             p.walls_t = now;
         }
-        let dt = (now - p.t).min(STEP_S) as f32;
+        let dt = STEP_S as f32;
         if first {
             for s in sources {
                 p.inject(s);
@@ -585,7 +616,9 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
         for &(at, vel, r) in stirs {
             p.stir(at, vel, r, dt);
         }
+        let ts = std::time::Instant::now();
         p.step(dt);
+        prof(1, ts);
         p.t += dt as f64;
     }
     if first {
@@ -652,14 +685,28 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 }
             }
         }
+        let tl = std::time::Instant::now();
         if reach > 0.0 {
             let src = lit.clone();
             let fall = (-h / reach).exp() as f32;
-            let passes = ((3.0 * reach / h).ceil() as usize).clamp(3, 60);
+            let passes = ((2.0 * reach / h).ceil() as usize).clamp(3, 20);
+            // (Only round the beams, out to three reaches: perf.)
+            let mut rb = (nx as i64, ny as i64, 0i64, 0i64);
+            for sh in shafts {
+                for q in [(sh.entry.0, sh.entry.1), (sh.entry.0 - sh.way.0 * 4.0 * (p.nx + p.ny) as f64 * h, sh.entry.1 - sh.way.1 * 4.0 * (p.nx + p.ny) as f64 * h)] {
+                    let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
+                    rb = (rb.0.min(i), rb.1.min(j), rb.2.max(i), rb.3.max(j));
+                }
+            }
+            let pad = (3.0 * reach / h).ceil() as i64 + 2;
+            let (ri0, rj0, ri1, rj1) = ((rb.0 - pad).max(0) as usize, (rb.1 - pad).max(0) as usize, ((rb.2 + pad).min(nx as i64 - 1)).max(0) as usize, ((rb.3 + pad).min(ny as i64 - 1)).max(0) as usize);
             for _ in 0..passes {
                 let prev = lit.clone();
                 lit.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
-                    for i in 0..nx {
+                    if j < rj0 || j > rj1 {
+                        return;
+                    }
+                    for i in ri0..=ri1 {
                         let k = i + j * nx;
                         if p.solid[k] {
                             row[i] = 0.0;
@@ -730,6 +777,22 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             }
         }
         let p = &*p;
+        prof(2, tl);
+        // (The smoke over each fluid cell, once a frame, not per block.)
+        let over_cell: Vec<f32> = {
+            let upc = (p.up.0 as f64, p.up.1 as f64);
+            (0..nx * ny)
+                .into_par_iter()
+                .map(|k| {
+                    if p.d[k] < 0.01 && p.show[k] < 0.01 {
+                        return 0.0;
+                    }
+                    let (x, y) = (p.x0 + ((k % nx) as f64 + 0.5) * h, p.y0 + ((k / nx) as f64 + 0.5) * h);
+                    [12.0, 45.0, 140.0].iter().map(|&o| ((p.at(&p.d, (x + upc.0 * o, y + upc.1 * o)) + p.at(&p.show, (x + upc.0 * o, y + upc.1 * o))) * 0.15).min(1.0)).sum::<f32>() / 3.0
+                })
+                .collect()
+        };
+        let tk = std::time::Instant::now();
         // ---- The knots, rasterised at the ground's grain, with the gas
         // that is drawn as gas.
         // (Sized by where the smoke is, not the whole grid, so the blocks
@@ -809,10 +872,17 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     }
                     let (u, w) = (sd * sc, hh * sc - drift);
                     let n = value(seed, u, w);
-                    let n2 = value(seed ^ 0x51DE, u * 2.3 + 7.0, w * 2.3);
                     let n3 = value(seed ^ 0x51DF, u * 5.3, w * 5.3 + 3.0);
-                    let n4 = value(seed ^ 0x51E0, u * 11.0 - 2.0, w * 11.0);
-                    let edge = 1.0 + 0.55 * (n - 0.5) + 0.35 * (n2 - 0.5) + 0.25 * (n3 - 0.5) + 0.15 * (n4 - 0.5);
+                    // (The finer turns only near the edge, where they show:
+                    // deep inside it is solid whatever they are; perf.)
+                    let base = 1.0 + 0.55 * (n - 0.5) + 0.25 * (n3 - 0.5);
+                    let edge = if d < base - 0.7 {
+                        base
+                    } else {
+                        let n2 = value(seed ^ 0x51DE, u * 2.3 + 7.0, w * 2.3);
+                        let n4 = value(seed ^ 0x51E0, u * 11.0 - 2.0, w * 11.0);
+                        base + 0.35 * (n2 - 0.5) + 0.15 * (n4 - 0.5)
+                    };
                     let k = (((edge - d) * 2.2).clamp(0.0, 1.0)) as f32 * a;
                     drow[ii as usize] += k;
                     trow[ii as usize] += k * (0.6 * n + 0.4 * n3) as f32;
@@ -820,6 +890,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 }
             }
         });
+        prof(3, tk);
+        let tp = std::time::Instant::now();
         let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
             let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
             let o = (j - j0) as usize * bw + (i - i0) as usize;
@@ -830,9 +902,9 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let ph = lump as f64 * 9.0;
             // (Fine churn in the gas's own carried coordinates: phased by
             // its lumpiness it drew a diagonal grating.)
-            let (tu0, tv0) = (p.sample(&p.tu, fx, fy, 0.0) as f64, p.sample(&p.tv, fx, fy, 0.0) as f64);
             let _ = ph;
-            let fine = value(p.seed ^ 0xC4A2, tu0 / (3.0 * m), tv0 / (3.0 * m)) as f32;
+            // (Fine churn from the knots' carried mottle, or the gas's.)
+            let fine = if kd[o] > 0.05 { (kt[o] / kd[o]).clamp(0.0, 1.0) } else { lump };
             let gas_e = gas * (0.45 + 0.7 * lump + 0.4 * (fine - 0.5));
             // (The beam's channel: its path kept clear of smoke, the edge
             // torn by the gas's own texture, so the ordered beam runs
@@ -874,11 +946,10 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // roll, not from how thick it is: graded by thickness, each knot
             // was stepped rings, a soft disc: art critic, round nine.)
             // (Its mottle from where its gas came in, carried with it.)
-            let (tu, tv) = (p.sample(&p.tu, fx, fy, 0.0) as f64, p.sample(&p.tv, fx, fy, 0.0) as f64);
+
             // (Its mottle: the knots' own, carried with them, or the gas's
             // carried lumpiness.)
             let tex = if kd[o] > 0.05 { (kt[o] / kd[o]).clamp(0.0, 1.0) as f64 } else { lump as f64 };
-            let _ = (tu, tv);
             let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.52 + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05) };
             // Lit from above, by the knots' and gas's own thickness.
             let dd = |q: (f64, f64)| -> f32 {
@@ -895,7 +966,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (Read from the plume's own whole grid, not the blocks drawn on
             // screen: clipped to the view, its top lightened in bands
             // toward the screen's edge: art critic, round thirteen.)
-            let over: f32 = [8.0, 18.0, 36.0, 70.0, 130.0, 250.0].iter().map(|&o| (p.at(&p.d, (x + up.0 * o, y + up.1 * o)) * 0.15).min(1.0)).sum::<f32>() / 6.0;
+            let over: f32 = p.sample(&over_cell, fx, fy, 0.0);
             let sl = dd((x - up.0 * 6.0, y - up.1 * 6.0)) - dd((x + up.0 * 6.0, y + up.1 * 6.0));
             let _ = sl;
             // (Its steps dithered block by block, so no contour arcs.)
@@ -960,5 +1031,10 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
         crate::look::paint_rows(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell);
+        prof(4, tp);
+    }
+    if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {
+        let v: Vec<f64> = PROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6).collect();
+        eprintln!("plumeprof walls {:.1} step {:.1} light {:.1} knots {:.1} paint {:.1} ms (per 60 frames)", v[0], v[1], v[2], v[3], v[4]);
     }
 }
