@@ -1103,6 +1103,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let rnd = |k: u64| crate::rnd::unit(seed ^ 0xF1D1, k);
                     // How lopsided (the lever's `smoke_lean`; none real).
                     let lean = (crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLean) as f64).clamp(0.0, 2.0);
+                    // How much wake and second thermal (the lever's
+                    // `smoke_wake`: none real, a TNT charge's heat being spent
+                    // in its first tenth of a second).
+                    let wake = crate::tune::unreal(dft_sim::spectacle::Part::SmokeWake).clamp(0.0, 2.0);
                     let strong = if rnd(899) < 0.5 { -1.0 } else { 1.0 };
                     let side_k = |sg: f64| if sg == strong { 1.0 } else { (1.0 - lean * (0.3 + 0.3 * rnd(900))).max(0.15) };
                     // The ring's two cores: at the cap's flanks, spreading out
@@ -1172,7 +1176,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                     // stem never reached it, Hill's vortex being
                                     // closed underneath.)
                                     let below = (h - rad * 0.15 - z).max(0.0);
-                                    let vz = (rise_v * (0.9 + 0.6 * (i as f64 / n as f64)) * (-tt / 10.0).exp()).max(1.6 * rise_v * (-below / (3.0 * rad)).exp());
+                                    let vz = (rise_v * (0.9 + 0.6 * (i as f64 / n as f64)) * (-tt / 10.0).exp()).max(1.6 * wake * rise_v * (-below / (3.0 * rad)).exp());
                                     src.push(crate::plume::Source { at: (bm.x + up.0 * z, bm.y + up.1 * z), vel: (up.0 * vz, up.1 * vz), r: sr * 1.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 1.0 });
                                 }
                                 let at = ground(0.0, sr.max(4.0));
@@ -1201,15 +1205,15 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         // updraft that travels with it at twice the cap's
                         // speed, as the flow behind a starting plume's head
                         // outruns it.
-                        if stem {
+                        if stem && wake > 0.05 {
                             let t2 = 8.0 + 7.0 * rnd(951);
                             let sg2 = if rnd(952) < 0.5 { -1.0 } else { 1.0 };
                             let x2 = sg2 * rad * (0.15 + 0.2 * rnd(953));
                             let z0 = bot + 0.45 * (h - bot);
-                            let zb = z0 + 2.0 * rise_v.max(5.0) * (tt - t2);
+                            let zb = z0 + (1.0 + wake) * rise_v.max(5.0) * (tt - t2);
                             if tt > t2 && zb < h + 0.5 * rad {
                                 let b2 = (bm.x + side.0 * x2 + up.0 * zb, bm.y + side.1 * x2 + up.1 * zb);
-                                let w2 = 2.0 * rise_v.max(5.0);
+                                let w2 = (1.0 + wake) * rise_v.max(5.0);
                                 src.push(crate::plume::Source { at: b2, vel: (up.0 * w2, up.1 * w2), r: rad * 0.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
                                 let kb = (now * 6.0) as i64;
                                 if tt < t2 + 1.2 && fluid_tick(key ^ 0xB0B2, kb) {

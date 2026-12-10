@@ -49,6 +49,7 @@ pub enum Part {
     IonMouth,
     IonArcs,
     SmokeLean,
+    SmokeWake,
 }
 
 /// A part's anchors.
@@ -120,6 +121,11 @@ pub const PARTS: &[Anchor] = &[
     // cinematic critic's challenge, 9 Dec.)
     Anchor { part: Part::IonArcs, key: "ion_arcs", real: 0.5, movie: 3.0, sim: false },
     Anchor { part: Part::SmokeLean, key: "smoke_lean", real: 0.1, movie: 2.0, sim: false },
+    // (A blast's fluid cloud: the wake that keeps drawing its stem up into
+    // its cap, and a second thermal up the stem. Momentum with no heat
+    // behind it, so none at the real end (the accuracy critic, round five):
+    // read through `unreal`, 0 real, 1 today, 2 at the movie end.)
+    Anchor { part: Part::SmokeWake, key: "smoke_wake", real: 1.0, movie: 1.0, sim: false },
 ];
 
 /// A part's anchors.

@@ -98,6 +98,9 @@ struct Knot {
     run: f64,
     /// Its smoke's tint (see `Source::tint`).
     tint: f32,
+    /// How much of it has been handed to the gas already (a blast's cloud
+    /// hands its knots over across two seconds, not at once).
+    handed: f32,
 }
 
 struct Plume {
@@ -207,6 +210,9 @@ static VIEW: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
 
 /// How long the light in the smoke takes to fade (s).
 const LIT_FADE_S: f32 = 0.45;
+
+/// How long a blast cloud's knot takes to hand itself to the gas (s).
+const HAND_S: f64 = 2.0;
 
 /// Knot density past which a cell takes no more knots (perf).
 const KNOT_FULL: f32 = 1.5;
@@ -624,7 +630,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     for s in sources.iter().filter(|s| s.knot) {
         if p.knots.len() < 400 {
             let k = p.knots.len() as u64;
-            p.knots.push(Knot { p: s.at, r0: (s.r * p.knot_r).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 13.0f64.max(p.knot_own + 1.0), seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0, tint: s.tint });
+            p.knots.push(Knot { p: s.at, r0: (s.r * p.knot_r).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 13.0f64.max(p.knot_own + 1.0), seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0, tint: s.tint, handed: 0.0 });
         }
     }
     // (A knot is its own body while young and churning; after KNOT_OWN_S it
@@ -652,6 +658,26 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     } else {
         0
     };
+    // (A blast's cloud hands each knot to the gas across its last two
+    // seconds as a body: handed at once, its stem lost 84% of its dark core
+    // in a frame; cinematic critic, round five.)
+    if p.shade_steps {
+        let own_k = if crowded { 0.5 * own } else { own };
+        let mut part = Vec::new();
+        for k in p.knots.iter_mut() {
+            let ht = (((now - k.born) - (own_k - HAND_S)) / HAND_S).clamp(0.0, 1.0) as f32;
+            if ht < 1.0 && ht > k.handed + 0.05 {
+                part.push((*k, ht - k.handed));
+                k.handed = ht;
+            }
+        }
+        for (k, f) in part {
+            let age = now - k.born;
+            let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
+            let a = (k.dust / 24.0).min(1.0) * crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32;
+            p.hand_over(k.p, rr, a * f, k.heat * (-(age / 6.0) as f32).exp(), k.seed, k.tint);
+        }
+    }
     let mut idx = 0usize;
     p.knots.retain(|k| {
         idx += 1;
@@ -666,7 +692,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
         let age = now - k.born;
         let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
         let a = (k.dust / 24.0).min(1.0) * crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32;
-        p.hand_over(k.p, rr, a, k.heat * (-(age / 6.0) as f32).exp(), k.seed, k.tint);
+        p.hand_over(k.p, rr, a * (1.0 - k.handed), k.heat * (-(age / 6.0) as f32).exp(), k.seed, k.tint);
     }
     let mut first = true;
     // (Stepped 20 times a second, not every frame: the fluid is coarse and
@@ -1051,7 +1077,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             for k in &p.knots {
                 let age = now - k.born;
                 let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
-                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
+                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0) * (1.0 - k.handed);
                 let (ci, cj) = ((k.p.0 - p.g.x0) / h, (k.p.1 - p.g.y0) / h);
                 let rc = (rr / h).max(0.5);
                 let (ia, ib) = ((ci - rc).floor().max(0.0) as usize, ((ci + rc).ceil() as usize).min(nx - 1));
@@ -1152,7 +1178,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             .map(|k| {
                 let age = now - k.born;
                 let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
-                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
+                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0) * (1.0 - k.handed);
                 let hot = k.heat * (-(age as f32 / p.knot_cool)).exp();
                 // (Stretched along its way, the faster the more: a knot
                 // shooting up is a streak, not a ball.)
@@ -1342,15 +1368,19 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let c = if q < 0.85 {
                 FIRE.at(0.12 + 0.75 * q)
             } else if p.shade_steps && p.pal.0[0] == crate::look::SOOT.0[0] {
-                // (Soot and rock dust on one ladder, DUST's light steps
-                // then SOOT's, the dust moving it up by its share: picked
-                // block by block between the two, dust was pale confetti in
-                // the soot; art critic, round four.)
-                let i = (qq.clamp(0.0, 0.9999) * crate::look::SOOT.0.len() as f64) as i64 + (DUST.0.len() - 1) as i64;
-                let i = i - (tn as f64 * 4.0 + 0.6 * gb as f64).round() as i64;
-                let l = (DUST.0.len() - 1 + crate::look::SOOT.0.len()) as i64;
-                let i = i.clamp(0, l - 1) as usize;
-                if i < DUST.0.len() - 1 { DUST.0[i] } else { crate::look::SOOT.0[i + 1 - DUST.0.len()] }
+                // (Two ways: its dust picks the palette, dithered where they
+                // mix, and its light the step, counted from that palette's
+                // lit end, so shade always darkens and dust always reads as
+                // dust: on one joined ladder, rising dust lifted the shadowed
+                // underside lighter than the core; the art critic's
+                // challenge, round five. Dust from two steps down DUST's
+                // ladder, near soot's light end, so a mix doesn't jump.)
+                if tn as f64 + 0.6 * gb as f64 > 0.5 {
+                    let n = DUST.0.len() as f64;
+                    DUST.at(qq * (n - 2.0) / n + 2.0 / n)
+                } else {
+                    crate::look::SOOT.at(qq)
+                }
             } else {
                 pal.at(qq)
             };
@@ -1416,7 +1446,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // don't ring each knot.)
             let dn_e = dn * (0.7 + 0.6 * fine) + 0.12 * gb;
             let a = if dn_e < 0.25 { 0.5 } else if dn_e < 0.45 { 0.75 } else { 1.0 };
-            let a: f32 = if p.shade_steps { f32::min(a, if p.fade > 0.7 { 1.0 } else if p.fade > 0.4 { 0.75 } else { 0.5 }) } else { a };
+            // (Its fade folded into each block's opacity before the dither,
+            // so it thins block by block: capped in quarter steps, the whole
+            // cloud dropped a quarter in one frame; art and cinematic
+            // critics, round five.)
+            let a: f32 = if p.shade_steps { a * p.fade.max(0.0) } else { a };
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
         let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);
