@@ -1707,7 +1707,7 @@ fn spot_eye(u: i32, w: i32) -> bool {
 /// pincers, and tendrils that trail as it moves. (Rebuilt 10 Dec after two
 /// rounds of the critics.)
 #[allow(clippy::too_many_arguments)]
-pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, lc: [f32; 3], solid: &dyn Fn(i64, i64) -> bool, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, lc: [f32; 3], solid: &dyn Fn(i64, i64) -> bool, opaque: &dyn Fn(i64, i64) -> bool, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
     let [l, b, r, t] = bounds;
     let pc = lc;
     let pc255 = [pc[0] * 255.0, pc[1] * 255.0, pc[2] * 255.0];
@@ -1738,7 +1738,7 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
                 return true;
             }
             let f = d / len;
-            !solid((a.0 + (b.0 - a.0) * f).floor() as i64, (a.1 + (b.1 - a.1) * f).floor() as i64)
+            !opaque((a.0 + (b.0 - a.0) * f).floor() as i64, (a.1 + (b.1 - a.1) * f).floor() as i64)
         })
     };
     // The ground's own skin tinted in the swarm's colour along it: from
@@ -2182,7 +2182,7 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
             for k in 0..20_000i64 {
                 let q = ((ci as f64 + 0.5) * m, (cj as f64 + 0.5) * m);
                 let near = (q.0 - spot.0).hypot(q.1 - spot.1) < 2.0 * m;
-                if !near && (solid(q.0.floor() as i64, q.1.floor() as i64) || (k % 3 == 0 && crate::plume::shown(s.id, q) > 0.3)) {
+                if !near && (opaque(q.0.floor() as i64, q.1.floor() as i64) || (k % 3 == 0 && crate::plume::shown(s.id, q) > 0.3)) {
                     end = q;
                     break;
                 }

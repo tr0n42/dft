@@ -1049,7 +1049,10 @@ fn draw(
         {
             let mut tg = crate::kinetic::targets();
             tg.extend(crate::ion::targets(now));
-            crate::units::spotters(&tg, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &mut pos, &mut col);
+            // (Plants block its laser and its view, not only rock: the
+            // accuracy critic, 10 Dec.)
+            let opaque = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) != dft_sim::materials::VACUUM;
+            crate::units::spotters(&tg, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &opaque, &mut pos, &mut col);
         }
         crate::units::draw_animals(&units.1, now, real_t, &v, [l, b, r, t], cell_px, &mut pos, &mut col);
         drop(mirror);
