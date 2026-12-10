@@ -402,6 +402,29 @@
           <p class="answer"><b>What I did with it:</b> fixed the ending, stem, shading, dust and symmetry; took the second-bubble challenge; left the cloud's real lifetime and the test rig's air for Benjamin, and the 20 Hz redraw and speed for the move to the graphics card. Reviews and answers: <code>docs/critiques/2026-12-10-conv-fluid-4/</code>.</p>
         </div>
       </li>
+      <li><span class="d">10 Dec, early morning</span><b>The fluid cloud, round five: lit from the sky, no pops, and its fakery on the lever.</b> Another blind round, all three asking for rework again. Fixed:
+        <ul>
+          <li><strong>Lit from the sky through its own smoke</strong> (the art critic's challenge from round four): light comes down along the cloud's own up, dimming as it passes through the smoke, stopped by rock. That gives lit tops, darker undersides, lighter thin edges and dark pockets at any size and anywhere round the planet. The dust now picks the palette and the light picks the shade, so rising dust can no longer make the underside lighter than the top.</li>
+          <li><strong>No more pops:</strong> it dimmed a quarter at a time for the whole cloud in one frame, and its knots handed over to the gas all at once. Now it thins block by block, and knots hand over across two seconds. Counted frame by frame, the cloud never changes by more than 4% in a quarter of a second; it peaks at 28 s and thins steadily to about 50 s.</li>
+          <li><strong>Honest about what is made up:</strong> the stem's wake and the second thermal have no heat behind them (the accuracy critic: a TNT charge's heat is spent in its first tenth of a second). They are now a lever part, <code>smoke_wake</code>: none at the real end, today's look at 0.35, twice at the movie end.</li>
+          <li><i>Still open:</i> two round lobes with no billows between; nothing happens after about 5 s; the lever's movie end looks nuclear rather than like a film's fuel fireball; the cost (10 kt close in: 26 ms a frame against 11 to 12.5 painted). <i>For Benjamin:</i> how long the cloud should last at the real end (minutes, says the accuracy critic, with its mass kept and its dust settling), and the TNT cloud's height (Halifax's 2.9 kt cloud reached 3.6 km; the game's model gives 2.8).</li>
+        </ul>
+        <figure><img src="img/m7-conv-close.jpg" alt="The fluid cloud of a 1 kt charge at 22 s, close up"><figcaption><span class="k">Fixed</span><b>Lit from the sky</b>: 1 kt at 22 s, 2.6 m a pixel; the top a step lighter, the underside a step or two darker, the stem's dust in DUST's own colours.</figcaption></figure>
+        <figure><img src="img/m7-conv-ab.jpg" alt="Painted and fluid clouds at four times, after round five"><figcaption><span class="k">Trial</span><b>Painted (top) against fluid after round five (bottom)</b>, 1 kt at 4, 14, 24 and 38 s.</figcaption></figure>
+        <figure><img src="img/m7-conv-fluid.gif" alt="The fluid cloud of a 1 kt charge after round five, animated"><figcaption><span class="k">Trial</span><b>Fluid, after round five</b>, 1 to 56 s.</figcaption></figure>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">rework</span></h4><ul>
+            <li>Height, rise and width match buoyancy (cap radius about a third of its top height, as in Glasstone and Dolan).</li>
+            <li>At the real end the cloud lives a tenth as long as a real one, and its dust vanishes instead of settling. Challenge: keep its mass and let dilution and settling end it. For Benjamin.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">rework</span></h4><ul>
+            <li>Two pops as it fades (fixed); the same two-balloon heart at every yield; lever 1 heads towards a nuclear look.</li>
+            <li>Challenge: let the blast's own thrown rock tear the cloud, as the ion's chunks do.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">rework</span></h4><ul>
+            <li>Blocks and palettes pass; the whole cloud stepped in opacity (fixed); the underside lit from below (fixed); light snapped to a grid axis (fixed).</li>
+            <li>Challenge taken: dust picks the palette, light picks the step.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> fixed the pops, the lighting and its direction; put the made-up wake on the lever; left the cloud's real lifetime and mass, and the TNT cloud's height, for Benjamin; the billows, the late beats and the debris challenge for the next round. Reviews and answers: <code>docs/critiques/2026-12-10-conv-fluid-5/</code>.</p>
+        </div>
+      </li>
     </ol>
   </div>
   <figure>
