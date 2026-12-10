@@ -349,6 +349,111 @@ fn bolt_lit(age: f64) -> f64 {
     a.max(b)
 }
 
+/// What `paint_beam` needs to know of a beam this frame.
+struct BeamPaint<'a> {
+    entry: (f64, f64),
+    way: (f64, f64),
+    d_top: f64,
+    d_end: f64,
+    w: f64,
+    pre: bool,
+    a_pre: f64,
+    pulse: f64,
+    air: bool,
+    seed: u64,
+    now: f64,
+    bucket: f64,
+    smoky: &'a [bool],
+}
+
+/// The beam as one continuous column (Benjamin, 9 Dec: "the beam itself
+/// be contiguous. Thicker beams look like blobs"): every block within its
+/// width along its whole length, its edges straight and steady, stepping
+/// down ION from its core out to its edge, a slow ripple flowing along it
+/// (its pulse); white only at the face. Round it, in clear air only, its
+/// sheath of ionised air, faint and dithered. Above where it enters never
+/// over the ground; below, only in its open shaft.
+fn paint_beam(v: &View, b: BeamPaint, gr: &Ground) {
+    let m = crate::look::grid_m(v).max(1.0);
+    let (l, bt, r, t) = v.bounds();
+    let core_half = 0.5 * b.w * (0.85 + 0.15 * b.pulse);
+    let sheath_half = if b.air && !b.pre { 0.8 * b.w } else { 0.0 };
+    let half = core_half.max(sheath_half) + m;
+    // The rows it crosses, and in each the span of x it covers.
+    let (p0, p1) = ((b.entry.0 + b.way.0 * b.d_top, b.entry.1 + b.way.1 * b.d_top), (b.entry.0 + b.way.0 * b.d_end, b.entry.1 + b.way.1 * b.d_end));
+    let (y0, y1) = ((p0.1.min(p1.1) - half).max(bt), (p0.1.max(p1.1) + half).min(t));
+    if y1 <= y0 {
+        return;
+    }
+    let (j0, j1) = ((y0 / m).floor() as i64, (y1 / m).ceil() as i64);
+    let wy = b.way.1;
+    let span = |j: i64| -> [(i64, i64); 2] {
+        let y = (j as f64 + 0.5) * m;
+        let (xa, xb) = if wy.abs() > 0.05 {
+            let tt = (y - b.entry.1) / wy;
+            let x = b.entry.0 + b.way.0 * tt;
+            let e = half / wy.abs();
+            (x - e, x + e)
+        } else {
+            (p0.0.min(p1.0) - half, p0.0.max(p1.0) + half)
+        };
+        let (xa, xb) = (xa.max(l), xb.min(r));
+        if xb <= xa {
+            return [(0, -1), (0, -1)];
+        }
+        [((xa / m).floor() as i64, (xb / m).ceil() as i64), (0, -1)]
+    };
+    let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
+        let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
+        let (ex, ey) = (x - b.entry.0, y - b.entry.1);
+        let d = ex * b.way.0 + ey * b.way.1;
+        if d < b.d_top || d > b.d_end + 0.5 * m {
+            return None;
+        }
+        let off = (ex * b.way.1 - ey * b.way.0).abs();
+        if d > 0.0 {
+            if !(gr.open)(x.floor() as i64, y.floor() as i64) {
+                return None;
+            }
+        } else if (gr.under)(x, y) {
+            return None;
+        }
+        let roll = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, i, j, 0xBEA7)) - 0.5;
+        if off <= core_half {
+            // Its core: brightest in the middle, a step down to each edge,
+            // in bands; a slow ripple flowing along it.
+            let ripple = dft_sim::noise::value(b.seed ^ 0x9177, d / (3.0 * b.w.max(4.0)) - b.now * 3.0, 0.0) - 0.5;
+            let rel = off / core_half.max(1e-6);
+            let band = if rel < 0.35 { 0.0 } else if rel < 0.75 { 1.0 } else { 2.0 };
+            if b.pre {
+                let q = 0.55 + 0.1 * band;
+                let c = crate::look::ION.at(q);
+                return Some([c[0], c[1], c[2], crate::look::alpha_dither(b.a_pre as f32, roll)]);
+            }
+            let face = d > b.d_end - 1.5 * b.w && b.d_end > 0.0;
+            let q = if face { 0.05 + 0.12 * band + 0.2 * (1.0 - b.pulse) } else { 0.1 + 0.12 * band + 0.12 * (1.0 - b.pulse) + 0.1 * ripple };
+            // (Its core solid and the brightest thing about it, a step over
+            // any lit smoke: art critic, round thirteen, "one focus".)
+            let a = if face || band < 0.5 { 1.0 } else { 0.85 * (0.7 + 0.3 * b.pulse) * (1.0 - 0.15 * band) };
+            let c = crate::look::ION.at(q.clamp(0.0, 0.95));
+            return Some([c[0], c[1], c[2], crate::look::alpha_dither(a as f32, roll)]);
+        }
+        if off <= sheath_half && d < 0.0 {
+            // Its sheath, in clear air only.
+            let k = (((d - b.d_top) / b.bucket) as usize).min(b.smoky.len().saturating_sub(1));
+            if b.smoky.get(k).copied().unwrap_or(false) {
+                return None;
+            }
+            let fade = 1.0 - (off - core_half) / (sheath_half - core_half).max(1e-6);
+            let a = (0.1 + 0.16 * b.pulse) * (0.4 + 0.6 * fade);
+            let c = crate::look::ION.at(0.6 + 0.15 * (1.0 - fade));
+            return Some([c[0], c[1], c[2], crate::look::alpha_dither(a as f32, roll)]);
+        }
+        None
+    };
+    crate::look::paint_rows(v, m, j0, j1, span, cell);
+}
+
 /// How strong a beam is this moment: each pulse eases up to full and back
 /// to half (never off).
 fn pulse_of(s: &IonShow, now: f64) -> f64 {
@@ -516,7 +621,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let up = up_of(entry);
         let seed = s.id;
         let w = (s.beam.width_m * k_beam).max(3.0 * grid);
-        let step = (w * 0.6).max(grid);
+        let _ = grid;
         let pre = now >= s.t_pre && now < s.t_on;
         let firing = now >= s.t_on && ended.is_none();
         let pulse = pulse_of(s, now);
@@ -549,53 +654,33 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         }
         if pre || firing || (ended.is_some() && d_end.is_finite()) {
             let a_pre = if pre { 0.25 * crate::look::envelope(now - s.t_pre, PRECHARGE_S, 0.3, 0.0) } else { 0.0 };
-            let n = (((d_end - d_top) / step) as u64).min(6000);
-            // (Its blocks sized by the puffs on screen, not those off it.)
-            let n_seen = (0..=n).filter(|&k| seen(at(d_end - k as f64 * step), w * 3.0)).count() as f64;
-            let fm = crate::look::fine_m(v, n_seen + 1.0, w, 60_000.0);
-            let fm_sheath = crate::look::fine_m(v, n_seen + 1.0, w * 3.0, 60_000.0);
-            for k in 0..=n {
-                let d = d_end - k as f64 * step;
-                if d < d_top {
-                    break;
-                }
-                let p = at(d);
-                if !seen(p, w * 3.0) {
-                    continue;
-                }
-                // (Below the ground only where it is open: its shaft.)
-                if d > 0.0 && !(gr.open)(p.0.floor() as i64, p.1.floor() as i64) {
-                    continue;
-                }
-                // (Above where it enters, never over the ground: a slope.)
-                let clip: &dyn Fn(f64, f64) -> bool = if d > 0.0 { &|_, _| false } else { gr.under };
-                // Crackling block by block: each puff its own roll this
-                // moment (four times a second), not the whole beam at once.
-                let flick = dft_sim::noise::unit(dft_sim::noise::hash(seed, k as i64, (now * 4.0) as i64, 0x10C6));
-                if pre {
-                    crate::look::puff(v, p, w * 0.8, fm, up, &crate::look::ION, 0.55 + 0.15 * flick, a_pre as f32, seed ^ k, clip);
-                    continue;
-                }
-                // White only at the face (its last width and a half); pale
-                // blue up the shaft and the sky, a step paler between pulses.
-                let face = d > d_end - 1.5 * w && d_end > 0.0;
-                let core_q = if face { 0.1 + 0.2 * (1.0 - pulse) } else { 0.3 + 0.1 * flick + 0.2 * (1.0 - pulse) };
-                let core_a = if face { 1.0 } else { 0.75 * (0.55 + 0.45 * pulse) };
-                crate::look::puff(v, p, w * (0.8 + 0.2 * pulse), fm, up, &crate::look::ION, core_q, core_a as f32, seed ^ k, clip);
-                // The sheath of ionised air round it (where there is air).
-                // (Only in clear air: inside the smoke the smoke's own
-                // blocks carry the light, never a wider column of the beam's
-                // colour: art critic, round seven; Benjamin, 9 Dec, "two
-                // different width".)
-                if s.air && d < 0.0 {
-                    let side = (-way.1, way.0);
-                    let in_smoke = [-1.5, 0.0, 1.5].iter().any(|&o| crate::plume::density(s.id, (p.0 + side.0 * o * w, p.1 + side.1 * o * w)) > 0.1);
-                    if !in_smoke {
-                        let sa = (0.12 + 0.18 * pulse) * (0.7 + 0.3 * flick);
-                        crate::look::puff(v, p, w * 1.6, fm_sheath, up, &crate::look::ION, 0.6 + 0.2 * flick, sa as f32, seed ^ k ^ 0x5EA7, gr.under);
-                    }
-                }
-            }
+            // (Where along it the smoke is, every two widths, for its sheath:
+            // the sheath only in clear air.)
+            let side = (-way.1, way.0);
+            let bucket = (2.0 * w).max(8.0);
+            let nb = (((d_end.min(0.0) - d_top) / bucket).ceil().max(0.0) as usize).min(4000);
+            let smoky: Vec<bool> = (0..=nb)
+                .map(|k| {
+                    let d = d_top + k as f64 * bucket;
+                    let p = at(d);
+                    seen(p, 4.0 * w) && [-1.5, 0.0, 1.5].iter().any(|&o| crate::plume::density(s.id, (p.0 + side.0 * o * w, p.1 + side.1 * o * w)) > 0.1)
+                })
+                .collect();
+            paint_beam(v, BeamPaint {
+                entry,
+                way,
+                d_top,
+                d_end,
+                w,
+                pre,
+                a_pre,
+                pulse,
+                air: s.air,
+                seed,
+                now,
+                bucket,
+                smoky: &smoky,
+            }, gr);
             // Its light: over the mouth, at the face, and down its shaft,
             // lighting its own walls.
             if firing {
@@ -786,7 +871,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // never one: art critic, round five.)
         let env = crate::look::envelope(age, BOLT_S, 0.04, 0.12);
         let mid0 = ((b.a.0 + b.b.0) * 0.5, (b.a.1 + b.b.1) * 0.5);
-        crate::fx::emit(mid0.0, mid0.1, 0.4 * (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1) + 20.0, pal255(&crate::look::ION, 0.2), (1.6 * env) as f32);
+        crate::fx::emit(mid0.0, mid0.1, 18.0, pal255(&crate::look::ION, 0.2), (1.0 * env) as f32);
         if !lit || !seen(((b.a.0 + b.b.0) * 0.5, (b.a.1 + b.b.1) * 0.5), (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1)) {
             continue;
         }

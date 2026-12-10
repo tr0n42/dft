@@ -652,19 +652,6 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 }
             }
         }
-        for &(a, bpt, k) in flashes {
-            reach = reach.max(40.0);
-            let n = ((a.0 - bpt.0).hypot(a.1 - bpt.1) / (0.5 * h)).ceil().max(1.0) as i64;
-            for s in 0..=n {
-                let f = s as f64 / n as f64;
-                let q = (a.0 + (bpt.0 - a.0) * f, a.1 + (bpt.1 - a.1) * f);
-                let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
-                if i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny {
-                    let kk = i as usize + j as usize * nx;
-                    lit[kk] = lit[kk].max(k);
-                }
-            }
-        }
         if reach > 0.0 {
             let src = lit.clone();
             let fall = (-h / reach).exp() as f32;
@@ -706,6 +693,41 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             }
             p.lit_prev = lit.clone();
             p.lit_t = now;
+        }
+        // (Lightning lights the smoke only while it strikes, a short reach,
+        // never held by the fade: its glow hung on as a fat second bolt:
+        // art and cinematic critics, round thirteen.)
+        if !flashes.is_empty() {
+            let mut fl = vec![0.0f32; nx * ny];
+            for &(a, bpt, k) in flashes {
+                let n = ((a.0 - bpt.0).hypot(a.1 - bpt.1) / (0.5 * h)).ceil().max(1.0) as i64;
+                for s in 0..=n {
+                    let f = s as f64 / n as f64;
+                    let q = (a.0 + (bpt.0 - a.0) * f, a.1 + (bpt.1 - a.1) * f);
+                    let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
+                    if i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny {
+                        let kk = i as usize + j as usize * nx;
+                        fl[kk] = fl[kk].max(k * 0.6);
+                    }
+                }
+            }
+            let fall = (-h / 15.0).exp() as f32;
+            for _ in 0..((20.0 / h).ceil() as usize).clamp(1, 6) {
+                let prev = fl.clone();
+                for j in 1..ny.saturating_sub(1) {
+                    for i in 1..nx - 1 {
+                        let k = i + j * nx;
+                        if p.solid[k] || p.d[k] < 0.05 {
+                            continue;
+                        }
+                        let m = prev[k - 1].max(prev[k + 1]).max(prev[k - nx]).max(prev[k + nx]);
+                        fl[k] = fl[k].max(m * fall);
+                    }
+                }
+            }
+            for (a, b) in lit.iter_mut().zip(fl.iter()) {
+                *a = a.max(*b);
+            }
         }
         let p = &*p;
         // ---- The knots, rasterised at the ground's grain, with the gas
@@ -802,7 +824,11 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let lump = p.sample(&p.lump, fx, fy, 0.5);
             let gb = (dft_sim::noise::unit(dft_sim::noise::hash(p.seed, i, j, 0xED6E)) - 0.5) as f32;
             let ph = lump as f64 * 9.0;
-            let fine = value(p.seed ^ 0xC4A2, x / (3.0 * m) + ph, y / (3.0 * m) - ph) as f32;
+            // (Fine churn in the gas's own carried coordinates: phased by
+            // its lumpiness it drew a diagonal grating.)
+            let (tu0, tv0) = (p.sample(&p.tu, fx, fy, 0.0) as f64, p.sample(&p.tv, fx, fy, 0.0) as f64);
+            let _ = ph;
+            let fine = value(p.seed ^ 0xC4A2, tu0 / (3.0 * m), tv0 / (3.0 * m)) as f32;
             let gas_e = gas * (0.45 + 0.7 * lump + 0.4 * (fine - 0.5));
             // (The beam's channel: its path kept clear of smoke, the edge
             // torn by the gas's own texture, so the ordered beam runs
@@ -860,10 +886,14 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (Out to 250 m over it, each sample capped, so it doesn't
             // saturate a few tens of metres in: art critic, round eleven;
             // with the local slope too, so the moving field still shows.)
-            let over: f32 = [8.0, 18.0, 36.0, 70.0, 130.0, 250.0].iter().map(|&o| dd((x + up.0 * o, y + up.1 * o)).min(1.0)).sum::<f32>() / 6.0;
+            // (Read from the plume's own whole grid, not the blocks drawn on
+            // screen: clipped to the view, its top lightened in bands
+            // toward the screen's edge: art critic, round thirteen.)
+            let over: f32 = [8.0, 18.0, 36.0, 70.0, 130.0, 250.0].iter().map(|&o| (p.at(&p.d, (x + up.0 * o, y + up.1 * o)) * 0.15).min(1.0)).sum::<f32>() / 6.0;
             let sl = dd((x - up.0 * 6.0, y - up.1 * 6.0)) - dd((x + up.0 * 6.0, y + up.1 * 6.0));
             let _ = sl;
-            let shade = ((0.22 - 0.5 * over as f64 + 0.12 * (tex - 0.5)) / 0.07).round() * 0.07;
+            // (Its steps dithered block by block, so no contour arcs.)
+            let shade = ((0.22 - 0.5 * over as f64 + 0.12 * (tex - 0.5)) / 0.07 + gb as f64).round() * 0.07;
             let fz = (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32;
             let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
             // Lit by the beam (and bolts): its light field, in quarter steps,
@@ -889,13 +919,20 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 // chosen by chance each frame, so it can't twinkle.)
                 let nudge = if tex > 0.62 { 1 } else if tex < 0.38 { -1 } else { 0 };
                 let stepi = ((lv * 4.0).round() as i32 + nudge).clamp(0, 4);
-                c = match stepi {
-                    0 => c,
-                    1 => ION.0[5],
-                    2 => ION.0[3],
-                    3 => ION.0[2],
-                    _ => ION.0[1],
-                };
+                // (Added to the smoke's own colour, a step at a time, as all
+                // smoke catches light: its texture and shading kept, the
+                // lowest step never darker than the smoke, the brightest
+                // still a step under the beam and the bolts: art critic,
+                // round thirteen.)
+                if stepi > 0 {
+                    let ion = ION.0[3];
+                    let li = bevy::prelude::Color::srgb(ion[0], ion[1], ion[2]).to_linear();
+                    let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
+                    let k = 0.3 * stepi as f32;
+                    let oc = bevy::prelude::Color::linear_rgb(lc.red + li.red * k, lc.green + li.green * k, lc.blue + li.blue * k).to_srgba();
+                    let cap = ION.0[2];
+                    c = [oc.red.min(cap[0]).max(c[0]), oc.green.min(cap[1]).max(c[1]), oc.blue.min(cap[2]).max(c[2])];
+                }
             }
             if let Some(lf) = &light {
                 let lt = lf.at_smooth(x, y);

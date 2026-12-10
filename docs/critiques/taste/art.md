@@ -49,6 +49,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* smoke that moves as a fluid (carried by its own wind, curling, torn by debris, its texture travelling with it) is the look he wants for smoke; prefer it over shapes painted on.
 - **9 Dec 2026, choosing the fluid plume (B) over the puff painter (A).** "I like B for its subtle changes in density making it appear way more volume metric and alive than the A-frames. Treating smoke like a fluid with real gasses seems to be a great system if we can make it perform well."
   *Lesson:* subtle variation in density inside the smoke is what makes it read as volume and alive; prefer density-driven shading over flat fills or painted shapes. Performance matters: it must run well.
+- **9 Dec 2026, the ion beam** (looking at 20 and 60 m beams drawn as a chain of puffs). "Last thing I'd suggest is that the beam itself be contiguous. Thicker beams look like blobs"
+  *Lesson:* a beam (or any ordered energy) is one continuous body with straight, steady edges; never a string of round puffs. Its order is the contrast with the chaos round it.
 
 ## Verdicts on the art critic
 
