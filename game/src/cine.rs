@@ -1090,7 +1090,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.9, up.1 * rise_v * 0.9), r: sr, dust: 3.0 * feed_k * dt as f32, heat: 0.6, knot: false });
                         }
                     }
-                    crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, gr.open);
+                    crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, None, gr.open);
                     crate::plume::draw(v, grid.max(crate::look::grid_m(v)), now, gr.under, &[], &[], &[key]);
                     continue;
                 }

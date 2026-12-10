@@ -118,7 +118,7 @@ struct Thermal {
 static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), blobs: Vec::new(), bolts: Vec::new() });
 
 /// How long its shaft glows after it ends, cooling (s).
-const AFTERGLOW_S: f64 = 7.0;
+const AFTERGLOW_S: f64 = 11.0;
 /// How long the mouth keeps breathing a thinning stem after the beam
 /// ends (s).
 const STEM_S: f64 = 8.0;
@@ -176,7 +176,7 @@ pub fn take(shows: Vec<IonShow>, now_list: Vec<IonNow>, events: Vec<IonEvent>, n
             }
             IonEventKind::Pulse => {
                 crate::fx::spark(mouth.0, mouth.1, 14, pal255(&crate::look::FIRE, 0.25), 35.0);
-                crate::fx::emit(mouth.0, mouth.1, 15.0 * w + 60.0, pal255(&crate::look::ION, 0.2), 2.2);
+                crate::fx::emit(mouth.0, mouth.1, 4.0 * w + 40.0, pal255(&crate::look::ION, 0.2), 1.0);
             }
             IonEventKind::Steam => {
                 for _ in 0..(8.0 + (e.size as f64).sqrt() * 2.0).min(40.0) as usize {
@@ -674,15 +674,30 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             // one last, bigger exhale out of the mouth,
             if st.let_go.iter().find(|e| e.0 == s.id).map_or(0, |e| e.1) < 99_999 && after < 1.0 {
                 pulse_out(s, 99_999, now, entry, up, w, grid, k_plume, 2.5, &mut new_thermals, &mut new_blobs);
+                // The plume's charge dumping to the ground either side as the
+                // beam cuts out (cinematic critic, round eleven).
+                let k_arcs = crate::tune::spectacle(dft_sim::spectacle::Part::IonArcs);
+                let side = (-way.1, way.0);
+                let n = (1.0 + 3.0 * k_arcs).round() as i64;
+                for k in 0..n {
+                    let r = |q: i64| dft_sim::noise::unit(dft_sim::noise::hash(seed, k, q, 0xD15C));
+                    let d = 60.0 + 300.0 * r(1);
+                    let a = (entry.0 - way.0 * d + side.0 * (r(2) - 0.5) * 120.0, entry.1 - way.1 * d + side.1 * (r(2) - 0.5) * 120.0);
+                    let o = (if r(3) < 0.5 { -1.0 } else { 1.0 }) * (40.0 + 160.0 * r(4));
+                    let b = (entry.0 + side.0 * o + up.0 * 2.0, entry.1 + side.1 * o + up.1 * 2.0);
+                    new_bolts.push(Bolt { id: s.id, a, b, born: now + 0.45 * r(5), seed: seed ^ 0xD15C ^ k as u64 });
+                }
             }
             // a last bright pulse down the beam's line as it pinches off,
-            if after < 0.35 {
-                let k = 1.0 - after / 0.35;
+            if after < 0.5 {
+                // (Eased in and out, a beam's width or two: no fatter
+                // second beam popping on: art critic, round eleven.)
+                let k = crate::look::envelope(after, 0.5, 0.08, 0.3);
                 let mut d = 0.0;
                 while d < 1500.0 {
                     let p = (entry.0 - way.0 * d, entry.1 - way.1 * d);
                     if seen(p, 8.0 * w + 80.0) {
-                        crate::fx::emit(p.0, p.1, 6.0 * w + 60.0, pal255(&crate::look::ION, 0.1), (2.5 * k) as f32);
+                        crate::fx::emit(p.0, p.1, 2.0 * w + 30.0, pal255(&crate::look::ION, 0.2), (1.3 * k) as f32);
                     }
                     d += 4.0 * w + 40.0;
                 }
@@ -714,9 +729,14 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                             while o < rr + 40.0 && (gr.open)((p.0 + side.0 * sg * o).floor() as i64, (p.1 + side.1 * sg * o).floor() as i64) {
                                 o += 1.0;
                             }
-                            let x = (p.0 + side.0 * sg * o, p.1 + side.1 * sg * o);
-                            if !(gr.open)(x.0.floor() as i64, x.1.floor() as i64) {
-                                crate::fx::glow(x.0.floor(), x.1.floor(), 1.0, 1.0, c, (2.0 * (1.0 - q) * (1.0 - q)) as f32);
+                            // (Three cells deep, so it shows at the usual
+                            // zoom: cinematic critic, round eleven.)
+                            for dd in 0..3 {
+                                let oo = o + dd as f64;
+                                let x = (p.0 + side.0 * sg * oo, p.1 + side.1 * sg * oo);
+                                if !(gr.open)(x.0.floor() as i64, x.1.floor() as i64) {
+                                    crate::fx::glow(x.0.floor(), x.1.floor(), 1.0, 1.0, c, (2.0 * (1.0 - q) * (1.0 - q) * (1.0 - 0.25 * dd as f64)) as f32);
+                                }
                             }
                         }
                     }
@@ -804,7 +824,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // ground; the light share rises: cinematic critic's challenge,
         // round seven.)
         let heavy = (0.35 - h.buoy).max(0.0) as f32;
-        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32, knot: h.buoy >= 0.15 }
+        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32, knot: true }
     };
     for (bi, due, h) in trails {
         st.blobs[bi].trail = due;
@@ -839,6 +859,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // (After it ends, its dust settles out: heavier and heavier, its
         // underside sagging into curtains: cinematic critic, round seven.)
         let settle = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| 1.0 + 5.0 * ((now - e.1) / 5.0).clamp(0.0, 1.0)) as f32;
-        crate::plume::feed(s.id, entry, reach, now, &src, &st_, settle, gr.open);
+        // (Its channel while it fires.)
+        let channel = if st.ended.iter().all(|e| e.0 != s.id) { Some((entry, st.now.iter().find(|n| n.id == s.id).map_or(s.way, |n| n.way), s.beam.width_m * k_beam, 0.5 + 0.5 * pulse_of(s, now))) } else { None };
+        crate::plume::feed(s.id, entry, reach, now, &src, &st_, settle, channel, gr.open);
     }
 }
