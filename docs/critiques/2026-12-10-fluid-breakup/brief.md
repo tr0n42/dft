@@ -1,0 +1,19 @@
+Subject: the fluid smoke cloud's end: how it breaks up into the air (build; behind the `fluid_smoke` switch for conventional blasts, always on for the ion cannon)
+
+How real it is: conventional charges: "Real: It exists, and its effects are measured (tests, footage, craters on record). Science, at spectacle 0. Spectacle goes only on the lever, above 0"; the ion cannon: "Real physics, never built" (docs/destructive-toybox.md, "How real each kind is").
+
+What it is meant to do (quoted, not summarised):
+> "the liquid smoke orutine needs an expiration where it disseminates into the atmosphere.  it eventually becomes homogenous, hangs in the air doing nothing, and then just disappears after 30 seconds or so." (Benjamin, 10 Dec 2026)
+The fluid smoke system is game/src/plume.rs (a grid fluid, game/src/fluid.rs, carrying `Knot`s of smoke); conventional blasts use it in place of the painted cloud when `fluid_smoke` is 1 (data/tune.toml; 0 as shipped).
+
+Code: commit d4c953e (git show d4c953e); files game/src/plume.rs (`disperse`, `Plume::dispersing`, `Plume::air_wind`, the constants DILUTE, EDDY_TURNS, SHEAR, BREAK_HOLES, HAND_FULL, `knot_a`, `hand_over`, and the dispersal parts of `step` and `draw`), game/src/cine.rs (the `Mushroom` beat's block under `fluid_smoke`: the grid's reach, the rim knots' taper, the call to `plume::disperse`, the fade), game/src/ion.rs (the call to `plume::disperse` after the beam ends). The films set the switch with the launch variable `DFT_TUNE=fluid_smoke=1`, which overrides data/tune.toml for the screen's numbers. test-fluid-smoke.bat opens the game's blast panel with the switch on; test-ion-cannon.bat fires the ion cannon.
+
+Evidence (body dev-planet-earth-g (Earth's pull, 600 m of drawn air) launched with --radius-km 30; spectacle lever 0.35. The view is a cross-section of the ground; sky at top. The panel at the bottom left and the box at the top right are the game's interface (the "Sapper yield" box belongs to another tool and is not this charge's yield). Each sheet's frames are shrunk to 640 wide, so a sheet is at twice the view's metres a pixel; full-size frames (1280 wide) in <sheet>-frames/.)
+- 1 kt conventional charge on the surface, fluid, its whole life: out/crit6/b1kt.png at -0.5 (before), 8, 16, 22, 28, 34, 40, 46, 52, 58, 64, 70 s after the charge goes off; view 2.6 m a pixel (5.2 on the sheet). Full-size frames (1280 wide, 2.6 m a pixel) every 0.5 s from 10 to 72 s in out/crit6/b1kt-frames/ (a second run of the same shot; there is no full-size frame at -0.5 s).
+- Motion, the same 1 kt shot: out/crit6/b1kt.gif, 10 to 72 s at 2 frames a second, cropped to x 200-1100, y 0-620 of the 1280 frame and shrunk to 480 wide (4.9 m a pixel).
+- 100 t (0.1 kt), fluid: out/crit6/b100t.png at -0.5 (before), 4, 10, 16, 22, 28, 34, 40, 46, 52 s; view 1.4 m a pixel (2.8 on the sheet); frames in out/crit6/b100t-frames/.
+- 10 kt, fluid: out/crit6/b10kt.png at -0.5 (before), 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 s; view 5 m a pixel (10 on the sheet); frames in out/crit6/b10kt-frames/.
+- Ion cannon (no switch: its smoke is always the fluid): out/crit6/ion.png at 10, 20, 30, 40, 46, 52, 58, 64, 70 s after the beam starts; the beam is 20000 GW, 6 m wide, straight down, on for 20 s in 0.8 s pulses half on (it ends at 20 s); view 4.5 m a pixel (9 on the sheet); frames in out/crit6/ion-frames/.
+- The "Swarm matter" figure at the top right climbs through every film; it is the game's counter, not the blast.
+
+Scope: the cloud's end only: from when it stops being fed (about 20 s at 1 kt) until it is gone: how it moves, spreads, thins, tears and disappears, and how long that takes, at each size and on the ion cannon's plume. The cloud's earlier life (fireball, rise, cap, billows) was reviewed before and is not changed here except where the commit touches it.

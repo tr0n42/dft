@@ -1008,7 +1008,10 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // to see: cut off at AFTER_S, it was a still haze that vanished;
         // Benjamin, 10 Dec.)
         if let Some(e) = st.ended.iter().find(|e| e.0 == s.id) {
-            crate::plume::disperse(s.id, e.1 + STEM_S, AFTER_S - STEM_S, 0.25 * reach);
+            // (Its eddies its column's width and smaller, to tear it into forks
+            // and rags: a quarter of its reach, wider than the column, swayed
+            // it whole (art and cinematic critics, break-up round).)
+            crate::plume::disperse(s.id, e.1 + STEM_S, AFTER_S - STEM_S, 0.12 * reach);
         }
     }
     iprof(4, tq);

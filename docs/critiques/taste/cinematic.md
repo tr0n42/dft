@@ -57,6 +57,9 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* smoke that feels alive (density shifting inside it, moving like a gas) beats a bigger or busier but static-looking one.
 - **9 Dec 2026, signing off the ion cannon** (after fourteen critic rounds). "Okay, add blending to the pulses and we are good."
   *Lesson:* a pulsed weapon's beats should flow into one another (a smooth swell and ebb, output spread over the beat), not step; rhythm without hard edges.
+- **10 Dec 2026, the blast's fluid cloud** (looking at the 1 kt cloud with its knots: round lumps of smoke drawn as bodies of their own over the fluid, for a cauliflower cap). "I don't like those puffs of smoke coming off the muschroom cloud. it kind of usurps the fluid concept of the smoke." "looks like there's sprites drawn over the fluid sim and it's ugly." Shown the cloud with no knots (a smooth thumb, thick or thin), he chose pure fluid, with its churn made in the fluid itself.
+  *Lesson:* nothing drawn over the fluid as a separate body: any lump, billow or texture must come out of the fluid itself. A detail layer that reads as a sprite breaks the whole idea, however much texture it adds.
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.
+- **10 Dec 2026.** The knots' billows on the blast's fluid cloud (round five, docs/critiques/2026-12-10-conv-fluid-5: "150 smaller knots", each block shaded by its knot) answered this critic's call for a cauliflower cap; Benjamin called the result "sprites drawn over the fluid sim" and had the knots taken out. Texture asked for must come from the fluid, not a layer over it.

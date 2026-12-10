@@ -50,6 +50,9 @@ pub enum Part {
     IonArcs,
     SmokeLean,
     SmokeWake,
+    SmokeStir,
+    SmokeWind,
+    SmokeChurn,
 }
 
 /// A part's anchors.
@@ -126,6 +129,18 @@ pub const PARTS: &[Anchor] = &[
     // behind it, so none at the real end (the accuracy critic, round five):
     // read through `unreal`, 0 real, 1 today, 2 at the movie end.)
     Anchor { part: Part::SmokeWake, key: "smoke_wake", real: 1.0, movie: 1.0, sim: false },
+    // (A fluid cloud breaking up into the air (game/src/plume.rs
+    // `air_wind`): how hard the air's eddies churn it, as times today's
+    // (today's four times a real day's air (eps 0.0043 m^2/s^3), standing
+    // in for its break-up taking a minute, where a real one's dust stays
+    // for many); and the body's wind on it (today's 10 m/s at 1 km, 7 at
+    // the real end, a typical day's). The cinematic and accuracy critics,
+    // break-up round, 10 Dec.)
+    Anchor { part: Part::SmokeStir, key: "smoke_stir", real: 0.25, movie: 2.5, sim: false },
+    Anchor { part: Part::SmokeWind, key: "smoke_wind", real: 0.7, movie: 3.0, sim: false },
+    // (A rising thermal's own churn, as a share of its rise speed: about
+    // its rise speed really; films boil their clouds harder.)
+    Anchor { part: Part::SmokeChurn, key: "smoke_churn", real: 1.0, movie: 2.0, sim: false },
 ];
 
 /// A part's anchors.

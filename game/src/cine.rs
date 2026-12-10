@@ -1101,6 +1101,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let h_end = thermal_rise(bm, from + life + 15.0);
                     let reach = (thermal_rise(bm, from + life) * 0.75).max(rad * 3.0).max((h_end - bot + (2.6 * r).max(0.2 * (h_end - bot))) / 1.45).clamp(150.0, 6000.0);
                     let side = (-up.1, up.0);
+                    // (Its middle where the body's wind has carried it.)
+                    let c = {
+                        let dr = crate::plume::drift(key);
+                        (c.0 + dr.0, c.1 + dr.1)
+                    };
                     let mut src: Vec<crate::plume::Source> = Vec::new();
                     let rise_v = ((thermal_rise(bm, from + tt + 0.5) - h) / 0.5).max(0.0);
                     // Its fire fading as it cools (a few tenths of a second
@@ -1263,6 +1268,21 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // heavier than clear by about 1e-4 of g, and weighted as a
                     // plume's grit, the stem slumped onto the crater; accuracy
                     // critic, round four. Dirt rain falls as laden knots.)
+                    // (All of it poured into the fluid as gas, no knots drawn as
+                    // bodies of their own over it (`fluid_knots` 1 brings them
+                    // back): Benjamin, 10 Dec: "I don't like those puffs of
+                    // smoke coming off the muschroom cloud. it kind of usurps
+                    // the fluid concept of the smoke"; "looks like there's
+                    // sprites drawn over the fluid sim and it's ugly".)
+                    if crate::tune::screen("fluid_knots", 0.0) < 0.5 {
+                        let g = crate::tune::screen("fluid_gas_k", 0.3) as f32;
+                        for s in src.iter_mut() {
+                            if s.knot {
+                                s.knot = false;
+                                s.dust *= g;
+                            }
+                        }
+                    }
                     crate::plume::feed(key, mouth, reach, now, &src, &[], 0.0, None, gr.open);
                     // (Fading out as the painted cloud does, over 15 s more,
                     // and into space by each block's own height.)
@@ -1270,23 +1290,24 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // parts first: it held, then went in eight seconds; all
                     // three critics, round four. How long it lasts at the
                     // real end is `smoke_life`'s, for Benjamin.)
-                    // (Then it breaks up into the air, from when its knots
-                    // have all gone to gas to its end: torn into streaks
-                    // and wisps by the air's eddies, from three times its
-                    // spread-out cap (stretching it) down to half of it,
-                    // leant over by a wind still at the ground and growing
-                    // with height, thinning until nothing is left to see;
-                    // the fade only its last tenth, for what little is
-                    // left. Its knots keep their smoke and hand it all to
-                    // the gas (`plume::knot_a`). It had thinned
-                    // evenly on a timer, a still, smooth haze that then went:
+                    // (Then it breaks up into the air, from about 20 s to its
+                    // end (`plume::disperse`): the body's wind on it from the
+                    // start, still at the ground and growing with height; the
+                    // air's eddies, its size and smaller, stretching it; its
+                    // tears, from a texture carried in its gas, growing until
+                    // it is rags and the rags go; thinning only as it spreads.
                     // Benjamin, 10 Dec: "it eventually becomes homogenous,
                     // hangs in the air doing nothing, and then just
-                    // disappears".)
+                    // disappears"; the three critics, break-up round. How
+                    // long it lasts is a game rule: a real one's dust stays
+                    // for many minutes (`smoke_life`, for Benjamin).)
                     let t_br = (0.5 * life).min(20.0);
                     let over = life + 15.0 - t_br;
                     let h_br = thermal_rise(bm, from + t_br) - bot;
-                    crate::plume::disperse(key, now - tt + t_br, over, 3.0 * (2.6 * r).max(0.2 * h_br));
+                    // (Its eddies its own size and smaller, which tear it, not three
+                    // times it, which slid it about whole (cinematic and art
+                    // critics, break-up round).)
+                    crate::plume::disperse(key, now - tt + t_br, over, (2.6 * r).max(0.2 * h_br));
                     let fa = crate::look::envelope(tt, life + 15.0, 1.2, 0.1 * over) as f32;
                     crate::plume::fade(key, fa);
                     crate::plume::space(key, g0 + sky, g0 + top);

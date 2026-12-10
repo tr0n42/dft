@@ -51,6 +51,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* subtle variation in density inside the smoke is what makes it read as volume and alive; prefer density-driven shading over flat fills or painted shapes. Performance matters: it must run well.
 - **9 Dec 2026, the ion beam** (looking at 20 and 60 m beams drawn as a chain of puffs). "Last thing I'd suggest is that the beam itself be contiguous. Thicker beams look like blobs"
   *Lesson:* a beam (or any ordered energy) is one continuous body with straight, steady edges; never a string of round puffs. Its order is the contrast with the chaos round it.
+- **10 Dec 2026, the blast's fluid cloud** (looking at the 1 kt cloud with its knots: round lumps of smoke drawn as bodies of their own over the fluid, for a cauliflower cap). "I don't like those puffs of smoke coming off the muschroom cloud. it kind of usurps the fluid concept of the smoke." "looks like there's sprites drawn over the fluid sim and it's ugly." Shown the cloud with no knots (a smooth thumb, thick or thin), he chose pure fluid, with its churn made in the fluid itself.
+  *Lesson:* nothing drawn over the fluid as a separate body: any lump, billow or texture must come out of the fluid itself. A detail layer that reads as a sprite breaks the whole idea, however much texture it adds.
 
 ## Verdicts on the art critic
 
@@ -59,3 +61,4 @@ disagree, say so in your review rather than choosing silently.
   rejected the same version on the same ground ("two different width"):
   the critic and he agreed.
 - **9 Dec 2026.** Shown the fluid plume with knots (commit 076b2d9) beside the earlier puff painter, after the art critic had called the fluid version "rework" for nine rounds, he called it "fantastic" and asked to retrofit it to other explosions: he went past the critic's verdict. The critic's challenge that led there (round six: "carry the smoke as a fluid") was the right one.
+- **10 Dec 2026.** The knots' billows on the blast's fluid cloud (round five, docs/critiques/2026-12-10-conv-fluid-5: "150 smaller knots", each block shaded by its knot) answered this critic's call for a cauliflower cap; Benjamin called the result "sprites drawn over the fluid sim" and had the knots taken out. Texture asked for must come from the fluid, not a layer over it.
