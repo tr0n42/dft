@@ -582,7 +582,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // Its gas as smoke, hot, into the dust fluid at the hole.
                 let dtf = crate::cine::fluid_dt(bm.seed ^ 0xF155_D047, bm.t + age);
                 if dtf > 0.0 {
-                    crate::dustplume::pour_hot(mouth.0, mouth.1, 0.35 * reach / 0.8, 0.04 * reach + 2.0, (2.0 * grid) as f32, (8.0 * (1.0 - k) * dtf) as f32, 1.2);
+                    // (A dark, hot breath, faster and more of it than the
+                    // ground's dust: the fan's root, where the eye goes;
+                    // buried in an even bank of dust, it was not seen
+                    // (cinematic critic, 10 Dec).)
+                    crate::dustplume::pour_hot(mouth.0, mouth.1, 0.6 * reach / 0.8, 0.02 * reach + 2.0, (2.0 * grid) as f32, (14.0 * (1.0 - k) * dtf) as f32, 0.6, 0.15);
                 }
             }
             if happened(FISSURE_DET_S + 0.05) {

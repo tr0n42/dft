@@ -1448,6 +1448,9 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // is dimmed by its own smoke (`lo`).)
             let mut l = vec![1.0f32; nx * ny];
             let mut lo = vec![1.0f32; nx * ny];
+            // (How many solid cells deep each is along the light, counted
+            // down from the last open one: see `dens` below.)
+            let mut deep = vec![0.0f32; nx * ny];
             for &k in order.iter() {
                 let k = k as usize;
                 let (i, j) = ((k % nx) as f64, (k / nx) as f64);
@@ -1458,6 +1461,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 let mut sum = 0.0f64;
                 let mut wsum = 0.0f64;
                 let mut outside = 0.0f64;
+                let mut dsum = 0.0f64;
                 for (di, dj, w) in [(0.0, 0.0, (1.0 - tx) * (1.0 - ty)), (1.0, 0.0, tx * (1.0 - ty)), (0.0, 1.0, (1.0 - tx) * ty), (1.0, 1.0, tx * ty)] {
                     if w <= 1e-6 {
                         continue;
@@ -1470,15 +1474,20 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     let q = ci as usize + cj as usize * nx;
                     if proj(q) > pk {
                         sum += w * lo[q] as f64;
+                        dsum += w * deep[q] as f64;
                         wsum += w;
                     }
                 }
                 let came = if wsum + outside > 1e-6 { ((sum + outside) / (wsum + outside)) as f32 } else { 1.0 };
-                // (Solid ground dims it as thick smoke does, cell by cell:
+                // (Rock stops it. A thin solid, two cells or less along the
+                // light (a tree's canopy), lets a fifth or so through:
                 // stopped dead, a tree over a fissure's dust cast a
-                // straight-sided dark column down through it, a box; 10 Dec.
-                // A deep overhang still shades.)
-                let dens = if p.g.solid[k] { 1.0 + ld[k] } else { ld[k] };
+                // straight-sided dark column down through it, a box; let
+                // through all rock as smoke, 100 m of it passed half the
+                // light (art and accuracy critics, 10 Dec).)
+                let dk = if p.g.solid[k] { 1.0 + if wsum > 1e-6 { (dsum / wsum) as f32 } else { 0.0 } } else { 0.0 };
+                deep[k] = dk;
+                let dens = if dk > 2.5 { 1e3 } else if dk > 0.0 { 20.0 + ld[k] } else { ld[k] };
                 l[k] = came;
                 lo[k] = came * (-kx * dens).exp();
             }

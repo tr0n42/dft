@@ -569,10 +569,17 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // fluid at its foot, rising as fast as it would have:
                     // only a hot jet's glowing foot painted.)
                     if fluid_on {
+                        // (Up its whole column as it shoots up, not only at
+                        // its foot: poured there, it was swallowed and never
+                        // seen (cinematic critic, 10 Dec). Cold ground dust,
+                        // falling back; a hot jet's gas hot.)
                         let dtf = fluid_dt(key ^ 0x7E75 ^ j, now_g);
                         if dtf > 0.0 && q < 0.7 {
-                            let p = ground(x, 0.5 * m);
-                            crate::dustplume::pour_amount(p.0, p.1, 3.0 * high * (0.4 + 0.6 * u(k + 2)), 0.3 * high, m as f32, (6.0 * dtf) as f32);
+                            let wv = 3.0 * high * (0.4 + 0.6 * u(k + 2)) * (-js * 2.0).exp();
+                            for (f, z) in [(0.5, 0.15), (0.3, 0.5), (0.2, 0.85)] {
+                                let p = ground(x + lean * top * z, top * z + 0.5 * m);
+                                crate::dustplume::pour_hot(p.0, p.1, wv, 0.3 * high, m as f32, (6.0 * f * dtf) as f32, if hot > 0.0 { 1.2 } else { 0.0 }, 1.0);
+                            }
                         }
                     }
                     // A column of blocks, thinning and spreading as it
@@ -709,14 +716,18 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // blast's dust. Its gas under the ground and under the rising
                 // dome, a slice through rock, stays as it was.)
                 if fluid_on {
+                    // (Its clock started before the burst, so it pours from
+                    // the burst's first frame.)
+                    let dtf = fluid_dt(key ^ 0xCA71, now_g);
                     if let Some((mc, mh)) = mouth {
-                        let dtf = fluid_dt(key ^ 0xCA71, now_g);
                         let boil = (-after / 2.5).exp();
                         if dtf > 0.0 && boil > 0.02 {
                             for i in 0..6u64 {
                                 let x = mc + (u(key ^ (i * 5 + (tt * 60.0) as u64)) - 0.5) * 1.6 * mh;
                                 let p = at(x, 1.0);
-                                crate::dustplume::pour_hot(p.0, p.1, 4.0 + 0.6 * mh, 0.3 * mh, (0.25 * mh) as f32, (4.0 * boil * dtf) as f32, 1.2);
+                                // (Hot for a nuclear charge, warm for a chemical
+                                // one: accuracy critic, 10 Dec.)
+                                crate::dustplume::pour_hot(p.0, p.1, 4.0 + 0.6 * mh, 0.3 * mh, (0.25 * mh) as f32, (4.0 * boil * dtf) as f32, if hot > 0.0 { 1.2 } else { 0.25 }, if hot > 0.0 { 1.0 } else { 0.6 });
                             }
                         }
                     }

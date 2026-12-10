@@ -1964,6 +1964,38 @@ fn draw(
                 continue;
             }
             let seed = dft_sim::noise::hash((sg.x * 8.0) as i64 as u64, (sg.y * 8.0) as i64, (sg.t * 10.0) as i64, 0x5E26);
+            // (With the fluid smoke on, its dust poured into the one dust
+            // fluid (dustplume.rs) at the crater's edges, cold and heavy,
+            // running out along the ground either side and slowing: a
+            // gravity current in the same fluid as the blast's other dust,
+            // one painter, grain and palette, not a second fluid beside it
+            // stopped at the edge of its own box (all three critics, 10 Dec).)
+            if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
+                let tau = sg.tau_s.max(0.1) as f64;
+                let dt = crate::cine::fluid_dt(seed ^ 0x5E26_F1D0, now);
+                let go = (-age / tau).exp();
+                if dt > 0.0 && age < 3.0 * tau {
+                    let half = reach / dft_sim::swarm::SURGE_RADII;
+                    let rr = sg.x.hypot(sg.y).max(1.0);
+                    let (ux, uy) = (sg.x / rr, sg.y / rr);
+                    let (tx, ty) = (-uy, ux);
+                    let v0 = reach / tau;
+                    for (i, sd) in [-1.0f64, 1.0].iter().enumerate() {
+                        for j in 0..3u64 {
+                            // (Its front, where it has got to, as well as its
+                            // root: poured only at the crater's edge, its push
+                            // was lost in a few cells and it never ran out.)
+                            let f = crate::rnd::unit(seed ^ (age * 60.0) as u64, i as u64 * 8 + j);
+                            let front = half + (reach - half) * (1.0 - go);
+                            let o = half * 0.8 + (front - half * 0.8) * f;
+                            let at = (sg.x + tx * sd * o + ux * 3.0, sg.y + ty * sd * o + uy * 3.0);
+                            let vo = v0 * go * 0.8;
+                            crate::dustplume::pour_full(at.0, at.1, 1.5, 0.2 * vo, (tx * sd * vo, ty * sd * vo), (0.2 * half) as f32, (8.0 * go * dt) as f32, 0.0, if sg.nuclear { 1.0 } else { 0.8 });
+                        }
+                    }
+                }
+                continue;
+            }
             // Dust flowing out of the crater over the ground, a fluid of its
             // own with the ground its walls (flow.rs). (Until 4 Dec a wave
             // of a set shape laid along the ground: "acting like sprites
@@ -2044,19 +2076,30 @@ fn vent_fluid(vn: &dft_sim::swarm::Vent, now: f64, seed: u64, _v: &View, _under:
     let rnd = |k: u64| crate::rnd::unit(seed ^ 0x7E4F, k);
     // Poured in as the dome bursts (its first seconds), then boiling out of
     // the mouth, less and less, for a third of its life.
-    let t_burst = (0.08 * life).clamp(1.0, 4.0);
+    // (Hard over its first half second or so, as fast as the painted one
+    // rose: over a second or more, in eight small pours, the burst had no
+    // shape for two seconds; cinematic and art critics, 10 Dec.)
+    let t_burst = (0.04 * life).clamp(0.5, 2.0);
     let boil = if age < t_burst { 1.0 } else { (1.0 - (age - t_burst) / (0.33 * life)).max(0.0) * 0.25 };
     if boil <= 0.0 || dt <= 0.0 {
         return;
     }
     let k0 = (age * 30.0) as u64 * 16;
+    // (While it bursts, along the whole column it shoots up, the dirt
+    // thrown up there, not only at the mouth: poured at the mouth in cells
+    // a few metres across, its push was lost at once and the burst stood
+    // half as tall as the painted one's for its first two seconds
+    // (cinematic and art critics, 10 Dec). After, boiling at the mouth.)
+    let col = if age < 2.0 * t_burst { 2.2 * size * (1.0 - (-age * 2.5 / t_burst).exp()) } else { 0.15 * size };
     for i in 0..8u64 {
         let k = k0 + i;
         let x = (rnd(k) - 0.5) * size * 0.5;
-        let z = size * 0.05 + rnd(k + 7) * size * 0.1;
+        let z = size * 0.05 + rnd(k + 7) * col;
         let at = (vn.x + side.0 * x + up.0 * z, vn.y + side.1 * x + up.1 * z);
         let w = (size / t_burst) * (0.5 + 0.8 * rnd(k + 3));
-        crate::dustplume::pour_hot(at.0, at.1, w, 0.3 * w, (size * 0.15) as f32, (6.0 * boil * dt) as f32, 1.2);
+        // (Hot gas for a nuclear charge, warm for a chemical one, mostly the
+        // ground's dirt: accuracy critic, 10 Dec.)
+        crate::dustplume::pour_hot(at.0, at.1, w, 0.3 * w, (size * 0.15) as f32, (10.0 * boil * dt) as f32, if vn.nuclear { 1.2 } else { 0.25 }, if vn.nuclear { 1.0 } else { 0.6 });
     }
 }
 

@@ -16,24 +16,42 @@ use crate::view::View;
 /// (A plume to each 500 m square, each round its first dust, overlapped,
 /// and where two did the dust was drawn twice: dark boxes.)
 const REACH_M: f64 = 700.0;
-const JOIN: f64 = 0.6;
-/// How long a patch's dust stays once nothing more is poured in (s): it
-/// rises a little, drifts with the wind and breaks up into the air.
-const AFTER_S: f64 = 18.0;
+/// (Within 0.6 of it, dust a little further out started a plume of its own
+/// whose grid overlapped the first: art critic, 10 Dec.)
+const JOIN: f64 = 0.9;
+/// How long a patch's dust stays once nothing more is poured in (s, times
+/// the lever's `smoke_life`): its coarse part settling back, its fine part
+/// drifting on the wind and breaking up into the air. (18 s and then faded
+/// out where it hung, on no lever: accuracy critic, 10 Dec.)
+const AFTER_S: f64 = 30.0;
+/// How heavy its dust is (plume.rs `settle`): heavier than the air, so it
+/// falls back and runs along the ground unless hot gas lifts it (it had no
+/// weight and every pour was warm, so cold ground dust climbed for ever:
+/// accuracy critic, 10 Dec).
+const SETTLE: f32 = 1.0;
+/// How fast its own wind dies (1/s): at 0.9 a burst's pour stalled at
+/// half the height the painted one reached in its first two seconds
+/// (cinematic and art critics, 10 Dec).
+const DRAG: f32 = 0.35;
 
 struct Pour {
     at: (f64, f64),
     rise: f64,
     spread: f64,
+    out: (f64, f64),
     size: f32,
     amount: f32,
     heat: f32,
+    tint: f32,
 }
 
 struct Patch {
     mouth: (f64, f64),
     last: f64,
     seed: u64,
+    /// The biggest it has been fed at (m): its billows and the air's eddies
+    /// sized by it, not fixed (accuracy critic, 10 Dec).
+    scale: f64,
 }
 
 static POURS: Mutex<Vec<Pour>> = Mutex::new(Vec::new());
@@ -47,15 +65,25 @@ pub fn pour(x: f64, y: f64, rise: f64, spread: f64, _life: f32, size: f32) {
 
 /// As `pour`, `amount` of it (a beat pouring every frame gives its rate
 /// times the frame's time).
+/// Ground dust: cold, rock (DUST's colours).
 pub fn pour_amount(x: f64, y: f64, rise: f64, spread: f64, size: f32, amount: f32) {
-    pour_hot(x, y, rise, spread, size, amount, 0.15);
+    pour_full(x, y, rise, spread, (0.0, 0.0), size, amount, 0.0, 1.0);
 }
 
-/// As `pour_amount`, as hot as `heat` (a vent's gas, rising on it).
-pub fn pour_hot(x: f64, y: f64, rise: f64, spread: f64, size: f32, amount: f32, heat: f32) {
+/// As `pour_amount`, as hot as `heat` (a charge's gas, rising on it; 1.2 a
+/// nuclear charge's, some 0.25 a chemical one's), its `tint` the share of
+/// it that is rock dust (0 the charge's soot).
+pub fn pour_hot(x: f64, y: f64, rise: f64, spread: f64, size: f32, amount: f32, heat: f32, tint: f32) {
+    pour_full(x, y, rise, spread, (0.0, 0.0), size, amount, heat, tint);
+}
+
+/// Every kind of pour: `out` a velocity of its own besides its rise and
+/// spread (a base surge's, running out along the ground).
+#[allow(clippy::too_many_arguments)]
+pub fn pour_full(x: f64, y: f64, rise: f64, spread: f64, out: (f64, f64), size: f32, amount: f32, heat: f32, tint: f32) {
     let mut q = POURS.lock().unwrap_or_else(|e| e.into_inner());
-    if q.len() < 4000 && amount > 0.0 {
-        q.push(Pour { at: (x, y), rise, spread, size, amount, heat });
+    if q.len() < 6000 && amount > 0.0 {
+        q.push(Pour { at: (x, y), rise, spread, out, size, amount, heat, tint });
     }
 }
 
@@ -66,7 +94,8 @@ pub fn draw(v: &View, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), open:
     if pours.is_empty() && patches.is_empty() {
         return;
     }
-    patches.retain(|p| now - p.last < AFTER_S + 2.0 && now >= p.last - 1.0);
+    let after = AFTER_S * crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLife);
+    patches.retain(|p| now - p.last < after + 2.0 && now >= p.last - 1.0);
     // Each pour to the plume it falls in (the nearest within JOIN of its
     // reach), or a new one round it: its sources this frame.
     let mut by: HashMap<usize, Vec<crate::plume::Source>> = HashMap::new();
@@ -75,12 +104,13 @@ pub fn draw(v: &View, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), open:
         let key = match near {
             Some(i) => i,
             None => {
-                patches.push(Patch { mouth: p.at, last: now, seed: dft_sim::noise::hash((p.at.0 * 4.0) as i64 as u64, (p.at.1 * 4.0) as i64, (now * 10.0) as i64, 0xD057) });
+                patches.push(Patch { mouth: p.at, last: now, seed: dft_sim::noise::hash((p.at.0 * 4.0) as i64 as u64, (p.at.1 * 4.0) as i64, (now * 10.0) as i64, 0xD057), scale: 0.0 });
                 patches.len() - 1
             }
         };
         let e = &mut patches[key];
         e.last = now;
+        e.scale = e.scale.max(4.0 * p.size as f64);
         let rr = p.at.0.hypot(p.at.1).max(1.0);
         let up = (p.at.0 / rr, p.at.1 / rr);
         let side = (-up.1, up.0);
@@ -89,13 +119,13 @@ pub fn draw(v: &View, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), open:
         let sd = (u(1) - 0.5) * p.spread;
         by.entry(key).or_default().push(crate::plume::Source {
             at: p.at,
-            vel: (up.0 * w + side.0 * sd, up.1 * w + side.1 * sd),
+            vel: (up.0 * w + side.0 * sd + p.out.0, up.1 * w + side.1 * sd + p.out.1),
             r: (if p.heat > 0.5 { 1.0 } else { 3.0 } * p.size as f64).max(3.0),
             dust: p.amount,
             heat: p.heat,
             knot: false,
             load: 0.0,
-            tint: 1.0,
+            tint: p.tint,
         });
     }
     let ids: Vec<u64> = patches
@@ -103,14 +133,19 @@ pub fn draw(v: &View, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), open:
         .enumerate()
         .map(|(key, p)| {
             let id = p.seed ^ 0xD057_F1D0;
-            let st = crate::plume::Style { pal: &crate::look::DUST, knot_own_s: 1.0, drag: 0.9, stretch: 0.25, grow: 0.06, thin_s: 60.0, knot_cool_s: 0.5, tone: 0.5, project: 0, shade_steps: true, tint_fade_s: 6.0, knot_area_m2: 0.0, knot_r: 0.8, veil: 0.03 };
+            // (SOOT for a charge's own gas, DUST for the ground's, as the
+            // surface blast's cloud: one painter, one palette for all of a
+            // blast's smoke and dust (art critic, 10 Dec). Its rock dust
+            // stays rock dust.)
+            let st = crate::plume::Style { pal: &crate::look::SOOT, knot_own_s: 1.0, drag: DRAG, stretch: 0.25, grow: 0.06, thin_s: 150.0, knot_cool_s: 0.5, tone: 0.45, project: 0, shade_steps: true, tint_fade_s: 0.0, knot_area_m2: 0.0, knot_r: 0.8, veil: 0.03 };
             crate::plume::style(id, st);
             let src = by.remove(&key).unwrap_or_default();
-            crate::plume::feed(id, p.mouth, REACH_M, now, &src, &[], 0.0, None, open);
-            crate::plume::billow(id, 40.0);
-            // Once no longer fed, breaking up into the air over AFTER_S.
-            crate::plume::disperse(id, p.last + 1.0, AFTER_S - 1.0, 60.0);
-            crate::plume::fade(id, (1.0 - (now - p.last - 0.8 * AFTER_S) / (0.2 * AFTER_S)).clamp(0.0, 1.0) as f32);
+            crate::plume::feed(id, p.mouth, REACH_M, now, &src, &[], SETTLE, None, open);
+            let sc = p.scale.clamp(20.0, 400.0);
+            crate::plume::billow(id, sc);
+            // Once no longer fed, breaking up into the air over its time
+            // (nothing faded out where it hangs: the tears take the last).
+            crate::plume::disperse(id, p.last + 1.0, after - 1.0, 1.5 * sc);
             id
         })
         .collect();
