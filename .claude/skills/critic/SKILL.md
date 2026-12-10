@@ -12,13 +12,21 @@ on a feature. They aren't there to help:
 - the **cinematic critic** holds entertainment value most valuable;
 - the **art critic** makes sure everything conforms to the game's art style.
 
+A fourth, the **performance critic** (10 Dec 2026, the performance
+sub-milestone: "Include the critics on this"), holds work to the frame
+budget (60+ fps with headroom under massive change, effects in order) and
+to honest measurement. Spawn it alongside the three for anything that
+changes how much work a frame or a simulation step does: optimisations,
+level-of-detail and other "smoke and mirrors", new effects that are
+expensive. On how it looks and what physics says it defers to the others.
+
 They are independent agents that know nothing of the author's context:
 third-party evaluators programmed with the project's knowledge (its
 documents and code), not with the author's ideas. The point is the
 tension: stay physically accurate at the lever's real end, offer
 entertaining options on the spectacle lever, and keep to the art style.
 
-Their definitions are `.claude/agents/critic-{accuracy,cinematic,art}.md`
+Their definitions are `.claude/agents/critic-{accuracy,cinematic,art,performance}.md`
 and the rules they share are `.claude/skills/critic/common.md`. Edit those
 files to change what they know; never brief them with it.
 
@@ -67,7 +75,8 @@ band at the top is the sky"); judgements are not.
 ## 2. Spawn the three at once
 
 In one message, three Agent calls, each with the same brief:
-`subagent_type: critic-accuracy`, `critic-cinematic`, `critic-art`. If
+`subagent_type: critic-accuracy`, `critic-cinematic`, `critic-art` (and a
+fourth, `critic-performance`, when the work changes what a frame costs). If
 those types aren't loaded (a session started before they existed), use
 `general-purpose` with the prompt starting: "Your instructions are in
 .claude/agents/critic-<kind>.md in this repo. Read that file and follow it

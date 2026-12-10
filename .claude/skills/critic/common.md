@@ -55,7 +55,7 @@ above minor.
 ## Benjamin's taste: read it first
 
 Before anything else, read **`docs/critiques/taste/<your kind>.md`**
-(`art`, `cinematic` or `accuracy`). It holds Benjamin's own rulings, in
+(`art`, `cinematic`, `accuracy` or `performance`). It holds Benjamin's own rulings, in
 his words with their dates, and what he thought of earlier findings of
 yours. He is the person the game is made for: his rulings outrank your own
 defaults, and newer ones outrank older. When an entry decides a finding,

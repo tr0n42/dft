@@ -556,6 +556,10 @@ fn main() {
         resolution: WindowResolution::new(o.size.0, o.size.1),
         focused: !o.background,
         window_level: if o.background { bevy::window::WindowLevel::AlwaysOnBottom } else { bevy::window::WindowLevel::Normal },
+        // (DFT_NOVSYNC=1: frames as fast as they come, for the stress bench
+        // to see how far over 60 a scene runs; capped at the screen's rate,
+        // every scene that keeps up reads 60.)
+        present_mode: if std::env::var("DFT_NOVSYNC").is_ok() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync },
         ..default()
     };
     if !o.windowed && !o.background {

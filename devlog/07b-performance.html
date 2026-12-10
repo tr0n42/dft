@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Dev Log 07b · Performance bedrock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="log.css">
+<style>
+  table.perf { border-collapse: collapse; width: 100%; font-family: 'IBM Plex Mono', monospace; font-size: 13px; margin: 12px 0 20px; }
+  table.perf th, table.perf td { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,0.08); text-align: right; }
+  table.perf th:first-child, table.perf td:first-child { text-align: left; }
+  table.perf th { font-weight: 500; opacity: 0.75; }
+  table.perf td.good { color: #8fd18f; }
+  table.perf td.bad { color: #e48a7a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="bar"><a class="brand" href="index.html">The Dark Forest Theory · <b>Dev log</b></a><span>Milestone 07 · sub-milestone b</span></nav>
+
+  <header class="head col">
+    <div class="eyebrow">Milestone 07b · 10–11 Dec 2026, overnight</div>
+    <h1>Performance <em>bedrock</em></h1>
+    <div class="meta"><span class="pill live">In progress</span><span>commits <b>5e67962</b> →</span></div>
+    <p class="lede">A night spent on the engine instead of the explosions. Benjamin: <i>"take until 9am tomorrow to work on performance. Include the critics on this. ... use online resources, critic feedback, and common sense to try getting this simulation and its visual experience to a point where we can perform massive changes in short periods of time with the effects thereof happening in order, at 60+fps, with enough smoke and mirrors to allow us the headroom to do so. ... I just think we need good bedrock for the critics to build their ideas off of as we implement more elaborate things."</i></p>
+  </header>
+
+  <div class="col">
+    <h2><span class="n">01</span>How it's measured</h2>
+    <p>A new stress bench, <code>tools/perf/stress.py</code>, runs the game at real speed in the corner window through eight scenes of massive change and reads the game's own log. For each it records the frames a second, the slowest frames, the game's own work a frame (the budget is 16.7 ms for 60 fps), the simulation's longest step (a long step delays what happens next, so effects fall out of order) and how far the simulation falls behind the clock. Every run is a row in <code>perf/stress.csv</code>, tagged with its commit.</p>
+    <p>One snag first: even with the screen's sync turned off (a new <code>DFT_NOVSYNC</code>), this PC holds the window at 60 frames a second, so "how far over 60" can't be read from the frame rate. Headroom is read from the game's own work a frame instead.</p>
+    <p>Where the time can go is mapped in <code>docs/perf/frame-map.md</code>: the threads, every system in a frame, how drawing reaches the graphics card, and what the simulation does each step.</p>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">02</span>Baseline</h2>
+    <div id="baseline"><p><i>Running.</i></p></div>
+  </div>
+
+  <div class="col">
+    <h2><span class="n">03</span>Live log</h2>
+    <ol class="tl" id="live">
+      <li><span class="d">10 Dec, 3:30 pm</span><b>Started.</b> The frame mapped, the stress bench written, the baseline running, research on how other games keep frame time flat under huge change under way.</li>
+    </ol>
+  </div>
+
+  <nav class="nav">
+    <a class="prev" href="07-skeptical-pass.html"><span class="k">← Milestone</span><span class="t">The skeptical pass</span></a>
+    <span class="next"><span class="k">Next</span><span class="pending">Back to the skeptical pass when this is done.</span></span>
+  </nav>
+  <footer>The Dark Forest Theory · dev log. This page is updated as the work lands.</footer>
+</div>
+<script src="log.js"></script>
+</body>
+</html>
