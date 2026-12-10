@@ -286,7 +286,7 @@ const THERMAL_SHARE: [f64; 4] = [0.45, 0.3, 0.25, 0.2];
 const THERMAL_C: f64 = 2.5;
 /// A cloud that has risen past the drawn sky fades out as it goes on into
 /// space, gone by this many times the sky's depth.
-const SPACE_FADE: f64 = 2.5;
+pub(crate) const SPACE_FADE: f64 = 2.5;
 
 /// How long a fireball's cloud takes to climb most of the way (s): a third
 /// of its life.
@@ -317,7 +317,7 @@ fn crater_fill_s(half: f64) -> f64 {
 static FLUID_T: std::sync::Mutex<Vec<(u64, f64, i64)>> = std::sync::Mutex::new(Vec::new());
 
 /// The time since fluid smoke `key` was last fed (0 the first time).
-fn fluid_dt(key: u64, now: f64) -> f64 {
+pub(crate) fn fluid_dt(key: u64, now: f64) -> f64 {
     let mut v = FLUID_T.lock().unwrap();
     v.retain(|e| (now - e.1).abs() < 120.0);
     match v.iter_mut().find(|e| e.0 == key) {

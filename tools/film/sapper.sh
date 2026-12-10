@@ -6,7 +6,7 @@ S=$(cd "$(dirname "$0")" && pwd)
 kt=$1; mpp=$2; shots=$3; shift 3
 cd "$S/../../game"
 rm -f ../logs/shot-*.png
-timeout 900 ./target/release/dark-forest.exe --corner --size 1280x720 --background --no-fog --no-autosave --body dev-planet --radius-km 30 --view ${VX:--2500},${VY:-30330},$mpp --units sapper --test-sapper $kt --shots "$shots" "$@" 2> ../out/sap/err-$kt.txt > /dev/null
+timeout 900 ${DFT_EXE:-./target/release/dark-forest.exe} --corner --size 1280x720 --background --no-fog --no-autosave --body dev-planet --radius-km 30 --view ${VX:--2500},${VY:-30330},$mpp --units sapper --test-sapper $kt --shots "$shots" "$@" 2> ../out/sap/err-$kt.txt > /dev/null
 mkdir -p ../out/sap
 python "$S/sheet.py" ../out/sap/s$kt.png ${COLS:-4} ${W:-640}
 grep "test sapper" ../out/sap/err-$kt.txt

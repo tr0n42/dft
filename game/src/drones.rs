@@ -1102,7 +1102,8 @@ fn draw(
         }
     }
     // Domes bursting, drawn by the game's clock too (see below).
-    vents.retain(|(vn, _)| !back && now - vn.t < vent_life(vn.size_m));
+    let fluid_on = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
+    vents.retain(|(vn, _)| !back && now - vn.t < if fluid_on { vent_fluid_life(vn.size_m) } else { vent_life(vn.size_m) });
     lifts.retain(|l| !back && now - l.t < l.dur + 600.0);
     for l in std::mem::take(&mut run.0.out.lock().lifts) {
         if lifts.len() < 100 {
@@ -1784,6 +1785,45 @@ fn draw(
             // with its `Boom`, leaves from here now.)
             let seed = dft_sim::noise::hash((vn.x * 8.0) as i64 as u64, (vn.y * 8.0) as i64, (vn.t * 10.0) as i64, 0x7E47);
             let u = |k: u64| crate::rnd::unit(seed, k);
+            // (The fluid smoke, behind `fluid_smoke`: the gas let out poured
+            // into a fluid at the crater's mouth, rising as a thermal and
+            // breaking up into the air, in place of the painted cloud, its
+            // root and its fan of blocks (Benjamin, 10 Dec: fluid smoke on
+            // every kind of blast, buried next). A nuclear charge's brief
+            // glow at the mouth stays as it was.)
+            let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
+            if fluid {
+                vent_fluid(vn, now, seed, &v, &under_v, &open);
+            }
+            if vn.nuclear && fluid {
+                let fq = age / (1.0 + 0.004 * size);
+                if fq < 1.0 {
+                    let grow = (age / (0.25 * life)).min(1.0).powf(0.5);
+                    let foot = crate::look::Cloud {
+                        c: (vn.x + ux * size * 0.08, vn.y + uy * size * 0.08),
+                        up: (ux, uy),
+                        r: size * 0.3 * (0.6 + 0.4 * grow),
+                        tall: 1.1,
+                        low: 0.4,
+                        pal: &crate::look::FIRE,
+                        base: 0.3,
+                        heat: fq,
+                        rag: 0.8,
+                        holes: fq * 0.9,
+                        alpha: (0.95 * crate::look::envelope(fq, 1.0, 0.05, 0.5)) as f32,
+                        seed: seed ^ 0xF007,
+                        t: age * 8.0,
+                        blocks: 120_000.0,
+                        grain_r: size * 1.05 * 1.3 * 1.35,
+                        churn_r: size * 0.3,
+                    };
+                    crate::look::cloud(&mut pos, &mut col, &v, &foot, &under_v);
+                }
+            }
+            if fluid {
+                budget = budget.saturating_sub((pos.len() - start) / 6);
+                continue;
+            }
             // The gas let out, a cloud bursting up out of the dome and
             // rising (look.rs: the same cloud as a fireball's; glowing for a
             // nuclear charge, fume for a conventional one).
@@ -1973,6 +2013,78 @@ fn boom_life(size_m: f32) -> f64 {
 }
 
 /// How long a dome's burst is seen (game s), for a crater this wide (m).
+/// How long a buried charge's vented cloud lasts drawn as a fluid (s): it
+/// rises, hangs and breaks up into the air over its second half (a game
+/// rule, as a blast cloud's is: Sedan's dust hung for minutes).
+fn vent_fluid_life(size_m: f32) -> f64 {
+    (18.0 + 0.08 * size_m as f64).min(75.0)
+}
+
+/// A buried charge's vented cloud as a fluid (plume.rs): its gas and dust
+/// poured in at the crater's mouth as the dome bursts and boiling out of it
+/// for a while after, lifted as a thermal (Hill's vortex, as a blast
+/// cloud's) to some its own size up, carried by the body's wind, breaking
+/// up over its second half.
+fn vent_fluid(vn: &dft_sim::swarm::Vent, now: f64, seed: u64, v: &View, under: &(dyn Fn(f64, f64) -> bool + Sync), open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+    let age = now - vn.t;
+    let size = vn.size_m.max(4.0) as f64;
+    let life = vent_fluid_life(vn.size_m);
+    if age > life {
+        return;
+    }
+    let key = seed ^ 0x7E47_F1D0;
+    let dt = crate::cine::fluid_dt(key, now);
+    let mouth = (vn.x, vn.y);
+    let rr = mouth.0.hypot(mouth.1).max(1.0);
+    let up = (mouth.0 / rr, mouth.1 / rr);
+    let side = (-up.1, up.0);
+    // Its rise: out fast as the dome bursts, then climbing on slowly as a
+    // thermal, to about its crater's size up.
+    let pace = 1.2 / (size / 100.0).sqrt().max(1.0);
+    let rise_at = |t: f64| size * (0.2 + 0.5 * (1.0 - (-t * pace).exp()) + 0.4 * (1.0 - (-t / (0.3 * life)).exp()));
+    let rise = rise_at(age);
+    let rise_v = ((rise_at(age + 0.5) - rise) / 0.5).max(0.0);
+    let grow = (age / (0.15 * life)).min(1.0).powf(0.5);
+    let spread = 1.0 + 0.6 * (age / life).min(1.0);
+    let r = size * (0.25 + 0.4 * grow) * spread;
+    let reach = (rise_at(life) + 2.0 * r).max(1.6 * size).clamp(120.0, 6000.0) / 1.45;
+    let fl = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife) as f32;
+    let st = crate::plume::Style { pal: if vn.nuclear { &crate::look::DUST } else { &crate::look::FUME }, knot_own_s: 1.0, drag: 0.9, stretch: 0.25, grow: 0.06, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: 0, shade_steps: true, tint_fade_s: 6.0, knot_area_m2: 0.0, knot_r: 0.8, veil: 0.03 };
+    crate::plume::style(key, st);
+    // Its middle where the body's wind has carried it.
+    let dr = crate::plume::drift(key);
+    let c = (mouth.0 + up.0 * rise + dr.0, mouth.1 + up.1 * rise + dr.1);
+    let rnd = |k: u64| crate::rnd::unit(seed ^ 0x7E4F, k);
+    let mut src: Vec<crate::plume::Source> = Vec::new();
+    // Poured in as the dome bursts (its first seconds), then boiling out of
+    // the mouth, less and less, for a third of its life.
+    let t_burst = (0.08 * life).clamp(1.0, 4.0);
+    let boil = if age < t_burst { 1.0 } else { (1.0 - (age - t_burst) / (0.33 * life)).max(0.0) * 0.25 };
+    if boil > 0.0 && dt > 0.0 {
+        let n = 8;
+        let k0 = (age * 30.0) as u64 * 16;
+        for i in 0..n {
+            let k = k0 + i as u64;
+            let x = (rnd(k) - 0.5) * size * 0.5;
+            let z = size * 0.05 + rnd(k + 7) * size * 0.15 * (1.0 + 2.0 * (age / t_burst).min(1.0));
+            let at = (mouth.0 + side.0 * x + up.0 * z, mouth.1 + side.1 * x + up.1 * z);
+            let w = rise_v.max(0.3 * size / t_burst) * (0.8 + 0.6 * rnd(k + 3));
+            let vel = (up.0 * w + side.0 * x * 0.3, up.1 * w + side.1 * x * 0.3);
+            src.push(crate::plume::Source { at, vel, r: size * (0.14 + 0.1 * rnd(k + 5)), dust: (6.0 * boil * dt) as f32, heat: 0.5, knot: false, load: 0.0, tint: 1.0 });
+        }
+    }
+    crate::plume::feed(key, mouth, reach, now, &src, &[], 0.0, None, open);
+    crate::plume::carry(key, (0.0, 0.0));
+    crate::plume::hill(key, Some(crate::plume::Hill { c, a: r, wide: 1.0 + 0.3 * (age / life).min(1.0), u: rise_v, up }));
+    // Breaking up over its second half, into eddies its own size and
+    // smaller; its last tenth faded out.
+    crate::plume::disperse(key, vn.t + 0.45 * life, 0.55 * life, 2.0 * r);
+    crate::plume::fade(key, crate::look::envelope(age, life, 0.3, 0.1 * life) as f32);
+    let atm = crate::look::atmosphere();
+    crate::plume::space(key, rr + atm, rr + crate::cine::SPACE_FADE * atm);
+    crate::plume::draw(v, crate::look::grid_m(v), now, under, &[], &[], &[key]);
+}
+
 fn vent_life(size_m: f32) -> f64 {
     // (Its dust hangs over the crater a while: Sedan's for minutes. Until
     // 30 Nov at most 6 s, gone before a big crater's lip had formed.)

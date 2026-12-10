@@ -10,7 +10,7 @@ fps=${FPS:-10}
 shots=$(python -c "import sys; f,t,r=float(sys.argv[1]),float(sys.argv[2]),float(sys.argv[3]); n=int(round((t-f)*r)); print(','.join('%.2f'%(f+k/r) for k in range(n+1)))" "$from" "$to" "$fps")
 cd "$S/../../game"
 rm -f ../logs/shot-*.png
-timeout 900 ./target/release/dark-forest.exe --corner --size 1280x720 --background --no-fog --no-autosave --shots "$shots" "$@" > /dev/null 2>&1
+timeout 900 ${DFT_EXE:-./target/release/dark-forest.exe} --corner --size 1280x720 --background --no-fog --no-autosave --shots "$shots" "$@" > /dev/null 2>&1
 python "$S/gif.py" "$out" "$fps" "${CROP:-}" "${W:-640}" ../logs/shot-*.png
 # The full-size frames too, for looking at frame by frame.
 fr="${out%.gif}-frames"; rm -rf "$fr"; mkdir -p "$fr"; cp ../logs/shot-*.png "$fr"/ 2>/dev/null
