@@ -3429,7 +3429,9 @@ lands) a first retrofit trial behind `fluid_smoke`.
   pressure solve (`fluid.rs Grid::project`; `fluid_project` in tune.toml,
   off). New lever part `smoke_lean` (real 0.1). Films and A/B GIFs:
   out/retro/ (final-painted.gif, final-fluid.gif, conv1kt-r, conv100t-k).
-  **Not solved:** at 100 t the soot gathers in the ring's two cores with
+  **After round three**, dust mixing into the soot as it rises
+  (`Style::tint_fade_s` 6 s) ended the 100 t "face"; both sizes now read
+  as one mushroom. **Was not solved:** at 100 t the soot gathered in the ring's two cores with
   pale dust between (reads as a face); the 1 kt stem stands apart from its
   cap after ~20 s; last verdicts all rework. **For Benjamin:** a kiloton TNT
   cloud really stands for minutes (smoke_life's real anchor); the Earth
