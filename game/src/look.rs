@@ -245,7 +245,7 @@ pub type BlockRun = (i64, i64, i64, [f32; 4]);
 
 /// `paint_rows`' blocks as runs, kept instead of put out: for something
 /// worked out less often than it is drawn (the fluid smoke, stepped 20
-/// times a second: `put_runs` each frame).
+/// times a second: `put_runs_cached` each frame).
 pub fn paint_runs(j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync) -> Vec<BlockRun> {
     if j1 <= j0 {
         return Vec::new();
@@ -291,23 +291,27 @@ pub fn paint_runs(j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync
 }
 
 /// Puts out runs kept by `paint_runs` (blocks `m` m across), over
-/// everything.
-pub fn put_runs(v: &View, m: f64, runs: &[BlockRun]) {
-    let (l, b, r, t) = v.bounds();
-    // (On all the drawing threads: a plume at a fine zoom is hundreds of
-    // thousands of runs.)
-    let out: Vec<[u32; 4]> = crate::sim::draw_pool().install(|| {
-        runs.par_iter()
-            .with_min_len(4096)
-            .filter(|&&(j, i0, i1, _)| {
-                let (y0, y1) = (j as f64 * m, (j + 1) as f64 * m);
-                let (x0, x1) = (i0 as f64 * m, (i1 + 1) as f64 * m);
-                y1 >= b && y0 <= t && x1 >= l && x0 <= r
-            })
-            .map(|&(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
-            .collect()
-    });
-    crate::rects::put_all(out);
+/// everything, keeping the screen's records in `cache` with the view and
+/// the runs' own `version` they were made for: the frames between a
+/// fluid's steps with the view still put out the same records at once.
+pub fn put_runs_cached(v: &View, m: f64, runs: &[BlockRun], version: u64, cache: &mut (u64, Vec<[u32; 4]>)) {
+    let key = version ^ v.x.to_bits().rotate_left(7) ^ v.y.to_bits().rotate_left(19) ^ v.mpp.to_bits().rotate_left(31) ^ (v.w as u64) << 3 ^ (v.h as u64) << 17;
+    if cache.0 != key || cache.1.is_empty() && !runs.is_empty() {
+        let (l, b, r, t) = v.bounds();
+        cache.1 = crate::sim::draw_pool().install(|| {
+            runs.par_iter()
+                .with_min_len(4096)
+                .filter(|&&(j, i0, i1, _)| {
+                    let (y0, y1) = (j as f64 * m, (j + 1) as f64 * m);
+                    let (x0, x1) = (i0 as f64 * m, (i1 + 1) as f64 * m);
+                    y1 >= b && y0 <= t && x1 >= l && x0 <= r
+                })
+                .map(|&(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
+                .collect()
+        });
+        cache.0 = key;
+    }
+    crate::rects::put_all(cache.1.clone());
 }
 
 /// A blast's inferno this frame: where (m), how far it reaches (m), how hot

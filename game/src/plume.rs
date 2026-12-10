@@ -149,6 +149,10 @@ struct Plume {
     /// (perf, 10 Dec: the smoke only moves when it steps anyway).
     runs: Vec<crate::look::BlockRun>,
     runs_key: (f64, f64, i64, i64, i64, i64),
+    /// Its runs' version (bumped each time they are worked out again) and
+    /// the screen's records last made from them (`look::put_runs_cached`).
+    runs_ver: u64,
+    recs: (u64, Vec<[u32; 4]>),
 }
 
 /// How long a knot is drawn as its own body (s).
@@ -229,7 +233,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -632,7 +636,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let key = (p.t, g0, (vb.0 / q) as i64, (vb.1 / q) as i64, (vb.2 / q) as i64, (vb.3 / q) as i64);
         if key == p.runs_key {
             let tp = std::time::Instant::now();
-            crate::look::put_runs(v, g0, &p.runs);
+            crate::look::put_runs_cached(v, g0, &p.runs, p.runs_ver, &mut p.recs);
             prof(5, tp);
             continue;
         }
@@ -1054,7 +1058,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         prof(4, tp);
         let tq = std::time::Instant::now();
         pm.runs = runs;
-        crate::look::put_runs(v, m, &pm.runs);
+        pm.runs_ver += 1;
+        crate::look::put_runs_cached(v, m, &pm.runs, pm.runs_ver, &mut pm.recs);
         prof(5, tq);
     }
     if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {
