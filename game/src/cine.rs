@@ -1063,35 +1063,115 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 // dust drawn up the stem off the ground; the fluid carries it
                 // and paints it.
                 if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
+                    // (10 Dec, the conventional charge first: the fluid
+                    // makes the cloud's shape. The fireball's hot, sooty gas
+                    // is poured in once as knots; the cap is carried up at
+                    // the cloud's own rise (`thermal_rise`), faster in its
+                    // middle than at its rim, so its rim rolls over (a
+                    // rising thermal's ring); the inflow under it draws a
+                    // stem of dust up off the ground; knots thrown off the
+                    // cap later are born cooler, so its fire is gone in
+                    // seconds. Until 10 Dec gas was poured where the cap
+                    // should be each frame, hot, all its life: a pale soft
+                    // column with fire on top at 14 s.)
                     let key = seed ^ 0xF1D0_5E0E;
                     let now = bm.t + age;
                     let dt = fluid_dt(key, now);
                     let mouth = ground(0.0, 0.0);
-                    let reach = (thermal_rise(bm, from + life) * 0.75).max(rad * 3.0).clamp(300.0, 6000.0);
+                    let reach = (thermal_rise(bm, from + life) * 0.75).max(rad * 3.0).clamp(150.0, 6000.0);
+                    let side = (-up.1, up.0);
                     let mut src: Vec<crate::plume::Source> = Vec::new();
-                    let feed_k = crate::look::envelope(tt, 2.0 * rise_s + 4.0, 0.3, rise_s) as f32;
-                    if feed_k > 0.01 && dt > 0.0 {
-                        let rise_v = (h - bot).max(0.0) / tt.max(0.5);
-                        // The cap's gas, hot, where it is rising now.
-                        src.push(crate::plume::Source { at: c, vel: (up.0 * rise_v, up.1 * rise_v), r: rad * 0.7, dust: 2.5 * feed_k * dt as f32, heat: 1.2, knot: false, load: 0.0 });
-                        // A knot now and then, thrown off its rim.
-                        let kk = (now * 3.0) as i64;
-                        if fluid_tick(key, kk) {
-                            let a = crate::rnd::unit(seed ^ 0xA7, kk as u64) * std::f64::consts::TAU;
-                            let at = (c.0 + a.cos() * rad * 0.6, c.1 + a.sin() * rad * 0.4);
-                            let side = (-up.1, up.0);
-                            let sv = (crate::rnd::unit(seed ^ 0xA8, kk as u64) - 0.5) * rise_v * 1.5;
-                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.8 + side.0 * sv, up.1 * rise_v * 0.8 + side.1 * sv), r: rad * 0.5, dust: 6.0 * feed_k, heat: 0.9, knot: true, load: 0.0 });
+                    // (The stem's dust in a plume of its own, pale rock
+                    // dust under the explosive's soot.)
+                    let key2 = key ^ 0x57E4;
+                    let mut stem_src: Vec<crate::plume::Source> = Vec::new();
+                    // How fast it rises now.
+                    let rise_v = ((thermal_rise(bm, from + tt + 0.5) - h) / 0.5).max(0.0);
+                    // Its fire fading as it cools (a few seconds; with the
+                    // fireball's life on the lever).
+                    let glow = (-tt / (2.5 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife))).exp() as f32;
+                    let rnd = |k: u64| crate::rnd::unit(seed ^ 0xF1D1, k);
+                    if dt > 0.0 {
+                        // The fireball's gas, once.
+                        if fluid_tick(key, 1) {
+                            let n = 18;
+                            for i in 0..n {
+                                let a = rnd(i * 3) * std::f64::consts::TAU;
+                                let rr = rad * 0.75 * rnd(i * 3 + 1).sqrt();
+                                // (Its upper half: started low, they were left
+                                // behind as a trail the stem then lifted.)
+                                let (ox, oz) = (a.cos() * rr, a.sin().abs() * rr * 0.7);
+                                let at = (c.0 + side.0 * ox + up.0 * oz, c.1 + side.1 * ox + up.1 * oz);
+                                let out = 0.25 * rise_v.max(5.0) * (0.5 + rnd(i * 3 + 2));
+                                let vel = (up.0 * rise_v + side.0 * a.cos() * out + up.0 * a.sin() * out * 0.5, up.1 * rise_v + side.1 * a.cos() * out + up.1 * a.sin() * out * 0.5);
+                                src.push(crate::plume::Source { at, vel, r: rad * (0.5 + 0.4 * rnd(i * 5 + 7)), dust: 24.0, heat: 1.0, knot: true, load: 0.0 });
+                            }
+                            src.push(crate::plume::Source { at: c, vel: (up.0 * rise_v, up.1 * rise_v), r: rad * 0.9, dust: 3.0, heat: 0.4, knot: false, load: 0.0 });
                         }
-                        // The stem: dust drawn up off the ground under it.
-                        if stem {
-                            let sr = rad * 0.22;
-                            let at = ground(0.0, (0.25 * (h - bot)).max(sr));
-                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.9, up.1 * rise_v * 0.9), r: sr, dust: 3.0 * feed_k * dt as f32, heat: 0.6, knot: false, load: 0.0 });
+                        // The cap fed as it rises (what it leaves behind thins
+                        // out in seconds: `style`), dimming over its life.
+                        let feed_k = crate::look::envelope(tt, life, 0.0, 0.7 * life) as f32;
+                        if feed_k > 0.01 {
+                            src.push(crate::plume::Source { at: c, vel: (up.0 * rise_v, up.1 * rise_v), r: rad * 0.95, dust: 3.0 * feed_k * dt as f32, heat: 0.0, knot: false, load: 0.0 });
+                        }
+                        // The cap carried up, its middle faster than its rim:
+                        // the rim rolls over and down round it.
+                        let drive = crate::look::envelope(tt, life, 0.0, 0.6 * life);
+                        if drive > 0.01 {
+                            // (A rolling pair, as a rising thermal's ring
+                            // is seen in a slice: up through the middle,
+                            // down the outer edges, in underneath.)
+                            let vm = rise_v * drive;
+                            let at_ = |x: f64, z: f64| (c.0 + side.0 * x + up.0 * z, c.1 + side.1 * x + up.1 * z);
+                            let vel_ = |x: f64, z: f64| (side.0 * x + up.0 * z, side.1 * x + up.1 * z);
+                            src.push(crate::plume::Source { at: c, vel: vel_(0.0, 1.4 * vm), r: rad * 1.0, dust: 0.0, heat: 0.0, knot: false, load: 0.0 });
+                            for sg in [-1.0, 1.0] {
+                                // (Its rim pushed out as it slows: the cap
+                                // flattens and spreads.)
+                                let out = (1.0 - drive) as f64 * 0.0 + 0.5 * (tt / tau).min(1.0) * rise_v.max(3.0);
+                                src.push(crate::plume::Source { at: at_(sg * rad * 1.15, 0.1 * rad), vel: vel_(sg * out, 0.2 * vm), r: rad * 0.35, dust: 0.0, heat: 0.0, knot: false, load: 0.0 });
+                                // (Drawn in and up under it: what lags is
+                                // pulled back into the cap, as a ring
+                                // entrains its wake.)
+                                src.push(crate::plume::Source { at: at_(sg * rad * 0.45, -0.8 * rad), vel: vel_(-sg * 0.4 * vm, 1.5 * vm), r: rad * 0.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0 });
+                                src.push(crate::plume::Source { at: at_(sg * rad * 0.3, -1.6 * rad), vel: vel_(-sg * 0.2 * vm, 1.4 * vm), r: rad * 0.35, dust: 0.0, heat: 0.0, knot: false, load: 0.0 });
+                            }
+                        }
+                        // The stem: air drawn in and up under the cap, lifting
+                        // dust off the ground.
+                        if stem && h - bot > rad * 0.6 {
+                            let k_stem = crate::look::envelope(tt, 2.0 * rise_s + 8.0, 0.5, rise_s + 4.0) as f32;
+                            if k_stem > 0.01 {
+                                let sr = rad * 0.11;
+                                let n = 10;
+                                for i in 0..n {
+                                    let z = bot + (h - rad * 0.4 - bot) * (i as f64 + 0.5) / n as f64;
+                                    let vz = (rise_v * (1.0 + 0.6 * (i as f64 / n as f64))).max(6.0);
+                                    stem_src.push(crate::plume::Source { at: (bm.x + up.0 * z, bm.y + up.1 * z), vel: (up.0 * vz, up.1 * vz), r: sr * 1.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0 });
+                                }
+                                let at = ground(0.0, sr.max(4.0));
+                                stem_src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.7, up.1 * rise_v * 0.7), r: sr * 1.4, dust: 1.2 * k_stem * dt as f32, heat: 0.15, knot: false, load: 0.0 });
+                            }
+                        }
+                        // Knots thrown off the cap's rim now and then, cooler
+                        // as it cools.
+                        let kk = (now * 2.5) as i64;
+                        if tt < 0.5 * life && fluid_tick(key, kk) {
+                            let sg = if rnd(kk as u64 * 7) < 0.5 { -1.0 } else { 1.0 };
+                            let at = (c.0 + side.0 * sg * rad * 0.7 + up.0 * rad * 0.2, c.1 + side.1 * sg * rad * 0.7 + up.1 * rad * 0.2);
+                            let sv = sg * (0.3 + 0.5 * rnd(kk as u64 * 7 + 1)) * rise_v.max(4.0);
+                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.6 + side.0 * sv, up.1 * rise_v * 0.6 + side.1 * sv), r: rad * 0.45, dust: 18.0 * (1.0 - q as f32).max(0.2), heat: glow, knot: true, load: 0.0 });
                         }
                     }
                     crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, None, gr.open);
-                    crate::plume::draw(v, grid.max(crate::look::grid_m(v)), now, gr.under, &[], &[], &[key]);
+                    if stem {
+                        crate::plume::feed(key2, mouth, reach, now, &stem_src, &[], 1.0, None, gr.open);
+                        crate::plume::style(key2, &crate::look::DUST, 6.0, 0.9, 0.25, 0.02, 8.0);
+                    }
+                    // (Its knots drawn as bodies of their own for most of its
+                    // rise: its churning texture, not a flat wash.)
+                    crate::plume::style(key, if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, 9.0, 0.9, 0.25, 0.02, 5.0);
+                    crate::plume::draw(v, grid.max(crate::look::grid_m(v)), now, gr.under, &[], &[], &[key2, key]);
                     continue;
                 }
                 if stem && h - bot > rad * 0.6 && up_k > 0.02 {

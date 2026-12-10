@@ -97,6 +97,21 @@ struct Knot {
 struct Plume {
     /// Its grid (fluid.rs): where, how fine, its walls.
     g: crate::fluid::Grid,
+    /// Its smoke's colours once cooled, and how long its knots are drawn
+    /// as bodies of their own (s) (`style`; DUST and KNOT_OWN_S by default).
+    pal: &'static crate::look::Palette,
+    knot_own: f64,
+    /// How quickly its wind dies (a share a second; DRAG by default), and
+    /// how much its knots stretch along their way (1 by default): a blast's
+    /// cloud is a bubble rising, its wake soon still, not a jet.
+    drag: f32,
+    stretch: f64,
+    /// How much a knot grows with the way it has come (a share of it: 0.12,
+    /// a jet drawing in air; a blast's knots ride their cloud).
+    grow: f64,
+    /// How quickly its smoke thins out (s; THIN_S by default): a blast's
+    /// cloud fed as it rises, what it leaves behind soon gone.
+    thin_s: f32,
     up: (f32, f32),
     u: Vec<f32>,
     v: Vec<f32>,
@@ -214,7 +229,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -346,9 +361,9 @@ impl Plume {
         let weight = WEIGHT * self.settle;
         // Heat lifts it, dust weighs it down; its wind dying; heat going;
         // dust thinning.
-        let keep = (-DRAG * dt).exp();
+        let keep = (-self.drag * dt).exp();
         let cool = (-dt / COOL_S).exp();
-        let thin = (-dt / THIN_S).exp();
+        let thin = (-dt / self.thin_s).exp();
         let fade = (-dt / GLOW_S).exp();
         self.glow.par_iter_mut().for_each(|g| *g *= fade);
         {
@@ -501,15 +516,16 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     for s in sources.iter().filter(|s| s.knot) {
         if p.knots.len() < 400 {
             let k = p.knots.len() as u64;
-            p.knots.push(Knot { p: s.at, r0: (s.r * 0.22).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 13.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0 });
+            p.knots.push(Knot { p: s.at, r0: (s.r * 0.22).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 13.0f64.max(p.knot_own + 1.0), seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0 });
         }
     }
     // (A knot is its own body while young and churning; after KNOT_OWN_S it
     // hands its smoke to the fluid's shown gas and is no longer drawn on
     // its own: a level of detail, as old smoke is diffuse anyway; perf.)
     let mut handed = Vec::new();
+    let own = p.knot_own;
     p.knots.retain(|k| {
-        if now - k.born >= if crowded { 0.5 * KNOT_OWN_S } else { KNOT_OWN_S } {
+        if now - k.born >= if crowded { 0.5 * own } else { own } {
             handed.push(*k);
             false
         } else {
@@ -518,7 +534,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     });
     for k in handed {
         let age = now - k.born;
-        let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel;
+        let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
         let a = (k.dust / 24.0).min(1.0) * crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32;
         p.hand_over(k.p, rr, a, k.heat * (-(age / 6.0) as f32).exp(), k.seed);
     }
@@ -554,6 +570,19 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     }
 }
 
+/// Plume `id`'s smoke colours once cooled (an explosive's soot, rock dust).
+pub fn style(id: u64, pal: &'static crate::look::Palette, knot_own_s: f64, drag: f32, stretch: f64, grow: f64, thin_s: f32) {
+    let mut ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = ps.get_mut(&id) {
+        p.pal = pal;
+        p.knot_own = knot_own_s;
+        p.drag = drag;
+        p.stretch = stretch;
+        p.grow = grow;
+        p.thin_s = thin_s;
+    }
+}
+
 /// How thick beam `id`'s plume is at `p` (0 none; about 0.15 its edge).
 pub fn density(id: u64, p: (f64, f64)) -> f32 {
     let ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
@@ -565,7 +594,7 @@ pub fn density(id: u64, p: (f64, f64)) -> f32 {
 pub fn shown(id: u64, p: (f64, f64)) -> f32 {
     let ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     ps.get(&id).map_or(0.0, |pl| {
-        let near = pl.knots.iter().any(|k| (k.p.0 - p.0).hypot(k.p.1 - p.1) < k.r0 * 2.0 + 0.12 * k.travel);
+        let near = pl.knots.iter().any(|k| (k.p.0 - p.0).hypot(k.p.1 - p.1) < k.r0 * 2.0 + pl.grow * k.travel);
         pl.at(&pl.show, p) + if near { 1.0 } else { 0.0 }
     })
 }
@@ -780,7 +809,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let mut sb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for k in &p.knots {
             let age = now - k.born;
-            let e = 1.4 * 2.8 * (k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel);
+            let e = 1.4 * 2.8 * (k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel);
             sb = (sb.0.min(k.p.0 - e), sb.1.min(k.p.1 - e), sb.2.max(k.p.0 + e), sb.3.max(k.p.1 + e));
         }
         for j in 0..ny {
@@ -810,14 +839,14 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             .iter()
             .map(|k| {
                 let age = now - k.born;
-                let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel;
+                let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + p.grow * k.travel;
                 let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
                 let hot = k.heat * (-(age / 1.6) as f32).exp();
                 // (Stretched along its way, the faster the more: a knot
                 // shooting up is a streak, not a ball.)
                 let sp = k.vel.0.hypot(k.vel.1);
                 let dir = if sp > 1e-3 { (k.vel.0 / sp, k.vel.1 / sp) } else { up };
-                let stretch = 1.0 + (sp / 12.0).min(1.8);
+                let stretch = 1.0 + p.stretch * (sp / 12.0).min(1.8);
                 (k.p, rr, a, hot, k.seed, dir, stretch)
             })
             .collect();
@@ -954,7 +983,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // (Its mottle: the knots' own, carried with them, or the gas's
             // carried lumpiness.)
             let tex = if kd[o] > 0.05 { (kt[o] / kd[o]).clamp(0.0, 1.0) as f64 } else { lump as f64 };
-            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.52 + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05) };
+            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { p.pal.at(0.52 + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05) };
             // (The smoke over it, out to some 80 m: the sky's light gets in
             // from above, so deep inside and underneath is darker, its tops
             // lighter: volume, not an even mottle (art critic, round ten).)
