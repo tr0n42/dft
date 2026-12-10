@@ -68,12 +68,6 @@ max = 0.6
 sim = true
 note = "Ground kicked up by a blast: how much each piece's speed differs (a share) and its direction (0.7 of this in radians); 0 flies as one sheet."
 
-[spotter_hue]
-value = 120.0
-min = 0.0
-max = 360.0
-note = "The spotter drones' laser and eye colour, degrees round the colour wheel (0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta)."
-
 [fluid_smoke]
 value = 0.0
 min = 0.0

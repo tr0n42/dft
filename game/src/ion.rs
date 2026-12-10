@@ -208,8 +208,14 @@ pub fn targets(now: f64) -> Vec<crate::units::SpotTarget> {
         .iter()
         .map(|s| {
             let end = st.ended.iter().find(|e| e.0 == s.id).map_or(s.t_on + s.beam.dur_s, |e| e.1).max(now.min(s.t_on));
-            let reach = (150.0 + 12.0 * s.beam.width_m).min(1500.0);
-            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_pre - 3.0, t_lase: s.t_pre - 1.5, t_end: end, reach }
+            // (Wider for a stronger beam, whose plume and spray reach further:
+            // accuracy critic, 10 Dec.)
+            let reach = ((150.0 + 12.0 * s.beam.width_m) * (s.beam.power_gw / 20_000.0).cbrt().clamp(0.6, 4.0)).min(1500.0);
+            // (Its laser off half a second after the beam lands, handing over
+            // to it, unless the beam sweeps: then it leads the beam along:
+            // cinematic critic, 10 Dec.)
+            let off = if s.beam.sweep_mps > 0.0 { end } else { (s.t_on + 0.5).min(end) };
+            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_on - 4.0, t_lase: s.t_on - 1.6, t_hit: s.t_on, t_laser_off: off, t_end: end, reach, blast: false }
         })
         .collect()
 }

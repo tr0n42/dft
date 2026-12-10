@@ -8,7 +8,8 @@ logs = os.path.join(here, '..', '..', 'logs')
 out = sys.argv[1]
 cols = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 w = int(sys.argv[3]) if len(sys.argv) > 3 else 640
-files = sorted(glob.glob(os.path.join(logs, 'shot-*.png')))
+# (By time, not by name: shots before the blast are named shot--01.50.)
+files = sorted(glob.glob(os.path.join(logs, 'shot-*.png')), key=lambda f: float(os.path.basename(f)[5:-4]))
 if not files:
     sys.exit('no shots')
 ims = []

@@ -33,7 +33,7 @@ pub fn targets() -> Vec<crate::units::SpotTarget> {
         .map(|s| {
             let id = dft_sim::noise::hash((s.ground.0 * 4.0) as i64 as u64, (s.ground.1 * 4.0) as i64, (s.t_hit * 10.0) as i64, 0x5907);
             let reach = (60.0 + 40.0 * s.imp.kt().max(0.001).cbrt()).min(1500.0);
-            crate::units::SpotTarget { id, ground: s.ground, heading: s.imp.heading, angle_deg: s.imp.angle_deg, t_from: s.t_hit - 6.0, t_lase: s.t_hit - 4.5, t_end: s.t_hit + 0.4, reach }
+            crate::units::SpotTarget { id, ground: s.ground, heading: s.imp.heading, angle_deg: s.imp.angle_deg, t_from: s.t_hit - 4.0, t_lase: s.t_hit - 1.6, t_hit: s.t_hit, t_laser_off: s.t_hit + 0.3, t_end: s.t_hit + 0.4, reach, blast: true }
         })
         .collect()
 }
@@ -61,24 +61,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let to_hit = s.t_hit - now;
         let seed = dft_sim::noise::hash((s.ground.0 * 4.0) as i64 as u64, (s.ground.1 * 4.0) as i64, (s.t_hit * 10.0) as i64, 0x41C0 + n as u64);
         let speed = s.imp.speed_mps.max(1.0);
-        // The spotter's mark: a small blinking diamond of blocks on the
-        // target, faster as it nears.
-        if to_hit > 0.0 && to_hit < MARK_S {
-            let rate = 2.0 + 6.0 * (1.0 - to_hit / MARK_S);
-            let on = ((now * rate).fract() < 0.55) as u8 as f32;
-            let a = on * crate::look::envelope(MARK_S - to_hit, MARK_S, 0.4, 0.0) as f32;
-            let m = grid.max(1.0);
-            let up = {
-                let d = s.ground.0.hypot(s.ground.1).max(1.0);
-                (s.ground.0 / d, s.ground.1 / d)
-            };
-            let side = (-up.1, up.0);
-            for (i, j) in [(0, 2), (-1, 1), (1, 1), (-2, 0), (2, 0), (-1, -1), (1, -1), (0, -2)] {
-                let (fi, fj) = (i as f64 * m * 2.0, j as f64 * m * 2.0 + 6.0 * m);
-                let p = (s.ground.0 + side.0 * fi + up.0 * fj, s.ground.1 + side.1 * fi + up.1 * fj);
-                crate::paint::cell_block_over(v, p.0, p.1, m * 2.0, [1.0, 0.25, 0.15, 0.9 * a]);
-            }
-        }
+        // (Its mark is the spotter drone's (units.rs `spotters`): until 10 Dec
+        // a red blinking diamond here too, two marks for one strike.)
         // Where along its way it is: `d` m back up its path from where it
         // hits (0 once it has).
         let d_head = (to_hit * speed).max(0.0);

@@ -4,7 +4,9 @@ import sys
 from PIL import Image
 
 out, fps, crop, width = sys.argv[1], float(sys.argv[2]), sys.argv[3], int(sys.argv[4])
-paths = sorted(sys.argv[5:])
+import os
+# (By time, not by name: frames before the blast are named shot--01.50.)
+paths = sorted(sys.argv[5:], key=lambda f: float(os.path.basename(f)[5:-4]))
 if not paths:
     sys.exit("no frames")
 frames = []

@@ -234,6 +234,73 @@ fn paint_rows_to(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64
     }
 }
 
+/// A run of blocks painted alike: row `j`, columns `i0..=i1`, its colour
+/// (world blocks of a size the caller keeps).
+pub type BlockRun = (i64, i64, i64, [f32; 4]);
+
+/// `paint_rows`' blocks as runs, kept instead of put out: for something
+/// worked out less often than it is drawn (the fluid smoke, stepped 20
+/// times a second: `put_runs` each frame).
+pub fn paint_runs(j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync) -> Vec<BlockRun> {
+    if j1 <= j0 {
+        return Vec::new();
+    }
+    let row = |j: i64, out: &mut Vec<BlockRun>| {
+        for (a, b) in span(j) {
+            let mut run: Option<(i64, i64, [f32; 4], [u8; 4])> = None;
+            for i in a..=b {
+                let Some(c) = cell(i, j).filter(|c| c[3] > 0.004) else {
+                    if let Some((i0, i1, c, _)) = run.take() {
+                        out.push((j, i0, i1, c));
+                    }
+                    continue;
+                };
+                let key = [(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8];
+                match &mut run {
+                    Some(r) if r.1 + 1 == i && r.3 == key => r.1 = i,
+                    _ => {
+                        if let Some((i0, i1, c, _)) = run.take() {
+                            out.push((j, i0, i1, c));
+                        }
+                        run = Some((i, i, c, key));
+                    }
+                }
+            }
+            if let Some((i0, i1, c, _)) = run.take() {
+                out.push((j, i0, i1, c));
+            }
+        }
+    };
+    let rows: Vec<i64> = (j0..j1).collect();
+    crate::sim::draw_pool().install(|| {
+        rows.par_chunks(4)
+            .flat_map_iter(|js| {
+                let mut o = Vec::new();
+                for &j in js {
+                    row(j, &mut o);
+                }
+                o
+            })
+            .collect()
+    })
+}
+
+/// Puts out runs kept by `paint_runs` (blocks `m` m across), over
+/// everything.
+pub fn put_runs(v: &View, m: f64, runs: &[BlockRun]) {
+    let (l, b, r, t) = v.bounds();
+    let out: Vec<[u32; 4]> = runs
+        .iter()
+        .filter(|&&(j, i0, i1, _)| {
+            let (y0, y1) = (j as f64 * m, (j + 1) as f64 * m);
+            let (x0, x1) = (i0 as f64 * m, (i1 + 1) as f64 * m);
+            y1 >= b && y0 <= t && x1 >= l && x0 <= r
+        })
+        .map(|&(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
+        .collect();
+    crate::rects::put_all(out);
+}
+
 /// A blast's inferno this frame: where (m), how far it reaches (m), how hot
 /// (0 to 1) and how smoky (0 to 1). Rock in the air in it glows and darkens
 /// with it (air.rs), so the dome's broken rock is in the fire, not over it.

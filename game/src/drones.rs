@@ -1049,7 +1049,7 @@ fn draw(
         {
             let mut tg = crate::kinetic::targets();
             tg.extend(crate::ion::targets(now));
-            crate::units::spotters(&tg, now, real_t, &v, [l, b, r, t], cell_px, &solid, &mut pos, &mut col);
+            crate::units::spotters(&tg, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &mut pos, &mut col);
         }
         crate::units::draw_animals(&units.1, now, real_t, &v, [l, b, r, t], cell_px, &mut pos, &mut col);
         drop(mirror);

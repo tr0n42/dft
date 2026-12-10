@@ -1611,9 +1611,11 @@ pub fn draw_animals(animals: &[dft_sim::swarm::AnimalView], now: f64, real_t: f6
 }
 
 /// What a spotter drone marks (see `spotters`): a strike or beam's spot on
-/// the ground and how it comes in, when the spotter flies in, when it starts
-/// lasing the spot, when it stops, and how far round the spot the blow
-/// reaches (it keeps well clear of it).
+/// the ground and how it comes in, when the spotter is called (it flies in
+/// then), when it starts lasing the spot, when the blow lands, when its
+/// laser goes off and when it is done; how far round the spot the blow
+/// reaches (it keeps well clear of it), and whether the blow is a blast
+/// whose air shock rocks it.
 #[derive(Clone, Copy, Debug)]
 pub struct SpotTarget {
     pub id: u64,
@@ -1622,50 +1624,90 @@ pub struct SpotTarget {
     pub angle_deg: f64,
     pub t_from: f64,
     pub t_lase: f64,
+    pub t_hit: f64,
+    pub t_laser_off: f64,
     pub t_end: f64,
     pub reach: f64,
+    pub blast: bool,
 }
 
-/// The spotter's colour (the player's: `spotter_hue` in data/tune.toml,
-/// degrees round the colour wheel; a laser pointer's green by default: red is lost in fire), sRGB.
-pub fn spotter_colour() -> [f32; 3] {
-    let h = (crate::tune::screen("spotter_hue", 120.0).rem_euclid(360.0) / 60.0) as f32;
-    let x = 1.0 - ((h % 2.0) - 1.0).abs();
-    let (r, g, b) = match h as i32 {
-        0 => (1.0, x, 0.0),
-        1 => (x, 1.0, 0.0),
-        2 => (0.0, 1.0, x),
-        3 => (0.0, x, 1.0),
-        4 => (x, 0.0, 1.0),
-        _ => (1.0, 0.0, x),
-    };
-    [0.15 + 0.85 * r, 0.15 + 0.85 * g, 0.15 + 0.85 * b]
-}
-
-/// How long a spotter takes to fly in, and to leave once done (s).
-const SPOT_IN_S: f64 = 1.6;
-const SPOT_OUT_S: f64 = 2.5;
-/// How long it lingers after the blow, watching (s).
+/// How long a spotter takes to fly in (s), to settle from its overshoot,
+/// and how long it takes to lock on before lasing.
+const SPOT_IN_S: f64 = 1.1;
+const SPOT_SETTLE_S: f64 = 0.35;
+const SPOT_LOCK_S: f64 = 0.3;
+/// How long it lingers after the blow, watching (s), and takes to leave.
 const SPOT_LINGER_S: f64 = 3.0;
-/// A new ring of its mark on the ground every so often (s), each spreading
-/// over its life (s).
-const RING_EVERY_S: f64 = 0.28;
-const RING_LIFE_S: f64 = 0.7;
+const SPOT_OUT_S: f64 = 2.0;
+/// How high over its hover it comes in from (m), and from how far aside.
+const SPOT_DROP_M: f64 = 180.0;
+const SPOT_SIDE_M: f64 = 90.0;
+/// How high it hovers, seen from the spot (degrees above the ground): above
+/// the ejecta's 45 degree curtain, and at least 15 degrees off the way the
+/// blow comes in (accuracy critic, 10 Dec).
+const SPOT_ELEV_DEG: f64 = 60.0;
+
+/// The hull, in 1 m blocks (u -13..13 across, w 12 down to -11): a hooded
+/// carapace with a crest and grooves, an angry bone brow meeting in a V
+/// over one great eye, a socket rim, pincers curling in under it and a
+/// keel ending in the laser's emitter. b bone, B the brow's bone, A
+/// carapace, r a groove, s sinew, o the socket's rim, E the eye, g a
+/// telltale in the swarm's colour, L the emitter.
+const SPOT_ROWS: [&str; 24] = [
+    "          bbbbbbb          ",
+    "       bbbAAAbAAAbbb       ",
+    "     bbAAArAAbAArAAAbb     ",
+    "    bAAAArAAAbAAArAAAAb    ",
+    "   bAAAArAAAAbAAAArAAAAb   ",
+    "  bAAAArAAAAgbgAAAArAAAAb  ",
+    " bAAAAAAAAAAsbsAAAAAAAAAAb ",
+    " bBBBAAAAAAsssssAAAAAABBBb ",
+    "bAAABBBBAAAsssssAAABBBBAAAb",
+    "bAAAoooBBBBAsssABBBBoooAAAb",
+    "bAgoEEEEEBBBBsBBBBEEEEEogAb",
+    "bAAoEEEEEEEEBBBEEEEEEEEoAAb",
+    " bAoEEEEEEEEEEEEEEEEEEEoAb ",
+    " bAoEEEEEEEEEEEEEEEEEEEoAb ",
+    "  bAoEEEEEEEEEEEEEEEEEoAb  ",
+    "   bAooEEEEEEEEEEEEEooAb   ",
+    "    bAAoooooooooooooAAb    ",
+    "   bbAAAsAAAsAsAAAsAAAbb   ",
+    "  bAAb  bAAsssssAAb  bAAb  ",
+    "  bAb    bbAsssAbb    bAb  ",
+    "  bAb      bsLsb      bAb  ",
+    "   bAb      bLb      bAb   ",
+    "    bAbb           bbAb    ",
+    "      bb           bb      ",
+];
+
+/// Whether the hull's cell (u, w) is the eye.
+fn spot_eye(u: i32, w: i32) -> bool {
+    let (c, r) = (u + 13, 12 - w);
+    (0..27).contains(&c) && (0..24).contains(&r) && SPOT_ROWS[r as usize].as_bytes()[c as usize] == b'E'
+}
 
 /// Spotter drones (Benjamin, 9 Dec): for each strike or beam called in, a
-/// drone flies down from the swarm to hover between it and the ground, well
-/// clear of the blow, and points a laser in the player's colour at the spot
-/// until it hits, while rings of light race out over the ground from the
-/// spot. Invincible: a visual pointer of what is about to happen. A
-/// biomechanical hunter: a bone-ridged carapace hood over one great eye,
-/// sinew round its socket, tendrils hanging and swaying under it; the eye's
-/// iris (the player's colour) darts from place to place over the ground, and
-/// locks on the spot while it lases. Drawn in 2 m blocks.
+/// drone dives in from the swarm, brakes hard, looks the ground over, locks
+/// on, and points a laser in the swarm's colour at the spot until the blow
+/// lands, while rings of light close in on the spot over the ground, faster
+/// and faster as the moment nears. It hovers high over the spot, above the
+/// ejecta's reach and off the way the blow comes in. Invincible: a visual
+/// pointer of what is about to happen. A biomechanical hunter in 1 m
+/// blocks: a hooded carapace, an angry brow over one great eye whose iris
+/// (the swarm's colour) roams the scene, pincers, and tendrils that trail
+/// as it moves. (Rebuilt 10 Dec after the critics: it was drawn in 2 m
+/// blocks in a colour of its own, its eye barely moved, and its mark could
+/// not be seen at play zoom.)
 #[allow(clippy::too_many_arguments)]
-pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, solid: &dyn Fn(i64, i64) -> bool, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, lc: [f32; 3], solid: &dyn Fn(i64, i64) -> bool, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
     let [l, b, r, t] = bounds;
-    let pc = spotter_colour();
+    let pc = lc;
+    let pc255 = [pc[0] * 255.0, pc[1] * 255.0, pc[2] * 255.0];
     let tt = real_t as f32;
+    let ease = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
     // The ground's top over a point at angle `a` (m from the centre), from
     // the screen's copy of the world.
     let top = |a: f64, from: f64| -> f64 {
@@ -1676,6 +1718,20 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
         }
         rr + 1.0
     };
+    // Whether the straight line a -> b (world m) is clear of the ground,
+    // its last `skip` m aside.
+    let clear = |a: (f64, f64), b: (f64, f64), skip: f64| -> bool {
+        let len = (b.0 - a.0).hypot(b.1 - a.1);
+        let n = (len / 2.0).ceil() as i64;
+        (0..n).all(|k| {
+            let d = k as f64 * 2.0;
+            if d > len - skip {
+                return true;
+            }
+            let f = d / len;
+            !solid((a.0 + (b.0 - a.0) * f).floor() as i64, (a.1 + (b.1 - a.1) * f).floor() as i64)
+        })
+    };
     for s in targets {
         let t_gone = s.t_end + SPOT_LINGER_S + SPOT_OUT_S;
         if now < s.t_from || now > t_gone {
@@ -1684,170 +1740,312 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
         let id = (s.id & 0xFFFF_FFFF) as u32;
         let g0 = s.ground.0.hypot(s.ground.1).max(1.0);
         let a0 = s.ground.1.atan2(s.ground.0);
-        // Where it hovers: along the ground from the spot, on the side the
-        // blow doesn't come in from (under a steep beam's path, uprange; for
-        // a shallow one, downrange), and up half as high as it is far.
-        let side = if s.angle_deg >= 35.0 { -s.heading.signum() } else { s.heading.signum() };
-        let d = (2.5 * s.reach).max(220.0);
-        let a_h = a0 + side * d / g0;
-        let h = 0.55 * d + 40.0;
-        let gh = top(a_h, g0);
-        let bob = 1.5 * (real_t * 0.9 + (id % 7) as f64).sin();
-        let hover = (a_h.cos() * (gh + h + bob), a_h.sin() * (gh + h + bob));
-        // Flying in from high over it, and away up at the end (eased).
-        let ease = |x: f64| {
-            let x = x.clamp(0.0, 1.0);
-            x * x * (3.0 - 2.0 * x)
+        // Where it hovers: high over the spot (SPOT_ELEV_DEG above the
+        // ground, so above the ejecta), on the side the blow doesn't come
+        // in from: downrange of a steep one, uprange (and above its path) of
+        // a shallow one; the other side, or higher, if the ground would
+        // block its laser.
+        let side0 = if s.angle_deg > 45.0 { s.heading.signum() } else { -s.heading.signum() };
+        let d = (1.1 * s.reach).max(160.0);
+        let place = |side: f64, elev: f64| -> (f64, f64, f64) {
+            let a_h = a0 + side * d / g0;
+            let gh = top(a_h, g0);
+            let h = d * elev.to_radians().tan();
+            (a_h, gh, h)
         };
+        // (The ground as it was when the blow was called: once it lands it
+        // digs in, and a spot found anew each frame sank down the shaft,
+        // and the drone, its view of it blocked, jumped elsewhere.)
+        let spot = s.ground;
+        // (Over a shallow blow's path, 20 degrees clear of it.)
+        let elev = if s.angle_deg > 45.0 { SPOT_ELEV_DEG } else { SPOT_ELEV_DEG.max(s.angle_deg + 20.0) };
+        let (a_h, gh, h) = [(side0, elev), (-side0, elev), (side0, 75.0), (-side0, 75.0)]
+            .iter()
+            .map(|&(sd, el)| place(sd, el))
+            .find(|&(a_h, gh, h)| clear((a_h.cos() * (gh + h), a_h.sin() * (gh + h)), spot, 0.25 * d))
+            .unwrap_or_else(|| place(side0, 80.0));
+        let side_of = if (a_h - a0) >= 0.0 { 1.0 } else { -1.0 };
+        let bob = 1.2 * (real_t * 0.9 + (id % 7) as f64).sin();
         let up_h = (a_h.cos(), a_h.sin());
-        let lift = 600.0 * (1.0 - ease((now - s.t_from) / SPOT_IN_S)) + 600.0 * ease((now - s.t_end - SPOT_LINGER_S) / SPOT_OUT_S);
-        let (x, y) = (hover.0 + up_h.0 * lift, hover.1 + up_h.1 * lift);
+        let along_h = (-up_h.1, up_h.0);
+        // Diving in from high and aside (fast at first, braking hard, a
+        // little past its place and back), and away up at the end.
+        let since = now - s.t_from;
+        let q_in = (since / SPOT_IN_S).clamp(0.0, 1.0);
+        let fall = (1.0 - q_in).powi(3);
+        let over = if since > SPOT_IN_S { let q = ((since - SPOT_IN_S) / SPOT_SETTLE_S).clamp(0.0, 1.0); -6.0 * (q * std::f64::consts::PI).sin() * (1.0 - q) } else { 0.0 };
+        let q_out = ((now - s.t_end - SPOT_LINGER_S) / SPOT_OUT_S).clamp(0.0, 1.0);
+        let rise = q_out * q_out * 500.0;
+        // Rocked by the blow's air shock as it passes (a blast only).
+        let shock_t = s.t_hit + (h.hypot(d)) / 340.0;
+        let jolt = if s.blast && now > shock_t { let q = now - shock_t; (-q / 0.5).exp() * (q * 18.0).sin() } else { 0.0 };
+        let lift = SPOT_DROP_M * fall + over + rise;
+        let aside = side_of * SPOT_SIDE_M * fall + 8.0 * jolt * side_of;
+        let hover = (up_h.0 * (gh + h + bob), up_h.1 * (gh + h + bob));
+        let (x, y) = (hover.0 + up_h.0 * lift + along_h.0 * aside, hover.1 + up_h.1 * lift + along_h.1 * aside);
         if x < l - 400.0 || x > r + 400.0 || y < b - 400.0 || y > t + 400.0 {
             continue;
         }
+        // Its motion now (m/s in its own frame, along and up), for its lean
+        // and its tendrils trailing.
+        let (vu, vw) = {
+            let dt = 0.05;
+            let f_at = |tq: f64| {
+                let sq = tq - s.t_from;
+                let fq = (1.0 - (sq / SPOT_IN_S).clamp(0.0, 1.0)).powi(3);
+                let oq = ((tq - s.t_end - SPOT_LINGER_S) / SPOT_OUT_S).clamp(0.0, 1.0);
+                (SPOT_DROP_M * fq + oq * oq * 500.0, side_of * SPOT_SIDE_M * fq)
+            };
+            let (a1, b1) = f_at(now);
+            let (a2, b2) = f_at(now - dt);
+            (((b1 - b2) / dt) as f32, ((a1 - a2) / dt) as f32)
+        };
+        let lean = (-vu * 0.004).clamp(-0.35, 0.35) + 0.08 * jolt as f32;
         let p = v.to_screen(x, y);
-        let up_angle = (y.atan2(x) - std::f64::consts::FRAC_PI_2) as f32;
+        let up_angle = (y.atan2(x) - std::f64::consts::FRAC_PI_2) as f32 + lean;
         let (sa, ca) = (up_angle as f64).sin_cos();
-        // 2 m blocks: block (u, w) is at (2u, 2w) m in its own frame.
-        let world = |u: f64, w: f64| (x + 2.0 * (u * ca - w * sa), y + 2.0 * (u * sa + w * ca));
+        let world = |u: f64, w: f64| (x + u * ca - w * sa, y + u * sa + w * ca);
         let local = |q: (f64, f64)| -> (f64, f64) {
             let (dx, dy) = (q.0 - x, q.1 - y);
-            ((dx * ca + dy * sa) / 2.0, (-dx * sa + dy * ca) / 2.0)
+            (dx * ca + dy * sa, -dx * sa + dy * ca)
         };
-        let lasing = now >= s.t_lase && now <= s.t_end;
-        // Where its eye looks: darting from place to place over the ground
-        // round the spot (a new place every 0.5-1 s, swung to quickly);
-        // locked on the spot while it lases.
-        let look = if lasing {
-            s.ground
+        let laser_on = now >= s.t_lase && now <= s.t_laser_off;
+        let locking = now >= s.t_lase - SPOT_LOCK_S && now < s.t_lase;
+        let watching = now >= s.t_from + SPOT_IN_S + SPOT_SETTLE_S;
+        // Where its eye looks: about the scene, a new place every 0.5-1.1 s,
+        // swung to quickly: over the ground round the spot and well beyond
+        // it, up at the sky and the swarm; locked on the spot from the lock
+        // until its laser goes off. (Critics, 10 Dec: it only ever looked
+        // into a narrow cone, and its iris barely moved.)
+        let lock = locking || laser_on;
+        let look = if lock || !watching {
+            spot
         } else {
-            let k = (real_t / 0.7) as i64;
-            let pick = |k: i64| {
+            let k_at = |k: i64| 0.5 + 0.6 * dft_sim::noise::unit(dft_sim::noise::hash(s.id, k, 1, 0x5901));
+            // (Its glances: a chain of spans of their own lengths.)
+            let mut t0 = s.t_from + SPOT_IN_S + SPOT_SETTLE_S;
+            let mut k = 0i64;
+            while t0 + k_at(k) < now && k < 400 {
+                t0 += k_at(k);
+                k += 1;
+            }
+            let pick = |k: i64| -> (f64, f64) {
                 let u = dft_sim::noise::unit(dft_sim::noise::hash(s.id, k, 0, 0x5900));
-                let aa = a0 + (u - 0.5) * 3.0 * s.reach / g0;
-                (aa.cos() * g0, aa.sin() * g0)
+                let w = dft_sim::noise::unit(dft_sim::noise::hash(s.id, k, 2, 0x5902));
+                if w < 0.2 {
+                    // Up: the sky, the swarm.
+                    let (hx, hy) = (hover.0 + up_h.0 * 300.0, hover.1 + up_h.1 * 300.0);
+                    (hx + along_h.0 * (u - 0.5) * 900.0, hy + along_h.1 * (u - 0.5) * 900.0)
+                } else {
+                    // The ground, out to four reaches either way.
+                    let aa = a0 + (u - 0.5) * 8.0 * s.reach.max(120.0) / g0;
+                    let g = top(aa, g0);
+                    (aa.cos() * g, aa.sin() * g)
+                }
             };
             let (p0, p1) = (pick(k - 1), pick(k));
-            let f = ease(((real_t / 0.7).fract()) / 0.2);
+            let f = ease((now - t0) / 0.18);
             (p0.0 + (p1.0 - p0.0) * f, p0.1 + (p1.1 - p0.1) * f)
         };
         let (lu, lw) = local(look);
         let ll = lu.hypot(lw).max(1e-6);
-        let (pu, pw) = ((lu / ll * 1.6).round() as i32, (lw / ll * 0.9).round() as i32);
-        let mut pen = Pen { pos: &mut *pos, col: &mut *col, p, half: cell_px, angle: up_angle };
-        // ---- Tendrils: four hanging under it, swaying, curling at the tip ----
-        for (k, root) in [(-4i32, -3i32), (-2, -4), (2, -4), (4, -3)].iter().enumerate() {
-            let len = 4 + (k % 2) as i32;
-            for i in 0..len {
-                let sway = (0.7 * (i as f32) * (tt * 1.3 + k as f32 * 1.7).sin()).round() as i32;
-                let c = if i == len - 1 { bone(id, root.0 + sway, root.1 - i) } else { sinew(id, root.0, root.1 - i) };
-                pen.block((root.0 + sway) as f32, (root.1 - i) as f32, c);
+        // The iris anywhere in the socket: across by the look's direction,
+        // up and down by how steeply it looks.
+        let (cu, cw) = ((lu / ll * 7.5).round() as i32, (lw / ll * 2.6 - 0.6).round().clamp(-2.0, 1.0) as i32);
+        let mut pen = Pen { pos: &mut *pos, col: &mut *col, p, half: 0.5 * cell_px, angle: up_angle };
+        // ---- Tendrils: four under it, each one curve joined edge to edge,
+        // swaying, trailing behind as it moves and whipping as it brakes ----
+        for (k, &(ru, rw, len)) in [(-4i32, -6i32, 10.0f32), (-2, -9, 12.0), (2, -9, 11.0), (4, -6, 9.0)].iter().enumerate() {
+            let ph = tt * 1.4 + k as f32 * 1.9;
+            let trail_u = (-vu * 0.03).clamp(-7.0, 7.0);
+            let trail_w = (-vw * 0.025).clamp(-4.0, 6.0);
+            let tip = (ru as f32 + 2.2 * ph.sin() + trail_u + 0.9 * (ru.signum() as f32), rw as f32 - len + trail_w.max(-len * 0.3) + 1.0 * (ph * 0.7).cos());
+            let mid = (ru as f32 + 1.4 * (ph + 1.2).sin() + 0.5 * trail_u, rw as f32 - 0.5 * len + 0.6 * trail_w);
+            let pts = bez((ru as f32, rw as f32), mid, tip, 10);
+            let n = pts.len();
+            let mut prev = (pts[0].0.round() as i32, pts[0].1.round() as i32);
+            for (i, q) in pts.iter().enumerate().skip(1) {
+                let nxt = (q.0.round() as i32, q.1.round() as i32);
+                let last = i + 1 == n;
+                let base = i;
+                pen.line(prev, nxt, |j, _, _| {
+                    let at = (base * 4 + j) as i32;
+                    if last && j > 0 { bone(id, k as i32, at) } else if at % 5 == 0 { bone(id, k as i32, at) } else { sinew(id, k as i32, at) }
+                });
+                prev = nxt;
             }
         }
-        // ---- The hull (rows top down; u -6..6) ----
-        // b bone ridge, A carapace, s sinew, o the socket's rim, E the eye,
-        // L the laser's emitter.
-        const ROWS: [&str; 10] = [
-            "    bbbbb    ",
-            "  bbAAAAAbb  ",
-            " bAAAsssAAAb ",
-            "bAAsoooooosAb",
-            "bAsoEEEEEEosA",
-            "bAsoEEEEEEosA",
-            "bAsoEEEEEEosA",
-            " bAsoooooosA ",
-            "  bAAsssAAb  ",
-            "     sLs     ",
-        ];
-        for (row, line) in ROWS.iter().enumerate() {
+        // ---- The hull ----
+        let glow_k = 0.55 + 0.45 * crate::lights::Lights::pulse(real_t, a_h);
+        for (row, line) in SPOT_ROWS.iter().enumerate() {
             for (c, ch) in line.bytes().enumerate() {
                 if ch == b' ' {
                     continue;
                 }
-                let (u, w) = (c as i32 - 6, 5 - row as i32);
+                let (u, w) = (c as i32 - 13, 12 - row as i32);
                 let k = match ch {
                     b'b' => bone(id, u, w),
+                    b'B' => {
+                        let k = 0.5 + 0.08 * shade(id, u, w);
+                        lin(k * 0.96, k, k * 1.05)
+                    }
                     b'A' => armour(id, u, w),
+                    b'r' => {
+                        let k = 0.16 + 0.04 * shade(id, u, w);
+                        lin(k, k * 1.02, k * 1.1)
+                    }
                     b's' => sinew(id, u, w),
                     b'o' => {
-                        let k = 0.08 + 0.04 * shade(id, u, w);
-                        lin(k * 1.3, k * 0.8, k * 0.8)
+                        let k = 0.1 + 0.03 * shade(id, u, w);
+                        lin(k * 1.15, k * 0.85, k * 0.9)
+                    }
+                    b'g' => {
+                        let k = glow_k * if lock { 1.0 } else { 0.8 };
+                        lin(pc[0] * k, pc[1] * k, pc[2] * k)
                     }
                     b'L' => {
-                        let k = if lasing { 1.0 } else { 0.35 };
+                        let k = if laser_on { 1.0 } else if locking { 0.75 } else { 0.3 };
                         lin(pc[0] * k, pc[1] * k, pc[2] * k)
                     }
                     _ => {
-                        // The eye: glossy black, veined.
-                        let k = 0.05 + 0.03 * shade(id, u, w);
-                        lin(k + 0.08 * shade(id, u + 9, w), k, k)
+                        // The eye: glossy black, veined dark red, a glint up
+                        // on its left.
+                        if (u, w) == (-6, 1) || (u, w) == (-5, 1) {
+                            lin(0.32, 0.3, 0.33)
+                        } else {
+                            let vein = shade(id, u + 31, w) < 0.1;
+                            let k = 0.05 + 0.02 * shade(id, u, w);
+                            if vein { lin(0.14, 0.05, 0.06) } else { lin(k * 1.1, k, k * 1.05) }
+                        }
                     }
                 };
                 pen.block(u as f32, w as f32, k);
             }
         }
-        // ---- The iris and pupil, in the player's colour, where it looks ----
-        // (The eye's middle is at (0.5, 0); the iris 3 by 2 blocks.)
-        let (cu, cw) = (pu.clamp(-1, 2), pw.clamp(-1, 1));
-        let glare = if lasing { 1.0 } else { 0.75 + 0.25 * shade(id, (tt * 3.0) as i32, 5) };
-        for (du, dw) in [(-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (0, -1)] {
-            let edge = du != 0 || dw != 0;
-            let k = if edge { 0.75 * glare } else { glare };
-            pen.block((cu + du) as f32, (cw + dw) as f32, lin(pc[0] * k, pc[1] * k, pc[2] * k));
-        }
-        pen.block(cu as f32, cw as f32, lin(0.02, 0.02, 0.02));
-        let (ex, ey) = world(cu as f64 + 0.5, cw as f64 + 0.5);
-        crate::fx::emit(ex, ey, 18.0, [pc[0] * 255.0, pc[1] * 255.0, pc[2] * 255.0], if lasing { 1.4 } else { 0.7 });
-        // ---- Its laser, and the rings racing out over the ground ----
-        if lasing {
-            let from = world(0.5, -4.0);
-            let a_in = crate::look::envelope(now - s.t_lase, s.t_end - s.t_lase + 0.3, 0.15, 0.25) as f32;
-            crate::paint::block_line(pos, col, v, from, s.ground, 1.0, [pc[0], pc[1], pc[2], 0.85 * a_in]);
-            crate::fx::emit(s.ground.0, s.ground.1, 14.0, [pc[0] * 255.0, pc[1] * 255.0, pc[2] * 255.0], 1.6 * a_in);
-            // Rings: the ground's own surface lit in the player's colour, a
-            // band racing out either way along it from the spot, a new one
-            // several times a second, fading as it goes.
-            let rmax = (40.0 + 0.6 * s.reach).min(600.0);
-            let m = crate::look::grid_m(v).max(1.0);
-            let age = now - s.t_lase;
-            let n_rings = (RING_LIFE_S / RING_EVERY_S).ceil() as i64 + 1;
-            for k in 0..n_rings {
-                let born = (age / RING_EVERY_S).floor() - k as f64;
-                if born < 0.0 {
+        // ---- The iris (the swarm's colour) and its pupil: round while it
+        // looks about, a slit flaring white-hot as it locks, held as it
+        // lases ----
+        let flare = if locking { ((now - (s.t_lase - SPOT_LOCK_S)) / SPOT_LOCK_S) as f32 } else { 0.0 };
+        let iris_k = if laser_on { 1.0 } else if locking { 1.0 } else { 0.8 };
+        let white = 0.6 * flare * (1.0 - flare) * 4.0;
+        for du in -2i32..=2 {
+            for dw in -1i32..=1 {
+                if du.abs() == 2 && dw != 0 {
                     continue;
                 }
-                let q = (age - born * RING_EVERY_S) / RING_LIFE_S;
+                let (u, w) = (cu + du, cw + dw);
+                if !spot_eye(u, w) {
+                    continue;
+                }
+                let edge = du.abs() == 2 || dw != 0;
+                let k = iris_k * if edge { 0.7 } else { 1.0 };
+                let c = [pc[0] * k + (1.0 - pc[0] * k) * white, pc[1] * k + (1.0 - pc[1] * k) * white, pc[2] * k + (1.0 - pc[2] * k) * white];
+                pen.block(u as f32, w as f32, lin(c[0], c[1], c[2]));
+            }
+        }
+        // (The pupil: two blocks wide and round looking about; one wide, a
+        // slit, locked.)
+        let slit = lock;
+        for dw in -1i32..=1 {
+            for du in if slit { 0..=0 } else { 0..=1 } {
+                if !slit && dw != 0 && du == 1 {
+                    continue;
+                }
+                if spot_eye(cu + du - if slit { 0 } else { 0 }, cw + dw) {
+                    pen.block((cu + du) as f32, (cw + dw) as f32, lin(0.02, 0.02, 0.02));
+                }
+            }
+        }
+        let (ex, ey) = world(cu as f64 + 0.5, cw as f64 + 0.5);
+        crate::fx::emit(ex, ey, 16.0, pc255, if lock { 1.2 + 2.0 * flare } else { 0.6 });
+        // Where it looks, a dim patch of its light on the ground (or high
+        // in the air), hopping as it glances about.
+        if watching && !lock && now < s.t_end + SPOT_LINGER_S {
+            crate::fx::emit(look.0, look.1, 14.0, pc255, 0.5);
+        }
+        // ---- Its laser: from the emitter to the spot, ending at the first
+        // rock in its way or in thick smoke (a lit spot there) ----
+        if laser_on {
+            let from = world(0.5, -9.5);
+            let a_in = crate::look::envelope(now - s.t_lase, s.t_laser_off - s.t_lase + 0.05, 0.06, 0.12) as f32;
+            let m = crate::look::grid_m(v).max(1.0);
+            let len = (spot.0 - from.0).hypot(spot.1 - from.1);
+            let n = (len / m).ceil().max(1.0) as i64;
+            let mut end = spot;
+            for k in 0..=n {
+                let f = k as f64 / n as f64;
+                let q = (from.0 + (spot.0 - from.0) * f, from.1 + (spot.1 - from.1) * f);
+                let near = (1.0 - f) * len < 2.0;
+                if !near && (solid(q.0.floor() as i64, q.1.floor() as i64) || (k % 3 == 0 && crate::plume::density(s.id, q) > 0.4)) {
+                    end = q;
+                    break;
+                }
+                crate::paint::cell_block_over(v, q.0, q.1, m, [pc[0], pc[1], pc[2], crate::look::alpha_dither(a_in, ((k * 7) % 11) as f64 / 11.0 - 0.5)]);
+            }
+            crate::fx::emit(end.0, end.1, 12.0, pc255, 2.0 * a_in);
+        }
+        // ---- The mark: rings of its light closing in over the ground on
+        // the spot, the ground's own blocks lit (the one light pass: art
+        // critic's challenge), a new one more and more often as the blow
+        // nears, the last closing on the spot as it lands ----
+        if now >= s.t_lase - SPOT_LOCK_S && now <= s.t_hit + 0.2 {
+            let span = (s.t_hit - s.t_lase).max(0.3);
+            let period = |tq: f64| 0.12 + 0.38 * ((s.t_hit - tq) / span).clamp(0.0, 1.0);
+            let rmax = (0.6 * s.reach).clamp(60.0, 600.0);
+            let life = 0.8;
+            // Each ring's birth, back from the blow: the last born then.
+            let mut births = Vec::new();
+            let mut tb = s.t_hit - life;
+            while tb > s.t_lase - SPOT_LOCK_S && births.len() < 64 {
+                births.push(tb);
+                tb -= period(tb);
+            }
+            for &bt in &births {
+                let q = (now - bt) / life;
                 if !(0.0..1.0).contains(&q) {
                     continue;
                 }
-                // Quick out, slowing (an ease-out), thinning.
-                let rr = rmax * (1.0 - (1.0 - q) * (1.0 - q));
-                let band = (6.0 + 0.04 * rmax).max(2.0 * m);
-                let alpha = (0.7 * (1.0 - q) * a_in as f64) as f32;
-                let mut o = rr - band;
-                while o <= rr {
-                    for dir in [-1.0, 1.0] {
-                        let aa = a0 + dir * o.max(0.0) / g0;
-                        let g = top(aa, g0);
-                        for dz in 0..2 {
-                            let gz = g - 0.5 - dz as f64 * m;
-                            let pt = (aa.cos() * gz, aa.sin() * gz);
-                            let fade = if dz == 0 { 1.0 } else { 0.5 };
-                            crate::paint::cell_block_over(v, pt.0, pt.1, m, [pc[0], pc[1], pc[2], crate::look::alpha_dither(alpha * fade, dft_sim::noise::unit(dft_sim::noise::hash(s.id, (o / m) as i64, k + dz, 0x5911)) - 0.5)]);
+                // Closing in quickly, then slowing onto the spot; brighter
+                // as it closes.
+                let rr = rmax * (1.0 - q).powf(1.6);
+                let k = (0.35 + 0.65 * q) as f32;
+                // (And the ring's cross-section through the ground: a half
+                // circle down into the rock round the spot, its blocks
+                // tinted in the swarm's colour in steps, so the mark reads
+                // at play zoom, where the light's thin skin doesn't:
+                // cinematic critic's challenge, 10 Dec.)
+                {
+                    let m = crate::look::grid_m(v).max(1.0);
+                    let upv = (spot.0 / g0, spot.1 / g0);
+                    let sdv = (-upv.1, upv.0);
+                    let band = (0.08 * rr).max(2.0 * m);
+                    let alpha = if k > 0.75 { 0.75 } else if k > 0.5 { 0.5 } else { 0.25 };
+                    let mut o = (rr - band).max(0.0);
+                    while o <= rr {
+                        let n = ((std::f64::consts::PI * o) / m).ceil().max(2.0) as i64;
+                        for i in 0..=n {
+                            let th = std::f64::consts::PI * i as f64 / n as f64;
+                            let pt = (spot.0 + sdv.0 * o * th.cos() - upv.0 * o * th.sin(), spot.1 + sdv.1 * o * th.cos() - upv.1 * o * th.sin());
+                            if solid(pt.0.floor() as i64, pt.1.floor() as i64) {
+                                let dz = dft_sim::noise::unit(dft_sim::noise::hash(s.id, (pt.0 / m) as i64, (pt.1 / m) as i64, 0x5912)) - 0.5;
+                                crate::paint::cell_block_over(v, pt.0, pt.1, m, [pc[0], pc[1], pc[2], crate::look::alpha_dither(alpha, dz)]);
+                            }
                         }
+                        o += m;
                     }
-                    o += m;
+                }
+                for dir in [-1.0, 1.0] {
+                    let aa = a0 + dir * rr / g0;
+                    let g = top(aa, g0);
+                    // (Just over the ground, in the air: a light inside the
+                    // rock lights nothing.)
+                    crate::fx::emit(aa.cos() * (g + 1.5), aa.sin() * (g + 1.5), (0.15 * rmax).max(12.0), pc255, 2.6 * k);
                 }
             }
-            // The spot itself, pulsing at the rings' tempo.
-            let pulse = 0.5 + 0.5 * (1.0 - ((age / RING_EVERY_S).fract())) as f32;
-            for dz in 0..3 {
-                let g = top(a0, g0) - 0.5 - dz as f64 * m;
-                for du in -2..=2 {
-                    let aa = a0 + du as f64 * m / g0;
-                    crate::paint::cell_block_over(v, aa.cos() * g, aa.sin() * g, m, [pc[0], pc[1], pc[2], 0.6 * pulse * a_in * if dz == 0 { 1.0 } else { 0.5 }]);
-                }
-            }
+            // The spot itself, pulsing on each ring's arrival.
+            let last = births.iter().copied().filter(|&bt| bt + life <= now).fold(f64::NEG_INFINITY, f64::max);
+            let pulse = if last.is_finite() { (1.0 - ((now - last - life) / 0.15).clamp(0.0, 1.0)) as f32 } else { 0.0 };
+            crate::fx::emit(spot.0 + spot.0 / g0 * 1.5, spot.1 + spot.1 / g0 * 1.5, 12.0 + 0.1 * rmax, pc255, 1.8 + 2.5 * pulse);
         }
     }
 }

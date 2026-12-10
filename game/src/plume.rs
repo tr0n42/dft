@@ -137,6 +137,13 @@ struct Plume {
     /// round ten).
     lit_prev: Vec<f32>,
     lit_t: f64,
+    /// Its picture as last worked out (runs of blocks), and for what: its
+    /// step, the block size and the part of the world it covers. It is
+    /// worked out again only when it has stepped (20 times a second) or the
+    /// view has moved well away; the frames between put the same blocks out
+    /// (perf, 10 Dec: the smoke only moves when it steps anyway).
+    runs: Vec<crate::look::BlockRun>,
+    runs_key: (f64, f64, i64, i64, i64, i64),
 }
 
 /// How long a knot is drawn as its own body (s).
@@ -170,7 +177,7 @@ impl Plume {
         let nx = ((x1 - x0) / h).ceil() as usize + 1;
         let ny = ((y1 - y0) / h).ceil() as usize + 1;
         let n = nx * ny;
-        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tu: vec![0.0; n], tv: vec![0.0; n], channel: None, solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY }
+        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tu: vec![0.0; n], tv: vec![0.0; n], channel: None, solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -649,10 +656,28 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             continue;
         }
         let (px1, py1) = (p.x0 + p.nx as f64 * p.h, p.y0 + p.ny as f64 * p.h);
-        let bb = (p.x0.max(l), p.y0.max(b), px1.min(r), py1.min(t));
+        if p.x0.max(l) >= px1.min(r) || p.y0.max(b) >= py1.min(t) {
+            continue;
+        }
+        // (Worked out over the view and a margin round it, in steps of 64
+        // blocks, so a small pan or a shake doesn't make it work it all out
+        // again.)
+        let g0 = grid.max(1.0);
+        let q = 64.0 * g0;
+        let (mx, my) = (0.3 * (r - l), 0.3 * (t - b));
+        let vb = (((l - mx) / q).floor() * q, ((b - my) / q).floor() * q, ((r + mx) / q).ceil() * q, ((t + my) / q).ceil() * q);
+        let bb = (p.x0.max(vb.0), p.y0.max(vb.1), px1.min(vb.2), py1.min(vb.3));
         if bb.2 <= bb.0 || bb.3 <= bb.1 {
             continue;
         }
+        let key = (p.t, g0, (vb.0 / q) as i64, (vb.1 / q) as i64, (vb.2 / q) as i64, (vb.3 / q) as i64);
+        if key == p.runs_key {
+            let tp = std::time::Instant::now();
+            crate::look::put_runs(v, g0, &p.runs);
+            prof(4, tp);
+            continue;
+        }
+        p.runs_key = key;
         let (nx, ny, h) = (p.nx, p.ny, p.h);
         // ---- The beam's light, worked out on the plume's own grid (the art
         // critic's challenge, round eight): the cells the beam (and any bolt)
@@ -776,7 +801,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 *a = a.max(*b);
             }
         }
-        let p = &*p;
+        let pm = &mut *p;
+        let p = &*pm;
         prof(2, tl);
         // (The smoke over each fluid cell, once a frame, not per block.)
         let over_cell: Vec<f32> = {
@@ -814,14 +840,12 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         }
         let bb = (bb.0.max(sb.0), bb.1.max(sb.1), bb.2.min(sb.2), bb.3.min(sb.3));
         if bb.2 <= bb.0 || bb.3 <= bb.1 {
+            pm.runs.clear();
             continue;
         }
-        let g0 = grid.max(1.0);
-        let m = g0;
-        let cells = (bb.2 - bb.0) * (bb.3 - bb.1) / (m * m);
         // (Always the ground's grain: no doubling mid-shot as the smoke
         // grows: art critic, round fourteen.)
-        let _ = cells;
+        let m = g0;
         let (i0, i1) = ((bb.0 / m).floor() as i64, (bb.2 / m).ceil() as i64);
         let (j0, j1) = ((bb.1 / m).floor() as i64, (bb.3 / m).ceil() as i64);
         let (bw, bh) = ((i1 - i0 + 1) as usize, (j1 - j0 + 1) as usize);
@@ -1030,7 +1054,9 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             let a = if dn_e < 0.25 { 0.5 } else if dn_e < 0.45 { 0.75 } else { 1.0 };
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
-        crate::look::paint_rows(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell);
+        let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);
+        pm.runs = runs;
+        crate::look::put_runs(v, m, &pm.runs);
         prof(4, tp);
     }
     if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {

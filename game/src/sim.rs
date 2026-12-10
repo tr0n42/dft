@@ -714,10 +714,16 @@ fn run(shared: &Shared) {
                 c.prime.take().map(|b| (b, c.attention.flatten().or(view)))
             };
             if let Some(((b, mpp), att)) = prime {
+                // (DFT_TEST_SHIFT=dx,dy: a test blast that far off the view's
+                // middle (m), to film it with something else in frame.)
+                let shift = std::env::var("DFT_TEST_SHIFT").ok().and_then(|x| {
+                    let v: Vec<f64> = x.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                    (v.len() == 2).then(|| (v[0], v[1]))
+                });
                 let over = b.at.or(match att {
                     Some([x0, x1, y0, y1]) => Some((((x0 + x1) / 2) as f64, ((y0 + y1) / 2) as f64)),
                     _ => None,
-                });
+                }).map(|o| if b.at.is_none() { let (dx, dy) = shift.unwrap_or((0.0, 0.0)); (o.0 + dx, o.1 + dy) } else { o });
                 if let Some(over) = over {
                     // (A kinetic strike is called in: the simulation sets it
                     // off when it arrives, and tells the screen it is coming.)
