@@ -41,7 +41,7 @@ quantitative ways to do that."
 | embers | 0.5 | 4.0 | | embers arcing out with trails | Film signature: spark showers and burning debris arcs |
 | sparks | 0.5 | 4.0 | | hot flecks (fx::spark, every blast) | Same |
 | light | 1.0 | 2.0 | | how far the blast's light reaches | Films light whole sets with each blast |
-| smoke_life | 1.0 | 1.8 | | how long the mushroom/smoke cloud lasts | Films linger on thick black smoke |
+| smoke_life | 1.0 | 1.8 | | how long the mushroom/smoke cloud lasts (today's life is not the real anchor: a kiloton HE cloud's dust stays for minutes; the accuracy critic, 10 Dec) | Films linger on thick black smoke |
 | condensation | 1.0 | 1.6 | | condensation shell's thickness and life | Real ones show only in moist air; films keep the shell longer |
 | ejecta_speed | 0.75 | 1.8 | sim | how fast crater rock is thrown | Our rim ejecta is already faster than real (`EJECTA_RIM_SHARE`) |
 | big_pieces | 1.0 | 3.0 | sim | big whole pieces thrown (CHUNKS_MAX 24) | Films throw hero chunks (cars, slabs) |
@@ -57,6 +57,7 @@ quantitative ways to do that."
 | ion_plume | 1.0 | 1.8 | | the thermals each pulse lets go: middle column, two side lobes, ground runners (game/src/ion.rs) | Real buoyant rise; a movie's taller and wider |
 | ion_mouth | 2.0 | 4.0 | sim | how far the mouth is blown out into a funnel, over the beam's radius at the ground (MOUTH_DEEP_W widths deep) | A jet at some 1e8 Pa flares the mouth by tens of metres |
 | ion_arcs | 0.5 | 3.0 | | lightning in the ion cannon's plume: the chance of a bolt each pulse (game/src/ion.rs `Bolt`) | Volcanic ash plumes make their own lightning; a movie's crackles |
+| smoke_lean | 0.0 | 2.0 | | how lopsided a blast's fluid cloud rolls: one side of its rolling ring stronger, which side by the shot (game/src/cine.rs, `fluid_smoke`) | In still air a thermal has no preferred side (the accuracy critic); films lean and tear their clouds |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 
 ## The parts still to wire, in order of how much they'd show

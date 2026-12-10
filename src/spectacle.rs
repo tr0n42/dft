@@ -48,6 +48,7 @@ pub enum Part {
     IonPlume,
     IonMouth,
     IonArcs,
+    SmokeLean,
 }
 
 /// A part's anchors.
@@ -118,6 +119,7 @@ pub const PARTS: &[Anchor] = &[
     // Sakurajima); a charged-particle beam through rock dust more so. The
     // cinematic critic's challenge, 9 Dec.)
     Anchor { part: Part::IonArcs, key: "ion_arcs", real: 0.5, movie: 3.0, sim: false },
+    Anchor { part: Part::SmokeLean, key: "smoke_lean", real: 0.0, movie: 2.0, sim: false },
 ];
 
 /// A part's anchors.

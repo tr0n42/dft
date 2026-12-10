@@ -295,19 +295,22 @@ pub fn paint_runs(j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync
 /// everything, keeping the screen's records in `cache` with the view and
 /// the runs' own `version` they were made for: the frames between a
 /// fluid's steps with the view still put out the same records at once.
-pub fn put_runs_cached(v: &View, m: f64, runs: &[BlockRun], version: u64, cache: &mut (u64, Vec<[u32; 4]>)) {
-    let key = version ^ v.x.to_bits().rotate_left(7) ^ v.y.to_bits().rotate_left(19) ^ v.mpp.to_bits().rotate_left(31) ^ (v.w as u64) << 3 ^ (v.h as u64) << 17;
+/// `shift`: blocks to move them by (a carried plume's motion since it last
+/// stepped, so it moves at the frame rate, not in its steps).
+pub fn put_runs_cached(v: &View, m: f64, runs: &[BlockRun], version: u64, shift: (i64, i64), cache: &mut (u64, Vec<[u32; 4]>)) {
+    let key = version ^ v.x.to_bits().rotate_left(7) ^ v.y.to_bits().rotate_left(19) ^ v.mpp.to_bits().rotate_left(31) ^ (v.w as u64) << 3 ^ (v.h as u64) << 17 ^ (shift.0 as u64).rotate_left(41) ^ (shift.1 as u64).rotate_left(53);
     if cache.0 != key || cache.1.is_empty() && !runs.is_empty() {
         let (l, b, r, t) = v.bounds();
         cache.1 = crate::sim::draw_pool().install(|| {
             runs.par_iter()
                 .with_min_len(4096)
-                .filter(|&&(j, i0, i1, _)| {
+                .map(|&(j, i0, i1, c)| (j + shift.1, i0 + shift.0, i1 + shift.0, c))
+                .filter(|&(j, i0, i1, _)| {
                     let (y0, y1) = (j as f64 * m, (j + 1) as f64 * m);
                     let (x0, x1) = (i0 as f64 * m, (i1 + 1) as f64 * m);
                     y1 >= b && y0 <= t && x1 >= l && x0 <= r
                 })
-                .map(|&(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
+                .map(|(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
                 .collect()
         });
         cache.0 = key;
