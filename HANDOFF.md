@@ -3470,6 +3470,27 @@ lands) a first retrofit trial behind `fluid_smoke`.
   top, carried down through the density, in place of `over_cell`'s three
   samples. **Try it:** test-fluid-smoke.bat (`DFT_TUNE=fluid_smoke=1`; the
   panel's yield now goes down to 100 t).
+- **After round four:** the sky light (art's challenge) is built: light
+  carried down along the cloud's true up through its gas and knots, rock
+  stopping it (`sky` in plume.rs `draw`), scaled to the cloud's size; the
+  shade a step lighter to two darker by it.
+- **Round five** (docs/critiques/2026-12-10-conv-fluid-5, response.md; all
+  three rework). Fixed: two pops (the fade now folded into each block's
+  opacity before its dither; knots handed to the gas across 2 s,
+  `Knot::handed`, `HAND_S`): never more than 4% a quarter-second now; dust
+  picks the palette and light the step (art's challenge), so the underside
+  is darker than the lit top; the stem's wake and the second thermal on the
+  lever as `smoke_wake` (none real: no heat drives them). **Open:** the
+  cloud's life and mass at lever 0 (accuracy, blocking: a real cloud lasts
+  minutes; conserve mass, settle rock dust onto the ground, opacity from
+  column density; Benjamin's call, and it needs the GPU painter first);
+  `load` decaying in knots drops rock in mid-air (against his 9 Dec mass
+  ruling); two round lobes with no mid-scale billows; nothing happens after
+  ~5 s; lever 1 reads nuclear (cinematic wants `cloud_fire`, `cloud_black`,
+  `cloud_shred`, `side_throw`); debris tearing the cloud (cinematic's
+  challenge: a blast's thrown rock is in the sim's moving cells, and nothing
+  hands the screen a list of it yet); THERMAL_SHARE 0.3 vs afterburn
+  (Halifax 2.9 kt reached 3.6 km; the model 2.8 km): Benjamin's.
 
 ## Last session's report (night of 9 to 10 December 2026)
 
@@ -3489,13 +3510,15 @@ Dec" above.
 - **One fluid core** (fluid.rs) under both the surges and the plumes, and
   the plume about twice as fast. The bench now runs at real speed (it had
   measured the films' fast-forward): ion beams 60 fps, three beams 44-50.
-- **The fluid cloud trial on a conventional blast:** four critic rounds.
-  It now rises as a real thermal does (within a few per cent of the model),
-  rolls as one body, keeps its stem in its cap, thins over about 20 s, and
-  differs shot to shot. Last verdicts: accuracy rework (a real cloud stands
-  for minutes), cinematic pass with changes, art rework (20 Hz redraw).
-  It costs about twice the painted cloud at 10 kt close in (25-28 fps at
-  its worst second). Off unless test-fluid-smoke.bat.
+- **The fluid cloud trial on a conventional blast:** five critic rounds.
+  It rises as a real thermal does (within a few per cent of the model),
+  rolls as one body, is lit from the sky through its own density, keeps its
+  stem in its cap (a lever part, `smoke_wake`, none at the real end), and
+  thins smoothly over about 20 s with no pops. Last verdicts: all three
+  rework (accuracy: a real cloud stands for minutes and keeps its mass;
+  cinematic: two round lobes and nothing happening after 5 s; art: fixed
+  since). It costs about twice the painted cloud at 10 kt close in. Off
+  unless test-fluid-smoke.bat.
 - **For Benjamin:** look at test-fluid-smoke.bat and the dev log's GIFs;
   how long a cloud should last at the lever's real end (minutes, the
   critic says; it changes every blast); whether the Earth-gravity test
