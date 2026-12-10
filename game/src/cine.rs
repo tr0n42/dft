@@ -1190,6 +1190,32 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             }
                             let _ = fluid_dt(key ^ 0x57E5, now);
                         }
+                        // A second, smaller thermal up the stem a few seconds
+                        // later, punching up through the cap's crown off its
+                        // axis (leapfrogging rings: the cinematic critic's
+                        // challenge, round four): ridden by its knots on an
+                        // updraft that travels with it at twice the cap's
+                        // speed, as the flow behind a starting plume's head
+                        // outruns it.
+                        if stem {
+                            let t2 = 8.0 + 7.0 * rnd(951);
+                            let sg2 = if rnd(952) < 0.5 { -1.0 } else { 1.0 };
+                            let x2 = sg2 * rad * (0.15 + 0.2 * rnd(953));
+                            let z0 = bot + 0.45 * (h - bot);
+                            let zb = z0 + 2.0 * rise_v.max(5.0) * (tt - t2);
+                            if tt > t2 && zb < h + 0.5 * rad {
+                                let b2 = (bm.x + side.0 * x2 + up.0 * zb, bm.y + side.1 * x2 + up.1 * zb);
+                                let w2 = 2.0 * rise_v.max(5.0);
+                                src.push(crate::plume::Source { at: b2, vel: (up.0 * w2, up.1 * w2), r: rad * 0.4, dust: 0.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
+                                let kb = (now * 6.0) as i64;
+                                if tt < t2 + 1.2 && fluid_tick(key ^ 0xB0B2, kb) {
+                                    let j = rnd(kb as u64 * 17);
+                                    let at = (b2.0 + side.0 * (j - 0.5) * rad * 0.3, b2.1 + side.1 * (j - 0.5) * rad * 0.3);
+                                    src.push(crate::plume::Source { at, vel: (up.0 * w2, up.1 * w2), r: rad * (0.18 + 0.1 * rnd(kb as u64 * 17 + 1)), dust: 22.0, heat: 0.0, knot: true, load: 0.0, tint: 0.4 });
+                                }
+                            }
+                            let _ = fluid_dt(key ^ 0xB0B2, now);
+                        }
                         // Knots torn off the rim now and then, cooler as it
                         // cools.
                         let kk = (now * 2.5) as i64;
