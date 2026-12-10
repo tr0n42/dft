@@ -51,7 +51,8 @@ with another entry, say so in your review rather than choosing silently.
 - **9 Dec 2026, the ion cannon's smoke** (looking at the forked plume:
   a column and two side lobes, lit blue by the beam). "Make the smoke from the ion beam far more chaotic. My thought is that a lot of material would be caught up in the smoke, disrupting it, and making it go in all kinds of directions. It would contrast nicely against a very ordered beam of energy to help demonstrate the chaos that It can unleash."
   *Lesson:* contrast sells power: an ordered, precise weapon should unleash visibly disordered results. Smoke and debris from a blast go every which way, carrying material; tidy, symmetric plumes are a finding.
+- **9 Dec 2026, the ion cannon's fluid plume** (shown side by side with the earlier puff version). "That fluid smoke system is fantastic. Can we retrofit it into other explosions?"
+  *Lesson:* fluid smoke that moves, curls and is torn by debris sells the chaos he wants; it is the house style for smoke going forward.
 
 ## Verdicts on the cinematic critic
-
-(None recorded yet.)
+- **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.

@@ -45,6 +45,8 @@ disagree, say so in your review rather than choosing silently.
 - **9 Dec 2026, the ion cannon's smoke** (looking at the forked plume:
   a column and two side lobes, lit blue by the beam). "Make the smoke from the ion beam far more chaotic. My thought is that a lot of material would be caught up in the smoke, disrupting it, and making it go in all kinds of directions. It would contrast nicely against a very ordered beam of energy to help demonstrate the chaos that It can unleash."
   *Lesson:* smoke laden with debris is drawn as broken, churning, many-directional masses with debris in it, not smooth regular forms; let the order of the thing that made it (a beam) stand against the disorder of what it made.
+- **9 Dec 2026, the ion cannon's fluid plume** (shown side by side with the earlier puff version). "That fluid smoke system is fantastic. Can we retrofit it into other explosions?"
+  *Lesson:* smoke that moves as a fluid (carried by its own wind, curling, torn by debris, its texture travelling with it) is the look he wants for smoke; prefer it over shapes painted on.
 
 ## Verdicts on the art critic
 
@@ -52,3 +54,4 @@ disagree, say so in your review rather than choosing silently.
   (docs/critiques/2026-12-09-ion-smoke-light/art.md), Benjamin had already
   rejected the same version on the same ground ("two different width"):
   the critic and he agreed.
+- **9 Dec 2026.** Shown the fluid plume with knots (commit 076b2d9) beside the earlier puff painter, after the art critic had called the fluid version "rework" for nine rounds, he called it "fantastic" and asked to retrofit it to other explosions: he went past the critic's verdict. The critic's challenge that led there (round six: "carry the smoke as a fluid") was the right one.
