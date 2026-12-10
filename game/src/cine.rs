@@ -702,6 +702,25 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     None
                 };
                 let sc = 1.0 / (half * 0.12).max(1.0);
+                // (With the fluid smoke on, what boils up out of the crater's
+                // mouth once the dome has burst is poured into the fluid
+                // there (dustplume.rs), hot, thinning over its first several
+                // seconds, not painted over the ground: one cloud with the
+                // blast's dust. Its gas under the ground and under the rising
+                // dome, a slice through rock, stays as it was.)
+                if fluid_on {
+                    if let Some((mc, mh)) = mouth {
+                        let dtf = fluid_dt(key ^ 0xCA71, now_g);
+                        let boil = (-after / 2.5).exp();
+                        if dtf > 0.0 && boil > 0.02 {
+                            for i in 0..6u64 {
+                                let x = mc + (u(key ^ (i * 5 + (tt * 60.0) as u64)) - 0.5) * 1.6 * mh;
+                                let p = at(x, 1.0);
+                                crate::dustplume::pour_hot(p.0, p.1, 4.0 + 0.6 * mh, 0.3 * mh, (0.25 * mh) as f32, (4.0 * boil * dtf) as f32, 1.2);
+                            }
+                        }
+                    }
+                }
                 // How far it has cooled (a nuclear charge's: white-hot to red
                 // over its first several seconds, then smoke and dust).
                 let cool = if after > 0.0 { (after / (6.0 + 0.01 * half)).min(1.0) } else { 0.0 };
@@ -829,7 +848,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         // (Down to nothing by the edge of its reach, not cut
                         // off there in a straight line.)
                         let top = top * (1.0 - (x.abs() / (wide * 1.15)).powi(6)).max(0.0);
-                        if z > top {
+                        if z > top || (fluid_on && after > 0.0 && !(hot > 0.0 && cool < 1.0)) {
                             return None;
                         }
                         // Its top ragged.
