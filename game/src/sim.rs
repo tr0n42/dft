@@ -548,6 +548,29 @@ fn thread_priority(p: i32) {
     let _ = p;
 }
 
+/// Work done off the frame (a fluid plume's step, light and picture: see
+/// plume.rs), on threads of its own at normal priority: on the drawing
+/// pool, its parallel loops filled every drawing thread, and the frame's
+/// own parallel work waited behind it, frames of 50 ms (performance
+/// sub-milestone, 10 Dec).
+pub fn job_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).clamp(2, 6);
+        rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("background helper {i}")).build().expect("job pool")
+    })
+}
+
+/// Runs `f` on the drawing pool from the frame, or where it is if already on
+/// a pool's thread (a background job's work stays on the job pool).
+pub fn on_draw_pool<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    if rayon::current_thread_index().is_some() {
+        f()
+    } else {
+        draw_pool().install(f)
+    }
+}
+
 /// The flying rock's helper threads (see drawing_priority).
 pub fn draw_pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();

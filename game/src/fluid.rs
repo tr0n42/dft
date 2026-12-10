@@ -81,7 +81,7 @@ impl Grid {
     /// every face; the critics.) Then `fields` are emptied in the walls.
     pub fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync), fields: &mut [&mut Vec<f32>]) {
         let (nx, x0, y0, h) = (self.nx, self.x0, self.y0, self.h);
-        self.solid = crate::sim::draw_pool().install(|| {
+        self.solid = crate::sim::on_draw_pool(|| {
             (0..self.nx * self.ny)
                 .into_par_iter()
                 .map(|k| {
@@ -131,7 +131,7 @@ impl Grid {
         let (nx, h) = (self.nx, self.h as f32);
         let nf = fields.len();
         let mut flat = vec![0.0f32; self.n() * nf];
-        crate::sim::draw_pool().install(|| {
+        crate::sim::on_draw_pool(|| {
             flat.par_chunks_mut(nx * nf).enumerate().for_each(|(j, row)| {
                 for i in 0..nx {
                     let k = i + j * nx;
@@ -177,7 +177,7 @@ impl Grid {
         let (nx, ny) = (self.nx, self.ny);
         let solid = &self.solid;
         let mut out = src.to_vec();
-        crate::sim::draw_pool().install(|| {
+        crate::sim::on_draw_pool(|| {
             out.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
                 if j == 0 || j + 1 >= ny {
                     return;

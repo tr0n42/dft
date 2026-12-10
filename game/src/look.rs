@@ -222,7 +222,7 @@ fn paint_rows_to(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64
         return;
     }
     let rows: Vec<i64> = (j0..j1).collect();
-    let out: Vec<[u32; 4]> = crate::sim::draw_pool().install(|| {
+    let out: Vec<[u32; 4]> = crate::sim::on_draw_pool(|| {
         rows.par_chunks(4)
             .flat_map_iter(|js| {
                 let mut o = Vec::new();
@@ -278,7 +278,7 @@ pub fn paint_runs(j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync
         }
     };
     let rows: Vec<i64> = (j0..j1).collect();
-    crate::sim::draw_pool().install(|| {
+    crate::sim::on_draw_pool(|| {
         rows.par_chunks(4)
             .flat_map_iter(|js| {
                 let mut o = Vec::new();
@@ -301,7 +301,7 @@ pub fn put_runs_cached(v: &View, m: f64, runs: &[BlockRun], version: u64, shift:
     let key = version ^ v.x.to_bits().rotate_left(7) ^ v.y.to_bits().rotate_left(19) ^ v.mpp.to_bits().rotate_left(31) ^ (v.w as u64) << 3 ^ (v.h as u64) << 17 ^ (shift.0 as u64).rotate_left(41) ^ (shift.1 as u64).rotate_left(53);
     if cache.0 != key || cache.1.is_empty() && !runs.is_empty() {
         let (l, b, r, t) = v.bounds();
-        cache.1 = crate::sim::draw_pool().install(|| {
+        cache.1 = crate::sim::on_draw_pool(|| {
             runs.par_iter()
                 .with_min_len(4096)
                 .map(|&(j, i0, i1, c)| (j + shift.1, i0 + shift.0, i1 + shift.0, c))

@@ -1100,7 +1100,7 @@ impl Plume {
 /// from the simulation (performance sub-milestone, 10 Dec).
 #[allow(clippy::too_many_arguments)]
 pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source], stirs: &[((f64, f64), (f64, f64), f64)], settle: f32, channel: Option<((f64, f64), (f64, f64), f64, f64)>, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
-    crate::sim::draw_pool().install(|| feed_on(id, mouth, reach, now, sources, stirs, settle, channel, open))
+    crate::sim::on_draw_pool(|| feed_on(id, mouth, reach, now, sources, stirs, settle, channel, open))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1238,7 +1238,7 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
     let ctx = PAINT_CTX.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
     let ground = GROUND.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let light = crate::fx::LIGHT.lock().unwrap().clone();
-    crate::sim::draw_pool().spawn(move || {
+    crate::sim::job_pool().spawn(move || {
         for _ in 0..n {
             for &(at, vel, r) in &stirs {
                 p.stir(at, vel, r, dt);
