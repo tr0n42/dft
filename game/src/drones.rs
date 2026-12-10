@@ -1288,10 +1288,16 @@ fn draw(
             crate::look::Falling::new(&runs).with_air(&chunks, (l - mw, b - mh, r + mw, t + mh))
         };
         let mirror = run.0.mirror.read();
-        let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) == dft_sim::materials::VACUUM && !falling.holds(x, y);
+        // (Out of the game's copy of the world, the ground as generated
+        // without its life: asked by a fluid's walls over kilometres, the
+        // life's chunks were built there on the spot, a third of a second
+        // in a 1 Mt blast's first frame (performance sub-milestone, 10 Dec).
+        // A plant out there is no wall to a fluid's cells tens of metres
+        // across, and isn't drawn over by these effects.)
+        let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.base_material(x, y)) == dft_sim::materials::VACUUM && !falling.holds(x, y);
         // (Clear of the ground alone, rock in the air aside: the dust's
         // walls, see flow::surge.)
-        let ground_open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y)) == dft_sim::materials::VACUUM && !falling.holds_ground(x, y);
+        let ground_open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.base_material(x, y)) == dft_sim::materials::VACUUM && !falling.holds_ground(x, y);
         let was = |x: f64, y: f64| {
             let d = x.hypot(y).max(1e-9);
             body.0.surface_radius(x / d, y / d)
@@ -1343,7 +1349,7 @@ fn draw(
                             ring_mps: AIR_SOUND_MPS,
                             front: bm.air_front,
                         };
-                        crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open, fireball_now(bm, age));
+                        { let _s = bevy::log::info_span!("fx air dust").entered(); crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open, fireball_now(bm, age)); }
                     }
                 }
                 // A buried charge on a body with no air (no air blast to
@@ -1390,7 +1396,7 @@ fn draw(
                 let gr = crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was };
                 let lift = lifts.iter().find(|l| l.seed == bm.seed).map(|l| (l.t - bm.t, l.dur));
                 if !crate::fx::hidden('c') {
-                    crate::cine::draw(&mut pos, &mut col, &v, bm, age, &gr, lift);
+                    { let _s = bevy::log::info_span!("fx cine").entered(); crate::cine::draw(&mut pos, &mut col, &v, bm, age, &gr, lift); }
                 }
                 budget = budget.saturating_sub((pos.len() - start) / 6);
             }
@@ -1399,7 +1405,7 @@ fn draw(
             if bm.fissure_m > 0.0 {
                 let start = pos.len();
                 let gr = crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was };
-                crate::fissure::draw(&mut pos, &mut col, &v, bm, age, &gr, (real * 60.0) as u64);
+                { let _s = bevy::log::info_span!("fx fissure").entered(); crate::fissure::draw(&mut pos, &mut col, &v, bm, age, &gr, (real * 60.0) as u64); }
                 budget = budget.saturating_sub((pos.len() - start) / 6);
                 continue;
             }
@@ -1529,7 +1535,7 @@ fn draw(
             if bm.glow_m > 0.0 {
                 let kt = (bm.size_m as f64 / 2.2 / 14.0).powi(3);
                 let gr = crate::antimatter::Ground { at: &ground_at, under: &under, open: &open, was: &was };
-                crate::antimatter::draw(&mut pos, &mut col, &v, bm, age, kt, &gr, (real * 60.0) as u64);
+                { let _s = bevy::log::info_span!("fx antimatter").entered(); crate::antimatter::draw(&mut pos, &mut col, &v, bm, age, kt, &gr, (real * 60.0) as u64); }
             }
             let ball = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
             let ball_life = fireball_life(bm);
@@ -1574,7 +1580,7 @@ fn draw(
                     let grain = if age < tf { grain.min(rad * 2.0).max(grain * 0.08) } else { grain };
                     crate::look::Cloud { c: (cx, cy), up: (ux, uy), r: rad, tall: 1.0 + 0.25 * q, low: 0.9, heat: q, pal: &crate::look::FIRE, base: if bm.nuclear { 0.0 } else { 0.22 }, rag: if age < tf { 0.3 } else { 0.22 + 0.35 * q }, holes: (q - 0.5).max(0.0) * 1.6, alpha, seed, t: age, blocks: 160_000.0, grain_r: grain, churn_r: ball }
                 };
-                crate::look::cloud(&mut pos, &mut col, &v, &cl, &under);
+                { let _s = bevy::log::info_span!("fx fireball").entered(); crate::look::cloud(&mut pos, &mut col, &v, &cl, &under); }
             }
             // The core: a ragged white-hot knot, gone in a blink (inside a
             // fireball, not seen).
@@ -1728,11 +1734,11 @@ fn draw(
             budget = budget.saturating_sub((pos.len() - start) / 6);
         }
         // Kinetic strikes coming in, their trails and the spotter's mark.
-        crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
-        crate::ion::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was });
+        { let _s = bevy::log::info_span!("fx kinetic").entered(); crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was }); }
+        { let _s = bevy::log::info_span!("fx ion").entered(); crate::ion::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was }); }
         // (A blast's loose dust, poured into the fluid over its ground with
         // the fluid smoke on: fx::blast_dust.)
-        crate::dustplume::draw(&v, now, &under, &open);
+        { let _s = bevy::log::info_span!("fx dustplume").entered(); crate::dustplume::draw(&v, now, &under, &open); }
         // A buried blast's dome bursting (the simulation's `Vent`), by the
         // game's clock: a nuclear charge's hot gas and glowing rock let out,
         // a glow over the crater and a column of glowing blocks rising and
@@ -2018,7 +2024,7 @@ fn draw(
             // 1 Mt blast's surge sat in its fireball as two grey blobs, like
             // eyes: the per-weapon pass, 8 Dec.)
             let ball = shown.iter().filter(|(bm, _, _)| (bm.t - sg.t).abs() < 0.5 && (bm.x - sg.x).hypot(bm.y - sg.y) < 2.0 * reach).find_map(|(bm, _, _)| fireball_now(bm, now - bm.t));
-            crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open, &ground_open, ball);
+            { let _s = bevy::log::info_span!("fx surge").entered(); crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open, &ground_open, ball); }
         }
         if pos.is_empty() {
             pos.extend_from_slice(&[[0.0; 3]; 3]);

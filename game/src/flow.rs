@@ -387,7 +387,11 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
     let t_step = std::time::Instant::now();
     while now - f.t > 1e-6 {
         if now - f.walls_t > 0.1 || f.walls_t > now {
+            let tw = std::time::Instant::now();
             f.walls(ground_open);
+            if std::env::var_os("DFT_FLOWT").is_some() {
+                eprintln!("FLOWT walls {:.2} ms cells {}x{} h {}", tw.elapsed().as_secs_f64() * 1e3, f.g.nx, f.g.ny, f.g.h);
+            }
             f.walls_t = now;
         }
         let dt = (now - f.t).min(STEP_S);

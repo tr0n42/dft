@@ -697,6 +697,22 @@ impl Falling {
                 add(dn, (top.0, top.1), low);
             }
         }
+        // (Each line's stretches sorted and merged, looked up by halving: a
+        // settling column added one stretch a cell, thousands to a line, and
+        // each look scanned them all; a 1 Mt blast's dust walls, 20,800
+        // looks, took 327 ms in its first frame (performance sub-milestone,
+        // 10 Dec).)
+        for v in f.lines.values_mut() {
+            v.sort_unstable();
+            let mut m: Vec<(i64, i64)> = Vec::with_capacity(v.len().min(16));
+            for &(a, b) in v.iter() {
+                match m.last_mut() {
+                    Some(l) if a <= l.1 + 1 => l.1 = l.1.max(b),
+                    _ => m.push((a, b)),
+                }
+            }
+            *v = m;
+        }
         f
     }
 
@@ -740,7 +756,11 @@ impl Falling {
         [(0, -1), (0, 1), (-1, 0), (1, 0), (1, -1), (-1, -1), (1, 1), (-1, 1)].iter().any(|&dn: &(i64, i64)| {
             let key = x * dn.1 - y * dn.0;
             let t = x * dn.0 + y * dn.1;
-            self.lines.get(&(dn, key)).is_some_and(|v| v.iter().any(|&(a, b)| t >= a && t <= b))
+            self.lines.get(&(dn, key)).is_some_and(|v| {
+                // (The last stretch starting at or before t.)
+                let i = v.partition_point(|&(a, _)| a <= t);
+                i > 0 && t <= v[i - 1].1
+            })
         })
     }
 }
