@@ -3335,6 +3335,22 @@ Design and build reviews: docs/critiques/2026-12-09-ion-design/ and
   light pass, not its own (art); the widest beam's own payoff (a glazed
   bowl); blobs fading on landing; the lever parts both proposed.
 
+## Fluid smoke: the plan (9 Dec, late night)
+
+Benjamin chose the fluid plume (game/src/plume.rs) over the puff painter:
+"I like B for its subtle changes in density making it appear way more
+volume metric and alive"; "That fluid smoke system is fantastic"; "we
+should finalize the fluid systems first before putting them back into
+other systems". **In order:**
+  1. Finish the ion cannon's plume (open: the 6 m beam's knots read as a
+     string of beads; the 60 m plume's lit top; then a critic round).
+  2. One fluid core and painter for flow.rs's surges and plume.rs (the art
+     critic's finding: two fluid systems, two painters), performing well.
+  3. Then retrofit blast by blast, each with critics: conventional first,
+     then buried, kinetic, fissure, nuclear's mushroom last. A first trial
+     is behind `fluid_smoke` (data/tune.toml, off): mushroom caps only;
+     knots' glow lingers, a conventional charge's smoke is pale.
+
 ## Last session's report (3 December 2026, morning and afternoon)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him

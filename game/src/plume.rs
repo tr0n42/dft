@@ -78,6 +78,8 @@ struct Knot {
     born: f64,
     life: f64,
     seed: u64,
+    /// Its speed now (m/s, world): it is stretched along it.
+    vel: (f64, f64),
 }
 
 struct Plume {
@@ -200,9 +202,9 @@ impl Plume {
                 }
                 let w = (q * q * (3.0 - 2.0 * q)) as f32;
                 self.d[k] += s.dust * w;
-                if !s.knot {
-                    self.show[k] += s.dust * w;
-                }
+                // (Knots' gas shown faintly too: a veil joining them, so
+                // knots rising in a line read as one torn column, not beads.)
+                self.show[k] += s.dust * w * if s.knot { 0.25 } else { 1.0 };
                 // (Its heat as much as its dust carries: `heat` per dust is
                 // how hot it is.)
                 self.heat[k] += s.heat * s.dust * w;
@@ -403,6 +405,7 @@ impl Plume {
             kn.p.0 += u * dt as f64;
             kn.p.1 += v * dt as f64;
             kn.travel += u.hypot(v) * dt as f64;
+            kn.vel = (u, v);
         }
         self.u = nu;
         self.v = nv;
@@ -427,7 +430,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     for s in sources.iter().filter(|s| s.knot) {
         if p.knots.len() < 400 {
             let k = p.knots.len() as u64;
-            p.knots.push(Knot { p: s.at, r0: s.r * 0.22, travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 16.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64) });
+            p.knots.push(Knot { p: s.at, r0: s.r * 0.22, travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 16.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel });
         }
     }
     p.knots.retain(|k| now - k.born < k.life);
@@ -566,7 +569,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let up = (p.up.0 as f64, p.up.1 as f64);
         let side = (-up.1, up.0);
         // (Each knot now: where, how big, how opaque, how hot.)
-        let ks: Vec<((f64, f64), f64, f32, f32, u64)> = p
+        let ks: Vec<((f64, f64), f64, f32, f32, u64, (f64, f64), f64)> = p
             .knots
             .iter()
             .map(|k| {
@@ -574,7 +577,12 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel;
                 let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
                 let hot = k.heat * (-(age / 1.6) as f32).exp();
-                (k.p, rr, a, hot, k.seed)
+                // (Stretched along its way, the faster the more: a knot
+                // shooting up is a streak, not a ball.)
+                let sp = k.vel.0.hypot(k.vel.1);
+                let dir = if sp > 1e-3 { (k.vel.0 / sp, k.vel.1 / sp) } else { up };
+                let stretch = 1.0 + (sp / 12.0).min(1.8);
+                (k.p, rr, a, hot, k.seed, dir, stretch)
             })
             .collect();
         let mut kd = vec![0.0f32; bw * bh];
@@ -582,8 +590,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let drift = now * 0.2;
         kd.par_chunks_mut(bw).zip(kh.par_chunks_mut(bw)).enumerate().for_each(|(jj, (drow, hrow))| {
             let y = ((j0 + jj as i64) as f64 + 0.5) * m;
-            for &(c, rr, a, hot, seed) in &ks {
-                let e = 1.4 * rr;
+            for &(c, rr, a, hot, seed, dir, stretch) in &ks {
+                let e = 1.4 * rr * stretch;
                 if (y - c.1).abs() > e || a <= 0.0 {
                     continue;
                 }
@@ -594,7 +602,9 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     let (dx, dy) = (x - c.0, y - c.1);
                     let hh = dx * up.0 + dy * up.1;
                     let sd = dx * side.0 + dy * side.1;
-                    let d = (hh / rr).hypot(sd / rr);
+                    let al = dx * dir.0 + dy * dir.1;
+                    let ac = -dx * dir.1 + dy * dir.0;
+                    let d = (al / (rr * stretch)).hypot(ac / rr);
                     if d > 1.4 {
                         continue;
                     }
