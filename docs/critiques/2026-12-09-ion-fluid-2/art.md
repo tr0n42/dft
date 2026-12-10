@@ -1,0 +1,28 @@
+## Art critic: ion cannon smoke, ejecta and beam light (a066184)
+
+**Verdict:** rework. The beam's light in the smoke is back to being a wider copy of the beam, outlasting the beam by 0.6 s. The hot gas is pure white rings that vanish within one frame. The 60 m plume is a hemisphere.
+
+**Grade:** real physics, never built. Science leads on what physics settles and spectacle where it doesn't. At every grade, art decides how things are drawn (blocks, palettes, painters, light, motion), so every finding below is mine to make.
+
+### Findings
+1. [blocking] **The light in the smoke is a column shaped like the beam, and it stays after switch-off.** w60-frames/shot-010.00.png: a pale strip with straight sides, about 43 px (86 m) wide around the 60 m beam. Its colour is flat (182,203,222)/(167,191,216) and the smoke's own mottling is gone inside it (crop out/critic-tmp/art-ionfluid2/w60_10_band.png). w20 at 14 s: a band of (157,176,194) 6-12 px on each side of the core. fluid2-w60-end-frames 21.0-21.6 s: after the beam is off, a straight pale column (166,173,180) still stands in the smoke where it was. It reads as a ghost beam (crop w60_2130_ghost.png). This is the exact thing Benjamin rejected on 9 Dec ("two different width"). The cause is in plume.rs:472-494: brightness depends only on the perpendicular distance from a straight line and on tau measured along that perpendicular. So the quarter bands are strips parallel to the beam. The switch-off `surge` in ion.rs:366 then keeps the Shaft alive for 0.6 s.
+2. [blocking] **Hot gas drawn as pure-white outline rings that pop.** plume.rs:456-457 maps cool≈0 to `FIRE.at(0.1…)`, which is FIRE's white step. The step to DUST is then a threshold dithered only ±0.125, with no orange, red or smoke steps between. Result: white sheets and crescents with sky showing through their middles (fluid2-w60-end 21.3 s, crop w60_2130_mouth.png; w20 at 14 s, the white "C" arcs, crop w20_14_core.png). They also flip all at once. Near-white pixel count in the mouth box at 12.8 s → 12.9 s: 392 → 49. At 13.5 s → 13.6 s: 423 → 57. This breaks "pure white only for the hottest instant", "no outline circles" and "nothing pops". The fix: let hot gas cool down FIRE's whole ladder through to its smoke steps, and dither the threshold by `patch` across a full step so blocks change one at a time.
+3. [major] **The plume still reads as one rounded mass.** w60 at 4 s and 10 s is a near-perfect dome. w20 between 12.0 and 12.5 s barely changes outline (strip w20_strip12.png); 1-14 % of interior pixels change per 0.1 s. A translucent rind 20-40 m wide runs evenly round the whole silhouette (w20 at 14 s, rows 300/360, x 542-575 and 720-735). That rind is a stepped soft edge: an outline. SPREAD was raised from 60 to 140 (plume.rs:48), and the fine noise only scales `dn_e` by ±0.3 (plume.rs:440), so the edge stays smooth. This falls short of Benjamin's 9 Dec rulings on the plume (no "weather balloon"; smoke "far more chaotic", "broken, churning, many-directional").
+4. [major] **The slabs are identical plus signs.** ion.rs:421-424 cuts the corners off an n=3 square, so each slab is the same five-block cross (dark crosses in w20_14_core.png). That is a stamped glyph, which is the exact complaint the slabs were added to fix. They are also coloured in FIRE's smoke-brown, not the struck rock's colours. Extending the ruling that ground marks are drawn as the ground: thrown rock should be drawn in the rock's own palette, as the game already draws thrown rock elsewhere.
+5. [minor] **A fourth smoke painter, with its own light catch.** plume.rs:404-521 copies `look::cloud`'s lit-from-above and light-pass catch but changes the numbers. It uses a cap of `SMOKE_CAP/3` and dithers with `+g`, where `cloud` uses `patch-0.5` (look.rs:468). So the same light lands differently on this smoke than on every other smoke. Put the per-block colouring in `look` so the plume, the flow.rs surges and `cloud` all use it.
+6. [minor] **Lightning is a 1 px line over the smoke** (w60 at 14 s, x≈660, y 250-400). It is on the grid, but the smoke around it doesn't light up. By the 9 Dec lesson, the smoke's own blocks should show it: a step lighter within about 20 m for its 0.2 s.
+
+What works: the blocks are at the ground's grain (2 m per pixel, edge-aligned), the dust stays on the DUST steps, and the smoke rolls along the real terrain after switch-off (w60-end 22.5-26 s).
+
+### Challenge
+Work the beam's light out on the plume's own grid instead of from a line. Give it a light field: the cells the beam passes through are the sources. Each frame, a few relaxation passes let the light spread to neighbouring cells and lose some in proportion to the smoke's density there. Paint it in quarter steps, dithered. The lit area's edges would then follow the smoke's shape (lit lobes, dark pockets behind thick clumps, the light reaching further through thin wisps) and never run parallel to the beam. It scales with beam width through the size of the source, and it dies as soon as the source cell goes out, so there is no ghost column. It costs about one more field on a 240-cell grid that is already being stepped.
+
+### What I'd need to see
+- The 60 m end film's frames at 0.05 s from 20.9 to 21.8 s, to time the ghost column.
+- A frame of the 6 m beam inside thick smoke, at full size.
+- A film of the bolt with the smoke in shot.
+
+### Confidence
+High on findings 1, 2 and 4: pixel measurements plus the code lines. Medium on 3: it's judged from stills and a 6 s clip. The cause of the dome's pale rim (the Shaft or the light-pass catch) is not shown.
+
+Crops: C:\Users\bkonen\Downloads\DarkForestTheory-source\out\critic-tmp\art-ionfluid2\

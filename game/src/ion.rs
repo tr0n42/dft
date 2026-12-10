@@ -355,7 +355,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             if now < s.t_on {
                 return None;
             }
-            let fade = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| crate::look::envelope(now - e.1, 2.0, 0.0, 1.7));
+            let fade = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| crate::look::envelope(now - e.1, 0.2, 0.0, 0.2));
             if fade <= 0.0 {
                 return None;
             }
@@ -363,13 +363,25 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             // (Each pulse swings it hard: lit, then dim: cinematic critic,
             // round six. At switch-off a last surge, then dying away.)
             let after = st.ended.iter().find(|e| e.0 == s.id).map(|e| now - e.1);
-            let surge = after.map_or(1.0, |a| 1.0 + 1.2 * crate::look::envelope(a, 0.6, 0.05, 0.45));
+            // (No surge left after it: its light goes out with it, no ghost
+            // column: art critic, round eight.)
+            let surge = 1.0;
+            let _ = after;
             let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.2 + 0.8 * pulse_of(s, now)) * fade * surge;
             Some((entry, way, s.beam.width_m * k_beam, glow))
         })
         .collect();
     let shafts: Vec<crate::look::Shaft> = beams.iter().map(|&(entry, way, bw, glow)| crate::look::Shaft { entry, way, w: bw, k: glow }).collect();
-    crate::plume::draw(v, grid, gr.under, &shafts);
+    // (Lightning lights the smoke round it too.)
+    let flashes: Vec<crate::plume::Flash> = st
+        .bolts
+        .iter()
+        .filter_map(|b| {
+            let age = now - b.born;
+            (0.0..BOLT_S).contains(&age).then(|| (b.a, b.b, (1.3 * crate::look::envelope(age, BOLT_S, 0.03, 0.12)) as f32))
+        })
+        .collect();
+    crate::plume::draw(v, grid, now, gr.under, &shafts, &flashes);
     // The chunks flying through it, shoving it along their paths and tearing
     // holes in it (Benjamin, 9 Dec: "a lot of material would be caught up in
     // the smoke, disrupting it").
@@ -421,14 +433,18 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let side = (-up.1, up.0);
         for du in 0..b.n {
             for dw in 0..b.n {
-                // (Rounded off at the corners of the bigger ones.)
-                if b.n >= 3 && (du == 0 || du == b.n - 1) && (dw == 0 || dw == b.n - 1) {
+                // (Each its own ragged shape: blocks off its edge dropped by
+                // its own dice, not the same cross every time: art critic,
+                // round eight.)
+                let edge_b = du == 0 || du == b.n - 1 || dw == 0 || dw == b.n - 1;
+                if b.n >= 3 && edge_b && dft_sim::noise::unit(dft_sim::noise::hash(b.seed, du as i64, dw as i64, 0xB10C)) < 0.45 {
                     continue;
                 }
                 let (ou, ow) = ((du as f64 - 0.5 * b.n as f64 + 0.5) * gm, (dw as f64 - 0.5 * b.n as f64 + 0.5) * gm);
                 let c = (p.0 + side.0 * ou + up.0 * ow, p.1 + side.1 * ou + up.1 * ow);
                 let jit = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, du as i64, dw as i64, 0xB10B)) - 0.5;
-                let col = crate::look::FIRE.at(if b.slab { 0.72 + 0.2 * q } else if b.hero { 0.15 + 0.45 * q } else { 0.25 + 0.5 * q } + 0.15 * jit);
+                // (Slabs: broken rock, in the rock dust's darkest steps.)
+                let col = if b.slab { crate::look::DUST.at(0.6 + 0.35 * (jit + 0.5)) } else { crate::look::FIRE.at(if b.hero { 0.15 + 0.45 * q } else { 0.25 + 0.5 * q } + 0.15 * jit) };
                 crate::paint::cell_block_over(v, c.0, c.1, gm, [col[0], col[1], col[2], 1.0]);
             }
         }
@@ -750,12 +766,12 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // ground; the light share rises: cinematic critic's challenge,
         // round seven.)
         let heavy = (0.35 - h.buoy).max(0.0) as f32;
-        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32 }
+        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32, knot: h.buoy >= 0.15 }
     };
     for (bi, due, h) in trails {
         st.blobs[bi].trail = due;
         // (A thin, faint streak: a hero chunk's wake, not a tube.)
-        sources.push((st.blobs[bi].id, crate::plume::Source { r: 1.5 * grid.max(1.0), heat: 0.1, ..to_source(&h, 0.12) }));
+        sources.push((st.blobs[bi].id, crate::plume::Source { r: 1.5 * grid.max(1.0), heat: 0.1, knot: false, ..to_source(&h, 0.12) }));
     }
     for i in landed.into_iter().rev() {
         st.blobs.swap_remove(i);

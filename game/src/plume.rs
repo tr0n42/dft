@@ -58,6 +58,26 @@ pub struct Source {
     pub r: f64,
     pub dust: f32,
     pub heat: f32,
+    /// A knot: carried and stirred by the gas but drawn as a body of its
+    /// own, growing as it goes (each pulse's jets); else only gas (the heavy
+    /// share, runners, wakes), drawn as the gas.
+    pub knot: bool,
+}
+
+/// A knot of smoke and rock a pulse throws (cinematic critic's challenge,
+/// round eight: "make the pulse the plume's heartbeat... many distinct
+/// bodies rather than one fluid smoothing them out"): carried by the gas's
+/// wind, growing as it travels (drawing in air), cooling and thinning.
+#[derive(Clone, Copy)]
+struct Knot {
+    p: (f64, f64),
+    r0: f64,
+    travel: f64,
+    dust: f32,
+    heat: f32,
+    born: f64,
+    life: f64,
+    seed: u64,
 }
 
 struct Plume {
@@ -84,6 +104,10 @@ struct Plume {
     /// How much heavier its dust is than at first (1; up to 3 as it settles
     /// out after the beam ends).
     settle: f32,
+    /// The gas that is drawn as gas (the heavy share rolling out, wakes): the
+    /// knots' gas moves the fluid but is drawn as the knots.
+    show: Vec<f32>,
+    knots: Vec<Knot>,
 }
 
 static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -105,7 +129,7 @@ impl Plume {
         let nx = ((x1 - x0) / h).ceil() as usize + 1;
         let ny = ((y1 - y0) / h).ceil() as usize + 1;
         let n = nx * ny;
-        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0 }
+        Plume { x0, y0, h, nx, ny, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], solid: vec![false; n], walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new() }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -151,6 +175,7 @@ impl Plume {
                 self.u[k] = 0.0;
                 self.v[k] = 0.0;
                 self.d[k] = 0.0;
+                self.show[k] = 0.0;
                 self.heat[k] = 0.0;
                 self.glow[k] = 0.0;
             }
@@ -175,6 +200,9 @@ impl Plume {
                 }
                 let w = (q * q * (3.0 - 2.0 * q)) as f32;
                 self.d[k] += s.dust * w;
+                if !s.knot {
+                    self.show[k] += s.dust * w;
+                }
                 // (Its heat as much as its dust carries: `heat` per dust is
                 // how hot it is.)
                 self.heat[k] += s.heat * s.dust * w;
@@ -222,6 +250,7 @@ impl Plume {
                 self.u[k] += ((0.35 * px * sg * sp) as f32 - self.u[k]) * f;
                 self.v[k] += ((0.35 * py * sg * sp) as f32 - self.v[k]) * f;
                 self.d[k] *= 1.0 - 0.8 * f;
+                self.show[k] *= 1.0 - 0.8 * f;
             }
         }
     }
@@ -305,6 +334,7 @@ impl Plume {
         let mut nh = vec![0.0f32; n];
         let mut nl = vec![0.5f32; n];
         let mut ng = vec![0.0f32; n];
+        let mut ns = vec![0.0f32; n];
         {
             let me = &*self;
             nu.par_chunks_mut(nx).zip(nv.par_chunks_mut(nx)).zip(nd.par_chunks_mut(nx)).zip(nh.par_chunks_mut(nx)).zip(nl.par_chunks_mut(nx)).zip(ng.par_chunks_mut(nx)).enumerate().for_each(|(j, (((((ou, ov), od), oh), ol), og))| {
@@ -348,6 +378,32 @@ impl Plume {
         self.d = spread(&nd);
         self.heat = spread(&nh);
         self.glow = spread(&ng);
+        // (The shown gas carried the same way.)
+        {
+            let me = &*self;
+            ns.par_chunks_mut(nx).enumerate().for_each(|(j, os)| {
+                for i in 0..nx {
+                    let k = i + j * nx;
+                    if me.solid[k] {
+                        continue;
+                    }
+                    let (fx, fy) = ((i as f32 + 0.5) - me.u[k] * dt / h, (j as f32 + 0.5) - me.v[k] * dt / h);
+                    os[i] = me.sample(&me.show, fx, fy, me.show[k]) * thin;
+                }
+            });
+        }
+        self.show = spread(&ns);
+        // The knots: carried by the wind where they are, growing as they go.
+        let (x0, y0) = (self.x0, self.y0);
+        let me_u = self.u.clone();
+        let me_v = self.v.clone();
+        let sampler = |f: &[f32], p: (f64, f64)| self.sample(f, ((p.0 - x0) / self.h) as f32, ((p.1 - y0) / self.h) as f32, 0.0);
+        let moves: Vec<(f64, f64)> = self.knots.iter().map(|kn| (sampler(&me_u, kn.p) as f64, sampler(&me_v, kn.p) as f64)).collect();
+        for (kn, (u, v)) in self.knots.iter_mut().zip(moves) {
+            kn.p.0 += u * dt as f64;
+            kn.p.1 += v * dt as f64;
+            kn.travel += u.hypot(v) * dt as f64;
+        }
         self.u = nu;
         self.v = nv;
         self.lump = nl;
@@ -368,6 +424,13 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     if now - p.t > 0.5 {
         p.t = now - 0.5;
     }
+    for s in sources.iter().filter(|s| s.knot) {
+        if p.knots.len() < 400 {
+            let k = p.knots.len() as u64;
+            p.knots.push(Knot { p: s.at, r0: s.r * 0.22, travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 16.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64) });
+        }
+    }
+    p.knots.retain(|k| now - k.born < k.life);
     let mut first = true;
     while now - p.t > 1e-6 {
         if now - p.walls_t > 0.1 || p.walls_t > now {
@@ -400,8 +463,13 @@ pub fn density(id: u64, p: (f64, f64)) -> f32 {
     ps.get(&id).map_or(0.0, |pl| pl.at(&pl.d, p))
 }
 
-/// Paints every plume, lit by `shafts`, cut off by the ground (`under`).
-pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft]) {
+/// A light in the plume besides the beams: a lightning bolt's path (from,
+/// to) and its strength this frame.
+pub type Flash = ((f64, f64), (f64, f64), f32);
+
+/// Paints every plume, lit by `shafts` and `flashes`, cut off by the ground
+/// (`under`). At `now`.
+pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shafts: &[Shaft], flashes: &[Flash]) {
     let ps = PLUMES.lock().unwrap_or_else(|e| e.into_inner());
     let light = crate::fx::LIGHT.lock().unwrap().clone();
     let (l, b, r, t) = v.bounds();
@@ -411,6 +479,78 @@ pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shaf
         if bb.2 <= bb.0 || bb.3 <= bb.1 {
             continue;
         }
+        let (nx, ny, h) = (p.nx, p.ny, p.h);
+        // ---- The beam's light, worked out on the plume's own grid (the art
+        // critic's challenge, round eight): the cells the beam (and any bolt)
+        // passes through are its sources; from them it passes cell to cell,
+        // dimming with distance (by the beam's width: Benjamin, "scale it
+        // with the actual beam width") and with the smoke it passes through.
+        // So the lit part takes the smoke's shape (lit faces, dark pockets
+        // behind thick clumps, further through thin wisps), and it goes out
+        // with its source: no ghost column.
+        let mut lit = vec![0.0f32; nx * ny];
+        let mut reach = 0.0f64;
+        for sh in shafts {
+            reach = reach.max(2.5 * sh.w + 20.0);
+            let n = ((1.8 * (px1 - p.x0 + py1 - p.y0)) / h) as i64;
+            for k in 0..n {
+                let d = k as f64 * 0.5 * h;
+                let q = (sh.entry.0 - sh.way.0 * d, sh.entry.1 - sh.way.1 * d);
+                let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
+                if i < 0 || j < 0 || i >= nx as i64 || j >= ny as i64 {
+                    continue;
+                }
+                let half = ((0.5 * sh.w / h).floor() as i64).max(0);
+                let side = (-sh.way.1, sh.way.0);
+                for o in -half..=half {
+                    let (ii, jj) = (((q.0 + side.0 * o as f64 * h - p.x0) / h) as i64, ((q.1 + side.1 * o as f64 * h - p.y0) / h) as i64);
+                    if ii >= 0 && jj >= 0 && (ii as usize) < nx && (jj as usize) < ny {
+                        let kk = ii as usize + jj as usize * nx;
+                        lit[kk] = lit[kk].max(sh.k as f32);
+                    }
+                }
+            }
+        }
+        for &(a, bpt, k) in flashes {
+            reach = reach.max(40.0);
+            let n = ((a.0 - bpt.0).hypot(a.1 - bpt.1) / (0.5 * h)).ceil().max(1.0) as i64;
+            for s in 0..=n {
+                let f = s as f64 / n as f64;
+                let q = (a.0 + (bpt.0 - a.0) * f, a.1 + (bpt.1 - a.1) * f);
+                let (i, j) = (((q.0 - p.x0) / h) as i64, ((q.1 - p.y0) / h) as i64);
+                if i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny {
+                    let kk = i as usize + j as usize * nx;
+                    lit[kk] = lit[kk].max(k);
+                }
+            }
+        }
+        if reach > 0.0 {
+            let src = lit.clone();
+            let fall = (-h / reach).exp() as f32;
+            let passes = ((3.0 * reach / h).ceil() as usize).clamp(3, 60);
+            for _ in 0..passes {
+                let prev = lit.clone();
+                lit.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
+                    for i in 0..nx {
+                        let k = i + j * nx;
+                        if p.solid[k] {
+                            row[i] = 0.0;
+                            continue;
+                        }
+                        let mut m = 0.0f32;
+                        if i > 0 { m = m.max(prev[k - 1]); }
+                        if i + 1 < nx { m = m.max(prev[k + 1]); }
+                        if j > 0 { m = m.max(prev[k - nx]); }
+                        if j + 1 < ny { m = m.max(prev[k + nx]); }
+                        // (Dimmed by the smoke in this cell.)
+                        let att = fall * (-p.d[k] * h as f32 / (1.5 * reach as f32)).exp();
+                        row[i] = src[k].max(m * att);
+                    }
+                });
+            }
+        }
+        // ---- The knots, rasterised at the ground's grain, with the gas
+        // that is drawn as gas.
         let g0 = grid.max(1.0);
         let mut m = g0;
         let cells = (bb.2 - bb.0) * (bb.3 - bb.1) / (m * m);
@@ -419,79 +559,92 @@ pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shaf
         }
         let (i0, i1) = ((bb.0 / m).floor() as i64, (bb.2 / m).ceil() as i64);
         let (j0, j1) = ((bb.1 / m).floor() as i64, (bb.3 / m).ceil() as i64);
+        let (bw, bh) = ((i1 - i0 + 1) as usize, (j1 - j0 + 1) as usize);
         let up = (p.up.0 as f64, p.up.1 as f64);
+        let side = (-up.1, up.0);
+        // (Each knot now: where, how big, how opaque, how hot.)
+        let ks: Vec<((f64, f64), f64, f32, f32, u64)> = p
+            .knots
+            .iter()
+            .map(|k| {
+                let age = now - k.born;
+                let rr = k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel;
+                let a = crate::look::envelope(age, k.life, 0.15, 0.5 * k.life) as f32 * (k.dust / 24.0).min(1.0);
+                let hot = k.heat * (-(age / 0.9) as f32).exp();
+                (k.p, rr, a, hot, k.seed)
+            })
+            .collect();
+        let mut kd = vec![0.0f32; bw * bh];
+        let mut kh = vec![0.0f32; bw * bh];
+        let drift = now * 0.2;
+        kd.par_chunks_mut(bw).zip(kh.par_chunks_mut(bw)).enumerate().for_each(|(jj, (drow, hrow))| {
+            let y = ((j0 + jj as i64) as f64 + 0.5) * m;
+            for &(c, rr, a, hot, seed) in &ks {
+                let e = 1.4 * rr;
+                if (y - c.1).abs() > e || a <= 0.0 {
+                    continue;
+                }
+                let sc = 1.0 / (rr * 0.3).max(1.0);
+                let (ia, ib) = ((((c.0 - e) / m).floor() as i64 - i0).max(0), (((c.0 + e) / m).ceil() as i64 - i0).min(bw as i64 - 1));
+                for ii in ia..=ib {
+                    let x = ((i0 + ii) as f64 + 0.5) * m;
+                    let (dx, dy) = (x - c.0, y - c.1);
+                    let hh = dx * up.0 + dy * up.1;
+                    let sd = dx * side.0 + dy * side.1;
+                    let d = (hh / rr).hypot(sd / rr);
+                    if d > 1.4 {
+                        continue;
+                    }
+                    let (u, w) = (sd * sc, hh * sc - drift);
+                    let n = value(seed, u, w);
+                    let n2 = value(seed ^ 0x51DE, u * 2.3 + 7.0, w * 2.3);
+                    let n3 = value(seed ^ 0x51DF, u * 5.3, w * 5.3 + 3.0);
+                    let edge = 1.0 + 0.5 * (n - 0.5) + 0.3 * (n2 - 0.5) + 0.2 * (n3 - 0.5);
+                    let k = (((edge - d) * 2.2).clamp(0.0, 1.0)) as f32 * a;
+                    drow[ii as usize] += k;
+                    hrow[ii as usize] += k * hot;
+                }
+            }
+        });
         let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
             let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
-            let (fx, fy) = (((x - p.x0) / p.h) as f32, ((y - p.y0) / p.h) as f32);
-            let dn = p.sample(&p.d, fx, fy, 0.0);
-            if dn < 0.5 * EDGE {
-                return None;
-            }
+            let o = (j - j0) as usize * bw + (i - i0) as usize;
+            let (fx, fy) = (((x - p.x0) / h) as f32, ((y - p.y0) / h) as f32);
+            let gas = p.sample(&p.show, fx, fy, 0.0);
             let lump = p.sample(&p.lump, fx, fy, 0.5);
-            // (A block's own roll, for dithering block by block.)
             let gb = (dft_sim::noise::unit(dft_sim::noise::hash(p.seed, i, j, 0xED6E)) - 0.5) as f32;
-            // Its thickness, torn by the lumpiness it carries, and by a fine
-            // churn down to a few blocks whose pattern is keyed to that
-            // lumpiness, so it moves with the gas (explosion rules §2: churn
-            // to about three blocks).
             let ph = lump as f64 * 9.0;
             let fine = value(p.seed ^ 0xC4A2, x / (3.0 * m) + ph, y / (3.0 * m) - ph) as f32;
-            let fine2 = value(p.seed ^ 0xC4A3, x / (7.0 * m) - ph, y / (7.0 * m) + ph) as f32;
-            let dn_e = dn * (0.45 + 0.7 * lump + 0.35 * (fine2 - 0.5) + 0.25 * (fine - 0.5)) + 0.04 * gb;
-            if dn_e < EDGE || under(x, y) {
+            let gas_e = gas * (0.45 + 0.7 * lump + 0.4 * (fine - 0.5));
+            let kn = kd[o];
+            let dn = kn + gas_e;
+            if dn + 0.05 * gb < EDGE || under(x, y) {
                 return None;
             }
-            // How hot: its heat per dust, where there is enough dust to say
-            // (thin edges read as cooled, not as a rim of fire).
-            // (How hot: heat per dust, read only where there is dust enough
-            // to say, so thin edges are cooled, not a rim of fire.)
-            let hq = (p.sample(&p.glow, fx, fy, 0.0) / dn.max(0.6)) as f64;
+            // How hot (knots fresh from the mouth only), down FIRE's whole
+            // ladder (white, yellow, orange, red, its smoke) into the dust,
+            // block by block (art critic, round eight: white rings that
+            // popped).
+            let hot = (kh[o] / kn.max(0.3)) as f64;
             let g = patch(p.seed, i, j);
-            // Hot: FIRE (only fresh out of the mouth); cooled: the rock's
-            // dust, darker where thicker.
-            // (Only where thick, too: thin glowing wisps read as letters.)
-            let cool = if dn < 0.8 { 1.0 } else { (1.0 - (hq - 0.7) / 0.6).clamp(0.0, 1.0) };
-            // (Hot gas in FIRE's light steps only, never its reds; the line
-            // to dust dithered block by block, so no outline: art critic.)
-            let c = if cool + 0.25 * (gb as f64) < 0.3 {
-                FIRE.at(0.1 + 0.35 * cool / 0.3 + (lump as f64 - 0.5) * 0.2 + g * 0.08)
-            } else {
-                DUST.at(0.3 + 0.3 * (dn as f64 / 3.0).min(1.0) + (lump as f64 - 0.5) * 0.5 + g * 0.12)
+            let q = (1.0 - hot.min(1.0)) + 0.18 * g;
+            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.3 + 0.3 * (dn as f64 / 3.0).min(1.0) + (lump as f64 - 0.5) * 0.5 + g * 0.12) };
+            // Lit from above, by the knots' and gas's own thickness.
+            let dd = |q: (f64, f64)| -> f32 {
+                let (ii, jj) = (((q.0 / m).floor() as i64 - i0), ((q.1 / m).floor() as i64 - j0));
+                let k = if ii >= 0 && jj >= 0 && (ii as usize) < bw && (jj as usize) < bh { kd[jj as usize * bw + ii as usize] } else { 0.0 };
+                k + p.at(&p.show, q)
             };
-            // Lit from above: thinner over it, a step lighter; thinner under
-            // it, a step darker.
-            let hs = 1.5 * p.h;
-            let above = p.at(&p.d, (x + up.0 * hs, y + up.1 * hs));
-            let below = p.at(&p.d, (x - up.0 * hs, y - up.1 * hs));
+            let hs = 2.0 * m;
+            let (above, below) = (dd((x + up.0 * hs, y + up.1 * hs)), dd((x - up.0 * hs, y - up.1 * hs)));
             let slope = (below - above) / dn.max(0.05);
             let step = if slope > 0.35 { 0.18 } else if slope < -0.35 { -0.22 } else { 0.0 };
-            let fz = (1.0 + step * (0.4 + 0.6 * cool)) as f32;
+            let fz = (1.0 + step * (0.4 + 0.6 * q.min(1.0))) as f32;
             let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
-            // Lit by the beams through it.
-            let mut bl = 0.0f64;
-            for sh in shafts {
-                let (ex, ey) = (x - sh.entry.0, y - sh.entry.1);
-                if ex * sh.way.0 + ey * sh.way.1 > 0.0 {
-                    continue;
-                }
-                let off = ex * sh.way.1 - ey * sh.way.0;
-                let past = (off.abs() - 0.5 * sh.w).max(0.0);
-                // (Reaching some way at any width: at 6 m it died within
-                // 64 m and read as a fatter beam: cinematic critic.)
-                let reach = (4.0 * sh.w + 40.0).max(140.0);
-                if past > 4.0 * reach {
-                    continue;
-                }
-                let n = ((past / p.h).ceil() as i64).clamp(0, 60);
-                let st = if n > 0 { past / n as f64 } else { 0.0 };
-                let (tx, ty) = (-sh.way.1 * off.signum(), sh.way.0 * off.signum());
-                let mut tau = 0.0f64;
-                for k in 1..n {
-                    tau += p.at(&p.d, (x - tx * st * k as f64, y - ty * st * k as f64)) as f64 * st;
-                }
-                bl = bl.max(sh.k * (-past / reach).exp() * (-tau / (2.5 * sh.w + 25.0).max(70.0)).exp());
-            }
-            let lv = ((bl as f32 * 4.0 + g as f32).round().clamp(0.0, 4.0)) / 4.0;
+            // Lit by the beam (and bolts): its light field, in quarter steps,
+            // dithered, as a blue cast on the smoke's own colours.
+            let bl = p.sample(&lit, fx, fy, 0.0);
+            let lv = ((bl * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
             if lv > 0.0 {
                 let ion = ION.0[2];
                 let li = bevy::prelude::Color::srgb(ion[0], ion[1], ion[2]).to_linear();
@@ -503,16 +656,15 @@ pub fn draw(v: &View, grid: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), shaf
                 let lt = lf.at_smooth(x, y);
                 let top = lt[0].max(lt[1]).max(lt[2]);
                 if top > 0.004 {
-                    // (A third of the cap: dozens of glowing chunks fly through
-                    // it, and at the full catch it read as fire.)
                     let cap = crate::look::SMOKE_CAP / 3.0;
-                    let lev = ((top * crate::look::SMOKE_CATCH * dn.min(1.0) * cool as f32 / cap * 4.0 + g as f32).round().clamp(0.0, 4.0)) / 4.0;
+                    let lev = ((top * crate::look::SMOKE_CATCH * dn.min(1.0) / cap * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
                     let k = lev * cap / top;
                     let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
                     let oc = bevy::prelude::Color::linear_rgb(lc.red + lt[0] * k, lc.green + lt[1] * k, lc.blue + lt[2] * k).to_srgba();
                     c = [oc.red.clamp(0.0, 1.0), oc.green.clamp(0.0, 1.0), oc.blue.clamp(0.0, 1.0)];
                 }
             }
+            let dn_e = dn + 0.1 * gb;
             let a = if dn_e < 0.3 { 0.5 } else if dn_e < 0.55 { 0.75 } else { 1.0 };
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
