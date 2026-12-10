@@ -824,7 +824,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // ground; the light share rises: cinematic critic's challenge,
         // round seven.)
         let heavy = (0.35 - h.buoy).max(0.0) as f32;
-        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32, knot: true }
+        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32, knot: true, load: (0.75 - 1.1 * h.buoy).clamp(0.05, 0.9) as f32 }
     };
     for (bi, due, h) in trails {
         st.blobs[bi].trail = due;

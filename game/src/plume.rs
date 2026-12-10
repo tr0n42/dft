@@ -62,6 +62,8 @@ pub struct Source {
     /// own, growing as it goes (each pulse's jets); else only gas (the heavy
     /// share, runners, wakes), drawn as the gas.
     pub knot: bool,
+    /// How much rock it carries (0 none .. 1 too laden to rise).
+    pub load: f32,
 }
 
 /// A knot of smoke and rock a pulse throws (cinematic critic's challenge,
@@ -80,6 +82,16 @@ struct Knot {
     seed: u64,
     /// Its speed now (m/s, world): it is stretched along it.
     vel: (f64, f64),
+    /// How much rock it still carries (dropped over some seconds), and its
+    /// own speed up (rising by its heat, sinking by its rock) and along the
+    /// ground (once it has fallen back and runs out as a current): column
+    /// collapse, as in a volcanic eruption (cinematic critic's challenge,
+    /// round twelve). Laden, it falls back and races out along the ground;
+    /// as it drops its rock it turns buoyant and lifts off again, a
+    /// secondary plume away from the beam.
+    load: f32,
+    w_own: f64,
+    run: f64,
 }
 
 struct Plume {
@@ -491,11 +503,43 @@ impl Plume {
         let me_v = self.v.clone();
         let sampler = |f: &[f32], p: (f64, f64)| self.sample(f, ((p.0 - x0) / self.h) as f32, ((p.1 - y0) / self.h) as f32, 0.0);
         let moves: Vec<(f64, f64)> = self.knots.iter().map(|kn| (sampler(&me_u, kn.p) as f64, sampler(&me_v, kn.p) as f64)).collect();
-        for (kn, (u, v)) in self.knots.iter_mut().zip(moves) {
-            kn.p.0 += u * dt as f64;
-            kn.p.1 += v * dt as f64;
-            kn.travel += u.hypot(v) * dt as f64;
-            kn.vel = (u, v);
+        let (upx, upy) = (self.up.0 as f64, self.up.1 as f64);
+        let (sx, sy) = (-upy, upx);
+        let centre = self.channel.map(|c| c.0);
+        let t_now = self.t;
+        let (nx_, ny_, hh_) = (self.nx, self.ny, self.h);
+        let solid_at = |p: (f64, f64)| -> bool {
+            let (i, j) = (((p.0 - x0) / hh_) as i64, ((p.1 - y0) / hh_) as i64);
+            i >= 0 && j >= 0 && (i as usize) < nx_ && (j as usize) < ny_ && self.solid[i as usize + j as usize * nx_]
+        };
+        let hits: Vec<bool> = self.knots.iter().zip(moves.iter()).map(|(kn, &(u, v))| {
+            let q = (kn.p.0 + (u + upx * kn.w_own + sx * kn.run) * dt as f64, kn.p.1 + (v + upy * kn.w_own + sy * kn.run) * dt as f64);
+            solid_at(q)
+        }).collect();
+        for ((kn, (u, v)), hit) in self.knots.iter_mut().zip(moves).zip(hits) {
+            let dtf = dt as f64;
+            let age = t_now - kn.born;
+            let hot = kn.heat as f64 * (-(age / 6.0)).exp();
+            // Its own rise or fall: heat lifts it, rock drags it down.
+            kn.w_own += (7.0 * hot - 11.0 * kn.load as f64) * dtf;
+            kn.w_own *= (-0.5 * dtf).exp();
+            kn.run *= (-dtf / 6.0).exp();
+            kn.load *= (-dt / 5.0).exp();
+            if hit {
+                // Fallen back onto the ground: it runs out along it, away
+                // from the beam, as a current.
+                let away = match centre {
+                    Some(c) => if (kn.p.0 - c.0) * sx + (kn.p.1 - c.1) * sy >= 0.0 { 1.0 } else { -1.0 },
+                    None => if kn.run >= 0.0 { 1.0 } else { -1.0 },
+                };
+                kn.run += away * (kn.w_own.abs() * 0.9 + 4.0);
+                kn.w_own = kn.w_own.abs() * 0.1;
+            }
+            let (mu, mv) = (u + upx * kn.w_own + sx * kn.run, v + upy * kn.w_own + sy * kn.run);
+            kn.p.0 += mu * dtf;
+            kn.p.1 += mv * dtf;
+            kn.travel += mu.hypot(mv) * dtf;
+            kn.vel = (mu, mv);
         }
         self.u = nu;
         self.v = nv;
@@ -521,7 +565,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     for s in sources.iter().filter(|s| s.knot) {
         if p.knots.len() < 400 {
             let k = p.knots.len() as u64;
-            p.knots.push(Knot { p: s.at, r0: (s.r * 0.22).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 16.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel });
+            p.knots.push(Knot { p: s.at, r0: (s.r * 0.22).min(30.0), travel: 0.0, dust: s.dust, heat: s.heat, born: now, life: 16.0, seed: p.seed ^ (k << 12) ^ ((now * 10.0) as u64), vel: s.vel, load: s.load, w_own: 0.0, run: 0.0 });
         }
     }
     p.knots.retain(|k| now - k.born < k.life);
@@ -588,7 +632,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let mut lit = vec![0.0f32; nx * ny];
         let mut reach = 0.0f64;
         for sh in shafts {
-            reach = reach.max((4.0 * sh.w).max(40.0) + 20.0);
+            reach = reach.max(2.5 * sh.w + 3.0 * h);
             let n = ((1.8 * (px1 - p.x0 + py1 - p.y0)) / h) as i64;
             for k in 0..n {
                 let d = k as f64 * 0.5 * h;
@@ -645,7 +689,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                         // hardly goes, so it can't wrap round the cloud and
                         // outline it.)
                         let dk = p.d[k];
-                        let att = if dk < 0.05 { fall * 0.35 } else { fall * (-(dk.min(2.5)) * h as f32 / (0.8 * reach as f32)).exp() };
+                        let att = if dk < 0.05 { fall * 0.35 } else { fall * (-(dk.min(2.5)) * h as f32 / (1.0 * reach as f32)).exp() };
                         row[i] = src[k].max(m * att);
                     }
                 });
@@ -666,6 +710,27 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let p = &*p;
         // ---- The knots, rasterised at the ground's grain, with the gas
         // that is drawn as gas.
+        // (Sized by where the smoke is, not the whole grid, so the blocks
+        // stay at the ground's grain and don't jump as the view moves: art
+        // critic, round twelve.)
+        let mut sb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for k in &p.knots {
+            let age = now - k.born;
+            let e = 1.4 * 2.8 * (k.r0 * (1.0 + age / 4.0).powf(0.45) + 0.12 * k.travel);
+            sb = (sb.0.min(k.p.0 - e), sb.1.min(k.p.1 - e), sb.2.max(k.p.0 + e), sb.3.max(k.p.1 + e));
+        }
+        for j in 0..ny {
+            for i in 0..nx {
+                if p.show[i + j * nx] > 0.03 {
+                    let (x, y) = (p.x0 + i as f64 * h, p.y0 + j as f64 * h);
+                    sb = (sb.0.min(x), sb.1.min(y), sb.2.max(x + h), sb.3.max(y + h));
+                }
+            }
+        }
+        let bb = (bb.0.max(sb.0), bb.1.max(sb.1), bb.2.min(sb.2), bb.3.min(sb.3));
+        if bb.2 <= bb.0 || bb.3 <= bb.1 {
+            continue;
+        }
         let g0 = grid.max(1.0);
         let mut m = g0;
         let cells = (bb.2 - bb.0) * (bb.3 - bb.1) / (m * m);
@@ -782,7 +847,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 }
                 n / tot
             };
-            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.36 + (tex - 0.5) * 0.9 + (lump as f64 - 0.5) * 0.3 + g * 0.05) };
+            let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.36 + (tex - 0.5) * 0.6 + (lump as f64 - 0.5) * 0.4 + g * 0.05) };
             // Lit from above, by the knots' and gas's own thickness.
             let dd = |q: (f64, f64)| -> f32 {
                 let (ii, jj) = (((q.0 / m).floor() as i64 - i0), ((q.1 / m).floor() as i64 - j0));
@@ -797,7 +862,8 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // with the local slope too, so the moving field still shows.)
             let over: f32 = [8.0, 18.0, 36.0, 70.0, 130.0, 250.0].iter().map(|&o| dd((x + up.0 * o, y + up.1 * o)).min(1.0)).sum::<f32>() / 6.0;
             let sl = dd((x - up.0 * 6.0, y - up.1 * 6.0)) - dd((x + up.0 * 6.0, y + up.1 * 6.0));
-            let shade = ((0.22 - 0.5 * over as f64 + 0.08 * (sl as f64).clamp(-1.0, 1.0)) / 0.07).round() * 0.07;
+            let _ = sl;
+            let shade = ((0.22 - 0.5 * over as f64 + 0.12 * (tex - 0.5)) / 0.07).round() * 0.07;
             let fz = (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32;
             let mut c = [(c[0] * fz).min(1.0), (c[1] * fz).min(1.0), (c[2] * fz).min(1.0)];
             // Lit by the beam (and bolts): its light field, in quarter steps,
@@ -817,13 +883,19 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 // (The ION step nearest the smoke's own shade, a step
                 // brighter: its shade kept; which blocks, by its carried
                 // texture, so the speckle travels with it.)
-                let roll = ((tex * 17.3).fract()) as f32;
-                let val = (c[0] + c[1] + c[2]) / 3.0;
-                let lit_c = if val < 0.36 { ION.0[3] } else if val < 0.5 { if roll < 0.5 { ION.0[3] } else { ION.0[2] } } else { ION.0[2] };
-                let share = lv;
-                if roll < share {
-                    c = lit_c;
-                }
+                // (A ladder of its own (art critic's challenge, round
+                // twelve): the light level picks the step, the block's own
+                // carried texture moves it a step up or down; nothing is
+                // chosen by chance each frame, so it can't twinkle.)
+                let nudge = if tex > 0.62 { 1 } else if tex < 0.38 { -1 } else { 0 };
+                let stepi = ((lv * 4.0).round() as i32 + nudge).clamp(0, 4);
+                c = match stepi {
+                    0 => c,
+                    1 => ION.0[5],
+                    2 => ION.0[3],
+                    3 => ION.0[2],
+                    _ => ION.0[1],
+                };
             }
             if let Some(lf) = &light {
                 let lt = lf.at_smooth(x, y);

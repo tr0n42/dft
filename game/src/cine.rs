@@ -1073,7 +1073,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     if feed_k > 0.01 && dt > 0.0 {
                         let rise_v = (h - bot).max(0.0) / tt.max(0.5);
                         // The cap's gas, hot, where it is rising now.
-                        src.push(crate::plume::Source { at: c, vel: (up.0 * rise_v, up.1 * rise_v), r: rad * 0.7, dust: 2.5 * feed_k * dt as f32, heat: 1.2, knot: false });
+                        src.push(crate::plume::Source { at: c, vel: (up.0 * rise_v, up.1 * rise_v), r: rad * 0.7, dust: 2.5 * feed_k * dt as f32, heat: 1.2, knot: false, load: 0.0 });
                         // A knot now and then, thrown off its rim.
                         let kk = (now * 3.0) as i64;
                         if fluid_tick(key, kk) {
@@ -1081,13 +1081,13 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             let at = (c.0 + a.cos() * rad * 0.6, c.1 + a.sin() * rad * 0.4);
                             let side = (-up.1, up.0);
                             let sv = (crate::rnd::unit(seed ^ 0xA8, kk as u64) - 0.5) * rise_v * 1.5;
-                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.8 + side.0 * sv, up.1 * rise_v * 0.8 + side.1 * sv), r: rad * 0.5, dust: 6.0 * feed_k, heat: 0.9, knot: true });
+                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.8 + side.0 * sv, up.1 * rise_v * 0.8 + side.1 * sv), r: rad * 0.5, dust: 6.0 * feed_k, heat: 0.9, knot: true, load: 0.0 });
                         }
                         // The stem: dust drawn up off the ground under it.
                         if stem {
                             let sr = rad * 0.22;
                             let at = ground(0.0, (0.25 * (h - bot)).max(sr));
-                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.9, up.1 * rise_v * 0.9), r: sr, dust: 3.0 * feed_k * dt as f32, heat: 0.6, knot: false });
+                            src.push(crate::plume::Source { at, vel: (up.0 * rise_v * 0.9, up.1 * rise_v * 0.9), r: sr, dust: 3.0 * feed_k * dt as f32, heat: 0.6, knot: false, load: 0.0 });
                         }
                     }
                     crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, None, gr.open);
