@@ -1248,7 +1248,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // lever's; knots big and few in veil, a cauliflower of
                     // bodies, not a smooth ball.)
                     let fl = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife) as f32;
-                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: 0.5 * life, drag: 0.9, stretch: 0.25, grow: 0.08, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.68, knot_r: 0.8, veil: 0.03 };
+                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: 0.5 * life, drag: 0.9, stretch: 0.25, grow: 0.08, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.68, project: crate::tune::screen("fluid_project", 0.0) as usize, knot_r: 0.8, veil: 0.03 };
                     crate::plume::style(key, cap_style);
                     crate::plume::feed(key, mouth, reach, now, &src, &[], 1.0, None, gr.open);
                     // (Its knots drawn as bodies of their own for most of its

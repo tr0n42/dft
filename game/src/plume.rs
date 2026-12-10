@@ -123,6 +123,8 @@ struct Plume {
     /// Where on its palette its cooled smoke sits (0 its lightest, 1 its
     /// darkest; 0.52 by default).
     tone: f64,
+    /// Jacobi passes of the pressure solve each step (0 none: the ion's).
+    project: usize,
     /// A knot's body as a share of the source it came from (0.22), and how
     /// much of its smoke is laid down as gas round it, a veil (0.12).
     knot_r: f64,
@@ -263,7 +265,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), space: None, up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -428,6 +430,10 @@ impl Plume {
         self.g.confine(&mut self.u, &mut self.v, &self.d, CURL, dt);
         // No wind into the ground beside a cell.
         self.g.stop_at_walls(&mut self.u, &mut self.v);
+        // (Made incompressible, if its style asks: `Style::project`.)
+        if self.project > 0 {
+            self.g.project(&mut self.u, &mut self.v, self.project);
+        }
         // Carried by its own wind (traced back along it), and swelling into
         // the air round it.
         // (Carried, all of it, by its frame's own motion as well (`carry`: a
@@ -645,6 +651,7 @@ pub fn style(id: u64, st: Style) {
         p.thin_s = st.thin_s;
         p.knot_cool = st.knot_cool_s;
         p.tone = st.tone;
+        p.project = st.project;
         p.knot_r = st.knot_r;
         p.veil = st.veil;
     }
@@ -669,6 +676,8 @@ pub struct Style {
     pub knot_cool_s: f32,
     /// Where on its palette its cooled smoke sits (0.52 the ion's).
     pub tone: f64,
+    /// Jacobi passes of a pressure solve each step (0: none, the ion's).
+    pub project: usize,
     /// A knot's body as a share of its source's size, and the share of its
     /// smoke laid round it as gas.
     pub knot_r: f64,
@@ -677,7 +686,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, knot_r: 0.22, veil: 0.12 }
+        Style { pal: &DUST, knot_own_s: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool_s: 1.6, tone: 0.52, project: 0, knot_r: 0.22, veil: 0.12 }
     }
 }
 

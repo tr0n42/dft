@@ -233,4 +233,68 @@ impl Grid {
             *v += fy * dt;
         });
     }
+
+    /// Made incompressible: the wind's divergence taken out by a pressure
+    /// solved over `iters` Jacobi passes (collocated, walls closed), so air
+    /// pushed one way returns round the sides and a rising cloud draws air
+    /// in under it and rolls of itself (the accuracy critic, 10 Dec: "the
+    /// fluid core isn't incompressible").
+    pub fn project(&self, u: &mut [f32], v: &mut [f32], iters: usize) {
+        let (nx, ny, h) = (self.nx, self.ny, self.h as f32);
+        let n = nx * ny;
+        let solid = &self.solid;
+        let at = |f: &[f32], k: usize, kk: usize| if solid[kk] { 0.0 } else { f[kk] } + 0.0 * f[k];
+        let div: Vec<f32> = {
+            let (uu, vv) = (&*u, &*v);
+            (0..n)
+                .into_par_iter()
+                .map(|k| {
+                    let (i, j) = (k % nx, k / nx);
+                    if solid[k] || i == 0 || j == 0 || i + 1 >= nx || j + 1 >= ny {
+                        return 0.0;
+                    }
+                    ((at(uu, k, k + 1) - at(uu, k, k - 1)) + (at(vv, k, k + nx) - at(vv, k, k - nx))) * 0.5 / h
+                })
+                .collect()
+        };
+        let mut p = vec![0.0f32; n];
+        let mut q = vec![0.0f32; n];
+        for _ in 0..iters {
+            {
+                let pp = &p;
+                q.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
+                    if j == 0 || j + 1 >= ny {
+                        return;
+                    }
+                    for i in 1..nx - 1 {
+                        let k = i + j * nx;
+                        if solid[k] {
+                            row[i] = 0.0;
+                            continue;
+                        }
+                        // (Walls: no flow through, the pressure there its
+                        // neighbour's own.)
+                        let nb = |kk: usize| if solid[kk] { pp[k] } else { pp[kk] };
+                        row[i] = (nb(k - 1) + nb(k + 1) + nb(k - nx) + nb(k + nx) - div[k] * h * h) * 0.25;
+                    }
+                });
+            }
+            std::mem::swap(&mut p, &mut q);
+        }
+        let pp = &p;
+        u.par_chunks_mut(nx).zip(v.par_chunks_mut(nx)).enumerate().for_each(|(j, (ru, rv))| {
+            if j == 0 || j + 1 >= ny {
+                return;
+            }
+            for i in 1..nx - 1 {
+                let k = i + j * nx;
+                if solid[k] {
+                    continue;
+                }
+                let nb = |kk: usize| if solid[kk] { pp[k] } else { pp[kk] };
+                ru[i] -= (nb(k + 1) - nb(k - 1)) * 0.5 / h;
+                rv[i] -= (nb(k + nx) - nb(k - nx)) * 0.5 / h;
+            }
+        });
+    }
 }
