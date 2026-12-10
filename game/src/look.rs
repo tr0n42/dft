@@ -289,15 +289,19 @@ pub fn paint_runs(j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync
 /// everything.
 pub fn put_runs(v: &View, m: f64, runs: &[BlockRun]) {
     let (l, b, r, t) = v.bounds();
-    let out: Vec<[u32; 4]> = runs
-        .iter()
-        .filter(|&&(j, i0, i1, _)| {
-            let (y0, y1) = (j as f64 * m, (j + 1) as f64 * m);
-            let (x0, x1) = (i0 as f64 * m, (i1 + 1) as f64 * m);
-            y1 >= b && y0 <= t && x1 >= l && x0 <= r
-        })
-        .map(|&(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
-        .collect();
+    // (On all the drawing threads: a plume at a fine zoom is hundreds of
+    // thousands of runs.)
+    let out: Vec<[u32; 4]> = crate::sim::draw_pool().install(|| {
+        runs.par_iter()
+            .with_min_len(4096)
+            .filter(|&&(j, i0, i1, _)| {
+                let (y0, y1) = (j as f64 * m, (j + 1) as f64 * m);
+                let (x0, x1) = (i0 as f64 * m, (i1 + 1) as f64 * m);
+                y1 >= b && y0 <= t && x1 >= l && x0 <= r
+            })
+            .map(|&(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
+            .collect()
+    });
     crate::rects::put_all(out);
 }
 

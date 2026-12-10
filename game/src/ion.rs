@@ -215,7 +215,11 @@ pub fn targets(now: f64) -> Vec<crate::units::SpotTarget> {
             // to it, unless the beam sweeps: then it leads the beam along:
             // cinematic critic, 10 Dec.)
             let off = if s.beam.sweep_mps > 0.0 { end } else { (s.t_on + 0.5).min(end) };
-            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_on - 4.0, t_lase: s.t_on - 1.6, t_hit: s.t_on, t_laser_off: off, t_end: end, reach, blast: false }
+            // (It hovers at 78 degrees over the spot, above the spray thrown as
+            // steep as 70 degrees (ion.rs `pulse_out`), and beside the plume,
+            // close enough in to be seen with the beam: accuracy critic,
+            // 10 Dec; a knock every pulse.)
+            crate::units::SpotTarget { id: s.id, ground: s.entry, heading: s.beam.heading, angle_deg: s.beam.angle_deg, t_from: s.t_on - 4.0, t_lase: s.t_on - 1.6, t_hit: s.t_on, t_laser_off: off, t_end: end, reach, elev_deg: 78.0, dist_m: (0.4 * reach).max(100.0 + 2.0 * s.beam.width_m), mark_m: 0.6 * reach, shock_m: 3.0, pulse_s: s.beam.period_s.max(0.2) }
         })
         .collect()
 }

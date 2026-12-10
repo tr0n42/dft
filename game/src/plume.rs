@@ -152,10 +152,21 @@ const KNOT_OWN_S: f64 = 6.0;
 /// How long the light in the smoke takes to fade (s).
 const LIT_FADE_S: f32 = 0.45;
 
-/// Time spent per stage (DFT_PLUMEPROF): walls, step, light, knots, paint (ns).
-pub static PROF: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+/// Time spent per stage (DFT_PLUMEPROF): walls, step, light, knots, paint, put out (ns).
+pub static PROF: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 fn prof(i: usize, t: std::time::Instant) {
     PROF[i].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// sRGB to linear and back by table (perf: each block's light was three
+/// powers each way).
+static TO_LIN: LazyLock<Vec<f32>> = LazyLock::new(|| (0..4096).map(|i| bevy::prelude::Color::srgb(i as f32 / 4095.0, 0.0, 0.0).to_linear().red).collect());
+static TO_SRGB: LazyLock<Vec<f32>> = LazyLock::new(|| (0..16384).map(|i| bevy::prelude::Color::linear_rgb(i as f32 / 16383.0, 0.0, 0.0).to_srgba().red).collect());
+fn s2l(c: f32) -> f32 {
+    TO_LIN[(c.clamp(0.0, 1.0) * 4095.0 + 0.5) as usize]
+}
+fn l2s(c: f32) -> f32 {
+    TO_SRGB[(c.clamp(0.0, 1.0) * 16383.0 + 0.5) as usize]
 }
 
 static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -674,7 +685,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         if key == p.runs_key {
             let tp = std::time::Instant::now();
             crate::look::put_runs(v, g0, &p.runs);
-            prof(4, tp);
+            prof(5, tp);
             continue;
         }
         p.runs_key = key;
@@ -725,33 +736,56 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             }
             let pad = (3.0 * reach / h).ceil() as i64 + 2;
             let (ri0, rj0, ri1, rj1) = ((rb.0 - pad).max(0) as usize, (rb.1 - pad).max(0) as usize, ((rb.2 + pad).min(nx as i64 - 1)).max(0) as usize, ((rb.3 + pad).min(ny as i64 - 1)).max(0) as usize);
-            for _ in 0..passes {
-                let prev = lit.clone();
-                lit.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
-                    if j < rj0 || j > rj1 {
-                        return;
+            // (Spread by four sweeps across the region, one from each corner,
+            // each cell taking the most of its two neighbours behind the
+            // sweep, dimmed through it: the same as passing cell to cell
+            // in every direction, for two passes' work, not twenty (perf,
+            // 10 Dec). Cut off where twenty passes stopped, so it reaches
+            // no further than before.)
+            let att: Vec<f32> = (0..nx * ny)
+                .into_par_iter()
+                .map(|k| {
+                    if p.solid[k] {
+                        return 0.0;
                     }
-                    for i in ri0..=ri1 {
+                    // (Dimmed by the smoke in this cell, but never starved:
+                    // thick smoke beside the beam must glow (both critics,
+                    // round ten). Through clear air it hardly goes, so it
+                    // can't wrap round the cloud and outline it.)
+                    let dk = p.d[k];
+                    if dk < 0.05 { fall * 0.35 } else { fall * (-(dk.min(2.5)) * h as f32 / (1.0 * reach as f32)).exp() }
+                })
+                .collect();
+            // (How many cells each cell's light has come, to stop it where
+            // twenty passes would have.)
+            let mut steps: Vec<u8> = src.iter().map(|&x| if x > 0.0 { 0 } else { u8::MAX }).collect();
+            let most = passes.min(250) as u8;
+            let (di, dj) = (ri1 - ri0, rj1 - rj0);
+            for (fwd_i, fwd_j) in [(true, true), (false, false), (false, true), (true, false)] {
+                for jj in 0..=dj {
+                    let j = if fwd_j { rj0 + jj } else { rj1 - jj };
+                    for ii in 0..=di {
+                        let i = if fwd_i { ri0 + ii } else { ri1 - ii };
                         let k = i + j * nx;
-                        if p.solid[k] {
-                            row[i] = 0.0;
+                        let a = att[k];
+                        if a <= 0.0 {
+                            lit[k] = 0.0;
                             continue;
                         }
-                        let mut m = 0.0f32;
-                        if i > 0 { m = m.max(prev[k - 1]); }
-                        if i + 1 < nx { m = m.max(prev[k + 1]); }
-                        if j > 0 { m = m.max(prev[k - nx]); }
-                        if j + 1 < ny { m = m.max(prev[k + nx]); }
-                        // (Dimmed by the smoke in this cell, but never
-                        // starved: thick smoke beside the beam must glow
-                        // (both critics, round ten). Through clear air it
-                        // hardly goes, so it can't wrap round the cloud and
-                        // outline it.)
-                        let dk = p.d[k];
-                        let att = if dk < 0.05 { fall * 0.35 } else { fall * (-(dk.min(2.5)) * h as f32 / (1.0 * reach as f32)).exp() };
-                        row[i] = src[k].max(m * att);
+                        let bi = if fwd_i { (i > ri0).then(|| k - 1) } else { (i < ri1).then(|| k + 1) };
+                        let bj = if fwd_j { (j > rj0).then(|| k - nx) } else { (j < rj1).then(|| k + nx) };
+                        for q in [bi, bj].into_iter().flatten() {
+                            if steps[q] >= most {
+                                continue;
+                            }
+                            let v = lit[q] * a;
+                            if v > lit[k] {
+                                lit[k] = v;
+                                steps[k] = steps[q] + 1;
+                            }
+                        }
                     }
-                });
+                }
             }
         }
         // (Fast in, slow out: the light never drops faster than LIT_FADE_S.)
@@ -916,10 +950,37 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         });
         prof(3, tk);
         let tp = std::time::Instant::now();
+        let ion_lin = { let c = ION.0[3]; [s2l(c[0]), s2l(c[1]), s2l(c[2])] };
+        // (The most shown gas round each fluid cell, to pass over empty air
+        // at once: most of the box round the smoke is clear; perf.)
+        let gas_max: Vec<f32> = (0..nx * ny)
+            .into_par_iter()
+            .map(|k| {
+                let (i, j) = ((k % nx) as i64, (k / nx) as i64);
+                let mut m = 0.0f32;
+                for dj in -1..=1 {
+                    for di in -1..=1 {
+                        let (ii, jj) = (i + di, j + dj);
+                        if ii >= 0 && jj >= 0 && (ii as usize) < nx && (jj as usize) < ny {
+                            m = m.max(p.show[ii as usize + jj as usize * nx]);
+                        }
+                    }
+                }
+                m
+            })
+            .collect();
         let cell = |i: i64, j: i64| -> Option<[f32; 4]> {
             let (x, y) = ((i as f64 + 0.5) * m, (j as f64 + 0.5) * m);
             let o = (j - j0) as usize * bw + (i - i0) as usize;
             let (fx, fy) = (((x - p.x0) / h) as f32, ((y - p.y0) / h) as f32);
+            // (Nothing here: no knot, and too little gas round it to reach
+            // the edge, whatever its churn.)
+            if kd[o] < 0.03 {
+                let (ci, cj) = (fx as i64, fy as i64);
+                if ci < 0 || cj < 0 || ci as usize >= nx || cj as usize >= ny || gas_max[ci as usize + cj as usize * nx] < 0.06 {
+                    return None;
+                }
+            }
             let gas = p.sample(&p.show, fx, fy, 0.0);
             let lump = p.sample(&p.lump, fx, fy, 0.5);
             let gb = (dft_sim::noise::unit(dft_sim::noise::hash(p.seed, i, j, 0xED6E)) - 0.5) as f32;
@@ -975,12 +1036,6 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // carried lumpiness.)
             let tex = if kd[o] > 0.05 { (kt[o] / kd[o]).clamp(0.0, 1.0) as f64 } else { lump as f64 };
             let c = if q < 0.85 { FIRE.at(0.12 + 0.75 * q) } else { DUST.at(0.52 + (tex - 0.5) * 0.7 + (lump as f64 - 0.5) * 0.25 + g * 0.05) };
-            // Lit from above, by the knots' and gas's own thickness.
-            let dd = |q: (f64, f64)| -> f32 {
-                let (ii, jj) = (((q.0 / m).floor() as i64 - i0), ((q.1 / m).floor() as i64 - j0));
-                let k = if ii >= 0 && jj >= 0 && (ii as usize) < bw && (jj as usize) < bh { kd[jj as usize * bw + ii as usize] } else { 0.0 };
-                k + p.at(&p.show, q)
-            };
             // (The smoke over it, out to some 80 m: the sky's light gets in
             // from above, so deep inside and underneath is darker, its tops
             // lighter: volume, not an even mottle (art critic, round ten).)
@@ -991,8 +1046,6 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // screen: clipped to the view, its top lightened in bands
             // toward the screen's edge: art critic, round thirteen.)
             let over: f32 = p.sample(&over_cell, fx, fy, 0.0);
-            let sl = dd((x - up.0 * 6.0, y - up.1 * 6.0)) - dd((x + up.0 * 6.0, y + up.1 * 6.0));
-            let _ = sl;
             // (Its steps dithered block by block, so no contour arcs.)
             let shade = ((0.22 - 0.5 * over as f64 + 0.12 * (tex - 0.5)) / 0.07 + gb as f64).round() * 0.07;
             let fz = (1.0 + shade * (0.4 + 0.6 * q.min(1.0))) as f32;
@@ -1026,13 +1079,10 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                 // still a step under the beam and the bolts: art critic,
                 // round thirteen.)
                 if stepi > 0 {
-                    let ion = ION.0[3];
-                    let li = bevy::prelude::Color::srgb(ion[0], ion[1], ion[2]).to_linear();
-                    let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
                     let k = 0.45 * stepi as f32;
-                    let oc = bevy::prelude::Color::linear_rgb(lc.red + li.red * k, lc.green + li.green * k, lc.blue + li.blue * k).to_srgba();
+                    let oc = [l2s(s2l(c[0]) + ion_lin[0] * k), l2s(s2l(c[1]) + ion_lin[1] * k), l2s(s2l(c[2]) + ion_lin[2] * k)];
                     let cap = ION.0[2];
-                    c = [oc.red.min(cap[0]).max(c[0]), oc.green.min(cap[1]).max(c[1]), oc.blue.min(cap[2]).max(c[2])];
+                    c = [oc[0].min(cap[0]).max(c[0]), oc[1].min(cap[1]).max(c[1]), oc[2].min(cap[2]).max(c[2])];
                 }
             }
             if let Some(lf) = &light {
@@ -1043,9 +1093,7 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                     let cap = crate::look::SMOKE_CAP;
                     let lev = ((top * crate::look::SMOKE_CATCH * dn.min(1.0) / cap * 4.0 + g as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
                     let k = lev * cap / top;
-                    let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
-                    let oc = bevy::prelude::Color::linear_rgb(lc.red + lt[0] * k, lc.green + lt[1] * k, lc.blue + lt[2] * k).to_srgba();
-                    c = [oc.red.clamp(0.0, 1.0), oc.green.clamp(0.0, 1.0), oc.blue.clamp(0.0, 1.0)];
+                    c = [l2s(s2l(c[0]) + lt[0] * k), l2s(s2l(c[1]) + lt[1] * k), l2s(s2l(c[2]) + lt[2] * k)];
                 }
             }
             // (Its opacity from its thickness torn by fine churn, so the steps
@@ -1055,12 +1103,14 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
         let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);
+        prof(4, tp);
+        let tq = std::time::Instant::now();
         pm.runs = runs;
         crate::look::put_runs(v, m, &pm.runs);
-        prof(4, tp);
+        prof(5, tq);
     }
     if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {
         let v: Vec<f64> = PROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6).collect();
-        eprintln!("plumeprof walls {:.1} step {:.1} light {:.1} knots {:.1} paint {:.1} ms (per 60 frames)", v[0], v[1], v[2], v[3], v[4]);
+        eprintln!("plumeprof walls {:.1} step {:.1} light {:.1} knots {:.1} paint {:.1} put {:.1} ms (per 60 frames)", v[0], v[1], v[2], v[3], v[4], v[5]);
     }
 }

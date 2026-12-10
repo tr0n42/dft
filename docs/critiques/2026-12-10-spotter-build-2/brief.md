@@ -1,0 +1,19 @@
+Subject: the spotter drone (build)
+
+How real it is: not a blast kind, so not in the grade table. It is a drone of the swarm, a made-up machine: docs/destructive-toybox.md:29 "From orbit: a spotter drone marks a spot and a platform in orbit fires on it." The table's rule for every grade (docs/destructive-toybox.md:47): "At every grade, art decides how it is drawn: blocks, palettes, painters, light, motion."
+
+What it is meant to do (quoted, not summarised):
+> "you can go ahead and program in the spotter Jerome too. It should follow a similar art style to current drones, like the Sapper and fire, a player, chosen color laserbeam like a laser pointer at the ground at the spot that it wants something to hit when the weapon is called in, we should create rapidly expanding circles in a higher tempo to indicate the point of impact kind of like the radical that you have now just more animated and a little bit bigger, possibly using an Alpha mask to highlight the ground instead of a dedicated sprite. The spotter drone will sit somewhere between the main storm and the ground and far enough away so it doesn't get caught up in whatever blast it's calling in we go ahead and make it invincible so it's mostly just a visual pointer of something that's about to happen, but I wanted to have an intimidating look and function as well as an animated eye that is surveying the ground and looking at various things kind of like our harvesters do"
+(Benjamin, 9 Dec 2026, voice-typed: "spotter Jerome" is "spotter drone", "main storm" is "main swarm", "radical" is "reticle".)
+
+Code: commit 61b3ec2 and the working tree on top of it (game/src/units.rs `SpotTarget`, `SPOT_ROWS`, `spotters`; game/src/ion.rs and game/src/kinetic.rs `targets`; game/src/drones.rs, where it is drawn; game/src/blast.rs KINETIC_LEAD_S, the panel's lead time of 4 s). Its colour is the swarm's lights colour (game/src/lights.rs, the F8 wheel), green by default.
+
+Evidence (time zero: the blow lands: the ion beam switches on, or the kinetic strike hits. The call comes 5 s before in these test films (4 s from the panel); the drone's timings are in the code). Body dev-planet-earth-g (Earth's pull) launched with --radius-km 30; spectacle lever 0.35. Ion beam: straight down, 20,000 GW, 6 m wide, 20 s, pulsing every 0.8 s. Kinetic strike: 1 kt, the default impactor (a tungsten rod at 10 km/s, 45 degrees). The view is a cross-section of the ground; sky at top. The panel at the bottom left and the box at the top right are the game's interface. The GIFs' frames are kept in <gif name>-frames/ (1280x720 each), named by their time.
+- out/spot2/wide.gif: the ion beam, -4.2 to 2 s every 0.1 s, 1.0 m a pixel (GIF 640 wide: 2.0 m a pixel).
+- out/spot2/close-arrive.gif: the drone close up, -4 to 1.5 s every 0.1 s, 0.12 m a pixel, cropped to x 290-990, y 60-620 and shrunk to 480 wide (0.175 m a pixel).
+- out/spot2/close-linger.gif and close-linger-sheet.png: the drone close up after the beam, 19.5 to 26 s (the beam ends at 20 s), same scale, cropped to x 290-990, y 0-620. The sheet: 20.0, 20.6, 21.2, 21.8, 22.4, 23.0, 23.6, 24.4, 25.2 s.
+- out/spot2/kinetic.gif and kinetic-sheet.png: the kinetic strike, -4.2 to 4 s, 1.0 m a pixel. The sheet: -4, -3, -2, -1, -0.3, 0.1, 0.5, 1.5, 3 s, each shrunk to 640 wide (2.0 m a pixel).
+- out/spot2/rings.gif: the spot close up, -1.9 to 0.3 s at 30 frames a second, 0.3 m a pixel (GIF 640 wide: 0.6 m a pixel).
+- out/spot2/two.png: two ion beams called 5 s apart, 400 m apart (the second lands at 5 s), at 2.0 m a pixel (sheet 4.0 m a pixel): -4, -2, 0, 3, 6, 8, 10, 14 s; full-size frames in out/spot2/two-frames/.
+
+Scope: the spotter drone: its look (hull, eye, tendrils), its motion (flying in, hovering, the eye's movement, the lock-on, leaving), its laser, the mark on the ground, where it hovers, and the lead time before the strike.
