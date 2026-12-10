@@ -1227,8 +1227,14 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
         let mut kt = vec![0.0f32; bw * bh];
         // (Their tint, weighted.)
         let mut ktn = vec![0.0f32; bw * bh];
+        // (The knot each block is deepest inside, and how high up that knot
+        // it is (-1 its bottom, 1 its top): each billow its own ball, lit on
+        // top and shadowed under, so a cap reads as cauliflower, not one
+        // smooth dome: cinematic and art critics, round five.)
+        let mut kb = vec![[f32::NEG_INFINITY, 0.0f32]; bw * bh];
+        let bumps = p.shade_steps;
         let drift = now * 0.2;
-        kd.par_chunks_mut(bw).zip(kh.par_chunks_mut(bw)).zip(kt.par_chunks_mut(bw)).zip(ktn.par_chunks_mut(bw)).enumerate().for_each(|(jj, (((drow, hrow), trow), nrow))| {
+        kd.par_chunks_mut(bw).zip(kh.par_chunks_mut(bw)).zip(kt.par_chunks_mut(bw)).zip(ktn.par_chunks_mut(bw)).zip(kb.par_chunks_mut(bw)).enumerate().for_each(|(jj, ((((drow, hrow), trow), nrow), brow))| {
             let y = ((j0 + jj as i64) as f64 + 0.5) * m;
             for &(c, rr, a, hot, seed, dir, stretch, tint) in &ks {
                 let e = 1.4 * rr * stretch;
@@ -1267,6 +1273,9 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
                         base + 0.35 * (n2 - 0.5) + 0.15 * (n4 - 0.5)
                     };
                     let k = (((edge - d) * 2.2).clamp(0.0, 1.0)) as f32 * a;
+                    if bumps && k > 0.05 && ((edge - d) as f32) > brow[ii as usize][0] {
+                        brow[ii as usize] = [(edge - d) as f32, (hh / (rr * edge.max(0.5))).clamp(-1.0, 1.0) as f32];
+                    }
                     drow[ii as usize] += k;
                     trow[ii as usize] += k * (0.6 * n + 0.4 * n3) as f32;
                     nrow[ii as usize] += k * tint;
@@ -1392,7 +1401,10 @@ pub fn draw(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + S
             // colour; art critic, round four.)
             let shade_q = if p.shade_steps {
                 let lt = p.sample(&sky, fx, fy, 1.0) as f64;
-                (2.0 - 3.0 * lt + 0.8 * gb as f64).round().clamp(-1.0, 2.0) / p.pal.0.len() as f64
+                let bump = if kd[o] > 0.05 { kb[o][1] as f64 } else { 0.0 };
+                // (Over SOOT's whole ladder: its six steps span only some
+                // 28 levels, so a step either way didn't show.)
+                (2.0 - 3.0 * lt - 2.5 * bump + 0.6 * gb as f64).round().clamp(-2.0, 3.0) / p.pal.0.len() as f64
             } else {
                 0.0
             };

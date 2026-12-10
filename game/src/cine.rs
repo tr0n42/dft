@@ -1122,7 +1122,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         if fluid_tick(key, 1) {
                             // The fireball's gas: knots in a wide, flattened
                             // body, thickest round the two cores.
-                            for i in 0..90u64 {
+                            for i in 0..150u64 {
                                 let a = rnd(i * 3) * std::f64::consts::TAU;
                                 // (Its outline lopsided and lobed, per shot, from
                                 // its first frame: a round ball read as a weather
@@ -1132,7 +1132,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                                 let (x, z) = (a.cos() * rr * spread_c, a.sin() * rr);
                                 // (Fuller on its strong side: not a mirror image.)
                                 let x = if x * strong > 0.0 { x * (1.0 + 0.15 * lean) } else { x };
-                                src.push(crate::plume::Source { at: at_(x, z), vel: (0.0, 0.0), r: rad * (0.16 + 0.16 * rnd(i * 5 + 7)), dust: 24.0, heat: glow, knot: true, load: 0.0, tint: 0.0 });
+                                src.push(crate::plume::Source { at: at_(x, z), vel: (0.0, 0.0), r: rad * (0.11 + 0.15 * rnd(i * 5 + 7)), dust: 24.0, heat: glow, knot: true, load: 0.0, tint: 0.0 });
                             }
                             src.push(crate::plume::Source { at: c, vel: (0.0, 0.0), r: rad * 0.9, dust: 2.0, heat: 0.0, knot: false, load: 0.0, tint: 0.0 });
                             // Laden knots thrown out low to the sides at about
@@ -1245,7 +1245,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     // (Its style first, so knots born now take it; the first
                     // frame makes the plume and pours nothing.)
                     let fl = crate::tune::spectacle(dft_sim::spectacle::Part::FireballLife) as f32;
-                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: (0.5 * life).min(20.0), drag: 0.9, stretch: 0.25, grow: 0.1, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: crate::tune::screen("fluid_project", 0.0) as usize, shade_steps: true, tint_fade_s: 6.0, knot_area_m2: crate::tune::screen("fluid_knot_area", 4.0e5), knot_r: 0.8, veil: 0.03 };
+                    let cap_style = crate::plume::Style { pal: if smoke > 0.66 { &crate::look::SOOT } else { &crate::look::DUST }, knot_own_s: (0.5 * life).min(20.0), drag: 0.9, stretch: 0.25, grow: 0.06, thin_s: 150.0, knot_cool_s: (0.4 * fl).clamp(0.1, 2.0), tone: 0.45, project: crate::tune::screen("fluid_project", 0.0) as usize, shade_steps: true, tint_fade_s: 6.0, knot_area_m2: crate::tune::screen("fluid_knot_area", 4.0e5), knot_r: 0.8, veil: 0.03 };
                     crate::plume::style(key, cap_style);
                     // (Its fine dust weightless in the gas: opaque dusty air is
                     // heavier than clear by about 1e-4 of g, and weighted as a
