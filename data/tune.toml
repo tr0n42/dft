@@ -59,7 +59,7 @@ value = 0.35
 min = 0.0
 max = 1.0
 sim = true
-note = "The spectacle lever: 0 a real blast, 1 a movie's (src/spectacle.rs, docs/spectacle-lever.md). 0.35 is today's look. Add spectacle_<part> (fireball_size, fireball_life, flash, shake, flung_fire, embers, sparks, light, smoke_life, condensation, ejecta_speed, big_pieces, shock_ring, scour, slow_motion, crater, bursts) to set one part on its own."
+note = "The spectacle lever: 0 a real blast, 1 a movie's (src/spectacle.rs, docs/spectacle-lever.md). 0.35 is today's look. Add spectacle_<part> (fireball_size, fireball_life, flash, shake, flung_fire, embers, sparks, light, smoke_life, condensation, ejecta_speed, big_pieces, shock_ring, scour, slow_motion, crater, bursts, surge_size, debris_trails) to set one part on its own."
 
 [spall_scatter]
 value = 0.25
