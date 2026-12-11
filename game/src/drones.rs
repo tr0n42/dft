@@ -1995,6 +1995,13 @@ fn draw(
                     let (ux, uy) = (sg.x / rr, sg.y / rr);
                     let (tx, ty) = (-uy, ux);
                     let v0 = reach / tau;
+                    // (None poured inside its own fireball while that
+                    // glows, as flow.rs's dust isn't drawn there: poured
+                    // into it, a 10 Mt blast's surge stood in the fireball
+                    // as two grey domes, showing as it thinned; accuracy
+                    // critic, 11 Dec. The fluid smoke's fireball being the
+                    // same, see the flow.rs case below.)
+                    let ball = shown.iter().filter(|(bm, _, _)| (bm.t - sg.t).abs() < 0.5 && (bm.x - sg.x).hypot(bm.y - sg.y) < 2.0 * reach).find_map(|(bm, _, _)| fireball_now(bm, now - bm.t));
                     for (i, sd) in [-1.0f64, 1.0].iter().enumerate() {
                         for j in 0..3u64 {
                             // (Its front, where it has got to, as well as its
@@ -2005,6 +2012,9 @@ fn draw(
                             let o = half * 0.8 + (front - half * 0.8) * f;
                             let at = (sg.x + tx * sd * o + ux * 3.0, sg.y + ty * sd * o + uy * 3.0);
                             let vo = v0 * go * 0.8;
+                            if ball.is_some_and(|(bx, by, br)| (at.0 - bx).hypot(at.1 - by) < 0.85 * br) {
+                                continue;
+                            }
                             crate::dustplume::pour_full(at.0, at.1, 1.5, 0.2 * vo, (tx * sd * vo, ty * sd * vo), (0.2 * half) as f32, (8.0 * go * dt) as f32, 0.0, if sg.nuclear { 1.0 } else { 0.8 });
                         }
                     }
@@ -2186,6 +2196,11 @@ pub(crate) fn fireball_life(bm: &dft_sim::swarm::Boom) -> f64 {
     // third of its real glow: the accuracy pass, 8 Dec.)
     let kt = (bm.size_m as f64 / 2.2 / 14.0).powi(3).max(1e-3);
     let real = 25.0 * 0.042 * kt.powf(0.44);
+    // (Today's never shorter than the real glow: capped at 14 s, a 10 Mt
+    // fireball glowed 14 s at today's lever against some 60 s real, so
+    // raising the lever from its real end shortened it, against the lever's
+    // contract that its parts only grow from there; accuracy critic, 11 Dec.)
+    let today = today.max(real);
     let a = dft_sim::spectacle::at(dft_sim::spectacle::Part::FireballLife, 0.0);
     if k >= 1.0 || a >= 1.0 {
         return k * today;
