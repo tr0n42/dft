@@ -673,6 +673,25 @@ pub struct Falling {
 /// The squares rock in the air is noted in (m).
 const AIR_BIN: f64 = 2.0;
 
+/// This frame's `Falling`, made by the effects' drawing (drones.rs) for the
+/// light pass (fx.rs) after it to take rather than make again: the same
+/// runs and pieces in the air, for the same view (performance
+/// sub-milestone, 10 Dec).
+static SHARED_FALLING: std::sync::Mutex<Option<(std::sync::Arc<Falling>, (f64, f64, f64, f64))>> = std::sync::Mutex::new(None);
+
+pub fn share_falling(f: &std::sync::Arc<Falling>, view: (f64, f64, f64, f64)) {
+    *SHARED_FALLING.lock().unwrap_or_else(|e| e.into_inner()) = Some((f.clone(), view));
+}
+
+/// This frame's shared `Falling`, if it was made for `view`.
+pub fn take_falling(view: (f64, f64, f64, f64)) -> Option<std::sync::Arc<Falling>> {
+    let mut g = SHARED_FALLING.lock().unwrap_or_else(|e| e.into_inner());
+    match g.take() {
+        Some((f, v)) if v == view => Some(f),
+        _ => None,
+    }
+}
+
 impl Falling {
     pub fn new(runs: &[dft_sim::pour::RunDraw]) -> Falling {
         let mut f = Falling::default();

@@ -1287,8 +1287,10 @@ fn draw(
             };
             let (l, b, r, t) = v.bounds();
             let (mw, mh) = (0.5 * (r - l), 0.5 * (t - b));
-            crate::look::Falling::new(&runs).with_air(&chunks, (l - mw, b - mh, r + mw, t + mh))
+            std::sync::Arc::new(crate::look::Falling::new(&runs).with_air(&chunks, (l - mw, b - mh, r + mw, t + mh)))
         };
+        // (The same for the light pass after: look::share_falling.)
+        crate::look::share_falling(&falling, v.bounds());
         let mirror = run.0.mirror.read();
         // (Out of the game's copy of the world, the ground as generated
         // without its life: asked by a fluid's walls over kilometres, the

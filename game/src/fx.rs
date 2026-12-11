@@ -692,30 +692,38 @@ fn draw(
         // (Laid out for what is drawn over it to take too: see LightField.)
         {
             let mut add = vec![[0.0f32; 3]; gw * gh];
+            // (Each band's linear value once, not three colour conversions
+            // a lit cell: the same values; performance sub-milestone, 10 Dec.)
+            let nb = (BANDS * 1.5) as usize + 1;
+            let tab: Vec<f32> = (0..nb).map(|i| lin([i as f32 / BANDS * LIGHT_SOLID, 0.0, 0.0], 1.0)[0]).collect();
+            let band = |v: f32| tab[((v * BANDS).floor().clamp(0.0, BANDS * 1.5)) as usize];
             for &o in &lit {
                 let c = buf[o];
                 if c[0].max(c[1]).max(c[2]) < 1.0 / BANDS {
                     continue;
                 }
-                let k = lin([q(c[0]) * LIGHT_SOLID, q(c[1]) * LIGHT_SOLID, q(c[2]) * LIGHT_SOLID], 1.0);
-                add[o] = [k[0], k[1], k[2]];
+                add[o] = [band(c[0]), band(c[1]), band(c[2])];
             }
             *LIGHT.lock().unwrap() = Some(std::sync::Arc::new(LightField { gx0, gy0, g, gw, gh, add }));
         }
         lprof(2, &mut lpt);
         let p = &body.0;
         // (Ground falling in place counts as there: see look::Falling.)
-        let falling = match run.as_ref() {
-            Some(r) => {
-                let (runs, chunks) = {
-                    let o = r.0.out.lock();
-                    (o.runs.clone(), o.chunks.clone())
-                };
-                let (l, b, rr, t) = view.bounds();
-                let (mw, mh) = (0.5 * (rr - l), 0.5 * (t - b));
-                crate::look::Falling::new(&runs).with_air(&chunks, (l - mw, b - mh, rr + mw, t + mh))
-            }
-            None => crate::look::Falling::default(),
+        // (Made once a frame by the effects' drawing: look::share_falling.)
+        let falling = match crate::look::take_falling(view.bounds()) {
+            Some(f) => f,
+            None => std::sync::Arc::new(match run.as_ref() {
+                Some(r) => {
+                    let (runs, chunks) = {
+                        let o = r.0.out.lock();
+                        (o.runs.clone(), o.chunks.clone())
+                    };
+                    let (l, b, rr, t) = view.bounds();
+                    let (mw, mh) = (0.5 * (rr - l), 0.5 * (t - b));
+                    crate::look::Falling::new(&runs).with_air(&chunks, (l - mw, b - mh, rr + mw, t + mh))
+                }
+                None => crate::look::Falling::default(),
+            }),
         };
         let mirror = run.as_ref().map(|r| r.0.mirror.read());
         // Ground as generated: under the body's surface there or not,
