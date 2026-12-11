@@ -140,9 +140,14 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("smoke") });
     let vcycles = crate::tune::screen("smoke_vcycles", 2.0).round().max(1.0) as usize;
     let mut last_buffer: Option<Buffer> = None;
+    let mut last_meta = ((0.0f32, 0.0f32), 1.0f32, 0.0f32);
     for fr in frames {
         let Some(gb) = buffers.get(fr.buffer) else { continue };
-        last_buffer = Some(gb.buffer.clone());
+        // (The debug readback looks at the first grid: the first blast's.)
+        if last_buffer.is_none() {
+            last_buffer = Some(gb.buffer.clone());
+            last_meta = (fr.corner, fr.h, fr.surf_r);
+        }
         // (A new grid's buffer cleared before its first step: not left to
         // the driver, its warm-started pressure read garbage as not-a-number.)
         {
@@ -250,6 +255,20 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
                 }
             }
             eprintln!("SMOKEDBG hottest {:.0} K at ({}, {}); soot middle ({:.0}, {:.0}) of {:.3}", bv, bi % n, bi / n, sx / sm.max(1e-12), sy / sm.max(1e-12), sm);
+            // The cloud's top over the ground (m): the highest cell with
+            // smoke that shows (soot over 1e-6 kg/m³, dust over 1e-5).
+            {
+                let dust = &v[2 * nn..3 * nn];
+                let ((cx, cy), h, sr) = last_meta;
+                let mut top = f64::MIN;
+                for i in 0..nn {
+                    if soot[i] > 1e-6 || dust[i] > 1e-5 {
+                        let (x, y) = (cx as f64 + ((i % n) as f64 + 0.5) * h as f64, cy as f64 + ((i / n) as f64 + 0.5) * h as f64);
+                        top = top.max(x.hypot(y) - sr as f64);
+                    }
+                }
+                eprintln!("SMOKETOP {:.0} m", top);
+            }
             let sol = &v[6 * nn..7 * nn];
             let solid_n = sol.iter().filter(|&&x| x > 0.5).count();
             let col: String = (0..24).map(|k| { let y = (bi / n + k).saturating_sub(8); if sol[y * n + bi % n] > 0.5 { '#' } else if heat[y * n + bi % n] > 500.0 { 'h' } else { '.' } }).collect();

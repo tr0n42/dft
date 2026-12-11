@@ -70,3 +70,9 @@ Challenge (a fixed pool of grids, distant ones stepped less often): **deferred**
 ## The bench after this round (tag v2e, commit df32794, smoke_v2 on, one run a scene)
 
 All 21 scenes: refreshes missed 0 to 1 (the module off, tag list: 0 to 2); worst frames 17.4 to 23.1 ms; the game's own work in its slowest frames lower in 17 of 21 scenes (the old fluids no longer run). 3x1Mt, 10x100kt in 1s, salvo 8x1kt and the pan included. Three runs a scene: still owed.
+
+## Next round, started the same evening (the ledger, first part)
+
+- Heat now carried as the density deficit δ = 1 − T_air/T (accuracy 5, accepted): mixing keeps the energy; sources, adiabatic cooling and radiation convert through temperature; expansion is dδ/(1 − δ).
+- The core's rise was checked against theory with a lone hot blob: it rose as a constant-density slice predicts (a cylinder dragging its own volume of air, gδ/2). A real round cloud of light gas accelerates at gδ/(1.5 − δ), about 2.9 times as fast at the start, which is the gap to Glasstone. Buoyancy is now 2gδ/(1.5 − δ) (physical, not tuned).
+- A cloud-top readback (SMOKETOP under DFT_SMOKEDBG) makes Table 2.12 a test. 1 Mt on earth-g, real speed: with α 0.25, 1.1 km at 18 s, 2.1 at 42, 3.6 at 66, 5 at 95, then thinned below sight by 100 s; with α 0.1 (kept, tuned), 1.1, 2.4, 3.4, 4.6 at 90, 6.1 at 120, 7.7 at 150. Glasstone: 3.2, 6.4, 9.7, 16 at 150. Between a third and a half. Still open: the first ten seconds hardly rise (the fireball's start), and R from each cloud's own spread.

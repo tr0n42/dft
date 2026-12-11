@@ -156,6 +156,16 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     var dust = f[idx(DUST, x, y)];
     var soot = f[idx(DUST + 1u, x, y)];
     var steam = f[idx(DUST + 2u, x, y)];
+    // (The heat slot holds how much lighter than the air round it a cell
+    // is, δ = 1 − T_air/T, the density deficit: mixed, it keeps the
+    // energy; as kelvin over the air, mixing hot gas with air kept it eight
+    // times too hot: the accuracy critic's ledger, 11 Dec. Sources still
+    // give kelvin, turned into δ here.)
+    let z = length(q) - p.surf_r;
+    let gk = p.g / 9.81;
+    let tropo = min(11000.0 / max(gk, 0.05), 200000.0);
+    let t_air = max(T_AIR - 0.0065 * gk * min(max(z, 0.0), tropo), 216.65);
+    let lapse = select(0.0065 * gk, 0.0, z > tropo);
     let heat0 = f[idx(DUST + 3u, x, y)];
     var heat = heat0;
     let local = vec2<f32>((f32(x) + 0.5) * p.h, (f32(y) + 0.5) * p.h);
@@ -187,7 +197,7 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
         dust += w * s.dust;
         soot += w * s.soot;
         steam += w * s.steam;
-        heat = max(heat, w * s.heat);
+        heat = max(heat, w * (1.0 - t_air / (t_air + s.heat)));
         v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.take, 0.0, 1.0));
     }
     // A blast front crossing this cell this step: a light (hot) parcel is
@@ -197,7 +207,7 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     // air's own speed behind the front times (ρ_air/ρ − 1), in the wind
     // itself so the solve keeps its curl and the cloud churns on after.
     {
-        let rho_rel = (T_AIR / (T_AIR + heat0)) + (dust + soot) / RHO_AIR;
+        let rho_rel = (1.0 - heat0) + (dust + soot) / RHO_AIR;
         for (var i = 0u; i < u32(p.npulse); i++) {
             let s = srcs[i];
             let rel = local - vec2<f32>(s.x, s.y);
@@ -216,16 +226,24 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     // (On the body's own pull: Earth's lapse and tropopause scaled by g
     // (a lapse past g/cp made rising air warm itself on a weak-gravity
     // body: the accuracy critic, 11 Dec).)
-    let z = length(q) - p.surf_r;
-    let gk = p.g / 9.81;
-    let tropo = min(11000.0 / max(gk, 0.05), 200000.0);
-    let t_air = max(T_AIR - 0.0065 * gk * min(max(z, 0.0), tropo), 216.65);
-    let lapse = select(0.0065 * gk, 0.0, z > tropo);
     let w_up = dot(v, up);
-    heat -= (p.g / 1004.0 - lapse) * w_up * p.dt;
-    // Buoyancy g(1 − T_air/T), and the weight of what it carries.
-    let t = t_air + heat;
-    let lift = p.g * (1.0 - t_air / max(t, 1.0)) * p.buoy;
+    // (Its temperature falls by g/cp less the air's lapse as it rises.)
+    let heat_src = heat;
+    {
+        let t_parcel = t_air / max(1.0 - heat, 0.02);
+        let t_new = max(t_parcel - (p.g / 1004.0 - lapse) * w_up * p.dt, 1.0);
+        heat = clamp(1.0 - t_air / t_new, -0.5, 0.98);
+    }
+    // Buoyancy, as a round cloud of light gas feels it: (ρ_air − ρ)g on its
+    // own small mass plus half its volume of air dragged along (a sphere's
+    // added mass), gδ/(1.5 − δ). The grid is a constant-density slice, where
+    // a force f moves a blob at f/2 (a cylinder's added mass, and the air's
+    // inertia for the gas's), so it is given 2gδ/(1.5 − δ). As g·δ, a 1 Mt
+    // cloud rose a third as fast as Glasstone's; the blob test rose exactly
+    // as that slice predicts (11 Dec).
+    let t = t_air / max(1.0 - heat, 0.02);
+    let dl = clamp(heat, -0.5, 0.95);
+    let lift = p.g * 2.0 * dl / (1.5 - dl) * p.buoy;
     let load = p.g * (dust + soot) / RHO_AIR;
     v += up * (lift - load) * p.dt;
     // Out of the slice: the cloud is a cut through a round one, which draws
@@ -237,7 +255,7 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     // in on itself; mixing adds volume instead: 2α|w|/R.)
     let heat_pre = heat;
     var entrain_div = 0.0;
-    if c_here > 1e-6 || heat > 1.0 {
+    if c_here > 1e-6 || abs(heat) > 1e-4 {
         // (Its half-width as a rising thermal's: about a quarter of its
         // height over the ground, never under a few cells. Taken from how
         // sharply its smoke thins, it was its edge's width, and it mixed
@@ -259,10 +277,20 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
         v *= mix(1.0, mixr, 0.5);
     }
     // A fireball radiates its first heat fast (above 1000 K over the air).
-    let heat1 = select(heat, 1000.0 + (heat - 1000.0) * exp(-p.dt / max(p.cool_s, 0.1)), heat > 1000.0);
-    // The air's expansion from heat put in and contraction as it cools, at
-    // constant pressure: dV/V = dT/T.
-    let expand = (heat1 - heat0 - (heat - heat_pre)) / (t * max(p.dt, 1e-4)) + entrain_div;
+    var heat1 = heat;
+    {
+        let ex = t_air / max(1.0 - heat, 0.02) - t_air;
+        if ex > 1000.0 {
+            let ex1 = 1000.0 + (ex - 1000.0) * exp(-p.dt / max(p.cool_s, 0.1));
+            heat1 = 1.0 - t_air / (t_air + ex1);
+        }
+    }
+    // The air's expansion from heat put in and contraction as it cools
+    // (sources, radiation; not mixing, which adds volume instead): at
+    // constant pressure dV/V = dT/T = dδ/(1 − δ).
+    let expand = ((heat_src - heat0) + (heat1 - heat)) / (max(1.0 - heat1, 0.02) * max(p.dt, 1e-4)) + entrain_div;
+    let _t = t;
+    let _hp = heat_pre;
     if ground {
         // (Smoke the ground's mask found in rock, put in before the mask
         // came, let go: it could never leave, and stood as a dark disc in
