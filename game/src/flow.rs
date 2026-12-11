@@ -686,9 +686,13 @@ fn with_cell<R>(f: &Field, m: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64,
         if dv < 0.05 {
             return None;
         }
-        // Lit from above (its cell's light).
-        let step = shade[ci] as f64;
-        let heat = f.heat[ci];
+        // Lit from above: its light, and its heat, between the cells' as
+        // its dust is. (Each cell's own, a 10 Mt air blast's dust, in cells
+        // 341 m across, stood in straight-edged boxes a light step apart:
+        // the build critics, 11 Dec. The billowing that hid the cells'
+        // edges is off under the fluid smoke.)
+        let step = if f.g.solid[ci] { shade[ci] } else { f.sample_own(&shade, gx, gy, shade[ci]) } as f64;
+        let heat = if f.g.solid[ci] { f.heat[ci] } else { f.sample_own(&f.heat, gx, gy, f.heat[ci]) };
         let c = if heat > 0.35 {
             crate::look::FIRE.at((0.75 - 0.25 * (heat as f64 - 0.35) + 0.2 * (lump as f64 - 0.5)).clamp(0.45, 0.95))
         } else if fluid {

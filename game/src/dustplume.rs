@@ -89,6 +89,10 @@ pub fn pour_full(x: f64, y: f64, rise: f64, spread: f64, out: (f64, f64), size: 
 
 /// Steps and paints every patch's plume.
 pub fn draw(v: &View, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sync), open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+    // (DFT_HIDE=d: left out.)
+    if crate::fx::hidden('d') {
+        return;
+    }
     let pours = std::mem::take(&mut *POURS.lock().unwrap_or_else(|e| e.into_inner()));
     let mut patches = PATCHES.lock().unwrap_or_else(|e| e.into_inner());
     if pours.is_empty() && patches.is_empty() {
