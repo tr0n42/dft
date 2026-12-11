@@ -3689,6 +3689,17 @@ lands) a first retrofit trial behind `fluid_smoke`.
     - Bench gpu against cpu (fluid_gpu=0), same build: 10Mt close missed
       0 vs 4, frames over 20 ms 4 vs 11, smoke drawing 2.7 vs 3.5 ms; pan
       0 vs 5 missed; 3 ion 0 vs 1; 1Mt and ion 60s the same.
+    - The swarm under 10 Mt close (traced, slow_frames.py; fx::draw now
+      has spans by part and "fx lp <stage>" for the light pass): the
+      picture handed to the card was copied each step (2.5 ms a slow
+      frame: now taken); melt looked up over the whole view every frame
+      (2.0 ms: now ten times a second, its flicker every frame); fog
+      glow skipped with the fog off. Refreshes missed 48 -> 2. Left: the
+      drones' own drawing ~2.5 ms, fireball (look::cloud) 2 ms, light
+      pass ~3.3 ms, all spread.
+    - Bench snapshot tag `list` (11 Dec, early afternoon): every scene's
+      worst second 58.7-60 fps, refreshes missed 0 everywhere but the
+      fissure (0-2 over three runs) and the swarm under 10 Mt (2).
     - Replay: a 10 Mt recording from 5e67962 replays on f5e9e16 matching
       at all 52 hashes (out/perf/rec-5e67962-10mt.dftrec, not kept).
     - Test windows (`--corner --background`) open off screen (Benjamin:

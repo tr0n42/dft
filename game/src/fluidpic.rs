@@ -50,6 +50,19 @@ pub struct Wind {
     pub uv: Vec<[f32; 2]>,
 }
 
+impl Wind {
+    /// As the card takes it (two floats a cell), worked out where the
+    /// picture is painted, off the frame.
+    fn bytes(&self) -> Vec<u8> {
+        let mut data = Vec::with_capacity(self.uv.len() * 8);
+        for v in &self.uv {
+            data.extend_from_slice(&v[0].to_le_bytes());
+            data.extend_from_slice(&v[1].to_le_bytes());
+        }
+        data
+    }
+}
+
 /// A step's picture: its lower left block (in blocks of `m` m), its size in
 /// blocks, sRGB bytes with alpha a block (row by row from the bottom), the
 /// game time of the step, and its wind.
@@ -59,9 +72,12 @@ pub struct Picture {
     pub w: usize,
     pub h: usize,
     pub m: f64,
-    pub px: Vec<u8>,
+    /// (Taken when sent to the card: sent once, never copied on the frame.
+    /// Copied, a swarm's frames under a 10 Mt blast spent 2.5 ms on it.)
+    pub px: Mutex<Vec<u8>>,
     pub t: f64,
     pub wind: Option<Wind>,
+    wind_px: Mutex<Vec<u8>>,
 }
 
 /// Paints blocks (i0..=i1, j0..=j1) of `m` m with `cell` (None: nothing;
@@ -88,7 +104,8 @@ pub fn paint(i0: i64, i1: i64, j0: i64, j1: i64, m: f64, t: f64, wind: Option<Wi
             }
         }
     });
-    Picture { i0, j0, w, h, m, px, t, wind }
+    let wind_px = Mutex::new(wind.as_ref().map_or(Vec::new(), |w| w.bytes()));
+    Picture { i0, j0, w, h, m, px: Mutex::new(px), t, wind, wind_px }
 }
 
 /// This frame's pictures to draw: which fluid, its picture, the moment drawn
@@ -202,8 +219,10 @@ fn send(mut commands: Commands, mut pics: ResMut<Pics>, mut images: ResMut<Asset
             continue;
         }
         if std::env::var_os("DFT_PICDBG").is_some() {
-            let n = pic.px.chunks(4).filter(|c| c[3] > 1).count();
-            let g = pic.px.chunks(4).filter(|c| c[3] == 1).count();
+            let px = pic.px.lock().unwrap_or_else(|e| e.into_inner());
+            let n = px.chunks(4).filter(|c| c[3] > 1).count();
+            let g = px.chunks(4).filter(|c| c[3] == 1).count();
+            drop(px);
             let wm = pic.wind.as_ref().map_or(0.0, |w| w.uv.iter().map(|v| v[0].hypot(v[1])).fold(0.0f32, f32::max));
             eprintln!("PICDBG id {id:x} {}x{} m {} at ({}, {}) smoke {n} ground {g} age {:.3} wind max {wm:.0}", pic.w, pic.h, pic.m, pic.i0, pic.j0, now - pic.t);
         }
@@ -230,12 +249,17 @@ fn send(mut commands: Commands, mut pics: ResMut<Pics>, mut images: ResMut<Asset
             std::mem::swap(&mut slot.pic, &mut slot.prev_img);
             slot.prev = slot.sent.take();
             slot.since = 0;
-            let _ = images.insert(&slot.pic, image(pic.w, pic.h, pic.px.clone(), TextureFormat::Rgba8Unorm));
+            // (Its pixels taken, not copied; sent again (shown again after
+            // being let go), they are gone: drawn empty until the next.)
+            let mut px = std::mem::take(&mut *pic.px.lock().unwrap_or_else(|e| e.into_inner()));
+            if px.len() != pic.w * pic.h * 4 {
+                px = vec![0; pic.w * pic.h * 4];
+            }
+            let _ = images.insert(&slot.pic, image(pic.w, pic.h, px, TextureFormat::Rgba8Unorm));
             if let Some(w) = &pic.wind {
-                let mut data = Vec::with_capacity(w.uv.len() * 8);
-                for v in &w.uv {
-                    data.extend_from_slice(&v[0].to_le_bytes());
-                    data.extend_from_slice(&v[1].to_le_bytes());
+                let mut data = std::mem::take(&mut *pic.wind_px.lock().unwrap_or_else(|e| e.into_inner()));
+                if data.len() != w.nx * w.ny * 8 {
+                    data = w.bytes();
                 }
                 let _ = images.insert(&slot.wind, image(w.nx, w.ny, data, TextureFormat::Rg32Float));
             }

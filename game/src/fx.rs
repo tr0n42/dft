@@ -401,6 +401,8 @@ fn draw(
         col.extend_from_slice(&[c; 6]);
     };
 
+    // (Timed by part for traces: performance sub-milestone, 11 Dec.)
+    let mut sec = Some(bevy::log::info_span!("fx plumes").entered());
     // ---- Plumes: a column of dust over the mouth while the broken rock
     // blasts out, glowing at the vent (the proving ground's plume) ----
     if let Some(run) = &run {
@@ -413,6 +415,8 @@ fn draw(
     // from far out; one that would be only a few pixels isn't drawn. Its
     // column is about 126 m times the square root of its power high; zoomed
     // out its dust comes in bigger blocks, a couple of pixels each.)
+    sec.take();
+    sec = Some(bevy::log::info_span!("fx gore").entered());
     // ---- Gore: an animal burst by an abductor's laser (Benjamin, 25 Nov:
     // for fun). A red burst, chunks thrown, a red mist settling. ----
     if let Some(run) = &run {
@@ -454,6 +458,8 @@ fn draw(
         n
     };
 
+    sec.take();
+    sec = Some(bevy::log::info_span!("fx effects").entered());
     // ---- Effects ----
     for nb in new {
         if bits.len() < MAX_FX {
@@ -551,22 +557,40 @@ fn draw(
         m.insert_attribute(Mesh::ATTRIBUTE_COLOR, scol);
     }
 
+    sec.take();
+    sec = Some(bevy::log::info_span!("fx melt").entered());
     // ---- Melt left by a blast glows, flickering, until it cools ----
     let mut lights = lights;
     if let Some(run) = &run {
-        let m = run.0.mirror.read();
         let tt = time.elapsed_secs_f64();
-        let mut n = 0;
-        m.looks_in(l.floor() as i64 - 4, r.ceil() as i64 + 4, b.floor() as i64 - 4, t.ceil() as i64 + 4, |c, k| {
-            if k == dft_sim::world::Look::MELT && n < 4000 {
-                n += 1;
-                let fl = 0.8 + 0.2 * ((tt * 6.0 + c.0 as f64 * 0.7 + c.1 as f64 * 1.3).sin() as f32);
-                let i = 0.45 * fl;
-                lights.push(Emit { x: c.0 as f64 + 0.5, y: c.1 as f64 + 0.5, r: 4.0, c: [255.0 / 255.0 * i, 150.0 / 255.0 * i, 60.0 / 255.0 * i] });
-            }
-        });
+        // (Which cells are melt, looked up ten times a second over the view
+        // and a margin, not every frame: every cell in view looked at each
+        // frame, a 10 Mt blast seen close in spent 2 ms a frame on it;
+        // performance sub-milestone, 11 Dec. Melt cools over seconds. Its
+        // flicker still every frame.)
+        static MELT: std::sync::Mutex<((i64, i64, i64, i64), f64, Vec<(i64, i64)>)> = std::sync::Mutex::new(((0, 0, 0, 0), f64::NEG_INFINITY, Vec::new()));
+        let mut cache = MELT.lock().unwrap_or_else(|e| e.into_inner());
+        let key = ((l / 32.0).floor() as i64, (b / 32.0).floor() as i64, (r / 32.0).ceil() as i64, (t / 32.0).ceil() as i64);
+        if cache.0 != key || !(0.0..0.1).contains(&(tt - cache.1)) {
+            let m = run.0.mirror.read();
+            let mut cells = Vec::new();
+            m.looks_in(key.0 * 32 - 4, key.2 * 32 + 4, key.1 * 32 - 4, key.3 * 32 + 4, |c, k| {
+                if k == dft_sim::world::Look::MELT && cells.len() < 4000 {
+                    cells.push(c);
+                }
+            });
+            *cache = (key, tt, cells);
+        }
+        for &c in &cache.2 {
+            let fl = 0.8 + 0.2 * ((tt * 6.0 + c.0 as f64 * 0.7 + c.1 as f64 * 1.3).sin() as f32);
+            let i = 0.45 * fl;
+            lights.push(Emit { x: c.0 as f64 + 0.5, y: c.1 as f64 + 0.5, r: 4.0, c: [255.0 / 255.0 * i, 150.0 / 255.0 * i, 60.0 / 255.0 * i] });
+        }
     }
 
+    sec.take();
+    sec = Some(bevy::log::info_span!("fx light pass").entered());
+    let _ = &sec;
     // ---- The light pass ----
     let mut pos = Vec::new();
     let mut col = Vec::new();
@@ -577,6 +601,7 @@ fn draw(
     *LIGHT.lock().unwrap() = None;
     if !lights.is_empty() || !glows.is_empty() {
         let mut lpt = std::time::Instant::now();
+        let mut lsec = Some(bevy::log::info_span!("fx lp lights").entered());
         // The visible cells, coarser when zoomed far out.
         let (vx0, vx1, vy0, vy1) = (l.floor() - 1.0, r.ceil() + 1.0, b.floor() - 1.0, t.ceil() + 1.0);
         let g = ((vx1 - vx0) * (vy1 - vy0) / MAX_CELLS).sqrt().ceil().max(1.0);
@@ -640,6 +665,8 @@ fn draw(
             }
         }
         lprof(0, &mut lpt);
+        lsec.take();
+        lsec = Some(bevy::log::info_span!("fx lp glows").entered());
         // Glowing ground: laid on the cells by how much of each glows, then
         // spread GLOW_REACH_M round (two passes of a box blur each way).
         // (Cells mostly glowing are molten: solid, no need to look them up.)
@@ -688,6 +715,8 @@ fn draw(
             }
         }
         lprof(1, &mut lpt);
+        lsec.take();
+        lsec = Some(bevy::log::info_span!("fx lp bands").entered());
         let q = |v: f32| (v * BANDS).floor().min(BANDS * 1.5) / BANDS;
         // (Laid out for what is drawn over it to take too: see LightField.)
         {
@@ -707,6 +736,8 @@ fn draw(
             *LIGHT.lock().unwrap() = Some(std::sync::Arc::new(LightField { gx0, gy0, g, gw, gh, add }));
         }
         lprof(2, &mut lpt);
+        lsec.take();
+        lsec = Some(bevy::log::info_span!("fx lp setup").entered());
         let p = &body.0;
         // (Ground falling in place counts as there: see look::Falling.)
         // (Made once a frame by the effects' drawing: look::share_falling.)
@@ -761,6 +792,8 @@ fn draw(
         // Which lit blocks are solid (0 open, 1 solid; unlit ones are taken
         // as solid: light reaches open space through open space).
         lprof(3, &mut lpt);
+        lsec.take();
+        lsec = Some(bevy::log::info_span!("fx lp solid").entered());
         let parts = lit.par_chunk_map(ComputeTaskPool::get(), 1024, |_, chunk| {
             let mut out: Vec<(usize, bool)> = Vec::with_capacity(chunk.len());
             let mut learnt: Vec<((i64, i64), bool)> = Vec::new();
@@ -791,6 +824,8 @@ fn draw(
             }
         }
         lprof(4, &mut lpt);
+        lsec.take();
+        lsec = Some(bevy::log::info_span!("fx lp top").entered());
         // Open space under the ground's top (a cave, a crack, a hole in a
         // blast's rubble) is not open to the light: it neither lights its
         // walls nor is lit. (Lit, under a fireball every buried hole's rim
@@ -856,6 +891,8 @@ fn draw(
             }
         }
         lprof(5, &mut lpt);
+        lsec.take();
+        lsec = Some(bevy::log::info_span!("fx lp skin").entered());
         // How many blocks into solid ground each lit block is (0 open or
         // molten, then 1, 2, ... next to it), up to the skin's depth.
         let skin = ((SKIN_M / g).ceil() as u8).max(1);
@@ -911,6 +948,8 @@ fn draw(
             out
         });
         lprof(6, &mut lpt);
+        lsec.take();
+        lsec = Some(bevy::log::info_span!("fx lp strips").entered());
         // Drawn in strips: a run of cells along a row lit the same is one
         // quad (a sea of lava is lit evenly, row on row).
         let mut run: Option<(usize, usize, [f32; 4])> = None;
@@ -938,6 +977,7 @@ fn draw(
             strip(&mut pos, &mut col, r);
         }
         lprof(7, &mut lpt);
+        lsec.take();
     }
     if pos.is_empty() {
         pos.extend_from_slice(&[[0.0; 3]; 3]);
