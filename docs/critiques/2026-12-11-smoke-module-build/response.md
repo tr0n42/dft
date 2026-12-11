@@ -66,3 +66,7 @@ Lever: `shock_curl` added; `suck_back`, `smoke_heft`, `cloud_glow`: deferred unt
 8. Spikes when blasts start: the front table now stops at 7 kPa (a few hundred steps, not 30,000). Not measured.
 
 Challenge (a fixed pool of grids, distant ones stepped less often): **deferred**; retiring grids bounds it for now.
+
+## The bench after this round (tag v2e, commit df32794, smoke_v2 on, one run a scene)
+
+All 21 scenes: refreshes missed 0 to 1 (the module off, tag list: 0 to 2); worst frames 17.4 to 23.1 ms; the game's own work in its slowest frames lower in 17 of 21 scenes (the old fluids no longer run). 3x1Mt, 10x100kt in 1s, salvo 8x1kt and the pan included. Three runs a scene: still owed.
