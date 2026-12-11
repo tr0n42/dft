@@ -33,12 +33,25 @@ struct P {
     grain_m: f32,  // the carried texture's scale (m)
     expand_k: f32, // the expansion's share (1 real)
     mg_damp: f32,  // the coarse correction's share (multigrid)
-    _e: f32,
+    surf_r: f32,   // the ground's radius under the grid (m, from the middle)
+    entrain: f32,  // out-of-plane entrainment's α (0.25 a lab thermal's)
+    npulse: f32,   // how many of `srcs` are blast fronts (first in the list)
+    _g: f32,
+    _h: f32,
 };
 
-// A source: where (m, grid-relative), radius (m), concentrations added
-// (kg/m³: dust, soot, steam), heat (K over the air, the most it raises a
-// cell to), velocity (m/s) and how much of it to take (0..1).
+// What acts on the air, by `kind`:
+// 0 a source: where (m, grid-relative), radius (m), concentrations added
+//   (kg/m³: dust, soot, steam), heat (K over the air, the most it raises a
+//   cell to), velocity (m/s) and how much of it to take (0..1).
+// 1 a blast's air front: its middle (x, y); `r` the front's radius at grid
+//   time `heat`, moving out at `steam` m/s; `dust` the air's speed just
+//   behind it (m/s), `soot` the positive phase's length (m). The air behind
+//   the front moves out then back by Friedlander's form; it carries the
+//   smoke (and its grain) and is not made to obey the pressure solve (the
+//   accuracy critic's option b), so the solve can't take it away.
+// 2 a body moving through: (x, y), radius `r`, velocity (vx, vy), and
+//   `dust` how quickly it drags the air it sweeps to its own speed (1/s).
 struct Src {
     x: f32,
     y: f32,
@@ -50,7 +63,7 @@ struct Src {
     take: f32,
     vx: f32,
     vy: f32,
-    _a: f32,
+    kind: f32,
     _b: f32,
 };
 
@@ -138,26 +151,63 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     let heat0 = f[idx(DUST + 3u, x, y)];
     var heat = heat0;
     let local = vec2<f32>((f32(x) + 0.5) * p.h, (f32(y) + 0.5) * p.h);
-    for (var i = 0u; i < p.nsrc; i++) {
+    // (Nothing poured into the ground's cells: what went in there never
+    // came out, and a surface burst's fireball, half in the ground, stuck.)
+    let ground = solid(i32(x), i32(y));
+    for (var i = u32(p.npulse); i < p.nsrc; i++) {
+        if ground {
+            break;
+        }
         let s = srcs[i];
         let d = length(local - vec2<f32>(s.x, s.y));
         if d > 2.0 * s.r {
             continue;
         }
         let w = exp(-2.0 * (d / s.r) * (d / s.r));
+        if s.kind > 1.5 {
+            // A body passing: the air it sweeps dragged toward its speed.
+            v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.dust * p.dt, 0.0, 1.0));
+            continue;
+        }
         dust += w * s.dust;
         soot += w * s.soot;
         steam += w * s.steam;
         heat = max(heat, w * s.heat);
         v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.take, 0.0, 1.0));
     }
+    // The air round it: colder with height (6.5 K a km to the tropopause at
+    // 11 km, then even), and the gas rising through it cools as it expands
+    // (g/cp, 9.8 K a km), so a cloud stops where the air stops it.
+    let z = length(q) - p.surf_r;
+    let t_air = max(T_AIR - 0.0065 * max(z, 0.0), 216.65);
+    let lapse = select(0.0065, 0.0, z > 11000.0);
+    let w_up = dot(v, up);
+    heat -= (p.g / 1004.0 - lapse) * w_up * p.dt;
     // Buoyancy g(1 − T_air/T), and the weight of what it carries.
-    let t = T_AIR + heat;
-    let lift = p.g * (1.0 - T_AIR / t) * p.buoy;
+    let t = t_air + heat;
+    let lift = p.g * (1.0 - t_air / max(t, 1.0)) * p.buoy;
     let load = p.g * (dust + soot) / RHO_AIR;
     v += up * (lift - load) * p.dt;
-    // Cooling (a stand-in until entrainment and the atmosphere's own).
-    let heat1 = heat * exp(-p.dt / max(p.cool_s, 0.1));
+    // Out of the slice: the cloud is a cut through a round one, which draws
+    // in the still air round it at α|w|/r (r its local half-width, from how
+    // quickly its smoke thins): it slows, cools and thins by dilution as a
+    // real thermal does (the accuracy critic's challenge).
+    let c_here = dust + soot + steam;
+    if c_here > 1e-6 || heat > 1.0 {
+        // (Its half-width as a rising thermal's: about a quarter of its
+        // height over the ground, never under a few cells. Taken from how
+        // sharply its smoke thins, it was its edge's width, and it mixed
+        // away in seconds.)
+        let r_loc = clamp(0.25 * max(z, 0.0), 4.0 * p.h, 8000.0);
+        let mixr = exp(-p.entrain * length(v) / r_loc * p.dt);
+        dust *= mixr;
+        soot *= mixr;
+        steam *= mixr;
+        heat *= mixr;
+        v *= mix(1.0, mixr, 0.5);
+    }
+    // A fireball radiates its first heat fast (above 1000 K over the air).
+    let heat1 = select(heat, 1000.0 + (heat - 1000.0) * exp(-p.dt / max(p.cool_s, 0.1)), heat > 1000.0);
     // The air's expansion from heat put in and contraction as it cools, at
     // constant pressure: dV/V = dT/T.
     let expand = (heat1 - heat0) / (t * max(p.dt, 1e-4));
@@ -423,6 +473,33 @@ fn project(@builtin(global_invocation_id) id: vec3<u32>) {
     f[idx(VY0, id.x, id.y)] = f[idx(VY2, id.x, id.y)] - p.dt * gy;
 }
 
+// The blasts' air fronts' wind at a place (m, grid-relative), now.
+fn pulse_wind(local: vec2<f32>) -> vec2<f32> {
+    var w = vec2<f32>(0.0);
+    for (var i = 0u; i < u32(p.npulse); i++) {
+        let s = srcs[i];
+        let rel = local - vec2<f32>(s.x, s.y);
+        let d = length(rel);
+        let front = s.r + s.steam * (p.time - s.heat);
+        let xi = front - d;
+        let l = max(s.soot, 1.0);
+        if xi < 0.0 || xi > 4.0 * l || d < 1.0 {
+            continue;
+        }
+        // Friedlander: out behind the front, back after its positive phase.
+        let u = s.dust * (1.0 - xi / l) * exp(-xi / l);
+        w += rel / d * u;
+    }
+    // (No faster than 400 m/s, nor than the grid carries in a step: close
+    // in, at the lever's movie end, thousands of m/s tore it into streaks.)
+    let most = min(400.0, 0.8 * p.h / max(p.dt, 1e-4));
+    let lw = length(w);
+    if lw > most {
+        w *= most / lw;
+    }
+    return w;
+}
+
 // ---- 6. Smoke and heat carried, in flux form (mass kept): each face's
 // flux from the cell upwind of it, with a limited slope (MUSCL, minmod);
 // dust falls through the air at its own speed.
@@ -456,28 +533,45 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
     let y = i32(id.y);
     let q = pos(id.x, id.y);
     let up = up_at(q);
+    // Each face's wind once (east, west, north, south), the blast fronts'
+    // with it; dust's own fall added below.
+    var face_u = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+    var open_f = array<bool, 4>(false, false, false, false);
+    for (var j = 0; j < 4; j++) {
+        let dx = select(select(0, 1, j == 0), -1, j == 1);
+        let dy = select(select(0, 1, j == 2), -1, j == 3);
+        let xl = min(x, x + dx);
+        let yl = min(y, y + dy);
+        let ex = abs(dx);
+        let ey = abs(dy);
+        if solid(x, y) || solid(x + dx, y + dy) {
+            continue;
+        }
+        open_f[j] = true;
+        let face = (vec2<f32>(f32(xl), f32(yl)) + 0.5 + 0.5 * vec2<f32>(f32(ex), f32(ey))) * p.h;
+        let pw = pulse_wind(face);
+        if ex == 1 {
+            face_u[j] = 0.5 * (at(VX0, xl, yl) + at(VX0, xl + 1, yl)) + pw.x;
+        } else {
+            face_u[j] = 0.5 * (at(VY0, xl, yl) + at(VY0, xl, yl + 1)) + pw.y;
+        }
+    }
     for (var k = 0u; k < 4u; k++) {
         let slot = DUST + k;
         // Dust's fall (the soot and steam float with the air).
         let fall = select(vec2<f32>(0.0), -up * p.settle, k == 0u);
         var fl = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
         for (var j = 0; j < 4; j++) {
+            if !open_f[j] {
+                continue;
+            }
             let dx = select(select(0, 1, j == 0), -1, j == 1);
             let dy = select(select(0, 1, j == 2), -1, j == 3);
-            // The face between this cell and (x+dx, y+dy), from the lower
-            // cell's side.
             let xl = min(x, x + dx);
             let yl = min(y, y + dy);
             let ex = abs(dx);
             let ey = abs(dy);
-            var u = 0.0;
-            if !(solid(x, y) || solid(x + dx, y + dy)) {
-                if ex == 1 {
-                    u = 0.5 * (at(VX0, xl, yl) + at(VX0, xl + 1, yl)) + fall.x;
-                } else {
-                    u = 0.5 * (at(VY0, xl, yl) + at(VY0, xl, yl + 1)) + fall.y;
-                }
-            }
+            let u = face_u[j] + select(fall.y, fall.x, ex == 1);
             fl[j] = face_flux(slot, xl, yl, ex, ey, u);
         }
         // East and north faces out, west and south in.
@@ -504,7 +598,8 @@ fn grain(@builtin(global_invocation_id) id: vec3<u32>) {
     if !inside(id) {
         return;
     }
-    let b = back_trace(VX0, VY0, id.x, id.y, 1.0);
+    let pw = pulse_wind(vec2<f32>((f32(id.x) + 0.5) * p.h, (f32(id.y) + 0.5) * p.h));
+    let b = back_trace(VX0, VY0, id.x, id.y, 1.0) - pw * p.dt / p.h;
     let q = pos(id.x, id.y);
     for (var k = 0u; k < 2u; k++) {
         let reset = (p.flags & (1u << k)) != 0u;

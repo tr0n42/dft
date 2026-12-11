@@ -12,8 +12,8 @@ struct D {
     // x, y: the grid's corner less the view's middle (m); z: pixels a
     // metre; w: depth drawn at.
     a: vec4<f32>,
-    // x: cell (m); y: cells across; z: block (m); w: how opaque a kg/m³ is
-    // over the depth a block sees (per kg/m³).
+    // x: cell (m); y: cells across; z: block (m); w: the depth of smoke a
+    // block looks through (m).
     b: vec4<f32>,
     // x, y: the grid's corner (m, from the body's middle), for the blocks'
     // world grid; z: the share of phase B shown (0..1); w: the grain's
@@ -132,8 +132,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
     let use_b = hash(vec2<i32>(blk)) < d.c.z;
     let g = grain_at(select(ga, gb, use_b));
-    // How opaque: thickness only, in quarter steps, dithered by the grain.
-    let alpha = 1.0 - exp(-d.b.w * c);
+    // How opaque: thickness only, by each kind's own mass extinction (soot
+    // some 8,700 m² a kg, coarse rock dust 300, cloud droplets 1,500) over
+    // the depth looked through; in quarter steps, dithered by the grain.
+    let alpha = 1.0 - exp(-(8700.0 * soot + 300.0 * dust + 1500.0 * steam) * d.b.w);
     let a = clamp(round(alpha * 4.0 + g) / 4.0, 0.0, 1.0);
     if a < 0.25 {
         discard;
@@ -143,8 +145,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     var col: vec3<f32>;
     let light = sample(LIGHT, fx, fy);
     let tone = clamp(0.45 + 0.5 * g + 0.45 * (1.0 - light), 0.0, 0.9999);
-    if heat > 600.0 {
-        col = palette(d.pa.x, d.pa.y, clamp(1.0 - heat / 2500.0 + 0.2 * g, 0.0, 0.9999));
+    if heat > 900.0 {
+        // (Glowing only past about 900 K over the air, white-hot at 2,500.)
+        col = palette(d.pa.x, d.pa.y, clamp((2500.0 - heat) / 1600.0 + 0.15 * g, 0.0, 0.9999));
     } else if u * c < dust {
         col = palette(d.pa.z, d.pa.w, tone);
     } else if u * c < dust + soot {

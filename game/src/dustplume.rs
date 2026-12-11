@@ -81,6 +81,30 @@ pub fn pour_hot(x: f64, y: f64, rise: f64, spread: f64, size: f32, amount: f32, 
 /// spread (a base surge's, running out along the ground).
 #[allow(clippy::too_many_arguments)]
 pub fn pour_full(x: f64, y: f64, rise: f64, spread: f64, out: (f64, f64), size: f32, amount: f32, heat: f32, tint: f32) {
+    // (Into the smoke module when it is on: one air for all smoke. Its
+    // amount as concentration (`smoke_pour_k` kg/m³ an amount), its heat as
+    // kelvin over the air, its tint splitting rock dust from soot.)
+    if crate::smoke::on() {
+        if amount <= 0.0 {
+            return;
+        }
+        let rr = x.hypot(y).max(1.0);
+        let up = (x / rr, y / rr);
+        let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * amount;
+        crate::smoke::source(crate::smoke::Source {
+            at: (x, y),
+            r: (2.0 * size as f64).max(4.0),
+            dust: k * tint,
+            soot: k * (1.0 - tint),
+            steam: 0.0,
+            heat: heat * 400.0,
+            vel: ((up.0 * rise + out.0) as f32, (up.1 * rise + out.1) as f32),
+            take: 0.15,
+            size: REACH_M,
+        });
+        let _ = spread;
+        return;
+    }
     let mut q = POURS.lock().unwrap_or_else(|e| e.into_inner());
     if q.len() < 6000 && amount > 0.0 {
         q.push(Pour { at: (x, y), rise, spread, out, size, amount, heat, tint });

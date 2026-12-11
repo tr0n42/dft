@@ -195,6 +195,30 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
             crate::dustplume::pour_amount(x, y, 0.0, 2.0, (2.0 * a.size.max(1) as f32).max(2.0), (2.5 * trails * dt) as f32);
         }
     }
+    // Thrown rock as bodies through the smoke (its module's stage 4): a
+    // fixed one in four of what flies fast near the view, each dragging the
+    // air at its drag ½ρC_dAv² over its cell's air (C_d 1, its own side).
+    if crate::smoke::on() && dt > 0.0 {
+        let wake = crate::tune::spectacle(dft_sim::spectacle::Part::MoverWake);
+        let mut n = 0;
+        for a in cells.iter() {
+            if n >= 1000 {
+                break;
+            }
+            let speed = a.vx.hypot(a.vy) as f64;
+            if speed < 10.0 || (a.home.0 ^ a.home.1.rotate_left(5)) & 3 != 0 {
+                continue;
+            }
+            let (x, y) = (a.x + a.vx as f64 * ahead, a.y + a.vy as f64 * ahead);
+            if x < rect_l(l, r) || x > rect_r(l, r) || y < b - 0.25 * (t - b) || y > t + 0.25 * (t - b) {
+                continue;
+            }
+            n += 1;
+            let side = a.size.max(1) as f64;
+            let rate = 0.5 * side * side * speed / 512.0 * wake * 4.0;
+            crate::smoke::mover(crate::smoke::Mover { at: (x, y), r: side.max(2.0), vel: (a.vx, a.vy), rate: rate as f32 });
+        }
+    }
     // Close in, how finely each is drawn needs how many are in sight.
     let mut texels = 1;
     let mut in_sight: Vec<&AirCell> = Vec::new();

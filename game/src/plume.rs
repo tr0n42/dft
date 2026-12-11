@@ -1117,6 +1117,30 @@ impl Plume {
 /// from the simulation (performance sub-milestone, 10 Dec).
 #[allow(clippy::too_many_arguments)]
 pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source], stirs: &[((f64, f64), (f64, f64), f64)], settle: f32, channel: Option<((f64, f64), (f64, f64), f64, f64)>, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
+    // (Into the smoke module when it is on: its sources as sources, the
+    // chunks stirring it as bodies through the air. `smoke_plume_k`: the
+    // concentration (kg/m³) a source's dust stands for; its heat as kelvin.)
+    if crate::smoke::on() {
+        let k = crate::tune::screen("smoke_plume_k", 0.002) as f32;
+        for s in sources {
+            crate::smoke::source(crate::smoke::Source {
+                at: s.at,
+                r: s.r.max(3.0),
+                dust: k * s.dust * s.tint,
+                soot: k * s.dust * (1.0 - s.tint),
+                steam: 0.0,
+                heat: s.heat * 1500.0,
+                vel: (s.vel.0 as f32, s.vel.1 as f32),
+                take: 0.5,
+                size: reach,
+            });
+        }
+        for &(at, vel, r) in stirs {
+            crate::smoke::mover(crate::smoke::Mover { at, r: r.max(2.0), vel: (vel.0 as f32, vel.1 as f32), rate: 4.0 });
+        }
+        let _ = (id, mouth, now, settle, channel, open);
+        return;
+    }
     crate::sim::on_draw_pool(|| feed_on(id, mouth, reach, now, sources, stirs, settle, channel, open))
 }
 

@@ -1349,7 +1349,11 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                             }
                         }
                     }
-                    crate::plume::feed(key, mouth, reach, now, &src, &[], 0.0, None, gr.open);
+                    // (With the smoke module on, a blast's cloud is made by its
+                    // hot gas alone (drones.rs): these laid-down sources not.)
+                    if !crate::smoke::on() {
+                        crate::plume::feed(key, mouth, reach, now, &src, &[], 0.0, None, gr.open);
+                    }
                     // (Fading out as the painted cloud does, over 15 s more,
                     // and into space by each block's own height.)
                     // (Fast in, slow out: thinning from about 20 s, its thin

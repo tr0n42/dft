@@ -80,6 +80,119 @@ pub fn source(s: Source) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push(s);
 }
 
+/// A body moving through the air this frame: where, how big (m), how fast
+/// (m/s), and how quickly it drags the air it sweeps to its own speed
+/// (1/s: its drag ½ρC_dAv² over the air in its cell, worked out by the
+/// caller, times the lever's `mover_wake`).
+#[derive(Clone, Copy, Debug)]
+pub struct Mover {
+    pub at: (f64, f64),
+    pub r: f64,
+    pub vel: (f32, f32),
+    pub rate: f32,
+}
+
+static MOVERS: Mutex<Vec<Mover>> = Mutex::new(Vec::new());
+
+pub fn mover(m: Mover) {
+    let mut q = MOVERS.lock().unwrap_or_else(|e| e.into_inner());
+    if q.len() < MOVERS_MOST {
+        q.push(m);
+    }
+}
+
+/// Bodies moving through the air, at most, a frame; and after merging by
+/// place, at most, a grid; and sources a grid a frame.
+pub const MOVERS_MOST: usize = 4000;
+pub const BODIES_MOST: usize = 128;
+pub const SOURCES_MOST: usize = 128;
+
+/// A blast's air front (stage 2): from `at` at game time `t0`, a charge of
+/// `tnt_kg` kilograms of TNT's blast (a nuclear charge's half its yield;
+/// a surface burst's doubled by the ground, 1.8). Its front's radius and
+/// the air's speed behind it come from Kinney & Graham's (1985) fits for
+/// overpressure and positive-phase duration, scaled by W^(1/3), and the
+/// Rankine-Hugoniot relations; the air behind it moves out then back by
+/// Friedlander's form (shaders/smoke.wgsl `pulse_wind`).
+#[derive(Clone, Debug)]
+pub struct Pulse {
+    pub at: (f64, f64),
+    pub t0: f64,
+    pub tnt_kg: f64,
+    /// The front's radius at each 10 ms after t0 (m).
+    radius: Vec<f64>,
+}
+
+static PULSES: Mutex<Vec<Pulse>> = Mutex::new(Vec::new());
+
+const P0: f64 = 101_325.0;
+const C0: f64 = 340.0;
+const GAMMA: f64 = 1.4;
+
+/// Peak overpressure over the ambient (Pa) at `r` m from a charge of `w`
+/// kg TNT (Kinney & Graham).
+pub fn overpressure(r: f64, w: f64) -> f64 {
+    let z = r / w.max(1e-6).cbrt();
+    let a = 808.0 * (1.0 + (z / 4.5).powi(2));
+    let b = (1.0 + (z / 0.048).powi(2)).sqrt() * (1.0 + (z / 0.32).powi(2)).sqrt() * (1.0 + (z / 1.35).powi(2)).sqrt();
+    P0 * a / b
+}
+
+/// The positive phase's duration (s) there (Kinney & Graham).
+pub fn positive_s(r: f64, w: f64) -> f64 {
+    let wc = w.max(1e-6).cbrt();
+    let z = r / wc;
+    let ms = 980.0 * (1.0 + (z / 0.54).powi(10)) / ((1.0 + (z / 0.02).powi(3)) * (1.0 + (z / 0.74).powi(6)) * (1.0 + (z / 6.9).powi(2)).sqrt());
+    ms * wc / 1000.0
+}
+
+/// The air's speed just behind a front of overpressure `dp` (Pa), and the
+/// front's own speed (m/s) (Rankine-Hugoniot).
+pub fn behind_front(dp: f64) -> (f64, f64) {
+    let q = dp / P0;
+    let u = C0 * q / GAMMA / (1.0 + (GAMMA + 1.0) / (2.0 * GAMMA) * q).sqrt();
+    let front = C0 * (1.0 + (GAMMA + 1.0) / (2.0 * GAMMA) * q).sqrt();
+    (u, front)
+}
+
+/// A blast's air front into the smoke.
+pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
+    // Its front's radius over time, every 10 ms, out to where the air
+    // behind it moves less than 0.2 m/s.
+    let mut radius = Vec::new();
+    let mut r = 0.5 * tnt_kg.max(1.0).cbrt();
+    for _ in 0..30_000 {
+        radius.push(r);
+        let (u, front) = behind_front(overpressure(r, tnt_kg));
+        if u < 0.2 {
+            break;
+        }
+        // (Ten 1 ms steps a stored one.)
+        for _ in 0..10 {
+            let (_, f) = behind_front(overpressure(r, tnt_kg));
+            r += f * 0.001;
+        }
+        let _ = front;
+    }
+    PULSES.lock().unwrap_or_else(|e| e.into_inner()).push(Pulse { at, t0, tnt_kg, radius });
+}
+
+impl Pulse {
+    /// Its front's radius (m) at game time `t`, or None once it is spent.
+    fn front(&self, t: f64) -> Option<f64> {
+        let k = (t - self.t0) / 0.01;
+        if k < 0.0 {
+            return None;
+        }
+        let i = k.floor() as usize;
+        if i + 1 >= self.radius.len() {
+            return None;
+        }
+        let f = k - i as f64;
+        Some(self.radius[i] * (1.0 - f) + self.radius[i + 1] * f)
+    }
+}
+
 /// Whether the smoke module is on (tune `smoke_v2`).
 pub fn on() -> bool {
     crate::tune::screen("smoke_v2", 0.0) > 0.5
@@ -103,6 +216,11 @@ struct Grid {
 impl Grid {
     fn h(&self) -> f64 {
         LADDER[self.rung]
+    }
+
+    /// Who it is, for sending each source to one grid.
+    fn corner_key(&self) -> (i64, i64) {
+        ((self.corner.0 * 4.0) as i64 ^ ((self.rung as i64) << 40), (self.corner.1 * 4.0) as i64)
     }
 
     fn contains(&self, p: (f64, f64), margin: f64) -> bool {
@@ -136,6 +254,12 @@ pub(crate) struct GridFrame {
     pub walls: Option<Vec<f32>>,
     pub flags: u32,
     pub tune: [f32; 8],
+    /// The ground's radius under the grid (m, from the middle).
+    pub surf_r: f32,
+    /// How many of `sources` act on every step (fronts and bodies, first),
+    /// and how many of those are fronts (first of all).
+    pub sources_lasting: usize,
+    pub npulse: usize,
 }
 
 pub(crate) static FRAMES: Mutex<Vec<GridFrame>> = Mutex::new(Vec::new());
@@ -233,16 +357,92 @@ fn rung_for(size: f64) -> usize {
 
 #[allow(clippy::too_many_arguments)]
 fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::drones::Fleet>, view: Res<View>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut materials: ResMut<Assets<SmokeMaterial>>, mut q: Query<&mut Visibility>) {
-    let sources = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut sources = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
+    // (DFT_SMOKETEST=r,height,K: one hot blob of radius r m, `height` m over
+    // the ground under the view, at K kelvin over the air, from game second
+    // 30 for a second: the core alone, to test.)
+    if let Ok(t) = std::env::var("DFT_SMOKETEST") {
+        let v: Vec<f64> = t.split(',').filter_map(|x| x.parse().ok()).collect();
+        if v.len() == 3 && (30.0..31.0).contains(&fleet.clock) {
+            let rr = view.x.hypot(view.y).max(1.0);
+            let up = (view.x / rr, view.y / rr);
+            let g = body.0.surface_radius(up.0, up.1) + v[1];
+            sources.push(Source { at: (up.0 * g, up.1 * g), r: v[0], dust: 0.0, soot: 0.002, steam: 0.0, heat: v[2] as f32, vel: (0.0, 0.0), take: 0.0, size: 10.0 * v[0] });
+        }
+    }
+    let mut movers = std::mem::take(&mut *MOVERS.lock().unwrap_or_else(|e| e.into_inner()));
     if !on() {
+        PULSES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         return;
     }
     let Some(run) = run else { return };
     let now = fleet.clock;
-    // A grid for each source with none at its rung round it.
+    // The blast fronts still running, and the ground's dust they raise where
+    // they cross it: where the overpressure is over 7 kPa (enough to lift
+    // loose ground), more the harder, thrown out with the air behind.
+    let shove = crate::tune::spectacle(dft_sim::spectacle::Part::SmokeShove) as f32;
+    let fronts: Vec<(Pulse, f64)> = {
+        let mut ps = PULSES.lock().unwrap_or_else(|e| e.into_inner());
+        ps.retain(|p| p.front(now).is_some() || now < p.t0);
+        ps.iter().filter_map(|p| p.front(now).map(|r| (p.clone(), r))).collect()
+    };
+    let dtf = fleet.step();
+    // The swarm's drones flying near the view, as bodies through the air
+    // (stage 4): each drags the air in its cell toward its own speed at its
+    // drag ½ρC_dAv² over that air's mass (a 2 m drone, C_d 1), times the
+    // lever's `mover_wake`; overlapping, a flock's add up.
+    if dtf > 0.0 {
+        let wake = crate::tune::spectacle(dft_sim::spectacle::Part::MoverWake);
+        let (l, b, r, t) = view.bounds();
+        let (mw, mh) = (0.5 * (r - l), 0.5 * (t - b));
+        let stride = (fleet.legs.len() / MOVERS_MOST).max(1);
+        for leg in fleet.legs.iter().step_by(stride) {
+            if leg.state > 2 || movers.len() >= MOVERS_MOST {
+                continue;
+            }
+            let p1 = fleet.paths.at(leg, now);
+            if p1.0 < l - mw || p1.0 > r + mw || p1.1 < b - mh || p1.1 > t + mh {
+                continue;
+            }
+            let p0 = fleet.paths.at(leg, now - 0.05);
+            let vel = ((p1.0 - p0.0) / 0.05, (p1.1 - p0.1) / 0.05);
+            let speed = vel.0.hypot(vel.1);
+            if speed < 1.0 {
+                continue;
+            }
+            let h = LADDER[1];
+            let rate = 0.5 * 1.0 * 4.0 * speed / (h * h * h) * wake * stride as f64;
+            movers.push(Mover { at: p1, r: 2.0 * wake.sqrt(), vel: (vel.0 as f32, vel.1 as f32), rate: rate as f32 });
+        }
+    }
+    for (p, r) in &fronts {
+        let dp = overpressure(*r, p.tnt_kg);
+        // (From 7 kPa, which lifts loose ground, to 300 kPa: inside that the
+        // crater's own throw and the fireball have it.)
+        if !(7_000.0..300_000.0).contains(&dp) || dtf <= 0.0 {
+            continue;
+        }
+        let (u, _) = behind_front(dp);
+        let rr = p.at.0.hypot(p.at.1).max(1.0);
+        let a0 = p.at.1.atan2(p.at.0);
+        for side in [-1.0, 1.0] {
+            let a = a0 + side * r / rr;
+            let (ux, uy) = (a.cos(), a.sin());
+            let g = body.0.surface_radius(ux, uy) + 2.0;
+            let (tx, ty) = (-uy * side, ux * side);
+            let k = ((dp / 1e5).min(3.0) * dtf) as f32;
+            let v = (0.5 * u).min(50.0);
+            sources.push(Source { at: (ux * g, uy * g), r: (0.05 * r).clamp(6.0, 200.0), dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((tx * v) as f32, (ty * v) as f32), take: 0.15, size: (10.0 * p.tnt_kg.cbrt()).max(400.0) });
+        }
+    }
+    // A grid for each source no grid covers yet. (Smoke goes into whatever
+    // grid already covers its place, the finest first, so all of a blast's
+    // smoke is one air: grids of different cells don't yet act on one
+    // another, and a blast's dust, fireball and pours in three grids each
+    // went their own way.)
     for s in &sources {
         let rung = rung_for(s.size);
-        if smoke.grids.iter().any(|g| g.rung == rung && g.contains(s.at, 2.0 * s.r)) {
+        if smoke.grids.iter().any(|g| g.contains(s.at, s.r)) {
             continue;
         }
         let h = LADDER[rung];
@@ -286,16 +486,23 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     let tune = [
         crate::tune::screen("smoke_curl", 0.25) as f32,
         crate::tune::screen("smoke_buoy", 1.0) as f32,
-        crate::tune::screen("smoke_cool_s", 25.0) as f32,
-        crate::tune::screen("smoke_settle", 0.6) as f32,
+        crate::tune::screen("smoke_cool_s", 3.0) as f32,
+        (crate::tune::screen("smoke_settle", 0.6) * crate::tune::spectacle(dft_sim::spectacle::Part::Fallout)) as f32,
         crate::tune::screen("smoke_light_k", 0.08) as f32,
         crate::tune::screen("smoke_grain_m", 40.0) as f32,
         crate::tune::screen("smoke_expand", 1.0) as f32,
-        0.0,
+        crate::tune::screen("smoke_entrain", 0.25) as f32,
     ];
-    let opacity = crate::tune::screen("smoke_opacity", 60.0) as f32;
+    let opacity = crate::tune::screen("smoke_depth", 30.0) as f32;
     let grain_cycle = crate::tune::screen("smoke_grain_s", 6.0);
     let mut frames = Vec::new();
+    // Which grid each source goes into: the finest covering it.
+    let mut owner: std::collections::HashMap<(i64, i64), (i64, i64)> = std::collections::HashMap::new();
+    for s in &sources {
+        if let Some(g) = smoke.grids.iter().filter(|g| g.contains(s.at, s.r)).min_by(|a, b| a.h().total_cmp(&b.h())) {
+            owner.insert(((s.at.0 * 8.0) as i64, (s.at.1 * 8.0) as i64), g.corner_key());
+        }
+    }
     let Smoke { grids, pal_index, .. } = &mut *smoke;
     for g in grids.iter_mut() {
         let h = g.h();
@@ -315,14 +522,17 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             g.walls_job = Some(job.clone());
             let (sh, pl, corner) = (run.0.clone(), body.0.clone(), g.corner);
             crate::sim::job_pool().spawn(move || {
-                let mirror = sh.mirror.read();
-                let open = |x: f64, y: f64| {
-                    let (cx, cy) = (x.floor() as i64, y.floor() as i64);
-                    mirror.get(cx, cy).unwrap_or_else(|| pl.base_material(cx, cy)) == dft_sim::materials::VACUUM
-                };
                 let n = N as usize;
                 let mut w = vec![0.0f32; n * n];
                 for j in 0..n {
+                    // (The world's copy locked a row at a time: held for the
+                    // whole grid, the simulation and the frame waited on it,
+                    // a 60 ms frame every two seconds.)
+                    let mirror = sh.mirror.read();
+                    let open = |x: f64, y: f64| {
+                        let (cx, cy) = (x.floor() as i64, y.floor() as i64);
+                        mirror.get(cx, cy).unwrap_or_else(|| pl.base_material(cx, cy)) == dft_sim::materials::VACUUM
+                    };
                     for i in 0..n {
                         let (x, y) = (corner.0 + (i as f64 + 0.5) * h, corner.1 + (j as f64 + 0.5) * h);
                         // (Ground if most of four looks in it are.)
@@ -334,17 +544,68 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 *job.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
             });
         }
-        // Its sources, in its own metres from its corner.
-        let mine: Vec<[f32; 12]> = sources
-            .iter()
-            .filter(|s| rung_for(s.size) == g.rung && g.contains(s.at, -2.0 * s.r))
-            .map(|s| [(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r as f32, s.dust, s.soot, s.steam, s.heat, s.take, s.vel.0, s.vel.1, 0.0, 0.0])
-            .collect();
+        // What acts on it, in its own metres from its corner: first what acts
+        // on every step (blast fronts reaching it, bodies in it), then the
+        // sources, put in once.
+        let mut mine: Vec<[f32; 12]> = Vec::new();
+        for (p, r) in &fronts {
+            let d = (p.at.0 - (g.corner.0 + 0.5 * span)).hypot(p.at.1 - (g.corner.1 + 0.5 * span));
+            if d - r > 0.75 * span {
+                continue;
+            }
+            let (u, front) = behind_front(overpressure(*r, p.tnt_kg));
+            let l = C0 * positive_s(*r, p.tnt_kg);
+            mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32 * shove, l as f32, front as f32, g.age as f32, 0.0, 0.0, 0.0, 1.0, 0.0]);
+        }
+        let npulse = mine.len();
+        // (Bodies merged by place, cells four across, at most BODIES_MOST a
+        // grid; every cell's step looks at each, and an ion beam's chunks
+        // and a swarm sent thousands: frames of 250 ms.)
+        let mut bodies: std::collections::HashMap<(i64, i64), [f32; 12]> = std::collections::HashMap::new();
+        for m in &movers {
+            if !g.contains(m.at, 0.0) {
+                continue;
+            }
+            let key = (((m.at.0 - g.corner.0) / (4.0 * h)).floor() as i64, ((m.at.1 - g.corner.1) / (4.0 * h)).floor() as i64);
+            let e = bodies.entry(key).or_insert([(m.at.0 - g.corner.0) as f32, (m.at.1 - g.corner.1) as f32, (2.0 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0]);
+            let w = e[3] + m.rate;
+            if w > 0.0 {
+                e[8] = (e[8] * e[3] + m.vel.0 * m.rate) / w;
+                e[9] = (e[9] * e[3] + m.vel.1 * m.rate) / w;
+            }
+            e[3] = w;
+            e[2] = e[2].max(m.r as f32);
+        }
+        let mut bodies: Vec<[f32; 12]> = bodies.into_values().collect();
+        bodies.sort_by(|a, b| b[3].total_cmp(&a[3]));
+        bodies.truncate(BODIES_MOST);
+        mine.extend(bodies);
+        let lasting = mine.len();
+        // (Sources merged by place the same way, at most SOURCES_MOST.)
+        let mut merged: std::collections::HashMap<(i64, i64), [f32; 12]> = std::collections::HashMap::new();
+        for s in sources.iter().filter(|s| owner.get(&((s.at.0 * 8.0) as i64, (s.at.1 * 8.0) as i64)).is_some_and(|&o| o == g.corner_key())) {
+            let cell = (2.0 * h).max(s.r);
+            let key = (((s.at.0 - g.corner.0) / cell).floor() as i64, ((s.at.1 - g.corner.1) / cell).floor() as i64, (s.r / h).log2().round() as i64);
+            let key = (key.0 ^ (key.2 << 32), key.1);
+            let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            e[3] += s.dust;
+            e[4] += s.soot;
+            e[5] += s.steam;
+            e[6] = e[6].max(s.heat);
+            e[7] = e[7].max(s.take);
+            e[8] = 0.5 * (e[8] + s.vel.0);
+            e[9] = 0.5 * (e[9] + s.vel.1);
+        }
+        let mut merged: Vec<[f32; 12]> = merged.into_values().collect();
+        merged.sort_by(|a, b| (b[3] + b[4] + b[5] + b[6] * 1e-4).total_cmp(&(a[3] + a[4] + a[5] + a[6] * 1e-4)));
+        merged.truncate(SOURCES_MOST);
+        mine.extend(merged);
         // The grain's two phases started afresh in turn, each while it is
         // hidden: B at a cycle's start (none of it shown), A half a cycle on
         // (all of B shown); between, the blocks go over from one to the
         // other by the drawing's fixed pattern, never blended.
         let mut flags = 0;
+        let age0 = g.age;
         if !steps.is_empty() {
             let a0 = g.age;
             g.age += steps.iter().map(|&d| d as f64).sum::<f64>();
@@ -367,11 +628,14 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             corner: (g.corner.0 as f32, g.corner.1 as f32),
             g: pull.0.hypot(pull.1) as f32,
             steps: steps.clone(),
-            time: g.age as f32,
+            time: age0 as f32,
             sources: mine,
             walls,
             flags,
             tune,
+            surf_r: body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32,
+            sources_lasting: lasting,
+            npulse,
         });
         // Its drawing: the blocks at the screen's grain.
         let shown = g.corner.0 < r && g.corner.0 + span > l && g.corner.1 < t && g.corner.1 + span > b;

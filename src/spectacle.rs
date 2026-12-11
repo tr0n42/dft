@@ -55,6 +55,9 @@ pub enum Part {
     SmokeChurn,
     SurgeSize,
     DebrisTrails,
+    SmokeShove,
+    MoverWake,
+    Fallout,
 }
 
 /// A part's anchors.
@@ -153,6 +156,14 @@ pub const PARTS: &[Anchor] = &[
     // as much as `game/src/air.rs` gives. Nothing real streams a visible
     // trail off a falling block; films do. The cinematic critic, 11 Dec.)
     Anchor { part: Part::DebrisTrails, key: "debris_trails", real: 1.0, movie: 1.0, sim: false },
+    // (The smoke module, game/src/smoke/: how hard a blast's air front and
+    // its suck-back move smoke (real: Kinney-Graham and Rankine-Hugoniot,
+    // a 10 kt front moving smoke 1 km off some 20 m); how hard a body flying
+    // through drags the air (real: its drag ½ρC_dAv²); how strongly dust
+    // falls out of a cloud's underside. The design-stage critics, 11 Dec.)
+    Anchor { part: Part::SmokeShove, key: "smoke_shove", real: 1.0, movie: 6.0, sim: false },
+    Anchor { part: Part::MoverWake, key: "mover_wake", real: 1.0, movie: 4.0, sim: false },
+    Anchor { part: Part::Fallout, key: "fallout", real: 1.0, movie: 3.0, sim: false },
 ];
 
 /// A part's anchors.

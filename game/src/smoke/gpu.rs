@@ -17,7 +17,7 @@ use std::num::NonZeroU64;
 const ENTRIES: [&str; 17] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light"];
 /// A pass's parameters (shaders/smoke.wgsl's `P`): 28 words, each block
 /// at a 256-byte step for the dynamic offset.
-const PARAM_BYTES: u64 = 112;
+const PARAM_BYTES: u64 = 128;
 const BLOCK: u64 = 256;
 
 pub(super) fn build(app: &mut App) {
@@ -74,6 +74,9 @@ struct Params {
     time: f32,
     tune: [f32; 6],
     expand_k: f32,
+    surf_r: f32,
+    entrain: f32,
+    npulse: f32,
 }
 
 impl Params {
@@ -90,7 +93,10 @@ impl Params {
         }
         out.extend_from_slice(&self.expand_k.to_le_bytes());
         out.extend_from_slice(&0.6f32.to_le_bytes());
-        for _ in 0..1 {
+        out.extend_from_slice(&self.surf_r.to_le_bytes());
+        out.extend_from_slice(&self.entrain.to_le_bytes());
+        out.extend_from_slice(&self.npulse.to_le_bytes());
+        for _ in 0..2 {
             out.extend_from_slice(&0f32.to_le_bytes());
         }
         out.resize(start + BLOCK as usize, 0);
@@ -192,11 +198,12 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     let mut staging = None;
     if dbg {
         if let Some(gb) = last_buffer.as_ref() {
-            let bytes = (N * N) as u64 * 4 * 6;
+            let bytes = (N * N) as u64 * 4 * 7;
             let st = device.create_buffer(&BufferDescriptor { label: Some("smoke dbg"), size: bytes, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
             // Slots 6..11? (dust, soot, steam, heat) and the wind (0, 1).
             encoder.copy_buffer_to_buffer(gb, 0, &st, 0, (N * N) as u64 * 4 * 2);
             encoder.copy_buffer_to_buffer(gb, 6 * (N * N) as u64 * 4, &st, (N * N) as u64 * 4 * 2, (N * N) as u64 * 4 * 4);
+            encoder.copy_buffer_to_buffer(gb, SLOT_SOLID as u64 * (N * N) as u64 * 4, &st, (N * N) as u64 * 4 * 6, (N * N) as u64 * 4);
             staging = Some(st);
         }
     }
@@ -222,6 +229,30 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             (sum, mx, nan)
         };
         eprintln!("SMOKEDBG gpu vx {:?} vy {:?} dust {:?} soot {:?} steam {:?} heat {:?}", stat(0), stat(1), stat(2), stat(3), stat(4), stat(5));
+        {
+            // Where the hottest cell and the soot's middle are (cells).
+            let n = N as usize;
+            let heat = &v[5 * nn..6 * nn];
+            let soot = &v[3 * nn..4 * nn];
+            let (mut bi, mut bv) = (0usize, f32::MIN);
+            let (mut sx, mut sy, mut sm) = (0.0f64, 0.0f64, 0.0f64);
+            for i in 0..nn {
+                if heat[i].is_finite() && heat[i] > bv {
+                    bv = heat[i];
+                    bi = i;
+                }
+                if soot[i].is_finite() {
+                    sx += soot[i] as f64 * (i % n) as f64;
+                    sy += soot[i] as f64 * (i / n) as f64;
+                    sm += soot[i] as f64;
+                }
+            }
+            eprintln!("SMOKEDBG hottest {:.0} K at ({}, {}); soot middle ({:.0}, {:.0}) of {:.3}", bv, bi % n, bi / n, sx / sm.max(1e-12), sy / sm.max(1e-12), sm);
+            let sol = &v[6 * nn..7 * nn];
+            let solid_n = sol.iter().filter(|&&x| x > 0.5).count();
+            let col: String = (0..24).map(|k| { let y = (bi / n + k).saturating_sub(8); if sol[y * n + bi % n] > 0.5 { '#' } else if heat[y * n + bi % n] > 500.0 { 'h' } else { '.' } }).collect();
+            eprintln!("SMOKEDBG solid cells {solid_n}; column at hottest from 8 below: {col}; wind there ({:.1}, {:.1})", v[bi], v[nn + bi]);
+        }
         drop(data);
         st.unmap();
         // The multigrid's levels: pressure, right side, residual.
@@ -269,13 +300,20 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         time: fr.time,
         tune: [fr.tune[0], fr.tune[1], fr.tune[2], fr.tune[3], fr.tune[4], fr.tune[5]],
         expand_k: fr.tune[6],
+        surf_r: fr.surf_r,
+        entrain: fr.tune[7],
+        npulse: fr.npulse as f32,
         ..default()
     };
     let mut out = Vec::new();
+    let mut t = fr.time;
     for (i, &dt) in fr.steps.iter().enumerate() {
         let mut p = base;
         p.dt = dt;
-        p.nsrc = if i == 0 { fr.sources.len() as u32 } else { 0 };
+        p.time = t;
+        t += dt;
+        // (Bodies and blast fronts act on every step; sources once.)
+        p.nsrc = if i == 0 { fr.sources.len() as u32 } else { fr.sources_lasting as u32 };
         p.flags = if i == 0 { fr.flags } else { 0 };
         let n = fr.n;
         for e in ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence"] {

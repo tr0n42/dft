@@ -1334,12 +1334,33 @@ fn draw(
             // the size of its fireball while it forms and dust off the
             // ground under it for the inflow to lift; the air makes the
             // rest (docs/design/smoke-module.md).
+            // Its air front, once (a charge in the open: half a nuclear
+            // charge's yield goes into the blast; the ground doubles a
+            // surface burst's, 1.8).
+            if crate::smoke::on() && !bm.buried && now - bm.t < 1.0 {
+                static FRONTS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+                let mut seen = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
+                let key = bm.seed ^ (bm.t * 1000.0) as u64;
+                if !seen.contains(&key) {
+                    seen.push(key);
+                    if seen.len() > 512 {
+                        seen.remove(0);
+                    }
+                    let kt = (bm.size_m as f64 / 2.2 / 14.0).powi(3);
+                    let tnt = kt * 1.0e6 * if bm.nuclear { 0.5 } else { 1.0 } * 1.8;
+                    crate::smoke::pulse((bm.x, bm.y), bm.t, tnt);
+                }
+            }
             if crate::smoke::on() && !bm.buried && bm.fireball_m > 0.0 && age < 4.0 {
                 let gage = now - bm.t;
                 let dtf = crate::cine::fluid_dt(bm.seed ^ 0x5340_4B45, now);
                 if gage >= 0.0 && dtf > 0.0 {
                     let r = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
-                    let tf = (bm.fireball_s as f64).max(0.1);
+                    // (Its hot gas put in while it forms, at most two
+                    // seconds: a fireball forms in a second or two, and the
+                    // drawn fireball's growth time, longer for big ones, kept
+                    // a 1 Mt blast's heat pinned at the ground for 25 s.)
+                    let tf = (bm.fireball_s as f64).clamp(0.1, 2.0);
                     let rr = bm.x.hypot(bm.y).max(1.0);
                     let up = (bm.x / rr, bm.y / rr);
                     let size = (10.0 * r).max(400.0);
@@ -1347,10 +1368,15 @@ fn draw(
                     if gage < tf {
                         let k = (dtf / tf) as f32;
                         let rg = r * (gage / tf).max(0.2).powf(0.4);
-                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.6 * rg, bm.y + up.1 * 0.6 * rg), r: rg, dust: 0.0, soot: if bm.nuclear { 0.01 } else { 0.04 } * k, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
+                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: 0.0, soot: if bm.nuclear { 0.01 } else { 0.04 } * k, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
                     }
+                    // (Dust at the ground under it, a little narrower than
+                    // it, for the inflow under the rising fireball to draw
+                    // up into its stem. Poured over a dome 1.5 times its
+                    // width at once, a 1 Mt blast's dust stood as an opaque
+                    // dome 2.5 km high that hid everything moving in it.)
                     let k = (dtf / 4.0) as f32;
-                    crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.3 * r, bm.y + up.1 * 0.3 * r), r: 1.5 * r, dust: 0.06 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
+                    crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.15 * r, bm.y + up.1 * 0.15 * r), r: 0.6 * r, dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
                 }
             }
             // What runs out along the ground, by the game's clock (drawn
@@ -1391,7 +1417,9 @@ fn draw(
                             ring_mps: AIR_SOUND_MPS,
                             front: bm.air_front,
                         };
-                        { let _s = bevy::log::info_span!("fx air dust").entered(); crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open, fireball_now(bm, age)); }
+                        // (With the smoke module on, the dust is raised where its
+                        // front crosses the ground: smoke/mod.rs.)
+                        if !crate::smoke::on() { let _s = bevy::log::info_span!("fx air dust").entered(); crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open, fireball_now(bm, age)); }
                     }
                 }
                 // A buried charge on a body with no air (no air blast to
@@ -2022,7 +2050,7 @@ fn draw(
             // gravity current in the same fluid as the blast's other dust,
             // one painter, grain and palette, not a second fluid beside it
             // stopped at the edge of its own box (all three critics, 10 Dec).)
-            if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
+            if crate::tune::screen("fluid_smoke", 0.0) > 0.5 || crate::smoke::on() {
                 let tau = sg.tau_s.max(0.1) as f64 * ks;
                 let dt = crate::cine::fluid_dt(seed ^ 0x5E26_F1D0, now);
                 let go = (-age / tau).exp();
