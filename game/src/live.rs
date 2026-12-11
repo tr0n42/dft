@@ -501,9 +501,15 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
         return;
     }
     let hide = std::mem::take(&mut live.hide);
-    let batch = pool.current_num_threads().max(1) * 4;
+    // (Two squares a helper a batch, and a batch begun only if one as long
+    // as the last still fits in the frame's time for it: four a helper,
+    // looked at only between batches, the last batch ran a fissure's frames
+    // to 10 ms; performance sub-milestone, 10 Dec. The first batch always.)
+    let batch = pool.current_num_threads().max(1) * 2;
     let mut i = 0;
-    while i < todo.len() && t0.elapsed().as_secs_f64() < BUILD_S {
+    let mut last = 0.0f64;
+    while i < todo.len() && (i == 0 || t0.elapsed().as_secs_f64() + last < BUILD_S) {
+        let tb = std::time::Instant::now();
         let some = &todo[i..(i + batch).min(todo.len())];
         i += some.len();
         let built: Vec<((i64, i64), Option<Vec<u8>>)> = pool.install(|| {
@@ -521,6 +527,7 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
             let Live { squares, pages, .. } = &mut *live;
             put_picture(squares, pages, &mut images, k, tex as u32, px);
         }
+        last = tb.elapsed().as_secs_f64();
     }
     live.hide = hide;
     let _ = time;
