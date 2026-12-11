@@ -53,6 +53,8 @@ pub enum Part {
     SmokeStir,
     SmokeWind,
     SmokeChurn,
+    SurgeSize,
+    DebrisTrails,
 }
 
 /// A part's anchors.
@@ -141,6 +143,16 @@ pub const PARTS: &[Anchor] = &[
     // (A rising thermal's own churn, as a share of its rise speed: about
     // its rise speed really; films boil their clouds harder.)
     Anchor { part: Part::SmokeChurn, key: "smoke_churn", real: 1.0, movie: 2.0, sim: false },
+    // (A crater's base surge as drawn: its reach, how long it takes to slow
+    // and how long it is seen. Today's is the real one's, as the shots'
+    // surges scale (docs/explosion-sequence.md); a movie's rolls out half
+    // as far again. The cinematic critic, 11 Dec.)
+    Anchor { part: Part::SurgeSize, key: "surge_size", real: 1.0, movie: 1.5, sim: false },
+    // (Dust streaming off big thrown pieces into the dust fluid along their
+    // way: read through `unreal`, none at or below today's, at the movie end
+    // as much as `game/src/air.rs` gives. Nothing real streams a visible
+    // trail off a falling block; films do. The cinematic critic, 11 Dec.)
+    Anchor { part: Part::DebrisTrails, key: "debris_trails", real: 1.0, movie: 1.0, sim: false },
 ];
 
 /// A part's anchors.

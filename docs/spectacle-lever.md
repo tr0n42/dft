@@ -63,6 +63,8 @@ quantitative ways to do that."
 | smoke_wind | 0.7 | 3.0 | | the body's wind on a fluid cloud, one way round the whole body, still at the ground and growing with height (1/7 power): today's 10 m/s at 1 km | 7 m/s at 1 km is a typical day's; films drag clouds into long banners (the cinematic critic, 10 Dec) |
 | smoke_churn | 1.0 | 2.0 | | a blast's rising fluid cloud's own churn (game/src/plume.rs `churn`): eddies half, a third and a sixth of its cap in its cap and stem, the biggest at 0.6 of its rise speed | A thermal's inner motion runs at about its rise speed (the accuracy critic, 10 Dec); films boil their clouds harder |
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
+| surge_size | 1.0 | 1.5 | | a crater's base surge as drawn: its reach, how long it takes to slow, how long it is seen (game/src/drones.rs; the crater it comes out of unchanged) | Today's is the real one's as the shots' surges scale; a movie's rolls out half as far again (the cinematic critic, 11 Dec) |
+| debris_trails | 0 | 2 | | dust streaming off fast thrown rock into the dust fluid along its way (game/src/air.rs; a fixed one in eight of what flies over 15 m/s in or near the view, at most 400); read through `unreal`, none at or below today's | Nothing real trails visible dust off a falling block; films do (the cinematic critic, 11 Dec) |
 
 ## The parts still to wire, in order of how much they'd show
 
@@ -75,8 +77,8 @@ are in the session's inventory; the main ones):
    cloud is black. Real TNT black smoke (it is short of oxygen: its carbon
    leaves as soot; ANFO and RDX burn cleaner, white-grey); movie black and
    orange (accuracy critic, 10 Dec).
-4. **Dust skirt and base surge size** (cine.rs Skirt; flow.rs surge
-   reach): real 1.0, movie 1.5.
+4. **Dust skirt and base surge size**: the base surge wired
+   (`surge_size` above, 11 Dec); cine.rs's Skirt still today's.
 5. **Crater size**: wired for buried charges (`crater` above); a charge
    in the open's bowl is still today's (OPEN_CRATER_R, already real). Careful: the screen works a blast's yield out from its size
    (`(size_m/2.2/14)^3`, cine.rs:78, drones.rs:1131 and 1436), so pass the

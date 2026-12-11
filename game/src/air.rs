@@ -48,6 +48,15 @@ const COLOURS_NEW: usize = 150_000;
 /// At most this many texel squares in all.
 const TEXEL_SQUARES: usize = 150_000;
 
+/// The view's left and right with a quarter of its width either side.
+fn rect_l(l: f64, r: f64) -> f64 {
+    l - 0.25 * (r - l)
+}
+
+fn rect_r(l: f64, r: f64) -> f64 {
+    r + 0.25 * (r - l)
+}
+
 pub struct AirPlugin;
 
 impl Plugin for AirPlugin {
@@ -162,6 +171,30 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
     let ppm = 1.0 / view.mpp;
     let (l, b, r, t) = view.bounds();
     let ahead = (now - cells_t).clamp(-AHEAD_MAX, AHEAD_MAX);
+    // (Past today's look, thrown rock trails dust into the dust fluid along
+    // its way (the lever's `debris_trails`: none at or below today's): a
+    // fixed one in eight of what flies fast in or near the view, so its
+    // stream comes out sideways and every which way as the rock does. The
+    // cinematic critic, 11 Dec.)
+    let trails = (crate::tune::unreal(dft_sim::spectacle::Part::DebrisTrails) - 1.0).max(0.0);
+    let dt = fleet.step().min(0.1);
+    if trails > 0.0 && dt > 0.0 && crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
+        let mut n = 0;
+        for a in cells.iter() {
+            if n >= 400 {
+                break;
+            }
+            let (x, y) = (a.x + a.vx as f64 * ahead, a.y + a.vy as f64 * ahead);
+            if x < rect_l(l, r) || x > rect_r(l, r) || y < b - 0.25 * (t - b) || y > t + 0.25 * (t - b) {
+                continue;
+            }
+            if a.vx.hypot(a.vy) < 15.0 || (a.home.0 ^ a.home.1.rotate_left(7)) & 7 != 0 {
+                continue;
+            }
+            n += 1;
+            crate::dustplume::pour_amount(x, y, 0.0, 2.0, (2.0 * a.size.max(1) as f32).max(2.0), (2.5 * trails * dt) as f32);
+        }
+    }
     // Close in, how finely each is drawn needs how many are in sight.
     let mut texels = 1;
     let mut in_sight: Vec<&AirCell> = Vec::new();

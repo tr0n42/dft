@@ -1124,7 +1124,8 @@ fn draw(
         }
     }
     // Base surges, by the game's clock too.
-    surges.retain(|sg| !back && now - sg.t < sg.life_s as f64);
+    let ks = crate::tune::spectacle(dft_sim::spectacle::Part::SurgeSize);
+    surges.retain(|sg| !back && now - sg.t < sg.life_s as f64 * ks.max(1.0));
     for sg in std::mem::take(&mut run.0.out.lock().surges) {
         if surges.len() < 50 {
             surges.push(sg);
@@ -1976,12 +1977,16 @@ fn draw(
             if age < 0.0 || budget == 0 || crate::fx::hidden('b') {
                 continue;
             }
-            let reach = sg.reach_m.max(4.0) as f64;
+            // (Its reach, slowing and life on the lever's `surge_size`;
+            // the crater it comes out of as it is.)
+            let ks = crate::tune::spectacle(dft_sim::spectacle::Part::SurgeSize);
+            let crater_half = sg.reach_m.max(4.0) as f64 / dft_sim::swarm::SURGE_RADII;
+            let reach = sg.reach_m.max(4.0) as f64 * ks;
             let span = reach + 60.0;
             if sg.x < l - span || sg.x > r + span || sg.y < b - span || sg.y > t + span {
                 continue;
             }
-            let life = sg.life_s.max(1.0) as f64;
+            let life = sg.life_s.max(1.0) as f64 * ks;
             let fade = crate::look::envelope(age, life, 0.8, 0.5 * life) as f32;
             if fade <= 0.0 {
                 continue;
@@ -1994,11 +1999,11 @@ fn draw(
             // one painter, grain and palette, not a second fluid beside it
             // stopped at the edge of its own box (all three critics, 10 Dec).)
             if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
-                let tau = sg.tau_s.max(0.1) as f64;
+                let tau = sg.tau_s.max(0.1) as f64 * ks;
                 let dt = crate::cine::fluid_dt(seed ^ 0x5E26_F1D0, now);
                 let go = (-age / tau).exp();
                 if dt > 0.0 && age < 3.0 * tau {
-                    let half = reach / dft_sim::swarm::SURGE_RADII;
+                    let half = crater_half;
                     let rr = sg.x.hypot(sg.y).max(1.0);
                     let (ux, uy) = (sg.x / rr, sg.y / rr);
                     let (tx, ty) = (-uy, ux);
@@ -2039,9 +2044,9 @@ fn draw(
                 at: (sg.x, sg.y),
                 t0: sg.t,
                 reach,
-                tau: sg.tau_s.max(0.1) as f64,
+                tau: sg.tau_s.max(0.1) as f64 * ks,
                 life,
-                half: reach / dft_sim::swarm::SURGE_RADII,
+                half: crater_half,
                 nuclear: sg.nuclear,
                 ring_mps: 0.0,
                 front: Default::default(),
