@@ -71,11 +71,14 @@ def commit():
 
 
 def run(args, tune, last):
-    before = set(glob.glob(os.path.join(ROOT, "logs", "game-*.jsonl")))
     exe = os.environ.get("DFT_EXE") or os.path.join(GAME, "target", "release", "dark-forest.exe")
+    # (The game writes its log beside its own data: another tree's build,
+    # in that tree's logs.)
+    logs = os.path.normpath(os.path.join(os.path.dirname(exe), "..", "..", "..", "logs"))
+    before = set(glob.glob(os.path.join(logs, "game-*.jsonl")))
     env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_NOVSYNC="1", DFT_TUNE=tune)
     subprocess.run([exe] + BASE + ["--shots", str(last)] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900, env=env)
-    new = sorted(set(glob.glob(os.path.join(ROOT, "logs", "game-*.jsonl"))) - before)
+    new = sorted(set(glob.glob(os.path.join(logs, "game-*.jsonl"))) - before)
     return new[-1] if new else None
 
 
