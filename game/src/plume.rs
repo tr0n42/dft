@@ -1121,7 +1121,7 @@ pub fn feed(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source]
     // chunks stirring it as bodies through the air. `smoke_plume_k`: the
     // concentration (kg/m³) a source's dust stands for; its heat as kelvin.)
     if crate::smoke::on() {
-        let k = crate::tune::screen("smoke_plume_k", 0.002) as f32;
+        let k = crate::tune::screen("smoke_plume_k", 0.001) as f32;
         for s in sources {
             crate::smoke::source(crate::smoke::Source {
                 at: s.at,

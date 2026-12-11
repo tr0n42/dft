@@ -492,6 +492,13 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
     // (The most squares of moving ground left waiting at a frame's end:
     // performance critic, 11 Dec.)
     let _ = write!(l, ",\"live_backlog\":{},\"live_backlog_age_s\":{}", log.live_backlog_max, num(log.live_age_max));
+    // (The smoke module: its grids, blast fronts running, how far behind
+    // the game's clock it is (s), its steps last frame: the performance
+    // critic, 11 Dec.)
+    {
+        let (g, fr, lag, st) = *crate::smoke::STATS.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = write!(l, ",\"smoke\":{{\"grids\":{g},\"fronts\":{fr},\"lag_s\":{},\"steps\":{st}}}", num(lag));
+    }
     // (Frames whose paced step differed from their real time, so far: pace.rs.)
     // (And this second's frames that came off a whole number of refreshes
     // by over a quarter refresh: moved by their real time, as before

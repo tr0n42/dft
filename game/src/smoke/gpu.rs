@@ -77,6 +77,7 @@ struct Params {
     surf_r: f32,
     entrain: f32,
     npulse: f32,
+    r0: f32,
 }
 
 impl Params {
@@ -96,7 +97,8 @@ impl Params {
         out.extend_from_slice(&self.surf_r.to_le_bytes());
         out.extend_from_slice(&self.entrain.to_le_bytes());
         out.extend_from_slice(&self.npulse.to_le_bytes());
-        for _ in 0..2 {
+        out.extend_from_slice(&self.r0.to_le_bytes());
+        for _ in 0..1 {
             out.extend_from_slice(&0f32.to_le_bytes());
         }
         out.resize(start + BLOCK as usize, 0);
@@ -303,6 +305,7 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         surf_r: fr.surf_r,
         entrain: fr.tune[7],
         npulse: fr.npulse as f32,
+        r0: fr.r0,
         ..default()
     };
     let mut out = Vec::new();

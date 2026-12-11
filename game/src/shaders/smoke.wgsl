@@ -36,7 +36,7 @@ struct P {
     surf_r: f32,   // the ground's radius under the grid (m, from the middle)
     entrain: f32,  // out-of-plane entrainment's α (0.25 a lab thermal's)
     npulse: f32,   // how many of `srcs` are blast fronts (first in the list)
-    _g: f32,
+    r0: f32,       // the cloud's first radius (m): its virtual origin
     _h: f32,
 };
 
@@ -129,6 +129,14 @@ fn up_at(q: vec2<f32>) -> vec2<f32> {
     return q / max(length(q), 1.0);
 }
 
+fn hash01(q: vec2<i32>) -> f32 {
+    var h = u32(q.x) * 73856093u ^ u32(q.y) * 19349663u;
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h & 0xffffu) / 65536.0;
+}
+
 fn inside(id: vec3<u32>) -> bool {
     return id.x < p.n && id.y < p.n;
 }
@@ -163,7 +171,14 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
         if d > 2.0 * s.r {
             continue;
         }
-        let w = exp(-2.0 * (d / s.r) * (d / s.r));
+        // (Its edge torn by a noise of a third its size, so what it pours is
+        // never a smooth disc: the build critics, 11 Dec.)
+        let qn = q / max(s.r / 3.0, 1.0);
+        let i0 = vec2<i32>(floor(qn));
+        let tq = fract(qn);
+        let sq = tq * tq * (3.0 - 2.0 * tq);
+        let nz = mix(mix(hash01(i0), hash01(i0 + vec2<i32>(1, 0)), sq.x), mix(hash01(i0 + vec2<i32>(0, 1)), hash01(i0 + vec2<i32>(1, 1)), sq.x), sq.y);
+        let w = exp(-2.0 * (d / s.r) * (d / s.r)) * clamp(1.6 * nz - 0.3 + 0.5 * exp(-2.0 * (d / s.r) * (d / s.r)), 0.0, 1.0);
         if s.kind > 1.5 {
             // A body passing: the air it sweeps dragged toward its speed.
             v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.dust * p.dt, 0.0, 1.0));
@@ -175,12 +190,37 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
         heat = max(heat, w * s.heat);
         v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.take, 0.0, 1.0));
     }
+    // A blast front crossing this cell this step: a light (hot) parcel is
+    // pushed harder by the same pressure than the air round it, a heavy
+    // (dusty) one less, so the front leaves spin at a cloud's edges
+    // (baroclinic, ∇ρ × ∇p; the cinematic critic's challenge, 11 Dec): the
+    // air's own speed behind the front times (ρ_air/ρ − 1), in the wind
+    // itself so the solve keeps its curl and the cloud churns on after.
+    {
+        let rho_rel = (T_AIR / (T_AIR + heat0)) + (dust + soot) / RHO_AIR;
+        for (var i = 0u; i < u32(p.npulse); i++) {
+            let s = srcs[i];
+            let rel = local - vec2<f32>(s.x, s.y);
+            let d = length(rel);
+            let front = s.r + s.steam * (p.time - s.heat);
+            if d < 1.0 || d > front || d < front - s.steam * p.dt - p.h {
+                continue;
+            }
+            let kick = clamp(1.0 / max(rho_rel, 0.05) - 1.0, -1.0, 6.0) * min(s.dust, 400.0) * s.take;
+            v += rel / d * kick;
+        }
+    }
     // The air round it: colder with height (6.5 K a km to the tropopause at
     // 11 km, then even), and the gas rising through it cools as it expands
     // (g/cp, 9.8 K a km), so a cloud stops where the air stops it.
+    // (On the body's own pull: Earth's lapse and tropopause scaled by g
+    // (a lapse past g/cp made rising air warm itself on a weak-gravity
+    // body: the accuracy critic, 11 Dec).)
     let z = length(q) - p.surf_r;
-    let t_air = max(T_AIR - 0.0065 * max(z, 0.0), 216.65);
-    let lapse = select(0.0065, 0.0, z > 11000.0);
+    let gk = p.g / 9.81;
+    let tropo = min(11000.0 / max(gk, 0.05), 200000.0);
+    let t_air = max(T_AIR - 0.0065 * gk * min(max(z, 0.0), tropo), 216.65);
+    let lapse = select(0.0065 * gk, 0.0, z > tropo);
     let w_up = dot(v, up);
     heat -= (p.g / 1004.0 - lapse) * w_up * p.dt;
     // Buoyancy g(1 − T_air/T), and the weight of what it carries.
@@ -193,13 +233,25 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     // quickly its smoke thins): it slows, cools and thins by dilution as a
     // real thermal does (the accuracy critic's challenge).
     let c_here = dust + soot + steam;
+    // (The heat before mixing, so mixing doesn't count as the air cooling
+    // in on itself; mixing adds volume instead: 2α|w|/R.)
+    let heat_pre = heat;
+    var entrain_div = 0.0;
     if c_here > 1e-6 || heat > 1.0 {
         // (Its half-width as a rising thermal's: about a quarter of its
         // height over the ground, never under a few cells. Taken from how
         // sharply its smoke thins, it was its edge's width, and it mixed
         // away in seconds.)
-        let r_loc = clamp(0.25 * max(z, 0.0), 4.0 * p.h, 8000.0);
-        let mixr = exp(-p.entrain * length(v) / r_loc * p.dt);
+        // (On its own rise through the air, not the whole wind: on the
+        // blast's wind as well, it stripped a cloud near the ground in a
+        // second or two; the cinematic critic, 11 Dec.)
+        // (Its half-width from its virtual origin: its first radius and a
+        // quarter of the height it has risen since; from the ground alone a
+        // 1 Mt cloud over-mixed three- to fourfold: the accuracy critic.)
+        let r_loc = max(p.r0 + 0.25 * max(z, 0.0), 4.0 * p.h);
+        let rate = p.entrain * max(dot(v, up), 0.0) / r_loc;
+        let mixr = exp(-rate * p.dt);
+        entrain_div = 2.0 * rate;
         dust *= mixr;
         soot *= mixr;
         steam *= mixr;
@@ -210,7 +262,7 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     let heat1 = select(heat, 1000.0 + (heat - 1000.0) * exp(-p.dt / max(p.cool_s, 0.1)), heat > 1000.0);
     // The air's expansion from heat put in and contraction as it cools, at
     // constant pressure: dV/V = dT/T.
-    let expand = (heat1 - heat0) / (t * max(p.dt, 1e-4));
+    let expand = (heat1 - heat0 - (heat - heat_pre)) / (t * max(p.dt, 1e-4)) + entrain_div;
     if ground {
         // (Smoke the ground's mask found in rock, put in before the mask
         // came, let go: it could never leave, and stood as a dark disc in
@@ -516,14 +568,27 @@ fn minmod(a: f32, b: f32) -> f32 {
     return select(b, a, abs(a) < abs(b));
 }
 
-fn face_flux(slot: u32, xl: i32, yl: i32, dx: i32, dy: i32, u: f32) -> f32 {
+// A slot's value, nothing outside the grid (so no smoke flows in from its
+// edges out of nothing: the accuracy critic, 11 Dec).
+fn at0(slot: u32, x: i32, y: i32) -> f32 {
+    let n = i32(p.n);
+    if x < 0 || y < 0 || x >= n || y >= n {
+        return 0.0;
+    }
+    return f[slot * p.n * p.n + u32(y * n + x)];
+}
+
+fn face_flux(slot: u32, xl: i32, yl: i32, dx: i32, dy: i32, u_in: f32) -> f32 {
+    // (Never more than a cell a step, or the update makes mass.)
+    let lim = 0.9 * p.h / max(p.dt, 1e-4);
+    let u = clamp(u_in, -lim, lim);
     // Upwind cell, and its neighbours along the face's normal.
     let up_l = u >= 0.0;
     let cx = select(xl + dx, xl, up_l);
     let cy = select(yl + dy, yl, up_l);
-    let c = at(slot, cx, cy);
-    let a = at(slot, cx - dx, cy - dy);
-    let b = at(slot, cx + dx, cy + dy);
+    let c = at0(slot, cx, cy);
+    let a = at0(slot, cx - dx, cy - dy);
+    let b = at0(slot, cx + dx, cy + dy);
     let s = minmod(c - a, b - c);
     let cfl = abs(u) * p.dt / p.h;
     let face_v = c + select(-0.5, 0.5, up_l) * s * (1.0 - cfl);
@@ -569,6 +634,17 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
         var fl = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
         for (var j = 0; j < 4; j++) {
             if !open_f[j] {
+                // (Dust settles out onto the ground, at its own fall, from
+                // an open cell above it: gone from the air.)
+                let dx0 = select(select(0, 1, j == 0), -1, j == 1);
+                let dy0 = select(select(0, 1, j == 2), -1, j == 3);
+                if k == 0u && !solid(x, y) && solid(x + dx0, y + dy0) {
+                    let into = dot(fall, vec2<f32>(f32(dx0), f32(dy0)));
+                    if into > 0.0 {
+                        let out = into * at(slot, x, y);
+                        fl[j] = select(-out, out, j == 0 || j == 2);
+                    }
+                }
                 continue;
             }
             let dx = select(select(0, 1, j == 0), -1, j == 1);
@@ -581,7 +657,7 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
             fl[j] = face_flux(slot, xl, yl, ex, ey, u);
         }
         // East and north faces out, west and south in.
-        let v = at(slot, x, y) - p.dt / p.h * (fl[0] - fl[1] + fl[2] - fl[3]);
+        let v = at0(slot, x, y) - p.dt / p.h * (fl[0] - fl[1] + fl[2] - fl[3]);
         f[idx(DUST1 + k, id.x, id.y)] = max(v, 0.0);
     }
 }

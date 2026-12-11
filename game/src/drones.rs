@@ -1337,7 +1337,8 @@ fn draw(
             // Its air front, once (a charge in the open: half a nuclear
             // charge's yield goes into the blast; the ground doubles a
             // surface burst's, 1.8).
-            if crate::smoke::on() && !bm.buried && now - bm.t < 1.0 {
+            // (Only where there is air: the accuracy critic, 11 Dec.)
+            if crate::smoke::on() && !bm.buried && now - bm.t < 1.0 && body.0.spec.atmosphere_m > 0.0 {
                 static FRONTS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
                 let mut seen = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
                 let key = bm.seed ^ (bm.t * 1000.0) as u64;
@@ -1355,7 +1356,18 @@ fn draw(
                 let gage = now - bm.t;
                 let dtf = crate::cine::fluid_dt(bm.seed ^ 0x5340_4B45, now);
                 if gage >= 0.0 && dtf > 0.0 {
-                    let r = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
+                    // (Its hot gas from a share of its yield, not a set
+                    // temperature over the drawn fireball: a third of a
+                    // nuclear charge's, a quarter of a chemical one's
+                    // (detonation products and afterburning), heating air to
+                    // `hot` over a ball sized to hold it: at the drawn
+                    // fireball's size a 1 kt chemical blast got 0.5% of its
+                    // yield and made almost no cloud; the accuracy critic.)
+                    let kt = (bm.size_m as f64 / 2.2 / 14.0).powi(3);
+                    let joules = kt * 4.184e12 * if bm.nuclear { 0.33 } else { 0.25 };
+                    let hot_k = if bm.nuclear { 3000.0 } else { 2000.0 };
+                    let r_heat = (3.0 * joules / (4.0 * std::f64::consts::PI * 1.2 * 1004.0 * hot_k)).cbrt();
+                    let r = r_heat * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
                     // (Its hot gas put in while it forms, at most two
                     // seconds: a fireball forms in a second or two, and the
                     // drawn fireball's growth time, longer for big ones, kept
@@ -1364,11 +1376,11 @@ fn draw(
                     let rr = bm.x.hypot(bm.y).max(1.0);
                     let up = (bm.x / rr, bm.y / rr);
                     let size = (10.0 * r).max(400.0);
-                    let hot = if bm.nuclear { 4000.0 } else { 2200.0 };
+                    let hot = hot_k as f32;
                     if gage < tf {
                         let k = (dtf / tf) as f32;
                         let rg = r * (gage / tf).max(0.2).powf(0.4);
-                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: 0.0, soot: if bm.nuclear { 0.01 } else { 0.04 } * k, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
+                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: if bm.nuclear { 0.002 * k } else { 0.0 }, soot: if bm.nuclear { 0.0 } else { 0.01 * k }, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
                     }
                     // (Dust at the ground under it, a little narrower than
                     // it, for the inflow under the rising fireball to draw

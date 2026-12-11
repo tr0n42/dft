@@ -136,7 +136,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let ga = vec2<f32>(sample(GA, fx, fy), sample(GA + 1u, fx, fy));
     let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
     let use_b = hash(vec2<i32>(blk)) < d.c.z;
-    let g = grain_at(select(ga, gb, use_b));
+    // (The carried grain for the shapes, each block's own roll for the
+    // dither: smooth noise alone stepped the colours in marbled contour
+    // lines.)
+    let g = 0.6 * grain_at(select(ga, gb, use_b)) + 0.4 * (hash(vec2<i32>(blk) + vec2<i32>(7919, 104729)) - 0.5);
     // How opaque: thickness only, by each kind's own mass extinction (soot
     // some 8,700 m² a kg, coarse rock dust 300, cloud droplets 1,500) over
     // the depth looked through; in quarter steps, dithered by the grain.
@@ -145,20 +148,24 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if a < 0.25 {
         discard;
     }
-    // One palette a block, chosen in the kinds' shares by the grain.
-    let u = fract(g * 7.13 + 0.5);
+    // One palette for a patch of blocks: the kind most of it is, chosen in
+    // patches several blocks across by the carried grain, never block by
+    // block (a lottery between SOOT and DUST read as speckle four steps
+    // apart: the art critic, 11 Dec). Light from above a step or two along
+    // it. (No fire's colours: the fireball is drawn once, by look::cloud.)
+    let blot = vnoise(select(ga, gb, use_b) * 0.5) - 0.5;
     var col: vec3<f32>;
     let light = sample(LIGHT, fx, fy);
-    let tone = clamp(0.45 + 0.5 * g + 0.45 * (1.0 - light), 0.0, 0.9999);
-    if heat > 900.0 {
-        // (Glowing only past about 900 K over the air, white-hot at 2,500.)
-        col = palette(d.pa.x, d.pa.y, clamp((2500.0 - heat) / 1600.0 + 0.15 * g, 0.0, 0.9999));
-    } else if u * c < dust {
+    let tone = clamp(0.5 + 0.35 * g + 0.6 * (1.0 - light) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
+    let soot_share = soot / max(c, 1e-9);
+    let dust_share = dust / max(c, 1e-9);
+    if dust_share > 0.5 + 0.3 * blot {
         col = palette(d.pa.z, d.pa.w, tone);
-    } else if u * c < dust + soot {
+    } else if soot_share + dust_share > 0.5 + 0.3 * blot {
         col = palette(d.pb.x, d.pb.y, tone);
     } else {
         col = palette(d.pb.z, d.pb.w, tone);
     }
+    let _h = heat;
     return vec4<f32>(to_linear(col.r), to_linear(col.g), to_linear(col.b), a);
 }

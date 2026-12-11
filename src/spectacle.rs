@@ -58,6 +58,7 @@ pub enum Part {
     SmokeShove,
     MoverWake,
     Fallout,
+    ShockCurl,
 }
 
 /// A part's anchors.
@@ -161,9 +162,13 @@ pub const PARTS: &[Anchor] = &[
     // a 10 kt front moving smoke 1 km off some 20 m); how hard a body flying
     // through drags the air (real: its drag ½ρC_dAv²); how strongly dust
     // falls out of a cloud's underside. The design-stage critics, 11 Dec.)
-    Anchor { part: Part::SmokeShove, key: "smoke_shove", real: 1.0, movie: 6.0, sim: false },
+    Anchor { part: Part::SmokeShove, key: "smoke_shove", real: 1.0, movie: 3.0, sim: false },
     Anchor { part: Part::MoverWake, key: "mover_wake", real: 1.0, movie: 4.0, sim: false },
     Anchor { part: Part::Fallout, key: "fallout", real: 1.0, movie: 3.0, sim: false },
+    // (The spin a blast front leaves at a cloud's edges as it pushes light
+    // hot gas harder than the air round it: the physical amount at the real
+    // end, five times it at the movie end; the build critics, 11 Dec.)
+    Anchor { part: Part::ShockCurl, key: "shock_curl", real: 1.0, movie: 5.0, sim: false },
 ];
 
 /// A part's anchors.

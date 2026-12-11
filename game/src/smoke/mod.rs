@@ -47,8 +47,12 @@ pub const STEP_S: f64 = 1.0 / 60.0;
 /// times STEP_S, then the smoke runs late (and that is logged).
 pub const STEPS_MOST: usize = 3;
 pub const STEP_LONGEST: f64 = 10.0 * STEP_S / 3.0;
-/// Drawn at this depth: as the fluids before it (fluidpic.rs).
-const Z: f32 = 15.005;
+/// Drawn at this depth: behind the ground's tiles (at -20 to 3, their air
+/// clear) and everything else, in front of the sky (-500). So the ground
+/// hides it at its own blocks, every frame, and drones and rock in the air
+/// show in it (the build critics, 11 Dec: drawn over everything at 15, it
+/// covered rock in the solver's cells and hid what flew through it).
+const Z: f32 = -200.0;
 /// Field slots in a grid's buffer (shaders/smoke.wgsl), and the multigrid's
 /// levels after them.
 pub const SLOTS: u32 = 26;
@@ -124,6 +128,14 @@ pub struct Pulse {
 }
 
 static PULSES: Mutex<Vec<Pulse>> = Mutex::new(Vec::new());
+/// Blast fronts running at once, at most.
+const FRONTS_MOST: usize = 16;
+/// A grid nothing has been put into for this long (game s) is let go.
+const GRID_LIFE_S: f64 = 240.0;
+
+/// What the log reports each second: grids, fronts, game time the smoke is
+/// behind, steps last frame.
+pub static STATS: Mutex<(usize, usize, f64, usize)> = Mutex::new((0, 0, 0.0, 0));
 
 const P0: f64 = 101_325.0;
 const C0: f64 = 340.0;
@@ -157,14 +169,17 @@ pub fn behind_front(dp: f64) -> (f64, f64) {
 
 /// A blast's air front into the smoke.
 pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
-    // Its front's radius over time, every 10 ms, out to where the air
-    // behind it moves less than 0.2 m/s.
+    // Its front's radius over time, every 10 ms, out to where it drops
+    // under 7 kPa (barely a push on smoke; carried on to 0.2 m/s, every
+    // front of a kiloton or more ran five minutes and crossed every grid:
+    // the performance critic, 11 Dec).
     let mut radius = Vec::new();
     let mut r = 0.5 * tnt_kg.max(1.0).cbrt();
     for _ in 0..30_000 {
         radius.push(r);
-        let (u, front) = behind_front(overpressure(r, tnt_kg));
-        if u < 0.2 {
+        let dp = overpressure(r, tnt_kg);
+        let (_, front) = behind_front(dp);
+        if dp < 7_000.0 {
             break;
         }
         // (Ten 1 ms steps a stored one.)
@@ -174,7 +189,11 @@ pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
         }
         let _ = front;
     }
-    PULSES.lock().unwrap_or_else(|e| e.into_inner()).push(Pulse { at, t0, tnt_kg, radius });
+    let mut ps = PULSES.lock().unwrap_or_else(|e| e.into_inner());
+    if ps.len() >= FRONTS_MOST {
+        ps.remove(0);
+    }
+    ps.push(Pulse { at, t0, tnt_kg, radius });
 }
 
 impl Pulse {
@@ -211,6 +230,10 @@ struct Grid {
     walls_t: f64,
     /// Seconds it has run (its grain's cycle).
     age: f64,
+    /// When something was last put into it (game s), and its first
+    /// source's radius (its cloud's virtual origin).
+    last_fed: f64,
+    r0: f64,
 }
 
 impl Grid {
@@ -239,6 +262,8 @@ struct Smoke {
     owed: f64,
     /// How far behind the game's clock it is (s), for the log.
     pub lag: f64,
+    /// Sources waiting for a step.
+    pending: Vec<Source>,
 }
 
 /// What the drawing thread runs for one grid this frame.
@@ -260,6 +285,8 @@ pub(crate) struct GridFrame {
     /// and how many of those are fronts (first of all).
     pub sources_lasting: usize,
     pub npulse: usize,
+    /// Its first source's radius (m).
+    pub r0: f32,
 }
 
 pub(crate) static FRAMES: Mutex<Vec<GridFrame>> = Mutex::new(Vec::new());
@@ -381,10 +408,16 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     // they cross it: where the overpressure is over 7 kPa (enough to lift
     // loose ground), more the harder, thrown out with the air behind.
     let shove = crate::tune::spectacle(dft_sim::spectacle::Part::SmokeShove) as f32;
-    let fronts: Vec<(Pulse, f64)> = {
+    let curl = crate::tune::spectacle(dft_sim::spectacle::Part::ShockCurl) as f32;
+    // (Where each is, not its table: cloned every frame, 240 KB each.)
+    struct Live {
+        at: (f64, f64),
+        tnt_kg: f64,
+    }
+    let fronts: Vec<(Live, f64)> = {
         let mut ps = PULSES.lock().unwrap_or_else(|e| e.into_inner());
         ps.retain(|p| p.front(now).is_some() || now < p.t0);
-        ps.iter().filter_map(|p| p.front(now).map(|r| (p.clone(), r))).collect()
+        ps.iter().filter_map(|p| p.front(now).map(|r| (Live { at: p.at, tnt_kg: p.tnt_kg }, r))).collect()
     };
     let dtf = fleet.step();
     // The swarm's drones flying near the view, as bodies through the air
@@ -456,15 +489,15 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         let buffer = buffers.add(ShaderBuffer::with_size(buffer_floats() * 4, RenderAssetUsages::RENDER_WORLD));
         let pal = smoke.palettes.clone();
         let material = materials.add(SmokeMaterial { d: DrawParams::default(), fields: buffer.clone(), pal });
-        let entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, Z), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
-        smoke.grids.push(Grid { rung, corner, buffer, material, entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0 });
+        let entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, crate::tune::screen("smoke_z", Z as f64) as f32), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
+        smoke.grids.push(Grid { rung, corner, buffer, material, entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, last_fed: now, r0: s.r });
     }
     // Steps owed: whole 1/60 s, at most STEPS_MOST a frame, longer past
     // that up to STEP_LONGEST; further behind, late (and logged).
     smoke.owed += fleet.step();
     let mut steps: Vec<f32> = Vec::new();
-    if smoke.owed >= STEP_S {
-        let n = (smoke.owed / STEP_S).floor() as usize;
+    if smoke.owed >= STEP_S - 1e-9 {
+        let n = ((smoke.owed + 1e-9) / STEP_S).floor() as usize;
         if n <= STEPS_MOST {
             steps = vec![STEP_S as f32; n];
             smoke.owed -= n as f64 * STEP_S;
@@ -479,19 +512,34 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         crate::fluid::note_reset(0);
     }
     smoke.lag = smoke.owed;
+    // (Smoke put in on a frame with no step waits for the next: thrown away,
+    // most of it was lost above 60 frames a second: the accuracy critic.)
+    if steps.is_empty() {
+        smoke.pending.append(&mut sources);
+    } else if !smoke.pending.is_empty() {
+        let mut p = std::mem::take(&mut smoke.pending);
+        p.append(&mut sources);
+        sources = p;
+    }
+    *STATS.lock().unwrap_or_else(|e| e.into_inner()) = (smoke.grids.len(), fronts.len(), smoke.owed, steps.len());
     if std::env::var_os("DFT_SMOKEDBG").is_some() && (!sources.is_empty() || (now * 2.0).fract() < 0.02) {
         eprintln!("SMOKEDBG t {now:.2} sources {} grids {} steps {:?} first {:?}", sources.len(), smoke.grids.len(), steps, sources.first());
     }
     let (l, b, r, t) = view.bounds();
+    let gk = {
+        let p = dft_sim::bodies::pull(&body.0, view.x, view.y);
+        p.0.hypot(p.1) / 9.81
+    };
     let tune = [
         crate::tune::screen("smoke_curl", 0.25) as f32,
         crate::tune::screen("smoke_buoy", 1.0) as f32,
         crate::tune::screen("smoke_cool_s", 3.0) as f32,
-        (crate::tune::screen("smoke_settle", 0.6) * crate::tune::spectacle(dft_sim::spectacle::Part::Fallout)) as f32,
+        // (Dust's fall speed as Stokes's, with the body's pull.)
+        (crate::tune::screen("smoke_settle", 0.6) * crate::tune::spectacle(dft_sim::spectacle::Part::Fallout) * gk) as f32,
         crate::tune::screen("smoke_light_k", 0.08) as f32,
         crate::tune::screen("smoke_grain_m", 40.0) as f32,
         crate::tune::screen("smoke_expand", 1.0) as f32,
-        crate::tune::screen("smoke_entrain", 0.25) as f32,
+        crate::tune::screen("smoke_entrain", 0.1) as f32,
     ];
     let opacity = crate::tune::screen("smoke_depth", 30.0) as f32;
     // (Three seconds: at six a big cloud's grain stretched into wood-grain
@@ -504,6 +552,29 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         if let Some(g) = smoke.grids.iter().filter(|g| g.contains(s.at, s.r)).min_by(|a, b| a.h().total_cmp(&b.h())) {
             owner.insert(((s.at.0 * 8.0) as i64, (s.at.1 * 8.0) as i64), g.corner_key());
         }
+    }
+    for g in smoke.grids.iter_mut() {
+        let k = g.corner_key();
+        if owner.values().any(|&o| o == k) {
+            g.last_fed = now;
+        }
+    }
+    // Grids nothing has been put into for GRID_LIFE_S let go (their smoke
+    // long thinned; kept, every grid ever made stepped every frame and held
+    // 33 MB: the performance critic, 11 Dec).
+    let life = GRID_LIFE_S * crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLife);
+    let mut gone = Vec::new();
+    smoke.grids.retain(|g| {
+        let keep = now - g.last_fed < life && now >= g.last_fed - 1.0;
+        if !keep {
+            gone.push((g.entity, g.buffer.clone(), g.material.clone()));
+        }
+        keep
+    });
+    for (e, b, m) in gone {
+        commands.entity(e).despawn();
+        buffers.remove(&b);
+        materials.remove(&m);
     }
     let Smoke { grids, pal_index, .. } = &mut *smoke;
     for g in grids.iter_mut() {
@@ -518,7 +589,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 walls = Some(w);
                 g.walls_job = None;
             }
-        } else if now - g.walls_t > 2.0 || g.walls_t > now {
+        } else if now - g.walls_t > if now - g.last_fed < 30.0 { 2.0 } else { 15.0 } || g.walls_t > now {
             g.walls_t = now;
             let job = Arc::new(Mutex::new(None));
             g.walls_job = Some(job.clone());
@@ -557,7 +628,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
             let (u, front) = behind_front(overpressure(*r, p.tnt_kg));
             let l = C0 * positive_s(*r, p.tnt_kg);
-            mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32 * shove, l as f32, front as f32, g.age as f32, 0.0, 0.0, 0.0, 1.0, 0.0]);
+            mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32 * shove, l as f32, front as f32, g.age as f32, curl, 0.0, 0.0, 1.0, 0.0]);
         }
         let npulse = mine.len();
         // (Bodies merged by place, cells four across, at most BODIES_MOST a
@@ -570,10 +641,13 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
             let key = (((m.at.0 - g.corner.0) / (4.0 * h)).floor() as i64, ((m.at.1 - g.corner.1) / (4.0 * h)).floor() as i64);
             let e = bodies.entry(key).or_insert([(m.at.0 - g.corner.0) as f32, (m.at.1 - g.corner.1) as f32, (2.0 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0]);
-            let w = e[3] + m.rate;
+            // (Callers give the rate for an 8 m cell's air; this grid's cells
+            // hold (h/8)³ as much: the accuracy critic, 11 Dec.)
+            let rate = m.rate * (LADDER[1] / h).powi(3) as f32;
+            let w = e[3] + rate;
             if w > 0.0 {
-                e[8] = (e[8] * e[3] + m.vel.0 * m.rate) / w;
-                e[9] = (e[9] * e[3] + m.vel.1 * m.rate) / w;
+                e[8] = (e[8] * e[3] + m.vel.0 * rate) / w;
+                e[9] = (e[9] * e[3] + m.vel.1 * rate) / w;
             }
             e[3] = w;
             e[2] = e[2].max(m.r as f32);
@@ -638,6 +712,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             surf_r: body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32,
             sources_lasting: lasting,
             npulse,
+            r0: g.r0 as f32,
         });
         // Its drawing: the blocks at the screen's grain.
         let shown = g.corner.0 < r && g.corner.0 + span > l && g.corner.1 < t && g.corner.1 + span > b;
@@ -649,7 +724,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
         if let Some(mut mat) = materials.get_mut(&g.material) {
             mat.d = DrawParams {
-                a: Vec4::new((g.corner.0 - view.x) as f32, (g.corner.1 - view.y) as f32, (1.0 / view.mpp) as f32, Z),
+                a: Vec4::new((g.corner.0 - view.x) as f32, (g.corner.1 - view.y) as f32, (1.0 / view.mpp) as f32, crate::tune::screen("smoke_z", Z as f64) as f32),
                 b: Vec4::new(h as f32, N as f32, crate::look::grid_m(&view) as f32, opacity),
                 c: Vec4::new(g.corner.0 as f32, g.corner.1 as f32, share_b as f32, tune[5]),
                 pa: UVec4::new(pal_index[0], pal_index[1], pal_index[2], pal_index[3]),
