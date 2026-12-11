@@ -1,0 +1,351 @@
+//! The smoke module on the drawing thread: its compute pipelines (one per
+//! pass of shaders/smoke.wgsl), and each frame's steps recorded and handed
+//! to the graphics card before the frame is drawn, so the drawing reads the
+//! step's fields.
+use super::{GridFrame, FRAMES, MG_COARSEST, N, SLOTS, SLOT_SOLID, STEP_SHADER};
+use bevy::prelude::*;
+use bevy::render::render_asset::RenderAssets;
+use bevy::render::render_resource::binding_types::{storage_buffer_read_only_sized, storage_buffer_sized, uniform_buffer_sized};
+use bevy::render::render_resource::*;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use bevy::render::storage::GpuShaderBuffer;
+use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
+use std::collections::HashMap;
+use std::num::NonZeroU64;
+
+/// The passes, by their entry points in shaders/smoke.wgsl.
+const ENTRIES: [&str; 17] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light"];
+/// A pass's parameters (shaders/smoke.wgsl's `P`): 28 words, each block
+/// at a 256-byte step for the dynamic offset.
+const PARAM_BYTES: u64 = 112;
+const BLOCK: u64 = 256;
+
+pub(super) fn build(app: &mut App) {
+    let Some(ra) = app.get_sub_app_mut(RenderApp) else { return };
+    ra.add_systems(RenderStartup, init).add_systems(Render, run.in_set(RenderSystems::Render).before(bevy::render::renderer::render_system));
+}
+
+#[derive(Resource)]
+struct Pipes {
+    layout: BindGroupLayoutDescriptor,
+    ids: HashMap<&'static str, CachedComputePipelineId>,
+}
+
+fn init(mut commands: Commands, cache: Res<PipelineCache>) {
+    let layout = BindGroupLayoutDescriptor::new(
+        "smoke",
+        &BindGroupLayoutEntries::sequential(ShaderStages::COMPUTE, (uniform_buffer_sized(true, NonZeroU64::new(PARAM_BYTES)), storage_buffer_sized(false, None), storage_buffer_read_only_sized(false, None))),
+    );
+    let mut ids = HashMap::new();
+    for name in ENTRIES {
+        let id = cache.queue_compute_pipeline(ComputePipelineDescriptor {
+            label: Some(format!("smoke {name}").into()),
+            layout: vec![layout.clone()],
+            shader: STEP_SHADER,
+            entry_point: Some(name.into()),
+            ..default()
+        });
+        ids.insert(name, id);
+    }
+    commands.insert_resource(Pipes { layout, ids });
+}
+
+/// One pass's parameters, as the shader's `P` lays them out.
+#[derive(Clone, Copy, Default)]
+struct Params {
+    n: u32,
+    ln: u32,
+    off_p: u32,
+    off_rhs: u32,
+    off_res: u32,
+    off_pc: u32,
+    off_rhsc: u32,
+    color: u32,
+    nsrc: u32,
+    flags: u32,
+    off_sol: u32,
+    off_solc: u32,
+    h: f32,
+    lh: f32,
+    dt: f32,
+    g: f32,
+    ox: f32,
+    oy: f32,
+    time: f32,
+    tune: [f32; 6],
+    expand_k: f32,
+}
+
+impl Params {
+    fn bytes(&self, out: &mut Vec<u8>) {
+        let start = out.len();
+        for v in [self.n, self.ln, self.off_p, self.off_rhs, self.off_res, self.off_pc, self.off_rhsc, self.color, self.nsrc, self.flags, self.off_sol, self.off_solc] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [self.h, self.lh, self.dt, self.g, self.ox, self.oy, self.time] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in self.tune {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&self.expand_k.to_le_bytes());
+        out.extend_from_slice(&0.6f32.to_le_bytes());
+        for _ in 0..1 {
+            out.extend_from_slice(&0f32.to_le_bytes());
+        }
+        out.resize(start + BLOCK as usize, 0);
+    }
+}
+
+/// The multigrid's levels: cells across, and where each level's pressure,
+/// right side, residual and ground mask start in the buffer (floats).
+fn levels() -> Vec<(u32, u32, u32, u32, u32)> {
+    let mut v = Vec::new();
+    let mut at = SLOTS * N * N;
+    let mut l = N;
+    while l >= MG_COARSEST {
+        let size = l * l;
+        v.push((l, at, at + size, at + 2 * size, at + 3 * size));
+        at += 4 * size;
+        l /= 2;
+    }
+    v
+}
+
+fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCache>, pipes: Option<Res<Pipes>>, buffers: Res<RenderAssets<GpuShaderBuffer>>) {
+    let frames = std::mem::take(&mut *FRAMES.lock().unwrap_or_else(|e| e.into_inner()));
+    let Some(pipes) = pipes else { return };
+    if frames.is_empty() {
+        return;
+    }
+    let mut pipe = HashMap::new();
+    for (name, id) in &pipes.ids {
+        let Some(p) = cache.get_compute_pipeline(*id) else {
+            if std::env::var_os("DFT_SMOKEDBG").is_some() {
+                eprintln!("SMOKEDBG pipeline {name} not ready: {:?}", cache.get_compute_pipeline_state(*id));
+            }
+            return;
+        };
+        pipe.insert(*name, p);
+    }
+    let layout = cache.get_bind_group_layout(&pipes.layout);
+    let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("smoke") });
+    let vcycles = crate::tune::screen("smoke_vcycles", 2.0).round().max(1.0) as usize;
+    let mut last_buffer: Option<Buffer> = None;
+    for fr in frames {
+        let Some(gb) = buffers.get(fr.buffer) else { continue };
+        last_buffer = Some(gb.buffer.clone());
+        // (A new grid's buffer cleared before its first step: not left to
+        // the driver, its warm-started pressure read garbage as not-a-number.)
+        {
+            static SEEN: std::sync::Mutex<Vec<AssetId<bevy::render::storage::ShaderBuffer>>> = std::sync::Mutex::new(Vec::new());
+            let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+            if !seen.contains(&fr.buffer) {
+                seen.push(fr.buffer);
+                encoder.clear_buffer(&gb.buffer, 0, None);
+            }
+        }
+        if let Some(w) = &fr.walls {
+            let mut bytes = Vec::with_capacity(w.len() * 4);
+            for v in w {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            queue.write_buffer(&gb.buffer, SLOT_SOLID as u64 * (N * N) as u64 * 4, &bytes);
+        }
+        if fr.steps.is_empty() {
+            continue;
+        }
+        let plan = plan(&fr, vcycles);
+        let mut blocks = Vec::with_capacity(plan.len() * BLOCK as usize);
+        for (_, p, _) in &plan {
+            p.bytes(&mut blocks);
+        }
+        let ub = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("smoke params"), contents: &blocks, usage: BufferUsages::UNIFORM });
+        let mut src_bytes = Vec::with_capacity(fr.sources.len().max(1) * 48);
+        for s in &fr.sources {
+            for v in s {
+                src_bytes.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        if src_bytes.is_empty() {
+            src_bytes.resize(48, 0);
+        }
+        let sb = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("smoke sources"), contents: &src_bytes, usage: BufferUsages::STORAGE });
+        let bg = device.create_bind_group(
+            "smoke",
+            &layout,
+            &BindGroupEntries::sequential((BufferBinding { buffer: &ub, offset: 0, size: NonZeroU64::new(PARAM_BYTES) }, gb.buffer.as_entire_binding(), sb.as_entire_binding())),
+        );
+        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("smoke step"), timestamp_writes: None });
+        for (k, (name, p, cells)) in plan.iter().enumerate() {
+            pass.set_pipeline(pipe[name]);
+            pass.set_bind_group(0, &bg, &[(k as u64 * BLOCK) as u32]);
+            let groups = cells.div_ceil(8);
+            pass.dispatch_workgroups(groups, groups, 1);
+            let _ = p;
+        }
+    }
+    // (DFT_SMOKEDBG: every 60th frame, the first grid's soot, heat and
+    // wind read back and summed; a debugging aid, it waits for the card.)
+    static N_DBG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dbg = std::env::var_os("DFT_SMOKEDBG").is_some() && N_DBG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 0;
+    let mut staging = None;
+    if dbg {
+        if let Some(gb) = last_buffer.as_ref() {
+            let bytes = (N * N) as u64 * 4 * 6;
+            let st = device.create_buffer(&BufferDescriptor { label: Some("smoke dbg"), size: bytes, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+            // Slots 6..11? (dust, soot, steam, heat) and the wind (0, 1).
+            encoder.copy_buffer_to_buffer(gb, 0, &st, 0, (N * N) as u64 * 4 * 2);
+            encoder.copy_buffer_to_buffer(gb, 6 * (N * N) as u64 * 4, &st, (N * N) as u64 * 4 * 2, (N * N) as u64 * 4 * 4);
+            staging = Some(st);
+        }
+    }
+    queue.submit([encoder.finish()]);
+    if let Some(st) = staging {
+        let slice = st.slice(..);
+        slice.map_async(MapMode::Read, |_| {});
+        let _ = device.poll(PollType::wait_indefinitely());
+        let Ok(data) = slice.get_mapped_range() else { return };
+        let v: Vec<f32> = data.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let nn = (N * N) as usize;
+        let stat = |k: usize| {
+            let s = &v[k * nn..(k + 1) * nn];
+            let (mut sum, mut mx, mut nan) = (0.0f64, 0.0f32, 0);
+            for &x in s {
+                if !x.is_finite() {
+                    nan += 1;
+                    continue;
+                }
+                sum += x as f64;
+                mx = mx.max(x.abs());
+            }
+            (sum, mx, nan)
+        };
+        eprintln!("SMOKEDBG gpu vx {:?} vy {:?} dust {:?} soot {:?} steam {:?} heat {:?}", stat(0), stat(1), stat(2), stat(3), stat(4), stat(5));
+        drop(data);
+        st.unmap();
+        // The multigrid's levels: pressure, right side, residual.
+        if let Some(gb) = last_buffer.as_ref() {
+            let lv = levels();
+            let start = lv[0].1 as u64 * 4;
+            let total = super::buffer_floats() * 4 - start;
+            let st2 = device.create_buffer(&BufferDescriptor { label: Some("smoke dbg2"), size: total, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+            let mut enc = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("smoke dbg2") });
+            enc.copy_buffer_to_buffer(gb, start, &st2, 0, total);
+            queue.submit([enc.finish()]);
+            let sl = st2.slice(..);
+            sl.map_async(MapMode::Read, |_| {});
+            let _ = device.poll(PollType::wait_indefinitely());
+            let Ok(d2) = sl.get_mapped_range() else { return };
+            let w: Vec<f32> = d2.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+            let base = lv[0].1 as usize;
+            for (n, pp, rh, rs, _) in lv {
+                let st = |o: u32| {
+                    let s = &w[o as usize - base..o as usize - base + (n * n) as usize];
+                    (s.iter().filter(|x| !x.is_finite()).count(), s.iter().filter(|x| x.is_finite()).fold(0.0f32, |a, &x| a.max(x.abs())))
+                };
+                eprintln!("SMOKEDBG level {n}: p {:?} rhs {:?} res {:?}", st(pp), st(rh), st(rs));
+            }
+        }
+    }
+}
+
+/// A frame's passes: for each step, forces, the wind carried, eddies kept,
+/// the pressure solve (V-cycles), the wind projected, the smoke carried,
+/// the grain; then the sky light once.
+fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
+    let lv = levels();
+    let base = Params {
+        n: fr.n,
+        ln: fr.n,
+        off_p: lv[0].1,
+        off_rhs: lv[0].2,
+        off_res: lv[0].3,
+        h: fr.h,
+        lh: fr.h,
+        g: fr.g,
+        ox: fr.corner.0,
+        oy: fr.corner.1,
+        time: fr.time,
+        tune: [fr.tune[0], fr.tune[1], fr.tune[2], fr.tune[3], fr.tune[4], fr.tune[5]],
+        expand_k: fr.tune[6],
+        ..default()
+    };
+    let mut out = Vec::new();
+    for (i, &dt) in fr.steps.iter().enumerate() {
+        let mut p = base;
+        p.dt = dt;
+        p.nsrc = if i == 0 { fr.sources.len() as u32 } else { 0 };
+        p.flags = if i == 0 { fr.flags } else { 0 };
+        let n = fr.n;
+        for e in ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence"] {
+            out.push((e, p, n));
+        }
+        for _ in 0..vcycles {
+            vcycle(&mut out, &p, &lv);
+        }
+        for e in ["project", "carry", "carry_done", "grain", "grain_done"] {
+            out.push((e, p, n));
+        }
+    }
+    let mut p = base;
+    p.dt = *fr.steps.last().unwrap_or(&0.0);
+    out.push(("light", p, fr.n));
+    // (DFT_SMOKEPLAN: only the passes named, to find a fault.)
+    if let Ok(only) = std::env::var("DFT_SMOKEPLAN") {
+        let keep: Vec<&str> = only.split(',').collect();
+        out.retain(|(e, _, _)| keep.contains(e));
+    }
+    out
+}
+
+fn relax(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, l: (u32, u32, u32, u32, u32), h: f32, sweeps: usize) {
+    for _ in 0..sweeps {
+        for color in 0..2 {
+            let mut q = *p;
+            q.ln = l.0;
+            q.lh = h;
+            q.off_p = l.1;
+            q.off_rhs = l.2;
+            q.off_res = l.3;
+            q.off_sol = l.4;
+            q.color = color;
+            out.push(("relax", q, l.0));
+        }
+    }
+}
+
+fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u32, u32, u32, u32)]) {
+    let depth = std::env::var("DFT_SMOKEMG").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(lv.len()).clamp(1, lv.len());
+    let lv = &lv[..depth];
+    let h = |k: usize| p.h * (1u32 << k) as f32;
+    let last = lv.len() - 1;
+    for k in 0..last {
+        relax(out, p, lv[k], h(k), 3);
+        let mut q = *p;
+        q.ln = lv[k].0;
+        q.lh = h(k);
+        q.off_p = lv[k].1;
+        q.off_rhs = lv[k].2;
+        q.off_res = lv[k].3;
+        q.off_sol = lv[k].4;
+        out.push(("residual", q, lv[k].0));
+        let mut c = q;
+        c.ln = lv[k + 1].0;
+        c.off_pc = lv[k + 1].1;
+        c.off_rhsc = lv[k + 1].2;
+        c.off_solc = lv[k + 1].4;
+        out.push(("coarsen", c, lv[k + 1].0));
+    }
+    relax(out, p, lv[last], h(last), 16);
+    for k in (0..last).rev() {
+        let mut q = *p;
+        q.ln = lv[k].0;
+        q.lh = h(k);
+        q.off_p = lv[k].1;
+        q.off_pc = lv[k + 1].1;
+        q.off_sol = lv[k].4;
+        out.push(("prolong", q, lv[k].0));
+        relax(out, p, lv[k], h(k), 3);
+    }
+}

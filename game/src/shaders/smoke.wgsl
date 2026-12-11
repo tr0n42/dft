@@ -1,0 +1,558 @@
+// The smoke module's step (game/src/smoke/; docs/design/smoke-module.md):
+// one simulated air on a world-anchored grid, every field in one buffer.
+// Each entry point is one pass; the processor runs them in order a step.
+//
+// Units: metres, seconds, kelvin, kg per cubic metre. Cell (x, y) of a grid
+// of n x n cells of h m, its corner `o` (m, from the body's middle).
+
+struct P {
+    n: u32,        // cells across the grid (level 0)
+    ln: u32,       // cells across this pass's level
+    off_p: u32,    // this level's pressure, right side, residual
+    off_rhs: u32,
+    off_res: u32,
+    off_pc: u32,   // the next coarser level's pressure and right side
+    off_rhsc: u32,
+    color: u32,    // red-black colour (0, 1)
+    nsrc: u32,
+    flags: u32,    // 1: reset grain phase A, 2: reset phase B
+    off_sol: u32,  // this level's ground mask, and the next coarser's
+    off_solc: u32,
+    h: f32,        // cell size (m), level 0
+    lh: f32,       // this level's cell size
+    dt: f32,
+    g: f32,        // the body's pull (m/s²)
+    ox: f32,       // the grid's corner (m, from the body's middle)
+    oy: f32,
+    time: f32,
+    curl_eps: f32,
+    buoy: f32,     // buoyancy multiplier (1 real)
+    cool_s: f32,   // heat's cooling time (s)
+    settle: f32,   // dust's fall speed (m/s)
+    light_k: f32,  // how quickly sky light dims through smoke (per kg/m²)
+    grain_m: f32,  // the carried texture's scale (m)
+    expand_k: f32, // the expansion's share (1 real)
+    mg_damp: f32,  // the coarse correction's share (multigrid)
+    _e: f32,
+};
+
+// A source: where (m, grid-relative), radius (m), concentrations added
+// (kg/m³: dust, soot, steam), heat (K over the air, the most it raises a
+// cell to), velocity (m/s) and how much of it to take (0..1).
+struct Src {
+    x: f32,
+    y: f32,
+    r: f32,
+    dust: f32,
+    soot: f32,
+    steam: f32,
+    heat: f32,
+    take: f32,
+    vx: f32,
+    vy: f32,
+    _a: f32,
+    _b: f32,
+};
+
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read_write> f: array<f32>;
+@group(0) @binding(2) var<storage, read> srcs: array<Src>;
+
+// Field slots (each n*n), in order; the multigrid's levels after them.
+const VX0: u32 = 0u;
+const VY0: u32 = 1u;
+const VX1: u32 = 2u;
+const VY1: u32 = 3u;
+const VX2: u32 = 4u;
+const VY2: u32 = 5u;
+const DUST: u32 = 6u;   // 6..9: dust, soot, steam, heat
+const DUST1: u32 = 10u; // 10..13: the same, the step's new values
+const GA: u32 = 14u;    // 14..17: grain phases A (x, y) and B (x, y)
+const GA1: u32 = 18u;   // 18..21: their new values
+const SOLID: u32 = 22u;
+const CURL: u32 = 23u;
+const EXPAND: u32 = 24u;
+const LIGHT: u32 = 25u;
+const T_AIR: f32 = 288.0;
+const RHO_AIR: f32 = 1.2;
+
+fn at(slot: u32, x: i32, y: i32) -> f32 {
+    let n = i32(p.n);
+    let cx = clamp(x, 0, n - 1);
+    let cy = clamp(y, 0, n - 1);
+    return f[slot * p.n * p.n + u32(cy * n + cx)];
+}
+
+fn idx(slot: u32, x: u32, y: u32) -> u32 {
+    return slot * p.n * p.n + y * p.n + x;
+}
+
+fn solid(x: i32, y: i32) -> bool {
+    let n = i32(p.n);
+    if x < 0 || y < 0 || x >= n || y >= n {
+        return false;
+    }
+    return f[SOLID * p.n * p.n + u32(y * n + x)] > 0.5;
+}
+
+// A slot between cells, at (fx, fy) in cells (a cell's middle at +0.5).
+fn sample(slot: u32, fx: f32, fy: f32) -> f32 {
+    let gx = fx - 0.5;
+    let gy = fy - 0.5;
+    let x0 = i32(floor(gx));
+    let y0 = i32(floor(gy));
+    let tx = gx - f32(x0);
+    let ty = gy - f32(y0);
+    let a = mix(at(slot, x0, y0), at(slot, x0 + 1, y0), tx);
+    let b = mix(at(slot, x0, y0 + 1), at(slot, x0 + 1, y0 + 1), tx);
+    return mix(a, b, ty);
+}
+
+fn pos(x: u32, y: u32) -> vec2<f32> {
+    return vec2<f32>(p.ox + (f32(x) + 0.5) * p.h, p.oy + (f32(y) + 0.5) * p.h);
+}
+
+fn up_at(q: vec2<f32>) -> vec2<f32> {
+    return q / max(length(q), 1.0);
+}
+
+fn inside(id: vec3<u32>) -> bool {
+    return id.x < p.n && id.y < p.n;
+}
+
+// ---- 1. Forces: sources, buoyancy, dust's weight, cooling; the air's
+// expansion from heat put in (a divergence the pressure solve keeps).
+@compute @workgroup_size(8, 8, 1)
+fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = id.x;
+    let y = id.y;
+    let q = pos(x, y);
+    let up = up_at(q);
+    var v = vec2<f32>(f[idx(VX0, x, y)], f[idx(VY0, x, y)]);
+    var dust = f[idx(DUST, x, y)];
+    var soot = f[idx(DUST + 1u, x, y)];
+    var steam = f[idx(DUST + 2u, x, y)];
+    let heat0 = f[idx(DUST + 3u, x, y)];
+    var heat = heat0;
+    let local = vec2<f32>((f32(x) + 0.5) * p.h, (f32(y) + 0.5) * p.h);
+    for (var i = 0u; i < p.nsrc; i++) {
+        let s = srcs[i];
+        let d = length(local - vec2<f32>(s.x, s.y));
+        if d > 2.0 * s.r {
+            continue;
+        }
+        let w = exp(-2.0 * (d / s.r) * (d / s.r));
+        dust += w * s.dust;
+        soot += w * s.soot;
+        steam += w * s.steam;
+        heat = max(heat, w * s.heat);
+        v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.take, 0.0, 1.0));
+    }
+    // Buoyancy g(1 − T_air/T), and the weight of what it carries.
+    let t = T_AIR + heat;
+    let lift = p.g * (1.0 - T_AIR / t) * p.buoy;
+    let load = p.g * (dust + soot) / RHO_AIR;
+    v += up * (lift - load) * p.dt;
+    // Cooling (a stand-in until entrainment and the atmosphere's own).
+    let heat1 = heat * exp(-p.dt / max(p.cool_s, 0.1));
+    // The air's expansion from heat put in and contraction as it cools, at
+    // constant pressure: dV/V = dT/T.
+    let expand = (heat1 - heat0) / (t * max(p.dt, 1e-4));
+    if solid(i32(x), i32(y)) {
+        v = vec2<f32>(0.0);
+    }
+    f[idx(VX0, x, y)] = v.x;
+    f[idx(VY0, x, y)] = v.y;
+    f[idx(DUST, x, y)] = dust;
+    f[idx(DUST + 1u, x, y)] = soot;
+    f[idx(DUST + 2u, x, y)] = steam;
+    f[idx(DUST + 3u, x, y)] = heat1;
+    f[idx(EXPAND, x, y)] = clamp(expand * p.expand_k, -5.0, 5.0);
+}
+
+// ---- 2. The wind carried by itself (MacCormack: forward, back, fixed).
+fn back_trace(slotx: u32, sloty: u32, x: u32, y: u32, sign: f32) -> vec2<f32> {
+    let vx = f[idx(slotx, x, y)];
+    let vy = f[idx(sloty, x, y)];
+    return vec2<f32>(f32(x) + 0.5, f32(y) + 0.5) - sign * vec2<f32>(vx, vy) * p.dt / p.h;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn adv_fwd(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let b = back_trace(VX0, VY0, id.x, id.y, 1.0);
+    f[idx(VX1, id.x, id.y)] = sample(VX0, b.x, b.y);
+    f[idx(VY1, id.x, id.y)] = sample(VY0, b.x, b.y);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn adv_back(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let b = back_trace(VX1, VY1, id.x, id.y, -1.0);
+    f[idx(VX2, id.x, id.y)] = sample(VX1, b.x, b.y);
+    f[idx(VY2, id.x, id.y)] = sample(VY1, b.x, b.y);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn adv_fix(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = id.x;
+    let y = id.y;
+    let b = back_trace(VX0, VY0, x, y, 1.0);
+    let x0 = i32(floor(b.x - 0.5));
+    let y0 = i32(floor(b.y - 0.5));
+    for (var c = 0u; c < 2u; c++) {
+        let s0 = VX0 + c;
+        let v = f[idx(VX1 + c, x, y)] + 0.5 * (f[idx(s0, x, y)] - f[idx(VX2 + c, x, y)]);
+        let a = at(s0, x0, y0);
+        let bb = at(s0, x0 + 1, y0);
+        let cc = at(s0, x0, y0 + 1);
+        let d = at(s0, x0 + 1, y0 + 1);
+        let lo = min(min(a, bb), min(cc, d));
+        let hi = max(max(a, bb), max(cc, d));
+        f[idx(VX2 + c, x, y)] = clamp(v, lo, hi);
+    }
+}
+
+// ---- 3. Vorticity confinement (keeps the eddies the grid would smear).
+@compute @workgroup_size(8, 8, 1)
+fn curl(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    let w = (at(VY2, x + 1, y) - at(VY2, x - 1, y) - at(VX2, x, y + 1) + at(VX2, x, y - 1)) * 0.5 / p.h;
+    f[idx(CURL, id.x, id.y)] = w;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn confine(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    let gx = (abs(at(CURL, x + 1, y)) - abs(at(CURL, x - 1, y))) * 0.5 / p.h;
+    let gy = (abs(at(CURL, x, y + 1)) - abs(at(CURL, x, y - 1))) * 0.5 / p.h;
+    let l = length(vec2<f32>(gx, gy));
+    if l < 1e-6 {
+        return;
+    }
+    let nn = vec2<f32>(gx, gy) / l;
+    let w = at(CURL, x, y);
+    let force = p.curl_eps * p.h * vec2<f32>(nn.y * w, -nn.x * w);
+    f[idx(VX2, id.x, id.y)] += force.x * p.dt;
+    f[idx(VY2, id.x, id.y)] += force.y * p.dt;
+}
+
+// ---- 4. Pressure: ∇²p = (∇·u − S)/dt, by a multigrid V-cycle over levels
+// of the grid (level l has ln cells of lh m), red-black Gauss-Seidel.
+fn vel_face(slot: u32, x: i32, y: i32) -> f32 {
+    if solid(x, y) {
+        return 0.0;
+    }
+    return at(slot, x, y);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn divergence(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    let d = (vel_face(VX2, x + 1, y) - vel_face(VX2, x - 1, y) + vel_face(VY2, x, y + 1) - vel_face(VY2, x, y - 1)) * 0.5 / p.h;
+    let s = f[idx(EXPAND, id.x, id.y)];
+    f[p.off_rhs + id.y * p.n + id.x] = select((d - s) / max(p.dt, 1e-4), 0.0, solid(x, y));
+}
+
+fn lp(x: i32, y: i32) -> f32 {
+    // (Outside the grid: open air, no pressure over the ambient.)
+    let n = i32(p.ln);
+    if x < 0 || y < 0 || x >= n || y >= n {
+        return 0.0;
+    }
+    return f[p.off_p + u32(y * n + x)];
+}
+
+// Whether a level's cell is ground: level 0's own mask; a coarser level's
+// cell is ground where all four of the finer level's under it are (so the
+// coarse corrections see the same walls as the fine level).
+fn lsolid(x: i32, y: i32) -> bool {
+    if p.ln == p.n {
+        return solid(x, y);
+    }
+    let n = i32(p.ln);
+    if x < 0 || y < 0 || x >= n || y >= n {
+        return false;
+    }
+    return f[p.off_sol + u32(y * n + x)] > 0.5;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn relax(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= p.ln || id.y >= p.ln || ((id.x + id.y) & 1u) != p.color {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    if lsolid(x, y) {
+        return;
+    }
+    let c = lp(x, y);
+    var sum = 0.0;
+    var k = 0.0;
+    for (var j = 0; j < 4; j++) {
+        let dx = select(select(0, 1, j == 0), -1, j == 1);
+        let dy = select(select(0, 1, j == 2), -1, j == 3);
+        if lsolid(x + dx, y + dy) {
+            continue;
+        }
+        sum += lp(x + dx, y + dy);
+        k += 1.0;
+    }
+    if k < 0.5 {
+        return;
+    }
+    let i = p.off_p + id.y * p.ln + id.x;
+    f[i] = (sum - p.lh * p.lh * f[p.off_rhs + id.y * p.ln + id.x]) / k;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn residual(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= p.ln || id.y >= p.ln {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    let i = id.y * p.ln + id.x;
+    if lsolid(x, y) {
+        f[p.off_res + i] = 0.0;
+        return;
+    }
+    let c = lp(x, y);
+    var lap = 0.0;
+    for (var j = 0; j < 4; j++) {
+        let dx = select(select(0, 1, j == 0), -1, j == 1);
+        let dy = select(select(0, 1, j == 2), -1, j == 3);
+        if lsolid(x + dx, y + dy) {
+            continue;
+        }
+        lap += lp(x + dx, y + dy) - c;
+    }
+    f[p.off_res + i] = f[p.off_rhs + i] - lap / (p.lh * p.lh);
+}
+
+// The residual down to the next coarser level's right side (its pressure
+// cleared); `ln` is the coarser level's size here.
+@compute @workgroup_size(8, 8, 1)
+fn coarsen(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= p.ln || id.y >= p.ln {
+        return;
+    }
+    let fine = p.ln * 2u;
+    let x = id.x * 2u;
+    let y = id.y * 2u;
+    let r = f[p.off_res + y * fine + x] + f[p.off_res + y * fine + x + 1u] + f[p.off_res + (y + 1u) * fine + x] + f[p.off_res + (y + 1u) * fine + x + 1u];
+    let i = id.y * p.ln + id.x;
+    // (The ground under it: all four finer cells ground.)
+    var all = true;
+    for (var k = 0u; k < 4u; k++) {
+        let fx = i32(x + (k & 1u));
+        let fy = i32(y + (k >> 1u));
+        var g = false;
+        if fine == p.n {
+            g = solid(fx, fy);
+        } else {
+            g = f[p.off_sol + u32(fy) * fine + u32(fx)] > 0.5;
+        }
+        all = all && g;
+    }
+    f[p.off_solc + i] = select(0.0, 1.0, all);
+    f[p.off_rhsc + i] = select(0.25 * r, 0.0, all);
+    f[p.off_pc + i] = 0.0;
+}
+
+// The coarser level's correction added to this level's pressure (`ln`
+// this level's size).
+@compute @workgroup_size(8, 8, 1)
+fn prolong(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= p.ln || id.y >= p.ln {
+        return;
+    }
+    let cn = p.ln / 2u;
+    let cx = min(id.x / 2u, cn - 1u);
+    let cy = min(id.y / 2u, cn - 1u);
+    // (Damped: undamped, the coarse levels' rougher picture of the ground
+    // made the solve diverge on a 512 grid; 0.6 with three sweeps either
+    // side converges, tested on the processor first, 11 Dec.)
+    f[p.off_p + id.y * p.ln + id.x] += p.mg_damp * f[p.off_pc + cy * cn + cx];
+}
+
+// ---- 5. The wind made to obey it: u = u* − dt ∇p.
+@compute @workgroup_size(8, 8, 1)
+fn project(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    if solid(x, y) {
+        f[idx(VX0, id.x, id.y)] = 0.0;
+        f[idx(VY0, id.x, id.y)] = 0.0;
+        return;
+    }
+    let c = lp(x, y);
+    let pe = select(lp(x + 1, y), c, solid(x + 1, y));
+    let pw = select(lp(x - 1, y), c, solid(x - 1, y));
+    let pn = select(lp(x, y + 1), c, solid(x, y + 1));
+    let ps = select(lp(x, y - 1), c, solid(x, y - 1));
+    let gx = (pe - pw) * 0.5 / p.h;
+    let gy = (pn - ps) * 0.5 / p.h;
+    f[idx(VX0, id.x, id.y)] = f[idx(VX2, id.x, id.y)] - p.dt * gx;
+    f[idx(VY0, id.x, id.y)] = f[idx(VY2, id.x, id.y)] - p.dt * gy;
+}
+
+// ---- 6. Smoke and heat carried, in flux form (mass kept): each face's
+// flux from the cell upwind of it, with a limited slope (MUSCL, minmod);
+// dust falls through the air at its own speed.
+fn minmod(a: f32, b: f32) -> f32 {
+    if a * b <= 0.0 {
+        return 0.0;
+    }
+    return select(b, a, abs(a) < abs(b));
+}
+
+fn face_flux(slot: u32, xl: i32, yl: i32, dx: i32, dy: i32, u: f32) -> f32 {
+    // Upwind cell, and its neighbours along the face's normal.
+    let up_l = u >= 0.0;
+    let cx = select(xl + dx, xl, up_l);
+    let cy = select(yl + dy, yl, up_l);
+    let c = at(slot, cx, cy);
+    let a = at(slot, cx - dx, cy - dy);
+    let b = at(slot, cx + dx, cy + dy);
+    let s = minmod(c - a, b - c);
+    let cfl = abs(u) * p.dt / p.h;
+    let face_v = c + select(-0.5, 0.5, up_l) * s * (1.0 - cfl);
+    return u * face_v;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    let q = pos(id.x, id.y);
+    let up = up_at(q);
+    for (var k = 0u; k < 4u; k++) {
+        let slot = DUST + k;
+        // Dust's fall (the soot and steam float with the air).
+        let fall = select(vec2<f32>(0.0), -up * p.settle, k == 0u);
+        var fl = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+        for (var j = 0; j < 4; j++) {
+            let dx = select(select(0, 1, j == 0), -1, j == 1);
+            let dy = select(select(0, 1, j == 2), -1, j == 3);
+            // The face between this cell and (x+dx, y+dy), from the lower
+            // cell's side.
+            let xl = min(x, x + dx);
+            let yl = min(y, y + dy);
+            let ex = abs(dx);
+            let ey = abs(dy);
+            var u = 0.0;
+            if !(solid(x, y) || solid(x + dx, y + dy)) {
+                if ex == 1 {
+                    u = 0.5 * (at(VX0, xl, yl) + at(VX0, xl + 1, yl)) + fall.x;
+                } else {
+                    u = 0.5 * (at(VY0, xl, yl) + at(VY0, xl, yl + 1)) + fall.y;
+                }
+            }
+            fl[j] = face_flux(slot, xl, yl, ex, ey, u);
+        }
+        // East and north faces out, west and south in.
+        let v = at(slot, x, y) - p.dt / p.h * (fl[0] - fl[1] + fl[2] - fl[3]);
+        f[idx(DUST1 + k, id.x, id.y)] = max(v, 0.0);
+    }
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn carry_done(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    for (var k = 0u; k < 4u; k++) {
+        f[idx(DUST + k, id.x, id.y)] = f[idx(DUST1 + k, id.x, id.y)];
+    }
+}
+
+// ---- 7. The carried texture: two phases of world coordinates carried by
+// the wind, each started afresh on its own cycle (`flags`), so the grain
+// rides the smoke without stretching for ever.
+@compute @workgroup_size(8, 8, 1)
+fn grain(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let b = back_trace(VX0, VY0, id.x, id.y, 1.0);
+    let q = pos(id.x, id.y);
+    for (var k = 0u; k < 2u; k++) {
+        let reset = (p.flags & (1u << k)) != 0u;
+        let sx = GA + 2u * k;
+        var gx = sample(sx, b.x, b.y);
+        var gy = sample(sx + 1u, b.x, b.y);
+        if reset {
+            gx = q.x / p.grain_m;
+            gy = q.y / p.grain_m;
+        }
+        f[idx(GA1 + 2u * k, id.x, id.y)] = gx;
+        f[idx(GA1 + 2u * k + 1u, id.x, id.y)] = gy;
+    }
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn grain_done(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    for (var k = 0u; k < 4u; k++) {
+        f[idx(GA + k, id.x, id.y)] = f[idx(GA1 + k, id.x, id.y)];
+    }
+}
+
+// ---- 8. Light from the sky, down along each place's own up, dimmed by
+// the smoke over it, stopped by rock.
+@compute @workgroup_size(8, 8, 1)
+fn light(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let q = pos(id.x, id.y);
+    let up = up_at(q);
+    var fx = f32(id.x) + 0.5;
+    var fy = f32(id.y) + 0.5;
+    var over = 0.0;
+    for (var k = 0; k < 64; k++) {
+        fx += up.x;
+        fy += up.y;
+        if fx < 0.0 || fy < 0.0 || fx >= f32(p.n) || fy >= f32(p.n) {
+            break;
+        }
+        if solid(i32(fx), i32(fy)) {
+            over += 1e3;
+            break;
+        }
+        over += (sample(DUST, fx, fy) + sample(DUST + 1u, fx, fy) + sample(DUST + 2u, fx, fy)) * p.h;
+    }
+    f[idx(LIGHT, id.x, id.y)] = exp(-p.light_k * over);
+}

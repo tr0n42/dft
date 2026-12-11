@@ -1329,6 +1329,30 @@ fn draw(
             if age < 0.0 {
                 continue;
             }
+            // The smoke module (stage 1, behind `smoke_v2`): a blast in the
+            // open puts in only what is physically there, hot gas and soot
+            // the size of its fireball while it forms and dust off the
+            // ground under it for the inflow to lift; the air makes the
+            // rest (docs/design/smoke-module.md).
+            if crate::smoke::on() && !bm.buried && bm.fireball_m > 0.0 && age < 4.0 {
+                let gage = now - bm.t;
+                let dtf = crate::cine::fluid_dt(bm.seed ^ 0x5340_4B45, now);
+                if gage >= 0.0 && dtf > 0.0 {
+                    let r = bm.fireball_m as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::FireballSize);
+                    let tf = (bm.fireball_s as f64).max(0.1);
+                    let rr = bm.x.hypot(bm.y).max(1.0);
+                    let up = (bm.x / rr, bm.y / rr);
+                    let size = (10.0 * r).max(400.0);
+                    let hot = if bm.nuclear { 4000.0 } else { 2200.0 };
+                    if gage < tf {
+                        let k = (dtf / tf) as f32;
+                        let rg = r * (gage / tf).max(0.2).powf(0.4);
+                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.6 * rg, bm.y + up.1 * 0.6 * rg), r: rg, dust: 0.0, soot: if bm.nuclear { 0.01 } else { 0.04 } * k, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
+                    }
+                    let k = (dtf / 4.0) as f32;
+                    crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.3 * r, bm.y + up.1 * 0.3 * r), r: 1.5 * r, dust: 0.06 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
+                }
+            }
             // What runs out along the ground, by the game's clock (drawn
             // first: it reaches far past the rest).
             if budget > 0 {
