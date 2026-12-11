@@ -19,6 +19,8 @@ speak to what you judge.
   *Lesson:* vapour leaving to space may be lost; everything else is kept.
 - **10 Dec 2026, the pure-fluid blast cloud** (watching it at real speed, its cap rolling round Hill's vortex at full strength plus a churn at 0.6 of its rise speed). "the smoke movement is way too fast within the cloud." The roll inside was slowed to 0.4 of Hill's and the churn to 0.15 of its rise speed; its rise and drift kept.
   *Lesson:* motion inside a big cloud should read slow and heavy; churn you can watch spin round in a few seconds reads as small and fast, whatever the physics gives. A game rule over the physics here.
+- **11 Dec 2026, the fluid smoke after the performance work.** "the fluid smoke definitely looks like it's moving in fast forward and it even slows down or speeds up. I think your fluid sim isn't running at the same speeds at all times. Also, smoke needs to be affected by shocks and blasts. smoke churning next to another explosion is unaffected. ... even units that fly through it should place some form of force upon it. I'd like it to be fully simulated and interact with everything that can act upon it."
+  *Lesson:* the smoke should be one simulated air that every blast, shock front, plume and moving body acts on, at a steady rate tied to the game's clock; motion inside a cloud must scale with its size as real air does, not run at a fixed rate.
 
 ## Verdicts on the accuracy critic
 

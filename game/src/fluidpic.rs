@@ -218,6 +218,9 @@ fn send(mut commands: Commands, mut pics: ResMut<Pics>, mut images: ResMut<Asset
         if pic.w == 0 || pic.h == 0 {
             continue;
         }
+        if std::env::var_os("DFT_FLUIDCLOCK").is_some() {
+            eprintln!("FLUIDCLOCK {id:x} now {now:.4} pic {:.4}", pic.t);
+        }
         if std::env::var_os("DFT_PICDBG").is_some() {
             let px = pic.px.lock().unwrap_or_else(|e| e.into_inner());
             let n = px.chunks(4).filter(|c| c[3] > 1).count();

@@ -23,7 +23,10 @@ See README.md for what goes here. The performance critic was added on
   than we need actual performance now." *Lesson:* measure what each thing
   costs as it is built and record the deltas; don't optimise what isn't
   measured to matter.
+- **11 Dec 2026, the fluid smoke.** "the fluid smoke definitely looks like it's moving in fast forward and it even slows down or speeds up. I think your fluid sim isn't running at the same speeds at all times. Also, smoke needs to be affected by shocks and blasts. smoke churning next to another explosion is unaffected. ... even units that fly through it should place some form of force upon it. I'd like it to be fully simulated and interact with everything that can act upon it."
+  *Lesson:* an effect's simulation rate must not vary with load where it shows: a fluid that catches up in bursts or holds while busy reads as speeding up and slowing down. Steady rate first, then cost.
 
 ## Verdicts on the performance critic
+- **11 Dec 2026.** On hearing the performance critic sits beside the other three: "love the addition of a performance critic. I was literally going to suggest that." Its build-round findings (whole frames not counted, the two-second stall) were all taken up.
 
 (None yet.)
