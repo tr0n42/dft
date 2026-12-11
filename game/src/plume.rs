@@ -31,6 +31,9 @@ use std::sync::{LazyLock, Mutex};
 const CELLS: f64 = 240.0;
 /// The longest step (game s).
 const STEP_S: f64 = 1.0 / 20.0;
+/// A fluid's walls are found a slice of rows a step: all of them every this
+/// many steps (half a second at STEP_S).
+const WALL_SLICES: usize = 10;
 /// How hard its heat lifts it and its dust pulls it down (m/s^2 at 1).
 const LIFT: f32 = 13.0;
 const WEIGHT: f32 = 3.5;
@@ -225,6 +228,8 @@ struct Plume {
     /// aside (cinematic critic's challenge, round eleven).
     channel: Option<((f64, f64), (f64, f64), f64, f64)>,
     walls_t: f64,
+    /// The next row its walls are found from (`WALL_SLICES`).
+    walls_row: usize,
     t: f64,
     /// When it was last fed (game s): forgotten a while after.
     fed_t: f64,
@@ -434,7 +439,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), sky: Vec::new(), sky_t: f64::NAN, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, disperse: None, base: mouth.0.hypot(mouth.1), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], grain: None, widest: 0.0, tear: Vec::new(), billow: 0.0, drift: (0.0, 0.0), tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), sky: Vec::new(), sky_t: f64::NAN, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, disperse: None, base: mouth.0.hypot(mouth.1), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], grain: None, widest: 0.0, tear: Vec::new(), billow: 0.0, drift: (0.0, 0.0), tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, walls_row: 0, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -700,6 +705,10 @@ impl Plume {
 
     fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync)) {
         self.g.walls(open, &mut [&mut self.u, &mut self.v, &mut self.d, &mut self.show, &mut self.heat, &mut self.glow]);
+    }
+
+    fn walls_rows(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync), j0: usize, j1: usize) {
+        self.g.walls_rows(open, &mut [&mut self.u, &mut self.v, &mut self.d, &mut self.show, &mut self.heat, &mut self.glow], j0, j1);
     }
 
     /// Pours a source in.
@@ -1217,11 +1226,24 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
     if behind < step_s {
         return;
     }
-    if now - p.walls_t > 0.5 || p.walls_t > now {
+    // (Its walls whole at first and after a jump in the clock; then a
+    // slice of rows each step, all of them every WALL_SLICES steps (half a
+    // second): all at once every half second, a 7 ms frame in a 10 Mt blast
+    // seen close in; performance sub-milestone, 10 Dec.)
+    {
         let tw = std::time::Instant::now();
-        p.walls(open);
-        prof(0, tw);
+        if p.walls_t == f64::NEG_INFINITY || p.walls_t > now || now - p.walls_t > 1.0 {
+            p.walls(open);
+            p.walls_row = 0;
+        } else {
+            let ny = p.g.ny;
+            let per = ny.div_ceil(WALL_SLICES);
+            let j0 = p.walls_row;
+            p.walls_rows(open, j0, j0 + per);
+            p.walls_row = if j0 + per >= ny { 0 } else { j0 + per };
+        }
         p.walls_t = now;
+        prof(0, tw);
     }
     // (At most three steps a job, longer ones when behind, up to three of
     // its own: caught up a step at a time, a plume behind took ten steps in

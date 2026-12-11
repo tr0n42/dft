@@ -123,7 +123,7 @@ COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "
 
 
 def main():
-    filt = None
+    filts = []
     tag = ""
     runs = 1
     a = sys.argv[1:]
@@ -134,8 +134,11 @@ def main():
         elif x == "--runs":
             runs = int(a.pop(0))
         else:
-            filt = x
+            filts.append(x)
     c = commit()
+    names = [sc[0] for sc in SCENES]
+    # (Each name exactly if it is a scene's, else every scene with it in its name.)
+    want = lambda n: not filts or any(n == x if x in names else x in n for x in filts)
     out = os.path.join(ROOT, "perf", "stress2.csv")
     new_file = not os.path.exists(out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -143,7 +146,7 @@ def main():
         if new_file:
             f.write("when,commit,tag,scene," + ",".join(COLS) + "\n")
         for name, args, tune, (t0, t1) in SCENES:
-            if filt and filt not in name:
+            if not want(name):
                 continue
             for _ in range(runs):
                 log = run(args, tune, BLAST_AT + t1 + 1 - 32.0)

@@ -1299,6 +1299,11 @@ fn draw(
         // A plant out there is no wall to a fluid's cells tens of metres
         // across, and isn't drawn over by these effects.)
         let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.base_material(x, y)) == dft_sim::materials::VACUUM && !falling.holds(x, y);
+        // (The same, askable off the frame: flow.rs paints there.)
+        {
+            let (sh, pl, fa) = (run.0.clone(), body.0.clone(), falling.clone());
+            crate::flow::set_job_open(std::sync::Arc::new(move |x: i64, y: i64| sh.mirror.read().get(x, y).unwrap_or_else(|| pl.base_material(x, y)) == dft_sim::materials::VACUUM && !fa.holds(x, y)));
+        }
         // (Clear of the ground alone, rock in the air aside: the dust's
         // walls, see flow::surge.)
         let ground_open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.base_material(x, y)) == dft_sim::materials::VACUUM && !falling.holds_ground(x, y);

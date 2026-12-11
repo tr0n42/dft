@@ -71,6 +71,8 @@ struct Field {
     lump: Vec<f32>,
     /// When its walls were last looked up, and it last stepped (game s).
     walls_t: f64,
+    /// The next row its walls are found from, under the fluid smoke.
+    walls_row: usize,
     t: f64,
     /// With the fluid smoke on, its last picture (runs of blocks) and what
     /// it was painted for (time, block, blocks spanned, fade and fireball,
@@ -81,11 +83,32 @@ struct Field {
     runs_key: (f64, f64, i64, i64, i64, i64, i64, i64),
     runs_ver: u64,
     recs: (u64, Vec<[u32; 4]>),
+    /// A new picture being painted off the frame (`JOB_OPEN`).
+    painting: bool,
 }
 
 static FIELDS: LazyLock<Mutex<HashMap<u64, Field>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Whether a place is open (the effects' `open`), askable off the frame:
+/// set each frame by the effects' drawing (drones.rs) from the game's copy
+/// of the world, the body and the falling ground, which it holds.
+type JobOpen = std::sync::Arc<dyn Fn(i64, i64) -> bool + Send + Sync>;
+static JOB_OPEN: Mutex<Option<JobOpen>> = Mutex::new(None);
+
+pub fn set_job_open(f: JobOpen) {
+    *JOB_OPEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+}
+
+/// Pictures painted off the frame, by field: what for, and its runs.
+type Key = (f64, f64, i64, i64, i64, i64, i64, i64);
+static DONE: LazyLock<Mutex<HashMap<u64, (Key, Vec<crate::look::BlockRun>)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
 impl Field {
+    /// What painting it takes, copied (not its picture).
+    fn snap(&self) -> Field {
+        Field { s: self.s, g: self.g.clone(), u: Vec::new(), v: Vec::new(), d: self.d.clone(), heat: self.heat.clone(), lump: self.lump.clone(), walls_t: self.walls_t, walls_row: 0, t: self.t, runs: Vec::new(), runs_key: self.runs_key, runs_ver: 0, recs: (u64::MAX, Vec::new()), painting: false }
+    }
+
     fn new(s: Surge) -> Field {
         // Round the crater: out to its reach and a little more either way,
         // up to well over its tallest, down into the crater.
@@ -104,7 +127,7 @@ impl Field {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 1.0);
         let n = g.n();
-        Field { s, g, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], walls_t: f64::NEG_INFINITY, t: s.t0, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Field { s, g, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], walls_t: f64::NEG_INFINITY, walls_row: 0, t: s.t0, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()), painting: false }
     }
 
     /// A field's value at (fx, fy) in cells, between cells; nothing in
@@ -124,8 +147,12 @@ impl Field {
         self.g.walls(open, &mut [&mut self.u, &mut self.v, &mut self.d, &mut self.heat]);
     }
 
+    fn walls_rows(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync), j0: usize, j1: usize) {
+        self.g.walls_rows(open, &mut [&mut self.u, &mut self.v, &mut self.d, &mut self.heat], j0, j1);
+    }
+
     fn step(&mut self, dt: f32) {
-        crate::sim::draw_pool().install(|| self.step_par(dt));
+        crate::sim::on_draw_pool(|| self.step_par(dt));
     }
 
     /// One step, on all the drawing threads, row by row.
@@ -387,7 +414,15 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
     let mut fields = FIELDS.lock().unwrap_or_else(|e| e.into_inner());
     // (Forgotten once it is done, or long unseen.)
     fields.retain(|_, f| now - f.s.t0 < f.s.life + 1.0 && now >= f.s.t0 - 1.0);
+    DONE.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| fields.contains_key(k));
     let f = fields.entry(s.key).or_insert_with(|| Field::new(s));
+    // (A picture painted off the frame, taken.)
+    if let Some((k, runs)) = DONE.lock().unwrap_or_else(|e| e.into_inner()).remove(&s.key) {
+        f.runs = runs;
+        f.runs_ver += 1;
+        f.runs_key = k;
+        f.painting = false;
+    }
     // Up to the game's clock, in steps of at most STEP_S (at most half a
     // second's worth a frame: further behind, it skips ahead).
     if now - f.t > 0.5 {
@@ -398,8 +433,18 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
     // painted once a step: see `runs`.)
     let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
     while if fluid { now - f.t >= STEP_S } else { now - f.t > 1e-6 } {
-        if now - f.walls_t > 0.1 || f.walls_t > now {
+        // (Under the fluid smoke a third of its rows a step, all of them
+        // every tenth of a second as before: all at once, a 4 ms frame in a
+        // 10 Mt blast seen close in; performance sub-milestone, 10 Dec.)
+        if fluid && f.walls_t.is_finite() && f.walls_t <= now && now - f.walls_t < 0.3 {
+            let per = f.g.ny.div_ceil(3);
+            let j0 = f.walls_row;
+            f.walls_rows(ground_open, j0, j0 + per);
+            f.walls_row = if j0 + per >= f.g.ny { 0 } else { j0 + per };
+            f.walls_t = now;
+        } else if now - f.walls_t > 0.1 || f.walls_t > now {
             let tw = std::time::Instant::now();
+            f.walls_row = 0;
             f.walls(ground_open);
             if std::env::var_os("DFT_FLOWT").is_some() {
                 eprintln!("FLOWT walls {:.2} ms cells {}x{} h {}", tw.elapsed().as_secs_f64() * 1e3, f.g.nx, f.g.ny, f.g.h);
@@ -478,6 +523,57 @@ fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i
     if x1 <= x0 || y1 <= y0 {
         return;
     }
+    // (Its picture between steps the last one's, put before anything is
+    // worked out for a new one: each cell's light was worked out every
+    // frame and thrown away on half of them; performance sub-milestone,
+    // 10 Dec.)
+    let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);
+    let (j0, j1) = ((y0 / m).floor() as i64, (y1 / m).ceil() as i64);
+    // (The fireball beside it, rounded to 8 blocks: it thins into its edge.)
+    let bq = ball.map_or(0, |b| ((b.2 / (8.0 * m)).round() as i64) << 20 ^ ((b.0 / (8.0 * m)).round() as i64) ^ ((b.1 / (8.0 * m)).round() as i64) << 40);
+    let key = (f.t, m, i0, i1, j0, j1, (fade * 64.0).round() as i64, bq);
+    if cached && key == f.runs_key {
+        crate::look::put_runs_cached(v, m, &f.runs, f.runs_ver, (0, 0), &mut f.recs);
+        return;
+    }
+    if !cached {
+        with_cell(f, m, fade, pal, open, ball, |cell| crate::look::paint_rows(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell));
+        return;
+    }
+    if std::env::var_os("DFT_FLOWKEY").is_some() {
+        eprintln!("FLOWKEY old {:?} new {:?}", f.runs_key, key);
+    }
+    // (Painted off the frame on the background pool from a copy of the
+    // fluid, its last picture put meanwhile: painted on the frame, 30 times
+    // a second, a 10 Mt air blast's dust seen close in was 4 ms each time;
+    // performance sub-milestone, 10 Dec. Its first picture on the frame.)
+    let job_open = JOB_OPEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    match job_open {
+        Some(jo) if !f.runs.is_empty() => {
+            if !f.painting {
+                f.painting = true;
+                let snap = f.snap();
+                let pal0: &'static [[f32; 3]] = pal.0;
+                let id = f.s.key;
+                crate::sim::job_pool().spawn(move || {
+                    let runs = with_cell(&snap, m, fade, &Palette(pal0), &*jo, ball, |cell| crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell));
+                    DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(id, (key, runs));
+                });
+            }
+        }
+        _ => {
+            let runs = with_cell(f, m, fade, pal, open, ball, |cell| crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell));
+            f.runs = runs;
+            f.runs_ver += 1;
+            f.runs_key = key;
+        }
+    }
+    crate::look::put_runs_cached(v, m, &f.runs, f.runs_ver, (0, 0), &mut f.recs);
+}
+
+/// Its look block by block (the dust between its cells' values, its
+/// lumpiness, a block's own roll, its light), handed to `then`.
+fn with_cell<R>(f: &Field, m: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ball: Option<(f64, f64, f64)>, then: impl FnOnce(&(dyn Fn(i64, i64) -> Option<[f32; 4]> + Sync)) -> R) -> R {
     let seed = f.s.key;
     // (With the fluid smoke on, no billowing by a noise drifting with the
     // clock: its lumps slid over the flowing dust as if drawn on it, the
@@ -491,7 +587,7 @@ fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i
     // its foot in its own shadow), and its heat.
     let shade: Vec<f32> = {
         use rayon::prelude::*;
-        crate::sim::draw_pool().install(|| {
+        crate::sim::on_draw_pool(|| {
             (0..f.g.nx * f.g.ny)
                 .into_par_iter()
                 .map(|k| {
@@ -618,23 +714,5 @@ fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i
         let a = alpha_dither(a0 * fade * in_ball, patch(seed ^ 0xA1FA, i, j));
         Some([c[0], c[1], c[2], a])
     };
-    let (i0, i1) = ((x0 / m).floor() as i64, (x1 / m).ceil() as i64);
-    let (j0, j1) = ((y0 / m).floor() as i64, (y1 / m).ceil() as i64);
-    if !cached {
-        crate::look::paint_rows(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell);
-        return;
-    }
-    // (The fireball beside it, rounded to 8 blocks: it thins into its edge.)
-    let bq = ball.map_or(0, |b| ((b.2 / (8.0 * m)).round() as i64) << 20 ^ ((b.0 / (8.0 * m)).round() as i64) ^ ((b.1 / (8.0 * m)).round() as i64) << 40);
-    let key = (f.t, m, i0, i1, j0, j1, (fade * 64.0).round() as i64, bq);
-    if key != f.runs_key {
-        if std::env::var_os("DFT_FLOWKEY").is_some() {
-            eprintln!("FLOWKEY old {:?} new {:?}", f.runs_key, key);
-        }
-        let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);
-        f.runs = runs;
-        f.runs_ver += 1;
-        f.runs_key = key;
-    }
-    crate::look::put_runs_cached(v, m, &f.runs, f.runs_ver, (0, 0), &mut f.recs);
+    then(&cell)
 }

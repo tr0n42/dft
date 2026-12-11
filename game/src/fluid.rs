@@ -11,6 +11,7 @@ use rayon::prelude::*;
 /// A fluid's grid: its corner (world m), its cell size (m), its size in
 /// cells, which cells are solid ground, and up (away from the body's
 /// middle) at each cell.
+#[derive(Clone)]
 pub struct Grid {
     pub x0: f64,
     pub y0: f64,
@@ -80,9 +81,22 @@ impl Grid {
     /// middle in the hillside held no dust, a sky gap the cell's size along
     /// every face; the critics.) Then `fields` are emptied in the walls.
     pub fn walls(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync), fields: &mut [&mut Vec<f32>]) {
-        let (nx, x0, y0, h) = (self.nx, self.x0, self.y0, self.h);
-        self.solid = crate::sim::on_draw_pool(|| {
-            (0..self.nx * self.ny)
+        let ny = self.ny;
+        self.walls_rows(open, fields, 0, ny);
+    }
+
+    /// The walls of rows `j0..j1` only (the same test): a fluid's walls
+    /// asked of the ground all at once, every half second, was a 7 ms frame
+    /// in a 10 Mt blast seen close in; a slice a step spreads it
+    /// (performance sub-milestone, 10 Dec).
+    pub fn walls_rows(&mut self, open: &(dyn Fn(i64, i64) -> bool + Sync), fields: &mut [&mut Vec<f32>], j0: usize, j1: usize) {
+        let (nx, ny, x0, y0, h) = (self.nx, self.ny, self.x0, self.y0, self.h);
+        let (j0, j1) = (j0.min(ny), j1.min(ny));
+        if self.solid.len() != nx * ny {
+            self.solid = vec![false; nx * ny];
+        }
+        let part: Vec<bool> = crate::sim::on_draw_pool(|| {
+            (j0 * nx..j1 * nx)
                 .into_par_iter()
                 .map(|k| {
                     let (i, j) = (k % nx, k / nx);
@@ -94,8 +108,9 @@ impl Grid {
                 })
                 .collect()
         });
+        self.solid[j0 * nx..j1 * nx].copy_from_slice(&part);
         for f in fields.iter_mut() {
-            for (x, &s) in f.iter_mut().zip(self.solid.iter()) {
+            for (x, &s) in f[j0 * nx..j1 * nx].iter_mut().zip(part.iter()) {
                 if s {
                     *x = 0.0;
                 }

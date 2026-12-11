@@ -390,6 +390,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         if letter != ' ' && crate::fx::hidden(letter) {
             continue;
         }
+        let _tspan2 = match beat.kind { BeatKind::Burst{..} => bevy::log::info_span!("fx b burst"), BeatKind::Cavity{..} => bevy::log::info_span!("fx b cavity"), BeatKind::Jets{..} => bevy::log::info_span!("fx b jets"), BeatKind::Skirt{..} => bevy::log::info_span!("fx b skirt"), BeatKind::Mushroom{..} => bevy::log::info_span!("fx b mushroom"), BeatKind::Wilson{..} => bevy::log::info_span!("fx b wilson"), _ => bevy::log::info_span!("fx b other") }.entered();
         match beat.kind {
             BeatKind::Burst { dx, dz, r, life } => {
                 if tt > life {
