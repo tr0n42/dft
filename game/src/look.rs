@@ -665,9 +665,11 @@ pub fn wide_min(g: f64) -> usize {
 /// over a big blast's settling rock (Benjamin, 7 Dec).
 #[derive(Default)]
 pub struct Falling {
-    lines: std::collections::HashMap<((i64, i64), i64), Vec<(i64, i64)>>,
+    // (Bevy's maps, with a fast hasher: asked eight times for every block an
+    // effect paints; performance sub-milestone, 10 Dec.)
+    lines: bevy::platform::collections::HashMap<((i64, i64), i64), Vec<(i64, i64)>>,
     /// Rock in the air in sight, by AIR_BIN-metre square (see `with_air`).
-    air: std::collections::HashSet<(i64, i64)>,
+    air: bevy::platform::collections::HashSet<(i64, i64)>,
 }
 
 /// The squares rock in the air is noted in (m).

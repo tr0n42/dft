@@ -2537,3 +2537,4 @@ fn swirl(leg: &Leg, id: u64, t_game: f64, t: f64, x: f64, y: f64) -> (f64, f64) 
     let f = if leg.state == 1 && k >= 1.0 { 0.2 } else { 1.0 };
     (ox + flow.0 * f, oy + flow.1 * f)
 }
+

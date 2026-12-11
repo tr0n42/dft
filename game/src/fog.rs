@@ -18,7 +18,10 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{ComputeTaskPool, ParallelSlice, ParallelSliceMut};
-use std::collections::{HashMap, HashSet};
+// (Bevy's maps, with a fast hasher: with the standard one, marking what a
+// 17,000-drone swarm sees took 4 ms a frame; performance sub-milestone,
+// 10 Dec.)
+use bevy::platform::collections::{HashMap, HashSet};
 
 /// A charted cell's side, metres (the finest grid).
 pub const CELL: f64 = 12.0;
@@ -236,6 +239,7 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
     }
     // The ground eaten down from above is open sky now: the outline follows
     // the ground's height as the swarm last measured it.
+    let _fs0 = bevy::log::info_span!("fx fog surface").entered();
     let heights = run.0.out.lock().heights.clone();
     if let Some((v, h)) = heights {
         if v != fog.heights_seen && !h.is_empty() {
@@ -254,6 +258,8 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
             fog.surface = surface;
         }
     }
+    drop(_fs0);
+    let _fs1 = bevy::log::info_span!("fx fog prune").entered();
     let now = time.elapsed_secs_f64() as f32;
     // (Cells seen longer ago than the glow lasts drop out of the live maps.)
     if now - fog.pruned >= 1.0 {
@@ -270,6 +276,8 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
             fog.mark(c, -1.0e6);
         }
     }
+    drop(_fs1);
+    let _fs2 = bevy::log::info_span!("fx fog units").entered();
     // Tunnelers see behind the fog (Benjamin, 25 Nov): round each one's head
     // as it digs, twice a landing point's reach.
     let diggers: Vec<(f64, f64)> = run.0.out.lock().units.iter().filter(|u| u.kind == dft_sim::production::Unit::Tunneler && u.state != 0).map(|u| u.to).collect();
@@ -293,6 +301,8 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
         (out.stats.time, (v, stretch))
     };
     let (hubs, stretch) = hubs;
+    drop(_fs2);
+    let _fs3 = bevy::log::info_span!("fx fog far").entered();
     // A far sector (its swarm worked as a count) charts the whole stretch
     // of surface it eats: a band along it, a few cells deep, under its
     // mark (which sits 20 m over its ground, in its middle).
@@ -309,6 +319,8 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
             }
         }
     }
+    drop(_fs3);
+    let _fs4 = bevy::log::info_span!("fx fog legs").entered();
     let cell = |x: f64, y: f64| ((x / CELL).floor() as i64, (y / CELL).floor() as i64);
     // This frame's share of the swarm, on all cores: the cells drones are in.
     let n = fleet.legs.len();
@@ -347,6 +359,8 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
     for p in parts {
         cells.extend(p);
     }
+    drop(_fs4);
+    let _fs5 = bevy::log::info_span!("fx fog blasts").entered();
     // A round reach, so the charted area's edge follows where drones went.
     let disc = |r: i64| -> Vec<(i64, i64)> {
         let lim = (r as f64 + 0.3).powi(2);
@@ -377,11 +391,15 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
         }
     }
     fog.blast_discs.retain(|d| now - d.2 < LIVE_S as f32);
+    drop(_fs5);
+    let _fs6 = bevy::log::info_span!("fx fog marks").entered();
     for c in cells {
         for &(dx, dy) in &near {
             fog.mark((c.0 + dx, c.1 + dy), now);
         }
     }
+    drop(_fs6);
+    let _fs7 = bevy::log::info_span!("fx fog hubs").entered();
     for (x, y) in hubs {
         let c = cell(x, y);
         for &(dx, dy) in &hub_near {
