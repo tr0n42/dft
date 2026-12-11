@@ -3727,7 +3727,12 @@ lands) a first retrofit trial behind `fluid_smoke`.
        fissure fire thrown ballistically on the lever's flung_fire (was a
        square-root rise, 1.4 km/s then hanging); sparks capped at 250 m/s
        and moved on the game's clock; cloud top at 20 s the same loaded
-       and idle, within 40 m.) Still open: grey domes inside the
+       and idle, within 40 m. Lever parts `surge_size` and
+       `debris_trails` wired. Not built: the cinematic critic's ladder of
+       what gives way first and paying for the impact during the
+       wind-up: with every bench scene at 0-2 refreshes missed nothing
+       would give way, so it would be untested; build it when a scene
+       needs it.) The rest of this list, as it stood: grey domes inside the
        10 Mt fireball (in 5e67962 too); rock needles at 10 Mt ground zero;
        fissure embers hanging; the fireball's glow at lever 0.35 lasts 14 s
        against about 60 s real (breaks the lever's contract); new lever
