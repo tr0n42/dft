@@ -364,7 +364,7 @@ fn draw(
     run: Option<Res<crate::Run>>,
     mut bits: Local<Vec<Bit>>,
     mut plumes: Local<Vec<(f64, f64, f32, f32)>>,
-    mut ground: Local<std::collections::HashMap<(i64, i64), bool>>,
+    mut ground: Local<bevy::platform::collections::HashMap<(i64, i64), bool>>,
     tiles: Res<crate::tiles::Tiles>,
     mut perf: ResMut<crate::log::Perf>,
 ) {
@@ -810,13 +810,28 @@ fn draw(
                 let i = t.floor() as i64;
                 (i - span..=i + span + 1).map(|k| h[k.rem_euclid(n as i64) as usize] as f64).fold(f64::MIN, f64::max)
             };
-            for &o in &lit {
-                if solid[o] {
-                    continue;
-                }
-                let (i, j) = ((o % gw) as i64, (o / gw) as i64);
-                let (wx, wy) = (((i + gx0) as f64 + 0.5) * g, ((j + gy0) as f64 + 0.5) * g);
-                if wx.hypot(wy) < top(wx, wy) - 2.0 * g {
+            // (Asked on the drawing helpers, as it only reads: one lit block
+            // after another, a 10 Mt blast's light took a millisecond here;
+            // performance sub-milestone, 11 Dec.)
+            let under: Vec<bool> = {
+                use rayon::prelude::*;
+                let solid = &solid;
+                crate::sim::on_draw_pool(|| {
+                    lit.par_iter()
+                        .with_min_len(2048)
+                        .map(|&o| {
+                            if solid[o] {
+                                return false;
+                            }
+                            let (i, j) = ((o % gw) as i64, (o / gw) as i64);
+                            let (wx, wy) = (((i + gx0) as f64 + 0.5) * g, ((j + gy0) as f64 + 0.5) * g);
+                            wx.hypot(wy) < top(wx, wy) - 2.0 * g
+                        })
+                        .collect()
+                })
+            };
+            for (&o, &u) in lit.iter().zip(under.iter()) {
+                if u {
                     solid[o] = true;
                     buried[o] = true;
                 }
