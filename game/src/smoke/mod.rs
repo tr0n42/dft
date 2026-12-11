@@ -494,7 +494,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         crate::tune::screen("smoke_entrain", 0.25) as f32,
     ];
     let opacity = crate::tune::screen("smoke_depth", 30.0) as f32;
-    let grain_cycle = crate::tune::screen("smoke_grain_s", 6.0);
+    // (Three seconds: at six a big cloud's grain stretched into wood-grain
+    // streaks between restarts.)
+    let grain_cycle = crate::tune::screen("smoke_grain_s", 3.0);
     let mut frames = Vec::new();
     // Which grid each source goes into: the finest covering it.
     let mut owner: std::collections::HashMap<(i64, i64), (i64, i64)> = std::collections::HashMap::new();

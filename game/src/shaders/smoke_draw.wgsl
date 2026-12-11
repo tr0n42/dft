@@ -34,6 +34,7 @@ struct D {
 const DUST: u32 = 6u;
 const GA: u32 = 14u;
 const LIGHT: u32 = 25u;
+const SOLID: u32 = 22u;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -116,6 +117,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let fy = mid.y / d.b.x;
     let n = d.b.y;
     if fx < 0.0 || fy < 0.0 || fx >= n || fy >= n {
+        discard;
+    }
+    // (Never over the ground's cells.)
+    if at(SOLID, i32(fx), i32(fy)) > 0.5 {
         discard;
     }
     let dust = max(sample(DUST, fx, fy), 0.0);

@@ -211,8 +211,14 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     // The air's expansion from heat put in and contraction as it cools, at
     // constant pressure: dV/V = dT/T.
     let expand = (heat1 - heat0) / (t * max(p.dt, 1e-4));
-    if solid(i32(x), i32(y)) {
+    if ground {
+        // (Smoke the ground's mask found in rock, put in before the mask
+        // came, let go: it could never leave, and stood as a dark disc in
+        // the ground under an ion beam.)
         v = vec2<f32>(0.0);
+        dust = 0.0;
+        soot = 0.0;
+        steam = 0.0;
     }
     f[idx(VX0, x, y)] = v.x;
     f[idx(VY0, x, y)] = v.y;
