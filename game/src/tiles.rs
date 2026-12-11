@@ -676,7 +676,17 @@ pub struct Area<'a> {
 fn mat_kinds(p: &Planet) -> (Arc<Vec<dft_sim::texture::Kind>>, Arc<Vec<bool>>) {
     type Cache = Option<(usize, usize, Arc<Vec<dft_sim::texture::Kind>>, Arc<Vec<bool>>)>;
     static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(None);
-    let key = (p as *const Planet as usize, p.mats.list.len());
+    // (By the materials themselves, not the planet's place in memory: a new
+    // body made where an old one was freed would have taken its kinds; the
+    // art and performance critics, 11 Dec.)
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for m in &p.mats.list {
+            m.name.hash(&mut h);
+        }
+        (h.finish() as usize, p.mats.list.len())
+    };
     let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((a, n, k, h)) = c.as_ref() {
         if (*a, *n) == key {

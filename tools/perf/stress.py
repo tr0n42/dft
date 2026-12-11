@@ -45,7 +45,7 @@ SCENES = [
     ("salvo 8x1kt", EARTH + ["--view", "-2300,31000,4", "--test-blast", "1,0,conv", "--salvo", "8,1600,0,0,0.4"], "fluid_smoke=1", (-0.5, 40)),
     ("salvo 6x10kt buried", EARTH + ["--view", "-2300,31000,4", "--test-blast", "10,25,conv", "--salvo", "6,1600,0,0,0.5"], "fluid_smoke=1", (-0.5, 40)),
     ("1Mt", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
-    ("3 ion", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "fluid_smoke=0", (-0.5, 30)),
+    ("3 ion 5s apart", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "fluid_smoke=0", (-0.5, 30)),
     ("fissure", ["--body", "dev-planet", "--view", "0,5130,0.6", "--test-blast", "10000,0,fissure"], "fluid_smoke=1", (-0.5, 30)),
     # (Added at the critics' round, 10 Dec: bigger, longer, the lever's movie end.)
     ("10Mt", EARTH + ["--view", "-2300,40000,40", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
@@ -56,9 +56,19 @@ SCENES = [
     # (A swarm as well, at the performance critic's asking: the drones grown
     # over a longer lead-in (about 400 a game second), so the blast goes off
     # at run_s + 2; how many there were is reported.)
-    ("swarm 100k + 1Mt", EARTH + ["--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
+    ("swarm 100k asked + 1Mt", EARTH + ["--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
     ("10Mt close", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 30)),
-    ("swarm 300k + 10Mt", ["--body", "dev-planet", "--radius-km", "20", "--run-s", "900", "--bench-drones", "300000", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
+    ("swarm 300k asked + 10Mt close", ["--body", "dev-planet", "--radius-km", "20", "--run-s", "900", "--bench-drones", "300000", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
+    # (Added at the build critics' round, 11 Dec: the lever's movie end at
+    # scale (cinematic critic), and a swarm with the fog of war on, its
+    # chart drawn (performance critic). "asked": the swarm grows to that
+    # many, the far field holding most; the drones flown one by one near the
+    # view are the `drones` column. "3 ion": each beam 5 s and 400 m after
+    # the last, as --test-blast does.)
+    ("1Mt movie", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1,spectacle=1", (-0.5, 40)),
+    ("10Mt close movie", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1,spectacle=1", (-0.5, 30)),
+    ("3 ion movie", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "fluid_smoke=0,spectacle=1", (-0.5, 30)),
+    ("swarm 100k asked + 1Mt fog", EARTH + ["--fog", "--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
 ]
 BLAST_AT = 32.0
 
@@ -77,7 +87,10 @@ def run(args, tune, last):
     logs = os.path.normpath(os.path.join(os.path.dirname(exe), "..", "..", "..", "logs"))
     before = set(glob.glob(os.path.join(logs, "game-*.jsonl")))
     env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_NOVSYNC="1", DFT_GPUTIME="1", DFT_TUNE=tune)
-    subprocess.run([exe] + BASE + ["--shots", str(last)] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900, env=env)
+    # ("--fog": this scene with the fog of war on.)
+    base = [b for b in BASE if not ("--fog" in args and b == "--no-fog")]
+    args = [x for x in args if x != "--fog"]
+    subprocess.run([exe] + base + ["--shots", str(last)] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900, env=env)
     new = sorted(set(glob.glob(os.path.join(logs, "game-*.jsonl"))) - before)
     return new[-1] if new else None
 

@@ -467,7 +467,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
             let tw = std::time::Instant::now();
             f.walls_row = 0;
             f.walls(ground_open);
-            if std::env::var_os("DFT_FLOWT").is_some() {
+            if env_on("DFT_FLOWT") {
                 eprintln!("FLOWT walls {:.2} ms cells {}x{} h {}", tw.elapsed().as_secs_f64() * 1e3, f.g.nx, f.g.ny, f.g.h);
             }
             f.walls_t = now;
@@ -476,7 +476,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
         f.step(dt as f32);
         f.t += dt;
     }
-    if std::env::var_os("DFT_FLOWDBG").is_some() && ((f.t - f.s.t0) * 2.0).fract() < 0.03 {
+    if env_on("DFT_FLOWDBG") && ((f.t - f.s.t0) * 2.0).fract() < 0.03 {
         let rr = f.s.at.0.hypot(f.s.at.1).max(1.0);
         let up = (f.s.at.0 / rr, f.s.at.1 / rr);
         let side = (-up.1, up.0);
@@ -522,7 +522,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
     }
     let t_draw = std::time::Instant::now();
     draw(v, f, fade, pal, open, ball, fluid);
-    if std::env::var_os("DFT_FLOWT").is_some() {
+    if env_on("DFT_FLOWT") {
         eprintln!("FLOWT step {:.2} draw {:.2} cells {}x{}", step_ms, t_draw.elapsed().as_secs_f64() * 1e3, f.g.nx, f.g.ny);
     }
 }
@@ -561,7 +561,7 @@ fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i
         with_cell(f, m, fade, pal, open, ball, |cell| crate::look::paint_rows(v, m, j0, j1, |_| [(i0, i1), (0, -1)], cell));
         return;
     }
-    if std::env::var_os("DFT_FLOWKEY").is_some() {
+    if env_on("DFT_FLOWKEY") {
         eprintln!("FLOWKEY old {:?} new {:?}", f.runs_key, key);
     }
     // (Painted off the frame on the background pool from a copy of the
@@ -740,4 +740,10 @@ fn with_cell<R>(f: &Field, m: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64,
         Some([c[0], c[1], c[2], a])
     };
     then(&cell)
+}
+
+/// Whether a debug switch is set, read once (asked every frame).
+fn env_on(name: &'static str) -> bool {
+    static SEEN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(|| ["DFT_FLOWT", "DFT_FLOWKEY", "DFT_FLOWDBG"].iter().filter(|n| std::env::var_os(n).is_some()).map(|n| n.to_string()).collect()).iter().any(|n| n == name)
 }

@@ -1759,8 +1759,8 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
         // the stamp flashing over a beam's whole reach asked 80,000 blocks
         // a frame, 17 ms (performance sub-milestone, 10 Dec). Ground
         // standing higher than that over its neighbour is found by walking
-        // up; only a ledge hanging more than 40 m over the next column's
-        // ground would be missed.)
+        // up; a column ending far under its neighbour is looked down again
+        // from the top, for a ledge over it.)
         let mut tops: Vec<f64> = Vec::with_capacity((n0 + 2 * span + 1).max(0) as usize);
         for i in -span..=n0 + span {
             let aa = a0 + (from + i as f64 * m) / g0;
@@ -1775,7 +1775,10 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
                         while rr > g0 - 800.0 && !solid((ux * rr).floor() as i64, (uy * rr).floor() as i64) {
                             rr -= 1.0;
                         }
-                        rr + 1.0
+                        // (Far under its neighbour: a ledge may hang over it
+                        // higher than the walk began, so the whole column
+                        // looked down from the top: the art critic, 11 Dec.)
+                        if rr + 1.0 < prev - 40.0 { top(aa, g0) } else { rr + 1.0 }
                     }
                 }
             };

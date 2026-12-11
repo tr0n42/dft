@@ -43,7 +43,9 @@ for f in glob.glob(os.path.join(GAME, "trace-*.json")):
     os.remove(f)
 env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_TUNE=tune or "")
 exe = os.path.join(GAME, "target-trace", "release", "dark-forest.exe")
-subprocess.run([exe, "--corner", "--size", "1280x720", "--background", "--no-fog", "--no-autosave", "--shots", f"{end:.1f}"] + args,
+fog = "--fog" in args
+args = [x for x in args if x != "--fog"]
+subprocess.run([exe, "--corner", "--size", "1280x720", "--background"] + ([] if fog else ["--no-fog"]) + ["--no-autosave", "--shots", f"{end:.1f}"] + args,
                cwd=GAME, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3000)
 p = glob.glob(os.path.join(GAME, "trace-*.json"))[0]
 stacks, names, ups, spans = {}, {}, [], []
