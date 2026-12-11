@@ -3682,6 +3682,7 @@ impl Sim {
         // all that follows are as they were. One column after another, a
         // 10 Mt blast's seven thousand took half a second a pass; 10 Dec.)
         let lf = crate::totals::LEAF;
+        let t_scan = clock();
         let tops: Vec<(i64, i64)> = {
             use rayon::prelude::*;
             let w = &self.world;
@@ -3693,25 +3694,40 @@ impl Sim {
                     let a = a0 + i as f64 / r0;
                     let (ux, uy) = (a.cos(), a.sin());
                     // (From well over the ground: what was thrown highest.)
-                    let mut t = (w.planet.surface_radius(ux, uy) + 600.0).min(w.planet.max_radius + 1.0);
+                    let surface = w.planet.surface_radius(ux, uy);
+                    let mut t = (surface + 600.0).min(w.planet.max_radius + 1.0);
                     let cell = |t: f64| ((ux * t).floor() as i64, (uy * t).floor() as i64);
-                    let sky = w.planet.surface_radius(ux, uy) + crate::flora::REACH + 4.0;
+                    let sky = surface + crate::flora::REACH + 4.0;
                     let mut k = 0;
-                    let mut last: ((i64, i64), bool) = ((i64::MIN, i64::MIN), false);
+                    // (Each leaf looked at once as the walk enters it: with
+                    // nothing stored, air over the generated sky (the far
+                    // field only ever opens ground: World::leaf_unstored);
+                    // stored as nothing but air, air anywhere (leaf_air);
+                    // stored cell by cell, read straight from its cells
+                    // (leaf_dense). Asking leaf_untouched, which counts the
+                    // far field's reach as touched, every surface leaf of a
+                    // body the swarm eats out of sight was read through the
+                    // generator, 600 cells a column: 80-120 ms every two
+                    // seconds at 10 Mt, now about 13; 11 Dec.)
+                    let mut last: ((i64, i64), bool, bool) = ((i64::MIN, i64::MIN), false, false);
+                    let mut dense: Option<(&[crate::materials::MatId], i64, i64)> = None;
                     while k < 4000 && t > 1.0 {
                         let c = cell(t);
-                        if t > sky {
-                            let lk = (c.0.div_euclid(lf), c.1.div_euclid(lf));
-                            if lk != last.0 {
-                                last = (lk, w.leaf_untouched(lk.0 * lf, lk.1 * lf));
-                            }
-                            if last.1 {
-                                t -= 1.0;
-                                k += 1;
-                                continue;
-                            }
+                        let lk = (c.0.div_euclid(lf), c.1.div_euclid(lf));
+                        if lk != last.0 {
+                            last = (lk, w.leaf_unstored(lk.0 * lf, lk.1 * lf), w.leaf_air(lk.0 * lf, lk.1 * lf));
+                            dense = w.leaf_dense(lk.0 * lf, lk.1 * lf);
                         }
-                        if w.material(c.0, c.1) != VACUUM {
+                        if last.2 || (t > sky && last.1) {
+                            t -= 1.0;
+                            k += 1;
+                            continue;
+                        }
+                        let m = match dense {
+                            Some((cells, x0, y0)) => cells[((c.1 - y0) * lf + (c.0 - x0)) as usize],
+                            None => w.material(c.0, c.1),
+                        };
+                        if m != VACUUM {
                             break;
                         }
                         t -= 1.0;
@@ -3721,6 +3737,10 @@ impl Sim {
                 })
                 .collect()
         };
+        let t_tops = clock();
+        if std::env::var_os("DFT_SCANT").is_some() {
+            eprintln!("SCANT strays: tops {:.1} ms on {} threads", (t_tops - t_scan) * 1e3, rayon::current_num_threads());
+        }
         for c in tops {
             let m = self.world.material(c.0, c.1);
             if m == VACUUM {
@@ -3757,6 +3777,9 @@ impl Sim {
                 self.world.set_look(c.0, c.1, Look::RUBBLE);
                 self.settling.insert(c);
             }
+        }
+        if std::env::var_os("DFT_SCANT").is_some() {
+            eprintln!("SCANT strays: decisions {:.1} ms", (clock() - t_tops) * 1e3);
         }
     }
 

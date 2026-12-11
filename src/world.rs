@@ -768,6 +768,63 @@ impl World {
         self.stored(x0, y0, false).is_none() && !self.far.touches_leaf(x0, y0)
     }
 
+    /// Whether nothing is stored for the leaf holding cell (x, y): its cells
+    /// are the generator's, less any the far field has eaten (which only
+    /// ever makes ground open). Over the generated sky (the surface and the
+    /// plants' reach) such a leaf is air. (`leaf_untouched` also asks the far
+    /// field, and on a body the swarm eats out of sight that is every leaf
+    /// at the surface: a stray scan asked the generator for every cell of
+    /// them; 11 Dec.)
+    pub fn leaf_unstored(&self, x: i64, y: i64) -> bool {
+        let (x0, y0) = (x.div_euclid(LEAF) * LEAF, y.div_euclid(LEAF) * LEAF);
+        self.stored(x0, y0, false).is_none()
+    }
+
+    /// The cells of the leaf holding cell (x, y), row by row, and its corner,
+    /// if it is stored cell by cell (as `material` reads them: the same
+    /// answers, its place in the tree looked up once for a whole leaf).
+    pub fn leaf_dense(&self, x: i64, y: i64) -> Option<(&[MatId], i64, i64)> {
+        let n = self.node_at(0, x, y)?;
+        match self.nodes.get(&key(n)) {
+            Some(Entry { state: State::Dense(c), .. }) => {
+                let (x0, _, y0, _) = self.tree.bounds(n);
+                Some((&c[..], x0, y0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the leaf holding cell (x, y) is stored and holds nothing but
+    /// air (by its own count of what is in it), so a scan can pass over it
+    /// without reading its cells. (A big blast's touched leaves high over
+    /// its crater, read cell by cell, held a stray scan 80-120 ms every two
+    /// seconds: the performance critic, 11 Dec.)
+    pub fn leaf_air(&self, x: i64, y: i64) -> bool {
+        let (x0, y0) = (x.div_euclid(LEAF) * LEAF, y.div_euclid(LEAF) * LEAF);
+        if let Some(n) = self.node_at(0, x0, y0) {
+            match self.nodes.get(&key(n)) {
+                Some(Entry { state: State::Empty, .. }) => return true,
+                Some(Entry { state: State::Uniform(m), .. }) => return *m == VACUUM,
+                Some(Entry { state: State::Dense(_), totals }) => return totals.iter().skip(1).all(|&t| t <= 0.0),
+                Some(Entry { state: State::Untouched, .. }) => return false,
+                _ => {}
+            }
+        }
+        // (Or inside a bigger node that is all open space: a blast's sky
+        // over its crater is kept so, and every cell of it was looked up
+        // from the top of the tree, one by one.)
+        let mut level = self.tree.root_level;
+        loop {
+            let Some(n) = self.node_at(level, x0, y0) else { return false };
+            match self.nodes.get(&key(n)).map(|e| &e.state) {
+                Some(State::Empty) => return true,
+                Some(State::Uniform(m)) => return *m == VACUUM,
+                Some(State::Split) if level > 0 => level -= 1,
+                _ => return false,
+            }
+        }
+    }
+
     /// `material_stored`, with or without ground eaten out of sight (see
     /// `FarCut`) applied to what is still as generated.
     fn stored(&self, x: i64, y: i64, far: bool) -> Option<MatId> {
