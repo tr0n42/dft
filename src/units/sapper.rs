@@ -4345,7 +4345,10 @@ impl Sim {
                 // across, now and then it goes two over and one down. (At
                 // 45 the heaps a big blast's dome fell back in stood as a
                 // row of spikes 20 m tall: Benjamin, 7 Dec.)
-                if to.is_none() && !melt && rubbly(look) && repose_far(c) {
+                // (Rubble baked near a nuclear charge's heart too: at 45
+                // degrees, a 10 Mt blast's stood round ground zero in
+                // spires 60 to 160 m tall; accuracy critic, 11 Dec.)
+                if to.is_none() && !melt && (rubbly(look) || look == Look::BAKED) && repose_far(c) {
                     for k in [s, -s] {
                         let sd = (c.0 + side.0 * k, c.1 + side.1 * k);
                         let sd2 = (c.0 + side.0 * 2 * k, c.1 + side.1 * 2 * k);

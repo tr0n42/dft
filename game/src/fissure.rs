@@ -30,6 +30,9 @@ use std::sync::Mutex;
 use crate::view::View;
 use dft_sim::swarm::{Boom, Fissures, FISSURE_CRACKED_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S};
 
+/// The pull the fire thrown out of a fissure's hole slows under (m/s²).
+const G_SHOWN: f64 = 9.81;
+
 /// How long after it went off (from the detonation) something of it is
 /// still drawn (game s).
 const AFTER_S: f64 = 6.0;
@@ -566,7 +569,16 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     continue;
                 }
                 let q = (det / own) as f32;
-                let z = (0.35 * reach) * (det / own).sqrt() * (0.5 + r(1));
+                // (Thrown up and slowing under the pull, as a body thrown
+                // does: fast enough for its height, at most a spark's
+                // speed. Raised as the square root of its time, a 10 Mt
+                // charge's were up 60 to 290 m in 0.2 s, some 1.4 km/s, and
+                // then hung; accuracy critic, 11 Dec.)
+                let h = (0.35 * reach) * (0.5 + r(1));
+                // (How fast, on the lever's flung fire: three times
+                // today's at its movie end, on the same arc.)
+                let v0 = (2.0 * G_SHOWN * h).sqrt().min(250.0) * crate::tune::spectacle(dft_sim::spectacle::Part::FlungFire);
+                let z = (v0 * det - 0.5 * G_SHOWN * det * det).max(0.0);
                 let wob = (r(2) - 0.5) * (0.04 * reach + 2.0) * (1.0 + 2.0 * q as f64);
                 let c = heat(0.1 + q);
                 let size = (1.0 + 2.0 * r(3)) * (1.0 + 1.5 * q as f64) * grid;

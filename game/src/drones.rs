@@ -45,6 +45,14 @@ pub struct Fleet {
 }
 
 impl Fleet {
+    /// Game seconds the moment drawn moved on this frame (0 paused, or on a
+    /// jump back).
+    pub fn step(&self) -> f64 {
+        self.prev_clock.map_or(0.0, |p| (self.clock - p).max(0.0))
+    }
+}
+
+impl Fleet {
     /// Forget everything (a new body).
     pub fn clear(&mut self) {
         self.legs.clear();

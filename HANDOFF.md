@@ -3718,7 +3718,16 @@ lands) a first retrofit trial behind `fluid_smoke`.
        counter and its repaint in `parts`; ten times the flown drones.
     4. Replay a 5e67962 recording on HEAD to check the strays_near skip.
     5. The swarm under 10 Mt close: still 48 refreshes missed.
-    6. For the smoke-and-explosions work after this: grey domes inside the
+    6. (11 Dec afternoon, done: fireball glow never shorter than real
+       (10 Mt ~45 s seen); grey domes = base surge poured into the shared
+       dust fluid inside the fireball (now not poured there); needles =
+       baked rubble near a nuclear heart standing at 45 degrees (now takes
+       the 35-degree repose step; slumps to heaps by 20-30 s; sapper_blast
+       32 pass, and the broader version passed all but one of 167);
+       fissure fire thrown ballistically on the lever's flung_fire (was a
+       square-root rise, 1.4 km/s then hanging); sparks capped at 250 m/s
+       and moved on the game's clock; cloud top at 20 s the same loaded
+       and idle, within 40 m.) Still open: grey domes inside the
        10 Mt fireball (in 5e67962 too); rock needles at 10 Mt ground zero;
        fissure embers hanging; the fireball's glow at lever 0.35 lasts 14 s
        against about 60 s real (breaks the lever's contract); new lever

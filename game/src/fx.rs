@@ -159,6 +159,10 @@ struct Glow {
     c: [f32; 3],
 }
 
+/// The fastest a spark is thrown (m/s): about the fastest molten rock a
+/// blast or a lava fountain throws.
+const SPARK_MAX_MPS: f64 = 250.0;
+
 /// Sparks: `n` hot flecks thrown out from (x, y) at up to `speed` m/s
 /// (the mockup's spark), `up` the way up there.
 pub fn spark(x: f64, y: f64, n: usize, c: [f32; 3], speed: f64) {
@@ -166,6 +170,9 @@ pub fn spark(x: f64, y: f64, n: usize, c: [f32; 3], speed: f64) {
         return;
     }
     let n = (n as f64 * crate::tune::spectacle(dft_sim::spectacle::Part::Sparks)).round() as usize;
+    // (Never faster than SPARK_MAX_MPS: scaled by a blast's reach, a 10 Mt
+    // fissure's embers left at over 1.4 km/s; accuracy critic, 11 Dec.)
+    let speed = speed.min(SPARK_MAX_MPS);
     let mut q = QUEUE.lock().unwrap();
     for _ in 0..n {
         let a = rand(&mut q) * std::f64::consts::TAU;
@@ -367,6 +374,7 @@ fn draw(
     mut ground: Local<bevy::platform::collections::HashMap<(i64, i64), bool>>,
     tiles: Res<crate::tiles::Tiles>,
     mut perf: ResMut<crate::log::Perf>,
+    fleet: Res<crate::drones::Fleet>,
 ) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_LIGHTS);
     let Some(h) = handles else {
@@ -385,7 +393,10 @@ fn draw(
         commands.insert_resource(Meshes { bits: bits_h, sparks: sparks_h, light: light_h });
         return;
     };
-    let dt = time.delta_secs().min(0.05);
+    // (On the game's clock, as the blasts they come from: on the real one,
+    // sparks flew on while the game was slowed or paused and a film's shots
+    // caught them out of step with the blast; accuracy critic, 11 Dec.)
+    let dt = fleet.step().min(0.1) as f32;
     let (lights, glows, new) = {
         let mut q = QUEUE.lock().unwrap();
         (std::mem::take(&mut q.lights), std::mem::take(&mut q.glows), std::mem::take(&mut q.new))
