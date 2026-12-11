@@ -37,6 +37,16 @@ const DRAG_UP: f32 = 1.5;
 const COOL_S: f32 = 4.0;
 /// The longest step (game s).
 const STEP_S: f64 = 1.0 / 30.0;
+/// Under the fluid smoke: its one step (game s), never lengthened, and at
+/// most FLUID_STEPS_MOST of them a frame: further behind, it is shown late
+/// (and the lateness logged: fluid::note_lag), never stepped coarser. (Its
+/// picture holds every other frame, which the art and cinematic critics
+/// asked to end, 11 Dec; at 60 steps a second, painted off the frame, a
+/// 10 Mt blast seen close in missed 8 to 12 of the screen's refreshes in 30
+/// s, against 0 to 3 at 30: kept at 30 until the fluids are drawn on the
+/// graphics card.)
+const FLUID_STEP_S: f64 = 1.0 / 30.0;
+const FLUID_STEPS_MOST: usize = 4;
 
 /// A crater's base surge, as the simulation tells it (see swarm::Surge).
 #[derive(Clone, Copy)]
@@ -423,16 +433,27 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
         f.runs_key = k;
         f.painting = false;
     }
+    let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
     // Up to the game's clock, in steps of at most STEP_S (at most half a
-    // second's worth a frame: further behind, it skips ahead).
-    if now - f.t > 0.5 {
-        f.t = now - 0.5;
+    // second's worth a frame: further behind, it skips ahead). Under the
+    // fluid smoke, as a plume: up to a second behind, caught up in its own
+    // steps; past that, started again from now (accuracy critic, 11 Dec).
+    let most = if fluid { 1.0 } else { 0.5 };
+    if now - f.t > most {
+        f.t = now - most;
+        if fluid {
+            crate::fluid::note_reset(1);
+        }
+    }
+    if fluid {
+        crate::fluid::note_lag(1, now - f.t);
     }
     let t_step = std::time::Instant::now();
     // (With the fluid smoke on, in whole steps, 30 a second, its picture
-    // painted once a step: see `runs`.)
-    let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
-    while if fluid { now - f.t >= STEP_S } else { now - f.t > 1e-6 } {
+    // painted once a step off the frame: see `runs`.)
+    let mut steps = 0usize;
+    while if fluid { now - f.t >= FLUID_STEP_S && steps < FLUID_STEPS_MOST } else { now - f.t > 1e-6 } {
+        steps += 1;
         // (Under the fluid smoke a third of its rows a step, all of them
         // every tenth of a second as before: all at once, a 4 ms frame in a
         // 10 Mt blast seen close in; performance sub-milestone, 10 Dec.)
@@ -451,7 +472,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
             }
             f.walls_t = now;
         }
-        let dt = (now - f.t).min(STEP_S);
+        let dt = if fluid { FLUID_STEP_S } else { (now - f.t).min(STEP_S) };
         f.step(dt as f32);
         f.t += dt;
     }

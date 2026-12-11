@@ -31,6 +31,7 @@ cols = [
     ("seconds with the game's own work over 16.7 ms", "over", 0, False),
     ("longest simulation step (ms)", "step_max", 0, False),
     ("game time lost (s)", "behind", 1, False),
+    ("smoke behind its clock, most (s)", "plume_lag", 2, False),
 ]
 
 

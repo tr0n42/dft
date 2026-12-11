@@ -478,6 +478,8 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
         r.sort_by(|a, b| a.total_cmp(b));
         // (The card's time a frame: every pass's, as Bevy last measured it.)
         let gpu: f64 = diags.iter().filter(|d| d.path().as_str().starts_with("render/") && d.path().as_str().ends_with("/elapsed_gpu")).filter_map(|d| d.average()).sum();
+        let (lag, resets) = crate::fluid::take_lag();
+        let _ = write!(l, ",\"fluid_lag_s\":{{\"plume\":{},\"dust\":{},\"plume_resets\":{},\"dust_resets\":{}}}", num(lag[0]), num(lag[1]), resets[0], resets[1]);
         let _ = write!(l, ",\"render_ms\":{{\"avg\":{},\"p95\":{},\"max\":{}}},\"gpu_ms\":{}", num(avg(&r) * 1000.0), num(pct(&r, 0.95) * 1000.0), num(pct(&r, 1.0) * 1000.0), num(gpu));
     }
     let _ = write!(l, ",\"parts_ms\":{},\"parts_max_ms\":{},\"quads\":{},\"tiles_shown\":{},\"hole_frames\":{},\"holes_max\":{},\"tiles\":{{\"kept\":{},\"building\":{},\"level\":{},\"first_builds\":{},\"rebuilds\":{},\"worker_builds\":{},\"worker_ms_each\":{},\"live_reads\":{},\"wait_ms\":{},\"hold_ms\":{}}}", list_f(&parts_ms), list_f(&parts_max_ms), log.quads, log.tiles_shown, log.hole_frames, log.holes_max, kept, building, level, log.built, log.rebuilt, td[0], num(if td[0] > 0 { td[1] as f64 / td[0] as f64 / 1e6 } else { 0.0 }), td[2], num(td[3] as f64 / 1e6), num(td[4] as f64 / 1e6));

@@ -313,3 +313,26 @@ impl Grid {
         });
     }
 }
+
+/// How far behind the game's clock the fluids are (s, the most this second)
+/// and how often one gave up time (far behind, starting again from now):
+/// [plumes, the air blast's dust]. Logged each second (log.rs) and in the
+/// stress bench, so a fluid stepped off the frame is never late unseen
+/// (the accuracy and performance critics, 11 Dec).
+static LAG_US: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+static RESETS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+pub fn note_lag(kind: usize, behind_s: f64) {
+    LAG_US[kind].fetch_max((behind_s.max(0.0) * 1e6) as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn note_reset(kind: usize) {
+    RESETS[kind].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// This second's lags (s) and give-ups, cleared.
+pub fn take_lag() -> ([f64; 2], [u64; 2]) {
+    let l = [0, 1].map(|k| LAG_US[k].swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6);
+    let r = [0, 1].map(|k| RESETS[k].swap(0, std::sync::atomic::Ordering::Relaxed));
+    (l, r)
+}

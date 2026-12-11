@@ -76,7 +76,7 @@ def run(args, tune, last):
     # in that tree's logs.)
     logs = os.path.normpath(os.path.join(os.path.dirname(exe), "..", "..", "..", "logs"))
     before = set(glob.glob(os.path.join(logs, "game-*.jsonl")))
-    env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_NOVSYNC="1", DFT_TUNE=tune)
+    env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_NOVSYNC="1", DFT_GPUTIME="1", DFT_TUNE=tune)
     subprocess.run([exe] + BASE + ["--shots", str(last)] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900, env=env)
     new = sorted(set(glob.glob(os.path.join(logs, "game-*.jsonl"))) - before)
     return new[-1] if new else None
@@ -118,6 +118,11 @@ def measure(log, t0, t1, at=BLAST_AT):
         # frame shown twice. (A long gap between frames made up by a short
         # one misses none: the frames come unevenly, not fewer.)
         "missed": sum(max(0, round(60.0 * d["real_s"] - d["frames"])) for d in win),
+        # How far behind the game's clock the fluids got (s), and how often
+        # one gave up time (started again from now).
+        "plume_lag": max(d.get("fluid_lag_s", {}).get("plume", 0.0) for d in win),
+        "dust_lag": max(d.get("fluid_lag_s", {}).get("dust", 0.0) for d in win),
+        "fluid_resets": sum(d.get("fluid_lag_s", {}).get("plume_resets", 0) + d.get("fluid_lag_s", {}).get("dust_resets", 0) for d in win),
         "secs": len(win),
         "draw_max": max(d["parts_max_ms"][4] for d in win),
         "draw": statistics.mean(d["parts_ms"][4] for d in win),
@@ -130,7 +135,7 @@ def measure(log, t0, t1, at=BLAST_AT):
     }
 
 
-COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones", "fsecs20", "f20", "f33", "frame_p95", "missed"]
+COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones", "fsecs20", "f20", "f33", "frame_p95", "missed", "plume_lag", "dust_lag", "fluid_resets"]
 
 
 def main():
@@ -165,7 +170,7 @@ def main():
                 if r is None:
                     print(f"{name:22s} no samples", flush=True)
                     continue
-                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | whole frames p95 {r['frame_p95']:5.1f}, secs with one over 20 ms {r['fsecs20']:2d}, over 20 ms {r['f20']:4d}, over 33 ms {r['f33']:3d}, refreshes missed {r['missed']:3d} | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f} | drones {r['drones']:.0f}", flush=True)
+                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | whole frames p95 {r['frame_p95']:5.1f}, secs with one over 20 ms {r['fsecs20']:2d}, over 20 ms {r['f20']:4d}, over 33 ms {r['f33']:3d}, refreshes missed {r['missed']:3d} | fluids behind: plume {r['plume_lag']:.2f} s, dust {r['dust_lag']:.2f} s, gave up time {r['fluid_resets']:d} | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f} | drones {r['drones']:.0f}", flush=True)
                 f.write(",".join([time.strftime("%Y-%m-%d %H:%M"), c, tag, name] + [f"{r[k]:.3f}" for k in COLS]) + "\n")
                 f.flush()
 

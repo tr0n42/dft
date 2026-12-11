@@ -1146,7 +1146,9 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
     // dropping half a second left a cloud younger than its blast.)
     if now - p.t > 1.0 {
         p.t = now - 1.0;
+        crate::fluid::note_reset(0);
     }
+    crate::fluid::note_lag(0, now - p.t);
     let inbox: Vec<Source> = INBOX.lock().unwrap_or_else(|e| e.into_inner()).remove(&id).map(|b| b.sources).unwrap_or_default();
     let sources: Vec<Source> = inbox.into_iter().chain(sources.iter().copied()).collect();
     let sources = &sources[..];
@@ -1248,8 +1250,12 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
     // (At most three steps a job, longer ones when behind, up to three of
     // its own: caught up a step at a time, a plume behind took ten steps in
     // one frame and fell further behind (performance critic, 10 Dec).)
+    // (Its own step, never lengthened: further behind, it is shown late,
+    // and that logged (fluid::note_lag), not stepped coarser, which smoothed
+    // its churn and made how fast it rose hang on how busy the PC was: the
+    // accuracy and cinematic critics, 11 Dec.)
     let n = ((behind / step_s).floor() as usize).clamp(1, 3);
-    let dt = ((behind / n as f64).min(3.0 * step_s)) as f32;
+    let dt = step_s as f32;
     // Out of the map, stepped on the drawing pool; its picture meanwhile in
     // its ghost.
     let Some(mut p) = ps.remove(&id) else { return };
