@@ -3622,13 +3622,34 @@ lands) a first retrofit trial behind `fluid_smoke`.
     `open`/`ground_open` take base_material outside the mirror); falling
     ground looked up by halving; a blast's stray scan steps over untouched
     sky (World::leaf_untouched; 10 Mt 14.6 -> 1.9 s behind); texture kinds
-    cached per planet; cached blocks sent without a clone.
-  - Open: the fissure's live ground repaint on the frame when zoomed in
-    (kept synchronous for cells in motion); 10 Mt still ~1.7 s behind
-    (GenCache churn in blast scans); swarm scenes; the shader port of the
-    plume's per-block painting (the art critic's spec in the review);
-    the ion's knots (Benjamin's call: 10 Dec ruled out knots on the blast
-    cloud, 9 Dec signed the ion off with them).
+    cached per planet; cached blocks sent without a clone. Later that
+    night: background jobs on a pool of their own (sim::job_pool) and pool
+    work run in place (sim::on_draw_pool; plume jobs on the drawing pool
+    starved the frame's own parallel work); a blast's stray scan's column
+    tops on the simulation's helpers (10 Mt keeps up: 0 s behind); light
+    pass band table, shared Falling (look::share_falling), the ground's top
+    in parallel; the spotter's ground mark started from the neighbour
+    column's top; fluid walls a slice of rows a step (fluid::walls_rows,
+    WALL_SLICES); the air blast's dust (flow.rs) painted off the frame
+    from a copy (flow::set_job_open, DONE); live.rs repaint kept to its
+    time; fog chart, Falling and the light pass's ground cache on Bevy's
+    fast-hash maps (std's SipHash in hot loops cost ms: use
+    bevy::platform::collections in any hot map).
+  - Snapshot 11 Dec 0:10 (tag snapshot3, `python tools/perf/table.py
+    baseline3 snapshot3 --text`): every scene's lowest second 59-60 fps
+    except the swarm under 10 Mt (50); 10 Mt close 8 -> 59, 16.9 s behind
+    -> 0. test-performance.bat runs the whole bench for Benjamin (tag
+    benjamin). tools/perf/slow_frames.py "<scene>" [--build] [--all]
+    [--over ms] [--secs s]: what the slow frames spent time on (trace
+    build). Shot times count from the blast; with --run-s, from its end.
+  - Open: the swarm under 10 Mt seen close (half its seconds over budget:
+    effects ~5.6 ms, light pass ~3.5, fog chart 2.3); 10 Mt close 9/30
+    seconds just over budget; the fireball (look::cloud) painted every
+    frame; found, not fixed: at 10 Mt close the air blast's dust (flow.rs,
+    fluid on) rises into a flat sky-wide haze ending in straight-edged
+    boxes (there before this work); the shader port of the plume's
+    painting; the ion's knots (Benjamin's call). Build-stage critics:
+    docs/critiques/2026-12-11-perf-bedrock-build/.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

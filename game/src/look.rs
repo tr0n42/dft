@@ -535,9 +535,8 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
             // agree; the ion cannon's "flashlight through smoke", Benjamin).
             let c = match &light {
                 Some(lf) => match Some(lf.at_smooth(x, y)).filter(|l| l[0].max(l[1]).max(l[2]) > 0.004) {
-                    Some(l) => {
+                    Some(l) => 'lit: {
                         let thick = (((edge - d) * 2.0).clamp(0.0, 1.0) * (0.6 + 0.9 * (n - 0.5) + 0.6 * fine).clamp(0.2, 1.0)) as f32;
-                        let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
                         let catch = SMOKE_CATCH * thick;
                         // (Each channel's gain capped as one, so the light
                         // keeps its own hue instead of adding up to white:
@@ -552,6 +551,13 @@ pub fn cloud(pos: &mut Pos, col: &mut Col, v: &View, k: &Cloud, under: &(dyn Fn(
                         let cool = ((k.heat - 0.5) / 0.4).clamp(0.0, 1.0) as f32;
                         let top = l[0].max(l[1]).max(l[2]).max(1e-6);
                         let lev = ((top * catch * cool / SMOKE_CAP * 4.0 + patch(k.seed ^ 0x11E7, i, j) as f32 - 0.5).round().clamp(0.0, 4.0)) / 4.0;
+                        // (No light added: its own colour, not sent to
+                        // linear and back for nothing, as every block of a
+                        // hot fireball was; performance sub-milestone.)
+                        if lev <= 0.0 {
+                            break 'lit c;
+                        }
+                        let lc = bevy::prelude::Color::srgb(c[0], c[1], c[2]).to_linear();
                         let f = lev * SMOKE_CAP / top;
                         let o = bevy::prelude::Color::linear_rgb(lc.red + l[0] * f, lc.green + l[1] * f, lc.blue + l[2] * f).to_srgba();
                         [o.red.clamp(0.0, 1.0), o.green.clamp(0.0, 1.0), o.blue.clamp(0.0, 1.0)]

@@ -132,6 +132,32 @@ impl Plugin for LogPlugin {
             .add_systems(Startup, open)
             .add_systems(First, mark_update_start)
             .add_systems(Last, (sample, write_end_on_exit));
+        // The drawing thread's frame (from its start to the frame's
+        // presenting) and, with DFT_GPUTIME, the graphics card's time for
+        // each pass: a whole frame is the game's work, this and the card
+        // together (performance critic, 11 Dec).
+        if std::env::var_os("DFT_GPUTIME").is_some() {
+            app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
+        }
+        if let Some(ra) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            use bevy::render::{Render, RenderSystems};
+            ra.add_systems(Render, render_begin.in_set(RenderSystems::ExtractCommands));
+            ra.add_systems(Render, render_end.in_set(RenderSystems::PostCleanup));
+        }
+    }
+}
+
+static RENDER_T0: Mutex<Option<Instant>> = Mutex::new(None);
+/// The drawing thread's frames this second (s).
+static RENDER_FRAMES: Mutex<Vec<f64>> = Mutex::new(Vec::new());
+
+fn render_begin() {
+    *RENDER_T0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+fn render_end() {
+    if let Some(t0) = RENDER_T0.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        RENDER_FRAMES.lock().unwrap_or_else(|e| e.into_inner()).push(t0.elapsed().as_secs_f64());
     }
 }
 
@@ -443,6 +469,17 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
         num(pct(&m, 0.95) * 1000.0),
         num(pct(&m, 1.0) * 1000.0)
     );
+    // (Whole frames over 20 and 33 ms this second, on the real clock: a
+    // frame is the game's own work, the drawing thread and the card
+    // together; the performance critic, 11 Dec.)
+    let _ = write!(l, ",\"frames_over\":{{\"ms20\":{},\"ms33\":{}}}", f.iter().filter(|&&x| x > 0.020).count(), f.iter().filter(|&&x| x > 0.033).count());
+    {
+        let mut r = std::mem::take(&mut *RENDER_FRAMES.lock().unwrap_or_else(|e| e.into_inner()));
+        r.sort_by(|a, b| a.total_cmp(b));
+        // (The card's time a frame: every pass's, as Bevy last measured it.)
+        let gpu: f64 = diags.iter().filter(|d| d.path().as_str().starts_with("render/") && d.path().as_str().ends_with("/elapsed_gpu")).filter_map(|d| d.average()).sum();
+        let _ = write!(l, ",\"render_ms\":{{\"avg\":{},\"p95\":{},\"max\":{}}},\"gpu_ms\":{}", num(avg(&r) * 1000.0), num(pct(&r, 0.95) * 1000.0), num(pct(&r, 1.0) * 1000.0), num(gpu));
+    }
     let _ = write!(l, ",\"parts_ms\":{},\"parts_max_ms\":{},\"quads\":{},\"tiles_shown\":{},\"hole_frames\":{},\"holes_max\":{},\"tiles\":{{\"kept\":{},\"building\":{},\"level\":{},\"first_builds\":{},\"rebuilds\":{},\"worker_builds\":{},\"worker_ms_each\":{},\"live_reads\":{},\"wait_ms\":{},\"hold_ms\":{}}}", list_f(&parts_ms), list_f(&parts_max_ms), log.quads, log.tiles_shown, log.hole_frames, log.holes_max, kept, building, level, log.built, log.rebuilt, td[0], num(if td[0] > 0 { td[1] as f64 / td[0] as f64 / 1e6 } else { 0.0 }), td[2], num(td[3] as f64 / 1e6), num(td[4] as f64 / 1e6));
     let _ = write!(
         l,

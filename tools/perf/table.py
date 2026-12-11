@@ -23,14 +23,21 @@ for r in rows:
 # (label, column, digits, better when higher)
 cols = [
     ("lowest second, fps", "fps_min", 0, True),
+    ("refreshes missed (a frame shown twice)", "missed", 0, False),
+    ("worst whole frame (ms)", "frame_max", 0, False),
+    ("whole frames over 20 ms", "f20", 0, False),
+    ("whole frames over 33 ms", "f33", 0, False),
     ("game's own work, slowest 5% (ms)", "main_p95", 1, False),
-    ("seconds with a frame over 16.7 ms", "over", 0, False),
+    ("seconds with the game's own work over 16.7 ms", "over", 0, False),
     ("longest simulation step (ms)", "step_max", 0, False),
     ("game time lost (s)", "behind", 1, False),
 ]
 
 
 def cell(r, c, d):
+    # (Not counted before 11 Dec.)
+    if r.get(c) in (None, ""):
+        return "—"
     v = float(r[c])
     if c == "over":
         return f"{int(v)}/{int(float(r['secs']))}"
@@ -51,6 +58,9 @@ for s in scenes:
         continue
     tds = []
     for lab, c, d, up in cols:
+        if b[s].get(c) in (None, "") or a[s].get(c) in (None, ""):
+            tds.append(f"<td>{cell(b[s], c, d)} → {cell(a[s], c, d)}</td>")
+            continue
         x, y = float(b[s][c]), float(a[s][c])
         good = (y > x * 1.03) if up else (y < x * 0.97)
         bad = (y < x * 0.97) if up else (y > x * 1.03 and y - x > 0.5)

@@ -106,7 +106,18 @@ def measure(log, t0, t1, at=BLAST_AT):
         "frame_max": max(d["frame_ms"]["max"] for d in win),
         "main_p95": max(d["main_ms"]["p95"] for d in win),
         "main_max": max(d["main_ms"]["max"] for d in win),
+        # (The game's own work over budget: not whole frames.)
         "over": sum(1 for d in win if d["main_ms"]["max"] > 16.7),
+        # Whole frames (the game's work, the drawing thread and the card):
+        # seconds with any over 20 ms, and frames over 20 and over 33 ms.
+        "fsecs20": sum(1 for d in win if d["frame_ms"]["max"] > 20.0),
+        "f20": sum(d.get("frames_over", {}).get("ms20", 0) for d in win),
+        "f33": sum(d.get("frames_over", {}).get("ms33", 0) for d in win),
+        "frame_p95": max(d["frame_ms"]["p95"] for d in win),
+        # Refreshes of the screen (60 a second here) with no new frame: a
+        # frame shown twice. (A long gap between frames made up by a short
+        # one misses none: the frames come unevenly, not fewer.)
+        "missed": sum(max(0, round(60.0 * d["real_s"] - d["frames"])) for d in win),
         "secs": len(win),
         "draw_max": max(d["parts_max_ms"][4] for d in win),
         "draw": statistics.mean(d["parts_ms"][4] for d in win),
@@ -119,7 +130,7 @@ def measure(log, t0, t1, at=BLAST_AT):
     }
 
 
-COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones"]
+COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones", "fsecs20", "f20", "f33", "frame_p95", "missed"]
 
 
 def main():
@@ -154,7 +165,7 @@ def main():
                 if r is None:
                     print(f"{name:22s} no samples", flush=True)
                     continue
-                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f} | drones {r['drones']:.0f}", flush=True)
+                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | whole frames p95 {r['frame_p95']:5.1f}, secs with one over 20 ms {r['fsecs20']:2d}, over 20 ms {r['f20']:4d}, over 33 ms {r['f33']:3d}, refreshes missed {r['missed']:3d} | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f} | drones {r['drones']:.0f}", flush=True)
                 f.write(",".join([time.strftime("%Y-%m-%d %H:%M"), c, tag, name] + [f"{r[k]:.3f}" for k in COLS]) + "\n")
                 f.flush()
 
