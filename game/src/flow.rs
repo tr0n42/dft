@@ -95,6 +95,10 @@ struct Field {
     recs: (u64, Vec<[u32; 4]>),
     /// A new picture being painted off the frame (`JOB_OPEN`).
     painting: bool,
+    /// Drawn on the graphics card (`fluid_gpu`, 11 Dec): its last picture
+    /// and what it was painted for, as `runs` and `runs_key`.
+    pic: Option<std::sync::Arc<crate::fluidpic::Picture>>,
+    pic_key: Key,
 }
 
 static FIELDS: LazyLock<Mutex<HashMap<u64, Field>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -112,11 +116,18 @@ pub fn set_job_open(f: JobOpen) {
 /// Pictures painted off the frame, by field: what for, and its runs.
 type Key = (f64, f64, i64, i64, i64, i64, i64, i64);
 static DONE: LazyLock<Mutex<HashMap<u64, (Key, Vec<crate::look::BlockRun>)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// And pictures for the graphics card (`fluid_gpu`).
+static DONE_PIC: LazyLock<Mutex<HashMap<u64, (Key, std::sync::Arc<crate::fluidpic::Picture>)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 impl Field {
     /// What painting it takes, copied (not its picture).
     fn snap(&self) -> Field {
-        Field { s: self.s, g: self.g.clone(), u: Vec::new(), v: Vec::new(), d: self.d.clone(), heat: self.heat.clone(), lump: self.lump.clone(), walls_t: self.walls_t, walls_row: 0, t: self.t, runs: Vec::new(), runs_key: self.runs_key, runs_ver: 0, recs: (u64::MAX, Vec::new()), painting: false }
+        Field { s: self.s, g: self.g.clone(), u: Vec::new(), v: Vec::new(), d: self.d.clone(), heat: self.heat.clone(), lump: self.lump.clone(), walls_t: self.walls_t, walls_row: 0, t: self.t, runs: Vec::new(), runs_key: self.runs_key, runs_ver: 0, recs: (u64::MAX, Vec::new()), painting: false, pic: None, pic_key: self.pic_key }
+    }
+
+    /// Its wind now, for its picture on the graphics card.
+    fn wind(&self) -> crate::fluidpic::Wind {
+        crate::fluidpic::Wind { x0: self.g.x0, y0: self.g.y0, h: self.g.h, nx: self.g.nx, ny: self.g.ny, uv: self.u.iter().zip(&self.v).map(|(&u, &v)| [u, v]).collect() }
     }
 
     fn new(s: Surge) -> Field {
@@ -137,7 +148,7 @@ impl Field {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 1.0);
         let n = g.n();
-        Field { s, g, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], walls_t: f64::NEG_INFINITY, walls_row: 0, t: s.t0, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()), painting: false }
+        Field { s, g, u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], lump: vec![0.5; n], walls_t: f64::NEG_INFINITY, walls_row: 0, t: s.t0, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()), painting: false, pic: None, pic_key: (f64::NAN, 0.0, 0, 0, 0, 0, 0, 0) }
     }
 
     /// A field's value at (fx, fy) in cells, between cells; nothing in
@@ -425,12 +436,18 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
     // (Forgotten once it is done, or long unseen.)
     fields.retain(|_, f| now - f.s.t0 < f.s.life + 1.0 && now >= f.s.t0 - 1.0);
     DONE.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| fields.contains_key(k));
+    DONE_PIC.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| fields.contains_key(k));
     let f = fields.entry(s.key).or_insert_with(|| Field::new(s));
     // (A picture painted off the frame, taken.)
     if let Some((k, runs)) = DONE.lock().unwrap_or_else(|e| e.into_inner()).remove(&s.key) {
         f.runs = runs;
         f.runs_ver += 1;
         f.runs_key = k;
+        f.painting = false;
+    }
+    if let Some((k, pic)) = DONE_PIC.lock().unwrap_or_else(|e| e.into_inner()).remove(&s.key) {
+        f.pic = Some(pic);
+        f.pic_key = k;
         f.painting = false;
     }
     let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
@@ -521,7 +538,7 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
         return;
     }
     let t_draw = std::time::Instant::now();
-    draw(v, f, fade, pal, open, ball, fluid);
+    draw(v, f, fade, pal, open, ball, fluid, now);
     if env_on("DFT_FLOWT") {
         eprintln!("FLOWT step {:.2} draw {:.2} cells {}x{}", step_ms, t_draw.elapsed().as_secs_f64() * 1e3, f.g.nx, f.g.ny);
     }
@@ -530,7 +547,8 @@ pub fn surge(v: &View, s: Surge, now: f64, fade: f32, pal: &Palette, open: &(dyn
 /// Paints it in blocks of the world's grain (by the zoom alone: the same
 /// all its life), its dust between the cells' values, its lumpiness and
 /// a block's own roll in it; lit from above, darker at its foot.
-fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ball: Option<(f64, f64, f64)>, cached: bool) {
+#[allow(clippy::too_many_arguments)]
+fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i64) -> bool + Sync), ball: Option<(f64, f64, f64)>, cached: bool, now: f64) {
     let (l, b, r, t) = v.bounds();
     let grid = grid_m(v);
     let m = ((0.5 * (r - l) * (t - b) / 150_000.0).sqrt() / grid).ceil().max(1.0) * grid;
@@ -553,6 +571,39 @@ fn draw(v: &View, f: &mut Field, fade: f32, pal: &Palette, open: &(dyn Fn(i64, i
     // (The fireball beside it, rounded to 8 blocks: it thins into its edge.)
     let bq = ball.map_or(0, |b| ((b.2 / (8.0 * m)).round() as i64) << 20 ^ ((b.0 / (8.0 * m)).round() as i64) ^ ((b.1 / (8.0 * m)).round() as i64) << 40);
     let key = (f.t, m, i0, i1, j0, j1, (fade * 64.0).round() as i64, bq);
+    // (On the graphics card: painted once a step into a picture, as the
+    // runs are, and drawn every frame moved along its wind: fluidpic.rs.)
+    if cached && crate::tune::screen("fluid_gpu", 1.0) > 0.5 {
+        if key != f.pic_key || f.pic.is_none() {
+            let job_open = JOB_OPEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            match job_open {
+                Some(jo) if f.pic.is_some() => {
+                    if !f.painting {
+                        f.painting = true;
+                        let mut snap = f.snap();
+                        let wind = f.wind();
+                        snap.u = Vec::new();
+                        let pal0: &'static [[f32; 3]] = pal.0;
+                        let (id, t) = (f.s.key, f.t);
+                        crate::sim::job_pool().spawn(move || {
+                            let pic = with_cell(&snap, m, fade, &Palette(pal0), &*jo, ball, |cell| crate::fluidpic::paint(i0, i1, j0, j1 - 1, m, t, Some(wind), cell));
+                            DONE_PIC.lock().unwrap_or_else(|e| e.into_inner()).insert(id, (key, std::sync::Arc::new(pic)));
+                        });
+                    }
+                }
+                _ => {
+                    let wind = f.wind();
+                    let pic = with_cell(f, m, fade, pal, open, ball, |cell| crate::fluidpic::paint(i0, i1, j0, j1 - 1, m, f.t, Some(wind), cell));
+                    f.pic = Some(std::sync::Arc::new(pic));
+                    f.pic_key = key;
+                }
+            }
+        }
+        if let Some(pic) = &f.pic {
+            crate::fluidpic::show(f.s.key, pic, now);
+        }
+        return;
+    }
     if cached && key == f.runs_key {
         crate::look::put_runs_cached(v, m, &f.runs, f.runs_ver, (0, 0), &mut f.recs);
         return;
@@ -649,7 +700,9 @@ fn with_cell<R>(f: &Field, m: f64, fade: f32, pal: &Palette, open: &(dyn Fn(i64,
         // block in the open in a cell mostly ground takes its open
         // neighbours' dust, below.)
         if (f.g.solid[own] || near_wall(own)) && !open(x_own.floor() as i64, y_own.floor() as i64) {
-            return None;
+            // (Marked as ground for its picture on the graphics card: no
+            // dust moved onto it. Painted into runs, dropped.)
+            return Some(crate::fluidpic::GROUND);
         }
         // (The dust beside a cell mostly ground, for the blocks in the
         // open in it: the most of its open neighbours'.)

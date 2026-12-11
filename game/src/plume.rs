@@ -257,6 +257,9 @@ struct Plume {
     /// the screen's records last made from them (`look::put_runs_cached`).
     runs_ver: u64,
     recs: (u64, Vec<[u32; 4]>),
+    /// Drawn on the graphics card (`fluid_gpu`, 11 Dec: fluidpic.rs): its
+    /// last picture, painted when its runs would have been.
+    pic: Option<std::sync::Arc<crate::fluidpic::Picture>>,
 }
 
 /// How long a knot is drawn as its own body (s).
@@ -347,8 +350,13 @@ static PLUMES: LazyLock<Mutex<HashMap<u64, Plume>>> = LazyLock::new(|| Mutex::ne
 // `Inbox`. Stepped inline, every third frame paid a whole step: the drawing's
 // worst frame was 3-4 times its mean.
 
+/// A plume's id among the fluids drawn on the card (fluidpic.rs): apart
+/// from the crater surges' keys.
+const PIC_ID: u64 = 0x9E37_79B9_0000_0000;
+
 /// A plume being stepped off the frame: its last picture, drawn meanwhile.
 struct Ghost {
+    pic: Option<std::sync::Arc<crate::fluidpic::Picture>>,
     runs: Vec<crate::look::BlockRun>,
     runs_ver: u64,
     recs: (u64, Vec<[u32; 4]>),
@@ -439,7 +447,7 @@ impl Plume {
         }
         let g = crate::fluid::Grid::new(x0, y0, x1, y1, CELLS, 2.0);
         let n = g.n();
-        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), sky: Vec::new(), sky_t: f64::NAN, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, disperse: None, base: mouth.0.hypot(mouth.1), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], grain: None, widest: 0.0, tear: Vec::new(), billow: 0.0, drift: (0.0, 0.0), tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, walls_row: 0, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()) }
+        Plume { g, pal: &DUST, knot_own: KNOT_OWN_S, drag: DRAG, stretch: 1.0, grow: 0.12, thin_s: THIN_S, knot_cool: 1.6, tone: 0.52, project: 0, shade_steps: false, tint_fade: 0.0, knot_area: 0.0, sky_order: Vec::new(), sky: Vec::new(), sky_t: f64::NAN, knot_r: 0.22, veil: 0.12, fade: 1.0, carry: (0.0, 0.0), carried: (0.0, 0.0), hill: None, space: None, disperse: None, base: mouth.0.hypot(mouth.1), up: (up.0 as f32, up.1 as f32), u: vec![0.0; n], v: vec![0.0; n], d: vec![0.0; n], heat: vec![0.0; n], glow: vec![0.0; n], lump: vec![0.5; n], grain: None, widest: 0.0, tear: Vec::new(), billow: 0.0, drift: (0.0, 0.0), tint: vec![0.0; n], channel: None, walls_t: f64::NEG_INFINITY, walls_row: 0, t: now, fed_t: now, seed, settle: 1.0, show: vec![0.0; n], knots: Vec::new(), lit_prev: vec![0.0; n], lit_t: f64::NEG_INFINITY, runs: Vec::new(), runs_key: (f64::NAN, 0.0, 0, 0, 0, 0), runs_ver: 0, recs: (u64::MAX, Vec::new()), pic: None }
     }
 
     fn sample(&self, f: &[f32], fx: f32, fy: f32, own: f32) -> f32 {
@@ -1259,7 +1267,7 @@ fn feed_on(id: u64, mouth: (f64, f64), reach: f64, now: f64, sources: &[Source],
     // Out of the map, stepped on the drawing pool; its picture meanwhile in
     // its ghost.
     let Some(mut p) = ps.remove(&id) else { return };
-    let g = Ghost { runs: std::mem::take(&mut p.runs), runs_ver: p.runs_ver, recs: std::mem::take(&mut p.recs), carry: p.carry, t: p.t, drift: p.drift, m: p.runs_key.1 };
+    let g = Ghost { pic: p.pic.clone(), runs: std::mem::take(&mut p.runs), runs_ver: p.runs_ver, recs: std::mem::take(&mut p.recs), carry: p.carry, t: p.t, drift: p.drift, m: p.runs_key.1 };
     OUT.lock().unwrap_or_else(|e| e.into_inner()).insert(id, g);
     drop(ps);
     let stirs = stirs.to_vec();
@@ -1750,6 +1758,7 @@ fn paint_plume(p: &mut Plume, v: &View, grid: f64, now: f64, under: &(dyn Fn(f64
         // (Always the ground's grain: no doubling mid-shot as the smoke
         // grows: art critic, round fourteen.)
         let m = g0;
+        let gpu = crate::tune::screen("fluid_gpu", 1.0) > 0.5;
         let (i0, i1) = ((bb.0 / m).floor() as i64, (bb.2 / m).ceil() as i64);
         let (j0, j1) = ((bb.1 / m).floor() as i64, (bb.3 / m).ceil() as i64);
         let (bw, bh) = ((i1 - i0 + 1) as usize, (j1 - j0 + 1) as usize);
@@ -1941,6 +1950,12 @@ fn paint_plume(p: &mut Plume, v: &View, grid: f64, now: f64, under: &(dyn Fn(f64
             // past opaque in its cores, it held, then went in seconds: all
             // three critics, round four.)
             let dn = (kn + gas_e * clear) * ef * if p.shade_steps { 1.0 } else { p.fade } * sp;
+            // (Ground near its smoke marked for its picture on the graphics
+            // card, which moves blocks along the wind between steps: none
+            // moved onto it. Painted into runs, dropped.)
+            if gpu && dn + 0.05 * gb >= 0.3 * EDGE && under(x, y) {
+                return Some(crate::fluidpic::GROUND);
+            }
             if dn + 0.05 * gb < EDGE || under(x, y) {
                 return None;
             }
@@ -2098,6 +2113,17 @@ fn paint_plume(p: &mut Plume, v: &View, grid: f64, now: f64, under: &(dyn Fn(f64
             let a: f32 = if p.shade_steps { a * p.fade.max(0.0) } else { a };
             Some([c[0], c[1], c[2], alpha_dither(a, gb as f64)])
         };
+        if gpu {
+            // (Its wind at this step, its frame's motion with it, for the
+            // card to move its blocks along until the next.)
+            let wind = crate::fluidpic::Wind { x0: p.g.x0, y0: p.g.y0, h: p.g.h, nx: p.g.nx, ny: p.g.ny, uv: p.u.iter().zip(&p.v).map(|(&u, &v)| [u + p.carry.0, v + p.carry.1]).collect() };
+            let pic = crate::sim::on_draw_pool(|| crate::fluidpic::paint(i0, i1, j0, j1 - 1, m, p.t, Some(wind), &cell));
+            prof(4, tp);
+            pm.pic = Some(std::sync::Arc::new(pic));
+            pm.runs = Vec::new();
+            pm.runs_ver += 1;
+            return Painted::New;
+        }
         let runs = crate::look::paint_runs(j0, j1, |_| [(i0, i1), (0, -1)], cell);
         prof(4, tp);
         pm.runs = runs;
@@ -2122,7 +2148,14 @@ fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sy
     {
         let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
         for (id, g) in out.iter_mut() {
-            if !ids.contains(id) || g.runs.is_empty() || g.m <= 0.0 {
+            if !ids.contains(id) || g.m <= 0.0 {
+                continue;
+            }
+            if let Some(pic) = &g.pic {
+                crate::fluidpic::show(*id ^ PIC_ID, pic, now);
+                continue;
+            }
+            if g.runs.is_empty() {
                 continue;
             }
             let g0 = g.m;
@@ -2139,6 +2172,13 @@ fn draw_on(v: &View, grid: f64, now: f64, under: &(dyn Fn(f64, f64) -> bool + Sy
             continue;
         }
         let tq = std::time::Instant::now();
+        if let Some(pic) = &p.pic {
+            if crate::tune::screen("fluid_gpu", 1.0) > 0.5 {
+                crate::fluidpic::show(*id ^ PIC_ID, pic, now);
+                prof(5, tq);
+                continue;
+            }
+        }
         let m = p.runs_key.1;
         let pm = &mut *p;
         let sh = ((pm.carry.0 as f64 * (now - pm.t).max(0.0) / m).round() as i64, (pm.carry.1 as f64 * (now - pm.t).max(0.0) / m).round() as i64);

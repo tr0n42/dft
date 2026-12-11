@@ -26,7 +26,8 @@ blast, missing its worst frame, and "behind" was 0 by construction.)
 
   python tools/perf/stress.py [scene-name-filter] [--tag name] [--runs n]
 Appends to perf/stress2.csv (one row a run) and prints a table. DFT_EXE
-picks another build. Scenes stay fixed so runs compare; add new ones at the
+picks another build; DFT_TUNE_EXTRA adds tuning to every scene's (e.g.
+fluid_gpu=0). Scenes stay fixed so runs compare; add new ones at the
 end."""
 
 import glob, json, os, subprocess, statistics, sys, time
@@ -69,6 +70,10 @@ SCENES = [
     ("10Mt close movie", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1,spectacle=1", (-0.5, 30)),
     ("3 ion movie", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "fluid_smoke=0,spectacle=1", (-0.5, 30)),
     ("swarm 100k asked + 1Mt fog", EARTH + ["--fog", "--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
+    # (A moving camera, at the performance critic's asking (11 Dec): the
+    # view swings 2 km each way along the ground every 8 s, so new ground,
+    # smoke and tiles come into view all the time.)
+    ("10Mt close pan", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--pan", "2000,8", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 30)),
 ]
 BLAST_AT = 32.0
 
@@ -86,7 +91,7 @@ def run(args, tune, last):
     # in that tree's logs.)
     logs = os.path.normpath(os.path.join(os.path.dirname(exe), "..", "..", "..", "logs"))
     before = set(glob.glob(os.path.join(logs, "game-*.jsonl")))
-    env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_NOVSYNC="1", DFT_GPUTIME="1", DFT_TUNE=tune)
+    env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_NOVSYNC="1", DFT_GPUTIME="1", DFT_TUNE=",".join(x for x in (tune, os.environ.get("DFT_TUNE_EXTRA", "")) if x))
     # ("--fog": this scene with the fog of war on.)
     base = [b for b in BASE if not ("--fog" in args and b == "--no-fog")]
     args = [x for x in args if x != "--fog"]
@@ -136,6 +141,15 @@ def measure(log, t0, t1, at=BLAST_AT):
         "plume_lag": max(d.get("fluid_lag_s", {}).get("plume", 0.0) for d in win),
         "dust_lag": max(d.get("fluid_lag_s", {}).get("dust", 0.0) for d in win),
         "fluid_resets": sum(d.get("fluid_lag_s", {}).get("plume_resets", 0) + d.get("fluid_lag_s", {}).get("dust_resets", 0) for d in win),
+        # Frames that came off a whole number of the screen's refreshes by
+        # over a quarter refresh (moved by that time before pace.rs, the
+        # picture jumped or lagged; paced, the clock moves in refreshes).
+        "uneven": sum(d.get("paced", {}).get("uneven", 0) for d in win),
+        # The moving ground (live.rs): its longest frame (ms) and the most
+        # squares in view it left waiting.
+        "live_max": max((d["parts_max_ms"][11] if len(d["parts_max_ms"]) > 11 else 0.0) for d in win),
+        "live_backlog": max(d.get("live_backlog", 0) for d in win),
+        "live_age": max(d.get("live_backlog_age_s", 0.0) for d in win),
         "secs": len(win),
         "draw_max": max(d["parts_max_ms"][4] for d in win),
         "draw": statistics.mean(d["parts_ms"][4] for d in win),
@@ -148,7 +162,7 @@ def measure(log, t0, t1, at=BLAST_AT):
     }
 
 
-COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones", "fsecs20", "f20", "f33", "frame_p95", "missed", "plume_lag", "dust_lag", "fluid_resets"]
+COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones", "fsecs20", "f20", "f33", "frame_p95", "missed", "plume_lag", "dust_lag", "fluid_resets", "uneven", "live_max", "live_backlog", "live_age"]
 
 
 def main():

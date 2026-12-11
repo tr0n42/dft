@@ -72,7 +72,7 @@ pub struct Controls;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(View { x: 0.0, y: 0.0, mpp: 1.0, w: 1.0, h: 1.0 }).init_resource::<Glide>().init_resource::<Heading>().add_systems(Startup, start_view).add_systems(PreUpdate, (track_window, controls.run_if(not(bevy_egui::input::egui_wants_any_pointer_input))).chain().in_set(Controls));
+        app.insert_resource(View { x: 0.0, y: 0.0, mpp: 1.0, w: 1.0, h: 1.0 }).init_resource::<Glide>().init_resource::<Heading>().add_systems(Startup, start_view).add_systems(PreUpdate, (track_window, controls.run_if(not(bevy_egui::input::egui_wants_any_pointer_input)), pan).chain().in_set(Controls));
     }
 }
 
@@ -89,6 +89,17 @@ fn start_view(mut view: ResMut<View>, body: Res<crate::Body>, o: Res<crate::Opti
         }
         None => view.fit(&body.0),
     }
+}
+
+/// --pan: the view swung side to side along the ground round --view's
+/// point, `amp` m each way, once every `period` s (on the paced clock).
+fn pan(o: Res<crate::Options>, time: Res<Time<Real>>, mut view: ResMut<View>) {
+    let (Some((amp, period)), Some((x, y, _))) = (o.pan, o.view) else { return };
+    let r = x.hypot(y).max(1.0);
+    let side = (-y / r, x / r);
+    let s = amp * (std::f64::consts::TAU * time.elapsed_secs_f64() / period).sin();
+    view.x = x + side.0 * s;
+    view.y = y + side.1 * s;
 }
 
 fn track_window(mut view: ResMut<View>, windows: Query<&Window, With<PrimaryWindow>>) {

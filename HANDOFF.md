@@ -3649,7 +3649,71 @@ lands) a first retrofit trial behind `fluid_smoke`.
     fluid on) rises into a flat sky-wide haze ending in straight-edged
     boxes (there before this work); the shader port of the plume's
     painting; the ion's knots (Benjamin's call). Build-stage critics:
-    docs/critiques/2026-12-11-perf-bedrock-build/.
+    docs/critiques/2026-12-11-perf-bedrock-build/ (response.md answers
+    every finding).
+  - After the build critics (11 Dec, 0:20-1 am): honest frame figures
+    (frames over 20/33 ms, render thread, DFT_GPUTIME card passes;
+    headline figure "refreshes missed": 10 Mt close 2 in 31 s, was 1,891);
+    the 10 Mt haze boxes fixed (flow.rs light/heat sampled between cells;
+    DFT_HIDE=d); fluids on fixed 0.05 s steps, shown late, lag logged
+    (plume_lag, dust_lag, fluid_resets); the two-second stall fixed (stray
+    scan asks World::leaf_unstored, leaf_air, leaf_dense: 80-120 -> 13-18
+    ms a pass; DFT_SCANT prints its timing).
+  - 11 Dec morning (after a restart; Benjamin: "continue until you're
+    done with your list"):
+    - Frame pacing (game/src/pace.rs): Bevy's clock moves in whole screen
+      refreshes (real time rounded, the remainder carried, a freeze over 8
+      refreshes taken whole; faster than the screen or DFT_NOPACE: real
+      time). The log's frame times are real (`Pace::raw`); per second
+      `paced.uneven` counts frames off a whole refresh by over a quarter.
+    - Fluids drawn on the graphics card (game/src/fluidpic.rs,
+      shaders/fluidpic.wgsl; tune `fluid_gpu`, 1 by default): flow.rs and
+      plume.rs paint a step into a picture of one texel a block (ground
+      marked `GROUND`) with its wind; the card draws it every frame moved
+      along the wind by the time since the step (whole blocks, at most
+      0.15 s), a new step handed over across two frames by a per-block
+      pattern. Ion plume, consecutive frames: smoke changed on 20 of 20
+      (runs: still every other frame). Drawn at Z 15.005, under the effect
+      blocks. WGSL: `from` is a reserved word (the shader failed silently
+      to the eye; the error is in the log).
+    - Bench: `uneven`, `live_max`, `live_backlog`, `live_age` columns;
+      live.rs timed as part 11 "live ground" with its backlog and the age
+      of its oldest waiting square; scene "10Mt close pan" (--pan
+      amp_m,period_s swings the view); DFT_TUNE_EXTRA adds tuning to every
+      scene.
+    - Fog chart: with the fog off, charted only (no glow map).
+    - live.rs: 128 squares painted in the background at once (was 16): at
+      10 Mt close the oldest out-of-date picture on screen 11.7 -> 3.4 s,
+      frames the same. ~5,000 squares in view still wait at the frame's
+      end there (most never painted, so not shown).
+    - Bench gpu against cpu (fluid_gpu=0), same build: 10Mt close missed
+      0 vs 4, frames over 20 ms 4 vs 11, smoke drawing 2.7 vs 3.5 ms; pan
+      0 vs 5 missed; 3 ion 0 vs 1; 1Mt and ion 60s the same.
+    - Replay: a 10 Mt recording from 5e67962 replays on f5e9e16 matching
+      at all 52 hashes (out/perf/rec-5e67962-10mt.dftrec, not kept).
+    - Test windows (`--corner --background`) open off screen (Benjamin:
+      "bring your test windows up as minimized"; truly minimized the game
+      stops drawing). DFT_MINIMIZED=0 corner, =real minimized.
+  - Next, in order (deferred from the build critics):
+    1. Pace the display clock: frames come unevenly (a long gap then a
+       short one) because the clock steps by an uneven dt while the screen
+       shows frames evenly.
+    2. Fluids drawn on the graphics card every frame, moved along their
+       velocity between steps (art critic's challenge): answers the air
+       dust's 30 Hz picture (60 measured: 8-12 refreshes missed, so kept at
+       30), the plume ghost's whole-block slide, overlapping fluids.
+    3. One queue for all deferred work, each item with an age (performance
+       critic's challenge); a moving-camera bench scene; live.rs backlog
+       counter and its repaint in `parts`; ten times the flown drones.
+    4. Replay a 5e67962 recording on HEAD to check the strays_near skip.
+    5. The swarm under 10 Mt close: still 48 refreshes missed.
+    6. For the smoke-and-explosions work after this: grey domes inside the
+       10 Mt fireball (in 5e67962 too); rock needles at 10 Mt ground zero;
+       fissure embers hanging; the fireball's glow at lever 0.35 lasts 14 s
+       against about 60 s real (breaks the lever's contract); new lever
+       parts `debris_trails`, `surge_size`; the cinematic critic's ladder
+       of what gives way first; cloud top at 20 s with the job pool loaded
+       and idle (accuracy).
 
 ## Last session's report (night of 9 to 10 December 2026)
 

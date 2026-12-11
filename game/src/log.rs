@@ -29,7 +29,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// The game's own systems, timed every frame.
-pub const PARTS: [&str; 11] = ["tile changes", "tile requests", "tile results", "tile placing", "drones", "dev panel", "fog", "lights and effects", "plant sway", "lava", "swarm view"];
+pub const PARTS: [&str; 12] = ["tile changes", "tile requests", "tile results", "tile placing", "drones", "dev panel", "fog", "lights and effects", "plant sway", "lava", "swarm view", "live ground"];
 pub const P_CHANGES: usize = 0;
 pub const P_REQUEST: usize = 1;
 pub const P_COLLECT: usize = 2;
@@ -41,6 +41,8 @@ pub const P_LIGHTS: usize = 7;
 pub const P_SWAY: usize = 8;
 pub const P_LAVA: usize = 9;
 pub const P_SWARMVIEW: usize = 10;
+/// live.rs: the ground's moving cells taken, repainted and shown (11 Dec).
+pub const P_LIVE: usize = 11;
 
 /// A frame slower than this is logged as an event.
 const SLOW_FRAME_S: f64 = 0.05;
@@ -62,6 +64,11 @@ pub struct Perf {
     /// Tile results taken this frame (first builds and rebuilds).
     pub built: usize,
     pub rebuilt: usize,
+    /// Squares of moving ground in view still waiting to be repainted at
+    /// the frame's end (live.rs).
+    pub live_backlog: usize,
+    /// And the longest any of them had waited (s).
+    pub live_backlog_age: f64,
     /// Events from elsewhere (the dev panel): what, and more JSON fields
     /// (each starting with a comma).
     pub events: Vec<(String, String)>,
@@ -102,6 +109,8 @@ struct Log {
     tiles_shown: usize,
     /// Frames with any hole, and the most holes in one frame.
     hole_frames: usize,
+    live_backlog_max: usize,
+    live_age_max: f64,
     holes_max: usize,
     built: usize,
     rebuilt: usize,
@@ -295,6 +304,8 @@ fn open(mut commands: Commands, o: Res<crate::Options>, body: Res<crate::Body>, 
         quads: 0,
         tiles_shown: 0,
         hole_frames: 0,
+        live_backlog_max: 0,
+        live_age_max: 0.0,
         holes_max: 0,
         built: 0,
         rebuilt: 0,
@@ -347,12 +358,13 @@ fn mark_update_start(log: Option<ResMut<Log>>) {
 }
 
 /// Every frame: sum up; once a second, write a sample.
-fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Option<ResMut<Log>>, mut perf: ResMut<Perf>, time: Res<Time<Real>>, run: Res<crate::Run>, view: Res<crate::view::View>, tiles: Res<crate::tiles::Tiles>, diags: Res<DiagnosticsStore>) {
+fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Option<ResMut<Log>>, mut perf: ResMut<Perf>, pace: Res<crate::pace::Pace>, run: Res<crate::Run>, view: Res<crate::view::View>, tiles: Res<crate::tiles::Tiles>, diags: Res<DiagnosticsStore>) {
     let Some(mut log) = log else { return };
     // (The real clock's frame: the game's own clock is clamped at a quarter
     // of a second, so a longer freeze read as 250 ms; performance critic,
-    // 10 Dec.)
-    let dt = time.delta_secs_f64();
+    // 10 Dec. And not the paced clock either, which moves in whole
+    // refreshes: pace.rs, 11 Dec.)
+    let dt = pace.raw;
     let main = log.update_start.map_or(0.0, |s| s.elapsed().as_secs_f64());
     log.frames_total += 1;
     if log.frames_total > 3 {
@@ -369,6 +381,10 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
         log.hole_frames += 1;
         log.holes_max = log.holes_max.max(perf.tile_holes);
     }
+    log.live_backlog_max = log.live_backlog_max.max(perf.live_backlog);
+    perf.live_backlog = 0;
+    log.live_age_max = log.live_age_max.max(perf.live_backlog_age);
+    perf.live_backlog_age = 0.0;
     log.built += perf.built;
     log.rebuilt += perf.rebuilt;
     let events = std::mem::take(&mut perf.events);
@@ -473,6 +489,15 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
     // frame is the game's own work, the drawing thread and the card
     // together; the performance critic, 11 Dec.)
     let _ = write!(l, ",\"frames_over\":{{\"ms20\":{},\"ms33\":{}}}", f.iter().filter(|&&x| x > 0.020).count(), f.iter().filter(|&&x| x > 0.033).count());
+    // (The most squares of moving ground left waiting at a frame's end:
+    // performance critic, 11 Dec.)
+    let _ = write!(l, ",\"live_backlog\":{},\"live_backlog_age_s\":{}", log.live_backlog_max, num(log.live_age_max));
+    // (Frames whose paced step differed from their real time, so far: pace.rs.)
+    // (And this second's frames that came off a whole number of refreshes
+    // by over a quarter refresh: moved by their real time, as before
+    // pace.rs, the picture would have jumped on or lagged by that much.)
+    let uneven = f.iter().filter(|&&x| ((x / pace.period) - (x / pace.period).round()).abs() > 0.25).count();
+    let _ = write!(l, ",\"paced\":{{\"evened\":{},\"period_ms\":{},\"uneven\":{}}}", pace.evened, num(pace.period * 1000.0), uneven);
     {
         let mut r = std::mem::take(&mut *RENDER_FRAMES.lock().unwrap_or_else(|e| e.into_inner()));
         r.sort_by(|a, b| a.total_cmp(b));
@@ -547,6 +572,8 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
     log.tiles_shown = 0;
     log.hole_frames = 0;
     log.holes_max = 0;
+    log.live_backlog_max = 0;
+    log.live_age_max = 0.0;
     log.built = 0;
     log.rebuilt = 0;
 }

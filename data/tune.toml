@@ -74,6 +74,12 @@ min = 0.0
 max = 1.0
 note = "On trial (9 Dec): blasts' mushroom clouds as fluid smoke (plume.rs) instead of painted clouds. 1 on, 0 off."
 
+[fluid_gpu]
+value = 1.0
+min = 0.0
+max = 1.0
+note = "Fluid smoke drawn on the graphics card (11 Dec): its picture moved along its wind every frame, a new step handed over across two frames. 1 on, 0 the processor's runs as before."
+
 [fluid_project]
 value = 0.0
 min = 0.0

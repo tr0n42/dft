@@ -63,7 +63,9 @@
 //!   --no-autosave         don't autosave (benchmarks and screenshots never do)
 //!   --background          open without taking focus, behind other windows
 //!   --corner              a small window (960 x 540) in the top right corner
-//!                         of the main screen, out of the way (tests)
+//!                         of the main screen, out of the way (tests); with
+//!                         --background, off the screen (DFT_MINIMIZED=0:
+//!                         in the corner)
 //!
 //! Controls: drag with either mouse button (or the arrow keys / WASD) to
 //! pan, the wheel (or Page Up / Page Down) zooms toward the cursor, Home
@@ -86,6 +88,7 @@ mod bench;
 mod blast;
 mod fissure;
 mod flow;
+mod fluidpic;
 mod fluid;
 mod kinetic;
 mod ion;
@@ -103,6 +106,7 @@ mod glow;
 mod lava;
 mod fog;
 mod log;
+mod pace;
 mod saves;
 mod sim;
 mod stars;
@@ -154,6 +158,10 @@ pub struct Options {
     /// every this many real seconds (--film).
     pub film: Option<f64>,
     pub view: Option<(f64, f64, f64)>,
+    /// --pan amp_m,period_s: the view swings side to side along the ground
+    /// round --view's point, for the stress bench's moving camera (the
+    /// performance critic, 11 Dec: every scene's view stood still).
+    pub pan: Option<(f64, f64)>,
     /// Keep the view on the first unit of this kind (--watch forester).
     pub watch: Option<String>,
     /// Press this unit's Watch button 30 game seconds in (--summon sapper).
@@ -218,6 +226,7 @@ impl Options {
             frames: 1,
             film: None,
             view: None,
+            pan: None,
             watch: None,
             summon: None,
             test_blast: None,
@@ -391,6 +400,13 @@ impl Options {
                         return Err("--view takes x,y,mpp".into());
                     }
                     o.view = Some((v[0], v[1], v[2]));
+                }
+                "--pan" => {
+                    let v: Vec<f64> = val(i)?.split(',').filter_map(|x| x.parse().ok()).collect();
+                    if v.len() != 2 || v[1] <= 0.0 {
+                        return Err("--pan takes amp_m,period_s".into());
+                    }
+                    o.pan = Some((v[0], v[1]));
                 }
                 "--size" => {
                     let v: Vec<u32> = val(i)?.split('x').filter_map(|x| x.parse().ok()).collect();
@@ -606,7 +622,7 @@ fn main() {
         .insert_resource(Body(planet, Arc::new(source)))
         .insert_resource(Run(run))
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin))
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, fluidpic::FluidPicPlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
@@ -794,6 +810,18 @@ fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy:
     let x = m.physical_position.x + m.physical_width as i32 - w.physical_width() as i32 - 24;
     w.position = bevy::window::WindowPosition::At(IVec2::new(x.max(m.physical_position.x), m.physical_position.y + 8));
     w.visible = true;
+    // (Test windows, opened in the background, out of sight: Benjamin, 11
+    // Dec, "please bring your test windows up as minimized". Truly
+    // minimized, Windows stops the game drawing (its shots come out 1 x 1
+    // and blank, its frames untimed), so the window is put past the right
+    // edge of every screen instead, drawing as usual. DFT_MINIMIZED=0: in
+    // the corner as before; =real: minimized.)
+    match std::env::var("DFT_MINIMIZED").as_deref() {
+        Ok("0") => {}
+        Ok("real") => w.set_minimized(true),
+        _ if o.background => w.position = bevy::window::WindowPosition::At(IVec2::new(m.physical_position.x + m.physical_width as i32 + 16_000, m.physical_position.y + 8)),
+        _ => {}
+    }
     *done = true;
 }
 

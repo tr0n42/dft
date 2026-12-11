@@ -205,6 +205,9 @@ footer { max-width: var(--wide); margin: 64px auto 0; padding-top: 16px; border-
 .critic.acc { border-top-color: #5fb3ff; }
 .critic.cin { border-top-color: var(--heat); }
 .critic.art { border-top-color: var(--violet); }
+.critic.perf { border-top-color: #7fd18b; }
+/* (Four critics, the performance critic among them: two by two.) */
+.critics:has(.perf) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .critic h4 { margin: 0 0 6px; font: 600 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
 .critic h4 .v { display: block; font: 500 11px var(--mono); letter-spacing: .04em; text-transform: none; color: var(--dim); margin-top: 2px; }
 .critic ul { margin: 0; padding-left: 18px; }

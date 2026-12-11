@@ -52,8 +52,11 @@ const BUILD_S: f64 = 0.006;
 const SQUARES_MAX: usize = 8_000;
 /// Squares being painted in the background at once, at most. (256 at
 /// once, a 5 Mt blast's first seconds at 2 m a pixel crowded the processor
-/// and the frame rate fell to 37 a second.)
-const FLYING_MAX: usize = 16;
+/// and the frame rate fell to 37 a second. 16 at once, a 10 Mt blast seen
+/// close in at 2 m a pixel left pictures on screen 11.7 s out of date
+/// behind the ground's change; 64, 4.8 s; 128, 3.4 s, frames the same;
+/// performance sub-milestone, 11 Dec.)
+const FLYING_MAX: usize = 128;
 const MOVERS_MAX: usize = 300_000;
 /// Cells drawn moving only zoomed in this far or more (m a pixel): further
 /// out a cell is less than a pixel, its moving too small to see (and
@@ -116,9 +119,24 @@ impl Plugin for LivePlugin {
         app.init_resource::<Live>();
         // DFT_NO_LIVE=1: without it, to compare (the films of ground moving).
         if std::env::var_os("DFT_NO_LIVE").is_none() {
-            app.add_systems(Update, (take, paint, show).chain().after(crate::tiles::place));
+            app.add_systems(Update, (clock_in, take, paint, show, clock_out).chain().after(crate::tiles::place));
         }
     }
+}
+
+/// The time the moving ground takes a frame, for the log (its part
+/// "live ground"; performance critic, 11 Dec), and how many squares in view
+/// it left waiting.
+fn clock_in(mut live: ResMut<Live>) {
+    live.clock = Some(std::time::Instant::now());
+}
+
+fn clock_out(mut live: ResMut<Live>, mut perf: ResMut<crate::log::Perf>) {
+    if let Some(t) = live.clock.take() {
+        perf.frame[crate::log::P_LIVE] += t.elapsed().as_secs_f64();
+    }
+    perf.live_backlog = perf.live_backlog.max(live.backlog);
+    perf.live_backlog_age = perf.live_backlog_age.max(live.backlog_age);
 }
 
 /// A square drawn over its tile.
@@ -134,6 +152,9 @@ struct Square {
     dirty: bool,
     /// When its cells last changed (real s, as `Time`).
     changed: f64,
+    /// Since when it has waited to be painted (real s, as `Time`): when it
+    /// was last painted or, if clean then, changed.
+    dirty_since: f64,
     /// Whether it is beyond the air (nothing to draw).
     empty: bool,
     /// Whether its picture has molten rock in it (lava.rs draws it alive
@@ -176,6 +197,13 @@ struct Mover {
 /// or out of each square (kept on screen till they are done).
 #[derive(Resource, Default)]
 pub struct Live {
+    /// When this frame's moving ground began (clock_in), and the squares in
+    /// view it left waiting to be repainted.
+    clock: Option<std::time::Instant>,
+    backlog: usize,
+    /// How long the longest-waiting of those on screen (an old picture of
+    /// it shown, at this zoom) has waited (s).
+    backlog_age: f64,
     squares: HashMap<(i64, i64), Square>,
     movers: VecDeque<Mover>,
     arrived: usize,
@@ -286,7 +314,10 @@ impl Live {
         if self.squares.len() >= SQUARES_MAX && !self.squares.contains_key(&k) {
             return;
         }
-        let s = self.squares.entry(k).or_insert(Square { entity: None, slot: None, shown: None, level: i8::MIN, dirty: true, changed: real, empty: false, lava: false, lava_tagged: false, lava_wait: 0, edits: 0 });
+        let s = self.squares.entry(k).or_insert(Square { entity: None, slot: None, shown: None, level: i8::MIN, dirty: true, changed: real, dirty_since: real, empty: false, lava: false, lava_tagged: false, lava_wait: 0, edits: 0 });
+        if !s.dirty {
+            s.dirty_since = real;
+        }
         s.dirty = true;
         s.changed = real;
         s.edits += 1;
@@ -444,11 +475,15 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
             if s.edits == edits {
                 s.dirty = false;
             }
+            // (Repainted, if changed again meanwhile: waiting from now.)
+            s.dirty_since = time.elapsed_secs_f64();
             s.level = lv;
             let Live { squares, pages, .. } = &mut *live;
             put_picture(squares, pages, &mut images, k, tex as u32, px);
         }
     }
+    live.backlog = 0;
+    live.backlog_age = 0.0;
     if view.mpp > MPP_SQUARES_MAX {
         return;
     }
@@ -497,6 +532,9 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
                 })
                 .detach();
         }
+        live.backlog = todo.iter().filter(|k| !live.flying.contains(*k)).count();
+        let now = time.elapsed_secs_f64();
+        live.backlog_age = todo.iter().filter_map(|k| live.squares.get(k)).filter(|s| s.slot.is_some() && s.level == lv).map(|s| now - s.dirty_since).fold(0.0, f64::max);
         let _ = (t0, time);
         return;
     }
@@ -523,6 +561,7 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
         for (k, px) in built {
             let Some(s) = live.squares.get_mut(&k) else { continue };
             s.dirty = false;
+            s.dirty_since = time.elapsed_secs_f64();
             s.level = lv;
             let Live { squares, pages, .. } = &mut *live;
             put_picture(squares, pages, &mut images, k, tex as u32, px);
@@ -530,6 +569,9 @@ fn paint(mut live: ResMut<Live>, run: Option<Res<crate::Run>>, body: Res<crate::
         last = tb.elapsed().as_secs_f64();
     }
     live.hide = hide;
+    live.backlog = todo.len() - i;
+    let now = time.elapsed_secs_f64();
+    live.backlog_age = todo[i..].iter().filter_map(|k| live.squares.get(k)).filter(|s| s.slot.is_some() && s.level == lv).map(|s| now - s.dirty_since).fold(0.0, f64::max);
     let _ = time;
 }
 

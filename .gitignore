@@ -28,3 +28,6 @@ venv/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Bevy chrome traces (1-2 GB each)
+trace-*.json

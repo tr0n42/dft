@@ -184,6 +184,18 @@ impl Fog {
     }
 
     fn mark(&mut self, c: (i64, i64), now: f32) {
+        // (With the fog off, charted only: the glow of what is seen now is
+        // only ever drawn with it on, and lasts LIVE_S, so it comes back
+        // within a frame of turning it on. Kept up with the fog off, it was
+        // 2.3 ms of a swarm's frame under a 10 Mt blast; 11 Dec.)
+        if !self.on {
+            for k in 0..GRIDS {
+                if !self.seen[k].insert((c.0 >> k, c.1 >> k)) {
+                    break;
+                }
+            }
+            return;
+        }
         for k in 0..GRIDS {
             let key = (c.0 >> k, c.1 >> k);
             let charted_new = self.seen[k].insert(key);
