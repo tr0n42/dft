@@ -3740,6 +3740,39 @@ lands) a first retrofit trial behind `fluid_smoke`.
        of what gives way first; cloud top at 20 s with the job pool loaded
        and idle (accuracy).
 
+- **The smoke module** (11 Dec, afternoon; Benjamin: "I'd like it to be
+  fully simulated and interact with everything that can act upon it ...
+  Maybe it should be a dedicated code module"; then "proceed through all
+  the steps"). Design docs/design/smoke-module.md; design-stage and
+  build-stage critics in docs/critiques/2026-12-11-smoke-module-design/ and
+  -build/ (response.md each). Behind tune `smoke_v2` (off by default);
+  test-smoke-module.bat turns it on.
+  - game/src/smoke/: grids anchored in the world (512 x 512 cells on a
+    ladder 2/8/32/128/512 m, one grid per place, the finest covering a
+    source), stepped on the graphics card (shaders/smoke.wgsl, gpu.rs) at
+    1/60 game s, at most 3 a frame; drawn by smoke_draw.wgsl at depth -200
+    (behind the ground's tiles, which hide it at their blocks).
+  - Interface: smoke::source, smoke::pulse (blast fronts: Kinney-Graham,
+    Rankine-Hugoniot, Friedlander; ends under 7 kPa), smoke::mover (drones
+    near the view, thrown rock). Routed in: blasts (drones.rs hook: heat a
+    share of the yield, dust under it), dustplume pours, plume::feed (ion).
+    Off when on: cine's laid-down cloud sources, flow.rs air dust.
+  - Levers: smoke_shove, mover_wake, fallout, shock_curl. Tunes smoke_*
+    (entrain 0.1, depth 30, cool_s 3, grain_s 3, z, vcycles...). Debug:
+    DFT_SMOKEDBG (readback), DFT_SMOKEPLAN, DFT_SMOKEMG, DFT_SMOKETEST.
+  - Lessons: WGSL reserves `from`, `restrict`, `smooth`, `patch`: a bad
+    shader fails silently on screen, the log has it; check the log after
+    every shader change. film.sh runs the game fast between shots: film
+    smoke with DFT_SHOTS_REALTIME=1. The multigrid needs 3 sweeps and a
+    0.6-damped correction with rough ground (tested in Python first).
+  - Open, in order (response.md): the accuracy critic's ledger (heat as
+    density deficit, R from each cloud's spread, Table 2.12 as a test: 1 Mt
+    at about half Glasstone now); 1 kt chemical cloud faint; card timers
+    per pass; films of a front through a standing plume and a flock through
+    a cloud; the beam's light in the smoke; between-step motion at >60 Hz;
+    a fixed pool of grids; then critics again, then on by default and the
+    old fluids removed.
+
 ## Last session's report (night of 9 to 10 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
