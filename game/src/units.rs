@@ -1754,7 +1754,33 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
         // (The ground's top all along, 6 m more either way, once.)
         let span = (6.0 / m).ceil() as i64;
         let n0 = ((to - from) / m).floor() as i64;
-        let tops: Vec<f64> = (-span..=n0 + span).map(|i| top(a0 + (from + i as f64 * m) / g0, g0)).collect();
+        // (Each column's scan starts a little over its neighbour's top, not
+        // 400 m up: walked down block by block from there for every column,
+        // the stamp flashing over a beam's whole reach asked 80,000 blocks
+        // a frame, 17 ms (performance sub-milestone, 10 Dec). Ground
+        // standing higher than that over its neighbour is found by walking
+        // up; only a ledge hanging more than 40 m over the next column's
+        // ground would be missed.)
+        let mut tops: Vec<f64> = Vec::with_capacity((n0 + 2 * span + 1).max(0) as usize);
+        for i in -span..=n0 + span {
+            let aa = a0 + (from + i as f64 * m) / g0;
+            let g = match tops.last() {
+                None => top(aa, g0),
+                Some(&prev) => {
+                    let (ux, uy) = (aa.cos(), aa.sin());
+                    let mut rr = prev + 40.0;
+                    if solid((ux * rr).floor() as i64, (uy * rr).floor() as i64) {
+                        top(aa, g0)
+                    } else {
+                        while rr > g0 - 800.0 && !solid((ux * rr).floor() as i64, (uy * rr).floor() as i64) {
+                            rr -= 1.0;
+                        }
+                        rr + 1.0
+                    }
+                }
+            };
+            tops.push(g);
+        }
         for i in 0..=n0 {
             let o = from + i as f64 * m;
             let aa = a0 + o / g0;
