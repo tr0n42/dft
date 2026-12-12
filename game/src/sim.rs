@@ -426,7 +426,14 @@ pub struct HeatGrid {
     pub g: f64,
     pub n: usize,
     pub data: Vec<u8>,
+    /// Fires round the view: each 8 x 8-cell patch with cells burning (at
+    /// or over their material's ignition point), its middle (m) and how
+    /// many cells; at most FIRES_MOST, the biggest. For the smoke module:
+    /// fire's soot and heat (12 Dec, the lessons plan's F2).
+    pub fires: Vec<(f64, f64, f32)>,
 }
+
+const FIRES_MOST: usize = 256;
 
 /// Heat 1 is this far over the freezing point (K); the grid's side, at
 /// most (texels); how often it is taken (real seconds).
@@ -443,11 +450,19 @@ fn heat_grid(s: &dft_sim::swarm::Sim, v: [i64; 4]) -> HeatGrid {
     let n = ((side / g).ceil() as usize).min(HEAT_N);
     let mut data = vec![0u8; n * n];
     let mats = &s.world.planet.mats;
+    let mut fires: std::collections::HashMap<(i64, i64), f32> = std::collections::HashMap::new();
     for (&(cx, cy), &k) in s.sandbox.temps.iter() {
         if cx < x0 || cx >= x1 || cy < y0 || cy >= y1 {
             continue;
         }
-        let mat = mats.get(s.world.material(cx, cy));
+        let m = s.world.material(cx, cy);
+        if let Some(b) = mats.burns.get(m as usize).copied().flatten() {
+            if k >= b.ignite_k {
+                *fires.entry((cx.div_euclid(8), cy.div_euclid(8))).or_insert(0.0) += 1.0;
+            }
+            continue;
+        }
+        let mat = mats.get(m);
         let Some(freeze) = mat.freezes_at_k else { continue };
         if mat.state != dft_sim::materials::State::Liquid || freeze < 500.0 {
             continue;
@@ -462,7 +477,10 @@ fn heat_grid(s: &dft_sim::swarm::Sim, v: [i64; 4]) -> HeatGrid {
         let o = j * n + i;
         data[o] = data[o].max(v);
     }
-    HeatGrid { x0: x0 as f64, y0: y0 as f64, g, n, data }
+    let mut fires: Vec<(f64, f64, f32)> = fires.into_iter().map(|((i, j), n)| (i as f64 * 8.0 + 4.0, j as f64 * 8.0 + 4.0, n)).collect();
+    fires.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.total_cmp(&b.0)).then(a.1.total_cmp(&b.1)));
+    fires.truncate(FIRES_MOST);
+    HeatGrid { x0: x0 as f64, y0: y0 as f64, g, n, data, fires }
 }
 
 /// What changed in the screen's copy of the ground in one publish (see

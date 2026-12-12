@@ -21,6 +21,8 @@ speak to what you judge.
   *Lesson:* motion inside a big cloud should read slow and heavy; churn you can watch spin round in a few seconds reads as small and fast, whatever the physics gives. A game rule over the physics here.
 - **11 Dec 2026, the fluid smoke after the performance work.** "the fluid smoke definitely looks like it's moving in fast forward and it even slows down or speeds up. I think your fluid sim isn't running at the same speeds at all times. Also, smoke needs to be affected by shocks and blasts. smoke churning next to another explosion is unaffected. ... even units that fly through it should place some form of force upon it. I'd like it to be fully simulated and interact with everything that can act upon it."
   *Lesson:* the smoke should be one simulated air that every blast, shock front, plume and moving body acts on, at a steady rate tied to the game's clock; motion inside a cloud must scale with its size as real air does, not run at a fixed rate.
+- **12 Dec 2026, the smoke module.** "Make smoke last at most 60 seconds" (after seeing clouds fade erratically over minutes). And: "the clouds from multiple explosions should probably combine and act as one fluid system."
+  *Lesson:* smoke's life is a game rule (60 s), not physics; don't fault a cloud for ending early. One air for all smoke is what he wants: separate airs that don't interact are a fault.
 
 ## Verdicts on the accuracy critic
 

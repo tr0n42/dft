@@ -13,15 +13,21 @@
 //! (`source` now; pulses, movers and heat in the next stages), in world
 //! coordinates, so it acts on all smoke and all smoke on all smoke.
 //!
-//! The air is held on grids anchored in the world, never on the camera: a
-//! grid's cell size is picked from a fixed ladder by the size of what made
-//! its smoke (`LADDER`), set once for its life.
+//! The air is held on one grid anchored in the world, never on the camera
+//! (Benjamin, 12 Dec: "the clouds from multiple explosions should probably
+//! combine and act as one fluid system"). Its cell size is picked from a
+//! ladder (`LADDER`) so it holds the room every live blast asked for
+//! (`Claim`); when a blast needs more room, or room elsewhere, a bigger grid
+//! is made and the old one's air copied into it on the graphics card
+//! (shaders/smoke_remap.wgsl), so every cloud stays one air with every
+//! other. (Grids per blast, each its own air, cut a cloud where it crossed a
+//! grid's edge, left a coarse grid's dust standing downrange, and two
+//! blasts' clouds never met.)
 //!
-//! Stage 1 (behind the tune `smoke_v2`): sources, buoyancy, heat and
-//! expansion, the wind carried, eddies kept, pressure by multigrid, smoke
-//! carried with its mass kept, dust settling, the carried grain, sky light,
-//! and the drawing. Grids at the same rung share all their smoke; grids at
-//! different rungs do not yet act on one another (a later stage).
+//! Smoke lives at most `smoke_life_s` (60 s; Benjamin, 12 Dec): each cell
+//! carries its smoke's age (mass-weighted, so smoke mixed keeps the mean
+//! age), drawn fully until the last `smoke_fade_s`, then faded evenly over
+//! the whole cloud on a decaying curve, and taken out at the end.
 use crate::view::View;
 use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::mesh::{MeshVertexBufferLayoutRef, PrimitiveTopology};
@@ -36,11 +42,13 @@ mod gpu;
 
 pub const STEP_SHADER: Handle<Shader> = uuid_handle!("6b1d0f3e-92a4-4c57-8e1b-3fa0c2d97e14");
 pub const DRAW_SHADER: Handle<Shader> = uuid_handle!("0c8e7a52-1f6b-4d39-a2e4-7b95d1c06f28");
+pub const REMAP_SHADER: Handle<Shader> = uuid_handle!("3f6a1c88-5d2e-4b07-9e43-c1a8d07b5e92");
 
 /// Cells across a grid.
 pub const N: u32 = 512;
-/// The cell sizes a grid can have (m).
-pub const LADDER: [f64; 5] = [2.0, 8.0, 32.0, 128.0, 512.0];
+/// The cell sizes a grid can have (m): steps of two, so the one grid is
+/// never more than twice as coarse as the room asked for needs.
+pub const LADDER: [f64; 9] = [2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0];
 /// The step (game s).
 pub const STEP_S: f64 = 1.0 / 60.0;
 /// Steps a frame at most; past them the step lengthens up to this many
@@ -53,9 +61,18 @@ pub const STEP_LONGEST: f64 = 10.0 * STEP_S / 3.0;
 /// show in it (the build critics, 11 Dec: drawn over everything at 15, it
 /// covered rock in the solver's cells and hid what flew through it).
 const Z: f32 = -200.0;
+/// ...and again here, in front of the ground's tiles (-20 to 3) and behind
+/// everything that flies (fog 8, sparks and drones 13 to 15), wherever it is
+/// two cells clear of the ground (the drawing's choice, each half drawing
+/// only its own blocks). The tiles paint the atmosphere's haze over the air
+/// at up to most of full strength: behind them every cloud was washed to
+/// the haze's lavender and looked half see-through, while drones, rock and
+/// sparks in the same air were drawn clear (Benjamin, 12 Dec: "the smoke
+/// looks a bit too transparent in all cases").
+const Z_FRONT: f32 = 4.0;
 /// Field slots in a grid's buffer (shaders/smoke.wgsl), and the multigrid's
 /// levels after them.
-pub const SLOTS: u32 = 26;
+pub const SLOTS: u32 = 39;
 pub const SLOT_SOLID: u32 = 22;
 /// The multigrid's coarsest level (cells across).
 pub const MG_COARSEST: u32 = 8;
@@ -63,7 +80,8 @@ pub const MG_COARSEST: u32 = 8;
 /// Smoke and heat put in, in world coordinates: within about `r` m of
 /// `at`, concentrations added (kg/m³: dust, soot, steam), heat raising the
 /// air to at most `heat` K over it, and the air taking `take` of `vel`
-/// (m/s). `size` (m): how big what it makes will grow, to pick its grid.
+/// (m/s). `size` (m): how big what it makes will grow, the room it asks the
+/// grid for (0: none; put in only if the grid already reaches it).
 #[derive(Clone, Copy, Debug)]
 pub struct Source {
     pub at: (f64, f64),
@@ -78,6 +96,17 @@ pub struct Source {
 }
 
 static QUEUE: Mutex<Vec<Source>> = Mutex::new(Vec::new());
+
+/// Fires burning in sight (sim.rs HeatGrid::fires): each patch's middle (m)
+/// and how many cells burn; renewed four times a second, poured every
+/// frame.
+static FIRES: Mutex<Vec<(f64, f64, f32)>> = Mutex::new(Vec::new());
+
+pub fn set_fires(f: &[(f64, f64, f32)]) {
+    let mut v = FIRES.lock().unwrap_or_else(|e| e.into_inner());
+    v.clear();
+    v.extend_from_slice(f);
+}
 
 /// Puts smoke, heat or a push into the air this frame.
 pub fn source(s: Source) {
@@ -130,8 +159,132 @@ pub struct Pulse {
 static PULSES: Mutex<Vec<Pulse>> = Mutex::new(Vec::new());
 /// Blast fronts running at once, at most.
 const FRONTS_MOST: usize = 16;
-/// A grid nothing has been put into for this long (game s) is let go.
-const GRID_LIFE_S: f64 = 240.0;
+
+/// Room asked of the grid: a box in world coordinates (m, from the body's
+/// middle), and when it was last asked for (game s). Kept for smoke's life
+/// after that; the grid holds every live claim.
+#[derive(Clone, Copy, Debug)]
+struct Claim {
+    lo: (f64, f64),
+    hi: (f64, f64),
+    t: f64,
+    /// A blast's room: when it went off. Smoke put in inside it counts its
+    /// age from then (rock it threw trails dust for a minute; aged from when
+    /// it was put in, that dust kept the blast's cloud young past its life).
+    born: Option<f64>,
+}
+
+static CLAIMS_IN: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
+const CLAIMS_MOST: usize = 256;
+
+/// How long smoke lives at most (game s; Benjamin, 12 Dec: "Make smoke last
+/// at most 60 seconds"), and how much of that is its fade.
+pub fn life_s() -> f64 {
+    crate::tune::screen("smoke_life_s", 60.0).clamp(1.0, 60.0)
+}
+
+pub fn fade_s() -> f64 {
+    crate::tune::screen("smoke_fade_s", 10.0).clamp(0.5, life_s())
+}
+
+/// The box round the points given.
+fn hull(pts: &[(f64, f64)]) -> ((f64, f64), (f64, f64)) {
+    let mut lo = (f64::MAX, f64::MAX);
+    let mut hi = (f64::MIN, f64::MIN);
+    for p in pts {
+        lo = (lo.0.min(p.0), lo.1.min(p.1));
+        hi = (hi.0.max(p.0), hi.1.max(p.1));
+    }
+    (lo, hi)
+}
+
+type Room = ((f64, f64), (f64, f64));
+
+/// The rung for a grid holding room `w` m across: the finest whose grid is
+/// a fifth wider, with two cells to spare either side.
+fn rung_for(w: f64) -> usize {
+    LADDER.iter().position(|&h| N as f64 * h >= 1.2 * w + 4.0 * h).unwrap_or(LADDER.len() - 1)
+}
+
+/// How wide (m) the grid for room `w` m across is.
+fn span_for(w: f64) -> f64 {
+    N as f64 * LADDER[rung_for(w)]
+}
+
+/// The live claims in clusters, each the box round them: claims whose
+/// boxes, widened by an eighth of their size either side, touch; and
+/// clusters whose grids (as wide as `span_for` makes them) would overlap.
+fn cluster_rooms(claims: &[Claim]) -> Vec<Room> {
+    let touch = |a: &Room, b: &Room| a.0 .0 <= b.1 .0 && b.0 .0 <= a.1 .0 && a.0 .1 <= b.1 .1 && b.0 .1 <= a.1 .1;
+    let reach = |b: &Room| {
+        let w = 0.5 * span_for((b.1 .0 - b.0 .0).max(b.1 .1 - b.0 .1));
+        let m = (0.5 * (b.0 .0 + b.1 .0), 0.5 * (b.0 .1 + b.1 .1));
+        ((m.0 - w, m.1 - w), (m.0 + w, m.1 + w))
+    };
+    let mut boxes: Vec<Room> = claims
+        .iter()
+        .map(|c| {
+            let k = 0.125 * (c.hi.0 - c.lo.0).max(c.hi.1 - c.lo.1);
+            ((c.lo.0 - k, c.lo.1 - k), (c.hi.0 + k, c.hi.1 + k))
+        })
+        .collect();
+    loop {
+        let mut pair = None;
+        for i in 0..boxes.len() {
+            for j in i + 1..boxes.len() {
+                if touch(&boxes[i], &boxes[j]) || touch(&reach(&boxes[i]), &reach(&boxes[j])) {
+                    pair = Some((i, j));
+                    break;
+                }
+            }
+            if pair.is_some() {
+                break;
+            }
+        }
+        let Some((i, j)) = pair else { break };
+        let b = boxes.swap_remove(j);
+        let a = &mut boxes[i];
+        *a = ((a.0 .0.min(b.0 .0), a.0 .1.min(b.0 .1)), (a.1 .0.max(b.1 .0), a.1 .1.max(b.1 .1)));
+    }
+    // (At most GRIDS_MOST: past it, the two whose box together is smallest
+    // merge, onto a coarser grid; unbounded, every far pour got a 44 MB grid
+    // stepped every frame: the performance critic, 12 Dec.)
+    while boxes.len() > GRIDS_MOST {
+        let mut best = (f64::MAX, 0, 1);
+        for i in 0..boxes.len() {
+            for j in i + 1..boxes.len() {
+                let (a, b) = (boxes[i], boxes[j]);
+                let w = (a.1 .0.max(b.1 .0) - a.0 .0.min(b.0 .0)).max(a.1 .1.max(b.1 .1) - a.0 .1.min(b.0 .1));
+                if w < best.0 {
+                    best = (w, i, j);
+                }
+            }
+        }
+        let b = boxes.swap_remove(best.2);
+        let a = &mut boxes[best.1];
+        *a = ((a.0 .0.min(b.0 .0), a.0 .1.min(b.0 .1)), (a.1 .0.max(b.1 .0), a.1 .1.max(b.1 .1)));
+    }
+    boxes
+}
+
+/// Grids at most.
+const GRIDS_MOST: usize = 6;
+
+/// A claim added to the live ones: refreshes one that already holds it.
+fn add_claim(claims: &mut Vec<Claim>, c: Claim) {
+    if let Some(k) = claims.iter_mut().find(|k| c.born.is_none() && k.lo.0 <= c.lo.0 && k.lo.1 <= c.lo.1 && k.hi.0 >= c.hi.0 && k.hi.1 >= c.hi.1) {
+        k.t = k.t.max(c.t);
+        return;
+    }
+    if claims.len() >= CLAIMS_MOST {
+        let k = &mut claims[0];
+        k.lo = (k.lo.0.min(c.lo.0), k.lo.1.min(c.lo.1));
+        k.hi = (k.hi.0.max(c.hi.0), k.hi.1.max(c.hi.1));
+        k.t = k.t.max(c.t);
+        return;
+    }
+    claims.push(c);
+}
 
 /// What the log reports each second: grids, fronts, game time the smoke is
 /// behind, steps last frame.
@@ -189,6 +342,25 @@ pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
         }
         let _ = front;
     }
+    // The room its smoke will need for its life: up to where its cloud
+    // stands at a minute (Glasstone's Table 2.12, 1 Mt about 9.7 km at
+    // 66 s, scaled as W^(1/4)), and out to either side as far as its front
+    // lifts dust thickly (`smoke_room_kpa`, 20 kPa) or half its height.
+    // (Its front lifts dust out to 7 kPa, but past the room only while the
+    // grid already reaches there: the room at 7 kPa put a 1 Mt blast's cloud
+    // on 128 m cells.)
+    {
+        let rr = at.0.hypot(at.1).max(1.0);
+        let up = (at.0 / rr, at.1 / rr);
+        let side = (-up.1, up.0);
+        let top = (9700.0 * (tnt_kg / 0.9e9).max(1e-9).powf(0.25)).clamp(300.0, 40_000.0);
+        let kpa = crate::tune::screen("smoke_room_kpa", 20.0) * 1000.0;
+        let reach = radius.iter().copied().find(|&r| overpressure(r, tnt_kg) < kpa).unwrap_or(*radius.last().unwrap_or(&0.0));
+        let w = reach.max(0.5 * top);
+        let pts: Vec<(f64, f64)> = [(-w, -0.1 * top), (w, -0.1 * top), (-w, top), (w, top)].iter().map(|&(s, u)| (at.0 + side.0 * s + up.0 * u, at.1 + side.1 * s + up.1 * u)).collect();
+        let (lo, hi) = hull(&pts);
+        CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner()).push(Claim { lo, hi, t: t0, born: Some(t0) });
+    }
     let mut ps = PULSES.lock().unwrap_or_else(|e| e.into_inner());
     if ps.len() >= FRONTS_MOST {
         ps.remove(0);
@@ -212,6 +384,85 @@ impl Pulse {
     }
 }
 
+/// What dust off the ground at a place is: its colour (0..1, sRGB) and how
+/// much light a kilogram of it stops (m²/kg), or steam (water, ice).
+enum GroundDust {
+    /// Dust's colour, its light stopped a kilogram, and the share of it
+    /// that is smoke from plants burning instead.
+    Dust([f32; 3], f32, f32),
+    Steam,
+}
+
+/// The ground straight down from `at` (to 96 m under it): what its dust is.
+/// Airborne dust is paler than the rock it came from (fine grains scatter
+/// more light), so its colour is taken a quarter toward pale grey; powder
+/// (regolith, sand) is finer than rock crushed by a blast and stops more
+/// light a kilogram.
+fn ground_dust(at: (f64, f64), mirror: &crate::sim::Mirror, pl: &dft_sim::planet::Planet) -> GroundDust {
+    let rr = at.0.hypot(at.1).max(1.0);
+    let up = (at.0 / rr, at.1 / rr);
+    let top = rr.max(pl.surface_radius(up.0, up.1) + 4.0);
+    // (Plants are cells of their own, "flora ..." materials, standing on the
+    // ground: counted as fuel, not taken for the ground. Taken for it, a
+    // wooded hill's dust came out olive green: 12 Dec.)
+    let mut m = dft_sim::materials::VACUUM;
+    let mut d = 0.0;
+    let mut plants = 0;
+    while d < top - rr + 96.0 {
+        let r = top - d;
+        let (cx, cy) = ((up.0 * r).floor() as i64, (up.1 * r).floor() as i64);
+        m = mirror.get(cx, cy).unwrap_or_else(|| pl.base_material(cx, cy));
+        if m != dft_sim::materials::VACUUM {
+            if pl.mats.get(m).name.starts_with("flora ") {
+                plants += 1;
+                m = dft_sim::materials::VACUUM;
+            } else {
+                break;
+            }
+        }
+        d += 1.0;
+    }
+    // Burning plants' share: a tree's column (some 10-20 cells) gives about
+    // a third of what goes up as soot (`smoke_plant_soot`).
+    // (Fire smoke is 1-2% of the fuel burned, and a blast's fireball burns a
+    // forest's thin parts only: about a hundredth of the cloud, at most a
+    // twentieth; a third was 30 times too much: the accuracy critic, 12 Dec.)
+    let burn = (plants as f32 * crate::tune::screen("smoke_plant_soot", 0.0015) as f32).min(0.05);
+    if m == dft_sim::materials::VACUUM {
+        return GroundDust::Dust([0.58, 0.55, 0.5], crate::tune::screen("smoke_dust_k", 800.0) as f32, burn);
+    }
+    let mat = pl.mats.get(m);
+    let name = mat.name.as_str();
+    // (Water, ice and steam by name: by substring, "pumice" and "lattice"
+    // went up as steam, and methane or nitrogen ice would have too, which
+    // boil off as clear gas: the accuracy critic, 12 Dec.)
+    if matches!(name, "water" | "ice" | "steam") {
+        return GroundDust::Steam;
+    }
+    // (Its colour as the ground is drawn on screen, the body's own palette
+    // and the ground's shading with depth: its natural colour showed olive
+    // and lava orange no palette has: the art critic, 12 Dec.)
+    // (Molten ground gives dark rock's dust, never its glow: dust off a lava
+    // pool came out fire orange, which the smoke never draws: 12 Dec.)
+    let c = if matches!(mat.state, dft_sim::materials::State::Liquid) {
+        [70, 62, 58]
+    } else {
+        dft_sim::render::colour_at(pl, m, ((up.0 * (top - d)).floor()) as i64, ((up.1 * (top - d)).floor()) as i64, pl.surface_radius(up.0, up.1))
+    };
+    // (Greyed halfway toward its own brightness and a fifth toward pale grey:
+    // fine dust in the air is a muted, paler version of its ground; at the
+    // ground's full colour the strata's gold and slate stood in the cloud as
+    // hard camouflage patches: 12 Dec, filmed. `smoke_dust_grey`.)
+    let col = [0, 1, 2].map(|i| c[i] as f32 / 255.0);
+    let grey = crate::tune::screen("smoke_dust_grey", 0.5) as f32;
+    let lum = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2];
+    let col = [0, 1, 2].map(|i| 0.8 * (col[i] + grey * (lum - col[i])) + 0.2 * 0.62);
+    // (One figure for all ground: "powder stops more" had sand backwards,
+    // coarser than a blast's fines: the accuracy critic, 12 Dec.)
+    let k = crate::tune::screen("smoke_dust_k", 800.0) as f32;
+    GroundDust::Dust(col, k, burn)
+}
+
 /// Whether the smoke module is on (tune `smoke_v2`).
 pub fn on() -> bool {
     crate::tune::screen("smoke_v2", 0.0) > 0.5
@@ -225,18 +476,36 @@ struct Grid {
     buffer: Handle<ShaderBuffer>,
     material: Handle<SmokeMaterial>,
     entity: Entity,
+    /// Drawn again in front of the ground's tiles where it is well clear of
+    /// the ground (see `Z_FRONT`).
+    front: Handle<SmokeMaterial>,
+    front_entity: Entity,
     /// The ground's cells as walls: being worked out, and sent.
     walls_job: Option<Arc<Mutex<Option<Vec<f32>>>>>,
     walls_t: f64,
     /// Seconds it has run (its grain's cycle).
     age: f64,
+    /// Frames it has been stepped (its sky light's turn: each grid its own,
+    /// counted once a frame; one counter for all grids, bumped per grid, lit
+    /// a second grid never: the performance critic, 12 Dec).
+    frames: u32,
     /// When something was last put into it (game s), and its first
     /// source's radius (its cloud's virtual origin).
     last_fed: f64,
     r0: f64,
+    /// The grids it took over from, their air copied in before its first
+    /// step: each one's buffer, corner and cell size.
+    remap_from: Vec<(Handle<ShaderBuffer>, (f64, f64), f64)>,
 }
 
 impl Grid {
+    /// Whether it holds the box with two cells to spare.
+    fn holds(&self, lo: (f64, f64), hi: (f64, f64)) -> bool {
+        let span = N as f64 * self.h();
+        let m = 2.0 * self.h();
+        lo.0 >= self.corner.0 + m && lo.1 >= self.corner.1 + m && hi.0 <= self.corner.0 + span - m && hi.1 <= self.corner.1 + span - m
+    }
+
     fn h(&self) -> f64 {
         LADDER[self.rung]
     }
@@ -264,6 +533,15 @@ struct Smoke {
     pub lag: f64,
     /// Sources waiting for a step.
     pending: Vec<Source>,
+    /// The room live smoke has asked for.
+    claims: Vec<Claim>,
+    /// Grids taken over, kept a few frames until their air is copied out:
+    /// buffer, material, frames left.
+    retiring: Vec<(Handle<ShaderBuffer>, Handle<SmokeMaterial>, u32)>,
+    /// The ground colours dust has come off (as drawn), at most 8, the
+    /// drawing's ramp of ground dust; and the DUST palette's mean brightness.
+    tints: Vec<[f32; 3]>,
+    dust_mean: f32,
 }
 
 /// What the drawing thread runs for one grid this frame.
@@ -275,7 +553,7 @@ pub(crate) struct GridFrame {
     pub g: f32,
     pub steps: Vec<f32>,
     pub time: f32,
-    pub sources: Vec<[f32; 12]>,
+    pub sources: Vec<[f32; 16]>,
     pub walls: Option<Vec<f32>>,
     pub flags: u32,
     pub tune: [f32; 8],
@@ -287,9 +565,24 @@ pub(crate) struct GridFrame {
     pub npulse: usize,
     /// Its first source's radius (m).
     pub r0: f32,
+    /// The grids whose air is copied in first: buffer, corner, cell size.
+    pub remap: Vec<(AssetId<ShaderBuffer>, (f32, f32), f32)>,
+    /// Smoke's life (s); Friedlander's decay for blast fronts' wind; cells
+    /// at the grid's edges over which smoke drains away.
+    pub life: f32,
+    pub front_b: f32,
+    pub edge: f32,
+    /// The share of dust put in that is fine (`smoke_fines`).
+    pub fines: f32,
+    /// Whether the sky's light through it is worked out again this frame
+    /// (every `smoke_light_every` frames: it changes slowly, and marching 64
+    /// cells up from every cell every frame was a large share of the cost).
+    pub light: bool,
 }
 
 pub(crate) static FRAMES: Mutex<Vec<GridFrame>> = Mutex::new(Vec::new());
+/// Grids (their buffers) whose predecessor's air has been copied in.
+pub(crate) static REMAPPED: Mutex<Vec<AssetId<ShaderBuffer>>> = Mutex::new(Vec::new());
 
 /// The buffer's size for a grid (bytes): its slots and the multigrid's
 /// levels (pressure, right side, residual each).
@@ -312,8 +605,15 @@ impl Plugin for SmokePlugin {
             let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
             shaders.insert(&STEP_SHADER, Shader::from_wgsl(include_str!("../shaders/smoke.wgsl"), "shaders/smoke.wgsl")).ok();
             shaders.insert(&DRAW_SHADER, Shader::from_wgsl(include_str!("../shaders/smoke_draw.wgsl"), "shaders/smoke_draw.wgsl")).ok();
+            shaders.insert(&REMAP_SHADER, Shader::from_wgsl(include_str!("../shaders/smoke_remap.wgsl"), "shaders/smoke_remap.wgsl")).ok();
         }
         app.add_plugins(Material2dPlugin::<SmokeMaterial>::default()).init_resource::<Smoke>().add_systems(Startup, setup).add_systems(PostUpdate, step);
+        // (DFT_GPUDIAG: the card's time for the 2D drawing passes, printed
+        // every second; with DFT_SMOKENODRAW, the smoke's drawing hidden, the
+        // difference is what drawing the smoke costs.)
+        if std::env::var_os("DFT_GPUDIAG").is_some() {
+            app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Update, print_gpu_diag);
+        }
         gpu::build(app);
     }
 }
@@ -325,6 +625,17 @@ pub struct DrawParams {
     c: Vec4,
     pa: UVec4,
     pb: UVec4,
+    /// x: smoke's life (s); y: its fade (s); z: the grid's first cloud's
+    /// radius (m); w: the ground's radius (m, from the middle).
+    e: Vec4,
+    /// x: the depth looked through, times a cloud's width (1); y: at most
+    /// (m); z: dust's light stopped a kilogram where none was given (m²/kg).
+    f: Vec4,
+    /// x: the DUST palette's mean brightness; y: the rim's concentration
+    /// (kg/m³); z: how many of `t` are used.
+    g: Vec4,
+    /// The body's ground colours dust has come off, as drawn.
+    t: [Vec4; 8],
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
@@ -373,17 +684,14 @@ fn setup(mut smoke: ResMut<Smoke>, mut meshes: ResMut<Assets<Mesh>>, mut buffers
         }
     }
     smoke.palettes = buffers.add(ShaderBuffer::from(data));
+    smoke.dust_mean = crate::look::DUST.0.iter().map(|c| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]).sum::<f32>() / crate::look::DUST.0.len().max(1) as f32;
     smoke.pal_index = index;
-}
-
-/// The rung for smoke that will grow to `size` m: the finest whose grid is
-/// at least three times as wide.
-fn rung_for(size: f64) -> usize {
-    LADDER.iter().position(|&h| N as f64 * h >= 3.0 * size).unwrap_or(LADDER.len() - 1)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::drones::Fleet>, view: Res<View>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut materials: ResMut<Assets<SmokeMaterial>>, mut q: Query<&mut Visibility>) {
+    let _t0 = std::time::Instant::now();
+    let _timer = CpuTimer(_t0);
     let mut sources = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
     // (DFT_SMOKETEST=r,height,K: one hot blob of radius r m, `height` m over
     // the ground under the view, at K kelvin over the air, from game second
@@ -398,6 +706,25 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
     }
     let mut movers = std::mem::take(&mut *MOVERS.lock().unwrap_or_else(|e| e.into_inner()));
+    // Fires in sight: their smoke and their heat, from each 8 m patch
+    // burning. A burning cell of wood loses some 36 kg a second (data/
+    // life.toml's rate 0.06 of its 600 kg), 1-2% of it going up as smoke
+    // (soot and tar), about half a kilogram a second, into the patch's air
+    // (`smoke_fire_k`, kg/m³ a second a burning cell); the flame's gas at
+    // about 900 K over the air. Each asks room for its plume (300 m).
+    {
+        let dtf = fleet.step();
+        if dtf > 0.0 {
+            let k = crate::tune::screen("smoke_fire_k", 0.0005) as f32;
+            let fires = FIRES.lock().unwrap_or_else(|e| e.into_inner());
+            if std::env::var_os("DFT_SMOKEDBG").is_some() && (fleet.clock * 2.0).fract() < 0.02 && !fires.is_empty() {
+                eprintln!("SMOKEDBG fires {} patches, {} cells burning", fires.len(), fires.iter().map(|f| f.2).sum::<f32>());
+            }
+            for &(x, y, n) in fires.iter() {
+                sources.push(Source { at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: 0.0, size: 300.0 });
+            }
+        }
+    }
     if !on() {
         PULSES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         return;
@@ -448,6 +775,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             movers.push(Mover { at: p1, r: 2.0 * wake.sqrt(), vel: (vel.0 as f32, vel.1 as f32), rate: rate as f32 });
         }
     }
+    let mirror_fronts = Some(run.0.clone());
     for (p, r) in &fronts {
         let dp = overpressure(*r, p.tnt_kg);
         // (From 7 kPa, which lifts loose ground, to 300 kPa: inside that the
@@ -463,34 +791,116 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             let (ux, uy) = (a.cos(), a.sin());
             let g = body.0.surface_radius(ux, uy) + 2.0;
             let (tx, ty) = (-uy * side, ux * side);
+            // (Nothing off water or ice: a front's wind, tens of m/s for a
+            // fraction of a second, lifts no spray; a band of it stood along
+            // the whole sea for a minute: the accuracy critic, 12 Dec.)
+            if let Some(sh) = mirror_fronts.as_ref() {
+                let mirror = sh.mirror.read();
+                if matches!(ground_dust((ux * g, uy * g), &mirror, &body.0), GroundDust::Steam) {
+                    continue;
+                }
+            }
             let k = ((dp / 1e5).min(3.0) * dtf) as f32;
             let v = (0.5 * u).min(50.0);
-            sources.push(Source { at: (ux * g, uy * g), r: (0.05 * r).clamp(6.0, 200.0), dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((tx * v) as f32, (ty * v) as f32), take: 0.15, size: (10.0 * p.tnt_kg.cbrt()).max(400.0) });
+            sources.push(Source { at: (ux * g, uy * g), r: (0.05 * r).clamp(6.0, 200.0), dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((tx * v) as f32, (ty * v) as f32), take: 0.15, size: 0.0 });
         }
     }
-    // A grid for each source no grid covers yet. (Smoke goes into whatever
-    // grid already covers its place, the finest first, so all of a blast's
-    // smoke is one air: grids of different cells don't yet act on one
-    // another, and a blast's dust, fireball and pours in three grids each
-    // went their own way.)
-    for s in &sources {
-        let rung = rung_for(s.size);
-        if smoke.grids.iter().any(|g| g.contains(s.at, s.r)) {
+    // The room live smoke has asked for: blasts' (from `pulse`) and each
+    // source's own, kept for smoke's life after it was last asked for.
+    let life = life_s();
+    {
+        let Smoke { claims, .. } = &mut *smoke;
+        claims.retain(|c| now - c.t < life + 1.0 && c.t <= now + 5.0);
+        for c in std::mem::take(&mut *CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner())) {
+            add_claim(claims, Claim { t: c.t.max(now - 1.0), ..c });
+        }
+        for s in sources.iter().filter(|s| s.size > 0.0) {
+            let k = 0.5 * s.size;
+            add_claim(claims, Claim { lo: (s.at.0 - k, s.at.1 - k), hi: (s.at.0 + k, s.at.1 + k), t: now, born: None });
+        }
+    }
+    // The room in clusters: claims whose boxes, each widened by an eighth of
+    // its size either side, touch are one cluster, one grid, one air. Far
+    // apart (blasts on opposite sides of a body) they get grids of their own,
+    // each on the finest cells its room allows, instead of one grid spanning
+    // both on coarse cells; when two clusters' grids would overlap, one grid
+    // holding both takes over, both airs copied into it (12 Dec, the budget
+    // pass: the smoke made adaptable for use across the game).
+    let clusters = cluster_rooms(&smoke.claims);
+    // Each cluster's grid: one already holding it, or a new one taking over
+    // the air of every grid it overlaps. Grids holding no cluster are let go
+    // (their smoke has lived out its life).
+    let mut retire = Vec::new();
+    let mut keep: Vec<Grid> = Vec::new();
+    let mut old: Vec<Grid> = std::mem::take(&mut smoke.grids);
+    for &(lo, hi) in &clusters {
+        if let Some(i) = old.iter().position(|g| g.holds(lo, hi)) {
+            keep.push(old.swap_remove(i));
             continue;
         }
+        let rung = rung_for((hi.0 - lo.0).max(hi.1 - lo.1));
         let h = LADDER[rung];
         let span = N as f64 * h;
-        // (Round its first smoke, raised so most of it is sky: smoke goes up.)
-        let rr = s.at.0.hypot(s.at.1).max(1.0);
-        let up = (s.at.0 / rr, s.at.1 / rr);
-        let mid = (s.at.0 + up.0 * 0.3 * span, s.at.1 + up.1 * 0.3 * span);
-        let brick = 32.0 * h;
-        let corner = (((mid.0 - 0.5 * span) / brick).floor() * brick, ((mid.1 - 0.5 * span) / brick).floor() * brick);
+        let mid = (0.5 * (lo.0 + hi.0), 0.5 * (lo.1 + hi.1));
+        let corner = (((mid.0 - 0.5 * span) / h).floor() * h, ((mid.1 - 0.5 * span) / h).floor() * h);
+        let overlaps = |g: &Grid| {
+            let gs = N as f64 * g.h();
+            g.corner.0 < corner.0 + span && corner.0 < g.corner.0 + gs && g.corner.1 < corner.1 + span && corner.1 < g.corner.1 + gs
+        };
+        let mut from = Vec::new();
+        for list in [&mut old, &mut keep] {
+            let mut i = 0;
+            while i < list.len() {
+                if overlaps(&list[i]) {
+                    from.push(list.swap_remove(i));
+                } else {
+                    i += 1;
+                }
+            }
+        }
         let buffer = buffers.add(ShaderBuffer::with_size(buffer_floats() * 4, RenderAssetUsages::RENDER_WORLD));
-        let pal = smoke.palettes.clone();
-        let material = materials.add(SmokeMaterial { d: DrawParams::default(), fields: buffer.clone(), pal });
+        let material = materials.add(SmokeMaterial { d: DrawParams::default(), fields: buffer.clone(), pal: smoke.palettes.clone() });
         let entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, crate::tune::screen("smoke_z", Z as f64) as f32), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
-        smoke.grids.push(Grid { rung, corner, buffer, material, entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, last_fed: now, r0: s.r });
+        let front = materials.add(SmokeMaterial { d: DrawParams::default(), fields: buffer.clone(), pal: smoke.palettes.clone() });
+        let front_entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(front.clone()), Transform::from_xyz(0.0, 0.0, Z_FRONT), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
+        let r0 = from.first().map(|g| g.r0).or_else(|| sources.iter().find(|s| s.size > 0.0).map(|s| s.r)).unwrap_or(10.0);
+        let remap_from: Vec<(Handle<ShaderBuffer>, (f64, f64), f64)> = from.iter().map(|g| (g.buffer.clone(), g.corner, g.h())).collect();
+        if std::env::var_os("DFT_SMOKEDBG").is_some() {
+            eprintln!("SMOKEDBG grid {:.0} m cells at ({:.0}, {:.0}), room {:.0} x {:.0} m, from {:?}", h, corner.0, corner.1, hi.0 - lo.0, hi.1 - lo.1, from.iter().map(|g| g.h()).collect::<Vec<_>>());
+        }
+        retire.extend(from);
+        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from });
+    }
+    retire.extend(old);
+    smoke.grids = keep;
+    for g in retire {
+        commands.entity(g.entity).despawn();
+        commands.entity(g.front_entity).despawn();
+        smoke.retiring.push((g.buffer.clone(), g.front, 30));
+        smoke.retiring.push((g.buffer, g.material, 30));
+    }
+    // (Taken-over grids' buffers let go once their air has been copied.)
+    {
+        let mut gone = Vec::new();
+        smoke.retiring.retain_mut(|(b, m, k)| {
+            *k = k.saturating_sub(1);
+            if *k == 0 {
+                gone.push((b.clone(), m.clone()));
+            }
+            *k > 0
+        });
+        for (b, m) in gone {
+            buffers.remove(&b);
+            materials.remove(&m);
+        }
+    }
+    // (Smoke only where the grid reaches: a blast front lifts dust out past
+    // the room it asked for only inside the grid.)
+    {
+        let areas: Vec<((f64, f64), f64)> = smoke.grids.iter().map(|g| (g.corner, N as f64 * g.h())).collect();
+        let inside = |s: &Source| areas.iter().any(|(c, span)| s.at.0 > c.0 && s.at.1 > c.1 && s.at.0 < c.0 + span && s.at.1 < c.1 + span);
+        sources.retain(inside);
+        smoke.pending.retain(inside);
     }
     // Steps owed: whole 1/60 s, at most STEPS_MOST a frame, longer past
     // that up to STEP_LONGEST; further behind, late (and logged).
@@ -559,24 +969,18 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             g.last_fed = now;
         }
     }
-    // Grids nothing has been put into for GRID_LIFE_S let go (their smoke
-    // long thinned; kept, every grid ever made stepped every frame and held
-    // 33 MB: the performance critic, 11 Dec).
-    let life = GRID_LIFE_S * crate::tune::spectacle(dft_sim::spectacle::Part::SmokeLife);
-    let mut gone = Vec::new();
-    smoke.grids.retain(|g| {
-        let keep = now - g.last_fed < life && now >= g.last_fed - 1.0;
-        if !keep {
-            gone.push((g.entity, g.buffer.clone(), g.material.clone()));
+    let front_b = crate::tune::screen("smoke_front_b", 2.5) as f32;
+    let edge = crate::tune::screen("smoke_edge_cells", 16.0) as f32;
+    let fade = fade_s();
+    let Smoke { grids, pal_index, claims, tints, dust_mean, .. } = &mut *smoke;
+    {
+        let done = REMAPPED.lock().unwrap_or_else(|e| e.into_inner());
+        for g in grids.iter_mut() {
+            if done.contains(&g.buffer.id()) {
+                g.remap_from.clear();
+            }
         }
-        keep
-    });
-    for (e, b, m) in gone {
-        commands.entity(e).despawn();
-        buffers.remove(&b);
-        materials.remove(&m);
     }
-    let Smoke { grids, pal_index, .. } = &mut *smoke;
     for g in grids.iter_mut() {
         let h = g.h();
         let span = N as f64 * h;
@@ -620,27 +1024,35 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         // What acts on it, in its own metres from its corner: first what acts
         // on every step (blast fronts reaching it, bodies in it), then the
         // sources, put in once.
-        let mut mine: Vec<[f32; 12]> = Vec::new();
+        let mut mine: Vec<[f32; 16]> = Vec::new();
         for (p, r) in &fronts {
             let d = (p.at.0 - (g.corner.0 + 0.5 * span)).hypot(p.at.1 - (g.corner.1 + 0.5 * span));
             if d - r > 0.75 * span {
                 continue;
             }
             let (u, front) = behind_front(overpressure(*r, p.tnt_kg));
-            let l = C0 * positive_s(*r, p.tnt_kg);
-            mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32 * shove, l as f32, front as f32, g.age as f32, curl, 0.0, 0.0, 1.0, 0.0]);
+            // (The lever's `smoke_shove` scales how far a front moves smoke
+            // by how long its wind blows, at the real wind's speed: a longer,
+            // slower push, its air's energy growing as the lever, not its cube
+            // (by speed and length both, the movie end held up to three times
+            // the blast's whole energy as wind: the accuracy critic, 12 Dec).
+            // At most ten times real: a front's shell holds a few per cent of
+            // the blast's energy as wind, so ten keeps it under a third.)
+            let k = (shove as f64).clamp(0.0, 10.0);
+            let l = C0 * positive_s(*r, p.tnt_kg) * k;
+            mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32, l as f32, front as f32, g.age as f32, curl, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         }
         let npulse = mine.len();
         // (Bodies merged by place, cells four across, at most BODIES_MOST a
         // grid; every cell's step looks at each, and an ion beam's chunks
         // and a swarm sent thousands: frames of 250 ms.)
-        let mut bodies: std::collections::HashMap<(i64, i64), [f32; 12]> = std::collections::HashMap::new();
+        let mut bodies: std::collections::HashMap<(i64, i64), [f32; 16]> = std::collections::HashMap::new();
         for m in &movers {
             if !g.contains(m.at, 0.0) {
                 continue;
             }
             let key = (((m.at.0 - g.corner.0) / (4.0 * h)).floor() as i64, ((m.at.1 - g.corner.1) / (4.0 * h)).floor() as i64);
-            let e = bodies.entry(key).or_insert([(m.at.0 - g.corner.0) as f32, (m.at.1 - g.corner.1) as f32, (2.0 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0]);
+            let e = bodies.entry(key).or_insert([(m.at.0 - g.corner.0) as f32, (m.at.1 - g.corner.1) as f32, (2.0 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             // (Callers give the rate for an 8 m cell's air; this grid's cells
             // hold (h/8)³ as much: the accuracy critic, 11 Dec.)
             let rate = m.rate * (LADDER[1] / h).powi(3) as f32;
@@ -652,18 +1064,23 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             e[3] = w;
             e[2] = e[2].max(m.r as f32);
         }
-        let mut bodies: Vec<[f32; 12]> = bodies.into_values().collect();
+        let mut bodies: Vec<[f32; 16]> = bodies.into_values().collect();
         bodies.sort_by(|a, b| b[3].total_cmp(&a[3]));
         bodies.truncate(BODIES_MOST);
         mine.extend(bodies);
         let lasting = mine.len();
         // (Sources merged by place the same way, at most SOURCES_MOST.)
-        let mut merged: std::collections::HashMap<(i64, i64), [f32; 12]> = std::collections::HashMap::new();
+        let mut merged: std::collections::HashMap<(i64, i64), [f32; 16]> = std::collections::HashMap::new();
         for s in sources.iter().filter(|s| owner.get(&((s.at.0 * 8.0) as i64, (s.at.1 * 8.0) as i64)).is_some_and(|&o| o == g.corner_key())) {
             let cell = (2.0 * h).max(s.r);
             let key = (((s.at.0 - g.corner.0) / cell).floor() as i64, ((s.at.1 - g.corner.1) / cell).floor() as i64, (s.r / h).log2().round() as i64);
             let key = (key.0 ^ (key.2 << 32), key.1);
-            let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            // (Its age when put in: from the latest blast whose room it is in.)
+            let born = claims.iter().filter(|c| c.born.is_some() && s.at.0 >= c.lo.0 && s.at.1 >= c.lo.1 && s.at.0 <= c.hi.0 && s.at.1 <= c.hi.1).filter_map(|c| c.born).fold(f64::MIN, f64::max);
+            if born > f64::MIN {
+                e[11] = e[11].max((now - born).max(0.0) as f32);
+            }
             e[3] += s.dust;
             e[4] += s.soot;
             e[5] += s.steam;
@@ -672,9 +1089,46 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             e[8] = 0.5 * (e[8] + s.vel.0);
             e[9] = 0.5 * (e[9] + s.vel.1);
         }
-        let mut merged: Vec<[f32; 12]> = merged.into_values().collect();
+        let mut merged: Vec<[f32; 16]> = merged.into_values().collect();
         merged.sort_by(|a, b| (b[3] + b[4] + b[5] + b[6] * 1e-4).total_cmp(&(a[3] + a[4] + a[5] + a[6] * 1e-4)));
         merged.truncate(SOURCES_MOST);
+        // What the ground under each is made of colours its dust and sets
+        // how much light it stops; water and ice go up as steam (Benjamin,
+        // 12 Dec: "consider where the detonation occurred to color the cloud
+        // and alter its opacity").
+        {
+            let mirror = run.0.mirror.read();
+            for e in merged.iter_mut().filter(|e| e[3] > 0.0) {
+                let at = (g.corner.0 + e[0] as f64, g.corner.1 + e[1] as f64);
+                match ground_dust(at, &mirror, &body.0) {
+                    GroundDust::Steam => {
+                        // (Spray and steam, a quarter of the mass rock gives
+                        // up: water holds together where loose ground lifts,
+                        // and at full mass a front's spray stood along the
+                        // whole sea as a white band: 12 Dec, filmed.)
+                        e[5] += crate::tune::screen("smoke_water_k", 0.25) as f32 * e[3];
+                        e[3] = 0.0;
+                    }
+                    GroundDust::Dust(c, k, burn) => {
+                        e[4] += burn * e[3];
+                        e[3] *= 1.0 - burn;
+                        // (Snapped to the ramp of ground colours, added to it
+                        // while it has room.)
+                        let c = match tints.iter().map(|t| ((t[0] - c[0]).powi(2) + (t[1] - c[1]).powi(2) + (t[2] - c[2]).powi(2), *t)).min_by(|a, b| a.0.total_cmp(&b.0)) {
+                            Some((d2, t)) if d2 < 0.05f32.powi(2) || tints.len() >= 8 => t,
+                            _ => {
+                                tints.push(c);
+                                c
+                            }
+                        };
+                        e[12] = c[0];
+                        e[13] = c[1];
+                        e[14] = c[2];
+                        e[15] = k;
+                    }
+                }
+            }
+        }
         mine.extend(merged);
         // The grain's two phases started afresh in turn, each while it is
         // hidden: B at a cycle's start (none of it shown), A half a cycle on
@@ -713,24 +1167,121 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             sources_lasting: lasting,
             npulse,
             r0: g.r0 as f32,
+            // (Sent each frame until the drawing thread says it is done: on
+            // a frame its buffer isn't on the card yet, it can't be.)
+            remap: g.remap_from.iter().map(|(b, c, h)| (b.id(), (c.0 as f32, c.1 as f32), *h as f32)).collect(),
+            life: life as f32,
+            front_b,
+            edge,
+            fines: crate::tune::screen("smoke_fines", 0.35) as f32,
+            light: {
+                let every = crate::tune::screen("smoke_light_every", 4.0).round().max(1.0) as u32;
+                g.frames = g.frames.wrapping_add(1);
+                (g.frames - 1) % every == 0 || age0 < 0.1
+            },
         });
         // Its drawing: the blocks at the screen's grain.
-        let shown = g.corner.0 < r && g.corner.0 + span > l && g.corner.1 < t && g.corner.1 + span > b;
-        if let Ok(mut v) = q.get_mut(g.entity) {
-            let want = if shown { Visibility::Visible } else { Visibility::Hidden };
-            if *v != want {
-                *v = want;
+        let shown = g.corner.0 < r && g.corner.0 + span > l && g.corner.1 < t && g.corner.1 + span > b && std::env::var_os("DFT_SMOKENODRAW").is_none();
+        for e in [g.entity, g.front_entity] {
+            if let Ok(mut v) = q.get_mut(e) {
+                let want = if shown { Visibility::Visible } else { Visibility::Hidden };
+                if *v != want {
+                    *v = want;
+                }
             }
         }
-        if let Some(mut mat) = materials.get_mut(&g.material) {
+        for (k, handle) in [&g.material, &g.front].into_iter().enumerate() {
+        let Some(mut mat) = materials.get_mut(handle) else { continue };
+        {
+            let z = if k == 0 { crate::tune::screen("smoke_z", Z as f64) as f32 } else { Z_FRONT };
             mat.d = DrawParams {
-                a: Vec4::new((g.corner.0 - view.x) as f32, (g.corner.1 - view.y) as f32, (1.0 / view.mpp) as f32, crate::tune::screen("smoke_z", Z as f64) as f32),
+                a: Vec4::new((g.corner.0 - view.x) as f32, (g.corner.1 - view.y) as f32, (1.0 / view.mpp) as f32, z),
                 b: Vec4::new(h as f32, N as f32, crate::look::grid_m(&view) as f32, opacity),
                 c: Vec4::new(g.corner.0 as f32, g.corner.1 as f32, share_b as f32, tune[5]),
                 pa: UVec4::new(pal_index[0], pal_index[1], pal_index[2], pal_index[3]),
                 pb: UVec4::new(pal_index[4], pal_index[5], pal_index[6], pal_index[7]),
+                g: Vec4::new(*dust_mean, crate::tune::screen("smoke_rim_c", 2e-4) as f32, tints.len().min(8) as f32, 0.0),
+                t: {
+                    let mut t = [Vec4::ZERO; 8];
+                    for (i, c) in tints.iter().take(8).enumerate() {
+                        t[i] = Vec4::new(c[0], c[1], c[2], 1.0);
+                    }
+                    t
+                },
+                f: Vec4::new(crate::tune::screen("smoke_depth_k", 1.0) as f32, crate::tune::screen("smoke_depth_max", 2000.0) as f32, crate::tune::screen("smoke_dust_k", 800.0) as f32, k as f32),
+                e: Vec4::new(life as f32, fade as f32, g.r0 as f32, body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32),
             };
+        }
         }
     }
     *FRAMES.lock().unwrap_or_else(|e| e.into_inner()) = frames;
+}
+
+/// The smoke's work on the processor each frame (DFT_SMOKETIME): its mean
+/// and worst over 60 frames.
+struct CpuTimer(std::time::Instant);
+
+impl Drop for CpuTimer {
+    fn drop(&mut self) {
+        if std::env::var_os("DFT_SMOKETIME").is_none() {
+            return;
+        }
+        static SUM: Mutex<(u32, f64, f64)> = Mutex::new((0, 0.0, 0.0));
+        let ms = self.0.elapsed().as_secs_f64() * 1000.0;
+        let mut s = SUM.lock().unwrap_or_else(|e| e.into_inner());
+        s.0 += 1;
+        s.1 += ms;
+        s.2 = s.2.max(ms);
+        if s.0 >= 60 {
+            eprintln!("SMOKECPU ms a frame: mean {:.3} worst {:.3}", s.1 / s.0 as f64, s.2);
+            *s = (0, 0.0, 0.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn room(x: f64, y: f64, w: f64) -> Claim {
+        Claim { lo: (x - w, y - w), hi: (x + w, y + w), t: 0.0, born: None }
+    }
+
+    /// Blasts far apart get a grid each; near ones, or ones whose grids
+    /// would overlap, share one.
+    #[test]
+    fn clusters() {
+        assert_eq!(cluster_rooms(&[room(0.0, 0.0, 1000.0), room(50_000.0, 0.0, 1000.0)]).len(), 2);
+        assert_eq!(cluster_rooms(&[room(0.0, 0.0, 1000.0), room(1500.0, 0.0, 1000.0)]).len(), 1);
+        // (Rooms 1.4 km apart edge to edge: their grids, 1.2 times their
+        // size, would overlap, so one.)
+        assert_eq!(cluster_rooms(&[room(0.0, 0.0, 1000.0), room(3400.0, 0.0, 1000.0)]).len(), 1);
+        // (Three in a row, the middle one joining the two outer ones.)
+        assert_eq!(cluster_rooms(&[room(0.0, 0.0, 1000.0), room(50_000.0, 0.0, 1000.0), room(25_000.0, 0.0, 30_000.0)]).len(), 1);
+        assert!(cluster_rooms(&[]).is_empty());
+        // (Never more than GRIDS_MOST.)
+        let many: Vec<Claim> = (0..20).map(|k| room(k as f64 * 100_000.0, 0.0, 1000.0)).collect();
+        assert_eq!(cluster_rooms(&many).len(), GRIDS_MOST);
+    }
+}
+
+/// DFT_GPUDIAG: the card's time for the 2D passes, once a second.
+fn print_gpu_diag(store: Res<bevy::diagnostic::DiagnosticsStore>, time: Res<Time>, mut last: Local<f64>) {
+    let now = time.elapsed_secs_f64();
+    if now - *last < 1.0 {
+        return;
+    }
+    *last = now;
+    let mut parts = Vec::new();
+    for d in store.iter() {
+        let name = d.path().as_str();
+        if name.contains("elapsed_gpu") {
+            if let Some(v) = d.smoothed() {
+                parts.push(format!("{name} {v:.3}"));
+            }
+        }
+    }
+    if !parts.is_empty() {
+        eprintln!("GPUDIAG ms: {}", parts.join(", "));
+    }
 }

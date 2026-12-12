@@ -97,3 +97,81 @@ value = 0.0
 min = 0.0
 max = 4000000.0
 note = "A blast's fluid cloud: how much area (m²) its knots may cover before the oldest hand over to the gas (0 no limit); perf (10 Dec)."
+
+[spectacle_smoke_shove]
+value = 1.0
+min = 0.0
+max = 1.0
+note = "How far a blast front moves smoke it crosses, on the lever (12 Dec: Benjamin found the reaction 'vastly delayed and muted'). 0 and 0.35 real (a 1 kt front at 400 m moves air a few metres); 1 ten times, by its wind blowing ten times as long at its real speed (the most a front's energy allows). Set at 1, the reaction Benjamin approved on 12 Dec."
+
+[smoke_life_s]
+value = 60.0
+min = 5.0
+max = 60.0
+note = "Smoke module: the longest smoke lives (s; Benjamin, 12 Dec: at most 60). Shown fully, then faded over smoke_fade_s, then gone."
+
+[smoke_fade_s]
+value = 10.0
+min = 1.0
+max = 30.0
+note = "Smoke module: the last seconds of smoke's life over which it fades, evenly over the whole cloud, on a decaying curve."
+
+[smoke_front_b]
+value = 2.5
+min = 1.0
+max = 5.0
+note = "Smoke module: how quickly a blast front's wind dies behind it (Friedlander's decay). 1 brings the air back exactly where it was; higher leaves what it crossed pushed out."
+
+[smoke_room_kpa]
+value = 20.0
+min = 5.0
+max = 100.0
+note = "Smoke module: a blast asks the one grid of air for room out to where its front is this strong (kPa). Lower: more of its lifted dust kept, on coarser cells."
+
+[smoke_dust_k]
+value = 800.0
+min = 100.0
+max = 3000.0
+note = "Smoke module: light a kilogram of rock dust stops (m²/kg; fine mineral dust 600-1000), times 1.5 for powder ground (regolith, sand). The colour is the ground's own under where it went up."
+
+[smoke_depth_k]
+value = 1.0
+min = 0.1
+max = 4.0
+note = "Smoke module: how deep a cloud is looked through, times its own width (1: a round cloud)."
+
+[smoke_plant_soot]
+value = 0.0015
+min = 0.0
+max = 0.1
+note = "Smoke module: for each plant cell standing over the ground where dust goes up, this share of it is soot from the plants burning instead (at most a twentieth; fire smoke is 1-2% of the fuel burned)."
+
+[smoke_water_k]
+value = 1.0
+min = 0.0
+max = 1.0
+note = "Smoke module: over water or ice, the share of what rock would give up that goes up as spray and steam (white)."
+
+[smoke_rim_c]
+value = 0.00005
+min = 0.00001
+max = 0.002
+note = "Smoke module: under this concentration (kg/m³) a cloud's edge is looked through less than its full width, so it steps down through the quarter opacities at its rim."
+
+[smoke_dust_grey]
+value = 0.5
+min = 0.0
+max = 1.0
+note = "Smoke module: how far dust's colour is greyed from the ground's drawn colour toward its own brightness (0 the ground's full colour)."
+
+[smoke_fines]
+value = 0.35
+min = 0.05
+max = 1.0
+note = "Smoke module: the share of a blast's dust that is fines (a few µm: stays up, stops light at smoke_dust_k); the rest is grit that falls at smoke_settle and stops little light (20 m²/kg)."
+
+[smoke_fire_k]
+value = 0.0005
+min = 0.0
+max = 0.05
+note = "Smoke module: soot a burning cell puts into its 8 m patch's air, kg/m³ a second (about half a kilogram of smoke a second from a burning cell of wood, 1-2% of the 36 kg it loses, into some 1,000 m³ of air)."

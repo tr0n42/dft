@@ -23,6 +23,8 @@ bevy = "=0.20.0"
 bevy_egui = "=0.43.1"
 parking_lot = "0.12"
 rayon = "1.10"
+# The smoke module's pass timers (DFT_SMOKETIME): the same wgpu Bevy uses.
+wgpu = { version = "=30.0.1", default-features = false }
 
 # Fast enough to play while developing; the engine itself fully optimised.
 [profile.dev]

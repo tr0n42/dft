@@ -24,6 +24,19 @@ struct D {
     pa: vec4<u32>,
     // x SOOT's, y its count; z STEAM's, w its count.
     pb: vec4<u32>,
+    // x: smoke's life (s); y: its fade, the last seconds of it (s); z: the
+    // grid's first cloud's radius (m); w: the ground's radius (m).
+    e: vec4<f32>,
+    // x: the depth looked through, times a cloud's width; y: at most (m);
+    // z: dust's light stopped a kilogram where its ground gave none (m²/kg);
+    // w: 0 the half drawn behind the ground's tiles, 1 the half in front.
+    f: vec4<f32>,
+    // x: the DUST palette's mean brightness; y: the concentration (kg/m³)
+    // under which a cloud's edge is looked through less than its width (its
+    // rim); z: how many ground colours `t` holds.
+    g: vec4<f32>,
+    // The body's ground colours dust has come off (as drawn, 0..1), at most 8.
+    t: array<vec4<f32>, 8>,
 };
 
 @group(0) @binding(0) var<uniform> view: ViewHead;
@@ -35,6 +48,10 @@ const DUST: u32 = 6u;
 const GA: u32 = 14u;
 const LIGHT: u32 = 25u;
 const SOLID: u32 = 22u;
+const AGE: u32 = 26u;
+const TINT: u32 = 28u;
+const NEAR: u32 = 36u;
+const COARSE: u32 = 37u;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -123,11 +140,33 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if at(SOLID, i32(fx), i32(fy)) > 0.5 {
         discard;
     }
+    // Drawn in front of the ground's tiles (and their atmosphere's haze)
+    // where it is two cells clear of the ground all round; behind them, so
+    // the ground hides it at its own blocks, nearer the ground. Each block in
+    // one half only.
+    {
+        // (How far to the nearest ground cell, against a reach rolled per
+        // block, so the change-over is ragged block by block; at a fixed
+        // reach it stepped along the grid's cells, a staircase over the
+        // ground.)
+        // (Worked out by the step's light pass: slot NEAR, distance in cells
+        // from this cell's middle to the nearest ground cell's, at most 4.)
+        let dmin = sample(NEAR, fx, fy);
+        // (From one to two cells: a cell next to a ground cell can hold some
+        // ground, one two away can't on any ground but a needle; at two to
+        // three the hazed half showed as a lavender fringe along the ground.)
+        let near = dmin < 1.6 + 1.0 * (hash(vec2<i32>(blk) + vec2<i32>(271, 919)) - 0.5);
+        if near != (d.f.w < 0.5) {
+            discard;
+        }
+    }
     let dust = max(sample(DUST, fx, fy), 0.0);
     let soot = max(sample(DUST + 1u, fx, fy), 0.0);
     let steam = max(sample(DUST + 2u, fx, fy), 0.0);
     let heat = max(sample(DUST + 3u, fx, fy), 0.0);
-    let c = dust + soot + steam;
+    // (Coarse dust: grit that stops little light, 20 m² a kg.)
+    let coarse = max(sample(COARSE, fx, fy), 0.0);
+    let c = dust + soot + steam + coarse;
     if c < 1e-5 {
         discard;
     }
@@ -136,15 +175,44 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let ga = vec2<f32>(sample(GA, fx, fy), sample(GA + 1u, fx, fy));
     let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
     let use_b = hash(vec2<i32>(blk)) < d.c.z;
-    // (The carried grain for the shapes, each block's own roll for the
-    // dither: smooth noise alone stepped the colours in marbled contour
-    // lines.)
-    let g = 0.6 * grain_at(select(ga, gb, use_b)) + 0.4 * (hash(vec2<i32>(blk) + vec2<i32>(7919, 104729)) - 0.5);
+    // (The carried grain for the shapes, and a roll per block of the carried
+    // grain for the dither: smooth noise alone stepped the colours in marbled
+    // contour lines; a roll per world block stood still while the smoke slid
+    // through it, speckle shimmering in place (the art critic, 12 Dec).)
+    let carried = select(ga, gb, use_b);
+    let cblk = vec2<i32>(floor(carried * d.c.w / m));
+    let g = 0.6 * grain_at(carried) + 0.4 * (hash(cblk + vec2<i32>(7919, 104729)) - 0.5);
     // How opaque: thickness only, by each kind's own mass extinction (soot
     // some 8,700 m² a kg, coarse rock dust 300, cloud droplets 1,500) over
     // the depth looked through; in quarter steps, dithered by the grain.
-    let alpha = 1.0 - exp(-(8700.0 * soot + 300.0 * dust + 1500.0 * steam) * d.b.w);
-    let a = clamp(round(alpha * 4.0 + g) / 4.0, 0.0, 1.0);
+    // (Looked through a cloud's own width, not a fixed 30 m: the slice is a
+    // cut through a round cloud, and its half-width grows as it rises (a
+    // quarter of its height, from its first radius; the step's entrainment
+    // takes the same). Through 30 m every cloud looked thin: Benjamin, 12
+    // Dec, "a bit too transparent in all cases".)
+    let z = max(length(world) - d.e.w, 0.0);
+    // (Its rim, where the smoke thins, looked through less than its width,
+    // so a cloud's edge steps down through the quarter opacities instead of
+    // going from solid to sky in one block: the art critic, 12 Dec.)
+    let depth = clamp(2.0 * (d.e.z + 0.25 * z) * d.f.x, d.b.w, d.f.y) * clamp(c / max(d.g.y, 1e-9), 0.05, 1.0);
+    // Dust's light stopped a kilogram from the ground it came off.
+    let kd = select(d.f.z, sample(TINT + 3u, fx, fy) / max(dust, 1e-12), sample(TINT + 3u, fx, fy) > 1e-9 * dust && dust > 1e-9);
+    let alpha = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 1500.0 * steam) * depth);
+    var a = clamp(round(alpha * 4.0 + g) / 4.0, 0.0, 1.0);
+    // Its age: shown fully until the last `e.y` seconds of its life, then
+    // faded on a decaying curve (quick at first, easing out at nothing),
+    // evenly over the whole cloud: the faded opacity stepped again by each
+    // block's own fixed roll, so the cloud thins block by block everywhere
+    // at once, never by its thin edges first (Benjamin, 12 Dec: "visible
+    // fully then fades off evenly and rapidly").
+    let age = max(sample(AGE, fx, fy), 0.0) / max(c, 1e-9);
+    let x = clamp((age - (d.e.x - d.e.y)) / max(d.e.y, 0.01), 0.0, 1.0);
+    if x > 0.0 {
+        let k = 3.0;
+        let keep = (exp(-k * x) - exp(-k)) / (1.0 - exp(-k));
+        let roll = hash(cblk + vec2<i32>(4099, 6151)) - 0.5;
+        a = clamp(round(a * keep * 4.0 + roll) / 4.0, 0.0, 1.0);
+    }
     if a < 0.25 {
         discard;
     }
@@ -156,15 +224,47 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let blot = vnoise(select(ga, gb, use_b) * 0.5) - 0.5;
     var col: vec3<f32>;
     let light = sample(LIGHT, fx, fy);
-    let tone = clamp(0.5 + 0.35 * g + 0.6 * (1.0 - light) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
+    let tone = clamp(0.4 + 0.3 * g + 0.6 * (1.0 - light) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
     let soot_share = soot / max(c, 1e-9);
-    let dust_share = dust / max(c, 1e-9);
+    let dust_share = (dust + coarse) / max(c, 1e-9);
     if dust_share > 0.5 + 0.3 * blot {
         col = palette(d.pa.z, d.pa.w, tone);
+        // Its ground's colour, as the ground is drawn on screen: the carried
+        // mix snapped to the nearest of the body's ground colours it came
+        // off (the second nearest in ragged patches where it is a mix), never
+        // each channel rounded on its own (that shifted greys into olive and
+        // mauve steps: the art critic, 12 Dec); the palette's step for light
+        // and shade.
+        let tw = sample(TINT, fx, fy);
+        let nt = u32(d.g.z);
+        if tw > 1e-9 * dust && dust > 1e-9 && nt > 0u {
+            let mixed = vec3<f32>(tw, sample(TINT + 1u, fx, fy), sample(TINT + 2u, fx, fy)) / dust;
+            var i1 = 0u;
+            var i2 = 0u;
+            var d1 = 1e9;
+            var d2 = 1e9;
+            for (var i = 0u; i < min(nt, 8u); i++) {
+                let dd = distance(mixed, d.t[i].rgb);
+                if dd < d1 {
+                    d2 = d1;
+                    i2 = i1;
+                    d1 = dd;
+                    i1 = i;
+                } else if dd < d2 {
+                    d2 = dd;
+                    i2 = i;
+                }
+            }
+            let pick = select(i1, i2, nt > 1u && d1 / max(d1 + d2, 1e-6) > 0.3 + 0.25 * blot);
+            col = clamp(d.t[pick].rgb * dot(col, vec3<f32>(0.3, 0.59, 0.11)) / max(d.g.x, 0.05), vec3<f32>(0.0), vec3<f32>(1.0));
+        }
     } else if soot_share + dust_share > 0.5 + 0.3 * blot {
         col = palette(d.pb.x, d.pb.y, tone);
     } else {
-        col = palette(d.pb.z, d.pb.w, tone);
+        // (Steam a step down from its brightest once cooled: at full white
+        // for its whole life it was the brightest thing on screen long after
+        // the core had gone: the art critic, 12 Dec.)
+        col = palette(d.pb.z, d.pb.w, clamp(tone + 0.15 * (1.0 - min(heat * 4.0, 1.0)), 0.0, 0.9999));
     }
     let _h = heat;
     return vec4<f32>(to_linear(col.r), to_linear(col.g), to_linear(col.b), a);

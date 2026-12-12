@@ -1352,7 +1352,7 @@ fn draw(
                     crate::smoke::pulse((bm.x, bm.y), bm.t, tnt);
                 }
             }
-            if crate::smoke::on() && !bm.buried && bm.fireball_m > 0.0 && age < 4.0 {
+            if crate::smoke::on() && !bm.buried && bm.fireball_m > 0.0 && age < fireball_life(bm).max(4.0) {
                 let gage = now - bm.t;
                 let dtf = crate::cine::fluid_dt(bm.seed ^ 0x5340_4B45, now);
                 if gage >= 0.0 && dtf > 0.0 {
@@ -1380,15 +1380,35 @@ fn draw(
                     if gage < tf {
                         let k = (dtf / tf) as f32;
                         let rg = r * (gage / tf).max(0.2).powf(0.4);
-                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: if bm.nuclear { 0.002 * k } else { 0.0 }, soot: if bm.nuclear { 0.0 } else { 0.01 * k }, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
+                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: if bm.nuclear { 0.002 * k } else { 0.0 }, soot: if bm.nuclear { 0.0004 * k } else { 0.01 * k }, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
                     }
                     // (Dust at the ground under it, a little narrower than
                     // it, for the inflow under the rising fireball to draw
                     // up into its stem. Poured over a dome 1.5 times its
                     // width at once, a 1 Mt blast's dust stood as an opaque
                     // dome 2.5 km high that hid everything moving in it.)
-                    let k = (dtf / 4.0) as f32;
-                    crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.15 * r, bm.y + up.1 * 0.15 * r), r: 0.6 * r, dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
+                    if gage < 4.0 {
+                        let k = (dtf / 4.0) as f32;
+                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.15 * r, bm.y + up.1 * 0.15 * r), r: 0.6 * r, dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
+                    }
+                    // While the fireball is drawn, the air's hot gas is held
+                    // with it: where it is, as big, rising as it rises, so
+                    // when it fades the cloud is already where it was. (Put
+                    // in once at the ground, the gas rose slower and smaller
+                    // than the drawn fireball, which broke up high over a
+                    // separate pale dome: the art critic, 12 Dec, "one
+                    // explosion, not parts".) Only the air dragged toward its
+                    // rise (`smoke_hold_take`): heat held there as well made
+                    // the air expand every step, which blew the smoke out
+                    // into a shell round the fireball (filmed, 12 Dec).
+                    if gage >= tf {
+                        if let Some((fx, fy, fr)) = fireball_now(bm, gage) {
+                            let t = (gage - tf).max(0.0);
+                            let w = (crate::cine::thermal_rise(bm, t + 0.1) - crate::cine::thermal_rise(bm, t)) / 0.1;
+                            let take = crate::tune::screen("smoke_hold_take", 0.15) as f32;
+                            crate::smoke::source(crate::smoke::Source { at: (fx, fy), r: 0.9 * fr, dust: 0.0, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((up.0 * w) as f32, (up.1 * w) as f32), take, size });
+                        }
+                    }
                 }
             }
             // What runs out along the ground, by the game's clock (drawn

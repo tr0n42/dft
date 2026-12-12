@@ -55,6 +55,10 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* nothing drawn over the fluid as a separate body: any lump, billow or texture must come out of the fluid itself. A detail layer that reads as a sprite breaks the whole idea, however much texture it adds.
 - **10 Dec 2026, the pure-fluid blast cloud** (watching it at real speed, its cap rolling round Hill's vortex at full strength plus a churn at 0.6 of its rise speed). "the smoke movement is way too fast within the cloud." The roll inside was slowed to 0.4 of Hill's and the churn to 0.15 of its rise speed; its rise and drift kept.
   *Lesson:* motion inside a big cloud should read slow and heavy; churn you can watch spin round in a few seconds reads as small and fast, whatever the physics gives. A game rule over the physics here.
+- **12 Dec 2026, the smoke module's clouds** (test-smoke-module.bat, 1 kt blasts on the wooded hill). "the smoke looks a bit too transparent in all cases. I think you need to consider where the detonation occurred to color the cloud and alter its opacity to imply what kind of material may be mixed up into it."
+  *Lesson:* clouds should read as solid bodies, not washes; their colour and how opaque they are should come from what the blast dug up (the ground's own materials), so a cloud tells you where it came from.
+- **12 Dec 2026, the smoke module's fade.** "after a period of dissipation, the cloud's fade out is erratic and looks zoomed in ... Make smoke last at most 60 seconds. ensure it fades out evenly on a decaying scale, meaning it's visible fully then fades off evenly and rapidly."
+  *Lesson:* a cloud ends as a whole: fully there, then gone quickly and evenly, never thinning at its edges first into blotches. A game rule over the physics (real clouds stand for minutes).
 
 ## Verdicts on the art critic
 

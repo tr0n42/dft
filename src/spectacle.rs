@@ -162,7 +162,7 @@ pub const PARTS: &[Anchor] = &[
     // a 10 kt front moving smoke 1 km off some 20 m); how hard a body flying
     // through drags the air (real: its drag ½ρC_dAv²); how strongly dust
     // falls out of a cloud's underside. The design-stage critics, 11 Dec.)
-    Anchor { part: Part::SmokeShove, key: "smoke_shove", real: 1.0, movie: 3.0, sim: false },
+    Anchor { part: Part::SmokeShove, key: "smoke_shove", real: 1.0, movie: 10.0, sim: false },
     Anchor { part: Part::MoverWake, key: "mover_wake", real: 1.0, movie: 4.0, sim: false },
     Anchor { part: Part::Fallout, key: "fallout", real: 1.0, movie: 3.0, sim: false },
     // (The spin a blast front leaves at a cloud's edges as it pushes light

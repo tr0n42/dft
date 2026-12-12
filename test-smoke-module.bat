@@ -7,10 +7,15 @@ rem A panel at the bottom right: pick a Kind, "On the ground", set its Yield
 rem (drag it, or click the number and type "1 kt", "10 kt", "1 Mt") and press
 rem DETONATE (or B). It counts down from five and goes off on the ground
 rem under the middle of the screen. Set off a second one a few hundred metres
-rem away while the first one's cloud stands: its blast front pushes the first
-rem cloud out, then pulls it back. Scroll out to watch a cloud rise.
-rem F1, tuning: "smoke_shove" moves how hard blasts push smoke; "spectacle"
-rem is the lever (0 real, 1 a movie's).
+rem away while the first one's cloud stands: its blast front shoves the first
+rem cloud away, and the two clouds join into one. Scroll out to watch a
+rem cloud rise.
+rem F1, tuning: "spectacle_smoke_shove" moves how hard blasts push smoke
+rem (1 = the reaction approved on 12 Dec, 0.35 real); "spectacle" is the
+rem lever (0 real, 1 a movie's).
+rem 12 Dec: all blasts share one air; smoke lives at most 60 s and fades
+rem evenly; clouds take the colour of the ground they came off; burning
+rem trees smoke. test-smoke-sea.bat sets one off on the sea instead.
 rem The first build is slow.
 cd /d "%~dp0game"
 set DFT_TUNE=fluid_smoke=1,smoke_v2=1

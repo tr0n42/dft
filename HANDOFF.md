@@ -3772,6 +3772,135 @@ lands) a first retrofit trial behind `fluid_smoke`.
     a cloud; the beam's light in the smoke; between-step motion at >60 Hz;
     a fixed pool of grids; then critics again, then on by default and the
     old fluids removed.
+  - **12 Dec, morning (Benjamin's four faults):** (1) a second blast's front
+    barely moved a standing cloud: the front's wind came back exactly where
+    it went (Friedlander at decay 1), and a real front's quarter second
+    moves air only metres. Now decay `smoke_front_b` 2.5 (what it crosses is
+    left pushed out), and the lever's `smoke_shove` scales the wind's speed
+    and length by its square root each; anchors real 1, movie 30 (was 3);
+    data/tune.toml sets `spectacle_smoke_shove` 0.8, about 10x. Filmed: the
+    first cloud lurches and curls as the front crosses it. (2) One air for
+    all smoke: one grid, sized by the room live blasts claim (`pulse`: up
+    to the cloud's top at a minute, W^(1/4) from Glasstone, out to its 20
+    kPa radius, `smoke_room_kpa`); a ladder in steps of two (2-512 m); when
+    the room outgrows it, a new grid gets the old one's air, copied over on
+    the card (shaders/smoke_remap.wgsl, smoke::REMAPPED). (3)+(4) The gaps
+    to either side and the dust standing downrange came from the per-blast
+    grids: smoke left one grid's edge and vanished, and a 128 m grid held
+    the front's dust further out (its coarse blobs were the "zoomed in"
+    fade). Front dust outside the grid is now not put in, and smoke drains
+    over the last 16 cells before the edge (`smoke_edge_cells`). (5) Smoke
+    lives at most `smoke_life_s` 60 s: slot 26 carries age times mass (flux
+    form, each face at its upwind cell's age). A blast's smoke counts from
+    the blast (sources in its room; otherwise thrown rock's dust trails kept
+    it young past 60 s), and is taken out past its life. It's drawn fully,
+    then over the last `smoke_fade_s` 10 s faded on a decaying curve, the
+    stepped opacity stepped again by each block's fixed roll so the whole
+    cloud thins at once.
+    Films in out/smoke12 (two 1 kt 400 m apart; 1 kt then 100 kt; 1 Mt).
+  - **12 Dec, later (Benjamin: "the interactions are pretty much exactly
+    what I'd envisioned"; "the smoke looks a bit too transparent in all
+    cases ... consider where the detonation occurred to color the cloud
+    and alter its opacity"):** (a) Most of the see-through look was the
+    ground's tiles painting the atmosphere's haze over the smoke behind
+    them (drones, rock and sparks are drawn in front and stayed clear). Each
+    grid is now drawn twice from one buffer: at z 4 (`Z_FRONT`, over the
+    tiles, under all that flies) where it is about two cells clear of the
+    ground (a reach rolled per block, so the change-over is ragged), and
+    at -200 nearer the ground, so the ground still hides it. (b) Opacity is
+    looked through the cloud's own width, 2(r0 + z/4) (the entrainment's
+    half-width), not a fixed 30 m (`smoke_depth_k`, `smoke_depth_max`).
+    (c) Dust carries its ground's colour and its light stopped a kilogram
+    (slots 28-31 times the dust's mass, carried by the dust's flux;
+    smoke::ground_dust: the material straight down from each merged
+    source, colour a quarter toward pale grey, `smoke_dust_k` 800 m²/kg, x1.5
+    for powder). Water or ice under it goes up as steam. Drawn: the DUST
+    palette's step for light and shade, the ground's colour for hue, in
+    sixteenths. Sources are 16 floats now.
+  - **12 Dec, midday (Benjamin away until 3 pm: "push the smoke sim's
+    budget down without sacrificing too much quality ... the more adaptable
+    it is, the better"; lessons for fluids and terrain, a plan):**
+    - Plants are cells ("flora ..." materials): ground_dust walks down past
+      them, counting them as fuel (`smoke_plant_soot` 0.025 a cell, at most
+      half the dust as soot). The olive-green dust had been tree cells.
+    - Water: filmed on the sea west of the hill (view -8270,28840): a white
+      steam mushroom; a front's spray along the sea at `smoke_water_k` 0.25
+      of what rock gives.
+    - Haze fringe: the front half drawn from 1-2 cells from the ground
+      (rolled per block), from the slot NEAR (distance to ground, worked out
+      in the light pass; per pixel it was 49 reads).
+    - Timers: DFT_SMOKETIME prints the card's time a frame per group of
+      passes (timestamp queries, `wgpu` added at Bevy's exact version) and
+      the processor's (SMOKECPU). Measured, 1 kt and 1 Mt: card 0.31 ms
+      (pressure 512: 0.12, 256: 0.06), processor 0.28 ms (worst 0.59).
+      Coarse timing groups had said 0.7: they counted gaps between jobs.
+    - Multigrid levels of 64 cells and under in one dispatch (`bottom`, one
+      workgroup, barriers between sweeps): 0.43 -> 0.31 ms (the 8-cell
+      level alone had been 0.08: 32 tiny jobs). DFT_SMOKEBOTTOM=0 the old
+      way. Filmed against it: the same clouds.
+    - Sources and bodies listed once per 8 x 8 patch of cells in `forces`
+      (workgroup memory), not checked by every cell. Sky light and NEAR
+      every `smoke_light_every` (4) frames.
+    - Two V-cycles kept: one left a similar residual (0.60-0.82 of the right
+      side against 0.56-0.78) but saves only 0.09 ms; films too varied run
+      to run to judge it.
+    - Grids per cluster (adaptability): claims clustered (`cluster_rooms`:
+      boxes touching, or grids that would overlap); a grid per cluster,
+      each on its own finest rung; grids that come to overlap merge into one
+      (several remaps onto the cleared buffer, each writing only where it
+      reached). Unit test `smoke::tests::clusters`. Filmed: 1 kt then
+      100 kt hands over 8 m -> 32 m.
+    - Stress bench with smoke on (tag v2f, before the budget pass): the
+      "Mt" scenes all 60 fps, 0 refreshes missed; one 31 ms frame in "10Mt
+      close".
+    - The simulation's slow steps (DFT_SLOW=1, 1 Mt): 130 ms at start-up and
+      120 ms 4.2 s before the blast (the crater worked out ahead in one
+      step, by design); on the simulation's thread, no frame lost.
+    - The plan: docs/design/lessons-from-smoke.md (nine lessons; fluid
+      steps F1-F4, terrain T1-T5, an order).
+    - Critics' round two on all of the 12 Dec smoke work:
+      docs/critiques/2026-12-12-smoke-module-build2/ (films out/crit12;
+      accuracy, cinematic, performance pass with changes; art rework);
+      response.md answers every finding. Done after it: dust in the
+      ground's *drawn* colour (render::colour_at), greyed
+      (`smoke_dust_grey` 0.5), snapped to a ramp of at most 8 per run;
+      sky light by the drawing's optical depth (lit tops, dark bellies),
+      rims by `smoke_rim_c`; dither rolls keyed to the carried grain;
+      steam a step down once cool; a little soot in a nuclear fireball's
+      source; light counted per grid (it skipped every grid but one);
+      at most 6 grids (`GRIDS_MOST`); the shove by duration only at the
+      real speed, at most 10x (anchor movie 10, tune 1.0 = the approved
+      look); no front spray off water, `smoke_water_k` 1; plant soot
+      0.0015 a cell, at most 0.05; steam only from water, ice, steam;
+      powder x1.5 gone. Films out/crit12/r4-*.png.
+    - Bench after (tag v2g, smoke on): all ten "Mt" scenes 0 refreshes
+      missed, worst frame 17.4-17.6 ms ("10Mt close" was 31.1).
+    - The pressure solve doesn't make the air obey (DFT_SMOKERESID): RMS
+      divergence after the projection is the same as before it at 1, 2 or 4
+      V-cycles, bottom on or off. Mismatched operators (central divergence
+      and gradient, compact Laplacian, cells not faces). **Fixed (14:45):**
+      the divergence taken on faces, and the smoke carried by face speeds
+      projected with the pressure difference across each face
+      (`face_star`, `face_proj`; the cells keep the central gradient for
+      the wind's own carrying). RMS after the solve: 0.8 -> 0.012 (1
+      V-cycle), 0.004 (2), 0.002 (4); 2 kept. Card time unchanged (0.32
+      ms). Filmed out/crit12/r5.png: a 1 kt cloud now stands as a mushroom
+      with a stem at 30 s.
+    - After that (12 Dec, about 11:45-13:00): two dust sizes (fines in
+      DUST that stay up and stop light, grit in slot 37 that falls at
+      `smoke_settle`, `smoke_fines` 0.35; SLOTS 39); the air dragged along
+      with the drawn fireball while it is drawn (drones.rs, `fireball_now`,
+      `smoke_hold_take` 0.15; heat held too made a shell), so the 100 kt's
+      cloud takes over where the fireball was and grows a stem and cap;
+      molten ground gives dark dust, not fire orange; the drawing's cost
+      measured with DFT_GPUDIAG and DFT_SMOKENODRAW: about 0.02 ms.
+      Films out/crit12/r6*.png, r8-100kt-handover.png.
+    - Open from the critics, in order: lever parts `smoke_material`,
+      `smoke_underlight`, `smoke_stem`; the cloud-height ledger (40-47% of
+      Glasstone) with entrainment α; main-thread caches (clusters,
+      ground_dust). **For Benjamin:** is the 60 s life meant for the biggest
+      blasts too (a 1 Mt ends before its cap forms)?
+    Not committed: the commit was refused by the permission check.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

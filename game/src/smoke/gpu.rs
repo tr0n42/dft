@@ -2,7 +2,7 @@
 //! pass of shaders/smoke.wgsl), and each frame's steps recorded and handed
 //! to the graphics card before the frame is drawn, so the drawing reads the
 //! step's fields.
-use super::{GridFrame, FRAMES, MG_COARSEST, N, SLOTS, SLOT_SOLID, STEP_SHADER};
+use super::{GridFrame, FRAMES, MG_COARSEST, N, REMAPPED, REMAP_SHADER, SLOTS, SLOT_SOLID, STEP_SHADER};
 use bevy::prelude::*;
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{storage_buffer_read_only_sized, storage_buffer_sized, uniform_buffer_sized};
@@ -12,12 +12,15 @@ use bevy::render::storage::GpuShaderBuffer;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use std::collections::HashMap;
 use std::num::NonZeroU64;
+use wgpu::{ComputePassTimestampWrites, Features, QuerySet, QuerySetDescriptor, QueryType};
 
 /// The passes, by their entry points in shaders/smoke.wgsl.
-const ENTRIES: [&str; 17] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light"];
-/// A pass's parameters (shaders/smoke.wgsl's `P`): 28 words, each block
+const ENTRIES: [&str; 19] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light", "bottom", "facediv"];
+/// Levels this size and under are solved by `bottom` in one dispatch.
+const BOTTOM_FROM: u32 = 64;
+/// A pass's parameters (shaders/smoke.wgsl's `P`): 36 words, each block
 /// at a 256-byte step for the dynamic offset.
-const PARAM_BYTES: u64 = 128;
+const PARAM_BYTES: u64 = 144;
 const BLOCK: u64 = 256;
 
 pub(super) fn build(app: &mut App) {
@@ -29,6 +32,9 @@ pub(super) fn build(app: &mut App) {
 struct Pipes {
     layout: BindGroupLayoutDescriptor,
     ids: HashMap<&'static str, CachedComputePipelineId>,
+    /// The copy of one grid's air into the grid taking over from it.
+    remap_layout: BindGroupLayoutDescriptor,
+    remap: CachedComputePipelineId,
 }
 
 fn init(mut commands: Commands, cache: Res<PipelineCache>) {
@@ -47,7 +53,18 @@ fn init(mut commands: Commands, cache: Res<PipelineCache>) {
         });
         ids.insert(name, id);
     }
-    commands.insert_resource(Pipes { layout, ids });
+    let remap_layout = BindGroupLayoutDescriptor::new(
+        "smoke remap",
+        &BindGroupLayoutEntries::sequential(ShaderStages::COMPUTE, (uniform_buffer_sized(false, NonZeroU64::new(32)), storage_buffer_read_only_sized(false, None), storage_buffer_sized(false, None))),
+    );
+    let remap = cache.queue_compute_pipeline(ComputePipelineDescriptor {
+        label: Some("smoke remap".into()),
+        layout: vec![remap_layout.clone()],
+        shader: REMAP_SHADER,
+        entry_point: Some("remap".into()),
+        ..default()
+    });
+    commands.insert_resource(Pipes { layout, ids, remap_layout, remap });
 }
 
 /// One pass's parameters, as the shader's `P` lays them out.
@@ -78,6 +95,10 @@ struct Params {
     entrain: f32,
     npulse: f32,
     r0: f32,
+    life: f32,
+    front_b: f32,
+    edge: f32,
+    fines: f32,
 }
 
 impl Params {
@@ -98,9 +119,10 @@ impl Params {
         out.extend_from_slice(&self.entrain.to_le_bytes());
         out.extend_from_slice(&self.npulse.to_le_bytes());
         out.extend_from_slice(&self.r0.to_le_bytes());
-        for _ in 0..1 {
-            out.extend_from_slice(&0f32.to_le_bytes());
-        }
+        out.extend_from_slice(&self.life.to_le_bytes());
+        out.extend_from_slice(&self.front_b.to_le_bytes());
+        out.extend_from_slice(&self.edge.to_le_bytes());
+        out.extend_from_slice(&self.fines.to_le_bytes());
         out.resize(start + BLOCK as usize, 0);
     }
 }
@@ -138,6 +160,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     }
     let layout = cache.get_bind_group_layout(&pipes.layout);
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("smoke") });
+    let mut timing = (std::env::var_os("DFT_SMOKETIME").is_some() && device.features().contains(Features::TIMESTAMP_QUERY)).then(|| Timing::new(&device, 512));
     let vcycles = crate::tune::screen("smoke_vcycles", 2.0).round().max(1.0) as usize;
     let mut last_buffer: Option<Buffer> = None;
     let mut last_meta = ((0.0f32, 0.0f32), 1.0f32, 0.0f32);
@@ -158,6 +181,40 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
                 encoder.clear_buffer(&gb.buffer, 0, None);
             }
         }
+        // The grid it took over from: its air copied in (once), before any
+        // step, over what the clear left.
+        // (Several when grids merge: each writes only where it reached, onto
+        // the cleared buffer; all of them in one frame or none.)
+        if !fr.remap.is_empty() {
+            let done = REMAPPED.lock().unwrap_or_else(|e| e.into_inner()).contains(&fr.buffer);
+            let olds: Vec<_> = fr.remap.iter().filter_map(|(old, oc, oh)| buffers.get(*old).map(|ob| (ob, *oc, *oh))).collect();
+            if let (false, true, Some(rp)) = (done, olds.len() == fr.remap.len(), cache.get_compute_pipeline(pipes.remap)) {
+                for (ob, oc, oh) in olds {
+                    let k = (fr.h / oh).max(1.0);
+                    let sub = (k.round() as u32).clamp(1, 4);
+                    let mut bytes = Vec::with_capacity(32);
+                    for v in [fr.n, sub, 0, 0] {
+                        bytes.extend_from_slice(&v.to_le_bytes());
+                    }
+                    for v in [oh, fr.h, fr.corner.0 - oc.0, fr.corner.1 - oc.1] {
+                        bytes.extend_from_slice(&v.to_le_bytes());
+                    }
+                    let rb = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("smoke remap params"), contents: &bytes, usage: BufferUsages::UNIFORM });
+                    let rl = cache.get_bind_group_layout(&pipes.remap_layout);
+                    let bg = device.create_bind_group("smoke remap", &rl, &BindGroupEntries::sequential((rb.as_entire_binding(), ob.buffer.as_entire_binding(), gb.buffer.as_entire_binding())));
+                    let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("smoke remap"), timestamp_writes: None });
+                    pass.set_pipeline(rp);
+                    pass.set_bind_group(0, &bg, &[]);
+                    let groups = fr.n.div_ceil(8);
+                    pass.dispatch_workgroups(groups, groups, 1);
+                }
+                let mut done = REMAPPED.lock().unwrap_or_else(|e| e.into_inner());
+                done.push(fr.buffer);
+                if done.len() > 64 {
+                    done.remove(0);
+                }
+            }
+        }
         if let Some(w) = &fr.walls {
             let mut bytes = Vec::with_capacity(w.len() * 4);
             for v in w {
@@ -174,14 +231,14 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             p.bytes(&mut blocks);
         }
         let ub = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("smoke params"), contents: &blocks, usage: BufferUsages::UNIFORM });
-        let mut src_bytes = Vec::with_capacity(fr.sources.len().max(1) * 48);
+        let mut src_bytes = Vec::with_capacity(fr.sources.len().max(1) * 64);
         for s in &fr.sources {
             for v in s {
                 src_bytes.extend_from_slice(&v.to_le_bytes());
             }
         }
         if src_bytes.is_empty() {
-            src_bytes.resize(48, 0);
+            src_bytes.resize(64, 0);
         }
         let sb = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("smoke sources"), contents: &src_bytes, usage: BufferUsages::STORAGE });
         let bg = device.create_bind_group(
@@ -189,6 +246,34 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             &layout,
             &BindGroupEntries::sequential((BufferBinding { buffer: &ub, offset: 0, size: NonZeroU64::new(PARAM_BYTES) }, gb.buffer.as_entire_binding(), sb.as_entire_binding())),
         );
+        // (DFT_SMOKETIME: each group of passes in its own compute pass with
+        // the card's timers either side, summed by group.)
+        if let Some(t) = timing.as_mut() {
+            let mut k = 0;
+            while k < plan.len() {
+                let g = group_of(plan[k].0, plan[k].1.ln);
+                let mut e = k;
+                while e < plan.len() && group_of(plan[e].0, plan[e].1.ln) == g {
+                    e += 1;
+                }
+                if t.used + 2 > t.cap {
+                    break;
+                }
+                let at = t.used;
+                t.used += 2;
+                t.labels.push(g);
+                let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("smoke timed"), timestamp_writes: Some(ComputePassTimestampWrites { query_set: &t.set, beginning_of_pass_write_index: Some(at), end_of_pass_write_index: Some(at + 1) }) });
+                for (i, (name, _, cells)) in plan.iter().enumerate().take(e).skip(k) {
+                    pass.set_pipeline(pipe[name]);
+                    pass.set_bind_group(0, &bg, &[(i as u64 * BLOCK) as u32]);
+                    let groups = cells.div_ceil(8);
+                    pass.dispatch_workgroups(groups, groups, 1);
+                }
+                drop(pass);
+                k = e;
+            }
+            continue;
+        }
         let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("smoke step"), timestamp_writes: None });
         for (k, (name, p, cells)) in plan.iter().enumerate() {
             pass.set_pipeline(pipe[name]);
@@ -197,6 +282,10 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             pass.dispatch_workgroups(groups, groups, 1);
             let _ = p;
         }
+    }
+    if let Some(t) = timing.take() {
+        t.finish(&device, &queue, encoder);
+        return;
     }
     // (DFT_SMOKEDBG: every 60th frame, the first grid's soot, heat and
     // wind read back and summed; a debugging aid, it waits for the card.)
@@ -294,7 +383,9 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             for (n, pp, rh, rs, _) in lv {
                 let st = |o: u32| {
                     let s = &w[o as usize - base..o as usize - base + (n * n) as usize];
-                    (s.iter().filter(|x| !x.is_finite()).count(), s.iter().filter(|x| x.is_finite()).fold(0.0f32, |a, &x| a.max(x.abs())))
+                    let fin: Vec<f32> = s.iter().copied().filter(|x| x.is_finite()).collect();
+                    let rms = (fin.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>() / fin.len().max(1) as f64).sqrt();
+                    (s.iter().filter(|x| !x.is_finite()).count(), fin.iter().fold(0.0f32, |a, &x| a.max(x.abs())), rms as f32)
                 };
                 eprintln!("SMOKEDBG level {n}: p {:?} rhs {:?} res {:?}", st(pp), st(rh), st(rs));
             }
@@ -325,6 +416,10 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         entrain: fr.tune[7],
         npulse: fr.npulse as f32,
         r0: fr.r0,
+        life: fr.life,
+        front_b: fr.front_b,
+        edge: fr.edge,
+        fines: fr.fines,
         ..default()
     };
     let mut out = Vec::new();
@@ -347,10 +442,18 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         for e in ["project", "carry", "carry_done", "grain", "grain_done"] {
             out.push((e, p, n));
         }
+        // (DFT_SMOKERESID: the divergence left after the solve, into the
+        // finest level's right side, for the readback to compare with the
+        // divergence before it: how well the solve works.)
+        if std::env::var_os("DFT_SMOKERESID").is_some() {
+            out.push(("facediv", p, n));
+        }
     }
-    let mut p = base;
-    p.dt = *fr.steps.last().unwrap_or(&0.0);
-    out.push(("light", p, fr.n));
+    if fr.light {
+        let mut p = base;
+        p.dt = *fr.steps.last().unwrap_or(&0.0);
+        out.push(("light", p, fr.n));
+    }
     // (DFT_SMOKEPLAN: only the passes named, to find a fault.)
     if let Ok(only) = std::env::var("DFT_SMOKEPLAN") {
         let keep: Vec<&str> = only.split(',').collect();
@@ -380,6 +483,44 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
     let lv = &lv[..depth];
     let h = |k: usize| p.h * (1u32 << k) as f32;
     let last = lv.len() - 1;
+    // (Levels from BOTTOM_FROM down in one dispatch, unless DFT_SMOKEBOTTOM=0.)
+    let bottom = std::env::var("DFT_SMOKEBOTTOM").map(|v| v != "0").unwrap_or(true);
+    if let Some(b) = lv.iter().position(|l| l.0 == BOTTOM_FROM).filter(|&b| bottom && b < last) {
+        for k in 0..b {
+            relax(out, p, lv[k], h(k), 3);
+            let mut q = *p;
+            q.ln = lv[k].0;
+            q.lh = h(k);
+            q.off_p = lv[k].1;
+            q.off_rhs = lv[k].2;
+            q.off_res = lv[k].3;
+            q.off_sol = lv[k].4;
+            out.push(("residual", q, lv[k].0));
+            let mut c = q;
+            c.ln = lv[k + 1].0;
+            c.off_pc = lv[k + 1].1;
+            c.off_rhsc = lv[k + 1].2;
+            c.off_solc = lv[k + 1].4;
+            out.push(("coarsen", c, lv[k + 1].0));
+        }
+        let mut q = *p;
+        q.ln = lv[b].0;
+        q.lh = h(b);
+        q.off_p = lv[b].1;
+        // (One workgroup: `cells` 8 makes one group.)
+        out.push(("bottom", q, 8));
+        for k in (0..b).rev() {
+            let mut q = *p;
+            q.ln = lv[k].0;
+            q.lh = h(k);
+            q.off_p = lv[k].1;
+            q.off_pc = lv[k + 1].1;
+            q.off_sol = lv[k].4;
+            out.push(("prolong", q, lv[k].0));
+            relax(out, p, lv[k], h(k), 3);
+        }
+        return;
+    }
     for k in 0..last {
         relax(out, p, lv[k], h(k), 3);
         let mut q = *p;
@@ -407,5 +548,89 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
         q.off_sol = lv[k].4;
         out.push(("prolong", q, lv[k].0));
         relax(out, p, lv[k], h(k), 3);
+    }
+}
+
+/// Which group a pass is timed under (DFT_SMOKETIME).
+fn group_of(name: &str, ln: u32) -> &'static str {
+    if matches!(name, "relax" | "residual" | "coarsen" | "prolong") {
+        return match ln {
+            512 => "p512",
+            256 => "p256",
+            128 => "p128",
+            64 => "p64",
+            32 => "p32",
+            16 => "p16",
+            _ => "p8",
+        };
+    }
+    match name {
+        "forces" => "forces",
+        "adv_fwd" | "adv_back" | "adv_fix" => "advect",
+        "curl" | "confine" => "curl",
+        "divergence" | "facediv" => "divergence",
+        "bottom" => "bottom",
+        "project" => "project",
+        "carry" | "carry_done" => "carry",
+        "grain" | "grain_done" => "grain",
+        "light" => "light",
+        _ => "other",
+    }
+}
+
+/// The card's timers for one frame's smoke (DFT_SMOKETIME): read back at
+/// once (it waits for the card: a measuring aid only), summed by group, and
+/// printed as a mean a frame every 60 frames.
+struct Timing {
+    set: QuerySet,
+    cap: u32,
+    used: u32,
+    labels: Vec<&'static str>,
+}
+
+static TIME_SUMS: std::sync::Mutex<(u32, Vec<(&'static str, f64)>)> = std::sync::Mutex::new((0, Vec::new()));
+
+impl Timing {
+    fn new(device: &RenderDevice, cap: u32) -> Self {
+        let set = device.wgpu_device().create_query_set(&QuerySetDescriptor { label: Some("smoke time"), ty: QueryType::Timestamp, count: cap });
+        Timing { set, cap, used: 0, labels: Vec::new() }
+    }
+
+    fn finish(self, device: &RenderDevice, queue: &RenderQueue, mut encoder: CommandEncoder) {
+        if self.used == 0 {
+            queue.submit([encoder.finish()]);
+            return;
+        }
+        let bytes = self.used as u64 * 8;
+        let resolve = device.create_buffer(&BufferDescriptor { label: Some("smoke time resolve"), size: bytes, usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, mapped_at_creation: false });
+        let read = device.create_buffer(&BufferDescriptor { label: Some("smoke time read"), size: bytes, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+        encoder.resolve_query_set(&self.set, 0..self.used, &resolve, 0);
+        encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, bytes);
+        queue.submit([encoder.finish()]);
+        let slice = read.slice(..);
+        slice.map_async(MapMode::Read, |_| {});
+        let _ = device.poll(PollType::wait_indefinitely());
+        let Ok(data) = slice.get_mapped_range() else { return };
+        let ticks: Vec<u64> = data.chunks_exact(8).map(|b| u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])).collect();
+        drop(data);
+        read.unmap();
+        let ns = queue.get_timestamp_period() as f64;
+        let mut sums = TIME_SUMS.lock().unwrap_or_else(|e| e.into_inner());
+        for (i, g) in self.labels.iter().enumerate() {
+            let ms = ticks[2 * i + 1].saturating_sub(ticks[2 * i]) as f64 * ns / 1e6;
+            match sums.1.iter_mut().find(|e| e.0 == *g) {
+                Some(e) => e.1 += ms,
+                None => sums.1.push((g, ms)),
+            }
+        }
+        sums.0 += 1;
+        if sums.0 >= 60 {
+            let n = sums.0 as f64;
+            let total: f64 = sums.1.iter().map(|e| e.1).sum::<f64>() / n;
+            let parts: Vec<String> = sums.1.iter().map(|e| format!("{} {:.2}", e.0, e.1 / n)).collect();
+            eprintln!("SMOKETIME ms a frame: total {total:.2} | {}", parts.join(", "));
+            sums.0 = 0;
+            sums.1.clear();
+        }
     }
 }

@@ -94,6 +94,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
 fn take_heat(run: Option<Res<crate::Run>>, mut lava: ResMut<Lava>, mut images: ResMut<Assets<Image>>, time: Res<Time<Real>>) {
     let Some(run) = run else { return };
     let Some(h) = run.0.out.lock().heat.take() else { return };
+    crate::smoke::set_fires(&h.fires);
     let n = h.n.min(HEAT_TEX as usize);
     let mut data = vec![0u8; (HEAT_TEX * HEAT_TEX) as usize];
     for j in 0..n {

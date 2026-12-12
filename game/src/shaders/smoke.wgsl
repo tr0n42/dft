@@ -37,7 +37,10 @@ struct P {
     entrain: f32,  // out-of-plane entrainment's α (0.25 a lab thermal's)
     npulse: f32,   // how many of `srcs` are blast fronts (first in the list)
     r0: f32,       // the cloud's first radius (m): its virtual origin
-    _h: f32,
+    life: f32,     // smoke's life (s): older smoke is taken out
+    front_b: f32,  // Friedlander's decay for a blast front's wind
+    edge: f32,     // cells at the grid's edges over which smoke drains away
+    fines: f32,    // the share of dust put in that is fine (stays up, stops light)
 };
 
 // What acts on the air, by `kind`:
@@ -64,7 +67,11 @@ struct Src {
     vx: f32,
     vy: f32,
     kind: f32,
-    _b: f32,
+    age0: f32, // a source: its smoke's age as put in (s)
+    tr: f32,   // a source: its dust's colour (0..1; all 0: none given)
+    tg: f32,
+    tb: f32,
+    kext: f32, // a source: light its dust stops a kilogram (m²/kg; 0 none given)
 };
 
 @group(0) @binding(0) var<uniform> p: P;
@@ -86,6 +93,22 @@ const SOLID: u32 = 22u;
 const CURL: u32 = 23u;
 const EXPAND: u32 = 24u;
 const LIGHT: u32 = 25u;
+const AGE: u32 = 26u;   // smoke's age times its mass (s kg/m³)
+const AGE1: u32 = 27u;  // the step's new value
+// 28..31: dust's colour (r, g, b) and the light it stops a kilogram, each
+// times the dust's mass (0 where none was given: the drawing's own); 32..35
+// the step's new values.
+const TINT: u32 = 28u;
+const TINT1: u32 = 32u;
+// How far to the nearest ground cell (cells, at most 4), for the drawing.
+const NEAR: u32 = 36u;
+// Coarse dust (grit, tens of µm and up: falls at `settle`, stops little
+// light), and the step's new value. The DUST slot is the fines (a few µm:
+// stay up, stop the light). One size for both, the dust stopped light as
+// fines and fell as sand: the accuracy critic, 12 Dec.
+const COARSE: u32 = 37u;
+const COARSE1: u32 = 38u;
+const COARSE_K: f32 = 20.0;
 const T_AIR: f32 = 288.0;
 const RHO_AIR: f32 = 1.2;
 
@@ -141,10 +164,37 @@ fn inside(id: vec3<u32>) -> bool {
     return id.x < p.n && id.y < p.n;
 }
 
+const NEAR_MOST: u32 = 256u;
+var<workgroup> near: array<u32, 256>;
+var<workgroup> near_n: atomic<u32>;
+
 // ---- 1. Forces: sources, buoyancy, dust's weight, cooling; the air's
 // expansion from heat put in (a divergence the pressure solve keeps).
 @compute @workgroup_size(8, 8, 1)
-fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
+fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wg: vec3<u32>) {
+    // The sources and bodies near this workgroup's 8 x 8 cells, listed once
+    // by the workgroup: every cell looked at every one, some 270 a step on
+    // a busy frame (12 Dec, the budget pass).
+    if li == 0u {
+        atomicStore(&near_n, 0u);
+    }
+    workgroupBarrier();
+    {
+        let lo = vec2<f32>(f32(wg.x * 8u), f32(wg.y * 8u)) * p.h;
+        let hi = lo + vec2<f32>(8.0 * p.h);
+        for (var i = u32(p.npulse) + li; i < p.nsrc; i += 64u) {
+            let s = srcs[i];
+            let c = clamp(vec2<f32>(s.x, s.y), lo, hi);
+            if length(c - vec2<f32>(s.x, s.y)) <= 2.0 * s.r {
+                let k = atomicAdd(&near_n, 1u);
+                if k < NEAR_MOST {
+                    near[k] = i;
+                }
+            }
+        }
+    }
+    workgroupBarrier();
+    let n_near = min(atomicLoad(&near_n), NEAR_MOST);
     if !inside(id) {
         return;
     }
@@ -154,8 +204,11 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     let up = up_at(q);
     var v = vec2<f32>(f[idx(VX0, x, y)], f[idx(VY0, x, y)]);
     var dust = f[idx(DUST, x, y)];
+    var coarse = f[idx(COARSE, x, y)];
     var soot = f[idx(DUST + 1u, x, y)];
     var steam = f[idx(DUST + 2u, x, y)];
+    var agem = f[idx(AGE, x, y)];
+    var tint = vec4<f32>(f[idx(TINT, x, y)], f[idx(TINT + 1u, x, y)], f[idx(TINT + 2u, x, y)], f[idx(TINT + 3u, x, y)]);
     // (The heat slot holds how much lighter than the air round it a cell
     // is, δ = 1 − T_air/T, the density deficit: mixed, it keeps the
     // energy; as kelvin over the air, mixing hot gas with air kept it eight
@@ -172,11 +225,11 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     // (Nothing poured into the ground's cells: what went in there never
     // came out, and a surface burst's fireball, half in the ground, stuck.)
     let ground = solid(i32(x), i32(y));
-    for (var i = u32(p.npulse); i < p.nsrc; i++) {
+    for (var j = 0u; j < n_near; j++) {
         if ground {
             break;
         }
-        let s = srcs[i];
+        let s = srcs[near[j]];
         let d = length(local - vec2<f32>(s.x, s.y));
         if d > 2.0 * s.r {
             continue;
@@ -194,12 +247,16 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
             v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.dust * p.dt, 0.0, 1.0));
             continue;
         }
-        dust += w * s.dust;
+        agem += w * (s.dust + s.soot + s.steam) * s.age0;
+        tint += w * s.dust * p.fines * vec4<f32>(s.tr, s.tg, s.tb, s.kext);
+        dust += w * s.dust * p.fines;
+        coarse += w * s.dust * (1.0 - p.fines);
         soot += w * s.soot;
         steam += w * s.steam;
         heat = max(heat, w * (1.0 - t_air / (t_air + s.heat)));
         v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.take, 0.0, 1.0));
     }
+    let dust_in = dust;
     // A blast front crossing this cell this step: a light (hot) parcel is
     // pushed harder by the same pressure than the air round it, a heavy
     // (dusty) one less, so the front leaves spin at a cloud's edges
@@ -207,7 +264,7 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     // air's own speed behind the front times (ρ_air/ρ − 1), in the wind
     // itself so the solve keeps its curl and the cloud churns on after.
     {
-        let rho_rel = (1.0 - heat0) + (dust + soot) / RHO_AIR;
+        let rho_rel = (1.0 - heat0) + (dust + coarse + soot) / RHO_AIR;
         for (var i = 0u; i < u32(p.npulse); i++) {
             let s = srcs[i];
             let rel = local - vec2<f32>(s.x, s.y);
@@ -244,13 +301,13 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
     let t = t_air / max(1.0 - heat, 0.02);
     let dl = clamp(heat, -0.5, 0.95);
     let lift = p.g * 2.0 * dl / (1.5 - dl) * p.buoy;
-    let load = p.g * (dust + soot) / RHO_AIR;
+    let load = p.g * (dust + coarse + soot) / RHO_AIR;
     v += up * (lift - load) * p.dt;
     // Out of the slice: the cloud is a cut through a round one, which draws
     // in the still air round it at α|w|/r (r its local half-width, from how
     // quickly its smoke thins): it slows, cools and thins by dilution as a
     // real thermal does (the accuracy critic's challenge).
-    let c_here = dust + soot + steam;
+    let c_here = dust + coarse + soot + steam;
     // (The heat before mixing, so mixing doesn't count as the air cooling
     // in on itself; mixing adds volume instead: 2α|w|/R.)
     let heat_pre = heat;
@@ -271,10 +328,40 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
         let mixr = exp(-rate * p.dt);
         entrain_div = 2.0 * rate;
         dust *= mixr;
+        coarse *= mixr;
         soot *= mixr;
         steam *= mixr;
         heat *= mixr;
+        agem *= mixr;
         v *= mix(1.0, mixr, 0.5);
+    }
+    // Smoke ages; new smoke came in at age 0, so the mean falls where it
+    // mixes. Past its life it is taken out (Benjamin, 12 Dec: smoke lasts at
+    // most 60 s; the drawing has faded it out by then).
+    {
+        let cn = dust + coarse + soot + steam;
+        agem += cn * p.dt;
+        if cn < 1e-12 || agem > p.life * cn {
+            dust = 0.0;
+            coarse = 0.0;
+            soot = 0.0;
+            steam = 0.0;
+            agem = 0.0;
+        }
+    }
+    // Smoke drains away over the last cells before the grid's edge, so a
+    // cloud running out of the grid thins out, never cut at a line.
+    {
+        let e = f32(min(min(x, p.n - 1u - x), min(y, p.n - 1u - y)));
+        if e < p.edge {
+            let k = 1.0 - e / max(p.edge, 1.0);
+            let s = exp(-p.dt * 4.0 * k * k);
+            dust *= s;
+            coarse *= s;
+            soot *= s;
+            steam *= s;
+            agem *= s;
+        }
     }
     // A fireball radiates its first heat fast (above 1000 K over the air).
     var heat1 = heat;
@@ -297,8 +384,17 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>) {
         // the ground under an ion beam.)
         v = vec2<f32>(0.0);
         dust = 0.0;
+        coarse = 0.0;
         soot = 0.0;
         steam = 0.0;
+        agem = 0.0;
+    }
+    f[idx(AGE, x, y)] = agem;
+    f[idx(COARSE, x, y)] = coarse;
+    // (The dust's colour and light kept with it as it thins or goes.)
+    tint *= select(clamp(dust / dust_in, 0.0, 1.0), 0.0, dust_in <= 0.0);
+    for (var k = 0u; k < 4u; k++) {
+        f[idx(TINT + k, x, y)] = tint[k];
     }
     f[idx(VX0, x, y)] = v.x;
     f[idx(VY0, x, y)] = v.y;
@@ -407,7 +503,50 @@ fn divergence(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let x = i32(id.x);
     let y = i32(id.y);
-    let d = (vel_face(VX2, x + 1, y) - vel_face(VX2, x - 1, y) + vel_face(VY2, x, y + 1) - vel_face(VY2, x, y - 1)) * 0.5 / p.h;
+    // (On the cells' faces, as the compact Laplacian the solve uses: each
+    // face's speed the mean of the two cells', none through the ground.)
+    let d = (face_star(0u, x, y) - face_star(0u, x - 1, y) + face_star(1u, x, y) - face_star(1u, x, y - 1)) / p.h;
+    let s = f[idx(EXPAND, id.x, id.y)];
+    f[p.off_rhs + id.y * p.n + id.x] = select((d - s) / max(p.dt, 1e-4), 0.0, solid(x, y));
+}
+
+// A face's speed before the projection: between (x, y) and the next cell
+// along `axis` (0 east, 1 north), the mean of the two, none through ground.
+fn face_star(axis: u32, x: i32, y: i32) -> f32 {
+    let x1 = x + select(0, 1, axis == 0u);
+    let y1 = y + select(0, 1, axis == 1u);
+    if solid(x, y) || solid(x1, y1) {
+        return 0.0;
+    }
+    let slot = select(VY2, VX2, axis == 0u);
+    return 0.5 * (at(slot, x, y) + at(slot, x1, y1));
+}
+
+// ...and after it: less the pressure's gradient across that face. These are
+// what carry the smoke. (The cells' speeds take the central gradient, two
+// cells apart, which can't match the compact Laplacian the solve uses: the
+// projection then left the air as divergent as before it, at any number of
+// V-cycles (DFT_SMOKERESID, 12 Dec; the accuracy and performance critics).
+// On the faces, the solve's own operator, the smoke's fluxes obey it.)
+fn face_proj(axis: u32, x: i32, y: i32) -> f32 {
+    let x1 = x + select(0, 1, axis == 0u);
+    let y1 = y + select(0, 1, axis == 1u);
+    if solid(x, y) || solid(x1, y1) {
+        return 0.0;
+    }
+    return face_star(axis, x, y) - p.dt * (lp(x1, y1) - lp(x, y)) / p.h;
+}
+
+// (DFT_SMOKERESID: the divergence the smoke's face speeds leave after the
+// solve, into the finest level's right side, for the readback.)
+@compute @workgroup_size(8, 8, 1)
+fn facediv(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) {
+        return;
+    }
+    let x = i32(id.x);
+    let y = i32(id.y);
+    let d = (face_proj(0u, x, y) - face_proj(0u, x - 1, y) + face_proj(1u, x, y) - face_proj(1u, x, y - 1)) / p.h;
     let s = f[idx(EXPAND, id.x, id.y)];
     f[p.off_rhs + id.y * p.n + id.x] = select((d - s) / max(p.dt, 1e-4), 0.0, solid(x, y));
 }
@@ -535,6 +674,139 @@ fn prolong(@builtin(global_invocation_id) id: vec3<u32>) {
     f[p.off_p + id.y * p.ln + id.x] += p.mg_damp * f[p.off_pc + cy * cn + cx];
 }
 
+// ---- 4b. The multigrid's bottom: every level from `ln` (64 cells) down to
+// the coarsest and back up, in one workgroup, one dispatch. Each of those
+// levels was its own handful of dispatches, some 77 a V-cycle, each costing
+// the card's fixed overhead more than its work: the pressure solve was 85%
+// of the smoke's time, and most of it the levels under 128 cells (12 Dec,
+// DFT_SMOKETIME). `off_p` is level `ln`'s pressure; each level's pressure,
+// right side, residual and ground follow one another, and the next coarser
+// level comes after (see gpu.rs `levels`).
+const BOTTOM_T: u32 = 256u;
+
+fn b_solid(L: u32, off: u32, x: i32, y: i32) -> bool {
+    let n = i32(L);
+    if x < 0 || y < 0 || x >= n || y >= n {
+        return false;
+    }
+    return f[off + 3u * L * L + u32(y * n + x)] > 0.5;
+}
+
+fn b_p(L: u32, off: u32, x: i32, y: i32) -> f32 {
+    let n = i32(L);
+    if x < 0 || y < 0 || x >= n || y >= n {
+        return 0.0;
+    }
+    return f[off + u32(y * n + x)];
+}
+
+fn b_relax(L: u32, off: u32, h: f32, sweeps: u32, li: u32) {
+    for (var s = 0u; s < sweeps; s++) {
+        for (var color = 0u; color < 2u; color++) {
+            for (var i = li; i < L * L; i += BOTTOM_T) {
+                let x = i32(i % L);
+                let y = i32(i / L);
+                if ((u32(x) + u32(y)) & 1u) != color || b_solid(L, off, x, y) {
+                    continue;
+                }
+                var sum = 0.0;
+                var k = 0.0;
+                for (var j = 0; j < 4; j++) {
+                    let dx = select(select(0, 1, j == 0), -1, j == 1);
+                    let dy = select(select(0, 1, j == 2), -1, j == 3);
+                    if b_solid(L, off, x + dx, y + dy) {
+                        continue;
+                    }
+                    sum += b_p(L, off, x + dx, y + dy);
+                    k += 1.0;
+                }
+                if k > 0.5 {
+                    f[off + i] = (sum - h * h * f[off + L * L + i]) / k;
+                }
+            }
+            storageBarrier();
+        }
+    }
+}
+
+@compute @workgroup_size(16, 16, 1)
+fn bottom(@builtin(local_invocation_index) li: u32) {
+    var offs = array<u32, 8>(0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+    var L = p.ln;
+    var off = p.off_p;
+    var h = p.lh;
+    var depth = 0u;
+    // Down: relax, residual, the residual onto the next coarser level.
+    loop {
+        offs[depth] = off;
+        if L <= 8u || depth >= 7u {
+            break;
+        }
+        b_relax(L, off, h, 3u, li);
+        for (var i = li; i < L * L; i += BOTTOM_T) {
+            let x = i32(i % L);
+            let y = i32(i / L);
+            if b_solid(L, off, x, y) {
+                f[off + 2u * L * L + i] = 0.0;
+                continue;
+            }
+            let c = b_p(L, off, x, y);
+            var lap = 0.0;
+            for (var j = 0; j < 4; j++) {
+                let dx = select(select(0, 1, j == 0), -1, j == 1);
+                let dy = select(select(0, 1, j == 2), -1, j == 3);
+                if b_solid(L, off, x + dx, y + dy) {
+                    continue;
+                }
+                lap += b_p(L, off, x + dx, y + dy) - c;
+            }
+            f[off + 2u * L * L + i] = f[off + L * L + i] - lap / (h * h);
+        }
+        storageBarrier();
+        let C = L / 2u;
+        let coff = off + 4u * L * L;
+        for (var i = li; i < C * C; i += BOTTOM_T) {
+            let x = (i % C) * 2u;
+            let y = (i / C) * 2u;
+            var r = 0.0;
+            var all = true;
+            for (var k = 0u; k < 4u; k++) {
+                let fi = (y + (k >> 1u)) * L + x + (k & 1u);
+                r += f[off + 2u * L * L + fi];
+                all = all && f[off + 3u * L * L + fi] > 0.5;
+            }
+            f[coff + 3u * C * C + i] = select(0.0, 1.0, all);
+            f[coff + C * C + i] = select(0.25 * r, 0.0, all);
+            f[coff + i] = 0.0;
+        }
+        storageBarrier();
+        off = coff;
+        L = C;
+        h = 2.0 * h;
+        depth++;
+    }
+    b_relax(L, off, h, 16u, li);
+    // Up: each finer level takes the coarser one's correction, then relaxes.
+    loop {
+        if depth == 0u {
+            break;
+        }
+        let C = L;
+        let coff = off;
+        depth--;
+        L = 2u * C;
+        h = 0.5 * h;
+        off = offs[depth];
+        for (var i = li; i < L * L; i += BOTTOM_T) {
+            let cx = min((i % L) / 2u, C - 1u);
+            let cy = min((i / L) / 2u, C - 1u);
+            f[off + i] += p.mg_damp * f[coff + cy * C + cx];
+        }
+        storageBarrier();
+        b_relax(L, off, h, 3u, li);
+    }
+}
+
 // ---- 5. The wind made to obey it: u = u* − dt ∇p.
 @compute @workgroup_size(8, 8, 1)
 fn project(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -572,8 +844,12 @@ fn pulse_wind(local: vec2<f32>) -> vec2<f32> {
         if xi < 0.0 || xi > 4.0 * l || d < 1.0 {
             continue;
         }
-        // Friedlander: out behind the front, back after its positive phase.
-        let u = s.dust * (1.0 - xi / l) * exp(-xi / l);
+        // Friedlander: out behind the front, back after its positive phase,
+        // decaying at `front_b` (over 1, as a real front's wind does, so
+        // the back flow is weaker and what it crosses is left pushed out; at
+        // 1, as before, it came back exactly where it was: Benjamin, 12 Dec,
+        // "vastly delayed and muted").
+        let u = s.dust * (1.0 - xi / l) * exp(-p.front_b * xi / l);
         w += rel / d * u;
     }
     // (No faster than 400 m/s, nor than the grid carries in a step: close
@@ -649,16 +925,21 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
         open_f[j] = true;
         let face = (vec2<f32>(f32(xl), f32(yl)) + 0.5 + 0.5 * vec2<f32>(f32(ex), f32(ey))) * p.h;
         let pw = pulse_wind(face);
+        // (The projected face speeds: see `face_proj`.)
         if ex == 1 {
-            face_u[j] = 0.5 * (at(VX0, xl, yl) + at(VX0, xl + 1, yl)) + pw.x;
+            face_u[j] = face_proj(0u, xl, yl) + pw.x;
         } else {
-            face_u[j] = 0.5 * (at(VY0, xl, yl) + at(VY0, xl, yl + 1)) + pw.y;
+            face_u[j] = face_proj(1u, xl, yl) + pw.y;
         }
     }
-    for (var k = 0u; k < 4u; k++) {
-        let slot = DUST + k;
-        // Dust's fall (the soot and steam float with the air).
-        let fall = select(vec2<f32>(0.0), -up * p.settle, k == 0u);
+    // Smoke's mass through each face (dust, soot, steam), for its age.
+    var mf = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+    var fd = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+    for (var k = 0u; k < 5u; k++) {
+        let slot = select(DUST + k, COARSE, k == 4u);
+        // Coarse dust's fall; the fines' a three-thousandth of it (Stokes,
+        // as the square of the size); soot and steam float with the air.
+        let fall = select(select(vec2<f32>(0.0), -up * p.settle * 0.0003, k == 0u), -up * p.settle, k == 4u);
         var fl = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
         for (var j = 0; j < 4; j++) {
             if !open_f[j] {
@@ -666,7 +947,7 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
                 // an open cell above it: gone from the air.)
                 let dx0 = select(select(0, 1, j == 0), -1, j == 1);
                 let dy0 = select(select(0, 1, j == 2), -1, j == 3);
-                if k == 0u && !solid(x, y) && solid(x + dx0, y + dy0) {
+                if (k == 0u || k == 4u) && !solid(x, y) && solid(x + dx0, y + dy0) {
                     let into = dot(fall, vec2<f32>(f32(dx0), f32(dy0)));
                     if into > 0.0 {
                         let out = into * at(slot, x, y);
@@ -686,8 +967,58 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         // East and north faces out, west and south in.
         let v = at0(slot, x, y) - p.dt / p.h * (fl[0] - fl[1] + fl[2] - fl[3]);
-        f[idx(DUST1 + k, id.x, id.y)] = max(v, 0.0);
+        f[idx(select(DUST1 + k, COARSE1, k == 4u), id.x, id.y)] = max(v, 0.0);
+        if k < 3u || k == 4u {
+            for (var j = 0; j < 4; j++) {
+                mf[j] += fl[j];
+            }
+        }
+        if k == 0u {
+            for (var j = 0; j < 4; j++) {
+                fd[j] = fl[j];
+            }
+        }
     }
+    // Its age carried with its mass: each face's mass flux at the age of
+    // the cell it comes from (so the age stays a mean of the ages mixed).
+    var fa = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+    for (var j = 0; j < 4; j++) {
+        let dx = select(select(0, 1, j == 0), -1, j == 1);
+        let dy = select(select(0, 1, j == 2), -1, j == 3);
+        let from_self = (j == 0 || j == 2) == (mf[j] >= 0.0);
+        fa[j] = mf[j] * select(age_of(x + dx, y + dy), age_of(x, y), from_self);
+    }
+    let am = at0(AGE, x, y) - p.dt / p.h * (fa[0] - fa[1] + fa[2] - fa[3]);
+    f[idx(AGE1, id.x, id.y)] = max(am, 0.0);
+    // The dust's colour and light with the dust's own flux, at the upwind
+    // cell's (per kilogram).
+    for (var c = 0u; c < 4u; c++) {
+        var ft = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+        for (var j = 0; j < 4; j++) {
+            let dx = select(select(0, 1, j == 0), -1, j == 1);
+            let dy = select(select(0, 1, j == 2), -1, j == 3);
+            let from_self = (j == 0 || j == 2) == (fd[j] >= 0.0);
+            ft[j] = fd[j] * select(per_dust(TINT + c, x + dx, y + dy), per_dust(TINT + c, x, y), from_self);
+        }
+        let tv = at0(TINT + c, x, y) - p.dt / p.h * (ft[0] - ft[1] + ft[2] - ft[3]);
+        f[idx(TINT1 + c, id.x, id.y)] = max(tv, 0.0);
+    }
+}
+
+fn per_dust(slot: u32, x: i32, y: i32) -> f32 {
+    let d = at0(DUST, x, y);
+    if d < 1e-12 {
+        return 0.0;
+    }
+    return at0(slot, x, y) / d;
+}
+
+fn age_of(x: i32, y: i32) -> f32 {
+    let c = at0(DUST, x, y) + at0(DUST + 1u, x, y) + at0(DUST + 2u, x, y) + at0(COARSE, x, y);
+    if c < 1e-12 {
+        return 0.0;
+    }
+    return at0(AGE, x, y) / c;
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -697,6 +1028,11 @@ fn carry_done(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     for (var k = 0u; k < 4u; k++) {
         f[idx(DUST + k, id.x, id.y)] = f[idx(DUST1 + k, id.x, id.y)];
+    }
+    f[idx(AGE, id.x, id.y)] = f[idx(AGE1, id.x, id.y)];
+    f[idx(COARSE, id.x, id.y)] = f[idx(COARSE1, id.x, id.y)];
+    for (var k = 0u; k < 4u; k++) {
+        f[idx(TINT + k, id.x, id.y)] = f[idx(TINT1 + k, id.x, id.y)];
     }
 }
 
@@ -757,7 +1093,28 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
             over += 1e3;
             break;
         }
-        over += (sample(DUST, fx, fy) + sample(DUST + 1u, fx, fy) + sample(DUST + 2u, fx, fy)) * p.h;
+        // (By optical depth, each kind's light stopped a kilogram as the
+        // drawing takes it, so a cloud too thick to see through is dark
+        // underneath and lit on top; by mass alone it stopped light some
+        // 10,000 times less than the drawing did, and an opaque cloud was
+        // lit evenly through: the art and cinematic critics, 12 Dec.)
+        let dd = sample(DUST, fx, fy);
+        let kd = select(800.0, sample(TINT + 3u, fx, fy) / max(dd, 1e-12), dd > 1e-9 && sample(TINT + 3u, fx, fy) > 1e-9 * dd);
+        over += (kd * dd + COARSE_K * sample(COARSE, fx, fy) + 8700.0 * sample(DUST + 1u, fx, fy) + 1500.0 * sample(DUST + 2u, fx, fy)) * p.h;
     }
     f[idx(LIGHT, id.x, id.y)] = exp(-p.light_k * over);
+    // (How far to the nearest ground cell, for the drawing's choice of
+    // drawing in front of the ground's tiles or behind: worked out per
+    // pixel, 49 looks each, it was most of the drawing's cost.)
+    var dmin = 4.0;
+    let cx = i32(id.x);
+    let cy = i32(id.y);
+    for (var j = -3; j <= 3; j++) {
+        for (var i = -3; i <= 3; i++) {
+            if solid(cx + i, cy + j) {
+                dmin = min(dmin, length(vec2<f32>(f32(i), f32(j))));
+            }
+        }
+    }
+    f[idx(NEAR, id.x, id.y)] = dmin;
 }
