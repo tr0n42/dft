@@ -105,10 +105,22 @@ max = 1.0
 note = "How far a blast front moves smoke it crosses, on the lever (12 Dec: Benjamin found the reaction 'vastly delayed and muted'). 0 and 0.35 real (a 1 kt front at 400 m moves air a few metres); 1 ten times, by its wind blowing ten times as long at its real speed (the most a front's energy allows). Set at 1, the reaction Benjamin approved on 12 Dec."
 
 [smoke_life_s]
-value = 60.0
+value = 40.0
 min = 5.0
-max = 60.0
-note = "Smoke module: the longest smoke lives (s; Benjamin, 12 Dec: at most 60). Shown fully, then faded over smoke_fade_s, then gone."
+max = 120.0
+note = "Smoke module: how long smoke lives on its clock, which runs fully once the cloud's air has calmed (smoke_quiet) and at smoke_busy_rate while it is stirred (Benjamin, 12 Dec: begin fading when relatively inactive for a while). Shown fully, then faded over the last smoke_fade_s, then gone. Longest possible: smoke_life_s / smoke_busy_rate."
+
+[smoke_quiet]
+value = 0.35
+min = 0.05
+max = 0.95
+note = "Smoke module: a cloud's air is quiet once its smoke's mean speed has fallen under this share of the most it has been lately (stirred at 0.15 over it); then smoke's clock runs fully. One clock for the whole cloud, so it fades as one."
+
+[smoke_busy_rate]
+value = 0.2
+min = 0.02
+max = 1.0
+note = "Smoke module: how fast smoke's clock runs while its cloud is busy (rising, churning, pushed by a blast); 1 is as fast as when quiet."
 
 [smoke_fade_s]
 value = 10.0

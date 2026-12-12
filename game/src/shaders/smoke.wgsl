@@ -41,7 +41,80 @@ struct P {
     front_b: f32,  // Friedlander's decay for a blast front's wind
     edge: f32,     // cells at the grid's edges over which smoke drains away
     fines: f32,    // the share of dust put in that is fine (stays up, stops light)
+    quiet_lo: f32, // the share of its peak stirring under which the air is quiet
+    quiet_hi: f32, // and over which it is stirred
+    busy: f32,     // how fast smoke's clock runs while busy (1 while quiet)
+    fed: f32,      // 1 while a blast feeds the grid (its fronts, its sources)
 };
+
+// The grid's activity, in the buffer's last floats (written by `activity`
+// once a frame): its smoke's mean speed by mass (m/s), and the most that
+// has been lately.
+fn act_slot() -> u32 {
+    return arrayLength(&f) - 16u;
+}
+
+// How fast smoke's clock runs: at `busy` while the grid's air is stirred,
+// fully once its smoke's mean speed has fallen to `quiet_lo` of the most it
+// has been lately, or while a blast feeds it (Benjamin, 12 Dec: "perhaps it
+// should begin fading when it's been relatively inactive for a while,
+// dynamically"). One clock for the grid, so a cloud fades as one, never in
+// pieces: by each cell's own stillness, a 1 kt cloud's still edges went
+// first and its moving cap broke into solid shrinking pieces (12 Dec,
+// filmed). Against its own peak, so a small blast's cloud and a megaton's
+// each go quiet on their own scale: a 1 kt cap still churns at 15 m/s a
+// minute on, nearly half what it did at first.
+fn clock_rate() -> f32 {
+    let a = f[act_slot()];
+    let peak = f[act_slot() + 1u];
+    // (No blast's stirring to measure against, only fires': quiet.)
+    let still = select(1.0 - smoothstep(p.quiet_lo, max(p.quiet_hi, p.quiet_lo + 0.01), a / max(peak, 1e-3)), 1.0, peak < 1.0);
+    return mix(p.busy, 1.0, still * (1.0 - p.fed));
+}
+
+// ---- The grid's activity, once a frame (one workgroup): its smoke's mean
+// speed by mass over every other cell. It rises at once and falls over a
+// few seconds, so a lull of a moment doesn't start the fade; the peak,
+// the stirring blasts gave it, falls away over a few minutes.
+var<workgroup> act_c: array<f32, 256>;
+var<workgroup> act_v: array<f32, 256>;
+
+@compute @workgroup_size(16, 16, 1)
+fn activity(@builtin(local_invocation_index) li: u32) {
+    var sc = 0.0;
+    var sv = 0.0;
+    let half = p.n / 2u;
+    for (var i = li; i < half * half; i += 256u) {
+        let x = (i % half) * 2u;
+        let y = (i / half) * 2u;
+        let c = f[idx(DUST, x, y)] + f[idx(COARSE, x, y)] + f[idx(DUST + 1u, x, y)] + f[idx(DUST + 2u, x, y)];
+        sc += c;
+        sv += c * length(vec2<f32>(f[idx(VX0, x, y)], f[idx(VY0, x, y)]));
+    }
+    act_c[li] = sc;
+    act_v[li] = sv;
+    workgroupBarrier();
+    for (var s = 128u; s > 0u; s = s >> 1u) {
+        if li < s {
+            act_c[li] += act_c[li + s];
+            act_v[li] += act_v[li + s];
+        }
+        workgroupBarrier();
+    }
+    if li == 0u {
+        let a = select(0.0, act_v[0] / act_c[0], act_c[0] > 1e-12);
+        let old = f[act_slot()];
+        let now = max(a, mix(old, a, 1.0 - exp(-p.dt / 4.0)));
+        f[act_slot()] = now;
+        // (The peak set only while a blast feeds the grid: a fire's steady
+        // plume stirred a grid as much as its blast had, held its smoke's
+        // clock slow for minutes, and its smoke piled up: 12 Dec, filmed.)
+        let decayed = f[act_slot() + 1u] * exp(-p.dt / 180.0);
+        f[act_slot() + 1u] = select(decayed, max(now, decayed), p.fed > 0.5);
+    }
+}
+
+
 
 // What acts on the air, by `kind`:
 // 0 a source: where (m, grid-relative), radius (m), concentrations added
@@ -336,11 +409,12 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         v *= mix(1.0, mixr, 0.5);
     }
     // Smoke ages; new smoke came in at age 0, so the mean falls where it
-    // mixes. Past its life it is taken out (Benjamin, 12 Dec: smoke lasts at
-    // most 60 s; the drawing has faded it out by then).
+    // mixes. Its clock runs fully once the grid's air has calmed, slowly
+    // while it is stirred (`clock_rate`). Past its life it is taken out; the
+    // drawing has faded it out by then.
     {
         let cn = dust + coarse + soot + steam;
-        agem += cn * p.dt;
+        agem += cn * p.dt * clock_rate();
         if cn < 1e-12 || agem > p.life * cn {
             dust = 0.0;
             coarse = 0.0;

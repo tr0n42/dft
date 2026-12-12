@@ -24,10 +24,16 @@
 //! grid's edge, left a coarse grid's dust standing downrange, and two
 //! blasts' clouds never met.)
 //!
-//! Smoke lives at most `smoke_life_s` (60 s; Benjamin, 12 Dec): each cell
-//! carries its smoke's age (mass-weighted, so smoke mixed keeps the mean
-//! age), drawn fully until the last `smoke_fade_s`, then faded evenly over
-//! the whole cloud on a decaying curve, and taken out at the end.
+//! Smoke lives `smoke_life_s` of quiet (Benjamin, 12 Dec: 60 s was "kind of
+//! arbitrary because leftover smoke hung in the air far too long. perhaps
+//! it should begin fading when it's been relatively inactive for a while,
+//! dynamically"): each cell carries its smoke's age (mass-weighted, so
+//! smoke mixed keeps the mean age), whose clock, one for the grid, runs
+//! fully once its air has calmed (its smoke's mean speed under
+//! `smoke_quiet` of the most it has been lately) and at `smoke_busy_rate`
+//! while it is stirred or a blast feeds it; drawn fully until the
+//! last `smoke_fade_s`, then faded evenly over the whole cloud on a
+//! decaying curve, and taken out at the end.
 use crate::view::View;
 use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::mesh::{MeshVertexBufferLayoutRef, PrimitiveTopology};
@@ -108,6 +114,12 @@ pub fn set_fires(f: &[(f64, f64, f32)]) {
     v.extend_from_slice(f);
 }
 
+/// A fire's source is marked by this `take` (it drags no air): its smoke
+/// comes in young, never at the age of a blast whose room it burns in (it
+/// was, and once that blast was older than smoke's life, a fire's smoke
+/// was taken out as it came: 12 Dec, filmed).
+const FIRE_TAKE: f32 = -1.0;
+
 /// Puts smoke, heat or a push into the air this frame.
 pub fn source(s: Source) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push(s);
@@ -177,10 +189,20 @@ struct Claim {
 static CLAIMS_IN: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
 const CLAIMS_MOST: usize = 256;
 
-/// How long smoke lives at most (game s; Benjamin, 12 Dec: "Make smoke last
-/// at most 60 seconds"), and how much of that is its fade.
+/// How long smoke lives on its clock (s of quiet air; see the module's
+/// notes), and how much of that is its fade.
 pub fn life_s() -> f64 {
-    crate::tune::screen("smoke_life_s", 60.0).clamp(1.0, 60.0)
+    crate::tune::screen("smoke_life_s", 40.0).clamp(1.0, 600.0)
+}
+
+/// How fast smoke's clock runs while its air is busy (1 while quiet).
+pub fn busy_rate() -> f64 {
+    crate::tune::screen("smoke_busy_rate", 0.2).clamp(0.02, 1.0)
+}
+
+/// The longest smoke can live (game s): its life all spent busy.
+pub fn life_most_s() -> f64 {
+    life_s() / busy_rate()
 }
 
 pub fn fade_s() -> f64 {
@@ -574,6 +596,10 @@ pub(crate) struct GridFrame {
     pub edge: f32,
     /// The share of dust put in that is fine (`smoke_fines`).
     pub fines: f32,
+    /// Smoke's clock: the share of its peak stirring under which the grid's
+    /// air is quiet and over which stirred, the clock's rate while stirred,
+    /// and 1 while a blast feeds the grid.
+    pub quiet: [f32; 4],
     /// Whether the sky's light through it is worked out again this frame
     /// (every `smoke_light_every` frames: it changes slowly, and marching 64
     /// cells up from every cell every frame was a large share of the cost).
@@ -588,7 +614,8 @@ pub(crate) static REMAPPED: Mutex<Vec<AssetId<ShaderBuffer>>> = Mutex::new(Vec::
 /// levels (pressure, right side, residual each).
 pub(crate) fn buffer_floats() -> u64 {
     let n = N as u64;
-    let mut total = SLOTS as u64 * n * n;
+    // (And 16 at the end: the grid's activity, shaders/smoke.wgsl.)
+    let mut total = SLOTS as u64 * n * n + 16;
     let mut l = n;
     while l >= MG_COARSEST as u64 {
         total += 4 * l * l;
@@ -721,7 +748,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 eprintln!("SMOKEDBG fires {} patches, {} cells burning", fires.len(), fires.iter().map(|f| f.2).sum::<f32>());
             }
             for &(x, y, n) in fires.iter() {
-                sources.push(Source { at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: 0.0, size: 300.0 });
+                sources.push(Source { at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
             }
         }
     }
@@ -810,7 +837,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     let life = life_s();
     {
         let Smoke { claims, .. } = &mut *smoke;
-        claims.retain(|c| now - c.t < life + 1.0 && c.t <= now + 5.0);
+        // (Kept as long as their smoke can live: its clock may run slow.)
+        let most = life_most_s();
+        claims.retain(|c| now - c.t < most + 1.0 && c.t <= now + 5.0);
         for c in std::mem::take(&mut *CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner())) {
             add_claim(claims, Claim { t: c.t.max(now - 1.0), ..c });
         }
@@ -1043,6 +1072,11 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32, l as f32, front as f32, g.age as f32, curl, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         }
         let npulse = mine.len();
+        // (Fed by a blast: its fronts crossing, or a blast under
+        // `smoke_fed_s` old in it; not fires, which pour steadily and
+        // whose smoke ages as it drifts off.)
+        let fed_s = crate::tune::screen("smoke_fed_s", 20.0);
+        let fed = npulse > 0 || claims.iter().any(|c| c.born.is_some_and(|t| now - t < fed_s) && g.contains((0.5 * (c.lo.0 + c.hi.0), 0.5 * (c.lo.1 + c.hi.1)), 0.0));
         // (Bodies merged by place, cells four across, at most BODIES_MOST a
         // grid; every cell's step looks at each, and an ion beam's chunks
         // and a swarm sent thousands: frames of 250 ms.)
@@ -1078,8 +1112,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             // (Its age when put in: from the latest blast whose room it is in.)
             let born = claims.iter().filter(|c| c.born.is_some() && s.at.0 >= c.lo.0 && s.at.1 >= c.lo.1 && s.at.0 <= c.hi.0 && s.at.1 <= c.hi.1).filter_map(|c| c.born).fold(f64::MIN, f64::max);
-            if born > f64::MIN {
-                e[11] = e[11].max((now - born).max(0.0) as f32);
+            if born > f64::MIN && s.take != FIRE_TAKE {
+                // (On smoke's clock: busy, early in a blast's life.)
+                e[11] = e[11].max(((now - born).max(0.0) * busy_rate()) as f32);
             }
             e[3] += s.dust;
             e[4] += s.soot;
@@ -1174,6 +1209,10 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             front_b,
             edge,
             fines: crate::tune::screen("smoke_fines", 0.35) as f32,
+            quiet: {
+                let lo = crate::tune::screen("smoke_quiet", 0.35) as f32;
+                [lo, lo + 0.15, busy_rate() as f32, if fed { 1.0 } else { 0.0 }]
+            },
             light: {
                 let every = crate::tune::screen("smoke_light_every", 4.0).round().max(1.0) as u32;
                 g.frames = g.frames.wrapping_add(1);

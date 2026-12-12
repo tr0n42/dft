@@ -15,12 +15,12 @@ use std::num::NonZeroU64;
 use wgpu::{ComputePassTimestampWrites, Features, QuerySet, QuerySetDescriptor, QueryType};
 
 /// The passes, by their entry points in shaders/smoke.wgsl.
-const ENTRIES: [&str; 19] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light", "bottom", "facediv"];
+const ENTRIES: [&str; 20] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light", "bottom", "facediv", "activity"];
 /// Levels this size and under are solved by `bottom` in one dispatch.
 const BOTTOM_FROM: u32 = 64;
 /// A pass's parameters (shaders/smoke.wgsl's `P`): 36 words, each block
 /// at a 256-byte step for the dynamic offset.
-const PARAM_BYTES: u64 = 144;
+const PARAM_BYTES: u64 = 160;
 const BLOCK: u64 = 256;
 
 pub(super) fn build(app: &mut App) {
@@ -99,6 +99,7 @@ struct Params {
     front_b: f32,
     edge: f32,
     fines: f32,
+    quiet: [f32; 4],
 }
 
 impl Params {
@@ -123,6 +124,9 @@ impl Params {
         out.extend_from_slice(&self.front_b.to_le_bytes());
         out.extend_from_slice(&self.edge.to_le_bytes());
         out.extend_from_slice(&self.fines.to_le_bytes());
+        for v in self.quiet {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
         out.resize(start + BLOCK as usize, 0);
     }
 }
@@ -389,6 +393,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
                 };
                 eprintln!("SMOKEDBG level {n}: p {:?} rhs {:?} res {:?}", st(pp), st(rh), st(rs));
             }
+            eprintln!("SMOKEDBG activity {:.2} m/s, peak {:.2}", w[w.len() - 16], w[w.len() - 15]);
         }
     }
 }
@@ -420,6 +425,7 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         front_b: fr.front_b,
         edge: fr.edge,
         fines: fr.fines,
+        quiet: fr.quiet,
         ..default()
     };
     let mut out = Vec::new();
@@ -448,6 +454,12 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         if std::env::var_os("DFT_SMOKERESID").is_some() {
             out.push(("facediv", p, n));
         }
+    }
+    {
+        // (The grid's activity, for smoke's clock: one workgroup.)
+        let mut p = base;
+        p.dt = fr.steps.iter().sum();
+        out.push(("activity", p, 8));
     }
     if fr.light {
         let mut p = base;
