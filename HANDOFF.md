@@ -3948,6 +3948,10 @@ lands) a first retrofit trial behind `fluid_smoke`.
     - The ion beam's plume is now a large opaque brown cloud (its sources'
       soot at `smoke_plume_k`): it has not been looked at by Benjamin in the
       new module; a candidate for the next review.
+    - Stress bench after the removal (tag v3-only-new, default settings,
+      all 21 scenes): every scene 0 refreshes missed, no frame over 20 ms,
+      worst frames 17.3-17.7 ms, lowest second 59.5-60 fps; game thread
+      p95 2.2-12.6 ms (fissure the highest); smoke at most 0.02 s behind.
 
 ## Last session's report (night of 9 to 10 December 2026)
 
