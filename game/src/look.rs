@@ -240,86 +240,6 @@ fn paint_rows_to(v: &View, m: f64, j0: i64, j1: i64, span: impl Fn(i64) -> [(i64
     }
 }
 
-/// A run of blocks painted alike: row `j`, columns `i0..=i1`, its colour
-/// (world blocks of a size the caller keeps).
-pub type BlockRun = (i64, i64, i64, [f32; 4]);
-
-/// `paint_rows`' blocks as runs, kept instead of put out: for something
-/// worked out less often than it is drawn (the fluid smoke, stepped 20
-/// times a second: `put_runs_cached` each frame).
-pub fn paint_runs(j0: i64, j1: i64, span: impl Fn(i64) -> [(i64, i64); 2] + Sync, cell: impl Fn(i64, i64) -> Option<[f32; 4]> + Sync) -> Vec<BlockRun> {
-    if j1 <= j0 {
-        return Vec::new();
-    }
-    let row = |j: i64, out: &mut Vec<BlockRun>| {
-        for (a, b) in span(j) {
-            let mut run: Option<(i64, i64, [f32; 4], [u8; 4])> = None;
-            for i in a..=b {
-                let Some(c) = cell(i, j).filter(|c| c[3] > 0.004) else {
-                    if let Some((i0, i1, c, _)) = run.take() {
-                        out.push((j, i0, i1, c));
-                    }
-                    continue;
-                };
-                let key = [(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8];
-                match &mut run {
-                    Some(r) if r.1 + 1 == i && r.3 == key => r.1 = i,
-                    _ => {
-                        if let Some((i0, i1, c, _)) = run.take() {
-                            out.push((j, i0, i1, c));
-                        }
-                        run = Some((i, i, c, key));
-                    }
-                }
-            }
-            if let Some((i0, i1, c, _)) = run.take() {
-                out.push((j, i0, i1, c));
-            }
-        }
-    };
-    let rows: Vec<i64> = (j0..j1).collect();
-    crate::sim::on_draw_pool(|| {
-        rows.par_chunks(4)
-            .flat_map_iter(|js| {
-                let mut o = Vec::new();
-                for &j in js {
-                    row(j, &mut o);
-                }
-                o
-            })
-            .collect()
-    })
-}
-
-/// Puts out runs kept by `paint_runs` (blocks `m` m across), over
-/// everything, keeping the screen's records in `cache` with the view and
-/// the runs' own `version` they were made for: the frames between a
-/// fluid's steps with the view still put out the same records at once.
-/// `shift`: blocks to move them by (a carried plume's motion since it last
-/// stepped, so it moves at the frame rate, not in its steps).
-pub fn put_runs_cached(v: &View, m: f64, runs: &[BlockRun], version: u64, shift: (i64, i64), cache: &mut (u64, Vec<[u32; 4]>)) {
-    let key = version ^ v.x.to_bits().rotate_left(7) ^ v.y.to_bits().rotate_left(19) ^ v.mpp.to_bits().rotate_left(31) ^ (v.w as u64) << 3 ^ (v.h as u64) << 17 ^ (shift.0 as u64).rotate_left(41) ^ (shift.1 as u64).rotate_left(53);
-    if cache.0 != key || cache.1.is_empty() && !runs.is_empty() {
-        let (l, b, r, t) = v.bounds();
-        cache.1 = crate::sim::on_draw_pool(|| {
-            runs.par_iter()
-                .with_min_len(4096)
-                .map(|&(j, i0, i1, c)| (j + shift.1, i0 + shift.0, i1 + shift.0, c))
-                .filter(|&(j, i0, i1, _)| {
-                    let (y0, y1) = (j as f64 * m, (j + 1) as f64 * m);
-                    let (x0, x1) = (i0 as f64 * m, (i1 + 1) as f64 * m);
-                    y1 >= b && y0 <= t && x1 >= l && x0 <= r
-                })
-                .map(|(j, i0, i1, c)| crate::paint::run_rec(v, i0, i1, j, m, c))
-                .collect()
-        });
-        cache.0 = key;
-    }
-    // (Copied once from the cache: cloned first, a plume's hundreds of
-    // thousands of blocks were copied twice every frame.)
-    crate::rects::put_slice(&cache.1);
-}
-
 /// A blast's inferno this frame: where (m), how far it reaches (m), how hot
 /// (0 to 1) and how smoky (0 to 1). Rock in the air in it glows and darkens
 /// with it (air.rs), so the dome's broken rock is in the fire, not over it.
@@ -351,10 +271,6 @@ static ATMOSPHERE_M: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 
 pub fn set_atmosphere(m: f64) {
     ATMOSPHERE_M.store(m.to_bits(), std::sync::atomic::Ordering::Relaxed);
-}
-
-pub fn atmosphere() -> f64 {
-    f64::from_bits(ATMOSPHERE_M.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// A new frame: infernos older than a couple of frames forgotten.
@@ -792,16 +708,5 @@ impl Falling {
             })
         })
     }
-}
-
-/// A beam lighting smoke from inside it (the ion cannon's, plume.rs:
-/// Benjamin, 9 Dec, "a flashlight through smoke"): where it enters the
-/// ground and its way down, its width (m) and strength (0..2).
-#[derive(Clone, Copy)]
-pub struct Shaft {
-    pub entry: (f64, f64),
-    pub way: (f64, f64),
-    pub w: f64,
-    pub k: f64,
 }
 

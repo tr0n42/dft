@@ -87,18 +87,13 @@ mod antimatter;
 mod bench;
 mod blast;
 mod fissure;
-mod flow;
-mod fluidpic;
-mod fluid;
 mod kinetic;
 mod ion;
-mod plume;
 mod live;
 mod paint;
 mod camera;
 mod dev;
 mod drones;
-mod dustplume;
 mod eyedropper;
 mod finder;
 mod fx;
@@ -623,7 +618,7 @@ fn main() {
         .insert_resource(Body(planet, Arc::new(source)))
         .insert_resource(Run(run))
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, fluidpic::FluidPicPlugin, smoke::SmokePlugin))
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);

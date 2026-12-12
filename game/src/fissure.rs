@@ -558,7 +558,6 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         }
 
         // Gas and fire blowing out of the dart's hole.
-        let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
         if det < 1.2 {
             let k = det / 1.2;
             let n = (20.0 + 20.0 * sc) as u64;
@@ -582,23 +581,24 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let wob = (r(2) - 0.5) * (0.04 * reach + 2.0) * (1.0 + 2.0 * q as f64);
                 let c = heat(0.1 + q);
                 let size = (1.0 + 2.0 * r(3)) * (1.0 + 1.5 * q as f64) * grid;
-                // (With the fluid smoke on, only while it glows: its smoke
-                // is the dust fluid's, poured below.)
-                if fluid && 0.1 + q >= 0.5 {
+                // (Only while it glows: its smoke is the smoke module's,
+                // poured below.)
+                if 0.1 + q >= 0.5 {
                     continue;
                 }
                 cell_block(pos, col, v, mouth.0 + up.0 * z + side.0 * wob, mouth.1 + up.1 * z + side.1 * wob, size, [c[0], c[1], c[2], 1.0 - q]);
             }
             crate::fx::emit(mouth.0, mouth.1, 10.0 + 0.15 * reach, [255.0, 180.0, 90.0], (1.5 * (1.0 - k)) as f32);
-            if fluid {
-                // Its gas as smoke, hot, into the dust fluid at the hole.
+            {
+                // Its gas as smoke, hot, into the smoke module's air at the
+                // hole.
                 let dtf = crate::cine::fluid_dt(bm.seed ^ 0xF155_D047, bm.t + age);
                 if dtf > 0.0 {
                     // (A dark, hot breath, faster and more of it than the
                     // ground's dust: the fan's root, where the eye goes;
                     // buried in an even bank of dust, it was not seen
                     // (cinematic critic, 10 Dec).)
-                    crate::dustplume::pour_hot(mouth.0, mouth.1, 0.6 * reach / 0.8, 0.02 * reach + 2.0, (2.0 * grid) as f32, (14.0 * (1.0 - k) * dtf) as f32, 0.6, 0.15);
+                    crate::smoke::pour_hot(mouth.0, mouth.1, 0.6 * reach / 0.8, 0.02 * reach + 2.0, (2.0 * grid) as f32, (14.0 * (1.0 - k) * dtf) as f32, 0.6, 0.15);
                 }
             }
             if happened(FISSURE_DET_S + 0.05) {

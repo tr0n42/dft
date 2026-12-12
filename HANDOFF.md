@@ -3899,8 +3899,55 @@ lands) a first retrofit trial behind `fluid_smoke`.
       `smoke_underlight`, `smoke_stem`; the cloud-height ledger (40-47% of
       Glasstone) with entrainment α; main-thread caches (clusters,
       ground_dust). **For Benjamin:** is the 60 s life meant for the biggest
-      blasts too (a 1 Mt ends before its cap forms)?
-    Not committed: the commit was refused by the permission check.
+      blasts too (a 1 Mt ends before its cap forms)? Answered below.
+    Committed 1531c33 (Benjamin, 12 Dec evening: "commit whenever you
+    wannt"); pushed with the day's work after 4 pm.
+  - **12 Dec, evening (Benjamin's answers: "60s was kind of arbitrary
+    because leftover smoke hung in the air far too long. perhaps it should
+    begin fading when it's been relatively inactive for a while,
+    dynamically"; "remove all old smoke and replace it with the new
+    entirely"; "commit whenever you wannt"):**
+    - Life by activity (c551786): one clock per grid, in the age slot as
+      before, running at `smoke_busy_rate` 0.2 while a blast under
+      `smoke_fed_s` 20 s old is in the grid (or its fronts cross it) or
+      while the smoke's mean speed by mass is over `smoke_quiet` 0.35 of
+      the most blasts have stirred it to (the `activity` pass, one
+      workgroup, writes the mean and the peak into the buffer's last 16
+      floats); fully once quiet. `smoke_life_s` 40 s of that clock, the last
+      `smoke_fade_s` 10 faded as before. A 1 kt cloud now stands about 70 s
+      and is gone by 90 (out/quiet/1kt-v4.png), leftovers with it. Tried
+      and dropped: the mean rise (a 1 kt cap rises 10-18 m/s for minutes:
+      never quiet) and each cell's own stillness (the cap broke into
+      shrinking solid pieces: out/quiet/1kt-fade-late.png). Fires set no
+      peak (their steady plume kept the clock slow for minutes).
+    - Found on the way: fire smoke inside a blast's room took the blast's
+      age and was taken out as it came once the blast was older than smoke's
+      life. Fires' sources are marked (`FIRE_TAKE`) and come in young.
+    - The old smoke removed: plume.rs (the older CPU fluid plume, about
+      2,200 lines), dustplume.rs, flow.rs (base-surge dust fluid),
+      fluidpic.rs and its shader, fluid.rs; the painted mushroom cap and
+      stem, skirt puffs and vent clouds in cine.rs and drones.rs; the
+      particle smoke and dust in fx.rs; antimatter's rising dots; the
+      switches `fluid_smoke` and `smoke_v2` and the old tunes (surge_*,
+      fluid_gpu, fluid_project, fluid_knot_area); test-fluid-smoke.bat and
+      tools/perf/fluid_bench.py. Every pour now goes through
+      game/src/smoke/pour.rs (`pour*`, `feed_plume` for the ion beam). Kept
+      painted: fire and glow (a jet's hot foot, a nuclear vent's foot, the
+      cavity's glowing gas until it cools, the fireball), Wilson clouds,
+      antimatter's NO2 haze, kinetic trails, an airless body's spall dust
+      (ballistic, no air to carry it).
+    - Lost for now: the ion beam's lightning forks and bolts, the beam's
+      "smoky" stretches and a laser's line of sight through smoke asked the
+      old plume how thick it was; the module has no copy on the processor,
+      so `smoke::thick_at` says 0 (as it already did with `smoke_v2` on). A
+      small readback of a coarse density would bring them back.
+    - Filmed with default settings (out/quiet/all-*.png): nuclear,
+      conventional, buried (vent and surge), fissure, ion beam: the new
+      smoke only. The faint vertical stripes over the fissure's sky are
+      there with the smoke hidden too (DFT_SMOKENODRAW): not smoke, older.
+    - The ion beam's plume is now a large opaque brown cloud (its sources'
+      soot at `smoke_plume_k`): it has not been looked at by Benjamin in the
+      new module; a candidate for the next review.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

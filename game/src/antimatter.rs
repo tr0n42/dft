@@ -195,11 +195,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
     // The ground's skin flashed to dust and steam, as far round as its
     // gamma rays strike the ground hard enough, rising and drifting.
     let reach = ((0.5 * glow_r).powi(2) - h * h).max(0.0).sqrt();
-    // (With the fluid smoke on, poured into the dust fluid over the ground
-    // (dustplume.rs) in its first half second, not drawn as rising dots:
-    // Benjamin, 10 Dec, "sprites drawn over the fluid sim".)
-    let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
-    if fluid && reach > 5.0 && age < 0.5 {
+    // (Poured into the smoke module's air over the ground in its first half
+    // second, not drawn as rising dots: Benjamin, 10 Dec, "sprites drawn
+    // over the fluid sim".)
+    if reach > 5.0 && age < 0.5 {
         let dtf = crate::cine::fluid_dt(bm.seed ^ 0xA7D0_5E0E, bm.t + age);
         if dtf > 0.0 {
             let scale = (kt / 10.0).powf(0.2);
@@ -208,30 +207,10 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, kt: f64
                 let ga = a0 + d / g0;
                 let g = (gr.at)(ga).unwrap_or(g0);
                 let (x, y) = (ga.cos() * (g + 1.0), ga.sin() * (g + 1.0));
-                crate::dustplume::pour_amount(x, y, 8.0 * scale, 3.0 * scale, (2.0 * scale) as f32, (3.0 * (1.0 - 0.5 * d.abs() / reach) * dtf) as f32);
+                crate::smoke::pour_amount(x, y, 8.0 * scale, 3.0 * scale, (2.0 * scale) as f32, (3.0 * (1.0 - 0.5 * d.abs() / reach) * dtf) as f32);
             }
         }
     }
-    if !fluid && reach > 5.0 && age < 3.0 {
-        let n = ((reach * 0.5) as u64).clamp(40, 400);
-        let scale = (kt / 10.0).powf(0.2);
-        for i in 0..n {
-            let d = (u(1200 + i * 4) * 2.0 - 1.0) * reach;
-            let tt = age - 0.03 * u(1201 + i * 4);
-            if tt < 0.0 {
-                continue;
-            }
-            let q = tt / 3.0;
-            let ga = a0 + d / g0;
-            let g = (gr.at)(ga).unwrap_or(g0);
-            let rise = (2.0 + 8.0 * u(1202 + i * 4)) * scale * (1.0 - (-tt * 2.0).exp()) + 0.5;
-            let (x, y) = (ga.cos() * (g + rise), ga.sin() * (g + rise));
-            let m = (1.5 + 3.0 * q) * scale;
-            let al = (0.5 * (1.0 - q) * (1.0 - 0.5 * d.abs() / reach)) as f32;
-            dot_px(pos, col, v.to_screen(x, y), (m / v.mpp) as f32, [0.82, 0.8, 0.78, al]);
-        }
-    }
-
     // The haze afterwards: rust-brown nitrogen dioxide where the glow was,
     // rising slowly and thinning away.
     if age > 0.6 && age < HAZE_LIFE_S {

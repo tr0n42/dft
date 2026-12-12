@@ -63,8 +63,6 @@ struct Emit {
 #[derive(Clone, Copy)]
 enum Kind {
     Spark,
-    Smoke,
-    Dust,
 }
 
 #[derive(Clone, Copy)]
@@ -76,9 +74,6 @@ struct Bit {
     vy: f64,
     age: f32,
     life: f32,
-    size: f32,
-    /// How big it may grow (m).
-    max: f32,
     c: [f32; 3],
 }
 
@@ -179,53 +174,38 @@ pub fn spark(x: f64, y: f64, n: usize, c: [f32; 3], speed: f64) {
         let v = speed * (0.3 + rand(&mut q));
         let life = 0.4 + rand(&mut q) as f32 * 0.7;
         let (ux, uy) = up_of(x, y);
-        q.new.push(Bit { kind: Kind::Spark, x, y, vx: a.cos() * v + ux * 4.0, vy: a.sin() * v + uy * 4.0, age: 0.0, life, size: 1.0, max: 5.0, c });
+        q.new.push(Bit { kind: Kind::Spark, x, y, vx: a.cos() * v + ux * 4.0, vy: a.sin() * v + uy * 4.0, age: 0.0, life, c });
     }
 }
 
-/// A puff of smoke rising from (x, y) (the mockup's smokeC).
-pub fn smoke(x: f64, y: f64, c: [f32; 3]) {
-    let mut q = QUEUE.lock().unwrap();
-    let (ux, uy) = up_of(x, y);
-    let (tx, ty) = (-uy, ux);
-    let side = (rand(&mut q) - 0.5) * 3.0;
-    let rise = 2.0 + rand(&mut q) * 3.0;
-    let life = 2.5 + rand(&mut q) as f32 * 2.0;
-    let off = rand(&mut q) - 0.5;
-    q.new.push(Bit { kind: Kind::Smoke, x: x + tx * off, y: y + ty * off, vx: tx * side + ux * rise, vy: ty * side + uy * rise, age: 0.0, life, size: 1.0, max: 5.0, c });
+/// A puff of smoke rising from (x, y) (a laser's cut, a unit's exhaust):
+/// a little warm soot poured into the smoke module's air (Benjamin, 12 Dec:
+/// "remove all old smoke and replace it with the new entirely"; it was a
+/// particle drawn as blocks of its own).
+pub fn smoke(x: f64, y: f64, _c: [f32; 3]) {
+    crate::smoke::pour_hot(x, y, 3.0, 1.5, 1.0, 0.25, 0.1, 0.0);
 }
 
-/// A blast's dust thrown up from (x, y) (a fissure's, a vent's): with the
-/// fluid smoke on, poured into the fluid over that ground (dustplume.rs)
-/// rather than flung as loose blocks (Benjamin, 10 Dec: "looks like there's
-/// sprites drawn over the fluid sim"); else as `dust`.
+/// A blast's dust thrown up from (x, y) (a fissure's, a vent's), poured
+/// into the smoke module's air over that ground.
 pub fn blast_dust(x: f64, y: f64, c: [f32; 3], rise: f64, spread: f64, life: f32) {
     blast_dust_sized(x, y, c, rise, spread, life, 1.0);
 }
 
 /// `blast_dust` in blocks starting `size` metres across.
-pub fn blast_dust_sized(x: f64, y: f64, c: [f32; 3], rise: f64, spread: f64, life: f32, size: f32) {
-    if crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
-        crate::dustplume::pour(x, y, rise, spread, life, size);
-    } else {
-        dust_sized(x, y, c, rise, spread, life, size);
-    }
+pub fn blast_dust_sized(x: f64, y: f64, _c: [f32; 3], rise: f64, spread: f64, life: f32, size: f32) {
+    crate::smoke::pour(x, y, rise, spread, life, size);
 }
 
-/// Dust thrown up from (x, y): a pillar of it from a plume or a drill hole.
+/// Dust thrown up from (x, y): a pillar of it from a plume or a drill hole,
+/// into the smoke module's air (its colour the ground's there).
 pub fn dust(x: f64, y: f64, c: [f32; 3], rise: f64, spread: f64, life: f32) {
     dust_sized(x, y, c, rise, spread, life, 1.0);
 }
 
-/// Dust in blocks starting `size` metres across (growing to five times it).
-pub fn dust_sized(x: f64, y: f64, c: [f32; 3], rise: f64, spread: f64, life: f32, size: f32) {
-    let mut q = QUEUE.lock().unwrap();
-    let (ux, uy) = up_of(x, y);
-    let (tx, ty) = (-uy, ux);
-    let side = (rand(&mut q) - 0.5) * spread;
-    let up = rise * (0.6 + 0.8 * rand(&mut q));
-    let life = life * (0.7 + 0.6 * rand(&mut q) as f32);
-    q.new.push(Bit { kind: Kind::Dust, x, y, vx: tx * side + ux * up, vy: ty * side + uy * up, age: 0.0, life, size, max: 5.0 * size, c });
+/// Dust `size` metres across at first.
+pub fn dust_sized(x: f64, y: f64, _c: [f32; 3], rise: f64, spread: f64, _life: f32, size: f32) {
+    crate::smoke::pour_amount(x, y, rise, spread, size, 0.3);
 }
 
 /// Away from the body's centre at (x, y).
@@ -508,12 +488,6 @@ fn draw(
                 p.vy += gy * d;
                 let _ = (ux, uy);
             }
-            Kind::Smoke | Kind::Dust => {
-                // Rising slows; it spreads as it goes.
-                p.vx *= 1.0 - 0.35 * d;
-                p.vy *= 1.0 - 0.35 * d;
-                p.size = (p.size + dt * 1.2 * (p.max / 5.0)).min(p.max);
-            }
         }
         p.x += p.vx * d;
         p.y += p.vy * d;
@@ -538,14 +512,6 @@ fn draw(
                 if spark_lights % 4 == 0 && spark_lights < 400 {
                     emit(p.x, p.y, 3.0, p.c, 0.3 * k);
                 }
-            }
-            Kind::Smoke | Kind::Dust => {
-                // Blocks of its own size, on the grid of that size, fading
-                // in four steps.
-                let s = p.size.round().max(1.0) as f64;
-                let f = (f * 4.0).ceil() / 4.0;
-                let a = if matches!(p.kind, Kind::Smoke) { 0.5 } else { 0.4 } * f;
-                quad(&mut pos, &mut col, (p.x / s).floor() * s, (p.y / s).floor() * s, s, lin([p.c[0] / 255.0, p.c[1] / 255.0, p.c[2] / 255.0], a));
             }
         }
     }

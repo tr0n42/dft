@@ -65,12 +65,13 @@ cheap and adaptable.
 
 ## Plan: fluid motion
 
-F1. **Retire the processor's fluids onto the smoke module.** fluid.rs (the
-    one fluid core), plume.rs's fluid, flow.rs's crater surges and the air
-    dust already pour into the smoke module when `smoke_v2` is on. Next: the
-    critics' round on the module as it now stands, then `smoke_v2` on by
-    default, then the old code removed (about 3,000 lines, and the
-    processor time they take on the drawing threads).
+F1. **Retire the processor's fluids onto the smoke module.** Done 12 Dec
+    evening (Benjamin: "remove all old smoke and replace it with the new
+    entirely"): fluid.rs, plume.rs, dustplume.rs, flow.rs and fluidpic.rs
+    removed, the painted clouds and particle smoke with them; every pour
+    goes through game/src/smoke/pour.rs. Left: a small readback of coarse
+    density for what asked the old plume how thick it was (the ion beam's
+    lightning, a laser's line of sight).
 
 F2. **Everything that makes smoke or moves air goes through
     `smoke::source`, `pulse` and `mover`:** lava pools (heat haze, steam where
@@ -139,7 +140,7 @@ T5. **Room and an end, up front (lessons 6-7).** Each crater or slump
    points at.
 2. F2 (sources across the game): cheap, visible, and it tests the module's
    cost with many users.
-3. F1 after a critics' round: smoke on by default, old fluids removed.
+3. F1: done 12 Dec (old smoke removed; the module is the only smoke).
 4. T3 prototype behind a switch.
 5. F4 only after Benjamin decides how a visual liquid layer may differ from
    the simulation's cells.

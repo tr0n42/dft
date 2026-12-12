@@ -106,3 +106,4 @@ smoke mass over 10 minutes.
 5. The remaining kinds: vents, fissures, slides, the base surge and air
    dust; then the ion.
 6. Critics on the films; `smoke_v2` on by default; the old fluids removed.
+   (Done 12 Dec: the switch is gone, the module is the only smoke.)

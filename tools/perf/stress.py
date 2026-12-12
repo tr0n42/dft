@@ -27,7 +27,7 @@ blast, missing its worst frame, and "behind" was 0 by construction.)
   python tools/perf/stress.py [scene-name-filter] [--tag name] [--runs n]
 Appends to perf/stress2.csv (one row a run) and prints a table. DFT_EXE
 picks another build; DFT_TUNE_EXTRA adds tuning to every scene's (e.g.
-fluid_gpu=0). Scenes stay fixed so runs compare; add new ones at the
+smoke_vcycles=1). Scenes stay fixed so runs compare; add new ones at the
 end."""
 
 import glob, json, os, subprocess, statistics, sys, time
@@ -40,40 +40,40 @@ BASE = ["--corner", "--size", "1280x720", "--background", "--no-fog", "--no-auto
 # (name, args, extra DFT_TUNE, (t0, t1) window in game s after the first blast)
 ION = "1,0,ion,20000,20,20,90"
 SCENES = [
-    ("idle", EARTH + ["--view", "-2300,30800,2.5"], "fluid_smoke=1", (-0.5, 20)),
-    ("1kt", EARTH + ["--view", "-2300,30950,2.6", "--test-blast", "1,0,conv"], "fluid_smoke=1", (-0.5, 40)),
-    ("10kt", EARTH + ["--view", "-2300,31600,5", "--test-blast", "10,0,conv"], "fluid_smoke=1", (-0.5, 40)),
-    ("salvo 8x1kt", EARTH + ["--view", "-2300,31000,4", "--test-blast", "1,0,conv", "--salvo", "8,1600,0,0,0.4"], "fluid_smoke=1", (-0.5, 40)),
-    ("salvo 6x10kt buried", EARTH + ["--view", "-2300,31000,4", "--test-blast", "10,25,conv", "--salvo", "6,1600,0,0,0.5"], "fluid_smoke=1", (-0.5, 40)),
-    ("1Mt", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
-    ("3 ion 5s apart", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "fluid_smoke=0", (-0.5, 30)),
-    ("fissure", ["--body", "dev-planet", "--view", "0,5130,0.6", "--test-blast", "10000,0,fissure"], "fluid_smoke=1", (-0.5, 30)),
+    ("idle", EARTH + ["--view", "-2300,30800,2.5"], "", (-0.5, 20)),
+    ("1kt", EARTH + ["--view", "-2300,30950,2.6", "--test-blast", "1,0,conv"], "", (-0.5, 40)),
+    ("10kt", EARTH + ["--view", "-2300,31600,5", "--test-blast", "10,0,conv"], "", (-0.5, 40)),
+    ("salvo 8x1kt", EARTH + ["--view", "-2300,31000,4", "--test-blast", "1,0,conv", "--salvo", "8,1600,0,0,0.4"], "", (-0.5, 40)),
+    ("salvo 6x10kt buried", EARTH + ["--view", "-2300,31000,4", "--test-blast", "10,25,conv", "--salvo", "6,1600,0,0,0.5"], "", (-0.5, 40)),
+    ("1Mt", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0"], "", (-0.5, 40)),
+    ("3 ion 5s apart", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "", (-0.5, 30)),
+    ("fissure", ["--body", "dev-planet", "--view", "0,5130,0.6", "--test-blast", "10000,0,fissure"], "", (-0.5, 30)),
     # (Added at the critics' round, 10 Dec: bigger, longer, the lever's movie end.)
-    ("10Mt", EARTH + ["--view", "-2300,40000,40", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
-    ("3x1Mt", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0", "--salvo", "3,4000,0,0,0.3"], "fluid_smoke=1", (-0.5, 40)),
-    ("10x100kt in 1s", EARTH + ["--view", "-2300,33000,8", "--test-blast", "100,0,conv", "--salvo", "10,3000,0,0,0.1"], "fluid_smoke=1", (-0.5, 40)),
-    ("ion 60s", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", "1,0,ion,20000,20,60,90"], "fluid_smoke=0", (-0.5, 75)),
-    ("salvo 8x1kt movie", EARTH + ["--view", "-2300,31000,4", "--test-blast", "1,0,conv", "--salvo", "8,1600,0,0,0.4"], "fluid_smoke=1,spectacle=1", (-0.5, 40)),
+    ("10Mt", EARTH + ["--view", "-2300,40000,40", "--test-blast", "10000,0"], "", (-0.5, 40)),
+    ("3x1Mt", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0", "--salvo", "3,4000,0,0,0.3"], "", (-0.5, 40)),
+    ("10x100kt in 1s", EARTH + ["--view", "-2300,33000,8", "--test-blast", "100,0,conv", "--salvo", "10,3000,0,0,0.1"], "", (-0.5, 40)),
+    ("ion 60s", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", "1,0,ion,20000,20,60,90"], "", (-0.5, 75)),
+    ("salvo 8x1kt movie", EARTH + ["--view", "-2300,31000,4", "--test-blast", "1,0,conv", "--salvo", "8,1600,0,0,0.4"], "spectacle=1", (-0.5, 40)),
     # (A swarm as well, at the performance critic's asking: the drones grown
     # over a longer lead-in (about 400 a game second), so the blast goes off
     # at run_s + 2; how many there were is reported.)
-    ("swarm 100k asked + 1Mt", EARTH + ["--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
-    ("10Mt close", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 30)),
-    ("swarm 300k asked + 10Mt close", ["--body", "dev-planet", "--radius-km", "20", "--run-s", "900", "--bench-drones", "300000", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 40)),
+    ("swarm 100k asked + 1Mt", EARTH + ["--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "", (-0.5, 40)),
+    ("10Mt close", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "", (-0.5, 30)),
+    ("swarm 300k asked + 10Mt close", ["--body", "dev-planet", "--radius-km", "20", "--run-s", "900", "--bench-drones", "300000", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "", (-0.5, 40)),
     # (Added at the build critics' round, 11 Dec: the lever's movie end at
     # scale (cinematic critic), and a swarm with the fog of war on, its
     # chart drawn (performance critic). "asked": the swarm grows to that
     # many, the far field holding most; the drones flown one by one near the
     # view are the `drones` column. "3 ion": each beam 5 s and 400 m after
     # the last, as --test-blast does.)
-    ("1Mt movie", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1,spectacle=1", (-0.5, 40)),
-    ("10Mt close movie", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "fluid_smoke=1,spectacle=1", (-0.5, 30)),
-    ("3 ion movie", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "fluid_smoke=0,spectacle=1", (-0.5, 30)),
-    ("swarm 100k asked + 1Mt fog", EARTH + ["--fog", "--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "fluid_smoke=1", (-0.5, 40)),
+    ("1Mt movie", EARTH + ["--view", "-2300,36000,20", "--test-blast", "1000,0"], "spectacle=1", (-0.5, 40)),
+    ("10Mt close movie", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--test-blast", "10000,0"], "spectacle=1", (-0.5, 30)),
+    ("3 ion movie", EARTH + ["--view", "-2300,30600,2.0", "--test-blast", ION, "--test-blast", ION, "--test-blast", ION], "spectacle=1", (-0.5, 30)),
+    ("swarm 100k asked + 1Mt fog", EARTH + ["--fog", "--run-s", "300", "--bench-drones", "100000", "--view", "-2300,36000,20", "--test-blast", "1000,0"], "", (-0.5, 40)),
     # (A moving camera, at the performance critic's asking (11 Dec): the
     # view swings 2 km each way along the ground every 8 s, so new ground,
     # smoke and tiles come into view all the time.)
-    ("10Mt close pan", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--pan", "2000,8", "--test-blast", "10000,0"], "fluid_smoke=1", (-0.5, 30)),
+    ("10Mt close pan", ["--body", "dev-planet", "--radius-km", "20", "--view", "0,20100,2.0", "--pan", "2000,8", "--test-blast", "10000,0"], "", (-0.5, 30)),
 ]
 BLAST_AT = 32.0
 
@@ -136,11 +136,8 @@ def measure(log, t0, t1, at=BLAST_AT):
         # frame shown twice. (A long gap between frames made up by a short
         # one misses none: the frames come unevenly, not fewer.)
         "missed": sum(max(0, round(60.0 * d["real_s"] - d["frames"])) for d in win),
-        # How far behind the game's clock the fluids got (s), and how often
-        # one gave up time (started again from now).
-        "plume_lag": max(d.get("fluid_lag_s", {}).get("plume", 0.0) for d in win),
-        "dust_lag": max(d.get("fluid_lag_s", {}).get("dust", 0.0) for d in win),
-        "fluid_resets": sum(d.get("fluid_lag_s", {}).get("plume_resets", 0) + d.get("fluid_lag_s", {}).get("dust_resets", 0) for d in win),
+        # How far behind the game's clock the smoke got (s).
+        "plume_lag": max(d.get("smoke", {}).get("lag_s", 0.0) for d in win),
         # Frames that came off a whole number of the screen's refreshes by
         # over a quarter refresh (moved by that time before pace.rs, the
         # picture jumped or lagged; paced, the clock moves in refreshes).
@@ -162,7 +159,7 @@ def measure(log, t0, t1, at=BLAST_AT):
     }
 
 
-COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones", "fsecs20", "f20", "f33", "frame_p95", "missed", "plume_lag", "dust_lag", "fluid_resets", "uneven", "live_max", "live_backlog", "live_age"]
+COLS = ["fps_min", "fps", "frame_max", "main_p95", "main_max", "over", "secs", "draw_max", "draw", "step_max", "real_min", "behind", "slow", "mem", "drones", "fsecs20", "f20", "f33", "frame_p95", "missed", "plume_lag", "uneven", "live_max", "live_backlog", "live_age"]
 
 
 def main():
@@ -197,7 +194,7 @@ def main():
                 if r is None:
                     print(f"{name:22s} no samples", flush=True)
                     continue
-                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | whole frames p95 {r['frame_p95']:5.1f}, secs with one over 20 ms {r['fsecs20']:2d}, over 20 ms {r['f20']:4d}, over 33 ms {r['f33']:3d}, refreshes missed {r['missed']:3d} | fluids behind: plume {r['plume_lag']:.2f} s, dust {r['dust_lag']:.2f} s, gave up time {r['fluid_resets']:d} | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f} | drones {r['drones']:.0f}", flush=True)
+                print(f"{name:22s} fps low {r['fps_min']:5.1f} mean {r['fps']:5.1f} | frame max {r['frame_max']:6.1f} | main p95 {r['main_p95']:5.1f} max {r['main_max']:6.1f} over {r['over']:2d}/{r['secs']:2d} | whole frames p95 {r['frame_p95']:5.1f}, secs with one over 20 ms {r['fsecs20']:2d}, over 20 ms {r['f20']:4d}, over 33 ms {r['f33']:3d}, refreshes missed {r['missed']:3d} | smoke behind {r['plume_lag']:.2f} s | draw max {r['draw_max']:5.1f} mean {r['draw']:5.1f} | step max {r['step_max']:6.1f} | real min {r['real_min']:.2f} behind {r['behind']:4.1f} s slow {r['slow']:.2f} | mem {r['mem']:.2f} | drones {r['drones']:.0f}", flush=True)
                 f.write(",".join([time.strftime("%Y-%m-%d %H:%M"), c, tag, name] + [f"{r[k]:.3f}" for k in COLS]) + "\n")
                 f.flush()
 

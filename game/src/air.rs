@@ -178,7 +178,7 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
     // cinematic critic, 11 Dec.)
     let trails = (crate::tune::unreal(dft_sim::spectacle::Part::DebrisTrails) - 1.0).max(0.0);
     let dt = fleet.step().min(0.1);
-    if trails > 0.0 && dt > 0.0 && crate::tune::screen("fluid_smoke", 0.0) > 0.5 {
+    if trails > 0.0 && dt > 0.0 {
         let mut n = 0;
         for a in cells.iter() {
             if n >= 400 {
@@ -192,13 +192,13 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
                 continue;
             }
             n += 1;
-            crate::dustplume::pour_amount(x, y, 0.0, 2.0, (2.0 * a.size.max(1) as f32).max(2.0), (2.5 * trails * dt) as f32);
+            crate::smoke::pour_amount(x, y, 0.0, 2.0, (2.0 * a.size.max(1) as f32).max(2.0), (2.5 * trails * dt) as f32);
         }
     }
     // Thrown rock as bodies through the smoke (its module's stage 4): a
     // fixed one in four of what flies fast near the view, each dragging the
     // air at its drag ½ρC_dAv² over its cell's air (C_d 1, its own side).
-    if crate::smoke::on() && dt > 0.0 {
+    if dt > 0.0 {
         let wake = crate::tune::spectacle(dft_sim::spectacle::Part::MoverWake);
         let mut n = 0;
         for a in cells.iter() {
@@ -291,7 +291,6 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
             b: Vec4::new(ppm.max(1.0) as f32, Z, air.count as f32, TICK_S),
         };
     }
-    crate::plume::dprof(0, t0);
     perf.add(crate::log::P_DRONES, t0);
 }
 

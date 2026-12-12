@@ -44,7 +44,7 @@ pub fn screen(key: &str, default: f64) -> f64 {
 }
 
 /// Numbers set at launch, over data/tune.toml and its sliders:
-/// `DFT_TUNE=fluid_smoke=1,fluid_project=20` (a .bat's trial switch).
+/// `DFT_TUNE=smoke_life_s=60,spectacle=1` (a .bat's trial switch).
 fn forced() -> &'static BTreeMap<String, f64> {
     static F: std::sync::OnceLock<BTreeMap<String, f64>> = std::sync::OnceLock::new();
     F.get_or_init(|| {

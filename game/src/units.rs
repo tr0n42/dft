@@ -2211,7 +2211,7 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
             for k in 0..20_000i64 {
                 let q = ((ci as f64 + 0.5) * m, (cj as f64 + 0.5) * m);
                 let near = (q.0 - spot.0).hypot(q.1 - spot.1) < 2.0 * m;
-                if !near && (opaque(q.0.floor() as i64, q.1.floor() as i64) || (k % 3 == 0 && crate::plume::shown(s.id, q) > 0.3)) {
+                if !near && (opaque(q.0.floor() as i64, q.1.floor() as i64) || (k % 3 == 0 && crate::smoke::thick_at(q) > 0.3)) {
                     end = q;
                     break;
                 }

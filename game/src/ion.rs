@@ -48,8 +48,6 @@ struct State {
 /// world's grid; lit for a few frames, then a restrike.
 #[derive(Clone, Copy)]
 struct Bolt {
-    /// Its beam.
-    id: u64,
     a: (f64, f64),
     b: (f64, f64),
     born: f64,
@@ -354,15 +352,8 @@ fn bolt_path(b: &Bolt) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
     let len = (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1);
     let fa = dft_sim::noise::unit(dft_sim::noise::hash(b.seed, 1, 2, 0xF0)) * std::f64::consts::TAU;
     let fork_end = (fork_at.0 + fa.cos() * 0.3 * len, fork_at.1 + fa.sin() * 0.3 * len);
-    let fork = if crate::plume::density(b.id, fork_end) > 0.35 { jag(fork_at, fork_end, b.seed ^ 0xF0F, 0.6) } else { Vec::new() };
+    let fork = if crate::smoke::thick_at(fork_end) > 0.35 { jag(fork_at, fork_end, b.seed ^ 0xF0F, 0.6) } else { Vec::new() };
     (main, fork)
-}
-
-/// When a bolt is lit (its strike, dark a moment, its restrike), eased.
-fn bolt_lit(age: f64) -> f64 {
-    let a = crate::look::envelope(age, 0.07, 0.01, 0.02);
-    let b = crate::look::envelope(age - 0.12, 0.08, 0.01, 0.03);
-    a.max(b)
 }
 
 /// What `paint_beam` needs to know of a beam this frame.
@@ -526,53 +517,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     let k_contact = crate::tune::spectacle(dft_sim::spectacle::Part::IonContact);
     let seen = |p: (f64, f64), m: f64| !(p.0 < l - m || p.0 > r + m || p.1 < b - m || p.1 > t + m);
     let tq = std::time::Instant::now();
-    // The plume: a fluid round each beam's mouth (plume.rs), drawn first so
-    // the beam shows over and through it.
-    // The beams firing (or just ended, dying away over a second), each
-    // lighting the knots of its smoke it passes through: lights at their
-    // middles, not along its own line (cinematic and art critics, round
-    // three: lights along the beam drew a lit tube round it).
-    let beams: Vec<((f64, f64), (f64, f64), f64, f64)> = st
-        .shows
-        .iter()
-        .filter_map(|s| {
-            if now < s.t_on {
-                return None;
-            }
-            let fade = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| crate::look::envelope(now - e.1, 0.2, 0.0, 0.2));
-            if fade <= 0.0 {
-                return None;
-            }
-            let (entry, way) = st.now.iter().find(|n| n.id == s.id).map_or((s.entry, s.way), |n| (n.entry, n.way));
-            // (Each pulse swings it hard: lit, then dim: cinematic critic,
-            // round six. At switch-off a last surge, then dying away.)
-            let after = st.ended.iter().find(|e| e.0 == s.id).map(|e| now - e.1);
-            // (No surge left after it: its light goes out with it, no ghost
-            // column: art critic, round eight.)
-            let surge = 1.0;
-            let _ = after;
-            let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.2 + 0.8 * pulse_of(s, now)) * fade * surge;
-            Some((entry, way, s.beam.width_m * k_beam, glow))
-        })
-        .collect();
-    let shafts: Vec<crate::look::Shaft> = beams.iter().map(|&(entry, way, bw, glow)| crate::look::Shaft { entry, way, w: bw, k: glow }).collect();
-    // (Lightning lights the smoke round it too.)
-    let mut flashes: Vec<crate::plume::Flash> = Vec::new();
-    for b in &st.bolts {
-        let age = now - b.born;
-        let k = bolt_lit(age);
-        if !(0.0..BOLT_S).contains(&age) || k <= 0.01 {
-            continue;
-        }
-        let (main, fork) = bolt_path(b);
-        for path in [&main, &fork] {
-            for w2 in path.windows(2) {
-                flashes.push((w2[0], w2[1], (1.4 * k) as f32));
-            }
-        }
-    }
-    let ids: Vec<u64> = st.shows.iter().map(|s| s.id).collect();
-    crate::plume::draw(v, grid, now, gr.under, &shafts, &flashes, &ids);
+    // (Its smoke is the smoke module's, fed below: drawn there.)
     // The chunks flying through it, shoving it along their paths and tearing
     // holes in it (Benjamin, 9 Dec: "a lot of material would be caught up in
     // the smoke, disrupting it").
@@ -703,7 +648,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                 .map(|k| {
                     let d = d_top + k as f64 * bucket;
                     let p = at(d);
-                    seen(p, 4.0 * w) && [-1.5, 0.0, 1.5].iter().any(|&o| crate::plume::density(s.id, (p.0 + side.0 * o * w, p.1 + side.1 * o * w)) > 0.1)
+                    seen(p, 4.0 * w) && [-1.5, 0.0, 1.5].iter().any(|&o| crate::smoke::thick_at((p.0 + side.0 * o * w, p.1 + side.1 * o * w)) > 0.1)
                 })
                 .collect();
             paint_beam(v, BeamPaint {
@@ -756,7 +701,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                         let d = 30.0 + 600.0 * rb(200 + k);
                         let o = (rb(300 + k) - 0.5) * 2.0 * (200.0 + 4.0 * w);
                         let q = (entry.0 - way.0 * d - way.1 * o, entry.1 - way.1 * d + way.0 * o);
-                        if crate::plume::density(s.id, q) > 0.35 {
+                        if crate::smoke::thick_at(q) > 0.35 {
                             near.push((q, 25.0));
                         }
                     }
@@ -784,7 +729,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                                 (entry.0 + way.0 * al, entry.1 + way.1 * al)
                             };
                             if (a.0 - b.0).hypot(a.1 - b.1) > 120.0 {
-                                new_bolts.push(Bolt { id: s.id, a, b, born: now + 0.25 * rb(80 + k), seed: seed ^ ((i as u64) << 16) ^ k as u64 });
+                                new_bolts.push(Bolt { a, b, born: now + 0.25 * rb(80 + k), seed: seed ^ ((i as u64) << 16) ^ k as u64 });
                             }
                         }
                     }
@@ -811,7 +756,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
                     let a = (entry.0 - way.0 * d + side.0 * (r(2) - 0.5) * 120.0, entry.1 - way.1 * d + side.1 * (r(2) - 0.5) * 120.0);
                     let o = (if r(3) < 0.5 { -1.0 } else { 1.0 }) * (40.0 + 160.0 * r(4));
                     let b = (entry.0 + side.0 * o + up.0 * 2.0, entry.1 + side.1 * o + up.1 * 2.0);
-                    new_bolts.push(Bolt { id: s.id, a, b, born: now + 0.45 * r(5), seed: seed ^ 0xD15C ^ k as u64 });
+                    new_bolts.push(Bolt { a, b, born: now + 0.45 * r(5), seed: seed ^ 0xD15C ^ k as u64 });
                 }
             }
             // a last bright pulse down the beam's line as it pinches off,
@@ -943,8 +888,8 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
             }
         }
     }
-    let mut sources: Vec<(u64, crate::plume::Source)> = Vec::new();
-    let to_source = |h: &Thermal, dust: f32| -> crate::plume::Source {
+    let mut sources: Vec<(u64, crate::smoke::PlumeSource)> = Vec::new();
+    let to_source = |h: &Thermal, dust: f32| -> crate::smoke::PlumeSource {
         let u = up_of(h.at);
         let along = (-u.1, u.0);
         // (The heavy, rock-choked share, little buoyancy, carries more dust
@@ -952,12 +897,12 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // ground; the light share rises: cinematic critic's challenge,
         // round seven.)
         let heavy = (0.35 - h.buoy).max(0.0) as f32;
-        crate::plume::Source { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32, knot: true, load: (0.75 - 1.1 * h.buoy).clamp(0.05, 0.9) as f32, tint: 0.0 }
+        crate::smoke::PlumeSource { at: h.at, vel: (u.0 * h.up_v + along.0 * h.side_v, u.1 * h.up_v + along.1 * h.side_v), r: (3.0 * h.r).max(3.0 * grid.max(1.0)), dust: dust * (1.0 + 4.0 * heavy), heat: (1.4 * h.buoy.powf(1.6)) as f32, tint: 0.0 }
     };
     for (bi, due, h) in trails {
         st.blobs[bi].trail = due;
         // (A thin, faint streak: a hero chunk's wake, not a tube.)
-        sources.push((st.blobs[bi].id, crate::plume::Source { r: 1.5 * grid.max(1.0), heat: 0.1, knot: false, ..to_source(&h, 0.12) }));
+        sources.push((st.blobs[bi].id, crate::smoke::PlumeSource { r: 1.5 * grid.max(1.0), heat: 0.1, ..to_source(&h, 0.12) }));
     }
     for i in landed.into_iter().rev() {
         st.blobs.swap_remove(i);
@@ -995,24 +940,15 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let e_pulse = s.beam.power_gw * 1e9 * s.beam.period_s.max(0.2) * s.beam.duty.clamp(0.05, 1.0);
         let r0 = (6.0 * (e_pulse / 1e11).cbrt() * k_plume * (s.beam.width_m / 6.0).max(0.2).powf(0.5)).clamp(6.0, 260.0);
         let reach = (plume_grain(r0) * 1.4).clamp(500.0, 3500.0);
-        let src: Vec<crate::plume::Source> = sources.iter().filter(|x| x.0 == s.id).map(|x| x.1).collect();
+        let src: Vec<crate::smoke::PlumeSource> = sources.iter().filter(|x| x.0 == s.id).map(|x| x.1).collect();
         let st_: Vec<((f64, f64), (f64, f64), f64)> = stirs.iter().filter(|x| x.0 == s.id).map(|x| (x.1, x.2, x.3)).collect();
         // (After it ends, its dust settles out: heavier and heavier, its
         // underside sagging into curtains: cinematic critic, round seven.)
         let settle = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| 1.0 + 5.0 * ((now - e.1) / 5.0).clamp(0.0, 1.0)) as f32;
         // (Its channel while it fires.)
         let channel = if st.ended.iter().all(|e| e.0 != s.id) { Some((entry, st.now.iter().find(|n| n.id == s.id).map_or(s.way, |n| n.way), s.beam.width_m * k_beam, 0.5 + 0.5 * pulse_of(s, now))) } else { None };
-        crate::plume::feed(s.id, entry, reach, now, &src, &st_, settle, channel, gr.open);
-        // (Once the beam is off and its stem done, it breaks up into the air
-        // over the rest of its time, torn into wisps, until nothing is left
-        // to see: cut off at AFTER_S, it was a still haze that vanished;
-        // Benjamin, 10 Dec.)
-        if let Some(e) = st.ended.iter().find(|e| e.0 == s.id) {
-            // (Its eddies its column's width and smaller, to tear it into forks
-            // and rags: a quarter of its reach, wider than the column, swayed
-            // it whole (art and cinematic critics, break-up round).)
-            crate::plume::disperse(s.id, e.1 + STEM_S, AFTER_S - STEM_S, 0.12 * reach);
-        }
+        crate::smoke::feed_plume(reach, &src, &st_);
+        let _ = (entry, settle, channel);
     }
     iprof(4, tq);
     if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {

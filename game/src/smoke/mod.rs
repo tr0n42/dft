@@ -45,6 +45,8 @@ use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipe
 use std::sync::{Arc, Mutex};
 
 mod gpu;
+mod pour;
+pub use pour::*;
 
 pub const STEP_SHADER: Handle<Shader> = uuid_handle!("6b1d0f3e-92a4-4c57-8e1b-3fa0c2d97e14");
 pub const DRAW_SHADER: Handle<Shader> = uuid_handle!("0c8e7a52-1f6b-4d39-a2e4-7b95d1c06f28");
@@ -485,11 +487,6 @@ fn ground_dust(at: (f64, f64), mirror: &crate::sim::Mirror, pl: &dft_sim::planet
     GroundDust::Dust(col, k, burn)
 }
 
-/// Whether the smoke module is on (tune `smoke_v2`).
-pub fn on() -> bool {
-    crate::tune::screen("smoke_v2", 0.0) > 0.5
-}
-
 /// A grid: its rung, corner (m, from the body's middle, a whole number of
 /// cells), the buffer holding its fields, how it is drawn.
 struct Grid {
@@ -752,10 +749,6 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
         }
     }
-    if !on() {
-        PULSES.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        return;
-    }
     let Some(run) = run else { return };
     let now = fleet.clock;
     // The blast fronts still running, and the ground's dust they raise where
@@ -948,7 +941,6 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     }
     if smoke.owed > 1.0 {
         smoke.owed = 0.0;
-        crate::fluid::note_reset(0);
     }
     smoke.lag = smoke.owed;
     // (Smoke put in on a frame with no step waits for the next: thrown away,

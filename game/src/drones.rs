@@ -1110,8 +1110,7 @@ fn draw(
         }
     }
     // Domes bursting, drawn by the game's clock too (see below).
-    let fluid_on = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
-    vents.retain(|(vn, _)| !back && now - vn.t < if fluid_on { vent_fluid_life(vn.size_m) } else { vent_life(vn.size_m) });
+    vents.retain(|(vn, _)| !back && now - vn.t < vent_fluid_life(vn.size_m));
     lifts.retain(|l| !back && now - l.t < l.dur + 600.0);
     for l in std::mem::take(&mut run.0.out.lock().lifts) {
         if lifts.len() < 100 {
@@ -1282,8 +1281,6 @@ fn draw(
             Some(h[i] as f64 * (1.0 - f) + h[(i + 1) % n] as f64 * f)
         };
         let under = |x: f64, y: f64| ground_at(y.atan2(x)).is_some_and(|g| x.hypot(y) < g);
-        // (The same ground for plumes painted off the frame: plume::ground.)
-        crate::plume::ground(heights.clone());
         // Cell by cell, whether it is open, as the screen's copy of the
         // world has it; and the ground as made (see paint::Ground).
         // (Ground falling in place counts as there: see look::Falling.
@@ -1308,14 +1305,6 @@ fn draw(
         // A plant out there is no wall to a fluid's cells tens of metres
         // across, and isn't drawn over by these effects.)
         let open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.base_material(x, y)) == dft_sim::materials::VACUUM && !falling.holds(x, y);
-        // (The same, askable off the frame: flow.rs paints there.)
-        {
-            let (sh, pl, fa) = (run.0.clone(), body.0.clone(), falling.clone());
-            crate::flow::set_job_open(std::sync::Arc::new(move |x: i64, y: i64| sh.mirror.read().get(x, y).unwrap_or_else(|| pl.base_material(x, y)) == dft_sim::materials::VACUUM && !fa.holds(x, y)));
-        }
-        // (Clear of the ground alone, rock in the air aside: the dust's
-        // walls, see flow::surge.)
-        let ground_open = |x: i64, y: i64| mirror.get(x, y).unwrap_or_else(|| body.0.base_material(x, y)) == dft_sim::materials::VACUUM && !falling.holds_ground(x, y);
         let was = |x: f64, y: f64| {
             let d = x.hypot(y).max(1e-9);
             body.0.surface_radius(x / d, y / d)
@@ -1329,7 +1318,7 @@ fn draw(
             if age < 0.0 {
                 continue;
             }
-            // The smoke module (stage 1, behind `smoke_v2`): a blast in the
+            // The smoke module: a blast in the
             // open puts in only what is physically there, hot gas and soot
             // the size of its fireball while it forms and dust off the
             // ground under it for the inflow to lift; the air makes the
@@ -1338,7 +1327,7 @@ fn draw(
             // charge's yield goes into the blast; the ground doubles a
             // surface burst's, 1.8).
             // (Only where there is air: the accuracy critic, 11 Dec.)
-            if crate::smoke::on() && !bm.buried && now - bm.t < 1.0 && body.0.spec.atmosphere_m > 0.0 {
+            if !bm.buried && now - bm.t < 1.0 && body.0.spec.atmosphere_m > 0.0 {
                 static FRONTS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
                 let mut seen = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
                 let key = bm.seed ^ (bm.t * 1000.0) as u64;
@@ -1352,7 +1341,7 @@ fn draw(
                     crate::smoke::pulse((bm.x, bm.y), bm.t, tnt);
                 }
             }
-            if crate::smoke::on() && !bm.buried && bm.fireball_m > 0.0 && age < fireball_life(bm).max(4.0) {
+            if !bm.buried && bm.fireball_m > 0.0 && age < fireball_life(bm).max(4.0) {
                 let gage = now - bm.t;
                 let dtf = crate::cine::fluid_dt(bm.seed ^ 0x5340_4B45, now);
                 if gage >= 0.0 && dtf > 0.0 {
@@ -1415,52 +1404,15 @@ fn draw(
             // first: it reaches far past the rest).
             if budget > 0 {
                 let start = pos.len();
-                // A charge's air blast (on a body with air): the ground's
-                // dust it raises as its front passes, running out along the
-                // ground either side at the speed of sound from when and
-                // where its front leaves (over a charge in the air, from
-                // where the front first meets the ground), carried on out
-                // and settling, flowing over the ground (flow.rs, as a
-                // crater's base surge). (Until 8 Dec a wall painted along
-                // the ground, look::Wall, as well: "the wave is still a drawn
-                // shape, not the actual torn-up ground being carried
-                // outward", Benjamin's review.)
-                let air_m = bm.air_m as f64;
-                if air_m > 0.0 && !bm.buried && bm.fireball_m > 0.0 && age >= bm.air_t as f64 {
-                    let a0 = bm.air_y.atan2(bm.air_x);
-                    let r0 = bm.air_x.hypot(bm.air_y).max(1.0);
-                    let g = ground_at(a0).unwrap_or(r0).min(r0);
-                    let reach = (0.6 * air_m).min(8.0 * bm.fireball_m as f64 + 500.0);
-                    let life = 15.0 + reach / 250.0;
-                    let fade = crate::look::envelope(age, life, 0.5, 0.5 * life) as f32;
-                    let span = reach * 1.2;
-                    let at = (a0.cos() * g, a0.sin() * g);
-                    // (DFT_HIDE=u: left out.)
-                    if fade > 0.0 && !crate::fx::hidden('u') && at.0 > l - span && at.0 < r + span && at.1 > b - span && at.1 < t + span {
-                        let fs = crate::flow::Surge {
-                            key: dft_sim::noise::hash((bm.x * 8.0) as i64 as u64, (bm.y * 8.0) as i64, (bm.t * 10.0) as i64, 0xD0A1),
-                            at,
-                            t0: bm.t + bm.air_t as f64,
-                            reach,
-                            tau: bm.air_front.secs(reach),
-                            life,
-                            half: (0.3 * bm.fireball_m as f64).max(5.0),
-                            nuclear: false,
-                            ring_mps: AIR_SOUND_MPS,
-                            front: bm.air_front,
-                        };
-                        // (With the smoke module on, the dust is raised where its
-                        // front crosses the ground: smoke/mod.rs.)
-                        if !crate::smoke::on() { let _s = bevy::log::info_span!("fx air dust").entered(); crate::flow::surge(&v, fs, now, fade.min(1.0), &crate::look::DUST, &open, &ground_open, fireball_now(bm, age)); }
-                    }
-                }
+                // (A charge's air blast raises the ground's dust where its
+                // front crosses it, in the smoke module: smoke/mod.rs.)
                 // A buried charge on a body with no air (no air blast to
                 // draw): dust thrown up off the jumping ground as the shock
                 // gets to each place (`Boom::spall_m` either side), settling
                 // out over a second and a half. (The ground itself flies as
                 // the simulation throws it.)
                 let sd = age - bm.t_surface as f64;
-                if bm.buried && air_m <= 0.0 && bm.spall_m > 0.0 && sd >= 0.0 && sd < SPALL_DUST_S {
+                if bm.buried && bm.air_m <= 0.0 && bm.spall_m > 0.0 && sd >= 0.0 && sd < SPALL_DUST_S {
                     let rr = (bm.x * bm.x + bm.y * bm.y).sqrt().max(1.0);
                     let a0 = bm.y.atan2(bm.x);
                     let g0 = rr + bm.depth_m.max(0.0) as f64;
@@ -1838,9 +1790,6 @@ fn draw(
         // Kinetic strikes coming in, their trails and the spotter's mark.
         { let _s = bevy::log::info_span!("fx kinetic").entered(); crate::kinetic::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was }); }
         { let _s = bevy::log::info_span!("fx ion").entered(); crate::ion::draw(&v, now, &crate::paint::Ground { at: &ground_at, under: &under, open: &open, was: &was }); }
-        // (A blast's loose dust, poured into the fluid over its ground with
-        // the fluid smoke on: fx::blast_dust.)
-        { let _s = bevy::log::info_span!("fx dustplume").entered(); crate::dustplume::draw(&v, now, &under, &open); }
         // A buried blast's dome bursting (the simulation's `Vent`), by the
         // game's clock: a nuclear charge's hot gas and glowing rock let out,
         // a glow over the crater and a column of glowing blocks rising and
@@ -1862,7 +1811,6 @@ fn draw(
             let fade = (1.0 - age / life).clamp(0.0, 1.0) as f32;
             let rr = (vn.x * vn.x + vn.y * vn.y).sqrt().max(1.0);
             let (ux, uy) = (vn.x / rr, vn.y / rr);
-            let (tx, ty) = (-uy, ux);
             // Under the ground, but not in its crater: there the screen's
             // ground is still where it was, and the cloud cut off there
             // drew a flat line over the gas filling the crater (3 Dec).
@@ -1895,18 +1843,13 @@ fn draw(
             // of pressure, on a body with air: its air blast's ring, drawn
             // with its `Boom`, leaves from here now.)
             let seed = dft_sim::noise::hash((vn.x * 8.0) as i64 as u64, (vn.y * 8.0) as i64, (vn.t * 10.0) as i64, 0x7E47);
-            let u = |k: u64| crate::rnd::unit(seed, k);
-            // (The fluid smoke, behind `fluid_smoke`: the gas let out poured
-            // into a fluid at the crater's mouth, rising as a thermal and
-            // breaking up into the air, in place of the painted cloud, its
-            // root and its fan of blocks (Benjamin, 10 Dec: fluid smoke on
-            // every kind of blast, buried next). A nuclear charge's brief
-            // glow at the mouth stays as it was.)
-            let fluid = crate::tune::screen("fluid_smoke", 0.0) > 0.5;
-            if fluid {
-                vent_fluid(vn, now, seed, &v, &under_v, &open);
-            }
-            if vn.nuclear && fluid {
+            // (The gas let out poured into the smoke module's air at the
+            // crater's mouth, rising as a thermal and breaking up into the
+            // air (Benjamin, 10 Dec: fluid smoke on every kind of blast; 12
+            // Dec: the new smoke only). A nuclear charge's brief glow at the
+            // mouth is drawn.)
+            vent_fluid(vn, now, seed, &v, &under_v, &open);
+            if vn.nuclear {
                 let fq = age / (1.0 + 0.004 * size);
                 if fq < 1.0 {
                     let grow = (age / (0.25 * life)).min(1.0).powf(0.5);
@@ -1930,123 +1873,6 @@ fn draw(
                     };
                     crate::look::cloud(&mut pos, &mut col, &v, &foot, &under_v);
                 }
-            }
-            if fluid {
-                budget = budget.saturating_sub((pos.len() - start) / 6);
-                continue;
-            }
-            // The gas let out, a cloud bursting up out of the dome and
-            // rising (look.rs: the same cloud as a fireball's; glowing for a
-            // nuclear charge, fume for a conventional one).
-            {
-                let q = (age / life).min(1.0);
-                let grow = (age / (0.25 * life)).min(1.0).powf(0.5);
-                // (Rising over seconds for a big crater: its pace scaled
-                // to its size, not the same for all. A kilometre's cloud
-                // went up a kilometre in a second.)
-                let pace = 1.2 / (size / 100.0).sqrt().max(1.0);
-                let rise = size * (0.2 + 0.5 * (1.0 - (-age * pace).exp()));
-                // (Spreading as it hangs and thins.)
-                let spread = 1.0 + 0.5 * q;
-                // (Leaning to one side, its own way each time: never a
-                // mirror image, Benjamin, 3 Dec.)
-                let lean = (u(7) - 0.5) * 0.5 * rise;
-                let cl = crate::look::Cloud {
-                    c: (vn.x + ux * rise + tx * lean, vn.y + uy * rise + ty * lean),
-                    up: (ux, uy),
-                    r: size * (0.25 + 0.45 * grow) * spread,
-                    tall: 1.3,
-                    low: 0.8,
-                    heat: q,
-                    // (Mostly the ground's dust: a buried shot vents dirt,
-                    // not a fireball. Sedan's burst was a dust cloud; a
-                    // white-yellow ball here read as an air burst. Its glow
-                    // is the core drawn after it.)
-                    pal: if vn.nuclear { &crate::look::DUST } else { &crate::look::FUME },
-                    base: 0.0,
-                    rag: 0.35 + 0.3 * q,
-                    holes: (q - 0.4).max(0.0) * 1.5,
-                    // (Coming in quickly and thinning away over its last
-                    // half: at full strength to its last frame, it was
-                    // there and then gone: Benjamin, 3 Dec.)
-                    alpha: (0.9 * crate::look::envelope(age, life, 0.3, 0.5 * life)) as f32,
-                    seed: seed ^ 0xC10D,
-                    t: age,
-                    blocks: 120_000.0,
-                    grain_r: size * 1.05 * 1.3 * 1.35,
-                    churn_r: size * 0.7,
-                };
-                // Its root: dust and gas boiling up out of the crater's
-                // mouth into it, as wide as the crater's middle, churning
-                // fast (where all of it comes out; with only the cloud,
-                // rising, the ground under it lay calm: Benjamin, 3 Dec).
-                let lift = rise - cl.r * 0.4;
-                if lift > 0.0 {
-                    let rw = size * (0.28 + 0.12 * grow) * spread;
-                    let root = crate::look::Cloud {
-                        c: (vn.x + ux * lift * 0.5 + tx * lean * 0.4, vn.y + uy * lift * 0.5 + ty * lean * 0.4),
-                        r: rw,
-                        tall: (0.65 * lift / rw).max(0.6),
-                        low: (0.6 * lift / rw).max(0.6),
-                        rag: 0.75,
-                        holes: (q - 0.5).max(0.0) * 1.4,
-                        alpha: cl.alpha,
-                        seed: seed ^ 0x2007,
-                        t: age * 6.0,
-                        churn_r: size * 0.4,
-                        ..cl
-                    };
-                    crate::look::cloud(&mut pos, &mut col, &v, &root, &under_v);
-                }
-                crate::look::cloud(&mut pos, &mut col, &v, &cl, &under_v);
-                // A nuclear charge's glowing gas and rock at the crater's
-                // mouth as it bursts, boiling, cooling within seconds.
-                let fq = age / (1.0 + 0.004 * size);
-                if vn.nuclear && fq < 1.0 {
-                    let foot = crate::look::Cloud {
-                        c: (vn.x + ux * size * 0.08, vn.y + uy * size * 0.08),
-                        r: size * 0.3 * (0.6 + 0.4 * grow),
-                        tall: 1.1,
-                        low: 0.4,
-                        pal: &crate::look::FIRE,
-                        base: 0.3,
-                        heat: fq,
-                        rag: 0.8,
-                        holes: fq * 0.9,
-                        alpha: (0.95 * crate::look::envelope(fq, 1.0, 0.05, 0.5)) as f32,
-                        seed: seed ^ 0xF007,
-                        t: age * 8.0,
-                        churn_r: size * 0.3,
-                        ..cl
-                    };
-                    crate::look::cloud(&mut pos, &mut col, &v, &foot, &under_v);
-                }
-                // A nuclear charge's glowing gas in its heart, red and
-                // dimming within a third of a second or so.
-                let gq = age / (0.5 + 0.002 * size);
-                if vn.nuclear && gq < 1.0 {
-                    let core = crate::look::Cloud { r: cl.r * 0.38, pal: &crate::look::FIRE, base: 0.42, heat: gq, holes: gq * 0.8, alpha: crate::look::envelope(gq, 1.0, 0.05, 0.5) as f32, seed: seed ^ 0xC0E, churn_r: size * 0.27, ..cl };
-                    crate::look::cloud(&mut pos, &mut col, &v, &core, &under_v);
-                }
-            }
-            let n = ((20.0 + size * 2.0) as usize).min(500);
-            for i in 0..n {
-                let k = i as u64 * 4;
-                // Out of the crater's middle, fanning up to 30 degrees either
-                // side, slowing as it spreads.
-                let off = (u(k) - 0.5) * size * 0.5;
-                let lean = (u(k + 1) - 0.5) * 1.0;
-                let sp = size * (0.4 + 0.9 * u(k + 2));
-                let own = life * (0.4 + 0.6 * u(k + 3));
-                if age > own {
-                    continue;
-                }
-                let q = (age / own) as f32;
-                let d = sp * (1.0 - (-age * 1.5).exp()) / 1.5;
-                let (x, y) = (vn.x + tx * (off + lean * d) + ux * d, vn.y + ty * (off + lean * d) + uy * d);
-                let (c, a) = if vn.nuclear { (heat(0.35 + q * 0.65), 1.0 - q * q) } else { ([0.48 - 0.1 * q, 0.36 - 0.06 * q, 0.24], 0.55 * (1.0 - q)) };
-                let m = (0.6 + 0.8 * q) * (size as f32 / 40.0).clamp(0.5, 2.0);
-                block(&mut pos, &mut col, x, y, m, [c[0], c[1], c[2], a]);
             }
             budget = budget.saturating_sub((pos.len() - start) / 6);
         }
@@ -2076,13 +1902,13 @@ fn draw(
                 continue;
             }
             let seed = dft_sim::noise::hash((sg.x * 8.0) as i64 as u64, (sg.y * 8.0) as i64, (sg.t * 10.0) as i64, 0x5E26);
-            // (With the fluid smoke on, its dust poured into the one dust
-            // fluid (dustplume.rs) at the crater's edges, cold and heavy,
+            // (Its dust poured into the smoke module's air at the crater's
+            // edges, cold and heavy,
             // running out along the ground either side and slowing: a
             // gravity current in the same fluid as the blast's other dust,
             // one painter, grain and palette, not a second fluid beside it
             // stopped at the edge of its own box (all three critics, 10 Dec).)
-            if crate::tune::screen("fluid_smoke", 0.0) > 0.5 || crate::smoke::on() {
+            {
                 let tau = sg.tau_s.max(0.1) as f64 * ks;
                 let dt = crate::cine::fluid_dt(seed ^ 0x5E26_F1D0, now);
                 let go = (-age / tau).exp();
@@ -2112,35 +1938,11 @@ fn draw(
                             if ball.is_some_and(|(bx, by, br)| (at.0 - bx).hypot(at.1 - by) < 0.85 * br) {
                                 continue;
                             }
-                            crate::dustplume::pour_full(at.0, at.1, 1.5, 0.2 * vo, (tx * sd * vo, ty * sd * vo), (0.2 * half) as f32, (8.0 * go * dt) as f32, 0.0, if sg.nuclear { 1.0 } else { 0.8 });
+                            crate::smoke::pour_full(at.0, at.1, 1.5, 0.2 * vo, (tx * sd * vo, ty * sd * vo), (0.2 * half) as f32, (8.0 * go * dt) as f32, 0.0, if sg.nuclear { 1.0 } else { 0.8 });
                         }
                     }
                 }
-                continue;
             }
-            // Dust flowing out of the crater over the ground, a fluid of its
-            // own with the ground its walls (flow.rs). (Until 4 Dec a wave
-            // of a set shape laid along the ground: "acting like sprites
-            // that rotate by small amounts instead of flooding over
-            // terrain", Benjamin.)
-            let fs = crate::flow::Surge {
-                key: seed,
-                at: (sg.x, sg.y),
-                t0: sg.t,
-                reach,
-                tau: sg.tau_s.max(0.1) as f64 * ks,
-                life,
-                half: crater_half,
-                nuclear: sg.nuclear,
-                ring_mps: 0.0,
-                front: Default::default(),
-            };
-            // (Not drawn inside its own fireball while that glows: the dust
-            // there is in the white-hot gas, hidden by it. Drawn over it, a
-            // 1 Mt blast's surge sat in its fireball as two grey blobs, like
-            // eyes: the per-weapon pass, 8 Dec.)
-            let ball = shown.iter().filter(|(bm, _, _)| (bm.t - sg.t).abs() < 0.5 && (bm.x - sg.x).hypot(bm.y - sg.y) < 2.0 * reach).find_map(|(bm, _, _)| fireball_now(bm, now - bm.t));
-            { let _s = bevy::log::info_span!("fx surge").entered(); crate::flow::surge(&v, fs, now, fade.min(1.0), if sg.nuclear { &crate::look::DUST } else { &crate::look::FUME }, &open, &ground_open, ball); }
         }
         if pos.is_empty() {
             pos.extend_from_slice(&[[0.0; 3]; 3]);
@@ -2154,7 +1956,6 @@ fn draw(
     crate::look::next_frame();
     crate::look::set_atmosphere(body.0.spec.atmosphere_m);
     perf.quads = quads;
-    crate::plume::dprof(2, t0);
     perf.add(crate::log::P_DRONES, t0);
 }
 
@@ -2221,7 +2022,7 @@ fn vent_fluid(vn: &dft_sim::swarm::Vent, now: f64, seed: u64, _v: &View, _under:
         let w = (size / t_burst) * (0.5 + 0.8 * rnd(k + 3));
         // (Hot gas for a nuclear charge, warm for a chemical one, mostly the
         // ground's dirt: accuracy critic, 10 Dec.)
-        crate::dustplume::pour_hot(at.0, at.1, w, 0.3 * w, (size * 0.15) as f32, (10.0 * boil * dt) as f32, if vn.nuclear { 1.2 } else { 0.25 }, if vn.nuclear { 1.0 } else { 0.6 });
+        crate::smoke::pour_hot(at.0, at.1, w, 0.3 * w, (size * 0.15) as f32, (10.0 * boil * dt) as f32, if vn.nuclear { 1.2 } else { 0.25 }, if vn.nuclear { 1.0 } else { 0.6 });
     }
 }
 
@@ -2230,10 +2031,6 @@ fn vent_life(size_m: f32) -> f64 {
     // 30 Nov at most 6 s, gone before a big crater's lip had formed.)
     (3.0 + 0.02 * size_m as f64).min(40.0)
 }
-
-/// How fast a charge's air blast runs out once weak (m/s; the simulation's
-/// SOUND_MPS): faster close in, by `Boom::air_front`.
-const AIR_SOUND_MPS: f64 = 340.0;
 
 /// How long the dust thrown up off a buried charge's jumping ground is seen
 /// (game s after its shock gets there), on a body with no air.
