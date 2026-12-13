@@ -80,6 +80,8 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* for the most numerous units, prefer a statistical model with staged visuals over per-unit simulation, as long as what is shown (full lifecycles, deaths, overheating, hand-overs) stays believable and the outcome the same; units become real only when something can touch them.
 - **13 Dec 2026, how cutters should behave.** "cutters should behave like ravenous insects, locusts would be the closest thing, but we want some elegance and artistry in their formations and flight patterns. terrifying elegance with some primal hunger mixed in. We did some of this earlier in flock movements and formations along with cutters competing for ground and space."
   *Lesson:* cutters move as a locust swarm: hungry, competing for ground and space (the shoves), surging onto a face, yet with elegant, artful formations and flight lines. Neither a tidy queue nor random noise: terrifying elegance with primal hunger.
+- **13 Dec 2026, the mother swarm.** "redesign the mother swarm to fall in line with the established art style. it should also use those statistical mechanics the flocks themselves use along with some varied behavior within the mother swarm."
+  *Lesson:* the mother swarm is part of the swarm, drawn in the same machine style and driven by the swarm's own numbers, with varied behaviour inside it, not a uniform speckled ribbon.
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.

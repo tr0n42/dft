@@ -80,6 +80,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* propose visual cheats (stand-ins, statistical crowds, staged effects) where they look as good or better at the zoom seen; the art rules still hold for what is drawn.
 - **13 Dec 2026, how cutters should behave.** "cutters should behave like ravenous insects, locusts would be the closest thing, but we want some elegance and artistry in their formations and flight patterns. terrifying elegance with some primal hunger mixed in. We did some of this earlier in flock movements and formations along with cutters competing for ground and space."
   *Lesson:* cutters move as a locust swarm: hungry, competing for ground and space (the shoves), surging onto a face, yet with elegant, artful formations and flight lines. Neither a tidy queue nor random noise: terrifying elegance with primal hunger.
+- **13 Dec 2026, the mother swarm.** "redesign the mother swarm to fall in line with the established art style. it should also use those statistical mechanics the flocks themselves use along with some varied behavior within the mother swarm."
+  *Lesson:* the mother swarm is part of the swarm, drawn in the same machine style and driven by the swarm's own numbers, with varied behaviour inside it, not a uniform speckled ribbon.
 
 ## Verdicts on the art critic
 

@@ -393,6 +393,13 @@ impl Catch {
     }
 }
 
+/// Machines inside the mother swarm: solid, a step darker (art critic, 13
+/// Dec: they were see-through at 0.55-0.6).
+fn darker(c: Color) -> Color {
+    let k = c.to_srgba();
+    Color::srgb(k.red * 0.4, k.green * 0.4, k.blue * 0.4)
+}
+
 /// The smallest a drone is drawn, in pixels across.
 const MIN_PX: f32 = 2.0;
 /// How strong a blast's flash is as a light (`fx::emit`'s strength) at its
@@ -423,7 +430,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let colours = [Color::srgba_u8(118, 124, 122, 220), Color::srgb_u8(132, 138, 136), Color::srgb_u8(128, 134, 132)];
     let kinds: [Handle<Mesh>; 6] = std::array::from_fn(|i| {
         let h = meshes.add(empty_mesh(false));
-        let (c, z) = if i < 3 { (colours[i], 10.0 + i as f32) } else { (colours[i - 3].with_alpha(0.55), crate::swarmview::Z_INSIDE + 0.02 + 0.01 * (i - 3) as f32) };
+        let (c, z) = if i < 3 { (colours[i], 10.0 + i as f32) } else { (darker(colours[i - 3]), crate::swarmview::Z_INSIDE + 0.02 + 0.01 * (i - 3) as f32) };
         commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
         h
     });
@@ -432,13 +439,13 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     commands.spawn((Mesh2d(hubs.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, 14.0), NoFrustumCulling));
     // Haulers inside the mother swarm: behind its near layers.
     let hubs_back = meshes.add(empty_mesh(true));
-    commands.spawn((Mesh2d(hubs_back.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(Color::srgba(1.0, 1.0, 1.0, 0.6)))), Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE + 0.06), NoFrustumCulling));
+    commands.spawn((Mesh2d(hubs_back.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(Color::srgb(0.4, 0.4, 0.4)))), Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE + 0.06), NoFrustumCulling));
     // Explosions on top.
     let booms = meshes.add(empty_mesh(true));
     commands.spawn((Mesh2d(booms.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, 15.0), NoFrustumCulling));
     let detail: [Handle<Mesh>; 2] = std::array::from_fn(|i| {
         let h = meshes.add(empty_mesh(true));
-        let (c, z) = if i == 0 { (Color::WHITE, 10.5) } else { (Color::srgba(1.0, 1.0, 1.0, 0.6), crate::swarmview::Z_INSIDE + 0.05) };
+        let (c, z) = if i == 0 { (Color::WHITE, 10.5) } else { (Color::srgb(0.4, 0.4, 0.4), crate::swarmview::Z_INSIDE + 0.05) };
         commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
         h
     });

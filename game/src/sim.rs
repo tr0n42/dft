@@ -183,6 +183,10 @@ pub struct Stats {
     pub tick: u64,
     /// Haulers, and how many are away (lifting, unloading or coming back).
     pub haulers: usize,
+    /// The mother swarm's numbers (its drawing follows them): cutters
+    /// resting in it, and cutters built so far (the screen takes the rate).
+    pub mother_resting: u64,
+    pub cutters_built: u64,
     /// What a hauler carries when full (kg): its hold is drawn at the swarm's compression.
     pub hauler_capacity_kg: f64,
     pub haulers_away: usize,
@@ -936,6 +940,8 @@ fn run(shared: &Shared) {
                 stats.erupted = s.sandbox.stats.erupted;
                 stats.drops = s.bodies.drops();
                 stats.haulers_built = s.haulers_built;
+                stats.mother_resting = s.parked_count() as u64;
+                stats.cutters_built = s.harvesters_built;
                 stats.hauler_capacity_kg = s.eco.hauler.capacity_kg;
                 if rest_counted.elapsed() >= Duration::from_secs(1) {
                     rest_counted = Instant::now();
