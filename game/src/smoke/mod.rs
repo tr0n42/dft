@@ -1288,7 +1288,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 c: Vec4::new(g.corner.0 as f32, g.corner.1 as f32, share_b as f32, tune[5]),
                 pa: UVec4::new(pal_index[0], pal_index[1], pal_index[2], pal_index[3]),
                 pb: UVec4::new(pal_index[4], pal_index[5], pal_index[6], pal_index[7]),
-                g: Vec4::new(*dust_mean, crate::tune::screen("smoke_rim_c", 2e-4) as f32, tints.len().min(8) as f32, 0.0),
+                g: Vec4::new(*dust_mean, crate::tune::screen("smoke_rim_c", 2e-4) as f32, tints.len().min(8) as f32, crate::tune::screen("smoke_colour", 0.12) as f32),
                 t: {
                     let mut t = [Vec4::ZERO; 8];
                     for (i, c) in tints.iter().take(8).enumerate() {

@@ -3984,6 +3984,11 @@ lands) a first retrofit trial behind `fluid_smoke`.
       no smoke and faded it out over its open top). out/quiet/ground4-crop
       .png. Bench "close" scenes (v3-fine): 0-1 refreshes missed, worst
       frames 17.4-17.9 ms.
+    - Then (Benjamin: "make the smoke desaturated ... looks like candy ...
+      grayscale with maybe the smallest hint of color"): the drawn colour
+      taken toward its own brightness, keeping `smoke_colour` 0.12 of its
+      hue (data/tune.toml; F1 > tuning). out/quiet/grey-compare.png (left
+      before, right after).
 
 ## Last session's report (night of 9 to 10 December 2026)
 

@@ -293,5 +293,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         col = palette(d.pb.z, d.pb.w, clamp(tone + 0.15 * (1.0 - min(heat * 4.0, 1.0)), 0.0, 0.9999));
     }
     let _h = heat;
+    // (Nearly grey: `smoke_colour` of its colour kept (0.12), its
+    // brightness all of it, so the light, shade, density and the ground's
+    // light or dark still show; at full colour the clouds read as candy:
+    // Benjamin, 12 Dec, "grayscale with maybe the smallest hint of color".)
+    let lum = dot(col, vec3<f32>(0.3, 0.59, 0.11));
+    col = mix(vec3<f32>(lum), col, clamp(d.g.w, 0.0, 1.0));
     return vec4<f32>(to_linear(col.r), to_linear(col.g), to_linear(col.b), a);
 }

@@ -66,6 +66,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* dither that changes block by block at pixel size reads as TV static, not smoke. Steps between shades and opacities must come in patches several blocks across that move with the smoke.
 - **12 Dec 2026, night, smoke along the ground.** "what's this speckling at ground level?" (a band of smoke drawn behind the ground's tiles, under their lavender haze, speckled where it changed over to the smoke drawn in front).
   *Lesson:* smoke must meet the ground cleanly at the ground's own blocks; no band of differently tinted smoke along the surface, and no speckled seam where two ways of drawing meet.
+- **12 Dec 2026, night, the smoke's colours** (dust in the ground's colours, soot brown-black). "let's make the smoke desaturated. the colors are too bold and it looks like candy. I like the variation in density and color, but it probably just needs to be grayscale with maybe the smallest hint of color."
+  *Lesson:* smoke is near-grey: keep its variation in density, light and shade and in how light or dark it is, but only a trace of hue (about an eighth). Saturated smoke reads as candy. This overrides the earlier "colour from the ground blasted" in hue; the ground still sets how light or dark and how opaque.
 
 ## Verdicts on the art critic
 

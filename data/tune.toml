@@ -133,3 +133,9 @@ value = 20.0
 min = 0.0
 max = 120.0
 note = "Smoke module: how long after a 1 kt blast it counts as feeding its cloud (its cloud still rising), keeping smoke's clock slow (at smoke_busy_rate) whatever the air does; as the yield's fourth root (1 Mt 112 s, 3 Mt 148 s, 10 Mt 200 s), at most 300."
+
+[smoke_colour]
+value = 0.12
+min = 0.0
+max = 1.0
+note = "Smoke module: how much of its colour smoke keeps (0 grey, 1 full colour; Benjamin, 12 Dec: 'grayscale with maybe the smallest hint of color'). Its brightness, light and shade are kept whatever this is."
