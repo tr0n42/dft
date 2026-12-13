@@ -4013,6 +4013,17 @@ lands) a first retrofit trial behind `fluid_smoke`.
       fireball's hand-over still a grey ball under it (the fluid's gas is
       cooler than the drawn fireball); the ion cloud flat inside; terraces in
       the 3 Mt; a scene with grids far apart; the fine mask's sparse upload.
+    - 13 Dec ("just combine all functionality now please. get rid of all
+      these random tests we don't need"): the launchers are now five:
+      run-game, continue-game, run-tests, test-performance and
+      **test-sandbox.bat** (the Dev planet at Earth's pull, 30 km, no fog,
+      the blast panel with every kind up to 10 Gt and the ion cannon, the
+      smoke, the Watch panel's units; the sea 6 km to the left). Removed
+      (in git history): test-huge-blast, test-ion-cannon, test-smoke-module,
+      test-smoke-sea, test-sapper, run-dev-planet, stress-big-swarm,
+      stress-earth, bench-units, lab-units. The programs behind the last
+      four stay (`--bin unitbench`, `--bin unitlab`, `--bench-drones`);
+      older entries below still name the removed files.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

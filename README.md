@@ -11,15 +11,13 @@ Builds any body from a data file and a seed. Nothing about a body is stored:
 - `cargo run --release --bin planetgen -- --exact`: builds every body, writes previews and reports to `out\`
 - `cargo run --release --bin tutorials`: compares ways of pacing the second tutorial asteroid
 - `cargo run --release --bin refsheet -- --out reference`: rebuilds the reference sheets in `reference\` (pictures and a spec sheet per body); add `--glamour 0.5` to see the glamour pass instead
-- `stress-big-swarm.bat`, `stress-earth.bat`: the game covered in cutters (1.5 million on the living world, 240 million on an Earth-size world), speed and frame rate per camera shot
+- `run-game.bat`, `continue-game.bat`: the game and the last save
+- `test-sandbox.bat`: every weapon (test-blast panel, 100 t to 10 Gt, the ion cannon), the smoke, and the ground units (Watch panel) on the Dev planet at 30 km
+- `test-performance.bat`: the stress bench (`tools/perf/stress.py`), scene by scene
 - In the game, the Watch panel (bottom left) makes any specialist free at once and follows it
 - `cargo run --release --bin legcheck` (`src/bin/legcheck.rs`): metres of rock crossed by drones' drawn flights
-- `lab-units.bat` (`src/bin/unitlab.rs`): each ground unit on its testbed, minute by minute, with its cost; `run-test-sappers.bat`, `run-test-tunnelers.bat`, `run-test-walkers.bat`, `run-test-all-units.bat` show them in the game (`--units`)
-- `bench-units.bat`: "500k cutters with X", each unit's cost per stage, kept in `perf\history.csv`; `cargo run --release --bin samecheck` proves a refactor changed nothing
-- `run-dev-planet.bat`: the Dev planet, a 5 km test world where every drone has work (and placeholder animals)
 - `cargo run --release --bin abundance`: measures how much of every element each body holds (whole body and outer 500 m) and writes `data\reference\abundance.csv`
-- `test-big-blast.bat`, `test-huge-blast.bat`: the test-blast panel (10 kt to 1 Gt); `test-collapse-rubble.bat`, `test-collapse-sand.bat`, `test-pour-closeup.bat`: ground collapsing and pouring
-- `run-game.bat`, `continue-game.bat`: the game and the last save
+- Without a .bat: `cargo run --release --bin unitlab` (each ground unit on its testbed), `--bin unitbench` ("500k cutters with X", `perf\history.csv`), `--bin samecheck` (a refactor changed nothing); the swarm stress runs are `--bench-drones N --camera ...` (see HANDOFF.md)
 - Test runs (Claude's): `--corner` opens the game small in the top right corner of the screen, out of Benjamin's way; `tools/bench-night/` measures big blasts in the game; `tools/prof` (`BATCH=`, `STRESS=`, `SHOT=`, `COLDUMP=`) measures and pictures the physics without the screen
 
 ## Layout

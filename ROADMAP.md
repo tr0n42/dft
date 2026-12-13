@@ -23,7 +23,7 @@ snapshots (pulled 10 Nov, see its README). Edit the live doc, then re-export.
 | Sapper proving ground | The sapper blast's reference (rays, cracks, rubble, plume); the game's blast is ported from it | `mockups/sapper-proving-ground.html` |
 | Planet Viewer | Pictures of every body | [live](https://claude.ai/artifact/DGDJXTtTUNXxRk2LrrJsFx) · built from `viewer/` |
 | Glamour Pass Results | The 5 Nov report on the glamour dial, block textures and dig backdrop | [live](https://claude.ai/artifact/BMYPm1ASX6BQk9jh4TPaSo) |
-| Performance history | Every "500k cutters with X" bench run: cost per unit, per machine and commit | `perf/history.csv` (bench-units.bat) |
+| Performance history | Every "500k cutters with X" bench run: cost per unit, per machine and commit | `perf/history.csv` (`unitbench`) |
 | Measured abundance | What each body holds, element by element | `data/reference/abundance*.csv` (`cargo run --release --bin abundance`) |
 | Locked fingerprints | The generator's locked output per body | `data/reference/fingerprints.toml` |
 
@@ -61,12 +61,12 @@ economy pass (tech trees), and a long list of things waiting on a PC look
 (everything marked so below).
 
 **Proposed order, for Benjamin to confirm:**
-1. **A PC-look session:** run-dev-planet.bat first (every drone in one
-   place), then the older test-*.bat files; note what looks wrong.
+1. **A PC-look session:** test-sandbox.bat (every weapon, the smoke
+   and every drone in one place); note what looks wrong.
 2. **Unit design, one stage at a time** with the bench (agreed 13 Nov):
    cutters and haulers to what Benjamin wants (stage 1), then sappers,
    tunnelers, heat-sink bots, foresters and abductors. Each unit's work is
-   added to the Dev planet; bench-units.bat after each.
+   added to the Dev planet; the unit bench (`unitbench`) after each.
 3. **Production steps 2-4**, now with the whole roster to build: placement
    along the swarm, distance delays, swarm-built machines, drawing, hauler
    landing spots. Then energy.
@@ -77,7 +77,7 @@ economy pass (tech trees), and a long list of things waiting on a PC look
 
 Each unit's code is its own file in `src/units/` (cutter, hauler, sapper,
 tunneler, heatsink, forester, abductor; shared code in `platform.rs`).
-`bench-units.bat` runs 500,000 cutters with the units designed so far
+`cargo run --release --bin unitbench` runs 500,000 cutters with the units designed so far
 (`perf/stage.txt`), times each unit's code and appends to
 `perf/history.csv`; `samecheck` proves a refactor changed nothing. Details
 in HANDOFF.md.
@@ -95,7 +95,7 @@ in HANDOFF.md.
 problem by problem: `docs/ground-units-notes.md`; the v2 page with demos and
 summaries per unit (link in HANDOFF.md). Testbeds: `data/bodies/test-sappers.toml`,
 `test-tunnelers.toml`, the Dev planet (now with spitting herds);
-`run-test-*.bat`, `lab-units.bat`; tests in `tests/ground_units.rs`.
+the Watch panel in test-sandbox.bat, `unitlab`; tests in `tests/ground_units.rs`.
 
 Loose bolts found so far (measured, not fixed) are listed in HANDOFF.md.
 
