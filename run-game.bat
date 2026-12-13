@@ -1,5 +1,5 @@
 @echo off
-rem Builds and starts the game. The first build takes several minutes.
+rem Builds and starts the game in a 1280x720 window. The first build takes several minutes.
 rem Options go after the name, e.g.: run-game.bat --body living-world --radius-km 300 --glamour 0.6
 rem Controls: drag with either mouse button (or arrows / WASD) to pan, the wheel or
 rem Page Up / Page Down zooms, Home shows the whole body, C turns the action cam on/off
@@ -11,7 +11,7 @@ rem F1 opens the developer panel (numbers, speed, a body/size/seed/glamour picke
 rem Saves: F5 saves, F9 loads the newest; the game autosaves every 5 minutes and on closing
 rem (saves folder, last three autosaves kept). continue-game.bat picks up the newest save.
 cd /d "%~dp0game"
-cargo run --release -- %*
+cargo run --release -- --size 1280x720 %*
 if errorlevel 1 (
   echo.
   echo If the build failed asking for a newer Rust, run:  rustup update stable

@@ -26,7 +26,7 @@ rem
 rem F1 > tuning: "spectacle" (0 real, 1 a movie's) and the smoke settings.
 rem The first build is slow.
 cd /d "%~dp0game"
-cargo run --release -- --body dev-planet-earth-g --radius-km 30 --no-fog --view -2300,30700,2.0 --blast-panel
+cargo run --release -- --size 1280x720 --body dev-planet-earth-g --radius-km 30 --no-fog --view -2300,30700,2.0 --blast-panel
 if errorlevel 1 (
   echo.
   echo If the build failed asking for a newer Rust, run:  rustup update stable
