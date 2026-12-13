@@ -134,6 +134,20 @@ struct DrawMem {
     cut_col: std::collections::HashMap<u32, [u8; 3]>,
     /// Which way each hauler faces (true: along +u), kept from its last flight.
     facing: std::collections::HashMap<u32, bool>,
+    /// DFT_CUTDBG: leg changes of drones flying out, by the new leg's state
+    /// (0 waiting, 1 out, 2 home, 3 resting, 4 gone), how far the drawn drone
+    /// was from its cell (under 2 m, under 10, more) and whether the new leg
+    /// sets off from that cell.
+    cut_stats: [[[u64; 2]; 3]; 5],
+    /// The same by how far the new leg's start is ahead of the moment drawn
+    /// (<0, <0.1 s, <0.3, <1, more) and the distance class.
+    cut_lag: [[u64; 3]; 5],
+    cut_stats_t: f64,
+}
+
+fn cut_dbg() -> bool {
+    static D: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *D.get_or_init(|| std::env::var_os("DFT_CUTDBG").is_some())
 }
 
 /// A machine a blast's air blast throws (the simulation's `Push`): from the
@@ -441,10 +455,43 @@ fn draw(
             // it flies the difference rather than jumping.
             let old = fleet.legs[i];
             let id = i as u32;
+            // The same trip sent again (its start moved with a sinking
+            // drop-off point, or another flag): it keeps flying back as it was.
+            // (Each re-send started its catch-up afresh, so it never closed:
+            // cutters reached their cells drawn up to 30 m off; 13 Dec.)
+            let same_trip = old.state == leg.state && old.to == leg.to && old.t0 == leg.t0;
+            if same_trip {
+                fleet.legs[i] = leg;
+                continue;
+            }
             // A drone that was flying out has reached its cell and cut it:
             // the bite gets its chips (drawn below, where the ground is read).
-            if old.state == 1 && !icons && cuts.len() < 4000 {
+            let arrived = old.state == 1 && (leg.state == 1 || leg.state == 2) && ((leg.from.0 - old.to.0).powi(2) + (leg.from.1 - old.to.1).powi(2)).sqrt() < 1.5 && fleet.prev_clock.is_some_and(|tc| {
+                let p = fleet.paths.at(&old, tc);
+                let off = mem.catch.get(&id).map_or((0.0, 0.0), |c| c.at(tc));
+                (p.0 + off.0 - old.to.0).powi(2) + (p.1 + off.1 - old.to.1).powi(2) < 9.0
+            });
+            if arrived && !icons && cuts.len() < 4000 {
                 cuts.push((id, old.to));
+            }
+            if old.state == 1 && !icons {
+                if cut_dbg() {
+                    if let Some(tc) = fleet.prev_clock {
+                        let p = fleet.paths.at(&old, tc);
+                        let off = mem.catch.get(&id).map_or((0.0, 0.0), |c| c.at(tc));
+                        let d = ((p.0 + off.0 - old.to.0).powi(2) + (p.1 + off.1 - old.to.1).powi(2)).sqrt();
+                        let cont = ((leg.from.0 - old.to.0).powi(2) + (leg.from.1 - old.to.1).powi(2)).sqrt() < 1.5;
+                        let k = if d < 2.0 { 0 } else if d < 10.0 { 1 } else { 2 };
+                        let s = match leg.state { 0 => 0, 1 => 1, 2 => 2, 3 => 3, _ => 4 };
+                        mem.cut_stats[s][k][cont as usize] += 1;
+                        // How far the drawing runs behind the change.
+                        let lag = leg.t0 - tc;
+                        let li = if lag < 0.0 { 0 } else if lag < 0.1 { 1 } else if lag < 0.3 { 2 } else if lag < 1.0 { 3 } else { 4 };
+                        if leg.state <= 2 {
+                            mem.cut_lag[li][k] += 1;
+                        }
+                    }
+                }
             }
             match fleet.prev_clock {
                 // (Zoomed out to flock marks, no drone is drawn: none flies back.)
@@ -453,7 +500,12 @@ fn draw(
                     let off = mem.catch.get(&id).map_or((0.0, 0.0), |c| c.at(tc));
                     let now = fleet.paths.at(&leg, tc);
                     let d = (was.0 + off.0 - now.0, was.1 + off.1 - now.1);
-                    let c = Catch { off: d, t0: tc, speed: leg.speed.max(10.0) };
+                    // (Closed by the time it reaches its cell, however far:
+                    // the cut happens then, and must happen with it there.)
+                    let left = (d.0 * d.0 + d.1 * d.1).sqrt();
+                    let straight = ((leg.to.0 - leg.from.0).powi(2) + (leg.to.1 - leg.from.1).powi(2)).sqrt();
+                    let arrive = if leg.speed > 0.0 { leg.t0 + straight / leg.speed - tc } else { 0.0 };
+                    let c = Catch { off: d, t0: tc, speed: leg.speed.max(10.0).max(left / arrive.max(0.3)) };
                     if c.left() > 1.0 && c.left() < Catch::MAX_M {
                         mem.catch.insert(id, c);
                     } else {
@@ -472,6 +524,10 @@ fn draw(
         }
         (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, out.stats.hauler_capacity_kg)
     };
+    if cut_dbg() && now - mem.cut_stats_t > 10.0 {
+        mem.cut_stats_t = now;
+        eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?}", mem.cut_stats, mem.cut_lag);
+    }
     let lc = lights.rgb();
     let v = *view;
     crate::machines::set_px_origin(&v);
