@@ -5032,6 +5032,46 @@ impl Leg {
     /// It arrives when the straight flight would (the simulation times
     /// each flight), faster along a longer way.
     pub fn drawn_at(&self, t: f64, fields: &[Option<std::sync::Arc<FlowField>>], sky_r: f64) -> (f64, f64) {
+        self.drawn_at_plan(t, fields, sky_r, &self.plan(fields, sky_r))
+    }
+
+    /// What `drawn_at` works out once for the whole leg: which way it goes
+    /// (through its flock's field, over the top, or straight) and the parts
+    /// of that way that don't change as it flies (the ways into the field and
+    /// their lengths; which fields its ends are in and the cruise). A
+    /// renderer keeps one per drone, worked out when its leg changes, and
+    /// places it each frame with `drawn_at_plan` (performance critic, 13 Dec:
+    /// no global caches, no locks, a known cost a drone).
+    pub fn plan(&self, fields: &[Option<std::sync::Arc<FlowField>>], sky_r: f64) -> LegPlan {
+        if self.state != 1 && self.state != 2 {
+            return LegPlan::Plain;
+        }
+        let straight = len2((self.to.0 - self.from.0, self.to.1 - self.from.1)).sqrt();
+        if straight < 1e-9 || self.is_drop(sky_r) {
+            return LegPlan::Plain;
+        }
+        let own = fields.get(self.flock as usize).and_then(|f| f.as_deref());
+        // (Which ends are drop-off points, hanging in the air over the
+        // field: only those may drop into it from above.)
+        let docks = (self.state == 1 && self.cloud & 1 == 1, self.state == 2);
+        if let Some(f) = own {
+            if let Some((ea, eb, da, db, dj)) = leg_ends(f, self.from, self.to, docks) {
+                return LegPlan::Way { field: f.id, ea, eb, da, db, dj };
+            }
+        }
+        // An end its field can't take (a flock far off, work past the
+        // field's edge): out of the ground the way its field (or any field
+        // round it) goes, up, round and down as a hauler flies, and in.
+        if straight > LEG_SKY_MIN_M {
+            return LegPlan::Over(over_plan(fields, own, self.from, self.to, sky_r));
+        }
+        LegPlan::Plain
+    }
+
+    /// Where the drone is at game time `t` as it is drawn, its leg's way
+    /// worked out beforehand (`plan`); a plan made over fields since rebuilt
+    /// is worked out again here.
+    pub fn drawn_at_plan(&self, t: f64, fields: &[Option<std::sync::Arc<FlowField>>], sky_r: f64, plan: &LegPlan) -> (f64, f64) {
         if self.state != 1 && self.state != 2 {
             return self.at(t);
         }
@@ -5049,20 +5089,53 @@ impl Leg {
         }
         let k = (gone / straight).min(1.0);
         let own = fields.get(self.flock as usize).and_then(|f| f.as_deref());
-        // (Which ends are drop-off points, hanging in the air over the
-        // field: only those may drop into it from above.)
-        let docks = (self.state == 1 && self.cloud & 1 == 1, self.state == 2);
-        if let Some(p) = own.and_then(|f| leg_way(f, self.from, self.to, docks, k)) {
-            return p;
+        match plan {
+            LegPlan::Plain => self.at(t),
+            LegPlan::Way { field, ea, eb, da, db, dj } => match own.filter(|f| f.id == *field) {
+                Some(f) => way_at(f, self.from, self.to, (*ea, *eb, *da, *db, *dj), k).unwrap_or_else(|| self.at(t)),
+                None => self.drawn_at_plan(t, fields, sky_r, &self.plan(fields, sky_r)),
+            },
+            LegPlan::Over(o) => match over_at(fields, own, self.from, self.to, o, k) {
+                Some(p) => p,
+                None => self.drawn_at_plan(t, fields, sky_r, &LegPlan::Over(over_plan(fields, own, self.from, self.to, sky_r))),
+            },
         }
-        // An end its field can't take (a flock far off, work past the
-        // field's edge): out of the ground the way its field (or any field
-        // round it) goes, up, round and down as a hauler flies, and in.
-        if straight > LEG_SKY_MIN_M {
-            return leg_over(fields, own, self.from, self.to, sky_r, k);
+    }
+
+    /// As `drawn_at_coarse`, its leg's way worked out beforehand.
+    pub fn drawn_at_coarse_plan(&self, t: f64, fields: &[Option<std::sync::Arc<FlowField>>], sky_r: f64, plan: &LegPlan) -> (f64, f64) {
+        if self.is_drop(sky_r) || len2((self.to.0 - self.from.0, self.to.1 - self.from.1)) > LEG_COARSE_M * LEG_COARSE_M {
+            return self.drawn_at_plan(t, fields, sky_r, plan);
         }
         self.at(t)
     }
+}
+
+impl LegPlan {
+    /// Whether it still holds for `leg` over these fields (none of the fields
+    /// it goes through rebuilt since): checked without walking anything.
+    pub fn holds(&self, leg: &Leg, fields: &[Option<std::sync::Arc<FlowField>>]) -> bool {
+        let own = fields.get(leg.flock as usize).and_then(|f| f.as_deref());
+        match self {
+            LegPlan::Plain => true,
+            LegPlan::Way { field, .. } => own.is_some_and(|f| f.id == *field),
+            LegPlan::Over(o) => field_ref(fields, own, o.fa).is_some() && field_ref(fields, own, o.fb).is_some(),
+        }
+    }
+}
+
+/// A leg's way worked out once (see `Leg::plan`).
+#[derive(Clone, Copy, Debug)]
+pub enum LegPlan {
+    /// Nothing to work out: straight, a drop from the mother swarm, or
+    /// not flying.
+    Plain,
+    /// Through its flock's field (by its id): where it goes into the field
+    /// from each end, and the field's distances from there and where the two
+    /// ways meet.
+    Way { field: u64, ea: (f64, f64), eb: (f64, f64), da: f64, db: f64, dj: f64 },
+    /// Over the top.
+    Over(OverLeg),
 }
 
 impl Leg {
@@ -5109,13 +5182,15 @@ const LEG_COARSE_M: f64 = 300.0;
 /// the field it is in to that field's hub (if it is in one), up to
 /// cruising height and round, down to the hub of the field `b` is in, and
 /// along it to `b`.
-/// Which field an end of a long flight is in, as worked out once per leg:
-/// its index in `fields` (OWN: the leg's own field; NONE: none) and that
-/// field's id, to tell when the fields have changed under it.
+/// Which field an end of a long flight is in: its index in `fields` (OWN:
+/// the leg's own field; NONE: none) and that field's id, to tell when the
+/// fields have changed under it.
 const LEG_OWN: usize = usize::MAX - 1;
 const LEG_NONE: usize = usize::MAX;
-#[derive(Clone, Copy)]
-struct OverLeg {
+
+/// A flight over the top, as worked out once (see `Leg::plan`).
+#[derive(Clone, Copy, Debug)]
+pub struct OverLeg {
     fa: (usize, u64),
     fb: (usize, u64),
     wa: f64,
@@ -5125,8 +5200,6 @@ struct OverLeg {
     cruise: f64,
     sky: f64,
 }
-type OverKey = (u64, u64, u64, u64, u64, u64);
-static LEG_OVERS: std::sync::LazyLock<Vec<std::sync::Mutex<std::collections::HashMap<OverKey, OverLeg>>>> = std::sync::LazyLock::new(|| (0..64).map(|_| std::sync::Mutex::new(std::collections::HashMap::new())).collect());
 
 fn field_ref<'a>(fields: &'a [Option<std::sync::Arc<FlowField>>], own: Option<&'a FlowField>, at: (usize, u64)) -> Option<Option<&'a FlowField>> {
     match at.0 {
@@ -5136,64 +5209,52 @@ fn field_ref<'a>(fields: &'a [Option<std::sync::Arc<FlowField>>], own: Option<&'
     }
 }
 
-/// A share `k` of the way from `a` to `b` over the top: from `a` along
-/// the field it is in to that field's hub (if it is in one), up to
-/// cruising height and round, down to the hub of the field `b` is in, and
-/// along it to `b`. What doesn't change along the way (which fields, how
-/// far into them, the cruise) is worked out once per leg and kept (13 Dec:
-/// looking through every flock's field for each end, every frame, for every
-/// cutter flying between flocks, was most of a panning frame).
-fn leg_over(fields: &[Option<std::sync::Arc<FlowField>>], own: Option<&FlowField>, a: (f64, f64), b: (f64, f64), sky_r: f64, k: f64) -> (f64, f64) {
-    let key: OverKey = (own.map_or(0, |f| f.id), a.0.to_bits(), a.1.to_bits(), b.0.to_bits(), b.1.to_bits(), sky_r.to_bits());
-    let shard = (crate::noise::hash(key.1, key.2 as i64, key.3 as i64, key.4) % 64) as usize;
-    let cached = LEG_OVERS[shard].lock().unwrap().get(&key).copied();
-    let found = cached.and_then(|o| Some((o, field_ref(fields, own, o.fa)?, field_ref(fields, own, o.fb)?)));
-    let (o, fa, fb) = match found {
-        Some(x) => x,
-        None => {
-            let locate = |p: (f64, f64)| -> ((usize, u64), Option<&FlowField>) {
-                if let Some(f) = own.filter(|f| f.way_m(p).is_some()) {
-                    return ((LEG_OWN, f.id), Some(f));
-                }
-                for (i, f) in fields.iter().enumerate() {
-                    if let Some(f) = f.as_deref() {
-                        if f.covers(p) && f.way_m(p).is_some() {
-                            return ((i, f.id), Some(f));
-                        }
-                    }
-                }
-                ((LEG_NONE, 0), None)
-            };
-            let ((ia, fa), (ib, fb)) = (locate(a), locate(b));
-            let (sa, sb) = (fa.map_or(a, |f| f.hub), fb.map_or(b, |f| f.hub));
-            let (wa, wb) = (fa.and_then(|f| f.way_m(a)).unwrap_or(0.0), fb.and_then(|f| f.way_m(b)).unwrap_or(0.0));
-            let (ra, rb) = (len2(sa).sqrt(), len2(sb).sqrt());
-            let arc = ang_dist(sa.1.atan2(sa.0), sb.1.atan2(sb.0)) * ra.max(rb);
-            // (Far round: over the highest ground anywhere; near: just over both.)
-            let cruise = if arc > LEG_FAR_ARC_M { ra.max(rb).max(sky_r + HAULER_CLEAR_M) } else { ra.max(rb) + LEG_CRUISE_M };
-            let sky = route_len(sa, sb, cruise);
-            let o = OverLeg { fa: ia, fb: ib, wa, wb, sa, sb, cruise, sky };
-            let mut m = LEG_OVERS[shard].lock().unwrap();
-            if m.len() >= LEG_WAYS_MOST {
-                m.clear();
-            }
-            m.insert(key, o);
-            (o, fa, fb)
+/// From `a` along the field it is in to that field's hub (if it is in one),
+/// up to cruising height and round, down to the hub of the field `b` is in,
+/// and along it to `b`: the parts that don't change along the way.
+fn over_plan(fields: &[Option<std::sync::Arc<FlowField>>], own: Option<&FlowField>, a: (f64, f64), b: (f64, f64), sky_r: f64) -> OverLeg {
+    let locate = |p: (f64, f64)| -> ((usize, u64), Option<&FlowField>) {
+        if let Some(f) = own.filter(|f| f.way_m(p).is_some()) {
+            return ((LEG_OWN, f.id), Some(f));
         }
+        for (i, f) in fields.iter().enumerate() {
+            if let Some(f) = f.as_deref() {
+                if f.covers(p) && f.way_m(p).is_some() {
+                    return ((i, f.id), Some(f));
+                }
+            }
+        }
+        ((LEG_NONE, 0), None)
     };
-    let OverLeg { wa, wb, sa, sb, cruise, sky, .. } = o;
+    let ((ia, fa), (ib, fb)) = (locate(a), locate(b));
+    let (sa, sb) = (fa.map_or(a, |f| f.hub), fb.map_or(b, |f| f.hub));
+    let (wa, wb) = (fa.and_then(|f| f.way_m(a)).unwrap_or(0.0), fb.and_then(|f| f.way_m(b)).unwrap_or(0.0));
+    let (ra, rb) = (len2(sa).sqrt(), len2(sb).sqrt());
+    let arc = ang_dist(sa.1.atan2(sa.0), sb.1.atan2(sb.0)) * ra.max(rb);
+    // (Far round: over the highest ground anywhere; near: just over both.)
+    let cruise = if arc > LEG_FAR_ARC_M { ra.max(rb).max(sky_r + HAULER_CLEAR_M) } else { ra.max(rb) + LEG_CRUISE_M };
+    let sky = route_len(sa, sb, cruise);
+    OverLeg { fa: ia, fb: ib, wa, wb, sa, sb, cruise, sky }
+}
+
+/// A share `k` of the way over the top, as planned; None if its fields have
+/// been rebuilt since.
+fn over_at(fields: &[Option<std::sync::Arc<FlowField>>], own: Option<&FlowField>, a: (f64, f64), b: (f64, f64), o: &OverLeg, k: f64) -> Option<(f64, f64)> {
+    let fa = field_ref(fields, own, o.fa)?;
+    let fb = field_ref(fields, own, o.fb)?;
+    let OverLeg { wa, wb, sa, sb, cruise, sky, .. } = *o;
     let total = wa + sky + wb;
     if total < 1e-9 {
-        return b;
+        return Some(b);
     }
     let s = k * total;
     if s <= wa {
-        return fa.and_then(|f| f.along(a, wa - s)).unwrap_or(sa);
+        return Some(fa.and_then(|f| f.along(a, wa - s)).unwrap_or(sa));
     }
     if s <= wa + sky {
-        return route_at(sa, sb, cruise, if sky > 0.0 { (s - wa) / sky } else { 1.0 });
+        return Some(route_at(sa, sb, cruise, if sky > 0.0 { (s - wa) / sky } else { 1.0 }));
     }
-    fb.and_then(|f| f.along(b, s - wa - sky)).unwrap_or(b)
+    Some(fb.and_then(|f| f.along(b, s - wa - sky)).unwrap_or(b))
 }
 
 fn len2(p: (f64, f64)) -> f64 {
@@ -5211,44 +5272,20 @@ const LEG_FAR_ARC_M: f64 = 400.0;
 /// each end into the field (an end that is a drop-off point, `docks`,
 /// hangs over it, see `FlowField::way_in`), down from one to where the two ways meet, and up
 /// to the other. None: no way through it.
-/// What `leg_way` works out once per leg (its ways into the field and
-/// their lengths), kept so a drone drawn every frame walks only `along`
-/// (performance critic, 13 Dec: each frame re-walked the field). Drawing
-/// only; the simulation never reads it. Sharded, each shard cleared when
-/// full; keyed by the field (its id) and the leg's ends.
-type LegKey = (usize, u64, u64, u64, u64, u64, u64, u8);
-type LegWay = Option<((f64, f64), (f64, f64), f64, f64, f64)>;
-static LEG_WAYS: std::sync::LazyLock<Vec<std::sync::Mutex<std::collections::HashMap<LegKey, LegWay>>>> = std::sync::LazyLock::new(|| (0..64).map(|_| std::sync::Mutex::new(std::collections::HashMap::new())).collect());
-const LEG_WAYS_MOST: usize = 8192;
-
-fn leg_ends(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool)) -> LegWay {
-    static OFF: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("DFT_NOLEGCACHE").is_some());
-    if *OFF {
-        let drop = |dock: bool| if dock { LEG_DROP_IN_M } else { 0.0 };
-        let (ea, eb) = (f.way_in(a, drop(docks.0))?, f.way_in(b, drop(docks.1))?);
-        return Some((ea, eb, f.way_m(ea)?, f.way_m(eb)?, f.meet_m(ea, eb)?));
-    }
-    let key: LegKey = (f.id as usize, f.hub.0.to_bits(), f.hub.1.to_bits(), a.0.to_bits(), a.1.to_bits(), b.0.to_bits(), b.1.to_bits(), docks.0 as u8 | (docks.1 as u8) << 1);
-    let shard = (crate::noise::hash(key.3, key.4 as i64, key.5 as i64, key.6) % 64) as usize;
-    if let Some(v) = LEG_WAYS[shard].lock().unwrap().get(&key) {
-        return *v;
-    }
+/// A leg's ways into field `f` from each end and the field's distances
+/// there and where the two ways meet (see `Leg::plan`); None: no way
+/// through it.
+fn leg_ends(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool)) -> Option<((f64, f64), (f64, f64), f64, f64, f64)> {
     let drop = |dock: bool| if dock { LEG_DROP_IN_M } else { 0.0 };
-    let work = || -> LegWay {
-        let (ea, eb) = (f.way_in(a, drop(docks.0))?, f.way_in(b, drop(docks.1))?);
-        Some((ea, eb, f.way_m(ea)?, f.way_m(eb)?, f.meet_m(ea, eb)?))
-    };
-    let v = work();
-    let mut m = LEG_WAYS[shard].lock().unwrap();
-    if m.len() >= LEG_WAYS_MOST {
-        m.clear();
-    }
-    m.insert(key, v);
-    v
+    let (ea, eb) = (f.way_in(a, drop(docks.0))?, f.way_in(b, drop(docks.1))?);
+    Some((ea, eb, f.way_m(ea)?, f.way_m(eb)?, f.meet_m(ea, eb)?))
 }
 
-fn leg_way(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool), k: f64) -> Option<(f64, f64)> {
-    let (ea, eb, da, db, dj) = leg_ends(f, a, b, docks)?;
+/// A share `k` (0 to 1) of the way from `a` to `b` through field `f`, its
+/// ends worked out (`leg_ends`): from each end into the field, down from one
+/// to where the two ways meet, and up to the other.
+fn way_at(f: &FlowField, a: (f64, f64), b: (f64, f64), ends: ((f64, f64), (f64, f64), f64, f64, f64), k: f64) -> Option<(f64, f64)> {
+    let (ea, eb, da, db, dj) = ends;
     let (xa, xb) = (dist2(a, ea).sqrt(), dist2(b, eb).sqrt());
     let (la, lb) = ((da - dj).max(0.0), (db - dj).max(0.0));
     let total = xa + la + lb + xb;

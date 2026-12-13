@@ -399,6 +399,24 @@ pub struct PathIndex {
     version: u64,
     fields: Vec<Option<std::sync::Arc<dft_sim::flow::FlowField>>>,
     sky: f64,
+    /// Each drone's leg's way worked out (`Leg::plan`), by drone, None until
+    /// worked out (performance critic, 13 Dec: a slot a drone, no global
+    /// cache). Up to PLANS_A_FRAME are worked out each frame, on all cores,
+    /// changed legs first; a leg without one is placed the long way.
+    plans: Vec<Option<dft_sim::swarm::LegPlan>>,
+    /// Drones whose plan is to be worked out.
+    stale: Vec<u32>,
+    /// The fields changed: every plan to be checked.
+    recheck: bool,
+}
+
+/// How many drones' ways are worked out a frame at most (a few
+/// milliseconds of all cores' time at the most).
+const PLANS_A_FRAME: usize = 6_000;
+
+fn plans_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var_os("DFT_NOPLAN").is_some())
 }
 
 impl PathIndex {
@@ -406,6 +424,68 @@ impl PathIndex {
         self.version = version;
         self.fields = fields;
         self.sky = sky;
+        // (Plans through a field since rebuilt are worked out again; `work`
+        // keeps those that still hold, checked without walking anything.)
+        self.recheck = true;
+    }
+
+    /// Drone `i`'s leg changed (or every leg, `n` of them): its plan is out of date.
+    fn changed(&mut self, i: usize) {
+        if i >= self.plans.len() {
+            self.plans.resize(i + 1, None);
+        }
+        self.plans[i] = None;
+        self.stale.push(i as u32);
+    }
+    fn all_changed(&mut self, n: usize) {
+        self.plans = vec![None; n];
+        self.stale = (0..n as u32).rev().collect();
+    }
+
+    /// Work out up to PLANS_A_FRAME of the out-of-date plans (the latest
+    /// changes first), on all cores.
+    fn work(&mut self, legs: &[Leg]) {
+        if plans_off() {
+            return;
+        }
+        if self.recheck {
+            self.recheck = false;
+            let fields = &self.fields;
+            let gone: Vec<u32> = self
+                .plans
+                .par_chunk_map(ComputeTaskPool::get(), 8192, |ci, part| {
+                    part.iter().enumerate().filter_map(|(j, p)| {
+                        let i = ci * 8192 + j;
+                        match (p, legs.get(i)) {
+                            (Some(p), Some(l)) if !p.holds(l, fields) => Some(i as u32),
+                            _ => None,
+                        }
+                    }).collect::<Vec<_>>()
+                })
+                .into_iter()
+                .flatten()
+                .collect();
+            for &i in &gone {
+                self.plans[i as usize] = None;
+            }
+            self.stale.extend(gone);
+        }
+        if self.stale.is_empty() {
+            return;
+        }
+        let take = self.stale.len().min(PLANS_A_FRAME);
+        let ids: Vec<u32> = self.stale.split_off(self.stale.len() - take);
+        let (fields, sky) = (&self.fields, self.sky);
+        let made: Vec<(u32, dft_sim::swarm::LegPlan)> = ids
+            .par_chunk_map(ComputeTaskPool::get(), 512, |_, part| part.iter().filter_map(|&i| legs.get(i as usize).map(|l| (i, l.plan(fields, sky)))).collect::<Vec<_>>())
+            .into_iter()
+            .flatten()
+            .collect();
+        for (i, p) in made {
+            if let Some(s) = self.plans.get_mut(i as usize) {
+                *s = Some(p);
+            }
+        }
     }
 
     /// Where a drone is at game time t, its whole way.
@@ -413,9 +493,21 @@ impl PathIndex {
         leg.drawn_at(t, &self.fields, self.sky)
     }
 
-    /// The same, zoomed out (short flights straight; see `Leg::drawn_at_coarse`).
-    pub fn coarse(&self, leg: &Leg, t: f64) -> (f64, f64) {
-        leg.drawn_at_coarse(t, &self.fields, self.sky)
+    /// The same for drone `i`, by its plan if worked out.
+    pub fn at_i(&self, i: usize, leg: &Leg, t: f64) -> (f64, f64) {
+        match self.plans.get(i).copied().flatten() {
+            Some(p) => leg.drawn_at_plan(t, &self.fields, self.sky, &p),
+            None => leg.drawn_at(t, &self.fields, self.sky),
+        }
+    }
+
+    /// Zoomed out (short flights straight; see `Leg::drawn_at_coarse`), by
+    /// drone `i`'s plan if worked out.
+    pub fn coarse_i(&self, i: usize, leg: &Leg, t: f64) -> (f64, f64) {
+        match self.plans.get(i).copied().flatten() {
+            Some(p) => leg.drawn_at_coarse_plan(t, &self.fields, self.sky, &p),
+            None => leg.drawn_at_coarse(t, &self.fields, self.sky),
+        }
     }
 
     /// Where it charts the fog far from the screen (see `Leg::charted_at`).
@@ -485,12 +577,17 @@ fn draw(
     // Zoomed out this far, each flock is drawn as one mark (see ICON_MPP).
     let icons = view.mpp >= ICON_MPP;
     let mut cuts: Vec<(u32, (f64, f64))> = Vec::new();
+    // Blocks drawn (cutters' and haulers' detail included; performance
+    // critic, 13 Dec: the block-drawn machines weren't counted).
+    let mut det_quads = 0usize;
     let mut dp = DrawProf::start();
     let (now, haulers, mut units, new_booms, recent, heights, flocks, hauler_kg) = {
         let mut out = run.0.out.lock();
         if let Some(v) = out.leg_full.take() {
             fleet.legs = v;
             mem.catch.clear();
+            let n = fleet.legs.len();
+            fleet.paths.all_changed(n);
         }
         // Machines a blast's air blast throws (a later throw of the same
         // one replaces an earlier).
@@ -516,6 +613,7 @@ fn draw(
             let same_trip = old.state == leg.state && old.to == leg.to && old.t0 == leg.t0;
             if same_trip {
                 fleet.legs[i] = leg;
+                fleet.paths.changed(i);
                 continue;
             }
             // A drone that was flying out has reached its cell and cut it:
@@ -571,10 +669,15 @@ fn draw(
                 }
             }
             fleet.legs[i] = leg;
+            fleet.paths.changed(i);
         }
         let t = fleet.clock;
         if out.fields_version != fleet.paths.version || fleet.paths.sky == 0.0 {
             fleet.paths.set(out.fields_version, out.fields.clone(), body.0.max_radius);
+        }
+        {
+            let Fleet { paths, legs, .. } = &mut *fleet;
+            paths.work(legs);
         }
         (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, out.stats.hauler_capacity_kg)
     };
@@ -662,7 +765,7 @@ fn draw(
                 if leg.state > 2 {
                     continue;
                 }
-                let (x, y) = caught(ci * chunk + j, paths.coarse(leg, now));
+                let (x, y) = caught(ci * chunk + j, paths.coarse_i(ci * chunk + j, leg, now));
                 if x < l || x > r || y < b || y > t {
                     continue;
                 }
@@ -721,7 +824,7 @@ fn draw(
                         continue;
                     }
                     let id = (ci * chunk + j) as u64;
-                    let (x, y) = caught(id as usize, paths.at(leg, now));
+                    let (x, y) = caught(id as usize, paths.at_i(id as usize, leg, now));
                     let (ox, oy) = swirl(leg, id, now, real_t, x, y);
                     let (x, y) = (x + ox, y + oy);
                     // (Formation pulls are at most FORM_MAX_M.)
@@ -785,6 +888,7 @@ fn draw(
             }
         }
         for (i, (mut p, mut c)) in dets.into_iter().enumerate() {
+            det_quads += p.len() / 6;
             if p.is_empty() {
                 p.extend_from_slice(&[[0.0; 3]; 3]);
                 c.extend_from_slice(&[[0.0; 4]; 3]);
@@ -805,7 +909,7 @@ fn draw(
         }
     }
     dp.mark(1);
-    let mut quads = 0;
+    let mut quads = det_quads;
     for (k, mut list) in lists.into_iter().enumerate() {
         quads += list.len() / 6;
         if list.is_empty() {
@@ -987,14 +1091,13 @@ fn draw(
             let thrust = moving || (hl.state == dft_sim::swarm::HaulerState::Working && ext < 1.0);
             let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t };
             hlights.clear();
-            crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
+            quads += crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
             if lit_haulers < 600 {
                 for &((dx, dy), reach, c, i) in &hlights {
                     crate::fx::emit(x + dx as f64, y + dy as f64, reach as f64, c, i);
                 }
             }
             lit_haulers += 1;
-            quads += 1;
         }
         dp.mark(2);
         // The specialists (sappers, tunnelers, heat-sink bots, foresters).
