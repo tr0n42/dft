@@ -16,12 +16,20 @@ path = "src/main.rs"
 name = "floraview"
 path = "src/bin/floraview.rs"
 
+# Machine viewer: the swarm's generated machines drawn to pictures for the
+# critics (no window; see its notes).
+[[bin]]
+name = "machineview"
+path = "src/bin/machineview.rs"
+
 [dependencies]
 dft-sim = { path = ".." }
 bevy = "=0.20.0"
 # Only for the F1 developer panel; the game's own interface will be made from scratch.
 bevy_egui = "=0.43.1"
 parking_lot = "0.12"
+# The machine viewer writes its pictures as PNG (the same crate the simulation uses).
+png = "0.17"
 rayon = "1.10"
 # The smoke module's pass timers (DFT_SMOKETIME): the same wgpu Bevy uses.
 wgpu = { version = "=30.0.1", default-features = false }

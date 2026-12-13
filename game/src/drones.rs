@@ -339,16 +339,15 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
 const HAULER_W: usize = 24;
 /// A hauler under this many pixels across is drawn as one mark.
 const HAULER_MARK_PX: f32 = 8.0;
-/// Tentacle lengths (whole metres, below the root block): short and long.
-const TENTACLE_SHORT: (u64, u64) = (4, 6);
-const TENTACLE_LONG: (u64, u64) = (8, 10);
 /// How long a hauler takes to settle into hovering over its flock, and to
 /// gather itself up again as it lifts off (game seconds).
 const SETTLE_S: f64 = 6.0;
 /// How high over the ground a hauler's middle is always kept: half its
 /// height, its longest tentacle and the light at its tip, and a margin, so
 /// it floats and its tentacles never touch the ground.
-const HOVER_CLEAR_M: f64 = 4.5 + 1.0 + TENTACLE_LONG.1 as f64 + 2.0;
+fn hover_clear_m() -> f64 {
+    4.5 + 1.0 + crate::machines::hauler_reach_down()
+}
 /// Haulers are kept at least this far apart (middle to middle).
 const HAULER_GAP_M: f64 = 14.0;
 
@@ -586,7 +585,7 @@ fn draw(
     dp.mark(0);
     let lc = lights.rgb();
     let v = *view;
-    crate::machines::set_px_origin(&v);
+    crate::machines::set_px_origin(&crate::machines::Screen::from(&v));
     // A cutter is about a metre (machines.rs, its cells a quarter metre):
     // its blocks are drawn while it is two pixels or more across; zoomed out
     // further, each drone is a mark (MIN_PX), approximated by screen cells.
@@ -759,7 +758,7 @@ fn draw(
                 // of what its swarm has been bringing up.
                 let cargo = if d.state == 2 { Some(cut_col.get(&d.id).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).unwrap_or_else(|| recent_pick(recent, d.id as u64))) } else { None };
                 let lamp = crate::lights::Lights::pulse(real_t, y.atan2(x));
-                crate::machines::draw_cutter(designs, &v, p, d.id as u64, d.dir, d.state, lc, lamp, cargo, dp, dc);
+                crate::machines::draw_cutter(designs, &crate::machines::Screen::from(&v), p, d.id as u64, d.dir, d.state, lc, lamp, cargo, dp, dc);
                 if d.state != 0 && lamps.len() < 64 {
                     lamps.push((x, y));
                 }
@@ -871,7 +870,7 @@ fn draw(
                 // (Never below the hover height, so it comes down to it and
                 // levels off smoothly, and never touches down.)
                 let bob = 0.6 * (real_t * 0.8 + hl.id as f64 * 1.37).sin();
-                let need = g + HOVER_CLEAR_M + bob;
+                let need = g + hover_clear_m() + bob;
                 if rr < need {
                     x *= need / rr;
                     y *= need / rr;
@@ -936,6 +935,8 @@ fn draw(
         }
         let hdesigns = crate::machines::haulers(body.0.spec.seed, crate::machines::hauler_hold_cells(if hauler_kg > 0.0 { hauler_kg } else { 5.0e6 }));
         let mut lit_haulers = 0usize;
+        let scr = crate::machines::Screen::from(&v);
+        let mut hlights: Vec<crate::machines::MachineLight> = Vec::new();
         for &(k, x, y, ext) in &placed {
             let hl = &haulers[k];
             if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
@@ -962,7 +963,6 @@ fn draw(
             }
             let right = *mem.facing.entry(hl.id).or_insert(dft_sim::noise::hash(hl.id as u64, 1, 0, 0x4A12) % 2 == 0);
             let ang = crate::machines::steady_angle((1u64 << 40) | hl.id as u64, angle);
-            let (sn, cs) = ang.sin_cos();
             // Too small to see its blocks (under HAULER_MARK_PX across): one
             // block of hull its size, its lamp's colour at the middle (no
             // outline; its blocks, a couple of hundred each for every hauler
@@ -976,120 +976,24 @@ fn draw(
                 quads += 1;
                 continue;
             }
-            let mut ras = crate::machines::Raster::new(&v, p, ang);
-            // Its frame: u along (mirrored when it faces back), w up, metres
-            // from its middle.
-            let fu = |u: i32| -> f32 { if right { u as f32 - d.mid.0 } else { d.mid.0 - u as f32 - 1.0 } };
-            let fw = |w: i32| -> f32 { w as f32 - d.mid.1 };
-            let world = |uu: f32, ww: f32| -> (f64, f64) { (x + ((uu + 0.5) * cs - (ww + 0.5) * sn) as f64, y + ((uu + 0.5) * sn + (ww + 0.5) * cs) as f64) };
-            // The hold: cells filled from the bottom row up, in the colours
-            // of what it carries.
             let mix: crate::cargo::Mix = hl.mix.iter().filter(|e| e.1 > 0.0).map(|e| (body.0.mats.get(e.0).colour, e.1 as f64)).collect();
-            let (hx0, hy0) = (d.hold.iter().map(|h| h.0).min().unwrap_or(0), d.hold.iter().map(|h| h.1).min().unwrap_or(0));
-            let hw = (d.hold.iter().map(|h| h.0).max().unwrap_or(0) - hx0 + 1) as usize;
-            let hh = (d.hold.iter().map(|h| h.1).max().unwrap_or(0) - hy0 + 1) as usize;
+            let (_, _, hw, hh) = crate::machines::hold_box(d);
             let ore = crate::cargo::ore_cells(&mix, hw, hh, hl.id as u64 * 7919);
             // (Its hold fills over the loading time at least, however fast
             // the loads came: the fleet's load_min_s.)
             let shown = if hl.state == dft_sim::swarm::HaulerState::Working { hl.fill.min(((now - hl.since) / LOAD_SHOW_S).clamp(0.0, 1.0) as f32) } else { hl.fill };
             let full = (shown.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
-            let filled: std::collections::HashSet<(i32, i32)> = d.hold.iter().take(full).copied().collect();
             // Thrusting: lifting off, flying back, or settling in.
             let thrust = moving || (hl.state == dft_sim::swarm::HaulerState::Working && ext < 1.0);
-            let lampc = crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]);
-            let eye = 0.5 + 0.25 * lamp;
-            let eyec = crate::machines::lin([lc[0] * eye, lc[1] * eye, lc[2] * eye]);
-            for &(u, w, bk) in &d.cells {
-                let c = match bk {
-                    crate::machines::B::M(m) => crate::machines::lin(m.rgb(crate::machines::grime(hl.id as u64, u, w))),
-                    crate::machines::B::Lamp => {
-                        if lit_haulers < 600 {
-                            let (wx, wy) = world(fu(u), fw(w));
-                            crate::fx::emit(wx, wy, 5.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.55 * lamp);
-                        }
-                        lampc
-                    }
-                    crate::machines::B::Eye => eyec,
-                    crate::machines::B::Vent => crate::machines::lin(if thrust { crate::look::VENT_FLAME[2] } else { crate::look::Metal::Dark.rgb(0.1) }),
-                    crate::machines::B::Hold => {
-                        if filled.contains(&(u, w)) {
-                            let o = ore[(w - hy0) as usize * hw + (u - hx0) as usize];
-                            crate::machines::lin([o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0])
-                        } else {
-                            crate::machines::lin(crate::look::Metal::Dark.rgb(0.0))
-                        }
-                    }
-                    crate::machines::B::Cargo => crate::machines::lin(crate::look::Metal::Dark.rgb(0.0)),
-                };
-                ras.put(fu(u), fw(w), c);
-                // A vent's flame under it, hottest at the vent, flickering
-                // slowly (never at random frame to frame).
-                if bk == crate::machines::B::Vent && thrust {
-                    let len = 2 + ((real_t * 7.0 + hl.id as f64 * 1.3 + u as f64).sin() > 0.2) as i32;
-                    for k in 1..=len {
-                        let step = (len - k).min(2) as usize;
-                        ras.put(fu(u), fw(w - k), crate::machines::lin(crate::look::VENT_FLAME[step]));
-                    }
-                    if lit_haulers < 600 {
-                        let (wx, wy) = world(fu(u), fw(w - len));
-                        crate::fx::emit(wx, wy, 6.0, [255.0, 160.0, 70.0], 0.8);
-                    }
+            let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t };
+            hlights.clear();
+            crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
+            if lit_haulers < 600 {
+                for &((dx, dy), reach, c, i) in &hlights {
+                    crate::fx::emit(x + dx as f64, y + dy as f64, reach as f64, c, i);
                 }
             }
             lit_haulers += 1;
-            // Its tentacles, squid-like: six arms of dark sinew, banded with
-            // bone, hanging from its sockets in whole one-metre blocks, every
-            // block joined edge to edge with the one above (a sideways step
-            // gets its own blocks), curling and swaying at the tips. In flight
-            // they beat like a swimming squid's, flaring out and pulling in
-            // together; settled over its flock they drift, half spread. The
-            // two long middle arms carry a light at the tip.
-            {
-                let tt = real_t as f32;
-                let swim = 1.0 - ext;
-                let hid = dft_sim::noise::hash(hl.id as u64, 0, 0, 0x7E47);
-                let beat = 0.5 + 0.5 * (tt * 1.7 + crate::rnd::unit(hid, 1) as f32 * 6.283).sin();
-                let flare = swim * (0.3 + 1.2 * beat) + ext * 0.7;
-                let mid_u = d.sockets.iter().map(|s| s.0).sum::<i32>() as f32 / d.sockets.len().max(1) as f32;
-                let span = d.sockets.iter().map(|s| (s.0 as f32 - mid_u).abs()).fold(1.0f32, f32::max);
-                for (ti, &(colm, root_w, long)) in d.sockets.iter().enumerate() {
-                    let rr = |s: u64| crate::rnd::unit(hid, 16 + ti as u64 * 8 + s) as f32;
-                    let (lo, hi) = if long { TENTACLE_LONG } else { TENTACLE_SHORT };
-                    let len = (lo as f32 + ((hi - lo + 1) as f32 * rr(0)).floor()).min(hi as f32) as i32;
-                    let ph = rr(1) * 6.283;
-                    let curl = if rr(2) < 0.5 { -1.0 } else { 1.0 } * (0.6 + rr(3)) * if long { 1.5 } else { 1.0 };
-                    // Outer arms spread most, the middle ones hardly at all
-                    // (more at rest than before: a squid, not a mast).
-                    let spread = (colm as f32 - mid_u) / span * if right { 1.0 } else { -1.0 };
-                    let put = |ras: &mut crate::machines::Raster, dx: i32, k: i32| {
-                        let h = dft_sim::noise::unit(dft_sim::noise::hash(hl.id as u64, ti as i64 * 64 + k as i64, dx as i64, 0x51E7)) as f32;
-                        // (Bone bands staggered arm to arm, so neighbouring
-                        // arms never line up into one pale bar.)
-                        let c = if k > 0 && (k + ti as i32 * 2) % 4 == 0 { crate::look::Metal::Bone.rgb(h) } else { crate::look::Metal::Sinew.rgb(h) };
-                        ras.put(fu(colm) + dx as f32, fw(root_w) - k as f32, crate::machines::lin(c));
-                    };
-                    put(&mut ras, 0, 0);
-                    let mut px = 0i32;
-                    for k in 1..=len {
-                        let f = k as f32 / len as f32;
-                        let sway = (tt * 0.7 + ph + k as f32 * 0.3).sin() * curl * f * f * 3.0 * (0.4 + 0.6 * ext);
-                        let out = spread * (flare + 0.4) * f * len as f32 * 0.45;
-                        let nx = (out + sway).round() as i32;
-                        // A sideways step: blocks along the row above first.
-                        for sx in px.min(nx)..=px.max(nx) {
-                            if sx != px {
-                                put(&mut ras, sx, k - 1);
-                            }
-                        }
-                        put(&mut ras, nx, k);
-                        px = nx;
-                    }
-                    if long {
-                        ras.put(fu(colm) + px as f32, fw(root_w) - (len + 1) as f32, lampc);
-                    }
-                }
-            }
-            ras.flush(pos, col);
             quads += 1;
         }
         dp.mark(2);

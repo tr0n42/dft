@@ -2533,6 +2533,7 @@ dependencies = [
  "bevy_egui",
  "dft-sim",
  "parking_lot",
+ "png 0.17.16",
  "rayon",
  "wgpu",
  "windows-sys 0.61.2",

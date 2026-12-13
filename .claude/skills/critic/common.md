@@ -99,6 +99,17 @@ it doesn't replace your judgement on what he hasn't spoken to.
   outside `out/critic-tmp/`, don't commit, and don't build or run the
   game.** If you need a film that wasn't given, ask for it under "What I'd
   need to see".
+- One exception, the machine viewer (the swarm's generated machines drawn
+  with the game's own code; Benjamin, 13 Dec): you may run the built program
+  `game/target/release/machineview.exe --out out/critic-tmp/<your kind>-<subject>/<name>`
+  as often as you like. It writes sheet.png (every design at the game's
+  zooms, over ground), anim.png (a hauler hovering, flying with its vents
+  lit, turning; cutters' eyes pulsing), frames/ and legend.txt (what each
+  panel is, and every number used). `--set section.key=value,...` tries other
+  body-plan numbers (data/machines.toml; `--params` lists them) for that run
+  only, so you can show the author a variation instead of only describing
+  it; say which numbers in your review. Don't build it or edit
+  data/machines.toml.
 
 ## What you hand back
 

@@ -245,3 +245,9 @@ fn controls(
     let (hw, hh) = (view.w * 0.5 * hm, view.h * 0.5 * hm);
     heading.0 = Some(((hx - hw, hy - hh, hx + hw, hy + hh), hm));
 }
+
+impl From<&View> for crate::machines::Screen {
+    fn from(v: &View) -> Self {
+        crate::machines::Screen { mpp: v.mpp, w: v.w as f32, h: v.h as f32 }
+    }
+}

@@ -40,7 +40,7 @@ impl Plugin for StoragePlugin {
 
 /// kg of stockpile in each cubic metre (cell) of hold: compressed, about
 /// fifty times the density of rock.
-pub const KG_PER_HOLD_CELL: f64 = 150_000.0;
+pub const KG_PER_HOLD_CELL: f64 = crate::machines::KG_PER_HOLD_CELL;
 /// The least a storage drone is built to hold, and the most.
 pub const BASE_CAP: f64 = 20_000_000.0;
 pub const MAX_CAP: f64 = 64.0 * BASE_CAP;

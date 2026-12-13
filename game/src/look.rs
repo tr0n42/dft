@@ -711,41 +711,6 @@ impl Falling {
 }
 
 
-/// The swarm's machines: one cold-metal palette for every class (the
-/// mockup's, mockups/swarm-foundry.html `armour`, `strut`, `light`,
-/// `darkg`, `sinew`, `bone`; art critic's study, 13 Dec, R3-R4). Each step is
-/// a base value and a spread; a block's own grime `g` (0-1, from a hash of
-/// the block) picks where in the spread it falls. sRGB 0-1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Metal {
-    /// The darkest: gaps, seams, empty holds.
-    Dark,
-    /// Dark cold cable and muscle (blue-tinged).
-    Sinew,
-    /// The hull's plates.
-    Armour,
-    /// Frames and cages, a step lighter.
-    Strut,
-    /// Pale metal: ribs, spines, teeth, joints.
-    Bone,
-    /// The lightest plates, edges catching the light.
-    Light,
-}
-
-impl Metal {
-    pub fn rgb(self, g: f32) -> [f32; 3] {
-        let (k, t) = match self {
-            Metal::Dark => (0.10 + 0.04 * g, [1.0, 1.05, 1.03]),
-            Metal::Sinew => (0.11 + 0.05 * g, [0.9, 0.97, 1.14]),
-            Metal::Armour => (0.27 + 0.07 * g, [1.0, 1.06, 1.04]),
-            Metal::Strut => (0.34 + 0.05 * g, [1.0, 1.05, 1.05]),
-            Metal::Bone => (0.37 + 0.07 * g, [0.95, 1.0, 1.05]),
-            Metal::Light => (0.40 + 0.06 * g, [1.0, 1.04, 1.03]),
-        };
-        [(k * t[0]).min(1.0), (k * t[1]).min(1.0), (k * t[2]).min(1.0)]
-    }
-}
-
-/// A thrust vent's flame, coolest first (FIRE's own steps would do; these are
-/// its lower three, kept short so a vent is never brighter than a blast).
-pub const VENT_FLAME: [[f32; 3]; 3] = [[0.55, 0.16, 0.05], [0.86, 0.42, 0.12], [1.0, 0.72, 0.36]];
+/// The swarm's machines' palette (machines.rs, where the machine viewer can
+/// reach it too).
+pub use crate::machines::Metal;

@@ -1,0 +1,319 @@
+//! Machine viewer: the swarm's generated machines drawn to pictures, with the
+//! game's own drawing code (src/machines.rs), for the critics to look at and
+//! iterate on without rebuilding the game (Benjamin, 13 Dec 2026: "a model
+//! viewer application that lets the art critic not have to sit through
+//! multiple rebuilds and rapidly iterate art"; "add animation to the viewer so
+//! the cinematic critic can view it as well").
+//!
+//! No window: it writes PNG sheets (and a text legend saying what each panel
+//! is) and exits. The body plans' numbers come from data/machines.toml, and
+//! `--set` tries others for this run only, so changing a number needs no
+//! build.
+//!
+//!   cargo run --release --bin machineview -- [options]
+//!     --out DIR        where the pictures go (default out/machines)
+//!     --seed N         the body seed the designs come from (default 77001,
+//!                      the Dev planet)
+//!     --set k=v,...    numbers over data/machines.toml (see --params)
+//!     --params         print every number in force and exit
+//!     --watch          stay running; draw again whenever data/machines.toml
+//!                      changes (half a second's poll)
+//!
+//! It writes:
+//!   sheet.png  every cutter design at 0.05, 0.1 and 0.2 m a pixel, eight of
+//!              them through their sixteen turns, every hauler at 0.1 m a
+//!              pixel (hold empty, half, full in turn), and all of them at
+//!              0.4 and 1.5 m a pixel; each on a strip of ground at that
+//!              zoom, so the grain can be compared;
+//!   anim.png   a hauler hovering (16 frames over 4 s), flying with its vents
+//!              lit (16 frames over 4 s), turning through its steps, and
+//!              cutters' eyes pulsing (12 frames over 4 s);
+//!   frames/    the hovering and flying frames one by one (anim-hover-NN.png,
+//!              anim-fly-NN.png), for flipping through;
+//!   legend.txt what each panel is, where, at what zoom, and the numbers used.
+//! The light pass (lamps lighting the hull and ground) is the game's, not
+//! drawn here: lamps show as their own blocks only.
+#[path = "../machines.rs"]
+#[allow(dead_code)]
+mod machines;
+
+use bevy::math::Vec2;
+use machines::{B, Design, HaulerLook, Metal, Screen};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+const SKY: [u8; 3] = [10, 11, 14];
+
+struct Canvas {
+    w: usize,
+    h: usize,
+    px: Vec<[u8; 3]>,
+}
+
+fn to_srgb(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (s * 255.0).round() as u8
+}
+
+impl Canvas {
+    fn new(w: usize, h: usize) -> Canvas {
+        Canvas { w, h, px: vec![SKY; w * h] }
+    }
+    fn rect(&mut self, x0: i64, y0: i64, x1: i64, y1: i64, c: [u8; 3]) {
+        for y in y0.max(0)..y1.min(self.h as i64) {
+            for x in x0.max(0)..x1.min(self.w as i64) {
+                self.px[y as usize * self.w + x as usize] = c;
+            }
+        }
+    }
+    /// The machines' quads (two triangles each, axis-aligned, screen pixels
+    /// from a panel's middle, y up) into the panel whose middle is (cx, cy).
+    fn quads(&mut self, cx: f32, cy: f32, pos: &[[f32; 3]], col: &[[f32; 4]]) {
+        for (q, c) in pos.chunks(6).zip(col.chunks(6)) {
+            let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+            for v in q {
+                x0 = x0.min(v[0]);
+                x1 = x1.max(v[0]);
+                y0 = y0.min(v[1]);
+                y1 = y1.max(v[1]);
+            }
+            let k = [to_srgb(c[0][0]), to_srgb(c[0][1]), to_srgb(c[0][2])];
+            // (y up on screen, down in the picture.)
+            self.rect((cx + x0).round() as i64, (cy - y1).round() as i64, (cx + x1).round() as i64, (cy - y0).round() as i64, k);
+        }
+    }
+    /// A strip of ground at `mpp`: rock in cells a ground cell across (a
+    /// pixel's worth of whole metres zoomed out), two tones with each cell's
+    /// own shade, its top at picture row `top`, over [x0, x1).
+    fn ground(&mut self, x0: usize, x1: usize, top: usize, bottom: usize, mpp: f64) {
+        let g = mpp.ceil().max(1.0);
+        let cell = g / mpp;
+        let mut y = top as f64;
+        let mut row = 0i64;
+        while y < bottom as f64 {
+            let mut x = x0 as f64;
+            let mut col = 0i64;
+            while x < x1 as f64 {
+                let h = dft_sim::noise::unit(dft_sim::noise::hash(7, col, row, 0x6A0D)) as f32;
+                let band = ((row as f64 * g / 6.0).floor() as i64).rem_euclid(2) as f32;
+                let k = 0.30 + 0.06 * band + 0.08 * h;
+                let c = [(k * 255.0) as u8, (k * 0.92 * 255.0) as u8, (k * 0.84 * 255.0) as u8];
+                self.rect(x.round() as i64, y.round() as i64, (x + cell).round() as i64, (y + cell).round() as i64, c);
+                x += cell;
+                col += 1;
+            }
+            y += cell;
+            row += 1;
+        }
+    }
+    /// A thin divider line between panels (interface, not the game's art).
+    fn rule(&mut self, y: usize) {
+        self.rect(0, y as i64, self.w as i64, y as i64 + 1, [40, 44, 52]);
+    }
+    fn save(&self, path: &Path) {
+        let f = std::fs::File::create(path).unwrap_or_else(|e| panic!("can't write {}: {e}", path.display()));
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(f), self.w as u32, self.h as u32);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut wr = enc.write_header().unwrap();
+        let data: Vec<u8> = self.px.iter().flat_map(|p| p.iter().copied()).collect();
+        wr.write_image_data(&data).unwrap();
+    }
+}
+
+/// A made-up hold's worth of rock colours (rows from the bottom).
+fn ore(w: usize, h: usize, k: u64) -> Vec<[u8; 3]> {
+    let tones = [[118u8, 98, 80], [92, 88, 84], [140, 112, 84], [104, 82, 70], [150, 120, 70]];
+    (0..w * h).map(|i| tones[(dft_sim::noise::hash(k, i as i64, 0, 0x0EE) % tones.len() as u64) as usize]).collect()
+}
+
+const LC: [f32; 3] = [0.25, 0.85, 0.45];
+
+fn lamp_at(t: f64, phase: f64) -> f32 {
+    (0.62 + 0.38 * (std::f64::consts::TAU * t / 4.0 - phase).sin()) as f32
+}
+
+/// One hauler drawn at (cx, cy) of the canvas.
+#[allow(clippy::too_many_arguments)]
+fn hauler(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, d: &Design, id: u32, fill: f32, ext: f32, thrust: bool, angle: f32, right: bool, t: f64) {
+    let scr = Screen { mpp, w: 2.0, h: 2.0 };
+    let (_, _, hw, hh) = machines::hold_box(d);
+    let o = ore(hw, hh, id as u64);
+    let full = (fill.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
+    let look = HaulerLook { id, right, angle, ext, thrust, full, ore: &o, lc: LC, lamp: lamp_at(t, id as f64), t };
+    let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
+    machines::draw_hauler(&scr, Vec2::ZERO, d, &look, &mut pos, &mut col, &mut lights);
+    cv.quads(cx, cy, &pos, &col);
+}
+
+/// One cutter at (cx, cy) facing `dir`.
+#[allow(clippy::too_many_arguments)]
+fn cutter(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, baked: &[machines::Baked], id: u64, dir: (f32, f32), lamp: f32, cargo: Option<[f32; 3]>) {
+    let scr = Screen { mpp, w: 2.0, h: 2.0 };
+    let (mut pos, mut col) = (Vec::new(), Vec::new());
+    machines::draw_cutter(baked, &scr, Vec2::ZERO, id, dir, 1, LC, lamp, cargo, &mut pos, &mut col);
+    cv.quads(cx, cy, &pos, &col);
+}
+
+/// Cutter `k` of the designs, by an id that picks it (draw_cutter picks by
+/// the id's hash).
+fn id_for(k: usize, n: usize) -> u64 {
+    (0u64..200_000).find(|&id| (dft_sim::noise::hash(id, 0, 0, 0xC0_77) % n as u64) as usize == k).unwrap_or(k as u64)
+}
+
+fn draw_all(out: &Path, seed: u64) -> String {
+    let p = machines::params();
+    let mut legend = String::new();
+    let cutters = machines::cutter_designs(seed);
+    let baked: Vec<machines::Baked> = cutters.iter().map(machines::bake_design).collect();
+    let nc = baked.len();
+    let ids: Vec<u64> = (0..nc).map(|k| id_for(k, nc)).collect();
+    let hold_n = machines::hauler_hold_cells(5.0e6);
+    let haulers = machines::haulers(seed, hold_n);
+    let nh = haulers.len();
+    let width = 1600usize;
+    // ---- sheet.png ----
+    let rows_c = [(0.05f64, 90usize), (0.1, 70), (0.2, 56)];
+    let turn_h = 8 * 44 + 10;
+    let hauler_h = 2 * 330;
+    let small_h = [(0.4f64, 130usize), (1.5, 60)];
+    let height = rows_c.iter().map(|r| r.1).sum::<usize>() + turn_h + hauler_h + small_h.iter().map(|r| r.1).sum::<usize>() + 8;
+    let mut cv = Canvas::new(width, height);
+    let mut y = 0usize;
+    let _ = writeln!(legend, "sheet.png {width} x {height}; body seed {seed}; light pass not drawn.");
+    for &(mpp, h) in &rows_c {
+        let gy = y + h - 14;
+        cv.ground(0, width, gy, y + h, mpp);
+        let step = (width as f32 / nc as f32).min(48.0);
+        for k in 0..nc {
+            let cx = 24.0 + k as f32 * step;
+            cutter(&mut cv, cx, (gy as f32) - 0.75 / mpp as f32 - 4.0, mpp, &baked, ids[k], (1.0, 0.0), 0.9, if k % 2 == 0 { Some([0.55, 0.45, 0.35]) } else { None });
+        }
+        let _ = writeln!(legend, "rows {y}-{}: all {nc} cutter designs facing right at {mpp} m a pixel (cargo shown on every other), over ground at that zoom", y + h);
+        y += h;
+        cv.rule(y);
+    }
+    // Turns: 8 designs, each through 16 turns at 0.05 m a pixel.
+    for r in 0..8.min(nc) {
+        for s in 0..16 {
+            let a = s as f32 * std::f32::consts::TAU / 16.0;
+            cutter(&mut cv, 30.0 + s as f32 * 60.0, (y + 24 + r * 44) as f32, 0.05, &baked, ids[r], (a.cos(), a.sin()), 0.9, None);
+        }
+    }
+    let _ = writeln!(legend, "rows {y}-{}: cutter designs 0-7 (one per row) through their 16 turns (left to right, starting facing right, turning counter-clockwise) at 0.05 m a pixel", y + turn_h);
+    y += turn_h;
+    cv.rule(y);
+    // Haulers at 0.1 m a pixel: six a row, two rows.
+    for k in 0..nh.min(12) {
+        let (r, c) = (k / 6, k % 6);
+        let gy = y + r * 330 + 316;
+        cv.ground(c * 266, (c + 1) * 266, gy, gy + 14, 0.1);
+        let fill = [0.0f32, 0.5, 1.0][k % 3];
+        hauler(&mut cv, (c * 266 + 133) as f32, (y + r * 330 + 120) as f32, 0.1, &haulers[k], k as u32 + 1, fill, 1.0, false, 0.0, true, 1.0);
+    }
+    let _ = writeln!(legend, "rows {y}-{}: hauler designs 0-{} (six a row) at 0.1 m a pixel, hovering, hold empty / half / full in turn, facing right, tentacles at rest", y + hauler_h, nh.min(12) - 1);
+    y += hauler_h;
+    cv.rule(y);
+    for &(mpp, h) in &small_h {
+        let gy = y + h - 10;
+        cv.ground(0, width, gy, y + h, mpp);
+        let step = width as f32 / (nh as f32 + nc.min(16) as f32 * 0.5 + 1.0);
+        for k in 0..nh {
+            hauler(&mut cv, step * (k as f32 + 0.8), (y + h / 2 - 8) as f32, mpp, &haulers[k], k as u32 + 1, 0.5, 1.0, false, 0.0, true, 1.0);
+        }
+        for k in 0..nc.min(16) {
+            cutter(&mut cv, step * (nh as f32 + 0.8) + k as f32 * step * 0.5, (gy as f32) - 6.0, mpp, &baked, ids[k], (1.0, 0.0), 0.9, None);
+        }
+        let _ = writeln!(legend, "rows {y}-{}: every hauler (half full) then 16 cutters, at {mpp} m a pixel over ground at that zoom", y + h);
+        y += h;
+        cv.rule(y);
+    }
+    cv.save(&out.join("sheet.png"));
+    // ---- anim.png ----
+    let d = &haulers[0];
+    let fw = 200usize;
+    let rows = 4usize;
+    let mut av = Canvas::new(16 * fw / 2, rows * 300);
+    let frames = out.join("frames");
+    let _ = std::fs::create_dir_all(&frames);
+    let mut ay = 0usize;
+    let _ = writeln!(legend, "anim.png {} x {}; hauler design 0 at 0.2 m a pixel unless said:", av.w, av.h);
+    for (row, (name, ext, thrust)) in [("hover", 1.0f32, false), ("fly", 0.0, true)].iter().enumerate() {
+        for f in 0..16 {
+            let t = f as f64 * 0.25;
+            let cx = (f % 8) * fw + fw / 2;
+            let cy = ay + (f / 8) * 150 + 60;
+            hauler(&mut av, cx as f32, cy as f32, 0.2, d, 1, 0.6, *ext, *thrust, 0.0, true, t);
+            let mut one = Canvas::new(320, 320);
+            hauler(&mut one, 160.0, 120.0, 0.1, d, 1, 0.6, *ext, *thrust, 0.0, true, t);
+            one.save(&frames.join(format!("anim-{name}-{f:02}.png")));
+        }
+        let _ = writeln!(legend, "rows {ay}-{}: {name} ({}), 16 frames 0.25 s apart (left to right, two lines of eight); frames/anim-{name}-NN.png the same at 0.1 m a pixel", ay + 300, if *thrust { "settled 0, vents lit" } else { "settled 1, vents dark" });
+        ay += 300;
+        av.rule(ay);
+        let _ = row;
+    }
+    // Turning: the angle in its 16 steps.
+    for s in 0..16 {
+        let a = s as f32 * std::f32::consts::TAU / 16.0;
+        hauler(&mut av, ((s % 8) * fw + fw / 2) as f32, (ay + (s / 8) * 150 + 70) as f32, 0.25, d, 1, 0.6, 1.0, false, a, true, 1.0);
+    }
+    let _ = writeln!(legend, "rows {ay}-{}: turning through its 16 steps (counter-clockwise, 22.5 degrees each) at 0.25 m a pixel", ay + 300);
+    ay += 300;
+    av.rule(ay);
+    // Cutters' eyes pulsing, 12 frames over 4 s, eight designs.
+    for f in 0..12 {
+        let t = f as f64 / 3.0;
+        for r in 0..8.min(nc) {
+            cutter(&mut av, (40 + f * 64) as f32, (ay + 30 + r * 32) as f32, 0.06, &baked, ids[r], (1.0, 0.0), lamp_at(t, r as f64 * 0.7), None);
+        }
+    }
+    let _ = writeln!(legend, "rows {ay}-{}: cutter designs 0-7 (rows), eye pulse over 4 s in 12 frames (columns) at 0.06 m a pixel", ay + 300);
+    av.save(&out.join("anim.png"));
+    let _ = writeln!(legend, "\nnumbers in force (data/machines.toml, then --set):");
+    for (k, v) in p.all() {
+        let _ = writeln!(legend, "  {k} = {v}");
+    }
+    let _ = writeln!(legend, "\ncutter designs: {nc}; hauler designs: {nh} (hold {hold_n} cells)");
+    std::fs::write(out.join("legend.txt"), &legend).ok();
+    legend
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    let has = |k: &str| args.iter().any(|a| a == k);
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let out = get("--out").map(PathBuf::from).unwrap_or_else(|| root.join("out").join("machines"));
+    let seed: u64 = get("--seed").and_then(|s| s.parse().ok()).unwrap_or(77001);
+    let set = get("--set").unwrap_or_default();
+    machines::set_overrides(&set);
+    if has("--params") {
+        for (k, v) in machines::params().all() {
+            println!("{k} = {v}");
+        }
+        return;
+    }
+    std::fs::create_dir_all(&out).ok();
+    let t0 = std::time::Instant::now();
+    draw_all(&out, seed);
+    println!("drew {} in {:.0} ms", out.display(), t0.elapsed().as_secs_f64() * 1000.0);
+    if has("--watch") {
+        let file = root.join("data").join("machines.toml");
+        let stamp = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let mut last = stamp();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let now = stamp();
+            if now != last {
+                last = now;
+                machines::set_overrides(&set);
+                let t0 = std::time::Instant::now();
+                draw_all(&out, seed);
+                println!("data/machines.toml changed: drew again in {:.0} ms", t0.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+    }
+    let _ = (B::Lamp, Metal::Dark);
+}

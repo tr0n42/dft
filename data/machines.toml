@@ -1,0 +1,61 @@
+# The swarm's machines: the numbers their body plans are generated from
+# (game/src/machines.rs). The game reads this at start; the machine viewer
+# (cargo run --release --bin machineview) reads it every time it draws, and
+# `--set section.key=value,...` tries other numbers for one run without
+# changing this file. A number missing here takes the default in machines.rs.
+#
+# Probabilities (_p) are 0 to 1, the share of designs that get the organ.
+# Sizes are whole blocks (a hauler's 1 m; a cutter's cell_m).
+
+[metal]
+# The cold-metal palette: each step's darkest value (0-1 of white) and how
+# much lighter a block's own grime can make it (the mockup's armour, strut,
+# light, darkg, sinew and bone).
+dark = 0.10
+dark_spread = 0.04
+sinew = 0.11
+sinew_spread = 0.05
+armour = 0.27
+armour_spread = 0.07
+strut = 0.34
+strut_spread = 0.05
+bone = 0.37
+bone_spread = 0.07
+light = 0.40
+light_spread = 0.06
+
+[cutter]
+# A cutter's cell in metres (Benjamin, 13 Dec: cutters alone drawn finer
+# than the ground's 1 m blocks).
+cell_m = 0.25
+variants = 32
+light_plate_p = 0.2   # a hull block a step lighter
+eye_up_p = 0.3        # the eye on top, not in the middle
+long_jaw_p = 0.35     # teeth two cells long
+forked_tail_p = 0.35  # two vanes at the tail, not one
+hump_p = 0.45         # a hump or fin on top
+keel_p = 0.3          # a dark keel below
+
+[hauler]
+variants = 12
+hold_w_min = 6        # the hold's width in cells (its height follows from
+hold_w_max = 9        # how many cells the hold needs)
+spine_every_min = 2   # spine processes along the back, one every so many
+spine_every_max = 3
+tall_spine_p = 0.4
+head_min = 3          # the head's length
+head_max = 4
+eyes_min = 2          # eyes in the head's cluster (at most 4)
+eyes_max = 4
+second_horn_p = 0.4
+tail_min = 2          # tail segments
+tail_max = 4
+arm_short_min = 4     # tentacles: the four short ones' length
+arm_short_max = 6
+arm_long_min = 8      # and the two long feeding arms'
+arm_long_max = 10
+arm_sway = 3.0        # how far the tips sway (blocks)
+arm_spread = 0.45     # how far the outer arms spread
+arm_beat_hz = 0.27    # the swimming beat in flight
+vent_flame_min = 2    # a vent's flame, blocks long (it flickers between)
+vent_flame_max = 3
