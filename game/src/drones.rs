@@ -132,6 +132,8 @@ struct DrawMem {
     /// The colour of the cell each drone cut last on screen (its cargo cell
     /// flying home shows it).
     cut_col: std::collections::HashMap<u32, [u8; 3]>,
+    /// DFT_DRAWPROF: time per part of the draw (see `DrawProf`).
+    prof: ([f64; 6], u32, f64),
     /// Chips of cuts waiting for their moment (see `Chip`).
     chips: Vec<Chip>,
     /// Which way each hauler faces (true: along +u), kept from its last flight.
@@ -145,6 +147,44 @@ struct DrawMem {
     /// (<0, <0.1 s, <0.3, <1, more) and the distance class.
     cut_lag: [[u64; 3]; 5],
     cut_stats_t: f64,
+}
+
+/// DFT_DRAWPROF: how long each part of the drones' draw takes, printed every
+/// 300 frames (ms a frame): leg changes, cutters, haulers, chips and cuts,
+/// units, the rest (performance critic, 13 Dec: one timer hid them all).
+struct DrawProf {
+    on: bool,
+    t: std::time::Instant,
+    ms: [f64; 6],
+}
+
+impl DrawProf {
+    fn start() -> DrawProf {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        DrawProf { on: *ON.get_or_init(|| std::env::var_os("DFT_DRAWPROF").is_some()), t: std::time::Instant::now(), ms: [0.0; 6] }
+    }
+    fn mark(&mut self, k: usize) {
+        if self.on {
+            let now = std::time::Instant::now();
+            self.ms[k] += (now - self.t).as_secs_f64() * 1000.0;
+            self.t = now;
+        }
+    }
+    fn report(&self, acc: &mut ([f64; 6], u32, f64)) {
+        if !self.on {
+            return;
+        }
+        for k in 0..6 {
+            acc.0[k] += self.ms[k];
+            acc.2 = acc.2.max(self.ms[1] + self.ms[2]);
+        }
+        acc.1 += 1;
+        if acc.1 >= 300 {
+            let n = acc.1 as f64;
+            eprintln!("drawprof ms/frame: legs {:.2} cutters {:.2} haulers {:.2} cuts {:.2} units {:.2} rest {:.2} (worst cutters+haulers {:.1})", acc.0[0] / n, acc.0[1] / n, acc.0[2] / n, acc.0[3] / n, acc.0[4] / n, acc.0[5] / n, acc.2);
+            *acc = ([0.0; 6], 0, 0.0);
+        }
+    }
 }
 
 /// A cut's chips, thrown at real time `due`: `n` of colour `c` (sRGB
@@ -446,6 +486,7 @@ fn draw(
     // Zoomed out this far, each flock is drawn as one mark (see ICON_MPP).
     let icons = view.mpp >= ICON_MPP;
     let mut cuts: Vec<(u32, (f64, f64))> = Vec::new();
+    let mut dp = DrawProf::start();
     let (now, haulers, mut units, new_booms, recent, heights, flocks, hauler_kg) = {
         let mut out = run.0.out.lock();
         if let Some(v) = out.leg_full.take() {
@@ -542,6 +583,7 @@ fn draw(
         mem.cut_stats_t = now;
         eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?}", mem.cut_stats, mem.cut_lag);
     }
+    dp.mark(0);
     let lc = lights.rgb();
     let v = *view;
     crate::machines::set_px_origin(&v);
@@ -763,6 +805,7 @@ fn draw(
             }
         }
     }
+    dp.mark(1);
     let mut quads = 0;
     for (k, mut list) in lists.into_iter().enumerate() {
         quads += list.len() / 6;
@@ -1049,6 +1092,7 @@ fn draw(
             ras.flush(pos, col);
             quads += 1;
         }
+        dp.mark(2);
         // The specialists (sappers, tunnelers, heat-sink bots, foresters).
         // Solid ground for feet: the screen's copy of the world (plants
         // aren't ground).
@@ -1127,7 +1171,9 @@ fn draw(
                 }
             }
         }
+        dp.mark(3);
         crate::units::draw(&units.0, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &mut pos, &mut col);
+        dp.mark(4);
         // (Spotter drones: one for each strike or beam called in.)
         {
             let mut tg = crate::kinetic::targets();
@@ -2031,6 +2077,8 @@ fn draw(
     crate::look::next_frame();
     crate::look::set_atmosphere(body.0.spec.atmosphere_m);
     perf.quads = quads;
+    dp.mark(5);
+    dp.report(&mut mem.prof);
     perf.add(crate::log::P_DRONES, t0);
 }
 

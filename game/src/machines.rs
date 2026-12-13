@@ -195,7 +195,10 @@ pub fn steady_angle(key: u64, a: f32) -> f32 {
 /// Machine blocks laid onto upright cells: see the module notes. A block put
 /// later over the same cell wins (as painting would).
 pub struct Raster {
-    map: HashMap<(i32, i32), [f32; 4]>,
+    /// The blocks laid, in order (a later one over the same cell wins):
+    /// a plain list, laid onto a grid the machine's size when drawn (a hash
+    /// map per machine was most of the haulers' cost; 13 Dec).
+    puts: Vec<(i32, i32, [f32; 4])>,
     /// The machine's middle on screen, snapped to whole pixels.
     ox: f32,
     oy: f32,
@@ -217,7 +220,7 @@ impl Raster {
         let (fx, fy) = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
         let ox = (p.x - fx).round() + fx;
         let oy = (p.y - fy).round() + fy;
-        Raster { map: HashMap::new(), ox, oy, cell, g, cos: angle.cos(), sin: angle.sin() }
+        Raster { puts: Vec::with_capacity(256), ox, oy, cell, g, cos: angle.cos(), sin: angle.sin() }
     }
 
     /// As `new`, from a cell's size on screen (`cell_px`, a metre's) rather
@@ -230,7 +233,7 @@ impl Raster {
         let oy = (p.y - fy).round() + fy;
         let step = std::f32::consts::TAU / TURN_STEPS as f32;
         let a = (angle / step).round() * step;
-        Raster { map: HashMap::new(), ox, oy, cell, g, cos: a.cos(), sin: a.sin() }
+        Raster { puts: Vec::with_capacity(256), ox, oy, cell, g, cos: a.cos(), sin: a.sin() }
     }
 
     /// The block whose lower-left corner is (u, w) in the machine's frame
@@ -239,51 +242,78 @@ impl Raster {
         let (cu, cw) = (u + 0.5, w + 0.5);
         let x = cu * self.cos - cw * self.sin;
         let y = cu * self.sin + cw * self.cos;
-        self.map.insert(((x / self.g).floor() as i32, (y / self.g).floor() as i32), c);
+        self.puts.push(((x / self.g).floor() as i32, (y / self.g).floor() as i32, c));
     }
 
     /// Fill single-cell holes the turn left (a cell with three or four of
     /// its sides filled), then draw every cell.
-    pub fn flush(mut self, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
-        if self.map.is_empty() {
+    pub fn flush(self, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
+        if self.puts.is_empty() {
             return 0;
         }
-        let mut add = Vec::new();
         let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-        for &(x, y) in self.map.keys() {
+        for &(x, y, _) in &self.puts {
             x0 = x0.min(x);
             y0 = y0.min(y);
             x1 = x1.max(x);
             y1 = y1.max(y);
         }
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                if self.map.contains_key(&(x, y)) {
+        let (w, h) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
+        // (A machine is never this big; if it were, draw nothing rather than
+        // allocate a huge grid.)
+        if w * h > 1 << 20 {
+            return 0;
+        }
+        let mut grid: Vec<Option<[f32; 4]>> = vec![None; w * h];
+        for &(x, y, c) in &self.puts {
+            grid[(y - y0) as usize * w + (x - x0) as usize] = Some(c);
+        }
+        // Single-cell holes the turn left (three or four sides filled).
+        let mut add = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                if grid[y * w + x].is_some() {
                     continue;
                 }
-                let ns: Vec<[f32; 4]> = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)].iter().filter_map(|n| self.map.get(n).copied()).collect();
-                if ns.len() >= 3 {
-                    add.push(((x, y), ns[0]));
+                let mut n = 0;
+                let mut first = None;
+                for (dx, dy) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                        if let Some(c) = grid[ny as usize * w + nx as usize] {
+                            n += 1;
+                            first.get_or_insert(c);
+                        }
+                    }
+                }
+                if n >= 3 {
+                    add.push((y * w + x, first.unwrap()));
                 }
             }
         }
-        for (k, c) in add {
-            self.map.insert(k, c);
+        for (i, c) in add {
+            grid[i] = Some(c);
         }
-        let n = self.map.len();
-        // (In a fixed order, so the mesh is the same each frame.)
-        let mut cells: Vec<((i32, i32), [f32; 4])> = self.map.into_iter().collect();
-        cells.sort_unstable_by_key(|c| (c.0 .1, c.0 .0));
-        for ((x, y), c) in cells {
-            let ax = (self.ox + x as f32 * self.cell).round_ties_even_px(self.ox);
-            let bx = (self.ox + (x + 1) as f32 * self.cell).round_ties_even_px(self.ox);
-            let ay = (self.oy + y as f32 * self.cell).round_ties_even_px(self.oy);
-            let by = (self.oy + (y + 1) as f32 * self.cell).round_ties_even_px(self.oy);
-            if bx <= ax || by <= ay {
+        let mut n = 0;
+        for y in 0..h {
+            let gy = y0 + y as i32;
+            let ay = (self.oy + gy as f32 * self.cell).round_ties_even_px(self.oy);
+            let by = (self.oy + (gy + 1) as f32 * self.cell).round_ties_even_px(self.oy);
+            if by <= ay {
                 continue;
             }
-            pos.extend_from_slice(&[[ax, ay, 0.0], [bx, ay, 0.0], [bx, by, 0.0], [ax, ay, 0.0], [bx, by, 0.0], [ax, by, 0.0]]);
-            col.extend_from_slice(&[c; 6]);
+            for x in 0..w {
+                let Some(c) = grid[y * w + x] else { continue };
+                let gx = x0 + x as i32;
+                let ax = (self.ox + gx as f32 * self.cell).round_ties_even_px(self.ox);
+                let bx = (self.ox + (gx + 1) as f32 * self.cell).round_ties_even_px(self.ox);
+                if bx <= ax {
+                    continue;
+                }
+                pos.extend_from_slice(&[[ax, ay, 0.0], [bx, ay, 0.0], [bx, by, 0.0], [ax, ay, 0.0], [bx, by, 0.0], [ax, by, 0.0]]);
+                col.extend_from_slice(&[c; 6]);
+                n += 1;
+            }
         }
         n
     }

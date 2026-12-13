@@ -5104,26 +5104,84 @@ const LEG_COARSE_M: f64 = 300.0;
 /// The field to climb out of the ground from `p` by: its own flock's if
 /// `p` is in it, else any whose ground it is in. None: `p` is in open air
 /// over the fields (or no field has it).
-fn field_at<'a>(fields: &'a [Option<std::sync::Arc<FlowField>>], own: Option<&'a FlowField>, p: (f64, f64)) -> Option<&'a FlowField> {
-    if let Some(f) = own.filter(|f| f.way_m(p).is_some()) {
-        return Some(f);
-    }
-    fields.iter().flatten().map(|f| &**f).find(|f| f.covers(p) && f.way_m(p).is_some())
-}
 
 /// A share `k` of the way from `a` to `b` over the top: from `a` along
 /// the field it is in to that field's hub (if it is in one), up to
 /// cruising height and round, down to the hub of the field `b` is in, and
 /// along it to `b`.
+/// Which field an end of a long flight is in, as worked out once per leg:
+/// its index in `fields` (OWN: the leg's own field; NONE: none) and that
+/// field's id, to tell when the fields have changed under it.
+const LEG_OWN: usize = usize::MAX - 1;
+const LEG_NONE: usize = usize::MAX;
+#[derive(Clone, Copy)]
+struct OverLeg {
+    fa: (usize, u64),
+    fb: (usize, u64),
+    wa: f64,
+    wb: f64,
+    sa: (f64, f64),
+    sb: (f64, f64),
+    cruise: f64,
+    sky: f64,
+}
+type OverKey = (u64, u64, u64, u64, u64, u64);
+static LEG_OVERS: std::sync::LazyLock<Vec<std::sync::Mutex<std::collections::HashMap<OverKey, OverLeg>>>> = std::sync::LazyLock::new(|| (0..64).map(|_| std::sync::Mutex::new(std::collections::HashMap::new())).collect());
+
+fn field_ref<'a>(fields: &'a [Option<std::sync::Arc<FlowField>>], own: Option<&'a FlowField>, at: (usize, u64)) -> Option<Option<&'a FlowField>> {
+    match at.0 {
+        LEG_NONE => Some(None),
+        LEG_OWN => own.filter(|f| f.id == at.1).map(Some),
+        i => fields.get(i).and_then(|f| f.as_deref()).filter(|f| f.id == at.1).map(Some),
+    }
+}
+
+/// A share `k` of the way from `a` to `b` over the top: from `a` along
+/// the field it is in to that field's hub (if it is in one), up to
+/// cruising height and round, down to the hub of the field `b` is in, and
+/// along it to `b`. What doesn't change along the way (which fields, how
+/// far into them, the cruise) is worked out once per leg and kept (13 Dec:
+/// looking through every flock's field for each end, every frame, for every
+/// cutter flying between flocks, was most of a panning frame).
 fn leg_over(fields: &[Option<std::sync::Arc<FlowField>>], own: Option<&FlowField>, a: (f64, f64), b: (f64, f64), sky_r: f64, k: f64) -> (f64, f64) {
-    let (fa, fb) = (field_at(fields, own, a), field_at(fields, own, b));
-    let (sa, sb) = (fa.map_or(a, |f| f.hub), fb.map_or(b, |f| f.hub));
-    let (wa, wb) = (fa.and_then(|f| f.way_m(a)).unwrap_or(0.0), fb.and_then(|f| f.way_m(b)).unwrap_or(0.0));
-    let (ra, rb) = (len2(sa).sqrt(), len2(sb).sqrt());
-    let arc = ang_dist(sa.1.atan2(sa.0), sb.1.atan2(sb.0)) * ra.max(rb);
-    // (Far round: over the highest ground anywhere; near: just over both.)
-    let cruise = if arc > LEG_FAR_ARC_M { ra.max(rb).max(sky_r + HAULER_CLEAR_M) } else { ra.max(rb) + LEG_CRUISE_M };
-    let sky = route_len(sa, sb, cruise);
+    let key: OverKey = (own.map_or(0, |f| f.id), a.0.to_bits(), a.1.to_bits(), b.0.to_bits(), b.1.to_bits(), sky_r.to_bits());
+    let shard = (crate::noise::hash(key.1, key.2 as i64, key.3 as i64, key.4) % 64) as usize;
+    let cached = LEG_OVERS[shard].lock().unwrap().get(&key).copied();
+    let found = cached.and_then(|o| Some((o, field_ref(fields, own, o.fa)?, field_ref(fields, own, o.fb)?)));
+    let (o, fa, fb) = match found {
+        Some(x) => x,
+        None => {
+            let locate = |p: (f64, f64)| -> ((usize, u64), Option<&FlowField>) {
+                if let Some(f) = own.filter(|f| f.way_m(p).is_some()) {
+                    return ((LEG_OWN, f.id), Some(f));
+                }
+                for (i, f) in fields.iter().enumerate() {
+                    if let Some(f) = f.as_deref() {
+                        if f.covers(p) && f.way_m(p).is_some() {
+                            return ((i, f.id), Some(f));
+                        }
+                    }
+                }
+                ((LEG_NONE, 0), None)
+            };
+            let ((ia, fa), (ib, fb)) = (locate(a), locate(b));
+            let (sa, sb) = (fa.map_or(a, |f| f.hub), fb.map_or(b, |f| f.hub));
+            let (wa, wb) = (fa.and_then(|f| f.way_m(a)).unwrap_or(0.0), fb.and_then(|f| f.way_m(b)).unwrap_or(0.0));
+            let (ra, rb) = (len2(sa).sqrt(), len2(sb).sqrt());
+            let arc = ang_dist(sa.1.atan2(sa.0), sb.1.atan2(sb.0)) * ra.max(rb);
+            // (Far round: over the highest ground anywhere; near: just over both.)
+            let cruise = if arc > LEG_FAR_ARC_M { ra.max(rb).max(sky_r + HAULER_CLEAR_M) } else { ra.max(rb) + LEG_CRUISE_M };
+            let sky = route_len(sa, sb, cruise);
+            let o = OverLeg { fa: ia, fb: ib, wa, wb, sa, sb, cruise, sky };
+            let mut m = LEG_OVERS[shard].lock().unwrap();
+            if m.len() >= LEG_WAYS_MOST {
+                m.clear();
+            }
+            m.insert(key, o);
+            (o, fa, fb)
+        }
+    };
+    let OverLeg { wa, wb, sa, sb, cruise, sky, .. } = o;
     let total = wa + sky + wb;
     if total < 1e-9 {
         return b;
@@ -5164,6 +5222,12 @@ static LEG_WAYS: std::sync::LazyLock<Vec<std::sync::Mutex<std::collections::Hash
 const LEG_WAYS_MOST: usize = 8192;
 
 fn leg_ends(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool)) -> LegWay {
+    static OFF: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("DFT_NOLEGCACHE").is_some());
+    if *OFF {
+        let drop = |dock: bool| if dock { LEG_DROP_IN_M } else { 0.0 };
+        let (ea, eb) = (f.way_in(a, drop(docks.0))?, f.way_in(b, drop(docks.1))?);
+        return Some((ea, eb, f.way_m(ea)?, f.way_m(eb)?, f.meet_m(ea, eb)?));
+    }
     let key: LegKey = (f.id as usize, f.hub.0.to_bits(), f.hub.1.to_bits(), a.0.to_bits(), a.1.to_bits(), b.0.to_bits(), b.1.to_bits(), docks.0 as u8 | (docks.1 as u8) << 1);
     let shard = (crate::noise::hash(key.3, key.4 as i64, key.5 as i64, key.6) % 64) as usize;
     if let Some(v) = LEG_WAYS[shard].lock().unwrap().get(&key) {
