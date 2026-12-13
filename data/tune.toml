@@ -127,3 +127,9 @@ value = 0.0005
 min = 0.0
 max = 0.05
 note = "Smoke module: soot a burning cell puts into its 8 m patch's air, kg/m³ a second (about half a kilogram of smoke a second from a burning cell of wood, 1-2% of the 36 kg it loses, into some 1,000 m³ of air)."
+
+[smoke_fed_s]
+value = 20.0
+min = 0.0
+max = 120.0
+note = "Smoke module: how long after a 1 kt blast it counts as feeding its cloud (its cloud still rising), keeping smoke's clock slow (at smoke_busy_rate) whatever the air does; as the yield's fourth root (1 Mt 112 s, 3 Mt 148 s, 10 Mt 200 s), at most 300."

@@ -224,7 +224,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let blot = vnoise(select(ga, gb, use_b) * 0.5) - 0.5;
     var col: vec3<f32>;
     let light = sample(LIGHT, fx, fy);
-    let tone = clamp(0.4 + 0.3 * g + 0.6 * (1.0 - light) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
+    // (The light's fall from the lit skin into the cloud stretched (its
+    // 0.35th power) and over most of the palette: light only a thin skin
+    // deep on a big cloud, and over two of its six steps, a 3 Mt cloud was
+    // one flat tan shape: Benjamin, 12 Dec, "filling an invisible box".)
+    let tone = clamp(0.2 + 0.3 * g + 0.8 * (1.0 - pow(light, 0.35)) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
     let soot_share = soot / max(c, 1e-9);
     let dust_share = (dust + coarse) / max(c, 1e-9);
     if dust_share > 0.5 + 0.3 * blot {
@@ -256,7 +260,14 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
                 }
             }
             let pick = select(i1, i2, nt > 1u && d1 / max(d1 + d2, 1e-6) > 0.3 + 0.25 * blot);
-            col = clamp(d.t[pick].rgb * dot(col, vec3<f32>(0.3, 0.59, 0.11)) / max(d.g.x, 0.05), vec3<f32>(0.0), vec3<f32>(1.0));
+            // (Brightened or darkened by the palette's step as a power of
+            // its darkness, never past white: as a product, clamped, pale
+            // ground's dust went past 1 at every step from the middle up,
+            // and a big cloud over pale ground was one flat tan shape, its
+            // light and shade gone: Benjamin, 12 Dec, a 3 Mt cloud "filling
+            // an invisible box".)
+            let k = dot(col, vec3<f32>(0.3, 0.59, 0.11)) / max(d.g.x, 0.05);
+            col = vec3<f32>(1.0) - pow(max(vec3<f32>(1.0) - d.t[pick].rgb, vec3<f32>(1e-4)), vec3<f32>(k));
         }
     } else if soot_share + dust_share > 0.5 + 0.3 * blot {
         col = palette(d.pb.x, d.pb.y, tone);

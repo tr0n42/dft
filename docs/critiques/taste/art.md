@@ -60,6 +60,9 @@ disagree, say so in your review rather than choosing silently.
 - **12 Dec 2026, the smoke module's fade.** "after a period of dissipation, the cloud's fade out is erratic and looks zoomed in ... Make smoke last at most 60 seconds. ensure it fades out evenly on a decaying scale, meaning it's visible fully then fades off evenly and rapidly."
   *Lesson:* a cloud ends as a whole: fully there, then gone quickly and evenly, never thinning at its edges first into blotches. A game rule over the physics (real clouds stand for minutes).
 
+- **12 Dec 2026, evening, a 3 Mt cloud in the new smoke module.** "I'm watching a 3mt explosion fill in what looks like an invisible box, where it's filling to the top left corner of said invsible box." (It was drawn one flat, fully opaque tan, its sky light and shade lost to a clipped colour step, so only its outline changed as it grew.)
+  *Lesson:* a big cloud drawn as a flat silhouette reads as a container being filled, not a body of smoke. Its inside must show light and shade (lit top, darker body) at every size.
+
 ## Verdicts on the art critic
 
 - **9 Dec 2026.** After the art critic's rework of the ion smoke light

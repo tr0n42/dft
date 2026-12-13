@@ -186,6 +186,10 @@ struct Claim {
     /// age from then (rock it threw trails dust for a minute; aged from when
     /// it was put in, that dust kept the blast's cloud young past its life).
     born: Option<f64>,
+    /// A blast's: how long it counts as feeding its cloud (s; its cloud
+    /// still rising), keeping smoke's clock slow: `smoke_fed_s` at 1 kt,
+    /// as the yield's fourth root (a cloud's rise time scales about so).
+    feed_s: f64,
 }
 
 static CLAIMS_IN: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
@@ -345,6 +349,15 @@ pub fn behind_front(dp: f64) -> (f64, f64) {
 }
 
 /// A blast's air front into the smoke.
+/// How long a blast of `tnt_kg` counts as feeding its cloud (s): its cloud
+/// rises for about that long (Benjamin, 12 Dec, a 3 Mt cloud "suddenly
+/// disappearing": at 20 s for every yield, it went quiet by its peak's
+/// measure and faded at a minute while still climbing).
+fn feed_s(tnt_kg: f64) -> f64 {
+    let s = crate::tune::screen("smoke_fed_s", 20.0);
+    (s * (tnt_kg / 1e6).max(1e-6).powf(0.25)).clamp(s.min(10.0), 300.0)
+}
+
 pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
     // Its front's radius over time, every 10 ms, out to where it drops
     // under 7 kPa (barely a push on smoke; carried on to 0.2 m/s, every
@@ -383,7 +396,7 @@ pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
         let w = reach.max(0.5 * top);
         let pts: Vec<(f64, f64)> = [(-w, -0.1 * top), (w, -0.1 * top), (-w, top), (w, top)].iter().map(|&(s, u)| (at.0 + side.0 * s + up.0 * u, at.1 + side.1 * s + up.1 * u)).collect();
         let (lo, hi) = hull(&pts);
-        CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner()).push(Claim { lo, hi, t: t0, born: Some(t0) });
+        CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner()).push(Claim { lo, hi, t: t0, born: Some(t0), feed_s: feed_s(tnt_kg) });
     }
     let mut ps = PULSES.lock().unwrap_or_else(|e| e.into_inner());
     if ps.len() >= FRONTS_MOST {
@@ -832,13 +845,13 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         let Smoke { claims, .. } = &mut *smoke;
         // (Kept as long as their smoke can live: its clock may run slow.)
         let most = life_most_s();
-        claims.retain(|c| now - c.t < most + 1.0 && c.t <= now + 5.0);
+        claims.retain(|c| now - c.t < c.feed_s + most + 1.0 && c.t <= now + 5.0);
         for c in std::mem::take(&mut *CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner())) {
             add_claim(claims, Claim { t: c.t.max(now - 1.0), ..c });
         }
         for s in sources.iter().filter(|s| s.size > 0.0) {
             let k = 0.5 * s.size;
-            add_claim(claims, Claim { lo: (s.at.0 - k, s.at.1 - k), hi: (s.at.0 + k, s.at.1 + k), t: now, born: None });
+            add_claim(claims, Claim { lo: (s.at.0 - k, s.at.1 - k), hi: (s.at.0 + k, s.at.1 + k), t: now, born: None, feed_s: 0.0 });
         }
     }
     // The room in clusters: claims whose boxes, each widened by an eighth of
@@ -1067,8 +1080,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         // (Fed by a blast: its fronts crossing, or a blast under
         // `smoke_fed_s` old in it; not fires, which pour steadily and
         // whose smoke ages as it drifts off.)
-        let fed_s = crate::tune::screen("smoke_fed_s", 20.0);
-        let fed = npulse > 0 || claims.iter().any(|c| c.born.is_some_and(|t| now - t < fed_s) && g.contains((0.5 * (c.lo.0 + c.hi.0), 0.5 * (c.lo.1 + c.hi.1)), 0.0));
+        let fed = npulse > 0 || claims.iter().any(|c| c.born.is_some_and(|t| now - t < c.feed_s) && g.contains((0.5 * (c.lo.0 + c.hi.0), 0.5 * (c.lo.1 + c.hi.1)), 0.0));
         // (Bodies merged by place, cells four across, at most BODIES_MOST a
         // grid; every cell's step looks at each, and an ion beam's chunks
         // and a swarm sent thousands: frames of 250 ms.)
@@ -1275,7 +1287,7 @@ mod tests {
     use super::*;
 
     fn room(x: f64, y: f64, w: f64) -> Claim {
-        Claim { lo: (x - w, y - w), hi: (x + w, y + w), t: 0.0, born: None }
+        Claim { lo: (x - w, y - w), hi: (x + w, y + w), t: 0.0, born: None, feed_s: 0.0 }
     }
 
     /// Blasts far apart get a grid each; near ones, or ones whose grids

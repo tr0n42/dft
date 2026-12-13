@@ -3952,6 +3952,20 @@ lands) a first retrofit trial behind `fluid_smoke`.
       all 21 scenes): every scene 0 refreshes missed, no frame over 20 ms,
       worst frames 17.3-17.7 ms, lowest second 59.5-60 fps; game thread
       p95 2.2-12.6 ms (fissure the highest); smoke at most 0.02 s behind.
+    - **12 Dec, night (Benjamin: "still seeing sudden disappearing smoke";
+      a 3 Mt cloud "fill[ing] in what looks like an invisible box"):** the
+      smoke's field was a round mushroom (DFT_SMOKEDUMP: the first grid's
+      smoke and sky light as pictures, logs/smoke-*.pgm), so the box was
+      the drawing: dust over pale ground had its light-and-shade step
+      clipped past white (now as a power of the ground colour's darkness,
+      never clipped), and the shade only a thin skin deep (now its 0.35th
+      power, over most of the palette). The disappearing: a blast counted
+      as feeding its cloud for 20 s at every yield, and the cloud's
+      stirring against its first violent seconds read as quiet at once, so
+      a 3 Mt cloud faded at about a minute while climbing. Now `smoke_fed_s`
+      at 1 kt as the yield's fourth root (1 Mt 112 s, 3 Mt 148 s, 10 Mt
+      200 s, at most 300; claims kept that much longer). Filmed
+      out/quiet/3mt-c.png (still there at 150 s), d-crop.png.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

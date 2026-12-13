@@ -298,12 +298,14 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     let mut staging = None;
     if dbg {
         if let Some(gb) = last_buffer.as_ref() {
-            let bytes = (N * N) as u64 * 4 * 7;
+            let bytes = (N * N) as u64 * 4 * 8;
             let st = device.create_buffer(&BufferDescriptor { label: Some("smoke dbg"), size: bytes, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
             // Slots 6..11? (dust, soot, steam, heat) and the wind (0, 1).
             encoder.copy_buffer_to_buffer(gb, 0, &st, 0, (N * N) as u64 * 4 * 2);
             encoder.copy_buffer_to_buffer(gb, 6 * (N * N) as u64 * 4, &st, (N * N) as u64 * 4 * 2, (N * N) as u64 * 4 * 4);
             encoder.copy_buffer_to_buffer(gb, SLOT_SOLID as u64 * (N * N) as u64 * 4, &st, (N * N) as u64 * 4 * 6, (N * N) as u64 * 4);
+            // (And the sky's light, slot 25, for DFT_SMOKEDUMP.)
+            encoder.copy_buffer_to_buffer(gb, 25 * (N * N) as u64 * 4, &st, (N * N) as u64 * 4 * 7, (N * N) as u64 * 4);
             staging = Some(st);
         }
     }
@@ -329,6 +331,33 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             (sum, mx, nan)
         };
         eprintln!("SMOKEDBG gpu vx {:?} vy {:?} dust {:?} soot {:?} steam {:?} heat {:?}", stat(0), stat(1), stat(2), stat(3), stat(4), stat(5));
+        // (DFT_SMOKEDUMP: the first grid's smoke, dust + soot + steam, as a
+        // picture: logs/smoke-dump-<n>.pgm, north up, by its logarithm (1e-12
+        // to 1e-2 kg/m³); the ground white.)
+        if std::env::var_os("DFT_SMOKEDUMP").is_some() {
+            static K: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let k = K.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let n = N as usize;
+            let mut img = format!("P5 {n} {n} 255
+").into_bytes();
+            for j in (0..n).rev() {
+                for i in 0..n {
+                    let c = v[2 * nn + j * n + i] + v[3 * nn + j * n + i] + v[4 * nn + j * n + i];
+                    let solid = v[6 * nn + j * n + i] > 0.5;
+                    img.push(if solid { 255 } else if c <= 1e-12 { 0 } else { ((c.log10() + 12.0) * 25.0).clamp(1.0, 250.0) as u8 });
+                }
+            }
+            let _ = std::fs::write(format!("../logs/smoke-dump-{k:03}.pgm"), img);
+            let mut li = format!("P5 {n} {n} 255
+").into_bytes();
+            for j in (0..n).rev() {
+                for i in 0..n {
+                    let c = v[2 * nn + j * n + i] + v[3 * nn + j * n + i] + v[4 * nn + j * n + i];
+                    li.push(if c > 1e-9 { (v[7 * nn + j * n + i].clamp(0.0, 1.0) * 250.0) as u8 + 5 } else { 0 });
+                }
+            }
+            let _ = std::fs::write(format!("../logs/smoke-light-{k:03}.pgm"), li);
+        }
         {
             // Where the hottest cell and the soot's middle are (cells).
             let n = N as usize;

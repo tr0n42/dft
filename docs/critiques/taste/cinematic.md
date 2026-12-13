@@ -68,6 +68,9 @@ with another entry, say so in your review rather than choosing silently.
 - **12 Dec 2026, smoke's 60 s life** (asked whether the 1 Mt, which ends before its cap forms, should keep it). "60s was kind of arbitrary because leftover smoke hung in the air far too long. perhaps it should begin fading when it's been relatively inactive for a while, dynamically." And: "remove all old smoke and replace it with the new entirely."
   *Lesson:* smoke's life follows what the cloud is doing: a cloud still rising or stirred by blasts stays; one gone quiet fades soon after. A fixed clock is a finding either way (cut short while busy, hanging on when still). One smoke system for the whole game.
 
+- **12 Dec 2026, evening, smoke life by activity.** "i'm deifnitely still seeing sudden disappearing smoke" (a 3 Mt cloud faded at about a minute while still climbing).
+  *Lesson:* a cloud must never fade while it is visibly still rising; the bigger the blast, the longer its cloud is alive.
+
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.
 - **10 Dec 2026.** The knots' billows on the blast's fluid cloud (round five, docs/critiques/2026-12-10-conv-fluid-5: "150 smaller knots", each block shaded by its knot) answered this critic's call for a cauliflower cap; Benjamin called the result "sprites drawn over the fluid sim" and had the knots taken out. Texture asked for must come from the fluid, not a layer over it.
