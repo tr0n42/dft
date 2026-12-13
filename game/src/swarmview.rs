@@ -42,6 +42,9 @@ const BAND_MOST: f64 = 18_000.0;
 const MEMBER_MPP: f64 = 0.25;
 const MEMBERS_MOST: usize = 3_000;
 static PUSH_MAX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The band's eyes giving light this frame, and at most how many.
+static EYES_LIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const EYES_LIGHT_MOST: u32 = 48;
 
 /// Depths (z) of the swarm's layers, and of what is inside it.
 pub const Z_FAR: f32 = 9.0;
@@ -286,15 +289,12 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
     }
     let hunger = hunger_eased.clamp(0.0, 1.0);
     let lc = lights.rgb();
+    EYES_LIT.store(0, std::sync::atomic::Ordering::Relaxed);
+    let light = crate::fx::LIGHT.lock().ok().and_then(|l| l.clone());
     let now_g_dbg = fleet.clock;
-    let bl = crate::smoke::blasts_lately(fleet.clock, 12.0);
-    let blasts_n = bl.len();
+    let blasts_n = crate::drones::booms_lately(fleet.clock, 12.0).len();
     if std::env::var_os("DFT_BANDDBG").is_some() && (real * 1.0).fract() < 0.02 {
-        for b in &bl {
-            let (bx, by) = (sh.alt * sh.centre.cos(), sh.alt * sh.centre.sin());
-            eprintln!("banddbg push max {} flinch {:.2}", PUSH_MAX.swap(0, std::sync::atomic::Ordering::Relaxed), crate::tune::spectacle(dft_sim::spectacle::Part::SwarmFlinch));
-            eprintln!("banddbg blast at {:.0},{:.0} t0 {:.1} kt {:.1} dist to band middle {:.0}", b.0 .0, b.0 .1, b.1, b.2 / 1e6, (b.0 .0 - bx).hypot(b.0 .1 - by));
-        }
+        eprintln!("banddbg push max {}", PUSH_MAX.swap(0, std::sync::atomic::Ordering::Relaxed));
     }
     if sh.exists() {
         // The grain: the ground's cells as drawn, coarser if the band in view
@@ -325,10 +325,15 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         // flash lights them for a moment.
         let now_g = fleet.clock;
         let flinch = crate::tune::spectacle(dft_sim::spectacle::Part::SwarmFlinch);
-        let blasts: Vec<((f64, f64), f64, f64, f64)> = crate::smoke::blasts_lately(now_g, 12.0)
+        // (Each blast's reach: twice as far as its front blows machines
+        // away on the ground, the swarm's cells being light.)
+        let blasts: Vec<(dft_sim::swarm::Boom, f64)> = crate::drones::booms_lately(now_g, 12.0)
             .into_iter()
-            .map(|(at, t0, kg)| (at, t0, 300.0 * (kg / 1e6).max(1e-9).cbrt(), kg))
-            .filter(|&(at, _, r, _)| (at.0.hypot(at.1) - sh.alt).abs() < 3.0 * r + sh.h * 3.0)
+            .map(|b| {
+                let r = 2.0 * b.air_m as f64;
+                (b, r)
+            })
+            .filter(|(b, r)| (b.air_x.hypot(b.air_y) - sh.alt).abs() < 3.0 * r + sh.h * 3.0)
             .collect();
         let flow = 6.0 * boil;
         let density = |s: f64, w: f64, half: f64| -> f64 {
@@ -421,22 +426,60 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                 let (mut x, mut y) = (ux * rr, uy * rr);
                                 let mut gone = 0.0f64;
                                 let mut flash = 0.0f64;
-                                for &(at, t0, rf, _) in &blasts {
+                                for (bl, rf) in &blasts {
+                                    let (at, t0, rf) = ((bl.air_x, bl.air_y), bl.t, *rf);
                                     let (ex, ey) = (x - at.0, y - at.1);
                                     let dd = ex.hypot(ey).max(1.0);
                                     flash = flash.max((1.0 - dd / (3.0 * rf)).max(0.0).sqrt() * (-(now_g - t0) / 0.4).exp());
                                     let reach = rf * flinch;
-                                    let ta = t0 + dd / 340.0;
+                                    // (When its front reaches here, by the
+                                    // shock's own table, as the smoke is
+                                    // pushed: at sound speed it came half a
+                                    // second late; Benjamin, 13 Dec.)
+                                    let ta = if dd < reach { t0 + bl.air_t as f64 + bl.air_front.secs(dd) } else { f64::INFINITY };
                                     if dd < reach && now_g > ta {
-                                        let e = (1.0 - (-(now_g - ta) / 0.3).exp()) * (-(now_g - ta) / 3.0).exp();
-                                        let push = 0.5 * (reach - dd) * e;
-                                        // (Each cell flung its own way too: the
-                                        // band breaks up, not just bends.)
-                                        let (j1, j2) = (crate::rnd::unit(hh, 21) - 0.5, crate::rnd::unit(hh, 22) - 0.5);
-                                        x += ex / dd * push + j1 * 1.6 * push;
-                                        y += ey / dd * push + j2 * 1.6 * push;
-                                        gone = gone.max(0.5 * e);
-                                        PUSH_MAX.fetch_max(push as u32, std::sync::atomic::Ordering::Relaxed);
+                                        // The band tears into fragments (Benjamin,
+                                        // 13 Dec: "temporarily break apart the swarm
+                                        // instead of just stretch it ... coalesce back
+                                        // together a bit later"): each a few cells to a
+                                        // hundred metres of band, flung its own way and
+                                        // distance, coming back at its own pace, so gaps
+                                        // open between them; its cells loosen a little.
+                                        let fs = (reach * 0.1).clamp(6.0, 150.0);
+                                        let fk = dft_sim::noise::hash((s / fs).floor() as i64 as u64, (w / (fs * 0.6)).floor() as i64, (t0 * 100.0) as i64, 0xF1A6);
+                                        let (f1, f2, f3) = (dft_sim::noise::unit(fk), crate::rnd::unit(fk, 1), crate::rnd::unit(fk, 2));
+                                        let since = now_g - ta;
+                                        if since > 0.0 {
+                                            // (Flung tens of metres to a few hundred,
+                                            // by how near and how big: thrown its
+                                            // whole reach, it all left the screen.)
+                                            let far = (0.15 * reach).clamp(15.0, 300.0) * (1.0 - dd / reach) * (0.5 + 1.1 * f2);
+                                            // The front passing hands it its push and
+                                            // runs on (Benjamin, 13 Dec: "flinch
+                                            // outwards with the blast front moving
+                                            // past it, imparting energy"): it starts
+                                            // at half the front's own speed there (the
+                                            // wind behind a shock is slower than the
+                                            // shock), slowed by the air till it stops
+                                            // at `far`, then drifts back at its own pace.
+                                            let ft = bl.air_front.secs(dd + 1.0) - bl.air_front.secs(dd);
+                                            let v0 = (0.5 / ft.max(1e-4)).max(1.0);
+                                            let slow = (far / v0).max(0.05);
+                                            let tau = 1.5 + 4.5 * f3;
+                                            let push = far * (1.0 - (-since / slow).exp()) * (-since / tau).exp();
+                                            let turn = (f1 - 0.5) * 1.2;
+                                            let (ox, oy) = (ex / dd, ey / dd);
+                                            let (dx, dy) = (ox * turn.cos() - oy * turn.sin(), ox * turn.sin() + oy * turn.cos());
+                                            // (Cells keyed by their place in the band,
+                                            // not the flowing texture: no flicker.)
+                                            let hc = dft_sim::noise::hash((s / g).floor() as i64 as u64, (w / g).floor() as i64, 0, 0xF1A7);
+                                            let (j1, j2) = (dft_sim::noise::unit(hc) - 0.5, crate::rnd::unit(hc, 1) - 0.5);
+                                            x += dx * push + j1 * 0.3 * push;
+                                            y += dy * push + j2 * 0.3 * push;
+                                            // (The leading fragments thinned while they fly.)
+                                            gone = gone.max(0.25 * f2 * (push / far.max(1e-6)).clamp(0.0, 1.0));
+                                            PUSH_MAX.fetch_max(push as u32, std::sync::atomic::Ordering::Relaxed);
+                                        }
                                     }
                                 }
                                 if fill < d * (1.0 - gone) {
@@ -461,9 +504,24 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                         } else {
                                             let c = if lit {
                                                 let k = pulse(a);
+                                                // (A few eyes a frame give light, as the
+                                                // mockup's swarm does: art critic, 13 Dec.)
+                                                if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
+                                                    crate::fx::emit(x, y, 4.0 * g, [lc[0], lc[1], lc[2]], 0.35 * k);
+                                                }
                                                 crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k])
                                             } else {
-                                                hue_free(metal, gr)
+                                                // Lit by the world's light (blasts below,
+                                                // fires, its own eyes), as the ground is.
+                                                let mut c = hue_free(metal, gr);
+                                                if let Some(lf) = &light {
+                                                    if let Some(add) = lf.at(x, y) {
+                                                        for k in 0..3 {
+                                                            c[k] += add[k];
+                                                        }
+                                                    }
+                                                }
+                                                c
                                             };
                                             let p = v.to_screen(x, y);
                                             // (Snapped to the world's grain.)

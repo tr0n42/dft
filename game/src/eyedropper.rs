@@ -43,10 +43,13 @@ struct Dropper {
     reading: Option<Reading>,
 }
 
-fn eyedropper(mut contexts: EguiContexts, mut d: ResMut<Dropper>, windows: Query<&Window, With<PrimaryWindow>>, view: Res<crate::view::View>, body: Res<Body>, run: Option<Res<Run>>, fog: Option<Res<crate::fog::Fog>>, time: Res<Time<Real>>) -> Result {
+fn eyedropper(mut contexts: EguiContexts, mut d: ResMut<Dropper>, windows: Query<&Window, With<PrimaryWindow>>, view: Res<crate::view::View>, body: Res<Body>, run: Option<Res<Run>>, fog: Option<Res<crate::fog::Fog>>, time: Res<Time<Real>>, o: Res<crate::Options>) -> Result {
     let now = time.elapsed_secs_f64();
     let ctx = contexts.ctx_mut()?;
-    let Some(cursor) = windows.single().ok().and_then(|w| w.cursor_position()) else {
+    // (A test window sits over Claude Code's, under Benjamin's mouse: no
+    // hover readings there, or they end up in its pictures.)
+    let cursor = if o.corner { None } else { windows.single().ok().and_then(|w| w.cursor_position()) };
+    let Some(cursor) = cursor else {
         d.rest = None;
         d.reading = None;
         return Ok(());

@@ -275,6 +275,16 @@ fn stream_at(leg: &Leg, id: u64, now: f64) -> Option<(f64, f64)> {
     Some((leg.from.0 + dx * p + sx * off, leg.from.1 + dy * p + sy * off))
 }
 
+/// Blasts with an air blast lately (kept 30 game s), for what else reacts
+/// to their front as drawn (the mother swarm: `AirFront`, the front the
+/// condensation shell and the dust ring ride).
+static RECENT_BOOMS: std::sync::Mutex<Vec<dft_sim::swarm::Boom>> = std::sync::Mutex::new(Vec::new());
+
+/// Blasts gone off within `within` game s before `now`.
+pub fn booms_lately(now: f64, within: f64) -> Vec<dft_sim::swarm::Boom> {
+    RECENT_BOOMS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|b| b.t <= now && now - b.t < within).cloned().collect()
+}
+
 /// Where cells are leaving the mother swarm this frame (angle, how many),
 /// for the band to gather over (see swarmview).
 #[derive(Resource, Default)]
@@ -1717,6 +1727,13 @@ fn draw(
         // after its dart, drawing its own.)
         if b.buried && b.fissure_m <= 0.0 {
             fleet.blasts.push((b.x, b.y, b.size_m as f64, b.t));
+        }
+        if b.air_m > 0.0 {
+            let mut r = RECENT_BOOMS.lock().unwrap_or_else(|e| e.into_inner());
+            r.retain(|o| b.t - o.t < 30.0);
+            if r.len() < 64 {
+                r.push(b.clone());
+            }
         }
         if shown.len() < 600 {
             shown.push((b, real, false));
