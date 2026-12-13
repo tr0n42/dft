@@ -489,6 +489,9 @@ pub struct UnitsSpec {
     /// Only the game reads this (into `Sim::deploy_only`); tests and tools
     /// build them all.
     pub game_deploys: Option<Vec<crate::production::Unit>>,
+    /// New cutters join their flock as slots, not one by one (units/slots.rs;
+    /// stage 1 of the statistical cutters, 13 Dec).
+    pub slot_cutters: bool,
     pub sapper: SapperSpec,
     pub tunneler: TunnelerUnitSpec,
     pub heatsink: HeatSinkSpec,

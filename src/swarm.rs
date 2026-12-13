@@ -61,6 +61,9 @@ mod abductor;
 mod fauna;
 #[path = "units/far.rs"]
 mod far;
+#[path = "units/slots.rs"]
+mod slots;
+pub use slots::{SlotCloud, SlotTripView};
 pub use far::{Far, COVER_PER_M, FAR_BUDGET, FAR_MPP, SECTOR_M};
 pub use fauna::AnimalView;
 #[allow(unused_imports)]
@@ -923,6 +926,16 @@ pub struct Sim {
     happenings: Vec<(Happening, f64, f64)>,
     pub explosions: u64,
     drones: Vec<Drone>,
+    /// Cutters as slots, by flock (units/slots.rs), their events, the trips
+    /// set off since the game last asked, and whether the clouds changed.
+    slot_flocks: Vec<slots::SlotFlock>,
+    slot_events: std::collections::BinaryHeap<std::cmp::Reverse<(u64, u32, u32, u16)>>,
+    slot_views: Vec<SlotTripView>,
+    slot_clouds_changed: bool,
+    /// (Tests) trips planned: count, kg, seconds, stops.
+    slot_stats: (u64, f64, f64, f64),
+    /// (Tests) slot-seconds: all, out on a trip, waiting, in a flock marked dry.
+    slot_busy: (f64, f64, f64, f64),
     events: EventQueue,
     /// Diggable cells: what they are made of, and the smell of ore behind them.
     frontier: CellMap<Face>,
@@ -1495,6 +1508,12 @@ impl Sim {
             helpers_sent: 0,
             haulers_retired: 0,
             drones: Vec::new(),
+            slot_flocks: Vec::new(),
+            slot_events: std::collections::BinaryHeap::new(),
+            slot_views: Vec::new(),
+            slot_clouds_changed: false,
+            slot_stats: (0, 0.0, 0.0, 0.0),
+            slot_busy: (0.0, 0.0, 0.0, 0.0),
             events: EventQueue::default(),
             frontier: CellMap::default(),
             buckets: CellMap::default(),
@@ -2924,6 +2943,14 @@ impl Sim {
             let from = m.0;
             let drones = &self.drones;
             self.site_wait[from].retain(|&id| drones[id as usize].home == from);
+        }
+        // Slots go with them (every `every`-th of those not out on a trip).
+        if self.slots_on() {
+            for (i, &(from, to, every)) in moves.iter().enumerate() {
+                let here = self.slot_flocks.get(from).map_or(0, |f| f.idle.len() + f.waiting.len());
+                let k = if every <= 1 { here } else { here / every };
+                moved[i] += self.slot_move(from, to, k) as u64;
+            }
         }
         moved
     }
@@ -4424,6 +4451,9 @@ impl Sim {
             self.on_event(id);
             self.leg_changed(id);
         }
+        if self.slots_on() {
+            self.slot_tick();
+        }
         let t1 = clock();
         self.unit_prof[U_CUTTER] += t1 - t0;
         // Sunlight: every few seconds, wake the bare ground the Sun is on
@@ -4486,6 +4516,11 @@ impl Sim {
             }
         }
         if self.tick % self.ticks(1.0) == 0 {
+            if self.slots_on() {
+                let q = clock();
+                self.slot_second();
+                self.unit_prof[U_CUTTER] += clock() - q;
+            }
             let t4 = clock();
             self.packet_work();
             self.far_work();

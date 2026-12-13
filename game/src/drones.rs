@@ -33,6 +33,11 @@ impl Plugin for DronesPlugin {
 /// drawn this frame (drones, haulers and units are all drawn at it).
 #[derive(Resource, Default)]
 pub struct Fleet {
+    /// Cutters as slots: each slot's trip (by flock and slot), the flocks'
+    /// clouds, and how many of each trip's cuts have shown their chips.
+    pub slot_trips: std::collections::HashMap<(u32, u32), dft_sim::swarm::SlotTripView>,
+    pub slot_clouds: Vec<dft_sim::swarm::SlotCloud>,
+    pub slot_chipped: std::collections::HashMap<(u32, u32), usize>,
     pub legs: Vec<Leg>,
     pub paths: PathIndex,
     pub clock: f64,
@@ -248,6 +253,43 @@ fn remember_flock(of: &mut Vec<u32>, i: usize, leg: &Leg) {
 /// A drop from the mother swarm faster than this (m/s) isn't drawn on the
 /// way (see the drones' draw).
 const FAST_DROP_MPS: f64 = 50.0;
+
+/// A slot's id among the drawn drones (high bit set: never a drone's).
+fn slot_id(flock: u32, slot: u32) -> u32 {
+    0x8000_0000 | (dft_sim::noise::hash(flock as u64, slot as i64, 0, 0x5107) as u32 & 0x7FFF_FFFF)
+}
+
+/// The leg a slot's trip is on at game time `t` (out, hovering at a cell
+/// while it cuts, a hop to the next, home), or None once it is home.
+fn slot_leg(tr: &dft_sim::swarm::SlotTripView, t: f64) -> Option<Leg> {
+    let fl = tr.flock;
+    let leg = |from: (f64, f64), to: (f64, f64), t0: f64, t1: f64, state: u8, cloud: u8| -> Leg {
+        let d = (to.0 - from.0).hypot(to.1 - from.1);
+        Leg { from, to, t0, speed: if d > 1e-6 { d / (t1 - t0).max(0.05) } else { 1.0 }, state, cloud, flock: fl }
+    };
+    let first = tr.stops.first()?;
+    if t < first.1 {
+        return Some(leg(tr.from, first.0, tr.t0, first.1, 1, 1));
+    }
+    for (k, st) in tr.stops.iter().enumerate() {
+        if t <= st.2 {
+            return Some(leg(st.0, st.0, st.1, st.2, 1, 0));
+        }
+        if let Some(nx) = tr.stops.get(k + 1) {
+            if t < nx.1 {
+                return Some(leg(st.0, nx.0, st.2, nx.1, 1, 0));
+            }
+        }
+    }
+    let last = tr.stops.last()?;
+    if !tr.home_at.is_finite() {
+        return Some(leg(last.0, last.0, last.2, last.2 + 1.0, 1, 0));
+    }
+    if t < tr.home_at {
+        return Some(leg(last.0, tr.home, last.2, tr.home_at, 2, 2));
+    }
+    None
+}
 
 /// A drawn drone moved further than this at once (m) is a cutter moved to
 /// another flock (see `Ghost`), not one flying back onto a changed path.
@@ -669,6 +711,12 @@ fn draw(
                 mem.blown.insert((p.kind, p.id), Blown::from(&p));
             }
         }
+        for tr in std::mem::take(&mut out.slot_trips) {
+            fleet.slot_trips.insert((tr.flock, tr.slot), tr);
+        }
+        if let Some(c) = out.slot_clouds.take() {
+            fleet.slot_clouds = c;
+        }
         let changes = std::mem::take(&mut out.leg_changes);
         for (i, leg) in changes {
             let i = i as usize;
@@ -812,6 +860,31 @@ fn draw(
         eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?} stand-ins {} couriers {} | drawn over 60 m/s: {} of {} drone-frames, fastest {:.0} m/s; fast two frames running [waiting, out, home, drop]: {:?}", mem.cut_stats, mem.cut_lag, mem.ghosts.len(), mem.couriers.len(), mem.speed_stats.0, mem.speed_stats.1, mem.speed_stats.2, mem.speed_kinds);
     }
     dp.mark(0);
+    // Cutters as slots: each cut done since last frame gets its chips (as a
+    // flown cutter's arrival does); trips home are let go.
+    if !icons {
+        let Fleet { slot_trips, slot_chipped, .. } = &mut *fleet;
+        for (key, tr) in slot_trips.iter() {
+            let done = tr.stops.iter().filter(|s| s.2 <= now).count();
+            let had = slot_chipped.entry(*key).or_insert(0);
+            if done > *had && cuts.len() < 4000 {
+                for s in &tr.stops[*had..done] {
+                    cuts.push((slot_id(key.0, key.1), s.0));
+                }
+            }
+            *had = done;
+        }
+    }
+    {
+        let Fleet { slot_trips, slot_chipped, .. } = &mut *fleet;
+        slot_trips.retain(|k, tr| {
+            let keep = !(tr.home_at.is_finite() && now > tr.home_at + 0.5);
+            if !keep {
+                slot_chipped.remove(k);
+            }
+            keep
+        });
+    }
     let lc = lights.rgb();
     let v = *view;
     crate::machines::set_px_origin(&crate::machines::Screen::from(&v));
@@ -951,6 +1024,32 @@ fn draw(
                 }
             }
         });
+        // Cutters as slots, marked the same way (serially: far fewer trips
+        // than drones in view).
+        let mark = |x: f64, y: f64, state: u8| {
+            if x < l || x > r || y < b || y > t {
+                return;
+            }
+            let p = v.to_screen(x, y);
+            let gx = ((p.x + v.w as f32 / 2.0) / gpx).floor() as isize + 1;
+            let gy = ((p.y + v.h as f32 / 2.0) / gpx).floor() as isize + 1;
+            if gx < 0 || gy < 0 || gx as usize >= gw || gy as usize >= gh {
+                return;
+            }
+            let inside = shape.inside(x, y, 2.0) as u8;
+            cells[gy as usize * gw + gx as usize].fetch_or(1u8 << (state + 3 * inside), Relaxed);
+        };
+        for tr in fleet.slot_trips.values() {
+            if let Some(leg) = slot_leg(tr, now) {
+                let (x, y) = leg.drawn_at_coarse(now, &paths.fields, paths.sky);
+                mark(x, y, leg.state);
+            }
+        }
+        for cl in &fleet.slot_clouds {
+            if !cl.idle.is_empty() {
+                mark(cl.at.0, cl.at.1, 0);
+            }
+        }
         for gy in 0..gh {
             for gx in 0..gw {
                 let bits = cells[gy * gw + gx].load(Relaxed);
@@ -1013,6 +1112,38 @@ fn draw(
             .into_iter()
             .flatten()
             .collect();
+        // Cutters as slots: each trip where its leg has it now, the idle in
+        // their flock's cloud (see `slot_leg`).
+        let mut seen = seen;
+        for tr in fleet.slot_trips.values() {
+            let Some(leg) = slot_leg(tr, now) else { continue };
+            let id = slot_id(tr.flock, tr.slot);
+            let (x, y) = follow(&leg, leg.drawn_at(now, &paths.fields, paths.sky));
+            let (ox, oy) = swirl(&leg, id as u64, now, real_t, x, y);
+            let (x, y) = (x + ox, y + oy);
+            if x < l - FORM_MAX_M || x > r + FORM_MAX_M || y < b - FORM_MAX_M || y > t + FORM_MAX_M {
+                continue;
+            }
+            let (dx, dy) = (leg.to.0 - leg.from.0, leg.to.1 - leg.from.1);
+            let dl = (dx * dx + dy * dy).sqrt().max(1e-9);
+            seen.push(Seen { id, x, y, state: leg.state, env: flight_env(&leg, now) as f32, dir: ((dx / dl) as f32, (dy / dl) as f32), flock: flock_key(&leg) });
+        }
+        for cl in &fleet.slot_clouds {
+            if cl.at.0 < l - 60.0 || cl.at.0 > r + 60.0 || cl.at.1 < b - 60.0 || cl.at.1 > t + 60.0 {
+                continue;
+            }
+            let leg = Leg { from: cl.at, to: cl.at, t0: 0.0, speed: 1.0, state: 0, cloud: 0, flock: cl.flock };
+            for &j in cl.idle.iter().take(2000) {
+                // (One already set off, its cloud not yet updated: drawn on
+                // its trip, not twice.)
+                if fleet.slot_trips.get(&(cl.flock, j)).is_some_and(|tr| slot_leg(tr, now).is_some()) {
+                    continue;
+                }
+                let id = slot_id(cl.flock, j);
+                let (ox, oy) = swirl(&leg, id as u64, now, real_t, cl.at.0, cl.at.1);
+                seen.push(Seen { id, x: cl.at.0 + ox, y: cl.at.1 + oy, state: 0, env: 0.0, dir: (1.0, 0.0), flock: flock_key(&leg) });
+            }
+        }
         // 2: drones in flight close together pull into formation (see
         // `formation`).
         let pulls = formation(&seen, pool, real_t, &mut mem.shoves);

@@ -89,6 +89,13 @@ impl Sim {
             self.harvesters_built += 1;
             return;
         }
+        // Cutters as slots: it joins a flock as one (units/slots.rs).
+        if self.slots_on() {
+            self.slot_spawn();
+            self.harvesters_built += 1;
+            self.counts[4] += 1;
+            return;
+        }
         let id = self.drones.len() as u32;
         let home = self.orbit_hub;
         self.hub_load[home] += 1;
@@ -131,11 +138,11 @@ impl Sim {
     }
 
     pub(super) fn individuals(&self) -> u32 {
-        self.alive_count
+        self.alive_count + self.slot_count() as u32
     }
 
     pub fn harvesters_alive(&self) -> u64 {
-        self.alive_count as u64 + self.packet + self.far.total
+        self.alive_count as u64 + self.packet + self.far.total + self.slot_count()
     }
 
     pub(super) fn cutter_speed(&self) -> f64 {

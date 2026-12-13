@@ -255,6 +255,10 @@ bay = [
 # benches and tools still have them all). Add one here when its turn comes:
 # "sapper", "tunneler", "heatsink", "forester", "abductor".
 game_deploys = []
+# Cutters as slots of their flock instead of one by one (src/units/slots.rs,
+# docs/critiques/2026-12-13-statistical-cutters/design-v2.md, stage 1: no
+# heat, energy, wear or deaths yet). Off while it is built.
+slot_cutters = false
 
 [units.sapper]
 energy_cost = 400

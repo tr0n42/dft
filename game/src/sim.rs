@@ -282,6 +282,10 @@ pub struct Out {
     /// whole new set, then changed slots (applied in order).
     pub leg_full: Option<Vec<Leg>>,
     pub leg_changes: Vec<(u32, Leg)>,
+    /// Cutters as slots (dft_sim units/slots.rs): trips set off or changed
+    /// since the screen last took them, and the flocks' clouds when changed.
+    pub slot_trips: Vec<dft_sim::swarm::SlotTripView>,
+    pub slot_clouds: Option<Vec<dft_sim::swarm::SlotCloud>>,
     /// Landing points and other hubs: x, y, kind (0 landing, 1 refiner, 2
     /// shaft, 3 a far sector's swarm as a count), and how many drones call
     /// it home.
@@ -1147,6 +1151,7 @@ fn run(shared: &Shared) {
                     }
                     blocks
                 };
+                let (slot_trips, slot_clouds) = (s.take_slot_trips(), s.take_slot_clouds());
                 let t_now = s.time();
                 let track = s.world.track.as_mut().unwrap();
                 let mut out = shared.out.lock();
@@ -1156,6 +1161,10 @@ fn run(shared: &Shared) {
                         out.leg_changes.clear();
                     }
                     LegChanges::Some(mut v) => out.leg_changes.append(&mut v),
+                }
+                out.slot_trips.extend(slot_trips);
+                if let Some(c) = slot_clouds {
+                    out.slot_clouds = Some(c);
                 }
                 out.hubs = hubs;
                 out.haulers = haulers;

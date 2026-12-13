@@ -261,3 +261,30 @@ fn a_big_body_opens_one_landing_zone_at_a_time() {
     // (The mother swarm starts over one spot and spreads as it grows.)
     assert!(s.flock_count() >= 1);
 }
+
+/// Cutters as slots (units/slots.rs, stage 1 of the statistical cutters):
+/// the swarm still digs, delivers and keeps the books, and digs about as
+/// much as cutters flown one by one over the same time.
+#[test]
+fn slot_cutters_dig_deliver_and_keep_the_books() {
+    let mut drones = sim(eco());
+    drones.run(900.0);
+    let mut e = eco();
+    e.units.slot_cutters = true;
+    let mut slots = sim(e);
+    slots.run(900.0);
+    let w = &slots.world;
+    let initial: f64 = w.ledger.initial.iter().sum();
+    assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
+    let expect = slots.delivered_credited + slots.recovered_mass - slots.spent_mass;
+    assert!((slots.mass - expect).abs() < 1e-6 * slots.delivered_credited.max(1.0), "{} vs {expect}", slots.mass);
+    let (a, b) = (drones.world.ledger.mined_kg(), slots.world.ledger.mined_kg());
+    println!("{}", slots.slot_debug());
+    println!("{}", slots.fleet_lines().join("
+"));
+    println!("drones: {}", drones.fleet_lines().join("
+"));
+    println!("mined in 15 min: drones {:.0} t, slots {:.0} t; cutters {} / {} (slots {}); delivered {:.0} / {:.0} t", a / 1000.0, b / 1000.0, drones.harvesters_alive(), slots.harvesters_alive(), slots.slot_count(), drones.delivered_credited / 1000.0, slots.delivered_credited / 1000.0);
+    assert!(slots.slot_count() > 0);
+    assert!(b > 0.5 * a, "slots dug {b} kg against {a}");
+}
