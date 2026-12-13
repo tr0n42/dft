@@ -144,6 +144,15 @@ struct DrawMem {
     /// a jump to another flock's is a move (see `Ghost`); any other jump is
     /// flown back onto its path.
     flock_of: Vec<u32>,
+    /// DFT_CUTDBG: drawn speeds (fast drone-frames, drone-frames, fastest m/s).
+    speed_stats: (u64, u64, f64),
+    speed_last: std::collections::HashMap<u32, (f64, f64)>,
+    speed_t: f64,
+    /// Drone-frames fast two frames running, by what it is doing: waiting,
+    /// flying out, flying home, dropping from the mother swarm.
+    speed_kinds: [u64; 4],
+    speed_fast_prev: std::collections::HashSet<u32>,
+    speed_fast_now: std::collections::HashSet<u32>,
     /// Which way each hauler faces (true: along +u), kept from its last flight.
     facing: std::collections::HashMap<u32, bool>,
     /// DFT_CUTDBG: leg changes of drones flying out, by the new leg's state
@@ -211,6 +220,8 @@ struct Ghost {
     /// Where the cutter now is (the courier group's end).
     dest: (f64, f64),
     t0: f64,
+    /// Moved to another flock: couriers fly on to it.
+    courier: bool,
 }
 
 /// A few cutters' worth of couriers flying between flocks (game time), for
@@ -233,6 +244,10 @@ fn remember_flock(of: &mut Vec<u32>, i: usize, leg: &Leg) {
     }
     of[i] = leg.flock;
 }
+
+/// A drop from the mother swarm faster than this (m/s) isn't drawn on the
+/// way (see the drones' draw).
+const FAST_DROP_MPS: f64 = 50.0;
 
 /// A drawn drone moved further than this at once (m) is a cutter moved to
 /// another flock (see `Ghost`), not one flying back onto a changed path.
@@ -563,6 +578,11 @@ impl PathIndex {
         }
     }
 
+    /// The highest ground's radius (drops start above it).
+    pub fn sky_r(&self) -> f64 {
+        self.sky
+    }
+
     /// Where it charts the fog far from the screen (see `Leg::charted_at`).
     pub fn charted(&self, leg: &Leg, t: f64) -> (f64, f64) {
         leg.charted_at(t, self.sky)
@@ -710,15 +730,24 @@ fn draw(
                     let left = (d.0 * d.0 + d.1 * d.1).sqrt();
                     let straight = ((leg.to.0 - leg.from.0).powi(2) + (leg.to.1 - leg.from.1).powi(2)).sqrt();
                     let arrive = if leg.speed > 0.0 { leg.t0 + straight / leg.speed - tc } else { 0.0 };
-                    let c = Catch { off: d, t0: tc, speed: leg.speed.max(10.0).max(left / arrive.max(0.3)) };
+                    // (Flying out or home, it closes by the time it arrives,
+                    // never faster than three times flight speed; waiting,
+                    // it drifts over at flight speed. Benjamin, 13 Dec:
+                    // "cutters zipping around at very fast speeds".)
+                    let base = leg.speed.max(10.0);
+                    let speed = if leg.state == 1 || leg.state == 2 { (left / arrive.max(0.3)).clamp(base, 3.0 * base) } else { base };
+                    let c = Catch { off: d, t0: tc, speed };
                     // Moved to another flock (a far jump, not a drop-off
                     // point sliding under a waiting cutter): a stand-in flies
                     // into a hauler where it was, and it turns up where it is.
                     let was_flock = mem.flock_of.get(i).copied().unwrap_or(Leg::NO_FLOCK);
-                    let moved = left > JUMP_M && leg.flock != Leg::NO_FLOCK && was_flock != Leg::NO_FLOCK && leg.flock != was_flock;
+                    let other_flock = leg.flock != Leg::NO_FLOCK && was_flock != Leg::NO_FLOCK && leg.flock != was_flock;
+                    // (Any far jump but a waiting cutter's drop-off point
+                    // sliding: a stand-in, never a cutter zipping across.)
+                    let moved = left > JUMP_M && !(old.state == 0 && leg.state == 0);
                     if moved {
                         if mem.ghosts.len() < 3000 {
-                            mem.ghosts.push(Ghost { id: id as u64, from: (was.0 + off.0, was.1 + off.1), to: None, dest: now, t0: tc });
+                            mem.ghosts.push(Ghost { id: id as u64, from: (was.0 + off.0, was.1 + off.1), to: None, dest: now, t0: tc, courier: other_flock });
                         }
                         mem.catch.remove(&id);
                         fleet.legs[i] = leg;
@@ -752,7 +781,7 @@ fn draw(
     };
     if cut_dbg() && now - mem.cut_stats_t > 10.0 {
         mem.cut_stats_t = now;
-        eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?} stand-ins {} couriers {}", mem.cut_stats, mem.cut_lag, mem.ghosts.len(), mem.couriers.len());
+        eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?} stand-ins {} couriers {} | drawn over 60 m/s: {} of {} drone-frames, fastest {:.0} m/s; fast two frames running [waiting, out, home, drop]: {:?}", mem.cut_stats, mem.cut_lag, mem.ghosts.len(), mem.couriers.len(), mem.speed_stats.0, mem.speed_stats.1, mem.speed_stats.2, mem.speed_kinds);
     }
     dp.mark(0);
     let lc = lights.rgb();
@@ -771,6 +800,7 @@ fn draw(
     let (l, b, r, t) = (l - m, b - m, r + m, t + m);
     let pool = ComputeTaskPool::get();
     let chunk = 16384;
+    let sky = fleet.paths.sky_r();
     let mut lists: [Vec<[f32; 3]>; 6] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.kinds[i]).map(|mut mm| take_positions(&mut *mm)).unwrap_or_default());
     let shape = &shape;
     // (Drones done flying back onto their paths are on them again; so are
@@ -818,6 +848,7 @@ fn draw(
             square(&mut lists[1 + 3 * inside], p.x, p.y, 0.5 * size);
         }
     } else if tiny {
+        let real_t_mid = time.elapsed_secs_f64();
         // Approximate: mark the cells, then draw each marked cell once.
         let (gw, gh) = ((v.w as f32 / gpx).ceil() as usize + 2, (v.h as f32 / gpx).ceil() as usize + 2);
         if grid.cells.len() != gw * gh {
@@ -831,10 +862,20 @@ fn draw(
         let paths = &fleet.paths;
         fleet.legs.par_chunk_map(pool, chunk, |ci, legs| {
             for (j, leg) in legs.iter().enumerate() {
-                if leg.state > 2 {
+                if leg.state > 2 || (leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky) {
                     continue;
                 }
-                let (x, y) = caught(ci * chunk + j, paths.coarse_i(ci * chunk + j, leg, now));
+                // (Up to 4 m a pixel, along the same way and in the same
+                // weave as close in, so a stream keeps its shape as the
+                // camera comes in; further out, short flights straight.)
+                let i = ci * chunk + j;
+                let (x, y) = if v.mpp <= 4.0 {
+                    let (x, y) = caught(i, paths.at_i(i, leg, now));
+                    let (ox, oy) = swirl(leg, i as u64, now, real_t_mid, x, y);
+                    (x + ox, y + oy)
+                } else {
+                    caught(i, paths.coarse_i(i, leg, now))
+                };
                 if x < l || x > r || y < b || y > t {
                     continue;
                 }
@@ -893,6 +934,13 @@ fn draw(
                         continue;
                     }
                     let id = (ci * chunk + j) as u64;
+                    // A long drop from a far mother swarm would be drawn far
+                    // faster than a cutter flies: it isn't drawn on the way,
+                    // and turns up in its flock's cloud when it lands (a
+                    // shortcut the eye can't see; Benjamin, 13 Dec).
+                    if leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky {
+                        continue;
+                    }
                     let (x, y) = caught(id as usize, paths.at_i(id as usize, leg, now));
                     let (ox, oy) = swirl(leg, id, now, real_t, x, y);
                     let (x, y) = (x + ox, y + oy);
@@ -912,6 +960,47 @@ fn draw(
         // 2: drones in flight close together pull into formation (see
         // `formation`).
         let pulls = formation(&seen, pool, real_t, &mut mem.shoves);
+        // (DFT_CUTDBG: how many drawn drones move faster than three times
+        // flight speed from one frame to the next, game time.)
+        if cut_dbg() {
+            let dt = now - mem.speed_t;
+            if dt > 0.0 && dt < 0.5 {
+                let mut fast = 0u64;
+                let mut most = 0.0f64;
+                for (k, d) in seen.iter().enumerate() {
+                    let (px, py) = pulls.get(k).copied().unwrap_or((0.0, 0.0));
+                    let p = (d.x + px, d.y + py);
+                    if let Some(q) = mem.speed_last.get(&d.id) {
+                        let v = (p.0 - q.0).hypot(p.1 - q.1) / dt;
+                        if v > 60.0 {
+                            fast += 1;
+                            let leg = fleet.legs.get(d.id as usize);
+                            let kind = match leg {
+                                Some(l) if l.state == 2 && (l.from.0 * l.from.0 + l.from.1 * l.from.1).sqrt() > fleet.paths.sky_r() => 3,
+                                Some(l) => l.state.min(2) as usize,
+                                None => 0,
+                            };
+                            // (Two frames running: flying fast, not one jump.)
+                            if mem.speed_fast_prev.contains(&d.id) {
+                                mem.speed_kinds[kind] += 1;
+                            }
+                            mem.speed_fast_now.insert(d.id);
+                        }
+                        most = most.max(v);
+                    }
+                }
+                mem.speed_stats.0 += fast;
+                mem.speed_stats.1 += seen.len() as u64;
+                mem.speed_stats.2 = mem.speed_stats.2.max(most);
+            }
+            mem.speed_fast_prev = std::mem::take(&mut mem.speed_fast_now);
+            mem.speed_last.clear();
+            for (k, d) in seen.iter().enumerate() {
+                let (px, py) = pulls.get(k).copied().unwrap_or((0.0, 0.0));
+                mem.speed_last.insert(d.id, (d.x + px, d.y + py));
+            }
+            mem.speed_t = now;
+        }
         // 3: drawn.
         let parts = seen.par_chunk_map(pool, chunk, |ci, part| {
             let out: [Vec<[f32; 3]>; 6] = Default::default();
@@ -1123,7 +1212,9 @@ fn draw(
                 let dur = (dist / GHOST_MPS).clamp(0.6, 30.0);
                 let k = ((now - g.t0) / dur).clamp(0.0, 1.0);
                 if k >= 1.0 || now < g.t0 - 5.0 {
-                    done.push((to, g.dest));
+                    if g.courier {
+                        done.push((to, g.dest));
+                    }
                     return false;
                 }
                 if draw {

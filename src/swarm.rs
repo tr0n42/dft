@@ -4746,7 +4746,24 @@ impl Sim {
                 let p = self.dock_pos(d.home.min(self.hubs.len() - 1), d.dock as usize);
                 Leg { from: p, to: p, t0, speed, state: 0, cloud: 0, flock: Leg::NO_FLOCK }
             }
-            Phase::Outbound { cell, from, .. } => Leg { from, to: centre(cell), t0, speed, state: 1, cloud: d.off_dock as u8, flock: d.home as u32 },
+            Phase::Outbound { cell, from, .. } => {
+                // Setting off from its drop-off point it was timed by its way
+                // round through open space (`go_cut`), drawn along that way:
+                // a speed that makes the straight line take that long, so it
+                // flies its way at flight speed and arrives when timed (it
+                // was drawn arriving at the straight line's time, faster
+                // along a longer way: Benjamin, 13 Dec, "cutters zipping
+                // around at very fast speeds").
+                let to = centre(cell);
+                let straight = dist2(from, to).sqrt();
+                let speed = if d.off_dock && straight > 1e-6 {
+                    let way = self.field_for(d.home, from).and_then(|f| f.reach_m(cell)).map_or(straight, |w| w.max(straight));
+                    speed * straight / way
+                } else {
+                    speed
+                };
+                Leg { from, to, t0, speed, state: 1, cloud: d.off_dock as u8, flock: d.home as u32 }
+            }
             Phase::Inbound { hub, from } => {
                 let to = self.dock_pos(hub, d.dock as usize);
                 // Dropping from the mother swarm: as fast as it takes.
@@ -4756,8 +4773,11 @@ impl Sim {
                 } else {
                     // Timed to arrive when it does (its way home round
                     // through open space is longer than the straight line).
+                    // (No lower limit: a long way round drawn in the time it
+                    // was timed, at flight speed along it; with one, a winding
+                    // way home was drawn arriving early, too fast along it.)
                     let fly_s = d.due.saturating_sub(d.leg_start) as f64 * self.eco.tick_s;
-                    if fly_s > 0.0 { (way / fly_s).clamp(0.35 * speed, speed) } else { speed }
+                    if fly_s > 0.0 { (way / fly_s).min(speed) } else { speed }
                 };
                 Leg { from, to, t0, speed, state: 2, cloud: 2 | d.off_dock as u8, flock: hub as u32 }
             }
@@ -5076,6 +5096,10 @@ impl Leg {
         match plan {
             LegPlan::Plain => self.at(t),
             LegPlan::Way { field, ea, eb, da, db, dj } => match own.filter(|f| f.id == *field) {
+                // A hop from one cut to the next (timed by the straight line,
+                // under chain_m) whose way through the field winds far round:
+                // straight across the open face, not at many times its speed.
+                Some(_) if self.state == 1 && self.cloud & 1 == 0 && way_len(self.from, self.to, (*ea, *eb, *da, *db, *dj)) > 1.6 * straight => self.at(t),
                 Some(f) => way_at(f, self.from, self.to, (*ea, *eb, *da, *db, *dj), k).unwrap_or_else(|| self.at(t)),
                 None => self.drawn_at_plan(t, fields, sky_r, &self.plan(fields, sky_r)),
             },
@@ -5263,6 +5287,12 @@ fn leg_ends(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool)) ->
     let drop = |dock: bool| if dock { LEG_DROP_IN_M } else { 0.0 };
     let (ea, eb) = (f.way_in(a, drop(docks.0))?, f.way_in(b, drop(docks.1))?);
     Some((ea, eb, f.way_m(ea)?, f.way_m(eb)?, f.meet_m(ea, eb)?))
+}
+
+/// How long the way from `a` to `b` through a field is, its ends worked out.
+fn way_len(a: (f64, f64), b: (f64, f64), ends: ((f64, f64), (f64, f64), f64, f64, f64)) -> f64 {
+    let (ea, eb, da, db, dj) = ends;
+    dist2(a, ea).sqrt() + (da - dj).max(0.0) + (db - dj).max(0.0) + dist2(b, eb).sqrt()
 }
 
 /// A share `k` (0 to 1) of the way from `a` to `b` through field `f`, its
