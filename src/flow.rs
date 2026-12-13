@@ -36,7 +36,11 @@ pub struct FlowField {
     /// next square is (NO_STEP at the hub), worked out once so a drone's
     /// way is walked a lookup a square.
     down: Vec<u8>,
+    /// A number no other field built in this run has (drawing caches key on it).
+    pub id: u64,
 }
+
+static NEXT_FIELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// The eight neighbours, in the order `down` names them.
 const STEPS: [(i64, i64); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
@@ -120,7 +124,7 @@ impl FlowField {
             }
             d += 1;
         }
-        let mut f = FlowField { hub, ox, oy, n, dist, down: Vec::new() };
+        let mut f = FlowField { hub, ox, oy, n, dist, down: Vec::new(), id: NEXT_FIELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
         f.down = (0..size).map(|i| if f.dist[i] == FAR { NO_STEP } else { f.find_downhill(i) }).collect();
         f
     }

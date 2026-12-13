@@ -15,6 +15,7 @@
 //!          the standard plans: circling the body is disorienting to watch)
 //!   save   save the game (to saves/bench.dft), whole body in view
 //!   load   load that save back (once it is written) and carry on
+//!   zoomM  the busiest landing point at M metres a pixel (zoom0.5)
 use crate::view::View;
 use bevy::prelude::*;
 
@@ -34,6 +35,8 @@ pub enum Shot {
     Load,
     /// Keep the view as it is and save a picture of the window (logs folder).
     Snap,
+    /// The busiest landing point at this many metres a pixel (`zoom0.5`).
+    Zoom(f64),
 }
 
 impl Shot {
@@ -48,6 +51,7 @@ impl Shot {
             Shot::Save => "save",
             Shot::Load => "load",
             Shot::Snap => "snap",
+            Shot::Zoom(_) => "zoom",
         }
     }
 }
@@ -68,6 +72,7 @@ pub fn parse(plan: &str) -> Result<Vec<(Shot, f64)>, String> {
                 "save" => Shot::Save,
                 "load" => Shot::Load,
                 "snap" => Shot::Snap,
+                z if z.starts_with("zoom") => Shot::Zoom(z[4..].parse().map_err(|_| format!("camera step {step}: zoom takes metres a pixel, e.g. zoom0.5"))?),
                 other => return Err(format!("unknown camera shot {other}")),
             };
             let secs: f64 = s.trim().parse().map_err(|_| format!("camera step {step}: seconds"))?;
@@ -190,6 +195,11 @@ fn direct(
             view.x = tx;
             view.y = ty;
             view.mpp = NEAR_MPP;
+        }
+        Shot::Zoom(m) => {
+            view.x = tx;
+            view.y = ty;
+            view.mpp = m;
         }
         Shot::Sweep => {
             // In over the first half, out over the second; the centre slides

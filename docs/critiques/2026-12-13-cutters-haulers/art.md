@@ -1,0 +1,30 @@
+## Art critic: cutters and haulers as built, and the proposal to generate every machine
+
+**Verdict:** rework. The ground is drawn in crisp blocks. The cutters and haulers are drawn with soft, anti-aliased edges, off the grid and at the wrong grain, and their lights skip the light pass. The proposal fixes their shapes and leaves all of that alone.
+
+**Grade:** invented device. Spectacle leads on the machines themselves and science on the ground they mine. How they are drawn is mine at every grade: blocks, grain, palettes, light, motion, biomechanical form.
+
+### Findings
+1. [blocking] **Soft edges, off the grid.** At pixel level the ground in asteroid/snap-13 is hard 5 x 5 blocks (values 80/91/14 with no in-between). Every cutter has a fringe: 8 → 69/96/116 → 132, for example the 7 px square at (571-577, 262-267). The hauler's turned hull has partial-coverage pixels along every edge (55-57, 60 at x 245-262, y 445-460). The forester (forester-frames/shot-090) has the same blur, so this comes from `rot_square` turning blocks to any angle at fractional screen positions (drones.rs:392-394, 957). That breaks art-style.md:15-17 ("no rotated shapes that aren't on the grid"). A slowly drifting angle is also the 4 Dec ruling's "sprites that rotate by small amounts". Fix: snap every block to whole pixels at the world's grain, and turn the mask by nearest-neighbour into upright blocks.
+2. [blocking] **Cutters at a third of the ground's grain.** `cell = 2h/3` with `h = 0.5/mpp` (drones.rs:379, 568) makes a cutter 1 m wide with 0.33 m cells. In zooms/snap-12 the cutter cells are 2-3 px while the ground's blocks are about 8 px. The mockup's `drawCutter` (swarm-foundry.html:3582-3589) puts each cell on a whole 1 m block (3 m cutter) and calls `emit`. Between 6 px/m and the 3 px floor (drones.rs:681, 214), which covers every evidence frame from 0.2 to 1.5 m/px, the shape is never drawn: only plain grey squares.
+3. [blocking] **Two shapes break "one piece".** `CUTTERS[5]` ("A A"," L ","ACA") and `[8]` ("ALA"," C ","A A") have corner blocks joined only diagonally (drones.rs:342, 345). That breaks art-style.md:27-28.
+4. [major] **Lights don't go through `fx::emit`.** The hauler's L cells, the tentacle-tip lamps and the cutter lights are flat mesh colours (drones.rs:384-387, 940, 1021). None of drones.rs:900-1025 emits light. The newer machines do (units.rs:915, 938, 1207, 1300, 1346), and so does the mockup (drawCutter `emit`, drawHauler's vent flame and `emit`, 3588, 3601, 3605). The thrust vents were cut down to dark cells (`V` = 0.03). Nothing lights the ground under a hauler.
+5. [major] **Working cutters draw an outline round the ground.** At 0.75 m/px (asteroid/snap-4, crop at 560-700 x 300-400) the cutters at the face merge into one unbroken 3 px pale grey stroke tracing every edge, and in snap-6 a single file of cutters is a perfectly straight dotted line. Both read as vector strokes, not machines (art-style.md:16, "no outline circles, no thin vector lines"). The 3 px floor is 2.25 m here against 1.33 px ground blocks. The colour is one flat grey at alpha 220/255, and the swarm's inner layer is 0.55 and 0.6 (drones.rs:239, 241, 258), none of them quarters.
+6. [major] **The hauler is a box, not a creature.** In devplanet/snap-13 and asteroid/snap-13 it reads as a rounded tub with a window: no carapace overlap, ribs, eyes, head or tail (art-style.md:41-49). Its tentacle bone bands at `k % 4 == 0` (drones.rs:992) line up across the four adjacent middle arms (columns 4-7) into one pale straight bar about 4-6 m long. It shows in every frame of seq 13-16. That is a rigid bar, which the 10 Nov ruling forbids. All five haulers on screen are identical.
+7. [minor] **Hauler mark and sub-pixel hulls.** Under 8 px the mark is a dark square with a half-pixel lit ring (drones.rs:916-919), an outline square. Between 8 and about 20 px the hull is drawn at 0.67-1.33 px a cell (snap-2, snap-4) and comes out as mush.
+8. [minor] **Tentacles pop.** The rounded sway (drones.rs:1009) re-steps whole blocks. Between frames 0.15 s apart (seq 13-16) the arms change shape noticeably. Ease them, or move them at most one block per frame.
+9. [minor] **Machine colours are copied, not shared.** The sinew and bone values are written inline in drones.rs:993-997 and twice in units.rs (96-101, 711-715). Hull greys are hard-coded (drones.rs:935-949). There is no machine palette in look.rs.
+
+**On the proposal:** body plans with identity organs are right, but it skips findings 1, 2, 4 and 5. Varying proportions "up to 15%" falls below a block on a 3 x 3 body, so variation has to come in whole blocks. The 4 px silhouette test is too small to tell classes apart. Test the real drawing at the sizes where each class is actually seen (8-40 px), against the ground's grain. Planet-weighted organs are fine, but colours must stay the swarm's cold metal, never the planet's harmony (art-style.md:51, 81-83). Put armour, bone, sinew and dark in look.rs as named palettes.
+
+### Challenge
+Draw machines the way the ground is drawn, not as turned meshes. Each frame, rasterise the variant's block mask (turned by nearest-neighbour) into upright cells at `look::block_m` for that zoom, snapped to the world grid. Its lamps and vents go through `fx::emit`, and it gets the light map like rock does. That one change fixes the blur, the grain, the drifting turns and the sub-pixel hulls for every class at once. The generator then only has to produce masks, and the mockup already proves the masks.
+
+### What I'd need to see
+- Frames at 0.1 m/px (cutter shapes as drawn).
+- Haulers and cutters beside a fireball and inside smoke, to check whether they are lit.
+- A pan at 0.4 m/px to see whether the 3 px screen grid swims.
+- Generated variant sheets per class at 8, 16 and 32 px.
+
+### Confidence
+High on findings 1-6, which rest on pixel values and code lines. Medium on finding 5, because I identified the outline as cutters from the snap-13 continuity. I did not read HANDOFF.md (common.md forbids it), so the 10 and 14 Nov machine notes are judged only through art-style.md and the mockup.

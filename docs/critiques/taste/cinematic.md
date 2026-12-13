@@ -72,6 +72,8 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* a cloud must never fade while it is visibly still rising; the bigger the blast, the longer its cloud is alive.
 - **12 Dec 2026, night, the ion cannon in the new smoke.** "also, re-implement lightning where applicable and it's associated lighting" (the lightning in the beam's smoke, and the smoke lit by it and by the beam, had been lost when the old plume was removed).
   *Lesson:* lightning in the ion beam's smoke and the light it and the beam throw into the smoke are part of the weapon's show; keep them whenever the smoke changes.
+- **13 Dec 2026, cutters and haulers.** "EVERY bot type can be procedurally generated while maintaining identity based on our functional and art vibes."
+  *Lesson:* generated variety must never blur what a machine is for: each class keeps an identity that reads from its function.
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.

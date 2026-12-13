@@ -41,7 +41,7 @@ grade settles who leads when physics, spectacle and art pull apart:
 |---|---|---|---|
 | **Real** | It exists, and its effects are measured (tests, footage, craters on record) | **Science**, at spectacle 0. Spectacle goes only on the lever, above 0 | conventional, nuclear, kinetic strike, kinetic rain, solar lance, seismic resonator |
 | **Real physics, never built** | Nobody has built one, but known physics says what it would do | **Science** for what that physics settles (energy, craters, what glows and why). **Spectacle** where physics leaves it open (the device itself, how it fails, what it looks like coming in) | antimatter, annihilation beam, ion cannon, plasma bolt, shaped charge |
-| **Invented device** | A made-up machine doing real things (real chemistry, real ground) | **Science** for the chemistry and the ground. **Spectacle** for the device | fissure, acid |
+| **Invented device** | A made-up machine doing real things (real chemistry, real ground) | **Science** for the chemistry and the ground. **Spectacle** for the device | fissure, acid; the swarm's machines (cutters, haulers and every other bot: made-up machines mining real ground; 13 Dec) |
 | **Science fiction** | No known physics behind it | **Spectacle**. Science keeps only conservation (matter and energy are budgeted) and the kind's own consistency | gravity collapse, singularity seed |
 
 At every grade, **art decides how it is drawn**: blocks, palettes,

@@ -338,13 +338,14 @@ impl Sim {
                 _ => {}
             }
             if self.haulers[k].life_left <= 0.0 {
-                // Broken down: it self-destructs where it is, cargo and all.
+                // Broken down: it self-destructs where it is, and its cargo
+                // falls out as cells (what isn't a whole cell stays on its
+                // way, kept in the books).
                 let at = self.hauler_pos(k);
                 let hl = &mut self.haulers[k];
                 hl.alive = false;
                 let lost = std::mem::take(&mut hl.load);
-                self.transit.take(lost, None);
-                self.mats_take(lost, false);
+                self.spill_cargo(at, lost, (0.0, 0.0), k as u64);
                 self.haulers_lost += 1;
                 let n = (self.eco.hauler.mass_cost / 100.0).round() as u32;
                 self.explode(at, n.clamp(1, 40), 12.0);

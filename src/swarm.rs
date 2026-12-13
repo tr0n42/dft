@@ -3119,6 +3119,58 @@ impl Sim {
         self.transit_mats_total -= self.transit_mats_total * f;
     }
 
+    /// A loaded machine is lost at `at`: its cargo (`kg`, its share of
+    /// everything on its way) falls back into the world as whole cells of
+    /// those materials, flung out in clumps at about `vel` (critics, 13 Dec:
+    /// cargo was deleted with the machine; matter is never made or lost).
+    /// What doesn't make a whole cell stays on its way, so the books keep it.
+    fn spill_cargo(&mut self, at: (f64, f64), kg: f64, vel: (f64, f64), salt: u64) {
+        if self.transit_mats_total <= 1e-9 || kg <= 0.0 {
+            return;
+        }
+        let f = (kg / self.transit_mats_total).min(1.0);
+        let mut cells: Vec<crate::materials::MatId> = Vec::new();
+        let mut taken = 0.0;
+        for m in 0..self.transit_mats.len() {
+            let share = self.transit_mats[m] * f;
+            let dens = self.world.planet.mats.get(m as crate::materials::MatId).density.max(1.0);
+            let n = (share / dens).floor();
+            if n < 1.0 {
+                continue;
+            }
+            let kg_m = n * dens;
+            self.transit_mats[m] -= kg_m;
+            self.transit_mats_total -= kg_m;
+            taken += kg_m;
+            cells.extend(std::iter::repeat_n(m as crate::materials::MatId, n as usize));
+        }
+        if cells.is_empty() {
+            return;
+        }
+        self.transit.take(taken, None);
+        // Mixed, then thrown in clumps fanning out round `vel`.
+        let n = cells.len();
+        for i in (1..n).rev() {
+            let j = (crate::noise::unit(hash(salt, i as i64, n as i64, 0x5B11)) * (i + 1) as f64) as usize;
+            cells.swap(i, j.min(i));
+        }
+        let per = 48usize;
+        let mut out = Vec::new();
+        for (k, chunk) in cells.chunks(per).enumerate() {
+            let r = hash(salt, k as i64, n as i64, 0x5B12);
+            let a = crate::noise::unit(r) * std::f64::consts::TAU;
+            let s = 2.0 + 8.0 * crate::noise::unit(r ^ 0x77);
+            let v = (vel.0 + a.cos() * s, vel.1 + a.sin() * s);
+            let p = (at.0 + a.cos() * 1.5, at.1 + a.sin() * 1.5);
+            out.clear();
+            self.bodies.throw_clump(&mut self.world, p, chunk, v, &mut out);
+            let landed: Vec<(i64, i64)> = out.iter().map(|t| t.0).collect();
+            for c in landed {
+                self.scrap_landed(c);
+            }
+        }
+    }
+
     /// What has been brought up to the mother swarm lately: (material, kg),
     /// most first, at most `n`.
     pub fn recent_mix(&self, n: usize) -> Vec<(crate::materials::MatId, f64)> {
@@ -5085,10 +5137,38 @@ const LEG_FAR_ARC_M: f64 = 400.0;
 /// each end into the field (an end that is a drop-off point, `docks`,
 /// hangs over it, see `FlowField::way_in`), down from one to where the two ways meet, and up
 /// to the other. None: no way through it.
-fn leg_way(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool), k: f64) -> Option<(f64, f64)> {
+/// What `leg_way` works out once per leg (its ways into the field and
+/// their lengths), kept so a drone drawn every frame walks only `along`
+/// (performance critic, 13 Dec: each frame re-walked the field). Drawing
+/// only; the simulation never reads it. Sharded, each shard cleared when
+/// full; keyed by the field (its id) and the leg's ends.
+type LegKey = (usize, u64, u64, u64, u64, u64, u64, u8);
+type LegWay = Option<((f64, f64), (f64, f64), f64, f64, f64)>;
+static LEG_WAYS: std::sync::LazyLock<Vec<std::sync::Mutex<std::collections::HashMap<LegKey, LegWay>>>> = std::sync::LazyLock::new(|| (0..64).map(|_| std::sync::Mutex::new(std::collections::HashMap::new())).collect());
+const LEG_WAYS_MOST: usize = 8192;
+
+fn leg_ends(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool)) -> LegWay {
+    let key: LegKey = (f.id as usize, f.hub.0.to_bits(), f.hub.1.to_bits(), a.0.to_bits(), a.1.to_bits(), b.0.to_bits(), b.1.to_bits(), docks.0 as u8 | (docks.1 as u8) << 1);
+    let shard = (crate::noise::hash(key.3, key.4 as i64, key.5 as i64, key.6) % 64) as usize;
+    if let Some(v) = LEG_WAYS[shard].lock().unwrap().get(&key) {
+        return *v;
+    }
     let drop = |dock: bool| if dock { LEG_DROP_IN_M } else { 0.0 };
-    let (ea, eb) = (f.way_in(a, drop(docks.0))?, f.way_in(b, drop(docks.1))?);
-    let (da, db, dj) = (f.way_m(ea)?, f.way_m(eb)?, f.meet_m(ea, eb)?);
+    let work = || -> LegWay {
+        let (ea, eb) = (f.way_in(a, drop(docks.0))?, f.way_in(b, drop(docks.1))?);
+        Some((ea, eb, f.way_m(ea)?, f.way_m(eb)?, f.meet_m(ea, eb)?))
+    };
+    let v = work();
+    let mut m = LEG_WAYS[shard].lock().unwrap();
+    if m.len() >= LEG_WAYS_MOST {
+        m.clear();
+    }
+    m.insert(key, v);
+    v
+}
+
+fn leg_way(f: &FlowField, a: (f64, f64), b: (f64, f64), docks: (bool, bool), k: f64) -> Option<(f64, f64)> {
+    let (ea, eb, da, db, dj) = leg_ends(f, a, b, docks)?;
     let (xa, xb) = (dist2(a, ea).sqrt(), dist2(b, eb).sqrt());
     let (la, lb) = ((da - dj).max(0.0), (db - dj).max(0.0));
     let total = xa + la + lb + xb;

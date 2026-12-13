@@ -1296,13 +1296,11 @@ impl Sim {
         let dr = &mut self.drones[id as usize];
         dr.alive = false;
         let lost = std::mem::take(&mut dr.hold);
-        self.transit.take(lost, None);
-        self.mats_take(lost, false);
+        self.spill_cargo(at, lost, vel, id as u64);
         self.leg_changed(id);
         self.hub_load[home] -= 1;
         self.alive_count -= 1;
         self.deaths += 1;
-        let _ = vel;
         if let Some(c) = self.bodies.wreck(&mut self.world, at.0, at.1) {
             self.scrap_landed(c);
         }
