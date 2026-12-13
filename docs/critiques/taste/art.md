@@ -62,6 +62,8 @@ disagree, say so in your review rather than choosing silently.
 
 - **12 Dec 2026, evening, a 3 Mt cloud in the new smoke module.** "I'm watching a 3mt explosion fill in what looks like an invisible box, where it's filling to the top left corner of said invsible box." (It was drawn one flat, fully opaque tan, its sky light and shade lost to a clipped colour step, so only its outline changed as it grew.)
   *Lesson:* a big cloud drawn as a flat silhouette reads as a container being filled, not a body of smoke. Its inside must show light and shade (lit top, darker body) at every size.
+- **12 Dec 2026, night, the smoke's dither.** "I see that the smoke can be mottled particulate. we need to blend it better because it looks like static."
+  *Lesson:* dither that changes block by block at pixel size reads as TV static, not smoke. Steps between shades and opacities must come in patches several blocks across that move with the smoke.
 
 ## Verdicts on the art critic
 

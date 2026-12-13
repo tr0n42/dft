@@ -3966,6 +3966,13 @@ lands) a first retrofit trial behind `fluid_smoke`.
       at 1 kt as the yield's fourth root (1 Mt 112 s, 3 Mt 148 s, 10 Mt
       200 s, at most 300; claims kept that much longer). Filmed
       out/quiet/3mt-c.png (still there at 150 s), d-crop.png.
+    - Then (Benjamin: "the smoke can be mottled particulate ... it looks
+      like static"): the drawing's rolls (the quarter-opacity steps, the
+      palette step, the fade's thinning, phase A or B of the grain) were
+      each block's own, and a block is about a pixel. Now mostly smooth
+      over patches about three blocks across, carried with the smoke, with
+      0.15 of each block's own left (all smooth had made marbled contours
+      for the art critic). out/quiet/static-zoom.png: before and after.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

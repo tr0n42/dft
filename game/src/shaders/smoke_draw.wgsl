@@ -174,14 +174,24 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // blocks in the share of B shown, never blended.
     let ga = vec2<f32>(sample(GA, fx, fy), sample(GA + 1u, fx, fy));
     let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
-    let use_b = hash(vec2<i32>(blk)) < d.c.z;
+    // (In patches of blocks, not block by block: chosen per block, the two
+    // phases' grains side by side read as static: Benjamin, 12 Dec.)
+    let use_b = vnoise(blk / 4.0 + vec2<f32>(17.0, 5.0)) < d.c.z;
     // (The carried grain for the shapes, and a roll per block of the carried
     // grain for the dither: smooth noise alone stepped the colours in marbled
     // contour lines; a roll per world block stood still while the smoke slid
     // through it, speckle shimmering in place (the art critic, 12 Dec).)
     let carried = select(ga, gb, use_b);
-    let cblk = vec2<i32>(floor(carried * d.c.w / m));
-    let g = 0.6 * grain_at(carried) + 0.4 * (hash(cblk + vec2<i32>(7919, 104729)) - 0.5);
+    let pq = carried * d.c.w / m;
+    let cblk = vec2<i32>(floor(pq));
+    // (The dither's roll mostly smooth over patches some three blocks
+    // across, carried with the smoke, and only a little of each block's own:
+    // a full roll per block made the smoke a mottle of single blocks, "like
+    // static": Benjamin, 12 Dec. All smooth stepped it in marbled contours:
+    // the art critic, 12 Dec.)
+    let patchy = vnoise(floor(pq) / 3.0 + vec2<f32>(41.0, 13.0)) - 0.5;
+    let fine = hash(cblk + vec2<i32>(7919, 104729)) - 0.5;
+    let g = 0.55 * grain_at(carried) + 0.3 * patchy + 0.15 * fine;
     // How opaque: thickness only, by each kind's own mass extinction (soot
     // some 8,700 m² a kg, coarse rock dust 300, cloud droplets 1,500) over
     // the depth looked through; in quarter steps, dithered by the grain.
@@ -210,7 +220,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if x > 0.0 {
         let k = 3.0;
         let keep = (exp(-k * x) - exp(-k)) / (1.0 - exp(-k));
-        let roll = hash(cblk + vec2<i32>(4099, 6151)) - 0.5;
+        let roll = 0.85 * (vnoise(floor(pq) / 3.0 + vec2<f32>(97.0, 61.0)) - 0.5) * 1.6 + 0.15 * (hash(cblk + vec2<i32>(4099, 6151)) - 0.5);
         a = clamp(round(a * keep * 4.0 + roll) / 4.0, 0.0, 1.0);
     }
     if a < 0.25 {
