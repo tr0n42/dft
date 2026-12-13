@@ -216,7 +216,7 @@ impl Catch {
 }
 
 /// The smallest a drone is drawn, in pixels across.
-const MIN_PX: f32 = 3.0;
+const MIN_PX: f32 = 2.0;
 /// How strong a blast's flash is as a light (`fx::emit`'s strength) at its
 /// brightest, before the lever: at the screen's far corners, its light
 /// falls to about half that.
@@ -475,12 +475,12 @@ fn draw(
     let lc = lights.rgb();
     let v = *view;
     crate::machines::set_px_origin(&v);
-    // A cutter is about four metres (machines.rs): its blocks are drawn
-    // whenever a metre is a pixel or more; zoomed out further, each drone is
-    // a mark about its size (never under MIN_PX), approximated by screen cells.
-    let tiny = v.mpp > 1.0;
-    let gpx = ((3.5 / v.mpp) as f32).round().max(MIN_PX);
-    let real_half = (2.5 / v.mpp) as f32;
+    // A cutter is about a metre (machines.rs, its cells a quarter metre):
+    // its blocks are drawn while it is two pixels or more across; zoomed out
+    // further, each drone is a mark (MIN_PX), approximated by screen cells.
+    let tiny = v.mpp > 0.6;
+    let gpx = MIN_PX;
+    let real_half = (0.7 / v.mpp) as f32;
     let half = if tiny { gpx / 2.0 } else { real_half };
     // A drone this far outside the window can't show.
     let (l, b, r, t) = v.bounds();
@@ -2366,9 +2366,7 @@ fn swirl(leg: &Leg, id: u64, t_game: f64, t: f64, x: f64, y: f64) -> (f64, f64) 
     // fleet's wait_cloud_m, 30 m): each drone on its own slow orbit, some
     // close in, some further out.
     let orbit = || {
-        // (Clear of the hauler's body, 16-22 m long: cutters four metres
-        // across packed it out of sight from 4.5 m.)
-        let r = 11.0 + 24.0 * u2 * u2;
+        let r = 4.5 + 25.5 * u2 * u2;
         let w = (0.25 + 0.5 * u3) * if u1 < 0.5 { 1.0 } else { -1.0 };
         let a = phase + t * w;
         let wob = 1.0 + 0.25 * (t * (0.7 + u2) + phase).sin();

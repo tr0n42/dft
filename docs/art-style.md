@@ -26,6 +26,16 @@ detailed rules for effects; this page is the whole of the style.
   the hottest instant.
 - Generated machines, ships and facilities are one contiguous piece:
   blocks joined edge to edge, no floating or diagonal-only bits.
+- **One exception: cutters** (Benjamin, 13 Dec 2026: "draw them on a
+  different scale than the blocks. I think this would be the only unit type
+  we violate the art rule for given how many we need to have and how small I
+  meant for them to be in the first place"). A cutter is about a metre,
+  built of quarter-metre cells (machines.rs `CUTTER_CELL_M`), still hard
+  edged on the pixel grid, in the machine palette. Every other machine is in
+  the ground's grain.
+- **Smoke inside a cloud** blends smoothly (Benjamin, 12 Dec: "the
+  striation within the cloud look very artificial"): opacity and shade are
+  not stepped there. Its edges still break up in blocks.
 
 ## 2. One lighting engine
 

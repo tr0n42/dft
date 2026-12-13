@@ -326,7 +326,8 @@ pub fn grime(id: u64, u: i32, w: i32) -> f32 {
 
 // ---- Cutters ----------------------------------------------------------
 
-/// A cutter's body plan (front to +u, about 4 m long and 3 high). Identity
+/// A cutter's body plan (front to +u, 4-5 cells long and 3-4 high, each
+/// CUTTER_CELL_M). Identity
 /// organs, in every variant: open jaws at the front (two pale teeth with the
 /// mouth between, where it bites the face), one eye in the swarm's colour,
 /// the cargo cell behind it that shows what it carries, a vane at the tail.
@@ -418,6 +419,13 @@ fn bake(d: &Design) -> Baked {
     Baked { steps }
 }
 
+/// A cutter's cell (m). Benjamin, 13 Dec 2026: "I think you can maintain the
+/// complexity of them if you draw them on a different scale than the
+/// blocks. I think this would be the only unit type we violate the art rule
+/// for given how many we need to have and how small I meant for them to be
+/// in the first place." A design 4-5 cells long is 1-1.25 m.
+pub const CUTTER_CELL_M: f32 = 0.25;
+
 /// How many cutter designs each body has.
 pub const CUTTER_VARIANTS: usize = 32;
 
@@ -444,8 +452,12 @@ pub fn draw_cutter(designs: &[Baked], v: &View, p: Vec2, id: u64, dir: (f32, f32
     let a = dir.1.atan2(dir.0);
     let step = ((a / (std::f32::consts::TAU / TURN_STEPS as f32)).round() as i32).rem_euclid(TURN_STEPS) as usize;
     let cells = &designs[k].steps[step];
-    let g = crate::look::grid_m(v) as f32;
-    let cell = g / v.mpp as f32;
+    // A cutter's cells are CUTTER_CELL_M, finer than the ground's metre
+    // (Benjamin's exception, 13 Dec): never under a pixel, folded several to
+    // a block zoomed out, edges on the pixel grid all the same.
+    let cell_px = CUTTER_CELL_M / v.mpp as f32;
+    let g = if cell_px >= 1.0 { 1.0 } else { (1.0 / cell_px).ceil() };
+    let cell = g * cell_px;
     let (fx, fy) = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
     let ox = (p.x - fx).round() + fx;
     let oy = (p.y - fy).round() + fy;
@@ -453,8 +465,7 @@ pub fn draw_cutter(designs: &[Baked], v: &View, p: Vec2, id: u64, dir: (f32, f32
     let cargo_c = lin(cargo.unwrap_or(Metal::Dark.rgb(0.2)));
     let mut last = (i32::MIN, i32::MIN);
     for &(x, y, b) in cells {
-        // (Zoomed out, a cell is several metres: the cutter's blocks fold
-        // into the ground's grain.)
+        // (Zoomed out, several cells fold into one block.)
         let (gx, gy) = ((x as f32 / g).floor() as i32, (y as f32 / g).floor() as i32);
         if (gx, gy) == last {
             continue;
