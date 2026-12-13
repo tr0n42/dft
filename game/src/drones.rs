@@ -781,6 +781,34 @@ fn draw(
     };
     if cut_dbg() && now - mem.cut_stats_t > 10.0 {
         mem.cut_stats_t = now;
+        // Where cutters are bound: points with a hauler there, on its way,
+        // or none at all (counted over every drone, now).
+        let key = |p: (f64, f64)| (p.0.round() as i64, p.1.round() as i64);
+        let mut at: std::collections::HashSet<(i64, i64)> = Default::default();
+        let mut coming: std::collections::HashSet<(i64, i64)> = Default::default();
+        for hl in &haulers {
+            match hl.state {
+                dft_sim::swarm::HaulerState::Working => {
+                    at.insert(key(hl.to));
+                }
+                dft_sim::swarm::HaulerState::Returning => {
+                    coming.insert(key(hl.to));
+                }
+                _ => {}
+            }
+        }
+        let sky = fleet.paths.sky_r();
+        let mut c = [0u64; 6];
+        for leg in &fleet.legs {
+            let k = key(leg.to);
+            let slot = if at.contains(&k) { 0 } else if coming.contains(&k) { 1 } else { 2 };
+            match leg.state {
+                2 if leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 <= sky * sky => c[slot] += 1,
+                0 => c[3 + slot] += 1,
+                _ => {}
+            }
+        }
+        eprintln!("bound t {now:.0}: flying home to a point with a hauler {} / one on its way {} / none {}; waiting at one with a hauler {} / on its way {} / none {}", c[0], c[1], c[2], c[3], c[4], c[5]);
         eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?} stand-ins {} couriers {} | drawn over 60 m/s: {} of {} drone-frames, fastest {:.0} m/s; fast two frames running [waiting, out, home, drop]: {:?}", mem.cut_stats, mem.cut_lag, mem.ghosts.len(), mem.couriers.len(), mem.speed_stats.0, mem.speed_stats.1, mem.speed_stats.2, mem.speed_kinds);
     }
     dp.mark(0);
@@ -811,6 +839,34 @@ fn draw(
     mem.blown.retain(|_, b| !clock_back && !b.done(now));
     let catch = &mem.catch;
     let blown = &mem.blown;
+    // Haulers drifting after a moved drop-off point: cutters flying home to
+    // it home in on the hauler where it is drawn, and those waiting there
+    // move with it (Benjamin, 13 Dec: haulers as the cutters' endpoints).
+    // Keyed by the point (the leg's end), the hauler's offset from it now.
+    let drift: std::collections::HashMap<(i64, i64), (f64, f64)> = haulers
+        .iter()
+        .filter(|hl| hl.state == dft_sim::swarm::HaulerState::Working && hl.t1 > hl.t0 && now < hl.t1)
+        .map(|hl| {
+            let p = hl.at(now);
+            ((hl.to.0.round() as i64, hl.to.1.round() as i64), (p.0 - hl.to.0, p.1 - hl.to.1))
+        })
+        .collect();
+    let drift = &drift;
+    let follow = |leg: &Leg, p: (f64, f64)| -> (f64, f64) {
+        if drift.is_empty() || !(leg.state == 0 || leg.state == 2) {
+            return p;
+        }
+        let Some(&(dx, dy)) = drift.get(&(leg.to.0.round() as i64, leg.to.1.round() as i64)) else { return p };
+        let w = if leg.state == 0 {
+            1.0
+        } else {
+            let straight = (leg.to.0 - leg.from.0).hypot(leg.to.1 - leg.from.1).max(1e-6);
+            let k = ((now - leg.t0) * leg.speed / straight).clamp(0.0, 1.0);
+            k * k * (3.0 - 2.0 * k)
+        };
+        (p.0 + dx * w, p.1 + dy * w)
+    };
+    let follow = &follow;
     let caught = |id: usize, p: (f64, f64)| -> (f64, f64) {
         let p = match (blown.is_empty(), blown.get(&(0, id as u32))) {
             (false, Some(b)) => {
@@ -870,7 +926,7 @@ fn draw(
                 // camera comes in; further out, short flights straight.)
                 let i = ci * chunk + j;
                 let (x, y) = if v.mpp <= 4.0 {
-                    let (x, y) = caught(i, paths.at_i(i, leg, now));
+                    let (x, y) = caught(i, follow(leg, paths.at_i(i, leg, now)));
                     let (ox, oy) = swirl(leg, i as u64, now, real_t_mid, x, y);
                     (x + ox, y + oy)
                 } else {
@@ -941,7 +997,7 @@ fn draw(
                     if leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky {
                         continue;
                     }
-                    let (x, y) = caught(id as usize, paths.at_i(id as usize, leg, now));
+                    let (x, y) = caught(id as usize, follow(leg, paths.at_i(id as usize, leg, now)));
                     let (ox, oy) = swirl(leg, id, now, real_t, x, y);
                     let (x, y) = (x + ox, y + oy);
                     // (Formation pulls are at most FORM_MAX_M.)

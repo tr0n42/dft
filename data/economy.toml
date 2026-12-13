@@ -74,7 +74,7 @@ call_margin_s = 20           # a relief is called this long before the hauler at
 idle_recycle_s = 600         # a hauler idle at the mother swarm this long is recycled
 wait_cloud_m = 30            # waiting cutters gather this far around their drop-off point
 load_min_s = 5               # a hauler takes loads at least this long before it lifts, however fast it fills...
-drift_m_s = 6                # ...and follows its drop-off point at this speed when the point moves
+drift_m_s = 15               # ...and follows its drop-off point at this speed when the point moves (6 lagged its cutters by seconds; 13 Dec)
 
 [flock]                      # how flocks decide among themselves (every 5 s)
 memory_s = 60                # how long a flock remembers where and how fast it cut

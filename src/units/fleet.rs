@@ -76,17 +76,95 @@ impl Sim {
 
     pub(super) fn pick_dock(&self, h: usize, from: (f64, f64)) -> usize {
         let Some(v) = self.docks.get(h) else { return 0 };
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
-        // (One that the loads already on their way would fill doesn't
-        // count: it is as good as full.)
-        let coming = |d: usize| self.incoming.get(&(h, d)).copied().unwrap_or(0.0);
-        let served = |d: usize| {
-            let mut yes = false;
-            self.each_hauler_of(h, |_, hl| yes |= hl.alive && hl.dock == d && matches!(hl.state, HaulerState::Returning | HaulerState::Working) && hl.load + coming(d) < cap);
-            yes
-        };
         let near = |list: &mut dyn Iterator<Item = usize>| list.min_by(|&a, &b| dist2(from, v[a]).total_cmp(&dist2(from, v[b])));
-        near(&mut (0..v.len()).filter(|&d| served(d))).or_else(|| near(&mut (0..v.len()))).unwrap_or(0)
+        near(&mut (0..v.len()).filter(|&d| self.dock_served(h, d))).or_else(|| near(&mut (0..v.len()))).unwrap_or(0)
+    }
+
+    /// Whether flock h's point d has a hauler there, or on its way, with
+    /// room for what is already coming to it. (One that the loads already
+    /// on their way would fill doesn't count: it is as good as full.)
+    pub(super) fn dock_served(&self, h: usize, d: usize) -> bool {
+        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
+        let coming = self.incoming.get(&(h, d)).copied().unwrap_or(0.0);
+        let mut yes = false;
+        self.each_hauler_of(h, |_, hl| yes |= hl.alive && hl.dock == d && matches!(hl.state, HaulerState::Returning | HaulerState::Working) && hl.load + coming < cap);
+        yes
+    }
+
+    /// A hauler was sent to one of flock h's points, or left one: its
+    /// cutters flying to a point no hauler serves, and those waiting at one,
+    /// turn for the nearest point that has a hauler (or one on its way),
+    /// from where they are (Benjamin, 13 Dec: "mark the entities themselves
+    /// as endpoints for cutters, changing the cutters' paths dynamically as
+    /// the haulers move around ... cutters should wait if a hauler returns
+    /// to the swarm"). With none served, they carry on and wait there.
+    pub(super) fn retarget(&mut self, h: usize) {
+        let n = self.docks.get(h).map_or(0, |v| v.len());
+        if n == 0 {
+            return;
+        }
+        let served: Vec<bool> = (0..n).map(|d| self.dock_served(h, d)).collect();
+        if !served.iter().any(|&s| s) {
+            return;
+        }
+        let (t, speed) = (self.time(), self.leg_speed());
+        // Flying to a point no hauler serves (by the index; when it is being
+        // rebuilt, every drone of the flock).
+        let mut fly: Vec<(u32, (f64, f64))> = Vec::new();
+        let check = |id: u32, d: &crate::swarm::cutter::Drone, fly: &mut Vec<(u32, (f64, f64))>| {
+            if d.alive && matches!(d.phase, Phase::Inbound { hub, .. } if hub == h) && (d.dock as usize) < n && !served[d.dock as usize] {
+                fly.push((id, self.leg_of(d, speed).at(t)));
+            }
+        };
+        if self.inbound_stale {
+            for id in 0..self.drones.len() as u32 {
+                check(id, &self.drones[id as usize], &mut fly);
+            }
+        } else {
+            for d in 0..n {
+                if served[d] {
+                    continue;
+                }
+                if let Some(ids) = self.inbound_idx.get(&(h, d)) {
+                    for &id in ids {
+                        check(id, &self.drones[id as usize], &mut fly);
+                    }
+                }
+            }
+        }
+        fly.sort_unstable_by_key(|f| f.0);
+        fly.dedup_by_key(|f| f.0);
+        for (id, at) in fly {
+            let to = self.pick_dock(h, at);
+            let off = self.drones[id as usize].off_dock && self.drones[id as usize].leg_start >= self.tick;
+            self.redirect(id, at, to);
+            self.drones[id as usize].off_dock = off;
+            self.turned += 1;
+        }
+        // Waiting with a load at a point no hauler serves: over to one.
+        let waiting = std::mem::take(&mut self.site_wait[h]);
+        let mut keep = Vec::with_capacity(waiting.len());
+        for id in waiting {
+            let d = &self.drones[id as usize];
+            if !d.alive || d.phase != Phase::Waiting {
+                continue;
+            }
+            let dock = d.dock as usize;
+            if dock < n && served[dock] {
+                keep.push(id);
+                continue;
+            }
+            let at = self.dock_pos(h, dock);
+            let to = self.pick_dock(h, at);
+            self.drones[id as usize].phase = Phase::Idle;
+            self.drones[id as usize].trip_start = self.tick;
+            self.on_trip_count += 1;
+            self.head_home_to(id, at, to, 0);
+            self.drones[id as usize].off_dock = true;
+            self.leg_changed(id);
+            self.turned += 1;
+        }
+        self.site_wait[h] = keep;
     }
 
     /// A working hauler at flock h's drop-off point d with room, the emptiest.
@@ -232,7 +310,11 @@ impl Sim {
         hl.to = mother;
         hl.t0 = now;
         hl.t1 = now + (trip_s / tick_s).ceil() as u64;
+        let site = hl.site;
         self.haulers_moved = true;
+        // Its cutters turn for another hauler of the flock, if it has one.
+        self.reindex();
+        self.retarget(site);
     }
 
     /// Where hauler k is now.
@@ -404,6 +486,10 @@ impl Sim {
         hl.t0 = self.tick;
         hl.t1 = t1;
         self.haulers_moved = true;
+        // The flock's cutters bound for (or waiting at) a point with no
+        // hauler turn for this one.
+        self.reindex();
+        self.retarget(h);
     }
 
     /// For tests: kg counted on its way to drop-off points, and kg actually

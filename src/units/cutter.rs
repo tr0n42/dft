@@ -73,6 +73,10 @@ pub(super) struct Drone {
     pub(super) off_dock: bool,
 }
 
+/// How far a cutter with no hauler at its own flock takes its load to
+/// another flock's (m).
+const SERVED_REACH_M: f64 = 800.0;
+
 impl Sim {
     pub(super) fn spawn_harvester(&mut self) {
         if self.free_drones.is_none() && self.individuals() >= self.eco.individual_cap {
@@ -364,8 +368,36 @@ impl Sim {
     /// its load to its flock's nearest drop-off point with a hauler.
     pub(super) fn head_home_after(&mut self, id: u32, from: (f64, f64), wait: u64) {
         let home = self.drones[id as usize].home;
+        // Its flock has no hauler there or on its way (a new flock, or its
+        // hauler gone up to unload): it takes its load to the nearest hauler
+        // of a flock near it, and works for that flock now, rather than wait
+        // at an empty point (Benjamin, 13 Dec: "go to the nearest hauler").
+        let n = self.docks.get(home).map_or(0, |v| v.len());
+        if !(0..n).any(|d| self.dock_served(home, d)) {
+            if let Some((h2, d2)) = self.nearest_served(from, home, SERVED_REACH_M) {
+                self.hub_load[home] -= 1;
+                self.hub_load[h2] += 1;
+                self.drones[id as usize].home = h2;
+                self.head_home_to(id, from, d2, wait);
+                return;
+            }
+        }
         let dock = self.pick_dock(home, from);
         self.head_home_to(id, from, dock, wait);
+    }
+
+    /// The nearest drop-off point of a flock other than `not` with a hauler
+    /// there or on its way and room, within `reach` m of `from`.
+    pub(super) fn nearest_served(&self, from: (f64, f64), not: usize, reach: f64) -> Option<(usize, usize)> {
+        let mut best: Option<((usize, usize), f64)> = None;
+        for hl in self.haulers.iter().filter(|hl| hl.alive && hl.site != not && matches!(hl.state, HaulerState::Working | HaulerState::Returning)) {
+            let p = self.dock_pos(hl.site, hl.dock);
+            let d = dist2(from, p);
+            if d <= reach * reach && best.is_none_or(|(_, bd)| d < bd) && self.dock_served(hl.site, hl.dock) {
+                best = Some(((hl.site, hl.dock), d));
+            }
+        }
+        best.map(|b| b.0)
     }
 
     /// Fly a drone from `from` to its flock's drop-off point `dock`.

@@ -266,6 +266,20 @@ impl Sim {
             let now = self.tick;
             let hl = &mut self.haulers[k];
             hl.life_left -= dt;
+            // On its way to a point that has moved since it set off: it turns
+            // for where the point is now (it flew to the old spot and only
+            // then drifted over, while its cutters went to the new one;
+            // Benjamin, 13 Dec: "hauler staging positions are not in sync").
+            if hl.state == HaulerState::Returning && now < hl.t1 && dist2(hl.to, here) > 0.25 {
+                let left_s = (hl.t1 - now) as f64 * self.eco.tick_s;
+                let gone = dist2(cur, here).sqrt() / (dist2(hl.from, hl.to).sqrt() / ((hl.t1 - hl.t0).max(1) as f64 * self.eco.tick_s)).max(1.0);
+                hl.from = cur;
+                hl.to = here;
+                hl.t0 = now;
+                hl.t1 = now + ((left_s.max(gone)) / self.eco.tick_s).ceil().max(1.0) as u64;
+                self.haulers_moved = true;
+            }
+            let hl = &mut self.haulers[k];
             match hl.state {
                 HaulerState::Working => {
                     // Its point moved: it follows, flying over at its own pace.
