@@ -132,6 +132,8 @@ struct DrawMem {
     /// The colour of the cell each drone cut last on screen (its cargo cell
     /// flying home shows it).
     cut_col: std::collections::HashMap<u32, [u8; 3]>,
+    /// Chips of cuts waiting for their moment (see `Chip`).
+    chips: Vec<Chip>,
     /// Which way each hauler faces (true: along +u), kept from its last flight.
     facing: std::collections::HashMap<u32, bool>,
     /// DFT_CUTDBG: leg changes of drones flying out, by the new leg's state
@@ -143,6 +145,18 @@ struct DrawMem {
     /// (<0, <0.1 s, <0.3, <1, more) and the distance class.
     cut_lag: [[u64; 3]; 5],
     cut_stats_t: f64,
+}
+
+/// A cut's chips, thrown at real time `due`: `n` of colour `c` (sRGB
+/// 0-255) at up to `speed` m/s, and a hot spark if `hot`.
+struct Chip {
+    due: f64,
+    x: f64,
+    y: f64,
+    c: [f32; 3],
+    n: u8,
+    speed: f64,
+    hot: bool,
 }
 
 fn cut_dbg() -> bool {
@@ -1063,10 +1077,39 @@ fn draw(
                 });
                 let Some(c) = face else { continue };
                 mem.cut_col.insert(id, c);
-                crate::fx::spark(x, y, 3, [c[0] as f32, c[1] as f32, c[2] as f32], 5.0);
-                crate::fx::spark(x, y, 1, [255.0, 190.0, 110.0], 9.0);
+                // Each bite its own (Benjamin, 13 Dec: cutters start working in
+                // a pattern, so the chips came in patterns): a little later or
+                // sooner, anywhere on the cell, none to four chips at their own
+                // speed and shade, a hot spark only now and then.
+                let h = dft_sim::noise::hash(id as u64, cx, cy, (now * 10.0) as u64 ^ 0xC417);
+                let u = |k: u64| crate::rnd::unit(h, k);
+                if mem.chips.len() < 4000 {
+                    let shade = (0.82 + 0.3 * u(1)) as f32;
+                    mem.chips.push(Chip {
+                        due: real_t + 0.4 * u(2) * u(2),
+                        x: cx as f64 + 0.15 + 0.7 * u(3),
+                        y: cy as f64 + 0.15 + 0.7 * u(4),
+                        c: [(c[0] as f32 * shade).min(255.0), (c[1] as f32 * shade).min(255.0), (c[2] as f32 * shade).min(255.0)],
+                        n: [0u8, 1, 1, 2, 2, 2, 3, 4][(u(5) * 8.0) as usize % 8],
+                        speed: 2.5 + 6.0 * u(6),
+                        hot: u(7) < 0.35,
+                    });
+                }
             }
         }
+        // The chips whose moment has come.
+        mem.chips.retain(|ch| {
+            if ch.due > real_t {
+                return true;
+            }
+            if ch.n > 0 {
+                crate::fx::spark(ch.x, ch.y, ch.n as usize, ch.c, ch.speed);
+            }
+            if ch.hot {
+                crate::fx::spark(ch.x, ch.y, 1, [255.0, 190.0, 110.0], ch.speed * 1.6);
+            }
+            false
+        });
         // Walkers thrown by a blast's air blast, body, legs and all.
         if !blown.is_empty() {
             for u in units.0.iter_mut().filter(|u| matches!(u.kind, dft_sim::production::Unit::Forester | dft_sim::production::Unit::Abductor)) {
