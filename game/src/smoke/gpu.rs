@@ -222,9 +222,15 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
         if let Some(w) = &fr.walls {
             let mut bytes = Vec::with_capacity(w.len() * 4);
             for v in w {
-                bytes.extend_from_slice(&v.to_le_bytes());
+                bytes.extend_from_slice(&v.to_bits().to_le_bytes());
             }
-            queue.write_buffer(&gb.buffer, SLOT_SOLID as u64 * (N * N) as u64 * 4, &bytes);
+            // (The ground mask, then the drawing's fine one: smoke/mod.rs
+            // SLOT_FINE.)
+            let nn = (N * N) as usize * 4;
+            queue.write_buffer(&gb.buffer, SLOT_SOLID as u64 * (N * N) as u64 * 4, &bytes[..nn]);
+            if bytes.len() > nn {
+                queue.write_buffer(&gb.buffer, super::SLOT_FINE as u64 * (N * N) as u64 * 4, &bytes[nn..]);
+            }
         }
         if fr.steps.is_empty() {
             continue;

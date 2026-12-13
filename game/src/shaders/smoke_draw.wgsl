@@ -51,6 +51,7 @@ const SOLID: u32 = 22u;
 const AGE: u32 = 26u;
 const TINT: u32 = 28u;
 const NEAR: u32 = 36u;
+const FINE: u32 = 39u;
 const COARSE: u32 = 37u;
 
 struct Out {
@@ -80,9 +81,19 @@ fn sample(slot: u32, fx: f32, fy: f32) -> f32 {
     let y0 = i32(floor(gy));
     let tx = gx - f32(x0);
     let ty = gy - f32(y0);
-    let a = mix(at(slot, x0, y0), at(slot, x0 + 1, y0), tx);
-    let b = mix(at(slot, x0, y0 + 1), at(slot, x0 + 1, y0 + 1), tx);
-    return mix(a, b, ty);
+    // (Over the air cells only: the ground's cells hold no smoke, and
+    // blended in as nothing they faded the smoke out over the open top of a
+    // cell counted as ground, a notch of bare haze a cell wide along the
+    // ground: 12 Dec.)
+    let w00 = (1.0 - tx) * (1.0 - ty) * (1.0 - at(SOLID, x0, y0));
+    let w10 = tx * (1.0 - ty) * (1.0 - at(SOLID, x0 + 1, y0));
+    let w01 = (1.0 - tx) * ty * (1.0 - at(SOLID, x0, y0 + 1));
+    let w11 = tx * ty * (1.0 - at(SOLID, x0 + 1, y0 + 1));
+    let sum = w00 + w10 + w01 + w11;
+    if sum < 1e-6 {
+        return 0.0;
+    }
+    return (w00 * at(slot, x0, y0) + w10 * at(slot, x0 + 1, y0) + w01 * at(slot, x0, y0 + 1) + w11 * at(slot, x0 + 1, y0 + 1)) / sum;
 }
 
 fn hash(q: vec2<i32>) -> f32 {
@@ -136,27 +147,21 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if fx < 0.0 || fy < 0.0 || fx >= n || fy >= n {
         discard;
     }
-    // (Never over the ground's cells.)
-    if at(SOLID, i32(fx), i32(fy)) > 0.5 {
-        discard;
-    }
     // Drawn in front of the ground's tiles (and their atmosphere's haze)
-    // where it is two cells clear of the ground all round; behind them, so
-    // the ground hides it at its own blocks, nearer the ground. Each block in
-    // one half only.
+    // wherever the ground isn't, by the cell's 16 x 16 sub-blocks of ground
+    // (SLOT_FINE); behind them, so the ground hides it at its own blocks,
+    // only in a sub-block that is partly ground. (By distance to a ground
+    // cell, a cell or two along the ground was behind and hazed: a lavender
+    // band 100 m deep under a 3 Mt cloud, speckled where it changed over:
+    // Benjamin, 12 Dec.)
     {
-        // (How far to the nearest ground cell, against a reach rolled per
-        // block, so the change-over is ragged block by block; at a fixed
-        // reach it stepped along the grid's cells, a staircase over the
-        // ground.)
-        // (Worked out by the step's light pass: slot NEAR, distance in cells
-        // from this cell's middle to the nearest ground cell's, at most 4.)
-        let dmin = sample(NEAR, fx, fy);
-        // (From one to two cells: a cell next to a ground cell can hold some
-        // ground, one two away can't on any ground but a needle; at two to
-        // three the hazed half showed as a lavender fringe along the ground.)
-        let near = dmin < 1.6 + 1.0 * (hash(vec2<i32>(blk) + vec2<i32>(271, 919)) - 0.5);
-        if near != (d.f.w < 0.5) {
+        let cell = in.local / d.b.x;
+        let ci = vec2<i32>(floor(cell));
+        let sub = vec2<i32>(clamp(floor((cell - floor(cell)) * 16.0), vec2<f32>(0.0), vec2<f32>(15.0)));
+        let b = u32(sub.y * 16 + sub.x);
+        let word = bitcast<u32>(at(FINE + b / 32u, ci.x, ci.y));
+        let ground = ((word >> (b & 31u)) & 1u) == 1u;
+        if ground != (d.f.w < 0.5) {
             discard;
         }
     }

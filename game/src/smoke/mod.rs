@@ -80,7 +80,14 @@ const Z: f32 = -200.0;
 const Z_FRONT: f32 = 4.0;
 /// Field slots in a grid's buffer (shaders/smoke.wgsl), and the multigrid's
 /// levels after them.
-pub const SLOTS: u32 = 39;
+pub const SLOTS: u32 = 47;
+/// The ground within each cell, 16 x 16 sub-blocks, a bit each (slots 39 to
+/// 46, two rows a slot, as the float's bits; at 8 x 8 a big blast's 64 m
+/// cells left lavender notches 8 m wide along the ground): for the drawing, so smoke is
+/// drawn in front right down to the ground, not behind the ground's tiles
+/// and their haze for a cell or two (Benjamin, 12 Dec: a lavender band of
+/// speckle along the ground, 100 m deep under a 3 Mt cloud's 64 m cells).
+pub const SLOT_FINE: u32 = 39;
 pub const SLOT_SOLID: u32 = 22;
 /// The multigrid's coarsest level (cells across).
 pub const MG_COARSEST: u32 = 8;
@@ -1035,6 +1042,10 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             crate::sim::job_pool().spawn(move || {
                 let n = N as usize;
                 let mut w = vec![0.0f32; n * n];
+                // (Each cell's four looks counted, then the cells along the
+                // ground (looks mixed, or a neighbour different) looked at
+                // again 16 x 16 for the drawing's fine mask; the rest all one.)
+                let mut looks = vec![0u8; n * n];
                 for j in 0..n {
                     // (The world's copy locked a row at a time: held for the
                     // whole grid, the simulation and the frame waited on it,
@@ -1049,9 +1060,43 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                         // (Ground if most of four looks in it are.)
                         let q = 0.25 * h;
                         let solid = [(-q, -q), (q, -q), (-q, q), (q, q)].iter().filter(|o| !open(x + o.0, y + o.1)).count();
+                        looks[j * n + i] = solid as u8;
                         w[j * n + i] = if solid >= 3 { 1.0 } else { 0.0 };
                     }
                 }
+                const SUB: usize = 16;
+                const WORDS: usize = SUB * SUB / 32;
+                let mut fine = vec![0u32; WORDS * n * n];
+                for j in 0..n {
+                    let mirror = sh.mirror.read();
+                    let open = |x: f64, y: f64| {
+                        let (cx, cy) = (x.floor() as i64, y.floor() as i64);
+                        mirror.get(cx, cy).unwrap_or_else(|| pl.base_material(cx, cy)) == dft_sim::materials::VACUUM
+                    };
+                    for i in 0..n {
+                        let k = looks[j * n + i];
+                        let edge = k != 0 && k != 4 || [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().any(|&(di, dj)| {
+                            let (ii, jj) = (i as i64 + di, j as i64 + dj);
+                            ii >= 0 && jj >= 0 && (ii as usize) < n && (jj as usize) < n && (looks[jj as usize * n + ii as usize] == 4) != (k == 4)
+                        });
+                        let mut words = [if !edge && k == 4 { u32::MAX } else { 0 }; WORDS];
+                        if edge {
+                            for sy in 0..SUB {
+                                for sx in 0..SUB {
+                                    let (x, y) = (corner.0 + (i as f64 + (sx as f64 + 0.5) / SUB as f64) * h, corner.1 + (j as f64 + (sy as f64 + 0.5) / SUB as f64) * h);
+                                    if !open(x, y) {
+                                        let b = sy * SUB + sx;
+                                        words[b / 32] |= 1 << (b % 32);
+                                    }
+                                }
+                            }
+                        }
+                        for (wi, v) in words.iter().enumerate() {
+                            fine[wi * n * n + j * n + i] = *v;
+                        }
+                    }
+                }
+                w.extend(fine.into_iter().map(f32::from_bits));
                 *job.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
             });
         }

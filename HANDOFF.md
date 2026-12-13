@@ -3973,6 +3973,17 @@ lands) a first retrofit trial behind `fluid_smoke`.
       over patches about three blocks across, carried with the smoke, with
       0.15 of each block's own left (all smooth had made marbled contours
       for the art critic). out/quiet/static-zoom.png: before and after.
+    - Then (Benjamin: "what's this speckling at ground level?"): smoke
+      within 1-2 cells of a ground cell was drawn behind the ground's tiles,
+      under their lavender haze, the change-over rolled per block: a band
+      of speckle 100 m deep under a 3 Mt cloud's 64 m cells. Now the walls
+      job also marks each cell along the ground in 16 x 16 sub-blocks
+      (SLOT_FINE, slots 39-46 as bits; SLOTS 47): smoke is drawn in front
+      everywhere but the ground's sub-blocks, behind only there; and the
+      drawing blends between air cells only (a cell counted as ground held
+      no smoke and faded it out over its open top). out/quiet/ground4-crop
+      .png. Bench "close" scenes (v3-fine): 0-1 refreshes missed, worst
+      frames 17.4-17.9 ms.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

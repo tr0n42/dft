@@ -64,6 +64,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* a big cloud drawn as a flat silhouette reads as a container being filled, not a body of smoke. Its inside must show light and shade (lit top, darker body) at every size.
 - **12 Dec 2026, night, the smoke's dither.** "I see that the smoke can be mottled particulate. we need to blend it better because it looks like static."
   *Lesson:* dither that changes block by block at pixel size reads as TV static, not smoke. Steps between shades and opacities must come in patches several blocks across that move with the smoke.
+- **12 Dec 2026, night, smoke along the ground.** "what's this speckling at ground level?" (a band of smoke drawn behind the ground's tiles, under their lavender haze, speckled where it changed over to the smoke drawn in front).
+  *Lesson:* smoke must meet the ground cleanly at the ground's own blocks; no band of differently tinted smoke along the surface, and no speckled seam where two ways of drawing meet.
 
 ## Verdicts on the art critic
 
