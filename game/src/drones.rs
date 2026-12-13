@@ -136,6 +136,14 @@ struct DrawMem {
     prof: ([f64; 6], u32, f64),
     /// Chips of cuts waiting for their moment (see `Chip`).
     chips: Vec<Chip>,
+    /// Stand-ins for cutters moved to another flock, flying into a hauler of
+    /// their old one (see `Ghost`), and the couriers flying between flocks.
+    ghosts: Vec<Ghost>,
+    couriers: Vec<Courier>,
+    /// The flock each drone last flew for (its legs out and home name it):
+    /// a jump to another flock's is a move (see `Ghost`); any other jump is
+    /// flown back onto its path.
+    flock_of: Vec<u32>,
     /// Which way each hauler faces (true: along +u), kept from its last flight.
     facing: std::collections::HashMap<u32, bool>,
     /// DFT_CUTDBG: leg changes of drones flying out, by the new leg's state
@@ -186,6 +194,51 @@ impl DrawProf {
         }
     }
 }
+
+/// A cutter moved to another flock is moved at once in the simulation
+/// (Benjamin, 13 Dec: "emulate a machine move by building sprites that aren't
+/// entities but closer to couriers ... No human can track all the cutters so
+/// shortcuts like this could save cycles"). On screen a stand-in flies from
+/// where it was drawn into the nearest hauler and is gone; a courier group
+/// flies from that hauler to where it now is; and the cutter itself turns up
+/// in its new flock's cloud, among many. None of these is anything in the
+/// simulation.
+struct Ghost {
+    id: u64,
+    from: (f64, f64),
+    /// The hauler it flies into (found when first drawn).
+    to: Option<(f64, f64)>,
+    /// Where the cutter now is (the courier group's end).
+    dest: (f64, f64),
+    t0: f64,
+}
+
+/// A few cutters' worth of couriers flying between flocks (game time), for
+/// `n` moves along the same way about the same moment.
+struct Courier {
+    from: (f64, f64),
+    to: (f64, f64),
+    n: u32,
+    t0: f64,
+    dur: f64,
+    seed: u64,
+}
+
+fn remember_flock(of: &mut Vec<u32>, i: usize, leg: &Leg) {
+    if leg.flock == Leg::NO_FLOCK {
+        return;
+    }
+    if i >= of.len() {
+        of.resize(i + 1, Leg::NO_FLOCK);
+    }
+    of[i] = leg.flock;
+}
+
+/// A drawn drone moved further than this at once (m) is a cutter moved to
+/// another flock (see `Ghost`), not one flying back onto a changed path.
+const JUMP_M: f64 = 40.0;
+/// How fast stand-ins and couriers fly (m/s).
+const GHOST_MPS: f64 = 24.0;
 
 /// A cut's chips, thrown at real time `due`: `n` of colour `c` (sRGB
 /// 0-255) at up to `speed` m/s, and a hot spark if `hot`.
@@ -658,6 +711,21 @@ fn draw(
                     let straight = ((leg.to.0 - leg.from.0).powi(2) + (leg.to.1 - leg.from.1).powi(2)).sqrt();
                     let arrive = if leg.speed > 0.0 { leg.t0 + straight / leg.speed - tc } else { 0.0 };
                     let c = Catch { off: d, t0: tc, speed: leg.speed.max(10.0).max(left / arrive.max(0.3)) };
+                    // Moved to another flock (a far jump, not a drop-off
+                    // point sliding under a waiting cutter): a stand-in flies
+                    // into a hauler where it was, and it turns up where it is.
+                    let was_flock = mem.flock_of.get(i).copied().unwrap_or(Leg::NO_FLOCK);
+                    let moved = left > JUMP_M && leg.flock != Leg::NO_FLOCK && was_flock != Leg::NO_FLOCK && leg.flock != was_flock;
+                    if moved {
+                        if mem.ghosts.len() < 3000 {
+                            mem.ghosts.push(Ghost { id: id as u64, from: (was.0 + off.0, was.1 + off.1), to: None, dest: now, t0: tc });
+                        }
+                        mem.catch.remove(&id);
+                        fleet.legs[i] = leg;
+                        fleet.paths.changed(i);
+                        remember_flock(&mut mem.flock_of, i, &leg);
+                        continue;
+                    }
                     if c.left() > 1.0 && c.left() < Catch::MAX_M {
                         mem.catch.insert(id, c);
                     } else {
@@ -670,6 +738,7 @@ fn draw(
             }
             fleet.legs[i] = leg;
             fleet.paths.changed(i);
+            remember_flock(&mut mem.flock_of, i, &leg);
         }
         let t = fleet.clock;
         if out.fields_version != fleet.paths.version || fleet.paths.sky == 0.0 {
@@ -683,7 +752,7 @@ fn draw(
     };
     if cut_dbg() && now - mem.cut_stats_t > 10.0 {
         mem.cut_stats_t = now;
-        eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?}", mem.cut_stats, mem.cut_lag);
+        eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?} stand-ins {} couriers {}", mem.cut_stats, mem.cut_lag, mem.ghosts.len(), mem.couriers.len());
     }
     dp.mark(0);
     let lc = lights.rgb();
@@ -1036,6 +1105,74 @@ fn draw(
                     placed[j].2 += uy * push;
                 }
             }
+        }
+        // Stand-ins and couriers (see `Ghost`): each stand-in flies into the
+        // nearest hauler of where it was (or fades where it is, with none
+        // near), then a courier group carries on to where the cutter now is.
+        {
+            let near_hauler = |p: (f64, f64)| -> Option<(f64, f64)> {
+                placed.iter().map(|&(_, x, y, _)| (x, y)).filter(|q| (q.0 - p.0).hypot(q.1 - p.1) < 600.0).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1)))
+            };
+            let cdesigns = crate::machines::cutters(body.0.spec.seed);
+            let scr = crate::machines::Screen::from(&v);
+            let draw = !tiny && !icons;
+            let mut done: Vec<((f64, f64), (f64, f64))> = Vec::new();
+            mem.ghosts.retain_mut(|g| {
+                let to = *g.to.get_or_insert_with(|| near_hauler(g.from).unwrap_or(g.from));
+                let dist = (to.0 - g.from.0).hypot(to.1 - g.from.1);
+                let dur = (dist / GHOST_MPS).clamp(0.6, 30.0);
+                let k = ((now - g.t0) / dur).clamp(0.0, 1.0);
+                if k >= 1.0 || now < g.t0 - 5.0 {
+                    done.push((to, g.dest));
+                    return false;
+                }
+                if draw {
+                    let e = k * k * (3.0 - 2.0 * k);
+                    let (x, y) = (g.from.0 + (to.0 - g.from.0) * e, g.from.1 + (to.1 - g.from.1) * e);
+                    if x > l && x < r && y > b && y < t {
+                        let dir = ((to.0 - g.from.0) as f32, (to.1 - g.from.1) as f32);
+                        crate::machines::draw_cutter(&cdesigns, &scr, v.to_screen(x, y), g.id, dir, 2, lc, 0.6, None, &mut pos, &mut col);
+                    }
+                }
+                true
+            });
+            // Courier groups: moves along much the same way within a couple of
+            // seconds go together.
+            for (from, to) in done {
+                let key = |p: (f64, f64)| ((p.0 / 100.0).round() as i64, (p.1 / 100.0).round() as i64);
+                if let Some(c) = mem.couriers.iter_mut().find(|c| key(c.from) == key(from) && key(c.to) == key(to) && now - c.t0 < 2.0) {
+                    c.n += 1;
+                } else if mem.couriers.len() < 300 {
+                    let dist = (to.0 - from.0).hypot(to.1 - from.1);
+                    mem.couriers.push(Courier { from, to, n: 1, t0: now, dur: (dist / GHOST_MPS).clamp(1.0, 60.0), seed: dft_sim::noise::hash(key(from).0 as u64, key(to).0, key(to).1, 0xC0E1) });
+                }
+            }
+            mem.couriers.retain(|c| {
+                let k = (now - c.t0) / c.dur;
+                if !(0.0..1.0).contains(&k) {
+                    return now < c.t0;
+                }
+                if draw {
+                    // Up and over between the two flocks (raised away from
+                    // the body's middle), a few of them in a loose knot.
+                    let e = k * k * (3.0 - 2.0 * k);
+                    let (mx, my) = ((c.from.0 + c.to.0) * 0.5, (c.from.1 + c.to.1) * 0.5);
+                    let rr = mx.hypot(my).max(1.0);
+                    let lift = 0.25 * (c.to.0 - c.from.0).hypot(c.to.1 - c.from.1) * (std::f64::consts::PI * e).sin();
+                    let (bx, by) = (c.from.0 + (c.to.0 - c.from.0) * e + mx / rr * lift, c.from.1 + (c.to.1 - c.from.1) * e + my / rr * lift);
+                    let dir = ((c.to.0 - c.from.0) as f32, (c.to.1 - c.from.1) as f32);
+                    for j in 0..c.n.min(6) {
+                        let h = dft_sim::noise::hash(c.seed, j as i64, 0, 0xC0E2);
+                        let jx = (dft_sim::noise::unit(h) - 0.5) * 6.0 + (now * 1.3 + j as f64).sin() * 0.8;
+                        let jy = (dft_sim::noise::unit(h ^ 0x55) - 0.5) * 6.0 + (now * 1.1 + j as f64 * 2.0).cos() * 0.8;
+                        let (x, y) = (bx + jx, by + jy);
+                        if x > l && x < r && y > b && y < t {
+                            crate::machines::draw_cutter(&cdesigns, &scr, v.to_screen(x, y), h, dir, 2, lc, 0.6, None, &mut pos, &mut col);
+                        }
+                    }
+                }
+                true
+            });
         }
         let hdesigns = crate::machines::haulers(body.0.spec.seed, crate::machines::hauler_hold_cells(if hauler_kg > 0.0 { hauler_kg } else { 5.0e6 }));
         let mut lit_haulers = 0usize;

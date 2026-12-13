@@ -398,41 +398,6 @@ impl Sim {
         self.schedule(id, due);
     }
 
-    /// A drone not out on a trip, at `from`, given a new flock: it flies
-    /// there (to that flock's nearest drop-off point) before it does
-    /// anything else, with whatever it carries. (13 Dec: drones moved
-    /// between flocks were set down at the new one at once and cut there
-    /// while the screen still flew them across, up to 2.4 km: "terrain being
-    /// eaten without a cutter present".)
-    pub(super) fn relocate(&mut self, id: u32, from: (f64, f64)) {
-        self.drones[id as usize].trip_start = self.tick;
-        self.on_trip_count += 1;
-        self.head_home(id, from);
-        self.drones[id as usize].off_dock = true;
-        self.leg_changed(id);
-    }
-
-    /// A drone resting in the mother swarm sent to its flock: it drops from
-    /// the mother swarm, as a new one does, setting off `wait` ticks from now.
-    pub(super) fn drop_to(&mut self, id: u32, wait: u64) {
-        let home = self.drones[id as usize].home;
-        let from = self.rendezvous(home);
-        let dock = self.pick_dock(home, from);
-        let to = self.dock_pos(home, dock);
-        let fall = self.drop_s(dist2(from, to).sqrt());
-        self.on_trip_count += 1;
-        let tick = self.tick;
-        let d = &mut self.drones[id as usize];
-        d.phase = Phase::Inbound { hub: home, from };
-        d.dock = dock as u8;
-        d.trip_start = tick + wait;
-        d.leg_start = tick + wait;
-        d.off_dock = false;
-        self.leg_changed(id);
-        let due = tick + wait + self.ticks(fall);
-        self.schedule(id, due);
-    }
-
     /// Send a drone from `from` to cut cell c (already reserved).
     pub(super) fn go_cut(&mut self, id: u32, c: (i64, i64), from: (f64, f64), home: Option<usize>) {
         let m = self.world.material(c.0, c.1);
@@ -669,37 +634,25 @@ impl Sim {
                     self.site_wait[hub].push(id);
                     return;
                 }
-                let here = self.dock_pos(hub, dock);
-                // Given another flock while it flew (see `move_cutters`): it
-                // flies on there now.
-                if self.drones[id as usize].home != hub {
-                    self.relocate(id, here);
-                    return;
-                }
                 // Share the work: a drone from a crowded landing point moves to
-                // the least busy one near it (within a few search reaches),
-                // flying there.
+                // the least busy one. (At once: the screen shows a stand-in
+                // flying into its old hauler and couriers flying over, and the
+                // drone turns up in its new flock's cloud; Benjamin, 13 Dec:
+                // "emulate a machine move by building sprites that aren't
+                // entities".)
                 let old_home = self.drones[id as usize].home;
                 let n = self.hub_load.len() as f64;
                 let mean = self.alive_count as f64 / n;
-                // (Only one back with a load: one that has just flown over
-                // is not sent on again.)
-                if d.hold > 0.0 && self.hub_load[old_home] as f64 > 1.25 * mean {
-                    let near = (3.0 * self.eco.harvester.search_m).powi(2);
-                    let at = self.site_pos(old_home);
+                if self.hub_load[old_home] as f64 > 1.25 * mean {
                     let mut best = old_home;
                     for i in 0..self.hub_load.len() {
-                        if self.hub_load[i] < self.hub_load[best] && !self.flock[i].dead && !self.wet_hubs.contains(&i) && self.hubs[i].kind == HubKind::Seed && dist2(self.site_pos(i), at) <= near {
+                        if self.hub_load[i] < self.hub_load[best] && !self.flock[i].dead && !self.wet_hubs.contains(&i) && self.hubs[i].kind == HubKind::Seed {
                             best = i;
                         }
                     }
-                    if best != old_home {
-                        self.hub_load[old_home] -= 1;
-                        self.hub_load[best] += 1;
-                        self.drones[id as usize].home = best;
-                        self.relocate(id, here);
-                        return;
-                    }
+                    self.hub_load[old_home] -= 1;
+                    self.hub_load[best] += 1;
+                    self.drones[id as usize].home = best;
                 }
                 self.schedule(id, self.tick);
             }

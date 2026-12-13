@@ -52,6 +52,31 @@ above minor.
   is 80 m across in frame 3 (4 m a pixel); Glasstone and Dolan gives about
   130 m for 100 kt in dry soil" is a finding.
 
+## Shortcuts the eye can't see (Benjamin, 13 Dec 2026)
+
+> "if you look at SimCity 1-4's statistical modeling of visual objects, I
+> have no problem with simulating things with loose accuracy as long at the
+> visuals are compelling enough to mask the shortcuts. The accuracy critic
+> still needs to evaluate the result but the other critics can suggest cheats
+> like this to enhance the pretty factor while still having the same outcome
+> without the cycles dedicated to per-meter or per-drone accuracy. We've been
+> doing this the whole time and I'd like to look for shortcuts that the human
+> eye cannot discern."
+
+- **Cinematic, art and performance critics:** look for such cheats and
+  propose them. A statistical model, stand-in sprites or a staged effect
+  that looks the same (or better) at the zoom it is seen at and gives the
+  same outcome, in place of simulating every metre or every drone. Example
+  (13 Dec): cutters moved between flocks are moved at once; a stand-in flies
+  into the old hauler and couriers fly over, and the cutter turns up in its
+  new flock's cloud.
+- **Accuracy critic:** still judge the result. The outcome must stay the
+  same (mass and energy budgeted, the same ground taken, the same totals),
+  and what a player can see must not contradict it. Flag a shortcut whose
+  outcome differs, or one a player can see through.
+- **Everyone:** say how a shortcut could be seen through (which zoom, which
+  moment), so it can be tested there.
+
 ## Benjamin's taste: read it first
 
 Before anything else, read **`docs/critiques/taste/<your kind>.md`**

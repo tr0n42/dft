@@ -2918,12 +2918,6 @@ impl Sim {
                 self.head_home(id as u32, here);
                 self.drones[id].off_dock = true;
                 self.leg_changed(id as u32);
-            } else if self.drones[id].phase == Phase::Idle && self.drones[id].fails == 0 {
-                // Waiting by its old flock's hauler between trips: it flies
-                // over (it was set down at the new one at once). (Resting in
-                // the mother swarm, it drops there when next sent.)
-                let here = self.dock_pos(from, self.drones[id].dock as usize);
-                self.relocate(id as u32, here);
             }
         }
         for m in moves {
@@ -3460,9 +3454,9 @@ impl Sim {
                 d.home = h;
                 d.fails = 0;
                 d.last = None;
-                // Down from the mother swarm over the next few seconds (it
-                // was set down at its flock's cloud at once).
-                self.drop_to(id, i as u64 % 40);
+                // (Down from the mother swarm over the next few seconds.)
+                self.schedule(id, self.tick + (i as u64 % 40));
+                self.leg_changed(id);
                 sent += 1;
                 // (Until its field is swept again, that room is taken.)
                 self.capacity[h] = self.capacity[h].saturating_sub(1);
@@ -3754,22 +3748,12 @@ impl Sim {
                     let new = self.hubs.len() - 1;
                     self.legs_all_changed();
                     self.inbound_stale = true;
-                    let mut fly: Vec<(u32, usize)> = Vec::new();
                     for (i, d) in self.drones.iter_mut().enumerate() {
                         if d.alive && i % 3 == 0 {
                             self.hub_load[d.home] -= 1;
                             self.hub_load[new] += 1;
-                            if d.phase == Phase::Idle && d.fails == 0 {
-                                fly.push((i as u32, d.home));
-                            }
                             d.home = new;
                         }
-                    }
-                    // Those waiting by their old flock fly over (they were
-                    // set down at the new one at once).
-                    for (id, old) in fly {
-                        let here = self.dock_pos(old, self.drones[id as usize].dock as usize);
-                        self.relocate(id, here);
                     }
                 }
             }
