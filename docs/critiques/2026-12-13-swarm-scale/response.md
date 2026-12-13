@@ -25,7 +25,7 @@ Verdict: performance, pass with changes.
    challenge taken. `Leg::plan` works out a leg's fixed parts (way into its
    field and lengths, or the over-the-top fields and cruise); the game keeps
    one per drone slot in PathIndex (`plans`), worked out on all cores when its
-   leg changes, at most 30,000 a frame, latest first; a stale plan (fields
+   leg changes, at most 6,000 a frame, latest first; a stale plan (fields
    rebuilt) is detected by the fields' ids and worked out again. No locks,
    no hashing, no float keys; memory a fixed slot (an Option<LegPlan>, about
    90 bytes) per drone ever flown. The simulation and tools call `drawn_at`,

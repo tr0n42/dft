@@ -4044,6 +4044,22 @@ lands) a first retrofit trial behind `fluid_smoke`.
       the other classes onto body plans (they use the raster, not yet
       generated), hand-over, streams, smoke stirring, close-zoom stress
       scenes, machines solid to light.
+    - 13 Dec, later: cutters drawn finer than the blocks (quarter-metre
+      cells, Benjamin's exception, art-style.md §1). Cutter pathing reviewed
+      ("particle effects firing on terrain without a cutter"): teleports between
+      flocks replaced by flights (relocate, drop_to), catch-ups that close by
+      arrival, chips only on real arrivals (DFT_CUTDBG measures cut positions:
+      15% far before, 4 in 64,000 after; output about 40% lower at 9 game min,
+      the moves now cost flight time: Benjamin's call). Chips randomised.
+      Swarm scale ("remember our cutter count mandate"): coverage stress on the
+      living world against 8954bec; each drone's route planned once in its own
+      slot (Leg::plan, PathIndex.plans; DFT_NOPLAN off), DFT_DRAWPROF times the
+      drones' draw by part. Performance critic: docs/critiques/
+      2026-12-13-swarm-scale (pass with changes): the scale target still
+      fails, as before today: far zoom ~48 fps (swarm view 12.7 ms), mid zoom
+      sim 4-6x (sand and heat). Machine viewer for the critics:
+      `game/target/release/machineview.exe` (sheet.png, anim.png, frames/,
+      legend.txt; numbers in data/machines.toml, --set, --watch).
 
 ## Last session's report (night of 9 to 10 December 2026)
 
