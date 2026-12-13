@@ -79,6 +79,7 @@
 mod air;
 mod cine;
 mod look;
+mod machines;
 mod runs;
 mod rects;
 #[cfg(windows)]

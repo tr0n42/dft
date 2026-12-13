@@ -1,0 +1,771 @@
+//! The swarm's machines as generated designs, drawn on the grid.
+//!
+//! Benjamin, 13 Dec 2026: "EVERY bot type can be procedurally generated while
+//! maintaining identity based on our functional and art vibes"; the style is
+//! the mockup's grimy machines (docs/critiques/2026-12-13-cutters-haulers,
+//! the art critic's study: one-metre blocks at the ground's grain, upright on
+//! the pixel grid with hard edges, the cold-metal palette in look.rs with
+//! each block's own grime, no outlines, lights through the light pass, one
+//! piece).
+//!
+//! - **Designs** are made once per body seed from a class's body plan:
+//!   identity organs every variant keeps (a cutter's open jaws, eye and cargo
+//!   cell; a hauler's hold, head with eyes, segmented tail, vents and
+//!   tentacle sockets), and free organs placed by the seed in whole blocks.
+//! - **Raster**: every machine is drawn by laying its blocks, in its own
+//!   frame, onto upright cells the size of a ground cell (or a whole number of
+//!   them zoomed out), its middle snapped to whole pixels: turned machines
+//!   keep hard edges instead of rotated, blurred quads. Turns go in steps of
+//!   a sixteenth of a circle, held until the machine has turned well past
+//!   one (`steady_angle`), so a machine never jitters by small amounts.
+use crate::look::Metal;
+use crate::view::View;
+use bevy::prelude::*;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+
+/// What a design's block is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum B {
+    M(Metal),
+    /// A light in the swarm's colour.
+    Lamp,
+    /// A sensor eye: the swarm's colour, dimmer, in clusters.
+    Eye,
+    /// A thrust vent (its flame is drawn under it in flight).
+    Vent,
+    /// A hold cell (filled with what the machine carries).
+    Hold,
+    /// A cutter's one cargo cell.
+    Cargo,
+}
+
+/// A design in its own frame: u along (its front to +u), w up, whole metres,
+/// (0, 0) its lower-left; `mid` is the point it turns about.
+#[derive(Clone, Debug, Default)]
+pub struct Design {
+    pub cells: Vec<(i32, i32, B)>,
+    pub w: i32,
+    pub h: i32,
+    pub mid: (f32, f32),
+    /// Where things hang from it (a hauler's tentacles: column, long?).
+    pub sockets: Vec<(i32, i32, bool)>,
+    /// Its hold cells in the order they fill (bottom row first).
+    pub hold: Vec<(i32, i32)>,
+}
+
+impl Design {
+    fn put(&mut self, u: i32, w: i32, b: B) {
+        if let Some(c) = self.cells.iter_mut().find(|c| c.0 == u && c.1 == w) {
+            c.2 = b;
+        } else {
+            self.cells.push((u, w, b));
+        }
+    }
+    fn has(&self, u: i32, w: i32) -> bool {
+        self.cells.iter().any(|c| c.0 == u && c.1 == w)
+    }
+    /// Shift so its lowest-leftmost corner is (0, 0), and size it.
+    fn finish(&mut self) {
+        let (u0, w0) = (self.cells.iter().map(|c| c.0).min().unwrap_or(0), self.cells.iter().map(|c| c.1).min().unwrap_or(0));
+        for c in &mut self.cells {
+            c.0 -= u0;
+            c.1 -= w0;
+        }
+        for s in &mut self.sockets {
+            s.0 -= u0;
+            s.1 -= w0;
+        }
+        for h in &mut self.hold {
+            h.0 -= u0;
+            h.1 -= w0;
+        }
+        self.w = self.cells.iter().map(|c| c.0).max().unwrap_or(0) + 1;
+        self.h = self.cells.iter().map(|c| c.1).max().unwrap_or(0) + 1;
+        self.mid = (self.w as f32 / 2.0, self.h as f32 / 2.0);
+    }
+}
+
+/// Whether a set of cells is one piece, joined edge to edge.
+pub fn one_piece(cells: &[(i32, i32)]) -> bool {
+    if cells.is_empty() {
+        return true;
+    }
+    let set: std::collections::HashSet<(i32, i32)> = cells.iter().copied().collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![cells[0]];
+    seen.insert(cells[0]);
+    while let Some((x, y)) = stack.pop() {
+        for n in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+            if set.contains(&n) && seen.insert(n) {
+                stack.push(n);
+            }
+        }
+    }
+    seen.len() == set.len()
+}
+
+/// Join loose pieces to the biggest one with a stepped run of `fill`
+/// blocks (the mockup's weld): never diagonal-only contacts.
+fn weld(cells: &mut HashMap<(i32, i32), B>, fill: B) {
+    for _ in 0..16 {
+        let keys: Vec<(i32, i32)> = cells.keys().copied().collect();
+        if one_piece(&keys) {
+            return;
+        }
+        // The pieces.
+        let set: std::collections::HashSet<(i32, i32)> = keys.iter().copied().collect();
+        let mut label: HashMap<(i32, i32), usize> = HashMap::new();
+        let mut groups: Vec<Vec<(i32, i32)>> = Vec::new();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        for &k in &sorted {
+            if label.contains_key(&k) {
+                continue;
+            }
+            let g = groups.len();
+            let mut stack = vec![k];
+            label.insert(k, g);
+            let mut members = vec![k];
+            while let Some((x, y)) = stack.pop() {
+                for n in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                    if set.contains(&n) && !label.contains_key(&n) {
+                        label.insert(n, g);
+                        stack.push(n);
+                        members.push(n);
+                    }
+                }
+            }
+            groups.push(members);
+        }
+        let main = (0..groups.len()).max_by_key(|&i| (groups[i].len(), usize::MAX - i)).unwrap_or(0);
+        for (gi, g) in groups.iter().enumerate() {
+            if gi == main {
+                continue;
+            }
+            // The nearest pair, then a stepped run between them.
+            let mut best = (i32::MAX, (0, 0), (0, 0));
+            for &a in g {
+                for &b in &groups[main] {
+                    let d = (a.0 - b.0).abs() + (a.1 - b.1).abs();
+                    if d < best.0 || (d == best.0 && (a, b) < (best.1, best.2)) {
+                        best = (d, a, b);
+                    }
+                }
+            }
+            let (_, mut a, b) = best;
+            while a != b {
+                if a.0 != b.0 {
+                    a.0 += (b.0 - a.0).signum();
+                } else {
+                    a.1 += (b.1 - a.1).signum();
+                }
+                cells.entry(a).or_insert(fill);
+            }
+        }
+    }
+}
+
+/// The turn steps: a sixteenth of a circle.
+pub const TURN_STEPS: i32 = 16;
+
+static STEADY: LazyLock<Mutex<HashMap<u64, i32>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The angle to draw a machine at (radians): `a` in steps of a sixteenth of
+/// a circle, a step kept until `a` is three quarters of a step past it.
+/// `key` names the machine (its kind and id).
+pub fn steady_angle(key: u64, a: f32) -> f32 {
+    let step = std::f32::consts::TAU / TURN_STEPS as f32;
+    let ideal = a / step;
+    let mut m = STEADY.lock().unwrap();
+    if m.len() > 200_000 {
+        m.clear();
+    }
+    let cur = m.entry(key).or_insert(ideal.round() as i32);
+    // (Nearest way round.)
+    let mut d = ideal - *cur as f32;
+    let n = TURN_STEPS as f32;
+    d = (d + n / 2.0).rem_euclid(n) - n / 2.0;
+    if d.abs() > 0.75 {
+        *cur = ideal.round() as i32;
+    }
+    *cur as f32 * step
+}
+
+/// Machine blocks laid onto upright cells: see the module notes. A block put
+/// later over the same cell wins (as painting would).
+pub struct Raster {
+    map: HashMap<(i32, i32), [f32; 4]>,
+    /// The machine's middle on screen, snapped to whole pixels.
+    ox: f32,
+    oy: f32,
+    /// A cell's size on screen (px), and how many metres a cell is.
+    cell: f32,
+    g: f32,
+    cos: f32,
+    sin: f32,
+}
+
+impl Raster {
+    /// For a machine whose middle is at `p` on screen, turned by `angle`.
+    pub fn new(v: &View, p: Vec2, angle: f32) -> Raster {
+        // The ground's cells as drawn: a metre, or a pixel's worth of whole
+        // metres zoomed out.
+        let g = crate::look::grid_m(v) as f32;
+        let cell = g / v.mpp as f32;
+        // (Pixel edges sit at whole numbers from the window's edge.)
+        let (fx, fy) = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
+        let ox = (p.x - fx).round() + fx;
+        let oy = (p.y - fy).round() + fy;
+        Raster { map: HashMap::new(), ox, oy, cell, g, cos: angle.cos(), sin: angle.sin() }
+    }
+
+    /// As `new`, from a cell's size on screen (`cell_px`, a metre's) rather
+    /// than the view (the units' pens), the angle rounded to a step.
+    pub fn px(p: Vec2, cell_px: f32, angle: f32) -> Raster {
+        let g = if cell_px >= 1.0 { 1.0 } else { (1.0 / cell_px).ceil() };
+        let cell = g * cell_px;
+        let (fx, fy) = px_origin();
+        let ox = (p.x - fx).round() + fx;
+        let oy = (p.y - fy).round() + fy;
+        let step = std::f32::consts::TAU / TURN_STEPS as f32;
+        let a = (angle / step).round() * step;
+        Raster { map: HashMap::new(), ox, oy, cell, g, cos: a.cos(), sin: a.sin() }
+    }
+
+    /// The block whose lower-left corner is (u, w) in the machine's frame
+    /// (metres from its middle), in colour `c` (linear, for the mesh).
+    pub fn put(&mut self, u: f32, w: f32, c: [f32; 4]) {
+        let (cu, cw) = (u + 0.5, w + 0.5);
+        let x = cu * self.cos - cw * self.sin;
+        let y = cu * self.sin + cw * self.cos;
+        self.map.insert(((x / self.g).floor() as i32, (y / self.g).floor() as i32), c);
+    }
+
+    /// Fill single-cell holes the turn left (a cell with three or four of
+    /// its sides filled), then draw every cell.
+    pub fn flush(mut self, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
+        if self.map.is_empty() {
+            return 0;
+        }
+        let mut add = Vec::new();
+        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for &(x, y) in self.map.keys() {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if self.map.contains_key(&(x, y)) {
+                    continue;
+                }
+                let ns: Vec<[f32; 4]> = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)].iter().filter_map(|n| self.map.get(n).copied()).collect();
+                if ns.len() >= 3 {
+                    add.push(((x, y), ns[0]));
+                }
+            }
+        }
+        for (k, c) in add {
+            self.map.insert(k, c);
+        }
+        let n = self.map.len();
+        // (In a fixed order, so the mesh is the same each frame.)
+        let mut cells: Vec<((i32, i32), [f32; 4])> = self.map.into_iter().collect();
+        cells.sort_unstable_by_key(|c| (c.0 .1, c.0 .0));
+        for ((x, y), c) in cells {
+            let ax = (self.ox + x as f32 * self.cell).round_ties_even_px(self.ox);
+            let bx = (self.ox + (x + 1) as f32 * self.cell).round_ties_even_px(self.ox);
+            let ay = (self.oy + y as f32 * self.cell).round_ties_even_px(self.oy);
+            let by = (self.oy + (y + 1) as f32 * self.cell).round_ties_even_px(self.oy);
+            if bx <= ax || by <= ay {
+                continue;
+            }
+            pos.extend_from_slice(&[[ax, ay, 0.0], [bx, ay, 0.0], [bx, by, 0.0], [ax, ay, 0.0], [bx, by, 0.0], [ax, by, 0.0]]);
+            col.extend_from_slice(&[c; 6]);
+        }
+        n
+    }
+}
+
+static PX_ORIGIN: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
+
+/// Where pixel edges sit on screen this frame (the window's half size's
+/// fraction): set by the drones' draw each frame.
+pub fn set_px_origin(v: &View) {
+    *PX_ORIGIN.lock().unwrap() = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
+}
+
+fn px_origin() -> (f32, f32) {
+    *PX_ORIGIN.lock().unwrap()
+}
+
+/// Rounding a cell's edge onto the pixel grid that `origin` (already on it)
+/// sits on.
+trait PxRound {
+    fn round_ties_even_px(self, origin: f32) -> f32;
+}
+impl PxRound for f32 {
+    fn round_ties_even_px(self, origin: f32) -> f32 {
+        let f = origin - origin.floor();
+        (self - f).round() + f
+    }
+}
+
+/// sRGB 0-1 to the mesh's linear colour.
+pub fn lin(c: [f32; 3]) -> [f32; 4] {
+    let k = Color::srgb(c[0], c[1], c[2]).to_linear();
+    [k.red, k.green, k.blue, 1.0]
+}
+
+/// A block's own grime, 0-1.
+pub fn grime(id: u64, u: i32, w: i32) -> f32 {
+    dft_sim::noise::unit(dft_sim::noise::hash(id, u as i64, w as i64, 0x6A1E)) as f32
+}
+
+// ---- Cutters ----------------------------------------------------------
+
+/// A cutter's body plan (front to +u, about 4 m long and 3 high). Identity
+/// organs, in every variant: open jaws at the front (two pale teeth with the
+/// mouth between, where it bites the face), one eye in the swarm's colour,
+/// the cargo cell behind it that shows what it carries, a vane at the tail.
+/// Free organs, in whole blocks by the seed: longer jaws, a hump or a fin on
+/// top, a keel below, a forked tail, the eye forward or up, light plates.
+fn cutter_design(seed: u64) -> Design {
+    let r = |s: u64| crate::rnd::unit(seed, s);
+    let mut d = Design::default();
+    let hull = |k: u64| if crate::rnd::unit(seed, 100 + k) < 0.2 { B::M(Metal::Light) } else { B::M(Metal::Armour) };
+    // The body: two over two, the cargo and the eye between.
+    d.put(1, 2, hull(0));
+    d.put(2, 2, hull(1));
+    d.put(1, 0, hull(2));
+    d.put(2, 0, hull(3));
+    d.put(1, 1, B::Cargo);
+    let eye_up = r(1) < 0.3;
+    if eye_up {
+        d.put(2, 1, hull(4));
+        d.put(2, 2, B::Lamp);
+    } else {
+        d.put(2, 1, B::Lamp);
+    }
+    // The jaws: teeth top and bottom, the mouth open between.
+    let long = r(2) < 0.35;
+    d.put(3, 2, B::M(Metal::Bone));
+    d.put(3, 0, B::M(Metal::Bone));
+    if long {
+        d.put(4, 2, B::M(Metal::Bone));
+        d.put(4, 0, B::M(Metal::Bone));
+    }
+    // The tail: one vane, or forked.
+    if r(3) < 0.35 {
+        d.put(0, 2, B::M(Metal::Strut));
+        d.put(0, 0, B::M(Metal::Strut));
+    } else {
+        d.put(0, 1, B::M(Metal::Strut));
+    }
+    // A hump or fin on top, a keel below.
+    if r(4) < 0.45 {
+        d.put(if r(5) < 0.5 { 1 } else { 2 }, 3, if r(6) < 0.5 { B::M(Metal::Strut) } else { hull(5) });
+    }
+    if r(7) < 0.3 {
+        d.put(1, -1, B::M(Metal::Dark));
+    }
+    d.finish();
+    d
+}
+
+/// A cutter design baked at each turn step: (cell x, cell y, block), cells
+/// in metres from its middle, upright.
+pub struct Baked {
+    pub steps: Vec<Vec<(i8, i8, B)>>,
+}
+
+fn bake(d: &Design) -> Baked {
+    let mut steps = Vec::new();
+    for s in 0..TURN_STEPS {
+        let a = s as f32 * std::f32::consts::TAU / TURN_STEPS as f32;
+        let (sn, cs) = a.sin_cos();
+        let mut m: HashMap<(i32, i32), B> = HashMap::new();
+        // (Metal first, then the organs over it: two cells landing on one
+        // never lose an eye or the cargo cell; an organ landing on another
+        // takes the nearest free cell beside it.)
+        let organ = |b: B| !matches!(b, B::M(_));
+        for pass in 0..2 {
+            for &(u, w, b) in &d.cells {
+                if organ(b) != (pass == 1) {
+                    continue;
+                }
+                let (cu, cw) = (u as f32 + 0.5 - d.mid.0, w as f32 + 0.5 - d.mid.1);
+                let (x, y) = (cu * cs - cw * sn, cu * sn + cw * cs);
+                let k = (x.floor() as i32, y.floor() as i32);
+                let k = if pass == 1 && m.get(&k).is_some_and(|&o| organ(o)) {
+                    // The free side nearest where it would have been.
+                    let mut opts: Vec<((i32, i32), f32)> = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|&(dx, dy)| ((k.0 + dx, k.1 + dy), ((k.0 + dx) as f32 + 0.5 - x).powi(2) + ((k.1 + dy) as f32 + 0.5 - y).powi(2))).filter(|(c, _)| !m.get(c).is_some_and(|&o| organ(o))).collect();
+                    opts.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+                    opts.first().map(|o| o.0).unwrap_or(k)
+                } else {
+                    k
+                };
+                m.insert(k, b);
+            }
+        }
+        weld(&mut m, B::M(Metal::Armour));
+        let mut v: Vec<(i8, i8, B)> = m.into_iter().map(|((x, y), b)| (x as i8, y as i8, b)).collect();
+        v.sort_unstable_by_key(|c| (c.1, c.0));
+        steps.push(v);
+    }
+    Baked { steps }
+}
+
+/// How many cutter designs each body has.
+pub const CUTTER_VARIANTS: usize = 32;
+
+static CUTTERS: LazyLock<Mutex<HashMap<u64, Arc<Vec<Baked>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The body's cutter designs, baked (made once per body seed).
+pub fn cutters(seed: u64) -> Arc<Vec<Baked>> {
+    let mut m = CUTTERS.lock().unwrap();
+    m.entry(seed).or_insert_with(|| Arc::new((0..CUTTER_VARIANTS).map(|k| bake(&cutter_design(dft_sim::noise::hash(seed, k as i64, 0, 0xC077)))).collect())).clone()
+}
+
+/// The designs themselves (for tests and the designs sheet).
+#[allow(dead_code)]
+pub fn cutter_designs(seed: u64) -> Vec<Design> {
+    (0..CUTTER_VARIANTS).map(|k| cutter_design(dft_sim::noise::hash(seed, k as i64, 0, 0xC077))).collect()
+}
+
+/// One cutter: middle at `p` on screen, facing `dir` (its flight), state
+/// (0 waiting, 1 out, 2 home), its eye at strength `lamp` in colour `lc`,
+/// its cargo cell `cargo` (sRGB) when carrying.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_cutter(designs: &[Baked], v: &View, p: Vec2, id: u64, dir: (f32, f32), state: u8, lc: [f32; 3], lamp: f32, cargo: Option<[f32; 3]>, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let k = (dft_sim::noise::hash(id, 0, 0, 0xC0_77) % designs.len() as u64) as usize;
+    let a = dir.1.atan2(dir.0);
+    let step = ((a / (std::f32::consts::TAU / TURN_STEPS as f32)).round() as i32).rem_euclid(TURN_STEPS) as usize;
+    let cells = &designs[k].steps[step];
+    let g = crate::look::grid_m(v) as f32;
+    let cell = g / v.mpp as f32;
+    let (fx, fy) = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
+    let ox = (p.x - fx).round() + fx;
+    let oy = (p.y - fy).round() + fy;
+    let lamp_c = if state == 0 { lin([lc[0] * 0.35, lc[1] * 0.35, lc[2] * 0.35]) } else { lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]) };
+    let cargo_c = lin(cargo.unwrap_or(Metal::Dark.rgb(0.2)));
+    let mut last = (i32::MIN, i32::MIN);
+    for &(x, y, b) in cells {
+        // (Zoomed out, a cell is several metres: the cutter's blocks fold
+        // into the ground's grain.)
+        let (gx, gy) = ((x as f32 / g).floor() as i32, (y as f32 / g).floor() as i32);
+        if (gx, gy) == last {
+            continue;
+        }
+        last = (gx, gy);
+        let c = match b {
+            B::M(m) => lin(m.rgb(grime(id, x as i32, y as i32))),
+            B::Lamp | B::Eye => lamp_c,
+            B::Cargo => cargo_c,
+            _ => lin(Metal::Armour.rgb(0.5)),
+        };
+        let ax = (ox + gx as f32 * cell).round_ties_even_px(ox);
+        let bx = (ox + (gx + 1) as f32 * cell).round_ties_even_px(ox);
+        let ay = (oy + gy as f32 * cell).round_ties_even_px(oy);
+        let by = (oy + (gy + 1) as f32 * cell).round_ties_even_px(oy);
+        if bx <= ax || by <= ay {
+            continue;
+        }
+        pos.extend_from_slice(&[[ax, ay, 0.0], [bx, ay, 0.0], [bx, by, 0.0], [ax, ay, 0.0], [bx, by, 0.0], [ax, by, 0.0]]);
+        col.extend_from_slice(&[c; 6]);
+    }
+}
+
+// ---- Haulers ----------------------------------------------------------
+
+/// A hauler's hold in cells: what it carries at the swarm's compression
+/// (storage::KG_PER_HOLD_CELL a cell, as the storage ships hold it; accuracy
+/// critic, 13 Dec: one drawn cell for what one cell holds).
+pub fn hauler_hold_cells(capacity_kg: f64) -> usize {
+    (capacity_kg / crate::storage::KG_PER_HOLD_CELL).ceil().max(1.0) as usize
+}
+
+/// A hauler's body plan (front to +u). Identity organs, in every variant:
+/// the hold you can see into, `hold_n` cells filling bottom row first,
+/// behind a carapace rim of overlapping plates; a head at the front with a
+/// cluster of eyes and a horn; a segmented tail tapering behind; thrust
+/// vents under the belly with a sagging cable between; six tentacle sockets
+/// (the two in the middle the long feeding arms); two telltale lamps. Free
+/// organs by the seed, in whole blocks: the hold's proportions, the rim's
+/// plate pattern, spine processes along the back, the head's size and eye
+/// count, the tail's length, a second horn.
+fn hauler_design(seed: u64, hold_n: usize) -> Design {
+    let r = |s: u64| crate::rnd::unit(seed, s);
+    let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo) as f64) as i32;
+    let mut d = Design::default();
+    // The hold: rows of hw cells, as many rows as it takes.
+    let hw = ri(1, 6, 9).max(((hold_n as f64).sqrt() * 1.1).round() as i32);
+    let hh = ((hold_n as i32 + hw - 1) / hw).max(3);
+    let (hx0, hy0) = (0, 1);
+    let mut k = 0usize;
+    for y in 0..hh {
+        for x in 0..hw {
+            let (u, w) = (hx0 + x, hy0 + y);
+            if k < hold_n {
+                d.put(u, w, B::Hold);
+                d.hold.push((u, w));
+                k += 1;
+            } else {
+                // (The top row's spare places are its cage.)
+                d.put(u, w, B::M(Metal::Strut));
+            }
+        }
+    }
+    // The rim: plates round the hold, light on the top edge in runs that
+    // overlap (a light block, then two armour, staggered by the seed), a dark
+    // seam now and then.
+    let stagger = ri(2, 0, 2);
+    let seam = ri(3, 4, 7);
+    // (A step lighter than a cutter's hull, so a hauler reads apart from the
+    // cutters round it.)
+    for x in -1..=hw {
+        let top = if (x + stagger).rem_euclid(3) == 0 { Metal::Light } else { Metal::Strut };
+        d.put(hx0 + x, hy0 + hh, B::M(top));
+        d.put(hx0 + x, hy0 - 1, B::M(if (x + stagger).rem_euclid(seam) == 0 { Metal::Dark } else { Metal::Strut }));
+    }
+    for y in 0..hh {
+        let side = if (y + stagger).rem_euclid(3) == 1 { Metal::Light } else { Metal::Strut };
+        d.put(hx0 - 1, hy0 + y, B::M(side));
+        d.put(hx0 + hw, hy0 + y, B::M(side));
+    }
+    // Spine processes along the back: pale stubs every two or three.
+    let every = ri(4, 2, 3);
+    let tall = r(5) < 0.4;
+    for x in (0..hw).step_by(every as usize) {
+        d.put(hx0 + x, hy0 + hh + 1, B::M(Metal::Bone));
+        if tall && x % (2 * every) == 0 {
+            d.put(hx0 + x, hy0 + hh + 2, B::M(Metal::Bone));
+        }
+    }
+    // The head, in front: a rounded block, eyes clustered at its front.
+    let hd = ri(6, 3, 4);
+    let head_h = (hh + 1).min(hh + 2);
+    let fx = hx0 + hw + 1;
+    for x in 0..hd {
+        let cut = if x == hd - 1 { 1 } else { 0 };
+        for y in cut..(head_h - cut) {
+            d.put(fx + x, hy0 - 1 + y + if x == hd - 1 { 0 } else { 0 }, B::M(if y == head_h - 1 - cut { Metal::Light } else { Metal::Armour }));
+        }
+    }
+    let eyes = ri(7, 2, 4);
+    let ey = hy0 - 1 + head_h / 2;
+    let spots = [(fx + hd - 1, ey), (fx + hd - 2, ey + 1), (fx + hd - 1, ey - 1), (fx + hd - 2, ey - 1)];
+    for &(u, w) in spots.iter().take(eyes as usize) {
+        d.put(u, w, B::Eye);
+    }
+    // A horn up and forward off the head, stepped (never diagonal).
+    let hu = fx + hd - 2;
+    let top = hy0 - 1 + head_h;
+    d.put(hu, top, B::M(Metal::Bone));
+    d.put(hu + 1, top, B::M(Metal::Bone));
+    d.put(hu + 1, top + 1, B::M(Metal::Bone));
+    if r(8) < 0.4 {
+        d.put(hu - 1, top, B::M(Metal::Bone));
+        d.put(hu - 1, top + 1, B::M(Metal::Bone));
+    }
+    // The tail, behind: two to four segments, each two blocks long and
+    // shorter than the last (never under two high), drooping a block at a
+    // time, a dark vertebra between each, a pale spike at the end.
+    let segs = ri(9, 2, 4);
+    let mut x = hx0 - 2;
+    let mut sh = hh;
+    let mut mid = hy0 + hh / 2;
+    for s in 0..segs {
+        let lo = mid - sh / 2;
+        for dx in 0..2 {
+            for w in lo..lo + sh {
+                d.put(x - dx, w, B::M(if s % 2 == 0 { Metal::Armour } else { Metal::Strut }));
+            }
+        }
+        x -= 2;
+        // The joint: a dark vertebra, a block shorter than the segment.
+        for w in (mid - (sh - 1) / 2)..=(mid + (sh - 2).max(0) / 2) {
+            d.put(x, w, B::M(Metal::Dark));
+        }
+        x -= 1;
+        sh = (sh - 1).max(2);
+        if s % 2 == 0 {
+            mid -= 1;
+        }
+    }
+    d.put(x, mid, B::M(Metal::Bone));
+    d.put(x + 1, mid, B::M(Metal::Bone));
+    // The belly: two vents, a cable sagging between them, the sockets.
+    let (v0, v1) = (hx0 + 1, hx0 + hw - 2);
+    d.put(v0, hy0 - 2, B::Vent);
+    d.put(v1, hy0 - 2, B::Vent);
+    for u in (v0 + 1)..v1 {
+        let sag = if u > v0 + 1 && u < v1 - 1 { 1 } else { 0 };
+        d.put(u, hy0 - 2 - sag, B::M(Metal::Sinew));
+        if sag == 1 {
+            d.put(u, hy0 - 2, B::M(Metal::Sinew));
+        }
+    }
+    // Lamps: one at each end of the back.
+    d.put(hx0 - 1, hy0 + hh, B::Lamp);
+    d.put(hx0 + hw, hy0 + hh, B::Lamp);
+    // Six sockets spread under the belly, the middle two long.
+    let cols: Vec<i32> = (0..6).map(|i| hx0 + (i * (hw - 1) + 2) / 5).collect();
+    for (i, &c) in cols.iter().enumerate() {
+        d.sockets.push((c, hy0 - 3, i == 2 || i == 3));
+    }
+    // (One piece: join anything the plan left loose.)
+    let mut m: HashMap<(i32, i32), B> = d.cells.iter().map(|&(u, w, b)| ((u, w), b)).collect();
+    weld(&mut m, B::M(Metal::Armour));
+    d.cells = m.into_iter().map(|((u, w), b)| (u, w, b)).collect();
+    d.cells.sort_unstable_by_key(|c| (c.1, c.0));
+    d.finish();
+    let _ = d.has(0, 0);
+    d
+}
+
+/// How many hauler designs each body has.
+pub const HAULER_VARIANTS: usize = 12;
+
+static HAULERS: LazyLock<Mutex<HashMap<(u64, usize), Arc<Vec<Design>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The body's hauler designs (made once per body seed and hold size).
+pub fn haulers(seed: u64, hold_n: usize) -> Arc<Vec<Design>> {
+    let mut m = HAULERS.lock().unwrap();
+    m.entry((seed, hold_n)).or_insert_with(|| Arc::new((0..HAULER_VARIANTS).map(|k| hauler_design(dft_sim::noise::hash(seed, k as i64, 1, 0x4A11), hold_n)).collect())).clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_cutter_is_one_piece_with_its_organs_at_every_turn() {
+        for seed in [1u64, 77001, 9_000_000_007] {
+            for d in cutter_designs(seed) {
+                let cells: Vec<(i32, i32)> = d.cells.iter().map(|c| (c.0, c.1)).collect();
+                assert!(one_piece(&cells), "design not one piece: {:?}", d.cells);
+                // Identity: teeth, an eye, the cargo cell, and the mouth open.
+                assert!(d.cells.iter().filter(|c| c.2 == B::M(Metal::Bone)).count() >= 2);
+                assert_eq!(d.cells.iter().filter(|c| c.2 == B::Lamp).count(), 1);
+                assert_eq!(d.cells.iter().filter(|c| c.2 == B::Cargo).count(), 1);
+                let b = bake(&d);
+                for s in &b.steps {
+                    let cells: Vec<(i32, i32)> = s.iter().map(|c| (c.0 as i32, c.1 as i32)).collect();
+                    assert!(one_piece(&cells), "baked step not one piece");
+                    assert!(s.iter().any(|c| c.2 == B::Lamp) && s.iter().any(|c| c.2 == B::Cargo), "an organ lost in the turn");
+                }
+                assert!(d.w >= 4 && d.w <= 5 && d.h >= 3 && d.h <= 5, "size {}x{}", d.w, d.h);
+            }
+        }
+    }
+
+    #[test]
+    fn every_hauler_is_one_piece_and_holds_what_it_carries() {
+        for seed in [1u64, 77001] {
+            for n in [10usize, 34, 60] {
+                for d in haulers(seed, n).iter() {
+                    let cells: Vec<(i32, i32)> = d.cells.iter().map(|c| (c.0, c.1)).collect();
+                    assert!(one_piece(&cells));
+                    assert_eq!(d.hold.len(), n);
+                    assert_eq!(d.cells.iter().filter(|c| c.2 == B::Hold).count(), n);
+                    assert!(d.cells.iter().filter(|c| c.2 == B::Eye).count() >= 2);
+                    assert_eq!(d.cells.iter().filter(|c| c.2 == B::Vent).count(), 2);
+                    assert_eq!(d.sockets.len(), 6);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn variants_differ_and_repeat_by_seed() {
+        let a = cutter_designs(77001);
+        let b = cutter_designs(77001);
+        assert!(a.iter().zip(&b).all(|(x, y)| x.cells == y.cells));
+        let mut shapes: Vec<Vec<(i32, i32, B)>> = a.iter().map(|d| {
+            let mut c = d.cells.clone();
+            c.sort_unstable_by_key(|c| (c.1, c.0));
+            c
+        }).collect();
+        shapes.sort_by_key(|c| format!("{c:?}"));
+        shapes.dedup();
+        assert!(shapes.len() >= 10, "only {} different cutters", shapes.len());
+    }
+
+    /// A sheet of every cutter (at four turns) and hauler for a body, 6 px a
+    /// block, written to out/units/designs.ppm (DESIGN_SEED, default the Dev
+    /// planet's): `cargo test --release designs_sheet -- --ignored`.
+    #[test]
+    #[ignore]
+    fn designs_sheet() {
+        let seed: u64 = std::env::var("DESIGN_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(77001);
+        let px = 6usize;
+        let (w, h) = (1200usize, 760usize);
+        let mut img = vec![[10u8, 11, 14]; w * h];
+        let lamp = [0.25f32, 0.85, 0.45];
+        let colour = |b: B, g: f32, k: usize| -> [f32; 3] {
+            match b {
+                B::M(m) => m.rgb(g),
+                B::Lamp => lamp,
+                B::Eye => [lamp[0] * 0.7, lamp[1] * 0.7, lamp[2] * 0.7],
+                B::Vent => crate::look::VENT_FLAME[2],
+                B::Hold => if k % 3 == 0 { [0.12, 0.13, 0.13] } else { [0.47, 0.40, 0.33] },
+                B::Cargo => [0.55, 0.45, 0.35],
+            }
+        };
+        let mut plot = |x0: usize, y0: usize, cells: &[(i32, i32, B)], id: u64| {
+            for (k, &(u, v, b)) in cells.iter().enumerate() {
+                let c = colour(b, grime(id, u, v), k);
+                for dy in 0..px {
+                    for dx in 0..px {
+                        let (x, y) = (x0 as i32 + u * px as i32 + dx as i32, y0 as i32 - v * px as i32 - dy as i32);
+                        if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
+                            img[y as usize * w + x as usize] = [(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8];
+                        }
+                    }
+                }
+            }
+        };
+        // Cutters: each design, then baked at a quarter, an eighth and three
+        // sixteenths of a turn.
+        let designs = cutter_designs(seed);
+        for (i, d) in designs.iter().enumerate() {
+            let (cx, cy) = (20 + (i % 8) * 140, 50 + (i / 8) * 60);
+            plot(cx, cy, &d.cells, i as u64);
+            let b = bake(d);
+            for (j, s) in [2usize, 3, 4].iter().enumerate() {
+                let cells: Vec<(i32, i32, B)> = b.steps[*s].iter().map(|c| (c.0 as i32 + 3, c.1 as i32 + 3, c.2)).collect();
+                plot(cx + 36 + j * 34, cy, &cells, i as u64);
+            }
+        }
+        // Haulers, with their tentacle sockets marked.
+        for (i, d) in haulers(seed, 34).iter().enumerate() {
+            let (cx, cy) = (20 + (i % 6) * 195, 400 + (i / 6) * 170);
+            let mut cells = d.cells.clone();
+            for s in &d.sockets {
+                for k in 0..if s.2 { 9 } else { 5 } {
+                    cells.push((s.0, s.1 - k, if k % 4 == 3 { B::M(Metal::Bone) } else { B::M(Metal::Sinew) }));
+                }
+            }
+            let shift: Vec<(i32, i32, B)> = cells.iter().map(|c| (c.0, c.1 + 10, c.2)).collect();
+            plot(cx, cy + 60, &shift, 1000 + i as u64);
+        }
+        let out = format!("{}/../out/units/designs.ppm", env!("CARGO_MANIFEST_DIR"));
+        let mut bytes = format!("P6 {w} {h} 255\n").into_bytes();
+        for p in &img {
+            bytes.extend_from_slice(p);
+        }
+        std::fs::write(&out, bytes).unwrap();
+    }
+
+    #[test]
+    fn steady_angle_holds_until_well_past_a_step() {
+        let step = std::f32::consts::TAU / TURN_STEPS as f32;
+        let a = steady_angle(42, 0.0);
+        assert_eq!(a, 0.0);
+        assert_eq!(steady_angle(42, 0.6 * step), 0.0);
+        assert!((steady_angle(42, 0.8 * step) - step).abs() < 1e-6);
+    }
+}

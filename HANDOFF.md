@@ -4024,6 +4024,26 @@ lands) a first retrofit trial behind `fluid_smoke`.
       stress-earth, bench-units, lab-units. The programs behind the last
       four stay (`--bin unitbench`, `--bin unitlab`, `--bench-drones`);
       older entries below still name the removed files.
+    - 13 Dec ("evaluate the cutters and haulers with our critics ... visual
+      parity with the game as it stands ... EVERY bot type can be
+      procedurally generated while maintaining identity"; then "that grimy
+      Noita-style art ... the art critic needs to analyze"): critics in
+      docs/critiques/2026-12-13-cutters-haulers (all four, plus the art
+      critic's style study: rules R1-R9 for the mockup's machine look),
+      response.md. Done: cargo of a lost machine falls back as cells; a leg's
+      flow-field ways cached; game/src/machines.rs: the machine palette
+      (look::Metal), generated cutters (32 a body, 4-5 m in 1 m blocks: jaws,
+      eye, cargo cell, vane; baked at 16 turns) and haulers (12 a body: hold of
+      capacity / 150 t cells behind a plated rim, head with eyes and horn,
+      segmented tail, vents with flames and light, tentacle sockets), and
+      Raster: every machine (units too) laid on upright cells snapped to
+      pixels, turns in sixteenths held past three quarters. Cuts throw chips
+      of the face's rock and a spark; cutter eyes, hauler lamps and vents
+      light through fx::emit. Design sheet: `cargo test --release
+      designs_sheet -- --ignored` (game/) writes out/units/designs.ppm. Open:
+      the other classes onto body plans (they use the raster, not yet
+      generated), hand-over, streams, smoke stirring, close-zoom stress
+      scenes, machines solid to light.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

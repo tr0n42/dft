@@ -129,6 +129,11 @@ struct DrawMem {
     /// Machines thrown by a blast's air blast, by kind and number (see
     /// `Blown`).
     blown: std::collections::HashMap<(u8, u32), Blown>,
+    /// The colour of the cell each drone cut last on screen (its cargo cell
+    /// flying home shows it).
+    cut_col: std::collections::HashMap<u32, [u8; 3]>,
+    /// Which way each hauler faces (true: along +u), kept from its last flight.
+    facing: std::collections::HashMap<u32, bool>,
 }
 
 /// A machine a blast's air blast throws (the simulation's `Push`): from the
@@ -262,27 +267,10 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     commands.insert_resource(Meshes { kinds, hubs, hubs_back, detail, booms });
 }
 
-/// A hauler, cell by cell (top row first): A armour, H hold, L light,
-/// D dark, V thrust vent, space nothing. Twelve by nine metres.
-const HAULER: [&str; 9] = [
-    "    AAAA    ",
-    " AAAAAAAAAA ",
-    "AALHHHHHHLAA",
-    "AADHHHHHHDAA",
-    "AADHHHHHHDAA",
-    "AADHHHHHHDAA",
-    "AAAHHHHHHAAA",
-    " AAAAAAAAAA ",
-    "  VV    VV  ",
-];
-const HAULER_W: usize = 12;
+/// A hauler's size along, for culling (m; the designs are 14-22).
+const HAULER_W: usize = 24;
 /// A hauler under this many pixels across is drawn as one mark.
 const HAULER_MARK_PX: f32 = 8.0;
-/// A hauler's tentacles, squid-like, hanging from its belly between the
-/// thrust vents: which column each grows from, and whether it is one of the
-/// two long feeding arms (longer, swaying more, a light at the tip) or one
-/// of the short ones.
-const TENTACLES: [(usize, bool); 6] = [(1, false), (4, false), (5, true), (6, true), (7, false), (10, false)];
 /// Tentacle lengths (whole metres, below the root block): short and long.
 const TENTACLE_SHORT: (u64, u64) = (4, 6);
 const TENTACLE_LONG: (u64, u64) = (8, 10);
@@ -309,115 +297,30 @@ fn settle(hl: &dft_sim::swarm::HaulerView, now: f64) -> f32 {
         _ => 0.0,
     }) as f32
 }
-const HOLD_X0: usize = 3;
-const HOLD_Y0: usize = 2;
-const HOLD_W: usize = 6;
-const HOLD_H: usize = 5;
-/// The hold's cells in the order they fill: bottom row first, left to right.
-const HOLD_CELLS: [(usize, usize); 30] = {
-    let mut out = [(0usize, 0usize); 30];
-    let mut k = 0;
-    let mut row = HOLD_Y0 + HOLD_H;
-    while row > HOLD_Y0 {
-        row -= 1;
-        let mut c = HOLD_X0;
-        while c < HOLD_X0 + HOLD_W {
-            out[k] = (c, row);
-            k += 1;
-            c += 1;
-        }
+/// A colour for a cutter's cargo when its own cut wasn't seen: one of what
+/// its swarm has been bringing up, picked by weight (sRGB 0-1).
+fn recent_pick(recent: &[([u8; 3], f64)], id: u64) -> [f32; 3] {
+    if recent.is_empty() {
+        return crate::look::Metal::Dark.rgb(0.2);
     }
-    out
-};
-
-/// Cutters' shapes, three cells by three (top row first): A hull, L light,
-/// C cargo (dark when empty), space nothing. Each cutter is one of these,
-/// in its own shade.
-const CUTTERS: [[&str; 3]; 10] = [
-    [" A ", "ALA", "A A"],
-    ["AAA", "ALA", " C "],
-    ["A A", "ALA", " C "],
-    ["AA ", "ALC", " AA"],
-    [" A ", "ALA", " C "],
-    ["A A", " L ", "ACA"],
-    ["AAA", "L A", "ACA"],
-    [" AA", "ALC", "AA "],
-    ["ALA", " C ", "A A"],
-    ["A A", "ACA", " L "],
-];
-
-/// One cutter at (x, y) on screen, `h` half its size in pixels: its shape
-/// and shade (by `id`); its light in the swarm's colour (`lc`, at strength
-/// `pulse`), dim while it waits; its cargo cell, flying home, in the colour
-/// of something brought up lately.
-#[allow(clippy::too_many_arguments)]
-fn cutter(pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, x: f32, y: f32, h: f32, id: u64, state: u8, lc: [f32; 3], pulse: f32, recent: &[([u8; 3], f64)]) {
     let hsh = dft_sim::noise::hash(id, 0, 0, 0xC0_77);
-    let shape = &CUTTERS[(hsh % CUTTERS.len() as u64) as usize];
-    let shade = 0.38 + 0.16 * crate::rnd::unit(hsh, 0x51) as f32;
-    // A few run a little warm or cold, most plain grey.
-    let tint = match (hsh >> 20) % 7 {
-        0 => [1.12, 1.0, 0.9],
-        1 => [0.9, 1.0, 1.12],
-        _ => [1.0, 1.04, 1.02],
-    };
-    let cargo = if state == 2 && !recent.is_empty() {
-        let total: f64 = recent.iter().map(|e| e.1).sum();
-        let mut u = crate::rnd::unit(hsh, 0xCA) * total;
-        let mut pick = recent[0].0;
-        for (c, kg) in recent {
-            if u < *kg {
-                pick = *c;
-                break;
-            }
-            u -= kg;
+    let total: f64 = recent.iter().map(|e| e.1).sum();
+    let mut u = crate::rnd::unit(hsh, 0xCA) * total;
+    let mut pick = recent[0].0;
+    for (c, kg) in recent {
+        if u < *kg {
+            pick = *c;
+            break;
         }
-        [pick[0] as f32 / 255.0, pick[1] as f32 / 255.0, pick[2] as f32 / 255.0]
-    } else {
-        [0.04, 0.045, 0.045]
-    };
-    let cell = 2.0 * h / 3.0;
-    for (row, line) in shape.iter().enumerate() {
-        for (c, ch) in line.bytes().enumerate() {
-            let k: [f32; 3] = match ch {
-                b'A' => [shade * tint[0], shade * tint[1], shade * tint[2]],
-                b'L' => {
-                    let p = if state == 0 { 0.35 } else { pulse };
-                    [lc[0] * p, lc[1] * p, lc[2] * p]
-                }
-                b'C' => cargo,
-                _ => continue,
-            };
-            let lin = Color::srgb(k[0], k[1], k[2]).to_linear();
-            let (cx, cy) = (x - h + (c as f32 + 0.5) * cell, y + h - (row as f32 + 0.5) * cell);
-            let hh = cell * 0.5;
-            pos.extend_from_slice(&[[cx - hh, cy - hh, 0.0], [cx + hh, cy - hh, 0.0], [cx + hh, cy + hh, 0.0], [cx - hh, cy - hh, 0.0], [cx + hh, cy + hh, 0.0], [cx - hh, cy + hh, 0.0]]);
-            col.extend_from_slice(&[[lin.red, lin.green, lin.blue, 1.0]; 6]);
-        }
+        u -= kg;
     }
+    [pick[0] as f32 / 255.0, pick[1] as f32 / 255.0, pick[2] as f32 / 255.0]
 }
 
-/// Linear colour from sRGB bytes.
 
 /// Two triangles for a square of half-size `h` at (x, y).
 fn square(out: &mut Vec<[f32; 3]>, x: f32, y: f32, h: f32) {
     out.extend_from_slice(&[[x - h, y - h, 0.0], [x + h, y - h, 0.0], [x + h, y + h, 0.0], [x - h, y - h, 0.0], [x + h, y + h, 0.0], [x - h, y + h, 0.0]]);
-}
-
-/// Two triangles for a piece of a cell turned with its body: the cell's
-/// middle at (cx, cy) on screen, `h` half a cell in pixels, the piece's
-/// lower-left corner at (u0, v0) and its size `f` (cell units, from the
-/// cell's middle).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn rot_square(out: &mut Vec<[f32; 3]>, cx: f32, cy: f32, h: f32, angle: f32, u0: f32, v0: f32, f: f32) {
-    let (sn, cs) = angle.sin_cos();
-    let s = 2.0 * h;
-    let pt = |u: f32, v: f32| -> [f32; 3] {
-        let (x, y) = (u * s, v * s);
-        [cx + x * cs - y * sn, cy + x * sn + y * cs, 0.0]
-    };
-    let (a, b, c, d) = (pt(u0, v0), pt(u0 + f, v0), pt(u0 + f, v0 + f), pt(u0, v0 + f));
-    out.extend_from_slice(&[a, b, c, a, c, d]);
 }
 
 /// The flocks' flow fields (by flock), so a drone flying out from or
@@ -514,7 +417,8 @@ fn draw(
     let shape = swarm.0;
     // Zoomed out this far, each flock is drawn as one mark (see ICON_MPP).
     let icons = view.mpp >= ICON_MPP;
-    let (now, haulers, mut units, new_booms, recent, heights, flocks) = {
+    let mut cuts: Vec<(u32, (f64, f64))> = Vec::new();
+    let (now, haulers, mut units, new_booms, recent, heights, flocks, hauler_kg) = {
         let mut out = run.0.out.lock();
         if let Some(v) = out.leg_full.take() {
             fleet.legs = v;
@@ -537,6 +441,11 @@ fn draw(
             // it flies the difference rather than jumping.
             let old = fleet.legs[i];
             let id = i as u32;
+            // A drone that was flying out has reached its cell and cut it:
+            // the bite gets its chips (drawn below, where the ground is read).
+            if old.state == 1 && !icons && cuts.len() < 4000 {
+                cuts.push((id, old.to));
+            }
             match fleet.prev_clock {
                 // (Zoomed out to flock marks, no drone is drawn: none flies back.)
                 Some(tc) if !icons && old.state <= 2 && leg.state <= 2 => {
@@ -561,13 +470,18 @@ fn draw(
         if out.fields_version != fleet.paths.version || fleet.paths.sky == 0.0 {
             fleet.paths.set(out.fields_version, out.fields.clone(), body.0.max_radius);
         }
-        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() })
+        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, out.stats.hauler_capacity_kg)
     };
     let lc = lights.rgb();
     let v = *view;
-    let real_half = (0.5 / v.mpp) as f32;
-    let tiny = real_half * 2.0 < MIN_PX;
-    let half = real_half.max(MIN_PX / 2.0);
+    crate::machines::set_px_origin(&v);
+    // A cutter is about four metres (machines.rs): its blocks are drawn
+    // whenever a metre is a pixel or more; zoomed out further, each drone is
+    // a mark about its size (never under MIN_PX), approximated by screen cells.
+    let tiny = v.mpp > 1.0;
+    let gpx = ((3.5 / v.mpp) as f32).round().max(MIN_PX);
+    let real_half = (2.5 / v.mpp) as f32;
+    let half = if tiny { gpx / 2.0 } else { real_half };
     // A drone this far outside the window can't show.
     let (l, b, r, t) = v.bounds();
     let m = 2.0 * half as f64 * v.mpp;
@@ -622,7 +536,7 @@ fn draw(
         }
     } else if tiny {
         // Approximate: mark the cells, then draw each marked cell once.
-        let (gw, gh) = ((v.w as f32 / MIN_PX).ceil() as usize + 2, (v.h as f32 / MIN_PX).ceil() as usize + 2);
+        let (gw, gh) = ((v.w as f32 / gpx).ceil() as usize + 2, (v.h as f32 / gpx).ceil() as usize + 2);
         if grid.cells.len() != gw * gh {
             grid.cells = (0..gw * gh).map(|_| AtomicU8::new(0)).collect();
         } else {
@@ -642,8 +556,8 @@ fn draw(
                     continue;
                 }
                 let p = v.to_screen(x, y);
-                let gx = ((p.x + v.w as f32 / 2.0) / MIN_PX).floor() as isize + 1;
-                let gy = ((p.y + v.h as f32 / 2.0) / MIN_PX).floor() as isize + 1;
+                let gx = ((p.x + v.w as f32 / 2.0) / gpx).floor() as isize + 1;
+                let gy = ((p.y + v.h as f32 / 2.0) / gpx).floor() as isize + 1;
                 if gx < 0 || gy < 0 || gx as usize >= gw || gy as usize >= gh {
                     continue;
                 }
@@ -663,8 +577,8 @@ fn draw(
                 if bits == 0 {
                     continue;
                 }
-                let x = (gx as f32 - 1.0 + 0.5) * MIN_PX - v.w as f32 / 2.0;
-                let y = (gy as f32 - 1.0 + 0.5) * MIN_PX - v.h as f32 / 2.0;
+                let x = (gx as f32 - 1.0 + 0.5) * gpx - v.w as f32 / 2.0;
+                let y = (gy as f32 - 1.0 + 0.5) * gpx - v.h as f32 / 2.0;
                 for (k, list) in lists.iter_mut().enumerate() {
                     if bits & (1u8 << k) != 0 {
                         square(list, x, y, half);
@@ -677,9 +591,10 @@ fn draw(
         // part of a swirling cloud (see `swirl`).
         let real_t = time.elapsed_secs_f64();
         let paths = &fleet.paths;
-        // Big enough on screen to show each one's shape (cells 2 px or more)?
-        let detailed = real_half * 2.0 >= 6.0;
+        let designs = crate::machines::cutters(body.0.spec.seed);
+        let designs = &designs;
         let recent = &recent;
+        let cut_col = &mem.cut_col;
         // 1: where each drone that may show is, on its leg and in its swirl.
         let seen: Vec<Seen> = fleet
             .legs
@@ -716,8 +631,9 @@ fn draw(
         let pulls = formation(&seen, pool, real_t, &mut mem.shoves);
         // 3: drawn.
         let parts = seen.par_chunk_map(pool, chunk, |ci, part| {
-            let mut out: [Vec<[f32; 3]>; 6] = Default::default();
+            let out: [Vec<[f32; 3]>; 6] = Default::default();
             let mut det: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = Default::default();
+            let mut lamps: Vec<(f64, f64)> = Vec::new();
             for (j, d) in part.iter().enumerate() {
                 let (px, py) = pulls.get(ci * chunk + j).copied().unwrap_or((0.0, 0.0));
                 let (x, y) = (d.x + px, d.y + py);
@@ -726,17 +642,29 @@ fn draw(
                 }
                 let p = v.to_screen(x, y);
                 let inside = shape.inside(x, y, 2.0) as usize;
-                if detailed {
-                    let (dp, dc) = &mut det[inside];
-                    cutter(dp, dc, p.x, p.y, real_half, d.id as u64, d.state, lc, crate::lights::Lights::pulse(real_t, y.atan2(x)), recent);
-                } else {
-                    square(&mut out[d.state as usize + 3 * inside], p.x, p.y, half);
+                let (dp, dc) = &mut det[inside];
+                // Its cargo cell, flying home: the colour of what it cut, or
+                // of what its swarm has been bringing up.
+                let cargo = if d.state == 2 { Some(cut_col.get(&d.id).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).unwrap_or_else(|| recent_pick(recent, d.id as u64))) } else { None };
+                let lamp = crate::lights::Lights::pulse(real_t, y.atan2(x));
+                crate::machines::draw_cutter(designs, &v, p, d.id as u64, d.dir, d.state, lc, lamp, cargo, dp, dc);
+                if d.state != 0 && lamps.len() < 64 {
+                    lamps.push((x, y));
                 }
             }
-            (out, det)
+            (out, det, lamps)
         });
         let mut dets: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.detail[i]).map(|mut mm| (take_positions(&mut *mm), take_colours(&mut *mm))).unwrap_or_default());
-        for (part, det) in parts {
+        // Each eye lights the cutter round it (the mockup's emit: reach 3 m),
+        // up to a few thousand in view.
+        let mut lit = 0;
+        for (part, det, lamps) in parts {
+            for &(x, y) in &lamps {
+                if lit < 3000 {
+                    crate::fx::emit(x, y, 3.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.3);
+                    lit += 1;
+                }
+            }
             for k in 0..6 {
                 lists[k].extend_from_slice(&part[k]);
             }
@@ -756,7 +684,7 @@ fn draw(
             }
         }
     }
-    if tiny || real_half * 2.0 < 6.0 {
+    if tiny || icons {
         // (No shapes drawn this frame.)
         for i in 0..2 {
             if let Some(mut mm) = meshes.get_mut(&meshes_r.detail[i]) {
@@ -788,7 +716,6 @@ fn draw(
         // readable zoomed out).
         let cell_px = ((1.0 / v.mpp) as f32).max(0.25);
         let reach = HAULER_W as f64 * cell_px as f64 * v.mpp;
-        let hold_n = HOLD_CELLS.len();
         // Where each is drawn: always floating high enough over the ground
         // that its tentacles never touch it, bobbing gently there.
         let ground = |a: f64| -> Option<f64> {
@@ -894,6 +821,8 @@ fn draw(
                 }
             }
         }
+        let hdesigns = crate::machines::haulers(body.0.spec.seed, crate::machines::hauler_hold_cells(if hauler_kg > 0.0 { hauler_kg } else { 5.0e6 }));
+        let mut lit_haulers = 0usize;
         for &(k, x, y, ext) in &placed {
             let hl = &haulers[k];
             if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
@@ -906,60 +835,97 @@ fn draw(
             let a = y.atan2(x);
             let angle = (a - std::f64::consts::FRAC_PI_2) as f32;
             let lamp = crate::lights::Lights::pulse(real_t, a);
+            // Its design (machines.rs: generated per body, by its number),
+            // facing the way it last flew, upright to the body in steps.
+            let d = &hdesigns[(dft_sim::noise::hash(hl.id as u64, 0, 0, 0x4A11) % hdesigns.len() as u64) as usize];
+            let moving = matches!(hl.state, dft_sim::swarm::HaulerState::Lifting | dft_sim::swarm::HaulerState::Returning);
+            if moving {
+                let (dx, dy) = (hl.to.0 - hl.from.0, hl.to.1 - hl.from.1);
+                // (Along the body: right of up is +u.)
+                let along = dx * a.sin() - dy * a.cos();
+                if along.abs() > 5.0 {
+                    mem.facing.insert(hl.id, along > 0.0);
+                }
+            }
+            let right = *mem.facing.entry(hl.id).or_insert(dft_sim::noise::hash(hl.id as u64, 1, 0, 0x4A12) % 2 == 0);
+            let ang = crate::machines::steady_angle((1u64 << 40) | hl.id as u64, angle);
+            let (sn, cs) = ang.sin_cos();
             // Too small to see its blocks (under HAULER_MARK_PX across): one
-            // dark mark with a lit edge, not its hull, hold and tentacles
-            // block by block (a couple of hundred blocks each, for every
-            // hauler in view: most of a zoomed-out frame).
-            if cell_px * (HAULER_W as f32) < HAULER_MARK_PX {
-                let h = (0.5 * cell_px * HAULER_W as f32).max(1.5);
-                let lit = Color::srgb(lc[0] * lamp, lc[1] * lamp, lc[2] * lamp).to_linear();
-                square(pos, p.x, p.y, h + 0.5);
-                col.extend_from_slice(&[[lit.red, lit.green, lit.blue, 1.0]; 6]);
-                square(pos, p.x, p.y, h);
-                col.extend_from_slice(&[[0.012, 0.014, 0.014, 1.0]; 6]);
+            // block of hull its size, its lamp's colour at the middle (no
+            // outline; its blocks, a couple of hundred each for every hauler
+            // in view, were most of a zoomed-out frame).
+            if d.w as f32 / (v.mpp as f32) < HAULER_MARK_PX {
+                let h = (0.5 * d.w as f32 / v.mpp as f32).max(1.0).round();
+                square(pos, p.x.round(), p.y.round(), h);
+                col.extend_from_slice(&[crate::machines::lin(crate::look::Metal::Armour.rgb(0.5)); 6]);
+                square(pos, p.x.round(), p.y.round(), 0.5);
+                col.extend_from_slice(&[crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]); 6]);
+                quads += 1;
                 continue;
             }
+            let mut ras = crate::machines::Raster::new(&v, p, ang);
+            // Its frame: u along (mirrored when it faces back), w up, metres
+            // from its middle.
+            let fu = |u: i32| -> f32 { if right { u as f32 - d.mid.0 } else { d.mid.0 - u as f32 - 1.0 } };
+            let fw = |w: i32| -> f32 { w as f32 - d.mid.1 };
+            let world = |uu: f32, ww: f32| -> (f64, f64) { (x + ((uu + 0.5) * cs - (ww + 0.5) * sn) as f64, y + ((uu + 0.5) * sn + (ww + 0.5) * cs) as f64) };
             // The hold: cells filled from the bottom row up, in the colours
             // of what it carries.
             let mix: crate::cargo::Mix = hl.mix.iter().filter(|e| e.1 > 0.0).map(|e| (body.0.mats.get(e.0).colour, e.1 as f64)).collect();
-            let ore = crate::cargo::ore_cells(&mix, HOLD_W, HOLD_H, hl.id as u64 * 7919);
+            let (hx0, hy0) = (d.hold.iter().map(|h| h.0).min().unwrap_or(0), d.hold.iter().map(|h| h.1).min().unwrap_or(0));
+            let hw = (d.hold.iter().map(|h| h.0).max().unwrap_or(0) - hx0 + 1) as usize;
+            let hh = (d.hold.iter().map(|h| h.1).max().unwrap_or(0) - hy0 + 1) as usize;
+            let ore = crate::cargo::ore_cells(&mix, hw, hh, hl.id as u64 * 7919);
             // (Its hold fills over the loading time at least, however fast
             // the loads came: the fleet's load_min_s.)
             let shown = if hl.state == dft_sim::swarm::HaulerState::Working { hl.fill.min(((now - hl.since) / LOAD_SHOW_S).clamp(0.0, 1.0) as f32) } else { hl.fill };
-            let full = (shown.clamp(0.0, 1.0) * hold_n as f32).round() as usize;
-            for (row, line) in HAULER.iter().enumerate() {
-                for (colm, ch) in line.bytes().enumerate() {
-                    let g = dft_sim::noise::unit(dft_sim::noise::hash(hl.id as u64, colm as i64, row as i64, 0x4A01)) as f32;
-                    let c: [f32; 4] = match ch {
-                        b'A' => {
-                            let k = 0.27 + 0.07 * g;
-                            [k, k * 1.06, k * 1.04, 1.0]
+            let full = (shown.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
+            let filled: std::collections::HashSet<(i32, i32)> = d.hold.iter().take(full).copied().collect();
+            // Thrusting: lifting off, flying back, or settling in.
+            let thrust = moving || (hl.state == dft_sim::swarm::HaulerState::Working && ext < 1.0);
+            let lampc = crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]);
+            let eye = 0.5 + 0.25 * lamp;
+            let eyec = crate::machines::lin([lc[0] * eye, lc[1] * eye, lc[2] * eye]);
+            for &(u, w, bk) in &d.cells {
+                let c = match bk {
+                    crate::machines::B::M(m) => crate::machines::lin(m.rgb(crate::machines::grime(hl.id as u64, u, w))),
+                    crate::machines::B::Lamp => {
+                        if lit_haulers < 600 {
+                            let (wx, wy) = world(fu(u), fw(w));
+                            crate::fx::emit(wx, wy, 5.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.55 * lamp);
                         }
-                        b'D' => [0.12, 0.13, 0.125, 1.0],
-                        b'V' => [0.03, 0.035, 0.035, 1.0],
-                        b'L' => [lc[0] * lamp, lc[1] * lamp, lc[2] * lamp, 1.0],
-                        b'H' => {
-                            // Which hold cell this is, counting from the bottom row.
-                            let k = HOLD_CELLS.iter().position(|&(hx, hy)| hx == colm && hy == row).unwrap_or(0);
-                            if k < full {
-                                let (hx, hy) = HOLD_CELLS[k];
-                                let o = ore[(hy - HOLD_Y0) * HOLD_W + (hx - HOLD_X0)];
-                                [o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0, 1.0]
-                            } else {
-                                [0.07, 0.08, 0.075, 1.0]
-                            }
+                        lampc
+                    }
+                    crate::machines::B::Eye => eyec,
+                    crate::machines::B::Vent => crate::machines::lin(if thrust { crate::look::VENT_FLAME[2] } else { crate::look::Metal::Dark.rgb(0.1) }),
+                    crate::machines::B::Hold => {
+                        if filled.contains(&(u, w)) {
+                            let o = ore[(w - hy0) as usize * hw + (u - hx0) as usize];
+                            crate::machines::lin([o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0])
+                        } else {
+                            crate::machines::lin(crate::look::Metal::Dark.rgb(0.0))
                         }
-                        _ => continue,
-                    };
-                    // sRGB to linear for the mesh.
-                    let lin = Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
-                    let (u, w) = (colm as f32 - HAULER_W as f32 / 2.0, (HAULER.len() - 1 - row) as f32 - HAULER.len() as f32 / 2.0);
-                    rot_square(pos, p.x, p.y, cell_px * 0.5, angle, u, w, 1.0);
-                    col.extend_from_slice(&[[lin.red, lin.green, lin.blue, lin.alpha]; 6]);
+                    }
+                    crate::machines::B::Cargo => crate::machines::lin(crate::look::Metal::Dark.rgb(0.0)),
+                };
+                ras.put(fu(u), fw(w), c);
+                // A vent's flame under it, hottest at the vent, flickering
+                // slowly (never at random frame to frame).
+                if bk == crate::machines::B::Vent && thrust {
+                    let len = 2 + ((real_t * 7.0 + hl.id as f64 * 1.3 + u as f64).sin() > 0.2) as i32;
+                    for k in 1..=len {
+                        let step = (len - k).min(2) as usize;
+                        ras.put(fu(u), fw(w - k), crate::machines::lin(crate::look::VENT_FLAME[step]));
+                    }
+                    if lit_haulers < 600 {
+                        let (wx, wy) = world(fu(u), fw(w - len));
+                        crate::fx::emit(wx, wy, 6.0, [255.0, 160.0, 70.0], 0.8);
+                    }
                 }
             }
+            lit_haulers += 1;
             // Its tentacles, squid-like: six arms of dark sinew, banded with
-            // bone, hanging from its belly in whole one-metre blocks, every
+            // bone, hanging from its sockets in whole one-metre blocks, every
             // block joined edge to edge with the one above (a sideways step
             // gets its own blocks), curling and swaying at the tips. In flight
             // they beat like a swimming squid's, flaring out and pulling in
@@ -968,60 +934,49 @@ fn draw(
             {
                 let tt = real_t as f32;
                 let swim = 1.0 - ext;
-                let lin = |r: f32, g: f32, b: f32| -> [f32; 4] {
-                    let k = Color::srgb(r, g, b).to_linear();
-                    [k.red, k.green, k.blue, 1.0]
-                };
                 let hid = dft_sim::noise::hash(hl.id as u64, 0, 0, 0x7E47);
                 let beat = 0.5 + 0.5 * (tt * 1.7 + crate::rnd::unit(hid, 1) as f32 * 6.283).sin();
                 let flare = swim * (0.3 + 1.2 * beat) + ext * 0.7;
-                // The root row, in cell units from the hauler's middle (the
-                // vent row's lower edge).
-                let w0 = -(HAULER.len() as f32) / 2.0;
-                for (ti, &(colm, long)) in TENTACLES.iter().enumerate() {
+                let mid_u = d.sockets.iter().map(|s| s.0).sum::<i32>() as f32 / d.sockets.len().max(1) as f32;
+                let span = d.sockets.iter().map(|s| (s.0 as f32 - mid_u).abs()).fold(1.0f32, f32::max);
+                for (ti, &(colm, root_w, long)) in d.sockets.iter().enumerate() {
                     let rr = |s: u64| crate::rnd::unit(hid, 16 + ti as u64 * 8 + s) as f32;
                     let (lo, hi) = if long { TENTACLE_LONG } else { TENTACLE_SHORT };
                     let len = (lo as f32 + ((hi - lo + 1) as f32 * rr(0)).floor()).min(hi as f32) as i32;
                     let ph = rr(1) * 6.283;
                     let curl = if rr(2) < 0.5 { -1.0 } else { 1.0 } * (0.6 + rr(3)) * if long { 1.5 } else { 1.0 };
-                    // Outer arms spread most, the middle ones hardly at all.
-                    let spread = (colm as f32 - 5.5) / 4.5;
-                    let u0 = colm as f32 - HAULER_W as f32 / 2.0;
-                    let put = |pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, dx: i32, k: i32| {
+                    // Outer arms spread most, the middle ones hardly at all
+                    // (more at rest than before: a squid, not a mast).
+                    let spread = (colm as f32 - mid_u) / span * if right { 1.0 } else { -1.0 };
+                    let put = |ras: &mut crate::machines::Raster, dx: i32, k: i32| {
                         let h = dft_sim::noise::unit(dft_sim::noise::hash(hl.id as u64, ti as i64 * 64 + k as i64, dx as i64, 0x51E7)) as f32;
-                        let c = if k > 0 && k % 4 == 0 {
-                            let v = 0.37 + 0.07 * h;
-                            lin(v * 0.95, v, v * 1.05)
-                        } else {
-                            let v = 0.11 + 0.05 * h;
-                            lin(v * 0.9, v * 0.97, (v * 1.14).min(1.0))
-                        };
-                        rot_square(pos, p.x, p.y, cell_px * 0.5, angle, u0 + dx as f32, w0 - k as f32, 1.0);
-                        col.extend_from_slice(&[c; 6]);
+                        // (Bone bands staggered arm to arm, so neighbouring
+                        // arms never line up into one pale bar.)
+                        let c = if k > 0 && (k + ti as i32 * 2) % 4 == 0 { crate::look::Metal::Bone.rgb(h) } else { crate::look::Metal::Sinew.rgb(h) };
+                        ras.put(fu(colm) + dx as f32, fw(root_w) - k as f32, crate::machines::lin(c));
                     };
-                    // The root block, under the belly.
-                    put(&mut *pos, &mut *col, 0, 0);
+                    put(&mut ras, 0, 0);
                     let mut px = 0i32;
                     for k in 1..=len {
                         let f = k as f32 / len as f32;
                         let sway = (tt * 0.7 + ph + k as f32 * 0.3).sin() * curl * f * f * 3.0 * (0.4 + 0.6 * ext);
-                        let out = spread * flare * f * len as f32 * 0.4;
+                        let out = spread * (flare + 0.4) * f * len as f32 * 0.45;
                         let nx = (out + sway).round() as i32;
                         // A sideways step: blocks along the row above first.
                         for sx in px.min(nx)..=px.max(nx) {
                             if sx != px {
-                                put(&mut *pos, &mut *col, sx, k - 1);
+                                put(&mut ras, sx, k - 1);
                             }
                         }
-                        put(&mut *pos, &mut *col, nx, k);
+                        put(&mut ras, nx, k);
                         px = nx;
                     }
                     if long {
-                        rot_square(pos, p.x, p.y, cell_px * 0.5, angle, u0 + px as f32, w0 - (len + 1) as f32, 1.0);
-                        col.extend_from_slice(&[lin(lc[0] * lamp, lc[1] * lamp, lc[2] * lamp); 6]);
+                        ras.put(fu(colm) + px as f32, fw(root_w) - (len + 1) as f32, lampc);
                     }
                 }
             }
+            ras.flush(pos, col);
             quads += 1;
         }
         // The specialists (sappers, tunnelers, heat-sink bots, foresters).
@@ -1035,6 +990,27 @@ fn draw(
             let m = mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y));
             m != dft_sim::materials::VACUUM && !flora.get(m as usize).copied().unwrap_or(false)
         };
+        // Each cut seen on screen: chips of the face's own rock flicked out,
+        // and one hot spark (cinematic critic, 13 Dec: cutting had no beat).
+        if !tiny {
+            if mem.cut_col.len() > 200_000 {
+                mem.cut_col.clear();
+            }
+            for &(id, (x, y)) in &cuts {
+                if x < l || x > r || y < b || y > t {
+                    continue;
+                }
+                let (cx, cy) = (x.floor() as i64, y.floor() as i64);
+                let face = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().find_map(|&(dx, dy)| {
+                    let m = mirror.get(cx + dx, cy + dy).unwrap_or_else(|| body.0.material(cx + dx, cy + dy));
+                    (m != dft_sim::materials::VACUUM).then(|| body.0.mats.get(m).colour)
+                });
+                let Some(c) = face else { continue };
+                mem.cut_col.insert(id, c);
+                crate::fx::spark(x, y, 3, [c[0] as f32, c[1] as f32, c[2] as f32], 5.0);
+                crate::fx::spark(x, y, 1, [255.0, 190.0, 110.0], 9.0);
+            }
+        }
         // Walkers thrown by a blast's air blast, body, legs and all.
         if !blown.is_empty() {
             for u in units.0.iter_mut().filter(|u| matches!(u.kind, dft_sim::production::Unit::Forester | dft_sim::production::Unit::Abductor)) {
@@ -2390,7 +2366,9 @@ fn swirl(leg: &Leg, id: u64, t_game: f64, t: f64, x: f64, y: f64) -> (f64, f64) 
     // fleet's wait_cloud_m, 30 m): each drone on its own slow orbit, some
     // close in, some further out.
     let orbit = || {
-        let r = 4.5 + 25.5 * u2 * u2;
+        // (Clear of the hauler's body, 16-22 m long: cutters four metres
+        // across packed it out of sight from 4.5 m.)
+        let r = 11.0 + 24.0 * u2 * u2;
         let w = (0.25 + 0.5 * u3) * if u1 < 0.5 { 1.0 } else { -1.0 };
         let a = phase + t * w;
         let wob = 1.0 + 0.25 * (t * (0.7 + u2) + phase).sin();

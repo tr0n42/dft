@@ -4,8 +4,8 @@
 //! the body (a tunneler along its shaft), every block joined edge to edge
 //! with the rest. Lights are the swarm's colour.
 //!
-//! Called from the drones' draw with the haulers' mesh: each block is two
-//! triangles turned with its unit (see `rot_square` in drones.rs).
+//! Called from the drones' draw with the haulers' mesh: each block is an
+//! upright block laid on the grid as its unit turns (machines::Raster).
 use crate::view::View;
 use bevy::prelude::*;
 use dft_sim::production::Unit;
@@ -106,18 +106,34 @@ fn bone(id: u32, u: i32, w: i32) -> [f32; 4] {
 /// One unit's blocks: in its own frame (u along, w up, in metres; whole
 /// metres keep the blocks on its grid), turned by `angle` about its middle
 /// at `p` on screen.
+/// Its blocks are laid onto upright cells snapped to the pixel grid and
+/// drawn when the pen is done (machines::Raster; art critic, 13 Dec: turned
+/// quads had soft edges off the grid).
 struct Pen<'a> {
     pos: &'a mut Vec<[f32; 3]>,
     col: &'a mut Vec<[f32; 4]>,
-    p: Vec2,
-    half: f32,
-    angle: f32,
+    ras: Option<crate::machines::Raster>,
+}
+
+impl<'a> Pen<'a> {
+    fn new(pos: &'a mut Vec<[f32; 3]>, col: &'a mut Vec<[f32; 4]>, p: Vec2, half: f32, angle: f32) -> Pen<'a> {
+        Pen { pos, col, ras: Some(crate::machines::Raster::px(p, 2.0 * half, angle)) }
+    }
+}
+
+impl Drop for Pen<'_> {
+    fn drop(&mut self) {
+        if let Some(r) = self.ras.take() {
+            r.flush(self.pos, self.col);
+        }
+    }
 }
 
 impl Pen<'_> {
     fn block(&mut self, u: f32, w: f32, c: [f32; 4]) {
-        crate::drones::rot_square(self.pos, self.p.x, self.p.y, self.half, self.angle, u, w, 1.0);
-        self.col.extend_from_slice(&[c; 6]);
+        if let Some(r) = self.ras.as_mut() {
+            r.put(u, w, c);
+        }
     }
 
     /// A run of blocks from one cell to another, one axis at a time, so
@@ -262,7 +278,7 @@ fn sapper(un: &UnitView, now: f64, real_t: f64, x: f64, y: f64, p: Vec2, half: f
     let angle = up_angle + tilt;
     let (st, ct) = angle.sin_cos();
     let at = Vec2::new(p.x + (ju * ct - jw * st) * cell_px, p.y + (ju * st + jw * ct) * cell_px);
-    let mut pen = Pen { pos, col, p: at, half, angle };
+    let mut pen = Pen::new(pos, col, at, half, angle);
 
     // ---- The core: sickly green, flickering; brighter and whiter armed ----
     let flick = 0.75 + 0.25 * beat(22.0 + 40.0 * k, 5);
@@ -514,7 +530,7 @@ pub fn draw(units: &[UnitView], now: f64, real_t: f64, v: &View, bounds: [f64; 4
                     let over = (un.mark.0 + up.0 * 24.0, un.mark.1 + up.1 * 24.0);
                     draw_crew(pos, col, v, cell_px, un.id, (un.lift as usize).min(60), un.mark, over, 10.0, real_t, lc);
                 }
-                let mut pen = Pen { pos: &mut *pos, col: &mut *col, p, half, angle: heading };
+                let mut pen = Pen::new(&mut *pos, &mut *col, p, half, heading);
                 let turn = if boring { (tt * 6.0) as i32 } else { 0 };
                 for (row, line) in tunneler.iter().enumerate() {
                     for (c, &ch) in line.iter().enumerate() {
@@ -582,7 +598,7 @@ pub fn draw(units: &[UnitView], now: f64, real_t: f64, v: &View, bounds: [f64; 4
                     let over = (x + up.0 * 14.0, y + up.1 * 14.0);
                     draw_crew(pos, col, v, cell_px, un.id, (un.lift as usize).min(40), un.claw, over, 5.0, real_t, lc);
                 }
-                let mut pen = Pen { pos: &mut *pos, col: &mut *col, p, half, angle: up_angle };
+                let mut pen = Pen::new(&mut *pos, &mut *col, p, half, up_angle);
                 pen.rows(&HEATSINK, -7, -5, |ch, u, w| {
                     Some(match ch {
                         b'r' => {
@@ -631,7 +647,7 @@ pub fn draw(units: &[UnitView], now: f64, real_t: f64, v: &View, bounds: [f64; 4
                 }
             }
             Unit::Forester | Unit::Abductor => {
-                let mut pen = Pen { pos: &mut *pos, col: &mut *col, p, half, angle: up_angle };
+                let mut pen = Pen::new(&mut *pos, &mut *col, p, half, up_angle);
                 draw_tripod(&mut pen, un, x, y, now, real_t, lc, &local, solid);
             }
             _ => {}
@@ -663,13 +679,13 @@ fn draw_crew(pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, v: &View, cell_px
         let shade = 0.3 + 0.12 * r(6) as f32;
         let body = lin(shade, shade * 1.03, shade * 1.05);
         // A two-by-two body, a light on top.
+        let mut ras = crate::machines::Raster::px(p, 2.0 * half, up);
         for (u, w) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
-            crate::drones::rot_square(pos, p.x, p.y, half, up, u, w, 1.0);
-            col.extend_from_slice(&[body; 6]);
+            ras.put(u, w, body);
         }
         let lamp = if ph < 0.5 { 1.0 } else { 0.55 };
-        crate::drones::rot_square(pos, p.x, p.y, half, up, 1.0, 1.0, 1.0);
-        col.extend_from_slice(&[lin(lc[0] * lamp, lc[1] * lamp, lc[2] * lamp); 6]);
+        ras.put(1.0, 1.0, lin(lc[0] * lamp, lc[1] * lamp, lc[2] * lamp));
+        ras.flush(pos, col);
     }
 }
 
@@ -1558,7 +1574,7 @@ pub fn draw_animals(animals: &[dft_sim::swarm::AnimalView], now: f64, real_t: f6
         }
         let p = v.to_screen(x, y);
         let up_angle = (y.atan2(x) - std::f64::consts::FRAC_PI_2) as f32;
-        let mut pen = Pen { pos: &mut *pos, col: &mut *col, p, half: cell_px * 0.5, angle: up_angle };
+        let mut pen = Pen::new(&mut *pos, &mut *col, p, cell_px * 0.5, up_angle);
         let f = if an.facing >= 0.0 { 1i32 } else { -1 };
         // Size by weight: 40 kg is 2 blocks long, 400 kg 5 long and 2 high.
         let long = (2.0 + an.kg / 120.0).round().clamp(2.0, 5.0) as i32;
@@ -2038,7 +2054,7 @@ pub fn spotters(targets: &[SpotTarget], now: f64, real_t: f64, v: &View, bounds:
         // The iris anywhere in the socket: across by the look's direction,
         // up and down by how steeply it looks.
         let (cu, cw) = ((lu / ll * 6.5).round() as i32, (lw / ll * 1.6 - 1.0).round().clamp(-2.0, 0.0) as i32);
-        let mut pen = Pen { pos: &mut *pos, col: &mut *col, p, half: 0.5 * cell_px, angle: up_angle };
+        let mut pen = Pen::new(&mut *pos, &mut *col, p, 0.5 * cell_px, up_angle);
         // ---- Tendrils: four under it, each one curve joined edge to edge,
         // swaying, trailing behind as it moves and whipping as it brakes ----
         for (k, &(ru, rw, len)) in [(-4i32, -6i32, 10.0f32), (-2, -9, 12.0), (2, -9, 11.0), (4, -6, 9.0)].iter().enumerate() {

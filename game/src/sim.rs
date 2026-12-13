@@ -183,6 +183,8 @@ pub struct Stats {
     pub tick: u64,
     /// Haulers, and how many are away (lifting, unloading or coming back).
     pub haulers: usize,
+    /// What a hauler carries when full (kg): its hold is drawn at the swarm's compression.
+    pub hauler_capacity_kg: f64,
     pub haulers_away: usize,
     /// Cutters lost when their energy ran out; cutters waiting for a hauler.
     pub starved: u64,
@@ -930,6 +932,7 @@ fn run(shared: &Shared) {
                 stats.erupted = s.sandbox.stats.erupted;
                 stats.drops = s.bodies.drops();
                 stats.haulers_built = s.haulers_built;
+                stats.hauler_capacity_kg = s.eco.hauler.capacity_kg;
                 if rest_counted.elapsed() >= Duration::from_secs(1) {
                     rest_counted = Instant::now();
                     stats.resting = s.resting_count();
