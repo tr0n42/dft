@@ -596,6 +596,73 @@ fn place(
             st.falling.push(Fall { x: f.a.cos() * rr, y: f.a.sin() * rr, vr: 0.0, vt: f.v, turn, spin, w: f.w, h: f.h, flip: f.v < 0.0, hull: f.hull, image: f.image, lamp_image: f.lamp_image });
         }
     }
+    // Blasts that reached the swarm: the storage drones in the stretch they
+    // tore apart break into pieces that tumble down, flung out from the
+    // blast, and blow where they land (Benjamin, 13 Dec: "have it get
+    // destroyed, fall apart, and distribute it's material on the ground
+    // below"; the stockpile they held falls as cells, from the simulation).
+    let strikes = std::mem::take(&mut run.0.out.lock().mother_strikes);
+    for sk in strikes {
+        let mut i = 0;
+        while i < st.flights.len() {
+            let f = &st.flights[i];
+            let (mid, _) = sh.at(f.a);
+            let rr = mid + if f.ro.is_nan() { 0.0 } else { f.ro };
+            let (x, y) = (f.a.cos() * rr, f.a.sin() * rr);
+            let d = (x - sk.at.0).hypot(y - sk.at.1);
+            if d > sk.wreck_m || f.full.is_some() {
+                i += 1;
+                continue;
+            }
+            let f = st.flights.remove(i);
+            commands.entity(f.lamps).despawn();
+            commands.entity(f.hull).despawn();
+            images.remove(&f.lamp_image);
+            images.remove(&f.image);
+            // Out from the blast, harder the nearer.
+            let (ux, uy) = (x / rr.max(1.0), y / rr.max(1.0));
+            let (ox, oy) = ((x - sk.at.0) / d.max(1.0), (y - sk.at.1) / d.max(1.0));
+            let kick = 15.0 + 45.0 * (1.0 - d / sk.wreck_m).max(0.0);
+            // Its picture cut across into pieces at ragged places, a few
+            // blocks either side of each cut eaten away.
+            let n = (2 + f.w / 40).min(6);
+            let mut cuts: Vec<usize> = (1..n).map(|k| ((k as f64 + (crate::rnd::unit(f.seed, 300 + k as u64) - 0.5) * 0.6) * f.w as f64 / n as f64) as usize).collect();
+            cuts.insert(0, 0);
+            cuts.push(f.w);
+            cuts.dedup();
+            let (tx, ty) = (-uy, ux);
+            for k in 0..cuts.len() - 1 {
+                let (x0, x1) = (cuts[k], cuts[k + 1]);
+                let pw = x1 - x0;
+                if pw < 2 {
+                    continue;
+                }
+                let mut px = vec![0u8; pw * f.h * 4];
+                for yy in 0..f.h {
+                    for xx in 0..pw {
+                        let src = (yy * f.w + x0 + xx) * 4;
+                        let edge = xx.min(pw - 1 - xx);
+                        let torn = edge < 3 && crate::rnd::unit(f.seed ^ (k as u64) << 20, (yy * 7 + xx) as u64) < 0.5 - edge as f64 * 0.15;
+                        if !torn && src + 4 <= f.pic.len() {
+                            px[(yy * pw + xx) * 4..(yy * pw + xx) * 4 + 4].copy_from_slice(&f.pic[src..src + 4]);
+                        }
+                    }
+                }
+                let image = images.add(picture(pw, f.h, px));
+                let hull = commands.spawn((Sprite { image: image.clone(), custom_size: Some(Vec2::ONE), color: Color::srgb(0.82, 0.84, 0.83), ..default() }, Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE), Visibility::Hidden, StorageDrone)).id();
+                // (Along the hull from its middle, as it lay.)
+                let along = ((x0 + x1) as f64 * 0.5 - f.w as f64 * 0.5) * if f.v < 0.0 { -1.0 } else { 1.0 };
+                let (px0, py0) = (x + tx * along, y + ty * along);
+                let r1 = crate::rnd::unit(f.seed, 400 + k as u64) - 0.5;
+                let (vx, vy) = (ox * kick + tx * r1 * 20.0, oy * kick + ty * r1 * 20.0);
+                // Toward the ground and along it, as `Fall` keeps them.
+                let vr = -(vx * ux + vy * uy);
+                let vt = vx * tx + vy * ty;
+                let spin = (crate::rnd::unit(f.seed, 500 + k as u64) - 0.5) * 3.0;
+                st.falling.push(Fall { x: px0, y: py0, vr, vt, turn: f.a - std::f64::consts::FRAC_PI_2, spin, w: pw, h: f.h, flip: f.v < 0.0, hull, image, lamp_image: Handle::default() });
+            }
+        }
+    }
     // F9 (a cheat, for now): drop the newest storage drone out of the sky.
     if keys.just_pressed(KeyCode::F9) && sh.exists() {
         if let Some(i) = st.flights.iter().rposition(|f| f.full.is_none()) {

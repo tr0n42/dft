@@ -42,6 +42,9 @@ mod cave;
 mod kinetic;
 #[path = "units/talus.rs"]
 mod talus;
+#[path = "units/immolate.rs"]
+mod immolate;
+pub use immolate::MotherStrike;
 #[path = "units/ion.rs"]
 mod ion;
 pub use ion::{IonBeam, IonEvent, IonEventKind, IonNow, IonShow};
@@ -533,6 +536,11 @@ pub struct Mother {
     pub radius: f64,
     /// Mass handed back to the swarm by coming down (kg).
     pub returned_kg: f64,
+    /// Mass of its own lost to blasts that engulfed it (kg; Benjamin, 13
+    /// Dec: "recoalesce, thinning itself a bit to re-establish coverage"):
+    /// it keeps its reach, thinner, until growth makes the loss good. (Not
+    /// saved: a loaded game starts it again at 0.)
+    pub lost_kg: f64,
 }
 
 /// What a flock has been doing lately (decaying averages), for the swarm's
@@ -840,6 +848,11 @@ pub struct Sim {
     recent_mats: Vec<f64>,
     /// All delivered, by material, ever (kg): what the swarm has collected.
     pub collected_mats: Vec<f64>,
+    /// Blasts on the mother swarm (units/immolate.rs): strikes, resting
+    /// cutters wrecked, kg of stockpile fallen to the ground, kg burnt up
+    /// (its own body and stockpile that made no cell).
+    pub mother_harm: [f64; 4],
+    mother_strikes: Vec<MotherStrike>,
     /// Drones the flocks had room for at the pool's last round (economy on:
     /// no more are built than there is work for).
     pub last_room: u64,
@@ -1455,6 +1468,8 @@ impl Sim {
             flock_mix: Vec::new(),
             recent_mats: vec![0.0; world.planet.mats.len()],
             collected_mats: vec![0.0; world.planet.mats.len()],
+            mother_harm: [0.0; 4],
+            mother_strikes: Vec::new(),
             last_room: 0,
             stock_spent: 0.0,
             fuser: crate::fuser::Fuser::default(),
@@ -1490,7 +1505,7 @@ impl Sim {
             starved: 0,
             haulers_lost: 0,
             fuel_kg: 0.0,
-            mother: Mother { centre: std::f64::consts::FRAC_PI_2, half: 0.0, grown_kg: 0.0, radius: 0.0, returned_kg: 0.0 },
+            mother: Mother { centre: std::f64::consts::FRAC_PI_2, half: 0.0, grown_kg: 0.0, radius: 0.0, returned_kg: 0.0, lost_kg: 0.0 },
             far: Far::default(),
             peaks: Vec::new(),
             fine_peaks: Vec::new(),
@@ -1775,7 +1790,7 @@ impl Sim {
     fn mother_work(&mut self) {
         self.lower_mother();
         let ss = &self.eco.seed_swarm;
-        let len = ss.mother_start_m + self.mother.grown_kg / ss.mother_kg_per_m.max(1e-9);
+        let len = ss.mother_start_m + (self.mother.grown_kg + self.mother.lost_kg) / ss.mother_kg_per_m.max(1e-9);
         self.mother.half = (len / (2.0 * self.mother.radius.max(1.0))).min(std::f64::consts::PI);
         for k in 0..self.ring.len() {
             if self.ring_hub[k].is_some() {
@@ -1990,9 +2005,9 @@ impl Sim {
         // The same reach, at the new height, needs less of it.
         let ss = &self.eco.seed_swarm;
         let per_m = ss.mother_kg_per_m.max(1e-9);
-        let len = (ss.mother_start_m + self.mother.grown_kg / per_m).min(std::f64::consts::TAU * old);
+        let len = (ss.mother_start_m + (self.mother.grown_kg + self.mother.lost_kg) / per_m).min(std::f64::consts::TAU * old);
         let len_new = len * want / old;
-        let grown_new = ((len_new - ss.mother_start_m) * per_m).max(0.0).min(self.mother.grown_kg);
+        let grown_new = ((len_new - ss.mother_start_m) * per_m - self.mother.lost_kg).max(0.0).min(self.mother.grown_kg);
         let back = self.mother.grown_kg - grown_new;
         if back > 0.0 {
             self.mother.grown_kg = grown_new;
@@ -5858,7 +5873,7 @@ impl Sim {
         s.starved = r.u64()?;
         s.haulers_lost = r.u64()?;
         s.fuel_kg = r.f64()?;
-        s.mother = Mother { centre: r.f64()?, half: r.f64()?, grown_kg: r.f64()?, radius: r.f64()?, returned_kg: r.f64()? };
+        s.mother = Mother { centre: r.f64()?, half: r.f64()?, grown_kg: r.f64()?, radius: r.f64()?, returned_kg: r.f64()?, lost_kg: 0.0 };
         s.explosions = r.u64()?;
         s.next_free_build = r.u64()?;
         s.avg_haul = r.f64()?;

@@ -288,3 +288,37 @@ fn slot_cutters_dig_deliver_and_keep_the_books() {
     assert!(slots.slot_count() > 0);
     assert!(b > 0.5 * a, "slots dug {b} kg against {a}");
 }
+
+/// A blast engulfing the mother swarm (units/immolate.rs; Benjamin, 13
+/// Dec): a share of it burns (resting cutters wrecked, its body lost but its
+/// reach kept), the storage it tears apart drops its stockpile on the
+/// ground below as whole cells, and the books still balance. Prints the
+/// swarm's matter every 5 s for a minute after (what falls lands loose
+/// under the drop-off points and is dug again).
+#[test]
+fn a_blast_engulfing_the_mother_swarm_burns_and_spills_and_keeps_the_books() {
+    let mut s = sim(eco());
+    s.run(600.0);
+    let parts = |s: &Sim| s.matter().map(|k| k / 1000.0);
+    let before = parts(&s);
+    let len0 = 2.0 * s.mother.half * s.mother.radius;
+    let over = s.mother_pos_now();
+    let up = s.mother.radius - over.0.hypot(over.1);
+    println!("before: matter t [stock, transit, parts, cutters, haulers, mother] {before:.0?}; mother {len0:.0} m long, {up:.0} m over the ground under its middle");
+    s.test_blast_at(over, 100.0, -(up - 30.0), false);
+    let t0 = s.time();
+    for k in 1..=12 {
+        s.run(t0 + 5.0 * k as f64);
+        println!("+{:>2} s: matter t {:.0?}; harm [strikes, cutters, t fallen, t burnt] [{:.0}, {:.0}, {:.0}, {:.0}]", 5 * k, parts(&s), s.mother_harm[0], s.mother_harm[1], s.mother_harm[2] / 1000.0, s.mother_harm[3] / 1000.0);
+    }
+    s.finish_blasts();
+    let len1 = 2.0 * s.mother.half * s.mother.radius;
+    println!("mother {len0:.0} m long before, {len1:.0} m after; {:.0} t of itself lost, not yet regrown", s.mother.lost_kg / 1000.0);
+    let w = &s.world;
+    println!("books off by {:.0} kg", w.ledger.imbalance(&w.remaining_kg()));
+    assert!(s.mother_harm[0] >= 1.0, "the blast never reached the mother swarm");
+    assert!(len1 >= 0.95 * len0, "it lost its reach: {len0:.0} -> {len1:.0} m");
+    let w = &s.world;
+    let initial: f64 = w.ledger.initial.iter().sum();
+    assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial, "books off by {} kg", w.ledger.imbalance(&w.remaining_kg()));
+}

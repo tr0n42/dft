@@ -268,7 +268,7 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     }
 }
 
-fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>) {
+fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, mut burnt_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_SWARMVIEW);
     let real = time.elapsed_secs_f64();
     let sh = swarm.0;
@@ -285,9 +285,11 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         let st = &run.0.out.lock().stats;
         let resting = st.mother_resting as f64;
         let h = resting / (resting + st.drones as f64).max(1.0);
+        *burnt_eased += (st.mother_burnt - *burnt_eased) * 0.05;
         *hunger_eased += (h - *hunger_eased) * 0.02;
     }
     let hunger = hunger_eased.clamp(0.0, 1.0);
+    let burnt = burnt_eased.clamp(0.0, 0.9);
     let lc = lights.rgb();
     EYES_LIT.store(0, std::sync::atomic::Ordering::Relaxed);
     let light = crate::fx::LIGHT.lock().ok().and_then(|l| l.clone());
@@ -356,7 +358,9 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             }
             let thick = 0.55 + 0.7 * lumps.min(1.2);
             let across = 1.0 - (w.abs() / (half * thick).max(1e-6)).min(1.0);
-            let mut d = (lumps * 1.3).min(1.0) * across.powf(0.4);
+            // (Thinner by the share of it blasts burnt off, its reach kept,
+            // until it regrows: Benjamin, 13 Dec.)
+            let mut d = (lumps * 1.3).min(1.0) * across.powf(0.4) * (1.0 - 0.8 * burnt);
             // Hunting ribbons: long swept arcs and dives along the band.
             let nr = (2.0 + 10.0 * hunger) as i64;
             let span = lump_m * 4.0;

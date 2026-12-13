@@ -186,6 +186,8 @@ pub struct Stats {
     /// The mother swarm's numbers (its drawing follows them): cutters
     /// resting in it, and cutters built so far (the screen takes the rate).
     pub mother_resting: u64,
+    /// The share of the mother swarm burnt off by blasts and not yet regrown.
+    pub mother_burnt: f64,
     pub cutters_built: u64,
     /// What a hauler carries when full (kg): its hold is drawn at the swarm's compression.
     pub hauler_capacity_kg: f64,
@@ -290,6 +292,9 @@ pub struct Out {
     /// since the screen last took them, and the flocks' clouds when changed.
     pub slot_trips: Vec<dft_sim::swarm::SlotTripView>,
     pub slot_clouds: Option<Vec<dft_sim::swarm::SlotCloud>>,
+    /// Blasts that reached the mother swarm (storage.rs tears its storage
+    /// drones apart there).
+    pub mother_strikes: Vec<dft_sim::swarm::MotherStrike>,
     /// Landing points and other hubs: x, y, kind (0 landing, 1 refiner, 2
     /// shaft, 3 a far sector's swarm as a count), and how many drones call
     /// it home.
@@ -941,6 +946,8 @@ fn run(shared: &Shared) {
                 stats.drops = s.bodies.drops();
                 stats.haulers_built = s.haulers_built;
                 stats.mother_resting = s.parked_count() as u64;
+                // (The share of itself burnt off, not yet regrown.)
+                stats.mother_burnt = { let m = &s.mother; if m.lost_kg > 0.0 { m.lost_kg / (m.grown_kg + m.lost_kg) } else { 0.0 } };
                 stats.cutters_built = s.harvesters_built;
                 stats.hauler_capacity_kg = s.eco.hauler.capacity_kg;
                 if rest_counted.elapsed() >= Duration::from_secs(1) {
@@ -1158,6 +1165,7 @@ fn run(shared: &Shared) {
                     blocks
                 };
                 let (slot_trips, slot_clouds) = (s.take_slot_trips(), s.take_slot_clouds());
+                let mother_hits = s.take_mother_strikes();
                 let t_now = s.time();
                 let track = s.world.track.as_mut().unwrap();
                 let mut out = shared.out.lock();
@@ -1169,6 +1177,7 @@ fn run(shared: &Shared) {
                     LegChanges::Some(mut v) => out.leg_changes.append(&mut v),
                 }
                 out.slot_trips.extend(slot_trips);
+                out.mother_strikes.extend(mother_hits);
                 if let Some(c) = slot_clouds {
                     out.slot_clouds = Some(c);
                 }

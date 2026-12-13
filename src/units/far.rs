@@ -653,6 +653,8 @@ impl Sim {
             self.mass -= g;
             self.spent_mass += g;
             self.mother.grown_kg += g;
+            // (Making good what blasts burnt off it first: thicker, not longer.)
+            self.mother.lost_kg -= g.min(self.mother.lost_kg);
         }
     }
 

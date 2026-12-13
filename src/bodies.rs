@@ -834,10 +834,11 @@ impl Bodies {
         let l = self.loose.remove(i);
         self.frames.get_mut(&l.frame).unwrap().phys.remove_body(l.handle);
         for &(_, m) in &l.cells {
-            if l.wreck {
-                // (Scrap was booked as deposited, not aloft.)
-                w.ledger.mine(&w.planet.mats, m, 1.0);
-            } else {
+            // (Swarm matter in flight is booked as deposited only when it
+            // lands: taken out of the air first, it was never the body's.
+            // Booked as mined, a wreck grabbed in flight put the books out
+            // by its mass.)
+            if !l.wreck {
                 w.mine_aloft(m);
             }
         }
@@ -2345,11 +2346,9 @@ impl Bodies {
                     }
                 }
             }
-            if !placed {
-                if l.wreck {
-                    let d = w.planet.mats.get(m).density;
-                    w.ledger.aloft[m as usize] += d;
-                }
+            // (Nowhere to set it: lost. Swarm matter was never the body's,
+            // and leaves its books alone, as drifting off.)
+            if !placed && !l.wreck {
                 w.lose_aloft(m);
             }
             self.stats.cells_landed += 1;
@@ -2486,12 +2485,13 @@ impl Bodies {
                 let l = self.loose.remove(i);
                 self.frames.get_mut(&l.frame).unwrap().phys.remove_body(l.handle);
                 for (_, m) in l.cells {
-                    if l.wreck {
-                        // (Scrap was booked as deposited; it leaves again.)
-                        let d = w.planet.mats.get(m).density;
-                        w.ledger.aloft[m as usize] += d;
+                    // (Swarm matter in flight is booked as deposited only
+                    // when it lands: drifting off, it was never the body's,
+                    // and leaves its books alone. Booked as lost, a wreck
+                    // flung off a small body put them out by its mass.)
+                    if !l.wreck {
+                        w.lose_aloft(m);
                     }
-                    w.lose_aloft(m);
                 }
                 continue;
             }

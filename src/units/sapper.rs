@@ -5913,6 +5913,8 @@ impl Sim {
         };
         if !fissure {
             self.booms.push(boom);
+            // (Its fireball and air blast reaching the mother swarm.)
+            self.mother_struck(at, time.fireball_m, air_rep.push_m, time.kt);
         }
         let column_end = if column { ((height + 1.0).powi(2) + (r * lt).powi(2)).sqrt() + 1.0 } else { 0.0 };
         // The shock's field, out as far as any crack can reach (the far zone
