@@ -3407,6 +3407,7 @@ impl Sim {
     /// many left over and no room anywhere, it opens new flocks on faces no
     /// flock works. Only drones that move cost anything.
     fn allocate(&mut self) {
+        let at0 = clock();
         // The pool, as it stands (drones may have died in it).
         let drones = &self.drones;
         self.parked.retain(|&id| {
@@ -3468,11 +3469,14 @@ impl Sim {
             self.director_log_push(format!("pool: sent {sent} of {pooled} resting drones to {flocks} flocks"));
         }
         // Drones still out of work: to far sectors with room.
+        let at1 = clock();
         let near_full = total_room.saturating_sub(sent as u64) == 0;
         self.far_take_pool(near_full);
+        let at2 = clock();
         // Room left after this round's sends: what new cutters may fill.
         self.last_room = total_room.saturating_sub(sent as u64) + self.far_room();
         // Many left with nowhere to go: open new ground.
+        let at3 = clock();
         let left = self.parked.len();
         // (With the economy on, few are ever left over, since no more are
         // built than there is room for: the swarm grows onto new ground when
@@ -3493,6 +3497,10 @@ impl Sim {
                 self.flocks_opened += opened as u64;
                 self.director_log_push(format!("{left} drones out of work: opened {opened} new flocks on unworked faces"));
             }
+        }
+        let at4 = clock();
+        if at4 - at0 > 0.05 && std::env::var_os("DFT_SLOW").is_some() {
+            eprintln!("allocate {:.0} ms: pool and sends {:.0}, far_take_pool {:.0}, far_room {:.0}, open flocks {:.0} (parked {}, left {left})", (at4 - at0) * 1000.0, (at1 - at0) * 1000.0, (at2 - at1) * 1000.0, (at3 - at2) * 1000.0, (at4 - at3) * 1000.0, pooled);
         }
     }
 
@@ -3534,6 +3542,31 @@ impl Sim {
                 }
             }
         }
+        // The live flocks in squares a gap wide: a face's nearest flock is
+        // looked for in the squares round it, not among every flock (every
+        // face bucket against every flock was up to 170 ms a pool round with
+        // a covered planet; 13 Dec). Past two squares, "far" is enough to
+        // sort by.
+        let gap = NEW_FLOCK_GAP_M;
+        let gkey = |p: (f64, f64)| ((p.0 / gap).floor() as i64, (p.1 / gap).floor() as i64);
+        let mut lgrid: HashMap<(i64, i64), Vec<(f64, f64)>> = HashMap::new();
+        for &q in &live {
+            lgrid.entry(gkey(q)).or_default().push(q);
+        }
+        let nearest = |p: (f64, f64)| -> f64 {
+            let (kx, ky) = gkey(p);
+            let mut best = f64::INFINITY;
+            for dy in -2..=2 {
+                for dx in -2..=2 {
+                    if let Some(v) = lgrid.get(&(kx + dx, ky + dy)) {
+                        for q in v {
+                            best = best.min(dist2(p, *q));
+                        }
+                    }
+                }
+            }
+            if best.is_finite() { best } else { 9.0 * gap2 }
+        };
         let mut keys: Vec<(i64, i64)> = self.buckets.iter().filter(|(_, v)| v.len() >= 4).map(|(k, _)| *k).collect();
         keys.sort_unstable();
         // (a face of the bucket open to space, distance squared to the
@@ -3548,7 +3581,7 @@ impl Sim {
             if !self.far_near_at(p) {
                 continue;
             }
-            let near = live.iter().map(|q| dist2(p, *q)).fold(f64::INFINITY, f64::min);
+            let near = nearest(p);
             if near >= gap2 {
                 cands.push((near, c));
             }

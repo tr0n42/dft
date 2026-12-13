@@ -19,6 +19,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::tasks::ParallelSlice;
 use std::f64::consts::{PI, TAU};
 
 pub struct SwarmViewPlugin;
@@ -32,6 +33,9 @@ impl Plugin for SwarmViewPlugin {
 /// The stockpile is held in the mother swarm at this many kg per square
 /// metre of it: the more it holds, the thicker it is.
 pub const STORE_KG_PER_M2: f64 = 50.0;
+
+/// Most stretches of currents drawn a frame (see `draw`).
+const CURRENT_MOST: i64 = 8_000;
 
 /// Depths (z) of the swarm's layers, and of what is inside it.
 pub const Z_FAR: f32 = 9.0;
@@ -288,40 +292,54 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             let step = (4.0 * v.mpp / sh.alt).max((a1 - a0) / 6000.0);
             let n = ((a1 - a0) / step) as i64 + 1;
             let k0 = (a0 / step).floor() as i64;
-            for i in 0..=n {
-                let k = k0 + i;
-                let a = k as f64 * step;
-                if a < a0 || a > a1 {
-                    continue;
-                }
-                let (mid, half) = sh.at(a);
-                if half <= 0.0 {
-                    continue;
-                }
-                for j in 0..across {
-                    let h = dft_sim::noise::hash(k as u64, j, 0, 0x30_7E);
-                    let u0 = dft_sim::noise::unit(h);
-                    let u1 = crate::rnd::unit(h, 0x77);
-                    let u2 = crate::rnd::unit(h, 0x1234);
-                    // Its layer.
-                    let li = if u0 < layer[0].0 { 0 } else if u0 < layer[0].0 + layer[1].0 { 1 } else { 2 };
-                    let (_, size, bright, alpha, speed, _) = layer[li];
-                    // Each speck drifts slowly back and forth.
-                    let drift = ((real * (speed + u2 * speed) + u1 * 6.28).sin()) * 0.5;
-                    // Spread through the thickness, thicker in the middle.
-                    let w = (u1 - 0.5) * 2.0;
-                    let w = w * (0.55 + 0.45 * w.abs());
-                    let rr = mid + (w + drift * 0.25) * half;
-                    let aa = a + drift * step;
-                    let (x, y) = (aa.cos() * rr, aa.sin() * rr);
-                    if x < l || x > r || y < b || y > t {
+            // (On all cores: up to six thousand steps of up to a dozen
+            // specks each, every frame, were most of a zoomed-out frame;
+            // performance critic, 13 Dec.)
+            let ks: Vec<i64> = (0..=n).collect();
+            let parts = ks.par_chunk_map(bevy::tasks::ComputeTaskPool::get(), 256, |_, part| {
+                let mut o: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3] = Default::default();
+                for &i in part {
+                    let k = k0 + i;
+                    let a = k as f64 * step;
+                    if a < a0 || a > a1 {
                         continue;
                     }
-                    let s = v.to_screen(x, y);
-                    let shade = (0.55 + 0.45 * u2 as f32) * bright;
-                    let c = lin(speck_c[0] * shade, speck_c[1] * shade, speck_c[2] * shade, alpha);
-                    let (p, cc) = &mut out[li];
-                    square(p, cc, s.x, s.y, speck * 0.5 * size, c);
+                    let (mid, half) = sh.at(a);
+                    if half <= 0.0 {
+                        continue;
+                    }
+                    for j in 0..across {
+                        let h = dft_sim::noise::hash(k as u64, j, 0, 0x30_7E);
+                        let u0 = dft_sim::noise::unit(h);
+                        let u1 = crate::rnd::unit(h, 0x77);
+                        let u2 = crate::rnd::unit(h, 0x1234);
+                        // Its layer.
+                        let li = if u0 < layer[0].0 { 0 } else if u0 < layer[0].0 + layer[1].0 { 1 } else { 2 };
+                        let (_, size, bright, alpha, speed, _) = layer[li];
+                        // Each speck drifts slowly back and forth.
+                        let drift = ((real * (speed + u2 * speed) + u1 * 6.28).sin()) * 0.5;
+                        // Spread through the thickness, thicker in the middle.
+                        let w = (u1 - 0.5) * 2.0;
+                        let w = w * (0.55 + 0.45 * w.abs());
+                        let rr = mid + (w + drift * 0.25) * half;
+                        let aa = a + drift * step;
+                        let (x, y) = (aa.cos() * rr, aa.sin() * rr);
+                        if x < l || x > r || y < b || y > t {
+                            continue;
+                        }
+                        let sp = v.to_screen(x, y);
+                        let shade = (0.55 + 0.45 * u2 as f32) * bright;
+                        let c = lin(speck_c[0] * shade, speck_c[1] * shade, speck_c[2] * shade, alpha);
+                        let (p, cc) = &mut o[li];
+                        square(p, cc, sp.x, sp.y, speck * 0.5 * size, c);
+                    }
+                }
+                o
+            });
+            for o in parts {
+                for (li, (p, c)) in o.into_iter().enumerate() {
+                    out[li].0.extend_from_slice(&p);
+                    out[li].1.extend_from_slice(&c);
                 }
             }
             // Currents: drones zipping through in streams, each living a few
@@ -334,11 +352,14 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             let s1 = (a1 / seg_a).ceil() as i64 + 8;
             let life = 7.0;
             let dot = ((1.1 / v.mpp) as f32).max(1.2);
-            // (Zoomed out over a body's worth of swarm, the currents are
-            // far under a pixel apart and can't be told from the specks:
-            // left out rather than work out millions of them a frame.)
-            let s1 = if s1 - s0 > 50_000 { s0 - 1 } else { s1 };
-            for sk in s0..=s1 {
+            // (Zoomed out where a stretch is under two pixels, the currents
+            // can't be told from the specks: left out. Otherwise at most
+            // CURRENT_MOST stretches, every so many: zoomed out over a body's
+            // worth of swarm they were up to 600,000 dots a frame, 12 ms of
+            // it; performance critic, 13 Dec.)
+            let s1 = if seg / v.mpp < 2.0 { s0 - 1 } else { s1 };
+            let every = ((s1 - s0) / CURRENT_MOST).max(1);
+            for sk in (s0..=s1).filter(|sk| sk.rem_euclid(every) == 0) {
                 for j in 0..3u64 {
                     let h = dft_sim::noise::hash(sk as u64, j as i64, 5, 0xC0_44);
                     let (u1, u2, u3) = (dft_sim::noise::unit(h), crate::rnd::unit(h, 0x9E), crate::rnd::unit(h, 0x51));
