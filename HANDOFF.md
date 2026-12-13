@@ -3989,6 +3989,11 @@ lands) a first retrofit trial behind `fluid_smoke`.
       taken toward its own brightness, keeping `smoke_colour` 0.12 of its
       hue (data/tune.toml; F1 > tuning). out/quiet/grey-compare.png (left
       before, right after).
+    - Then ("work on blending the layers. the striation within the cloud
+      look very artificial"): opacity in sixteenths (was quarters), the
+      palette blended between its steps (was six hard shades), the shade's
+      texture from the carried grain at two sizes, smooth, little of each
+      block's own roll. out/quiet/blend.png (before/after), blend2.png.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

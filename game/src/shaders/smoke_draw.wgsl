@@ -118,9 +118,14 @@ fn grain_at(q: vec2<f32>) -> f32 {
     return 0.65 * vnoise(q) + 0.35 * vnoise(q * 2.7 + vec2<f32>(3.1, 0.0)) - 0.5;
 }
 
+// (Between its steps, not stepped: six steps of shade over a cloud made
+// contour bands across it, "striation ... very artificial": Benjamin,
+// 12 Dec.)
 fn palette(first: u32, count: u32, t: f32) -> vec3<f32> {
-    let i = min(u32(clamp(t, 0.0, 0.9999) * f32(count)), count - 1u);
-    return pal[first + i].rgb;
+    let x = clamp(t, 0.0, 0.9999) * f32(count - 1u);
+    let i = min(u32(floor(x)), count - 1u);
+    let j = min(i + 1u, count - 1u);
+    return mix(pal[first + i].rgb, pal[first + j].rgb, x - floor(x));
 }
 
 @vertex
@@ -213,7 +218,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Dust's light stopped a kilogram from the ground it came off.
     let kd = select(d.f.z, sample(TINT + 3u, fx, fy) / max(dust, 1e-12), sample(TINT + 3u, fx, fy) > 1e-9 * dust && dust > 1e-9);
     let alpha = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 1500.0 * steam) * depth);
-    var a = clamp(round(alpha * 4.0 + g) / 4.0, 0.0, 1.0);
+    // (In sixteenths, dithered lightly by the grain: in quarters a cloud's
+    // thickness showed as contour bands across it: Benjamin, 12 Dec.)
+    var a = clamp(round(alpha * 16.0 + 0.8 * g) / 16.0, 0.0, 1.0);
     // Its age: shown fully until the last `e.y` seconds of its life, then
     // faded on a decaying curve (quick at first, easing out at nothing),
     // evenly over the whole cloud: the faded opacity stepped again by each
@@ -226,9 +233,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let k = 3.0;
         let keep = (exp(-k * x) - exp(-k)) / (1.0 - exp(-k));
         let roll = 0.85 * (vnoise(floor(pq) / 3.0 + vec2<f32>(97.0, 61.0)) - 0.5) * 1.6 + 0.15 * (hash(cblk + vec2<i32>(4099, 6151)) - 0.5);
-        a = clamp(round(a * keep * 4.0 + roll) / 4.0, 0.0, 1.0);
+        a = clamp(round(a * keep * 16.0 + roll) / 16.0, 0.0, 1.0);
     }
-    if a < 0.25 {
+    if a < 0.0625 {
         discard;
     }
     // One palette for a patch of blocks: the kind most of it is, chosen in
@@ -243,7 +250,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // 0.35th power) and over most of the palette: light only a thin skin
     // deep on a big cloud, and over two of its six steps, a 3 Mt cloud was
     // one flat tan shape: Benjamin, 12 Dec, "filling an invisible box".)
-    let tone = clamp(0.2 + 0.3 * g + 0.8 * (1.0 - pow(light, 0.35)) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
+    // (Its texture: the carried grain, smooth, on the shade (lumps and
+    // wisps riding with the smoke), at two sizes; never stepped.)
+    let tex = 0.6 * grain_at(carried) + 0.4 * grain_at(carried * 0.35 + vec2<f32>(11.0, 7.0));
+    let tone = clamp(0.2 + 0.3 * tex + 0.04 * fine + 0.8 * (1.0 - pow(light, 0.35)) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
     let soot_share = soot / max(c, 1e-9);
     let dust_share = (dust + coarse) / max(c, 1e-9);
     if dust_share > 0.5 + 0.3 * blot {

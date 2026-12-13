@@ -68,6 +68,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* smoke must meet the ground cleanly at the ground's own blocks; no band of differently tinted smoke along the surface, and no speckled seam where two ways of drawing meet.
 - **12 Dec 2026, night, the smoke's colours** (dust in the ground's colours, soot brown-black). "let's make the smoke desaturated. the colors are too bold and it looks like candy. I like the variation in density and color, but it probably just needs to be grayscale with maybe the smallest hint of color."
   *Lesson:* smoke is near-grey: keep its variation in density, light and shade and in how light or dark it is, but only a trace of hue (about an eighth). Saturated smoke reads as candy. This overrides the earlier "colour from the ground blasted" in hue; the ground still sets how light or dark and how opaque.
+- **12 Dec 2026, night, banding inside clouds.** "okay now work on blending the layers. the striation within the cloud look very artificial." (Opacity in quarters and six shades, each a hard contour across the cloud.)
+  *Lesson:* inside a cloud, opacity and shade blend smoothly; visible contour steps read as artificial. Hard-edged world blocks stay, but the stepped-palette rule does not apply to smoke's shading. Texture must come from the smoke's own moving grain, smooth, not from bands.
 
 ## Verdicts on the art critic
 
