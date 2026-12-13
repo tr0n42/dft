@@ -624,6 +624,15 @@ pub(crate) struct GridFrame {
 }
 
 pub(crate) static FRAMES: Mutex<Vec<GridFrame>> = Mutex::new(Vec::new());
+
+/// The coarse copy's cells across (each 8 x 8 of a grid's).
+pub const MAP_N: u32 = 64;
+
+/// Each grid's coarse copy of its smoke as last read back from the card:
+/// its buffer, corner (m), cell size (m), when, and 64 x 64 means
+/// (kg/m3). Written by gpu.rs, read by `thick_at`.
+#[allow(clippy::type_complexity)]
+pub(crate) static MAPS: Mutex<Vec<(AssetId<ShaderBuffer>, (f64, f64), f64, std::time::Instant, Vec<f32>)>> = Mutex::new(Vec::new());
 /// Grids (their buffers) whose predecessor's air has been copied in.
 pub(crate) static REMAPPED: Mutex<Vec<AssetId<ShaderBuffer>>> = Mutex::new(Vec::new());
 
@@ -632,7 +641,9 @@ pub(crate) static REMAPPED: Mutex<Vec<AssetId<ShaderBuffer>>> = Mutex::new(Vec::
 pub(crate) fn buffer_floats() -> u64 {
     let n = N as u64;
     // (And 16 at the end: the grid's activity, shaders/smoke.wgsl.)
-    let mut total = SLOTS as u64 * n * n + 16;
+    // (And at the end: the coarse copy for the processor, 64 x 64, then 16
+    // for the grid's activity: shaders/smoke.wgsl.)
+    let mut total = SLOTS as u64 * n * n + MAP_N as u64 * MAP_N as u64 + 16;
     let mut l = n;
     while l >= MG_COARSEST as u64 {
         total += 4 * l * l;
@@ -680,6 +691,30 @@ pub struct DrawParams {
     g: Vec4,
     /// The body's ground colours dust has come off, as drawn.
     t: [Vec4; 8],
+    /// Lights in the smoke (`smoke::light`): each a stretch from (x, y) to
+    /// (z, w) (m, from the body's middle), its colour times its strength,
+    /// and how far its glow reaches (m); `h.x` how many.
+    la: [Vec4; LIGHTS_MOST],
+    lb: [Vec4; LIGHTS_MOST],
+    h: Vec4,
+}
+
+/// Lights in the smoke a frame, at most.
+pub const LIGHTS_MOST: usize = 16;
+
+/// The lights asked for this frame (taken by the next drawing).
+static LIGHTS: Mutex<Vec<(Vec4, Vec4)>> = Mutex::new(Vec::new());
+
+/// A light inside the smoke this frame: a stretch from `a` to `b` (m; a
+/// point when the same), its colour (0..1) times its strength, and how far
+/// its glow reaches into the smoke (m). A bolt of lightning, an ion beam's
+/// shaft: the smoke round it lit (Benjamin, 12 Dec: "re-implement lightning
+/// where applicable and its associated lighting").
+pub fn light(a: (f64, f64), b: (f64, f64), rgb: [f32; 3], reach: f64) {
+    let mut l = LIGHTS.lock().unwrap_or_else(|e| e.into_inner());
+    if l.len() < LIGHTS_MOST {
+        l.push((Vec4::new(a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32), Vec4::new(rgb[0], rgb[1], rgb[2], reach.max(1.0) as f32)));
+    }
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
@@ -1022,6 +1057,8 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
         }
     }
+    // (The lights asked for since the last drawing: smoke::light.)
+    let lights: Vec<(Vec4, Vec4)> = std::mem::take(&mut *LIGHTS.lock().unwrap_or_else(|e| e.into_inner()));
     for g in grids.iter_mut() {
         let h = g.h();
         let span = N as f64 * h;
@@ -1263,7 +1300,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 [lo, lo + 0.15, busy_rate() as f32, if fed { 1.0 } else { 0.0 }]
             },
             light: {
-                let every = crate::tune::screen("smoke_light_every", 4.0).round().max(1.0) as u32;
+                let every = crate::tune::screen("smoke_light_every", 1.0).round().max(1.0) as u32;
                 g.frames = g.frames.wrapping_add(1);
                 (g.frames - 1) % every == 0 || age0 < 0.1
             },
@@ -1298,6 +1335,21 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 },
                 f: Vec4::new(crate::tune::screen("smoke_depth_k", 1.0) as f32, crate::tune::screen("smoke_depth_max", 2000.0) as f32, crate::tune::screen("smoke_dust_k", 800.0) as f32, k as f32),
                 e: Vec4::new(life as f32, fade as f32, g.r0 as f32, body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32),
+                la: {
+                    let mut a = [Vec4::ZERO; LIGHTS_MOST];
+                    for (i, l) in lights.iter().take(LIGHTS_MOST).enumerate() {
+                        a[i] = l.0;
+                    }
+                    a
+                },
+                lb: {
+                    let mut b = [Vec4::ZERO; LIGHTS_MOST];
+                    for (i, l) in lights.iter().take(LIGHTS_MOST).enumerate() {
+                        b[i] = l.1;
+                    }
+                    b
+                },
+                h: Vec4::new(lights.len().min(LIGHTS_MOST) as f32, crate::tune::screen("smoke_light_glow", 1.0) as f32, 0.0, 0.0),
             };
         }
         }

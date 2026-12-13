@@ -518,6 +518,26 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
     let seen = |p: (f64, f64), m: f64| !(p.0 < l - m || p.0 > r + m || p.1 < b - m || p.1 > t + m);
     let tq = std::time::Instant::now();
     // (Its smoke is the smoke module's, fed below: drawn there.)
+    // Each beam firing (or just ended, dying away over a second) lights the
+    // smoke it passes through along its shaft over the ground, a
+    // flashlight through smoke (Benjamin, 9 Dec; brought back into the
+    // smoke module, 12 Dec): smoke::light.
+    for s in st.shows.iter() {
+        if now < s.t_on {
+            continue;
+        }
+        let fade = st.ended.iter().find(|e| e.0 == s.id).map_or(1.0, |e| crate::look::envelope(now - e.1, 0.2, 0.0, 0.2));
+        if fade <= 0.0 {
+            continue;
+        }
+        let (entry, way) = st.now.iter().find(|n| n.id == s.id).map_or((s.entry, s.way), |n| (n.entry, n.way));
+        let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.2 + 0.8 * pulse_of(s, now)) * fade;
+        let wl = way.0.hypot(way.1).max(1e-9);
+        let top = (entry.0 - way.0 / wl * 3000.0, entry.1 - way.1 / wl * 3000.0);
+        let c = crate::look::ION.at(0.3);
+        let k = (0.5 * glow) as f32;
+        crate::smoke::light(entry, top, [c[0] * k, c[1] * k, c[2] * k], (4.0 * s.beam.width_m * k_beam).max(25.0));
+    }
     // The chunks flying through it, shoving it along their paths and tearing
     // holes in it (Benjamin, 9 Dec: "a lot of material would be caught up in
     // the smoke, disrupting it").
@@ -860,6 +880,23 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let env = crate::look::envelope(age, BOLT_S, 0.04, 0.12);
         let mid0 = ((b.a.0 + b.b.0) * 0.5, (b.a.1 + b.b.1) * 0.5);
         crate::fx::emit(mid0.0, mid0.1, 18.0, pal255(&crate::look::ION, 0.2), (1.0 * env) as f32);
+        // (And the smoke round it lit, strike and restrike: its light in
+        // the smoke module, along its main path's stretch.)
+        // (Along its own jagged path, a few stretches of it: from end to end
+        // its glow was a straight bright bar beside the bolt: 12 Dec, filmed.)
+        {
+            let c = crate::look::ION.at(0.15);
+            let k = (0.9 * env * (0.4 + 0.6 * if lit { 1.0 } else { 0.0 })) as f32;
+            let (main, _) = bolt_path(b);
+            let n = main.len();
+            if n >= 2 {
+                let parts = 4.min(n - 1);
+                for i in 0..parts {
+                    let (p0, p1) = (main[i * (n - 1) / parts], main[(i + 1) * (n - 1) / parts]);
+                    crate::smoke::light(p0, p1, [c[0] * k, c[1] * k, c[2] * k], 35.0);
+                }
+            }
+        }
         if !lit || !seen(((b.a.0 + b.b.0) * 0.5, (b.a.1 + b.b.1) * 0.5), (b.a.0 - b.b.0).hypot(b.a.1 - b.b.1)) {
             continue;
         }

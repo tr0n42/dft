@@ -15,7 +15,7 @@ use std::num::NonZeroU64;
 use wgpu::{ComputePassTimestampWrites, Features, QuerySet, QuerySetDescriptor, QueryType};
 
 /// The passes, by their entry points in shaders/smoke.wgsl.
-const ENTRIES: [&str; 20] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light", "bottom", "facediv", "activity"];
+const ENTRIES: [&str; 21] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light", "bottom", "facediv", "activity", "coarse_map"];
 /// Levels this size and under are solved by `bottom` in one dispatch.
 const BOTTOM_FROM: u32 = 64;
 /// A pass's parameters (shaders/smoke.wgsl's `P`): 36 words, each block
@@ -131,6 +131,17 @@ impl Params {
     }
 }
 
+/// A coarse copy on its way back from the card.
+struct Read {
+    id: AssetId<bevy::render::storage::ShaderBuffer>,
+    corner: (f64, f64),
+    h: f64,
+    buf: Buffer,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+static READS: std::sync::Mutex<Vec<Read>> = std::sync::Mutex::new(Vec::new());
+
 /// The multigrid's levels: cells across, and where each level's pressure,
 /// right side, residual and ground mask start in the buffer (floats).
 fn levels() -> Vec<(u32, u32, u32, u32, u32)> {
@@ -167,9 +178,32 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     let mut timing = (std::env::var_os("DFT_SMOKETIME").is_some() && device.features().contains(Features::TIMESTAMP_QUERY)).then(|| Timing::new(&device, 512));
     let vcycles = crate::tune::screen("smoke_vcycles", 2.0).round().max(1.0) as usize;
     let mut last_buffer: Option<Buffer> = None;
+    // The coarse copies read back (smoke::MAPS): finished ones taken in, a
+    // new one asked for of each grid with none on its way, every few
+    // frames; never waited for.
+    let _ = device.poll(PollType::Poll);
+    let mut reads = std::mem::take(&mut *READS.lock().unwrap_or_else(|e| e.into_inner()));
+    reads.retain(|r| {
+        if !r.done.load(std::sync::atomic::Ordering::Acquire) {
+            return true;
+        }
+        if let Ok(data) = r.buf.slice(..).get_mapped_range() {
+            let v: Vec<f32> = data.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+            drop(data);
+            let mut maps = super::MAPS.lock().unwrap_or_else(|e| e.into_inner());
+            maps.retain(|m| m.0 != r.id && m.3.elapsed().as_secs_f64() < 5.0);
+            maps.push((r.id, r.corner, r.h, std::time::Instant::now(), v));
+        }
+        r.buf.unmap();
+        false
+    });
+    static N_READ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let read_now = N_READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 6 == 0;
+    let mut seen: Vec<(AssetId<bevy::render::storage::ShaderBuffer>, (f64, f64), f64)> = Vec::new();
     let mut last_meta = ((0.0f32, 0.0f32), 1.0f32, 0.0f32);
     for fr in frames {
         let Some(gb) = buffers.get(fr.buffer) else { continue };
+        seen.push((fr.buffer, (fr.corner.0 as f64, fr.corner.1 as f64), fr.h as f64));
         // (The debug readback looks at the first grid: the first blast's.)
         if last_buffer.is_none() {
             last_buffer = Some(gb.buffer.clone());
@@ -315,7 +349,32 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             staging = Some(st);
         }
     }
+    // (The coarse copies asked for this frame: copied out after the steps.)
+    let mut new_reads: Vec<Read> = Vec::new();
+    if read_now {
+        for (id, corner, h) in seen {
+            if reads.iter().any(|r| r.id == id) {
+                continue;
+            }
+            let Some(gb) = buffers.get(id) else { continue };
+            let bytes = (super::MAP_N * super::MAP_N) as u64 * 4;
+            let total = super::buffer_floats() * 4;
+            let buf = device.create_buffer(&BufferDescriptor { label: Some("smoke map"), size: bytes, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+            encoder.copy_buffer_to_buffer(&gb.buffer, total - 64 - bytes, &buf, 0, bytes);
+            new_reads.push(Read { id, corner, h, buf, done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)) });
+        }
+    }
     queue.submit([encoder.finish()]);
+    for r in new_reads {
+        let done = r.done.clone();
+        r.buf.slice(..).map_async(MapMode::Read, move |res| {
+            if res.is_ok() {
+                done.store(true, std::sync::atomic::Ordering::Release);
+            }
+        });
+        reads.push(r);
+    }
+    *READS.lock().unwrap_or_else(|e| e.into_inner()) = reads;
     if let Some(st) = staging {
         let slice = st.slice(..);
         slice.map_async(MapMode::Read, |_| {});
@@ -495,6 +554,7 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         let mut p = base;
         p.dt = fr.steps.iter().sum();
         out.push(("activity", p, 8));
+        out.push(("coarse_map", p, 64));
     }
     if fr.light {
         let mut p = base;

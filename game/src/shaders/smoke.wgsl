@@ -54,6 +54,28 @@ fn act_slot() -> u32 {
     return arrayLength(&f) - 16u;
 }
 
+// ---- A coarse copy of the smoke for the processor (read back every few
+// frames): each 8 x 8 cells' mean smoke (kg/m3), 64 x 64, before the
+// activity's floats. For what asks how thick the smoke is somewhere (the
+// ion beam's lightning, a laser's line of sight: Benjamin, 12 Dec,
+// "re-implement lightning where applicable").
+@compute @workgroup_size(8, 8, 1)
+fn coarse_map(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= 64u || id.y >= 64u {
+        return;
+    }
+    let k = p.n / 64u;
+    var sum = 0.0;
+    for (var j = 0u; j < k; j++) {
+        for (var i = 0u; i < k; i++) {
+            let x = id.x * k + i;
+            let y = id.y * k + j;
+            sum += f[idx(DUST, x, y)] + f[idx(COARSE, x, y)] + f[idx(DUST + 1u, x, y)] + f[idx(DUST + 2u, x, y)];
+        }
+    }
+    f[arrayLength(&f) - 16u - 4096u + id.y * 64u + id.x] = sum / f32(k * k);
+}
+
 // How fast smoke's clock runs: at `busy` while the grid's air is stirred,
 // fully once its smoke's mean speed has fallen to `quiet_lo` of the most it
 // has been lately, or while a blast feeds it (Benjamin, 12 Dec: "perhaps it
@@ -1157,9 +1179,12 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     var fx = f32(id.x) + 0.5;
     var fy = f32(id.y) + 0.5;
     var over = 0.0;
-    for (var k = 0; k < 64; k++) {
-        fx += up.x;
-        fy += up.y;
+    // (32 looks two cells apart, as far up as 64 one apart: half the cost,
+    // so it is worked out every frame; every fourth, the shade stepped at
+    // 15 a second and the smoke pulsed: Benjamin, 12 Dec.)
+    for (var k = 0; k < 32; k++) {
+        fx += 2.0 * up.x;
+        fy += 2.0 * up.y;
         if fx < 0.0 || fy < 0.0 || fx >= f32(p.n) || fy >= f32(p.n) {
             break;
         }
@@ -1174,21 +1199,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         // lit evenly through: the art and cinematic critics, 12 Dec.)
         let dd = sample(DUST, fx, fy);
         let kd = select(800.0, sample(TINT + 3u, fx, fy) / max(dd, 1e-12), dd > 1e-9 && sample(TINT + 3u, fx, fy) > 1e-9 * dd);
-        over += (kd * dd + COARSE_K * sample(COARSE, fx, fy) + 8700.0 * sample(DUST + 1u, fx, fy) + 1500.0 * sample(DUST + 2u, fx, fy)) * p.h;
+        over += (kd * dd + COARSE_K * sample(COARSE, fx, fy) + 8700.0 * sample(DUST + 1u, fx, fy) + 1500.0 * sample(DUST + 2u, fx, fy)) * 2.0 * p.h;
     }
     f[idx(LIGHT, id.x, id.y)] = exp(-p.light_k * over);
-    // (How far to the nearest ground cell, for the drawing's choice of
-    // drawing in front of the ground's tiles or behind: worked out per
-    // pixel, 49 looks each, it was most of the drawing's cost.)
-    var dmin = 4.0;
-    let cx = i32(id.x);
-    let cy = i32(id.y);
-    for (var j = -3; j <= 3; j++) {
-        for (var i = -3; i <= 3; i++) {
-            if solid(cx + i, cy + j) {
-                dmin = min(dmin, length(vec2<f32>(f32(i), f32(j))));
-            }
-        }
-    }
-    f[idx(NEAR, id.x, id.y)] = dmin;
 }

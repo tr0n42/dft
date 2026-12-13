@@ -37,6 +37,11 @@ struct D {
     g: vec4<f32>,
     // The body's ground colours dust has come off (as drawn, 0..1), at most 8.
     t: array<vec4<f32>, 8>,
+    // Lights in the smoke: a stretch (x, y)-(z, w) (m), colour times
+    // strength and reach (m); h.x how many, h.y their strength overall.
+    la: array<vec4<f32>, 16>,
+    lb: array<vec4<f32>, 16>,
+    h: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: ViewHead;
@@ -180,28 +185,25 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if c < 1e-5 {
         discard;
     }
-    // The grain the smoke carries: phase A or B by a fixed pattern of
-    // blocks in the share of B shown, never blended.
+    // The grain the smoke carries, in two phases each started afresh in
+    // turn while hidden, cross-faded by the share of B shown, the sum kept
+    // at the same strength throughout (divided by the root of the weights'
+    // squares). (Picked phase A or B patch by patch, patches popped from one
+    // texture to the other as the share moved, "pulses where the smoke
+    // changes texture": Benjamin, 12 Dec.)
     let ga = vec2<f32>(sample(GA, fx, fy), sample(GA + 1u, fx, fy));
     let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
-    // (In patches of blocks, not block by block: chosen per block, the two
-    // phases' grains side by side read as static: Benjamin, 12 Dec.)
-    let use_b = vnoise(blk / 4.0 + vec2<f32>(17.0, 5.0)) < d.c.z;
-    // (The carried grain for the shapes, and a roll per block of the carried
-    // grain for the dither: smooth noise alone stepped the colours in marbled
-    // contour lines; a roll per world block stood still while the smoke slid
-    // through it, speckle shimmering in place (the art critic, 12 Dec).)
-    let carried = select(ga, gb, use_b);
-    let pq = carried * d.c.w / m;
-    let cblk = vec2<i32>(floor(pq));
-    // (The dither's roll mostly smooth over patches some three blocks
-    // across, carried with the smoke, and only a little of each block's own:
-    // a full roll per block made the smoke a mottle of single blocks, "like
-    // static": Benjamin, 12 Dec. All smooth stepped it in marbled contours:
-    // the art critic, 12 Dec.)
-    let patchy = vnoise(floor(pq) / 3.0 + vec2<f32>(41.0, 13.0)) - 0.5;
-    let fine = hash(cblk + vec2<i32>(7919, 104729)) - 0.5;
-    let g = 0.55 * grain_at(carried) + 0.3 * patchy + 0.15 * fine;
+    let wb = clamp(d.c.z, 0.0, 1.0);
+    let wa = 1.0 - wb;
+    let wn = 1.0 / sqrt(max(wa * wa + wb * wb, 0.25));
+    // (Each phase's noises: the fine grain, patches some three blocks across
+    // (by whole blocks, so the dither keeps to blocks), and the shade's
+    // texture at two sizes.)
+    let pqa = ga * d.c.w / m;
+    let pqb = gb * d.c.w / m;
+    let g = (wa * (0.65 * grain_at(ga) + 0.35 * (vnoise(floor(pqa) / 3.0 + vec2<f32>(41.0, 13.0)) - 0.5)) + wb * (0.65 * grain_at(gb) + 0.35 * (vnoise(floor(pqb) / 3.0 + vec2<f32>(41.0, 13.0)) - 0.5))) * wn;
+    let tex = (wa * (0.6 * grain_at(ga) + 0.4 * grain_at(ga * 0.35 + vec2<f32>(11.0, 7.0))) + wb * (0.6 * grain_at(gb) + 0.4 * grain_at(gb * 0.35 + vec2<f32>(11.0, 7.0)))) * wn;
+    let roll_n = (wa * (vnoise(floor(pqa) / 3.0 + vec2<f32>(97.0, 61.0)) - 0.5) + wb * (vnoise(floor(pqb) / 3.0 + vec2<f32>(97.0, 61.0)) - 0.5)) * wn;
     // How opaque: thickness only, by each kind's own mass extinction (soot
     // some 8,700 m² a kg, coarse rock dust 300, cloud droplets 1,500) over
     // the depth looked through; in quarter steps, dithered by the grain.
@@ -232,19 +234,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if x > 0.0 {
         let k = 3.0;
         let keep = (exp(-k * x) - exp(-k)) / (1.0 - exp(-k));
-        let roll = 0.85 * (vnoise(floor(pq) / 3.0 + vec2<f32>(97.0, 61.0)) - 0.5) * 1.6 + 0.15 * (hash(cblk + vec2<i32>(4099, 6151)) - 0.5);
+        let roll = 1.4 * roll_n;
         a = clamp(round(a * keep * 16.0 + roll) / 16.0, 0.0, 1.0);
     }
     if a < 0.0625 {
         discard;
     }
-    // One palette for a patch of blocks: the kind most of it is, chosen in
-    // patches several blocks across by the carried grain, never block by
-    // block (a lottery between SOOT and DUST read as speckle four steps
-    // apart: the art critic, 11 Dec). Light from above a step or two along
-    // it. (No fire's colours: the fireball is drawn once, by look::cloud.)
-    let blot = vnoise(select(ga, gb, use_b) * 0.5) - 0.5;
-    var col: vec3<f32>;
+    // Its colour: each kind's own, mixed by how much of each there is,
+    // never one kind's palette chosen over another's by a threshold (where
+    // the kinds met, patches switched palette: "patchiness", Benjamin, 12
+    // Dec). Light from above along it. (No fire's colours: the fireball is
+    // drawn once, by look::cloud.)
     let light = sample(LIGHT, fx, fy);
     // (The light's fall from the lit skin into the cloud stretched (its
     // 0.35th power) and over most of the palette: light only a thin skin
@@ -252,18 +252,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // one flat tan shape: Benjamin, 12 Dec, "filling an invisible box".)
     // (Its texture: the carried grain, smooth, on the shade (lumps and
     // wisps riding with the smoke), at two sizes; never stepped.)
-    let tex = 0.6 * grain_at(carried) + 0.4 * grain_at(carried * 0.35 + vec2<f32>(11.0, 7.0));
-    let tone = clamp(0.2 + 0.3 * tex + 0.04 * fine + 0.8 * (1.0 - pow(light, 0.35)) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
+    let tone = clamp(0.2 + 0.3 * tex + 0.8 * (1.0 - pow(light, 0.35)) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
     let soot_share = soot / max(c, 1e-9);
     let dust_share = (dust + coarse) / max(c, 1e-9);
-    if dust_share > 0.5 + 0.3 * blot {
-        col = palette(d.pa.z, d.pa.w, tone);
-        // Its ground's colour, as the ground is drawn on screen: the carried
-        // mix snapped to the nearest of the body's ground colours it came
-        // off (the second nearest in ragged patches where it is a mix), never
-        // each channel rounded on its own (that shifted greys into olive and
-        // mauve steps: the art critic, 12 Dec); the palette's step for light
-        // and shade.
+    let steam_share = max(1.0 - soot_share - dust_share, 0.0);
+    // Dust: its ground's colour, as the ground is drawn on screen, the
+    // carried mix taken between the two nearest of the body's ground
+    // colours it came off, never each channel rounded on its own (that
+    // shifted greys into olive and mauve: the art critic, 12 Dec); the
+    // palette's step for light and shade.
+    var col_d = palette(d.pa.z, d.pa.w, tone);
+    {
         let tw = sample(TINT, fx, fy);
         let nt = u32(d.g.z);
         if tw > 1e-9 * dust && dust > 1e-9 && nt > 0u {
@@ -284,24 +283,23 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
                     i2 = i;
                 }
             }
-            let pick = select(i1, i2, nt > 1u && d1 / max(d1 + d2, 1e-6) > 0.3 + 0.25 * blot);
+            let w2 = select(0.0, d1 / max(d1 + d2, 1e-6), nt > 1u);
+            let base = mix(d.t[i1].rgb, d.t[i2].rgb, w2);
             // (Brightened or darkened by the palette's step as a power of
             // its darkness, never past white: as a product, clamped, pale
             // ground's dust went past 1 at every step from the middle up,
-            // and a big cloud over pale ground was one flat tan shape, its
-            // light and shade gone: Benjamin, 12 Dec, a 3 Mt cloud "filling
-            // an invisible box".)
-            let k = dot(col, vec3<f32>(0.3, 0.59, 0.11)) / max(d.g.x, 0.05);
-            col = vec3<f32>(1.0) - pow(max(vec3<f32>(1.0) - d.t[pick].rgb, vec3<f32>(1e-4)), vec3<f32>(k));
+            // and a big cloud over pale ground was one flat tan shape:
+            // Benjamin, 12 Dec, a 3 Mt cloud "filling an invisible box".)
+            let k = dot(col_d, vec3<f32>(0.3, 0.59, 0.11)) / max(d.g.x, 0.05);
+            col_d = vec3<f32>(1.0) - pow(max(vec3<f32>(1.0) - base, vec3<f32>(1e-4)), vec3<f32>(k));
         }
-    } else if soot_share + dust_share > 0.5 + 0.3 * blot {
-        col = palette(d.pb.x, d.pb.y, tone);
-    } else {
-        // (Steam a step down from its brightest once cooled: at full white
-        // for its whole life it was the brightest thing on screen long after
-        // the core had gone: the art critic, 12 Dec.)
-        col = palette(d.pb.z, d.pb.w, clamp(tone + 0.15 * (1.0 - min(heat * 4.0, 1.0)), 0.0, 0.9999));
     }
+    let col_s = palette(d.pb.x, d.pb.y, tone);
+    // (Steam a step down from its brightest once cooled: at full white for
+    // its whole life it was the brightest thing on screen long after the
+    // core had gone: the art critic, 12 Dec.)
+    let col_w = palette(d.pb.z, d.pb.w, clamp(tone + 0.15 * (1.0 - min(heat * 4.0, 1.0)), 0.0, 0.9999));
+    var col = dust_share * col_d + soot_share * col_s + steam_share * col_w;
     let _h = heat;
     // (Nearly grey: `smoke_colour` of its colour kept (0.12), its
     // brightness all of it, so the light, shade, density and the ground's
@@ -309,5 +307,21 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Benjamin, 12 Dec, "grayscale with maybe the smallest hint of color".)
     let lum = dot(col, vec3<f32>(0.3, 0.59, 0.11));
     col = mix(vec3<f32>(lum), col, clamp(d.g.w, 0.0, 1.0));
+    // Lights inside it (lightning, a beam's shaft): each lights the smoke
+    // round it, falling off with distance over its reach, more where the
+    // smoke is thin enough for its light to reach (its own colour, not
+    // made grey).
+    let nl = u32(d.h.x);
+    var glow = vec3<f32>(0.0);
+    for (var i = 0u; i < min(nl, 16u); i++) {
+        let ab = d.la[i];
+        let pa = world - ab.xy;
+        let ba = ab.zw - ab.xy;
+        let t = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+        let dist = length(pa - ba * t);
+        let r = d.lb[i].w;
+        glow += d.lb[i].rgb * exp(-dist / r) * (0.4 + 0.6 * exp(-dist / (0.25 * r)));
+    }
+    col = min(col + glow * d.h.y, vec3<f32>(1.0));
     return vec4<f32>(to_linear(col.r), to_linear(col.g), to_linear(col.b), a);
 }
