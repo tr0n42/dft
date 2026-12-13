@@ -82,6 +82,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* cutters move as a locust swarm: hungry, competing for ground and space (the shoves), surging onto a face, yet with elegant, artful formations and flight lines. Neither a tidy queue nor random noise: terrifying elegance with primal hunger.
 - **13 Dec 2026, the mother swarm.** "redesign the mother swarm to fall in line with the established art style. it should also use those statistical mechanics the flocks themselves use along with some varied behavior within the mother swarm."
   *Lesson:* the mother swarm is part of the swarm, drawn in the same machine style and driven by the swarm's own numbers, with varied behaviour inside it, not a uniform speckled ribbon.
+- **13 Dec 2026, the mother swarm's feeding.** On the cinematic critic's tendril idea: "I'm skeptical of the tendrils because the mother swarm isn't a single entity but more like a cellular structure. are the tendrils going to be groups of couriers or other machines?"
+  *Lesson:* the mother swarm is cellular: no limbs or single-body motion. Anything reaching from it is many separate machines peeling off and flowing as a loose stream.
 
 ## Verdicts on the art critic
 

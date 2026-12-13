@@ -62,10 +62,11 @@
 //!   --load <file>         load a save (a path, or a name in the saves folder)
 //!   --no-autosave         don't autosave (benchmarks and screenshots never do)
 //!   --background          open without taking focus, behind other windows
-//!   --corner              a small window (960 x 540) in the top right corner
-//!                         of the main screen, out of the way (tests); with
-//!                         --background, off the screen (DFT_MINIMIZED=0:
-//!                         in the corner)
+//!   --corner              a test window: over the window it was launched from
+//!                         (Claude Code's), on its screen, no wider than it, on
+//!                         top without taking focus (DFT_HOST_RECT=x,y,w,h to
+//!                         place it by hand); with none found, the top right
+//!                         corner of the main screen
 //!
 //! Controls: drag with either mouse button (or the arrow keys / WASD) to
 //! pan, the wheel (or Page Up / Page Down) zooms toward the cursor, Home
@@ -797,29 +798,149 @@ fn screenshot_when_ready(mut commands: Commands, o: Res<Options>, time: Res<Time
     }
 }
 
-/// --corner: the window moved to the top right corner of the main screen
-/// once the screens are known, then shown.
+/// --corner: the window put over the window it was launched from (Claude
+/// Code's), on that window's screen and no wider than it (Benjamin, 13 Dec:
+/// "transpose it over the existing Claude Code Window and on the same
+/// monitor ... not exceed the width of the Code window"; tests only), kept
+/// on top without taking focus; then shown. With no such window found: the
+/// top right corner of the main screen, as before.
 fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy::window::PrimaryMonitor>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>) {
     if !o.corner || *done {
         return;
     }
     let (Ok(m), Ok(mut w)) = (monitors.single(), windows.single_mut()) else { return };
+    if let Some((hx, hy, hw, hh)) = host_window() {
+        eprintln!("test window over the host window at {hx},{hy} {hw}x{hh}");
+        // (No wider than the host; the same shape if it must shrink.)
+        let (ww, wh) = (w.physical_width() as i32, w.physical_height() as i32);
+        if ww > hw && hw > 200 {
+            let k = hw as f32 / ww as f32;
+            w.resolution.set_physical_resolution(hw as u32, (wh as f32 * k) as u32);
+        }
+        let ww = w.physical_width() as i32;
+        let x = hx + (hw - ww).max(0) / 2;
+        let y = hy + ((hh - w.physical_height() as i32) / 2).max(0);
+        w.position = bevy::window::WindowPosition::At(IVec2::new(x, y));
+        w.window_level = bevy::window::WindowLevel::AlwaysOnTop;
+        w.visible = true;
+        if std::env::var("DFT_MINIMIZED").as_deref() == Ok("real") {
+            w.set_minimized(true);
+        }
+        *done = true;
+        return;
+    }
+    eprintln!("test window: no host window found; top right corner");
     let x = m.physical_position.x + m.physical_width as i32 - w.physical_width() as i32 - 24;
     w.position = bevy::window::WindowPosition::At(IVec2::new(x.max(m.physical_position.x), m.physical_position.y + 8));
     w.visible = true;
-    // (Test windows, opened in the background, out of sight: Benjamin, 11
-    // Dec, "please bring your test windows up as minimized". Truly
-    // minimized, Windows stops the game drawing (its shots come out 1 x 1
-    // and blank, its frames untimed), so the window is put past the right
-    // edge of every screen instead, drawing as usual. DFT_MINIMIZED=0: in
-    // the corner as before; =real: minimized.)
-    match std::env::var("DFT_MINIMIZED").as_deref() {
-        Ok("0") => {}
-        Ok("real") => w.set_minimized(true),
-        _ if o.background => w.position = bevy::window::WindowPosition::At(IVec2::new(m.physical_position.x + m.physical_width as i32 + 16_000, m.physical_position.y + 8)),
-        _ => {}
+    if std::env::var("DFT_MINIMIZED").as_deref() == Ok("real") {
+        w.set_minimized(true);
     }
     *done = true;
+}
+
+/// The window of the nearest process above this one that has one (the
+/// terminal or app Claude Code runs in): its left, top, width and height
+/// in screen pixels. DFT_HOST_RECT=x,y,w,h overrides it.
+fn host_window() -> Option<(i32, i32, i32, i32)> {
+    if let Ok(v) = std::env::var("DFT_HOST_RECT") {
+        let n: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        if n.len() == 4 {
+            return Some((n[0], n[1], n[2], n[3]));
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindow, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER};
+        unsafe {
+            // The console it runs in, if that is a window of its own (a
+            // classic console; under Windows Terminal it is hidden).
+            let con = windows_sys::Win32::System::Console::GetConsoleWindow();
+            if !con.is_null() && IsWindowVisible(con) != 0 {
+                let mut r: RECT = std::mem::zeroed();
+                if GetWindowRect(con, &mut r) != 0 && r.right - r.left > 200 {
+                    return Some((r.left, r.top, r.right - r.left, r.bottom - r.top));
+                }
+            }
+            // Each process's parent.
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap.is_null() || snap as isize == -1 {
+                return None;
+            }
+            let mut parent = std::collections::HashMap::new();
+            // (Console hosts, by the process that opened the console: a
+            // classic console's window belongs to its conhost.)
+            let mut host_of: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+            // (Claude Code's own processes: the chain up from a test can
+            // break where a Unix shell's parent has gone, so it is walked
+            // from these too.)
+            let mut claudes: Vec<u32> = Vec::new();
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut e) != 0 {
+                loop {
+                    parent.insert(e.th32ProcessID, e.th32ParentProcessID);
+                    let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                    let name = String::from_utf16_lossy(&e.szExeFile[..n]).to_ascii_lowercase();
+                    if name == "claude.exe" {
+                        claudes.push(e.th32ProcessID);
+                    }
+                    if name == "conhost.exe" || name == "openconsole.exe" {
+                        host_of.entry(e.th32ParentProcessID).or_default().push(e.th32ProcessID);
+                    }
+                    if Process32NextW(snap, &mut e) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+            // Every visible top-level window, by its process, the biggest.
+            struct Found(std::collections::HashMap<u32, (i64, RECT)>);
+            unsafe extern "system" fn each(h: HWND, l: LPARAM) -> i32 {
+                unsafe {
+                    let f = &mut *(l as *mut Found);
+                    if IsWindowVisible(h) == 0 || !GetWindow(h, GW_OWNER).is_null() {
+                        return 1;
+                    }
+                    let mut pid = 0u32;
+                    GetWindowThreadProcessId(h, &mut pid);
+                    let mut r: RECT = std::mem::zeroed();
+                    if GetWindowRect(h, &mut r) == 0 {
+                        return 1;
+                    }
+                    let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+                    if area > 200 * 200 && f.0.get(&pid).is_none_or(|(a, _)| area > *a) {
+                        f.0.insert(pid, (area, r));
+                    }
+                    1
+                }
+            }
+            let mut found = Found(std::collections::HashMap::new());
+            EnumWindows(Some(each), &mut found as *mut Found as LPARAM);
+            let walk = |start: u32| -> Option<(i64, RECT)> {
+                let mut pid = start;
+                for _ in 0..32 {
+                    let mine = std::iter::once(pid).chain(host_of.get(&pid).into_iter().flatten().copied());
+                    if let Some(&(a, r)) = mine.filter_map(|q| found.0.get(&q)).max_by_key(|(a, _)| *a) {
+                        return Some((a, r));
+                    }
+                    let Some(&pp) = parent.get(&pid) else { break };
+                    if pp == 0 || pp == pid {
+                        break;
+                    }
+                    pid = pp;
+                }
+                None
+            };
+            let hit = walk(std::process::id()).or_else(|| claudes.iter().filter_map(|&c| walk(c)).max_by_key(|(a, _)| *a));
+            if let Some((_, r)) = hit {
+                return Some((r.left, r.top, r.right - r.left, r.bottom - r.top));
+            }
+        }
+    }
+    None
 }
 
 /// --shots: a picture at each of those game seconds after the test blast

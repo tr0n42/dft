@@ -41,6 +41,7 @@ const BAND_MOST: f64 = 18_000.0;
 /// (the generated designs), at most MEMBERS_MOST of them.
 const MEMBER_MPP: f64 = 0.25;
 const MEMBERS_MOST: usize = 3_000;
+static PUSH_MAX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Depths (z) of the swarm's layers, and of what is inside it.
 pub const Z_FAR: f32 = 9.0;
@@ -264,7 +265,7 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     }
 }
 
-fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>) {
+fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_SWARMVIEW);
     let real = time.elapsed_secs_f64();
     let sh = swarm.0;
@@ -285,6 +286,16 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
     }
     let hunger = hunger_eased.clamp(0.0, 1.0);
     let lc = lights.rgb();
+    let now_g_dbg = fleet.clock;
+    let bl = crate::smoke::blasts_lately(fleet.clock, 12.0);
+    let blasts_n = bl.len();
+    if std::env::var_os("DFT_BANDDBG").is_some() && (real * 1.0).fract() < 0.02 {
+        for b in &bl {
+            let (bx, by) = (sh.alt * sh.centre.cos(), sh.alt * sh.centre.sin());
+            eprintln!("banddbg push max {} flinch {:.2}", PUSH_MAX.swap(0, std::sync::atomic::Ordering::Relaxed), crate::tune::spectacle(dft_sim::spectacle::Part::SwarmFlinch));
+            eprintln!("banddbg blast at {:.0},{:.0} t0 {:.1} kt {:.1} dist to band middle {:.0}", b.0 .0, b.0 .1, b.1, b.2 / 1e6, (b.0 .0 - bx).hypot(b.0 .1 - by));
+        }
+    }
     if sh.exists() {
         // The grain: the ground's cells as drawn, coarser if the band in view
         // would take more than BAND_MOST blocks (performance critic, 13 Dec).
@@ -293,7 +304,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         let in_view: f64 = ranges.iter().map(|(a0, a1)| ((a1 - a0) * sh.alt).min(v.w.max(v.h) * v.mpp * 1.5)).sum();
         let g0 = grid.max(((in_view * sh.h * 4.0) / BAND_MOST).sqrt());
         // (Far out, blocks of two pixels at least, so the clumps read.)
-        let g = ((g0 / grid).ceil() * grid).max(if v.mpp > 2.0 { 2.0 * grid } else { grid });
+        let g = ((g0 / grid).ceil() * grid).max(if v.mpp > 0.5 { 2.0 * grid } else { grid });
         // Never thinner than a few blocks a side: from orbit a ragged band of
         // clumps, never a stroke (art and cinematic critics, 13 Dec).
         let min_half = 1.5 * g;
@@ -304,7 +315,21 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         // couple of kilometres, drifting, stretching and parting; hunting
         // ribbons tearing along it, more and faster the hungrier it is.
         let lump_m = (sh.h * 30.0).clamp(300.0, 2500.0);
-        let boil = 1.0 + 2.0 * hunger;
+        let boil = 1.0 + 2.0 * hunger * crate::tune::spectacle(dft_sim::spectacle::Part::SwarmBoil);
+        // Where cells are pouring out to feed flocks below: the band gathers
+        // over each (its cells crowding to the stream's head).
+        let ring = TAU * sh.alt;
+        let feeds_s: Vec<(f64, f64)> = feeds.0.iter().map(|&(a, n)| (a * sh.alt, (n / 40.0).min(1.0))).collect();
+        // Blasts lately: a front scatters the cells it reaches, and they
+        // gather again over a few seconds (the lever's `swarm_flinch`); the
+        // flash lights them for a moment.
+        let now_g = fleet.clock;
+        let flinch = crate::tune::spectacle(dft_sim::spectacle::Part::SwarmFlinch);
+        let blasts: Vec<((f64, f64), f64, f64, f64)> = crate::smoke::blasts_lately(now_g, 12.0)
+            .into_iter()
+            .map(|(at, t0, kg)| (at, t0, 300.0 * (kg / 1e6).max(1e-9).cbrt(), kg))
+            .filter(|&(at, _, r, _)| (at.0.hypot(at.1) - sh.alt).abs() < 3.0 * r + sh.h * 3.0)
+            .collect();
         let flow = 6.0 * boil;
         let density = |s: f64, w: f64, half: f64| -> f64 {
             let k0 = (s / lump_m).floor() as i64;
@@ -316,6 +341,13 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                 let c = (k as f64 + 0.5) * lump_m + (real * (0.02 + 0.03 * u1) * boil + u2 * 6.28).sin() * 0.35 * lump_m + real * flow * (u3 - 0.5);
                 let wd = lump_m * (0.25 + 0.3 * u2) * (1.0 + 0.25 * (real * 0.05 + u1 * 6.28).sin());
                 lumps += (0.55 + 0.6 * u3) * (-((s - c) / wd).powi(2)).exp();
+            }
+            for &(sf, k) in &feeds_s {
+                let mut ds = (s - sf).rem_euclid(ring);
+                if ds > ring * 0.5 {
+                    ds -= ring;
+                }
+                lumps += 0.9 * k * (-(ds / 90.0).powi(2)).exp();
             }
             let thick = 0.55 + 0.7 * lumps.min(1.2);
             let across = 1.0 - (w.abs() / (half * thick).max(1e-6)).min(1.0);
@@ -382,13 +414,43 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                 let jw = (w / g).floor() as i64;
                                 let hh = dft_sim::noise::hash(u as u64, jw, 0, 0x7A33);
                                 let fill = dft_sim::noise::unit(hh);
-                                if fill < d {
-                                    let rr = mid + w;
-                                    let (x, y) = (ux * rr, uy * rr);
+                                // (A front's scatter: pushed out from the
+                                // blast, a share missing, then gathering;
+                                // its flash: lit a few steps up.)
+                                let rr = mid + w;
+                                let (mut x, mut y) = (ux * rr, uy * rr);
+                                let mut gone = 0.0f64;
+                                let mut flash = 0.0f64;
+                                for &(at, t0, rf, _) in &blasts {
+                                    let (ex, ey) = (x - at.0, y - at.1);
+                                    let dd = ex.hypot(ey).max(1.0);
+                                    flash = flash.max((1.0 - dd / (3.0 * rf)).max(0.0).sqrt() * (-(now_g - t0) / 0.4).exp());
+                                    let reach = rf * flinch;
+                                    let ta = t0 + dd / 340.0;
+                                    if dd < reach && now_g > ta {
+                                        let e = (1.0 - (-(now_g - ta) / 0.3).exp()) * (-(now_g - ta) / 3.0).exp();
+                                        let push = 0.5 * (reach - dd) * e;
+                                        // (Each cell flung its own way too: the
+                                        // band breaks up, not just bends.)
+                                        let (j1, j2) = (crate::rnd::unit(hh, 21) - 0.5, crate::rnd::unit(hh, 22) - 0.5);
+                                        x += ex / dd * push + j1 * 1.6 * push;
+                                        y += ey / dd * push + j2 * 1.6 * push;
+                                        gone = gone.max(0.5 * e);
+                                        PUSH_MAX.fetch_max(push as u32, std::sync::atomic::Ordering::Relaxed);
+                                    }
+                                }
+                                if fill < d * (1.0 - gone) {
                                     if x > l - g && x < r + g && y > b - g && y < t + g {
                                         let gr = crate::rnd::unit(hh, 7) as f32;
                                         let lit = crate::rnd::unit(hh, 9) < 0.05 && d > 0.45;
-                                        let (layer, metal) = if d < 0.3 { (0, crate::look::Metal::Dark) } else if d < 0.55 { (0, crate::look::Metal::Sinew) } else if d < 0.8 { (1, crate::look::Metal::Armour) } else { (2, crate::look::Metal::Strut) };
+                                        let step = ((d * 4.0) as usize + (flash * 4.0).round() as usize).min(4);
+                                        let (layer, metal) = match step {
+                                            0 => (0, crate::look::Metal::Dark),
+                                            1 => (0, crate::look::Metal::Sinew),
+                                            2 => (1, crate::look::Metal::Armour),
+                                            3 => (2, crate::look::Metal::Strut),
+                                            _ => (2, crate::look::Metal::Bone),
+                                        };
                                         if let (Some(ds), true) = (&designs, members < MEMBERS_MOST) {
                                             // Close in: a member, drawn as a cutter, facing the flow.
                                             members += 1;
@@ -428,7 +490,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         }
     }
     if std::env::var_os("DFT_BANDDBG").is_some() && (real * 1.0).fract() < 0.02 {
-        eprintln!("banddbg exists {} alt {:.0} h {:.1} half {:.3} hunger {:.2} quads {:?} mpp {:.2}", sh.exists(), sh.alt, sh.h, sh.half, hunger, out.iter().map(|o| o.0.len() / 6).collect::<Vec<_>>(), v.mpp);
+        eprintln!("banddbg blasts {} clock {:.1} centre {:.3} exists {} alt {:.0} h {:.1} half {:.3} hunger {:.2} quads {:?} mpp {:.2}", blasts_n, now_g_dbg, sh.centre, sh.exists(), sh.alt, sh.h, sh.half, hunger, out.iter().map(|o| o.0.len() / 6).collect::<Vec<_>>(), v.mpp);
     }
     for (i, hdl) in [&layers.far, &layers.mid, &layers.near, &layers.currents].into_iter().enumerate() {
         if let Some(mut m) = meshes.get_mut(hdl) {

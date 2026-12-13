@@ -59,6 +59,8 @@ pub enum Part {
     MoverWake,
     Fallout,
     ShockCurl,
+    SwarmFlinch,
+    SwarmBoil,
 }
 
 /// A part's anchors.
@@ -169,6 +171,11 @@ pub const PARTS: &[Anchor] = &[
     // hot gas harder than the air round it: the physical amount at the real
     // end, five times it at the movie end; the build critics, 11 Dec.)
     Anchor { part: Part::ShockCurl, key: "shock_curl", real: 1.0, movie: 5.0, sim: false },
+    // (The mother swarm, an invented thing, so no real value as such: how
+    // far a blast front scatters its cells, and how restless hunger makes
+    // it; the cinematic critic's anchors, 13 Dec.)
+    Anchor { part: Part::SwarmFlinch, key: "swarm_flinch", real: 0.3, movie: 3.0, sim: false },
+    Anchor { part: Part::SwarmBoil, key: "swarm_boil", real: 0.5, movie: 2.5, sim: false },
 ];
 
 /// A part's anchors.

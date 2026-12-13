@@ -24,7 +24,7 @@ pub struct DronesPlugin;
 
 impl Plugin for DronesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Fleet>().add_systems(Startup, setup).add_systems(PreUpdate, advance_clock.before(crate::view::Controls)).add_systems(Update, draw);
+        app.init_resource::<Fleet>().init_resource::<Feeds>().add_systems(Startup, setup).add_systems(Update, feeds.after(draw)).add_systems(PreUpdate, advance_clock.before(crate::view::Controls)).add_systems(Update, draw);
     }
 }
 
@@ -253,6 +253,59 @@ fn remember_flock(of: &mut Vec<u32>, i: usize, leg: &Leg) {
 /// A drop from the mother swarm faster than this (m/s) isn't drawn on the
 /// way (see the drones' draw).
 const FAST_DROP_MPS: f64 = 50.0;
+
+/// Where a long drop from the mother swarm is drawn (Benjamin, 13 Dec: the
+/// mother swarm is cellular, so a feeding stream is its cells peeling off
+/// and flowing down as a loose column, not a limb): its own true progress
+/// along a gentle bow shared by its flock's drops (so they read as one
+/// column), spread across it most in the middle. None once landed.
+fn stream_at(leg: &Leg, id: u64, now: f64) -> Option<(f64, f64)> {
+    let (dx, dy) = (leg.to.0 - leg.from.0, leg.to.1 - leg.from.1);
+    let len = dx.hypot(dy).max(1.0);
+    let p = (now - leg.t0) * leg.speed / len;
+    if !(0.0..1.0).contains(&p) {
+        return None;
+    }
+    let (sx, sy) = (-dy / len, dx / len);
+    let hf = dft_sim::noise::hash(leg.flock as u64, (leg.from.0 / 200.0).floor() as i64, (leg.from.1 / 200.0).floor() as i64, 0x57E4);
+    let bend = len * 0.18 * (dft_sim::noise::unit(hf) - 0.5) * 2.0;
+    let hi = dft_sim::noise::hash(id, 0, 0, 0x57E5);
+    let spread = (4.0 + len * 0.03 * 4.0 * p * (1.0 - p)) * (dft_sim::noise::unit(hi) - 0.5) * 2.0;
+    let off = bend * 4.0 * p * (1.0 - p) + spread;
+    Some((leg.from.0 + dx * p + sx * off, leg.from.1 + dy * p + sy * off))
+}
+
+/// Where cells are leaving the mother swarm this frame (angle, how many),
+/// for the band to gather over (see swarmview).
+#[derive(Resource, Default)]
+pub struct Feeds(pub Vec<(f64, f64)>);
+
+/// Every quarter second: where long drops are leaving the mother swarm
+/// (a sample of at most 60,000 legs, counts scaled back up).
+fn feeds(fleet: Res<Fleet>, mut out: ResMut<Feeds>, time: Res<Time<Real>>, mut last: Local<f64>) {
+    let t = time.elapsed_secs_f64();
+    if t - *last < 0.25 {
+        return;
+    }
+    *last = t;
+    let sky = fleet.paths.sky_r();
+    let now = fleet.clock;
+    let stride = (fleet.legs.len() / 60_000).max(1);
+    let mut by: std::collections::HashMap<i64, (f64, f64)> = std::collections::HashMap::new();
+    for leg in fleet.legs.iter().step_by(stride) {
+        if leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky {
+            let len = (leg.to.0 - leg.from.0).hypot(leg.to.1 - leg.from.1).max(1.0);
+            let p = (now - leg.t0) * leg.speed / len;
+            if (0.0..1.0).contains(&p) {
+                let a = leg.from.1.atan2(leg.from.0);
+                let e = by.entry((a * 2048.0 / std::f64::consts::TAU).floor() as i64).or_insert((0.0, 0.0));
+                e.0 += a * stride as f64;
+                e.1 += stride as f64;
+            }
+        }
+    }
+    out.0 = by.values().map(|&(sa, n)| (sa / n, n)).collect();
+}
 
 /// A slot's id among the drawn drones (high bit set: never a drone's).
 fn slot_id(flock: u32, slot: u32) -> u32 {
@@ -998,14 +1051,20 @@ fn draw(
         let paths = &fleet.paths;
         fleet.legs.par_chunk_map(pool, chunk, |ci, legs| {
             for (j, leg) in legs.iter().enumerate() {
-                if leg.state > 2 || (leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky) {
+                if leg.state > 2 {
                     continue;
                 }
+                let i = ci * chunk + j;
+                let streamed = leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky;
                 // (Up to 4 m a pixel, along the same way and in the same
                 // weave as close in, so a stream keeps its shape as the
                 // camera comes in; further out, short flights straight.)
-                let i = ci * chunk + j;
-                let (x, y) = if v.mpp <= 4.0 {
+                let (x, y) = if streamed {
+                    match stream_at(leg, i as u64, now) {
+                        Some(q) => q,
+                        None => continue,
+                    }
+                } else if v.mpp <= 4.0 {
                     let (x, y) = caught(i, follow(leg, paths.at_i(i, leg, now)));
                     let (ox, oy) = swirl(leg, i as u64, now, real_t_mid, x, y);
                     (x + ox, y + oy)
@@ -1100,12 +1159,16 @@ fn draw(
                     // faster than a cutter flies: it isn't drawn on the way,
                     // and turns up in its flock's cloud when it lands (a
                     // shortcut the eye can't see; Benjamin, 13 Dec).
-                    if leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky {
-                        continue;
-                    }
-                    let (x, y) = caught(id as usize, follow(leg, paths.at_i(id as usize, leg, now)));
-                    let (ox, oy) = swirl(leg, id, now, real_t, x, y);
-                    let (x, y) = (x + ox, y + oy);
+                    let (x, y) = if leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky {
+                        match stream_at(leg, id, now) {
+                            Some(q) => q,
+                            None => continue,
+                        }
+                    } else {
+                        let (x, y) = caught(id as usize, follow(leg, paths.at_i(id as usize, leg, now)));
+                        let (ox, oy) = swirl(leg, id, now, real_t, x, y);
+                        (x + ox, y + oy)
+                    };
                     // (Formation pulls are at most FORM_MAX_M.)
                     if x < l - FORM_MAX_M || x > r + FORM_MAX_M || y < b - FORM_MAX_M || y > t + FORM_MAX_M {
                         continue;

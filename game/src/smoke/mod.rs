@@ -178,6 +178,16 @@ pub struct Pulse {
 }
 
 static PULSES: Mutex<Vec<Pulse>> = Mutex::new(Vec::new());
+/// Blasts lately (where, when in game time, TNT kg), kept 30 s, for what
+/// else reacts to them (the mother swarm's flinch and flash).
+static BLASTS: Mutex<Vec<((f64, f64), f64, f64)>> = Mutex::new(Vec::new());
+
+/// Blasts set off within `within` s of game time `now`.
+pub fn blasts_lately(now: f64, within: f64) -> Vec<((f64, f64), f64, f64)> {
+    let mut b = BLASTS.lock().unwrap_or_else(|e| e.into_inner());
+    b.retain(|x| now - x.1 < 30.0 && x.1 <= now + 60.0);
+    b.iter().filter(|x| now - x.1 < within && x.1 <= now).copied().collect()
+}
 /// Blast fronts running at once, at most.
 const FRONTS_MOST: usize = 16;
 
@@ -404,6 +414,13 @@ pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
         let pts: Vec<(f64, f64)> = [(-w, -0.1 * top), (w, -0.1 * top), (-w, top), (w, top)].iter().map(|&(s, u)| (at.0 + side.0 * s + up.0 * u, at.1 + side.1 * s + up.1 * u)).collect();
         let (lo, hi) = hull(&pts);
         CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner()).push(Claim { lo, hi, t: t0, born: Some(t0), feed_s: feed_s(tnt_kg) });
+    }
+    {
+        let mut b = BLASTS.lock().unwrap_or_else(|e| e.into_inner());
+        if b.len() >= 64 {
+            b.remove(0);
+        }
+        b.push((at, t0, tnt_kg));
     }
     let mut ps = PULSES.lock().unwrap_or_else(|e| e.into_inner());
     if ps.len() >= FRONTS_MOST {
