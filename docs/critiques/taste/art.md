@@ -70,6 +70,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* smoke is near-grey: keep its variation in density, light and shade and in how light or dark it is, but only a trace of hue (about an eighth). Saturated smoke reads as candy. This overrides the earlier "colour from the ground blasted" in hue; the ground still sets how light or dark and how opaque.
 - **12 Dec 2026, night, banding inside clouds.** "okay now work on blending the layers. the striation within the cloud look very artificial." (Opacity in quarters and six shades, each a hard contour across the cloud.)
   *Lesson:* inside a cloud, opacity and shade blend smoothly; visible contour steps read as artificial. Hard-edged world blocks stay, but the stepped-palette rule does not apply to smoke's shading. Texture must come from the smoke's own moving grain, smooth, not from bands.
+- **12 Dec 2026, night, smoke frame to frame.** "im seeing pulses where the smoke changes texture. work on blending and preventing pop in, pulsating textures, and patchiness. run through multiple types of explosions and observe the frame to frame. ... the physics are pretty good but we need to get it looking better inside."
+  *Lesson:* judge smoke in motion, frame by frame, not from stills: nothing inside a cloud may pulse, pop or switch texture in patches as it moves (texture phases cross-faded, never swapped; shading updated every frame). A still that looks right can still flicker.
 
 ## Verdicts on the art critic
 

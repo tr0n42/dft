@@ -3994,6 +3994,25 @@ lands) a first retrofit trial behind `fluid_smoke`.
       palette blended between its steps (was six hard shades), the shade's
       texture from the carried grain at two sizes, smooth, little of each
       block's own roll. out/quiet/blend.png (before/after), blend2.png.
+    - Then ("pulses where the smoke changes texture ... pop in, pulsating
+      textures, and patchiness ... observe the frame to frame"; "re-
+      implement lightning"): filmed frame by frame (scratchpad seq.py: 60
+      frames at 30 a second, change and jump measures, pop maps; out/seq/).
+      Causes found: sky light every 4th frame (change alternated 0.2/0.5),
+      the grain's phases swapped patch by patch, kinds' colours by
+      threshold. Now: light every frame (32 looks two cells apart), phases
+      cross-faded at constant strength, colours mixed by each kind's
+      extinction. A 64 x 64 coarse copy of each grid's extinction read back
+      every 6 frames (smoke::MAPS, thick_at): the ion beam's lightning finds
+      smoke again. Lights in the smoke (smoke::light, kind-3 sources): the
+      step's light pass lights cells through the smoke between (slot 36),
+      the drawing tints toward ION. Shade by optical depth on a logarithm
+      (`smoke_shade_tau` 80), rims broken by the grain, hot smoke glowing
+      (`smoke_heat_glow`). Critics: docs/critiques/2026-12-12-smoke-inside/
+      (art rework; others pass with changes); response.md. Open: the
+      fireball's hand-over still a grey ball under it (the fluid's gas is
+      cooler than the drawn fireball); the ion cloud flat inside; terraces in
+      the 3 Mt; a scene with grids far apart; the fine mask's sparse upload.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

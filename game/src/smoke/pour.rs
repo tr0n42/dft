@@ -97,12 +97,13 @@ pub fn feed_plume(reach: f64, sources: &[PlumeSource], stirs: &[((f64, f64), (f6
 /// How thick the smoke is at `p` (0 none; about 0.15 a cloud's edge, 0.35
 /// well inside), for the ion beam's lightning and a laser's line of sight:
 /// from each grid's coarse copy read back from the card every few frames
-/// (8 cells a side each), its mean smoke as opacity through
-/// `smoke_thick_m` (200 m) at dust's 800 m2/kg.
+/// (8 cells a side each), its mean extinction (each kind's own, as drawn)
+/// as opacity through `smoke_thick_m` (200 m).
 pub fn thick_at(p: (f64, f64)) -> f32 {
     let maps = super::MAPS.lock().unwrap_or_else(|e| e.into_inner());
     let n = super::MAP_N as usize;
     let mut best = 0.0f32;
+    let depth = crate::tune::screen("smoke_thick_m", 200.0) as f32;
     for (_, corner, h, when, m) in maps.iter() {
         if when.elapsed().as_secs_f64() > 2.0 || m.len() < n * n {
             continue;
@@ -117,8 +118,8 @@ pub fn thick_at(p: (f64, f64)) -> f32 {
         let (tx, ty) = ((gx - x0 as f64).clamp(0.0, 1.0) as f32, (gy - y0 as f64).clamp(0.0, 1.0) as f32);
         let at = |x: usize, y: usize| m[y * n + x].max(0.0);
         let c = (at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx) * (1.0 - ty) + (at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx) * ty;
-        let k = 800.0 * crate::tune::screen("smoke_thick_m", 200.0) as f32;
-        best = best.max(1.0 - (-k * c).exp());
+        // (The map holds the drawing's extinction a metre, each kind's own.)
+        best = best.max(1.0 - (-depth * c).exp());
     }
     best
 }

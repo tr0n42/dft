@@ -139,3 +139,21 @@ value = 0.12
 min = 0.0
 max = 1.0
 note = "Smoke module: how much of its colour smoke keeps (0 grey, 1 full colour; Benjamin, 12 Dec: 'grayscale with maybe the smallest hint of color'). Its brightness, light and shade are kept whatever this is."
+
+[smoke_shade_tau]
+value = 80.0
+min = 5.0
+max = 1000.0
+note = "Smoke module: the optical depth (times smoke_light_k) above a point over which a cloud shades from its lit top to its darkest, on a logarithm; lower, clouds darken sooner below their top."
+
+[smoke_heat_glow]
+value = 1.0
+min = 0.0
+max = 2.0
+note = "Smoke module: how much smoke hotter than about 800 K glows in fire's dull steps (0 none)."
+
+[smoke_lit]
+value = 0.8
+min = 0.0
+max = 2.0
+note = "Smoke module: how strongly lights in the smoke (lightning, an ion beam's shaft) tint it toward their colour."

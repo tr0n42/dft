@@ -29,7 +29,7 @@ struct P {
     buoy: f32,     // buoyancy multiplier (1 real)
     cool_s: f32,   // heat's cooling time (s)
     settle: f32,   // dust's fall speed (m/s)
-    light_k: f32,  // how quickly sky light dims through smoke (per kg/m²)
+    light_k: f32,  // how much of the optical depth dims light diffused through smoke (no units)
     grain_m: f32,  // the carried texture's scale (m)
     expand_k: f32, // the expansion's share (1 real)
     mg_damp: f32,  // the coarse correction's share (multigrid)
@@ -70,7 +70,13 @@ fn coarse_map(@builtin(global_invocation_id) id: vec3<u32>) {
         for (var i = 0u; i < k; i++) {
             let x = id.x * k + i;
             let y = id.y * k + j;
-            sum += f[idx(DUST, x, y)] + f[idx(COARSE, x, y)] + f[idx(DUST + 1u, x, y)] + f[idx(DUST + 2u, x, y)];
+            // (Its extinction a metre, as the drawing takes each kind; by
+            // mass at one figure, soot read eleven times too thin and grit
+            // forty too thick: the accuracy critic, 12 Dec.)
+            let dd = f[idx(DUST, x, y)];
+            let te = f[idx(TINT + 3u, x, y)];
+            let kd = select(800.0, te / max(dd, 1e-12), dd > 1e-9 && te > 1e-9 * dd);
+            sum += kd * dd + COARSE_K * f[idx(COARSE, x, y)] + 8700.0 * f[idx(DUST + 1u, x, y)] + 1500.0 * f[idx(DUST + 2u, x, y)];
         }
     }
     f[arrayLength(&f) - 16u - 4096u + id.y * 64u + id.x] = sum / f32(k * k);
@@ -337,6 +343,10 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         let sq = tq * tq * (3.0 - 2.0 * tq);
         let nz = mix(mix(hash01(i0), hash01(i0 + vec2<i32>(1, 0)), sq.x), mix(hash01(i0 + vec2<i32>(0, 1)), hash01(i0 + vec2<i32>(1, 1)), sq.x), sq.y);
         let w = exp(-2.0 * (d / s.r) * (d / s.r)) * clamp(1.6 * nz - 0.3 + 0.5 * exp(-2.0 * (d / s.r) * (d / s.r)), 0.0, 1.0);
+        // (A light in the smoke (kind 3) acts on nothing here: `light`.)
+        if s.kind > 2.5 {
+            continue;
+        }
         if s.kind > 1.5 {
             // A body passing: the air it sweeps dragged toward its speed.
             v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.dust * p.dt, 0.0, 1.0));
@@ -1194,12 +1204,53 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         // (By optical depth, each kind's light stopped a kilogram as the
         // drawing takes it, so a cloud too thick to see through is dark
-        // underneath and lit on top; by mass alone it stopped light some
-        // 10,000 times less than the drawing did, and an opaque cloud was
-        // lit evenly through: the art and cinematic critics, 12 Dec.)
-        let dd = sample(DUST, fx, fy);
-        let kd = select(800.0, sample(TINT + 3u, fx, fy) / max(dd, 1e-12), dd > 1e-9 && sample(TINT + 3u, fx, fy) > 1e-9 * dd);
-        over += (kd * dd + COARSE_K * sample(COARSE, fx, fy) + 8700.0 * sample(DUST + 1u, fx, fy) + 1500.0 * sample(DUST + 2u, fx, fy)) * 2.0 * p.h;
+        // underneath and lit on top: the art and cinematic critics, 12 Dec.
+        // Soot absorbs what it stops, dust and steam mostly scatter it on:
+        // soot's counted three times over for the light that gets through
+        // (the accuracy critic, 12 Dec: a sooty cloud was lit inside like
+        // steam).)
+        over += shade_ext(fx, fy) * 2.0 * p.h;
     }
-    f[idx(LIGHT, id.x, id.y)] = exp(-p.light_k * over);
+    // (The optical depth itself, times light_k: the drawing shades by it
+    // over the whole cloud, not only its first skin: 12 Dec, a big cloud's
+    // inside drawn one flat grey.)
+    f[idx(LIGHT, id.x, id.y)] = p.light_k * over;
+    // Lights in the smoke (kind 3: a bolt of lightning, an ion beam's
+    // shaft; smoke::light): each lights this cell by how near it is and
+    // how much smoke lies between, looked at 12 times along the way, so
+    // only the faces of the smoke that see it are lit, never a glow the
+    // shape of the light (the art critic, 12 Dec).
+    var lit = 0.0;
+    let here = vec2<f32>((f32(id.x) + 0.5) * p.h, (f32(id.y) + 0.5) * p.h);
+    // (They come last in the list: looked at from the end, stopping at the
+    // first that isn't one.)
+    for (var j = 0u; j < p.nsrc; j++) {
+        let s = srcs[p.nsrc - 1u - j];
+        if s.kind < 2.5 {
+            break;
+        }
+        let a = vec2<f32>(s.x, s.y);
+        let ba = vec2<f32>(s.vx, s.vy) - a;
+        let t = clamp(dot(here - a, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+        let near = a + ba * t;
+        let d = length(here - near);
+        if d > 3.0 * s.r {
+            continue;
+        }
+        var tau = 0.0;
+        for (var k = 1; k <= 12; k++) {
+            let w = mix(here, near, f32(k) / 12.0) / p.h;
+            tau += shade_ext(w.x, w.y) * d / 12.0;
+        }
+        lit += s.dust * exp(-d / s.r) * exp(-p.light_k * tau);
+    }
+    f[idx(NEAR, id.x, id.y)] = lit;
+}
+
+// The smoke's optical depth a metre for light passing through it (each
+// kind's mass extinction, soot three times over for what it absorbs).
+fn shade_ext(fx: f32, fy: f32) -> f32 {
+    let dd = sample(DUST, fx, fy);
+    let kd = select(800.0, sample(TINT + 3u, fx, fy) / max(dd, 1e-12), dd > 1e-9 && sample(TINT + 3u, fx, fy) > 1e-9 * dd);
+    return kd * dd + COARSE_K * sample(COARSE, fx, fy) + 3.0 * 8700.0 * sample(DUST + 1u, fx, fy) + 1500.0 * sample(DUST + 2u, fx, fy);
 }

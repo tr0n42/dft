@@ -691,29 +691,32 @@ pub struct DrawParams {
     g: Vec4,
     /// The body's ground colours dust has come off, as drawn.
     t: [Vec4; 8],
-    /// Lights in the smoke (`smoke::light`): each a stretch from (x, y) to
-    /// (z, w) (m, from the body's middle), its colour times its strength,
-    /// and how far its glow reaches (m); `h.x` how many.
-    la: [Vec4; LIGHTS_MOST],
-    lb: [Vec4; LIGHTS_MOST],
+    /// x: optical depth (times light_k) over which a cloud shades from lit
+    /// to darkest (`smoke_shade_tau`); y: how much hot smoke glows
+    /// (`smoke_heat_glow`); z: how far lights in the smoke tint it
+    /// (`smoke_lit`).
     h: Vec4,
+    /// The colour lights in the smoke tint it toward (the ion beam's).
+    lc: Vec4,
 }
 
 /// Lights in the smoke a frame, at most.
 pub const LIGHTS_MOST: usize = 16;
 
-/// The lights asked for this frame (taken by the next drawing).
-static LIGHTS: Mutex<Vec<(Vec4, Vec4)>> = Mutex::new(Vec::new());
+/// The lights asked for this frame (taken by the next step): from, to,
+/// strength, reach.
+static LIGHTS: Mutex<Vec<((f64, f64), (f64, f64), f32, f64)>> = Mutex::new(Vec::new());
 
 /// A light inside the smoke this frame: a stretch from `a` to `b` (m; a
-/// point when the same), its colour (0..1) times its strength, and how far
-/// its glow reaches into the smoke (m). A bolt of lightning, an ion beam's
-/// shaft: the smoke round it lit (Benjamin, 12 Dec: "re-implement lightning
-/// where applicable and its associated lighting").
-pub fn light(a: (f64, f64), b: (f64, f64), rgb: [f32; 3], reach: f64) {
+/// point when the same), its strength (1 lights smoke next to it to the
+/// light's colour), and how far it reaches (m). A bolt of lightning, an ion
+/// beam's shaft (Benjamin, 12 Dec: "re-implement lightning where applicable
+/// and its associated lighting"). The smoke between stops it, so only the
+/// faces of the smoke that see it are lit (the step's `light` pass).
+pub fn light(a: (f64, f64), b: (f64, f64), strength: f32, reach: f64) {
     let mut l = LIGHTS.lock().unwrap_or_else(|e| e.into_inner());
-    if l.len() < LIGHTS_MOST {
-        l.push((Vec4::new(a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32), Vec4::new(rgb[0], rgb[1], rgb[2], reach.max(1.0) as f32)));
+    if l.len() < LIGHTS_MOST && strength > 0.0 {
+        l.push((a, b, strength, reach.max(1.0)));
     }
 }
 
@@ -1058,7 +1061,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
     }
     // (The lights asked for since the last drawing: smoke::light.)
-    let lights: Vec<(Vec4, Vec4)> = std::mem::take(&mut *LIGHTS.lock().unwrap_or_else(|e| e.into_inner()));
+    let lights: Vec<((f64, f64), (f64, f64), f32, f64)> = std::mem::take(&mut *LIGHTS.lock().unwrap_or_else(|e| e.into_inner()));
     for g in grids.iter_mut() {
         let h = g.h();
         let span = N as f64 * h;
@@ -1251,6 +1254,10 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
         }
         mine.extend(merged);
+        // (The lights in the smoke, last: kind 3, for the light pass only.)
+        for &(a, b, k, r) in &lights {
+            mine.push([(a.0 - g.corner.0) as f32, (a.1 - g.corner.1) as f32, r as f32, k, 0.0, 0.0, 0.0, 0.0, (b.0 - g.corner.0) as f32, (b.1 - g.corner.1) as f32, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        }
         // The grain's two phases started afresh in turn, each while it is
         // hidden: B at a cycle's start (none of it shown), A half a cycle on
         // (all of B shown); between, the blocks go over from one to the
@@ -1335,21 +1342,11 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 },
                 f: Vec4::new(crate::tune::screen("smoke_depth_k", 1.0) as f32, crate::tune::screen("smoke_depth_max", 2000.0) as f32, crate::tune::screen("smoke_dust_k", 800.0) as f32, k as f32),
                 e: Vec4::new(life as f32, fade as f32, g.r0 as f32, body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32),
-                la: {
-                    let mut a = [Vec4::ZERO; LIGHTS_MOST];
-                    for (i, l) in lights.iter().take(LIGHTS_MOST).enumerate() {
-                        a[i] = l.0;
-                    }
-                    a
+                h: Vec4::new(crate::tune::screen("smoke_shade_tau", 80.0) as f32, crate::tune::screen("smoke_heat_glow", 1.0) as f32, crate::tune::screen("smoke_lit", 0.8) as f32, 0.0),
+                lc: {
+                    let c = crate::look::ION.at(0.3);
+                    Vec4::new(c[0], c[1], c[2], 1.0)
                 },
-                lb: {
-                    let mut b = [Vec4::ZERO; LIGHTS_MOST];
-                    for (i, l) in lights.iter().take(LIGHTS_MOST).enumerate() {
-                        b[i] = l.1;
-                    }
-                    b
-                },
-                h: Vec4::new(lights.len().min(LIGHTS_MOST) as f32, crate::tune::screen("smoke_light_glow", 1.0) as f32, 0.0, 0.0),
             };
         }
         }

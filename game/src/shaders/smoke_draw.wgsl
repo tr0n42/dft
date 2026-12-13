@@ -37,11 +37,11 @@ struct D {
     g: vec4<f32>,
     // The body's ground colours dust has come off (as drawn, 0..1), at most 8.
     t: array<vec4<f32>, 8>,
-    // Lights in the smoke: a stretch (x, y)-(z, w) (m), colour times
-    // strength and reach (m); h.x how many, h.y their strength overall.
-    la: array<vec4<f32>, 16>,
-    lb: array<vec4<f32>, 16>,
+    // x: optical depth over which a cloud shades from lit to darkest; y:
+    // how much hot smoke glows; z: how far lights tint it.
     h: vec4<f32>,
+    // The lights' colour (the ion beam's).
+    lc: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: ViewHead;
@@ -222,7 +222,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let alpha = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 1500.0 * steam) * depth);
     // (In sixteenths, dithered lightly by the grain: in quarters a cloud's
     // thickness showed as contour bands across it: Benjamin, 12 Dec.)
-    var a = clamp(round(alpha * 16.0 + 0.8 * g) / 16.0, 0.0, 1.0);
+    // (Its thin rim broken up by the grain it carries, in blocks and holes,
+    // not a smooth ramp: the art critic, 12 Dec, "soft discs".)
+    let rim = 1.0 - smoothstep(0.25, 0.75, alpha);
+    let alpha_r = clamp(alpha * (1.0 + 1.6 * rim * g), 0.0, 1.0);
+    var a = clamp(round(alpha_r * 16.0 + 0.8 * g) / 16.0, 0.0, 1.0);
     // Its age: shown fully until the last `e.y` seconds of its life, then
     // faded on a decaying curve (quick at first, easing out at nothing),
     // evenly over the whole cloud: the faded opacity stepped again by each
@@ -245,17 +249,29 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // the kinds met, patches switched palette: "patchiness", Benjamin, 12
     // Dec). Light from above along it. (No fire's colours: the fireball is
     // drawn once, by look::cloud.)
-    let light = sample(LIGHT, fx, fy);
+    // (Shaded over the whole cloud by the optical depth above it, on a
+    // logarithm (lit top to darkest underside), not only its first skin:
+    // inside a thick cloud the light was nothing everywhere and a 3 Mt cap
+    // drew one flat grey: the cinematic and art critics, 12 Dec.)
+    let shade = clamp(log(1.0 + max(sample(LIGHT, fx, fy), 0.0)) / log(1.0 + max(d.h.x, 1.0)), 0.0, 1.0);
     // (The light's fall from the lit skin into the cloud stretched (its
     // 0.35th power) and over most of the palette: light only a thin skin
     // deep on a big cloud, and over two of its six steps, a 3 Mt cloud was
     // one flat tan shape: Benjamin, 12 Dec, "filling an invisible box".)
     // (Its texture: the carried grain, smooth, on the shade (lumps and
     // wisps riding with the smoke), at two sizes; never stepped.)
-    let tone = clamp(0.2 + 0.3 * tex + 0.8 * (1.0 - pow(light, 0.35)) - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
-    let soot_share = soot / max(c, 1e-9);
-    let dust_share = (dust + coarse) / max(c, 1e-9);
-    let steam_share = max(1.0 - soot_share - dust_share, 0.0);
+    let tone = clamp(0.2 + 0.3 * tex + 0.8 * shade - 0.15 * (1.0 - min(c * 400.0, 1.0)), 0.0, 0.9999);
+    // (Each kind's share of what is seen: by its extinction, as the
+    // opacity takes it, not its mass: 5% soot in dust is a third of the
+    // optical depth; grit by mass coloured a cell it hardly shows in: the
+    // accuracy critic, 12 Dec.)
+    let e_s = 8700.0 * soot;
+    let e_d = kd * dust + 20.0 * coarse;
+    let e_w = 1500.0 * steam;
+    let e_all = max(e_s + e_d + e_w, 1e-12);
+    let soot_share = e_s / e_all;
+    let dust_share = e_d / e_all;
+    let steam_share = e_w / e_all;
     // Dust: its ground's colour, as the ground is drawn on screen, the
     // carried mix taken between the two nearest of the body's ground
     // colours it came off, never each channel rounded on its own (that
@@ -307,21 +323,20 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Benjamin, 12 Dec, "grayscale with maybe the smallest hint of color".)
     let lum = dot(col, vec3<f32>(0.3, 0.59, 0.11));
     col = mix(vec3<f32>(lum), col, clamp(d.g.w, 0.0, 1.0));
-    // Lights inside it (lightning, a beam's shaft): each lights the smoke
-    // round it, falling off with distance over its reach, more where the
-    // smoke is thin enough for its light to reach (its own colour, not
-    // made grey).
-    let nl = u32(d.h.x);
-    var glow = vec3<f32>(0.0);
-    for (var i = 0u; i < min(nl, 16u); i++) {
-        let ab = d.la[i];
-        let pa = world - ab.xy;
-        let ba = ab.zw - ab.xy;
-        let t = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
-        let dist = length(pa - ba * t);
-        let r = d.lb[i].w;
-        glow += d.lb[i].rgb * exp(-dist / r) * (0.4 + 0.6 * exp(-dist / (0.25 * r)));
+    // Hot smoke glows in fire's dull steps by its own heat (the fireball's
+    // gas, cooling as the cloud takes over: one body, not a grey ball
+    // under a fireball: the cinematic and art critics, 12 Dec), from about
+    // 800 K.
+    let hot = smoothstep(0.62, 0.92, heat) * clamp(d.h.y, 0.0, 2.0);
+    if hot > 0.0 {
+        let fire = palette(d.pa.x, d.pa.y, mix(0.95, 0.45, clamp(hot, 0.0, 1.0)));
+        col = mix(col, fire, clamp(hot, 0.0, 0.9));
     }
-    col = min(col + glow * d.h.y, vec3<f32>(1.0));
+    // Lit by lights inside it (lightning, a beam's shaft: the step's light
+    // pass, through the smoke between), tinted toward the light's colour,
+    // never past it (the art critic, 12 Dec: clipped to white, it outshone
+    // the beam).
+    let lit = clamp(sample(NEAR, fx, fy) * d.h.z, 0.0, 0.85);
+    col = mix(col, d.lc.rgb, lit);
     return vec4<f32>(to_linear(col.r), to_linear(col.g), to_linear(col.b), a);
 }

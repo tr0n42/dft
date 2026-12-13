@@ -254,14 +254,14 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             }
         }
         if let Some(w) = &fr.walls {
-            let mut bytes = Vec::with_capacity(w.len() * 4);
-            for v in w {
-                bytes.extend_from_slice(&v.to_bits().to_le_bytes());
-            }
+            // (The floats' own bytes, not copied one by one: 9 MB with the
+            // fine mask: the performance critic, 12 Dec.)
+            // SAFETY: f32 has no padding; the slice is read only here.
+            let bytes: &[u8] = unsafe { std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len() * 4) };
             // (The ground mask, then the drawing's fine one: smoke/mod.rs
             // SLOT_FINE.)
             let nn = (N * N) as usize * 4;
-            queue.write_buffer(&gb.buffer, SLOT_SOLID as u64 * (N * N) as u64 * 4, &bytes[..nn]);
+            queue.write_buffer(&gb.buffer, SLOT_SOLID as u64 * (N * N) as u64 * 4, &bytes[..nn.min(bytes.len())]);
             if bytes.len() > nn {
                 queue.write_buffer(&gb.buffer, super::SLOT_FINE as u64 * (N * N) as u64 * 4, &bytes[nn..]);
             }
@@ -269,7 +269,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
         if fr.steps.is_empty() {
             continue;
         }
-        let plan = plan(&fr, vcycles);
+        let plan = plan(&fr, vcycles, read_now);
         let mut blocks = Vec::with_capacity(plan.len() * BLOCK as usize);
         for (_, p, _) in &plan {
             p.bytes(&mut blocks);
@@ -367,10 +367,10 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     queue.submit([encoder.finish()]);
     for r in new_reads {
         let done = r.done.clone();
-        r.buf.slice(..).map_async(MapMode::Read, move |res| {
-            if res.is_ok() {
-                done.store(true, std::sync::atomic::Ordering::Release);
-            }
+        // (Done either way: a failed read let go, not left blocking that
+        // grid's reads for good: the performance critic, 12 Dec.)
+        r.buf.slice(..).map_async(MapMode::Read, move |_| {
+            done.store(true, std::sync::atomic::Ordering::Release);
         });
         reads.push(r);
     }
@@ -495,7 +495,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
 /// A frame's passes: for each step, forces, the wind carried, eddies kept,
 /// the pressure solve (V-cycles), the wind projected, the smoke carried,
 /// the grain; then the sky light once.
-fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
+fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Params, u32)> {
     let lv = levels();
     let base = Params {
         n: fr.n,
@@ -554,11 +554,16 @@ fn plan(fr: &GridFrame, vcycles: usize) -> Vec<(&'static str, Params, u32)> {
         let mut p = base;
         p.dt = fr.steps.iter().sum();
         out.push(("activity", p, 8));
-        out.push(("coarse_map", p, 64));
+        // (Only on the frames a copy is read back: performance critic.)
+        if read_map {
+            out.push(("coarse_map", p, 64));
+        }
     }
     if fr.light {
         let mut p = base;
         p.dt = *fr.steps.last().unwrap_or(&0.0);
+        // (Every source, for the lights among them.)
+        p.nsrc = fr.sources.len() as u32;
         out.push(("light", p, fr.n));
     }
     // (DFT_SMOKEPLAN: only the passes named, to find a fault.)

@@ -534,9 +534,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let glow = (0.55 + 0.35 * (s.beam.width_m / 6.0).max(0.2).sqrt().min(3.0)) * (0.2 + 0.8 * pulse_of(s, now)) * fade;
         let wl = way.0.hypot(way.1).max(1e-9);
         let top = (entry.0 - way.0 / wl * 3000.0, entry.1 - way.1 / wl * 3000.0);
-        let c = crate::look::ION.at(0.3);
-        let k = (0.5 * glow) as f32;
-        crate::smoke::light(entry, top, [c[0] * k, c[1] * k, c[2] * k], (4.0 * s.beam.width_m * k_beam).max(25.0));
+        crate::smoke::light(entry, top, (1.2 * glow) as f32, (3.0 * s.beam.width_m * k_beam).max(20.0));
     }
     // The chunks flying through it, shoving it along their paths and tearing
     // holes in it (Benjamin, 9 Dec: "a lot of material would be caught up in
@@ -882,18 +880,18 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         crate::fx::emit(mid0.0, mid0.1, 18.0, pal255(&crate::look::ION, 0.2), (1.0 * env) as f32);
         // (And the smoke round it lit, strike and restrike: its light in
         // the smoke module, along its main path's stretch.)
-        // (Along its own jagged path, a few stretches of it: from end to end
-        // its glow was a straight bright bar beside the bolt: 12 Dec, filmed.)
-        {
-            let c = crate::look::ION.at(0.15);
-            let k = (0.9 * env * (0.4 + 0.6 * if lit { 1.0 } else { 0.0 })) as f32;
+        // (Along its own jagged path, every stretch of it up to ten, and
+        // only while it is drawn: from end to end its glow was a bar beside
+        // the bolt, and it stayed lit between strike and restrike: the art
+        // and accuracy critics, 12 Dec.)
+        if lit {
             let (main, _) = bolt_path(b);
             let n = main.len();
             if n >= 2 {
-                let parts = 4.min(n - 1);
+                let parts = 10.min(n - 1);
                 for i in 0..parts {
                     let (p0, p1) = (main[i * (n - 1) / parts], main[(i + 1) * (n - 1) / parts]);
-                    crate::smoke::light(p0, p1, [c[0] * k, c[1] * k, c[2] * k], 35.0);
+                    crate::smoke::light(p0, p1, (2.0 * env) as f32, 120.0);
                 }
             }
         }
