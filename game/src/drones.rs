@@ -986,6 +986,7 @@ fn draw(
     let pool = ComputeTaskPool::get();
     let chunk = 16384;
     let sky = fleet.paths.sky_r();
+    let audit = crate::flowaudit::on();
     let mut lists: [Vec<[f32; 3]>; 6] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.kinds[i]).map(|mut mm| take_positions(&mut *mm)).unwrap_or_default());
     let shape = &shape;
     // (Drones done flying back onto their paths are on them again; so are
@@ -1098,6 +1099,9 @@ fn draw(
                 if x < l || x > r || y < b || y > t {
                     continue;
                 }
+                if audit {
+                    crate::flowaudit::note(i as u32, x, y);
+                }
                 let p = v.to_screen(x, y);
                 let gx = ((p.x + v.w as f32 / 2.0) / gpx).floor() as isize + 1;
                 let gy = ((p.y + v.h as f32 / 2.0) / gpx).floor() as isize + 1;
@@ -1132,6 +1136,9 @@ fn draw(
         for tr in fleet.slot_trips.values() {
             if let Some(leg) = slot_leg(tr, now) {
                 let (x, y) = leg.drawn_at_coarse(now, &paths.fields, paths.sky);
+                if audit && !(x < l || x > r || y < b || y > t) {
+                    crate::flowaudit::note(slot_id(tr.flock, tr.slot), x, y);
+                }
                 mark(x, y, leg.state);
             }
         }
@@ -1353,6 +1360,9 @@ fn draw(
                 if x < l || x > r || y < b || y > t {
                     continue;
                 }
+                if audit {
+                    crate::flowaudit::note(d.id, x, y);
+                }
                 let p = v.to_screen(x, y);
                 let inside = shape.inside(x, y, 2.0) as usize;
                 let (dp, dc) = &mut det[inside];
@@ -1418,6 +1428,15 @@ fn draw(
         }
     }
     dp.mark(1);
+    if audit {
+        // (Which method drew them: flock marks, marks straight, marks along
+        // their ways, shapes.)
+        let method = if icons { 3 } else if tiny && v.mpp > 4.0 { 2 } else if tiny { 1 } else { 0 };
+        let mut at: Vec<(f64, f64)> = haulers.iter().map(|hl| hl.at(now)).collect();
+        at.extend(haulers.iter().map(|hl| hl.to));
+        at.extend(fleet.slot_clouds.iter().map(|c| c.at));
+        crate::flowaudit::frame(now, time.elapsed_secs_f64(), v.mpp, v.bounds(), method, &at, sky);
+    }
     let mut quads = det_quads;
     for (k, mut list) in lists.into_iter().enumerate() {
         quads += list.len() / 6;

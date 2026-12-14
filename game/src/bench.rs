@@ -37,6 +37,12 @@ pub enum Shot {
     Snap,
     /// The busiest landing point at this many metres a pixel (`zoom0.5`).
     Zoom(f64),
+    /// Glide the zoom from where it is to this many metres a pixel over the
+    /// shot, staying on the same spot (`glide0.3`).
+    Glide(f64),
+    /// Set the game's speed (1 to 8, as the number keys) and keep the view
+    /// (`speed1`).
+    Speed(usize),
 }
 
 impl Shot {
@@ -52,6 +58,8 @@ impl Shot {
             Shot::Load => "load",
             Shot::Snap => "snap",
             Shot::Zoom(_) => "zoom",
+            Shot::Glide(_) => "glide",
+            Shot::Speed(_) => "speed",
         }
     }
 }
@@ -72,6 +80,8 @@ pub fn parse(plan: &str) -> Result<Vec<(Shot, f64)>, String> {
                 "save" => Shot::Save,
                 "load" => Shot::Load,
                 "snap" => Shot::Snap,
+                z if z.starts_with("glide") => Shot::Glide(z[5..].parse().map_err(|_| format!("camera step {step}: glide takes metres a pixel, e.g. glide0.5"))?),
+                z if z.starts_with("speed") => Shot::Speed(z[5..].parse().map_err(|_| format!("camera step {step}: speed takes 1 to 8"))?),
                 z if z.starts_with("zoom") => Shot::Zoom(z[4..].parse().map_err(|_| format!("camera step {step}: zoom takes metres a pixel, e.g. zoom0.5"))?),
                 other => return Err(format!("unknown camera shot {other}")),
             };
@@ -91,11 +101,16 @@ pub struct Script {
     started: bool,
     /// This shot's save or load has been asked for.
     acted: bool,
+    /// The zoom when this shot began (a glide starts from it).
+    mpp0: f64,
+    /// The first close shot's spot is kept by the later ones (plans with a
+    /// glide: the motion audit watches one place through every zoom).
+    locked: bool,
 }
 
 impl Script {
     pub fn new(steps: Vec<(Shot, f64)>) -> Self {
-        Script { steps, at: 0, began: 0.0, target: (0.0, 0.0), started: false, acted: false }
+        Script { steps, at: 0, began: 0.0, target: (0.0, 0.0), started: false, acted: false, mpp0: 1.0, locked: false }
     }
 }
 
@@ -144,14 +159,26 @@ fn direct(
         let next = if script.at == usize::MAX { 0 } else { script.at + 1 };
         if next >= script.steps.len() {
             perf.events.push(("camera".into(), ",\"shot\":\"end\"".into()));
+            if crate::flowaudit::on() {
+                crate::flowaudit::report();
+            }
             exit.write(AppExit::Success);
             return;
         }
         script.at = next;
         script.began = now;
         script.acted = false;
-        script.target = busiest(&run, &body.0);
+        script.mpp0 = view.mpp;
         let (shot, secs) = script.steps[next];
+        if crate::flowaudit::on() {
+            eprintln!("flowaudit shot {} {}{} begins; so far:", next, shot.name(), match shot { Shot::Zoom(m) | Shot::Glide(m) => format!("{m}"), _ => String::new() });
+            crate::flowaudit::report();
+        }
+        let keeps = script.steps.iter().any(|s| matches!(s.0, Shot::Glide(_)));
+        if !(script.locked && keeps) && !matches!(shot, Shot::Glide(_) | Shot::Speed(_) | Shot::Snap) {
+            script.target = busiest(&run, &body.0);
+            script.locked = matches!(shot, Shot::Zoom(_) | Shot::Mid | Shot::Near);
+        }
         perf.events.push((
             "camera".into(),
             format!(",\"shot\":\"{}\",\"secs\":{},\"x\":{:.0},\"y\":{:.0}", shot.name(), secs, script.target.0, script.target.1),
@@ -195,6 +222,19 @@ fn direct(
             view.x = tx;
             view.y = ty;
             view.mpp = NEAR_MPP;
+        }
+        Shot::Glide(m) => {
+            let u = t.clamp(0.0, 1.0);
+            let u = u * u * (3.0 - 2.0 * u);
+            view.x = tx;
+            view.y = ty;
+            view.mpp = (script.mpp0.ln() + (m.ln() - script.mpp0.ln()) * u).exp();
+        }
+        Shot::Speed(n) => {
+            if !script.acted {
+                script.acted = true;
+                run.0.control.lock().speed = n.clamp(1, crate::sim::SPEEDS.len()) - 1;
+            }
         }
         Shot::Zoom(m) => {
             view.x = tx;

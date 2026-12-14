@@ -103,6 +103,7 @@ mod glow;
 mod lava;
 mod fog;
 mod log;
+mod flowaudit;
 mod pace;
 mod saves;
 mod sim;
@@ -815,12 +816,34 @@ fn screenshot_when_ready(mut commands: Commands, o: Res<Options>, time: Res<Time
 /// monitor ... not exceed the width of the Code window"; tests only), kept
 /// on top without taking focus; then shown. With no such window found: the
 /// top right corner of the main screen, as before.
-fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy::window::PrimaryMonitor>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>) {
-    if !o.corner || *done {
+fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy::window::PrimaryMonitor>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>, mut tries: Local<(u32, isize)>) {
+    if !o.corner {
+        return;
+    }
+    // (Shown; still to be put on the host window's desktop: tried while it
+    // was hidden, and again for a few frames now it shows.)
+    if *done {
+        if tries.1 != 0 && tries.0 < 30 {
+            tries.0 += 1;
+            if to_host_desktop(tries.1, tries.0 == 3) && tries.0 >= 3 {
+                tries.1 = 0;
+            }
+        }
         return;
     }
     let (Ok(m), Ok(mut w)) = (monitors.single(), windows.single_mut()) else { return };
-    if let Some((hx, hy, hw, hh)) = host_window() {
+    if let Some(((hx, hy, hw, hh), host)) = host_window() {
+        // On the host window's virtual desktop before it shows (a few
+        // frames' tries; then shown and moved after).
+        if !to_host_desktop(host, false) {
+            tries.0 += 1;
+            if tries.0 < 3 {
+                return;
+            }
+        }
+        // (Checked again once it shows: a hidden window names no desktop.)
+        tries.1 = host;
+        tries.0 = 0;
         eprintln!("test window over the host window at {hx},{hy} {hw}x{hh}");
         // (No wider than the host; the same shape if it must shrink.)
         let (ww, wh) = (w.physical_width() as i32, w.physical_height() as i32);
@@ -853,11 +876,11 @@ fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy:
 /// The window of the nearest process above this one that has one (the
 /// terminal or app Claude Code runs in): its left, top, width and height
 /// in screen pixels. DFT_HOST_RECT=x,y,w,h overrides it.
-fn host_window() -> Option<(i32, i32, i32, i32)> {
+fn host_window() -> Option<((i32, i32, i32, i32), isize)> {
     if let Ok(v) = std::env::var("DFT_HOST_RECT") {
         let n: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
         if n.len() == 4 {
-            return Some((n[0], n[1], n[2], n[3]));
+            return Some(((n[0], n[1], n[2], n[3]), 0));
         }
     }
     #[cfg(windows)]
@@ -872,7 +895,7 @@ fn host_window() -> Option<(i32, i32, i32, i32)> {
             if !con.is_null() && IsWindowVisible(con) != 0 {
                 let mut r: RECT = std::mem::zeroed();
                 if GetWindowRect(con, &mut r) != 0 && r.right - r.left > 200 {
-                    return Some((r.left, r.top, r.right - r.left, r.bottom - r.top));
+                    return Some(((r.left, r.top, r.right - r.left, r.bottom - r.top), con as isize));
                 }
             }
             // Each process's parent.
@@ -908,7 +931,7 @@ fn host_window() -> Option<(i32, i32, i32, i32)> {
             }
             CloseHandle(snap);
             // Every visible top-level window, by its process, the biggest.
-            struct Found(std::collections::HashMap<u32, (i64, RECT)>);
+            struct Found(std::collections::HashMap<u32, (i64, RECT, isize)>);
             unsafe extern "system" fn each(h: HWND, l: LPARAM) -> i32 {
                 unsafe {
                     let f = &mut *(l as *mut Found);
@@ -922,20 +945,20 @@ fn host_window() -> Option<(i32, i32, i32, i32)> {
                         return 1;
                     }
                     let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
-                    if area > 200 * 200 && f.0.get(&pid).is_none_or(|(a, _)| area > *a) {
-                        f.0.insert(pid, (area, r));
+                    if area > 200 * 200 && f.0.get(&pid).is_none_or(|(a, _, _)| area > *a) {
+                        f.0.insert(pid, (area, r, h as isize));
                     }
                     1
                 }
             }
             let mut found = Found(std::collections::HashMap::new());
             EnumWindows(Some(each), &mut found as *mut Found as LPARAM);
-            let walk = |start: u32| -> Option<(i64, RECT)> {
+            let walk = |start: u32| -> Option<(i64, RECT, isize)> {
                 let mut pid = start;
                 for _ in 0..32 {
                     let mine = std::iter::once(pid).chain(host_of.get(&pid).into_iter().flatten().copied());
-                    if let Some(&(a, r)) = mine.filter_map(|q| found.0.get(&q)).max_by_key(|(a, _)| *a) {
-                        return Some((a, r));
+                    if let Some(&(a, r, h)) = mine.filter_map(|q| found.0.get(&q)).max_by_key(|(a, _, _)| *a) {
+                        return Some((a, r, h));
                     }
                     let Some(&pp) = parent.get(&pid) else { break };
                     if pp == 0 || pp == pid {
@@ -945,13 +968,99 @@ fn host_window() -> Option<(i32, i32, i32, i32)> {
                 }
                 None
             };
-            let hit = walk(std::process::id()).or_else(|| claudes.iter().filter_map(|&c| walk(c)).max_by_key(|(a, _)| *a));
-            if let Some((_, r)) = hit {
-                return Some((r.left, r.top, r.right - r.left, r.bottom - r.top));
+            let hit = walk(std::process::id()).or_else(|| claudes.iter().filter_map(|&c| walk(c)).max_by_key(|(a, _, _)| *a));
+            if let Some((_, r, h)) = hit {
+                return Some(((r.left, r.top, r.right - r.left, r.bottom - r.top), h));
             }
         }
     }
     None
+}
+
+/// Put this program's own window on the virtual desktop window `host` is on
+/// (Benjamin, 14 Dec: "over top of the Claude Code window within the desktop
+/// that the code window sits": a new window opens on the desktop he is
+/// looking at, which may be another). True once it is there (or there is
+/// nothing to do); false to try again next frame.
+#[cfg(windows)]
+fn to_host_desktop(host: isize, say: bool) -> bool {
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId};
+    if host == 0 {
+        return true;
+    }
+    // IVirtualDesktopManager, by hand (windows-sys has no COM wrappers).
+    #[repr(C)]
+    struct Vtbl {
+        query: unsafe extern "system" fn(*mut core::ffi::c_void, *const GUID, *mut *mut core::ffi::c_void) -> i32,
+        add_ref: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+        release: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+        on_current: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *mut i32) -> i32,
+        desktop_of: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *mut GUID) -> i32,
+        move_to: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *const GUID) -> i32,
+    }
+    const CLSID: GUID = GUID { data1: 0xaa509086, data2: 0x5ca9, data3: 0x4c25, data4: [0x8f, 0x95, 0x58, 0x9d, 0x3c, 0x07, 0xb4, 0x8a] };
+    const IID: GUID = GUID { data1: 0xa5cd92ff, data2: 0x29be, data3: 0x454c, data4: [0x8d, 0x04, 0xd8, 0x28, 0x79, 0xfb, 0x3f, 0x1b] };
+    unsafe {
+        // This program's own window (the biggest it has).
+        struct Mine(u32, i64, isize);
+        unsafe extern "system" fn each(h: HWND, l: LPARAM) -> i32 {
+            unsafe {
+                let m = &mut *(l as *mut Mine);
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(h, &mut pid);
+                if pid != m.0 {
+                    return 1;
+                }
+                let mut r = std::mem::zeroed();
+                if GetWindowRect(h, &mut r) != 0 {
+                    let a = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+                    if a > m.1 {
+                        m.1 = a;
+                        m.2 = h as isize;
+                    }
+                }
+                1
+            }
+        }
+        let mut mine = Mine(std::process::id(), 0, 0);
+        EnumWindows(Some(each), &mut mine as *mut Mine as LPARAM);
+        if mine.2 == 0 {
+            return false;
+        }
+        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let mut obj: *mut core::ffi::c_void = std::ptr::null_mut();
+        if CoCreateInstance(&CLSID, std::ptr::null_mut(), CLSCTX_ALL, &IID, &mut obj) < 0 || obj.is_null() {
+            eprintln!("test window: no virtual desktop manager");
+            return true;
+        }
+        let v = &**(obj as *mut *const Vtbl);
+        let (mut want, mut have): (GUID, GUID) = (std::mem::zeroed(), std::mem::zeroed());
+        let same = |a: &GUID, b: &GUID| a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4;
+        let mut ok = true;
+        if (v.desktop_of)(obj, host as HWND, &mut want) >= 0 && !same(&want, &std::mem::zeroed()) {
+            (v.desktop_of)(obj, mine.2 as HWND, &mut have);
+            let mut host_in_view = 1i32;
+            (v.on_current)(obj, host as HWND, &mut host_in_view);
+            if !same(&want, &have) {
+                let hr = (v.move_to)(obj, mine.2 as HWND, &want);
+                (v.desktop_of)(obj, mine.2 as HWND, &mut have);
+                ok = same(&want, &have);
+                eprintln!("test window: sent to the host window's desktop ({}; the host's desktop is {} in view)", if ok { "there".to_string() } else { format!("not there yet, result {hr:#x}") }, if host_in_view != 0 { "the one" } else { "not the one" });
+            } else if say {
+                eprintln!("test window: on the host window's desktop (which is {} in view)", if host_in_view != 0 { "the one" } else { "not the one" });
+            }
+        }
+        (v.release)(obj);
+        ok
+    }
+}
+
+#[cfg(not(windows))]
+fn to_host_desktop(_host: isize, _say: bool) -> bool {
+    true
 }
 
 /// --shots: a picture at each of those game seconds after the test blast

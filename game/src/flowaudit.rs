@@ -1,0 +1,215 @@
+//! The motion audit (DFT_FLOWAUDIT=1): counts what Benjamin called the
+//! patchwork (14 Dec 2026: "entire groups of cutters teleporting, swarms
+//! moving positions suddenly, and zooming in and out causing the cutters to
+//! re-initialize"). Every frame the cutter drawing notes where it drew a
+//! sample of the cutters (one in SAMPLE by number, whatever the zoom); at the
+//! frame's end each is held against where it was drawn the frame before:
+//! - a **jump**: it moved more than JUMP_M at over JUMP_MPS (game time), three
+//!   times a cutter's flight speed;
+//! - a **pop**: it was drawn well inside the window and is no longer (or the
+//!   other way round), away from anything it could have gone into (a hauler,
+//!   a drop-off point, the mother swarm's height) and with the window still
+//!   over the spot.
+//! Each is counted apart for frames where the drawing changed its method
+//! (the zoom crossed one of its steps) and frames where it did not, and for
+//! the half second after the camera's zoom changed. Printed every 10 s of
+//! real time and at the end as "flowaudit ..." lines; a smooth swarm reads
+//! zero in every column.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// One cutter in this many is watched.
+const SAMPLE: u32 = 4;
+const JUMP_M: f64 = 3.0;
+const JUMP_MPS: f64 = 60.0;
+/// A cutter this near a hauler or drop-off point (m) may come and go.
+const CONTAINER_M: f64 = 14.0;
+/// A waiting cloud's reach round one (m): pops there are counted apart
+/// (Benjamin, 13 Dec: stand-ins "can appear and disappear from dense parts
+/// of their flocks").
+const CLOUD_M: f64 = 36.0;
+
+#[derive(Default)]
+struct State {
+    notes: Vec<(u32, f64, f64)>,
+    prev: HashMap<u32, (f64, f64)>,
+    prev_t: f64,
+    prev_bounds: (f64, f64, f64, f64),
+    prev_method: u8,
+    prev_mpp: f64,
+    zoom_changed_at: f64,
+    /// [same method, method changed] x [steady camera, zoom just changed]
+    jumps: [[u64; 2]; 2],
+    pops: [[u64; 2]; 2],
+    /// Pops inside a waiting cloud (within CLOUD_M of a hauler or point).
+    cloud_pops: u64,
+    /// Cutter-frames watched, and frames.
+    watched: u64,
+    frames: u64,
+    worst_jump: f64,
+    last_print: f64,
+    /// Jumps and pops by the zoom at the time (under 0.6, 0.6-2, 2-4, 4-5, over 5 m a pixel).
+    by_zoom: [[u64; 3]; 5],
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+pub fn on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("DFT_FLOWAUDIT").is_some())
+}
+
+/// Whether cutter `id` is one of the watched.
+#[inline]
+pub fn watched(id: u32) -> bool {
+    dft_sim::noise::hash(id as u64, 0, 0, 0xA0D1) as u32 % SAMPLE == 0
+}
+
+/// Cutter `id` was drawn at (x, y) this frame (call only when `on()`).
+pub fn note(id: u32, x: f64, y: f64) {
+    if !watched(id) {
+        return;
+    }
+    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_with(State::default).notes.push((id, x, y));
+}
+
+/// Several at once (from a worker's own list).
+pub fn note_all(list: &[(u32, f64, f64)]) {
+    if list.is_empty() {
+        return;
+    }
+    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_with(State::default).notes.extend_from_slice(list);
+}
+
+fn zoom_class(mpp: f64) -> usize {
+    if mpp <= 0.6 {
+        0
+    } else if mpp <= 2.0 {
+        1
+    } else if mpp <= 4.0 {
+        2
+    } else if mpp < 5.0 {
+        3
+    } else {
+        4
+    }
+}
+
+/// The frame is drawn: game time `now`, real time `real_t`, the zoom, the
+/// window's bounds in the world (l, b, r, t), which method drew the cutters
+/// (any number that changes when the method does), where cutters may come
+/// and go (haulers, drop-off points), and the mother swarm's inner radius.
+pub fn frame(now: f64, real_t: f64, mpp: f64, bounds: (f64, f64, f64, f64), method: u8, containers: &[(f64, f64)], sky_r: f64) {
+    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let s = g.get_or_insert_with(State::default);
+    let cur: HashMap<u32, (f64, f64)> = s.notes.drain(..).map(|(i, x, y)| (i, (x, y))).collect();
+    let dt = now - s.prev_t;
+    if (mpp / s.prev_mpp.max(1e-9)).ln().abs() > 0.002 {
+        s.zoom_changed_at = real_t;
+    }
+    let zooming = (real_t - s.zoom_changed_at < 0.5) as usize;
+    let changed = (method != s.prev_method) as usize;
+    // Well inside both this frame's window and the last's.
+    let shrink = |b: (f64, f64, f64, f64)| {
+        let (mx, my) = (0.12 * (b.2 - b.0), 0.12 * (b.3 - b.1));
+        (b.0 + mx, b.1 + my, b.2 - mx, b.3 - my)
+    };
+    let (a, c) = (shrink(bounds), shrink(s.prev_bounds));
+    let inside = |p: (f64, f64)| p.0 > a.0.max(c.0) && p.0 < a.2.min(c.2) && p.1 > a.1.max(c.1) && p.1 < a.3.min(c.3);
+    // 0 in the open, 1 in a waiting cloud, 2 at something it can go into.
+    let place = |p: (f64, f64)| -> u8 {
+        if p.0.hypot(p.1) > sky_r - 40.0 {
+            return 2;
+        }
+        let d = containers.iter().map(|q| (q.0 - p.0).hypot(q.1 - p.1)).fold(f64::INFINITY, f64::min);
+        if d < CONTAINER_M {
+            2
+        } else if d < CLOUD_M {
+            1
+        } else {
+            0
+        }
+    };
+    let zc = zoom_class(mpp);
+    if dt > 0.0 && dt < 1.0 && s.frames > 0 {
+        s.frames += 1;
+        s.watched += cur.len() as u64;
+        for (id, &p) in &cur {
+            match s.prev.get(id) {
+                Some(&q) => {
+                    let d = (p.0 - q.0).hypot(p.1 - q.1);
+                    if d > JUMP_M && d / dt > JUMP_MPS && (inside(p) || inside(q)) {
+                        s.jumps[changed][zooming] += 1;
+                        s.by_zoom[zc][0] += 1;
+                        s.worst_jump = s.worst_jump.max(d);
+                    }
+                }
+                None => {
+                    match (inside(p), place(p)) {
+                        (true, 0) => {
+                            s.pops[changed][zooming] += 1;
+                            s.by_zoom[zc][1] += 1;
+                        }
+                        (true, 1) => s.cloud_pops += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for (id, &q) in &s.prev {
+            if !cur.contains_key(id) && inside(q) {
+                match place(q) {
+                    0 => {
+                        s.pops[changed][zooming] += 1;
+                        s.by_zoom[zc][2] += 1;
+                    }
+                    1 => s.cloud_pops += 1,
+                    _ => {}
+                }
+            }
+        }
+    } else {
+        s.frames += 1;
+    }
+    s.prev = cur;
+    s.prev_t = now;
+    s.prev_bounds = bounds;
+    s.prev_method = method;
+    s.prev_mpp = mpp;
+    if real_t - s.last_print > 10.0 {
+        s.last_print = real_t;
+        print(s);
+    }
+}
+
+fn print(s: &State) {
+    eprintln!(
+        "flowaudit frames {} watched {} | jumps: steady {} zooming {} at a method change {} | pops: steady {} zooming {} at a method change {} in clouds {} | worst jump {:.0} m | by zoom [jumps, in, out] <0.6 {:?} 0.6-2 {:?} 2-4 {:?} 4-5 {:?} >5 {:?}",
+        s.frames,
+        s.watched,
+        s.jumps[0][0],
+        s.jumps[0][1],
+        s.jumps[1][0] + s.jumps[1][1],
+        s.pops[0][0],
+        s.pops[0][1],
+        s.pops[1][0] + s.pops[1][1],
+        s.cloud_pops,
+        s.worst_jump,
+        s.by_zoom[0],
+        s.by_zoom[1],
+        s.by_zoom[2],
+        s.by_zoom[3],
+        s.by_zoom[4],
+    );
+}
+
+/// The totals so far, printed (at the end of a scripted run).
+pub fn report() {
+    let g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = g.as_ref() {
+        print(s);
+    }
+}
