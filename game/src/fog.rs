@@ -371,6 +371,12 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
     for p in parts {
         cells.extend(p);
     }
+    // Cutters as slots chart where they fly and cut too (flockflow.rs keeps
+    // the places and their times as trips come in; they charted nothing
+    // before: Benjamin, 14 Dec, "fog of war isn't unveiling properly").
+    for (x, y) in fleet.flow.take_chart(t) {
+        cells.insert(cell(x, y));
+    }
     drop(_fs4);
     let _fs5 = bevy::log::info_span!("fx fog blasts").entered();
     // A round reach, so the charted area's edge follows where drones went.

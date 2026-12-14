@@ -4190,6 +4190,12 @@ what is owed).
   "motherprof"). Camera shot `motherM` looks at its middle. Not reviewed
   by the critics; hunger still quickens it (`swarm_boil`), but it no
   longer gathers over feeding streams or shows lumps.
+- **Fog of war with slots** (Benjamin, 14 Dec: "fog of war isn't unveiling
+  properly"): slots had never charted anything (fog.rs read only the flown
+  cutters' legs). `Flow::take` now queues every flight (a point each 12 m
+  of its straight line) and every cell cut with its time, whatever the
+  window shows, and fog.rs `chart` takes those the clock has reached
+  (`take_chart`). Seen: the ground along the worked surface lifts.
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 

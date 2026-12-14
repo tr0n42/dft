@@ -153,7 +153,17 @@ pub struct Flow {
     /// they got home: negative before), for the haulers' arms.
     pub arriving: Vec<(f64, f64, f64)>,
     sweep: usize,
+    /// Places slots will be, for the fog of war to chart when the game's
+    /// clock reaches each (game ms, x and y in whole metres): along every
+    /// flight and at every cell cut, whatever the window shows.
+    chart: std::sync::Mutex<std::collections::BinaryHeap<std::cmp::Reverse<(u64, i32, i32)>>>,
 }
+
+/// A flight is charted every this many metres along it.
+const CHART_STEP_M: f64 = 12.0;
+/// No more than this many places wait to be charted (the oldest trips' are
+/// dropped past it: a swarm of a million cutters).
+const CHART_MOST: usize = 2_000_000;
 
 static DBG_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 fn dbg() -> bool {
@@ -203,6 +213,40 @@ impl Flow {
         self.show_t
     }
 
+    /// The places slots have reached by game time `now` since the last
+    /// call (see `chart`), for the fog of war.
+    pub fn take_chart(&self, now: f64) -> Vec<(f64, f64)> {
+        let mut q = self.chart.lock().unwrap_or_else(|e| e.into_inner());
+        let due = (now.max(0.0) * 1000.0) as u64;
+        let mut out = Vec::new();
+        while let Some(&std::cmp::Reverse((t, x, y))) = q.peek() {
+            if t > due || out.len() >= 60_000 {
+                break;
+            }
+            q.pop();
+            out.push((x as f64, y as f64));
+        }
+        out
+    }
+
+    /// A flight from `a` (at `t0`) to `b` (at `t1`) to be charted along its
+    /// straight line, and its end.
+    fn chart_flight(&self, a: (f64, f64), b: (f64, f64), t0: f64, t1: f64) {
+        if !t0.is_finite() || !t1.is_finite() {
+            return;
+        }
+        let mut q = self.chart.lock().unwrap_or_else(|e| e.into_inner());
+        if q.len() > CHART_MOST {
+            return;
+        }
+        let d = (b.0 - a.0).hypot(b.1 - a.1);
+        let n = ((d / CHART_STEP_M).ceil() as usize).clamp(1, 400);
+        for k in 1..=n {
+            let u = k as f64 / n as f64;
+            q.push(std::cmp::Reverse((((t0 + (t1 - t0) * u).max(0.0) * 1000.0) as u64, (a.0 + (b.0 - a.0) * u).round() as i32, (a.1 + (b.1 - a.1) * u).round() as i32)));
+        }
+    }
+
     /// Whether there are any slots at all (cutters are slots this game).
     pub fn any(&self) -> bool {
         !self.flocks.is_empty()
@@ -218,6 +262,7 @@ impl Flow {
     /// by a trip (slot, from, to: see `Sim::take_slot_moves`).
     pub fn take(&mut self, trips: Vec<SlotTripView>, clouds: Option<Vec<SlotCloud>>, moves: Vec<(u32, u32, u32)>) {
         let frame = self.frame;
+        let mut flights: Vec<((f64, f64), (f64, f64), f64, f64)> = Vec::new();
         for v in trips {
             let f = self.flocks.entry(v.flock).or_default();
             if v.lost {
@@ -237,12 +282,40 @@ impl Flow {
                 // ways already traced are kept.
                 Some(t) if t.v.t0 == v.t0 => {
                     let home_changed = t.v.home != v.home;
+                    // (What is new of it, for the fog: hops to stops added,
+                    // and its flight home once that is set.)
+                    for k in t.v.stops.len().max(1)..v.stops.len() {
+                        flights.push((v.stops[k - 1].0, v.stops[k].0, v.stops[k - 1].2, v.stops[k].1));
+                    }
+                    if !t.v.home_at.is_finite() && v.home_at.is_finite() {
+                        if let Some(last) = v.stops.last() {
+                            flights.push((last.0, v.home, last.2, v.home_at));
+                        }
+                    }
                     t.v = v;
                     if home_changed {
                         t.home = Leg::NotYet;
                     }
                 }
                 _ => {
+                    // (For the fog: its flight out and the stops it has, or
+                    // its flight over from another flock; not a drop from
+                    // the mother swarm's height.)
+                    match v.stops.first() {
+                        Some(first) => {
+                            flights.push((v.from, first.0, v.t0, first.1));
+                            for k in 1..v.stops.len() {
+                                flights.push((v.stops[k - 1].0, v.stops[k].0, v.stops[k - 1].2, v.stops[k].1));
+                            }
+                            if v.home_at.is_finite() {
+                                if let Some(last) = v.stops.last() {
+                                    flights.push((last.0, v.home, last.2, v.home_at));
+                                }
+                            }
+                        }
+                        None if v.home_at.is_finite() && (v.from.0 - v.home.0).hypot(v.from.1 - v.home.1) / (v.home_at - v.t0).max(0.05) < 30.0 => flights.push((v.from, v.home, v.t0, v.home_at)),
+                        None => {}
+                    }
                     if v.stops.is_empty() && v.home_at.is_finite() {
                         let d = (v.from.0 - v.home.0).hypot(v.from.1 - v.home.1);
                         // (A flight from another flock, not a drop from the sky.)
@@ -254,6 +327,9 @@ impl Flow {
                     f.trips.insert(v.slot, Trip { v, out: Leg::NotYet, home: Leg::NotYet, open: Vec::new(), chipped: 0, from_flock: None });
                 }
             }
+        }
+        for (a, b, t0, t1) in flights {
+            self.chart_flight(a, b, t0, t1);
         }
         for (i, from, to) in moves {
             // (Drawn in the flock it left: it is followed into the one it
