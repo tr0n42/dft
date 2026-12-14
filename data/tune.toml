@@ -68,6 +68,36 @@ min = 1.0
 max = 30.0
 note = "Smoke module: the last seconds of smoke's life over which it fades, evenly over the whole cloud, on a decaying curve."
 
+[cut_smoke]
+value = 0.4
+min = 0.0
+max = 1.0
+note = "The share of a cutter's hot sparks (about one bite in three throws one) that come with a puff of smoke: the rock's dust and a little soot, into the smoke module's air. Benjamin, 14 Dec: 'add some smoke on occasion'."
+
+[swarm_churn]
+value = 2.5
+min = 0.0
+max = 6.0
+note = "Smoke module: how hard a crowd of machines milling in smoke churns it (their speeds cancel taken together, so what cancels is given to the air as pushes that swing round, a few a second). 0 none. Benjamin, 14 Dec: waiting cutters 'should cause chaos within a smoke field'."
+
+[smoke_vacuum_life_s]
+value = 8.0
+min = 1.0
+max = 60.0
+note = "Smoke module, bodies with no air: how long a blast's dust and gas are drawn before they have thinned to nothing (no slow clock: nothing holds them up or together). Faded over the last smoke_vacuum_fade_s."
+
+[smoke_vacuum_fade_s]
+value = 5.0
+min = 0.5
+max = 30.0
+note = "Smoke module, bodies with no air: the last seconds of smoke's life over which it fades."
+
+[smoke_vacuum_cool_s]
+value = 1.0
+min = 0.1
+max = 10.0
+note = "Smoke module, bodies with no air: how quickly hot dust and gas radiate their glow away (to nothing; in air only the heat over 1000 K goes this way, in smoke_cool_s)."
+
 [smoke_front_b]
 value = 2.5
 min = 1.0

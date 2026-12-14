@@ -35,6 +35,10 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   REPLAY_S=seconds, REPLAY_COLUMN=x,y). DFT_RECORD_PARTS=1 records per-tick part hashes to
   find where a replay parts. Anything machine-dependent in the sim (the clock, the core count)
   must go through `Sim::paced` or be fixed, or replays break.
+- The tape (game/src/tape.rs, tools/film/tape.sh, tools/film/tape.py): the game filmed
+  frame-locked, each frame an exact step of game time, in slow motion or fast, any frames kept
+  (`DFT_TAPE="2@0.25x/2,20@1x/3,290@1x/15"`). Use it to look at anything that moves; see the
+  film-review skill.
 - Live tuning: `data/tune.toml` names numbers to try out; the game rereads it within half a
   second of a save, and F1 > tuning has a slider for each. In code: `world.tune.get("name",
   default)` (sim, `sim = true`) or `crate::tune::screen("name", default)` (game). A .bat can force a

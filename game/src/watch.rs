@@ -65,15 +65,39 @@ const KINDS: [(Unit, &str); 5] = [(Unit::Sapper, "Sapper"), (Unit::Tunneler, "Tu
 /// How long a note stays up (s).
 const NOTE_S: f64 = 8.0;
 
-fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>) -> Result {
+#[allow(clippy::too_many_arguments)]
+fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>, fleet: Res<crate::drones::Fleet>, mut clip: ResMut<crate::tape::Clip>) -> Result {
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let now = time.elapsed_secs_f64();
+    // The game's clock and the Record button, over the Watch panel
+    // (Benjamin, 14 Dec: "a timer up in the bottom left of the screen along
+    // with a record button"; tape.rs `Clip`).
+    egui::Area::new(egui::Id::new("clock-record")).anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0]).show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let t = fleet.clock.max(0.0);
+                ui.label(egui::RichText::new(format!("{}:{:04.1}", (t / 60.0).floor() as u64, t % 60.0)).monospace().strong());
+                let speed = crate::sim::SPEEDS[run.0.control.lock().speed.min(crate::sim::SPEEDS.len() - 1)];
+                ui.label(egui::RichText::new(if speed.is_finite() { format!("{speed}x") } else { "max".into() }).weak());
+                let (text, colour) = if clip.on { (format!("Stop  {:.0} s", clip.seconds()), egui::Color32::from_rgb(240, 80, 70)) } else { ("Record".to_string(), egui::Color32::from_rgb(200, 200, 200)) };
+                if ui.button(egui::RichText::new(text).color(colour)).on_hover_text("Records the screen (ten frames a second) and the game's own recording into logs/clips, for Claude to go through. F9 does the same.").clicked() {
+                    clip.press();
+                }
+            });
+            if let Some((said, at)) = &clip.note {
+                if at.elapsed().as_secs_f64() < 12.0 {
+                    ui.label(egui::RichText::new(format!("saved: {said}")).small());
+                }
+            }
+        });
+    });
     egui::Window::new("Watch a unit")
         .id(egui::Id::new("watch-window"))
         .collapsible(true)
         .resizable(false)
-        .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
+        // (Over the clock and Record button, which keep the corner.)
+        .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -52.0])
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 for (u, label) in KINDS {
@@ -141,7 +165,13 @@ fn press_sapper(o: Res<crate::Options>, run: Option<Res<Run>>, view: Res<crate::
         let out = run.0.out.lock();
         (out.stats.time, out.stats.sapper_armed)
     };
-    if *step == 0 && t >= 2.0 {
+    // (DFT_SAPPER_AT=<game s>: sent then instead, the game fast until then:
+    // a sapper into a swarm that has had time to grow.)
+    let at_s = std::env::var("DFT_SAPPER_AT").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(2.0);
+    if *step == 0 && t < at_s && at_s > 2.0 {
+        run.0.control.lock().speed = crate::sim::SPEEDS.len() - 1;
+    }
+    if *step == 0 && t >= at_s {
         *step = 1;
         let mut c = run.0.control.lock();
         let at = o.view.map_or((view.x, view.y), |v| (v.0, v.1));

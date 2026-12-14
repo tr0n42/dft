@@ -102,6 +102,14 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* he reads a regular shape as a failed attempt, not as a bug: check any "random" motion in a film for a shape before showing it (a test now holds the waiting swarm to every eighth of the circle and both senses).
 - **14 Dec 2026, the swarm at far zoom (it was one grey square a flock).** "How would you choose to represent these flocks in far zoom or full planet zoom? I want something fancier than icons but I can't really think of what"; then, on the proposal (a crust of swarm metal on the worked ground, each flock glimmering like a city from orbit, haulers as beads on threads to the mother swarm): "give the graphical representation a shot. do your more complex one but also integrate an icon system as well that jives with the current art standard. We'll let the player switch between an 'info' view and a 'pretty' view later. default to the pretty view you're building."
   *Lesson:* the planet seen whole should show the swarm at work (a spreading glow, traffic rising to the mother swarm), not a row of icons; information is a second view the player can ask for.
+- **14 Dec 2026, a 50 kt sapper on the Rubble asteroid, the swarm working round it.** "machines don't interact with it like they should and the smoke stays for a lot longer than it should."
+  *Lesson:* machines flying through smoke must visibly move it, whichever cutter model is on; a cloud that outstays its blast reads as a fault, not as atmosphere.
+- **14 Dec 2026, cutters coming down from the mother swarm (they came in straight lines).** "when cutters descend from the swarm, have them descend in a swirling whirlpool pattern."
+  *Lesson:* a stream of machines joining the ground from the sky is a show of its own: a funnel that winds, not a line.
+- **14 Dec 2026, cutters waiting at a hauler inside a blast's smoke.** "waiting cutters aren't disturbing smoke. they should cause chaos within a smoke field." Then, with the churn in: "i love the way smoke interacts with cutters."
+  *Lesson:* a crowd of machines in smoke tears it about, more than their true drag would; he liked it at `swarm_churn` 1.5 to 2.5.
+- **14 Dec 2026, cutters cutting, and haulers in smoke.** "can we randomly generate puffs of smoke as cutters break through material, causing sparks? We already have the FX for it, but we need to add some smoke on occasion. Also, haulers are not interacting with smoke, everything should be interacting with it."
+  *Lesson:* work makes smoke now and then where it makes sparks; every machine that moves through smoke moves it, none exempt.
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.

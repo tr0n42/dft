@@ -4239,6 +4239,66 @@ what is owed).
     in the open at 4 m a pixel and closer about 60; at wider zooms 3,500,
     which is the sample thinning as the camera pulls back (marks dropped
     where they are), counted as pops.
+- **The tape** (game/src/tape.rs, tools/film/tape.sh, tools/film/tape.py;
+  Benjamin, 14 Dec: "tie your screen recording to the frame timings so you
+  can slow-mo, pause, and fast forward in any increment you want"). With
+  `DFT_TAPE=<plan>` the game is frame-locked: each frame an exact step of
+  game time (sim.rs `LOCK_TO`/`LOCK_DONE`: the simulation runs to it and
+  publishes, the screen waits), `Time<Real>` stepped the same (pace.rs),
+  vsync off. Plan: `<until s>@<speed>x[/<keep every nth>]`, from time zero
+  (a test sapper's blast, a test blast, or `ZERO=<game s>`; before a
+  `ZERO` the game runs at its own `--speed`, 1x unless given). Frames and
+  index.csv in out/tape/<name>/; `tape.py info|activity|sheet|frame|gif|
+  colour`. `DFT_SAPPER_AT=<game s>` sends the test sapper later. Read
+  Benjamin's own run's log before reproducing (the body, the view, when
+  each blast went off). **The clock and Record button** (bottom left, F9;
+  tape.rs `Clip`): ten frames a second into logs/clips/clip-<time>/ with
+  the same index (plus the view and speed) and clip.dftrec. Not yet
+  tried by Benjamin; built after the last tape, so not seen running.
+- **A 50 kt sapper on the asteroid, taped** (out/tape/ben-before, the
+  same plan after: ben-after2; scenario from his log: Rubble asteroid,
+  slots, `--view -617,-2558,1.0`, `DFT_SAPPER_AT=62`). Found and changed:
+  - Blast gas painted over the ground and in the open crater (cine.rs
+    `over_ground`; the vent's foot in drones.rs): off, `blast_gas_over_
+    ground` 1 brings it back. Only the cavity shut in the rock is painted.
+    Not looked at on a body with air since.
+  - Smoke on bodies with no air (smoke/mod.rs `vacuum()`): life
+    `smoke_vacuum_life_s` 8, fade 5, clock always full rate, no buoyancy,
+    heat radiated to nothing in `smoke_vacuum_cool_s` 1 (the step's
+    `cool_s` negative marks it; cooling then feeds no contraction), no
+    blast-wind dust, no base surge. `DFT_SMOKE_AIR_EVERYWHERE=1` films
+    the old rules. It still billows and curls as if in air for its few
+    seconds: a truer look (dust flying straight out) is not built.
+  - Fires for the smoke (game sim.rs `heat_grid`): only cells burning by
+    the simulation's rule (air with oxygen, or an oxidizer, beside them).
+  - Smoke poured, third tape: 0 to 20 s only (24,890 + 1,896 sources);
+    before, on to 90 s. Cloud gone by about 20 s; before, on screen to
+    about 125 s.
+- **Machines and smoke.** Slots pushed no smoke (only `fleet.legs` did):
+  flockflow.rs `note_movers` gives up to 4,000 drawn slots a frame as
+  bodies (about 2,300 a frame on the tape). A crowd milling has no speed
+  taken together, so what cancels is given as churn (smoke/mod.rs,
+  `swarm_churn` 2.5: a push that swings round three times a second, 40
+  m/s at most). Haulers (a wash straight down when hovering) and the
+  specialists push it too. Not the mother swarm or animals. Cutting
+  sparks: `cut_smoke` 0.4 of hot sparks pour a puff. **The grid blew up**
+  with churn and puffs together (tape out/tape/puffs: orange blocks, then
+  black, then no smoke; churn at up to 250 m/s in 2 m cells): the step
+  now caps the wind at 0.9 cells a step and resets values that are not
+  numbers; controls bugA (no puffs), bugB (no churn) and bugC (the
+  air's rules) all clean, so it took all three: on an airless body a
+  puff's short-lived smoke gets a fresh grid of 2 m cells.
+- **The whirlpool** (flockflow.rs `trip_place`, drops): cutters come down
+  from the mother swarm on three arms round a funnel, strung out up to a
+  second along it. Stills and out/tape/whirl3.gif only.
+- **Fog and flights between flocks.** Fog was charted along the straight
+  line between two flocks (bands through the rock): along the arc now.
+  Flights clear the highest ground between by 35 m (`Trip::arch`).
+  `DFT_DRAWPROF` prints `flowrock` (slots drawn in rock by their flock's
+  chart, away from the face): waiting 0/17,026, between flocks 0/11,059,
+  dropping 0/12,706, flying out 51/8,402, flying home 8/5,772 over the
+  tape. The chart covers the ground near the flock only, and the count
+  was added after the arch, so there is no "before" figure.
 - **An Earth-size body** (Benjamin, 14 Dec: "test on an earth sized planet
   and see how far we can take it"; swarmbench scene "earth, 240M asked":
   `earth-test`, 6,371 km, 240 million cutters asked, grown 150 s at 10x,
@@ -4343,6 +4403,19 @@ Code window's own desktop.
   haulers as beads on threads to the mother swarm; Tab switches to an
   information view of block-built marks. Each drone's eye now glimmers at
   its own pace (the whole swarm had pulsed together).
+- **A recorder with time controls** (his ask, after I missed what he saw
+  with a picture every 10 to 30 s): the game filmed frame by frame on its
+  own clock, slow motion or fast, any frames kept, and a reader that
+  shows where the picture changes. With it, his 50 kt blast on the
+  asteroid: the painted "yellowish bowl" removed; smoke on airless bodies
+  brief (gone by about 20 s, it had stayed to about 125 s); no smoke from
+  "fires" where nothing can burn; cutters, haulers and specialists push
+  smoke, a waiting crowd churns it; cutting sparks puff now and then;
+  cutters come down from the mother swarm in a whirlpool; fog charted
+  where cutters fly; flights clear the ground. A fault of mine on the
+  way (the smoke's grid blowing up into orange blocks and black) found on
+  the same tape and guarded against. A clock and Record button, bottom
+  left (F9).
 - **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`,
   zoom all the way out, and press Tab. Decide whether the statistical
   cutters become the default now (the bench is at or above the old model

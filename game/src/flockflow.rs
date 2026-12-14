@@ -64,6 +64,9 @@ struct Trip {
     /// The flock it is flying over from (a trip with no cuts, from that
     /// flock's coil): until it leaves it keeps its place in that coil.
     from_flock: Option<u32>,
+    /// How high a flight between flocks arches over the line between its
+    /// ends (m), worked out once: enough to clear the ground between.
+    arch: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -146,6 +149,12 @@ pub struct Stats {
     /// The gaps by what the slot was doing: waiting, flying out, at the
     /// face (cutting or hopping), flying home.
     pub gaps_by: [u32; 4],
+    /// Slots drawn inside rock (by their flock's own chart of the ground),
+    /// by what they were doing: waiting, flying out, flying home, flying
+    /// over from another flock, dropping from the mother swarm; and how
+    /// many of each were looked at. Counted only with DFT_DRAWPROF.
+    pub in_rock: [u32; 5],
+    pub looked: [u32; 5],
 }
 
 #[derive(Default)]
@@ -166,6 +175,12 @@ pub struct Flow {
     /// clock reaches each (game ms, x and y in whole metres): along every
     /// flight and at every cell cut, whatever the window shows.
     chart: std::sync::Mutex<std::collections::BinaryHeap<std::cmp::Reverse<(u64, i32, i32)>>>,
+    /// A sample of the slots drawn this frame as bodies through the air,
+    /// for the smoke to be stirred by (where, how fast in m a game second,
+    /// how many slots each stands for): see `note_movers`.
+    pub movers: Vec<((f64, f64), (f32, f32), f32)>,
+    mover_prev: HashMap<u32, (f64, f64)>,
+    mover_now: Option<f64>,
 }
 
 /// A flight is charted every this many metres along it.
@@ -207,6 +222,9 @@ pub struct Frame<'a> {
     pub budget: f64,
     /// The mother swarm's inner radius (slots climbing to it are let go there).
     pub sky_r: f64,
+    /// The highest ground's distance from the body's centre in a direction
+    /// (radians): flights between flocks clear it.
+    pub ground: &'a (dyn Fn(f64) -> f64 + Sync),
     /// Whether cuts' chips are wanted (cutters big enough to see).
     pub chips: bool,
 }
@@ -215,6 +233,34 @@ impl Flow {
     /// Forget everything (a save loaded, a new body).
     pub fn clear(&mut self) {
         *self = Flow::default();
+    }
+
+    /// Keeps a sample of this frame's drawn slots (at most `most`) with
+    /// their speeds, for the smoke (smoke/mod.rs `step`). (Until 14 Dec
+    /// only flown cutters stirred smoke: slots went through it and left it
+    /// still; Benjamin: "machines don't interact with it like they should".)
+    pub fn note_movers(&mut self, drawn: &[Drawn], now: f64, most: usize) {
+        self.movers.clear();
+        let dt = self.mover_now.map_or(0.0, |p| now - p);
+        self.mover_now = Some(now);
+        let stride = (drawn.len() / most.max(1)).max(1) as u32;
+        let mut next: HashMap<u32, (f64, f64)> = HashMap::with_capacity(self.mover_prev.len().max(64));
+        for d in drawn {
+            if d.id.wrapping_mul(2_654_435_761) % stride != 0 || next.len() >= most {
+                continue;
+            }
+            if dt > 1e-4 && dt < 0.5 {
+                if let Some(q) = self.mover_prev.get(&d.id) {
+                    let v = ((d.x - q.0) / dt, (d.y - q.1) / dt);
+                    let sp = v.0.hypot(v.1);
+                    if (1.0..120.0).contains(&sp) {
+                        self.movers.push(((d.x, d.y), (v.0 as f32, v.1 as f32), stride as f32));
+                    }
+                }
+            }
+            next.insert(d.id, (d.x, d.y));
+        }
+        self.mover_prev = next;
     }
 
     /// The show clock (game time, never faster than `ff::SHOW_RATE_MOST`).
@@ -240,7 +286,7 @@ impl Flow {
 
     /// A flight from `a` (at `t0`) to `b` (at `t1`) to be charted along its
     /// straight line, and its end.
-    fn chart_flight(&self, a: (f64, f64), b: (f64, f64), t0: f64, t1: f64) {
+    fn chart_flight(&self, a: (f64, f64), b: (f64, f64), t0: f64, t1: f64, over: bool) {
         if !t0.is_finite() || !t1.is_finite() {
             return;
         }
@@ -252,7 +298,24 @@ impl Flow {
         let n = ((d / CHART_STEP_M).ceil() as usize).clamp(1, 400);
         for k in 1..=n {
             let u = k as f64 / n as f64;
-            q.push(std::cmp::Reverse((((t0 + (t1 - t0) * u).max(0.0) * 1000.0) as u64, (a.0 + (b.0 - a.0) * u).round() as i32, (a.1 + (b.1 - a.1) * u).round() as i32)));
+            // (A flight between flocks goes over the ground, by angle and
+            // height: charted along the straight line between them it
+            // lifted the fog in bands through the body; Benjamin, 14 Dec.)
+            let (x, y) = if over {
+                let (r0, r1) = (a.0.hypot(a.1), b.0.hypot(b.1));
+                let a0 = a.1.atan2(a.0);
+                let mut da = b.1.atan2(b.0) - a0;
+                if da > std::f64::consts::PI {
+                    da -= std::f64::consts::TAU;
+                } else if da < -std::f64::consts::PI {
+                    da += std::f64::consts::TAU;
+                }
+                let (an, r) = (a0 + da * u, r0 + (r1 - r0) * u);
+                (an.cos() * r, an.sin() * r)
+            } else {
+                (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u)
+            };
+            q.push(std::cmp::Reverse((((t0 + (t1 - t0) * u).max(0.0) * 1000.0) as u64, x.round() as i32, y.round() as i32)));
         }
     }
 
@@ -272,7 +335,7 @@ impl Flow {
     pub fn take(&mut self, trips: Vec<SlotTripView>, clouds: Option<Vec<SlotCloud>>, moves: Vec<(u32, u32, u32)>) {
         let frame = self.frame;
         let share_now = self.share.min(1.0);
-        let mut flights: Vec<((f64, f64), (f64, f64), f64, f64)> = Vec::new();
+        let mut flights: Vec<((f64, f64), (f64, f64), f64, f64, bool)> = Vec::new();
         for v in trips {
             let f = self.flocks.entry(v.flock).or_default();
             if v.lost {
@@ -295,11 +358,11 @@ impl Flow {
                     // (What is new of it, for the fog: hops to stops added,
                     // and its flight home once that is set.)
                     for k in t.v.stops.len().max(1)..v.stops.len() {
-                        flights.push((v.stops[k - 1].0, v.stops[k].0, v.stops[k - 1].2, v.stops[k].1));
+                        flights.push((v.stops[k - 1].0, v.stops[k].0, v.stops[k - 1].2, v.stops[k].1, false));
                     }
                     if !t.v.home_at.is_finite() && v.home_at.is_finite() {
                         if let Some(last) = v.stops.last() {
-                            flights.push((last.0, v.home, last.2, v.home_at));
+                            flights.push((last.0, v.home, last.2, v.home_at, false));
                         }
                     }
                     t.v = v;
@@ -313,17 +376,17 @@ impl Flow {
                     // the mother swarm's height.)
                     match v.stops.first() {
                         Some(first) => {
-                            flights.push((v.from, first.0, v.t0, first.1));
+                            flights.push((v.from, first.0, v.t0, first.1, false));
                             for k in 1..v.stops.len() {
-                                flights.push((v.stops[k - 1].0, v.stops[k].0, v.stops[k - 1].2, v.stops[k].1));
+                                flights.push((v.stops[k - 1].0, v.stops[k].0, v.stops[k - 1].2, v.stops[k].1, false));
                             }
                             if v.home_at.is_finite() {
                                 if let Some(last) = v.stops.last() {
-                                    flights.push((last.0, v.home, last.2, v.home_at));
+                                    flights.push((last.0, v.home, last.2, v.home_at, false));
                                 }
                             }
                         }
-                        None if v.home_at.is_finite() && v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 => flights.push((v.from, v.home, v.t0, v.home_at)),
+                        None if v.home_at.is_finite() && v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 => flights.push((v.from, v.home, v.t0, v.home_at, true)),
                         None => {}
                     }
                     if v.stops.is_empty() && v.home_at.is_finite() {
@@ -339,12 +402,12 @@ impl Flow {
                     if rank(v.slot) < share_now && !f.picked.contains(&v.slot) {
                         f.picked.push(v.slot);
                     }
-                    f.trips.insert(v.slot, Trip { v, out: Leg::NotYet, home: Leg::NotYet, open: Vec::new(), chipped: 0, from_flock: None });
+                    f.trips.insert(v.slot, Trip { v, out: Leg::NotYet, home: Leg::NotYet, open: Vec::new(), chipped: 0, from_flock: None, arch: None });
                 }
             }
         }
-        for (a, b, t0, t1) in flights {
-            self.chart_flight(a, b, t0, t1);
+        for (a, b, t0, t1, over) in flights {
+            self.chart_flight(a, b, t0, t1, over);
         }
         for (i, from, to) in moves {
             // (The whole flock gone: folded into a far sector.)
@@ -500,6 +563,10 @@ impl Flow {
             for k in 0..4 {
                 stats.gaps_by[k] += s.gaps_by[k];
             }
+            for k in 0..5 {
+                stats.in_rock[k] += s.in_rock[k];
+                stats.looked[k] += s.looked[k];
+            }
         }
         stats.drawn = drawn.len() as u32;
         self.stats = stats;
@@ -566,9 +633,15 @@ fn trace(e: Option<&dft_sim::eikonal::Eikonal>, cell: (f64, f64)) -> Leg {
     Leg::Way(Box::new(w))
 }
 
+/// Whether to count slots drawn inside rock (DFT_DRAWPROF set).
+fn rock_count() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("DFT_DRAWPROF").is_some())
+}
+
 /// Where a slot on trip `t` is at game time `now` (its place, heading and
 /// state), or None once it is home. `dock`: its flock's cloud.
-fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, f64), now: f64, show_t: f64) -> Option<((f64, f64), (f64, f64), u8)> {
+fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, f64), now: f64, show_t: f64, ground: &(dyn Fn(f64) -> f64 + Sync)) -> Option<((f64, f64), (f64, f64), u8)> {
     let v = &t.v;
     let who = ff::Who { id: v.slot, flock: v.flock, wave_n: v.wave_n, lag: v.lag, t0: v.t0 };
     if v.lost && now >= v.home_at {
@@ -587,13 +660,18 @@ fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, 
         // (Each a moment ahead of or behind its booked time, the same all
         // the way: leaving on the simulation's ticks, a group flew as a
         // lattice of rows.)
-        let own = 0.12 * (rank(v.slot ^ 0x71C) - 0.5);
-        let tau = (((now - v.t0) / dur).clamp(0.0, 1.0) + own / dur * (std::f64::consts::PI * ((now - v.t0) / dur).clamp(0.0, 1.0)).sin()).clamp(0.0, 1.0);
         let (dx, dy) = (v.home.0 - v.from.0, v.home.1 - v.from.1);
         let len = dx.hypot(dy).max(1.0);
+        // (A drop from the mother swarm strung out much further along its
+        // way, up to a second: they leave in batches a few tenths of a
+        // second apart, and each batch came down the whirlpool as a rung
+        // across it, the stream a ladder; taped, 14 Dec.)
+        let drop = !(v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 && len / dur < 45.0);
+        let own = if drop { 1.0f64.min(0.3 * dur) } else { 0.12 } * (rank(v.slot ^ 0x71C) - 0.5);
+        let tau = (((now - v.t0) / dur).clamp(0.0, 1.0) + own / dur * (std::f64::consts::PI * ((now - v.t0) / dur).clamp(0.0, 1.0)).sin()).clamp(0.0, 1.0);
         // (A flight between flocks sets off from a drop-off point's height;
         // a drop comes from the mother swarm's, far over it.)
-        if v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 && len / dur < 45.0 {
+        if !drop {
             // Over the ground at the points' own height, rising a little
             // between: by angle and radius, so it clears the body's curve.
             let k = 0.6 * tau + 0.4 * smooth(tau);
@@ -605,13 +683,25 @@ fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, 
             } else if da < -std::f64::consts::PI {
                 da += std::f64::consts::TAU;
             }
-            let arch = (0.08 * len).min(40.0) * (std::f64::consts::PI * k).sin();
+            // (High enough to clear the ground between by 35 m: at the two
+            // points' own height a ridge between them stood up through the
+            // flight, and cutters flew through the world; Benjamin, 14 Dec.)
+            let top = *t.arch.get_or_insert_with(|| {
+                let mut need = (0.08 * len).min(40.0);
+                for j in 1..12 {
+                    let u = j as f64 / 12.0;
+                    let over = ground(a0 + da * u) + 35.0 - (r0 + (r1 - r0) * u);
+                    need = need.max(over / (std::f64::consts::PI * u).sin().max(0.2));
+                }
+                need
+            });
+            let arch = top * (std::f64::consts::PI * k).sin();
             let at = |k: f64, arch: f64| {
                 let (a, r) = (a0 + da * k, r0 + (r1 - r0) * k + arch);
                 (a.cos() * r, a.sin() * r)
             };
             let p = at(k, arch);
-            let q = at((k + 0.01).min(1.0), (0.08 * len).min(40.0) * (std::f64::consts::PI * (k + 0.01).min(1.0)).sin());
+            let q = at((k + 0.01).min(1.0), top * (std::f64::consts::PI * (k + 0.01).min(1.0)).sin());
             let d = (q.0 - p.0, q.1 - p.1);
             let dl = d.0.hypot(d.1).max(1e-9);
             let dir = (d.0 / dl, d.1 / dl);
@@ -638,16 +728,40 @@ fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, 
             let dl = dir.0.hypot(dir.1).max(1e-9);
             return Some((p, (dir.0 / dl, dir.1 / dl), if tau <= 0.0 && was > 0.0 { 0 } else { 2 }));
         }
+        // Down from the mother swarm in a whirlpool (Benjamin, 14 Dec: "when
+        // cutters descend from the swarm, have them descend in a swirling
+        // whirlpool pattern"): a funnel seen from the side, wide at its
+        // mouth in the swarm and narrowing to the flock, each cutter going
+        // round its middle as it comes down, quicker as the funnel narrows
+        // (equal turns for equal shrinking, as water down a drain), the
+        // whole of it turning slowly, its middle a little bowed.
         let k = tau;
         let (sx, sy) = (-dy / len, dx / len);
         let hf = dft_sim::noise::hash(v.flock as u64, (v.from.0 / 200.0).floor() as i64, (v.from.1 / 200.0).floor() as i64, 0x57E4);
-        let bend = len * 0.18 * (dft_sim::noise::unit(hf) - 0.5) * 2.0;
-        let own = (4.0 + len * 0.03) * (rank(v.slot ^ 0x55AA) - 0.5) * 2.0;
-        let off = (bend + own) * 4.0 * k * (1.0 - k);
-        let near = 1.0 - smooth((1.0 - k) * len / 30.0);
+        let bend = len * 0.06 * (dft_sim::noise::unit(hf) - 0.5) * 2.0;
+        let (r_top, r_bot) = ((0.2 * len).clamp(40.0, 220.0), 9.0);
+        let turns = (2.0 + len / 350.0).min(6.0);
+        let hand = if hf & 1 == 0 { 1.0 } else { -1.0 };
+        // (On one of three arms winding down it, a little off the arm's
+        // line: spread evenly round the funnel they filled it as a cone of
+        // specks with no swirl to see.)
+        let arm = (dft_sim::noise::hash(v.slot as u64, 3, 0, 0x3C1D) % 3) as f64;
+        let fill = 0.78 + 0.22 * rank(v.slot ^ 0x55AA);
+        let th0 = std::f64::consts::TAU * arm / 3.0 + 0.7 * (rank(v.slot ^ 0x3C1E) - 0.5) + hand * 0.9 * show_t;
         let (o, odir) = ff::orbit(v.slot, v.flock, show_t, up_at(v.home));
-        let p = (v.from.0 + dx * k + sx * off + o.0 * near, v.from.1 + dy * k + sy * off + o.1 * near);
-        let dir = ((dx / len) * (1.0 - near) + odir.0 * near, (dy / len) * (1.0 - near) + odir.1 * near);
+        let at = |k: f64| {
+            let rad = r_bot + (r_top - r_bot) * (1.0 - k).powf(1.3);
+            let th = th0 + hand * std::f64::consts::TAU * turns * (r_top / rad).ln() / (r_top / r_bot).ln();
+            let near = 1.0 - smooth((1.0 - k) * len / 40.0);
+            let off = bend * 4.0 * k * (1.0 - k) + rad * fill * th.cos() * (1.0 - near);
+            ((v.from.0 + dx * k + sx * off + o.0 * near, v.from.1 + dy * k + sy * off + o.1 * near), near)
+        };
+        let (p, near) = at(k);
+        let (q, _) = at((k + 0.004).min(1.0));
+        let d = (q.0 - p.0, q.1 - p.1);
+        let dl = d.0.hypot(d.1);
+        let fly = if dl > 1e-6 { (d.0 / dl, d.1 / dl) } else { (dx / len, dy / len) };
+        let dir = (fly.0 * (1.0 - near) + odir.0 * near, fly.1 * (1.0 - near) + odir.1 * near);
         return Some((p, dir, 3));
     }
     let first = v.stops[0];
@@ -886,7 +1000,7 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
                 continue;
             }
         }
-        let Some((raw, dir, state)) = trip_place(t, eik, cloud, now, show_t) else { continue };
+        let Some((raw, dir, state)) = trip_place(t, eik, cloud, now, show_t, fr.ground) else { continue };
         let cutting = state == 1 && t.v.stops.first().is_some_and(|s| now >= s.1);
         let id = dft_sim::swarm::slot_id(h, i);
         let b = if state == 0 { cloud_blown } else { (fr.blown_slot)(id) };
@@ -895,6 +1009,21 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
         let (dropping, state) = (state == 3, if state == 3 { 2 } else { state });
         if t.v.home_at.is_finite() && now > t.v.home_at - 1.5 && now < t.v.home_at + 0.5 && !t.v.stops.is_empty() {
             arriving.push((p.0, p.1, now - t.v.home_at));
+        }
+        if rock_count() && !cutting {
+            if let Some(e) = eik {
+                let k = if dropping { 4 } else if t.v.stops.is_empty() { if state == 0 { 0 } else { 3 } } else if state == 2 { 2 } else { 1 };
+                // (Not within 8 m of a cell it cuts: there it is at the
+                // face, and the cell it has just cut is still rock on the
+                // flock's chart.)
+                let at_face = t.v.stops.iter().any(|s| (s.0.0 - p.0).hypot(s.0.1 - p.1) < 8.0);
+                if !at_face {
+                    st.looked[k] += 1;
+                    if e.clear_m(p.0, p.1) < 0.3 {
+                        st.in_rock[k] += 1;
+                    }
+                }
+            }
         }
         out.push(Drawn { id, x: p.0 + b.0, y: p.1 + b.1, dir, state, heat: t.v.heat, dropping, cutting });
     }
@@ -911,6 +1040,14 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
         let (p, dir) = tr(i, (cloud.0 + o.0, cloud.1 + o.1), dir, 0, false, 0);
         // (Thrown together by a blast's front, each a little more or less.)
         let k = 0.7 + 0.6 * rank(i ^ 0x9E37);
+        if rock_count() {
+            if let Some(e) = eik {
+                st.looked[0] += 1;
+                if e.clear_m(p.0, p.1) < 0.3 {
+                    st.in_rock[0] += 1;
+                }
+            }
+        }
         out.push(Drawn { id: dft_sim::swarm::slot_id(h, i), x: p.0 + cloud_blown.0 * k, y: p.1 + cloud_blown.1 * k, dir, state: 0, heat: 0.0, dropping: false, cutting: false });
     }
     // Slots drawn last frame and not this. One the simulation took from

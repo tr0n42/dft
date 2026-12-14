@@ -31,6 +31,10 @@ speak to what you judge.
   *Lesson:* a reaction is timed to the cause as drawn (the front touching it), never faster than the cause, and breaks things into pieces that come back, not a stretch; real harm costs real matter, and what it held lands on the ground.
 - **14 Dec 2026, the cutters' motion as it stood.** "review fluid motion mechanics across zoom levels and across all events for the cutters. analyze them and realize that it looks like a patchwork model that isn't smooth, with entire groups of cutters teleporting, swarms moving positions suddenly, and zooming in and out causing the cutters to re-initialize and appear to do the same thing again ... a beautiful and terrifying fluid motion with mathematical elegance but biomechanical flair."
   *Lesson:* outcomes must not depend on where the camera is, and what is drawn must be where the simulation has it; a cutter shown in one place and booked in another, or moved because the view changed, is wrong however good the totals are.
+- **14 Dec 2026, a 50 kt sapper on the Rubble asteroid (no air).** "the smoke stays for a lot longer than it should"; "smoke emerges from the ground after the main explosion... like three minutes after"; "a giant wall of smoke blasts out of the crater almost 4 minutes in, then 'fades' to a bright orange before disappearing entirely. no idea what that's supposed to be."
+  *Lesson:* smoke must have a cause the player can see at the moment it appears, and be gone when its cause is; none from "fires" where nothing can burn; on a body with no air a blast's cloud is brief. (Cause found: rock hot enough to burn counted as burning with no oxygen, and the air's rules ran with no air.)
+- **14 Dec 2026, the fog of war and the cutters, Rubble asteroid, slots.** "the fog of war is lifting without something actively lifting it. I'm guessing it's an invisible cutter travelling. Cutters are also flying through the world itself, which i thought we already addressed."
+  *Lesson:* whatever lifts fog is drawn where the fog lifts; nothing flies through solid ground, at any stage of a trip.
 
 ## Verdicts on the accuracy critic
 

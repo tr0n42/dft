@@ -56,6 +56,13 @@ impl Fleet {
 }
 
 impl Fleet {
+    /// Sets the moment drawn (a tape's frame: tape.rs).
+    pub fn set_clock(&mut self, t: f64) {
+        self.prev_clock = self.started.then_some(self.clock);
+        self.clock = t;
+        self.started = true;
+    }
+
     /// Forget everything (a new body).
     pub fn clear(&mut self) {
         self.legs.clear();
@@ -66,7 +73,11 @@ impl Fleet {
 /// The moment drawn this frame, worked out before anything uses it (the
 /// camera following a unit needs it before the drones are drawn, or it
 /// trails the unit it follows by a frame).
-fn advance_clock(mut fleet: ResMut<Fleet>, run: Option<Res<crate::Run>>, time: Res<Time<Real>>) {
+pub fn advance_clock(mut fleet: ResMut<Fleet>, run: Option<Res<crate::Run>>, time: Res<Time<Real>>) {
+    // (A tape running sets the moment drawn itself, frame by frame: tape.rs.)
+    if crate::tape::real_step().is_some() {
+        return;
+    }
     let Some(run) = run else { return };
     let out = run.0.out.lock();
     let control = *run.0.control.lock();
@@ -1234,6 +1245,21 @@ fn draw(
         let blown_cloud = |h: u32| blown.get(&(5, h)).map_or((0.0, 0.0), |b| b.at(now));
         // (The flow is taken out while it works: it reads the fleet's fields.)
         let mut flow = std::mem::take(&mut fleet.flow);
+        // (The highest ground in a direction, from the ring the simulation
+        // sends; none yet: no ground to clear.)
+        let ring = heights.clone();
+        let ground_r = move |a: f64| -> f64 {
+            match &ring {
+                Some(h) if !h.is_empty() => {
+                    let n = h.len();
+                    let tt = a.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * n as f64;
+                    let i = tt.floor() as usize % n;
+                    let f = tt - tt.floor();
+                    h[i] as f64 * (1.0 - f) + h[(i + 1) % n] as f64 * f
+                }
+                _ => 0.0,
+            }
+        };
         let fr = crate::flockflow::Frame {
             now,
             real_dt: time.delta_secs_f64(),
@@ -1249,10 +1275,12 @@ fn draw(
             // 2.5 to 5 m a pixel the marks thin out as its crust comes in.)
             budget: crate::tune::screen("flow_budget", 40_000.0) * (2.0 / v.mpp).clamp(0.25, 1.0) * (1.0 - ((v.mpp - 2.5) / 2.5).clamp(0.0, 1.0)),
             sky_r: sky,
+            ground: &ground_r,
             chips: v.mpp <= 2.0,
         };
         let t_place = std::time::Instant::now();
         let drawn = flow.place(&fr, pool, &mut cuts);
+        flow.note_movers(&drawn, now, crate::smoke::MOVERS_MOST);
         let ms_place = t_place.elapsed().as_secs_f64() * 1000.0;
         let t_paint = std::time::Instant::now();
         // Slots lost whose moment has come: a flash and a spray of sparks
@@ -1413,6 +1441,8 @@ fn draw(
             if mem.prof.1 == 299 {
                 let st = &fleet.flow.stats;
                 eprintln!("flowprof: {} flocks in reach holding {} slots, {} drawn (share {:.2}), {:.2} m a pixel; placing {:.2} ms a frame, painting {:.2} (threads {})", st.flocks, st.slots, st.drawn, st.share, v.mpp, mem.flow_ms.0 / 300.0, mem.flow_ms.1 / 300.0, pool.thread_num());
+eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving through it", fleet.flow.movers.len());
+                                eprintln!("flowrock (this frame): in rock / looked at: waiting {}/{}, flying out {}/{}, flying home {}/{}, between flocks {}/{}, dropping {}/{}", st.in_rock[0], st.looked[0], st.in_rock[1], st.looked[1], st.in_rock[2], st.looked[2], st.in_rock[3], st.looked[3], st.in_rock[4], st.looked[4]);
                 mem.flow_ms = (0.0, 0.0);
             }
         }
@@ -1477,6 +1507,20 @@ fn draw(
             };
             if x < l - near || x > r + near || y < b - near || y > t + near {
                 continue;
+            }
+            // A hauler moves the smoke it is in (Benjamin, 14 Dec: "haulers
+            // are not interacting with smoke, everything should be"): as a
+            // body 8 m across flying through it, and hovering, by the wash
+            // of what holds it up, straight down.
+            {
+                let (p0, p1) = (hl.at(now - 0.05), hl.at(now));
+                let vel = ((p1.0 - p0.0) / 0.05, (p1.1 - p0.1) / 0.05);
+                let speed = vel.0.hypot(vel.1);
+                let wake = crate::tune::spectacle(dft_sim::spectacle::Part::MoverWake);
+                let rr = x.hypot(y).max(1.0);
+                let (vel, speed) = if speed < 3.0 { ((-x / rr * 9.0, -y / rr * 9.0), 9.0) } else { (vel, speed.min(120.0)) };
+                let rate = 0.5 * 64.0 * speed / 512.0 * wake * 4.0;
+                crate::smoke::mover(crate::smoke::Mover { at: (x, y), r: 8.0, vel: (vel.0 as f32, vel.1 as f32), rate: rate as f32 });
             }
             let ext = settle(hl, now);
             let (mut x, mut y) = (x, y);
@@ -1765,6 +1809,16 @@ fn draw(
             }
             if ch.hot {
                 crate::fx::spark(ch.x, ch.y, 1, [255.0, 190.0, 110.0], ch.speed * 1.6);
+                // Now and then a puff of smoke with the spark, the rock's
+                // dust and a little soot, warm, into the smoke module's air
+                // (Benjamin, 14 Dec: "randomly generate puffs of smoke as
+                // cutters break through material, causing sparks ... add
+                // some smoke on occasion"). `cut_smoke`: the share of hot
+                // sparks that smoke.
+                let roll = crate::rnd::unit(dft_sim::noise::hash((ch.x * 16.0) as i64 as u64, (ch.y * 16.0) as i64, (ch.due * 100.0) as i64, 0x50FF), 1);
+                if roll < crate::tune::screen("cut_smoke", 0.4) {
+                    crate::smoke::pour_hot(ch.x, ch.y, 4.0, 2.0, 1.5, (0.5 + 0.8 * roll) as f32, 0.15, 0.6);
+                }
             }
             false
         });
@@ -2591,7 +2645,9 @@ fn draw(
             // Dec: the new smoke only). A nuclear charge's brief glow at the
             // mouth is drawn.)
             vent_fluid(vn, now, seed, &v, &under_v, &open);
-            if vn.nuclear {
+            // (Its glow at the mouth painted only with `blast_gas_over_ground`:
+            // see cine.rs. The fluid's own hot gas glows there.)
+            if vn.nuclear && crate::tune::screen("blast_gas_over_ground", 0.0) > 0.5 {
                 let fq = age / (1.0 + 0.004 * size);
                 if fq < 1.0 {
                     let grow = (age / (0.25 * life)).min(1.0).powf(0.5);
@@ -2654,7 +2710,11 @@ fn draw(
                 let tau = sg.tau_s.max(0.1) as f64 * ks;
                 let dt = crate::cine::fluid_dt(seed ^ 0x5E26_F1D0, now);
                 let go = (-age / tau).exp();
-                if dt > 0.0 && age < 3.0 * tau {
+                // (None on a body with no air: a base surge is dust carried
+                // along the ground by air. Poured there, the 2.5 km asteroid
+                // had dust running out of a crater 60 to 90 s after its
+                // blast, into a cloud nothing cleared; 14 Dec.)
+                if dt > 0.0 && age < 3.0 * tau && !crate::smoke::vacuum() {
                     let half = crater_half;
                     let rr = sg.x.hypot(sg.y).max(1.0);
                     let (ux, uy) = (sg.x / rr, sg.y / rr);

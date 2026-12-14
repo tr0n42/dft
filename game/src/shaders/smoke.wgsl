@@ -473,15 +473,21 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
     var heat1 = heat;
     {
         let ex = t_air / max(1.0 - heat, 0.02) - t_air;
-        if ex > 1000.0 {
-            let ex1 = 1000.0 + (ex - 1000.0) * exp(-p.dt / max(p.cool_s, 0.1));
+        // (`cool_s` under nothing: a body with no air, where hot dust and
+        // gas radiate all their heat away, in that many seconds.)
+        let floor_k = select(1000.0, 0.0, p.cool_s < 0.0);
+        if ex > floor_k {
+            let ex1 = floor_k + (ex - floor_k) * exp(-p.dt / max(abs(p.cool_s), 0.1));
             heat1 = 1.0 - t_air / (t_air + ex1);
         }
     }
     // The air's expansion from heat put in and contraction as it cools
     // (sources, radiation; not mixing, which adds volume instead): at
     // constant pressure dV/V = dT/T = dδ/(1 − δ).
-    let expand = ((heat_src - heat0) + (heat1 - heat)) / (max(1.0 - heat1, 0.02) * max(p.dt, 1e-4)) + entrain_div;
+    // (With no air, `cool_s` under nothing, cooling draws nothing in: there
+    // is no air round it to fill the room it leaves.)
+    let cooled = select(heat1 - heat, 0.0, p.cool_s < 0.0);
+    let expand = ((heat_src - heat0) + cooled) / (max(1.0 - heat1, 0.02) * max(p.dt, 1e-4)) + entrain_div;
     let _t = t;
     let _hp = heat_pre;
     if ground {
@@ -501,6 +507,29 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
     tint *= select(clamp(dust / dust_in, 0.0, 1.0), 0.0, dust_in <= 0.0);
     for (var k = 0u; k < 4u; k++) {
         f[idx(TINT + k, x, y)] = tint[k];
+    }
+    // The wind never faster than the grid can carry in a step (nine tenths
+    // of a cell), and never not a number: pushed past that on a fine grid
+    // (a crowd's churn at 100 m/s and more in 2 m cells), the air's own
+    // carrying overshot step after step until the whole grid was wind,
+    // heat and nothing, drawn as orange blocks and then black over the
+    // screen (Benjamin, 14 Dec, watching a tape of it). A blast's grid is
+    // coarse (its room picks it), so its winds of hundreds of m/s fit.
+    {
+        let vmax = 0.9 * p.h / max(p.dt, 1e-4);
+        let sp = length(v);
+        if !(sp < 1e9) {
+            v = vec2<f32>(0.0);
+        } else if sp > vmax {
+            v *= vmax / sp;
+        }
+        if !(heat1 > -1.0 && heat1 < 1.0) {
+            heat1 = 0.0;
+        }
+        heat1 = clamp(heat1, -0.5, 0.98);
+        if !(dust >= 0.0 && dust < 1e6) { dust = 0.0; }
+        if !(soot >= 0.0 && soot < 1e6) { soot = 0.0; }
+        if !(steam >= 0.0 && steam < 1e6) { steam = 0.0; }
     }
     f[idx(VX0, x, y)] = v.x;
     f[idx(VY0, x, y)] = v.y;

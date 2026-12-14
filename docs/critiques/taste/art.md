@@ -94,6 +94,10 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* the mother swarm is drawn as drones (machines in the machine style, several kinds), not as a texture of density; decoration-only drones are allowed.
 - **14 Dec 2026, the swarm at far zoom (it was one grey square a flock).** "How would you choose to represent these flocks in far zoom or full planet zoom? I want something fancier than icons but I can't really think of what"; then, on the proposal (a crust of swarm metal on the worked ground, each flock glimmering like a city from orbit, haulers as beads on threads to the mother swarm): "give the graphical representation a shot. do your more complex one but also integrate an icon system as well that jives with the current art standard. We'll let the player switch between an 'info' view and a 'pretty' view later. default to the pretty view you're building."
   *Lesson:* far out, the swarm is shown by its numbers as part of the world (crust, light, threads), not by markers laid over it; an information view of block-built marks in the machine palette exists beside it, off by default.
+- **14 Dec 2026, a 50 kt sapper on the Rubble asteroid (no air), 0.1 to 1 m a pixel.** "There's a bowl of yellowish smoke that comes up that isn't our liquid smoke and I don't think it should even be there."
+  *Lesson:* nothing painted in fire's blocks over or beside the fluid smoke: what a blast lets out of the ground is the fluid's alone (it was the painted gas under the rising dome and in the open crater; the earlier ruling of 10 Dec, "sprites drawn over the fluid sim", again).
+- **14 Dec 2026, cutters coming down from the mother swarm.** "descend in a swirling whirlpool pattern."
+  *Lesson:* the swarm's streams are drawn as winding strands (three arms round a funnel), never as rows or ladders: taped, the first try came down in rungs.
 
 ## Verdicts on the art critic
 

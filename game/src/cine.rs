@@ -667,11 +667,24 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                     let f = x / bh;
                     f.abs() < 1.0 && z > -bd * (1.0 - f * f) - 2.0
                 };
+                // (Nothing painted over the ground as it lay, nor in the crater's
+                // bowl once it is open: what is out of the ground is the smoke
+                // module's hot gas alone; only the room the charge blew round
+                // itself, shut in the rock, is painted. Painted there too,
+                // under the rising dome and boiling at the mouth, it stood
+                // over the fluid as a flat-topped slab of fire's blocks; Benjamin, 14 Dec: "a bowl of yellowish smoke that
+                // comes up that isn't our liquid smoke and I don't think it
+                // should even be there". `blast_gas_over_ground` 1 paints it
+                // again.)
+                let over_ground = crate::tune::screen("blast_gas_over_ground", 0.0) > 0.5;
                 let in_reach = |x: f64, z: f64, d: f64, wob: f64| {
                     let e = (x / wide).powi(2) + (z / deep).powi(2);
                     // (The room round the charge; once the dome has burst,
                     // its crater too: see `reach_c`.)
-                    d < room * (0.8 + 0.2 * wob) || (e < 0.85 + 0.3 * wob && in_bowl(x, z))
+                    // (Its crater's bowl only with `blast_gas_over_ground`:
+                    // open to the sky once the dome has gone, what is in it
+                    // is the smoke module's gas. See `over_ground` below.)
+                    d < room * (0.8 + 0.2 * wob) || (over_ground && e < 0.85 + 0.3 * wob && in_bowl(x, z))
                 };
                 let (l, b, r, t) = v.bounds();
                 let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
@@ -752,6 +765,9 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                         let a = if hot > 0.0 && cool < 1.0 { 1.0 } else { crate::look::alpha_dither(0.6 * a_all * rise as f32, crate::look::patch(seed ^ 0xA1FB, ci, cj)) };
                         (colour((-z / deep).clamp(0.0, 1.0), 0.0, n + 0.25 * crate::look::patch(seed, ci, cj)), a)
                     } else {
+                        if !over_ground {
+                            return None;
+                        }
                         // Over the ground as it lay: under the dome while it
                         // rises (only its room shows: the rock over it is
                         // drawn over it), and once burst boiling up out of

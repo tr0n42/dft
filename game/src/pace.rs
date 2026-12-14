@@ -70,6 +70,13 @@ fn pace(mut p: ResMut<Pace>, mut strat: ResMut<TimeUpdateStrategy>, monitors: Qu
     let raw = p.last.map_or(period, |l| (now - l).as_secs_f64());
     p.last = Some(now);
     p.raw = raw;
+    // (A tape running: the screen's clock moves by the tape's frame, not by
+    // the wall clock: tape.rs.)
+    if let Some(step) = crate::tape::real_step() {
+        p.step = step;
+        *strat = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(step));
+        return;
+    }
     p.fast = if raw < 0.7 * period { p.fast + 1 } else { 0 };
     let step = if !p.on || p.fast > 10 {
         p.real = 0.0;

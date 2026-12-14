@@ -110,6 +110,7 @@ mod pace;
 mod saves;
 mod sim;
 mod smoke;
+mod tape;
 mod stars;
 mod stockpile;
 mod storage;
@@ -589,7 +590,7 @@ fn main() {
         // (DFT_NOVSYNC=1: frames as fast as they come, for the stress bench
         // to see how far over 60 a scene runs; capped at the screen's rate,
         // every scene that keeps up reads 60.)
-        present_mode: if std::env::var("DFT_NOVSYNC").is_ok() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync },
+        present_mode: if std::env::var("DFT_NOVSYNC").is_ok() || tape::asked() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync },
         ..default()
     };
     if !o.windowed && !o.background {
@@ -636,6 +637,7 @@ fn main() {
         .insert_resource(o)
         .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin, farview::FarViewPlugin))
+        .add_plugins(tape::TapePlugin)
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
         })

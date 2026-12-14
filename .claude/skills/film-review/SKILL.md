@@ -24,6 +24,28 @@ To compare with real footage, film the same hill at Earth's pull:
 `--body dev-planet-earth-g` (or `BODY=dev-planet-earth-g sh tools/film/review.sh ...`).
 For "more spectacular", see the spectacle lever (docs/spectacle-lever.md).
 
+- **The tape, for anything that moves or changes over time** (Benjamin, 14
+  Dec: "if you're only taking one shot every few seconds you're not going
+  to catch the details ... tie your screen recording to the frame timings
+  so you can slow-mo, pause, and fast forward in any increment you want").
+  `sh tools/film/tape.sh <name> "<plan>" <game args...>` films the game
+  frame-locked (game/src/tape.rs: each frame an exact step of game time,
+  the simulation waited for, so a take shows the same thing however busy
+  the machine is). The plan is stretches from time zero,
+  `<until s>@<speed>x[/<keep every nth frame>]`: e.g.
+  `"2@0.25x/2,20@1x/3,290@1x/15"` is slow motion (120 frames kept a game
+  second) for 2 s, 20 a second to 20 s, 4 a second to 290 s. Time zero is
+  a test sapper's blast, a test blast's moment, or `ZERO=<game s>`.
+  Frames and index.csv land in out/tape/<name>/. Then
+  `python tools/film/tape.py`: `activity <dir>` (how much the picture
+  changes, moment by moment, with its jumps marked: read this first),
+  `sheet <dir> <out.png> <from> <to> --n 12`, `frame <dir> <t> --crop ..
+  --zoom 3 <out.png>`, `gif <dir> <out.gif> <from> <to> --speed 0.25`,
+  `colour <dir> <r,g,b>` (when a colour is on screen). Tape the same plan
+  before and after a fix. When Benjamin reports something from his own
+  game, read his run's log first (logs/game-*.jsonl, the newest without
+  `--corner`: the body, the view over time, when each blast went off) and
+  tape that, not a guess at it.
 - `sh tools/film/review.sh <outdir> quick [name...]`: every kind (or the
   ones named), shots at 0.02 to 20 s. About 30 s a kind. The game runs
   fast between shots far apart (main.rs `shots`), 1x near each.

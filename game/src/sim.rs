@@ -23,6 +23,21 @@ const BATCH: Duration = Duration::from_millis(4);
 /// How often it publishes for the screen.
 const PUBLISH: Duration = Duration::from_millis(15);
 
+/// Frame-locked running (tape.rs): the game time to run to and stop at,
+/// however long that takes on the clock (bits of an f64; `LOCK_OFF`: not
+/// locked, the clock paces the game as ever), and the time the thread last
+/// published at having got there. The screen waits for the second before
+/// drawing each frame, so a film's frames are whole steps of game time
+/// whatever the machine is doing.
+pub static LOCK_TO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(LOCK_OFF);
+pub static LOCK_DONE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub const LOCK_OFF: u64 = u64::MAX;
+
+fn lock_to() -> Option<f64> {
+    let b = LOCK_TO.load(Ordering::Relaxed);
+    (b != LOCK_OFF).then(|| f64::from_bits(b))
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Control {
     /// Index into SPEEDS.
@@ -477,8 +492,21 @@ fn heat_grid(s: &dft_sim::swarm::Sim, v: [i64; 4]) -> HeatGrid {
         }
         let m = s.world.material(cx, cy);
         if let Some(b) = mats.burns.get(m as usize).copied().flatten() {
+            // (Burning as the simulation has it, sandbox.rs: hot enough
+            // and with air that holds oxygen, or an oxidizer, beside it.
+            // By its heat alone, rock that could burn smoked for minutes
+            // on a body with no air at all, wherever a blast had heated it;
+            // Benjamin, 14 Dec: "smoke emerges from the ground after the
+            // main explosion... like three minutes after".)
             if k >= b.ignite_k {
-                *fires.entry((cx.div_euclid(8), cy.div_euclid(8))).or_insert(0.0) += 1.0;
+                let o2 = s.world.planet.spec.oxygen > 0.0;
+                let lit = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| {
+                    let nm = s.world.material(cx + d.0, cy + d.1);
+                    (nm == dft_sim::materials::VACUUM && o2) || mats.oxidizer.get(nm as usize).copied().unwrap_or(false)
+                });
+                if lit {
+                    *fires.entry((cx.div_euclid(8), cy.div_euclid(8))).or_insert(0.0) += 1.0;
+                }
             }
             continue;
         }
@@ -651,6 +679,7 @@ fn run(shared: &Shared) {
     let mut target = shared.sim.lock().time();
     let mut last = Instant::now();
     let mut last_publish = Instant::now() - PUBLISH;
+    let mut lock_told: Option<f64> = None;
     // For the speed and cost readings: (wall start, game start, busy seconds).
     let mut window = (Instant::now(), target, 0.0f64);
     let mut prof0 = shared.sim.lock().prof;
@@ -690,8 +719,10 @@ fn run(shared: &Shared) {
         let dt = (now - last).as_secs_f64();
         last = now;
         let speed = SPEEDS[c.speed.min(SPEEDS.len() - 1)];
-        let running = !c.paused;
+        let locked = lock_to();
+        let running = !c.paused || locked.is_some();
         let mut caught_up = true;
+        let mut lock_reached: Option<f64> = None;
         {
             let tw = Instant::now();
             let mut s = shared.sim.lock();
@@ -850,6 +881,10 @@ fn run(shared: &Shared) {
             if let Some(p) = c.pause_at {
                 target = target.min(p);
             }
+            // (Frame-locked: to the time asked and no further.)
+            if let Some(t) = locked {
+                target = t;
+            }
             let start = Instant::now();
             perf.batches += 1;
             while s.time() < target && s.launched_at.is_none() && start.elapsed() < BATCH {
@@ -870,10 +905,17 @@ fn run(shared: &Shared) {
             }
             caught_up = caught_up && (s.time() >= target || s.launched_at.is_some());
             window.2 += start.elapsed().as_secs_f64();
-            if c.pause_at.is_some_and(|p| s.time() >= p) {
+            if locked.is_none() && c.pause_at.is_some_and(|p| s.time() >= p) {
                 let mut ctl = shared.control.lock();
                 ctl.paused = true;
                 ctl.pause_at = None;
+            }
+            // (Frame-locked and there, or unable to go on: published at
+            // once, and the screen told.)
+            if let Some(t) = locked {
+                if (s.time() >= t || s.launched_at.is_some()) && lock_told != Some(t) {
+                    lock_reached = Some(t);
+                }
             }
             // Readings, once a second.
             let w = window.0.elapsed().as_secs_f64();
@@ -898,7 +940,7 @@ fn run(shared: &Shared) {
                 step_max_shown = step_max;
                 step_max = (0.0, [0.0; 4]);
             }
-            if last_publish.elapsed() >= PUBLISH {
+            if last_publish.elapsed() >= PUBLISH || lock_reached.is_some() {
                 last_publish = Instant::now();
                 let tp = Instant::now();
                 let changes = s.take_leg_changes();
@@ -1329,6 +1371,10 @@ fn run(shared: &Shared) {
             } else {
                 perf.hold_s += held.elapsed().as_secs_f64();
             }
+            if let Some(t) = lock_reached {
+                lock_told = Some(t);
+                LOCK_DONE.store(t.to_bits(), Ordering::SeqCst);
+            }
             // Hand the world straight to anyone waiting to read it.
             MutexGuard::unlock_fair(s);
             // Let everyone else waiting read before the next batch (at most
@@ -1338,7 +1384,11 @@ fn run(shared: &Shared) {
                 std::thread::yield_now();
             }
         }
-        if caught_up {
+        if caught_up && locked.is_some() {
+            // (Frame-locked: the screen asks for the next step within a
+            // fraction of a millisecond.)
+            std::thread::sleep(Duration::from_micros(100));
+        } else if caught_up {
             let z = Instant::now();
             std::thread::sleep(Duration::from_millis(2));
             perf.sleep_s += z.elapsed().as_secs_f64();

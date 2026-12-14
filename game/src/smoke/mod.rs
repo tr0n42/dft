@@ -205,11 +205,31 @@ const CLAIMS_MOST: usize = 256;
 /// How long smoke lives on its clock (s of quiet air; see the module's
 /// notes), and how much of that is its fade.
 pub fn life_s() -> f64 {
+    if vacuum() {
+        return crate::tune::screen("smoke_vacuum_life_s", 8.0).clamp(1.0, 600.0);
+    }
     crate::tune::screen("smoke_life_s", 40.0).clamp(1.0, 600.0)
+}
+
+/// Whether the body has no air (set each frame by `step`). With none
+/// there is nothing to hold smoke up, carry it or keep it warm: a blast's
+/// dust and gas fly out, thin and are gone in seconds, with no buoyant
+/// rise, no slow clock while it moves, and its glow radiated away at once.
+/// (Until 14 Dec the air's rules ran on airless bodies too: on the 2 km
+/// asteroid, with next to no pull, nothing rose, mixed or cooled, so a
+/// 50 kt charge's cloud sat glowing orange for up to 200 s; Benjamin:
+/// "a bowl of yellowish smoke ... I don't think it should even be there",
+/// "the smoke stays for a lot longer than it should".)
+static VACUUM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn vacuum() -> bool {
+    VACUUM.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// How fast smoke's clock runs while its air is busy (1 while quiet).
 pub fn busy_rate() -> f64 {
+    if vacuum() {
+        return 1.0;
+    }
     crate::tune::screen("smoke_busy_rate", 0.2).clamp(0.02, 1.0)
 }
 
@@ -219,6 +239,9 @@ pub fn life_most_s() -> f64 {
 }
 
 pub fn fade_s() -> f64 {
+    if vacuum() {
+        return crate::tune::screen("smoke_vacuum_fade_s", 5.0).clamp(0.5, life_s());
+    }
     crate::tune::screen("smoke_fade_s", 10.0).clamp(0.5, life_s())
 }
 
@@ -852,13 +875,25 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             let rate = 0.5 * 1.0 * 4.0 * speed / (h * h * h) * wake * stride as f64;
             movers.push(Mover { at: p1, r: 2.0 * wake.sqrt(), vel: (vel.0 as f32, vel.1 as f32), rate: rate as f32 });
         }
+        // (And the cutters that are slots, as drawn: flockflow.rs
+        // `note_movers`.)
+        for &(at, vel, n) in &fleet.flow.movers {
+            if movers.len() >= MOVERS_MOST {
+                break;
+            }
+            let speed = (vel.0 as f64).hypot(vel.1 as f64);
+            let h = LADDER[1];
+            let rate = 0.5 * 1.0 * 4.0 * speed / (h * h * h) * wake * n as f64;
+            movers.push(Mover { at, r: 2.0 * wake.sqrt(), vel, rate: rate as f32 });
+        }
     }
     let mirror_fronts = Some(run.0.clone());
     for (p, r) in &fronts {
         let dp = overpressure(*r, p.tnt_kg);
         // (From 7 kPa, which lifts loose ground, to 300 kPa: inside that the
         // crater's own throw and the fireball have it.)
-        if !(7_000.0..300_000.0).contains(&dp) || dtf <= 0.0 {
+        // (And no air, no front to lift anything.)
+        if !(7_000.0..300_000.0).contains(&dp) || dtf <= 0.0 || vacuum() {
             continue;
         }
         let (u, _) = behind_front(dp);
@@ -885,6 +920,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     }
     // The room live smoke has asked for: blasts' (from `pulse`) and each
     // source's own, kept for smoke's life after it was last asked for.
+    // (DFT_SMOKE_AIR_EVERYWHERE=1: the air's rules on airless bodies too, as
+    // it was, to film the difference.)
+    VACUUM.store(body.0.spec.atmosphere_m <= 0.0 && std::env::var_os("DFT_SMOKE_AIR_EVERYWHERE").is_none(), std::sync::atomic::Ordering::Relaxed);
     let life = life_s();
     {
         let Smoke { claims, .. } = &mut *smoke;
@@ -1021,8 +1059,10 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     };
     let tune = [
         crate::tune::screen("smoke_curl", 0.25) as f32,
-        crate::tune::screen("smoke_buoy", 1.0) as f32,
-        crate::tune::screen("smoke_cool_s", 3.0) as f32,
+        // (No air: nothing to float in, and heat radiated all the way down
+        // in `smoke_vacuum_cool_s`, marked for the step by its sign.)
+        if vacuum() { 0.0 } else { crate::tune::screen("smoke_buoy", 1.0) as f32 },
+        if vacuum() { -(crate::tune::screen("smoke_vacuum_cool_s", 1.0) as f32) } else { crate::tune::screen("smoke_cool_s", 3.0) as f32 },
         // (Dust's fall speed as Stokes's, with the body's pull.)
         (crate::tune::screen("smoke_settle", 0.6) * crate::tune::spectacle(dft_sim::spectacle::Part::Fallout) * gk) as f32,
         crate::tune::screen("smoke_light_k", 0.08) as f32,
@@ -1183,9 +1223,51 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             if w > 0.0 {
                 e[8] = (e[8] * e[3] + m.vel.0 * rate) / w;
                 e[9] = (e[9] * e[3] + m.vel.1 * rate) / w;
+                // (Their mean speed too, kept here until they are merged.)
+                e[11] = (e[11] * e[3] + m.vel.0.hypot(m.vel.1) * rate) / w;
             }
             e[3] = w;
             e[2] = e[2].max(m.r as f32);
+        }
+        // A crowd milling every which way (cutters waiting round a hauler)
+        // has next to no speed taken together, and merged it pushed the
+        // smoke nowhere: it went through a smoke field and left it still
+        // (Benjamin, 14 Dec: "waiting cutters aren't disturbing smoke. they
+        // should cause chaos within a smoke field"). What its bodies' speeds
+        // cancel to nothing is given to the air as churn: a push at that
+        // speed in a direction that swings round a few times a second, each
+        // place on its own, from a spot that wanders in its cell
+        // (`swarm_churn` how hard: 0 none).
+        let churn_k = crate::tune::screen("swarm_churn", 2.5) as f32;
+        for (key, e) in bodies.iter_mut() {
+            let mean = e[8].hypot(e[9]);
+            let lost = (e[11] * e[11] - mean * mean).max(0.0).sqrt();
+            e[11] = 0.0;
+            if lost < 1.0 || churn_k <= 0.0 {
+                continue;
+            }
+            let beat = (now * 3.0).floor();
+            let seed = dft_sim::noise::hash(key.0 as u64, key.1, beat as i64, 0xC4A0);
+            let a = std::f32::consts::TAU * dft_sim::noise::unit(seed) as f32;
+            let seed2 = dft_sim::noise::hash(key.0 as u64, key.1, beat as i64, 0xC4A1);
+            let (ox, oy) = (dft_sim::noise::unit(seed2) as f32 - 0.5, dft_sim::noise::unit(seed2.rotate_left(17) ^ 0x9E37) as f32 - 0.5);
+            e[0] = (key.0 as f32 + 0.5 + 0.7 * ox) * (4.0 * h) as f32;
+            e[1] = (key.1 as f32 + 0.5 + 0.7 * oy) * (4.0 * h) as f32;
+            // (No push faster than this grid's cells can carry: 40 m/s at
+            // most, and under half a cell a step. Unbounded, a fast crowd's
+            // came to 250 m/s in 2 m cells and the grid blew up.)
+            let most = (0.45 * h / STEP_S).min(40.0) as f32;
+            let kick = (churn_k * lost).min(most);
+            e[8] += kick * a.cos();
+            e[9] += kick * a.sin();
+            let sp = e[8].hypot(e[9]);
+            if sp > 2.0 * most {
+                e[8] *= 2.0 * most / sp;
+                e[9] *= 2.0 * most / sp;
+            }
+            e[3] *= 1.0 + churn_k;
+            // (Over the crowd's own breadth: its loops are some 15 m out.)
+            e[2] = e[2].max((3.0 * h) as f32).max(18.0);
         }
         let mut bodies: Vec<[f32; 16]> = bodies.into_values().collect();
         bodies.sort_by(|a, b| b[3].total_cmp(&a[3]));
@@ -1304,7 +1386,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             fines: crate::tune::screen("smoke_fines", 0.35) as f32,
             quiet: {
                 let lo = crate::tune::screen("smoke_quiet", 0.35) as f32;
-                [lo, lo + 0.15, busy_rate() as f32, if fed { 1.0 } else { 0.0 }]
+                [lo, lo + 0.15, busy_rate() as f32, if fed && !vacuum() { 1.0 } else { 0.0 }]
             },
             light: {
                 let every = crate::tune::screen("smoke_light_every", 1.0).round().max(1.0) as u32;

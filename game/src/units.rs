@@ -502,6 +502,18 @@ pub fn draw(units: &[UnitView], now: f64, real_t: f64, v: &View, bounds: [f64; 4
         if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
             continue;
         }
+        // (Each a body moving through the smoke: everything that flies or
+        // walks pushes it; Benjamin, 14 Dec.)
+        {
+            let p0 = un.at(now - 0.05);
+            let vel = ((x - p0.0) / 0.05, (y - p0.1) / 0.05);
+            let speed = vel.0.hypot(vel.1);
+            if (0.5..150.0).contains(&speed) {
+                let wake = crate::tune::spectacle(dft_sim::spectacle::Part::MoverWake);
+                let rate = 0.5 * 16.0 * speed / 512.0 * wake * 4.0;
+                crate::smoke::mover(crate::smoke::Mover { at: (x, y), r: 4.0, vel: (vel.0 as f32, vel.1 as f32), rate: rate as f32 });
+            }
+        }
         let p = v.to_screen(x, y);
         let a = y.atan2(x);
         let up_angle = (a - std::f64::consts::FRAC_PI_2) as f32;
