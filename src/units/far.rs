@@ -220,7 +220,7 @@ impl Sim {
     }
 
     /// The sector holding a point.
-    fn far_sector_at(&self, p: (f64, f64)) -> usize {
+    pub(super) fn far_sector_at(&self, p: (f64, f64)) -> usize {
         self.world.far.sector_of(p.0, p.1)
     }
 
@@ -281,13 +281,7 @@ impl Sim {
         if self.far.view.is_none() && self.far.total == 0 {
             return;
         }
-        // (Cutters as slots have no far field yet: it folded their flocks
-        // away under them, knowing only flown cutters, and by five game
-        // minutes with 50,000 of them none was cutting; 14 Dec. Slots are
-        // booked the same whatever the camera shows.)
-        if self.slots_on() && self.far.total == 0 {
-            return;
-        }
+
         let c0 = clock();
         self.far_ready();
         self.far.opened_now = 0;
@@ -388,7 +382,7 @@ impl Sim {
         // has room for (and no more than UNFOLD_PER_S, so the step never
         // stalls); the rest wait in the mother swarm meanwhile.
         // (Every cutter flown one by one counts, at work or resting.)
-        let flown = self.alive_count as f64;
+        let flown = self.near_count();
         self.far.flown = flown;
         let mut rate = UNFOLD_PER_S;
         let mut allow = ((budget - flown).max(0.0) as u64).min(UNFOLD_PER_S);
@@ -449,6 +443,12 @@ impl Sim {
         self.far.prof += clock() - c0;
     }
 
+    /// Cutters simulated one by one: flown cutters, and slots (the far
+    /// field's budget counts both).
+    fn near_count(&self) -> f64 {
+        self.alive_count as f64 + self.slot_count() as f64
+    }
+
     /// Fold flocks into their sectors: their cutters become counts there
     /// (what they carried delivered), their haulers go up to unload, and
     /// the flocks are gone.
@@ -488,6 +488,36 @@ impl Sim {
             self.hub_load[d.home] -= 1;
             self.alive_count -= 1;
             self.far.cutters[k] += 1;
+        }
+        // Their slots the same (the far field knew only flown cutters, and
+        // folded slots' flocks away with the slots still in them: by five
+        // game minutes with 50,000 none was cutting; 14 Dec): each a count
+        // in its sector, the cell it was at let go, its load delivered. The
+        // screen is told the flock is gone.
+        for &h in flocks {
+            if h >= self.slot_flocks.len() || self.slot_flocks[h].n == 0 {
+                continue;
+            }
+            let k = sector_of[&h];
+            let f = std::mem::take(&mut self.slot_flocks[h]);
+            for t in f.trips.values() {
+                if t.home_at == u64::MAX {
+                    if let Some(s) = t.stops.last() {
+                        match s.grab {
+                            Some(b) => {
+                                self.claimed.remove(&b);
+                            }
+                            None if s.done > self.tick => self.unreserve(s.cell),
+                            None => {}
+                        }
+                    }
+                }
+                kg += t.kg;
+                cr += t.cr;
+            }
+            self.hub_load[h] = self.hub_load[h].saturating_sub(f.n);
+            self.far.cutters[k] += f.n as u64;
+            self.slot_flock_gone(h);
         }
         // What they carried, delivered.
         if kg > 0.0 {
@@ -618,6 +648,11 @@ impl Sim {
     /// A cutter (from a far sector) resting at flock h's drop-off point,
     /// about to set out.
     fn spawn_resting(&mut self, h: usize, i: u64) {
+        // (Cutters as slots: one more waiting at the flock.)
+        if self.slots_on() {
+            self.slot_join(h);
+            return;
+        }
         let id = self.drones.len() as u32;
         self.hub_load[h] += 1;
         let dock = 0usize;
@@ -936,7 +971,7 @@ impl Sim {
         if h < self.hubs.len() && !self.flock[h].dead && self.far_near_at(self.site_pos(h)) {
             let k = self.far_sector_at(self.site_pos(h));
             let short = self.far.must_cover > self.far.must_flown;
-            if (self.alive_count as f64) < self.far.budget || (short && self.far.must.get(k).copied().unwrap_or(false)) {
+            if self.near_count() < self.far.budget || (short && self.far.must.get(k).copied().unwrap_or(false)) {
                 return false;
             }
         }
@@ -998,12 +1033,12 @@ impl Sim {
     pub(super) fn far_absorb_many(&mut self, count: u64) -> u64 {
         // (No far sector yet: only once the budget is full, then the first
         // ones open beside the swarm's reach.)
-        if count == 0 || self.far.cutters.is_empty() || (!self.far.any_far && (self.alive_count as f64) < self.far.budget) {
+        if count == 0 || self.far.cutters.is_empty() || (!self.far.any_far && self.near_count() < self.far.budget) {
             return 0;
         }
         // (Near the camera while the budget has room; beyond it, far.)
         let h = self.orbit_hub;
-        let room = (self.far.budget - self.alive_count as f64).max(0.0) as u64;
+        let room = (self.far.budget - self.near_count()).max(0.0) as u64;
         if h < self.hubs.len() && !self.flock[h].dead && self.far_near_at(self.site_pos(h)) {
             // (Where the camera looks, a few more a second whatever the
             // budget, so its flocks stay full as cutters wear out.)
@@ -1020,7 +1055,7 @@ impl Sim {
 
     /// `count` cutters into far sectors with room (see `far_absorb_many`).
     /// How many went.
-    fn far_rehome(&mut self, count: u64) -> u64 {
+    pub(super) fn far_rehome(&mut self, count: u64) -> u64 {
         if count == 0 || self.far.cutters.is_empty() {
             return 0;
         }

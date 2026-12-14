@@ -347,6 +347,11 @@ impl Flow {
             self.chart_flight(a, b, t0, t1);
         }
         for (i, from, to) in moves {
+            // (The whole flock gone: folded into a far sector.)
+            if i == u32::MAX {
+                self.flocks.remove(&from);
+                continue;
+            }
             // (Drawn in the flock it left: it is followed into the one it
             // joined when it flies there, a trip with no cuts setting off
             // from where it was; lost, it is let go; else (recycled at its
@@ -431,6 +436,13 @@ impl Flow {
         self.prev_now = Some(now);
         self.frame += 1;
         let frame = self.frame;
+        // (None to draw: the far view has taken over.)
+        if fr.budget < 1.0 {
+            self.share = 0.0;
+            self.stats = Stats::default();
+            self.arriving.clear();
+            return Vec::new();
+        }
         let (l, b, r, t) = fr.bounds;
         let near = |p: (f64, f64), m: f64| p.0 > l - m && p.0 < r + m && p.1 > b - m && p.1 < t + m;
         // The flocks in view, and how many slots they hold.

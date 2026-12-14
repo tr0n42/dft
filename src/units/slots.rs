@@ -29,6 +29,10 @@ use super::*;
 const WAVE_S_MIN: u64 = 3;
 const WAVE_S_MAX: u64 = 7;
 const WAVE_STRING_S: f64 = 1.6;
+/// The most slots of a flock that lift in one wave: this many, or a third
+/// of the flock if that is more (at 64 flat, a flock of 400 could not send
+/// its slots out as fast as they came home, and dug 40% less).
+const WAVE_MOST: usize = 96;
 /// Waves in a row that leave some of a flock's slots with nothing to cut
 /// before those move to a flock with work.
 const SURPLUS_WAVES: u32 = 3;
@@ -167,6 +171,58 @@ pub struct SlotCloud {
 }
 
 impl Sim {
+    /// One more slot waiting at flock h (come near from a far sector).
+    pub(super) fn slot_join(&mut self, h: usize) {
+        if self.slot_flocks.len() < self.hubs.len() {
+            self.slot_flocks.resize(self.hubs.len(), SlotFlock::default());
+        }
+        let j = self.slot_fresh();
+        let tick = self.tick;
+        let f = &mut self.slot_flocks[h];
+        f.n += 1;
+        f.idle.push(j);
+        f.joined.push_back(tick);
+        self.hub_load[h] += 1;
+        self.slot_clouds_changed = true;
+    }
+
+    /// Flock h's slots are all gone (folded into a far sector): the screen
+    /// is told to let the flock go.
+    pub(super) fn slot_flock_gone(&mut self, h: usize) {
+        self.slot_moves.push((u32::MAX, h as u32, SLOT_LOST));
+        self.slot_clouds_changed = true;
+    }
+
+    /// Slots with nothing to cut, in flocks no far sector's neighbour (out
+    /// of the camera's way), join far sectors with room. Returns how many.
+    pub(super) fn slot_spare_to_far(&mut self) -> usize {
+        let n = self.hubs.len().min(self.slot_flocks.len());
+        let mut went = 0usize;
+        for h in 0..n {
+            if self.slot_flocks[h].dry_s < SURPLUS_WAVES || self.slot_flocks[h].idle.is_empty() || self.far_near_at(self.site_pos(h)) && self.far.must.get(self.far_sector_at(self.site_pos(h))).copied().unwrap_or(false) {
+                continue;
+            }
+            let want = self.slot_flocks[h].idle.len();
+            let put = self.far_rehome(want as u64) as usize;
+            for _ in 0..put {
+                let Some(i) = self.slot_flocks[h].idle.pop() else { break };
+                self.slot_flocks[h].n -= 1;
+                self.slot_flocks[h].joined.pop_back();
+                self.hub_load[h] = self.hub_load[h].saturating_sub(1);
+                self.slot_moved(i, h as u32, SLOT_LOST);
+            }
+            went += put;
+            if put > 0 {
+                self.slot_clouds_changed = true;
+                self.slot_flocks[h].dry_s = 0;
+            }
+            if put < want {
+                break;
+            }
+        }
+        went
+    }
+
     /// A number for a new slot, its own for life.
     fn slot_fresh(&mut self) -> u32 {
         let j = self.slot_uid;
@@ -441,12 +497,23 @@ impl Sim {
             let mut idle = std::mem::take(&mut self.slot_flocks[h].idle);
             idle.sort_unstable();
             let string = self.ticks(WAVE_STRING_S).max(1);
-            let m = idle.len().max(1) as u64;
+            let wave_most = WAVE_MOST.max(self.slot_flocks[h].n as usize / 3);
+            let m = idle.len().clamp(1, wave_most) as u64;
             let mut keep = Vec::new();
             let mut found_any = false;
+            let mut found_none = false;
+            let mut tried = false;
             self.slot_flocks[h].waves = self.slot_flocks[h].waves.wrapping_add(1);
             let wave = (self.slot_flocks[h].waves, m.min(u16::MAX as u64) as u16);
             for (k, i) in idle.into_iter().enumerate() {
+                // (No more than WAVE_MOST a wave: a sector come near from the
+                // far field set tens of thousands looking for work in one
+                // step, 467 ms; the rest lift with the next waves.)
+                if k >= wave_most {
+                    keep.push(i);
+                    continue;
+                }
+                tried = true;
                 // (Strung out in order, a little jitter so it isn't a ruler.)
                 // (In pulses: three knots to a wave, four times as dense at
                 // their middles as between them, so the stream really runs in
@@ -457,9 +524,11 @@ impl Sim {
                 if self.slot_plan(h, i, self.tick + wait.min(per * 2), (wave.0, k as f32 / m as f32, wave.1)) {
                     found_any = true;
                 } else {
+                    found_none = true;
                     keep.push(i);
                 }
             }
+            let _ = tried;
             if !keep.is_empty() {
                 self.slot_clouds_changed = true;
             }
@@ -467,11 +536,12 @@ impl Sim {
             if found_any {
                 self.slot_clouds_changed = true;
             }
-            // (Waves in a row that left some with nothing to cut: `dry_s`.)
-            if self.slot_flocks[h].idle.is_empty() {
-                self.slot_flocks[h].dry_s = 0;
-            } else {
+            // (Waves in a row that left some with nothing to cut: `dry_s`.
+            // Those only held back for the next wave don't count.)
+            if found_none {
                 self.slot_flocks[h].dry_s += 1;
+            } else {
+                self.slot_flocks[h].dry_s = 0;
             }
         }
         // (Flocks with more slots than work are seen to by the director's

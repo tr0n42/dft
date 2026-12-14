@@ -445,8 +445,6 @@ const FLASH_LIGHT: f64 = 2.0;
 /// less: only a smear of marks could be drawn anyway), from ICON_MIN_PX
 /// across up to ICON_MAX_PX for the biggest flocks.
 pub const ICON_MPP: f64 = 5.0;
-const ICON_MIN_PX: f32 = 4.0;
-const ICON_MAX_PX: f32 = 18.0;
 
 fn empty_mesh(colours: bool) -> Mesh {
     let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD);
@@ -981,24 +979,14 @@ fn draw(
         }
     };
     let caught = &caught;
-    let slots_on = fleet.flow.any();
     if icons {
         // Each flock as one mark at its landing point, bigger the more
         // drones call it home (by the square root, so a big flock doesn't
         // swamp the view). No drone is looked at: with hundreds of
         // thousands, placing each one's mark took most of a frame, and none
         // could be told apart this far out anyway.
-        for &(x, y, kind, n) in &flocks {
-            // (Kind 3: a far sector, its swarm as one count: marked alike.
-            // Flocks of slots are drawn slot by slot at every zoom: no mark.)
-            if !((kind == 0 && !slots_on) || kind == 3) || n == 0 || x < l || x > r || y < b || y > t {
-                continue;
-            }
-            let p = v.to_screen(x, y);
-            let size = (ICON_MIN_PX + (n as f32).sqrt() * 0.3).min(ICON_MAX_PX);
-            let inside = shape.inside(x, y, 2.0) as usize;
-            square(&mut lists[1 + 3 * inside], p.x, p.y, 0.5 * size);
-        }
+        // (Its flocks and far sectors are drawn by the far view: farview.rs.)
+        let _ = &flocks;
     } else if tiny {
         let real_t_mid = time.elapsed_secs_f64();
         // Approximate: mark the cells, then draw each marked cell once.
@@ -1257,7 +1245,9 @@ fn draw(
             // (Fewer zoomed far out, where a mark covers many metres and
             // most would only be drawn over one another: at the whole body
             // 40,000 took 14 to 17 ms a frame.)
-            budget: crate::tune::screen("flow_budget", 40_000.0) * (2.0 / v.mpp).clamp(0.25, 1.0),
+            // (And none once the far view has taken over, farview.rs: from
+            // 2.5 to 5 m a pixel the marks thin out as its crust comes in.)
+            budget: crate::tune::screen("flow_budget", 40_000.0) * (2.0 / v.mpp).clamp(0.25, 1.0) * (1.0 - ((v.mpp - 2.5) / 2.5).clamp(0.0, 1.0)),
             sky_r: sky,
             chips: v.mpp <= 2.0,
         };

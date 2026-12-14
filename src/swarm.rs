@@ -3572,6 +3572,9 @@ impl Sim {
         // Cutters as slots with nothing to cut where they are: the same
         // round for them (see `slot_pool_round`).
         let (slot_left, slot_sent) = if self.slots_on() { self.slot_pool_round() } else { (0, 0) };
+        // (Those left over in flocks the camera isn't near: to far sectors
+        // with room, as resting flown cutters go.)
+        let slot_left = if slot_left > 0 && self.far.any_far { slot_left - self.slot_spare_to_far() } else { slot_left };
         let sent = sent + slot_sent;
         // Drones still out of work: to far sectors with room.
         let at1 = clock();
@@ -3826,13 +3829,13 @@ impl Sim {
             // spreading the new drones around the orbit like the real swarm.
             let n = target.saturating_sub(self.harvesters_alive()).min((target / 100).max(10));
             // (Those for far sectors, all at once.)
-            let far = if self.slots_on() { 0 } else { self.far_absorb_many(n) };
+            let far = self.far_absorb_many(n);
             self.harvesters_built += far;
             // With a camera, no more flown one by one than the far field's
             // budget: the rest come once there are far sectors to take them
             // (a big body's swarm would otherwise start as millions of
             // single drones).
-            let flown = if self.far.view.is_some() && !self.slots_on() { (n - far).min((self.far.budget.max(1.0) as u64).saturating_sub(self.alive_count as u64).max(1)) } else { n - far };
+            let flown = if self.far.view.is_some() { (n - far).min((self.far.budget.max(1.0) as u64).saturating_sub(self.alive_count as u64 + self.slot_count()).max(1)) } else { n - far };
             for _ in 0..flown {
                 self.spawn_harvester();
             }

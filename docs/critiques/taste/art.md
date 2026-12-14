@@ -92,6 +92,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* no readable geometry in a crowd: rings, lobes, lattices and even spacing all read as programmatic (the same eye that rejects round shapes and smooth gradients).
 - **14 Dec 2026, the mother swarm.** "adjust the mother swarm to conform to the Matrix-style drones ... a combination of all kinds of drones, including simple ones that serve no purpose other than to look cool swirling around in the mother swarm."
   *Lesson:* the mother swarm is drawn as drones (machines in the machine style, several kinds), not as a texture of density; decoration-only drones are allowed.
+- **14 Dec 2026, the swarm at far zoom (it was one grey square a flock).** "How would you choose to represent these flocks in far zoom or full planet zoom? I want something fancier than icons but I can't really think of what"; then, on the proposal (a crust of swarm metal on the worked ground, each flock glimmering like a city from orbit, haulers as beads on threads to the mother swarm): "give the graphical representation a shot. do your more complex one but also integrate an icon system as well that jives with the current art standard. We'll let the player switch between an 'info' view and a 'pretty' view later. default to the pretty view you're building."
+  *Lesson:* far out, the swarm is shown by its numbers as part of the world (crust, light, threads), not by markers laid over it; an information view of block-built marks in the machine palette exists beside it, off by default.
 
 ## Verdicts on the art critic
 
