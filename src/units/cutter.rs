@@ -85,7 +85,8 @@ impl Sim {
             return;
         }
         // No flock near the camera to drop to: it joins a far sector.
-        if self.far_absorb_new() {
+        // (Not a slot: slots have no far field yet.)
+        if !self.slots_on() && self.far_absorb_new() {
             self.harvesters_built += 1;
             return;
         }

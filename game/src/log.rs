@@ -515,7 +515,7 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
     let _ = write!(l, ",\"parts_ms\":{},\"parts_max_ms\":{},\"quads\":{},\"tiles_shown\":{},\"hole_frames\":{},\"holes_max\":{},\"tiles\":{{\"kept\":{},\"building\":{},\"level\":{},\"first_builds\":{},\"rebuilds\":{},\"worker_builds\":{},\"worker_ms_each\":{},\"live_reads\":{},\"wait_ms\":{},\"hold_ms\":{}}}", list_f(&parts_ms), list_f(&parts_max_ms), log.quads, log.tiles_shown, log.hole_frames, log.holes_max, kept, building, level, log.built, log.rebuilt, td[0], num(if td[0] > 0 { td[1] as f64 / td[0] as f64 / 1e6 } else { 0.0 }), td[2], num(td[3] as f64 / 1e6), num(td[4] as f64 / 1e6));
     let _ = write!(
         l,
-        ",\"view\":{{\"x\":{},\"y\":{},\"mpp\":{}}},\"sim\":{{\"game_s\":{},\"speed\":{},\"paused\":{},\"achieved\":{},\"cost_ms\":{},\"prof_ms\":{},\"counts\":{},\"drones\":{},\"packet\":{},\"hubs\":{},\"frontier\":{},\"dormant\":{},\"awake\":{},\"loose\":{},\"deaths\":{},\"eaten\":{},\"haulers\":{},\"haulers_away\":{},\"starved\":{},\"waiting\":{},\"flocks\":{},\"splits\":{},\"merges\":{},\"helpers\":{},\"explosions\":{},\"mother\":{},\"step_max_ms\":{},\"step_max_split\":{}}}",
+        ",\"view\":{{\"x\":{},\"y\":{},\"mpp\":{}}},\"sim\":{{\"game_s\":{},\"speed\":{},\"paused\":{},\"achieved\":{},\"cost_ms\":{},\"prof_ms\":{},\"counts\":{},\"drones\":{},\"slots\":{},\"packet\":{},\"hubs\":{},\"frontier\":{},\"dormant\":{},\"awake\":{},\"loose\":{},\"deaths\":{},\"eaten\":{},\"haulers\":{},\"haulers_away\":{},\"starved\":{},\"waiting\":{},\"flocks\":{},\"splits\":{},\"merges\":{},\"helpers\":{},\"explosions\":{},\"mother\":{},\"step_max_ms\":{},\"step_max_split\":{}}}",
         num(view.x),
         num(view.y),
         num(view.mpp),
@@ -527,6 +527,7 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
         list_f(&prof_ms),
         list_f(&counts),
         stats.drones,
+        stats.slots,
         stats.packet,
         stats.hubs,
         stats.frontier,

@@ -59,6 +59,18 @@ impl Lights {
         (0.62 + 0.38 * p) as f32
     }
 
+    /// One machine's own light at time `t`: each waxes and wanes at its own
+    /// pace from its own start (by `key`), never quite dark, so a swarm's
+    /// eyes glimmer, each for itself (Benjamin, 14 Dec: "I don't think the
+    /// entire swarm needs to pulse at the same time. random lights and stuff
+    /// is fine but the whole thing pulsing is a little too programmatic").
+    pub fn glimmer(t: f64, key: u64) -> f32 {
+        let h = dft_sim::noise::hash(key, 0, 0, 0x61E4);
+        let (u1, u2) = (dft_sim::noise::unit(h), dft_sim::noise::unit(dft_sim::noise::hash(key, 1, 0, 0x61E4)));
+        let p = (std::f64::consts::TAU * (t / (2.5 + 5.0 * u1) + u2)).sin();
+        (0.62 + 0.38 * p) as f32
+    }
+
     /// The lights' colour at time `t` on a machine at angle `a`.
     pub fn at(&self, t: f64, a: f64) -> Color {
         let k = Self::pulse(t, a);

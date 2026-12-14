@@ -1254,9 +1254,12 @@ fn draw(
             haulers: &hauler_at,
             blown_slot: &blown_slot,
             blown_cloud: &blown_cloud,
-            budget: crate::tune::screen("flow_budget", 40_000.0),
+            // (Fewer zoomed far out, where a mark covers many metres and
+            // most would only be drawn over one another: at the whole body
+            // 40,000 took 14 to 17 ms a frame.)
+            budget: crate::tune::screen("flow_budget", 40_000.0) * (2.0 / v.mpp).clamp(0.25, 1.0),
             sky_r: sky,
-            chips: !icons,
+            chips: v.mpp <= 2.0,
         };
         let t_place = std::time::Instant::now();
         let drawn = flow.place(&fr, pool, &mut cuts);
@@ -1324,7 +1327,7 @@ fn draw(
                 let (dp, dc) = &mut det[inside];
                 // Hot from its cuts: its eye runs from the swarm's colour
                 // toward a hot orange-red, brighter.
-                let lamp = crate::lights::Lights::pulse(real_t, y.atan2(x));
+                let lamp = crate::lights::Lights::glimmer(real_t, d.id as u64);
                 let (lc_d, lamp_d) = if d.heat > 0.0 {
                     let k = d.heat.min(1.0);
                     ([lc[0] + (1.0 - lc[0]) * k, lc[1] + (0.35 - lc[1]) * k, lc[2] + (0.1 - lc[2]) * k], lamp.max(0.6 + 0.4 * k))

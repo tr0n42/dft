@@ -422,12 +422,11 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             }
             (x, y, gone)
         };
-        let pulse = |a: f64| crate::lights::Lights::pulse(real, a);
         let (fx0, fy0) = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
         let tcell = (crate::machines::cutter_cell_m() / v.mpp as f32).round();
         // One drone, drawn: its kind (0 cutter, 1 weaver, 2 dart, 3 lantern),
         // its depth, where, its heading.
-        let paint = |o: &mut [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3], members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64), a: f64| {
+        let paint = |o: &mut [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3], members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64), _a: f64| {
             if x < l - 4.0 || x > r + 4.0 || y < b - 4.0 || y > t + 4.0 {
                 return;
             }
@@ -435,7 +434,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             let gr = (key % 1000) as f32 / 1000.0;
             let p = v.to_screen(x, y);
             let (pos, col) = &mut o[layer];
-            let lamp = pulse(a) * dim;
+            let lamp = crate::lights::Lights::glimmer(real, key) * dim;
             let eye = crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]);
             let metal = |m: crate::look::Metal| {
                 let c = m.rgb(gr);
@@ -498,7 +497,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                             crate::fx::emit(x, y, 9.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.4 * k);
                         }
                     }
-                    _ => crate::machines::draw_cutter(ds, &scr, p, key, (hx, hy), 1, [lc[0] * dim, lc[1] * dim, lc[2] * dim], pulse(a), None, pos, col),
+                    _ => crate::machines::draw_cutter(ds, &scr, p, key, (hx, hy), 1, [lc[0] * dim, lc[1] * dim, lc[2] * dim], crate::lights::Lights::glimmer(real, key), None, pos, col),
                 }
             } else {
                 // A mark: a cutter's own size and never under two pixels; a

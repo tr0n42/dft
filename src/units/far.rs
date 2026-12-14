@@ -281,6 +281,13 @@ impl Sim {
         if self.far.view.is_none() && self.far.total == 0 {
             return;
         }
+        // (Cutters as slots have no far field yet: it folded their flocks
+        // away under them, knowing only flown cutters, and by five game
+        // minutes with 50,000 of them none was cutting; 14 Dec. Slots are
+        // booked the same whatever the camera shows.)
+        if self.slots_on() && self.far.total == 0 {
+            return;
+        }
         let c0 = clock();
         self.far_ready();
         self.far.opened_now = 0;

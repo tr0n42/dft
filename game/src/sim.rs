@@ -155,6 +155,8 @@ impl TestBlast {
 pub struct Stats {
     pub time: f64,
     pub drones: usize,
+    /// Cutters as slots, every flock (none with the flown cutters).
+    pub slots: u64,
     pub packet: u64,
     pub consumed: f64,
     pub energy: f64,
@@ -912,6 +914,12 @@ fn run(shared: &Shared) {
                 }
                 stats.time = s.time();
                 stats.drones = s.drone_count();
+                stats.slots = s.slot_count();
+                // DFT_SLOTDBG: what the slots are doing, every 30 game s.
+                if stats.slots > 0 && (s.time() / 30.0).floor() != ((s.time() - 1.0) / 30.0).floor() && std::env::var_os("DFT_SLOTDBG").is_some() {
+                    let z = s.slot_summary();
+                    eprintln!("slotdbg t {:.0}: slots {} idle {} cutting {} flying {} waiting {} in dry flocks {}; {} flocks; haulers {}; consumed {:.4}%", s.time(), z[0], z[1], z[2], z[3], z[4], z[5], z[6], s.hauler_views().len(), 100.0 * s.consumed_share());
+                }
                 // (Cutters in far sectors count with the packet.)
                 stats.packet = s.packet + s.far_cutters();
                 stats.consumed = s.consumed_share();

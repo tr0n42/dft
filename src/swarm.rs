@@ -3569,6 +3569,10 @@ impl Sim {
             self.pool_noted = self.tick + self.ticks(30.0);
             self.director_log_push(format!("pool: sent {sent} of {pooled} resting drones to {flocks} flocks"));
         }
+        // Cutters as slots with nothing to cut where they are: the same
+        // round for them (see `slot_pool_round`).
+        let (slot_left, slot_sent) = if self.slots_on() { self.slot_pool_round() } else { (0, 0) };
+        let sent = sent + slot_sent;
         // Drones still out of work: to far sectors with room.
         let at1 = clock();
         let near_full = total_room.saturating_sub(sent as u64) == 0;
@@ -3578,7 +3582,7 @@ impl Sim {
         self.last_room = total_room.saturating_sub(sent as u64) + self.far_room();
         // Many left with nowhere to go: open new ground.
         let at3 = clock();
-        let left = self.parked.len();
+        let left = self.parked.len() + slot_left;
         // (With the economy on, few are ever left over, since no more are
         // built than there is room for: the swarm grows onto new ground when
         // the flocks are full and the stockpile can pay for a new flock's
@@ -3822,13 +3826,13 @@ impl Sim {
             // spreading the new drones around the orbit like the real swarm.
             let n = target.saturating_sub(self.harvesters_alive()).min((target / 100).max(10));
             // (Those for far sectors, all at once.)
-            let far = self.far_absorb_many(n);
+            let far = if self.slots_on() { 0 } else { self.far_absorb_many(n) };
             self.harvesters_built += far;
             // With a camera, no more flown one by one than the far field's
             // budget: the rest come once there are far sectors to take them
             // (a big body's swarm would otherwise start as millions of
             // single drones).
-            let flown = if self.far.view.is_some() { (n - far).min((self.far.budget.max(1.0) as u64).saturating_sub(self.alive_count as u64).max(1)) } else { n - far };
+            let flown = if self.far.view.is_some() && !self.slots_on() { (n - far).min((self.far.budget.max(1.0) as u64).saturating_sub(self.alive_count as u64).max(1)) } else { n - far };
             for _ in 0..flown {
                 self.spawn_harvester();
             }

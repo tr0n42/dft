@@ -30,9 +30,13 @@ use std::sync::Arc;
 /// A drawn cutter is never flown faster than this to close a gap (m/s), and
 /// a place moving faster than GAP_MPS (game time) is a gap to close.
 const CLOSE_MPS: f64 = 24.0;
-const GAP_MPS: f64 = 40.0;
+const GAP_MPS: f64 = 48.0;
 /// How far round the window flocks are looked at (m): a flock's reach.
 const REACH_M: f64 = 260.0;
+/// A hop between cells is drawn over this long at least (s).
+const HOP_LEAST_S: f64 = 0.25;
+/// The sample of a flock's trips is picked afresh every this many frames.
+const PICK_EVERY: u64 = 20;
 /// A trip is kept this long past its end (game s) for its slot to turn up
 /// in the cloud; then the slot is gone (retired at the hauler, moved).
 const TRIP_GRACE_S: f64 = 3.0;
@@ -89,6 +93,11 @@ struct Flock {
     /// the window's reach.
     far_m: f64,
     far_until: f64,
+    /// Its slots on trips that are in the sample (see `place_flock`), the
+    /// frame they were picked and the sample's share then.
+    picked: Vec<u32>,
+    picked_at: u64,
+    picked_share: f64,
     /// Slots the simulation took from it that are shown going (see `Going`).
     going: HashMap<u32, Going>,
 }
@@ -262,6 +271,7 @@ impl Flow {
     /// by a trip (slot, from, to: see `Sim::take_slot_moves`).
     pub fn take(&mut self, trips: Vec<SlotTripView>, clouds: Option<Vec<SlotCloud>>, moves: Vec<(u32, u32, u32)>) {
         let frame = self.frame;
+        let share_now = self.share.min(1.0);
         let mut flights: Vec<((f64, f64), (f64, f64), f64, f64)> = Vec::new();
         for v in trips {
             let f = self.flocks.entry(v.flock).or_default();
@@ -313,16 +323,21 @@ impl Flow {
                                 }
                             }
                         }
-                        None if v.home_at.is_finite() && (v.from.0 - v.home.0).hypot(v.from.1 - v.home.1) / (v.home_at - v.t0).max(0.05) < 30.0 => flights.push((v.from, v.home, v.t0, v.home_at)),
+                        None if v.home_at.is_finite() && v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 => flights.push((v.from, v.home, v.t0, v.home_at)),
                         None => {}
                     }
                     if v.stops.is_empty() && v.home_at.is_finite() {
                         let d = (v.from.0 - v.home.0).hypot(v.from.1 - v.home.1);
                         // (A flight from another flock, not a drop from the sky.)
-                        if d / (v.home_at - v.t0).max(0.05) < 30.0 {
+                        if v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 {
                             f.far_m = if v.t0 > f.far_until { d } else { f.far_m.max(d) };
                             f.far_until = f.far_until.max(v.home_at);
                         }
+                    }
+                    // (In the sample: picked at once, not at the next
+                    // picking, or it would be gone from the picture till then.)
+                    if rank(v.slot) < share_now && !f.picked.contains(&v.slot) {
+                        f.picked.push(v.slot);
                     }
                     f.trips.insert(v.slot, Trip { v, out: Leg::NotYet, home: Leg::NotYet, open: Vec::new(), chipped: 0, from_flock: None });
                 }
@@ -564,12 +579,12 @@ fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, 
         let tau = (((now - v.t0) / dur).clamp(0.0, 1.0) + own / dur * (std::f64::consts::PI * ((now - v.t0) / dur).clamp(0.0, 1.0)).sin()).clamp(0.0, 1.0);
         let (dx, dy) = (v.home.0 - v.from.0, v.home.1 - v.from.1);
         let len = dx.hypot(dy).max(1.0);
-        // (A flight between flocks is booked at flight speed; anything
-        // faster is a drop from the mother swarm.)
-        if len / dur < 30.0 {
+        // (A flight between flocks sets off from a drop-off point's height;
+        // a drop comes from the mother swarm's, far over it.)
+        if v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 && len / dur < 45.0 {
             // Over the ground at the points' own height, rising a little
             // between: by angle and radius, so it clears the body's curve.
-            let k = 0.15 * tau + 0.85 * smooth(tau);
+            let k = 0.6 * tau + 0.4 * smooth(tau);
             let (r0, r1) = (v.from.0.hypot(v.from.1), v.home.0.hypot(v.home.1));
             let a0 = v.from.1.atan2(v.from.0);
             let mut da = v.home.1.atan2(v.home.0) - a0;
@@ -658,13 +673,21 @@ fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, 
     }
     let v = &t.v;
     for (k, st) in v.stops.iter().enumerate() {
-        if now <= st.2 {
+        // (A hop to a cell right beside is booked in a twentieth of a
+        // second, and its two hovers may be 3 m apart: drawn over a quarter
+        // second at least, setting off that much before its cut is done, or
+        // it twitched across at 50 m/s.)
+        let lift_at = match v.stops.get(k + 1) {
+            Some(nx) => st.2 - (HOP_LEAST_S - (nx.1 - st.2)).clamp(0.0, 0.8 * (st.2 - st.1).max(0.0)),
+            None => st.2,
+        };
+        if now <= lift_at {
             let (p, dir) = ff::at_cell(st.0, t.open[k], v.slot, now - st.1, show_t);
             return Some((p, dir, 1));
         }
         if let Some(nx) = v.stops.get(k + 1) {
             if now < nx.1 {
-                let tau = ((now - st.2) / (nx.1 - st.2).max(0.02)).clamp(0.0, 1.0);
+                let tau = ((now - lift_at) / (nx.1 - lift_at).max(0.02)).clamp(0.0, 1.0);
                 let (p, dir) = ff::hop(st.0, t.open[k], nx.0, t.open[k + 1], tau);
                 return Some((p, dir, 1));
             }
@@ -725,7 +748,7 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
     let hauler = fr.haulers.iter().copied().filter(|q| (q.0 - cloud.0).hypot(q.1 - cloud.1) < 90.0).min_by(|a, b| (a.0 - cloud.0).hypot(a.1 - cloud.1).total_cmp(&(b.0 - cloud.0).hypot(b.1 - cloud.1))).unwrap_or(cloud);
     let cloud_blown = (fr.blown_cloud)(h);
     let (wl, wb, wr, wt) = fr.bounds;
-    let Flock { idle, trips, tracers, going, idle_set, .. } = f;
+    let Flock { idle, trips, tracers, going, idle_set, picked, picked_at, picked_share, .. } = f;
     let mut tr = |id: u32, raw: (f64, f64), dir: (f64, f64), state: u8, cutting: bool, what: usize| -> ((f64, f64), (f32, f32)) {
         let mut gap = false;
         let (turn, dir) = steady(tracers.get(&id).map_or(i8::MIN, |t| t.turn), dir);
@@ -745,7 +768,12 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
                 }
                 let len = d.0.hypot(d.1);
                 if len > 1e-6 {
-                    let step = (len * (1.0 - (-dt / 0.5).exp())).min(CLOSE_MPS * dt);
+                    // (Closing no faster than leaves it under 44 m/s with
+                    // its place's own pace: a gap closed at 24 m/s on a
+                    // flight of 31 was drawn at 53.)
+                    let pace = (raw.0 - (t.p.0 - t.d.0)).hypot(raw.1 - (t.p.1 - t.d.1)) / dt.max(1e-6);
+                    let close = (44.0 - pace).clamp(6.0, CLOSE_MPS);
+                    let step = (len * (1.0 - (-dt / 0.5).exp())).min(close * dt);
                     let k = ((len - step) / len).max(0.0);
                     (d.0 * k, d.1 * k)
                 } else {
@@ -777,22 +805,46 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
         tracers.insert(id, Tracer { p, d, seen: frame, leaving: None, turn });
         (p, dir)
     };
-    // Its slots out on trips.
-    let mut over: Vec<u32> = Vec::new();
-    for (&i, t) in trips.iter_mut() {
-        // Chips for cuts done since last frame.
-        let done = t.v.stops.iter().filter(|s| s.2 <= now).count();
-        if chips && done > t.chipped {
-            for s in &t.v.stops[t.chipped..done] {
-                cut.push((dft_sim::swarm::slot_id(h, i), s.0));
+    // Its slots out on trips. Which of them are in the sample is worked out
+    // a few times a second (every frame while cuts' chips are wanted, close
+    // in), with trips long over let go then; each frame only those picked
+    // are looked at. (Every trip every frame, a covered body's 150,000 took
+    // 4 ms a frame just to be passed over.)
+    if chips || frame >= *picked_at + PICK_EVERY || (share - *picked_share).abs() > 0.02 * share.max(0.02) {
+        *picked_at = frame;
+        *picked_share = share;
+        picked.clear();
+        let mut over: Vec<u32> = Vec::new();
+        for (&i, t) in trips.iter_mut() {
+            // Chips for cuts done since last frame.
+            if chips {
+                let done = t.v.stops.iter().filter(|s| s.2 <= now).count();
+                if done > t.chipped {
+                    for s in &t.v.stops[t.chipped..done] {
+                        cut.push((dft_sim::swarm::slot_id(h, i), s.0));
+                    }
+                }
+                t.chipped = done;
+            } else {
+                t.chipped = t.v.stops.len();
+            }
+            if t.v.home_at.is_finite() && now > t.v.home_at && (idle_set.contains(&i) || t.v.lost || now > t.v.home_at + TRIP_GRACE_S) {
+                over.push(i);
+                continue;
+            }
+            if rank(i) < share {
+                picked.push(i);
             }
         }
-        t.chipped = done;
-        if t.v.home_at.is_finite() && now > t.v.home_at && (idle_set.contains(&i) || t.v.lost || now > t.v.home_at + TRIP_GRACE_S) {
-            over.push(i);
-            continue;
+        for i in over {
+            trips.remove(&i);
         }
-        if rank(i) >= share {
+    }
+    for k in 0..picked.len() {
+        let i = picked[k];
+        let Some(t) = trips.get_mut(&i) else { continue };
+        if t.v.home_at.is_finite() && now > t.v.home_at && idle_set.contains(&i) {
+            // (Home and in the cloud's list: drawn from there.)
             continue;
         }
         // (Nowhere near the window: its trip's corners, with room for its
@@ -830,16 +882,13 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
         }
         out.push(Drawn { id, x: p.0 + b.0, y: p.1 + b.1, dir, state, heat: t.v.heat, dropping, cutting });
     }
-    for i in over {
-        trips.remove(&i);
-    }
     // Its cloud (if any of it can be near the window).
     let coil_near = cloud.0 > wl - 120.0 && cloud.0 < wr + 120.0 && cloud.1 > wb - 120.0 && cloud.1 < wt + 120.0;
     for &i in idle.iter() {
         if !coil_near {
             break;
         }
-        if rank(i) >= share || trips.contains_key(&i) {
+        if rank(i) >= share || trips.get(&i).is_some_and(|t| !(t.v.home_at.is_finite() && now > t.v.home_at)) {
             continue;
         }
         let (o, dir) = ff::orbit(i, h, show_t, up);

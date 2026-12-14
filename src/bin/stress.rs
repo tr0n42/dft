@@ -52,6 +52,10 @@ fn main() {
     if let Some(n) = env::<u32>("CAP") {
         eco.individual_cap = n;
     }
+    // SLOTS=1: cutters as slots (the game's DFT_SLOT_CUTTERS).
+    if env::<u32>("SLOTS") == Some(1) {
+        eco.units.slot_cutters = true;
+    }
     let mut s = dft_sim::swarm::Sim::new(w, eco);
     // FREE=n: economy off, the swarm grows to n drones (the game's test mode).
     s.free_drones = env::<u64>("FREE");
@@ -121,6 +125,12 @@ fn main() {
                 println!("           parts in stock: {}", have.join(", "));
             }
             println!("           haulers {} (built {}), cutters waiting {}, flocks {}", s.hauler_views().len(), s.haulers_built, s.waiting_count(), s.flock_count());
+            let z = s.slot_summary();
+            if z[0] > 0 {
+                println!("           slots {}: idle {}, out cutting {}, flying with no cuts {}, waiting for a hauler {}, in dry flocks {}; {} flocks; consumed {:.4}%", z[0], z[1], z[2], z[3], z[4], z[5], z[6], 100.0 * s.consumed_share());
+            } else {
+                println!("           consumed {:.4}%", 100.0 * s.consumed_share());
+            }
             println!("           loose bodies in the air {}, broken free {}, settled {}, shattered {}, crushed drones {}", s.bodies.count(), s.bodies.stats.broken_free, s.bodies.stats.settled, s.bodies.stats.shattered, s.crushed);
             println!("           sandbox queues {:?}, dormant {}; so far: stepped {}, moves {} (powder {}), phase changes {}, reactions {}", s.sandbox.queue_sizes(), s.sandbox.dormant(), st.cells_stepped, st.moves, st.moves_powder, st.phase_changes, st.reactions);
             last_t = s.time();
