@@ -4237,7 +4237,8 @@ Code window's own desktop.
 - **Not done:** the cost is one run on a small body, not a stress scene;
   not watched moving at 10x or with a blast through a stream; far-off
   sectors still show as squares.
-- **Tests:** TESTS_PLACEHOLDER
+- **Tests:** the full suite on the final simulation code: 177 passed, 0
+  failed (logs/tests-flow2.txt). Commits not pushed until 4 pm.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 
