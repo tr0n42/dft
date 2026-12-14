@@ -4098,10 +4098,108 @@ lands) a first retrofit trial behind `fluid_smoke`.
       the far field is still sectors of counts; the old model is kept and
       is the default until Benjamin has seen slots and called them.
 
-## Last session's report (night of 9 to 10 December 2026)
+## Flock flow v2: one motion for the cutters (14 Dec)
+
+Benjamin, 14 Dec: the cutters' motion was "a patchwork model that isn't
+smooth, with entire groups of cutters teleporting, swarms moving positions
+suddenly, and zooming in and out causing the cutters to re-initialize"; he
+wants "a beautiful and terrifying fluid motion with mathematical elegance but
+biomechanical flair", and the Matrix's sentinels ("squids") are the
+reference for it. Proposal, four reviews, answers:
+docs/critiques/2026-12-14-flock-flow-v2/ (response.md says what is done and
+what is owed).
+
+- **Why it was a patchwork** (measured, see below): four ways of drawing
+  switched by zoom (drones.rs: shapes under 0.6 m a pixel, marks to 4,
+  marks on straight ways to 5, one square a flock beyond); the simulation
+  changing with the camera (flown cutters: `in_focus`, `far_trip`,
+  `catch_up` sending a whole flock home when it comes into view; sectors
+  unfolding); five patches over the jumps (`Catch`, `Ghost`, `Courier`,
+  `Blown`, `follow`). Slots never read the camera, so the new motion is
+  built on them; **the flown cutters (still the default) keep every one of
+  these faults**, and cannot lose them while the focus exists.
+- **The motion audit** (game/src/flowaudit.rs, `DFT_FLOWAUDIT=1`;
+  `sh tools/perf/flowaudit.sh <tag> [DFT_SLOT_CUTTERS=1]` prints a table
+  shot by shot into out/flow-audit/): one cutter in four watched frame to
+  frame through a scripted glide over every zoom. Jump: over 45 m/s and
+  0.9 m. Pop: drawn in open space one frame and not the next. New camera
+  shots: `glideM`, `speedN`, `film` (a picture every sixth frame to
+  logs/film-NNNN.png; `python tools/film/gif.py` makes the GIF).
+  `DFT_FLOWDBG=1` prints each gap flock flow takes up and each audit jump.
+- **Streamlines** (src/eikonal.rs): fast marching over the flow field's
+  open squares, slowing to 0.2 at rock; seeded under the sky lid with the
+  straight distance to the drop-off points; a way is the steepest descent.
+  Solved lazily (`FlowField::flow()`), only for fields swept with their
+  points (`build_kinds`, slots on). Booking is unchanged.
+- **The place function** (src/flock_flow.rs, pure): `in_flight` (lane by the
+  time of leaving plus a corkscrew, sides by direction, the coil's place
+  fading out along the flight), `orbit` (the waiting serpent), `gather`,
+  `out_share` (launch and pounce), `home_share`, `at_cell` (recoil and the
+  bite ripple), `hop`.
+- **On the screen** (game/src/flockflow.rs): `Flow` keeps slots by flock;
+  `place` looks only at flocks near the window, on all cores; each drawn
+  slot is a tracer (place + an offset that takes up any move over 40 m/s
+  and closes at 24). The one painter for slots is in drones.rs after the
+  old tiers (search "flock flow v2"): shapes at 0.6 m a pixel and under
+  (with tendrils), marks beyond. Tunables: `flow_budget` (40,000),
+  `flow_mark_px` (2), `flow_tendrils` (3).
+- **In the simulation** (src/units/slots.rs): slot numbers are the whole
+  swarm's and kept for life (`slot_uid`; old saves renumbered on load);
+  `slot_move` makes a flight of it (within `MIGRATE_M` 900 m, else a drop
+  from the mother swarm); `take_slot_moves` for the screen; departures
+  pulsed. Slots dig 94% of drones' 15 min (424 against 452 kt).
+- **Audit, same 110 s run** (Rubble asteroid): flown cutters 77,371 jumps
+  in 3.77 M cutter-frames (old, looser threshold), worst 3,047 m, 5,623
+  pops at zoom steps; slots before 6,134 / 2.56 M, worst 244 m, 2,835;
+  **slots now 607 / 9.14 M (0.007%), worst 73 m, 0 at zoom steps, 93 pops
+  in the open.**
+- **Owed** (response.md): a slots stress scene with timings (nothing about
+  the frame's cost has been measured); a film at 10x; a blast through a
+  stream filmed; `slot_pos` on the drawn path for blasts; the far field on
+  slots (and with it one painter for all swarm matter, the art critic's
+  challenge); a floor of ink per flock far out; drops from the mother
+  swarm still fall as parallel dashes at 2.5 m a pixel; build critics.
+- Test windows (`--corner`) now move themselves to the virtual desktop the
+  Claude Code window is on (main.rs `to_host_desktop`).
+
+## Last session's report (14 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The ask:** review the cutters' motion across zoom levels and events (it
+looked like a patchwork: groups teleporting, swarms jumping, cutters
+starting over on a zoom), and make it "a beautiful and terrifying fluid
+motion with mathematical elegance but biomechanical flair". Later: the
+Matrix's sentinels are the reference; and a ring of cutters was seen
+shrinking to nothing and re-expanding. Also: test windows on the Claude
+Code window's own desktop.
+
+- **Measured first.** A motion audit counts every teleport and pop-in
+  through a scripted zoom. The default cutters: 2% of cutter-frames were
+  jumps (5% at 3 m a pixel), the worst 3 km, 5,600 pop-ins at the zoom
+  steps. The cause is structural: four drawing methods by zoom, and a
+  simulation that changes what cutters do when the camera comes near.
+- **Rebuilt for the statistical cutters** (`run-game-slots.bat`): one
+  place for each cutter at every zoom; streams along the path light would
+  take round the rock; a stream is a rope that snakes and corkscrews; the
+  waiting cutters are a serpent coiled round the hauler; a pounce and a
+  ripple of bites at the rock; tendrils; cutters changing flock fly there
+  as a rope. Jumps now 0.007% of cutter-frames, worst 73 m, none at the
+  zoom steps. They dig 94% of what the old cutters do.
+- **Four critics reviewed the design** (accuracy: rework; the rest pass
+  with changes); two of their challenges were adopted whole.
+- **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`
+  and the dev log's three GIFs. Decide whether the statistical cutters
+  become the default: the default game still has every fault he listed.
+  Say whether the coil round the hauler, the marks zoomed out and the
+  tendrils are right.
+- **Not done:** no timing of what the new drawing costs; not filmed at
+  10x or with a blast through a stream; far-off sectors still show as
+  squares.
+- **Tests:** TESTS_PLACEHOLDER
+
+## Earlier session's report (night of 9 to 10 December 2026)
 
 **The ask** (9 Dec, 11 pm): work overnight, in order: the spotter drone's
 critic review, one fluid core, then a first retrofit of the fluid smoke
