@@ -617,6 +617,22 @@ impl Sim {
             }
             self.far.unfolded += 1;
         }
+        // Slots come back only as far as its flocks have room (a full
+        // flock's worth each): the rest stay counted in the sector. (Flown
+        // cutters with no work go to the pool, unseen, and back to far
+        // sectors from there; slots wait at their hauler in plain sight,
+        // and on an Earth-size body a sector's thousands all came down to
+        // a few flocks: 30,000 milling round one hauler, 27 ms a frame.)
+        let count = if self.slots_on() {
+            let full = self.eco.flock.split_cutters as u64;
+            let room: u64 = homes.iter().map(|&h| full.saturating_sub(self.hub_load[h] as u64)).sum();
+            count.min(room)
+        } else {
+            count
+        };
+        if count == 0 {
+            return 0;
+        }
         self.far.cutters[k] -= count;
         if self.far.cutters[k] == 0 {
             self.far.wear[k] = 0.0;

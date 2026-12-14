@@ -760,6 +760,10 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
     let hauler = fr.haulers.iter().copied().filter(|q| (q.0 - cloud.0).hypot(q.1 - cloud.1) < 90.0).min_by(|a, b| (a.0 - cloud.0).hypot(a.1 - cloud.1).total_cmp(&(b.0 - cloud.0).hypot(b.1 - cloud.1))).unwrap_or(cloud);
     let cloud_blown = (fr.blown_cloud)(h);
     let (wl, wb, wr, wt) = fr.bounds;
+    // (Chips only for a flock whose own ground is near the window: one in
+    // reach only because slots are flying in to it from far off was gone
+    // through whole every frame, 14 ms with 285,000 slots near.)
+    let chips = chips && cloud.0 > wl - REACH_M && cloud.0 < wr + REACH_M && cloud.1 > wb - REACH_M && cloud.1 < wt + REACH_M;
     let Flock { idle, trips, tracers, going, idle_set, picked, picked_at, picked_share, .. } = f;
     let mut tr = |id: u32, raw: (f64, f64), dir: (f64, f64), state: u8, cutting: bool, what: usize| -> ((f64, f64), (f32, f32)) {
         let mut gap = false;

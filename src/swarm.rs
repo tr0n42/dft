@@ -858,6 +858,10 @@ pub struct Sim {
     /// Drones the flocks had room for at the pool's last round (economy on:
     /// no more are built than there is work for).
     pub last_room: u64,
+    /// Slots with nothing to cut and nowhere to go, as the director's last
+    /// round left them (none while there are, new cutters are not flown
+    /// down to flocks: see `try_build`).
+    pub slot_spare: u64,
     /// kg taken out of the stockpile to build with, all told.
     pub stock_spent: f64,
     /// What the refinery's fuser has made.
@@ -1484,6 +1488,7 @@ impl Sim {
             mother_strikes: Vec::new(),
             falling: std::collections::VecDeque::new(),
             last_room: 0,
+            slot_spare: 0,
             stock_spent: 0.0,
             fuser: crate::fuser::Fuser::default(),
             world,
@@ -3582,7 +3587,14 @@ impl Sim {
         self.far_take_pool(near_full);
         let at2 = clock();
         // Room left after this round's sends: what new cutters may fill.
-        self.last_room = total_room.saturating_sub(sent as u64) + self.far_room();
+        // (Less the slots with nothing to cut still waiting at their
+        // haulers: they are room already taken. Uncounted, cutters went on
+        // being built for flocks out of rock, and stood by the thousand
+        // round haulers with nothing to carry; Benjamin, 14 Dec: "why are
+        // there thousands of cutters just hanging around haulers while the
+        // haulers just sit there and do nothing?")
+        self.last_room = total_room.saturating_sub(sent as u64).saturating_sub(slot_left as u64) + self.far_room();
+        self.slot_spare = slot_left as u64;
         // Many left with nowhere to go: open new ground.
         let at3 = clock();
         let left = self.parked.len() + slot_left;
@@ -3836,6 +3848,9 @@ impl Sim {
             // (a big body's swarm would otherwise start as millions of
             // single drones).
             let flown = if self.far.view.is_some() { (n - far).min((self.far.budget.max(1.0) as u64).saturating_sub(self.alive_count as u64 + self.slot_count()).max(1)) } else { n - far };
+            // (Slots only where there is work for them: none while some
+            // stand spare, and no more than the room the last round left.)
+            let flown = if self.slots_on() { if self.slot_spare > 0 { 0 } else { flown.min(self.last_room.max(20)) } } else { flown };
             for _ in 0..flown {
                 self.spawn_harvester();
             }

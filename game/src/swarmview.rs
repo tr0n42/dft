@@ -369,6 +369,8 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         let per_m = 2.0 * n_ropes as f64 / 2.0 * 1.15;
         let most = if shapes { MEMBERS_MOST as f64 * 2.0 } else { crate::tune::screen("mother_budget", 26_000.0) };
         let share = (most / (per_m * in_view_m)).min(1.0);
+        // (Only every `stride`th place is looked at when under half are drawn.)
+        let stride: i64 = ((0.5 / share.max(1e-12)).floor() as i64).max(1);
         // A place in the band (m along from its middle, a share of its half
         // thickness across) in the world, and the band's half thickness there.
         let place = |s: f64, wl: f64| -> ((f64, f64), f64, f64) {
@@ -540,9 +542,16 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                 let sp = (9.0 / n_ropes as f64).max(0.4);
                 for &(s0, s1) in &spans {
                     let (j0, j1) = (((s0 - 60.0) / sp).floor() as i64, ((s1 + 60.0) / sp).ceil() as i64);
-                    for j in j0..=j1 {
+                    // (Every `stride`th when only a share is drawn: looked at
+                    // one by one, an Earth-size swarm's hundred million
+                    // places took 30 ms a frame to pass over.)
+                    let mut j = j0 - j0.rem_euclid(stride);
+                    while j <= j1 {
+                        let jj = j;
+                        j += stride;
+                        let j = jj;
                         let h = dft_sim::noise::hash(j as u64, 1, 0, 0x7B01);
-                        if unit(h, 1) >= share || unit(h, 2) < 0.8 * burnt {
+                        if unit(h, 1) >= share * stride as f64 || unit(h, 2) < 0.8 * burnt {
                             continue;
                         }
                         let layer = (unit(h, 3) * 3.0) as usize % 3;
@@ -634,13 +643,14 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                 // Drone k is at k spacings plus the rope's run (the other
                 // way round for a rope of the other sense).
                 let (k0, k1) = if sense > 0.0 { (((pa - run) / spacing).floor() as i64, ((pb - run) / spacing).ceil() as i64) } else { (((-pb - run) / spacing).floor() as i64, ((-pa - run) / spacing).ceil() as i64) };
-                if k1 - k0 > 200_000 {
-                    continue;
-                }
-                for k in k0..=k1 {
+                let mut k = k0 - k0.rem_euclid(stride);
+                while k <= k1 {
+                    let kc = k;
+                    k += stride;
+                    let k = kc;
                     let kk = k.rem_euclid(n);
                     let h = dft_sim::noise::hash(kk as u64, ri as i64, 0, 0x7B11);
-                    if unit(h, 1) >= share || unit(h, 2) < 0.8 * burnt {
+                    if unit(h, 1) >= share * stride as f64 || unit(h, 2) < 0.8 * burnt {
                         continue;
                     }
                     let u_kind = unit(h, 3);

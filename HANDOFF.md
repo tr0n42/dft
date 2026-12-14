@@ -4239,6 +4239,28 @@ what is owed).
     in the open at 4 m a pixel and closer about 60; at wider zooms 3,500,
     which is the sample thinning as the camera pulls back (marks dropped
     where they are), counted as pops.
+- **An Earth-size body** (Benjamin, 14 Dec: "test on an earth sized planet
+  and see how far we can take it"; swarmbench scene "earth, 240M asked":
+  `earth-test`, 6,371 km, 240 million cutters asked, grown 150 s at 10x,
+  tags `earth` (both models) to `earth4`). Both models put 240 million in
+  far sectors and keep tens of thousands near the camera. Slots at the
+  end (tag earth4) against flown cutters (tag earth): near the camera
+  18-52 thousand / 23-76 thousand; simulation 20-55 / 93-196 ms a game
+  second; frame 4.2-5.6 / 4.9-7.8 ms at 4, 1.5 and 0.3 m a pixel; 60 fps
+  there in both; held 9.6x / 9.1x of 10x; memory 1.0 / 0.99 GiB. The
+  share eaten is too small to read in the log (0.0001 or under in both).
+  Three faults it found, fixed: the mother swarm's new drawing looked at
+  every place along a 40,000 km band (31 ms a frame at the whole-body
+  view in both models: now every `stride`th, 11 ms a frame, 58 fps);
+  flocks in reach only for slots flying in were gone through whole every
+  frame for chips; and **slots crowded round haulers** (Benjamin, the same
+  hour: "why are there thousands of cutters just hanging around haulers
+  while the haulers just sit there and do nothing?"): new cutters were
+  flown down, and room counted, without regard to slots already standing
+  spare (8 flocks near the camera held 40,000). Now `last_room` is less
+  the spare, no new slot is flown down while any stand spare
+  (`slot_spare`), and a far sector coming near gives back at most a full
+  flock's worth a flock.
 - **The far field on slots** (far.rs, slots.rs): `far_fold` takes a
   flock's slots (counts in its sector, cells let go, loads delivered,
   `slot_flock_gone` for the screen); `spawn_resting` -> `slot_join`;
@@ -4309,6 +4331,13 @@ Code window's own desktop.
   except 84% at 150,000 cutters; frame cost about the same. Its longest
   single steps when far-off cutters come back under the camera are longer
   than the old model's (up to 429 ms against 289): open.
+- **An Earth-size body** (his ask): 240 million cutters asked for. Both
+  models keep nearly all of them as far-off counts and a few tens of
+  thousands near the camera; the new model runs it at 60 fps close in and
+  58 with the whole planet in view, with the simulation costing a third
+  to a half of the old model's. It found the cause of "thousands of
+  cutters just hanging around haulers" (his note): cutters were being
+  sent to flocks with no rock left; fixed.
 - **The swarm from far off** (his ask: "fancier than icons"): past 5 m a
   pixel it is a glimmering crust on the worked ground, a glow a flock, and
   haulers as beads on threads to the mother swarm; Tab switches to an

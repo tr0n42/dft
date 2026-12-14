@@ -33,6 +33,10 @@ SCENES = [
     ("dev planet, own growth 10 min", ["--body", "dev-planet"], "grow:60"),
     ("dev planet, 50k asked", ["--body", "dev-planet", "--bench-drones", "50000"], "grow:40"),
     ("dev planet, 150k asked", ["--body", "dev-planet", "--bench-drones", "150000"], "grow:60"),
+    # (An Earth-size body, a swarm that covers it asked for: nearly all of
+    # it far sectors. Benjamin, 14 Dec: "test on an earth sized planet and
+    # see how far we can take it".)
+    ("earth, 240M asked", ["--body", "earth-test", "--bench-drones", "240000000"], "grow:150"),
 ]
 MODELS = [("old", {}), ("slots", {"DFT_SLOT_CUTTERS": "1"})]
 if os.environ.get("ONLY"):
@@ -45,7 +49,7 @@ def run(args, lead, env_more):
     before = set(glob.glob(os.path.join(logs, "game-*.jsonl")))
     plan = lead + ",speed1:0.3," + ",".join(h[1] for h in HOLDS)
     env = dict(os.environ, DFT_NOVSYNC="1", **env_more)
-    subprocess.run([exe] + BASE + ["--speed", "4", "--camera", plan] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900, env=env)
+    subprocess.run([exe] + BASE + ["--speed", "4", "--camera", plan] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1500, env=env)
     new = sorted(set(glob.glob(os.path.join(logs, "game-*.jsonl"))) - before)
     return new[-1] if new else None
 
