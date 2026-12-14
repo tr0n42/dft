@@ -98,6 +98,8 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* cheap but entertaining is the brief for the swarm: a particle system driven by the simulation's numbers, not machines simulated one by one.
 - **14 Dec 2026, the mother swarm.** "adjust the mother swarm to conform to the Matrix-style drones. Note that they don't have to be cutters. They can be a combination of all kinds of drones, including simple ones that serve no purpose other than to look cool swirling around in the mother swarm."
   *Lesson:* the mother swarm is a mass of visible drones in sentinel motion, of every kind; drones that exist only to look good are welcome there.
+- **14 Dec 2026, the waiting cutters after the lobed ring was replaced (a fault in the random numbers gave every cutter the same pace and angle).** "there is what appears to be a bar of cutters slowly rotating around a hauler. I am guessing that's your best attempt at a random swirling around the hauler like I'd asked for."
+  *Lesson:* he reads a regular shape as a failed attempt, not as a bug: check any "random" motion in a film for a shape before showing it (a test now holds the waiting swarm to every eighth of the circle and both senses).
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.

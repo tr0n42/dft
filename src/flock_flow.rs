@@ -181,10 +181,13 @@ pub fn gather(dt: f64) -> f64 {
 /// epicycle), the widest breathing in and out. No two cutters share a path
 /// and no path closes on itself. Also its heading (a unit vector).
 pub fn orbit(id: u32, flock: u32, show_t: f64, up: (f64, f64)) -> ((f64, f64), (f64, f64)) {
-    let h = hash(id as u64, flock as i64, 1, 0xC10D);
-    let g = hash(id as u64, flock as i64, 2, 0xC10D);
-    let u = |k: u32| unit(h >> (k * 9));
-    let w = |k: u32| unit(g >> (k * 9));
+    // (A fresh hash for each number. Read as shifted pieces of one hash
+    // they all came out near nothing, `unit` taking a hash's top bits: every
+    // cutter had the same pace, sense and angle, and the swarm was a bar
+    // turning round the hauler. Benjamin, 14 Dec: "a bar of cutters slowly
+    // rotating around a hauler".)
+    let u = |k: i64| unit(hash(id as u64, flock as i64, k, 0xC10D));
+    let w = |k: i64| unit(hash(id as u64, flock as i64, 16 + k, 0xC10D));
     let tau = std::f64::consts::TAU;
     let pick = |r: (f64, f64), x: f64| r.0 + (r.1 - r.0) * x;
     let sign = |x: f64| if x < 0.5 { 1.0 } else { -1.0 };
@@ -281,7 +284,7 @@ pub fn at_cell(cell: (f64, f64), open: (f64, f64), id: u32, since: f64, show_t: 
     let beat = std::f64::consts::TAU * BITE_HZ * show_t - ph;
     let bite = BITE_M * (0.5 - 0.5 * (beat.sin() * 0.7 + (beat * 0.5 + 1.0).sin() * 0.3)) * smooth(since / 0.3);
     let out = LAND_M + recoil - bite;
-    let along = 0.18 * (show_t * (0.9 + 0.6 * unit(h >> 20)) + ph).sin();
+    let along = 0.18 * (show_t * (0.9 + 0.6 * unit(hash(id as u64, 0, 3, 0xB17E))) + ph).sin();
     let t = (-open.1, open.0);
     ((cell.0 + open.0 * out + t.0 * along, cell.1 + open.1 * out + t.1 * along), (-open.0, -open.1))
 }
@@ -362,6 +365,24 @@ mod tests {
                 }
                 last = Some(p);
             }
+        }
+    }
+
+    #[test]
+    fn the_waiting_swarm_is_spread_all_round_and_turns_both_ways() {
+        // At any one moment: cutters in every eighth of the circle, moving
+        // both ways round, and no line through the point holds them.
+        for t in [0.0, 13.0, 57.0] {
+            let mut eighths = [0u32; 8];
+            let (mut cw, mut ccw) = (0, 0);
+            for id in 0..400u32 {
+                let (p, d) = orbit(id, 5, t, (0.0, 1.0));
+                let a = p.1.atan2(p.0).rem_euclid(std::f64::consts::TAU);
+                eighths[((a / std::f64::consts::TAU * 8.0) as usize).min(7)] += 1;
+                if p.0 * d.1 - p.1 * d.0 > 0.0 { ccw += 1 } else { cw += 1 }
+            }
+            assert!(eighths.iter().all(|&n| n > 20), "t {t}: {eighths:?}");
+            assert!(cw > 120 && ccw > 120, "t {t}: {cw} one way, {ccw} the other");
         }
     }
 
