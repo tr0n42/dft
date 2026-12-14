@@ -347,15 +347,28 @@ impl Sim {
         let (upkeep, tank_max) = (self.eco.harvester.upkeep, self.eco.harvester.tank_e);
         let d = &mut self.drones[id as usize];
         d.tank -= upkeep * secs;
+        let mut burnt = 0.0;
         if d.tank < tank_max && d.hold > 0.0 && per_kg > 0.0 {
             let kg = ((tank_max - d.tank) / per_kg).min(d.hold);
             let worth = if d.hold > 0.0 { d.hold_cr / d.hold } else { 1.0 };
             d.hold -= kg;
             d.hold_cr = (d.hold_cr - kg * worth).max(0.0);
             d.tank += kg * per_kg;
-            self.fuel_kg += kg;
+            burnt = kg;
         }
-        d.tank > -1e-9
+        let ok = d.tank > -1e-9;
+        if burnt > 0.0 {
+            self.burn_fuel(burnt);
+        }
+        ok
+    }
+
+    /// `kg` of a load on its way burnt as fuel: gone from what is on its way
+    /// (it stayed counted there for ever: the accuracy critic, 13 Dec).
+    pub(super) fn burn_fuel(&mut self, kg: f64) {
+        self.fuel_kg += kg;
+        self.transit.take(kg, None);
+        self.mats_take(kg, false);
     }
 
     /// A drone out working is lost where it is.

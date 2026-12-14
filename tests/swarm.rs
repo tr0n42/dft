@@ -267,12 +267,21 @@ fn a_big_body_opens_one_landing_zone_at_a_time() {
 /// much as cutters flown one by one over the same time.
 #[test]
 fn slot_cutters_dig_deliver_and_keep_the_books() {
+    // (Timed from 5 to 15 min, once both swarms are grown: the simulation's
+    // cost of flown cutters against slots; the performance critic's ask.)
     let mut drones = sim(eco());
+    drones.run(300.0);
+    let t = std::time::Instant::now();
     drones.run(900.0);
+    let dt_drones = t.elapsed().as_secs_f64();
     let mut e = eco();
     e.units.slot_cutters = true;
     let mut slots = sim(e);
+    slots.run(300.0);
+    let t = std::time::Instant::now();
     slots.run(900.0);
+    let dt_slots = t.elapsed().as_secs_f64();
+    println!("simulation, 5-15 min: drones {:.2} s ({} cutters), slots {:.2} s ({} slots): {:.0} us against {:.0} us a cutter a game minute", dt_drones, drones.harvesters_alive(), dt_slots, slots.slot_count(), dt_drones * 1e6 / (drones.harvesters_alive().max(1) as f64 * 10.0), dt_slots * 1e6 / (slots.slot_count().max(1) as f64 * 10.0));
     let w = &slots.world;
     let initial: f64 = w.ledger.initial.iter().sum();
     assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
@@ -287,6 +296,14 @@ fn slot_cutters_dig_deliver_and_keep_the_books() {
     println!("mined in 15 min: drones {:.0} t, slots {:.0} t; cutters {} / {} (slots {}); delivered {:.0} / {:.0} t", a / 1000.0, b / 1000.0, drones.harvesters_alive(), slots.harvesters_alive(), slots.slot_count(), drones.delivered_credited / 1000.0, slots.delivered_credited / 1000.0);
     assert!(slots.slot_count() > 0);
     assert!(b > 0.5 * a, "slots dug {b} kg against {a}");
+    // On to 30 min, past a cutter's life (900 s of work): both wear out
+    // and are recycled at their haulers, slots by cohort (stage 3).
+    drones.run(1800.0);
+    slots.run(1800.0);
+    println!("at 30 min: recycled drones {} / slots {}; burned {} / {}; deaths {} / {}; cutters {} / {}; fuel burnt {:.0} / {:.0} t", drones.recycled, slots.recycled, drones.burned, slots.burned, drones.deaths, slots.deaths, drones.harvesters_alive(), slots.harvesters_alive(), drones.fuel_kg / 1000.0, slots.fuel_kg / 1000.0);
+    let w = &slots.world;
+    assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
+    assert!(slots.recycled > 0, "no slot ever wore out");
 }
 
 /// A blast engulfing the mother swarm (units/immolate.rs; Benjamin, 13

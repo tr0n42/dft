@@ -511,7 +511,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                                 // (A few eyes a frame give light, as the
                                                 // mockup's swarm does: art critic, 13 Dec.)
                                                 if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
-                                                    crate::fx::emit(x, y, 4.0 * g, [lc[0], lc[1], lc[2]], 0.35 * k);
+                                                    crate::fx::emit(x, y, 4.0 * g, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.35 * k);
                                                 }
                                                 crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k])
                                             } else {

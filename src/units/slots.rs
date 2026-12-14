@@ -24,6 +24,12 @@
 
 use super::*;
 
+/// A flock's sorties: a wave of its idle slots lifts every WAVE_S_MIN to
+/// WAVE_S_MAX seconds (its own beat), strung out over WAVE_STRING_S.
+const WAVE_S_MIN: u64 = 3;
+const WAVE_S_MAX: u64 = 7;
+const WAVE_STRING_S: f64 = 1.6;
+
 /// One stop of a trip: the cell, when the slot gets there and when its cut
 /// is done (ticks), the kg it takes.
 #[derive(Debug, Clone, Copy)]
@@ -47,7 +53,15 @@ pub struct SlotTrip {
     /// kg in its hold and what it is worth credited, as cut.
     pub kg: f64,
     pub cr: f64,
+    /// How hot it has got (stage 3): its hottest cut, 0 at the harvester's
+    /// damage_k and 1 at its melt_k (none below 0). Over 1 it melted;
+    /// past HOT_HOME it heads home rather than cut on (flown cutters
+    /// turn home 200 K short of melting, as here).
+    pub heat: f32,
 }
+
+/// A slot past this much heat (see `SlotTrip::heat`) heads home.
+const HOT_HOME: f32 = 0.75;
 
 /// A flock's slots.
 #[derive(Debug, Clone, Default)]
@@ -61,6 +75,26 @@ pub struct SlotFlock {
     pub waiting: Vec<u32>,
     /// Seconds in a row its search found nothing.
     pub dry_s: u32,
+    /// Its slots' wear (stage 3), as cohorts: when each joined (ticks,
+    /// oldest first), and the wear of cutting hot (seconds of life, pooled).
+    /// The oldest retires at the hauler once its time out working (its age
+    /// times the share of the flock out) and its share of hot wear pass a
+    /// cutter's life, as a flown cutter worn out there is recycled. (Pooled
+    /// with no ages, a young swarm retired its cutters before any was old.)
+    pub joined: std::collections::VecDeque<u64>,
+    pub wear_s: f64,
+    /// The next number a slot coming to it gets (numbers are never reused
+    /// while one is in use: slots retire and die out of the middle).
+    pub next: u32,
+}
+
+impl SlotFlock {
+    /// A fresh number for a slot joining it.
+    fn fresh(&mut self) -> u32 {
+        let j = self.next.max(self.n);
+        self.next = j + 1;
+        j
+    }
 }
 
 /// A slot's trip, as the game is sent it (seconds of game time).
@@ -74,6 +108,8 @@ pub struct SlotTripView {
     pub stops: Vec<((f64, f64), f64, f64)>,
     pub home: (f64, f64),
     pub home_at: f64,
+    /// Its heat as the trip stands (see `SlotTrip::heat`), for its glow.
+    pub heat: f32,
 }
 
 /// What the game draws of a flock's slots: where its cloud is and which
@@ -108,9 +144,11 @@ impl Sim {
             .filter(|&h| !self.flock[h].dead && self.hubs[h].kind == HubKind::Seed)
             .min_by_key(|&h| (self.hub_load[h] as u64 + self.slot_flocks[h].n as u64, h))
             .unwrap_or(self.orbit_hub);
+        let tick = self.tick;
         let f = &mut self.slot_flocks[best];
-        let i = f.n;
+        let i = f.fresh();
         f.n += 1;
+        f.joined.push_back(tick);
         f.idle.push(i);
         // (Counted with the flock's cutters, so the director sees them.)
         self.hub_load[best] += 1;
@@ -130,12 +168,12 @@ impl Sim {
         let mut moved = 0;
         while moved < count {
             if let Some(_) = self.slot_flocks[h].idle.pop() {
-                let j = self.slot_flocks[g].n;
+                let j = self.slot_flocks[g].fresh();
                 self.slot_flocks[g].n += 1;
                 self.slot_flocks[g].idle.push(j);
             } else if let Some(i) = self.slot_flocks[h].waiting.pop() {
                 let trip = self.slot_flocks[h].trips.remove(&i);
-                let j = self.slot_flocks[g].n;
+                let j = self.slot_flocks[g].fresh();
                 self.slot_flocks[g].n += 1;
                 if let Some(trip) = trip {
                     self.slot_flocks[g].trips.insert(j, trip);
@@ -147,6 +185,12 @@ impl Sim {
                 break;
             }
             self.slot_flocks[h].n -= 1;
+            // (Its age goes with it: the youngest moved, kept in order.)
+            if let Some(j) = self.slot_flocks[h].joined.pop_back() {
+                let q = &mut self.slot_flocks[g].joined;
+                let at = q.partition_point(|&x| x <= j);
+                q.insert(at, j);
+            }
             moved += 1;
         }
         self.hub_load[h] = self.hub_load[h].saturating_sub(moved as u32);
@@ -199,12 +243,31 @@ impl Sim {
                     self.slot_clouds_changed = true;
                 }
             }
-            let idle = std::mem::take(&mut self.slot_flocks[h].idle);
+            // Sorties (stage 2; Benjamin, 13 Dec: "ravenous insects, locusts
+            // ... terrifying elegance"): the idle ones lift together, a wave
+            // every WAVE_S_MIN to WAVE_S_MAX seconds (each flock its own beat),
+            // in order, strung out over WAVE_STRING_S so they leave as one
+            // ribbon along the same way and hit the face together; a flock
+            // with half its slots idle goes at once (hunger won't wait).
+            let f = &self.slot_flocks[h];
+            let beat = WAVE_S_MIN + dft_hash(h as u64, 0, 0x5A7E) % (WAVE_S_MAX - WAVE_S_MIN + 1);
+            let sec = self.time().floor() as u64 + dft_hash(h as u64, 1, 0x5A7E) % beat;
+            if sec % beat != 0 && (f.idle.len() as u32) * 2 < f.n.max(1) {
+                if !f.idle.is_empty() {
+                    self.slot_flocks[h].dry_s = 0;
+                }
+                continue;
+            }
+            let mut idle = std::mem::take(&mut self.slot_flocks[h].idle);
+            idle.sort_unstable();
+            let string = self.ticks(WAVE_STRING_S).max(1);
+            let m = idle.len().max(1) as u64;
             let mut keep = Vec::new();
             let mut found_any = false;
             for (k, i) in idle.into_iter().enumerate() {
-                let wait = (dft_hash(i as u64, self.tick as i64, h as i64) % per as u64) + (k as u64 % per);
-                if self.slot_plan(h, i, self.tick + wait % per) {
+                // (Strung out in order, a little jitter so it isn't a ruler.)
+                let wait = (k as u64 * string) / m + dft_hash(i as u64, self.tick as i64, h as i64) % (string / m).max(1);
+                if self.slot_plan(h, i, self.tick + wait.min(per * 2)) {
                     found_any = true;
                 } else {
                     keep.push(i);
@@ -264,7 +327,7 @@ impl Sim {
         let stops = vec![SlotStop { cell: first, arrive, done, kg }];
         self.slot_events.push(std::cmp::Reverse((done, h as u32, i, 0)));
         self.slot_stats.0 += 1;
-        let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0 };
+        let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0, heat: -1.0 };
         self.slot_views.push(self.slot_view(h, i, &trip));
         self.slot_flocks[h].trips.insert(i, trip);
         true
@@ -282,7 +345,7 @@ impl Sim {
         let n_stops = trip.stops.len();
         let speed = self.cutter_speed();
         let now = self.tick;
-        let next = if room >= 0.1 * cap && n_stops < 12 && !self.hub_dry.get(h).copied().unwrap_or(false) {
+        let next = if room >= 0.1 * cap && n_stops < 12 && trip.heat < HOT_HOME && !self.hub_dry.get(h).copied().unwrap_or(false) {
             self.pick_target(at.0, at.1, self.eco.harvester.chain_m, false, true, true, None).or_else(|| if self.sense_effort > 0.0 { self.pick_target(at.0, at.1, self.eco.harvester.chain_m, false, true, false, None) } else { None })
         } else {
             None
@@ -328,6 +391,7 @@ impl Sim {
             home: trip.home,
             // (Not yet known: still cutting.)
             home_at: if trip.home_at == u64::MAX { f64::INFINITY } else { trip.home_at as f64 * ts },
+            heat: trip.heat.max(0.0),
         }
     }
 
@@ -342,6 +406,38 @@ impl Sim {
             let Some(trip) = self.slot_flocks.get(h).and_then(|f| f.trips.get(&i)) else { continue };
             if k < trip.stops.len() {
                 let s = trip.stops[k];
+                // Its heat from what it cuts (stage 3): the rock's own
+                // temperature where it bites, against the harvester's
+                // damage and melting points; hot cutting wears it (as
+                // `heat_drone`), and past melting it is lost there.
+                let hv = &self.eco.harvester;
+                let (damage_k, melt_k, heat_wear) = (hv.damage_k, hv.melt_k, hv.heat_wear);
+                let t = self.contact_k(s.cell);
+                let heat = ((t - damage_k) / (melt_k - damage_k).max(1.0)) as f32;
+                let dig = (s.done.saturating_sub(s.arrive)) as f64 * self.eco.tick_s;
+                if t > damage_k {
+                    self.slot_flocks[h].wear_s += heat_wear * (t - damage_k) / 100.0 * dig;
+                }
+                // (Cold ground wears it quicker, as a flown cutter.)
+                let m = self.world.material(s.cell.0, s.cell.1);
+                if m != VACUUM {
+                    let cold = self.cold_factor(s.cell, m);
+                    self.slot_flocks[h].wear_s += dig * (cold - 1.0).max(0.0);
+                }
+                if let Some(trip) = self.slot_flocks[h].trips.get_mut(&i) {
+                    trip.heat = trip.heat.max(heat);
+                }
+                if t > melt_k {
+                    let at = (s.cell.0 as f64 + 0.5, s.cell.1 as f64 + 0.5);
+                    if let Some(r) = self.reserved.get_mut(&s.cell) {
+                        *r -= 1;
+                        if *r == 0 {
+                            self.reserved.remove(&s.cell);
+                        }
+                    }
+                    self.slot_lose(h, i, at);
+                    continue;
+                }
                 let (kg, cr) = self.slot_cut(h, s.cell, s.kg);
                 if let Some(trip) = self.slot_flocks[h].trips.get_mut(&i) {
                     trip.kg += kg;
@@ -350,15 +446,42 @@ impl Sim {
                 self.counts[0] += 1;
                 self.slot_next(h, i, k);
             } else {
-                // Home: its load to a hauler of the flock, or it waits.
+                // Home. What it flew on comes out of its load (stage 3; as a
+                // flown cutter tops up its tank from its hold): the
+                // harvester's upkeep for the trip's seconds, burnt.
                 let dock = trip.dock as usize;
-                let (kg, cr) = (trip.kg, trip.cr);
+                let secs = (trip.home_at.saturating_sub(trip.t0)) as f64 * self.eco.tick_s;
+                let per_kg = self.eco.seed_swarm.processing_energy_per_tonne / 1000.0;
+                let burn = if per_kg > 0.0 { (self.eco.harvester.upkeep * secs / per_kg).min(trip.kg) } else { 0.0 };
+                let worth = if trip.kg > 0.0 { trip.cr / trip.kg } else { 1.0 };
+                let (kg, cr) = (trip.kg - burn, (trip.cr - burn * worth).max(0.0));
+                if burn > 0.0 {
+                    self.burn_fuel(burn);
+                    if let Some(trip) = self.slot_flocks[h].trips.get_mut(&i) {
+                        trip.kg = kg;
+                        trip.cr = cr;
+                    }
+                }
+                // Its load to a hauler of the flock, or it waits.
                 let k = self.hauler_at_dock(h, dock).or_else(|| self.hauler_at(h));
                 match k {
                     Some(k) => {
                         self.slot_deliver(h, k, kg, cr);
                         self.slot_flocks[h].trips.remove(&i);
-                        self.slot_flocks[h].idle.push(i);
+                        let life = self.eco.harvester.life_s * self.up("drone lifespan");
+                        let f = &self.slot_flocks[h];
+                        let share = f.trips.len() as f64 / f.n.max(1) as f64;
+                        let hot = f.wear_s / f.n.max(1) as f64;
+                        let worked = f.joined.front().map_or(0.0, |&j| (self.tick.saturating_sub(j)) as f64 * self.eco.tick_s * share.min(1.0));
+                        if worked + hot >= life {
+                            // Worn out at the hauler: recycled into it.
+                            let f = &mut self.slot_flocks[h];
+                            f.joined.pop_front();
+                            f.wear_s = (f.wear_s - hot).max(0.0);
+                            self.slot_retire(h, k);
+                        } else {
+                            self.slot_flocks[h].idle.push(i);
+                        }
                     }
                     None => self.slot_flocks[h].waiting.push(i),
                 }
@@ -427,6 +550,43 @@ impl Sim {
             self.cell_mined(cell);
         }
         (kg, kg * mult)
+    }
+
+    /// A slot of flock h worn out at hauler k: recycled into it as scrap for
+    /// the mother swarm (as a flown cutter worn out at its hauler is).
+    fn slot_retire(&mut self, h: usize, k: usize) {
+        let kg = self.eco.harvester.mass_cost;
+        if let Ok(scrap) = self.world.planet.mats.id("drone-scrap") {
+            self.transit.add_composition(&self.world.planet.mats.elements, &self.world.planet.mats.get(scrap).composition, kg);
+            self.mats_add(scrap, kg);
+        }
+        self.haulers[k].load += kg;
+        self.haulers[k].credited += kg;
+        self.recycled += 1;
+        self.slot_flocks[h].n -= 1;
+        self.hub_load[h] = self.hub_load[h].saturating_sub(1);
+    }
+
+    /// Slot i of flock h lost on its trip at `at` (melted): its scrap falls
+    /// there and its load spills (as `wreck_drone`); the game is sent its
+    /// trip ending there.
+    fn slot_lose(&mut self, h: usize, i: u32, at: (f64, f64)) {
+        let Some(mut trip) = self.slot_flocks[h].trips.remove(&i) else { return };
+        self.slot_flocks[h].n -= 1;
+        self.slot_flocks[h].joined.pop_back();
+        self.hub_load[h] = self.hub_load[h].saturating_sub(1);
+        self.burned += 1;
+        self.deaths += 1;
+        self.happen(Happening::Losses, at);
+        self.spill_cargo(at, trip.kg, (0.0, 0.0), dft_hash(i as u64, self.tick as i64, h as i64));
+        if let Some(c) = self.bodies.wreck(&mut self.world, at.0, at.1) {
+            self.scrap_landed(c);
+        }
+        trip.home = at;
+        trip.home_at = self.tick;
+        trip.heat = trip.heat.max(1.0);
+        let v = self.slot_view(h, i, &trip);
+        self.slot_views.push(v);
     }
 
     /// A slot's load into hauler k (as `unload_into`).

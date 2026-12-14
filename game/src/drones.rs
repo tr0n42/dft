@@ -1268,6 +1268,9 @@ fn draw(
             }
             mem.speed_t = now;
         }
+        // (Slots out on hot trips, by their drawn id: their heat.)
+        let slot_heat: std::collections::HashMap<u32, f32> = fleet.slot_trips.values().filter(|tr| tr.heat > 0.0).map(|tr| (slot_id(tr.flock, tr.slot), tr.heat)).collect();
+        let slot_heat = &slot_heat;
         // 3: drawn.
         let parts = seen.par_chunk_map(pool, chunk, |ci, part| {
             let out: [Vec<[f32; 3]>; 6] = Default::default();
@@ -1286,7 +1289,17 @@ fn draw(
                 // of what its swarm has been bringing up.
                 let cargo = if d.state == 2 { Some(cut_col.get(&d.id).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).unwrap_or_else(|| recent_pick(recent, d.id as u64))) } else { None };
                 let lamp = crate::lights::Lights::pulse(real_t, y.atan2(x));
-                crate::machines::draw_cutter(designs, &crate::machines::Screen::from(&v), p, d.id as u64, d.dir, d.state, lc, lamp, cargo, dp, dc);
+                // A slot cutting hot: its eye runs from the swarm's colour
+                // toward a hot orange-red, brighter (statistical cutters
+                // stage 3: its heat from its trip's hottest cut).
+                let (lc_d, lamp_d) = match slot_heat.get(&d.id) {
+                    Some(&hh) if hh > 0.0 => {
+                        let k = hh.min(1.0);
+                        ([lc[0] + (1.0 - lc[0]) * k, lc[1] + (0.35 - lc[1]) * k, lc[2] + (0.1 - lc[2]) * k], lamp.max(0.6 + 0.4 * k))
+                    }
+                    _ => (lc, lamp),
+                };
+                crate::machines::draw_cutter(designs, &crate::machines::Screen::from(&v), p, d.id as u64, d.dir, d.state, lc_d, lamp_d, cargo, dp, dc);
                 if d.state != 0 && lamps.len() < 64 {
                     lamps.push((x, y));
                 }
