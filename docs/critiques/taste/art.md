@@ -84,6 +84,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* the mother swarm is part of the swarm, drawn in the same machine style and driven by the swarm's own numbers, with varied behaviour inside it, not a uniform speckled ribbon.
 - **13 Dec 2026, the mother swarm's feeding.** On the cinematic critic's tendril idea: "I'm skeptical of the tendrils because the mother swarm isn't a single entity but more like a cellular structure. are the tendrils going to be groups of couriers or other machines?"
   *Lesson:* the mother swarm is cellular: no limbs or single-body motion. Anything reaching from it is many separate machines peeling off and flowing as a loose stream.
+- **14 Dec 2026, the cutters' motion as it stood.** "review fluid motion mechanics across zoom levels and across all events for the cutters. analyze them and realize that it looks like a patchwork model that isn't smooth, with entire groups of cutters teleporting, swarms moving positions suddenly, and zooming in and out causing the cutters to re-initialize and appear to do the same thing again ... a beautiful and terrifying fluid motion with mathematical elegance but biomechanical flair."
+  *Lesson:* how the swarm is drawn may change with zoom only in resolution: the same cutters in the same places doing the same thing. A change of drawing method that moves, drops or restarts them is a fault ("Nothing pops" holds across zoom as across time).
 
 ## Verdicts on the art critic
 
