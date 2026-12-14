@@ -389,3 +389,20 @@ fn a_blast_engulfing_the_mother_swarm_burns_and_spills_and_keeps_the_books() {
     let initial: f64 = w.ledger.initial.iter().sum();
     assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial, "books off by {} kg", w.ledger.imbalance(&w.remaining_kg()));
 }
+
+/// (Measuring, not a check: how fast slots and flown cutters dig in the
+/// first minutes, side by side.)
+#[test]
+#[ignore]
+fn slot_early_pace() {
+    let mut drones = sim(eco());
+    let mut e = eco();
+    e.units.slot_cutters = true;
+    let mut slots = sim(e);
+    for t in [30.0, 60.0, 90.0, 120.0, 180.0, 300.0, 600.0] {
+        drones.run(t);
+        slots.run(t);
+        println!("{t:>4} s: mined drones {:>8.0} t, slots {:>8.0} t; cutters {} / slots {} (resting {} / {})", drones.world.ledger.mined_kg() / 1000.0, slots.world.ledger.mined_kg() / 1000.0, drones.harvesters_alive(), slots.slot_count(), drones.parked_count(), slots.parked_count());
+        println!("      {}", slots.slot_debug());
+    }
+}

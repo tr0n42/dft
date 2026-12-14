@@ -92,7 +92,11 @@ fn advance_clock(mut fleet: ResMut<Fleet>, run: Option<Res<crate::Run>>, time: R
     // simulation's own time rather than jumping to it or waiting for it, so
     // drones and ships move smoothly at the screen's frame rate. (Back to
     // the simulation's time at once after a jump: a new body or a load.)
-    let dt = time.delta_secs_f64().min(0.1);
+    // (Up to 0.3 s a frame: held to 0.1, at 4 frames a second, which
+    // Windows gives a window while the screen sleeps, the moment drawn
+    // fell behind and jumped 3 s at a time, and films missed their shots;
+    // 13 Dec.)
+    let dt = time.delta_secs_f64().min(0.3);
     let paused = control.paused || out.stats.launched_at.is_some();
     let t = if fleet.started {
         let mut c = fleet.clock + if paused { 0.0 } else { dt * rate };

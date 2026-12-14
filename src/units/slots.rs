@@ -29,6 +29,9 @@ use super::*;
 const WAVE_S_MIN: u64 = 3;
 const WAVE_S_MAX: u64 = 7;
 const WAVE_STRING_S: f64 = 1.6;
+/// Waves in a row that leave some of a flock's slots with nothing to cut
+/// before those move to a flock with work.
+const SURPLUS_WAVES: u32 = 3;
 
 /// One stop of a trip: the cell, when the slot gets there and when its cut
 /// is done (ticks), the kg it takes.
@@ -216,6 +219,49 @@ impl Sim {
         moved
     }
 
+    /// Flock h's slots waiting with a load (no hauler of theirs is there) fly
+    /// it to flock g's hauler, and join flock g: each a short trip with no
+    /// cuts from h's waiting point to g's hauler, its load kept (what it
+    /// flies on burnt on arrival, as on any trip home).
+    fn slot_reroute(&mut self, h: usize, g: usize) {
+        let Some(k) = self.hauler_at(g) else { return };
+        if self.slot_flocks.len() < self.hubs.len() {
+            self.slot_flocks.resize(self.hubs.len(), SlotFlock::default());
+        }
+        let dock = self.haulers[k].dock;
+        let to = self.dock_pos(g, dock);
+        let waiting = std::mem::take(&mut self.slot_flocks[h].waiting);
+        let speed = self.cutter_speed().max(1e-6);
+        let mut moved = 0u32;
+        for i in waiting {
+            let Some(old) = self.slot_flocks[h].trips.remove(&i) else {
+                self.slot_flocks[h].idle.push(i);
+                continue;
+            };
+            let from = old.home;
+            let home_at = self.tick + self.ticks(dist2(from, to).sqrt() / speed).max(1);
+            let trip = SlotTrip { dock: dock as u8, from, t0: self.tick, stops: Vec::new(), home: to, home_at, kg: old.kg, cr: old.cr, heat: old.heat };
+            let j = self.slot_flocks[g].fresh();
+            self.slot_flocks[g].n += 1;
+            self.slot_flocks[h].n -= 1;
+            if let Some(a) = self.slot_flocks[h].joined.pop_back() {
+                let q = &mut self.slot_flocks[g].joined;
+                let at = q.partition_point(|&x| x <= a);
+                q.insert(at, a);
+            }
+            self.slot_events.push(std::cmp::Reverse((home_at, g as u32, j, u16::MAX)));
+            let v = self.slot_view(g, j, &trip);
+            self.slot_views.push(v);
+            self.slot_flocks[g].trips.insert(j, trip);
+            moved += 1;
+        }
+        self.hub_load[h] = self.hub_load[h].saturating_sub(moved);
+        self.hub_load[g] += moved;
+        if moved > 0 {
+            self.slot_clouds_changed = true;
+        }
+    }
+
     /// Each second: idle slots set off, spread over the second; slots
     /// waiting with a load hand it over if a hauler has come.
     pub(super) fn slot_second(&mut self) {
@@ -286,6 +332,12 @@ impl Sim {
                         self.slot_flocks[h].idle.push(i);
                     }
                     self.slot_clouds_changed = true;
+                } else if let Some(g) = self.nearest_working_site(h) {
+                    // No hauler here: they take their loads to the nearest
+                    // flock that has one, and join it (as flown cutters do;
+                    // waiting here, slots spent 17% of their time idle with a
+                    // load and dug a fifth less in the first minutes; 13 Dec).
+                    self.slot_reroute(h, g);
                 }
             }
             // Sorties (stage 2; Benjamin, 13 Dec: "ravenous insects, locusts
@@ -298,9 +350,6 @@ impl Sim {
             let beat = WAVE_S_MIN + dft_hash(h as u64, 0, 0x5A7E) % (WAVE_S_MAX - WAVE_S_MIN + 1);
             let sec = self.time().floor() as u64 + dft_hash(h as u64, 1, 0x5A7E) % beat;
             if sec % beat != 0 && (f.idle.len() as u32) * 2 < f.n.max(1) {
-                if !f.idle.is_empty() {
-                    self.slot_flocks[h].dry_s = 0;
-                }
                 continue;
             }
             let mut idle = std::mem::take(&mut self.slot_flocks[h].idle);
@@ -323,16 +372,24 @@ impl Sim {
             }
             self.slot_flocks[h].idle = keep;
             if found_any {
-                self.slot_flocks[h].dry_s = 0;
                 self.slot_clouds_changed = true;
-            } else if !self.slot_flocks[h].idle.is_empty() {
+            }
+            // (Waves in a row that left some with nothing to cut: `dry_s`.)
+            if self.slot_flocks[h].idle.is_empty() {
+                self.slot_flocks[h].dry_s = 0;
+            } else {
                 self.slot_flocks[h].dry_s += 1;
             }
         }
-        // Flocks dry a while: their idle slots move to the live flock with
-        // the most work near (the fewest cutters), at once (as moves are).
+        // Flocks with more slots than work (three waves in a row left some
+        // idle): those idle move to the live flock with the most work near
+        // (the fewest cutters) whose waves all found work, at once (as moves
+        // are). (Moved only once a whole flock had nothing for 30 s, a flock
+        // with work for half its slots kept the rest idle for good, and slots
+        // dug a fifth less than flown cutters, which go back to the mother
+        // swarm for the director to send on; 13 Dec.)
         for h in 0..n {
-            if self.slot_flocks[h].dry_s >= 30 && !self.slot_flocks[h].idle.is_empty() {
+            if self.slot_flocks[h].dry_s >= SURPLUS_WAVES && !self.slot_flocks[h].idle.is_empty() {
                 let to = (0..n).filter(|&g| g != h && !self.flock[g].dead && self.hubs[g].kind == HubKind::Seed && self.slot_flocks[g].dry_s == 0).min_by_key(|&g| (self.hub_load[g] as u64 + self.slot_flocks[g].n as u64, g));
                 if let Some(g) = to {
                     let k = self.slot_flocks[h].idle.len();

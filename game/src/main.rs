@@ -561,7 +561,12 @@ fn main() {
     let Start { planet, sim, source, restore } = start;
     // (With a test blast, --run-s sets only when it goes off (2 game s
     // after): paused there, a swarm bench's blast never came; 10 Dec.)
-    let control = sim::Control { speed: if o.run_s.is_some() { sim::SPEEDS.len() - 1 } else { o.speed }, paused: o.paused, pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, sapper: None, blast: None, prime: None, collapse: None, quit: false };
+    // (A filmed test blast starts at 10x: at full speed a small body ran
+    // past the blast while the window was still opening, and every shot
+    // was taken at once afterwards; 13 Dec. The lead-in runs faster once
+    // the window is up: `shots`.)
+    let lead = if o.test_blast.is_some() && !o.shots.is_empty() { 3 } else { sim::SPEEDS.len() - 1 };
+    let control = sim::Control { speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused, pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, sapper: None, blast: None, prime: None, collapse: None, quit: false };
     let script = match o.camera.as_deref().map(bench::parse) {
         Some(Ok(steps)) => Some(bench::Script::new(steps)),
         Some(Err(e)) => {
@@ -952,9 +957,21 @@ fn host_window() -> Option<(i32, i32, i32, i32)> {
 /// --shots: a picture at each of those game seconds after the test blast
 /// (game second 2 after the start's run), then quit.
 #[allow(clippy::too_many_arguments)]
-fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<drones::Fleet>, mut next: Local<usize>, mut done_at: Local<Option<f64>>, mut base: Local<Option<f64>>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
+#[allow(clippy::too_many_arguments)]
+fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<drones::Fleet>, mut next: Local<usize>, mut done_at: Local<Option<f64>>, mut base: Local<Option<f64>>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>, saving: Local<std::sync::Arc<std::sync::atomic::AtomicBool>>, mut held: Local<bool>) {
     if o.shots.is_empty() {
         return;
+    }
+    // (The game holds still until each picture is saved: with the screen
+    // asleep Windows draws a window 4 times a second, a screenshot takes
+    // several frames, and the shots after the first were skipped as
+    // "duplicate"; 13 Dec, at night.)
+    if saving.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if *held {
+        *held = false;
+        run.0.control.lock().paused = false;
     }
     // (A test sapper: from when its blast starts.)
     if o.test_sapper.is_some() && base.is_none() && std::env::var_os("DFT_SHOT_SEND").is_some() {
@@ -1004,7 +1021,14 @@ fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<dron
     while *next < o.shots.len() && now >= o.shots[*next] {
         let t = o.shots[*next];
         let path = crate::log::log_dir().join(format!("shot-{t:06.2}.png"));
-        commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path));
+        saving.store(true, std::sync::atomic::Ordering::Relaxed);
+        let flag = saving.clone();
+        commands
+            .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+            .observe(bevy::render::view::screenshot::save_to_disk(path))
+            .observe(move |_: On<bevy::render::view::screenshot::ScreenshotCaptured>| flag.store(false, std::sync::atomic::Ordering::Relaxed));
+        run.0.control.lock().paused = true;
+        *held = true;
         // (DFT_COLUMN=x,y: the ground straight up from there printed at each
         // shot, for tracking down what the screen shows.)
         if let Some(at) = std::env::var("DFT_COLUMN").ok().and_then(|v| {
@@ -1014,6 +1038,7 @@ fn shots(mut commands: Commands, o: Res<Options>, run: Res<Run>, fleet: Res<dron
             eprintln!("column at {t} s:{}", run.0.world().column_report(at));
         }
         *next += 1;
+        break;
     }
     if *next >= o.shots.len() {
         *done_at = Some(time.elapsed_secs_f64());
