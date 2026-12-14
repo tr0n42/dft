@@ -22,10 +22,14 @@
 //!   The Matrix"): a stream is one dense rope whose bends travel down it with
 //!   the cutters (each follows the one ahead), and each cutter corkscrews
 //!   round the rope's middle as it goes.
-//! - **The waiting coil**: the cutters waiting at a drop-off point are one
-//!   serpent coiled round the hauler, head to tail: every one follows the
-//!   one ahead along the same lobed ring, which turns slowly, and corkscrews
-//!   round the serpent's body.
+//! - **The waiting swarm**: the cutters waiting at a drop-off point mill
+//!   round the hauler, each on its own looping path (three turnings of
+//!   different size and pace laid on one another, some one way, some the
+//!   other), so they cross over and under one another and no shape repeats.
+//!   (A serpent coiled on a three-lobed ring was tried first; Benjamin, 14
+//!   Dec: "a three lobed shape that appears too programmatic. can the waiting
+//!   machines swarm around the hauler's location randomly like the sentinels
+//!   do?")
 //! - **At the face**: launched from its orbit it gathers speed all the way,
 //!   pounces onto its cell over the last quarter second, recoils, and bites
 //!   in and out while it cuts; a hop to the next cell is an arc off the face.
@@ -60,26 +64,23 @@ const EASE_CELL_M: f64 = 14.0;
 const SWING_S: f64 = 3.5;
 /// How far each direction keeps to its own side (a share of the tube).
 const KEEP_SIDE: f64 = 0.38;
-/// The waiting coil: a ring of radius COIL_M round the drop-off point (the
-/// hauler sits inside it) with COIL_LOBES lobes of COIL_LOBE (a share of the
-/// radius) that turn once in LOBES_TURN_S; the serpent runs round it once in
-/// COIL_LAP_S, covers COIL_SPAN of the ring head to tail, and is COIL_THICK_M
-/// thick at its thickest (half-width); it is flattened along the local up.
-pub const COIL_M: f64 = 20.5;
-const COIL_LOBES: f64 = 3.0;
-const COIL_LOBE: f64 = 0.2;
-const LOBES_TURN_S: f64 = 70.0;
-const COIL_LAP_S: f64 = 24.0;
-const COIL_SPAN: f64 = 0.86;
-const COIL_THICK_M: f64 = 4.6;
-const CLOUD_FLAT: f64 = 0.72;
-/// A cutter corkscrews round its rope once in this far along it (m), and
-/// round the waiting serpent once in this long (s).
+/// The waiting swarm: each cutter's path is three turnings laid on one
+/// another. The widest is SWARM_MAIN_M (lowest and highest) across and takes
+/// SWARM_MAIN_S to go round, swelling and shrinking by SWARM_BREATH; the
+/// second is a share SWARM_SECOND of it, in SWARM_SECOND_S; the third
+/// SWARM_THIRD_M, in SWARM_THIRD_S. Flattened along the local up.
+const SWARM_MAIN_M: (f64, f64) = (11.0, 19.0);
+const SWARM_MAIN_S: (f64, f64) = (14.0, 28.0);
+const SWARM_BREATH: f64 = 0.15;
+const SWARM_SECOND: (f64, f64) = (0.15, 0.35);
+const SWARM_SECOND_S: (f64, f64) = (5.5, 10.0);
+const SWARM_THIRD_M: (f64, f64) = (1.0, 2.5);
+const SWARM_THIRD_S: (f64, f64) = (2.2, 3.8);
+const CLOUD_FLAT: f64 = 0.75;
+/// A cutter corkscrews round its rope once in this far along it (m).
 const TWIST_M: f64 = 34.0;
-const TWIST_S: f64 = 3.6;
 /// The furthest a waiting cutter is from its drop-off point (m).
-pub const RING_OUT_M: f64 = COIL_M * (1.0 + COIL_LOBE) + COIL_THICK_M;
-pub const RING_IN_M: f64 = COIL_M * (1.0 - COIL_LOBE) - COIL_THICK_M;
+pub const RING_OUT_M: f64 = SWARM_MAIN_M.1 * (1.0 + SWARM_BREATH + SWARM_SECOND.1) + SWARM_THIRD_M.1;
 /// A cutter hovers this far out from its cell's middle while it cuts (m),
 /// lands this far out at the end of its pounce, and bites this deep.
 const HOVER_M: f64 = 0.95;
@@ -173,39 +174,39 @@ pub fn gather(dt: f64) -> f64 {
     1.0 - GATHER_IN * smooth(1.0 - (dt / GATHER_S).abs())
 }
 
-/// A waiting slot's place in its flock's coil, as an offset from the
+/// A waiting slot's place in its flock's swarm, as an offset from the
 /// drop-off point (m), at show time `show_t`; `up` is the unit vector away
-/// from the body's centre there. Every slot runs round the same lobed ring
-/// at the same pace, each where its own share of the serpent's length puts
-/// it (so each follows the one ahead along the same path), and corkscrews
-/// round the serpent's middle; the serpent is thickest behind its head and
-/// thins to its tail. Also its heading (a unit vector).
+/// from the body's centre there. Its own looping path: three turnings of
+/// its own sizes, paces and senses laid on one another (an epicycle on an
+/// epicycle), the widest breathing in and out. No two cutters share a path
+/// and no path closes on itself. Also its heading (a unit vector).
 pub fn orbit(id: u32, flock: u32, show_t: f64, up: (f64, f64)) -> ((f64, f64), (f64, f64)) {
-    let h = hash(id as u64, 0, 1, 0xC10D);
-    let (u1, u2, u3) = (unit(h), unit(h >> 11), unit(h >> 23));
-    let hf = hash(flock as u64, 0, 2, 0xC10D);
-    let sense = if hf & 1 == 0 { 1.0 } else { -1.0 };
+    let h = hash(id as u64, flock as i64, 1, 0xC10D);
+    let g = hash(id as u64, flock as i64, 2, 0xC10D);
+    let u = |k: u32| unit(h >> (k * 9));
+    let w = |k: u32| unit(g >> (k * 9));
     let tau = std::f64::consts::TAU;
-    // Where along the serpent (0 its head, 1 its tail), and the angle that
-    // puts it at now.
-    let body = u1;
-    let head = tau * (show_t / COIL_LAP_S + unit(hf >> 8));
-    let th = sense * (head - body * COIL_SPAN * tau);
-    let lobes = sense * tau * show_t / LOBES_TURN_S + tau * unit(hf >> 20);
-    let ring = COIL_M * (1.0 + COIL_LOBE * (COIL_LOBES * th - lobes).cos());
-    // Round the serpent's middle: thickest a fifth of the way back.
-    let thick = COIL_THICK_M * (1.0 - body).powf(0.45) * smooth(0.25 + body * 6.0);
-    let twist = tau * (u2 + show_t / TWIST_S * (0.8 + 0.4 * u3));
-    let r = ring + thick * twist.sin() * (0.35 + 0.65 * u3.sqrt());
-    let (c, s) = (th.cos(), th.sin());
-    // Its heading: along the ring (the lobes and the corkscrew lean it a little).
-    let dr = -COIL_M * COIL_LOBE * COIL_LOBES * (COIL_LOBES * th - lobes).sin();
-    let (vx, vy) = (sense * (dr * c - r * s), sense * (dr * s + r * c));
+    let pick = |r: (f64, f64), x: f64| r.0 + (r.1 - r.0) * x;
+    let sign = |x: f64| if x < 0.5 { 1.0 } else { -1.0 };
+    // The three turnings: radius, turns a second (signed), phase.
+    let breath_s = 9.0 + 8.0 * w(0);
+    let r1 = pick(SWARM_MAIN_M, u(0)) * (1.0 + SWARM_BREATH * (tau * (show_t / breath_s + w(1))).sin());
+    let dr1 = pick(SWARM_MAIN_M, u(0)) * SWARM_BREATH * tau / breath_s * (tau * (show_t / breath_s + w(1))).cos();
+    let f1 = sign(u(1)) / pick(SWARM_MAIN_S, u(2));
+    let r2 = pick(SWARM_MAIN_M, u(0)) * pick(SWARM_SECOND, u(3));
+    let f2 = sign(u(4)) / pick(SWARM_SECOND_S, u(5));
+    let r3 = pick(SWARM_THIRD_M, w(2));
+    let f3 = sign(w(3)) / pick(SWARM_THIRD_S, w(4));
+    let (a1, a2, a3) = (tau * (f1 * show_t + u(6)), tau * (f2 * show_t + w(5)), tau * (f3 * show_t + w(6)));
+    let x = r1 * a1.cos() + r2 * a2.cos() + r3 * a3.cos();
+    let y = r1 * a1.sin() + r2 * a2.sin() + r3 * a3.sin();
+    let vx = dr1 * a1.cos() - r1 * tau * f1 * a1.sin() - r2 * tau * f2 * a2.sin() - r3 * tau * f3 * a3.sin();
+    let vy = dr1 * a1.sin() + r1 * tau * f1 * a1.cos() + r2 * tau * f2 * a2.cos() + r3 * tau * f3 * a3.cos();
     let ex = (-up.1, up.0);
-    let p = (ex.0 * r * c + up.0 * r * s * CLOUD_FLAT, ex.1 * r * c + up.1 * r * s * CLOUD_FLAT);
+    let p = (ex.0 * x + up.0 * y * CLOUD_FLAT, ex.1 * x + up.1 * y * CLOUD_FLAT);
     let v = (ex.0 * vx + up.0 * vy * CLOUD_FLAT, ex.1 * vx + up.1 * vy * CLOUD_FLAT);
-    let l = v.0.hypot(v.1).max(1e-9);
-    (p, (v.0 / l, v.1 / l))
+    let l = v.0.hypot(v.1);
+    (p, if l > 1e-6 { (v.0 / l, v.1 / l) } else { ex })
 }
 
 /// A slot in flight along `way` (which runs from the drop-off point to the
@@ -345,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn the_coil_stays_in_its_ring_and_never_stands_still() {
+    fn the_waiting_swarm_keeps_near_its_point_and_never_races() {
         for id in 0..500u32 {
             let mut last: Option<(f64, f64)> = None;
             for step in 0..200 {
@@ -353,11 +354,11 @@ mod tests {
                 let (p, d) = orbit(id, 9, t, (0.0, 1.0));
                 // (Flattened along up: inside the ring's ellipse.)
                 let r = (p.0 * p.0 + (p.1 / CLOUD_FLAT).powi(2)).sqrt();
-                assert!(r > RING_IN_M - 1e-6 && r < RING_OUT_M + 1e-6 && r > 10.0, "id {id} t {t}: r {r}");
+                assert!(r < RING_OUT_M + 1e-6 && RING_OUT_M < 32.0, "id {id} t {t}: r {r}");
                 assert!((d.0.hypot(d.1) - 1.0).abs() < 1e-6);
                 if let Some(q) = last {
                     let v: f64 = (p.0 - q.0).hypot(p.1 - q.1) / 0.25;
-                    assert!(v < 14.0 && v > 1.0, "id {id}: {v} m/s in the coil");
+                    assert!(v < 24.0, "id {id}: {v} m/s in the swarm");
                 }
                 last = Some(p);
             }

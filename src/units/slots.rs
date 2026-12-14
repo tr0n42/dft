@@ -84,9 +84,7 @@ pub struct SlotTrip {
     pub wave_n: u16,
 }
 
-/// Slots given to another flock fly to it when it is within this far (m);
-/// further, they go by the mother swarm. A group leaves strung out over
-/// this long (s).
+/// Surplus slots look for a flock with work within this far first (m).
 const MIGRATE_M: f64 = 900.0;
 /// A group flying to another flock leaves this many a second, one after
 /// another (so it goes as a long rope, not a block: 200 take 8 s and
@@ -226,22 +224,26 @@ impl Sim {
         // Idle ones fly there (Benjamin, 14 Dec: "entire groups of cutters
         // teleporting"; shown going into one hauler and out of another, "a
         // circular formation of cutters shrink to nothing and disappear
-        // entirely, then expand back out"): to a flock within MIGRATE_M, a
-        // flight between the two points at flight speed, strung out one
-        // after another as a rope; to one further off, up into the mother
-        // swarm here (the screen's) and down from it there, as a new cutter
-        // drops. Each is one trip with no cuts, in its new flock: it works
-        // there once it lands.
+        // entirely, then expand back out"): a flight between the two points
+        // at flight speed, however far, strung out one after another as a
+        // rope over the ground. (Further than 900 m they went up to the
+        // mother swarm and came down from it there; Benjamin, the same day:
+        // "why are batches of cutters flying upwards toward the mother swarm
+        // from their hauler? Seems wrong.") Each is one trip with no cuts,
+        // in its new flock: it works there once it lands.
         let from = self.dock_pos(h, self.pick_dock(h, self.site_pos(h)));
         let dock_g = self.pick_dock(g, self.site_pos(g));
         let to = self.dock_pos(g, dock_g);
-        let dist = dist2(from, to).sqrt();
-        let near = dist <= MIGRATE_M;
+        // (Along the ground: the arc between them at their height, not the
+        // chord through the body.)
+        let (ra, rb) = (from.0.hypot(from.1), to.0.hypot(to.1));
+        let mut da = (to.1.atan2(to.0) - from.1.atan2(from.0)).abs();
+        if da > std::f64::consts::PI {
+            da = std::f64::consts::TAU - da;
+        }
+        let dist = (da * 0.5 * (ra + rb)).hypot(rb - ra).max(dist2(from, to).sqrt());
         let speed = self.cutter_speed().max(1e-6);
-        let (start, fly) = if near { (from, self.ticks(1.03 * dist / speed).max(1)) } else {
-            let up = self.rendezvous(g);
-            (up, self.ticks(self.drop_s(dist2(up, to).sqrt())).max(1))
-        };
+        let (start, fly) = (from, self.ticks(1.03 * dist / speed).max(1));
         let string = self.ticks((count as f64 / MIGRATE_PER_S).clamp(0.5, 15.0)).max(1);
         let tick = self.tick;
         let mut moved = 0;

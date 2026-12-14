@@ -75,19 +75,50 @@ pub enum Metal {
 
 impl Metal {
     pub fn rgb(self, g: f32) -> [f32; 3] {
-        let p = params();
-        let (base, spread, t) = match self {
-            Metal::Dark => (p.get("metal.dark"), p.get("metal.dark_spread"), [1.0, 1.05, 1.03]),
-            Metal::Sinew => (p.get("metal.sinew"), p.get("metal.sinew_spread"), [0.9, 0.97, 1.14]),
-            Metal::Armour => (p.get("metal.armour"), p.get("metal.armour_spread"), [1.0, 1.06, 1.04]),
-            Metal::Strut => (p.get("metal.strut"), p.get("metal.strut_spread"), [1.0, 1.05, 1.05]),
-            Metal::Bone => (p.get("metal.bone"), p.get("metal.bone_spread"), [0.95, 1.0, 1.05]),
-            Metal::Light => (p.get("metal.light"), p.get("metal.light_spread"), [1.0, 1.04, 1.03]),
+        // (Each thread keeps the six steps' numbers, made again when the
+        // numbers change. Read from the shared numbers every time, behind
+        // their lock and two look-ups by name, every block of every cutter
+        // drawn waited on every other thread's: 4.5 ms a frame for 6,000
+        // cutters on eleven threads; 14 Dec.)
+        thread_local! {
+            static STEPS: std::cell::Cell<(u64, [(f32, f32); 6])> = const { std::cell::Cell::new((0, [(0.0, 0.0); 6])) };
+        }
+        let now = PARAM_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        let mut steps = STEPS.get();
+        if steps.0 != now || now == 0 {
+            let p = params();
+            let get = |a: &str, b: &str| (p.get(a) as f32, p.get(b) as f32);
+            steps = (
+                p.generation,
+                [
+                    get("metal.dark", "metal.dark_spread"),
+                    get("metal.sinew", "metal.sinew_spread"),
+                    get("metal.armour", "metal.armour_spread"),
+                    get("metal.strut", "metal.strut_spread"),
+                    get("metal.bone", "metal.bone_spread"),
+                    get("metal.light", "metal.light_spread"),
+                ],
+            );
+            PARAM_GEN.store(p.generation, std::sync::atomic::Ordering::Relaxed);
+            STEPS.set(steps);
+        }
+        let (i, t) = match self {
+            Metal::Dark => (0, [1.0, 1.05, 1.03]),
+            Metal::Sinew => (1, [0.9, 0.97, 1.14]),
+            Metal::Armour => (2, [1.0, 1.06, 1.04]),
+            Metal::Strut => (3, [1.0, 1.05, 1.05]),
+            Metal::Bone => (4, [0.95, 1.0, 1.05]),
+            Metal::Light => (5, [1.0, 1.04, 1.03]),
         };
-        let k = (base + spread * g as f64) as f32;
+        let (base, spread) = steps.1[i];
+        let k = base + spread * g;
         [(k * t[0]).min(1.0), (k * t[1]).min(1.0), (k * t[2]).min(1.0)]
     }
 }
+
+/// The generation of the numbers in force (0 until first read), for caches
+/// that mustn't take the numbers' lock (`Metal::rgb`).
+static PARAM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// A thrust vent's flame, coolest first (FIRE's lower steps, kept short so a
 /// vent is never brighter than a blast).
@@ -200,6 +231,7 @@ pub fn set_overrides(overrides: &str) {
     let mut p = PARAMS.lock().unwrap();
     let g = p.generation + 1;
     *p = Arc::new(load(overrides, g));
+    PARAM_GEN.store(g, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// What a design's block is.

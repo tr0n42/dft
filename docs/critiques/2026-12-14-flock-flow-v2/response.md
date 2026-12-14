@@ -38,9 +38,11 @@ several of the findings below (taste/cinematic.md, taste/art.md).
 1. [blocking] Tracers put back "shown in one place, booked in another".
    **Accepted in part.** Containers only on simulation events, sampled slots
    appear in place, `d` at every zoom: done. Moves between flocks are now
-   real trips in the simulation (a flight between the two points within
-   900 m, 25 leaving a second; further, a drop from the mother swarm as a new
-   cutter's), so nothing has to be hidden. **Not done:** a 2 m cap on `d`. It
+   real trips in the simulation (a flight between the two points along the
+   ground, 25 leaving a second, however far; a first version sent those over
+   900 m up to the mother swarm, and Benjamin: "why are batches of cutters
+   flying upwards toward the mother swarm from their hauler? Seems wrong"),
+   so nothing has to be hidden. **Not done:** a 2 m cap on `d`. It
    is measured instead: slots cutting while drawn over 2 m from their place
    were 938 of about 9 million cutter-frames in the audit run (0.01%), widest
    offset 94 m (a waiting coil following its drop-off point when the point is
@@ -135,11 +137,12 @@ the face lit by cutting at wide zoom.
 6. [minor] Turning. **Accepted.** Headings go through `steady_angle` (a step
    kept until three quarters past it); a waiting cutter faces along the coil.
 7. [minor] An orrery. **Accepted, then overtaken by Benjamin's ruling:** the
-   Kepler orbits are replaced by one serpent coiled round the hauler, every
-   cutter following the one ahead along a three-lobed ring that turns once
-   in 70 s, a lap in 24 s, each corkscrewing round the serpent's body. The
-   art critic's "slow churn, never spin" stands against a single turning
-   sense: for Benjamin's eye.
+   Kepler orbits went for one serpent coiled on a three-lobed ring, which
+   Benjamin threw out the same day ("a three lobed shape that appears too
+   programmatic. can the waiting machines swarm around the hauler's location
+   randomly like the sentinels do?"). Now each waiting cutter has its own
+   looping path: three turnings of its own sizes, paces and senses laid on
+   one another, the widest breathing; no shape, no shared sense.
 
 New since the reviews (Benjamin's sentinels): each cutter trails two tendrils
 of sinew (three quarter-metre cells each, `flow_tendrils`), each bend a beat
@@ -152,8 +155,13 @@ behind the one before, reaching for the rock while it cuts. Not reviewed.
    runs per trip in a step.
 2. [major] No baseline, no frame gate. **Accepted in part.** The audit no
    longer locks per cutter (batched notes) and counts long frames (1 in each
-   110 s run, at start-up). **Not done:** the slots stress scene, three runs,
-   drones-part times. Owed before slots become the default.
+   110 s run, at start-up). Measured with `DFT_DRAWPROF=1` (one run, Rubble
+   asteroid, 16,000 slots drawn): the cutters' part of the frame 2.3 ms,
+   worst 5.5 (placing 1.1, painting 1.1). The first reading was 10 ms: it
+   ran a task per eight flocks on two cores, placed every slot of every
+   flock in reach, and every block drawn took the machine palette's lock.
+   **Not done:** the slots stress scene, three runs. Owed before slots
+   become the default.
 3. Above.
 4. [major] Field swaps under booked legs. **Accepted.** Each trip keeps the
    ways it traced.

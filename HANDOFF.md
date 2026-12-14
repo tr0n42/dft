@@ -4133,7 +4133,10 @@ what is owed).
   points (`build_kinds`, slots on). Booking is unchanged.
 - **The place function** (src/flock_flow.rs, pure): `in_flight` (lane by the
   time of leaving plus a corkscrew, sides by direction, the coil's place
-  fading out along the flight), `orbit` (the waiting serpent), `gather`,
+  fading out along the flight), `orbit` (the waiting swarm: each cutter its
+  own path of three turnings laid on one another; Kepler orbits and a
+  serpent on a three-lobed ring were tried and thrown out the same day),
+  `gather`,
   `out_share` (launch and pounce), `home_share`, `at_cell` (recoil and the
   bite ripple), `hop`.
 - **On the screen** (game/src/flockflow.rs): `Flow` keeps slots by flock;
@@ -4145,17 +4148,27 @@ what is owed).
   `flow_mark_px` (2), `flow_tendrils` (3).
 - **In the simulation** (src/units/slots.rs): slot numbers are the whole
   swarm's and kept for life (`slot_uid`; old saves renumbered on load);
-  `slot_move` makes a flight of it (within `MIGRATE_M` 900 m, else a drop
-  from the mother swarm); `take_slot_moves` for the screen; departures
-  pulsed. Slots dig 94% of drones' 15 min (424 against 452 kt).
+  `slot_move` makes a flight of it along the ground, however far (never up
+  to the mother swarm: Benjamin, "seems wrong"); surplus slots go to the
+  nearest flock with work within `MIGRATE_M` 900 m first;
+  `take_slot_moves` for the screen; departures pulsed. Slots dig 94% of
+  drones' 15 min (426 against 452 kt).
 - **Audit, same 110 s run** (Rubble asteroid): flown cutters 77,371 jumps
   in 3.77 M cutter-frames (old, looser threshold), worst 3,047 m, 5,623
   pops at zoom steps; slots before 6,134 / 2.56 M, worst 244 m, 2,835;
-  **slots now 607 / 9.14 M (0.007%), worst 73 m, 0 at zoom steps, 93 pops
+  **slots now 579 / 8.1 M (0.007%), worst 11 m, 1 at zoom steps, 116 pops
   in the open.**
-- **Owed** (response.md): a slots stress scene with timings (nothing about
-  the frame's cost has been measured); a film at 10x; a blast through a
-  stream filmed; `slot_pos` on the drawn path for blasts; the far field on
+- **Cost** (`DFT_DRAWPROF=1` prints "flowprof" and "drawprof" every 300
+  frames): 16,000 slots drawn in about 2 ms a frame, worst 5.5 (placing
+  1.1, painting 1.1; Rubble asteroid, one run). It was 10 ms: a flock a
+  task now (was eight), slots far from the window skipped by their trip's
+  corners, headings kept per tracer (no shared lock), and `Metal::rgb`
+  keeps its numbers per thread (it took the palette's lock and looked two
+  names up for every block of every machine, on every thread).
+- **Owed** (response.md): a slots stress scene in tools/perf/stress.py,
+  three runs (the cost above is one run on a small body); motion at 10x
+  seen moving (a still looks right); a blast through a stream filmed
+  (a 2 t charge beside one ran without fault, too small to throw it); `slot_pos` on the drawn path for blasts; the far field on
   slots (and with it one painter for all swarm matter, the art critic's
   challenge); a floor of ink per flock far out; drops from the mother
   swarm still fall as parallel dashes at 2.5 m a pixel; build critics.
@@ -4183,20 +4196,23 @@ Code window's own desktop.
 - **Rebuilt for the statistical cutters** (`run-game-slots.bat`): one
   place for each cutter at every zoom; streams along the path light would
   take round the rock; a stream is a rope that snakes and corkscrews; the
-  waiting cutters are a serpent coiled round the hauler; a pounce and a
-  ripple of bites at the rock; tendrils; cutters changing flock fly there
-  as a rope. Jumps now 0.007% of cutter-frames, worst 73 m, none at the
-  zoom steps. They dig 94% of what the old cutters do.
+  waiting cutters mill round the hauler each on its own looping path; a
+  pounce and a ripple of bites at the rock; tendrils; cutters changing
+  flock fly there over the ground as a rope. Jumps now 0.007% of
+  cutter-frames, worst 11 m. They dig 94% of what the old cutters do.
+- **It is a particle system**, as he asked: each cutter a formula of its
+  timetable, worked out only near the window. 16,000 drawn cost about
+  2 ms a frame (it was 10 before two fixes). Not yet on the graphics card.
 - **Four critics reviewed the design** (accuracy: rework; the rest pass
   with changes); two of their challenges were adopted whole.
 - **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`
   and the dev log's three GIFs. Decide whether the statistical cutters
   become the default: the default game still has every fault he listed.
-  Say whether the coil round the hauler, the marks zoomed out and the
+  Say whether the milling round the hauler, the marks zoomed out and the
   tendrils are right.
-- **Not done:** no timing of what the new drawing costs; not filmed at
-  10x or with a blast through a stream; far-off sectors still show as
-  squares.
+- **Not done:** the cost is one run on a small body, not a stress scene;
+  not watched moving at 10x or with a blast through a stream; far-off
+  sectors still show as squares.
 - **Tests:** TESTS_PLACEHOLDER
 
 ## Earlier session's report (night of 9 to 10 December 2026)

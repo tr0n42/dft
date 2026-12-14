@@ -69,6 +69,9 @@ struct Tracer {
     seen: u64,
     /// Going (see `Going`): where to, and how fast it is going now (m/s).
     leaving: Option<(Going, (f64, f64), f64)>,
+    /// Its heading as drawn, in sixteenths of a turn (kept until the true
+    /// heading is three quarters of a step past it: no turning to and fro).
+    turn: i8,
 }
 
 #[derive(Default)]
@@ -242,7 +245,8 @@ impl Flow {
                 _ => {
                     if v.stops.is_empty() && v.home_at.is_finite() {
                         let d = (v.from.0 - v.home.0).hypot(v.from.1 - v.home.1);
-                        if d < 1500.0 {
+                        // (A flight from another flock, not a drop from the sky.)
+                        if d / (v.home_at - v.t0).max(0.05) < 30.0 {
                             f.far_m = if v.t0 > f.far_until { d } else { f.far_m.max(d) };
                             f.far_until = f.far_until.max(v.home_at);
                         }
@@ -279,7 +283,7 @@ impl Flow {
             }
             if to < dft_sim::swarm::SLOT_LOST {
                 if let (Some(tr), Some(at)) = (carried, left_from) {
-                    let flies = self.flocks.get(&to).and_then(|g| g.trips.get(&i)).is_some_and(|t| t.v.stops.is_empty() && (t.v.from.0 - at.0).hypot(t.v.from.1 - at.1) < 120.0);
+                    let flies = self.flocks.get(&to).and_then(|g| g.trips.get(&i)).is_some_and(|t| t.v.stops.is_empty() && (t.v.from.0 - at.0).hypot(t.v.from.1 - at.1) < 200.0);
                     if flies {
                         if let Some(g) = self.flocks.get_mut(&to) {
                             g.tracers.insert(i, tr);
@@ -375,7 +379,9 @@ impl Flow {
             (out, cut, st, arr)
         };
         let n_flocks = seen.len();
-        let parts = seen.par_chunk_map_mut(pool, 8, |_, part| per(part));
+        // (A flock a task: a flock holds hundreds of slots, and eight to a
+        // task left most cores idle: 10 ms a frame for 11,000 slots.)
+        let parts = seen.par_chunk_map_mut(pool, 1, |_, part| per(part));
         let mut drawn = Vec::new();
         let mut stats = Stats { flocks: n_flocks as u32, slots: slots as u32, share: share as f32, ..Default::default() };
         self.arriving.clear();
@@ -406,6 +412,23 @@ impl Flow {
         }
         drawn
     }
+}
+
+/// A heading in sixteenths of a turn, a step kept until the true heading is
+/// three quarters of a step past it (`prev` i8::MIN: none yet). Returns the
+/// step and its unit vector.
+fn steady(prev: i8, dir: (f64, f64)) -> (i8, (f32, f32)) {
+    let step = std::f64::consts::TAU / 16.0;
+    let ideal = dir.1.atan2(dir.0) / step;
+    let cur = if prev == i8::MIN {
+        ideal.round()
+    } else {
+        let d = (ideal - prev as f64 + 8.0).rem_euclid(16.0) - 8.0;
+        if d.abs() > 0.75 { ideal.round() } else { prev as f64 }
+    };
+    let cur = (cur as i32).rem_euclid(16);
+    let a = cur as f64 * step;
+    (cur as i8, (a.cos() as f32, a.sin() as f32))
 }
 
 /// The unit vector away from the body's centre at `p`.
@@ -625,14 +648,16 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
     // slots coming and going.
     let hauler = fr.haulers.iter().copied().filter(|q| (q.0 - cloud.0).hypot(q.1 - cloud.1) < 90.0).min_by(|a, b| (a.0 - cloud.0).hypot(a.1 - cloud.1).total_cmp(&(b.0 - cloud.0).hypot(b.1 - cloud.1))).unwrap_or(cloud);
     let cloud_blown = (fr.blown_cloud)(h);
+    let (wl, wb, wr, wt) = fr.bounds;
     let Flock { idle, trips, tracers, going, idle_set, .. } = f;
-    let mut tr = |id: u32, raw: (f64, f64), state: u8, cutting: bool, what: usize| -> (f64, f64) {
+    let mut tr = |id: u32, raw: (f64, f64), dir: (f64, f64), state: u8, cutting: bool, what: usize| -> ((f64, f64), (f32, f32)) {
         let mut gap = false;
+        let (turn, dir) = steady(tracers.get(&id).map_or(i8::MIN, |t| t.turn), dir);
         // (A drop from the mother swarm is placed as it falls: it is far
         // faster than a cutter flies, and nothing follows it.)
         if state == 3 {
-            tracers.insert(id, Tracer { p: raw, d: (0.0, 0.0), seen: frame, leaving: None });
-            return raw;
+            tracers.insert(id, Tracer { p: raw, d: (0.0, 0.0), seen: frame, leaving: None, turn });
+            return (raw, dir);
         }
         let d = match tracers.get(&id) {
             Some(t) if t.seen + 1 == frame && t.leaving.is_none() => {
@@ -673,8 +698,8 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
                 }
             }
         }
-        tracers.insert(id, Tracer { p, d, seen: frame, leaving: None });
-        p
+        tracers.insert(id, Tracer { p, d, seen: frame, leaving: None, turn });
+        (p, dir)
     };
     // Its slots out on trips.
     let mut over: Vec<u32> = Vec::new();
@@ -694,38 +719,64 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
         if rank(i) >= share {
             continue;
         }
+        // (Nowhere near the window: its trip's corners, with room for its
+        // lane, its place in the coil and an arch between flocks.)
+        {
+            let v = &t.v;
+            let (mut x0, mut y0, mut x1, mut y1) = (v.from.0.min(v.home.0), v.from.1.min(v.home.1), v.from.0.max(v.home.0), v.from.1.max(v.home.1));
+            for s in &v.stops {
+                x0 = x0.min(s.0.0);
+                y0 = y0.min(s.0.1);
+                x1 = x1.max(s.0.0);
+                y1 = y1.max(s.0.1);
+            }
+            // (A long flight between flocks arcs over the body's curve:
+            // its bulge off the straight line, d^2 / 8r.)
+            let m = if v.stops.is_empty() {
+                let d2 = (v.home.0 - v.from.0).powi(2) + (v.home.1 - v.from.1).powi(2);
+                110.0 + d2 / (8.0 * v.home.0.hypot(v.home.1).max(100.0))
+            } else {
+                70.0
+            };
+            if x1 < wl - m || x0 > wr + m || y1 < wb - m || y0 > wt + m {
+                continue;
+            }
+        }
         let Some((raw, dir, state)) = trip_place(t, eik, cloud, now, show_t) else { continue };
         let cutting = state == 1 && t.v.stops.first().is_some_and(|s| now >= s.1);
         let id = dft_sim::swarm::slot_id(h, i);
         let b = if state == 0 { cloud_blown } else { (fr.blown_slot)(id) };
         let what = if state == 0 { 0 } else if state == 2 { 3 } else if cutting { 2 } else { 1 };
-        let p = tr(i, raw, state, cutting, what);
+        let (p, dir) = tr(i, raw, dir, state, cutting, what);
         let (dropping, state) = (state == 3, if state == 3 { 2 } else { state });
         if t.v.home_at.is_finite() && now > t.v.home_at - 1.5 && now < t.v.home_at + 0.5 && !t.v.stops.is_empty() {
             arriving.push((p.0, p.1, now - t.v.home_at));
         }
-        out.push(Drawn { id, x: p.0 + b.0, y: p.1 + b.1, dir: (dir.0 as f32, dir.1 as f32), state, heat: t.v.heat, dropping, cutting });
+        out.push(Drawn { id, x: p.0 + b.0, y: p.1 + b.1, dir, state, heat: t.v.heat, dropping, cutting });
     }
     for i in over {
         trips.remove(&i);
     }
-    // Its cloud.
+    // Its cloud (if any of it can be near the window).
+    let coil_near = cloud.0 > wl - 120.0 && cloud.0 < wr + 120.0 && cloud.1 > wb - 120.0 && cloud.1 < wt + 120.0;
     for &i in idle.iter() {
+        if !coil_near {
+            break;
+        }
         if rank(i) >= share || trips.contains_key(&i) {
             continue;
         }
         let (o, dir) = ff::orbit(i, h, show_t, up);
-        let p = tr(i, (cloud.0 + o.0, cloud.1 + o.1), 0, false, 0);
+        let (p, dir) = tr(i, (cloud.0 + o.0, cloud.1 + o.1), dir, 0, false, 0);
         // (Thrown together by a blast's front, each a little more or less.)
         let k = 0.7 + 0.6 * rank(i ^ 0x9E37);
-        out.push(Drawn { id: dft_sim::swarm::slot_id(h, i), x: p.0 + cloud_blown.0 * k, y: p.1 + cloud_blown.1 * k, dir: (dir.0 as f32, dir.1 as f32), state: 0, heat: 0.0, dropping: false, cutting: false });
+        out.push(Drawn { id: dft_sim::swarm::slot_id(h, i), x: p.0 + cloud_blown.0 * k, y: p.1 + cloud_blown.1 * k, dir, state: 0, heat: 0.0, dropping: false, cutting: false });
     }
     // Slots drawn last frame and not this. One the simulation took from
     // this flock is shown going: into the hauler (recycled there), or
     // climbing away to the mother swarm, quickening, until it is out of
     // the window's reach. Any other (out of the sample, lost) is let go.
     let mut gone: Vec<u32> = Vec::new();
-    let (wl, wb, wr, wt) = fr.bounds;
     for (&i, t) in tracers.iter_mut() {
         if t.seen == frame {
             continue;

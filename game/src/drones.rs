@@ -175,6 +175,8 @@ struct DrawMem {
     /// (<0, <0.1 s, <0.3, <1, more) and the distance class.
     cut_lag: [[u64; 3]; 5],
     cut_stats_t: f64,
+    /// DFT_DRAWPROF: flock flow's placing and painting, summed (ms).
+    flow_ms: (f64, f64),
 }
 
 /// DFT_DRAWPROF: how long each part of the drones' draw takes, printed every
@@ -1256,7 +1258,10 @@ fn draw(
             sky_r: sky,
             chips: !icons,
         };
+        let t_place = std::time::Instant::now();
         let drawn = flow.place(&fr, pool, &mut cuts);
+        let ms_place = t_place.elapsed().as_secs_f64() * 1000.0;
+        let t_paint = std::time::Instant::now();
         // Slots lost whose moment has come: a flash and a spray of sparks
         // where each went, hotter for one that melted (its light lasts
         // DEATH_LIGHT_S on fire's steps; art critic, 13 Dec).
@@ -1302,7 +1307,7 @@ fn draw(
         let tendrils = crate::tune::screen("flow_tendrils", 3.0) as usize;
         let tcell = (crate::machines::cutter_cell_m() / v.mpp as f32).round();
         let show_t = fleet.flow.show_t();
-        let parts = drawn.par_chunk_map(pool, 4096, |_, part| {
+        let parts = drawn.par_chunk_map(pool, 1024, |_, part| {
             let mut det: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = Default::default();
             let mut lamps: Vec<(f64, f64)> = Vec::new();
             let mut notes: Vec<(u32, f64, f64)> = Vec::new();
@@ -1328,9 +1333,9 @@ fn draw(
                 };
                 if shapes {
                     let cargo = if d.state == 2 { Some(cut_col.get(&d.id).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).unwrap_or_else(|| recent_pick(recent, d.id as u64))) } else { None };
-                    // (Its heading in sixteenths, a step kept until it is
-                    // well past it: no sprite turning back and forth.)
-                    let a = crate::machines::steady_angle(0x5107_0000_0000_0000 | d.id as u64, d.dir.1.atan2(d.dir.0));
+                    // (Its heading comes in sixteenths, each step kept until
+                    // it is well past it: flockflow.rs `steady`.)
+                    let a = d.dir.1.atan2(d.dir.0);
                     // Its tendrils (Benjamin, 14 Dec: the Matrix's "squids"):
                     // two thin trails of sinew streaming behind it in
                     // flight, each bend a beat behind the one before, and
@@ -1407,6 +1412,16 @@ fn draw(
         }
         if audit {
             crate::flowaudit::flow_stats(&fleet.flow.stats);
+        }
+        if dp.on {
+            let ms_paint = t_paint.elapsed().as_secs_f64() * 1000.0;
+            mem.flow_ms.0 += ms_place;
+            mem.flow_ms.1 += ms_paint;
+            if mem.prof.1 == 299 {
+                let st = &fleet.flow.stats;
+                eprintln!("flowprof: {} flocks in reach holding {} slots, {} drawn (share {:.2}), {:.2} m a pixel; placing {:.2} ms a frame, painting {:.2} (threads {})", st.flocks, st.slots, st.drawn, st.share, v.mpp, mem.flow_ms.0 / 300.0, mem.flow_ms.1 / 300.0, pool.thread_num());
+                mem.flow_ms = (0.0, 0.0);
+            }
         }
     }
     dp.mark(1);

@@ -88,6 +88,10 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* how the swarm is drawn may change with zoom only in resolution: the same cutters in the same places doing the same thing. A change of drawing method that moves, drops or restarts them is a fault ("Nothing pops" holds across zoom as across time).
 - **14 Dec 2026, watching flock flow v2's first build.** "I definitely saw a circular formation of cutters shrink to nothing and disappear entirely, then expand back out. It'll help you to analyze the motion of the \"squids\" from The Matrix to determine the type of motion I'm looking for."
   *Lesson:* machines read as squid-like: bodies lead, tendrils trail and reach; a formation moves as one sinuous body. A formation shrinking into a point and re-expanding reads as a glitch: nothing is hidden inside a hauler that the eye saw outside it a moment before.
+- **14 Dec 2026, the cutters waiting at a hauler drawn as a serpent on a three-lobed ring.** "a three lobed shape that appears too programmatic. can the waiting machines swarm around the hauler's location randomly like the sentinels do?"
+  *Lesson:* no readable geometry in a crowd: rings, lobes, lattices and even spacing all read as programmatic (the same eye that rejects round shapes and smooth gradients).
+- **14 Dec 2026, the mother swarm.** "adjust the mother swarm to conform to the Matrix-style drones ... a combination of all kinds of drones, including simple ones that serve no purpose other than to look cool swirling around in the mother swarm."
+  *Lesson:* the mother swarm is drawn as drones (machines in the machine style, several kinds), not as a texture of density; decoration-only drones are allowed.
 
 ## Verdicts on the art critic
 
