@@ -174,20 +174,79 @@ pub struct Flow {
     /// Places slots will be, for the fog of war to chart when the game's
     /// clock reaches each (game ms, x and y in whole metres): along every
     /// flight and at every cell cut, whatever the window shows.
-    chart: std::sync::Mutex<std::collections::BinaryHeap<std::cmp::Reverse<(u64, i32, i32)>>>,
+    chart: std::sync::Mutex<Chart>,
     /// A sample of the slots drawn this frame as bodies through the air,
     /// for the smoke to be stirred by (where, how fast in m a game second,
     /// how many slots each stands for): see `note_movers`.
     pub movers: Vec<((f64, f64), (f32, f32), f32)>,
     mover_prev: HashMap<u32, (f64, f64)>,
     mover_now: Option<f64>,
+    /// Trips sent by the simulation and not gone through yet (see `take`).
+    waiting: std::collections::VecDeque<SlotTripView>,
+}
+
+/// How long a frame spends taking in trips the simulation sent, ms (see `take`).
+const NEWS_MS: f64 = 1.5;
+
+/// Flights slots are on, for the fog of war to chart along as the game's
+/// clock reaches each place on them (see `Flow::chart`). Each flight is
+/// kept whole, filed under the time of the next place on it still to be
+/// charted, and only that place is worked out when its time comes. (Every
+/// place along every new flight was worked out and filed as the flight was
+/// sent, up to 60,000 in one frame when a far sector came near, at about
+/// 200 ns each: frames of 12 to 24 ms. The swarm bench, 14 Dec.)
+#[derive(Default)]
+struct Chart {
+    by_time: std::collections::BTreeMap<u64, Vec<ChartFlight>>,
+    n: usize,
+}
+
+#[derive(Clone, Copy)]
+struct ChartFlight {
+    a: (f64, f64),
+    b: (f64, f64),
+    t0: f64,
+    t1: f64,
+    /// Over the ground (by angle and height: see `chart_flight`): the
+    /// start's angle and radius, the turn and the change in radius.
+    over: Option<(f64, f64, f64, f64)>,
+    /// Places along it, and how many are charted.
+    n: u32,
+    k: u32,
+}
+
+/// Game seconds a bucket of the chart spans (a place is charted up to this
+/// much before the slot gets there: unseen).
+const CHART_BUCKET_S: f64 = 0.1;
+
+impl Chart {
+    fn bucket(t: f64) -> u64 {
+        (t.max(0.0) / CHART_BUCKET_S) as u64
+    }
+
+    fn file(&mut self, f: ChartFlight) {
+        let t = f.t0 + (f.t1 - f.t0) * ((f.k + 1) as f64 / f.n as f64);
+        self.by_time.entry(Self::bucket(t)).or_default().push(f);
+    }
+
+    /// Place `k` (1..=n) of flight `f`.
+    fn place(f: &ChartFlight, k: u32) -> (f64, f64) {
+        let u = k as f64 / f.n as f64;
+        match f.over {
+            Some((a0, r0, da, dr)) => {
+                let (an, r) = (a0 + da * u, r0 + dr * u);
+                (an.cos() * r, an.sin() * r)
+            }
+            None => (f.a.0 + (f.b.0 - f.a.0) * u, f.a.1 + (f.b.1 - f.a.1) * u),
+        }
+    }
 }
 
 /// A flight is charted every this many metres along it.
 const CHART_STEP_M: f64 = 12.0;
-/// No more than this many places wait to be charted (the oldest trips' are
-/// dropped past it: a swarm of a million cutters).
-const CHART_MOST: usize = 2_000_000;
+/// No more than this many flights wait to be charted (new ones are left out
+/// past it: a swarm of a million cutters).
+const CHART_MOST: usize = 400_000;
 
 static DBG_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 fn dbg() -> bool {
@@ -272,14 +331,31 @@ impl Flow {
     /// call (see `chart`), for the fog of war.
     pub fn take_chart(&self, now: f64) -> Vec<(f64, f64)> {
         let mut q = self.chart.lock().unwrap_or_else(|e| e.into_inner());
-        let due = (now.max(0.0) * 1000.0) as u64;
+        let due = Chart::bucket(now);
         let mut out = Vec::new();
-        while let Some(&std::cmp::Reverse((t, x, y))) = q.peek() {
-            if t > due || out.len() >= 60_000 {
+        let mut again: Vec<ChartFlight> = Vec::new();
+        while out.len() < 60_000 {
+            let Some(e) = q.by_time.first_entry() else { break };
+            if *e.key() > due {
                 break;
             }
-            q.pop();
-            out.push((x as f64, y as f64));
+            for mut f in e.remove() {
+                // Its places whose time has come, and it filed again under
+                // its next (or let go at its end).
+                while f.k < f.n && Chart::bucket(f.t0 + (f.t1 - f.t0) * ((f.k + 1) as f64 / f.n as f64)) <= due {
+                    f.k += 1;
+                    let p = Chart::place(&f, f.k);
+                    out.push((p.0.round(), p.1.round()));
+                }
+                if f.k < f.n {
+                    again.push(f);
+                } else {
+                    q.n = q.n.saturating_sub(1);
+                }
+            }
+        }
+        for f in again {
+            q.file(f);
         }
         out
     }
@@ -291,32 +367,27 @@ impl Flow {
             return;
         }
         let mut q = self.chart.lock().unwrap_or_else(|e| e.into_inner());
-        if q.len() > CHART_MOST {
+        if q.n > CHART_MOST {
             return;
         }
         let d = (b.0 - a.0).hypot(b.1 - a.1);
-        let n = ((d / CHART_STEP_M).ceil() as usize).clamp(1, 400);
-        for k in 1..=n {
-            let u = k as f64 / n as f64;
-            // (A flight between flocks goes over the ground, by angle and
-            // height: charted along the straight line between them it
-            // lifted the fog in bands through the body; Benjamin, 14 Dec.)
-            let (x, y) = if over {
-                let (r0, r1) = (a.0.hypot(a.1), b.0.hypot(b.1));
-                let a0 = a.1.atan2(a.0);
-                let mut da = b.1.atan2(b.0) - a0;
-                if da > std::f64::consts::PI {
-                    da -= std::f64::consts::TAU;
-                } else if da < -std::f64::consts::PI {
-                    da += std::f64::consts::TAU;
-                }
-                let (an, r) = (a0 + da * u, r0 + (r1 - r0) * u);
-                (an.cos() * r, an.sin() * r)
-            } else {
-                (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u)
-            };
-            q.push(std::cmp::Reverse((((t0 + (t1 - t0) * u).max(0.0) * 1000.0) as u64, x.round() as i32, y.round() as i32)));
-        }
+        let n = ((d / CHART_STEP_M).ceil() as u32).clamp(1, 400);
+        // (A flight between flocks goes over the ground, by angle and
+        // height: charted along the straight line between them it lifted
+        // the fog in bands through the body; Benjamin, 14 Dec.)
+        let over = over.then(|| {
+            let (r0, r1) = (a.0.hypot(a.1), b.0.hypot(b.1));
+            let a0 = a.1.atan2(a.0);
+            let mut da = b.1.atan2(b.0) - a0;
+            if da > std::f64::consts::PI {
+                da -= std::f64::consts::TAU;
+            } else if da < -std::f64::consts::PI {
+                da += std::f64::consts::TAU;
+            }
+            (a0, r0, da, r1 - r0)
+        });
+        q.file(ChartFlight { a, b, t0, t1, over, n, k: 0 });
+        q.n += 1;
     }
 
     /// Whether there are any slots at all (cutters are slots this game).
@@ -336,7 +407,23 @@ impl Flow {
         let frame = self.frame;
         let share_now = self.share.min(1.0);
         let mut flights: Vec<((f64, f64), (f64, f64), f64, f64, bool)> = Vec::new();
-        for v in trips {
+        // (For no longer than NEWS_MS a frame, the oldest first, the rest
+        // waiting their turn (300 at least, and an eighth of what waits, so
+        // a backlog never lasts): a far sector come near sends thousands at
+        // once, a trip takes some 3 microseconds to take in (its flights
+        // charted for the fog), and all in one frame they were frames of
+        // 9 to 18 ms (the swarm bench, 14 Dec). A game at its usual pace
+        // sends a few hundred a frame and none wait.)
+        self.waiting.extend(trips);
+        let t_news = std::time::Instant::now();
+        let at_least = 300usize.max(self.waiting.len() / 8);
+        let mut taken = 0usize;
+        while let Some(v) = self.waiting.pop_front() {
+            taken += 1;
+            if taken > at_least && taken % 64 == 0 && t_news.elapsed().as_secs_f64() * 1000.0 > NEWS_MS {
+                self.waiting.push_front(v);
+                break;
+            }
             let f = self.flocks.entry(v.flock).or_default();
             if v.lost {
                 if self.deaths.len() < 4000 {
@@ -406,9 +493,14 @@ impl Flow {
                 }
             }
         }
+        let t_a = t_news.elapsed().as_secs_f64() * 1000.0;
+        let n_fl = flights.len();
         for (a, b, t0, t1, over) in flights {
             self.chart_flight(a, b, t0, t1, over);
         }
+        let t_b = t_news.elapsed().as_secs_f64() * 1000.0;
+        let n_mv = moves.len();
+        let clouds_came = clouds.is_some();
         for (i, from, to) in moves {
             // (The whole flock gone: folded into a far sector.)
             if i == u32::MAX {
@@ -425,8 +517,15 @@ impl Flow {
                 f.trips.remove(&i);
                 left_from = Some(f.at);
                 if f.seen + 1 >= frame {
-                    if let Some(k) = f.idle.iter().position(|&x| x == i) {
-                        f.idle.swap_remove(k);
+                    // (Taken off its flock's waiting list only when no new
+                    // lists came with this news: they replace every list
+                    // just below. Looked for one by one through the whole
+                    // list, thousands of slots changing flock at once (a
+                    // far sector come near) were a frame of 25 ms.)
+                    if !clouds_came {
+                        if let Some(k) = f.idle.iter().position(|&x| x == i) {
+                            f.idle.swap_remove(k);
+                        }
                     }
                     f.idle_set.remove(&i);
                     if to == dft_sim::swarm::SLOT_LOST {
@@ -477,6 +576,12 @@ impl Flow {
                 }
                 live.contains(h) || !f.trips.is_empty() || !f.tracers.is_empty()
             });
+        }
+        if dft_sim::flag!("DFT_DRAWPROF") {
+            let t_c = t_news.elapsed().as_secs_f64() * 1000.0;
+            if t_c > 4.0 {
+                eprintln!("newsprof: trips {t_a:.1} ms ({taken} taken), fog charting {:.1} ms ({n_fl} flights), moves and clouds {:.1} ms ({n_mv} moves)", t_b - t_a, t_c - t_b);
+            }
         }
     }
 

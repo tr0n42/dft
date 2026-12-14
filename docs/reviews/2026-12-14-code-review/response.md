@@ -40,6 +40,8 @@ tonight, with why), **his call** (changes a look or deletes something).
 | sim-core 2, physics 7a: the far field's budget follows the wall clock | both questions asked through `Sim::paced`, so a recording keeps the answers | far tests pass; not yet shown on a busy replay |
 | physics 7b: a float sum in hash order in the fissure's spread | a `BTreeMap` | fissure tests pass |
 
+| frame 6, frame 7 (part): the cutters' news gone through under the outbox's lock, all at once | taken out under the lock and gone through after it; no longer than 1.5 ms a frame (the rest waits, an eighth of it at least each frame); a slot changing flock no longer searched for through a list about to be replaced. Timing each part (`DFT_DRAWPROF` "newsprof") showed the cost was charting each new flight's places for the fog (up to 60,000 places in one frame at about 200 ns each, 12-24 ms), so the fog's queue keeps each flight whole and works out a place only when the game's clock reaches it | swarm bench (50,000 cutters, `dev planet, 50k`), two runs each, before / after, worst frame: 4 m a pixel 10.9, 12.6 / 11.0, 10.2 ms; 0.3 m 8.7, 8.7 / 8.3, 8.8; the "flowslow" frames over 4 ms in a 10x run: 14 / 1. The same fog-on picture from both builds: 34.4% / 34.3% of it fogged. Blast bench unchanged (worst frame 17.4 ms) |
+
 (More rows are added below as the night goes on; see the log at the end.)
 
 ## Open, in the order they would be taken
@@ -47,8 +49,11 @@ tonight, with why), **his call** (changes a look or deletes something).
 1. (done: see above.)
 2. **Live ground painted on the main thread, whole sheets re-uploaded**
    (frame 3).
-3. **Cutters' data sent for every slot on the body** (frame 6, sim-core 5).
-4. **`out` taken about 30 times a frame with heavy work under it** (frame 7).
+3. **Cutters' data sent for every slot on the body** (frame 6, sim-core 5):
+   the screen's side is bounded now (above); the simulation still sends
+   every flock's lists and trips.
+4. **`out` taken about 30 times a frame** (frame 7): the heaviest part
+   (the cutters' news) is out from under it now.
 5. **Each slot in a wave runs its own full work search** (sim-core 3):
    changes hashes, so it wants the bench and a look at digging.
 6. **The world re-hashed every second while recording** (sim-core 4,
@@ -89,3 +94,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 
 - 14 Dec, evening: reports in; the five "done" rows above; committed 39754be.
 - 14 Dec, later: the baseline exe built (ba5fa57); `tools/perf/blastbench.py`; the ground's copy lock-free; saves hardened; the replay hazards.
+- 14 Dec, night: the cutters' news bounded and the fog's queue made lazy.

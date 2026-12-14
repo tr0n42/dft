@@ -44,12 +44,14 @@ if os.environ.get("ONLY"):
 
 
 def run(args, lead, env_more):
-    exe = os.path.join(GAME, "target", "release", "dark-forest.exe")
-    logs = os.path.join(ROOT, "logs")
+    # (DFT_EXE: another build of the game to measure, kept elsewhere; it
+    # writes its log beside its own source.)
+    exe = os.environ.get("DFT_EXE") or os.path.join(GAME, "target", "release", "dark-forest.exe")
+    logs = os.path.join(os.path.abspath(os.path.join(os.path.dirname(exe), "..", "..", "..")), "logs")
     before = set(glob.glob(os.path.join(logs, "game-*.jsonl")))
     plan = lead + ",speed1:0.3," + ",".join(h[1] for h in HOLDS)
     env = dict(os.environ, DFT_NOVSYNC="1", **env_more)
-    subprocess.run([exe] + BASE + ["--speed", "4", "--camera", plan] + args, cwd=GAME, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1500, env=env)
+    subprocess.run([exe] + BASE + ["--speed", "4", "--camera", plan] + args, cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(exe)))), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1500, env=env)
     new = sorted(set(glob.glob(os.path.join(logs, "game-*.jsonl"))) - before)
     return new[-1] if new else None
 

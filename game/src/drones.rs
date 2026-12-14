@@ -752,6 +752,12 @@ fn draw(
     // critic, 13 Dec: the block-drawn machines weren't counted).
     let mut det_quads = 0usize;
     let mut dp = DrawProf::start();
+    // (The cutters' news is taken out of the outbox here and gone through
+    // once the outbox is let go: gone through under its lock, a sector come
+    // near with tens of thousands of trips held the simulation's publish
+    // and the frame both.)
+    let mut flow_news = None;
+    let t_out = std::time::Instant::now();
     let (now, haulers, mut units, new_booms, recent, heights, flocks, hauler_kg) = {
         let mut out = run.0.out.lock();
         if let Some(v) = out.leg_full.take() {
@@ -769,7 +775,7 @@ fn draw(
         }
         let (trips, clouds, moves) = (std::mem::take(&mut out.slot_trips), out.slot_clouds.take(), std::mem::take(&mut out.slot_moves));
         if !trips.is_empty() || clouds.is_some() || !moves.is_empty() {
-            fleet.flow.take(trips, clouds, moves);
+            flow_news = Some((trips, clouds, moves));
         }
         let changes = std::mem::take(&mut out.leg_changes);
         for (i, leg) in changes {
@@ -881,6 +887,18 @@ fn draw(
         }
         (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, out.stats.hauler_capacity_kg)
     };
+    let ms_out = t_out.elapsed().as_secs_f64() * 1000.0;
+    let t_take = std::time::Instant::now();
+    let news_n = flow_news.as_ref().map_or((0, 0), |n| (n.0.len(), n.1.as_ref().map_or(0, |c| c.len())));
+    match flow_news {
+        Some((trips, clouds, moves)) => fleet.flow.take(trips, clouds, moves),
+        None => fleet.flow.take(Vec::new(), None, Vec::new()),
+    }
+    let ms_take = t_take.elapsed().as_secs_f64() * 1000.0;
+    // (DFT_DRAWPROF: any frame whose outbox or news took over 4 ms, said.)
+    if dft_sim::flag!("DFT_DRAWPROF") && ms_out + ms_take > 4.0 {
+        eprintln!("flowslow: the outbox {ms_out:.1} ms, the cutters' news {ms_take:.1} ms ({} trips, {} clouds)", news_n.0, news_n.1);
+    }
     if cut_dbg() && now - mem.cut_stats_t > 10.0 {
         mem.cut_stats_t = now;
         // Where cutters are bound: points with a hauler there, on its way,
@@ -1438,6 +1456,9 @@ fn draw(
             let ms_paint = t_paint.elapsed().as_secs_f64() * 1000.0;
             mem.flow_ms.0 += ms_place;
             mem.flow_ms.1 += ms_paint;
+            if dft_sim::flag!("DFT_DRAWPROF") && ms_place + ms_paint > 6.0 {
+                eprintln!("flowslow: placing {ms_place:.1} ms, painting {ms_paint:.1} ms ({} drawn, {:.2} m a pixel)", fleet.flow.stats.drawn, v.mpp);
+            }
             if mem.prof.1 == 299 {
                 let st = &fleet.flow.stats;
                 eprintln!("flowprof: {} flocks in reach holding {} slots, {} drawn (share {:.2}), {:.2} m a pixel; placing {:.2} ms a frame, painting {:.2} (threads {})", st.flocks, st.slots, st.drawn, st.share, v.mpp, mem.flow_ms.0 / 300.0, mem.flow_ms.1 / 300.0, pool.thread_num());
