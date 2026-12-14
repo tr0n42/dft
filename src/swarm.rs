@@ -2423,6 +2423,10 @@ impl Sim {
         self.prof2[3] += clock() - q3;
         // The drone hovers on the open side of the cell it cuts: crushed if
         // falling rock passes right beside that cell.
+        if !ev.crushing.is_empty() && self.slots_on() {
+            let crushing: Vec<(i64, i64)> = ev.crushing.iter().copied().collect();
+            self.crush_slots(&crushing);
+        }
         if !ev.crushing.is_empty() {
             let mut hit: Vec<(i64, i64)> = Vec::new();
             for c in &ev.crushing {

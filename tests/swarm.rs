@@ -306,6 +306,32 @@ fn slot_cutters_dig_deliver_and_keep_the_books() {
     assert!(slots.recycled > 0, "no slot ever wore out");
 }
 
+/// A blast among slot cutters (statistical cutters stage 4): the slots it
+/// reaches, where their trips have them, are lost as flown cutters are
+/// (scrap falls, loads spill), and the books still balance.
+#[test]
+fn a_blast_among_slot_cutters_kills_them_and_keeps_the_books() {
+    let mut e = eco();
+    e.units.slot_cutters = true;
+    let mut s = sim(e);
+    s.run(600.0);
+    let mut pts = Vec::new();
+    s.hub_points(&mut pts);
+    let loads = s.hub_loads().to_vec();
+    let h = (0..loads.len()).max_by_key(|&h| (loads[h], h)).unwrap();
+    let at = (pts[h * 3] as f64, pts[h * 3 + 1] as f64);
+    let (n0, d0) = (s.slot_count(), s.deaths);
+    s.test_blast_at(at, 10.0, 0.0, false);
+    let t0 = s.time();
+    s.run(t0 + 30.0);
+    s.finish_blasts();
+    println!("slots {n0} -> {}; deaths {d0} -> {}", s.slot_count(), s.deaths);
+    assert!(s.deaths > d0, "the blast killed no slot");
+    let w = &s.world;
+    let initial: f64 = w.ledger.initial.iter().sum();
+    assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial, "books off by {} kg", w.ledger.imbalance(&w.remaining_kg()));
+}
+
 /// A blast engulfing the mother swarm (units/immolate.rs; Benjamin, 13
 /// Dec): a share of it burns (resting cutters wrecked, its body lost but its
 /// reach kept), the storage it tears apart drops its stockpile on the

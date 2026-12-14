@@ -110,6 +110,9 @@ pub struct SlotTripView {
     pub home_at: f64,
     /// Its heat as the trip stands (see `SlotTrip::heat`), for its glow.
     pub heat: f32,
+    /// It was lost at `home` at `home_at` (stage 4: melted, crushed, blown
+    /// apart), for the screen's beat there.
+    pub lost: bool,
 }
 
 /// What the game draws of a flock's slots: where its cloud is and which
@@ -229,6 +232,30 @@ impl Sim {
                     }
                 }
                 continue;
+            }
+            // Lava or glowing ground through its cloud (stage 4; as waiting
+            // flown cutters melt there): a few spots in it looked at each
+            // second, and the share of them past melting is the share of the
+            // cloud lost.
+            if !self.slot_flocks[h].idle.is_empty() || !self.slot_flocks[h].waiting.is_empty() {
+                let at = self.dock_pos(h, self.pick_dock(h, self.site_pos(h)));
+                let w = self.eco.fleet.wait_cloud_m;
+                let melt_k = self.eco.harvester.melt_k;
+                let sec = self.tick / per;
+                let mut hot = 0;
+                for j in 0..8 {
+                    let hh = dft_hash(h as u64, sec as i64, j);
+                    let r = w * crate::noise::unit(hh).sqrt();
+                    let a = crate::noise::unit(hh ^ 0x9E37) * std::f64::consts::TAU;
+                    let c = ((at.0 + a.cos() * r).floor() as i64, (at.1 + a.sin() * r * 0.8).floor() as i64);
+                    if self.world.material(c.0, c.1) != VACUUM && self.contact_k(c) > melt_k {
+                        hot += 1;
+                    }
+                }
+                if hot > 0 {
+                    let n = self.slot_cloud_lose(h, hot as f64 / 8.0, at);
+                    self.burned += n;
+                }
             }
             // Waiting ones first.
             if !self.slot_flocks[h].waiting.is_empty() {
@@ -392,6 +419,7 @@ impl Sim {
             // (Not yet known: still cutting.)
             home_at: if trip.home_at == u64::MAX { f64::INFINITY } else { trip.home_at as f64 * ts },
             heat: trip.heat.max(0.0),
+            lost: false,
         }
     }
 
@@ -552,6 +580,131 @@ impl Sim {
         (kg, kg * mult)
     }
 
+    /// Where a slot on `trip` is at tick `t` (stage 4: what blasts, slides
+    /// and lava find): flying out to its first cell, at a cell cutting, on
+    /// a hop between cells, or flying home (straight lines; the screen draws
+    /// the same legs along its flock's ways).
+    pub(super) fn slot_pos(&self, trip: &SlotTrip, t: u64) -> (f64, f64) {
+        let mid = |c: (i64, i64)| (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+        let lerp = |a: (f64, f64), b: (f64, f64), t0: u64, t1: u64| {
+            let k = if t1 > t0 { ((t.saturating_sub(t0)) as f64 / (t1 - t0) as f64).clamp(0.0, 1.0) } else { 1.0 };
+            (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
+        };
+        let mut prev = (trip.from, trip.t0);
+        for s in &trip.stops {
+            if t < s.arrive {
+                return lerp(prev.0, mid(s.cell), prev.1, s.arrive);
+            }
+            if t < s.done {
+                return mid(s.cell);
+            }
+            prev = (mid(s.cell), s.done);
+        }
+        if trip.home_at == u64::MAX {
+            return prev.0;
+        }
+        lerp(prev.0, trip.home, prev.1, trip.home_at)
+    }
+
+    /// The slots where `hit` says (their place now, or the cell they are
+    /// cutting), lost: on trips, and in their flocks' clouds (all of a cloud
+    /// whose middle is hit). Returns how many. (Stage 4: as `wreck_cutters`
+    /// does for flown cutters.)
+    pub(super) fn wreck_slots(&mut self, hit: &dyn Fn((f64, f64)) -> bool) -> u64 {
+        if !self.slots_on() {
+            return 0;
+        }
+        let now = self.tick;
+        let mut dead: Vec<(usize, u32, (f64, f64))> = Vec::new();
+        for (h, f) in self.slot_flocks.iter().enumerate() {
+            for (&i, trip) in &f.trips {
+                if f.waiting.contains(&i) {
+                    continue;
+                }
+                let p = self.slot_pos(trip, now);
+                if hit(p) {
+                    dead.push((h, i, p));
+                }
+            }
+        }
+        let mut n = dead.len() as u64;
+        for (h, i, p) in dead {
+            self.slot_lose(h, i, p);
+        }
+        for h in 0..self.slot_flocks.len().min(self.hubs.len()) {
+            if self.slot_flocks[h].idle.is_empty() && self.slot_flocks[h].waiting.is_empty() {
+                continue;
+            }
+            let dock = self.pick_dock(h, self.site_pos(h));
+            let at = self.dock_pos(h, dock);
+            if hit(at) {
+                n += self.slot_cloud_lose(h, 1.0, at);
+            }
+        }
+        n
+    }
+
+    /// Falling rock passing cells `crushing`: slots cutting right beside one
+    /// are crushed (stage 4; as flown cutters hovering at their cells are).
+    pub(super) fn crush_slots(&mut self, crushing: &[(i64, i64)]) {
+        let near: std::collections::HashSet<(i64, i64)> = crushing.iter().flat_map(|c| [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (c.0 + d.0, c.1 + d.1))).collect();
+        let now = self.tick;
+        let mut dead: Vec<(usize, u32, (i64, i64))> = Vec::new();
+        for (h, f) in self.slot_flocks.iter().enumerate() {
+            for (&i, trip) in &f.trips {
+                if let Some(s) = trip.stops.iter().find(|s| s.arrive <= now && now < s.done) {
+                    if near.contains(&s.cell) {
+                        dead.push((h, i, s.cell));
+                    }
+                }
+            }
+        }
+        for (h, i, cell) in dead {
+            if let Some(r) = self.reserved.get_mut(&cell) {
+                *r -= 1;
+                if *r == 0 {
+                    self.reserved.remove(&cell);
+                }
+            }
+            self.work_near(cell);
+            self.crushed += 1;
+            self.slot_lose(h, i, (cell.0 as f64 + 0.5, cell.1 as f64 + 0.5));
+        }
+    }
+
+    /// A share `f` of flock h's cloud (idle slots, then those waiting with a
+    /// load) lost at `at`. Returns how many.
+    pub(super) fn slot_cloud_lose(&mut self, h: usize, f: f64, at: (f64, f64)) -> u64 {
+        let fl = &self.slot_flocks[h];
+        let want = ((fl.idle.len() + fl.waiting.len()) as f64 * f).round() as usize;
+        let mut lost = 0u64;
+        for k in 0..want {
+            let salt = dft_hash(h as u64, self.tick as i64, k as i64);
+            let p = (at.0 + (crate::noise::unit(salt) - 0.5) * 12.0, at.1 + (crate::noise::unit(salt ^ 0x55) - 0.5) * 10.0);
+            if self.slot_flocks[h].idle.pop().is_some() {
+            } else if let Some(i) = self.slot_flocks[h].waiting.pop() {
+                if let Some(trip) = self.slot_flocks[h].trips.remove(&i) {
+                    self.spill_cargo(p, trip.kg, (0.0, 0.0), salt);
+                }
+            } else {
+                break;
+            }
+            self.slot_flocks[h].n -= 1;
+            self.slot_flocks[h].joined.pop_back();
+            self.hub_load[h] = self.hub_load[h].saturating_sub(1);
+            self.deaths += 1;
+            if let Some(c) = self.bodies.wreck(&mut self.world, p.0, p.1) {
+                self.scrap_landed(c);
+            }
+            lost += 1;
+        }
+        if lost > 0 {
+            self.slot_clouds_changed = true;
+            self.happen(Happening::Losses, at);
+        }
+        lost
+    }
+
     /// A slot of flock h worn out at hauler k: recycled into it as scrap for
     /// the mother swarm (as a flown cutter worn out at its hauler is).
     fn slot_retire(&mut self, h: usize, k: usize) {
@@ -570,7 +723,7 @@ impl Sim {
     /// Slot i of flock h lost on its trip at `at` (melted): its scrap falls
     /// there and its load spills (as `wreck_drone`); the game is sent its
     /// trip ending there.
-    fn slot_lose(&mut self, h: usize, i: u32, at: (f64, f64)) {
+    pub(super) fn slot_lose(&mut self, h: usize, i: u32, at: (f64, f64)) {
         let Some(mut trip) = self.slot_flocks[h].trips.remove(&i) else { return };
         self.slot_flocks[h].n -= 1;
         self.slot_flocks[h].joined.pop_back();
@@ -584,8 +737,8 @@ impl Sim {
         }
         trip.home = at;
         trip.home_at = self.tick;
-        trip.heat = trip.heat.max(1.0);
-        let v = self.slot_view(h, i, &trip);
+        let mut v = self.slot_view(h, i, &trip);
+        v.lost = true;
         self.slot_views.push(v);
     }
 

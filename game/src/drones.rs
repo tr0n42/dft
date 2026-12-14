@@ -37,6 +37,9 @@ pub struct Fleet {
     /// clouds, and how many of each trip's cuts have shown their chips.
     pub slot_trips: std::collections::HashMap<(u32, u32), dft_sim::swarm::SlotTripView>,
     pub slot_clouds: Vec<dft_sim::swarm::SlotCloud>,
+    /// Slots lost (where, when in game time, how hot), waiting for the
+    /// game's clock to reach them: each a beat there (a flash, sparks).
+    pub slot_deaths: Vec<((f64, f64), f64, f32)>,
     pub slot_chipped: std::collections::HashMap<(u32, u32), usize>,
     pub legs: Vec<Leg>,
     pub paths: PathIndex,
@@ -782,6 +785,9 @@ fn draw(
             }
         }
         for tr in std::mem::take(&mut out.slot_trips) {
+            if tr.lost && fleet.slot_deaths.len() < 4000 {
+                fleet.slot_deaths.push((tr.home, tr.home_at, tr.heat));
+            }
             fleet.slot_trips.insert((tr.flock, tr.slot), tr);
         }
         if let Some(c) = out.slot_clouds.take() {
@@ -1267,6 +1273,23 @@ fn draw(
                 mem.speed_last.insert(d.id, (d.x + px, d.y + py));
             }
             mem.speed_t = now;
+        }
+        // Slots lost whose moment has come (statistical cutters stage 4,
+        // deaths as a beat): a flash and a spray of sparks where each went,
+        // hotter for one that melted; their scrap is the simulation's.
+        {
+            let (l2, b2, r2, t2) = (l - 20.0, b - 20.0, r + 20.0, t + 20.0);
+            fleet.slot_deaths.retain(|&(p, at, heat)| {
+                if now < at {
+                    return now > at - 30.0;
+                }
+                if now < at + 1.0 && p.0 > l2 && p.0 < r2 && p.1 > b2 && p.1 < t2 {
+                    let c = if heat >= 1.0 { [255.0, 120.0, 40.0] } else { [255.0, 200.0, 140.0] };
+                    crate::fx::spark(p.0, p.1, 10, c, 18.0);
+                    crate::fx::emit(p.0, p.1, 6.0, c, 0.8);
+                }
+                false
+            });
         }
         // (Slots out on hot trips, by their drawn id: their heat.)
         let slot_heat: std::collections::HashMap<u32, f32> = fleet.slot_trips.values().filter(|tr| tr.heat > 0.0).map(|tr| (slot_id(tr.flock, tr.slot), tr.heat)).collect();

@@ -1852,6 +1852,8 @@ struct Hit {
     due: u64,
     kind: u8,
     id: u32,
+    /// (Kind 4, a slot cutter on a trip: its number in flock `id`.)
+    sub: u32,
     kpa: u32,
 }
 
@@ -8813,7 +8815,8 @@ impl Sim {
         for (id, p) in dead {
             self.wreck_drone(id, p, (0.0, 0.0));
         }
-        n
+        // (Cutters as slots, where they are on their trips: the same rule.)
+        n + self.wreck_slots(hit)
     }
 
     /// A blast's shock reaches the surface, and the ground jumps (Benjamin,
@@ -9016,7 +9019,7 @@ impl Sim {
                 if self.haulers[k].alive {
                     let (_, d) = a.away(self.hauler_pos(k));
                     if d <= a.rep.push_m {
-                        a.hits.push(Reverse(Hit { due: a.due(d), kind: 1, id: self.haulers[k].id, kpa: (a.rep.kpa(d) as f32).to_bits() }));
+                        a.hits.push(Reverse(Hit { due: a.due(d), kind: 1, id: self.haulers[k].id, sub: 0, kpa: (a.rep.kpa(d) as f32).to_bits() }));
                     }
                 }
             }
@@ -9025,7 +9028,7 @@ impl Sim {
                 let u = unit_of(w.pos);
                 let (_, d) = a.away((w.pos.0 + u.0 * w.lift, w.pos.1 + u.1 * w.lift));
                 if d <= a.rep.push_m {
-                    a.hits.push(Reverse(Hit { due: a.due(d), kind: 2, id: w.id, kpa: (a.rep.kpa(d) as f32).to_bits() }));
+                    a.hits.push(Reverse(Hit { due: a.due(d), kind: 2, id: w.id, sub: 0, kpa: (a.rep.kpa(d) as f32).to_bits() }));
                 }
             }
             for an in &self.fauna.animals {
@@ -9033,7 +9036,32 @@ impl Sim {
                 let (_, d) = a.away(an.pos);
                 let kpa = a.rep.kpa(d);
                 if kpa >= FLING_KPA {
-                    a.hits.push(Reverse(Hit { due: a.due(d), kind: 3, id: an.id, kpa: (kpa as f32).to_bits() }));
+                    a.hits.push(Reverse(Hit { due: a.due(d), kind: 3, id: an.id, sub: 0, kpa: (kpa as f32).to_bits() }));
+                }
+            }
+            // Cutters as slots (stage 4): each on a trip where it is now
+            // (kind 4), and each flock's cloud at its drop-off point (kind 5).
+            if self.slots_on() {
+                let now = self.tick;
+                for h in 0..self.slot_flocks.len().min(self.hubs.len()) {
+                    let f = &self.slot_flocks[h];
+                    for (&i, trip) in &f.trips {
+                        work += 2;
+                        if f.waiting.contains(&i) {
+                            continue;
+                        }
+                        let (_, d) = a.away(self.slot_pos(trip, now));
+                        if d <= a.rep.push_m {
+                            a.hits.push(Reverse(Hit { due: a.due(d), kind: 4, id: h as u32, sub: i, kpa: (a.rep.kpa(d) as f32).to_bits() }));
+                        }
+                    }
+                    if !f.idle.is_empty() || !f.waiting.is_empty() {
+                        let at = self.dock_pos(h, self.pick_dock(h, self.site_pos(h)));
+                        let (_, d) = a.away(at);
+                        if d <= a.rep.push_m {
+                            a.hits.push(Reverse(Hit { due: a.due(d), kind: 5, id: h as u32, sub: 0, kpa: (a.rep.kpa(d) as f32).to_bits() }));
+                        }
+                    }
                 }
             }
             *budget = budget.saturating_sub(work);
@@ -9056,7 +9084,7 @@ impl Sim {
                 }
                 let (_, dist) = a.away(leg.at(now));
                 if dist <= a.rep.push_m {
-                    a.hits.push(Reverse(Hit { due: a.due(dist), kind: 0, id: id as u32, kpa: (a.rep.kpa(dist) as f32).to_bits() }));
+                    a.hits.push(Reverse(Hit { due: a.due(dist), kind: 0, id: id as u32, sub: 0, kpa: (a.rep.kpa(dist) as f32).to_bits() }));
                     *budget = budget.saturating_sub(3);
                 }
             }
@@ -9132,6 +9160,31 @@ impl Sim {
                     return;
                 }
                 push(self, a, 0, h.id, p, leg.speed.max(10.0));
+            }
+            // A slot cutter on a trip (stage 4): wrecked by the same chance
+            // as a flown cutter, where it is when the front gets there.
+            4 => {
+                let (fl, i) = (h.id as usize, h.sub);
+                let Some(trip) = self.slot_flocks.get(fl).and_then(|f| f.trips.get(&i)) else { return };
+                let p = self.slot_pos(trip, self.tick);
+                let chance = CUTTER_WRECK_MAX * ((kpa - CUTTER_WRECK_KPA) / (CUTTER_WRECK_FULL - CUTTER_WRECK_KPA)).clamp(0.0, 1.0);
+                if roll < chance {
+                    self.slot_lose(fl, i, p);
+                    self.units.blast_kills += 1;
+                    a.rep.wrecked += 1;
+                }
+            }
+            // A flock's cloud of slots: that chance's share of it wrecked.
+            5 => {
+                let fl = h.id as usize;
+                if fl >= self.slot_flocks.len() {
+                    return;
+                }
+                let at = self.dock_pos(fl, self.pick_dock(fl, self.site_pos(fl)));
+                let chance = CUTTER_WRECK_MAX * ((kpa - CUTTER_WRECK_KPA) / (CUTTER_WRECK_FULL - CUTTER_WRECK_KPA)).clamp(0.0, 1.0);
+                let n = self.slot_cloud_lose(fl, chance, at);
+                self.units.blast_kills += n;
+                a.rep.wrecked += n;
             }
             1 => {
                 let Some(k) = self.haulers.iter().position(|hl| hl.id == h.id && hl.alive) else { return };
