@@ -14,6 +14,7 @@ pub mod elements;
 pub mod flora;
 pub mod life;
 pub mod flow;
+pub mod eikonal;
 pub mod flock_flow;
 pub mod fuser;
 pub mod recipes;

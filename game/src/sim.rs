@@ -292,6 +292,9 @@ pub struct Out {
     /// since the screen last took them, and the flocks' clouds when changed.
     pub slot_trips: Vec<dft_sim::swarm::SlotTripView>,
     pub slot_clouds: Option<Vec<dft_sim::swarm::SlotCloud>>,
+    /// Slots moved between flocks, retired or lost out of a cloud (see
+    /// `Sim::take_slot_moves`).
+    pub slot_moves: Vec<(u32, u32, u32)>,
     /// Blasts that reached the mother swarm (storage.rs tears its storage
     /// drones apart there).
     pub mother_strikes: Vec<dft_sim::swarm::MotherStrike>,
@@ -1164,7 +1167,7 @@ fn run(shared: &Shared) {
                     }
                     blocks
                 };
-                let (slot_trips, slot_clouds) = (s.take_slot_trips(), s.take_slot_clouds());
+                let (slot_trips, slot_clouds, slot_moves) = (s.take_slot_trips(), s.take_slot_clouds(), s.take_slot_moves());
                 let mother_hits = s.take_mother_strikes();
                 let t_now = s.time();
                 let track = s.world.track.as_mut().unwrap();
@@ -1177,6 +1180,7 @@ fn run(shared: &Shared) {
                     LegChanges::Some(mut v) => out.leg_changes.append(&mut v),
                 }
                 out.slot_trips.extend(slot_trips);
+                out.slot_moves.extend(slot_moves);
                 out.mother_strikes.extend(mother_hits);
                 if let Some(c) = slot_clouds {
                     out.slot_clouds = Some(c);

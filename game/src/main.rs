@@ -103,6 +103,7 @@ mod glow;
 mod lava;
 mod fog;
 mod log;
+mod flockflow;
 mod flowaudit;
 mod pace;
 mod saves;

@@ -12,9 +12,9 @@ tag=sys.argv[1]
 L=open(f'../out/flow-audit/{tag}.txt').read().splitlines()
 prev=None; name='start'
 def parse(l):
-    m=re.search(r'watched (\d+) \| jumps: steady (\d+) zooming (\d+) at a method change (\d+) \| pops: steady (\d+) zooming (\d+) at a method change (\d+) in clouds (\d+) \| worst jump (\d+)',l)
-    return [int(x) for x in m.groups()] if m else None
-print(f"{'shot':<12}{'watched':>9}{'jumps':>7}{'pops':>7}{'at-step':>8}{'cloud':>7}")
+    m=re.search(r'watched (\d+) \| jumps: steady (\d+) zooming (\d+) at a method change (\d+) \| pops: steady (\d+) zooming (\d+) at a method change (\d+) in clouds (\d+)(?: through haulers (\d+))? \| worst jump (\d+)',l)
+    return [int(x or 0) for x in m.groups()] if m else None
+print(f"{'shot':<12}{'watched':>9}{'jumps':>7}{'pops':>7}{'at-step':>8}{'cloud':>7}{'hauler':>7}")
 i=0
 while i<len(L):
     l=L[i]
@@ -23,13 +23,13 @@ while i<len(L):
         v=parse(L[i+1])
         if v and prev:
             d=[a-b for a,b in zip(v,prev)]
-            print(f"{name:<12}{d[0]:>9}{d[1]+d[2]:>7}{d[4]+d[5]:>7}{d[3]+d[6]:>8}{d[7]:>7}")
+            print(f"{name:<12}{d[0]:>9}{d[1]+d[2]:>7}{d[4]+d[5]:>7}{d[3]+d[6]:>8}{d[7]:>7}{d[8]:>7}")
         if v: prev=v
         name=m.group(1); i+=2; continue
     i+=1
 v=parse(L[-1])
 if v and prev:
     d=[a-b for a,b in zip(v,prev)]
-    print(f"{name:<12}{d[0]:>9}{d[1]+d[2]:>7}{d[4]+d[5]:>7}{d[3]+d[6]:>8}{d[7]:>7}")
-    print(f"{'TOTAL':<12}{v[0]:>9}{v[1]+v[2]:>7}{v[4]+v[5]:>7}{v[3]+v[6]:>8}{v[7]:>7}   worst jump {v[8]} m")
+    print(f"{name:<12}{d[0]:>9}{d[1]+d[2]:>7}{d[4]+d[5]:>7}{d[3]+d[6]:>8}{d[7]:>7}{d[8]:>7}")
+    print(f"{'TOTAL':<12}{v[0]:>9}{v[1]+v[2]:>7}{v[4]+v[5]:>7}{v[3]+v[6]:>8}{v[7]:>7}{v[8]:>7}   worst jump {v[9]} m")
 PY

@@ -36,11 +36,17 @@ const SURPLUS_WAVES: u32 = 3;
 const CLOUD_SAMPLES: usize = 24;
 
 /// A slot's number for the screen and for pushes (`Push::id` with kind 4):
-/// its flock and slot hashed into the top half of the id space (drones use
-/// the bottom half).
-pub fn slot_id(flock: u32, slot: u32) -> u32 {
-    0x8000_0000 | (crate::noise::hash(flock as u64, slot as i64, 0, 0x5107) as u32 & 0x7FFF_FFFF)
+/// its own number (kept for life, whatever its flock) hashed into the top
+/// half of the id space (drones use the bottom half).
+pub fn slot_id(_flock: u32, slot: u32) -> u32 {
+    // (The number itself, not a hash of it: two slots never share one.)
+    0x8000_0000 | (slot & 0x7FFF_FFFF)
 }
+
+/// In `Sim::take_slot_moves`, in place of the flock joined: recycled at its
+/// hauler; lost out of its cloud.
+pub const SLOT_RETIRED: u32 = u32::MAX;
+pub const SLOT_LOST: u32 = u32::MAX - 1;
 
 /// One stop of a trip: the cell, when the slot gets there and when its cut
 /// is done (ticks), the kg it takes.
@@ -70,7 +76,22 @@ pub struct SlotTrip {
     /// past HOT_HOME it heads home rather than cut on (flown cutters
     /// turn home 200 K short of melting, as here).
     pub heat: f32,
+    /// The sortie wave it left in (its flock's count of waves), how late in
+    /// the wave it left (0 first to 1 last) and how many left in it: for how
+    /// it is drawn only (not saved).
+    pub wave: u32,
+    pub lag: f32,
+    pub wave_n: u16,
 }
+
+/// Slots given to another flock fly to it when it is within this far (m);
+/// further, they go by the mother swarm. A group leaves strung out over
+/// this long (s).
+const MIGRATE_M: f64 = 900.0;
+/// A group flying to another flock leaves this many a second, one after
+/// another (so it goes as a long rope, not a block: 200 take 8 s and
+/// stretch 160 m).
+const MIGRATE_PER_S: f64 = 25.0;
 
 /// A slot past this much heat (see `SlotTrip::heat`) heads home.
 const HOT_HOME: f32 = 0.75;
@@ -99,18 +120,11 @@ pub struct SlotFlock {
     /// with no ages, a young swarm retired its cutters before any was old.)
     pub joined: std::collections::VecDeque<u64>,
     pub wear_s: f64,
-    /// The next number a slot coming to it gets (numbers are never reused
-    /// while one is in use: slots retire and die out of the middle).
+    /// (Was the next number a slot coming to it got; numbers are the whole
+    /// swarm's now, `Sim::slot_uid`. Kept for the save's layout.)
     pub next: u32,
-}
-
-impl SlotFlock {
-    /// A fresh number for a slot joining it.
-    fn fresh(&mut self) -> u32 {
-        let j = self.next.max(self.n);
-        self.next = j + 1;
-        j
-    }
+    /// How many sortie waves it has sent (see `SlotTrip::wave`; not saved).
+    pub waves: u32,
 }
 
 /// A slot's trip, as the game is sent it (seconds of game time).
@@ -126,6 +140,12 @@ pub struct SlotTripView {
     pub home_at: f64,
     /// Its heat as the trip stands (see `SlotTrip::heat`), for its glow.
     pub heat: f32,
+    /// Its wave, its place in it and the wave's count (see `SlotTrip`).
+    pub wave: u32,
+    pub lag: f32,
+    pub wave_n: u16,
+    /// Which of its flock's drop-off points it set off from.
+    pub dock: u8,
     /// It was lost at `home` at `home_at` (stage 4: melted, crushed, blown
     /// apart), for the screen's beat there.
     pub lost: bool,
@@ -142,6 +162,13 @@ pub struct SlotCloud {
 }
 
 impl Sim {
+    /// A number for a new slot, its own for life.
+    fn slot_fresh(&mut self) -> u32 {
+        let j = self.slot_uid;
+        self.slot_uid = self.slot_uid.wrapping_add(1);
+        j
+    }
+
     /// Whether cutters are slots (`units.slot_cutters`).
     pub(super) fn slots_on(&self) -> bool {
         self.eco.units.slot_cutters
@@ -172,11 +199,11 @@ impl Sim {
         let dock = self.pick_dock(best, from);
         let to = self.dock_pos(best, dock);
         let home_at = tick + self.ticks(self.drop_s(dist2(from, to).sqrt())).max(1);
+        let i = self.slot_fresh();
         let f = &mut self.slot_flocks[best];
-        let i = f.fresh();
         f.n += 1;
         f.joined.push_back(tick);
-        let trip = SlotTrip { dock: dock as u8, from, t0: tick, stops: Vec::new(), home: to, home_at, kg: 0.0, cr: 0.0, heat: -1.0 };
+        let trip = SlotTrip { dock: dock as u8, from, t0: tick, stops: Vec::new(), home: to, home_at, kg: 0.0, cr: 0.0, heat: -1.0, wave: 0, lag: 0.0, wave_n: 1 };
         f.trips.insert(i, trip.clone());
         self.slot_events.push(std::cmp::Reverse((home_at, best as u32, i, u16::MAX)));
         let v = self.slot_view(best, i, &trip);
@@ -196,15 +223,43 @@ impl Sim {
         if self.slot_flocks.len() < self.hubs.len() {
             self.slot_flocks.resize(self.hubs.len(), SlotFlock::default());
         }
+        // Idle ones fly there (Benjamin, 14 Dec: "entire groups of cutters
+        // teleporting"; shown going into one hauler and out of another, "a
+        // circular formation of cutters shrink to nothing and disappear
+        // entirely, then expand back out"): to a flock within MIGRATE_M, a
+        // flight between the two points at flight speed, strung out one
+        // after another as a rope; to one further off, up into the mother
+        // swarm here (the screen's) and down from it there, as a new cutter
+        // drops. Each is one trip with no cuts, in its new flock: it works
+        // there once it lands.
+        let from = self.dock_pos(h, self.pick_dock(h, self.site_pos(h)));
+        let dock_g = self.pick_dock(g, self.site_pos(g));
+        let to = self.dock_pos(g, dock_g);
+        let dist = dist2(from, to).sqrt();
+        let near = dist <= MIGRATE_M;
+        let speed = self.cutter_speed().max(1e-6);
+        let (start, fly) = if near { (from, self.ticks(1.03 * dist / speed).max(1)) } else {
+            let up = self.rendezvous(g);
+            (up, self.ticks(self.drop_s(dist2(up, to).sqrt())).max(1))
+        };
+        let string = self.ticks((count as f64 / MIGRATE_PER_S).clamp(0.5, 15.0)).max(1);
+        let tick = self.tick;
         let mut moved = 0;
         while moved < count {
-            if let Some(_) = self.slot_flocks[h].idle.pop() {
-                let j = self.slot_flocks[g].fresh();
+            // (Each keeps its number: the screen follows it over.)
+            if let Some(j) = self.slot_flocks[h].idle.pop() {
                 self.slot_flocks[g].n += 1;
-                self.slot_flocks[g].idle.push(j);
+                let t0 = tick + (moved as u64 * string) / (count as u64).max(1);
+                let trip = SlotTrip { dock: dock_g as u8, from: start, t0, stops: Vec::new(), home: to, home_at: t0 + fly, kg: 0.0, cr: 0.0, heat: -1.0, wave: 0, lag: moved as f32 / count.max(1) as f32, wave_n: count.min(u16::MAX as usize) as u16 };
+                self.slot_events.push(std::cmp::Reverse((trip.home_at, g as u32, j, u16::MAX)));
+                let v = self.slot_view(g, j, &trip);
+                self.slot_views.push(v);
+                self.slot_flocks[g].trips.insert(j, trip);
+                self.slot_moved(j, h as u32, g as u32);
             } else if let Some(i) = self.slot_flocks[h].waiting.pop() {
+                self.slot_moved(i, h as u32, g as u32);
                 let trip = self.slot_flocks[h].trips.remove(&i);
-                let j = self.slot_flocks[g].fresh();
+                let j = i;
                 self.slot_flocks[g].n += 1;
                 if let Some(trip) = trip {
                     self.slot_flocks[g].trips.insert(j, trip);
@@ -253,8 +308,9 @@ impl Sim {
             };
             let from = old.home;
             let home_at = self.tick + self.ticks(dist2(from, to).sqrt() / speed).max(1);
-            let trip = SlotTrip { dock: dock as u8, from, t0: self.tick, stops: Vec::new(), home: to, home_at, kg: old.kg, cr: old.cr, heat: old.heat };
-            let j = self.slot_flocks[g].fresh();
+            let trip = SlotTrip { dock: dock as u8, from, t0: self.tick, stops: Vec::new(), home: to, home_at, kg: old.kg, cr: old.cr, heat: old.heat, wave: old.wave, lag: old.lag, wave_n: old.wave_n };
+            let j = i;
+            self.slot_moved(i, h as u32, g as u32);
             self.slot_flocks[g].n += 1;
             self.slot_flocks[h].n -= 1;
             if let Some(a) = self.slot_flocks[h].joined.pop_back() {
@@ -371,10 +427,17 @@ impl Sim {
             let m = idle.len().max(1) as u64;
             let mut keep = Vec::new();
             let mut found_any = false;
+            self.slot_flocks[h].waves = self.slot_flocks[h].waves.wrapping_add(1);
+            let wave = (self.slot_flocks[h].waves, m.min(u16::MAX as u64) as u16);
             for (k, i) in idle.into_iter().enumerate() {
                 // (Strung out in order, a little jitter so it isn't a ruler.)
-                let wait = (k as u64 * string) / m + dft_hash(i as u64, self.tick as i64, h as i64) % (string / m).max(1);
-                if self.slot_plan(h, i, self.tick + wait.min(per * 2)) {
+                // (In pulses: three knots to a wave, four times as dense at
+                // their middles as between them, so the stream really runs in
+                // knots toward the face: accuracy critic's challenge, 14 Dec.)
+                let u = k as f64 / m as f64;
+                let pulsed = u + 0.6 * (std::f64::consts::TAU * 3.0 * u).sin() / (std::f64::consts::TAU * 3.0);
+                let wait = (pulsed * string as f64) as u64 + dft_hash(i as u64, self.tick as i64, h as i64) % (string / m).max(1);
+                if self.slot_plan(h, i, self.tick + wait.min(per * 2), (wave.0, k as f32 / m as f32, wave.1)) {
                     found_any = true;
                 } else {
                     keep.push(i);
@@ -403,7 +466,15 @@ impl Sim {
         // swarm for the director to send on; 13 Dec.)
         for h in 0..n {
             if self.slot_flocks[h].dry_s >= SURPLUS_WAVES && !self.slot_flocks[h].idle.is_empty() {
-                let to = (0..n).filter(|&g| g != h && !self.flock[g].dead && self.hubs[g].kind == HubKind::Seed && self.slot_flocks[g].dry_s == 0).min_by_key(|&g| (self.hub_load[g] as u64 + self.slot_flocks[g].n as u64, g));
+                // (The nearest such flock within a flight, lighter ones
+                // first among those; none near, the lightest anywhere.)
+                let here = self.site_pos(h);
+                let ok = |g: &usize| *g != h && !self.flock[*g].dead && self.hubs[*g].kind == HubKind::Seed && self.slot_flocks[*g].dry_s == 0;
+                let to = (0..n)
+                    .filter(ok)
+                    .filter(|&g| dist2(self.site_pos(g), here) <= MIGRATE_M * MIGRATE_M)
+                    .min_by_key(|&g| (((dist2(self.site_pos(g), here).sqrt() / 150.0) as u64) + (self.hub_load[g] as u64 + self.slot_flocks[g].n as u64) / 40, g))
+                    .or_else(|| (0..n).filter(ok).min_by_key(|&g| (self.hub_load[g] as u64 + self.slot_flocks[g].n as u64, g)));
                 if let Some(g) = to {
                     let k = self.slot_flocks[h].idle.len();
                     self.slot_move(h, g, k);
@@ -415,7 +486,7 @@ impl Sim {
 
     /// Plan slot i of flock h's trip, setting off at tick `start`: false if
     /// its search found no work.
-    fn slot_plan(&mut self, h: usize, i: u32, start: u64) -> bool {
+    fn slot_plan(&mut self, h: usize, i: u32, start: u64, wave: (u32, f32, u16)) -> bool {
         if self.hub_dry.get(h).copied().unwrap_or(false) {
             return false;
         }
@@ -442,7 +513,7 @@ impl Sim {
         let stops = vec![SlotStop { cell: first, arrive, done, kg }];
         self.slot_events.push(std::cmp::Reverse((done, h as u32, i, 0)));
         self.slot_stats.0 += 1;
-        let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0, heat: -1.0 };
+        let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0, heat: -1.0, wave: wave.0, lag: wave.1, wave_n: wave.2 };
         self.slot_views.push(self.slot_view(h, i, &trip));
         self.slot_flocks[h].trips.insert(i, trip);
         true
@@ -507,6 +578,10 @@ impl Sim {
             // (Not yet known: still cutting.)
             home_at: if trip.home_at == u64::MAX { f64::INFINITY } else { trip.home_at as f64 * ts },
             heat: trip.heat.max(0.0),
+            wave: trip.wave,
+            lag: trip.lag,
+            wave_n: trip.wave_n,
+            dock: trip.dock,
             lost: false,
         }
     }
@@ -619,6 +694,7 @@ impl Sim {
                             f.joined.pop_front();
                             f.wear_s = (f.wear_s - hot).max(0.0);
                             self.slot_retire(h, k);
+                            self.slot_moved(i, h as u32, SLOT_RETIRED);
                         } else {
                             self.slot_flocks[h].idle.push(i);
                         }
@@ -776,9 +852,32 @@ impl Sim {
                 let home = (r.f64()?, r.f64()?);
                 let home_at = r.u64()?;
                 let (kg, cr, heat) = (r.f64()?, r.f64()?, r.f64()? as f32);
-                f.trips.insert(i, SlotTrip { dock, from, t0, stops, home, home_at, kg, cr, heat });
+                let lag = crate::noise::unit(dft_hash(i as u64, t0 as i64, 7)) as f32;
+                f.trips.insert(i, SlotTrip { dock, from, t0, stops, home, home_at, kg, cr, heat, wave: (t0 / 64) as u32, lag, wave_n: 8 });
             }
             flocks.push(f);
+        }
+        // Numbers are the whole swarm's (a save from before, 13 Dec, numbered
+        // each flock from 0: those are given fresh ones, in order).
+        let mut used = std::collections::HashSet::new();
+        let clash = flocks.iter().any(|f| f.idle.iter().chain(f.waiting.iter()).chain(f.trips.keys()).any(|&i| !used.insert(i)));
+        if clash {
+            let mut next = 0u32;
+            for f in &mut flocks {
+                let mut map = std::collections::HashMap::new();
+                let mut renum = |i: u32| *map.entry(i).or_insert_with(|| { next += 1; next - 1 });
+                // (Waiting ones are in `trips` too: the same number.)
+                for i in f.idle.iter_mut() {
+                    *i = renum(*i);
+                }
+                for i in f.waiting.iter_mut() {
+                    *i = renum(*i);
+                }
+                f.trips = std::mem::take(&mut f.trips).into_iter().map(|(i, t)| (renum(i), t)).collect();
+            }
+            self.slot_uid = next;
+        } else {
+            self.slot_uid = used.iter().copied().max().map_or(0, |m| m.wrapping_add(1));
         }
         self.slot_flocks = flocks;
         self.slot_events.clear();
@@ -909,8 +1008,10 @@ impl Sim {
         for k in 0..want {
             let salt = dft_hash(h as u64, self.tick as i64, k as i64);
             let p = (at.0 + (crate::noise::unit(salt) - 0.5) * 12.0, at.1 + (crate::noise::unit(salt ^ 0x55) - 0.5) * 10.0);
-            if self.slot_flocks[h].idle.pop().is_some() {
+            if let Some(i) = self.slot_flocks[h].idle.pop() {
+                self.slot_moved(i, h as u32, SLOT_LOST);
             } else if let Some(i) = self.slot_flocks[h].waiting.pop() {
+                self.slot_moved(i, h as u32, SLOT_LOST);
                 if let Some(trip) = self.slot_flocks[h].trips.remove(&i) {
                     self.spill_cargo(p, trip.kg, (0.0, 0.0), salt);
                 }
@@ -996,6 +1097,19 @@ impl Sim {
         if let Some(f) = self.flock.get_mut(site) {
             f.filled += kg;
         }
+    }
+
+    fn slot_moved(&mut self, slot: u32, from: u32, to: u32) {
+        // (Nobody taking them, in a test or a bench: they aren't kept.)
+        if self.slot_moves.len() < 100_000 {
+            self.slot_moves.push((slot, from, to));
+        }
+    }
+
+    /// Slots that left a flock other than by a trip since the last call
+    /// (see `Sim::slot_moves`).
+    pub fn take_slot_moves(&mut self) -> Vec<(u32, u32, u32)> {
+        std::mem::take(&mut self.slot_moves)
     }
 
     /// The slots' trips set off since the last call (for the game).

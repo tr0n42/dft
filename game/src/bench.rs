@@ -43,6 +43,9 @@ pub enum Shot {
     /// Set the game's speed (1 to 8, as the number keys) and keep the view
     /// (`speed1`).
     Speed(usize),
+    /// Keep the view and save a picture every sixth frame (ten a second at
+    /// 60) to the logs folder as film-NNNN.png, for a GIF.
+    Film,
 }
 
 impl Shot {
@@ -60,6 +63,7 @@ impl Shot {
             Shot::Zoom(_) => "zoom",
             Shot::Glide(_) => "glide",
             Shot::Speed(_) => "speed",
+            Shot::Film => "film",
         }
     }
 }
@@ -80,6 +84,7 @@ pub fn parse(plan: &str) -> Result<Vec<(Shot, f64)>, String> {
                 "save" => Shot::Save,
                 "load" => Shot::Load,
                 "snap" => Shot::Snap,
+                "film" => Shot::Film,
                 z if z.starts_with("glide") => Shot::Glide(z[5..].parse().map_err(|_| format!("camera step {step}: glide takes metres a pixel, e.g. glide0.5"))?),
                 z if z.starts_with("speed") => Shot::Speed(z[5..].parse().map_err(|_| format!("camera step {step}: speed takes 1 to 8"))?),
                 z if z.starts_with("zoom") => Shot::Zoom(z[4..].parse().map_err(|_| format!("camera step {step}: zoom takes metres a pixel, e.g. zoom0.5"))?),
@@ -103,6 +108,8 @@ pub struct Script {
     acted: bool,
     /// The zoom when this shot began (a glide starts from it).
     mpp0: f64,
+    /// Frames filmed so far (`film`).
+    frames: u32,
     /// The first close shot's spot is kept by the later ones (plans with a
     /// glide: the motion audit watches one place through every zoom).
     locked: bool,
@@ -110,7 +117,7 @@ pub struct Script {
 
 impl Script {
     pub fn new(steps: Vec<(Shot, f64)>) -> Self {
-        Script { steps, at: 0, began: 0.0, target: (0.0, 0.0), started: false, acted: false, mpp0: 1.0, locked: false }
+        Script { steps, at: 0, began: 0.0, target: (0.0, 0.0), started: false, acted: false, mpp0: 1.0, frames: 0, locked: false }
     }
 }
 
@@ -175,7 +182,7 @@ fn direct(
             crate::flowaudit::report();
         }
         let keeps = script.steps.iter().any(|s| matches!(s.0, Shot::Glide(_)));
-        if !(script.locked && keeps) && !matches!(shot, Shot::Glide(_) | Shot::Speed(_) | Shot::Snap) {
+        if !(script.locked && keeps) && !matches!(shot, Shot::Glide(_) | Shot::Speed(_) | Shot::Snap | Shot::Film) {
             script.target = busiest(&run, &body.0);
             script.locked = matches!(shot, Shot::Zoom(_) | Shot::Mid | Shot::Near);
         }
@@ -229,6 +236,13 @@ fn direct(
             view.x = tx;
             view.y = ty;
             view.mpp = (script.mpp0.ln() + (m.ln() - script.mpp0.ln()) * u).exp();
+        }
+        Shot::Film => {
+            script.frames += 1;
+            if script.frames % 6 == 0 {
+                let path = crate::log::log_dir().join(format!("film-{:04}.png", script.frames / 6));
+                commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path));
+            }
         }
         Shot::Speed(n) => {
             if !script.acted {

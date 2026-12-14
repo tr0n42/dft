@@ -38,15 +38,19 @@ pub struct FlowField {
     down: Vec<u8>,
     /// A number no other field built in this run has (drawing caches key on it).
     pub id: u64,
-    /// Each square's distance from its middle to the nearest square of rock
-    /// (in units, capped at CLEAR_CAP): how much room a stream has there
-    /// (flock flow, src/flock_flow.rs). Squares never looked at (beyond the
-    /// reached ones) count as open.
-    clear: Vec<u8>,
+    /// What the sweep found each square to be (`crate::eikonal::OPEN` and
+    /// the rest; 0 never looked at) and the flock's drop-off points then:
+    /// kept only when the sweep was given the points (cutters as slots).
+    kinds: Vec<u8>,
+    pub docks: Vec<(f64, f64)>,
+    /// The streamlines from those points (flock flow v2, src/eikonal.rs),
+    /// solved the first time anyone asks (`flow`): a pure function of the
+    /// two lists above, so the same whoever asks first (the screen for a
+    /// flock in view, the simulation for one a blast reaches; performance
+    /// critic, 14 Dec: solved for every flock at every sweep it was 200
+    /// solves a game second at the flock cap, for flocks nobody sees).
+    solved: std::sync::OnceLock<Option<crate::eikonal::Eikonal>>,
 }
-
-/// Clearance kept up to this many units (40 m).
-const CLEAR_CAP: u32 = 200;
 
 static NEXT_FIELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -59,20 +63,27 @@ impl FlowField {
     /// through (square (sx, sy) covers world cells sx*CELL .. sx*CELL+CELL),
     /// up to `radius` metres. Corners are only cut where both sides are open.
     pub fn build(hub: (f64, f64), radius: f64, mut open: impl FnMut(i64, i64) -> bool) -> FlowField {
+        Self::build_kinds(hub, radius, &[], |sx, sy| if open(sx, sy) { crate::eikonal::OPEN } else { crate::eikonal::ROCK })
+    }
+
+    /// The same from each square's kind (`crate::eikonal::OPEN` and the
+    /// rest); with drop-off points `docks`, the streamlines from them are
+    /// solved too (`flow`).
+    pub fn build_kinds(hub: (f64, f64), radius: f64, docks: &[(f64, f64)], mut kind: impl FnMut(i64, i64) -> u8) -> FlowField {
         let r = (radius / CELL as f64).ceil() as i64;
         let n = 2 * r + 1;
         let (hx, hy) = ((hub.0.floor() as i64).div_euclid(CELL), (hub.1.floor() as i64).div_euclid(CELL));
         let (ox, oy) = ((hx - r) * CELL, (hy - r) * CELL);
         let size = (n * n) as usize;
-        // Whether each square is open: 0 not looked at yet, 1 open, 2 not.
+        // Each square's kind once looked at (0: not yet).
         let mut seen = vec![0u8; size];
         let mut dist = vec![FAR; size];
         let mut is_open = |i: usize, seen: &mut Vec<u8>| -> bool {
             if seen[i] == 0 {
                 let (sx, sy) = ((i as i64) % n, (i as i64) / n);
-                seen[i] = if open(ox / CELL + sx, oy / CELL + sy) { 1 } else { 2 };
+                seen[i] = kind(ox / CELL + sx, oy / CELL + sy);
             }
-            seen[i] == 1
+            seen[i] == crate::eikonal::OPEN || seen[i] == crate::eikonal::OPEN_ROCKY
         };
         // A bucket queue (costs are small whole numbers): bucket d % 16 holds
         // squares at distance d.
@@ -132,10 +143,16 @@ impl FlowField {
             }
             d += 1;
         }
-        let clear = clearance(&seen, n);
-        let mut f = FlowField { hub, ox, oy, n, dist, down: Vec::new(), id: NEXT_FIELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed), clear };
+        let kinds = if docks.is_empty() { Vec::new() } else { seen };
+        let mut f = FlowField { hub, ox, oy, n, dist, down: Vec::new(), id: NEXT_FIELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed), kinds, docks: docks.to_vec(), solved: std::sync::OnceLock::new() };
         f.down = (0..size).map(|i| if f.dist[i] == FAR { NO_STEP } else { f.find_downhill(i) }).collect();
         f
+    }
+
+    /// The streamlines from its drop-off points (None: it was swept without
+    /// them).
+    pub fn flow(&self) -> Option<&crate::eikonal::Eikonal> {
+        self.solved.get_or_init(|| (!self.docks.is_empty()).then(|| crate::eikonal::Eikonal::build(self.ox, self.oy, self.n, &self.kinds, &self.docks))).as_ref()
     }
 
     fn square(&self, x: f64, y: f64) -> Option<usize> {
@@ -337,106 +354,6 @@ impl FlowField {
     pub fn covers(&self, p: (f64, f64)) -> bool {
         self.square(p.0, p.1).is_some()
     }
-
-    /// Room round point p (m): how far it is to the nearest rock the field
-    /// saw, between the squares' middles (bilinear); 40 m at most, and 40
-    /// off the field.
-    pub fn clear_m(&self, x: f64, y: f64) -> f64 {
-        let (fx, fy) = ((x - self.ox as f64) / CELL as f64 - 0.5, (y - self.oy as f64) / CELL as f64 - 0.5);
-        let (x0, y0) = (fx.floor(), fy.floor());
-        let (ax, ay) = (fx - x0, fy - y0);
-        let (x0, y0) = (x0 as i64, y0 as i64);
-        let at = |sx: i64, sy: i64| -> f64 {
-            if sx < 0 || sy < 0 || sx >= self.n || sy >= self.n {
-                return CLEAR_CAP as f64;
-            }
-            self.clear[(sy * self.n + sx) as usize] as f64
-        };
-        let u = at(x0, y0) * (1.0 - ax) * (1.0 - ay) + at(x0 + 1, y0) * ax * (1.0 - ay) + at(x0, y0 + 1) * (1.0 - ax) * ay + at(x0 + 1, y0 + 1) * ax * ay;
-        // (From a square's middle to the rock square's edge: a square less.)
-        (u * M_PER_UNIT - CELL as f64 * 0.5).max(0.0)
-    }
-
-    /// Which way the room round p grows fastest (not normalised; m per m).
-    pub fn clear_grad(&self, x: f64, y: f64) -> (f64, f64) {
-        let e = CELL as f64 * 0.5;
-        ((self.clear_m(x + e, y) - self.clear_m(x - e, y)) / (2.0 * e), (self.clear_m(x, y + e) - self.clear_m(x, y - e)) / (2.0 * e))
-    }
-
-    /// The field's way from the hub to `to` as points: the hub, the middles of
-    /// the squares walked down from `to` (in order from the hub), and `to`.
-    /// None if `to` wasn't reached.
-    pub fn way_points(&self, to: (f64, f64)) -> Option<Vec<(f64, f64)>> {
-        let mut i = self.entry_square(to)?;
-        let mut pts = vec![to];
-        let mut guard = 0;
-        while let Some(next) = self.downhill(i) {
-            guard += 1;
-            if guard > 4096 {
-                break;
-            }
-            pts.push(self.middle(next));
-            i = next;
-        }
-        pts.push(self.hub);
-        pts.reverse();
-        Some(pts)
-    }
-}
-
-/// Each square's distance (in units) to the nearest square known to be rock
-/// (`seen` 2), by a two-pass chamfer transform with the sweep's own costs
-/// (side 10, corner 14), capped at CLEAR_CAP.
-fn clearance(seen: &[u8], n: i64) -> Vec<u8> {
-    let size = (n * n) as usize;
-    let mut d = vec![CLEAR_CAP; size];
-    for (i, &s) in seen.iter().enumerate() {
-        if s == 2 {
-            d[i] = 0;
-        }
-    }
-    let n_ = n as usize;
-    // Forward: from the left, below, and the corners below.
-    for y in 0..n_ {
-        for x in 0..n_ {
-            let i = y * n_ + x;
-            let mut v = d[i];
-            if x > 0 {
-                v = v.min(d[i - 1] + STRAIGHT);
-            }
-            if y > 0 {
-                v = v.min(d[i - n_] + STRAIGHT);
-                if x > 0 {
-                    v = v.min(d[i - n_ - 1] + DIAG);
-                }
-                if x + 1 < n_ {
-                    v = v.min(d[i - n_ + 1] + DIAG);
-                }
-            }
-            d[i] = v.min(CLEAR_CAP);
-        }
-    }
-    // Backward: from the right, above, and the corners above.
-    for y in (0..n_).rev() {
-        for x in (0..n_).rev() {
-            let i = y * n_ + x;
-            let mut v = d[i];
-            if x + 1 < n_ {
-                v = v.min(d[i + 1] + STRAIGHT);
-            }
-            if y + 1 < n_ {
-                v = v.min(d[i + n_] + STRAIGHT);
-                if x + 1 < n_ {
-                    v = v.min(d[i + n_ + 1] + DIAG);
-                }
-                if x > 0 {
-                    v = v.min(d[i + n_ - 1] + DIAG);
-                }
-            }
-            d[i] = v.min(CLEAR_CAP);
-        }
-    }
-    d.into_iter().map(|v| v as u8).collect()
 }
 
 #[cfg(test)]

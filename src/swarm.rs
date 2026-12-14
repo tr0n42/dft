@@ -66,7 +66,7 @@ mod fauna;
 mod far;
 #[path = "units/slots.rs"]
 mod slots;
-pub use slots::{slot_id, SlotCloud, SlotTripView};
+pub use slots::{slot_id, SlotCloud, SlotTripView, SLOT_LOST, SLOT_RETIRED};
 pub use far::{Far, COVER_PER_M, FAR_BUDGET, FAR_MPP, SECTOR_M};
 pub use fauna::AnimalView;
 #[allow(unused_imports)]
@@ -947,6 +947,16 @@ pub struct Sim {
     slot_events: std::collections::BinaryHeap<std::cmp::Reverse<(u64, u32, u32, u16)>>,
     slot_views: Vec<SlotTripView>,
     slot_clouds_changed: bool,
+    /// The next number a new slot gets: a slot keeps its number for life,
+    /// whatever flock it is given to (flock flow v2: the screen follows each
+    /// one by it; not saved: set past every number in use on loading).
+    slot_uid: u32,
+    /// Slots that left a flock other than by a trip, since the screen last
+    /// took them: (slot, the flock it left, the flock it joined); joined
+    /// `SLOT_RETIRED`: worn out and recycled into its hauler; `SLOT_LOST`:
+    /// lost out of its cloud. For the screen only (it flies each into or out
+    /// of a hauler rather than have it jump).
+    slot_moves: Vec<(u32, u32, u32)>,
     /// (Tests) trips planned: count, kg, seconds, stops.
     slot_stats: (u64, f64, f64, f64),
     /// (Tests) slot-seconds: all, out on a trip, waiting, in a flock marked dry.
@@ -1530,6 +1540,8 @@ impl Sim {
             slot_events: std::collections::BinaryHeap::new(),
             slot_views: Vec::new(),
             slot_clouds_changed: false,
+            slot_uid: 0,
+            slot_moves: Vec::new(),
             slot_stats: (0, 0.0, 0.0, 0.0),
             slot_busy: (0.0, 0.0, 0.0, 0.0),
             events: EventQueue::default(),
@@ -3303,7 +3315,16 @@ impl Sim {
                 }
                 match &self.fields[h] {
                     None => true,
-                    Some(f) => (sec + h as u64) % FIELD_EVERY_S == 0 || dist2(f.hub, self.site_pos(h)) > FIELD_DRIFT_M * FIELD_DRIFT_M,
+                    Some(f) => {
+                        (sec + h as u64) % FIELD_EVERY_S == 0
+                            || dist2(f.hub, self.site_pos(h)) > FIELD_DRIFT_M * FIELD_DRIFT_M
+                            // (Its drop-off points moved: its streamlines run
+                            // from where they were.)
+                            || (!f.docks.is_empty() && {
+                                let d = self.flow_docks(h);
+                                d.len() != f.docks.len() || d.iter().zip(&f.docks).any(|(a, b)| dist2(*a, *b) > 4.0)
+                            })
+                    }
                 }
             })
             .collect();
@@ -3318,7 +3339,7 @@ impl Sim {
         let radius = self.eco.harvester.search_m + 16.0;
         let me: &Sim = self;
         let one = |&h: &usize| {
-            let f = me.sweep(me.site_pos(h), radius);
+            let f = me.sweep(me.site_pos(h), radius, &me.flow_docks(h));
             let cap = me.free_faces(&f, me.site_pos(h));
             (h, std::sync::Arc::new(f), cap)
         };
@@ -3349,7 +3370,7 @@ impl Sim {
     /// (unless a cave there has been broken into), and well above it is air,
     /// so only what has been dug and the surface itself are looked at cell by
     /// cell.
-    fn sweep(&self, at: (f64, f64), radius: f64) -> FlowField {
+    fn sweep(&self, at: (f64, f64), radius: f64, docks: &[(f64, f64)]) -> FlowField {
         let mut rd = self.world.reader();
         let planet = &self.world.planet;
         let mats = &planet.mats;
@@ -3380,41 +3401,67 @@ impl Sim {
                 ground[k as usize]
             }
         };
-        let mut cell_open = |x: i64, y: i64| -> bool {
+        // A cell: 1 open, 0 rock, 2 the sky over the field's lid.
+        let mut cell_kind = |x: i64, y: i64| -> u8 {
             let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
             let r = (fx * fx + fy * fy).sqrt();
             if !rd.touched(x, y) {
                 // Ground eaten out of sight is open air (flown low over, as
                 // the ground anywhere).
                 if self.world.far.cut(x, y) {
-                    return r < self.world.far.level_at(fx, fy) + FIELD_SKY_M;
+                    return if r < self.world.far.level_at(fx, fy) + FIELD_SKY_M { 1 } else { 2 };
                 }
                 let g = ground_at(fx, fy);
                 if r > g + 2.0 {
                     // Drones fly low: the open sky well above the ground isn't
                     // swept (the field would mostly be empty air).
-                    return r < g + FIELD_SKY_M;
+                    return if r < g + FIELD_SKY_M { 1 } else { 2 };
                 }
                 if r < g - 6.0 {
-                    return self.open.contains(&(x, y));
+                    return self.open.contains(&(x, y)) as u8;
                 }
             }
             let m = rd.get(x, y);
-            m == VACUUM || mats.get(m).state == State::Liquid
+            (m == VACUUM || mats.get(m).state == State::Liquid) as u8
         };
-        FlowField::build(at, radius, |sx, sy| {
+        let full = !docks.is_empty();
+        FlowField::build_kinds(at, radius, docks, |sx, sy| {
             let (x, y) = (sx * crate::flow::CELL, sy * crate::flow::CELL);
-            let mut n = 0;
+            let (mut open, mut rock) = (0, 0);
             for (dx, dy) in [(0, 0), (1, 1), (1, 0), (0, 1)] {
-                if cell_open(x + dx, y + dy) {
-                    n += 1;
-                    if n >= 2 {
-                        return true;
+                match cell_kind(x + dx, y + dy) {
+                    1 => {
+                        open += 1;
+                        // (Without streamlines to solve, two open cells
+                        // settle it, as before.)
+                        if open >= 2 && !full {
+                            return crate::eikonal::OPEN;
+                        }
                     }
+                    0 => rock += 1,
+                    _ => {}
                 }
             }
-            false
+            if open >= 2 {
+                if rock > 0 { crate::eikonal::OPEN_ROCKY } else { crate::eikonal::OPEN }
+            } else if rock > 0 {
+                crate::eikonal::ROCK
+            } else {
+                crate::eikonal::SKY
+            }
         })
+    }
+
+    /// Flock h's drop-off points for its streamlines (cutters as slots
+    /// only; none: no streamlines are solved).
+    fn flow_docks(&self, h: usize) -> Vec<(f64, f64)> {
+        if !self.slots_on() {
+            return Vec::new();
+        }
+        match self.docks.get(h) {
+            Some(v) if !v.is_empty() => v.clone(),
+            _ => vec![self.site_pos(h)],
+        }
     }
 
     /// A drone with nothing to do joins the pool resting in the mother swarm.

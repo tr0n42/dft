@@ -1,283 +1,105 @@
-//! Flock flow: cutters (as slots) moving as a fluid (Benjamin, 13 Dec 2026:
-//! "a flock flow system that can bolt onto the statistical model that lets us
-//! treat the cutters much like a fluid system, meaning we can establish flows
-//! and effects near things like jagged terrain, other machines, and motion
-//! driven much like flocks of birds ... applying the beauty of mathematics in
-//! their motion"). Design and reviews: docs/critiques/2026-12-13-flock-flow/.
+//! Flock flow v2: where a cutter (as a slot) is, as one function of time used
+//! at every zoom (Benjamin, 14 Dec 2026: "a patchwork model that isn't smooth
+//! ... a beautiful and terrifying fluid motion with mathematical elegance but
+//! biomechanical flair"; 13 Dec: "treat the cutters much like a fluid
+//! system"). Design and reviews: docs/critiques/2026-12-14-flock-flow-v2/.
 //!
-//! The simulation books a slot's trip as stops with fixed times
-//! (src/units/slots.rs). This module decides only the path between them and
-//! the speed along it, as pure functions of the trip, the flock's flow field
-//! (with its clearance: room to the nearest rock), the machines near the way
-//! and hashes; the simulation (where a blast finds slots) and the game (where
-//! it draws them) call the same functions, so a slot is where it is seen.
+//! The simulation books a slot's trip as stops with times (src/units/
+//! slots.rs). These functions decide only where it is between them:
 //!
-//! - **Streamlines.** A leg's way through open space (the flow field's walk)
-//!   relaxed into a smooth curve that keeps to the middle of passages, as a
-//!   stream keeps off the walls of a channel (`Curve`).
-//! - **A tube of lanes.** A wave flies in a tube round the streamline whose
-//!   half-width follows the room there: it pinches through gaps and blooms in
-//!   the open. The same flux through a narrower tube flows faster; near the
-//!   walls of a tight gap the outer lanes lag the middle (Poiseuille's
-//!   parabola), so a wave's front bends into an arrowhead. Every slot still
-//!   arrives exactly when the simulation says.
-//! - **Stirring.** A divergence-free displacement (the curl of a stream
-//!   function, Bridson et al. 2007) in the tube's own coordinates, its pattern
-//!   carried down the stream: ribbons fold and meander like a murmuration
-//!   without bunching into clumps or leaving holes; it dies away near rock
-//!   (laminar in tunnels, turbulent in the open sky).
-//! - **Machines in the stream.** Each machine near the way bends the stream
-//!   round it as a cylinder does in potential flow: a smooth one-to-one map
-//!   of the plane onto the plane outside it.
-//! - **The cloud.** Idle slots circle their drop-off point as a Lamb-Oseen
-//!   vortex: the inside turns as one, the outside lags, so clumps shear into
-//!   spiral arms.
+//! - **Streamlines** (src/eikonal.rs): a leg out or home follows its flock's
+//!   streamline between the drop-off point and the cell, the path light would
+//!   take through a medium that thickens near rock.
+//! - **A swung hose**: each cutter keeps one lane across its stream for the
+//!   whole flight, set by when it left: the lanes of cutters leaving one
+//!   after another swing from side to side (accuracy critic's challenge, 14
+//!   Dec), so the stream snakes like water from a swung hose while every
+//!   cutter flies a near-straight line, never faster than it is booked.
+//! - **A loop**: cutters flying out keep to one side of the streamline and
+//!   those flying home to the other (cinematic critic), so a flock's traffic
+//!   circulates as a convection cell does.
+//! - **A rope** (Benjamin, 14 Dec: "analyze the motion of the 'squids' from
+//!   The Matrix"): a stream is one dense rope whose bends travel down it with
+//!   the cutters (each follows the one ahead), and each cutter corkscrews
+//!   round the rope's middle as it goes.
+//! - **The waiting coil**: the cutters waiting at a drop-off point are one
+//!   serpent coiled round the hauler, head to tail: every one follows the
+//!   one ahead along the same lobed ring, which turns slowly, and corkscrews
+//!   round the serpent's body.
+//! - **At the face**: launched from its orbit it gathers speed all the way,
+//!   pounces onto its cell over the last quarter second, recoils, and bites
+//!   in and out while it cuts; a hop to the next cell is an arc off the face.
+//!
+//! Everything is a pure function of the trip, the streamline and two clocks:
+//! game time (where it is along its trip) and the show clock (the phase of
+//! its orbit and its bite: game time, but never running faster than
+//! SHOW_RATE_MOST, so the cloud doesn't whirl at 10x; art and cinematic
+//! critics, 14 Dec).
 
-use crate::flow::FlowField;
+use crate::eikonal::Way;
 
-/// The tube's widest half-width (m).
-pub const W_MAX: f64 = 6.0;
-/// The tube's half-width is this share of the room round the streamline.
-const W_OF_CLEAR: f64 = 0.7;
-/// Narrowest half-width (m), so a stream in a tight gap is still a stream.
-const W_MIN: f64 = 0.4;
-/// Half-width at which the stream flows at its cruise (m): wider is slower,
-/// narrower faster (the same flux), within SPEED_MIN..SPEED_MAX.
-const W_CRUISE: f64 = 4.0;
-const SPEED_MIN: f64 = 0.7;
-const SPEED_MAX: f64 = 1.8;
-/// How much the outer lanes lag in the tightest tube (Poiseuille).
-const WALL_LAG: f64 = 0.5;
-/// Points of a streamline this far apart (m).
-const SPACING: f64 = 2.0;
-/// Relaxation passes, and how much room a stream tries to keep from rock (m).
-const PASSES: usize = 12;
-const CENTRE_M: f64 = 10.0;
-/// Never relaxed to a point with less room than this (m), unless it had less.
-const KEEP_M: f64 = 1.5;
-/// The tube opens over this far from either end of a leg (m), so a slot
-/// leaves and reaches its exact point.
-const EASE_M: f64 = 15.0;
-/// Stirring at its strongest (m), where the room reaches STIR_ROOM_M; the
-/// spectacle lever's flow part scales it.
-const STIR_M: f64 = 4.0;
-const STIR_ROOM_M: f64 = 14.0;
-/// A wave's own sideways bulge at its strongest (m).
-const BULGE_M: f64 = 9.0;
-/// Never drawn closer to rock than this share of the room at the streamline.
-const KEEP_SHARE: f64 = 0.85;
+/// The show clock runs at the game's speed up to this many times real time.
+pub const SHOW_RATE_MOST: f64 = 2.0;
 
-/// A leg's streamline: points along it with their arc length, the tube's
-/// half-width there, and the time weights (`ta` for the middle lane, `tb` the
-/// extra for the outermost lanes, both summed from the start).
-#[derive(Debug, Clone)]
-pub struct Curve {
-    pts: Vec<(f64, f64)>,
-    s: Vec<f64>,
-    w: Vec<f32>,
-    ta: Vec<f64>,
-    tb: Vec<f64>,
-    /// Room at each point (m).
-    room: Vec<f32>,
-}
-
-fn lerp(a: (f64, f64), b: (f64, f64), k: f64) -> (f64, f64) {
-    (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
-}
-
-fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
-}
+/// The stream's widest half-width (m) for a lone cutter, and what each
+/// cutter of its wave adds (by the square root: a wave's area follows its
+/// count).
+const TUBE_BASE_M: f64 = 1.6;
+const TUBE_PER_SQRT: f64 = 0.8;
+/// A stream never takes more than this share of the room to rock, less a
+/// cutter's own half size and a margin (m).
+const TUBE_OF_ROOM: f64 = 0.6;
+const BODY_M: f64 = 1.2;
+/// The lanes fade in over this far from the drop-off point and out over this
+/// far from the cell (m).
+// (Its place in the cloud is up to 30 m from the point: let go over 30 m of
+// flight, it came in sideways as fast as it flew, 55 m/s on the screen.)
+const EASE_DOCK_M: f64 = 80.0;
+const EASE_CELL_M: f64 = 14.0;
+/// The hose swings once every this many seconds (at 20 m/s, a snake 70 m long).
+const SWING_S: f64 = 3.5;
+/// How far each direction keeps to its own side (a share of the tube).
+const KEEP_SIDE: f64 = 0.38;
+/// The waiting coil: a ring of radius COIL_M round the drop-off point (the
+/// hauler sits inside it) with COIL_LOBES lobes of COIL_LOBE (a share of the
+/// radius) that turn once in LOBES_TURN_S; the serpent runs round it once in
+/// COIL_LAP_S, covers COIL_SPAN of the ring head to tail, and is COIL_THICK_M
+/// thick at its thickest (half-width); it is flattened along the local up.
+pub const COIL_M: f64 = 20.5;
+const COIL_LOBES: f64 = 3.0;
+const COIL_LOBE: f64 = 0.2;
+const LOBES_TURN_S: f64 = 70.0;
+const COIL_LAP_S: f64 = 24.0;
+const COIL_SPAN: f64 = 0.86;
+const COIL_THICK_M: f64 = 4.6;
+const CLOUD_FLAT: f64 = 0.72;
+/// A cutter corkscrews round its rope once in this far along it (m), and
+/// round the waiting serpent once in this long (s).
+const TWIST_M: f64 = 34.0;
+const TWIST_S: f64 = 3.6;
+/// The furthest a waiting cutter is from its drop-off point (m).
+pub const RING_OUT_M: f64 = COIL_M * (1.0 + COIL_LOBE) + COIL_THICK_M;
+pub const RING_IN_M: f64 = COIL_M * (1.0 - COIL_LOBE) - COIL_THICK_M;
+/// A cutter hovers this far out from its cell's middle while it cuts (m),
+/// lands this far out at the end of its pounce, and bites this deep.
+const HOVER_M: f64 = 0.95;
+const LAND_M: f64 = 0.45;
+const BITE_M: f64 = 0.3;
+const BITE_HZ: f64 = 2.6;
+/// The pounce: the last POUNCE_S of a flight out cover its last POUNCE_M.
+const POUNCE_S: f64 = 0.25;
+const POUNCE_M: f64 = 3.0;
+/// The gather before a lift: how long (s) and how far in (a share).
+const GATHER_S: f64 = 0.7;
+const GATHER_IN: f64 = 0.4;
+/// The bites along a face run as a wave this long (m): each cutter bites a
+/// moment after its neighbour, as a millipede's legs step (a metachronal
+/// rhythm), so the feeding is seen as one ripple along the rock.
+const BITE_WAVE_M: f64 = 11.0;
 
 fn smooth(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
-}
-
-/// The raw way from `a` to `b` through field `f` (as the flow field walks
-/// it: into the field, down toward the hub to where the two ways meet, and
-/// up to the other end), or straight when the field can't take it. `docks`:
-/// which ends are drop-off points hanging in the air over the field (only
-/// those may come down into it from above, `drop_m` at most).
-pub fn route(f: Option<&FlowField>, a: (f64, f64), b: (f64, f64), docks: (bool, bool), drop_m: f64) -> Vec<(f64, f64)> {
-    let Some(f) = f else { return vec![a, b] };
-    let d = |dock: bool| if dock { drop_m } else { 0.0 };
-    let (Some(ea), Some(eb)) = (f.way_in(a, d(docks.0)), f.way_in(b, d(docks.1))) else { return vec![a, b] };
-    let (Some(wa), Some(wb)) = (f.way_points(ea), f.way_points(eb)) else { return vec![a, b] };
-    // (Both run from the hub: the shared start is where they meet.)
-    let mut k = 0;
-    while k + 1 < wa.len() && k + 1 < wb.len() && dist(wa[k + 1], wb[k + 1]) < 1e-6 {
-        k += 1;
-    }
-    let mut pts = vec![a];
-    pts.extend(wa[k..].iter().rev().copied());
-    pts.extend(wb[k + 1..].iter().copied());
-    pts.push(b);
-    pts.dedup_by(|p, q| dist(*p, *q) < 1e-6);
-    pts
-}
-
-/// `pts` resampled every SPACING metres (both ends kept).
-fn resample(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    let total: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
-    if pts.len() < 2 || total < 1e-6 {
-        return pts.to_vec();
-    }
-    let n = ((total / SPACING).round() as usize).max(1);
-    let step = total / n as f64;
-    let mut out = Vec::with_capacity(n + 1);
-    out.push(pts[0]);
-    let (mut seg, mut into) = (0usize, 0.0f64);
-    for k in 1..n {
-        let mut want = step;
-        loop {
-            let l = dist(pts[seg], pts[seg + 1]);
-            if into + want <= l || seg + 2 >= pts.len() {
-                into = (into + want).min(l);
-                out.push(lerp(pts[seg], pts[seg + 1], if l > 0.0 { into / l } else { 0.0 }));
-                break;
-            }
-            want -= l - into;
-            into = 0.0;
-            seg += 1;
-        }
-        let _ = k;
-    }
-    out.push(*pts.last().unwrap());
-    out
-}
-
-impl Curve {
-    /// The streamline from `a` to `b` (see `route`), relaxed: smoothed, and
-    /// each point pushed toward the middle of the passage up to CENTRE_M from
-    /// rock; never to a point with less room than KEEP_M (or than it had).
-    pub fn build(f: Option<&FlowField>, a: (f64, f64), b: (f64, f64), docks: (bool, bool), drop_m: f64) -> Curve {
-        let mut p = resample(&route(f, a, b, docks, drop_m));
-        let room = |q: (f64, f64)| f.map_or(CENTRE_M * 4.0, |f| f.clear_m(q.0, q.1));
-        if let Some(f) = f {
-            let n = p.len();
-            for _ in 0..PASSES {
-                for i in 1..n.saturating_sub(1) {
-                    let (prev, here, next) = (p[i - 1], p[i], p[i + 1]);
-                    // Smoothing: halfway to the middle of its neighbours.
-                    let mid = ((prev.0 + next.0) * 0.5, (prev.1 + next.1) * 0.5);
-                    let mut q = lerp(here, mid, 0.5);
-                    // Centring: up the room's slope, the less room the harder.
-                    let c = f.clear_m(q.0, q.1);
-                    if c < CENTRE_M {
-                        let g = f.clear_grad(q.0, q.1);
-                        let gl = g.0.hypot(g.1);
-                        if gl > 1e-6 {
-                            let push = 0.6 * (1.0 - c / CENTRE_M);
-                            q = (q.0 + g.0 / gl * push, q.1 + g.1 / gl * push);
-                        }
-                    }
-                    let before = f.clear_m(here.0, here.1);
-                    if f.clear_m(q.0, q.1) >= before.min(KEEP_M) {
-                        p[i] = q;
-                    }
-                }
-            }
-        }
-        let n = p.len();
-        let mut s = Vec::with_capacity(n);
-        let mut w = Vec::with_capacity(n);
-        let mut rm = Vec::with_capacity(n);
-        let (mut ta, mut tb) = (Vec::with_capacity(n), Vec::with_capacity(n));
-        let (mut acc, mut aa, mut ab) = (0.0, 0.0, 0.0);
-        for i in 0..n {
-            if i > 0 {
-                acc += dist(p[i - 1], p[i]);
-            }
-            let r = room(p[i]);
-            let wi = (W_OF_CLEAR * r).clamp(W_MIN, W_MAX);
-            if i > 0 {
-                let ds = s.last().map_or(0.0, |&l: &f64| acc - l);
-                // (The segment's speed from its two ends' widths.)
-                let wm = 0.5 * (wi + w[i - 1] as f64);
-                let v = (W_CRUISE / wm).clamp(SPEED_MIN, SPEED_MAX);
-                let tight = 1.0 - wm / W_MAX;
-                aa += ds / v;
-                ab += ds / v * WALL_LAG * tight;
-            }
-            s.push(acc);
-            w.push(wi as f32);
-            rm.push(r as f32);
-            ta.push(aa);
-            tb.push(ab);
-        }
-        Curve { pts: p, s, w, ta, tb, room: rm }
-    }
-
-    /// Its length (m).
-    pub fn len(&self) -> f64 {
-        *self.s.last().unwrap_or(&0.0)
-    }
-
-    /// Whether it has no length.
-    pub fn is_empty(&self) -> bool {
-        self.len() < 1e-9
-    }
-
-    /// Where lane `u` (-1 to 1, 0 the middle) is a share `k` (0 to 1) of the
-    /// way through the leg's time: (index of the segment, share along it).
-    fn seek(&self, k: f64, u: f64) -> (usize, f64) {
-        let n = self.pts.len();
-        if n < 2 {
-            return (0, 0.0);
-        }
-        let u2 = u * u;
-        let tau = |i: usize| self.ta[i] + u2 * self.tb[i];
-        let total = tau(n - 1);
-        if total <= 0.0 {
-            return (0, k.clamp(0.0, 1.0));
-        }
-        let want = k.clamp(0.0, 1.0) * total;
-        // (Both weights only grow along the curve: a binary search.)
-        let (mut lo, mut hi) = (0usize, n - 1);
-        while hi - lo > 1 {
-            let m = (lo + hi) / 2;
-            if tau(m) <= want {
-                lo = m;
-            } else {
-                hi = m;
-            }
-        }
-        let (t0, t1) = (tau(lo), tau(hi));
-        (lo, if t1 > t0 { ((want - t0) / (t1 - t0)).clamp(0.0, 1.0) } else { 0.0 })
-    }
-
-    /// The streamline's point, direction (unit), arc length, tube half-width
-    /// and room there, for lane `u` a share `k` of the way through the leg's
-    /// time.
-    pub fn sample(&self, k: f64, u: f64) -> Sample {
-        let n = self.pts.len();
-        if n == 0 {
-            return Sample { at: (0.0, 0.0), dir: (1.0, 0.0), s: 0.0, w: 0.0, room: 0.0 };
-        }
-        if n == 1 {
-            return Sample { at: self.pts[0], dir: (1.0, 0.0), s: 0.0, w: 0.0, room: self.room[0] as f64 };
-        }
-        let (i, a) = self.seek(k, u);
-        let j = (i + 1).min(n - 1);
-        let at = lerp(self.pts[i], self.pts[j], a);
-        let (dx, dy) = (self.pts[j].0 - self.pts[i].0, self.pts[j].1 - self.pts[i].1);
-        let l = dx.hypot(dy).max(1e-9);
-        let s = self.s[i] + (self.s[j] - self.s[i]) * a;
-        let w = self.w[i] as f64 + (self.w[j] as f64 - self.w[i] as f64) * a;
-        let room = self.room[i] as f64 + (self.room[j] as f64 - self.room[i] as f64) * a;
-        Sample { at, dir: (dx / l, dy / l), s, w, room }
-    }
-}
-
-/// A point on a streamline (see `Curve::sample`).
-#[derive(Debug, Clone, Copy)]
-pub struct Sample {
-    pub at: (f64, f64),
-    pub dir: (f64, f64),
-    pub s: f64,
-    pub w: f64,
-    pub room: f64,
 }
 
 fn unit(h: u64) -> f64 {
@@ -288,170 +110,276 @@ fn hash(a: u64, b: i64, c: i64, d: u64) -> u64 {
     crate::noise::hash(a, b, c, d)
 }
 
-/// Who a slot is to the flow: its flock and number, and the wave it flew
-/// out in (its key, and how late in the wave it left: 0 first to 1 last).
+/// Who a slot is to the flow: its own number (kept for life), its flock, the
+/// wave it left in and how many left in it, and when it left (game s).
 #[derive(Debug, Clone, Copy)]
 pub struct Who {
+    pub id: u32,
     pub flock: u32,
-    pub slot: u32,
-    pub wave: u64,
-    pub lag: f64,
+    pub wave_n: u16,
+    pub lag: f32,
+    pub t0: f64,
 }
 
-/// A slot's lane in its wave's tube (-1 to 1): a chevron (the later it left,
-/// the further out, on a side by hash) loosened by a little of its own.
+/// A slot's lane across its stream, -1 to 1: mostly the hose's swing at the
+/// moment it left (so cutters leaving one after another fan across the
+/// stream and the whole stream snakes), a little its own.
 pub fn lane(who: &Who) -> f64 {
-    let h = hash(who.slot as u64, who.flock as i64, 0, 0x1A7E);
-    let side = if h & 1 == 0 { 1.0 } else { -1.0 };
-    let own = unit(h >> 1) - 0.5;
-    (side * (0.15 + 0.7 * who.lag.clamp(0.0, 1.0)) + 0.3 * own).clamp(-1.0, 1.0)
+    let hf = hash(who.flock as u64, 0, 0, 0x5E1);
+    let swing = (std::f64::consts::TAU * (who.t0 / SWING_S + unit(hf))).sin();
+    let own = unit(hash(who.id as u64, 0, 0, 0x1A7E)) * 2.0 - 1.0;
+    (0.7 * swing + 0.3 * own).clamp(-1.0, 1.0)
 }
 
-/// The stirring in the tube at arc length `s`, lane offset `n` (m), game time
-/// `t`: (along, across) in metres, the curl of a stream function in the
-/// tube's coordinates whose pattern runs down the stream (so slots weave
-/// through meanders that drift with them, and neighbours fold together).
-/// `amp` scales it (0 for none).
-fn stir(key: u64, s: f64, n: f64, t: f64, amp: f64) -> (f64, f64) {
-    if amp <= 0.0 {
-        return (0.0, 0.0);
+/// The stream's half-width (m) with `room` to rock, for a wave of `n`.
+pub fn tube_half(room: f64, n: u16) -> f64 {
+    let want = TUBE_BASE_M + TUBE_PER_SQRT * (n.max(1) as f64).sqrt();
+    want.min(TUBE_OF_ROOM * (room - BODY_M)).max(0.0)
+}
+
+/// How far through a flight out's way a cutter is (0 at the drop-off point,
+/// 1 at its cell), a share `tau` (0 to 1) of the way through the flight's
+/// `dur_s` seconds along a way `len_m` long: it gathers speed all the way
+/// from its orbit's pace (cinematic critic: no step in speed at the lift),
+/// and covers the last POUNCE_M in the last POUNCE_S.
+pub fn out_share(tau: f64, dur_s: f64, len_m: f64) -> f64 {
+    let tau = tau.clamp(0.0, 1.0);
+    if dur_s <= 2.0 * POUNCE_S || len_m <= 2.0 * POUNCE_M {
+        return tau.powf(1.15);
     }
-    // Three scales of waves; each runs down the stream at its own pace, a
-    // little slower than the slots (so they flow through it).
-    const WAVES: [(f64, f64, f64, f64); 3] = [
-        // (wavelength along m, across m, pace m/s, share)
-        (55.0, 40.0, 3.0, 0.6),
-        (24.0, 18.0, 5.0, 0.3),
-        (11.0, 9.0, 7.0, 0.1),
-    ];
-    let (mut ds, mut dn) = (0.0, 0.0);
-    for (k, &(la, lc, pace, share)) in WAVES.iter().enumerate() {
-        let h = hash(key, k as i64, 0, 0x5717);
-        let ph = unit(h) * std::f64::consts::TAU;
-        let (ks, kn) = (std::f64::consts::TAU / la, std::f64::consts::TAU / lc);
-        let arg = ks * (s - pace * t) + kn * n + ph;
-        // psi = A sin(arg) / |k|: displacement (d psi/dn, -d psi/ds), so each
-        // scale moves by about its share of `amp`.
-        let kk = ks.hypot(kn);
-        let c = arg.cos() * share * amp / kk;
-        ds += c * kn;
-        dn -= c * ks;
+    let (tp, kp) = (1.0 - POUNCE_S / dur_s, 1.0 - POUNCE_M / len_m);
+    if tau <= tp {
+        kp * (tau / tp).powf(1.15)
+    } else {
+        // (The pounce: quickening to the end.)
+        let u = (tau - tp) / (1.0 - tp);
+        kp + (1.0 - kp) * u * u
     }
-    (ds, dn)
 }
 
-/// A slot's place in flight on a leg through `curve`, a share `k` of the
-/// way through the leg's time, at game time `t`; `stir_amp` (m) is the
-/// stirring at its strongest (STIR_M times the lever's factor; 0 for none).
-/// Returns where it is drawn and found.
-pub fn in_flight(curve: &Curve, who: &Who, k: f64, t: f64, stir_amp: f64) -> (f64, f64) {
-    let u = lane(who);
-    let sm = curve.sample(k, u);
-    let len = curve.len();
-    if len < 1e-6 {
-        return sm.at;
-    }
-    // The tube opens after the start and closes before the end.
-    let ease = EASE_M.min(0.5 * len);
-    let env = smooth(sm.s.min(len - sm.s) / ease.max(1e-6));
-    let normal = (-sm.dir.1, sm.dir.0);
-    // Its lane, and the wave's own bulge (one for the whole wave, by room).
-    let hw = hash(who.wave, who.flock as i64, 0, 0xB016);
-    let bulge = (unit(hw) * 2.0 - 1.0) * BULGE_M.min(0.5 * sm.room) * (std::f64::consts::PI * sm.s / len).sin() * (stir_amp / STIR_M).min(1.5);
-    let mut across = (u * sm.w + bulge) * env;
-    // Stirring, faded near rock (Bridson's ramp) and at the ends.
-    let ramp = smooth(sm.room / STIR_ROOM_M);
-    let (ds, dn) = stir(who.flock as u64 ^ (who.wave << 20), sm.s, across, t, stir_amp * ramp * env);
-    across += dn;
-    // Never closer to rock than the room allows.
-    let most = KEEP_SHARE * sm.room;
-    across = across.clamp(-most, most);
-    let along = ds.clamp(-0.5 * most.max(1.0), 0.5 * most.max(1.0));
-    (sm.at.0 + normal.0 * across + sm.dir.0 * along, sm.at.1 + normal.1 * across + sm.dir.1 * along)
+/// The same for a flight home (0 at the cell, 1 at the drop-off point):
+/// laden, it gets going slowly and eases into the cloud.
+pub fn home_share(tau: f64) -> f64 {
+    let t = tau.clamp(0.0, 1.0);
+    // (Slow off the face, steady, easing in: a smoothstep leaned forward.)
+    0.75 * t + 0.25 * smooth(t)
 }
 
-/// A machine in a stream: where it is and how big (m).
-#[derive(Debug, Clone, Copy)]
-pub struct Machine {
-    pub at: (f64, f64),
-    pub r: f64,
+/// How much of its orbit a slot keeps `dt` seconds from its lift (before:
+/// negative): the cloud's cutters about to go draw in toward the hauler
+/// over GATHER_S and swing back out as they leave (cinematic critic, 14
+/// Dec: a gather before each lift, so the wave is seen coming).
+pub fn gather(dt: f64) -> f64 {
+    1.0 - GATHER_IN * smooth(1.0 - (dt / GATHER_S).abs())
 }
 
-/// Point `p` bent round the machines (potential flow round a cylinder: a
-/// point at distance d < 3R from a machine moves out along the radius to
-/// about sqrt(d^2 + R^2), easing back to where it was at 3R; nothing passes
-/// through a machine and the stream crowds at its flanks).
-pub fn round_machines(p: (f64, f64), machines: &[Machine]) -> (f64, f64) {
-    let mut q = p;
-    for m in machines {
-        let (dx, dy) = (q.0 - m.at.0, q.1 - m.at.1);
-        let d = dx.hypot(dy);
-        let reach = 3.0 * m.r;
-        if d >= reach || m.r <= 0.0 {
-            continue;
-        }
-        let out = ((d * d + m.r * m.r).sqrt() - d) * (1.0 - smooth(d / reach));
-        let (ux, uy) = if d > 1e-6 { (dx / d, dy / d) } else { (1.0, 0.0) };
-        q = (q.0 + ux * out, q.1 + uy * out);
-    }
-    q
-}
-
-/// An idle slot's place in its flock's cloud round drop-off point `at`, at
-/// game time `t`: a Lamb-Oseen vortex (the core turns as one, the outside
-/// lags), so the clumps slots come home in shear into spiral arms. `up` is
-/// the local up (unit), `room_below` the room under the point (m): the cloud
-/// is squashed against the ground. `spin` is +1 or -1 (the flock's way).
-pub fn in_cloud(at: (f64, f64), flock: u32, slot: u32, t: f64, cloud_m: f64, up: (f64, f64), room_below: f64) -> (f64, f64) {
-    let h = hash(slot as u64, flock as i64, 1, 0xC10D);
-    let rc = (0.3 * cloud_m).max(2.0);
-    // Radii spread over the disc (more out where there is more room).
-    let r = (0.12 + 0.88 * unit(h).sqrt()) * cloud_m;
-    // omega(r) = G / (2 pi r^2) (1 - exp(-r^2 / rc^2)), G set so the core
-    // turns at CORE_W rad/s.
-    const CORE_W: f64 = 0.55;
-    let g = CORE_W * std::f64::consts::TAU * rc * rc / (1.0 - (-1.0f64).exp());
-    let omega = g / (std::f64::consts::TAU * r * r) * (1.0 - (-(r * r) / (rc * rc)).exp());
-    let spin = if hash(flock as u64, 0, 0, 0x5B1) & 1 == 0 { 1.0 } else { -1.0 };
-    // Clumps of about two dozen (slots come home in waves of neighbours).
-    let clump = hash((slot / 24) as u64, flock as i64, 2, 0xC1A3);
-    let a0 = unit(clump) * std::f64::consts::TAU + 0.35 * (unit(h >> 7) - 0.5);
-    let a = a0 + spin * omega * t;
-    // The flattened disc: wider across the local up than along it.
+/// A waiting slot's place in its flock's coil, as an offset from the
+/// drop-off point (m), at show time `show_t`; `up` is the unit vector away
+/// from the body's centre there. Every slot runs round the same lobed ring
+/// at the same pace, each where its own share of the serpent's length puts
+/// it (so each follows the one ahead along the same path), and corkscrews
+/// round the serpent's middle; the serpent is thickest behind its head and
+/// thins to its tail. Also its heading (a unit vector).
+pub fn orbit(id: u32, flock: u32, show_t: f64, up: (f64, f64)) -> ((f64, f64), (f64, f64)) {
+    let h = hash(id as u64, 0, 1, 0xC10D);
+    let (u1, u2, u3) = (unit(h), unit(h >> 11), unit(h >> 23));
+    let hf = hash(flock as u64, 0, 2, 0xC10D);
+    let sense = if hf & 1 == 0 { 1.0 } else { -1.0 };
+    let tau = std::f64::consts::TAU;
+    // Where along the serpent (0 its head, 1 its tail), and the angle that
+    // puts it at now.
+    let body = u1;
+    let head = tau * (show_t / COIL_LAP_S + unit(hf >> 8));
+    let th = sense * (head - body * COIL_SPAN * tau);
+    let lobes = sense * tau * show_t / LOBES_TURN_S + tau * unit(hf >> 20);
+    let ring = COIL_M * (1.0 + COIL_LOBE * (COIL_LOBES * th - lobes).cos());
+    // Round the serpent's middle: thickest a fifth of the way back.
+    let thick = COIL_THICK_M * (1.0 - body).powf(0.45) * smooth(0.25 + body * 6.0);
+    let twist = tau * (u2 + show_t / TWIST_S * (0.8 + 0.4 * u3));
+    let r = ring + thick * twist.sin() * (0.35 + 0.65 * u3.sqrt());
+    let (c, s) = (th.cos(), th.sin());
+    // Its heading: along the ring (the lobes and the corkscrew lean it a little).
+    let dr = -COIL_M * COIL_LOBE * COIL_LOBES * (COIL_LOBES * th - lobes).sin();
+    let (vx, vy) = (sense * (dr * c - r * s), sense * (dr * s + r * c));
     let ex = (-up.1, up.0);
-    let (ca, sa) = (a.cos() * r, a.sin() * r * 0.75);
-    // Squashed against the ground below.
-    let down = -sa;
-    let sa = if down > 0.0 && room_below > 0.0 { -(down.min(0.8 * room_below)) } else { sa };
-    let wob = 1.0 + 0.08 * (t * (0.6 + unit(h >> 13)) + a0).sin();
-    (at.0 + (ex.0 * ca + up.0 * sa) * wob, at.1 + (ex.1 * ca + up.1 * sa) * wob)
+    let p = (ex.0 * r * c + up.0 * r * s * CLOUD_FLAT, ex.1 * r * c + up.1 * r * s * CLOUD_FLAT);
+    let v = (ex.0 * vx + up.0 * vy * CLOUD_FLAT, ex.1 * vx + up.1 * vy * CLOUD_FLAT);
+    let l = v.0.hypot(v.1).max(1e-9);
+    (p, (v.0 / l, v.1 / l))
+}
+
+/// A slot in flight along `way` (which runs from the drop-off point to the
+/// cell), a share `k` of the way through the way's flying time measured from
+/// the drop-off point (see `out_share`, `home_share`: flying home it is
+/// 1 - home_share), `out` flying out. `dock` is the point it leaves from or
+/// makes for (the way's own start, or another of the flock's points: the
+/// way is leaned over to it), `up` the unit vector away from the body's
+/// centre there. Returns where it is and its heading.
+pub fn in_flight(way: &Way, who: &Who, k: f64, out: bool, dock: (f64, f64), up: (f64, f64), show_t: f64, tuck: f64) -> ((f64, f64), (f64, f64)) {
+    let (p, dir, s, room) = way.at(k);
+    let len = way.len_m();
+    let Some(&start) = way.pts.first() else { return (dock, (1.0, 0.0)) };
+    let near_dock = 1.0 - smooth(s / EASE_DOCK_M.min(0.8 * len).max(1e-6));
+    // (The lean over to another of the flock's points: let go over the
+    // whole flight, as a straight course from there would be.)
+    let lean_k = 1.0 - s / len.max(1e-6);
+    let near_cell = 1.0 - smooth((len - s) / EASE_CELL_M.min(0.4 * len).max(1e-6));
+    let open = (1.0 - near_dock) * (1.0 - near_cell);
+    // Its lane, and its direction's side of the stream.
+    let tube = tube_half(room, who.wave_n);
+    let side = if out { KEEP_SIDE } else { -KEEP_SIDE };
+    let spread = 0.45 + 0.55 * who.lag as f64;
+    // (Corkscrewing round the rope's middle as it goes.)
+    let twist = (std::f64::consts::TAU * (s / TWIST_M + unit(hash(who.id as u64, 0, 3, 0x7157)))).sin();
+    let across = (side + (1.0 - KEEP_SIDE) * (0.62 * lane(who) + 0.38 * twist) * spread) * tube * open;
+    let normal = (-dir.1, dir.0);
+    // Its place in the cloud, fading as it leaves the point (and back in as
+    // it comes home), and the lean over to the point it uses.
+    let (orb, orb_dir) = orbit(who.id, who.flock, show_t, up);
+    let orb = (orb.0 * tuck, orb.1 * tuck);
+    let lean = (dock.0 - start.0, dock.1 - start.1);
+    let at = (p.0 + normal.0 * across + orb.0 * near_dock + lean.0 * lean_k, p.1 + normal.1 * across + orb.1 * near_dock + lean.1 * lean_k);
+    let fly = if out { dir } else { (-dir.0, -dir.1) };
+    let h = (fly.0 * (1.0 - near_dock) + orb_dir.0 * near_dock, fly.1 * (1.0 - near_dock) + orb_dir.1 * near_dock);
+    let l = h.0.hypot(h.1);
+    (at, if l > 1e-6 { (h.0 / l, h.1 / l) } else { fly })
+}
+
+/// Which way is open at a cell at the far end of `way` (a unit vector from
+/// the cell's middle toward where the way comes in).
+pub fn open_side(way: &Way) -> (f64, f64) {
+    let n = way.pts.len();
+    if n < 2 {
+        return (0.0, 1.0);
+    }
+    let cell = way.pts[n - 1];
+    // (From a few points back, so the march's last wiggle doesn't steer it.)
+    let from = way.pts[n.saturating_sub(4)];
+    let d = (from.0 - cell.0, from.1 - cell.1);
+    let l = d.0.hypot(d.1);
+    if l > 1e-6 { (d.0 / l, d.1 / l) } else { (0.0, 1.0) }
+}
+
+/// Where a flight out ends: just outside the cell's middle on its open side
+/// (the end of the pounce).
+pub fn landing(cell: (f64, f64), open: (f64, f64)) -> (f64, f64) {
+    (cell.0 + open.0 * LAND_M, cell.1 + open.1 * LAND_M)
+}
+
+/// A slot cutting at `cell` (its middle), `since` seconds after it landed,
+/// at show time `show_t`: it recoils from its pounce out to its hover, then
+/// bites in and out, shifting a little along the face. Its heading is into
+/// the rock.
+pub fn at_cell(cell: (f64, f64), open: (f64, f64), id: u32, since: f64, show_t: f64) -> ((f64, f64), (f64, f64)) {
+    let h = hash(id as u64, 0, 2, 0xB17E);
+    // (Its place along the face sets its beat, a little its own.)
+    let along_face = cell.0 * open.1 - cell.1 * open.0;
+    let ph = std::f64::consts::TAU * (along_face / BITE_WAVE_M + 0.12 * unit(h));
+    let recoil = (HOVER_M - LAND_M) * (1.0 - (-since.max(0.0) / 0.08).exp());
+    // (A gnawing rhythm: two beats and a longer pull.)
+    let beat = std::f64::consts::TAU * BITE_HZ * show_t - ph;
+    let bite = BITE_M * (0.5 - 0.5 * (beat.sin() * 0.7 + (beat * 0.5 + 1.0).sin() * 0.3)) * smooth(since / 0.3);
+    let out = LAND_M + recoil - bite;
+    let along = 0.18 * (show_t * (0.9 + 0.6 * unit(h >> 20)) + ph).sin();
+    let t = (-open.1, open.0);
+    ((cell.0 + open.0 * out + t.0 * along, cell.1 + open.1 * out + t.1 * along), (-open.0, -open.1))
+}
+
+/// A hop from the hover at cell `a` to the landing at cell `b` (their
+/// middles and open sides), a share `k` of the way through its time: an arc
+/// lifted off the face, quickening onto the new cell.
+pub fn hop(a: (f64, f64), open_a: (f64, f64), b: (f64, f64), open_b: (f64, f64), k: f64) -> ((f64, f64), (f64, f64)) {
+    let from = (a.0 + open_a.0 * HOVER_M, a.1 + open_a.1 * HOVER_M);
+    let to = landing(b, open_b);
+    let d = (to.0 - from.0, to.1 - from.1);
+    let dist = d.0.hypot(d.1);
+    // (Slow off the cell, quicker onto the next.)
+    let u = k.clamp(0.0, 1.0).powf(1.3);
+    let lift = (0.3 * dist).min(2.0) * 4.0 * u * (1.0 - u);
+    let o = (open_a.0 + open_b.0, open_a.1 + open_b.1);
+    let ol = o.0.hypot(o.1);
+    let o = if ol > 1e-6 { (o.0 / ol, o.1 / ol) } else { open_a };
+    let p = (from.0 + d.0 * u + o.0 * lift, from.1 + d.1 * u + o.1 * lift);
+    let dir = if dist > 1e-6 { (d.0 / dist, d.1 / dist) } else { (-open_b.0, -open_b.1) };
+    (p, dir)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_straight_curve_reaches_both_ends_on_time() {
-        let c = Curve::build(None, (0.0, 0.0), (100.0, 0.0), (false, false), 0.0);
-        let who = Who { flock: 1, slot: 7, wave: 3, lag: 0.5 };
-        let a = in_flight(&c, &who, 0.0, 10.0, STIR_M);
-        let b = in_flight(&c, &who, 1.0, 10.0, STIR_M);
-        assert!(dist(a, (0.0, 0.0)) < 1e-6 && dist(b, (100.0, 0.0)) < 1e-6, "{a:?} {b:?}");
-        // In the middle it is off the line (its lane), but within the tube.
-        let m = in_flight(&c, &who, 0.5, 10.0, STIR_M);
-        assert!(m.1.abs() > 0.1 && m.1.abs() < W_MAX + BULGE_M + STIR_M, "{m:?}");
+    fn straight(len: f64) -> Way {
+        let n = len as usize + 1;
+        let mut w = Way::default();
+        for i in 0..n {
+            w.pts.push((0.0, 200.0 - i as f64));
+            w.time.push(i as f32);
+            w.arc.push(i as f32);
+            w.room.push(40.0);
+        }
+        w
     }
 
     #[test]
-    fn nothing_passes_through_a_machine() {
-        let m = [Machine { at: (0.0, 0.0), r: 5.0 }];
-        for k in 0..100 {
-            let p = (-20.0 + k as f64 * 0.4, 0.3);
-            let q = round_machines(p, &m);
-            assert!(q.0.hypot(q.1) >= 5.0 - 1e-9, "{p:?} -> {q:?}");
+    fn a_flight_starts_in_its_orbit_and_ends_at_its_cell() {
+        let w = straight(120.0);
+        let who = Who { id: 7, flock: 3, wave_n: 30, lag: 0.5, t0: 12.0 };
+        let (dock, up) = ((0.0, 200.0), (0.0, 1.0));
+        let (o, _) = orbit(who.id, who.flock, 40.0, up);
+        let (a, _) = in_flight(&w, &who, 0.0, true, dock, up, 40.0, 1.0);
+        assert!((a.0 - (dock.0 + o.0)).abs() < 1e-9 && (a.1 - (dock.1 + o.1)).abs() < 1e-9);
+        let (b, _) = in_flight(&w, &who, 1.0, true, dock, up, 40.0, 1.0);
+        assert!(b.0.abs() < 1e-9 && (b.1 - 80.0).abs() < 1e-9, "{b:?}");
+        // Well on its way it is in its lane, inside the tube (and what is
+        // left of its place in the cloud).
+        let (m, _) = in_flight(&w, &who, 0.85, true, dock, up, 40.0, 1.0);
+        assert!(m.0.abs() <= tube_half(40.0, 30) + 2.0 && m.0.abs() > 0.05, "{m:?}");
+        // Out and home keep to opposite sides.
+        let mut sides = (0.0, 0.0);
+        for id in 0..200 {
+            let who = Who { id, flock: 3, wave_n: 30, lag: 0.5, t0: id as f64 * 0.37 };
+            sides.0 += in_flight(&w, &who, 0.8, true, dock, up, 0.0, 1.0).0.0;
+            sides.1 += in_flight(&w, &who, 0.8, false, dock, up, 0.0, 1.0).0.0;
         }
-        // Far off, nothing moves.
-        assert_eq!(round_machines((50.0, 0.0), &m), (50.0, 0.0));
+        assert!(sides.0 * sides.1 < 0.0, "{sides:?}");
+    }
+
+    #[test]
+    fn the_coil_stays_in_its_ring_and_never_stands_still() {
+        for id in 0..500u32 {
+            let mut last: Option<(f64, f64)> = None;
+            for step in 0..200 {
+                let t = step as f64 * 0.25;
+                let (p, d) = orbit(id, 9, t, (0.0, 1.0));
+                // (Flattened along up: inside the ring's ellipse.)
+                let r = (p.0 * p.0 + (p.1 / CLOUD_FLAT).powi(2)).sqrt();
+                assert!(r > RING_IN_M - 1e-6 && r < RING_OUT_M + 1e-6 && r > 10.0, "id {id} t {t}: r {r}");
+                assert!((d.0.hypot(d.1) - 1.0).abs() < 1e-6);
+                if let Some(q) = last {
+                    let v: f64 = (p.0 - q.0).hypot(p.1 - q.1) / 0.25;
+                    assert!(v < 14.0 && v > 1.0, "id {id}: {v} m/s in the coil");
+                }
+                last = Some(p);
+            }
+        }
+    }
+
+    #[test]
+    fn a_flight_out_only_ever_goes_forward_and_ends_on_time() {
+        let mut last = 0.0;
+        for i in 0..=1000 {
+            let k = out_share(i as f64 / 1000.0, 6.0, 120.0);
+            assert!(k >= last - 1e-12);
+            last = k;
+        }
+        assert!((last - 1.0).abs() < 1e-12);
+        assert!(out_share(0.0, 6.0, 120.0).abs() < 1e-12);
+        let mut last = 0.0;
+        for i in 0..=1000 {
+            let k = home_share(i as f64 / 1000.0);
+            assert!(k >= last - 1e-12);
+            last = k;
+        }
+        assert!((last - 1.0).abs() < 1e-12);
     }
 }

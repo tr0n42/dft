@@ -86,6 +86,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* the mother swarm is cellular: no limbs or single-body motion. Anything reaching from it is many separate machines peeling off and flowing as a loose stream.
 - **14 Dec 2026, the cutters' motion as it stood.** "review fluid motion mechanics across zoom levels and across all events for the cutters. analyze them and realize that it looks like a patchwork model that isn't smooth, with entire groups of cutters teleporting, swarms moving positions suddenly, and zooming in and out causing the cutters to re-initialize and appear to do the same thing again ... a beautiful and terrifying fluid motion with mathematical elegance but biomechanical flair."
   *Lesson:* how the swarm is drawn may change with zoom only in resolution: the same cutters in the same places doing the same thing. A change of drawing method that moves, drops or restarts them is a fault ("Nothing pops" holds across zoom as across time).
+- **14 Dec 2026, watching flock flow v2's first build.** "I definitely saw a circular formation of cutters shrink to nothing and disappear entirely, then expand back out. It'll help you to analyze the motion of the \"squids\" from The Matrix to determine the type of motion I'm looking for."
+  *Lesson:* machines read as squid-like: bodies lead, tendrils trail and reach; a formation moves as one sinuous body. A formation shrinking into a point and re-expanding reads as a glitch: nothing is hidden inside a hauler that the eye saw outside it a moment before.
 
 ## Verdicts on the art critic
 

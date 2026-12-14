@@ -21,8 +21,11 @@ use std::sync::Mutex;
 
 /// One cutter in this many is watched.
 const SAMPLE: u32 = 4;
-const JUMP_M: f64 = 3.0;
-const JUMP_MPS: f64 = 60.0;
+// (A jump was 3 m in a frame, which at 60 frames a second let 180 m/s
+// through: accuracy critic, 14 Dec. Now anything over 45 m/s, more than
+// twice a cutter's flight, further than 0.9 m in the frame.)
+const JUMP_M: f64 = 0.9;
+const JUMP_MPS: f64 = 45.0;
 /// A cutter this near a hauler or drop-off point (m) may come and go.
 const CONTAINER_M: f64 = 14.0;
 /// A waiting cloud's reach round one (m): pops there are counted apart
@@ -44,6 +47,9 @@ struct State {
     pops: [[u64; 2]; 2],
     /// Pops inside a waiting cloud (within CLOUD_M of a hauler or point).
     cloud_pops: u64,
+    /// Slots that came out of a hauler far from where they were (a move
+    /// between flocks, by design).
+    transits: u64,
     /// Cutter-frames watched, and frames.
     watched: u64,
     frames: u64,
@@ -51,6 +57,17 @@ struct State {
     last_print: f64,
     /// Jumps and pops by the zoom at the time (under 0.6, 0.6-2, 2-4, 4-5, over 5 m a pixel).
     by_zoom: [[u64; 3]; 5],
+    /// Flock flow's own counts, summed over frames: gaps it took up,
+    /// cutter-frames cutting while drawn over 2 m from their place; and the
+    /// widest offset it was closing, the most drawn in a frame.
+    gaps: u64,
+    gaps_by: [u64; 4],
+    cutting_off: u64,
+    widest: f32,
+    most_drawn: u32,
+    /// Frames over a tenth of a second of real time (hitches).
+    long_frames: u64,
+    last_real: f64,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -84,6 +101,19 @@ pub fn note_all(list: &[(u32, f64, f64)]) {
     g.get_or_insert_with(State::default).notes.extend_from_slice(list);
 }
 
+/// Flock flow's counts for this frame (see `State::gaps`).
+pub fn flow_stats(st: &crate::flockflow::Stats) {
+    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let s = g.get_or_insert_with(State::default);
+    s.gaps += st.gaps as u64;
+    for k in 0..4 {
+        s.gaps_by[k] += st.gaps_by[k] as u64;
+    }
+    s.cutting_off += st.cutting_off as u64;
+    s.widest = s.widest.max(st.widest);
+    s.most_drawn = s.most_drawn.max(st.drawn);
+}
+
 fn zoom_class(mpp: f64) -> usize {
     if mpp <= 0.6 {
         0
@@ -107,6 +137,10 @@ pub fn frame(now: f64, real_t: f64, mpp: f64, bounds: (f64, f64, f64, f64), meth
     let s = g.get_or_insert_with(State::default);
     let cur: HashMap<u32, (f64, f64)> = s.notes.drain(..).map(|(i, x, y)| (i, (x, y))).collect();
     let dt = now - s.prev_t;
+    if s.last_real > 0.0 && real_t - s.last_real > 0.1 {
+        s.long_frames += 1;
+    }
+    s.last_real = real_t;
     if (mpp / s.prev_mpp.max(1e-9)).ln().abs() > 0.002 {
         s.zoom_changed_at = real_t;
     }
@@ -134,7 +168,7 @@ pub fn frame(now: f64, real_t: f64, mpp: f64, bounds: (f64, f64, f64, f64), meth
         }
     };
     let zc = zoom_class(mpp);
-    if dt > 0.0 && dt < 1.0 && s.frames > 0 {
+    if dt > 0.0 && dt < 5.0 && s.frames > 0 {
         s.frames += 1;
         s.watched += cur.len() as u64;
         for (id, &p) in &cur {
@@ -142,6 +176,16 @@ pub fn frame(now: f64, real_t: f64, mpp: f64, bounds: (f64, f64, f64, f64), meth
                 Some(&q) => {
                     let d = (p.0 - q.0).hypot(p.1 - q.1);
                     if d > JUMP_M && d / dt > JUMP_MPS && (inside(p) || inside(q)) {
+                        // (Out of a hauler: a slot the simulation gave
+                        // another flock, shown going into one hauler and
+                        // coming out of another; counted apart.)
+                        if d > 40.0 && place(p) == 2 {
+                            s.transits += 1;
+                            continue;
+                        }
+                        if std::env::var_os("DFT_FLOWDBG").is_some() && dt < 0.05 && s.jumps[0][0] % 20 == 0 {
+                            eprintln!("auditjump id {} {:.0} m/s: ({:.1},{:.1}) -> ({:.1},{:.1}) dt {:.3} mpp {:.2}", id & 0x7FFF_FFFF, d / dt, q.0, q.1, p.0, p.1, dt, mpp);
+                        }
                         s.jumps[changed][zooming] += 1;
                         s.by_zoom[zc][0] += 1;
                         s.worst_jump = s.worst_jump.max(d);
@@ -187,7 +231,7 @@ pub fn frame(now: f64, real_t: f64, mpp: f64, bounds: (f64, f64, f64, f64), meth
 
 fn print(s: &State) {
     eprintln!(
-        "flowaudit frames {} watched {} | jumps: steady {} zooming {} at a method change {} | pops: steady {} zooming {} at a method change {} in clouds {} | worst jump {:.0} m | by zoom [jumps, in, out] <0.6 {:?} 0.6-2 {:?} 2-4 {:?} 4-5 {:?} >5 {:?}",
+        "flowaudit frames {} watched {} | jumps: steady {} zooming {} at a method change {} | pops: steady {} zooming {} at a method change {} in clouds {} through haulers {} | worst jump {:.0} m | by zoom [jumps, in, out] <0.6 {:?} 0.6-2 {:?} 2-4 {:?} 4-5 {:?} >5 {:?} | flow: gaps {} {:?} cutting-off {} widest {:.0} m most drawn {} | long frames {}",
         s.frames,
         s.watched,
         s.jumps[0][0],
@@ -197,12 +241,19 @@ fn print(s: &State) {
         s.pops[0][1],
         s.pops[1][0] + s.pops[1][1],
         s.cloud_pops,
+        s.transits,
         s.worst_jump,
         s.by_zoom[0],
         s.by_zoom[1],
         s.by_zoom[2],
         s.by_zoom[3],
         s.by_zoom[4],
+        s.gaps,
+        s.gaps_by,
+        s.cutting_off,
+        s.widest,
+        s.most_drawn,
+        s.long_frames,
     );
 }
 

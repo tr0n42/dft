@@ -33,14 +33,9 @@ impl Plugin for DronesPlugin {
 /// drawn this frame (drones, haulers and units are all drawn at it).
 #[derive(Resource, Default)]
 pub struct Fleet {
-    /// Cutters as slots: each slot's trip (by flock and slot), the flocks'
-    /// clouds, and how many of each trip's cuts have shown their chips.
-    pub slot_trips: std::collections::HashMap<(u32, u32), dft_sim::swarm::SlotTripView>,
-    pub slot_clouds: Vec<dft_sim::swarm::SlotCloud>,
-    /// Slots lost (where, when in game time, how hot), waiting for the
-    /// game's clock to reach them: each a beat there (a flash, sparks).
-    pub slot_deaths: Vec<((f64, f64), f64, f32)>,
-    pub slot_chipped: std::collections::HashMap<(u32, u32), usize>,
+    /// Cutters as slots: their trips, clouds and drawn places, by flock
+    /// (flock flow v2, flockflow.rs).
+    pub flow: crate::flockflow::Flow,
     pub legs: Vec<Leg>,
     pub paths: PathIndex,
     pub clock: f64,
@@ -64,6 +59,7 @@ impl Fleet {
     /// Forget everything (a new body).
     pub fn clear(&mut self) {
         self.legs.clear();
+        self.flow.clear();
     }
 }
 
@@ -126,6 +122,9 @@ struct Meshes {
     /// Cutters close enough to see their shapes (in the open, and inside
     /// the mother swarm), cell by cell in colour.
     detail: [Handle<Mesh>; 2],
+    /// Cutters as slots (flock flow v2), at every zoom: in the open, and
+    /// inside the mother swarm.
+    slots: [Handle<Mesh>; 2],
     booms: Handle<Mesh>,
 }
 
@@ -324,47 +323,6 @@ fn feeds(fleet: Res<Fleet>, mut out: ResMut<Feeds>, time: Res<Time<Real>>, mut l
     out.0 = by.values().map(|&(sa, n)| (sa / n, n)).collect();
 }
 
-/// A slot's id among the drawn drones (high bit set: never a drone's).
-fn slot_id(flock: u32, slot: u32) -> u32 {
-    dft_sim::swarm::slot_id(flock, slot)
-}
-
-/// The leg a slot's trip is on at game time `t` (out, hovering at a cell
-/// while it cuts, a hop to the next, home), or None once it is home.
-fn slot_leg(tr: &dft_sim::swarm::SlotTripView, t: f64) -> Option<Leg> {
-    let fl = tr.flock;
-    let leg = |from: (f64, f64), to: (f64, f64), t0: f64, t1: f64, state: u8, cloud: u8| -> Leg {
-        let d = (to.0 - from.0).hypot(to.1 - from.1);
-        Leg { from, to, t0, speed: if d > 1e-6 { d / (t1 - t0).max(0.05) } else { 1.0 }, state, cloud, flock: fl }
-    };
-    // (A new one dropping from the mother swarm to its flock: no cuts.)
-    if tr.stops.is_empty() {
-        return (t < tr.home_at).then(|| leg(tr.from, tr.home, tr.t0, tr.home_at, 2, 2));
-    }
-    let first = tr.stops.first()?;
-    if t < first.1 {
-        return Some(leg(tr.from, first.0, tr.t0, first.1, 1, 1));
-    }
-    for (k, st) in tr.stops.iter().enumerate() {
-        if t <= st.2 {
-            return Some(leg(st.0, st.0, st.1, st.2, 1, 0));
-        }
-        if let Some(nx) = tr.stops.get(k + 1) {
-            if t < nx.1 {
-                return Some(leg(st.0, nx.0, st.2, nx.1, 1, 0));
-            }
-        }
-    }
-    let last = tr.stops.last()?;
-    if !tr.home_at.is_finite() {
-        return Some(leg(last.0, last.0, last.2, last.2 + 1.0, 1, 0));
-    }
-    if t < tr.home_at {
-        return Some(leg(last.0, tr.home, last.2, tr.home_at, 2, 2));
-    }
-    None
-}
-
 /// A drawn drone moved further than this at once (m) is a cutter moved to
 /// another flock (see `Ghost`), not one flying back onto a changed path.
 const JUMP_M: f64 = 40.0;
@@ -523,7 +481,13 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
         h
     });
-    commands.insert_resource(Meshes { kinds, hubs, hubs_back, detail, booms });
+    let slots: [Handle<Mesh>; 2] = std::array::from_fn(|i| {
+        let h = meshes.add(empty_mesh(true));
+        let (c, z) = if i == 0 { (Color::WHITE, 10.6) } else { (Color::srgb(0.4, 0.4, 0.4), crate::swarmview::Z_INSIDE + 0.055) };
+        commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
+        h
+    });
+    commands.insert_resource(Meshes { kinds, hubs, hubs_back, detail, slots, booms });
 }
 
 /// A hauler's size along, for culling (m; the designs are 14-22).
@@ -792,14 +756,9 @@ fn draw(
                 mem.blown.insert((p.kind, p.id), Blown::from(&p));
             }
         }
-        for tr in std::mem::take(&mut out.slot_trips) {
-            if tr.lost && fleet.slot_deaths.len() < 4000 {
-                fleet.slot_deaths.push((tr.home, tr.home_at, tr.heat));
-            }
-            fleet.slot_trips.insert((tr.flock, tr.slot), tr);
-        }
-        if let Some(c) = out.slot_clouds.take() {
-            fleet.slot_clouds = c;
+        let (trips, clouds, moves) = (std::mem::take(&mut out.slot_trips), out.slot_clouds.take(), std::mem::take(&mut out.slot_moves));
+        if !trips.is_empty() || clouds.is_some() || !moves.is_empty() {
+            fleet.flow.take(trips, clouds, moves);
         }
         let changes = std::mem::take(&mut out.leg_changes);
         for (i, leg) in changes {
@@ -944,31 +903,6 @@ fn draw(
         eprintln!("cutdbg t {now:.0} [new state][near<2,<10,far][cont]: {:?} lag[<0,<.1,<.3,<1,more][near,mid,far]: {:?} stand-ins {} couriers {} | drawn over 60 m/s: {} of {} drone-frames, fastest {:.0} m/s; fast two frames running [waiting, out, home, drop]: {:?}", mem.cut_stats, mem.cut_lag, mem.ghosts.len(), mem.couriers.len(), mem.speed_stats.0, mem.speed_stats.1, mem.speed_stats.2, mem.speed_kinds);
     }
     dp.mark(0);
-    // Cutters as slots: each cut done since last frame gets its chips (as a
-    // flown cutter's arrival does); trips home are let go.
-    if !icons {
-        let Fleet { slot_trips, slot_chipped, .. } = &mut *fleet;
-        for (key, tr) in slot_trips.iter() {
-            let done = tr.stops.iter().filter(|s| s.2 <= now).count();
-            let had = slot_chipped.entry(*key).or_insert(0);
-            if done > *had && cuts.len() < 4000 {
-                for s in &tr.stops[*had..done] {
-                    cuts.push((slot_id(key.0, key.1), s.0));
-                }
-            }
-            *had = done;
-        }
-    }
-    {
-        let Fleet { slot_trips, slot_chipped, .. } = &mut *fleet;
-        slot_trips.retain(|k, tr| {
-            let keep = !(tr.home_at.is_finite() && now > tr.home_at + 0.5);
-            if !keep {
-                slot_chipped.remove(k);
-            }
-            keep
-        });
-    }
     let lc = lights.rgb();
     let v = *view;
     crate::machines::set_px_origin(&crate::machines::Screen::from(&v));
@@ -1045,6 +979,7 @@ fn draw(
         }
     };
     let caught = &caught;
+    let slots_on = fleet.flow.any();
     if icons {
         // Each flock as one mark at its landing point, bigger the more
         // drones call it home (by the square root, so a big flock doesn't
@@ -1052,8 +987,9 @@ fn draw(
         // thousands, placing each one's mark took most of a frame, and none
         // could be told apart this far out anyway.
         for &(x, y, kind, n) in &flocks {
-            // (Kind 3: a far sector, its swarm as one count: marked alike.)
-            if !(kind == 0 || kind == 3) || n == 0 || x < l || x > r || y < b || y > t {
+            // (Kind 3: a far sector, its swarm as one count: marked alike.
+            // Flocks of slots are drawn slot by slot at every zoom: no mark.)
+            if !((kind == 0 && !slots_on) || kind == 3) || n == 0 || x < l || x > r || y < b || y > t {
                 continue;
             }
             let p = v.to_screen(x, y);
@@ -1118,35 +1054,6 @@ fn draw(
                 }
             }
         });
-        // Cutters as slots, marked the same way (serially: far fewer trips
-        // than drones in view).
-        let mark = |x: f64, y: f64, state: u8| {
-            if x < l || x > r || y < b || y > t {
-                return;
-            }
-            let p = v.to_screen(x, y);
-            let gx = ((p.x + v.w as f32 / 2.0) / gpx).floor() as isize + 1;
-            let gy = ((p.y + v.h as f32 / 2.0) / gpx).floor() as isize + 1;
-            if gx < 0 || gy < 0 || gx as usize >= gw || gy as usize >= gh {
-                return;
-            }
-            let inside = shape.inside(x, y, 2.0) as u8;
-            cells[gy as usize * gw + gx as usize].fetch_or(1u8 << (state + 3 * inside), Relaxed);
-        };
-        for tr in fleet.slot_trips.values() {
-            if let Some(leg) = slot_leg(tr, now) {
-                let (x, y) = leg.drawn_at_coarse(now, &paths.fields, paths.sky);
-                if audit && !(x < l || x > r || y < b || y > t) {
-                    crate::flowaudit::note(slot_id(tr.flock, tr.slot), x, y);
-                }
-                mark(x, y, leg.state);
-            }
-        }
-        for cl in &fleet.slot_clouds {
-            if !cl.idle.is_empty() {
-                mark(cl.at.0, cl.at.1, 0);
-            }
-        }
         for gy in 0..gh {
             for gx in 0..gw {
                 let bits = cells[gy * gw + gx].load(Relaxed);
@@ -1213,64 +1120,6 @@ fn draw(
             .into_iter()
             .flatten()
             .collect();
-        // Cutters as slots: each trip where its leg has it now, the idle in
-        // their flock's cloud (see `slot_leg`).
-        let mut seen = seen;
-        for tr in fleet.slot_trips.values() {
-            let Some(leg) = slot_leg(tr, now) else { continue };
-            let id = slot_id(tr.flock, tr.slot);
-            // (A fast drop from the mother swarm: in its feeding stream, as
-            // a flown cutter's.)
-            let sky = paths.sky_r();
-            let (x, y) = if leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky {
-                match stream_at(&leg, id as u64, now) {
-                    Some(q) => q,
-                    None => continue,
-                }
-            } else {
-                let (x, y) = follow(&leg, leg.drawn_at(now, &paths.fields, paths.sky));
-                let (ox, oy) = swirl(&leg, id as u64, now, real_t, x, y);
-                (x + ox, y + oy)
-            };
-            // (Thrown by a blast's front, as a flown cutter is.)
-            let (x, y) = match blown.get(&(4, id)) {
-                Some(b) => {
-                    let o = b.at(now);
-                    (x + o.0, y + o.1)
-                }
-                None => (x, y),
-            };
-            if x < l - FORM_MAX_M || x > r + FORM_MAX_M || y < b - FORM_MAX_M || y > t + FORM_MAX_M {
-                continue;
-            }
-            let (dx, dy) = (leg.to.0 - leg.from.0, leg.to.1 - leg.from.1);
-            let dl = (dx * dx + dy * dy).sqrt().max(1e-9);
-            seen.push(Seen { id, x, y, state: leg.state, env: flight_env(&leg, now) as f32, dir: ((dx / dl) as f32, (dy / dl) as f32), flock: flock_key(&leg) });
-        }
-        for cl in &fleet.slot_clouds {
-            if cl.at.0 < l - 60.0 || cl.at.0 > r + 60.0 || cl.at.1 < b - 60.0 || cl.at.1 > t + 60.0 {
-                continue;
-            }
-            let leg = Leg { from: cl.at, to: cl.at, t0: 0.0, speed: 1.0, state: 0, cloud: 0, flock: cl.flock };
-            for &j in cl.idle.iter().take(2000) {
-                // (One already set off, its cloud not yet updated: drawn on
-                // its trip, not twice.)
-                if fleet.slot_trips.get(&(cl.flock, j)).is_some_and(|tr| slot_leg(tr, now).is_some()) {
-                    continue;
-                }
-                let id = slot_id(cl.flock, j);
-                let (mut ox, mut oy) = swirl(&leg, id as u64, now, real_t, cl.at.0, cl.at.1);
-                // (The cloud thrown together by a blast's front, each a
-                // little more or less.)
-                if let Some(b) = blown.get(&(5, cl.flock)) {
-                    let o = b.at(now);
-                    let k = 0.7 + 0.6 * dft_sim::noise::unit(id as u64);
-                    ox += o.0 * k;
-                    oy += o.1 * k;
-                }
-                seen.push(Seen { id, x: cl.at.0 + ox, y: cl.at.1 + oy, state: 0, env: 0.0, dir: (1.0, 0.0), flock: flock_key(&leg) });
-            }
-        }
         // 2: drones in flight close together pull into formation (see
         // `formation`).
         let pulls = formation(&seen, pool, real_t, &mut mem.shoves);
@@ -1315,40 +1164,6 @@ fn draw(
             }
             mem.speed_t = now;
         }
-        // Slots lost whose moment has come (statistical cutters stage 4,
-        // deaths as a beat): a flash and a spray of sparks where each went,
-        // hotter for one that melted; their scrap is the simulation's.
-        {
-            let (l2, b2, r2, t2) = (l - 20.0, b - 20.0, r + 20.0, t + 20.0);
-            // (Its light lasts DEATH_LIGHT_S on fire's steps, white-hot to red,
-            // through `envelope`; one frame of light and fixed colours broke
-            // the lighting rules; art critic, 13 Dec. Sparks once, as it goes.)
-            const DEATH_LIGHT_S: f64 = 0.6;
-            let before = fleet.prev_clock.unwrap_or(now);
-            fleet.slot_deaths.retain(|&(p, at, heat)| {
-                if now < at {
-                    return now > at - 30.0;
-                }
-                let age = now - at;
-                if age > DEATH_LIGHT_S {
-                    return false;
-                }
-                if p.0 > l2 && p.0 < r2 && p.1 > b2 && p.1 < t2 {
-                    let q = (age / DEATH_LIGHT_S) * 0.6 + if heat >= 1.0 { 0.15 } else { 0.0 };
-                    let f = crate::look::FIRE.at(q);
-                    let c = [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0];
-                    if before < at {
-                        crate::fx::spark(p.0, p.1, 10, c, 18.0);
-                    }
-                    let k = crate::look::envelope(age, DEATH_LIGHT_S, 0.02, 0.45);
-                    crate::fx::emit(p.0, p.1, 6.0, c, (0.8 * k) as f32);
-                }
-                true
-            });
-        }
-        // (Slots out on hot trips, by their drawn id: their heat.)
-        let slot_heat: std::collections::HashMap<u32, f32> = fleet.slot_trips.values().filter(|tr| tr.heat > 0.0).map(|tr| (slot_id(tr.flock, tr.slot), tr.heat)).collect();
-        let slot_heat = &slot_heat;
         // 3: drawn.
         let parts = seen.par_chunk_map(pool, chunk, |ci, part| {
             let out: [Vec<[f32; 3]>; 6] = Default::default();
@@ -1370,17 +1185,7 @@ fn draw(
                 // of what its swarm has been bringing up.
                 let cargo = if d.state == 2 { Some(cut_col.get(&d.id).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).unwrap_or_else(|| recent_pick(recent, d.id as u64))) } else { None };
                 let lamp = crate::lights::Lights::pulse(real_t, y.atan2(x));
-                // A slot cutting hot: its eye runs from the swarm's colour
-                // toward a hot orange-red, brighter (statistical cutters
-                // stage 3: its heat from its trip's hottest cut).
-                let (lc_d, lamp_d) = match slot_heat.get(&d.id) {
-                    Some(&hh) if hh > 0.0 => {
-                        let k = hh.min(1.0);
-                        ([lc[0] + (1.0 - lc[0]) * k, lc[1] + (0.35 - lc[1]) * k, lc[2] + (0.1 - lc[2]) * k], lamp.max(0.6 + 0.4 * k))
-                    }
-                    _ => (lc, lamp),
-                };
-                crate::machines::draw_cutter(designs, &crate::machines::Screen::from(&v), p, d.id as u64, d.dir, d.state, lc_d, lamp_d, cargo, dp, dc);
+                crate::machines::draw_cutter(designs, &crate::machines::Screen::from(&v), p, d.id as u64, d.dir, d.state, lc, lamp, cargo, dp, dc);
                 if d.state != 0 && lamps.len() < 64 {
                     lamps.push((x, y));
                 }
@@ -1427,6 +1232,183 @@ fn draw(
             }
         }
     }
+    // Cutters as slots (flock flow v2, flockflow.rs): one motion at every
+    // zoom. Each is placed by its trip, its flock's streamline and its own
+    // small offset; drawn as its shape while that is two pixels or more
+    // across, as a steady mark of machine metal when smaller (one mark a
+    // slot, so nothing flickers as the swarm flows; art critic, 14 Dec).
+    {
+        let real_t = time.elapsed_secs_f64();
+        let hauler_at: Vec<(f64, f64)> = haulers.iter().map(|hl| hl.at(now)).collect();
+        let blown_slot = |id: u32| blown.get(&(4, id)).map_or((0.0, 0.0), |b| b.at(now));
+        let blown_cloud = |h: u32| blown.get(&(5, h)).map_or((0.0, 0.0), |b| b.at(now));
+        // (The flow is taken out while it works: it reads the fleet's fields.)
+        let mut flow = std::mem::take(&mut fleet.flow);
+        let fr = crate::flockflow::Frame {
+            now,
+            real_dt: time.delta_secs_f64(),
+            bounds: v.bounds(),
+            fields: &fleet.paths.fields,
+            haulers: &hauler_at,
+            blown_slot: &blown_slot,
+            blown_cloud: &blown_cloud,
+            budget: crate::tune::screen("flow_budget", 40_000.0),
+            sky_r: sky,
+            chips: !icons,
+        };
+        let drawn = flow.place(&fr, pool, &mut cuts);
+        // Slots lost whose moment has come: a flash and a spray of sparks
+        // where each went, hotter for one that melted (its light lasts
+        // DEATH_LIGHT_S on fire's steps; art critic, 13 Dec).
+        {
+            let (l2, b2, r2, t2) = (l - 20.0, b - 20.0, r + 20.0, t + 20.0);
+            const DEATH_LIGHT_S: f64 = 0.6;
+            let before = fleet.prev_clock.unwrap_or(now);
+            flow.deaths.retain(|&(p, at, heat)| {
+                if now < at {
+                    return now > at - 30.0;
+                }
+                let age = now - at;
+                if age > DEATH_LIGHT_S {
+                    return false;
+                }
+                if !icons && p.0 > l2 && p.0 < r2 && p.1 > b2 && p.1 < t2 {
+                    let q = (age / DEATH_LIGHT_S) * 0.6 + if heat >= 1.0 { 0.15 } else { 0.0 };
+                    let f = crate::look::FIRE.at(q);
+                    let c = [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0];
+                    if before < at {
+                        crate::fx::spark(p.0, p.1, 10, c, 18.0);
+                    }
+                    let k = crate::look::envelope(age, DEATH_LIGHT_S, 0.02, 0.45);
+                    crate::fx::emit(p.0, p.1, 6.0, c, (0.8 * k) as f32);
+                }
+                true
+            });
+        }
+        fleet.flow = flow;
+        let shapes = v.mpp <= 0.6;
+        let designs = crate::machines::cutters(body.0.spec.seed);
+        let designs = &designs;
+        let recent = &recent;
+        let cut_col = &mem.cut_col;
+        let scr = crate::machines::Screen::from(&v);
+        let scr = &scr;
+        // A mark: a cutter's own size, never under MARK_PX (as the marks
+        // always were), on whole pixels.
+        let mark_px = ((1.4 / v.mpp) as f32).max(crate::tune::screen("flow_mark_px", 2.0) as f32).round().max(1.0);
+        let (fx0, fy0) = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
+        // Tendril cells: a cutter's own cell size, whole pixels (none once
+        // a cell is under a pixel).
+        let tendrils = crate::tune::screen("flow_tendrils", 3.0) as usize;
+        let tcell = (crate::machines::cutter_cell_m() / v.mpp as f32).round();
+        let show_t = fleet.flow.show_t();
+        let parts = drawn.par_chunk_map(pool, 4096, |_, part| {
+            let mut det: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = Default::default();
+            let mut lamps: Vec<(f64, f64)> = Vec::new();
+            let mut notes: Vec<(u32, f64, f64)> = Vec::new();
+            for d in part {
+                let (x, y) = (d.x, d.y);
+                if x < l || x > r || y < b || y > t {
+                    continue;
+                }
+                if audit && !d.dropping && crate::flowaudit::watched(d.id) {
+                    notes.push((d.id, x, y));
+                }
+                let p = v.to_screen(x, y);
+                let inside = shape.inside(x, y, 2.0) as usize;
+                let (dp, dc) = &mut det[inside];
+                // Hot from its cuts: its eye runs from the swarm's colour
+                // toward a hot orange-red, brighter.
+                let lamp = crate::lights::Lights::pulse(real_t, y.atan2(x));
+                let (lc_d, lamp_d) = if d.heat > 0.0 {
+                    let k = d.heat.min(1.0);
+                    ([lc[0] + (1.0 - lc[0]) * k, lc[1] + (0.35 - lc[1]) * k, lc[2] + (0.1 - lc[2]) * k], lamp.max(0.6 + 0.4 * k))
+                } else {
+                    (lc, lamp)
+                };
+                if shapes {
+                    let cargo = if d.state == 2 { Some(cut_col.get(&d.id).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).unwrap_or_else(|| recent_pick(recent, d.id as u64))) } else { None };
+                    // (Its heading in sixteenths, a step kept until it is
+                    // well past it: no sprite turning back and forth.)
+                    let a = crate::machines::steady_angle(0x5107_0000_0000_0000 | d.id as u64, d.dir.1.atan2(d.dir.0));
+                    // Its tendrils (Benjamin, 14 Dec: the Matrix's "squids"):
+                    // two thin trails of sinew streaming behind it in
+                    // flight, each bend a beat behind the one before, and
+                    // reaching for the rock while it cuts. Under the body.
+                    if tendrils > 0 && tcell >= 1.0 {
+                        let (hx, hy) = if d.cutting { (-a.cos(), -a.sin()) } else { (a.cos(), a.sin()) };
+                        let ph = show_t as f32 * if d.cutting { 9.0 } else { 5.0 } + (d.id % 97) as f32;
+                        for side in [-1.0f32, 1.0] {
+                            for j in 0..tendrils {
+                                let back = (0.55 + 0.3 * j as f32) / v.mpp as f32;
+                                let sway = (0.22 * side + 0.16 * (ph - 0.9 * j as f32 + side).sin() * (1.0 + 0.4 * j as f32)) / v.mpp as f32;
+                                let (tx, ty) = (p.x - hx * back - hy * sway, p.y - hy * back + hx * sway);
+                                let ax = (tx - 0.5 * tcell - fx0).round() + fx0;
+                                let ay = (ty - 0.5 * tcell - fy0).round() + fy0;
+                                let g = 0.3 + 0.2 * j as f32;
+                                let c = crate::machines::lin(crate::machines::Metal::Sinew.rgb(g));
+                                dp.extend_from_slice(&[[ax, ay, 0.0], [ax + tcell, ay, 0.0], [ax + tcell, ay + tcell, 0.0], [ax, ay, 0.0], [ax + tcell, ay + tcell, 0.0], [ax, ay + tcell, 0.0]]);
+                                dc.extend_from_slice(&[c; 6]);
+                            }
+                        }
+                    }
+                    crate::machines::draw_cutter(designs, scr, p, d.id as u64, (a.cos(), a.sin()), d.state, lc_d, lamp_d, cargo, dp, dc);
+                    if d.state != 0 && lamps.len() < 64 {
+                        lamps.push((x, y));
+                    }
+                } else {
+                    // A steady mark of its hull's metal (each its own grime),
+                    // with its eye on one in three that are out or coming home.
+                    let g = (dft_sim::noise::hash(d.id as u64, 0, 0, 0x6417) % 1000) as f32 / 1000.0;
+                    let m = if d.state == 0 { crate::machines::Metal::Strut } else { crate::machines::Metal::Bone };
+                    let c = crate::machines::lin(m.rgb(g));
+                    let ax = (p.x - 0.5 * mark_px - fx0).round() + fx0;
+                    let ay = (p.y - 0.5 * mark_px - fy0).round() + fy0;
+                    let (bx, by) = (ax + mark_px, ay + mark_px);
+                    dp.extend_from_slice(&[[ax, ay, 0.0], [bx, ay, 0.0], [bx, by, 0.0], [ax, ay, 0.0], [bx, by, 0.0], [ax, by, 0.0]]);
+                    dc.extend_from_slice(&[c; 6]);
+                    if mark_px >= 2.0 && d.state != 0 {
+                        let e = crate::machines::lin([lc_d[0] * lamp_d, lc_d[1] * lamp_d, lc_d[2] * lamp_d]);
+                        let (ex, ey) = (if d.dir.0 >= 0.0 { bx - 1.0 } else { ax }, if d.dir.1 >= 0.0 { by - 1.0 } else { ay });
+                        dp.extend_from_slice(&[[ex, ey, 0.0], [ex + 1.0, ey, 0.0], [ex + 1.0, ey + 1.0, 0.0], [ex, ey, 0.0], [ex + 1.0, ey + 1.0, 0.0], [ex, ey + 1.0, 0.0]]);
+                        dc.extend_from_slice(&[e; 6]);
+                    }
+                }
+            }
+            (det, lamps, notes)
+        });
+        let mut dets: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.slots[i]).map(|mut mm| (take_positions(&mut *mm), take_colours(&mut *mm))).unwrap_or_default());
+        let mut lit = 0;
+        for (det, lamps, notes) in parts {
+            if audit {
+                crate::flowaudit::note_all(&notes);
+            }
+            for &(x, y) in &lamps {
+                if lit < 3000 {
+                    crate::fx::emit(x, y, 3.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.3);
+                    lit += 1;
+                }
+            }
+            for i in 0..2 {
+                dets[i].0.extend_from_slice(&det[i].0);
+                dets[i].1.extend_from_slice(&det[i].1);
+            }
+        }
+        for (i, (mut p, mut c)) in dets.into_iter().enumerate() {
+            det_quads += p.len() / 6;
+            if p.is_empty() {
+                p.extend_from_slice(&[[0.0; 3]; 3]);
+                c.extend_from_slice(&[[0.0; 4]; 3]);
+            }
+            if let Some(mut mm) = meshes.get_mut(&meshes_r.slots[i]) {
+                mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, p);
+                mm.insert_attribute(Mesh::ATTRIBUTE_COLOR, c);
+            }
+        }
+        if audit {
+            crate::flowaudit::flow_stats(&fleet.flow.stats);
+        }
+    }
     dp.mark(1);
     if audit {
         // (Which method drew them: flock marks, marks straight, marks along
@@ -1434,7 +1416,7 @@ fn draw(
         let method = if icons { 3 } else if tiny && v.mpp > 4.0 { 2 } else if tiny { 1 } else { 0 };
         let mut at: Vec<(f64, f64)> = haulers.iter().map(|hl| hl.at(now)).collect();
         at.extend(haulers.iter().map(|hl| hl.to));
-        at.extend(fleet.slot_clouds.iter().map(|c| c.at));
+        at.extend(fleet.flow.clouds());
         crate::flowaudit::frame(now, time.elapsed_secs_f64(), v.mpp, v.bounds(), method, &at, sky);
     }
     let mut quads = det_quads;
@@ -1641,17 +1623,7 @@ fn draw(
         let mut hlights: Vec<crate::machines::MachineLight> = Vec::new();
         // Cutters coming in to hand over (slot trips in their last 1.5 s
         // home, or just in): where each is, straight in from its last cut.
-        let arriving: Vec<(f64, f64, f64)> = fleet
-            .slot_trips
-            .values()
-            .filter(|tr| tr.home_at.is_finite() && now > tr.home_at - 1.5 && now < tr.home_at + 0.5)
-            .map(|tr| {
-                let from = tr.stops.last().map_or(tr.from, |s| s.0);
-                let k = ((tr.home_at - now) / 1.5).clamp(0.0, 1.0);
-                (tr.home.0 + (from.0 - tr.home.0) * k, tr.home.1 + (from.1 - tr.home.1) * k, now - tr.home_at)
-            })
-            .filter(|&(x, y, _)| x > l - 60.0 && x < r + 60.0 && y > b - 60.0 && y < t + 60.0)
-            .collect();
+        let arriving: Vec<(f64, f64, f64)> = fleet.flow.arriving.iter().copied().filter(|&(x, y, _)| x > l - 60.0 && x < r + 60.0 && y > b - 60.0 && y < t + 60.0).collect();
         for &(k, x, y, ext) in &placed {
             let hl = &haulers[k];
             if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
