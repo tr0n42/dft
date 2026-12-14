@@ -886,6 +886,11 @@ pub struct HaulerLook<'a> {
     pub lc: [f32; 3],
     pub lamp: f32,
     pub t: f64,
+    /// A cutter coming in to hand over its load: where it is from the
+    /// hauler's middle (m, along its turned width and up), and how hard the
+    /// long arms reach for it (0 to 1). Statistical cutters stage 2: the
+    /// hand-over, its arms meeting the cutter.
+    pub reach: Option<(f32, f32, f32)>,
 }
 
 /// A hauler's hold box: lowest corner and size, in its design's cells.
@@ -969,6 +974,14 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
         let rr = |s: u64| unit(hid, 16 + ti as u64 * 8 + s) as f32;
         let (lo, hi) = if long { (lmin, lmax) } else { (smin, smax) };
         let len = (lo as f32 + ((hi - lo + 1).max(1) as f32 * rr(0)).floor()).min(hi as f32).max(1.0) as i32;
+        // (Reaching for a cutter coming in: the long arms bend toward it and
+        // stretch to meet it, up to twice their length.)
+        let reach = look.reach.filter(|_| long).map(|(tx, ty, g)| {
+            let down = (fw(root_w) - ty).max(1.0);
+            let len2 = (len as f32 + (down - len as f32).clamp(0.0, len as f32) * g).round() as i32;
+            (len2, tx - fu(colm), g)
+        });
+        let len = reach.map_or(len, |r| r.0);
         let ph = rr(1) * 6.283;
         let curl = if rr(2) < 0.5 { -1.0 } else { 1.0 } * (0.6 + rr(3)) * if long { 1.5 } else { 1.0 };
         // Outer arms spread most, the middle ones hardly at all.
@@ -986,7 +999,10 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             let f = k as f32 / len as f32;
             let sway = (tt * 0.7 + ph + k as f32 * 0.3).sin() * curl * f * f * sway_k * (0.4 + 0.6 * ext);
             let out = spread * (flare + 0.4) * f * len as f32 * spread_k;
-            let nx = (out + sway).round() as i32;
+            let nx = match reach {
+                Some((_, dx, g)) => ((out + sway) * (1.0 - g) + dx * f * g).round() as i32,
+                None => (out + sway).round() as i32,
+            };
             // A sideways step: blocks along the row above first.
             for sx in px.min(nx)..=px.max(nx) {
                 if sx != px {

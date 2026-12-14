@@ -4060,6 +4060,25 @@ lands) a first retrofit trial behind `fluid_smoke`.
       sim 4-6x (sand and heat). Machine viewer for the critics:
       `game/target/release/machineview.exe` (sheet.png, anim.png, frames/,
       legend.txt; numbers in data/machines.toml, --set, --watch).
+    - 13 Dec, evening: haulers as their cutters' endpoints (retarget, served
+      points); statistical cutters (docs/critiques/2026-12-13-statistical-
+      cutters/design-v2.md) stage 1 (slots, src/units/slots.rs) and stage 2
+      begun (sortie waves every 3-7 s strung into ribbons, hauler arms
+      reaching for cutters coming in), all behind `units.slot_cutters`
+      (data/economy.toml, off): 92% of drones' output, books balanced. Mother
+      swarm redrawn (docs/critiques/2026-12-13-mother-swarm): one density
+      field at world grain in the machine palette, lumps and hunting ribbons,
+      hunger from the resting pool, feeding streams for long drops, light;
+      blasts tear it into fragments behind their drawn front (AirFront) that
+      gather again; a blast engulfing it immolates part of it
+      (src/units/immolate.rs: resting cutters wrecked, its body lost but its
+      reach kept, storage torn apart and its stockpile falling as cells; the
+      game breaks storage drones into tumbling pieces). Lever parts
+      swarm_flinch, swarm_boil. Test windows (--corner) open over Claude
+      Code's window. Book-keeping fixed in the flight code (wrecks drifting
+      off, unplaced or grabbed in the air) and in spill_cargo (cargo thrown as
+      ground rock: sapper_blast's crater test had failed since c43498a, the
+      air books 751 t off).
 
 ## Last session's report (night of 9 to 10 December 2026)
 

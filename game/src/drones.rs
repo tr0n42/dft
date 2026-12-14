@@ -1536,6 +1536,19 @@ fn draw(
         let mut lit_haulers = 0usize;
         let scr = crate::machines::Screen::from(&v);
         let mut hlights: Vec<crate::machines::MachineLight> = Vec::new();
+        // Cutters coming in to hand over (slot trips in their last 1.5 s
+        // home, or just in): where each is, straight in from its last cut.
+        let arriving: Vec<(f64, f64, f64)> = fleet
+            .slot_trips
+            .values()
+            .filter(|tr| tr.home_at.is_finite() && now > tr.home_at - 1.5 && now < tr.home_at + 0.5)
+            .map(|tr| {
+                let from = tr.stops.last().map_or(tr.from, |s| s.0);
+                let k = ((tr.home_at - now) / 1.5).clamp(0.0, 1.0);
+                (tr.home.0 + (from.0 - tr.home.0) * k, tr.home.1 + (from.1 - tr.home.1) * k, now - tr.home_at)
+            })
+            .filter(|&(x, y, _)| x > l - 60.0 && x < r + 60.0 && y > b - 60.0 && y < t + 60.0)
+            .collect();
         for &(k, x, y, ext) in &placed {
             let hl = &haulers[k];
             if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
@@ -1584,7 +1597,23 @@ fn draw(
             let full = (shown.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
             // Thrusting: lifting off, flying back, or settling in.
             let thrust = moving || (hl.state == dft_sim::swarm::HaulerState::Working && ext < 1.0);
-            let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t };
+            // The nearest cutter coming in, within reach of its long arms
+            // (twice their length): the arms meet it, harder the nearer,
+            // letting go half a second after it is in.
+            let reach_m = 2.0 * crate::machines::hauler_reach_down() as f64;
+            let reach = arriving
+                .iter()
+                .map(|&(cx, cy, late)| (cx - x, cy - y, late))
+                .filter(|&(dx, dy, _)| dx * dx + dy * dy < reach_m * reach_m)
+                .min_by(|a, b| (a.0 * a.0 + a.1 * a.1).total_cmp(&(b.0 * b.0 + b.1 * b.1)))
+                .map(|(dx, dy, late)| {
+                    let (sn, cs) = (ang as f64).sin_cos();
+                    let (lx, ly) = (dx * cs + dy * sn, -dx * sn + dy * cs);
+                    let near = 1.0 - (dx.hypot(dy) / reach_m).min(1.0);
+                    let g = (near * 1.5).min(1.0) * (1.0 - (late.max(0.0) / 0.5)).max(0.0) * ext as f64;
+                    (lx as f32, ly as f32, g as f32)
+                });
+            let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t, reach };
             hlights.clear();
             quads += crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
             if lit_haulers < 600 {

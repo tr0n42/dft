@@ -141,7 +141,7 @@ fn hauler(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, d: &Design, id: u32, fill
     let (_, _, hw, hh) = machines::hold_box(d);
     let o = ore(hw, hh, id as u64);
     let full = (fill.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
-    let look = HaulerLook { id, right, angle, ext, thrust, full, ore: &o, lc: LC, lamp: lamp_at(t, id as f64), t };
+    let look = HaulerLook { id, right, angle, ext, thrust, full, ore: &o, lc: LC, lamp: lamp_at(t, id as f64), t, reach: None };
     let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
     machines::draw_hauler(&scr, Vec2::ZERO, d, &look, &mut pos, &mut col, &mut lights);
     cv.quads(cx, cy, &pos, &col);

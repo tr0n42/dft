@@ -3196,19 +3196,24 @@ impl Sim {
             let j = (crate::noise::unit(hash(salt, i as i64, n as i64, 0x5B11)) * (i + 1) as f64) as usize;
             cells.swap(i, j.min(i));
         }
+        // (Thrown as swarm matter, booked as deposited when it lands, as
+        // scrap is: thrown as rock lifted from the ground, it was booked as
+        // landing from the air without ever going up, and the books of what
+        // is in the air ran short by its mass: sapper_blast's crater test,
+        // 751 t.)
         let per = 48usize;
-        let mut out = Vec::new();
         for (k, chunk) in cells.chunks(per).enumerate() {
             let r = hash(salt, k as i64, n as i64, 0x5B12);
             let a = crate::noise::unit(r) * std::f64::consts::TAU;
             let s = 2.0 + 8.0 * crate::noise::unit(r ^ 0x77);
             let v = (vel.0 + a.cos() * s, vel.1 + a.sin() * s);
-            let p = (at.0 + a.cos() * 1.5, at.1 + a.sin() * 1.5);
-            out.clear();
-            self.bodies.throw_clump(&mut self.world, p, chunk, v, &mut out);
-            let landed: Vec<(i64, i64)> = out.iter().map(|t| t.0).collect();
-            for c in landed {
-                self.scrap_landed(c);
+            for (j, &m) in chunk.iter().enumerate() {
+                let rj = hash(salt, k as i64, j as i64, 0x5B13);
+                let (ja, jr) = (crate::noise::unit(rj) * std::f64::consts::TAU, 1.5 + 2.0 * crate::noise::unit(rj ^ 0x31));
+                let p = (at.0 + a.cos() * 1.5 + ja.cos() * jr, at.1 + a.sin() * 1.5 + ja.sin() * jr);
+                if let Some(c) = self.bodies.fling(&mut self.world, p, m, v) {
+                    self.scrap_landed(c);
+                }
             }
         }
     }
