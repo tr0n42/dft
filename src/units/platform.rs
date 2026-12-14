@@ -1213,8 +1213,8 @@ impl Sim {
         }
         self.far.blasts = r.u64()?;
         let get_pts = |r: &mut crate::save::R| -> Result<Vec<(f64, f64)>, String> {
-            let n = r.u32()?;
-            let mut v = Vec::with_capacity(n as usize);
+            let n = { let n = r.u32()? as u64; r.count(n, 16)? };
+            let mut v = Vec::with_capacity(n);
             for _ in 0..n {
                 v.push((r.f64()?, r.f64()?));
             }

@@ -365,7 +365,7 @@ fn take(mut commands: Commands, mut live: ResMut<Live>, run: Option<Res<crate::R
     let (l, b, r, t) = (l - 64.0, b - 64.0, r + 64.0, t + 64.0);
     let near = |c: (i64, i64)| (c.0 as f64) > l && (c.0 as f64) < r && (c.1 as f64) > b && (c.1 as f64) < t;
     {
-        let mirror = run.0.mirror.read();
+        let mirror = run.0.mirror.read_recursive();
         // Where the cells moved this tick are (the mover each is), to join
         // a cell's moves within a tick into one: a column moved down a cell
         // a time several times over in a tick (an impact crater's gaps

@@ -129,3 +129,70 @@ fn a_save_from_the_version_before_still_loads() {
     assert_eq!(cracked, kept(&want.1, gone.1));
     assert_eq!(old.loose_count().1, loose.len(), "every loose cell left settles");
 }
+
+/// A damaged save is refused with a message, never a crash (the code review
+/// of 14 Dec 2026: counts read from the file were trusted, so a flipped bit
+/// could ask for gigabytes or index past a table). A real save, of a game
+/// with slots, flown specialists and loose rock, is cut short at many
+/// lengths and has bytes turned over at many places; each must load or be
+/// refused, and none may panic.
+#[test]
+fn a_damaged_save_is_refused_not_a_crash() {
+    let planet = Arc::new(dft_sim::load_body(&data(), "tutorial-1-2km").unwrap());
+    let mut e = eco();
+    e.units.slot_cutters = true;
+    let mut s = Sim::new(World::shared(planet.clone()), e.clone());
+    s.run(150.0);
+    s.finish_blasts();
+    let mut o = W::default();
+    s.write_save(&mut o);
+    let raw = o.0;
+    assert!(Sim::read_save(&mut R(&raw, 0), planet.clone(), e.clone()).is_ok());
+    let try_load = |bytes: &[u8]| -> Result<bool, String> {
+        let (p, e) = (planet.clone(), e.clone());
+        let b = bytes.to_vec();
+        std::panic::catch_unwind(move || Sim::read_save(&mut R(&b, 0), p, e).is_ok()).map_err(|x| x.downcast_ref::<String>().cloned().or_else(|| x.downcast_ref::<&str>().map(|m| m.to_string())).unwrap_or_default())
+    };
+    let quiet = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut faults: Vec<String> = Vec::new();
+    let (mut refused, mut loaded) = (0, 0);
+    // Cut short.
+    for k in 0..200 {
+        let n = raw.len() * k / 200;
+        match try_load(&raw[..n]) {
+            Ok(true) => loaded += 1,
+            Ok(false) => refused += 1,
+            Err(m) => faults.push(format!("cut to {n} of {}: {m}", raw.len())),
+        }
+    }
+    // Bytes turned over, eight at a time (so a whole count goes bad).
+    for k in 0..600 {
+        let at = (raw.len() - 8) * k / 600;
+        let mut b = raw.clone();
+        for x in &mut b[at..at + 8] {
+            *x ^= 0xFF;
+        }
+        match try_load(&b) {
+            Ok(true) => loaded += 1,
+            Ok(false) => refused += 1,
+            Err(m) => faults.push(format!("bytes {at}..{} turned over: {m}", at + 8)),
+        }
+    }
+    std::panic::set_hook(quiet);
+    println!("damaged saves: {refused} refused, {loaded} loaded all the same (the damage was in a number, not a count), {} crashed", faults.len());
+    for f in faults.iter().take(12) {
+        println!("  {f}");
+    }
+    assert!(faults.is_empty(), "{} damaged saves crashed the loader", faults.len());
+    // (And the packed file: a bad length or stream is refused.)
+    let packed = dft_sim::save::pack(b"TEST", 1, &raw);
+    let mut bad = packed.clone();
+    bad[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(dft_sim::save::unpack(b"TEST", 1, &bad).is_err());
+    let mut bad = packed.clone();
+    let mid = 16 + (bad.len() - 16) / 2;
+    bad[mid] ^= 0x55;
+    let _ = dft_sim::save::unpack(b"TEST", 1, &bad);
+    assert!(dft_sim::save::unpack(b"TEST", 1, &packed[..packed.len() / 2]).is_err());
+}

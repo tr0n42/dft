@@ -93,8 +93,27 @@ impl<'a> R<'a> {
         let v = self.f64()?;
         Ok(some.then_some(v))
     }
+    /// A count read from the file, of things at least `each` bytes long:
+    /// refused if the file has not that much left. (A damaged file's count
+    /// was trusted and room made for it at once: a capacity panic, or the
+    /// machine's memory gone. The code review of 14 Dec 2026.)
+    pub fn count(&mut self, n: u64, each: usize) -> Result<usize, String> {
+        let left = (self.0.len() - self.1) as u64;
+        if n.checked_mul(each.max(1) as u64).is_none_or(|need| need > left) {
+            return Err("corrupt save: a count is larger than the file".into());
+        }
+        Ok(n as usize)
+    }
+    /// A material read from the file, known to this body.
+    pub fn mat(&mut self, nm: usize) -> Result<u16, String> {
+        let m = self.u16()?;
+        if m as usize >= nm {
+            return Err("corrupt save: a material this body does not have".into());
+        }
+        Ok(m)
+    }
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        if self.1 + n > self.0.len() {
+        if n > self.0.len() - self.1 {
             return Err("save file is truncated".into());
         }
         let s = &self.0[self.1..self.1 + n];
@@ -153,7 +172,17 @@ pub fn unpack(magic: &[u8; 4], version: u32, bytes: &[u8]) -> Result<Vec<u8>, St
     if v != version {
         return Err(format!("save version {v} is not supported (this build reads {version})"));
     }
-    miniz_oxide::inflate::decompress_to_vec(&bytes[16..]).map_err(|e| format!("corrupt save: {e:?}"))
+    // (No more than the length the file says it unpacks to, and exactly
+    // that: unbounded, a damaged stream could unpack to anything.)
+    let raw_len = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+    if raw_len > 64 << 30 {
+        return Err("corrupt save: its unpacked length is not believable".into());
+    }
+    let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[16..], raw_len as usize).map_err(|e| format!("corrupt save: {:?}", e.status))?;
+    if raw.len() as u64 != raw_len {
+        return Err("corrupt save: it unpacks to the wrong length".into());
+    }
+    Ok(raw)
 }
 
 /// The world's changes and books, uncompressed.
@@ -246,26 +275,35 @@ pub fn read_world(r: &mut R, planet: std::sync::Arc<Planet>) -> Result<World, St
         cell_ops: r.u64()?,
         node_ops: r.u64()?,
     };
-    let count = r.u64()?;
-    let mut nodes = crate::world::NodeMap::with_capacity_and_hasher(count as usize, Default::default());
+    for l in [&ledger.initial, &ledger.mined, &ledger.reconciled, &ledger.changed, &ledger.vented, &ledger.aloft, &ledger.deposited] {
+        if l.len() != nm {
+            return Err("corrupt save: its books are for another set of materials".into());
+        }
+    }
+    // (A node is 11 bytes at least: its key, a count and its state.)
+    let count = { let n = r.u64()?; r.count(n, 11)? };
+    let mut nodes = crate::world::NodeMap::with_capacity_and_hasher(count, Default::default());
     for _ in 0..count {
         let k = r.u64()?;
         let mut totals = vec![0.0; nm];
         for _ in 0..r.u16()? {
-            let m = r.u16()? as usize;
+            let m = r.mat(nm)? as usize;
             totals[m] = r.f64()?;
         }
         let state = match r.u8()? {
             1 => State::Untouched,
             2 => State::Split,
             3 => State::Empty,
-            4 => State::Uniform(r.u16()?),
+            4 => State::Uniform(r.mat(nm)?),
             5 => {
                 let n = r.u16()?;
                 let mut cells = Vec::with_capacity((LEAF * LEAF) as usize);
                 for _ in 0..n {
-                    let m = r.u16()?;
+                    let m = r.mat(nm)?;
                     let len = r.u16()?;
+                    if cells.len() + len as usize > (LEAF * LEAF) as usize {
+                        return Err("corrupt save: a leaf has the wrong size".into());
+                    }
                     cells.extend(std::iter::repeat_n(m, len as usize));
                 }
                 if cells.len() != (LEAF * LEAF) as usize {

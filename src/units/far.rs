@@ -295,11 +295,20 @@ impl Sim {
                 self.far.budget = FAR_BUDGET;
             }
             if !self.far.fixed && self.tick % self.ticks(5.0) == 0 {
-                if self.far.cost_ms > FAR_TARGET_MS {
+                // (What the machine's clock says goes through `paced`, so a
+                // recording keeps the answers and its replay folds and
+                // unfolds the same sectors on the same ticks. Asked of the
+                // clock directly, a recording of a busy game (over the
+                // target, so the budget fell) could part from its replay on
+                // a machine with time to spare: the code review of 14 Dec.)
+                let cost = self.far.cost_ms;
+                let over = self.paced(|| cost > FAR_TARGET_MS);
+                let under = !over && self.paced(|| cost < 0.6 * FAR_TARGET_MS);
+                if over {
                     // (Down to nothing but what the camera shows, if that's
                     // what it takes.)
                     self.far.budget = if self.far.budget < 2_000.0 { FAR_BUDGET_MIN } else { (self.far.budget * 0.85).max(FAR_BUDGET_MIN) };
-                } else if self.far.cost_ms < 0.6 * FAR_TARGET_MS && self.far.flown >= 0.8 * self.far.budget {
+                } else if under && self.far.flown >= 0.8 * self.far.budget {
                     self.far.budget = (self.far.budget * 1.05).max(self.far.budget + 2_000.0).min(FAR_BUDGET_MAX);
                 }
             }
@@ -1329,7 +1338,8 @@ impl Sim {
     }
 
     pub(super) fn read_far(&mut self, r: &mut crate::save::R) -> Result<(), String> {
-        let n = r.u64()? as usize;
+        // (A sector is 17 bytes in the file.)
+        let n = { let n = r.u64()?; r.count(n, 17)? };
         let mut f = Far { cutters: vec![0; n], loose_kg: vec![0.0; n], wear: vec![0.0; n], open: vec![false; n], wet: vec![false; n], is_far: vec![false; n], must: vec![false; n], ..Default::default() };
         for k in 0..n {
             f.cutters[k] = r.u64()?;

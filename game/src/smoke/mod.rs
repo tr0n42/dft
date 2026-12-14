@@ -910,7 +910,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             // fraction of a second, lifts no spray; a band of it stood along
             // the whole sea for a minute: the accuracy critic, 12 Dec.)
             if let Some(sh) = mirror_fronts.as_ref() {
-                let mirror = sh.mirror.read();
+                let mirror = sh.mirror.read_recursive();
                 if matches!(ground_dust((ux * g, uy * g), &mirror, &body.0), GroundDust::Steam) {
                     continue;
                 }
@@ -1305,7 +1305,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         // 12 Dec: "consider where the detonation occurred to color the cloud
         // and alter its opacity").
         {
-            let mirror = run.0.mirror.read();
+            let mirror = run.0.mirror.read_recursive();
             for e in merged.iter_mut().filter(|e| e[3] > 0.0) {
                 let at = (g.corner.0 + e[0] as f64, g.corner.1 + e[1] as f64);
                 match ground_dust(at, &mirror, &body.0) {

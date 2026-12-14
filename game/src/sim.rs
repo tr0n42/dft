@@ -396,21 +396,118 @@ pub struct Out {
 /// hundred leaves a batch, nearest the view first. Tiles are drawn from
 /// this and the generator, never from the running world, so drawing never
 /// waits on the simulation however busy it is.
+// (How it is kept: as a value nobody writes in place. A reader takes hold
+// of the whole copy as it stands (`MirrorCell::read`: a count going up) and
+// reads it for as long as it likes with no lock held; the simulation's
+// publish makes the next copy beside it, sharing every part it did not
+// change (leaves are grouped in chunks of 16 x 16, and only the chunks it
+// touches are made anew), and swaps it in. Until 14 Dec 2026 it was one map
+// under a read-write lock: with a dozen threads reading, one of them put
+// off the processor while it held the lock kept the publish waiting to
+// write for up to a whole time slice (4 ms a publish on average and 15 ms
+// at worst, 175 to 318 ms of every second, measured), with the simulation's
+// own lock held all the while, and every other reader queued behind it.)
 pub struct Mirror {
     origin: (i64, i64),
-    leaves: std::collections::HashMap<(i64, i64), dft_sim::world::LeafSnap>,
-    /// Cells' looks beyond their material (a blast's marks), by leaf.
-    looks: std::collections::HashMap<(i64, i64), Arc<dft_sim::world::LeafLooks>>,
+    /// The leaves that aren't as generated and cells' looks beyond their
+    /// material (a blast's marks), by chunk of CHUNK x CHUNK leaves.
+    chunks: std::collections::HashMap<(i64, i64), Arc<Chunk>>,
+    /// Leaves with looks, in all.
+    n_looks: usize,
     /// Ground eaten out of sight (see dft_sim::world::FarCut).
-    far: dft_sim::world::FarCut,
+    far: Arc<dft_sim::world::FarCut>,
+}
+
+/// Leaves along a chunk's side.
+const CHUNK: i64 = 16;
+
+#[derive(Clone)]
+struct Chunk {
+    leaves: Vec<Option<dft_sim::world::LeafSnap>>,
+    looks: Vec<Option<Arc<dft_sim::world::LeafLooks>>>,
+    /// How many of either it holds (dropped when none).
+    n: u32,
+}
+
+impl Default for Chunk {
+    fn default() -> Self {
+        Chunk { leaves: vec![None; (CHUNK * CHUNK) as usize], looks: vec![None; (CHUNK * CHUNK) as usize], n: 0 }
+    }
+}
+
+impl Clone for Mirror {
+    fn clone(&self) -> Self {
+        Mirror { origin: self.origin, chunks: self.chunks.clone(), n_looks: self.n_looks, far: self.far.clone() }
+    }
+}
+
+/// The screen's copy of the ground, held so that it can be read with no
+/// lock (see `Mirror`): `read` hands out the copy as it stands.
+pub struct MirrorCell(parking_lot::RwLock<Arc<Mirror>>);
+
+impl MirrorCell {
+    /// The copy as it stands, to read at leisure.
+    #[inline]
+    pub fn read(&self) -> Arc<Mirror> {
+        self.0.read_recursive().clone()
+    }
+    /// (As `read`: kept for the places that asked not to wait behind a
+    /// writer, which no reader does now.)
+    #[inline]
+    pub fn read_recursive(&self) -> Arc<Mirror> {
+        self.read()
+    }
+    /// Puts the next copy in its place.
+    fn swap(&self, next: Mirror) {
+        *self.0.write() = Arc::new(next);
+    }
 }
 
 impl Mirror {
+    #[inline]
+    fn slot(k: (i64, i64)) -> ((i64, i64), usize) {
+        let c = (k.0.div_euclid(CHUNK), k.1.div_euclid(CHUNK));
+        (c, ((k.1 - c.1 * CHUNK) * CHUNK + (k.0 - c.0 * CHUNK)) as usize)
+    }
+
+    /// Leaf `k` as stored, if it isn't as generated.
+    #[inline]
+    fn leaf(&self, k: (i64, i64)) -> Option<&dft_sim::world::LeafSnap> {
+        let (c, i) = Self::slot(k);
+        self.chunks.get(&c).and_then(|ch| ch.leaves[i].as_ref())
+    }
+
+    /// Leaf `k`'s looks, if it has any.
+    #[inline]
+    fn leaf_looks(&self, k: (i64, i64)) -> Option<&Arc<dft_sim::world::LeafLooks>> {
+        let (c, i) = Self::slot(k);
+        self.chunks.get(&c).and_then(|ch| ch.looks[i].as_ref())
+    }
+
+    /// Sets leaf `k` and its looks (None: as generated, no looks). Only the
+    /// chunk it is in is made anew, if anyone else still reads the old one.
+    fn set(&mut self, k: (i64, i64), snap: Option<dft_sim::world::LeafSnap>, looks: Option<Arc<dft_sim::world::LeafLooks>>) {
+        let (c, i) = Self::slot(k);
+        if snap.is_none() && looks.is_none() && !self.chunks.contains_key(&c) {
+            return;
+        }
+        let ch = Arc::make_mut(self.chunks.entry(c).or_default());
+        let had = ch.leaves[i].is_some() as i64 + ch.looks[i].is_some() as i64;
+        self.n_looks = self.n_looks + looks.is_some() as usize - ch.looks[i].is_some() as usize;
+        let has = snap.is_some() as i64 + looks.is_some() as i64;
+        ch.leaves[i] = snap;
+        ch.looks[i] = looks;
+        ch.n = (ch.n as i64 + has - had) as u32;
+        if ch.n == 0 {
+            self.chunks.remove(&c);
+        }
+    }
+
     /// What cell (x, y) holds, if it isn't as generated.
     pub fn get(&self, x: i64, y: i64) -> Option<dft_sim::materials::MatId> {
         const L: i64 = dft_sim::totals::LEAF;
         let (lx, ly) = ((x - self.origin.0).div_euclid(L), (y - self.origin.1).div_euclid(L));
-        match self.leaves.get(&(lx, ly)) {
+        match self.leaf((lx, ly)) {
             Some(snap) => Some(snap.at(x - self.origin.0 - lx * L, y - self.origin.1 - ly * L)),
             // (As generated, unless eaten out of sight.)
             None => self.far.cut(x, y).then_some(dft_sim::materials::VACUUM),
@@ -419,12 +516,12 @@ impl Mirror {
 
     /// Cell (x, y)'s look (0: none; see dft_sim::world::Look).
     pub fn look(&self, x: i64, y: i64) -> u8 {
-        if self.looks.is_empty() {
+        if self.n_looks == 0 {
             return 0;
         }
         const L: i64 = dft_sim::totals::LEAF;
         let k = ((x - self.origin.0).div_euclid(L), (y - self.origin.1).div_euclid(L));
-        self.looks.get(&k).map_or(0, |l| l.get(x, y))
+        self.leaf_looks(k).map_or(0, |l| l.get(x, y))
     }
 
     /// Every cell with a look in leaves overlapping the rectangle (cells).
@@ -436,7 +533,7 @@ impl Mirror {
         }
         for ly in a.1..=b.1 {
             for lx in a.0..=b.0 {
-                if let Some(l) = self.looks.get(&(lx, ly)) {
+                if let Some(l) = self.leaf_looks((lx, ly)) {
                     for (c, k) in l.iter() {
                         if c.0 >= x0 && c.0 <= x1 && c.1 >= y0 && c.1 <= y1 {
                             f(c, k);
@@ -546,7 +643,7 @@ const MIRROR_PER_BATCH: usize = 384;
 
 pub struct Shared {
     sim: Mutex<Sim>,
-    pub mirror: parking_lot::RwLock<Mirror>,
+    pub mirror: MirrorCell,
     /// Readers (tile builders, saves) waiting for the world: between batches
     /// the simulation lets them all through before it carries on, so a busy
     /// simulation doesn't make them queue one at a time behind its steps.
@@ -649,8 +746,8 @@ pub fn draw_pool() -> &'static rayon::ThreadPool {
 pub fn start(mut sim: Sim, control: Control) -> Arc<Shared> {
     sim.world.track = Some(Default::default());
     sim.leg_track = Some(Default::default());
-    let mirror = Mirror { origin: sim.world.leaf_corner(0, 0), leaves: Default::default(), looks: Default::default(), far: sim.world.far.clone() };
-    let shared = Arc::new(Shared { sim: Mutex::new(sim), mirror: parking_lot::RwLock::new(mirror), readers: AtomicUsize::new(0), out: Mutex::new(Out::default()), control: Mutex::new(control), blasts: Mutex::new(Vec::new()), tune: Mutex::new(Vec::new()) });
+    let mirror = Mirror { origin: sim.world.leaf_corner(0, 0), chunks: Default::default(), n_looks: 0, far: Arc::new(sim.world.far.clone()) };
+    let shared = Arc::new(Shared { sim: Mutex::new(sim), mirror: MirrorCell(parking_lot::RwLock::new(Arc::new(mirror))), readers: AtomicUsize::new(0), out: Mutex::new(Out::default()), control: Mutex::new(control), blasts: Mutex::new(Vec::new()), tune: Mutex::new(Vec::new()) });
     let s = shared.clone();
     std::thread::Builder::new()
         .name("simulation".into())
@@ -678,6 +775,29 @@ pub fn start(mut sim: Sim, control: Control) -> Arc<Shared> {
         })
         .expect("start the simulation thread");
     shared
+}
+
+/// Whether the world's far-cut record has moved on from the copy's.
+fn m_far_changed(m: &Mirror, far: &dft_sim::world::FarCut) -> bool {
+    m.far.version != far.version || m.far.levels.len() != far.levels.len()
+}
+
+/// DFT_PUBPROF=1: where a publish's time goes, printed each second (ms a
+/// second in all): its gathering of the swarm's news, copying changed
+/// ground, comparing it with the screen's copy, waiting to write that copy,
+/// writing it, the rest before `out`, waiting for `out`, filling `out`.
+static PUB_NS: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
+static PUB_LAST: [std::sync::atomic::AtomicU64; 1] = [const { std::sync::atomic::AtomicU64::new(0) }; 1];
+
+#[inline]
+fn pub_mark(i: usize, from: Instant) {
+    if !dft_sim::flag!("DFT_PUBPROF") {
+        return;
+    }
+    let now = from.elapsed().as_nanos() as u64;
+    let last = if i == 0 { 0 } else { PUB_LAST[0].load(Ordering::Relaxed) };
+    PUB_NS[i].fetch_add(now.saturating_sub(last), Ordering::Relaxed);
+    PUB_LAST[0].store(now, Ordering::Relaxed);
 }
 
 /// What stopped the simulation's thread, if a fault did (see `start`).
@@ -955,6 +1075,10 @@ fn run(shared: &Shared) {
                     prof2_0 = s.prof2;
                     settle0 = s.settle_prof[0];
                 }
+                if dft_sim::flag!("DFT_PUBPROF") {
+                    let v: Vec<String> = PUB_NS.iter().map(|a| format!("{:.1}", a.swap(0, Ordering::Relaxed) as f64 / 1e6)).collect();
+                    eprintln!("pubprof ms a second: gather {} | copy ground {} | compare {} | wait to write {} | write {} | to out {} | wait for out {} | fill out {}", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+                }
                 window = (Instant::now(), s.time(), 0.0);
                 step_max_shown = step_max;
                 step_max = (0.0, [0.0; 4]);
@@ -1105,6 +1229,7 @@ fn run(shared: &Shared) {
                 let mut strikes = std::mem::take(&mut s.strikes);
                 let (mut ion_shows, ion_now, mut ion_events) = s.take_ion();
                 let mut happenings = s.take_happenings();
+                pub_mark(0, tp);
                 // The screen's copy of the ground: the leaves changed since,
                 // then a few hundred of those waiting, nearest the view first.
                 let mut fine: Vec<(i64, i64)> = Vec::new();
@@ -1140,6 +1265,7 @@ fn run(shared: &Shared) {
                     let snaps: Vec<((i64, i64), Option<dft_sim::world::LeafSnap>)> = chosen.iter().map(|&(lx, ly)| ((lx, ly), s.world.leaf_snapshot(lx, ly))).collect();
                     let looks: Vec<Option<Arc<dft_sim::world::LeafLooks>>> = chosen.iter().map(|k| s.world.looks.get(k).map(|l| Arc::new(l.clone()))).collect();
                     let mut blocks = Vec::with_capacity(snaps.len() * 4);
+                    pub_mark(1, tp);
                     // Which 8 x 8 squares changed, worked out against the
                     // screen's copy while the drawing may still read it (only
                     // this thread writes it); then the copy written, quickly.
@@ -1158,7 +1284,7 @@ fn run(shared: &Shared) {
                                 }
                             };
                             // Its looks changed: every square of it is drawn again.
-                            let same = match (m.looks.get(k), look) {
+                            let same = match (m.leaf_looks(*k), look) {
                                 (None, None) => true,
                                 (Some(a), Some(b)) => **a == **b,
                                 _ => false,
@@ -1169,7 +1295,7 @@ fn run(shared: &Shared) {
                             // Which 8 x 8 squares of it changed (all of it,
                             // where it was as generated before or is now).
                             use dft_sim::world::LeafSnap;
-                            match (m.leaves.get(k), snap) {
+                            match (m.leaf(*k), snap) {
                                 (Some(LeafSnap::Uniform(p)), Some(LeafSnap::Uniform(q))) => {
                                     if p != q {
                                         all(&mut fine);
@@ -1204,34 +1330,28 @@ fn run(shared: &Shared) {
                             }
                         }
                     }
+                    pub_mark(2, tp);
                     {
-                        let mut m = shared.mirror.write();
-                        if m.far.version != s.world.far.version || m.far.levels.len() != s.world.far.levels.len() {
-                            m.far = s.world.far.clone();
-                            m.far.asleep = Vec::new();
-                        }
-                        for ((k, snap), look) in snaps.into_iter().zip(looks) {
-                            pending.remove(&k);
-                            match look {
-                                Some(l) => {
-                                    m.looks.insert(k, l);
-                                }
-                                None => {
-                                    m.looks.remove(&k);
+                        // (The next copy, made beside the one being read:
+                        // its chunks shared but for those written here.)
+                        let far_new = m_far_changed(&shared.mirror.read(), &s.world.far);
+                        if !snaps.is_empty() || far_new {
+                            let mut m: Mirror = (*shared.mirror.read()).clone();
+                            pub_mark(3, tp);
+                            if far_new {
+                                let mut far = s.world.far.clone();
+                                far.asleep = Vec::new();
+                                m.far = Arc::new(far);
+                            }
+                            for ((k, snap), look) in snaps.into_iter().zip(looks) {
+                                pending.remove(&k);
+                                m.set(k, snap, look);
+                                let (x0, y0) = (o.0 + k.0 * L, o.1 + k.1 * L);
+                                for (dx, dy) in [(0, 0), (L - 1, 0), (0, L - 1), (L - 1, L - 1)] {
+                                    blocks.push(((x0 + dx) >> 6, (y0 + dy) >> 6));
                                 }
                             }
-                            match snap {
-                                Some(v) => {
-                                    m.leaves.insert(k, v);
-                                }
-                                None => {
-                                    m.leaves.remove(&k);
-                                }
-                            }
-                            let (x0, y0) = (o.0 + k.0 * L, o.1 + k.1 * L);
-                            for (dx, dy) in [(0, 0), (L - 1, 0), (0, L - 1), (L - 1, L - 1)] {
-                                blocks.push(((x0 + dx) >> 6, (y0 + dy) >> 6));
-                            }
+                            shared.mirror.swap(m);
                         }
                     }
                     blocks
@@ -1240,7 +1360,9 @@ fn run(shared: &Shared) {
                 let mother_hits = s.take_mother_strikes();
                 let t_now = s.time();
                 let track = s.world.track.as_mut().unwrap();
+                pub_mark(4, tp);
                 let mut out = shared.out.lock();
+                pub_mark(5, tp);
                 match changes {
                     LegChanges::Full(v) => {
                         out.leg_full = Some(v);
@@ -1372,6 +1494,7 @@ fn run(shared: &Shared) {
                         }
                     }
                 }
+                pub_mark(7, tp);
                 let pt = tp.elapsed().as_secs_f64();
                 perf.publishes += 1;
                 perf.publish_s += pt;

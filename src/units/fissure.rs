@@ -1177,7 +1177,10 @@ impl Sim {
         for (b, r) in room.iter_mut().enumerate() {
             // (Curves alike in width added up first, then each sum blurred
             // once: three box blurs make a bell curve.)
-            let mut by_sd: HashMap<i64, Vec<f64>> = HashMap::new();
+            // (In order of width: summed in a hash map's order, which differs
+            // from one run of the program to the next, the last bit of each
+            // sum could differ and tip a rounding below: a replay hazard.)
+            let mut by_sd: std::collections::BTreeMap<i64, Vec<f64>> = std::collections::BTreeMap::new();
             let mut n = 0usize;
             for (&k, v) in &rows {
                 if band_of(k) != b {

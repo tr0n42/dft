@@ -1757,7 +1757,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         if flora.len() != body.0.mats.len() {
             *flora = (0..body.0.mats.len()).map(|m| body.0.mats.get(m as dft_sim::materials::MatId).name.starts_with("flora ")).collect();
         }
-        let mirror = run.0.mirror.read();
+        let mirror = run.0.mirror.read_recursive();
         let solid = |x: i64, y: i64| -> bool {
             let m = mirror.get(x, y).unwrap_or_else(|| body.0.material(x, y));
             m != dft_sim::materials::VACUUM && !flora.get(m as usize).copied().unwrap_or(false)

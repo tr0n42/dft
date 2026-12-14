@@ -1,0 +1,91 @@
+# Code review of 14 Dec 2026: what was done with each finding
+
+Benjamin, 14 Dec: "take the rest of the night to do a full code review,
+paying attention to determine if there are any antiquated features that
+need to be updated to newer paradigms. approach this from a technical
+standpoint and look to help with performance and stability through more
+clever implementations of cpu/gpu heavy code."
+
+Five independent readers went through the code (reports beside this file:
+`sim-core.md`, `physics.md`, `game-frame.md`, `gpu.md`, `build.md`). None of
+them built or ran anything, so their sizes are estimates; nothing here is
+called faster or fixed without a measurement or a test of its own.
+
+How it is measured:
+- `tools/perf/blastbench.py`: one 50 kt sapper on the asteroid watched from
+  0.3 m a pixel for 45 s at 1x, as played (frame, main thread, parts,
+  publish, the painters' wait). Rows in `perf/blastbench.csv`.
+- `tools/perf/swarmbench.py "dev planet, 50k"` (slots): the swarm's frame
+  and simulation cost. `src/bin/stress.rs` for the simulation alone.
+- The tape (`tools/film/tape.sh`) for anything that could change a picture.
+- The baseline is the game built from commit ba5fa57 (before any of this),
+  kept as its own exe, run on the same scenes the same night.
+
+Status words: **done** (changed, with its check), **measured, left**
+(looked at with numbers, not worth it or not real), **open** (real, not done
+tonight, with why), **his call** (changes a look or deletes something).
+
+## Done
+
+| Finding | What changed | Check |
+|---|---|---|
+| build 4, frame 2, frame 13 (part), physics 14 (part): environment switches read per pixel, tick or frame | `dft_sim::flag!` / `flag_text!` read each switch once per place; 31 sites | compiles; blast bench below |
+| gpu 2, 6, 8 (part): a grid that dies stays dead; bad values drawn | pressure and its right side made whole each step; grit, age, tint, expand guarded; remap copies nothing bad; the draw's tests reject bad values | the blast taped again: cloud as before |
+| gpu 3: smoke input lost between threads | frames queue up (24 at most), taken only when the pipelines are ready, a grid whose buffer is not on the card waits | compiles; taped |
+| frame 12, build 5 (part): a dead simulation goes unnoticed | the thread's fault is caught, shown on screen, and autosaves stop | compiles; not yet forced by hand |
+| sim-core 1: falling rock walks every trip of every flock | each flock keeps a box round its stops (`Reach`); only flocks the rock is near are gone through | slot tests pass; same results (the box only ever takes stops in) |
+
+| frame 1, gpu 1: the ground's copy on the screen is one lock everything queues on | The copy is a value now (`Mirror` in chunks of 16 x 16 leaves, shared between copies; `MirrorCell::read` hands out the whole of it, lock-free to read); the publish makes the next copy beside it and swaps it in. The reviewers' reading (long reader holds) was half right: timing the publish (`DFT_PUBPROF`) showed 175-318 ms of every second spent waiting to write and 4 ms on everything else; the holds were short, but a reader put off the processor while holding kept the writer out for up to a time slice (15 ms worst, the scheduler's) | blast bench, 2 runs each, before / after: publish 4.05 / 0.05 ms each (worst 15 / 0.4); painters' wait 158-178 / 0.2 ms a second; worst frame 29-32 / 17.6 ms; main thread 7.0 / 5.1 ms (worst 27-31 / 16); live ground 1.4 / 0.63 (worst 16-23 / 6.2); drones 1.76 / 0.87; lights worst 13 / 0.9. The same blast taped on both builds: the pictures match (mean pixel difference 1.2-1.5 of 255, 5.6 at 4 s where the smoke differs) |
+| physics 6: a damaged save can abort the game | counts checked against what the file has left (`R::count`), materials against the body's (`R::mat`), a leaf's runs against its size, the books' lengths, the unpacked length (bounded, and checked) | new test `a_damaged_save_is_refused_not_a_crash`: a real save cut short 200 ways and with bytes turned over 600 ways: 0 crashes (the same test on the code before: 13) |
+| sim-core 2, physics 7a: the far field's budget follows the wall clock | both questions asked through `Sim::paced`, so a recording keeps the answers | far tests pass; not yet shown on a busy replay |
+| physics 7b: a float sum in hash order in the fissure's spread | a `BTreeMap` | fissure tests pass |
+
+(More rows are added below as the night goes on; see the log at the end.)
+
+## Open, in the order they would be taken
+
+1. (done: see above.)
+2. **Live ground painted on the main thread, whole sheets re-uploaded**
+   (frame 3).
+3. **Cutters' data sent for every slot on the body** (frame 6, sim-core 5).
+4. **`out` taken about 30 times a frame with heavy work under it** (frame 7).
+5. **Each slot in a wave runs its own full work search** (sim-core 3):
+   changes hashes, so it wants the bench and a look at digging.
+6. **The world re-hashed every second while recording** (sim-core 4,
+   physics 1).
+7. **Dynamic geometry by the old mesh route** (frame 4): the rects route
+   exists; a structural change.
+8. **Fog shaded on the processor** (frame 5).
+9. **Blasts scan every cutter** (physics 3), **the ejecta queue re-sorted
+   on every append** (physics 4), **talus re-surveyed every tick**
+   (physics 5), **the settle queue rebuilt every tick** (physics 9), **the
+   ion bore re-walked** (physics 8).
+10. (done: damaged saves.)
+11. (done: the two replay hazards. Still open there: `DFT_NO_TALUS` and
+    `DFT_NO_PRIME` change results without being inputs; a recording keeps
+    neither the cutter model nor a hash of its data: build 6.)
+12. **The tests run the old cutters** (build 1) and take 39 minutes
+    (build 2).
+13. **Bevy built with 3D, audio, gamepads, UI** (build 3).
+14. The rest: see each report.
+
+## His call (not done without him)
+
+- **4x MSAA on the camera** (gpu 4): off would save card time, and soften
+  nothing that is snapped to pixels, but anything that is not (ropes,
+  lines) would lose its smoothing.
+- **Close-in textured rock in the air dead since 30 Nov** (gpu 11): bring
+  it back or delete it; either changes the look.
+- **`smoke_vcycles` 1** (gpu 5): about a third less smoke work on the
+  card; motion near ground changes.
+- **45 GB of build leftovers** (build 7): a `clean-disk.bat` can be made;
+  nothing is deleted without him.
+- **Retiring the flown cutters' drawing path** (frame 14) and the paired
+  rules in the simulation (sim-core 15): when he retires
+  `run-game-old-cutters.bat`.
+- **Old save versions 8-17** (physics 14).
+
+## Log
+
+- 14 Dec, evening: reports in; the five "done" rows above; committed 39754be.
+- 14 Dec, later: the baseline exe built (ba5fa57); `tools/perf/blastbench.py`; the ground's copy lock-free; saves hardened; the replay hazards.

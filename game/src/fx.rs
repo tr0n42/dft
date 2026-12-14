@@ -462,7 +462,7 @@ fn draw(
     // (Sparks go out in solid ground: flying on through it, a blast's sparks
     // twinkled white all through the rock under it: "little checkerboards of
     // white blocks underground", Benjamin, 4 Dec.)
-    let spark_mirror = run.as_ref().map(|r| r.0.mirror.read());
+    let spark_mirror = run.as_ref().map(|r| r.0.mirror.read_recursive());
     let in_rock = |x: f64, y: f64| -> bool {
         let (cx, cy) = (x.floor() as i64, y.floor() as i64);
         let m = spark_mirror.as_ref().and_then(|m| m.get(cx, cy)).unwrap_or_else(|| body.0.material(cx, cy));
@@ -549,7 +549,7 @@ fn draw(
         let mut cache = MELT.lock().unwrap_or_else(|e| e.into_inner());
         let key = ((l / 32.0).floor() as i64, (b / 32.0).floor() as i64, (r / 32.0).ceil() as i64, (t / 32.0).ceil() as i64);
         if cache.0 != key || !(0.0..0.1).contains(&(tt - cache.1)) {
-            let m = run.0.mirror.read();
+            let m = run.0.mirror.read_recursive();
             let mut cells = Vec::new();
             m.looks_in(key.0 * 32 - 4, key.2 * 32 + 4, key.1 * 32 - 4, key.3 * 32 + 4, |c, k| {
                 if k == dft_sim::world::Look::MELT && cells.len() < 4000 {
