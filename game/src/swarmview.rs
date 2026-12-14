@@ -6,11 +6,17 @@
 //! holds calls for. Its ends are rounded and fat, not pinched: the swarm puts
 //! its mass into the edges it is growing along.
 //!
-//! Its depth: three layers of drones. The far layer is small, dim and slow;
-//! the near layer large, brighter and quicker; between them (in the middle
-//! layer's depth) sit the storage drones and anything that has come up into
-//! the swarm, so they look wrapped inside it. Currents of drones zip through
-//! it in swirling streams.
+//! Its depth: three layers of drones. The far layer is dim and slow; the
+//! near layer brighter and quicker; between them (in the middle layer's
+//! depth) sit the storage drones and anything that has come up into the
+//! swarm, so they look wrapped inside it.
+//!
+//! What it is made of (Benjamin, 14 Dec 2026: "conform to the Matrix-style
+//! drones ... a combination of all kinds of drones, including simple ones
+//! that serve no purpose other than to look cool swirling around"): a
+//! particle system of drones, each a formula of its number and the time
+//! (see `draw`): ropes that circulate the band's length and snake through
+//! it, millers looping between them; cutters, weavers, darts and lanterns.
 //!
 //! `Shape` is shared: the storage drones and the drawing of cutters and
 //! haulers use it to know where the swarm is (to put what's inside behind).
@@ -217,12 +223,6 @@ fn put(mesh: &mut Mesh, mut p: Vec<[f32; 3]>, mut c: Vec<[f32; 4]>) {
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, c);
 }
 
-fn square(pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, x: f32, y: f32, h: f32, c: [f32; 4]) {
-    pos.extend_from_slice(&[[x - h, y - h, 0.0], [x + h, y - h, 0.0], [x + h, y + h, 0.0], [x - h, y - h, 0.0], [x + h, y + h, 0.0], [x - h, y + h, 0.0]]);
-    col.extend_from_slice(&[c; 6]);
-}
-
-
 /// The swarm as drawn this frame (for every drawing system). It follows
 /// the simulation's swarm slowly: grown longer, thicker or higher, it takes
 /// its time getting there rather than jumping.
@@ -271,6 +271,7 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
 fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, mut burnt_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_SWARMVIEW);
     let real = time.elapsed_secs_f64();
+    let t_draw = std::time::Instant::now();
     let sh = swarm.0;
     let v = *view;
     let (l, b, r, t) = v.bounds();
@@ -318,12 +319,10 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         // Lumps (murmuration groups) along the arc, a few hundred metres to a
         // couple of kilometres, drifting, stretching and parting; hunting
         // ribbons tearing along it, more and faster the hungrier it is.
-        let lump_m = (sh.h * 30.0).clamp(300.0, 2500.0);
         let boil = 1.0 + 2.0 * hunger * crate::tune::spectacle(dft_sim::spectacle::Part::SwarmBoil);
         // Where cells are pouring out to feed flocks below: the band gathers
         // over each (its cells crowding to the stream's head).
-        let ring = TAU * sh.alt;
-        let feeds_s: Vec<(f64, f64)> = feeds.0.iter().map(|&(a, n)| (a * sh.alt, (n / 40.0).min(1.0))).collect();
+        let _ = &feeds;
         // Blasts lately: a front scatters the cells it reaches, and they
         // gather again over a few seconds (the lever's `swarm_flinch`); the
         // flash lights them for a moment.
@@ -339,228 +338,330 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             })
             .filter(|(b, r)| (b.air_x.hypot(b.air_y) - sh.alt).abs() < 3.0 * r + sh.h * 3.0)
             .collect();
-        let flow = 6.0 * boil;
-        let density = |s: f64, w: f64, half: f64| -> f64 {
-            let k0 = (s / lump_m).floor() as i64;
-            let mut lumps = 0.0;
-            for k in k0 - 2..=k0 + 2 {
-                let hk = dft_sim::noise::hash(k as u64, 0, 0, 0x7A11);
-                let (u1, u2, u3) = (dft_sim::noise::unit(hk), crate::rnd::unit(hk, 1), crate::rnd::unit(hk, 2));
-                // (Each drifts at its own pace and swings about its place.)
-                let c = (k as f64 + 0.5) * lump_m + (real * (0.02 + 0.03 * u1) * boil + u2 * 6.28).sin() * 0.35 * lump_m + real * flow * (u3 - 0.5);
-                let wd = lump_m * (0.25 + 0.3 * u2) * (1.0 + 0.25 * (real * 0.05 + u1 * 6.28).sin());
-                lumps += (0.55 + 0.6 * u3) * (-((s - c) / wd).powi(2)).exp();
-            }
-            for &(sf, k) in &feeds_s {
-                let mut ds = (s - sf).rem_euclid(ring);
-                if ds > ring * 0.5 {
-                    ds -= ring;
-                }
-                lumps += 0.9 * k * (-(ds / 90.0).powi(2)).exp();
-            }
-            let thick = 0.55 + 0.7 * lumps.min(1.2);
-            let across = 1.0 - (w.abs() / (half * thick).max(1e-6)).min(1.0);
-            // (Thinner by the share of it blasts burnt off, its reach kept,
-            // until it regrows: Benjamin, 13 Dec.)
-            let mut d = (lumps * 1.3).min(1.0) * across.powf(0.4) * (1.0 - 0.8 * burnt);
-            // Hunting ribbons: long swept arcs and dives along the band.
-            let nr = (2.0 + 10.0 * hunger) as i64;
-            let span = lump_m * 4.0;
-            let r0 = (s / span).floor() as i64;
-            for k in r0 - 1..=r0 + 1 {
-                for j in 0..nr.min(12) {
-                    let hr = dft_sim::noise::hash(k as u64, j, 0, 0x7A22);
-                    let (q1, q2, q3) = (dft_sim::noise::unit(hr), crate::rnd::unit(hr, 1), crate::rnd::unit(hr, 2));
-                    let speed = (20.0 + 40.0 * q1) * boil * if q2 < 0.5 { 1.0 } else { -1.0 };
-                    let cs = (k as f64 + q3) * span + (real * speed).rem_euclid(span) - span * 0.5;
-                    let len = 40.0 + 120.0 * q2;
-                    let ds = s - cs;
-                    if ds.abs() > len {
-                        continue;
-                    }
-                    let cw = half * 0.8 * (real * 0.25 + q1 * 6.28 + ds / len).sin();
-                    if (w - cw).abs() < 1.5 * g {
-                        d = d.max(0.9 * (1.0 - ds.abs() / len));
-                    }
-                }
-            }
-            d
+        // The swarm as drones (Benjamin, 14 Dec: "adjust the mother swarm to
+        // conform to the Matrix-style drones ... a combination of all kinds
+        // of drones, including simple ones that serve no purpose other than
+        // to look cool swirling around"): a particle system, each drone a
+        // formula of its number and the time.
+        // - Ropes: dense streams that run the band's length along one side,
+        //   turn in its fat ends and come back along the other (round and
+        //   round a ring-shaped swarm). A rope's bends stay nearly where
+        //   they are while its drones pour through them, each following the
+        //   one ahead; each corkscrews round the rope.
+        // - Millers: loose drones on their own looping paths between the
+        //   ropes, drifting along the band.
+        // Three depths (far: small, dim, slow; near: brighter, quicker) and
+        // four kinds: cutters; weavers (long tendrils); darts (small, twice
+        // as fast); lanterns (slow millers with a bright eye).
+        let len = if sh.whole { TAU * sh.alt } else { 2.0 * sh.half * sh.alt };
+        let cap = (1.6 * sh.h).min(0.2 * len);
+        let straight = (len - 2.0 * cap).max(1.0);
+        let cap_len = 3.0 * cap;
+        let per = if sh.whole { len } else { 2.0 * straight + 2.0 * cap_len };
+        // (A few thick ropes with sky between them: twenty thin ones a
+        // metre apart read as an even speckle with an outline.)
+        let n_ropes = ((2.0 * sh.h / 7.0) as usize).clamp(5, 24);
+        let shapes = v.mpp <= 0.6;
+        // The view's stretch of the band (m along it from its middle).
+        let spans: Vec<(f64, f64)> = ranges.iter().map(|&(a0, a1)| ((a0 - sh.centre) * sh.alt, (a1 - sh.centre) * sh.alt)).collect();
+        let in_view_m: f64 = spans.iter().map(|(a, b)| b - a).sum::<f64>().max(1.0);
+        // How many would be drawn, against the most (a steady sample past it).
+        let per_m = 2.0 * n_ropes as f64 / 2.0 * 1.15;
+        let most = if shapes { MEMBERS_MOST as f64 * 2.0 } else { crate::tune::screen("mother_budget", 26_000.0) };
+        let share = (most / (per_m * in_view_m)).min(1.0);
+        // A place in the band (m along from its middle, a share of its half
+        // thickness across) in the world, and the band's half thickness there.
+        let place = |s: f64, wl: f64| -> ((f64, f64), f64, f64) {
+            let a = sh.centre + s / sh.alt;
+            let (mid, half) = sh.at(a);
+            let half_d = half.max(min_half);
+            let rr = mid + wl.clamp(-0.97, 0.97) * half_d;
+            ((a.cos() * rr, a.sin() * rr), half_d, a)
         };
-        let hue_free = |m: crate::look::Metal, gr: f32| crate::machines::lin(m.rgb(gr));
-        let pulse = |a: f64| crate::lights::Lights::pulse(real, a);
-        // Stretches of arc a few hundred blocks long, worked out on all cores.
-        let mut cells: Vec<(f64, f64)> = Vec::new();
-        for &(a0, a1) in &ranges {
-            let step = 256.0 * g / sh.alt;
-            let mut a = a0;
-            while a < a1 {
-                cells.push((a, (a + step).min(a1)));
-                a += step;
+        // A front's scatter (as the band's cells were scattered): where a
+        // drone at (x, y), s along and w across, is thrown to now, and the
+        // share of drones there missing while they fly.
+        let scatter = |x: f64, y: f64, s: f64, w: f64| -> (f64, f64, f64) {
+            let (mut x, mut y) = (x, y);
+            let mut gone = 0.0f64;
+            for (bl, rf) in &blasts {
+                let (at, t0, rf) = ((bl.air_x, bl.air_y), bl.t, *rf);
+                let (ex, ey) = (x - at.0, y - at.1);
+                let dd = ex.hypot(ey).max(1.0);
+                let reach = rf * flinch;
+                // (When its front reaches here, by the shock's own table.)
+                if dd >= reach {
+                    continue;
+                }
+                let ta = t0 + bl.air_t as f64 + bl.air_front.secs(dd);
+                let since = now_g - ta;
+                if since <= 0.0 {
+                    continue;
+                }
+                // The band tears into fragments (Benjamin, 13 Dec), each
+                // flung its own way and distance and coming back at its own
+                // pace; its drones loosen a little.
+                let fs = (4.0 * sh.h).clamp(6.0, 150.0);
+                let fk = dft_sim::noise::hash((s / fs).floor() as i64 as u64, (w / (fs * 0.6)).floor() as i64, (t0 * 100.0) as i64, 0xF1A6);
+                let (f1, f2, f3) = (dft_sim::noise::unit(fk), crate::rnd::unit(fk, 1), crate::rnd::unit(fk, 2));
+                let far = (0.15 * reach).clamp(15.0, 300.0 * flinch.max(1.0)) * (1.0 - dd / reach) * (0.5 + 1.1 * f2);
+                let ft = bl.air_front.secs(dd + 1.0) - bl.air_front.secs(dd);
+                let v0 = (0.5 / ft.max(1e-4)).max(1.0);
+                let slow = (far / v0).max(0.05);
+                let tau = 1.5 + 4.5 * f3;
+                let push = far * (1.0 - (-since / slow).exp()) * (-since / tau).exp();
+                let turn = (f1 - 0.5) * 1.2;
+                let (ox, oy) = (ex / dd, ey / dd);
+                let (dx, dy) = (ox * turn.cos() - oy * turn.sin(), ox * turn.sin() + oy * turn.cos());
+                let hc = dft_sim::noise::hash((s / 2.0).floor() as i64 as u64, (w / 2.0).floor() as i64, 0, 0xF1A7);
+                let (j1, j2) = (dft_sim::noise::unit(hc) - 0.5, crate::rnd::unit(hc, 1) - 0.5);
+                x += dx * push + j1 * 0.08 * push;
+                y += dy * push + j2 * 0.08 * push;
+                gone = gone.max(0.25 * f2 * (push / far.max(1e-6)).clamp(0.0, 1.0));
+                PUSH_MAX.fetch_max(push as u32, std::sync::atomic::Ordering::Relaxed);
             }
-        }
-        let parts = cells.par_chunk_map(bevy::tasks::ComputeTaskPool::get(), 1, |_, chunk| {
-            let (a0, a1) = chunk[0];
-            let mut o: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3] = Default::default();
-            let mut members = 0usize;
-            // Blocks along the arc at the grain, in view.
-            let s0 = a0 * sh.alt;
-            let s1 = a1 * sh.alt;
-            let mut s = (s0 / g).floor() * g;
-            while s < s1 {
-                let a = s / sh.alt;
-                let (mid, half) = sh.at(a);
-                if half > 0.0 {
-                    let half_d = half.max(min_half);
-                    let (ux, uy) = (a.cos(), a.sin());
-                    // (Quick reject: this stretch of band off screen.)
-                    let (cx, cy) = (ux * mid, uy * mid);
-                    if cx > l - 3.0 * half_d && cx < r + 3.0 * half_d && cy > b - 3.0 * half_d && cy < t + 3.0 * half_d {
-                        let mut w = -(half_d * 2.0);
-                        while w <= half_d * 2.0 {
-                            let d = density(s, w, half_d);
-                            if d > 0.02 {
-                                // The texture travels with the flow (never
-                                // speckle shimmering in place).
-                                let u = ((s - flow * real) / g).floor() as i64;
-                                let jw = (w / g).floor() as i64;
-                                let hh = dft_sim::noise::hash(u as u64, jw, 0, 0x7A33);
-                                let fill = dft_sim::noise::unit(hh);
-                                // (A front's scatter: pushed out from the
-                                // blast, a share missing, then gathering;
-                                // its flash: lit a few steps up.)
-                                let rr = mid + w;
-                                let (mut x, mut y) = (ux * rr, uy * rr);
-                                let mut gone = 0.0f64;
-                                let mut flash = 0.0f64;
-                                for (bl, rf) in &blasts {
-                                    let (at, t0, rf) = ((bl.air_x, bl.air_y), bl.t, *rf);
-                                    let (ex, ey) = (x - at.0, y - at.1);
-                                    let dd = ex.hypot(ey).max(1.0);
-                                    // (The flash lights it through the light
-                                    // field alone: lifted a step here too, it
-                                    // went cream, past the palette's lightest;
-                                    // art critic, 13 Dec.)
-                                    let _ = &mut flash;
-                                    let reach = rf * flinch;
-                                    // (When its front reaches here, by the
-                                    // shock's own table, as the smoke is
-                                    // pushed: at sound speed it came half a
-                                    // second late; Benjamin, 13 Dec.)
-                                    let ta = if dd < reach { t0 + bl.air_t as f64 + bl.air_front.secs(dd) } else { f64::INFINITY };
-                                    if dd < reach && now_g > ta {
-                                        // The band tears into fragments (Benjamin,
-                                        // 13 Dec: "temporarily break apart the swarm
-                                        // instead of just stretch it ... coalesce back
-                                        // together a bit later"): each a few cells to a
-                                        // hundred metres of band, flung its own way and
-                                        // distance, coming back at its own pace, so gaps
-                                        // open between them; its cells loosen a little.
-                                        // (Pieces a few times the band's half
-                                        // thickness, so they read as solid clumps
-                                        // with sky between; as long as 150 m they
-                                        // were wider than the band and dissolved;
-                                        // art and cinematic critics, 13 Dec.)
-                                        let fs = (4.0 * sh.h).clamp(6.0, 150.0);
-                                        let fk = dft_sim::noise::hash((s / fs).floor() as i64 as u64, (w / (fs * 0.6)).floor() as i64, (t0 * 100.0) as i64, 0xF1A6);
-                                        let (f1, f2, f3) = (dft_sim::noise::unit(fk), crate::rnd::unit(fk, 1), crate::rnd::unit(fk, 2));
-                                        let since = now_g - ta;
-                                        if since > 0.0 {
-                                            // (Flung tens of metres to a few hundred,
-                                            // by how near and how big: thrown its
-                                            // whole reach, it all left the screen.)
-                                            let far = (0.15 * reach).clamp(15.0, 300.0 * flinch.max(1.0)) * (1.0 - dd / reach) * (0.5 + 1.1 * f2);
-                                            // The front passing hands it its push and
-                                            // runs on (Benjamin, 13 Dec: "flinch
-                                            // outwards with the blast front moving
-                                            // past it, imparting energy"): it starts
-                                            // at half the front's own speed there (the
-                                            // wind behind a shock is slower than the
-                                            // shock), slowed by the air till it stops
-                                            // at `far`, then drifts back at its own pace.
-                                            let ft = bl.air_front.secs(dd + 1.0) - bl.air_front.secs(dd);
-                                            let v0 = (0.5 / ft.max(1e-4)).max(1.0);
-                                            let slow = (far / v0).max(0.05);
-                                            let tau = 1.5 + 4.5 * f3;
-                                            let push = far * (1.0 - (-since / slow).exp()) * (-since / tau).exp();
-                                            let turn = (f1 - 0.5) * 1.2;
-                                            let (ox, oy) = (ex / dd, ey / dd);
-                                            let (dx, dy) = (ox * turn.cos() - oy * turn.sin(), ox * turn.sin() + oy * turn.cos());
-                                            // (Cells keyed by their place in the band,
-                                            // not the flowing texture: no flicker.)
-                                            let hc = dft_sim::noise::hash((s / g).floor() as i64 as u64, (w / g).floor() as i64, 0, 0xF1A7);
-                                            let (j1, j2) = (dft_sim::noise::unit(hc) - 0.5, crate::rnd::unit(hc, 1) - 0.5);
-                                            // (A little loosening of its cells:
-                                            // at 0.3 of the push each scattered on
-                                            // its own into an even spray.)
-                                            x += dx * push + j1 * 0.04 * push;
-                                            y += dy * push + j2 * 0.04 * push;
-                                            // (The leading fragments thinned while they fly.)
-                                            gone = gone.max(0.25 * f2 * (push / far.max(1e-6)).clamp(0.0, 1.0));
-                                            PUSH_MAX.fetch_max(push as u32, std::sync::atomic::Ordering::Relaxed);
-                                        }
-                                    }
-                                }
-                                if fill < d * (1.0 - gone) {
-                                    if x > l - g && x < r + g && y > b - g && y < t + g {
-                                        let gr = crate::rnd::unit(hh, 7) as f32;
-                                        let lit = crate::rnd::unit(hh, 9) < 0.05 && d > 0.45;
-                                        let step = ((d * 4.0) as usize).min(4);
-                                        let (layer, metal) = match step {
-                                            0 => (0, crate::look::Metal::Dark),
-                                            1 => (0, crate::look::Metal::Sinew),
-                                            2 => (1, crate::look::Metal::Armour),
-                                            3 => (2, crate::look::Metal::Strut),
-                                            _ => (2, crate::look::Metal::Bone),
-                                        };
-                                        if let (Some(ds), true) = (&designs, members < MEMBERS_MOST) {
-                                            // Close in: a member, drawn as a cutter, facing the flow.
-                                            members += 1;
-                                            let dir = if crate::rnd::unit(hh, 11) < 0.5 { (-uy as f32, ux as f32) } else { (uy as f32, -ux as f32) };
-                                            let p = v.to_screen(x, y);
-                                            let (pos, col) = &mut o[layer];
-                                            crate::machines::draw_cutter(ds, &scr, p, hh, dir, if lit { 1 } else { 0 }, lc, pulse(a), None, pos, col);
-                                        } else {
-                                            let c = if lit {
-                                                let k = pulse(a);
-                                                // (A few eyes a frame give light, as the
-                                                // mockup's swarm does: art critic, 13 Dec.)
-                                                if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
-                                                    crate::fx::emit(x, y, 4.0 * g, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.35 * k);
-                                                }
-                                                crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k])
-                                            } else {
-                                                // Lit by the world's light (blasts below,
-                                                // fires, its own eyes), as the ground is.
-                                                let mut c = hue_free(metal, gr);
-                                                if let Some(lf) = &light {
-                                                    if let Some(add) = lf.at(x, y) {
-                                                        for k in 0..3 {
-                                                            c[k] += add[k];
-                                                        }
-                                                    }
-                                                }
-                                                c
-                                            };
-                                            // Snapped to the world's grid, in whole
-                                            // pixels (from the band's own coordinates
-                                            // its blocks sat between pixels and were
-                                            // blended soft; art critic, 13 Dec).
-                                            let (sx, sy) = ((x / g).floor() * g + 0.5 * g, (y / g).floor() * g + 0.5 * g);
-                                            let p = v.to_screen(sx, sy);
-                                            let side = (g / v.mpp).round().max(1.0) as f32;
-                                            let half_px = 0.5 * side;
-                                            let (cx, cy) = ((p.x - half_px).round() + half_px, (p.y - half_px).round() + half_px);
-                                            let (pos, col) = &mut o[layer];
-                                            square(pos, col, cx, cy, half_px, c);
-                                        }
-                                    }
-                                }
-                            }
-                            w += g;
+            (x, y, gone)
+        };
+        let pulse = |a: f64| crate::lights::Lights::pulse(real, a);
+        let (fx0, fy0) = ((v.w as f32 * 0.5).fract(), (v.h as f32 * 0.5).fract());
+        let tcell = (crate::machines::cutter_cell_m() / v.mpp as f32).round();
+        // One drone, drawn: its kind (0 cutter, 1 weaver, 2 dart, 3 lantern),
+        // its depth, where, its heading.
+        let paint = |o: &mut [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3], members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64), a: f64| {
+            if x < l - 4.0 || x > r + 4.0 || y < b - 4.0 || y > t + 4.0 {
+                return;
+            }
+            let dim = [0.5f32, 0.75, 1.0][layer];
+            let gr = (key % 1000) as f32 / 1000.0;
+            let p = v.to_screen(x, y);
+            let (pos, col) = &mut o[layer];
+            let lamp = pulse(a) * dim;
+            let eye = crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]);
+            let metal = |m: crate::look::Metal| {
+                let c = m.rgb(gr);
+                let mut c = crate::machines::lin([c[0] * dim, c[1] * dim, c[2] * dim]);
+                if let Some(add) = light.as_ref().and_then(|lf| lf.at(x, y)) {
+                    for k in 0..3 {
+                        c[k] += add[k];
+                    }
+                }
+                c
+            };
+            let quad = |pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, cx: f32, cy: f32, side: f32, c: [f32; 4]| {
+                let ax = (cx - 0.5 * side - fx0).round() + fx0;
+                let ay = (cy - 0.5 * side - fy0).round() + fy0;
+                pos.extend_from_slice(&[[ax, ay, 0.0], [ax + side, ay, 0.0], [ax + side, ay + side, 0.0], [ax, ay, 0.0], [ax + side, ay + side, 0.0], [ax, ay + side, 0.0]]);
+                col.extend_from_slice(&[c; 6]);
+            };
+            let (hx, hy) = (dir.0 as f32, dir.1 as f32);
+            if let (Some(ds), true) = (&designs, *members < MEMBERS_MOST * 2) {
+                *members += 1;
+                // Tendrils streaming behind (a weaver's long), under the body.
+                let segs = match kind {
+                    1 => 7,
+                    2 => 2,
+                    3 => 0,
+                    _ => 3,
+                };
+                if tcell >= 1.0 {
+                    let ph = real as f32 * 5.0 + (key % 97) as f32;
+                    for side in [-1.0f32, 1.0] {
+                        for j in 0..segs {
+                            let back = (0.55 + 0.3 * j as f32) / v.mpp as f32;
+                            let sway = (0.22 * side + 0.16 * (ph - 0.9 * j as f32 + side).sin() * (1.0 + 0.35 * j as f32)) / v.mpp as f32;
+                            quad(pos, col, p.x - hx * back - hy * sway, p.y - hy * back + hx * sway, tcell, metal(crate::look::Metal::Sinew));
                         }
                     }
                 }
-                s += g;
+                match kind {
+                    2 => {
+                        // A dart: a sliver of pale metal behind an eye.
+                        let c = (1.0 / v.mpp as f32 * 0.5).round().max(1.0);
+                        quad(pos, col, p.x - hx * c, p.y - hy * c, c, metal(crate::look::Metal::Bone));
+                        quad(pos, col, p.x, p.y, c, eye);
+                    }
+                    3 => {
+                        // A lantern: a dark shell round a bright eye.
+                        let c = (1.0 / v.mpp as f32).round().max(1.0);
+                        // (Four plates round the eye, a cross, each with a
+                        // tendril drifting from it.)
+                        let ph = real as f32 * 1.7 + (key % 53) as f32;
+                        for (k, (dx, dy)) in [(0.0f32, -1.0f32), (-1.0, 0.0), (1.0, 0.0), (0.0, 1.0)].into_iter().enumerate() {
+                            quad(pos, col, p.x + dx * c, p.y + dy * c, c, metal(if dy > 0.5 { crate::look::Metal::Strut } else { crate::look::Metal::Armour }));
+                            let sway = 0.6 * (ph + k as f32 * 1.6).sin() * c;
+                            quad(pos, col, p.x + dx * 2.0 * c - dy * sway, p.y + dy * 2.0 * c + dx * sway, (0.5 * c).round().max(1.0), metal(crate::look::Metal::Sinew));
+                            quad(pos, col, p.x + dx * 2.8 * c - dy * 1.6 * sway, p.y + dy * 2.8 * c + dx * 1.6 * sway, (0.5 * c).round().max(1.0), metal(crate::look::Metal::Sinew));
+                        }
+                        let k = 0.6 + 0.4 * (real as f32 * 1.3 + (key % 61) as f32).sin();
+                        quad(pos, col, p.x, p.y, c, crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k]));
+                        if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
+                            crate::fx::emit(x, y, 9.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.4 * k);
+                        }
+                    }
+                    _ => crate::machines::draw_cutter(ds, &scr, p, key, (hx, hy), 1, [lc[0] * dim, lc[1] * dim, lc[2] * dim], pulse(a), None, pos, col),
+                }
+            } else {
+                // A mark: a cutter's own size and never under two pixels; a
+                // dart one pixel less, a lantern one more, with its eye.
+                let base = ((1.4 / v.mpp) as f32).max(2.0).round();
+                match kind {
+                    2 => quad(pos, col, p.x, p.y, (base - 1.0).max(1.0), metal(crate::look::Metal::Bone)),
+                    3 => {
+                        quad(pos, col, p.x, p.y, base + 1.0, metal(crate::look::Metal::Armour));
+                        let k = 0.6 + 0.4 * (real as f32 * 1.3 + (key % 61) as f32).sin();
+                        quad(pos, col, p.x, p.y, 1.0, crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k]));
+                        if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
+                            crate::fx::emit(x, y, 9.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.4 * k);
+                        }
+                    }
+                    _ => {
+                        quad(pos, col, p.x, p.y, base, metal(if layer == 0 { crate::look::Metal::Armour } else { crate::look::Metal::Strut }));
+                        // (A weaver's tail, and one eye in three.)
+                        if kind == 1 {
+                            quad(pos, col, p.x - hx * base, p.y - hy * base, 1.0, metal(crate::look::Metal::Sinew));
+                        }
+                        if key % 3 == 0 {
+                            quad(pos, col, p.x + if hx >= 0.0 { 0.5 } else { -0.5 } * (base - 1.0), p.y + if hy >= 0.0 { 0.5 } else { -0.5 } * (base - 1.0), 1.0, eye);
+                        }
+                    }
+                }
+            }
+        };
+        let unit = |h: u64, k: u64| crate::rnd::unit(h, k);
+        // A task a rope, and one for the millers.
+        let jobs: Vec<usize> = (0..=n_ropes).collect();
+        let parts = jobs.par_chunk_map(bevy::tasks::ComputeTaskPool::get(), 1, |_, chunk| {
+            let ri = chunk[0];
+            let mut o: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3] = Default::default();
+            let mut members = 0usize;
+            if ri == n_ropes {
+                // The millers: an anchor every few metres of band, each
+                // drifting along it and looping round its place (three
+                // turnings laid on one another, as a waiting cutter's).
+                let sp = (9.0 / n_ropes as f64).max(0.4);
+                for &(s0, s1) in &spans {
+                    let (j0, j1) = (((s0 - 60.0) / sp).floor() as i64, ((s1 + 60.0) / sp).ceil() as i64);
+                    for j in j0..=j1 {
+                        let h = dft_sim::noise::hash(j as u64, 1, 0, 0x7B01);
+                        if unit(h, 1) >= share || unit(h, 2) < 0.8 * burnt {
+                            continue;
+                        }
+                        let layer = (unit(h, 3) * 3.0) as usize % 3;
+                        let slow = [0.6, 0.8, 1.0][layer] * boil;
+                        let kind = if unit(h, 4) < 0.08 { 3 } else if unit(h, 4) < 0.35 { 1 } else { 0 };
+                        let lazy = if kind == 3 { 0.45 } else { 1.0 };
+                        let sj = j as f64 * sp + 40.0 * (real * 0.03 * slow + unit(h, 5) * TAU).sin();
+                        if !sh.whole && sj.abs() > len * 0.5 {
+                            continue;
+                        }
+                        let at = |tt: f64| {
+                            let (a1, a2, a3) = (TAU * (tt * slow * lazy / (9.0 + 14.0 * unit(h, 6)) * if unit(h, 7) < 0.5 { 1.0 } else { -1.0 } + unit(h, 8)), TAU * (tt * slow * lazy / (4.0 + 5.0 * unit(h, 9)) * if unit(h, 10) < 0.5 { 1.0 } else { -1.0 } + unit(h, 11)), TAU * (tt * slow / (1.6 + 1.8 * unit(h, 12)) + unit(h, 13)));
+                            let (r1, r2) = (0.25 + 0.5 * unit(h, 14), 0.1 + 0.2 * unit(h, 15));
+                            let ds = (14.0 + 26.0 * unit(h, 16)) * a1.cos() + 7.0 * a2.cos() + 1.5 * a3.cos();
+                            let wl = r1 * a1.sin() + r2 * a2.sin() + (unit(h, 17) - 0.5) * 0.5;
+                            let (q, half_d, a) = place(sj + ds, wl);
+                            (q, sj + ds, wl * half_d, a)
+                        };
+                        let (q, s, w, a) = at(real);
+                        let (q2, ..) = at(real + 0.1);
+                        let (x, y, gone) = scatter(q.0, q.1, s, w);
+                        if unit(h, 18) < gone {
+                            continue;
+                        }
+                        let d = (q2.0 - q.0, q2.1 - q.1);
+                        let dl = d.0.hypot(d.1).max(1e-9);
+                        paint(&mut o, &mut members, h, kind, layer, x, y, (d.0 / dl, d.1 / dl), a);
+                    }
+                }
+                return o;
+            }
+            // A rope: its depth, pace and sense, its lane, its bends, how
+            // thick it is and how far apart its drones.
+            let hr = dft_sim::noise::hash(ri as u64, 0, 0, 0x7B10);
+            let layer = (unit(hr, 1) * 3.0) as usize % 3;
+            let pace = (12.0 + 20.0 * unit(hr, 2)) * [0.6, 0.8, 1.0][layer] * boil;
+            let sense = if unit(hr, 3) < 0.5 { 1.0 } else { -1.0 };
+            let lane = 0.12 + 0.6 * unit(hr, 4);
+            let side = if unit(hr, 5) < 0.5 { 1.0 } else { -1.0 };
+            let bend_m = 90.0 + 220.0 * unit(hr, 6);
+            let bend = 0.12 + 0.22 * unit(hr, 7);
+            let thick = 0.1 + 0.16 * unit(hr, 8);
+            let pitch = 22.0 + 30.0 * unit(hr, 9);
+            let n = ((per / (1.4 + 1.2 * unit(hr, 10))).floor() as i64).max(1);
+            let spacing = per / n as f64;
+            let run = real * pace + unit(hr, 11) * per;
+            // A place along the rope (m round it) in the band: m along from
+            // the band's middle and a share of its half thickness across.
+            let on_rope = |p: f64| -> (f64, f64) {
+                let p = p.rem_euclid(per);
+                let (s, wl) = if sh.whole {
+                    (p - len * 0.5, side * lane)
+                } else if p < straight {
+                    (p - straight * 0.5, lane)
+                } else if p < straight + cap_len {
+                    let f = PI * (p - straight) / cap_len;
+                    (straight * 0.5 + cap * f.sin(), lane * f.cos())
+                } else if p < 2.0 * straight + cap_len {
+                    (straight * 0.5 - (p - straight - cap_len), -lane)
+                } else {
+                    let f = PI * (p - 2.0 * straight - cap_len) / cap_len;
+                    (-straight * 0.5 - cap * f.sin(), -lane * f.cos())
+                };
+                // (Its bends, drifting a tenth as fast as its drones pour
+                // through them.)
+                (s, wl + bend * (TAU * (p / bend_m) + real * pace * 0.1 * TAU / bend_m + unit(hr, 12) * TAU).sin())
+            };
+            // The stretches of the rope the window can see (m round it).
+            let mut seen: Vec<(f64, f64)> = Vec::new();
+            for &(s0, s1) in &spans {
+                let (s0, s1) = (s0 - 40.0, s1 + 40.0);
+                if sh.whole {
+                    seen.push((s0 + len * 0.5, s1 + len * 0.5));
+                    continue;
+                }
+                let (a, b2) = (s0.max(-straight * 0.5), s1.min(straight * 0.5));
+                if b2 > a {
+                    seen.push((a + straight * 0.5, b2 + straight * 0.5));
+                    seen.push((straight + cap_len + straight * 0.5 - b2, straight + cap_len + straight * 0.5 - a));
+                }
+                if s1 > straight * 0.5 {
+                    seen.push((straight, straight + cap_len));
+                }
+                if s0 < -straight * 0.5 {
+                    seen.push((2.0 * straight + cap_len, per));
+                }
+            }
+            for (pa, pb) in seen {
+                // Drone k is at k spacings plus the rope's run (the other
+                // way round for a rope of the other sense).
+                let (k0, k1) = if sense > 0.0 { (((pa - run) / spacing).floor() as i64, ((pb - run) / spacing).ceil() as i64) } else { (((-pb - run) / spacing).floor() as i64, ((-pa - run) / spacing).ceil() as i64) };
+                if k1 - k0 > 200_000 {
+                    continue;
+                }
+                for k in k0..=k1 {
+                    let kk = k.rem_euclid(n);
+                    let h = dft_sim::noise::hash(kk as u64, ri as i64, 0, 0x7B11);
+                    if unit(h, 1) >= share || unit(h, 2) < 0.8 * burnt {
+                        continue;
+                    }
+                    let u_kind = unit(h, 3);
+                    let kind = if u_kind < 0.16 { 2 } else if u_kind < 0.32 { 1 } else { 0 };
+                    // (A dart runs the rope twice as fast as the rest.)
+                    let own = (unit(h, 4) - 0.5) * 0.8 * spacing + if kind == 2 { real * pace } else { 0.0 };
+                    let p = sense * (k as f64 * spacing + run + own);
+                    let twist = thick * (TAU * (p / pitch) + unit(h, 5) * TAU).sin() + (unit(h, 6) - 0.5) * thick;
+                    let (s, wl) = on_rope(p);
+                    let (q, half_d, a) = place(s, wl + twist);
+                    let (s2, wl2) = on_rope(p + sense * 1.5);
+                    let (q2, ..) = place(s2, wl2 + twist);
+                    let (x, y, gone) = scatter(q.0, q.1, s, (wl + twist) * half_d);
+                    if unit(h, 7) < gone {
+                        continue;
+                    }
+                    let d = (q2.0 - q.0, q2.1 - q.1);
+                    let dl = d.0.hypot(d.1).max(1e-9);
+                    paint(&mut o, &mut members, h, kind, layer, x, y, (d.0 / dl, d.1 / dl), a);
+                }
             }
             o
         });
@@ -573,6 +674,17 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
     }
     if std::env::var_os("DFT_BANDDBG").is_some() && (real * 1.0).fract() < 0.02 {
         eprintln!("banddbg blasts {} clock {:.1} centre {:.3} exists {} alt {:.0} h {:.1} half {:.3} hunger {:.2} quads {:?} mpp {:.2}", blasts_n, now_g_dbg, sh.centre, sh.exists(), sh.alt, sh.h, sh.half, hunger, out.iter().map(|o| o.0.len() / 6).collect::<Vec<_>>(), v.mpp);
+    }
+    // DFT_DRAWPROF: the mother swarm's own time and how many it drew.
+    if std::env::var_os("DFT_DRAWPROF").is_some() {
+        static ACC: std::sync::Mutex<(f64, u32)> = std::sync::Mutex::new((0.0, 0));
+        let mut a = ACC.lock().unwrap_or_else(|e| e.into_inner());
+        a.0 += t_draw.elapsed().as_secs_f64() * 1000.0;
+        a.1 += 1;
+        if a.1 >= 300 {
+            eprintln!("motherprof: {:.2} ms a frame, {} blocks drawn, {:.2} m a pixel", a.0 / 300.0, out.iter().map(|o| o.0.len() / 6).sum::<usize>(), v.mpp);
+            *a = (0.0, 0);
+        }
     }
     for (i, hdl) in [&layers.far, &layers.mid, &layers.near, &layers.currents].into_iter().enumerate() {
         if let Some(mut m) = meshes.get_mut(hdl) {

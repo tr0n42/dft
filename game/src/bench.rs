@@ -43,6 +43,9 @@ pub enum Shot {
     /// Set the game's speed (1 to 8, as the number keys) and keep the view
     /// (`speed1`).
     Speed(usize),
+    /// Look at the mother swarm's middle at this many metres a pixel
+    /// (`mother1.5`).
+    Mother(f64),
     /// Keep the view and save a picture every sixth frame (ten a second at
     /// 60) to the logs folder as film-NNNN.png, for a GIF.
     Film,
@@ -64,6 +67,7 @@ impl Shot {
             Shot::Glide(_) => "glide",
             Shot::Speed(_) => "speed",
             Shot::Film => "film",
+            Shot::Mother(_) => "mother",
         }
     }
 }
@@ -85,6 +89,7 @@ pub fn parse(plan: &str) -> Result<Vec<(Shot, f64)>, String> {
                 "load" => Shot::Load,
                 "snap" => Shot::Snap,
                 "film" => Shot::Film,
+                z if z.starts_with("mother") => Shot::Mother(z[6..].parse().map_err(|_| format!("camera step {step}: mother takes metres a pixel, e.g. mother1.5"))?),
                 z if z.starts_with("glide") => Shot::Glide(z[5..].parse().map_err(|_| format!("camera step {step}: glide takes metres a pixel, e.g. glide0.5"))?),
                 z if z.starts_with("speed") => Shot::Speed(z[5..].parse().map_err(|_| format!("camera step {step}: speed takes 1 to 8"))?),
                 z if z.starts_with("zoom") => Shot::Zoom(z[4..].parse().map_err(|_| format!("camera step {step}: zoom takes metres a pixel, e.g. zoom0.5"))?),
@@ -153,6 +158,7 @@ fn direct(
     mut exit: MessageWriter<AppExit>,
     mut saves: ResMut<crate::saves::Saves>,
     mut commands: Commands,
+    swarm: Res<crate::swarmview::SwarmNow>,
 ) {
     let now = time.elapsed_secs_f64();
     if !script.started {
@@ -182,7 +188,7 @@ fn direct(
             crate::flowaudit::report();
         }
         let keeps = script.steps.iter().any(|s| matches!(s.0, Shot::Glide(_)));
-        if !(script.locked && keeps) && !matches!(shot, Shot::Glide(_) | Shot::Speed(_) | Shot::Snap | Shot::Film) {
+        if !(script.locked && keeps) && !matches!(shot, Shot::Glide(_) | Shot::Speed(_) | Shot::Snap | Shot::Film | Shot::Mother(_)) {
             script.target = busiest(&run, &body.0);
             script.locked = matches!(shot, Shot::Zoom(_) | Shot::Mid | Shot::Near);
         }
@@ -236,6 +242,13 @@ fn direct(
             view.x = tx;
             view.y = ty;
             view.mpp = (script.mpp0.ln() + (m.ln() - script.mpp0.ln()) * u).exp();
+        }
+        Shot::Mother(m) => {
+            let sh = swarm.0;
+            view.x = sh.alt * sh.centre.cos();
+            view.y = sh.alt * sh.centre.sin();
+            view.mpp = m;
+            script.target = (view.x, view.y);
         }
         Shot::Film => {
             script.frames += 1;

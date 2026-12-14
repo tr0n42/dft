@@ -4172,6 +4172,24 @@ what is owed).
   slots (and with it one painter for all swarm matter, the art critic's
   challenge); a floor of ink per flock far out; drops from the mother
   swarm still fall as parallel dashes at 2.5 m a pixel; build critics.
+- **The mother swarm as drones** (game/src/swarmview.rs `draw`; Benjamin,
+  14 Dec: "adjust the mother swarm to conform to the Matrix-style drones
+  ... a combination of all kinds of drones, including simple ones that
+  serve no purpose other than to look cool"): the block texture is gone.
+  A particle system on real time: 5 to 24 ropes (by the band's thickness)
+  that run its length along one side, turn in its ends and come back along
+  the other, their bends drifting a tenth as fast as their drones pour
+  through, each drone corkscrewing; millers (loose drones on looping
+  paths) between them; three depths; four kinds (cutters, weavers with
+  long tendrils, darts at twice the pace, lanterns: slow millers with a
+  bright eye that gives light). Shapes at 0.6 m a pixel and under, marks
+  beyond; a steady sample past `mother_budget` (26,000). Blasts scatter
+  the drones by the same fragments as before (`scatter`), not re-filmed
+  (the default asteroid has no air, so no front). About 1 ms a frame with
+  the whole swarm in view, 0.7 to 2 close in (`DFT_DRAWPROF`:
+  "motherprof"). Camera shot `motherM` looks at its middle. Not reviewed
+  by the critics; hunger still quickens it (`swarm_boil`), but it no
+  longer gathers over feeding streams or shows lumps.
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
@@ -4203,8 +4221,14 @@ Code window's own desktop.
 - **It is a particle system**, as he asked: each cutter a formula of its
   timetable, worked out only near the window. 16,000 drawn cost about
   2 ms a frame (it was 10 before two fixes). Not yet on the graphics card.
-- **Four critics reviewed the design** (accuracy: rework; the rest pass
-  with changes); two of their challenges were adopted whole.
+- **The mother swarm rebuilt the same way** (his ask, later that day): it
+  was a grey textured band; it is now ropes of drones circulating its
+  length and snaking through it, with loose drones milling between, of
+  four kinds (two of them only for show: long-tailed weavers, and lanterns
+  with a bright eye). About 1 ms a frame.
+- **Four critics reviewed the cutters' design** (accuracy: rework; the rest
+  pass with changes); two of their challenges were adopted whole. The
+  mother swarm has not been to the critics.
 - **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`
   and the dev log's three GIFs. Decide whether the statistical cutters
   become the default: the default game still has every fault he listed.
