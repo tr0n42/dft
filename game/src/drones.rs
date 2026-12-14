@@ -333,6 +333,10 @@ fn slot_leg(tr: &dft_sim::swarm::SlotTripView, t: f64) -> Option<Leg> {
         let d = (to.0 - from.0).hypot(to.1 - from.1);
         Leg { from, to, t0, speed: if d > 1e-6 { d / (t1 - t0).max(0.05) } else { 1.0 }, state, cloud, flock: fl }
     };
+    // (A new one dropping from the mother swarm to its flock: no cuts.)
+    if tr.stops.is_empty() {
+        return (t < tr.home_at).then(|| leg(tr.from, tr.home, tr.t0, tr.home_at, 2, 2));
+    }
     let first = tr.stops.first()?;
     if t < first.1 {
         return Some(leg(tr.from, first.0, tr.t0, first.1, 1, 1));
@@ -1204,9 +1208,19 @@ fn draw(
         for tr in fleet.slot_trips.values() {
             let Some(leg) = slot_leg(tr, now) else { continue };
             let id = slot_id(tr.flock, tr.slot);
-            let (x, y) = follow(&leg, leg.drawn_at(now, &paths.fields, paths.sky));
-            let (ox, oy) = swirl(&leg, id as u64, now, real_t, x, y);
-            let (x, y) = (x + ox, y + oy);
+            // (A fast drop from the mother swarm: in its feeding stream, as
+            // a flown cutter's.)
+            let sky = paths.sky_r();
+            let (x, y) = if leg.state == 2 && leg.speed > FAST_DROP_MPS && leg.from.0 * leg.from.0 + leg.from.1 * leg.from.1 > sky * sky {
+                match stream_at(&leg, id as u64, now) {
+                    Some(q) => q,
+                    None => continue,
+                }
+            } else {
+                let (x, y) = follow(&leg, leg.drawn_at(now, &paths.fields, paths.sky));
+                let (ox, oy) = swirl(&leg, id as u64, now, real_t, x, y);
+                (x + ox, y + oy)
+            };
             if x < l - FORM_MAX_M || x > r + FORM_MAX_M || y < b - FORM_MAX_M || y > t + FORM_MAX_M {
                 continue;
             }

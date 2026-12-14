@@ -5437,7 +5437,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 18; // 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 19; // 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -5540,7 +5540,8 @@ impl Sim {
     /// the test that older saves still load).
     #[doc(hidden)]
     pub fn write_save_as(&self, o: &mut crate::save::W, version: u32) {
-        assert!(version == SIM_VERSION || version == SIM_VERSION - 1, "can only write this save version or the one before");
+        // (Two back too: the version-18 test of how 17's cell lists load.)
+        assert!((SIM_VERSION - 2..=SIM_VERSION).contains(&version), "can only write this save version or the two before");
         debug_assert!(self.blast_jobs.is_empty() && self.fissure_jobs.is_empty(), "finish_blasts before write_save");
         crate::save::write_world(o, &self.world);
         o.u32(version);
@@ -5744,6 +5745,9 @@ impl Sim {
         self.write_far(o);
         self.write_units_16(o);
         self.bodies.write_drops(o);
+        if version >= 19 {
+            self.write_slots(o);
+        }
     }
 
     /// The materials of every cell booked as in the air: rock bodies, drops
@@ -6025,6 +6029,9 @@ impl Sim {
         if version >= 17 {
             let mats = s.world.planet.mats.len();
             s.bodies.read_drops(r, mats)?;
+        }
+        if version >= 19 {
+            s.read_slots(r)?;
         }
         // Older saves kept every cell ever loosened or cracked, dug away
         // or not. Dropped here, with the whole world read (the far field's

@@ -4079,6 +4079,24 @@ lands) a first retrofit trial behind `fluid_smoke`.
       off, unplaced or grabbed in the air) and in spill_cargo (cargo thrown as
       ground rock: sapper_blast's crater test had failed since c43498a, the
       air books 751 t off).
+    - 13 Dec, night: statistical cutters stages 3-5 (still behind
+      `units.slot_cutters`, off). 3: heat (each slot's own temperature
+      through its cuts and hops, as heat_drone), fuel burnt from loads (and
+      out of transit now, flown cutters too), wear as cohorts per flock
+      (hot and cold wear, recycled at the hauler). 4: slots die where their
+      trips have them: blast rock and ground jump (wreck_slots), the air
+      blast in distance order (hit kinds 4 and 5), crushing beside a cut,
+      lava through a cloud, animals' spit; a beat on screen (flash,
+      sparks). 5: new slots drop from the mother swarm (a trip with no
+      cuts, drawn in its feeding stream), saved and loaded (save version
+      19). Measured on the tutorial body: 72 us a slot a game minute
+      against 91 for a flown cutter; 387 kt dug in 15 min against 452;
+      crushed 126 against 134 by 30 min; recycled 2,634 against 4,026
+      (the cohort uses its flock's average time out). Not yet in slots:
+      tunneler shafts (slots join surface flocks only), catching thrown
+      rock in flight (grabs), fuel venting and power flicker on screen;
+      the far field is still sectors of counts; the old model is kept and
+      is the default until Benjamin has seen slots and called them.
 
 ## Last session's report (night of 9 to 10 December 2026)
 

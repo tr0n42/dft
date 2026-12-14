@@ -796,6 +796,10 @@ const PUSH_MAX_MPS: f64 = 150.0;
 /// below; a walker loses WALKER_HP_PER_KPA of its health a kPa (a forester
 /// has 2,000, an abductor 100,000).
 const CUTTER_WRECK_KPA: f64 = 100.0;
+/// Overpressure (kPa) that tears the mother swarm's storage drones apart
+/// (units/immolate.rs): twice what wrecks a cutter, for machines hundreds of
+/// times its size.
+const STORAGE_WRECK_KPA: f64 = 200.0;
 const CUTTER_WRECK_FULL: f64 = 400.0;
 const CUTTER_WRECK_MAX: f64 = 0.25;
 const HAULER_LIFE_KPA: f64 = 400.0;
@@ -5916,7 +5920,26 @@ impl Sim {
         if !fissure {
             self.booms.push(boom);
             // (Its fireball and air blast reaching the mother swarm.)
-            self.mother_struck(at, time.fireball_m, air_rep.push_m, time.kt);
+            // (Storage drones torn apart only where its overpressure reaches
+            // STORAGE_WRECK_KPA, what flattens heavy structures: out as far
+            // as its front pushes machines about, a third of that, every
+            // sapper's charge on the lava world wrecked the mother swarm
+            // and sappers stopped being built.)
+            let wreck_m = if air_rep.push_m > 0.0 && air_rep.kpa(0.0) >= STORAGE_WRECK_KPA {
+                let (mut lo, mut hi) = (0.0, air_rep.push_m);
+                while hi - lo > 1.0 {
+                    let mid = 0.5 * (lo + hi);
+                    if air_rep.kpa(mid) >= STORAGE_WRECK_KPA {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                lo
+            } else {
+                0.0
+            };
+            self.mother_struck(at, time.fireball_m, wreck_m, time.kt);
         }
         let column_end = if column { ((height + 1.0).powi(2) + (r * lt).powi(2)).sqrt() + 1.0 } else { 0.0 };
         // The shock's field, out as far as any crack can reach (the far zone

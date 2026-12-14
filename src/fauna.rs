@@ -297,13 +297,26 @@ impl Sim {
             if let Some(&(h, _)) = sites.iter().find(|(_, s)| dist2(*s, p) < SPIT_M * SPIT_M) {
                 // One of that flock's cutters (a few looked at, by hash).
                 let n = self.drones.len().max(1);
+                let mut hit = false;
                 for k in 0..64u64 {
                     let id = (hash(self.tick, h as i64, k as i64, 0x5917) % n as u64) as usize;
-                    if self.drones[id].alive && self.drones[id].home == h {
+                    if id < self.drones.len() && self.drones[id].alive && self.drones[id].home == h {
                         let at = self.site_pos(h);
                         self.wreck_drone(id as u32, at, (0.0, 0.0));
                         self.fauna.spit_kills += 1;
+                        hit = true;
                         break;
+                    }
+                }
+                // (Cutters as slots: one of its cloud.)
+                if !hit && h < self.slot_flocks.len() {
+                    let f = &self.slot_flocks[h];
+                    let k = f.idle.len() + f.waiting.len();
+                    if k > 0 {
+                        let at = self.site_pos(h);
+                        if self.slot_cloud_lose(h, 1.0 / k as f64, at) > 0 {
+                            self.fauna.spit_kills += 1;
+                        }
                     }
                 }
             }

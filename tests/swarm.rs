@@ -300,10 +300,34 @@ fn slot_cutters_dig_deliver_and_keep_the_books() {
     // and are recycled at their haulers, slots by cohort (stage 3).
     drones.run(1800.0);
     slots.run(1800.0);
-    println!("at 30 min: recycled drones {} / slots {}; burned {} / {}; deaths {} / {}; cutters {} / {}; fuel burnt {:.0} / {:.0} t", drones.recycled, slots.recycled, drones.burned, slots.burned, drones.deaths, slots.deaths, drones.harvesters_alive(), slots.harvesters_alive(), drones.fuel_kg / 1000.0, slots.fuel_kg / 1000.0);
+    println!("at 30 min: recycled drones {} / slots {}; burned {} / {}; crushed {} / {}; deaths {} / {}; cutters {} / {}; fuel burnt {:.0} / {:.0} t", drones.recycled, slots.recycled, drones.burned, slots.burned, drones.crushed, slots.crushed, drones.deaths, slots.deaths, drones.harvesters_alive(), slots.harvesters_alive(), drones.fuel_kg / 1000.0, slots.fuel_kg / 1000.0);
     let w = &slots.world;
     assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
     assert!(slots.recycled > 0, "no slot ever wore out");
+}
+
+/// Slot cutters saved and loaded (save version 19): the same slots, trips
+/// and clouds come back, and the game goes on from them, digging as the one
+/// that wasn't saved does.
+#[test]
+fn slot_cutters_survive_a_save_and_load() {
+    let mut e = eco();
+    e.units.slot_cutters = true;
+    let mut s = sim(e.clone());
+    s.run(400.0);
+    let mut o = dft_sim::save::W::default();
+    s.write_save(&mut o);
+    let mut l = Sim::read_save(&mut dft_sim::save::R(&o.0, 0), s.world.planet.clone(), e).unwrap();
+    assert_eq!(l.slot_count(), s.slot_count(), "slots lost in the save");
+    let (a0, b0) = (s.world.ledger.mined_kg(), l.world.ledger.mined_kg());
+    s.run(520.0);
+    l.run(520.0);
+    let (a, b) = (s.world.ledger.mined_kg() - a0, l.world.ledger.mined_kg() - b0);
+    println!("slots {} / {} after; dug in the next 2 min {:.0} t unsaved, {:.0} t loaded", s.slot_count(), l.slot_count(), a / 1000.0, b / 1000.0);
+    assert!(b > 0.8 * a && b < 1.25 * a, "the loaded game dug {b} kg against {a}");
+    let w = &l.world;
+    let initial: f64 = w.ledger.initial.iter().sum();
+    assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
 }
 
 /// A blast among slot cutters (statistical cutters stage 4): the slots it

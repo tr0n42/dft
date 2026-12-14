@@ -37,18 +37,19 @@ pub struct MotherStrike {
 
 impl Sim {
     /// A blast of `kt` at `at`: its fireball reaching `fire_m`, its air
-    /// blast blowing machines away to `push_m` on the ground. With no air
-    /// (no fireball, no air blast), its flash burns out to 50 m times the
-    /// cube root of its kilotons (a bare charge's X-rays heating what they
-    /// meet; about 230 m for 100 kt), and tears storage half as far again.
-    pub(super) fn mother_struck(&mut self, at: (f64, f64), fire_m: f64, push_m: f64, kt: f64) {
+    /// blast tearing storage apart out to `wreck_m` (where its overpressure
+    /// reaches STORAGE_WRECK_KPA). On a body with no air (no fireball, no
+    /// air blast), its flash burns out to 50 m times the cube root of its
+    /// kilotons (a bare charge's X-rays heating what they meet; about 230 m
+    /// for 100 kt), and tears storage half as far again.
+    pub(super) fn mother_struck(&mut self, at: (f64, f64), fire_m: f64, wreck_m: f64, kt: f64) {
         let (centre, half, r) = (self.mother.centre, self.mother.half, self.mother.radius);
         if half <= 0.0 || r <= 0.0 {
             return;
         }
-        let (burn, wreck) = if fire_m > 0.0 || push_m > 0.0 {
+        let (burn, wreck) = if self.has_air() {
             let burn = fire_m * 1.15;
-            (burn, burn.max(push_m / 3.0))
+            (burn, burn.max(wreck_m))
         } else {
             let burn = 50.0 * kt.max(0.0).cbrt();
             (burn, 1.5 * burn)
