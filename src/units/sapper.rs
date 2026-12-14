@@ -2638,8 +2638,6 @@ impl ShockField {
 /// capped per tick (BLAST_BUDGET), so a blast of any yield costs little a
 /// tick, and lags the shock in a big one. Not saved: `finish_blasts` before
 /// a save.
-/// At most this long a tick building the plant overlay ahead of blasts (s).
-const FLORA_PREP_S: f64 = 0.02;
 
 pub(super) struct BlastJob {
     at: (f64, f64),
@@ -5135,24 +5133,34 @@ impl Sim {
     ///   of energy for is thrown clear (softer rock harder), the rest left
     ///   loose where it was, as rubble;
     /// Some of the plant overlay blasts will read built ahead of them, on
-    /// all cores, for at most FLORA_PREP_S a tick.
+    /// all cores, on a helper thread (see `prepare_flora`).
     fn prepare_flora(&mut self) {
-        let Some(f) = self.world.planet.flora.as_ref() else {
+        if self.world.planet.flora.is_none() {
             self.flora_todo.clear();
             return;
-        };
-        let t0 = clock();
-        // (By the clock, not paced (see `Sim::paced`): this only fills the
-        // plants' cache, which the screen fills too from its own thread, so
-        // it changes nothing in the world, and paced, the number of times
-        // it asked differed between the game and its replays and put the
-        // clock's other answers out of step; 8 Dec.)
-        let batch = PREP_BATCH;
-        while !self.flora_todo.is_empty() && clock() - t0 < FLORA_PREP_S {
-            let n = batch.min(self.flora_todo.len());
-            let keys: Vec<(i64, i64)> = self.flora_todo.drain(..n).collect();
-            f.prepare(&self.world.planet, &keys);
         }
+        // (On a helper thread, off the step: it only fills the plants'
+        // cache, which the screen fills too from its own thread, so it
+        // changes nothing in the world and nothing waits for it; a cell
+        // asked for before it is done is worked out as it is asked, as
+        // before. Done in the step in batches of 16 with the clock looked at
+        // between, a batch's first chunks took 38 ms against its 20 ms and a
+        // 50 kt sapper's countdown held a step 90 ms; code review, 14 Dec.
+        // One fill at a time.)
+        static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if self.flora_todo.is_empty() || BUSY.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        let keys: Vec<(i64, i64)> = std::mem::take(&mut self.flora_todo).into_iter().collect();
+        let p = self.world.planet.clone();
+        rayon::spawn(move || {
+            if let Some(f) = p.flora.as_ref() {
+                for some in keys.chunks(PREP_BATCH) {
+                    f.prepare(&p, some);
+                }
+            }
+            BUSY.store(false, std::sync::atomic::Ordering::Release);
+        });
     }
 
     /// - the loosened column up to the surface, the crater thrown out over
@@ -5554,7 +5562,11 @@ impl Sim {
         if self.primed.is_empty() {
             return;
         }
+        let qf = clock();
         self.prepare_flora();
+        if blast_log() && clock() - qf > 0.02 {
+            eprintln!("blast log: slow countdown work: the plants' cache {:.0} ms", (clock() - qf) * 1e3);
+        }
         let stale = self.ticks(PRIMED_FOR_S);
         let now = self.tick;
         let mut primed = std::mem::take(&mut self.primed);
@@ -5595,8 +5607,12 @@ impl Sim {
                 // 0.5 s of work at 10 Mt).
                 if let Some(f) = p.field.as_mut().filter(|f| !f.ready() && b > 0) {
                     let q = clock();
+                    let b0 = b;
                     self.field_work(f, &mut b);
                     f.secs += clock() - q;
+                    if blast_log() && clock() - q > 0.02 {
+                        eprintln!("blast log: slow countdown work: the shock's field {:.0} ms for {} of its work units", (clock() - q) * 1e3, b0 - b);
+                    }
                 }
             }
         }
@@ -5608,6 +5624,9 @@ impl Sim {
         // 1 Gt blast's crater took the countdown's whole time, its ground a
         // tenth made when it went off.)
         let g0 = clock();
+        if blast_log() && g0 - q0 > 0.05 {
+            eprintln!("blast log: slow countdown: {:.0} ms before the ground", (g0 - q0) * 1e3);
+        }
         for p in primed.iter_mut() {
             let left = self.prime_time_s.map(|most| (most - (g0 - q0)).max(PRIME_GROUND_SHARE * most) - (clock() - g0));
             if self.paced(|| left.is_some_and(|l| l <= 0.0)) {

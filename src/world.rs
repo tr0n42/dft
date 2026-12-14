@@ -1930,34 +1930,50 @@ impl World {
     }
 
     /// One number that changes if anything about the world or the books does.
+    ///
+    /// Each stored node is hashed on its own (its key, state, cells and
+    /// totals) and the results added: no order to sort, so the nodes are
+    /// hashed side by side on every core, and the sum is the same on any
+    /// number of threads. (Hashed one after another in key order, a game's
+    /// recording spent some 20 ms of every game second on this after a big
+    /// blast, outside every timer: the code review of 14 Dec 2026.) A
+    /// dense leaf's cells go four to a word (a material is 16 bits: eight
+    /// to a word at 8 bits each, materials past 255 overlapped).
     pub fn state_hash(&self) -> u64 {
-        let mut keys: Vec<&u64> = self.nodes.keys().collect();
-        keys.sort();
-        let mut h = hash(self.planet.spec.seed, 0, 0, 0xD7);
-        let mut mix = |v: u64| h = hash(h, v as i64, 0, 1);
-        for k in keys {
-            let e = &self.nodes[k];
-            mix(*k);
-            match &e.state {
-                State::Untouched => mix(1),
-                State::Split => mix(2),
-                State::Empty => mix(3),
-                State::Uniform(m) => mix(4 + ((*m as u64) << 8)),
+        use rayon::prelude::*;
+        #[inline]
+        fn fold(h: u64, v: u64) -> u64 {
+            (h ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
+        }
+        let node = |k: u64, e: &Entry| -> u64 {
+            let mut h = fold(0xD7D7_D7D7, k);
+            h = match &e.state {
+                State::Untouched => fold(h, 1),
+                State::Split => fold(h, 2),
+                State::Empty => fold(h, 3),
+                State::Uniform(m) => fold(h, 4 + ((*m as u64) << 8)),
                 State::Dense(c) => {
-                    mix(5);
-                    for ch in c.chunks(8) {
+                    let mut h = fold(h, 5);
+                    for ch in c.chunks(4) {
                         let mut v = 0u64;
                         for (i, b) in ch.iter().enumerate() {
-                            v |= (*b as u64) << (8 * i);
+                            v |= (*b as u64) << (16 * i);
                         }
-                        mix(v);
+                        h = fold(h, v);
                     }
+                    h
                 }
-            }
+            };
             for t in &e.totals {
-                mix(t.to_bits());
+                h = fold(h, t.to_bits());
             }
-        }
+            hash(h, k as i64, 0, 0xD8)
+        };
+        let nodes: u64 = self.nodes.par_iter().map(|(k, e)| node(*k, e)).reduce(|| 0, u64::wrapping_add);
+        let mut h = hash(self.planet.spec.seed, 0, 0, 0xD7);
+        let mut mix = |v: u64| h = hash(h, v as i64, 0, 1);
+        mix(nodes);
+        mix(self.nodes.len() as u64);
         let l = &self.ledger;
         for v in l.initial.iter().chain(&l.mined).chain(&l.reconciled) {
             mix(v.to_bits());

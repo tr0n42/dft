@@ -42,6 +42,9 @@ tonight, with why), **his call** (changes a look or deletes something).
 
 | frame 6, frame 7 (part): the cutters' news gone through under the outbox's lock, all at once | taken out under the lock and gone through after it; no longer than 1.5 ms a frame (the rest waits, an eighth of it at least each frame); a slot changing flock no longer searched for through a list about to be replaced. Timing each part (`DFT_DRAWPROF` "newsprof") showed the cost was charting each new flight's places for the fog (up to 60,000 places in one frame at about 200 ns each, 12-24 ms), so the fog's queue keeps each flight whole and works out a place only when the game's clock reaches it | swarm bench (50,000 cutters, `dev planet, 50k`), two runs each, before / after, worst frame: 4 m a pixel 10.9, 12.6 / 11.0, 10.2 ms; 0.3 m 8.7, 8.7 / 8.3, 8.8; the "flowslow" frames over 4 ms in a 10x run: 14 / 1. The same fog-on picture from both builds: 34.4% / 34.3% of it fogged. Blast bench unchanged (worst frame 17.4 ms) |
 
+| sim-core 4, physics 1: the world re-hashed every game second while recording | each stored node hashed on its own and the results added (no sort, all cores, the same sum on any number of threads); materials packed at 16 bits (at 8, numbers past 255 overlapped); the recording format is now `dft-recording 2` and says so to an older one. **Measured, and the reviewers' size was wrong for the asteroid**: the hash took 0.1-0.4 ms there (about 800 stored nodes); the blast bench's longest step is the same with recording on and off (two runs printing every step over 20 ms). Kept for large bodies, where the reviewers' 60-80 ms is plausible but **not yet measured** | determinism tests (same start, thread count), save, far and world tests pass |
+| (found while measuring the above) a 50 kt sapper's countdown held one simulation step for 90 ms | the plants' cache it fills ahead of the blast is filled on a helper thread (it changes nothing in the world; the screen fills the same cache): its first batch took 38 ms against a 20 ms allowance | the countdown's steps now 47, 49, 24 ms: its stated allowance (30 ms of work and at least 15 for the ground). Blast, crater, plant and world tests pass |
+
 (More rows are added below as the night goes on; see the log at the end.)
 
 ## Open, in the order they would be taken
@@ -56,8 +59,10 @@ tonight, with why), **his call** (changes a look or deletes something).
    (the cutters' news) is out from under it now.
 5. **Each slot in a wave runs its own full work search** (sim-core 3):
    changes hashes, so it wants the bench and a look at digging.
-6. **The world re-hashed every second while recording** (sim-core 4,
-   physics 1).
+6. (done: the hash; but see its row: not the cost guessed.)
+6b. **The tunnelers' scan through the fog**: a 30 to 45 ms step every 30
+    game seconds while a tunneler bay exists (`opener_scan`), seen while
+    measuring. Not in any report.
 7. **Dynamic geometry by the old mesh route** (frame 4): the rects route
    exists; a structural change.
 8. **Fog shaded on the processor** (frame 5).
@@ -95,3 +100,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 14 Dec, evening: reports in; the five "done" rows above; committed 39754be.
 - 14 Dec, later: the baseline exe built (ba5fa57); `tools/perf/blastbench.py`; the ground's copy lock-free; saves hardened; the replay hazards.
 - 14 Dec, night: the cutters' news bounded and the fog's queue made lazy.
+- 14 Dec, night: the hash made parallel (and found not to be the cost); the countdown's plant cache moved off the step.

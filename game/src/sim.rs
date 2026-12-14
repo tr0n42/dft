@@ -1033,7 +1033,7 @@ fn run(shared: &Shared) {
                 s.step();
                 debug_dump(&s);
                 let ms = t0.elapsed().as_secs_f64() * 1000.0;
-                if ms > 100.0 && dft_sim::flag!("DFT_SLOW") {
+                if ms > dft_sim::flag_text!("DFT_SLOW_MS").and_then(|v| v.parse::<f64>().ok()).unwrap_or(100.0) && dft_sim::flag!("DFT_SLOW") {
                     let d = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| format!("{:.0}", (x - y) * 1000.0)).collect::<Vec<_>>().join("/");
                     eprintln!("slow step {ms:.0} ms at t {:.1}: prof {} prof2 {} prof3 {} prof4 {} prof5 {} units {} sandbox {} bodies {}", s.time(), d(&s.prof, &p0), d(&s.prof2, &slow0.0), d(&s.prof3, &slow0.1), d(&s.prof4, &slow0.2), d(&s.prof5, &slow0.3), d(&s.unit_prof, &slow0.4), d(&s.sandbox.stats.prof, &slow0.5), d(&s.bodies.prof, &slow0.6));
                 }

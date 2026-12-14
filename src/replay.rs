@@ -286,7 +286,19 @@ impl Sim {
             }
         }
         if self.recording.is_some() && self.tick % HASH_EVERY == 0 {
+            let t0 = std::time::Instant::now();
             let h = self.state_hash();
+            // (DFT_HASHPROF=1: what the hash took, the world's part apart.)
+            if crate::flag!("DFT_HASHPROF") {
+                let all = t0.elapsed().as_secs_f64() * 1000.0;
+                let t1 = std::time::Instant::now();
+                let _ = self.world.state_hash();
+                let w = t1.elapsed().as_secs_f64() * 1000.0;
+                let t2 = std::time::Instant::now();
+                let _ = self.bodies.hash();
+                let b = t2.elapsed().as_secs_f64() * 1000.0;
+                eprintln!("hashprof t {:.0}: all {all:.1} ms, the world {w:.1} ({} nodes), thrown rock {b:.1}", self.time(), self.world.nodes.len());
+            }
             if let Some(r) = self.recording.as_mut() {
                 r.hashes.push((self.tick, h));
             }
@@ -297,7 +309,9 @@ impl Sim {
     pub fn recording_text(&self) -> Option<String> {
         let r = self.recording.as_ref()?;
         let mut o = String::new();
-        let _ = writeln!(o, "dft-recording 1");
+        // (2: the world's hash made side by side, 14 Dec 2026: a recording
+        // of 1 holds hashes of the old kind, which no longer match.)
+        let _ = writeln!(o, "dft-recording 2");
         let _ = writeln!(o, "body {}", r.source.name);
         let _ = writeln!(o, "seed {}", r.source.seed);
         let _ = writeln!(o, "glamour {:?}", r.source.glamour);
@@ -353,8 +367,10 @@ impl Replay {
         let len: usize = len.trim().parse().map_err(|_| "bad body text length")?;
         let body_text = rest.get(..len).ok_or("body text cut short")?.to_string();
         let mut lines = head.lines();
-        if lines.next() != Some("dft-recording 1") {
-            return Err("not a recording (or a newer kind)".into());
+        match lines.next() {
+            Some("dft-recording 2") => {}
+            Some("dft-recording 1") => return Err("a recording made before 14 Dec 2026 (its world hashes are of the old kind): make it again".into()),
+            _ => return Err("not a recording (or a newer kind)".into()),
         }
         let (mut name, mut seed, mut glamour, mut until) = (String::new(), 0u64, 0.0f64, 0u64);
         let (mut inputs, mut hashes, mut pace, mut parts) = (Vec::new(), Vec::new(), PaceLog::default(), Vec::new());
