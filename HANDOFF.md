@@ -4193,8 +4193,18 @@ what is owed).
 - **The swarm bench: old model against new** (Benjamin, 14 Dec: "it needs
   to meet or beat the old model"; `python tools/perf/swarmbench.py`,
   perf/swarmbench.csv, tag `final`, commit 91714e7, one run each; holds at
-  the whole body, 4, 1.5 and 0.3 m a pixel at 1x). **It meets or beats the
-  old model up to about 40,000 cutters and does not yet at 50,000 and up.**
+  the whole body, 4, 1.5 and 0.3 m a pixel at 1x). At that commit it met or
+  beat the old model up to about 40,000 cutters and not at 50,000 and up
+  (the four bullets below). **Since then the far field takes slots (commit
+  772c1a9; tags `farfield`, `farview`, `wavecap`, `wavecap2`): it holds 10x
+  in every scene and digs as much or more, except 84% at 150,000:**
+  asteroid own growth eaten 0.0060 (old 0.0049), frame 3.8-3.9 ms; Dev
+  planet own growth 0.0039 (0.0021), simulation 29-52 ms a game second
+  (20-31), frame 5.0-9.5, lowest second 59.2 fps; 50,000 asked 0.0085
+  (0.0086), simulation 44-148 (42-63), frame 5.0-10.2, lowest 57.6 (59.4);
+  150,000 asked 0.0229 (0.0274), simulation 43-194 (35-339), frame
+  5.3-10.8, lowest 54.1 (52.7). Longest steps (a sector unfolding under the
+  camera) 287-429 ms against the old model's 62-289: open. One run each.
   - Asteroid, own growth (11k / 18k cutters): eaten 0.0049 old, 0.0059
     slots; game work a frame 4.8-8.9 ms old, 3.4-4.6 slots; simulation
     9-20 ms a game second old, 17-20 slots.
@@ -4229,6 +4239,23 @@ what is owed).
     in the open at 4 m a pixel and closer about 60; at wider zooms 3,500,
     which is the sample thinning as the camera pulls back (marks dropped
     where they are), counted as pops.
+- **The far field on slots** (far.rs, slots.rs): `far_fold` takes a
+  flock's slots (counts in its sector, cells let go, loads delivered,
+  `slot_flock_gone` for the screen); `spawn_resting` -> `slot_join`;
+  `near_count` (flown cutters and slots) for the budget; spare slots in
+  flocks the camera doesn't need -> `slot_spare_to_far`; a wave lifts at
+  most a third of its flock (96 at least).
+- **The far view** (game/src/farview.rs; Benjamin: "something fancier than
+  icons ... default to the pretty view"): from 2.5 to 5 m a pixel the
+  cutters' marks thin to none (the flow's budget in drones.rs) and the
+  swarm is drawn from `out.hubs` and `out.haulers` alone. Pretty: a crust
+  in the world's blocks on each flock's or far sector's ground
+  (`far_presence` 12), eyes one block in six, a glow a flock through
+  fx::emit, haulers in flight as beads on dotted threads. Info (Tab, or
+  `far_info=1`): block-built marks (FLOCK_MARK, SECTOR_MARK, HAULER_MARK)
+  with a fill bar, 26 px apart. The old flock squares are gone for both
+  models. Not reviewed by the critics; no player-facing switch yet beyond
+  Tab.
 - **Fog of war with slots** (Benjamin, 14 Dec: "fog of war isn't unveiling
   properly"): slots had never charted anything (fog.rs read only the flown
   cutters' legs). `Flow::take` now queues every flight (a point each 12 m
@@ -4275,16 +4302,22 @@ Code window's own desktop.
   pass with changes); two of their challenges were adopted whole. The
   mother swarm has not been to the critics.
 - **Old against new, measured** (his ask: the new must meet or beat the
-  old): it does up to about 40,000 cutters (digs more, frames as cheap or
-  cheaper) and does not at 50,000 and up (42-73% of the digging, twice the
-  simulation cost, can't hold 10x), because the old cutters far from the
-  camera are folded into cheap counts and the new ones have no such
-  shortcut yet. On the way the bench found the new swarm wasn't spreading
-  at all at scale (fixed: it had dug 7%). Next work: that far-off
-  shortcut for the new cutters.
-- **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`
-  and the dev log's GIFs. The statistical cutters are not ready to be the
-  default until the bench passes at 150,000.
+  old): a new bench runs both in the game. First it found the new swarm
+  wasn't spreading at all at scale (it had dug 7% at 50,000; fixed), then
+  that it lacked the old model's far-off shortcut (built the same day).
+  Now it holds 10x in every scene and digs as much as the old or more,
+  except 84% at 150,000 cutters; frame cost about the same. Its longest
+  single steps when far-off cutters come back under the camera are longer
+  than the old model's (up to 429 ms against 289): open.
+- **The swarm from far off** (his ask: "fancier than icons"): past 5 m a
+  pixel it is a glimmering crust on the worked ground, a glow a flock, and
+  haulers as beads on threads to the mother swarm; Tab switches to an
+  information view of block-built marks. Each drone's eye now glimmers at
+  its own pace (the whole swarm had pulsed together).
+- **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`,
+  zoom all the way out, and press Tab. Decide whether the statistical
+  cutters become the default now (the bench is at or above the old model
+  but for 150,000 cutters' digging at 84% and the longer steps).
   Say whether the milling round the hauler, the marks zoomed out and the
   tendrils are right.
 - **Not done:** the cost is one run on a small body, not a stress scene;
