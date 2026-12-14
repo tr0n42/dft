@@ -4190,6 +4190,45 @@ what is owed).
   "motherprof"). Camera shot `motherM` looks at its middle. Not reviewed
   by the critics; hunger still quickens it (`swarm_boil`), but it no
   longer gathers over feeding streams or shows lumps.
+- **The swarm bench: old model against new** (Benjamin, 14 Dec: "it needs
+  to meet or beat the old model"; `python tools/perf/swarmbench.py`,
+  perf/swarmbench.csv, tag `final`, commit 91714e7, one run each; holds at
+  the whole body, 4, 1.5 and 0.3 m a pixel at 1x). **It meets or beats the
+  old model up to about 40,000 cutters and does not yet at 50,000 and up.**
+  - Asteroid, own growth (11k / 18k cutters): eaten 0.0049 old, 0.0059
+    slots; game work a frame 4.8-8.9 ms old, 3.4-4.6 slots; simulation
+    9-20 ms a game second old, 17-20 slots.
+  - Dev planet, own growth 10 min (19k / 40k cutters): eaten 0.0021 /
+    0.0032; frame 4.8-8.4 / 5.4-9.4 (whole body: slots' 95th percentile
+    15.6 ms, lowest second 51 fps, old 60); simulation 20-31 / 62-76.
+  - Dev planet, 50,000 asked: eaten per game second 1.95e-5 old, 1.42e-5
+    slots (73%); simulation 42-63 / 93-122 ms a game second; slots held
+    8.2x of the 10x asked in the lead-in (old 10x); frame 2.7-9.0 /
+    5.6-11.8 (whole body 45 fps lowest).
+  - Dev planet, 150,000 asked: eaten per game second 4.27e-5 / 1.79e-5
+    (42%); simulation 35-339 / 113-130; slots held 6.5x of 10x; frame
+    6.8-10.6 / 5.6-12.8 (slots better at 4 m a pixel and closer; whole
+    body 47 fps lowest, old 53).
+  - Why it falls behind at scale: the old model folds cutters far from the
+    camera into the far field (half of 50,000, two thirds of 150,000:
+    counts that eat a sector in bites, no rock falling, no trips), and
+    slots have none: every slot's trip and every rock it loosens is
+    simulated. Simulation alone with no far field for either (src/bin/
+    stress.rs, 50,000, 440 game s): slots 0.963% eaten in 76 s of
+    computing, flown cutters 1.036% in 68 s. **Next: the far field on
+    slots** (design-v2 stage 5), then the whole-body view's drawing (4-5 ms
+    for 10,000 marks: the idle lists are still walked whole every frame).
+  - What the bench found and fixed on the way (commit 91714e7): spare
+    slots unknown to the director (the swarm never spread: 7% of the
+    digging at 50,000), the far field folding slots' flocks away (none
+    cutting after 5 game minutes), no catching of loose rock, the drawing
+    walking every trip every frame.
+  - The motion audit after those changes: 1,188 jumps in 7.19 M
+    cutter-frames (0.017%; it was 0.007% before flights between flocks
+    went to 1.5 times working pace and slots began catching rock); pops
+    in the open at 4 m a pixel and closer about 60; at wider zooms 3,500,
+    which is the sample thinning as the camera pulls back (marks dropped
+    where they are), counted as pops.
 - **Fog of war with slots** (Benjamin, 14 Dec: "fog of war isn't unveiling
   properly"): slots had never charted anything (fog.rs read only the flown
   cutters' legs). `Flow::take` now queues every flight (a point each 12 m
@@ -4235,9 +4274,17 @@ Code window's own desktop.
 - **Four critics reviewed the cutters' design** (accuracy: rework; the rest
   pass with changes); two of their challenges were adopted whole. The
   mother swarm has not been to the critics.
+- **Old against new, measured** (his ask: the new must meet or beat the
+  old): it does up to about 40,000 cutters (digs more, frames as cheap or
+  cheaper) and does not at 50,000 and up (42-73% of the digging, twice the
+  simulation cost, can't hold 10x), because the old cutters far from the
+  camera are folded into cheap counts and the new ones have no such
+  shortcut yet. On the way the bench found the new swarm wasn't spreading
+  at all at scale (fixed: it had dug 7%). Next work: that far-off
+  shortcut for the new cutters.
 - **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`
-  and the dev log's three GIFs. Decide whether the statistical cutters
-  become the default: the default game still has every fault he listed.
+  and the dev log's GIFs. The statistical cutters are not ready to be the
+  default until the bench passes at 150,000.
   Say whether the milling round the hauler, the marks zoomed out and the
   tendrils are right.
 - **Not done:** the cost is one run on a small body, not a stress scene;
