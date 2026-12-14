@@ -487,7 +487,7 @@ fn look_tint(p: &Planet, m: MatId, c: [u8; 3], look: u8, cx: i64, cy: i64) -> [u
     // (DFT_LOOKS=1: each look in a loud colour of its own, to see which
     // marks are where: cracked magenta, held green, rubble blue, baked
     // yellow, molten cyan, glass red.)
-    if std::env::var_os("DFT_LOOKS").is_some() {
+    if dft_sim::flag!("DFT_LOOKS") {
         return match look {
             Look::CRACKED => [255, 0, 255],
             Look::HELD => [0, 255, 0],

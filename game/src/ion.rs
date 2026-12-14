@@ -986,7 +986,7 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         let _ = (entry, settle, channel);
     }
     iprof(4, tq);
-    if std::env::var("DFT_PLUMEPROF").is_ok() && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {
+    if dft_sim::flag!("DFT_PLUMEPROF") && { static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 } {
         let v: Vec<f64> = IPROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6).collect();
         eprintln!("ionprof plume+stirs {:.1} blobs {:.1} beams {:.1} bolts+new {:.1} feed {:.1} ms (per 60 frames)", v[0], v[1], v[2], v[3], v[4]);
     }

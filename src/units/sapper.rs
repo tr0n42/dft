@@ -635,12 +635,12 @@ const SPALL_CATCH_S: f64 = 0.2;
 /// measuring what it gains).
 pub(super) fn prime_off() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("DFT_NO_PRIME").is_some())
+    *ON.get_or_init(|| crate::flag!("DFT_NO_PRIME"))
 }
 
 pub(super) fn blast_log() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("DFT_BLAST_LOG").is_some())
+    *ON.get_or_init(|| crate::flag!("DFT_BLAST_LOG"))
 }
 /// The crater's ground rises as a dome from when the shock reaches it until
 /// it bursts, at this share of the jump's speed: Sedan's rose 90 m in its
@@ -3744,7 +3744,7 @@ impl Sim {
                 .collect()
         };
         let t_tops = clock();
-        if std::env::var_os("DFT_SCANT").is_some() {
+        if crate::flag!("DFT_SCANT") {
             eprintln!("SCANT strays: tops {:.1} ms on {} threads", (t_tops - t_scan) * 1e3, rayon::current_num_threads());
         }
         for c in tops {
@@ -3784,7 +3784,7 @@ impl Sim {
                 self.settling.insert(c);
             }
         }
-        if std::env::var_os("DFT_SCANT").is_some() {
+        if crate::flag!("DFT_SCANT") {
             eprintln!("SCANT strays: decisions {:.1} ms", (clock() - t_tops) * 1e3);
         }
     }
@@ -3818,7 +3818,7 @@ impl Sim {
                 self.heights_near(at, reach);
                 let t1 = clock();
                 self.strays_near(at, reach);
-                if std::env::var_os("DFT_SCANT").is_some() {
+                if crate::flag!("DFT_SCANT") {
                     eprintln!("SCANT heights {:.1} strays {:.1} ms reach {:.0}", (t1 - t0) * 1e3, (clock() - t1) * 1e3, reach);
                 }
             }
@@ -10601,7 +10601,7 @@ mod tests {
         let mut spec = base.spec.clone();
         spec.radius_m = 3000.0;
         let p = crate::planet::Planet::new(spec, base.mats.clone()).unwrap();
-        let eco = crate::economy::Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+        let eco = crate::economy::Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
         Sim::new(crate::world::World::new(p), eco)
     }
 

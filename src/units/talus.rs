@@ -50,7 +50,7 @@ impl Sim {
     /// Over-steep loose ground near fresh blasts fails in bulk (each tick,
     /// before `settle`).
     pub(super) fn talus(&mut self) {
-        if self.fresh_spots.is_empty() || std::env::var_os("DFT_NO_TALUS").is_some() {
+        if self.fresh_spots.is_empty() || crate::flag!("DFT_NO_TALUS") {
             return;
         }
         let now = self.time();

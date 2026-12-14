@@ -38,7 +38,7 @@ SCENES = [
     # see how far we can take it".)
     ("earth, 240M asked", ["--body", "earth-test", "--bench-drones", "240000000"], "grow:150"),
 ]
-MODELS = [("old", {}), ("slots", {"DFT_SLOT_CUTTERS": "1"})]
+MODELS = [("old", {"DFT_SLOT_CUTTERS": "0"}), ("slots", {"DFT_SLOT_CUTTERS": "1"})]
 if os.environ.get("ONLY"):
     MODELS = [m for m in MODELS if m[0] == os.environ["ONLY"]]
 

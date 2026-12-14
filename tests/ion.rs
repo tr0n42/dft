@@ -14,7 +14,7 @@ fn sim() -> Sim {
     let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy()).unwrap();
     let spec = dft_sim::spec::BodySpec::parse(&text).unwrap();
     let p = dft_sim::planet::Planet::new(spec, mats).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     s

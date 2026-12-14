@@ -14,7 +14,7 @@ fn sim() -> Sim {
     let mut spec = base.spec.clone();
     spec.radius_m = 3000.0;
     let p = dft_sim::planet::Planet::new(spec, base.mats.clone()).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     s
@@ -36,7 +36,7 @@ fn hard_sim() -> Sim {
         mats.list[m as usize].hardness = 8;
     }
     let p = dft_sim::planet::Planet::new(spec, mats).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     s
@@ -62,7 +62,7 @@ fn save_and_load(s: &mut Sim) -> Sim {
     let mut o = W::default();
     s.write_save(&mut o);
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut l = Sim::read_save(&mut R(&o.0, 0), s.world.planet.clone(), eco).unwrap();
     l.free_drones = Some(0);
     l
@@ -307,7 +307,7 @@ fn the_ground_jumps_as_the_shock_reaches_it() {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let base = dft_sim::load_body(&data, "dev-planet").unwrap();
     let p = dft_sim::planet::Planet::new(base.spec.clone(), base.mats.clone()).unwrap();
-    let mut eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let mut eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     eco.seed_swarm.start_harvesters = 3000;
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(3000);
@@ -489,7 +489,7 @@ fn plants_and_animals_on_thrown_ground_die() {
         let mut spec = base.spec.clone();
         spec.life = Some(1.0);
         let p = dft_sim::planet::Planet::new(spec, base.mats.clone()).unwrap();
-        let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+        let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
         let mut s = Sim::new(World::new(p), eco);
         s.free_drones = Some(0);
         s
@@ -620,7 +620,7 @@ fn dev_life() -> Sim {
     let mut spec = base.spec.clone();
     spec.life = Some(1.0);
     let p = dft_sim::planet::Planet::new(spec, base.mats.clone()).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     s
@@ -797,7 +797,7 @@ fn an_air_blast_blows_the_swarms_machines_away() {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let base = dft_sim::load_body(&data, "dev-planet").unwrap();
     let p = dft_sim::planet::Planet::new(base.spec.clone(), base.mats.clone()).unwrap();
-    let mut eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let mut eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     eco.seed_swarm.start_harvesters = 3000;
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(3000);
@@ -1508,7 +1508,7 @@ fn dev_sim() -> Sim {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let base = dft_sim::load_body(&data, "dev-planet").unwrap();
     let p = dft_sim::planet::Planet::new(base.spec.clone(), base.mats.clone()).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     s
@@ -1863,7 +1863,7 @@ fn blast_timings_air() {
         let mut spec = base.spec.clone();
         spec.life = Some(1.0);
         let p = dft_sim::planet::Planet::new(spec, base.mats.clone()).unwrap();
-        let mut eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+        let mut eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
         eco.seed_swarm.start_harvesters = 20_000;
         let mut s = Sim::new(World::new(p), eco);
         s.free_drones = Some(20_000);
@@ -2109,7 +2109,7 @@ fn cell_sets_report(s: &Sim, what: &str) {
         e
     });
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let read_ms = best(&mut || {
         let t = std::time::Instant::now();
         let l = Sim::read_save(&mut R(&raw, 0), s.world.planet.clone(), eco.clone()).unwrap();
@@ -2239,7 +2239,7 @@ fn fissures_stop_at_the_ground_on_slopes() {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let base = dft_sim::load_body(&data, "dev-planet").unwrap();
     let p = dft_sim::planet::Planet::new(base.spec.clone(), base.mats.clone()).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     let top = s.world.planet.max_radius + 5.0;
@@ -2289,7 +2289,7 @@ fn settle_bench() {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
         let base = dft_sim::load_body(&data, &body).unwrap();
         let p = dft_sim::planet::Planet::new(base.spec.clone(), base.mats.clone()).unwrap();
-        let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+        let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
         let mut s = Sim::new(World::new(p), eco);
         if std::env::var("SETTLE_ECO").is_err() {
             s.free_drones = Some(0);
@@ -2768,7 +2768,7 @@ fn film_sim() -> Sim {
         spec.life = Some(1.0);
     }
     let p = dft_sim::planet::Planet::new(spec, mats).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     s
@@ -3080,7 +3080,7 @@ fn a_buried_crater_ends_as_a_bowl() {
     let mut spec = dft_sim::spec::BodySpec::parse(&text).unwrap();
     spec.glamour = Some(0.4);
     let p = dft_sim::planet::Planet::new(spec, mats).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     s.world.tune.set("spectacle", 0.0);

@@ -137,7 +137,7 @@ fn main() {
         }
         let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy()).unwrap();
         let planet = dft_sim::planet::Planet::new(spec, mats).unwrap();
-        let mut e = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+        let mut e = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
         // (At most a million built at the start: the rest grow in, so a
         // big body's swarm doesn't start as hundreds of millions of single
         // drones.)

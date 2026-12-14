@@ -161,7 +161,7 @@ fn main() {
     }
     let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy()).unwrap();
     let planet = dft_sim::planet::Planet::new(spec, mats).unwrap();
-    let mut e = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let mut e = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     e.seed_swarm.start_harvesters = drones.min(1_000_000) as u32;
     // UNITS=1: every unit's bays (specialists too), as the game's
     // --bench-drones has them.

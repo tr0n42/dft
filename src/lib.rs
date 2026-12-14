@@ -6,6 +6,28 @@
 //! compressed saves and determinism hashes.
 //! M3: the swarm and the asteroid loop (drones, Mass and Energy, upgrades, launch).
 
+/// Whether an environment switch is set, read once for each place that asks
+/// (a launch-time switch never changes while the program runs; asked afresh
+/// each time, on Windows each lookup allocates and takes a process-wide
+/// lock, and some were asked per tick, per cell or per pixel: the code
+/// review of 14 Dec 2026).
+#[macro_export]
+macro_rules! flag {
+    ($name:literal) => {{
+        static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *F.get_or_init(|| std::env::var_os($name).is_some())
+    }};
+}
+
+/// An environment switch's text, read once for each place that asks.
+#[macro_export]
+macro_rules! flag_text {
+    ($name:literal) => {{
+        static F: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        F.get_or_init(|| std::env::var($name).ok()).as_deref()
+    }};
+}
+
 pub mod bodies;
 pub mod charge;
 pub mod deep;

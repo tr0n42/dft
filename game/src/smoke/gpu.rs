@@ -158,24 +158,35 @@ fn levels() -> Vec<(u32, u32, u32, u32, u32)> {
 }
 
 fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCache>, pipes: Option<Res<Pipes>>, buffers: Res<RenderAssets<GpuShaderBuffer>>) {
-    let frames = std::mem::take(&mut *FRAMES.lock().unwrap_or_else(|e| e.into_inner()));
+    // (Nothing is taken until every pipeline is ready: taken first, the
+    // smoke's first frames were thrown away while its shaders compiled.)
     let Some(pipes) = pipes else { return };
-    if frames.is_empty() {
-        return;
-    }
     let mut pipe = HashMap::new();
     for (name, id) in &pipes.ids {
         let Some(p) = cache.get_compute_pipeline(*id) else {
-            if std::env::var_os("DFT_SMOKEDBG").is_some() {
+            if dft_sim::flag!("DFT_SMOKEDBG") {
                 eprintln!("SMOKEDBG pipeline {name} not ready: {:?}", cache.get_compute_pipeline_state(*id));
             }
             return;
         };
         pipe.insert(*name, p);
     }
+    let frames = std::mem::take(&mut *FRAMES.lock().unwrap_or_else(|e| e.into_inner()));
+    if frames.is_empty() {
+        return;
+    }
+    // (A grid whose buffer is not on the card yet waits its turn, at the
+    // head of the line, in place of being dropped.)
+    let (frames, not_ready): (Vec<GridFrame>, Vec<GridFrame>) = frames.into_iter().partition(|fr| buffers.get(fr.buffer).is_some());
+    if !not_ready.is_empty() {
+        let mut q = FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+        let newer = std::mem::take(&mut *q);
+        *q = not_ready;
+        q.extend(newer);
+    }
     let layout = cache.get_bind_group_layout(&pipes.layout);
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("smoke") });
-    let mut timing = (std::env::var_os("DFT_SMOKETIME").is_some() && device.features().contains(Features::TIMESTAMP_QUERY)).then(|| Timing::new(&device, 512));
+    let mut timing = (dft_sim::flag!("DFT_SMOKETIME") && device.features().contains(Features::TIMESTAMP_QUERY)).then(|| Timing::new(&device, 512));
     let vcycles = crate::tune::screen("smoke_vcycles", 2.0).round().max(1.0) as usize;
     let mut last_buffer: Option<Buffer> = None;
     // The coarse copies read back (smoke::MAPS): finished ones taken in, a
@@ -334,7 +345,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     // (DFT_SMOKEDBG: every 60th frame, the first grid's soot, heat and
     // wind read back and summed; a debugging aid, it waits for the card.)
     static N_DBG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dbg = std::env::var_os("DFT_SMOKEDBG").is_some() && N_DBG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 0;
+    let dbg = dft_sim::flag!("DFT_SMOKEDBG") && N_DBG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 0;
     let mut staging = None;
     if dbg {
         if let Some(gb) = last_buffer.as_ref() {
@@ -399,7 +410,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
         // (DFT_SMOKEDUMP: the first grid's smoke, dust + soot + steam, as a
         // picture: logs/smoke-dump-<n>.pgm, north up, by its logarithm (1e-12
         // to 1e-2 kg/m³); the ground white.)
-        if std::env::var_os("DFT_SMOKEDUMP").is_some() {
+        if dft_sim::flag!("DFT_SMOKEDUMP") {
             static K: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             let k = K.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let n = N as usize;
@@ -545,7 +556,7 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
         // (DFT_SMOKERESID: the divergence left after the solve, into the
         // finest level's right side, for the readback to compare with the
         // divergence before it: how well the solve works.)
-        if std::env::var_os("DFT_SMOKERESID").is_some() {
+        if dft_sim::flag!("DFT_SMOKERESID") {
             out.push(("facediv", p, n));
         }
     }
@@ -567,7 +578,7 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
         out.push(("light", p, fr.n));
     }
     // (DFT_SMOKEPLAN: only the passes named, to find a fault.)
-    if let Ok(only) = std::env::var("DFT_SMOKEPLAN") {
+    if let Some(only) = dft_sim::flag_text!("DFT_SMOKEPLAN") {
         let keep: Vec<&str> = only.split(',').collect();
         out.retain(|(e, _, _)| keep.contains(e));
     }
@@ -591,12 +602,12 @@ fn relax(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, l: (u32, u32, u
 }
 
 fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u32, u32, u32, u32)]) {
-    let depth = std::env::var("DFT_SMOKEMG").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(lv.len()).clamp(1, lv.len());
+    let depth = dft_sim::flag_text!("DFT_SMOKEMG").and_then(|v| v.parse::<usize>().ok()).unwrap_or(lv.len()).clamp(1, lv.len());
     let lv = &lv[..depth];
     let h = |k: usize| p.h * (1u32 << k) as f32;
     let last = lv.len() - 1;
     // (Levels from BOTTOM_FROM down in one dispatch, unless DFT_SMOKEBOTTOM=0.)
-    let bottom = std::env::var("DFT_SMOKEBOTTOM").map(|v| v != "0").unwrap_or(true);
+    let bottom = dft_sim::flag_text!("DFT_SMOKEBOTTOM").map(|v| v != "0").unwrap_or(true);
     if let Some(b) = lv.iter().position(|l| l.0 == BOTTOM_FROM).filter(|&b| bottom && b < last) {
         for k in 0..b {
             relax(out, p, lv[k], h(k), 3);

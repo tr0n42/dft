@@ -52,9 +52,12 @@ fn main() {
     if let Some(n) = env::<u32>("CAP") {
         eco.individual_cap = n;
     }
-    // SLOTS=1: cutters as slots (the game's DFT_SLOT_CUTTERS).
-    if env::<u32>("SLOTS") == Some(1) {
-        eco.units.slot_cutters = true;
+    // SLOTS=0: cutters flown one by one, the old model (the game's
+    // DFT_SLOT_CUTTERS=0); 1, or not set: as slots, the default.
+    match env::<u32>("SLOTS") {
+        Some(0) => eco.units.slot_cutters = false,
+        Some(_) => eco.units.slot_cutters = true,
+        None => {}
     }
     let mut s = dft_sim::swarm::Sim::new(w, eco);
     // FREE=n: economy off, the swarm grows to n drones (the game's test mode).

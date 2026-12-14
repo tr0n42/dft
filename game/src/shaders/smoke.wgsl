@@ -501,11 +501,16 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         steam = 0.0;
         agem = 0.0;
     }
+    // (Nothing that is not a number is written back: the grit, the smoke's
+    // age and the dust's colour here, the rest below.)
+    if !(coarse >= 0.0 && coarse < 1e6) { coarse = 0.0; }
+    if !(agem >= 0.0 && agem < 1e12) { agem = 0.0; }
     f[idx(AGE, x, y)] = agem;
     f[idx(COARSE, x, y)] = coarse;
     // (The dust's colour and light kept with it as it thins or goes.)
     tint *= select(clamp(dust / dust_in, 0.0, 1.0), 0.0, dust_in <= 0.0);
     for (var k = 0u; k < 4u; k++) {
+        if !(abs(tint[k]) < 1e9) { tint[k] = 0.0; }
         f[idx(TINT + k, x, y)] = tint[k];
     }
     // The wind never faster than the grid can carry in a step (nine tenths
@@ -531,13 +536,15 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         if !(soot >= 0.0 && soot < 1e6) { soot = 0.0; }
         if !(steam >= 0.0 && steam < 1e6) { steam = 0.0; }
     }
+    // (And the room heat makes, worked out from heat as it came in.)
+    let expand_ok = select(0.0, expand, abs(expand) < 1e9);
     f[idx(VX0, x, y)] = v.x;
     f[idx(VY0, x, y)] = v.y;
     f[idx(DUST, x, y)] = dust;
     f[idx(DUST + 1u, x, y)] = soot;
     f[idx(DUST + 2u, x, y)] = steam;
     f[idx(DUST + 3u, x, y)] = heat1;
-    f[idx(EXPAND, x, y)] = clamp(expand * p.expand_k, -5.0, 5.0);
+    f[idx(EXPAND, x, y)] = clamp(expand_ok * p.expand_k, -5.0, 5.0);
 }
 
 // ---- 2. The wind carried by itself (MacCormack: forward, back, fixed).
@@ -642,7 +649,19 @@ fn divergence(@builtin(global_invocation_id) id: vec3<u32>) {
     // face's speed the mean of the two cells', none through the ground.)
     let d = (face_star(0u, x, y) - face_star(0u, x - 1, y) + face_star(1u, x, y) - face_star(1u, x, y - 1)) / p.h;
     let s = f[idx(EXPAND, id.x, id.y)];
-    f[p.off_rhs + id.y * p.n + id.x] = select((d - s) / max(p.dt, 1e-4), 0.0, solid(x, y));
+    var rhs = select((d - s) / max(p.dt, 1e-4), 0.0, solid(x, y));
+    // (The pressure starts each solve from the last one's, and nothing else
+    // ever clears it: once it holds something that is not a number, every
+    // solve spreads that over the whole grid and the grid is dead for good.
+    // Here, once a step, it and this step's right side are made whole.)
+    if !(abs(rhs) < 1e12) {
+        rhs = 0.0;
+    }
+    f[p.off_rhs + id.y * p.n + id.x] = rhs;
+    let pi = p.off_p + id.y * p.n + id.x;
+    if !(abs(f[pi]) < 1e12) {
+        f[pi] = 0.0;
+    }
 }
 
 // A face's speed before the projection: between (x, y) and the next cell

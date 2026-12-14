@@ -9,7 +9,7 @@ fn data() -> std::path::PathBuf {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 fn run(body: &str, minutes: f64) -> Sim {

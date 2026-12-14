@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn the_data_adds_up() {
-        let e = crate::economy::Economy::load(&format!("{}/data/economy.toml", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let e = crate::economy::Economy::load_flown(&format!("{}/data/economy.toml", env!("CARGO_MANIFEST_DIR"))).unwrap();
         assert!(!e.fuser.fuse.is_empty());
         e.fuser.check(&table()).unwrap();
     }

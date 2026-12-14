@@ -647,6 +647,8 @@ pub(crate) struct GridFrame {
 }
 
 pub(crate) static FRAMES: Mutex<Vec<GridFrame>> = Mutex::new(Vec::new());
+/// Grid frames that may wait for the drawing thread at most.
+pub(crate) const FRAMES_MOST: usize = 24;
 
 /// The coarse copy's cells across (each 8 x 8 of a grid's).
 pub const MAP_N: u32 = 64;
@@ -689,7 +691,7 @@ impl Plugin for SmokePlugin {
         // (DFT_GPUDIAG: the card's time for the 2D drawing passes, printed
         // every second; with DFT_SMOKENODRAW, the smoke's drawing hidden, the
         // difference is what drawing the smoke costs.)
-        if std::env::var_os("DFT_GPUDIAG").is_some() {
+        if dft_sim::flag!("DFT_GPUDIAG") {
             app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Update, print_gpu_diag);
         }
         gpu::build(app);
@@ -801,7 +803,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     // (DFT_SMOKETEST=r,height,K: one hot blob of radius r m, `height` m over
     // the ground under the view, at K kelvin over the air, from game second
     // 30 for a second: the core alone, to test.)
-    if let Ok(t) = std::env::var("DFT_SMOKETEST") {
+    if let Some(t) = dft_sim::flag_text!("DFT_SMOKETEST") {
         let v: Vec<f64> = t.split(',').filter_map(|x| x.parse().ok()).collect();
         if v.len() == 3 && (30.0..31.0).contains(&fleet.clock) {
             let rr = view.x.hypot(view.y).max(1.0);
@@ -822,7 +824,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         if dtf > 0.0 {
             let k = crate::tune::screen("smoke_fire_k", 0.0005) as f32;
             let fires = FIRES.lock().unwrap_or_else(|e| e.into_inner());
-            if std::env::var_os("DFT_SMOKEDBG").is_some() && (fleet.clock * 2.0).fract() < 0.02 && !fires.is_empty() {
+            if dft_sim::flag!("DFT_SMOKEDBG") && (fleet.clock * 2.0).fract() < 0.02 && !fires.is_empty() {
                 eprintln!("SMOKEDBG fires {} patches, {} cells burning", fires.len(), fires.iter().map(|f| f.2).sum::<f32>());
             }
             for &(x, y, n) in fires.iter() {
@@ -922,7 +924,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     // source's own, kept for smoke's life after it was last asked for.
     // (DFT_SMOKE_AIR_EVERYWHERE=1: the air's rules on airless bodies too, as
     // it was, to film the difference.)
-    VACUUM.store(body.0.spec.atmosphere_m <= 0.0 && std::env::var_os("DFT_SMOKE_AIR_EVERYWHERE").is_none(), std::sync::atomic::Ordering::Relaxed);
+    VACUUM.store(body.0.spec.atmosphere_m <= 0.0 && !dft_sim::flag!("DFT_SMOKE_AIR_EVERYWHERE"), std::sync::atomic::Ordering::Relaxed);
     let life = life_s();
     {
         let Smoke { claims, .. } = &mut *smoke;
@@ -983,7 +985,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         let front_entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(front.clone()), Transform::from_xyz(0.0, 0.0, Z_FRONT), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
         let r0 = from.first().map(|g| g.r0).or_else(|| sources.iter().find(|s| s.size > 0.0).map(|s| s.r)).unwrap_or(10.0);
         let remap_from: Vec<(Handle<ShaderBuffer>, (f64, f64), f64)> = from.iter().map(|g| (g.buffer.clone(), g.corner, g.h())).collect();
-        if std::env::var_os("DFT_SMOKEDBG").is_some() {
+        if dft_sim::flag!("DFT_SMOKEDBG") {
             eprintln!("SMOKEDBG grid {:.0} m cells at ({:.0}, {:.0}), room {:.0} x {:.0} m, from {:?}", h, corner.0, corner.1, hi.0 - lo.0, hi.1 - lo.1, from.iter().map(|g| g.h()).collect::<Vec<_>>());
         }
         retire.extend(from);
@@ -1049,7 +1051,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         sources = p;
     }
     *STATS.lock().unwrap_or_else(|e| e.into_inner()) = (smoke.grids.len(), fronts.len(), smoke.owed, steps.len());
-    if std::env::var_os("DFT_SMOKEDBG").is_some() && (!sources.is_empty() || (now * 2.0).fract() < 0.02) {
+    if dft_sim::flag!("DFT_SMOKEDBG") && (!sources.is_empty() || (now * 2.0).fract() < 0.02) {
         eprintln!("SMOKEDBG t {now:.2} sources {} grids {} steps {:?} first {:?}", sources.len(), smoke.grids.len(), steps, sources.first());
     }
     let (l, b, r, t) = view.bounds();
@@ -1395,7 +1397,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             },
         });
         // Its drawing: the blocks at the screen's grain.
-        let shown = g.corner.0 < r && g.corner.0 + span > l && g.corner.1 < t && g.corner.1 + span > b && std::env::var_os("DFT_SMOKENODRAW").is_none();
+        let shown = g.corner.0 < r && g.corner.0 + span > l && g.corner.1 < t && g.corner.1 + span > b && !dft_sim::flag!("DFT_SMOKENODRAW");
         for e in [g.entity, g.front_entity] {
             if let Ok(mut v) = q.get_mut(e) {
                 let want = if shown { Visibility::Visible } else { Visibility::Hidden };
@@ -1433,7 +1435,19 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
         }
     }
-    *FRAMES.lock().unwrap_or_else(|e| e.into_inner()) = frames;
+    // (Added to what waits, never put in its place: the drawing thread runs
+    // on its own time, and when two of these landed between two of its
+    // turns the first's steps, sources and ground were lost, though the
+    // time they stood for had been paid. The code review of 14 Dec. No more
+    // than FRAMES_MOST wait: a stalled drawing thread drops the oldest.)
+    {
+        let mut q = FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+        q.extend(frames);
+        if q.len() > FRAMES_MOST {
+            let cut = q.len() - FRAMES_MOST;
+            q.drain(..cut);
+        }
+    }
 }
 
 /// The smoke's work on the processor each frame (DFT_SMOKETIME): its mean
@@ -1442,7 +1456,7 @@ struct CpuTimer(std::time::Instant);
 
 impl Drop for CpuTimer {
     fn drop(&mut self) {
-        if std::env::var_os("DFT_SMOKETIME").is_none() {
+        if !dft_sim::flag!("DFT_SMOKETIME") {
             return;
         }
         static SUM: Mutex<(u32, f64, f64)> = Mutex::new((0, 0.0, 0.0));

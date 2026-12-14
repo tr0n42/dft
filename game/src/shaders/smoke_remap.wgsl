@@ -68,6 +68,10 @@ fn remap(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
         var v = acc / f32(s * s);
+        // (Nothing that is not a number goes over into the new grid.)
+        if !(abs(v) < 1e12) {
+            v = 0.0;
+        }
         if slot == 22u {
             v = select(0.0, 1.0, v > 0.5);
         }

@@ -8,7 +8,7 @@
 #   all kept) for 3 s, then ten frames a second to 30 s, then two a second.
 # Frames and index.csv land in out/tape/<name>/ (packed to JPEG unless
 # KEEP_PNG=1); then: python tools/film/tape.py activity out/tape/<name>
-# Other settings go in the environment as usual (DFT_SLOT_CUTTERS=1,
+# Other settings go in the environment as usual (DFT_SLOT_CUTTERS=0 for the old cutters,
 # DFT_SAPPER_AT=<game s> to send a test sapper later, DFT_TUNE=...).
 S=$(cd "$(dirname "$0")" && pwd)
 name=$1; plan=$2; shift 2

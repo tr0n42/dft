@@ -4,7 +4,7 @@
 //! them, moving like "ravenous insects ... terrifying elegance with some
 //! primal hunger").
 //!
-//! Behind `units.slot_cutters` (data/economy.toml), off by default: new
+//! Behind `units.slot_cutters` (data/economy.toml), the default since 14 Dec 2026: new
 //! cutters join a flock as slots instead of being `Drone`s. A flock's slots
 //! keep no heat, energy or wear (stage 3) and don't die (stages 3-4); each
 //! is idle (in the cloud at its drop-off point) or on a trip:
@@ -105,9 +105,34 @@ const MIGRATE_PER_S: f64 = 25.0;
 /// A slot past this much heat (see `SlotTrip::heat`) heads home.
 const HOT_HOME: f32 = 0.75;
 
+/// The box round every cell a flock's slots have as a stop (x0, y0, x1,
+/// y1; empty until the first): falling rock looks only at flocks whose box
+/// it is in (`crush_slots`). Only ever grown while the flock has trips
+/// out, so it never leaves a stop out; begun afresh when none are out.
+#[derive(Debug, Clone, Copy)]
+pub struct Reach(pub [i64; 4]);
+
+impl Default for Reach {
+    fn default() -> Self {
+        Reach([i64::MAX, i64::MAX, i64::MIN, i64::MIN])
+    }
+}
+
+impl Reach {
+    fn grow(&mut self, c: (i64, i64)) {
+        self.0 = [self.0[0].min(c.0), self.0[1].min(c.1), self.0[2].max(c.0), self.0[3].max(c.1)];
+    }
+
+    fn meets(&self, b: [i64; 4]) -> bool {
+        self.0[0] <= b[2] && self.0[2] >= b[0] && self.0[1] <= b[3] && self.0[3] >= b[1]
+    }
+}
+
 /// A flock's slots.
 #[derive(Debug, Clone, Default)]
 pub struct SlotFlock {
+    /// Where its slots' stops are (see `Reach`; not saved, made again on loading).
+    pub reach: Reach,
     pub n: u32,
     /// Slots in the cloud, free to set off.
     pub idle: Vec<u32>,
@@ -228,6 +253,16 @@ impl Sim {
         let j = self.slot_uid;
         self.slot_uid = self.slot_uid.wrapping_add(1);
         j
+    }
+
+    /// A stop at `cell` for a slot of flock `h`: its flock's box takes it in
+    /// (begun afresh if no slot of the flock is out).
+    fn slot_reach(&mut self, h: usize, cell: (i64, i64)) {
+        let f = &mut self.slot_flocks[h];
+        if f.trips.is_empty() {
+            f.reach = Reach::default();
+        }
+        f.reach.grow(cell);
     }
 
     /// Whether cutters are slots (`units.slot_cutters`).
@@ -655,6 +690,7 @@ impl Sim {
                 let arrive = start + self.ticks(dist2(from, (cell.0 as f64 + 0.5, cell.1 as f64 + 0.5)).sqrt() / speed);
                 let done = arrive + self.ticks(self.eco.harvester.loose_s).max(1);
                 let stops = vec![SlotStop { cell, arrive, done, kg: b.kg, grab: Some(b.id) }];
+                self.slot_reach(h, cell);
                 self.slot_events.push(std::cmp::Reverse((done, h as u32, i, 0)));
                 self.slot_stats.0 += 1;
                 let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0, heat: -1.0, wave: wave.0, lag: wave.1, wave_n: wave.2 };
@@ -680,6 +716,7 @@ impl Sim {
         let arrive = start + self.ticks(way / speed);
         let done = arrive + self.ticks(self.cut_s(first, m, kg));
         let stops = vec![SlotStop { cell: first, arrive, done, kg, grab: None }];
+        self.slot_reach(h, first);
         self.slot_events.push(std::cmp::Reverse((done, h as u32, i, 0)));
         self.slot_stats.0 += 1;
         let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0, heat: -1.0, wave: wave.0, lag: wave.1, wave_n: wave.2 };
@@ -711,6 +748,7 @@ impl Sim {
             let kg = self.cut_kg(cell, room);
             let arrive = now + self.ticks(dist2(at, c).sqrt() / speed);
             let done = arrive + self.ticks(self.cut_s(cell, m, kg));
+            self.slot_flocks[h].reach.grow(cell);
             let trip = self.slot_flocks[h].trips.get_mut(&i).expect("trip");
             trip.stops.push(SlotStop { cell, arrive, done, kg, grab: None });
             self.slot_events.push(std::cmp::Reverse((done, h as u32, i, n_stops as u16)));
@@ -1048,6 +1086,9 @@ impl Sim {
                 for _ in 0..ns {
                     stops.push(SlotStop { cell: (r.i64()?, r.i64()?), arrive: r.u64()?, done: r.u64()?, kg: r.f64()?, grab: None });
                 }
+                for st in &stops {
+                    f.reach.grow(st.cell);
+                }
                 let home = (r.f64()?, r.f64()?);
                 let home_at = r.u64()?;
                 let (kg, cr, heat) = (r.f64()?, r.f64()?, r.f64()? as f32);
@@ -1173,10 +1214,20 @@ impl Sim {
     /// Falling rock passing cells `crushing`: slots cutting right beside one
     /// are crushed (stage 4; as flown cutters hovering at their cells are).
     pub(super) fn crush_slots(&mut self, crushing: &[(i64, i64)]) {
-        let near: std::collections::HashSet<(i64, i64)> = crushing.iter().flat_map(|c| [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (c.0 + d.0, c.1 + d.1))).collect();
+        let near: crate::swarm::CellSet = crushing.iter().flat_map(|c| [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (c.0 + d.0, c.1 + d.1))).collect();
+        // (Only flocks with a stop anywhere near the falling rock are gone
+        // through: every trip of every flock on the body was, on each tick
+        // that rock fell fast; the code review of 14 Dec.)
+        let mut bx = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+        for c in crushing {
+            bx = [bx[0].min(c.0 - 1), bx[1].min(c.1 - 1), bx[2].max(c.0 + 1), bx[3].max(c.1 + 1)];
+        }
         let now = self.tick;
         let mut dead: Vec<(usize, u32, (i64, i64))> = Vec::new();
         for (h, f) in self.slot_flocks.iter().enumerate() {
+            if !f.reach.meets(bx) {
+                continue;
+            }
             for (&i, trip) in &f.trips {
                 if let Some(s) = trip.stops.iter().find(|s| s.arrive <= now && now < s.done) {
                     if near.contains(&s.cell) {
@@ -1184,6 +1235,12 @@ impl Sim {
                     }
                 }
             }
+        }
+        // (A tougher cutter may live through it: the `health` lever, 1 - 1/health of them.)
+        let health = self.cutter_applied.health;
+        if health > 1.0 {
+            let tick = self.tick;
+            dead.retain(|&(_, i, cell)| crate::noise::unit(crate::noise::hash(tick, cell.0, cell.1, 0x4EA1 ^ i as u64)) >= 1.0 - 1.0 / health);
         }
         for (h, i, cell) in dead {
             if let Some(r) = self.reserved.get_mut(&cell) {

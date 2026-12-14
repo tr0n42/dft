@@ -13,7 +13,7 @@ fn data() -> std::path::PathBuf {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 /// A living world, `km` across, with life on as in the game.

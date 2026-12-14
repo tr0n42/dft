@@ -22,7 +22,13 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
 - Sim crate: `cargo build --release`. Tests: `cargo test --release --no-fail-fast`, which takes
   about 25 minutes, so run it in the background. `run-tests.bat` runs it group by group into
   `test-results.txt`.
-- Game: `cd game && cargo build --release --ignore-rust-version`, or `run-game.bat`.
+- Game: `cd game && cargo build --release --ignore-rust-version`, or `run-game.bat`. Its
+  cutters are the statistical ones ("slots", `units.slot_cutters` in data/economy.toml, the
+  default since 14 Dec); `DFT_SLOT_CUTTERS=0` or `run-game-old-cutters.bat` flies them one by
+  one, and tests written on that model load `Economy::load_flown`.
+- The cutters' levers (`[cutter_levers]` in data/economy.toml, `cutter_*` in data/tune.toml,
+  economy.rs `CutterLevers`): speed, cut_speed, cargo, health, lifespan, reach, thrift, cost.
+  Upgrades to cutters go through these.
 - A generator change changes every body's fingerprint. Once the change is intended, re-lock with
   `BLESS=1 cargo test --release --test reference` (in PowerShell: `$env:BLESS=1; cargo test ...`).
 - Release builds are incremental, with no LTO and 16 codegen units, so a rebuild after an edit

@@ -74,7 +74,7 @@ fn main() {
     let t = Instant::now();
     let w = dft_sim::world::World::new(p);
     println!("  world store set-up: {:.0} ms, memory now {:.0} MB", t.elapsed().as_secs_f64() * 1000.0, rss_mb());
-    let eco = dft_sim::economy::Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = dft_sim::economy::Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let t = Instant::now();
     let mut s = dft_sim::swarm::Sim::new(w, eco);
     println!("  swarm set-up:       {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);

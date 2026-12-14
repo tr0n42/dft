@@ -70,6 +70,16 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let now = time.elapsed_secs_f64();
+    // The simulation stopped on a fault: said plainly, in the middle.
+    if let Some(msg) = crate::sim::dead() {
+        egui::Area::new(egui::Id::new("sim-dead")).anchor(egui::Align2::CENTER_TOP, [0.0, 60.0]).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.label(egui::RichText::new("The simulation has stopped on a fault. The game cannot go on.").color(egui::Color32::from_rgb(240, 80, 70)).strong());
+                ui.label(format!("What it said: {msg}"));
+                ui.label("Nothing more will be saved, so the last good save is safe. Close the game and start it again; the newest file in the logs folder has the details for Claude.");
+            });
+        });
+    }
     // The game's clock and the Record button, over the Watch panel
     // (Benjamin, 14 Dec: "a timer up in the bottom left of the screen along
     // with a record button"; tape.rs `Clip`).
@@ -81,7 +91,7 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
                 let speed = crate::sim::SPEEDS[run.0.control.lock().speed.min(crate::sim::SPEEDS.len() - 1)];
                 ui.label(egui::RichText::new(if speed.is_finite() { format!("{speed}x") } else { "max".into() }).weak());
                 let (text, colour) = if clip.on { (format!("Stop  {:.0} s", clip.seconds()), egui::Color32::from_rgb(240, 80, 70)) } else { ("Record".to_string(), egui::Color32::from_rgb(200, 200, 200)) };
-                if ui.button(egui::RichText::new(text).color(colour)).on_hover_text("Records the screen (ten frames a second) and the game's own recording into logs/clips, for Claude to go through. F9 does the same.").clicked() {
+                if ui.button(egui::RichText::new(text).color(colour)).on_hover_text("Records the screen (ten frames a second) and the game's own recording into logs/clips, for Claude to go through. F7 does the same.").clicked() {
                     clip.press();
                 }
             });

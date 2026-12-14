@@ -330,7 +330,7 @@ static LPROF: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::At
 fn lprof(i: usize, t: &mut std::time::Instant) {
     LPROF[i].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
     *t = std::time::Instant::now();
-    if i == 7 && std::env::var_os("DFT_LIGHTPROF").is_some() {
+    if i == 7 && dft_sim::flag!("DFT_LIGHTPROF") {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 59 {
             let v: Vec<f64> = LPROF.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6 / 60.0).collect();

@@ -14,7 +14,7 @@ fn data() -> std::path::PathBuf {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 /// A free swarm on the dev planet with a camera zoomed out over it and room

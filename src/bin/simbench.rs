@@ -34,7 +34,7 @@ fn main() {
         let mats = dft_sim::materials::MaterialTable::load(&data.join("materials.toml").to_string_lossy()).unwrap();
         dft_sim::planet::Planet::new(spec, mats).unwrap()
     };
-    let eco = || Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = || Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let no_bay = |e: &mut Economy, u: Unit| e.units.bay.retain(|b| b.unit != u);
     let cases: Vec<(&str, Box<dyn Fn(&mut Economy)>)> = vec![
         ("as it is", Box::new(|_| {})),

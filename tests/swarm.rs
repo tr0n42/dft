@@ -43,7 +43,7 @@ fn fingerprint(name: &str, h: u64) {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn a_big_body_opens_one_landing_zone_at_a_time() {
     let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let t = std::time::Instant::now();
     let w = dft_sim::world::World::new(dft_sim::load_body(&data, "earth-test").unwrap());
-    let eco = dft_sim::economy::Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = dft_sim::economy::Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let zone = eco.seed_swarm.zone_m;
     let mut s = dft_sim::swarm::Sim::new(w, eco);
     let setup = t.elapsed().as_secs_f64();
@@ -304,6 +304,43 @@ fn slot_cutters_dig_deliver_and_keep_the_books() {
     let w = &slots.world;
     assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial);
     assert!(slots.recycled > 0, "no slot ever wore out");
+}
+
+/// The cutters' levers (economy.rs `CutterLevers`; Benjamin, 14 Dec 2026: "a
+/// set of levers is available for cutters ... speed, health, cutting speed,
+/// cargo capacity, etc."): at 1 they change nothing; raised, the cutters do
+/// more, flown and as slots alike; and a live number (tune.toml
+/// `cutter_speed`) changes them mid-run.
+#[test]
+fn cutter_levers_change_what_every_cutter_does() {
+    for slots in [true, false] {
+        let mut e = eco();
+        e.units.slot_cutters = slots;
+        let mut plain = sim(e.clone());
+        plain.run(300.0);
+        // (All at 1, set by hand: the same game, tick for tick.)
+        let mut same = sim(e.clone());
+        same.set_cutter_levers(dft_sim::economy::CutterLevers::default());
+        same.run(300.0);
+        assert_eq!(plain.world.ledger.mined_kg(), same.world.ledger.mined_kg());
+        let mut up = e.clone();
+        up.cutter_levers = dft_sim::economy::CutterLevers { speed: 2.0, cut_speed: 2.0, cargo: 2.0, lifespan: 2.0, ..Default::default() };
+        let mut boosted = sim(up);
+        boosted.run(300.0);
+        let (a, b) = (plain.world.ledger.mined_kg(), boosted.world.ledger.mined_kg());
+        println!("{}: mined in 5 min {:.0} t, with speed, cutting, cargo and lifespan doubled {:.0} t", if slots { "slots" } else { "flown" }, a / 1000.0, b / 1000.0);
+        assert!(b > 1.3 * a, "levers at 2 dug {b} kg against {a}");
+        let l = boosted.cutter_levers();
+        assert_eq!((l.speed, l.cut_speed, l.cargo, l.lifespan, l.health), (2.0, 2.0, 2.0, 2.0, 1.0));
+        assert_eq!(boosted.eco.harvester.speed, 2.0 * plain.eco.harvester.speed);
+        assert_eq!(boosted.eco.harvester.hold_kg, 2.0 * plain.eco.harvester.hold_kg);
+        assert_eq!(boosted.eco.harvester.life_s, 2.0 * plain.eco.harvester.life_s);
+        // (The live number, mid-run: in force from the next step.)
+        plain.world.tune.set("cutter_speed", 3.0);
+        plain.run(301.0);
+        assert_eq!(plain.eco.harvester.speed, 3.0 * boosted.eco.harvester.speed / 2.0);
+        assert_eq!(plain.cutter_levers().speed, 3.0);
+    }
 }
 
 /// Slot cutters saved and loaded (save version 19): the same slots, trips

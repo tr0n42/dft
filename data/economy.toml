@@ -51,6 +51,21 @@ sip_kg = 300                 # it drinks molten rock in sips this big (the sip f
 cold_ref_k = 250             # below this, cold ground makes it cut faster and wear quicker...
 cold_gain = 0.6              # ...by up to this much more at absolute zero
 
+# The cutters' levers: a multiplier for each thing about a cutter an upgrade
+# can change. 1 is the cutter as [harvester] has it; 2 for speed is twice
+# as fast. They act on every cutter, near or far. Each also has a live
+# slider (data/tune.toml cutter_speed, cutter_cut_speed, ...; F1 > tuning)
+# that multiplies these while the game runs. See economy.rs CutterLevers.
+[cutter_levers]
+speed = 1.0                  # how fast it flies
+cut_speed = 1.0              # how fast it cuts rock and picks up loose rock
+cargo = 1.0                  # how much it carries (a trip's load and its hold)
+health = 1.0                 # how much heat it soaks up and how slowly heat wears it; its chance of living through falling rock (1 - 1/health)
+lifespan = 1.0               # how long it works before it is spent
+reach = 1.0                  # how far it looks for work
+thrift = 1.0                 # how little energy it burns
+cost = 1.0                   # what it costs to build (under 1 is cheaper)
+
 [hauler]                     # big drones over each flock: fill up from the cutters, carry it up to the mother swarm
 capacity_kg = 5000000        # lifts off when this full (5,000 t)...
 max_stay_s = 600             # ...or after this long at its flock
@@ -256,9 +271,13 @@ bay = [
 # "sapper", "tunneler", "heatsink", "forester", "abductor".
 game_deploys = []
 # Cutters as slots of their flock instead of one by one (src/units/slots.rs,
-# docs/critiques/2026-12-13-statistical-cutters/design-v2.md, stage 1: no
-# heat, energy, wear or deaths yet). Off while it is built.
-slot_cutters = false
+# docs/critiques/2026-12-13-statistical-cutters/design-v2.md): the
+# statistical cutters. The default since 14 Dec 2026 (Benjamin: "integrate
+# the stats based cutter model as the default"). false flies each cutter
+# as a drone of its own, the old model (run-game-old-cutters.bat, or
+# DFT_SLOT_CUTTERS=0); the tests written on that model load it with
+# Economy::load_flown.
+slot_cutters = true
 
 [units.sapper]
 energy_cost = 400

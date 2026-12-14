@@ -14,7 +14,7 @@ fn data() -> std::path::PathBuf {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 /// A body from data/bodies, resized (km), with life on as in the game.

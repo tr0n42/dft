@@ -661,13 +661,32 @@ pub fn start(mut sim: Sim, control: Control) -> Arc<Shared> {
             // shared ones it queued behind the drawing, and zoomed out
             // (drawing busiest) the waits slowed it by a third.
             let n = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, SIM_HELPERS);
-            match rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("simulation helper {i}")).start_handler(|_| above_normal()).build() {
+            // (A fault in the simulation ends this thread. Unnoticed, the
+            // window went on drawing a world that no longer moved, with
+            // only a line in the log, and the next autosave wrote that
+            // half-stepped world over the newest save: the code review of
+            // 14 Dec. Now it is caught and said: `dead`.)
+            let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("simulation helper {i}")).start_handler(|_| above_normal()).build() {
                 Ok(pool) => pool.install(|| run(&s)),
                 Err(_) => run(&s),
+            }));
+            if let Err(e) = ended {
+                let msg = e.downcast_ref::<&str>().map(|m| m.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_else(|| "a fault with no message".into());
+                eprintln!("the simulation stopped: {msg}");
+                *DEAD.lock() = Some(msg);
             }
         })
         .expect("start the simulation thread");
     shared
+}
+
+/// What stopped the simulation's thread, if a fault did (see `start`).
+static DEAD: Mutex<Option<String>> = Mutex::new(None);
+
+/// The fault that stopped the simulation, if one did: the game cannot go
+/// on, must not save, and says so on the screen (watch.rs).
+pub fn dead() -> Option<String> {
+    DEAD.lock().clone()
 }
 
 /// Ask the thread to stop (it finishes its batch and ends).
@@ -799,7 +818,7 @@ fn run(shared: &Shared) {
                 c.blast.take().map(|b| (b, c.attention.flatten().or(view)))
             };
             // (DFT_NO_PRIME: not worked out ahead, to measure the difference.)
-            let no_prime = std::env::var_os("DFT_NO_PRIME").is_some();
+            let no_prime = dft_sim::flag!("DFT_NO_PRIME");
             let prime = {
                 let mut c = shared.control.lock();
                 let view = c.view.map(|(v, _)| v);
@@ -808,7 +827,7 @@ fn run(shared: &Shared) {
             if let Some(((b, mpp), att)) = prime {
                 // (DFT_TEST_SHIFT=dx,dy: a test blast that far off the view's
                 // middle (m), to film it with something else in frame.)
-                let shift = std::env::var("DFT_TEST_SHIFT").ok().and_then(|x| {
+                let shift = dft_sim::flag_text!("DFT_TEST_SHIFT").and_then(|x| {
                     let v: Vec<f64> = x.split(',').filter_map(|p| p.trim().parse().ok()).collect();
                     (v.len() == 2).then(|| (v[0], v[1]))
                 });
@@ -894,7 +913,7 @@ fn run(shared: &Shared) {
                 s.step();
                 debug_dump(&s);
                 let ms = t0.elapsed().as_secs_f64() * 1000.0;
-                if ms > 100.0 && std::env::var_os("DFT_SLOW").is_some() {
+                if ms > 100.0 && dft_sim::flag!("DFT_SLOW") {
                     let d = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| format!("{:.0}", (x - y) * 1000.0)).collect::<Vec<_>>().join("/");
                     eprintln!("slow step {ms:.0} ms at t {:.1}: prof {} prof2 {} prof3 {} prof4 {} prof5 {} units {} sandbox {} bodies {}", s.time(), d(&s.prof, &p0), d(&s.prof2, &slow0.0), d(&s.prof3, &slow0.1), d(&s.prof4, &slow0.2), d(&s.prof5, &slow0.3), d(&s.unit_prof, &slow0.4), d(&s.sandbox.stats.prof, &slow0.5), d(&s.bodies.prof, &slow0.6));
                 }
@@ -929,7 +948,7 @@ fn run(shared: &Shared) {
                     stats.split = [d[0] / total, d[1] / total, d[2] / total, d[3] / total];
                 }
                 prof0 = s.prof;
-                if std::env::var_os("DFT_PROF2").is_some() {
+                if dft_sim::flag!("DFT_PROF2") {
                     // (Profiling) the finer timings, ms a game second.
                     let d: Vec<String> = (0..12).map(|i| format!("{:.1}", (s.prof2[i] - prof2_0[i]) * 1000.0 / game.max(1e-9))).collect();
                     println!("prof2 t {:.1}: {} | settle {:.1} | sandbox awake {} {}", s.time(), d.join(" "), (s.settle_prof[0] - settle0) * 1000.0 / game.max(1e-9), s.sandbox.awake(), s.blasts_state());
@@ -958,7 +977,7 @@ fn run(shared: &Shared) {
                 stats.drones = s.drone_count();
                 stats.slots = s.slot_count();
                 // DFT_SLOTDBG: what the slots are doing, every 30 game s.
-                if stats.slots > 0 && (s.time() / 30.0).floor() != ((s.time() - 1.0) / 30.0).floor() && std::env::var_os("DFT_SLOTDBG").is_some() {
+                if stats.slots > 0 && (s.time() / 30.0).floor() != ((s.time() - 1.0) / 30.0).floor() && dft_sim::flag!("DFT_SLOTDBG") {
                     let z = s.slot_summary();
                     eprintln!("slotdbg t {:.0}: slots {} idle {} cutting {} flying {} waiting {} in dry flocks {}; {} flocks; haulers {}; consumed {:.4}%", s.time(), z[0], z[1], z[2], z[3], z[4], z[5], z[6], s.hauler_views().len(), 100.0 * s.consumed_share());
                 }
@@ -1048,7 +1067,7 @@ fn run(shared: &Shared) {
                     chunks_key = key;
                     let q = Instant::now();
                     let mut list = if s.bodies.count() > 0 || s.bodies.drops() > 0 { s.bodies.drawn() } else { Vec::new() };
-                    if std::env::var_os("DFT_SLOW").is_some() && q.elapsed().as_secs_f64() > 0.01 {
+                    if dft_sim::flag!("DFT_SLOW") && q.elapsed().as_secs_f64() > 0.01 {
                         eprintln!("slow drawn list {:.0} ms at t {:.1}: {} squares from {} bodies, {} drops", q.elapsed().as_secs_f64() * 1e3, s.time(), list.len(), s.bodies.count(), s.bodies.drops());
                     }
                     // (The big falling columns as one each, not cell by
@@ -1306,7 +1325,7 @@ fn run(shared: &Shared) {
                 // sectors whose level came down, as far as the view goes.
                 // (DFT_SIZES=1: the simulation's stores' sizes every 30 s, on
                 // stderr, for tracking down memory.)
-                if std::env::var("DFT_SIZES").is_ok() && sizes_at.elapsed() >= Duration::from_secs(30) {
+                if dft_sim::flag!("DFT_SIZES") && sizes_at.elapsed() >= Duration::from_secs(30) {
                     sizes_at = Instant::now();
                     eprintln!("t {:.0}: {:?}; out legs {} changes {} hubs {} fields {} blocks {} rects {} fine {}", s.time(), s.sizes(), out.leg_full.as_ref().map_or(0, |v| v.len()), out.leg_changes.len(), out.hubs.len(), out.fields.iter().flatten().count(), out.blocks.len(), out.rects.len(), out.fine.len());
                 }
@@ -1402,7 +1421,7 @@ fn run(shared: &Shared) {
 fn debug_dump(s: &dft_sim::swarm::Sim) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let Ok(times) = std::env::var("DFT_DUMP") else { return };
+    let Some(times) = dft_sim::flag_text!("DFT_DUMP") else { return };
     let times: Vec<f64> = times.split(',').filter_map(|x| x.trim().parse().ok()).collect();
     let i = NEXT.load(Ordering::Relaxed);
     if i >= times.len() || s.time() < times[i] {

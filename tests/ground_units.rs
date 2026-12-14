@@ -18,7 +18,7 @@ fn data() -> std::path::PathBuf {
 
 /// A test body with free cutters and only these specialists.
 fn lab(body: &str, units: &[Unit], drones: u64) -> Sim {
-    let mut e = Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap();
+    let mut e = Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap();
     e.units.bay.retain(|b| matches!(b.unit, Unit::Cutter | Unit::Hauler) || units.contains(&b.unit));
     e.seed_swarm.start_harvesters = drones as u32;
     let team: Vec<(Unit, u32)> = units

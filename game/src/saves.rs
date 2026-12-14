@@ -362,7 +362,9 @@ fn keys(keys: Res<ButtonInput<KeyCode>>, mut saves: ResMut<Saves>) {
 
 fn autosave(mut saves: ResMut<Saves>, time: Res<Time<Real>>, run: Res<Run>) {
     let now = time.elapsed_secs_f64();
-    if !saves.autosave || now - saves.last_auto < AUTOSAVE_S {
+    // (Never once the simulation has stopped on a fault: its world may be
+    // half-stepped, and would go over the newest good save.)
+    if !saves.autosave || now - saves.last_auto < AUTOSAVE_S || crate::sim::dead().is_some() {
         return;
     }
     // While a blast is going off it waits (up to half a minute): saving
@@ -475,7 +477,7 @@ fn finish_switch(
 /// On quitting: wait for a save under way, then autosave (in the
 /// foreground: the game is closing anyway).
 fn save_on_quit(mut exit: MessageReader<AppExit>, mut saves: ResMut<Saves>, run: Res<Run>, body: Res<Body>, fog: Res<crate::fog::Fog>, view: Res<crate::view::View>) {
-    if exit.read().next().is_none() || !saves.autosave {
+    if exit.read().next().is_none() || !saves.autosave || crate::sim::dead().is_some() {
         return;
     }
     if let Some(task) = saves.writing.take() {

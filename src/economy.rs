@@ -65,6 +65,87 @@ fn loose_s() -> f64 {
     1.0
 }
 
+/// The cutters' levers: one multiplier for each thing about a cutter that an
+/// upgrade can change (Benjamin, 14 Dec 2026: "a set of levers is available
+/// for cutters as they will be upgraded consistently as we perform each
+/// run. things like speed, health, cutting speed, cargo capacity, etc.").
+/// All 1 is the cutter as `[harvester]` has it. Set them for a run in
+/// economy.toml's `[cutter_levers]` (or on the `Economy` before the
+/// simulation is made); each also has a live number in data/tune.toml
+/// (`cutter_speed`, `cutter_cut_speed`, ...: sliders under F1 > tuning,
+/// kept in recordings) that multiplies it while the game runs. They act on
+/// both kinds of cutter, flown and statistical, and on the far field's
+/// counts, because the simulation applies them to its own copy of
+/// `[harvester]` (`Sim::apply_cutter_levers`). The bought upgrades
+/// (`[[upgrade]]`: dig speed, flight speed, drone lifespan, cargo pods) and
+/// perks multiply on top as before.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CutterLevers {
+    /// How fast it flies (`speed`).
+    pub speed: f64,
+    /// How fast it cuts rock (divides `dig_s`) and picks up loose rock
+    /// (divides `loose_s`).
+    pub cut_speed: f64,
+    /// How much it carries: a trip's load and its hold (`cargo_kg`, `hold_kg`).
+    pub cargo: f64,
+    /// How much it takes: the heat it can soak up (`heat_capacity_kg`) and
+    /// how slowly heat wears it (divides `heat_wear`), and its chance of
+    /// living through falling rock beside it (1 - 1/health).
+    pub health: f64,
+    /// How long it works before it is spent (`life_s`).
+    pub lifespan: f64,
+    /// How far it looks for work, from its hauler and from the cell it
+    /// just cut (`search_m`, `chain_m`).
+    pub reach: f64,
+    /// How little energy it burns (divides `upkeep`; its tank, `tank_e`,
+    /// as much bigger).
+    pub thrift: f64,
+    /// What it costs to build (`energy_cost`, `mass_cost`): under 1 cheaper.
+    pub cost: f64,
+}
+
+impl Default for CutterLevers {
+    fn default() -> Self {
+        CutterLevers { speed: 1.0, cut_speed: 1.0, cargo: 1.0, health: 1.0, lifespan: 1.0, reach: 1.0, thrift: 1.0, cost: 1.0 }
+    }
+}
+
+impl CutterLevers {
+    /// The levers' names, as data/tune.toml has their live numbers
+    /// (`cutter_<name>`), with each one's value here.
+    pub fn named(&self) -> [(&'static str, f64); 8] {
+        [("cutter_speed", self.speed), ("cutter_cut_speed", self.cut_speed), ("cutter_cargo", self.cargo), ("cutter_health", self.health), ("cutter_lifespan", self.lifespan), ("cutter_reach", self.reach), ("cutter_thrift", self.thrift), ("cutter_cost", self.cost)]
+    }
+
+    /// These times the live numbers (`get`: a tuning lookup), each kept
+    /// between a twentieth and a hundred.
+    pub fn live(&self, get: impl Fn(&str, f64) -> f64) -> CutterLevers {
+        let n = self.named();
+        let v = |i: usize| (n[i].1 * get(n[i].0, 1.0)).clamp(0.05, 100.0);
+        CutterLevers { speed: v(0), cut_speed: v(1), cargo: v(2), health: v(3), lifespan: v(4), reach: v(5), thrift: v(6), cost: v(7) }
+    }
+
+    /// The cutter as loaded (`base`) with these levers, into `out`.
+    pub fn apply(&self, base: &Harvester, out: &mut Harvester) {
+        *out = base.clone();
+        out.speed = base.speed * self.speed;
+        out.dig_s = base.dig_s / self.cut_speed;
+        out.loose_s = base.loose_s / self.cut_speed;
+        out.cargo_kg = base.cargo_kg * self.cargo;
+        out.hold_kg = base.hold_kg * self.cargo;
+        out.heat_capacity_kg = base.heat_capacity_kg * self.health;
+        out.heat_wear = base.heat_wear / self.health;
+        out.life_s = base.life_s * self.lifespan;
+        out.search_m = base.search_m * self.reach;
+        out.chain_m = base.chain_m * self.reach;
+        out.upkeep = base.upkeep / self.thrift;
+        out.tank_e = base.tank_e * self.thrift;
+        out.energy_cost = base.energy_cost * self.cost;
+        out.mass_cost = base.mass_cost * self.cost;
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Harvester {
     pub mass_cost: f64,
@@ -442,6 +523,9 @@ pub struct Economy {
     pub individual_cap: u32,
     pub seed_swarm: SeedSwarm,
     pub harvester: Harvester,
+    /// The cutters' levers for this run (see `CutterLevers`).
+    #[serde(default)]
+    pub cutter_levers: CutterLevers,
     #[serde(default)]
     pub hauler: HaulerSpec,
     #[serde(default)]
@@ -741,6 +825,15 @@ impl Economy {
         e.recipe.check()?;
         Ok(e)
     }
+    /// As `load`, with the cutters flown one by one (`units.slot_cutters`
+    /// off): for the tests and tools written on that model. The game's
+    /// cutters are statistical (slots) since 14 Dec 2026.
+    pub fn load_flown(path: &str) -> Result<Self, String> {
+        let mut e = Self::load(path)?;
+        e.units.slot_cutters = false;
+        Ok(e)
+    }
+
     pub fn load(path: &str) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         Self::parse(&text)

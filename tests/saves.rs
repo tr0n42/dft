@@ -12,7 +12,7 @@ fn data() -> std::path::PathBuf {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 fn round_trip(body: &str, minutes: f64, free: Option<u64>) {

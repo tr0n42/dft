@@ -14,7 +14,7 @@ fn a_big_blast_digs_a_crater_and_keeps_the_books() {
     let mut spec = base.spec.clone();
     spec.radius_m = 3000.0;
     let p = dft_sim::planet::Planet::new(spec, base.mats.clone()).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = Sim::new(World::new(p), eco);
     s.free_drones = Some(0);
     // On the ground, on the far side from where the swarm lands.

@@ -30,7 +30,7 @@ fn planet(body: &str, km: f64, life: bool) -> Arc<dft_sim::planet::Planet> {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 fn line(name: &str, s: &Sim, t0: Instant) {

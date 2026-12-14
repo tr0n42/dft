@@ -41,7 +41,7 @@ fn main() {
         i += 2;
     }
     std::fs::create_dir_all(&out).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut rep = String::new();
     writeln!(rep, "Asteroid loop: {body_name}, scripted idle player").unwrap();
     writeln!(rep, "launch at {:.0}% of the body consumed; time limit {limit_min:.0} min of game time\n", eco.launch.threshold * 100.0).unwrap();

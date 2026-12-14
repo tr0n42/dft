@@ -9,7 +9,7 @@ fn data() -> std::path::PathBuf {
 }
 
 fn eco() -> Economy {
-    Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap()
+    Economy::load_flown(&data().join("economy.toml").to_string_lossy()).unwrap()
 }
 
 fn report(s: &Sim, label: &str) {
@@ -81,7 +81,7 @@ fn the_economy_runs_on_haulers() {
 fn the_director_keeps_cutters_from_waiting() {
     let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let w = dft_sim::world::World::new(dft_sim::load_body(&data, "rubble-asteroid").unwrap());
-    let eco = dft_sim::economy::Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = dft_sim::economy::Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut s = dft_sim::swarm::Sim::new(w, eco);
     s.free_drones = Some(20000);
     let (mut sum, mut n) = (0.0, 0);

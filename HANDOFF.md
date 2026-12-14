@@ -4251,7 +4251,7 @@ what is owed).
   index.csv in out/tape/<name>/; `tape.py info|activity|sheet|frame|gif|
   colour`. `DFT_SAPPER_AT=<game s>` sends the test sapper later. Read
   Benjamin's own run's log before reproducing (the body, the view, when
-  each blast went off). **The clock and Record button** (bottom left, F9;
+  each blast went off). **The clock and Record button** (bottom left, F7 (F9 loads a save);
   tape.rs `Clip`): ten frames a second into logs/clips/clip-<time>/ with
   the same index (plus the view and speed) and clip.dftrec. Not yet
   tried by Benjamin; built after the last tape, so not seen running.
@@ -4365,7 +4365,7 @@ Code window's own desktop.
   jumps (5% at 3 m a pixel), the worst 3 km, 5,600 pop-ins at the zoom
   steps. The cause is structural: four drawing methods by zoom, and a
   simulation that changes what cutters do when the camera comes near.
-- **Rebuilt for the statistical cutters** (`run-game-slots.bat`): one
+- **Rebuilt for the statistical cutters** (then `run-game-slots.bat`): one
   place for each cutter at every zoom; streams along the path light would
   take round the rock; a stream is a rope that snakes and corkscrews; the
   waiting cutters mill round the hauler each on its own looping path; a
@@ -4415,11 +4415,36 @@ Code window's own desktop.
   where cutters fly; flights clear the ground. A fault of mine on the
   way (the smoke's grid blowing up into orange blocks and black) found on
   the same tape and guarded against. A clock and Record button, bottom
-  left (F9).
-- **For Benjamin:** look at `run-game-slots.bat` against `run-game.bat`,
-  zoom all the way out, and press Tab. Decide whether the statistical
-  cutters become the default now (the bench is at or above the old model
-  but for 150,000 cutters' digging at 84% and the longer steps).
+  left (F7).
+- **The statistical cutters are the default** (his call, 14 Dec:
+  "integrate the stats based cutter model as the default. we'll make it
+  prettier later"): data/economy.toml `units.slot_cutters = true`.
+  `run-game.bat` is them; `run-game-old-cutters.bat` (DFT_SLOT_CUTTERS=0)
+  the old ones; `run-game-slots.bat` is gone. The tests and tools written
+  on flown cutters load `Economy::load_flown` (the old model stays
+  tested); the slot tests set slots themselves. `test-performance.bat`
+  and tools/perf/stress.py now time slots against a baseline made with
+  the old cutters: re-baseline before reading them. Not checked: loading
+  a save made with the old cutters (continue-game.bat), and a recording
+  made before today replays only with DFT_SLOT_CUTTERS as it was made.
+- **The cutters' levers** (his ask: "a set of levers is available for
+  cutters as they will be upgraded consistently as we perform each run.
+  things like speed, health, cutting speed, cargo capacity"):
+  economy.rs `CutterLevers` (speed, cut_speed, cargo, health, lifespan,
+  reach, thrift, cost; all 1 = the cutter as `[harvester]` has it), a
+  run's in economy.toml `[cutter_levers]` or `Sim::set_cutter_levers`,
+  each times a live number in data/tune.toml (`cutter_speed` ..., sliders
+  under F1 > tuning, kept in recordings). The simulation applies them to
+  its own copy of `[harvester]` (`Sim::apply_cutter_levers`, from
+  `cutter_base`), so flown cutters, slots and the far field all have
+  them with no other code changed; the bought upgrades and perks multiply
+  on top. Health: heat capacity, heat wear, and for slots a 1 - 1/health
+  chance of living through falling rock; blast kills are not scaled.
+  Test `cutter_levers_change_what_every_cutter_does`: speed, cutting,
+  cargo and lifespan at 2: slots 74 -> 219 kt in 5 min, flown 84 -> 199;
+  at 1, the same game tick for tick. No screen for buying them yet.
+- **For Benjamin:** `run-game.bat` is the game now; zoom all the way out
+  and press Tab; F1 > tuning has the cutter levers.
   Say whether the milling round the hauler, the marks zoomed out and the
   tendrils are right.
 - **Not done:** the cost is one run on a small body, not a stress scene;

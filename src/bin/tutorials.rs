@@ -98,7 +98,7 @@ fn main() {
         i += 2;
     }
     std::fs::create_dir_all(&out).unwrap();
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let mut shallow = eco.clone();
     shallow.launch.threshold = 0.25;
     let mut rep = String::new();

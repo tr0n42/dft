@@ -513,11 +513,15 @@ pub fn make(r: &Recipe) -> Result<Start, String> {
     };
     let source = Source { name: r.body.clone(), text, seed, glamour: r.glamour };
     let (planet, mut eco) = build_body(&source)?;
-    // (DFT_SLOT_CUTTERS=1: cutters as slots, the statistical cutters, over
-    // economy.toml's units.slot_cutters; run-game-slots.bat. A recording of
-    // such a run replays only with the same set.)
-    if std::env::var("DFT_SLOT_CUTTERS").as_deref() == Ok("1") {
-        eco.units.slot_cutters = true;
+    // (Cutters are slots, the statistical cutters: economy.toml's
+    // units.slot_cutters, the default since 14 Dec 2026.
+    // DFT_SLOT_CUTTERS=0 flies them one by one, the old model
+    // (run-game-old-cutters.bat); =1 forces slots. A recording replays
+    // only with the same choice as it was made with.)
+    match std::env::var("DFT_SLOT_CUTTERS").as_deref() {
+        Ok("0") => eco.units.slot_cutters = false,
+        Ok("1") => eco.units.slot_cutters = true,
+        _ => {}
     }
     let mut sim = dft_sim::swarm::Sim::new(dft_sim::world::World::shared(planet.clone()), eco);
     // Every fresh game is recorded, to be replayed in a test (F8 saves it:

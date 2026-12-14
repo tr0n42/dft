@@ -858,6 +858,10 @@ pub struct Sim {
     /// Drones the flocks had room for at the pool's last round (economy on:
     /// no more are built than there is work for).
     pub last_room: u64,
+    /// The cutter as the economy file has it, before its levers; and the
+    /// levers now in `eco.harvester` (see `apply_cutter_levers`).
+    pub(crate) cutter_base: crate::economy::Harvester,
+    pub(crate) cutter_applied: crate::economy::CutterLevers,
     /// Slots with nothing to cut and nowhere to go, as the director's last
     /// round left them (none while there are, new cutters are not flown
     /// down to flocks: see `try_build`).
@@ -1474,7 +1478,15 @@ impl Sim {
         units.prepare(&world, eco.units.heatsink.min_freeze_k);
         let extra: Vec<crate::production::BaySpec> = if eco.units.universal_replicator { eco.units.bay.iter().filter(|b| skills.useful(b.unit)).cloned().collect() } else { Vec::new() };
         let prod = if eco.recipe.part.is_empty() { crate::production::Production::default() } else { crate::production::Production::new(&eco.production, &extra) };
+        // The cutters' levers, on this simulation's own copy of the cutter
+        // (see `apply_cutter_levers`).
+        let cutter_base = eco.harvester.clone();
+        let mut eco = eco;
+        let cutter_applied = eco.cutter_levers.live(|k, d| world.tune.get(k, d));
+        cutter_applied.apply(&cutter_base, &mut eco.harvester);
         let sim = Sim {
+            cutter_base,
+            cutter_applied,
             stock,
             transit,
             parts,
@@ -4528,8 +4540,38 @@ impl Sim {
         self.world.ledger.mined_kg() / initial
     }
 
+    /// The cutters' levers in force: the run's (`eco.cutter_levers`) times
+    /// the live ones (data/tune.toml `cutter_*`).
+    pub fn cutter_levers(&self) -> crate::economy::CutterLevers {
+        self.eco.cutter_levers.live(|k, d| self.world.tune.get(k, d))
+    }
+
+    /// Sets the run's levers (an upgrade bought, a run's start): in force
+    /// from the next step.
+    pub fn set_cutter_levers(&mut self, l: crate::economy::CutterLevers) {
+        self.eco.cutter_levers = l;
+    }
+
+    /// Puts the levers in force into this simulation's own copy of the
+    /// cutter (`eco.harvester`), from the cutter as loaded, whenever they
+    /// change: every place that reads the cutter's numbers, for flown
+    /// cutters, slots and the far field alike, then has them.
+    fn apply_cutter_levers(&mut self) {
+        let l = self.cutter_levers();
+        if l == self.cutter_applied {
+            return;
+        }
+        l.apply(&self.cutter_base, &mut self.eco.harvester);
+        // (The hubs' grid is in squares of the cutters' reach.)
+        if l.reach != self.cutter_applied.reach {
+            self.hubs_moved = true;
+        }
+        self.cutter_applied = l;
+    }
+
     pub fn step(&mut self) {
         let t0 = clock();
+        self.apply_cutter_levers();
         self.reindex();
         // Drone events due this tick, in (tick, id) order: those due as the
         // tick begins (their searches for work made side by side first, see

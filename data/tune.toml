@@ -68,6 +68,62 @@ min = 1.0
 max = 30.0
 note = "Smoke module: the last seconds of smoke's life over which it fades, evenly over the whole cloud, on a decaying curve."
 
+[cutter_speed]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: how fast cutters fly. Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
+[cutter_cut_speed]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: how fast cutters cut rock and pick up loose rock. Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
+[cutter_cargo]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: how much a cutter carries. Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
+[cutter_health]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: how much heat a cutter soaks up, how slowly heat wears it, and its chance of living through falling rock. Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
+[cutter_lifespan]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: how long a cutter works before it is spent. Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
+[cutter_reach]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: how far a cutter looks for work. Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
+[cutter_thrift]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: how little energy a cutter burns. Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
+[cutter_cost]
+value = 1.0
+min = 0.25
+max = 8.0
+sim = true
+note = "Cutter lever, live: what a cutter costs to build (under 1 is cheaper). Multiplies economy.toml [cutter_levers] (the run's own); 1 leaves the cutter as it is. Benjamin, 14 Dec: 'a set of levers is available for cutters'."
+
 [cut_smoke]
 value = 0.4
 min = 0.0

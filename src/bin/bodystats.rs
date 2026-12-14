@@ -9,7 +9,7 @@ use std::path::Path;
 
 fn main() {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     for name in std::env::args().skip(1) {
         let t = std::time::Instant::now();
         let p = dft_sim::load_body(&data, &name).unwrap();

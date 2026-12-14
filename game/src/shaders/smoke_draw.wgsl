@@ -182,7 +182,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // (Coarse dust: grit that stops little light, 20 m² a kg.)
     let coarse = max(sample(COARSE, fx, fy), 0.0);
     let c = dust + soot + steam + coarse;
-    if c < 1e-5 {
+    // (Written so that a cell holding something that is not a number is
+    // left out too: `c < 1e-5` is false for it, and it was drawn, as black.)
+    if !(c >= 1e-5) || !(c < 1e9) {
         discard;
     }
     // The grain the smoke carries, in two phases each started afresh in
@@ -241,7 +243,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let roll = 1.4 * roll_n;
         a = clamp(round(a * keep * 16.0 + roll) / 16.0, 0.0, 1.0);
     }
-    if a < 0.0625 {
+    if !(a >= 0.0625) {
         discard;
     }
     // Its colour: each kind's own, mixed by how much of each there is,

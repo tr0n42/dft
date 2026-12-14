@@ -296,7 +296,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
     let light = crate::fx::LIGHT.lock().ok().and_then(|l| l.clone());
     let now_g_dbg = fleet.clock;
     let blasts_n = crate::drones::booms_lately(fleet.clock, 12.0).len();
-    if std::env::var_os("DFT_BANDDBG").is_some() && (real * 1.0).fract() < 0.02 {
+    if dft_sim::flag!("DFT_BANDDBG") && (real * 1.0).fract() < 0.02 {
         eprintln!("banddbg push max {}", PUSH_MAX.swap(0, std::sync::atomic::Ordering::Relaxed));
     }
     if sh.exists() {
@@ -681,11 +681,11 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             }
         }
     }
-    if std::env::var_os("DFT_BANDDBG").is_some() && (real * 1.0).fract() < 0.02 {
+    if dft_sim::flag!("DFT_BANDDBG") && (real * 1.0).fract() < 0.02 {
         eprintln!("banddbg blasts {} clock {:.1} centre {:.3} exists {} alt {:.0} h {:.1} half {:.3} hunger {:.2} quads {:?} mpp {:.2}", blasts_n, now_g_dbg, sh.centre, sh.exists(), sh.alt, sh.h, sh.half, hunger, out.iter().map(|o| o.0.len() / 6).collect::<Vec<_>>(), v.mpp);
     }
     // DFT_DRAWPROF: the mother swarm's own time and how many it drew.
-    if std::env::var_os("DFT_DRAWPROF").is_some() {
+    if dft_sim::flag!("DFT_DRAWPROF") {
         static ACC: std::sync::Mutex<(f64, u32)> = std::sync::Mutex::new((0.0, 0));
         let mut a = ACC.lock().unwrap_or_else(|e| e.into_inner());
         a.0 += t_draw.elapsed().as_secs_f64() * 1000.0;

@@ -1878,7 +1878,7 @@ impl Bodies {
         let phys = w.planet.mats.physics.clone();
         let far = w.planet.max_radius * 3.0;
         let mut i = 0;
-        let slow = std::env::var_os("DFT_SLOW").is_some();
+        let slow = crate::flag!("DFT_SLOW");
         while i < self.slabs.len() {
             let t_slab = std::time::Instant::now();
             let n_slab = self.slabs[i].cells.len();

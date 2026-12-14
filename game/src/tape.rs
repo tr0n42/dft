@@ -84,7 +84,7 @@ struct Tape {
 pub struct TapePlugin;
 
 /// A clip: the screen recorded while the player has Record on (the button
-/// by the clock, bottom left, or F9), as it plays, on the wall clock
+/// by the clock, bottom left, or F7), as it plays, on the wall clock
 /// (Benjamin, 14 Dec 2026: "put a timer up in the bottom left of the
 /// screen along with a record button so if something breaks, I can record
 /// it happening without you needing to second guess"). Ten frames a second
@@ -123,7 +123,7 @@ const CLIP_EVERY_S: f64 = 0.1;
 fn clip(mut commands: Commands, mut clip: ResMut<Clip>, keys: Res<ButtonInput<KeyCode>>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, view: Res<crate::view::View>, pace: Res<crate::pace::Pace>) {
     let Some(run) = run else { return };
     let clip = &mut *clip;
-    if keys.just_pressed(KeyCode::F9) {
+    if keys.just_pressed(KeyCode::F7) {
         clip.ask = true;
     }
     if std::mem::take(&mut clip.ask) {

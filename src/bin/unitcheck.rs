@@ -11,7 +11,7 @@ use std::path::Path;
 
 fn main() {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    let eco = Economy::load(&data.join("economy.toml").to_string_lossy()).unwrap();
+    let eco = Economy::load_flown(&data.join("economy.toml").to_string_lossy()).unwrap();
     let min_k = eco.units.heatsink.min_freeze_k;
     let mut names: Vec<String> = std::env::args().skip(1).collect();
     if names.is_empty() {
