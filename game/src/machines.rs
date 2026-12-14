@@ -999,8 +999,14 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             let f = k as f32 / len as f32;
             let sway = (tt * 0.7 + ph + k as f32 * 0.3).sin() * curl * f * f * sway_k * (0.4 + 0.6 * ext);
             let out = spread * (flare + 0.4) * f * len as f32 * spread_k;
+            // Reaching for a cutter it still sways (half at least) and sags a
+            // block or two at mid-length, sinew, not a rod (art critic, 13
+            // Dec: "no long straight rigid bars").
             let nx = match reach {
-                Some((_, dx, g)) => ((out + sway) * (1.0 - g) + dx * f * g).round() as i32,
+                Some((_, dx, g)) => {
+                    let sag = (f * std::f32::consts::PI).sin() * 1.5 * g * if dx < 0.0 { 1.0 } else { -1.0 };
+                    (out * (1.0 - g) + sway * (1.0 - 0.5 * g) + dx * f * g + sag).round() as i32
+                }
                 None => (out + sway).round() as i32,
             };
             // A sideways step: blocks along the row above first.

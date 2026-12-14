@@ -1233,6 +1233,22 @@ impl Bodies {
         None
     }
 
+    /// One cell of `m`, not yet in the grid, set down on the ground below
+    /// `at` (the nearest open cell to it), as `fling` does out of sight.
+    pub fn set_down_below(&mut self, w: &mut World, at: (f64, f64), m: MatId) -> Option<Cell> {
+        let c = ground_below(w, at.0, at.1);
+        for ring in 0..16i64 {
+            for dy in -ring..=ring {
+                for dx in -ring..=ring {
+                    if (dx.abs() == ring || dy.abs() == ring) && w.deposit_cell(c.0 + dx, c.1 + dy, m) {
+                        return Some((c.0 + dx, c.1 + dy));
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// A piece of rock still in the ground (`cells`, joined up) thrown out
     /// whole by a blast, as one tumbling body flying at `vel` (m/s) and
     /// turning at `spin` (radians a second): lifted out of the grid as a

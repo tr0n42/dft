@@ -32,6 +32,15 @@ const WAVE_STRING_S: f64 = 1.6;
 /// Waves in a row that leave some of a flock's slots with nothing to cut
 /// before those move to a flock with work.
 const SURPLUS_WAVES: u32 = 3;
+/// Points across a flock's cloud a blast or slide is tried at.
+const CLOUD_SAMPLES: usize = 24;
+
+/// A slot's number for the screen and for pushes (`Push::id` with kind 4):
+/// its flock and slot hashed into the top half of the id space (drones use
+/// the bottom half).
+pub fn slot_id(flock: u32, slot: u32) -> u32 {
+    0x8000_0000 | (crate::noise::hash(flock as u64, slot as i64, 0, 0x5107) as u32 & 0x7FFF_FFFF)
+}
 
 /// One stop of a trip: the cell, when the slot gets there and when its cut
 /// is done (ticks), the kg it takes.
@@ -73,7 +82,11 @@ pub struct SlotFlock {
     /// Slots in the cloud, free to set off.
     pub idle: Vec<u32>,
     /// Slots on a trip, by slot.
-    pub trips: HashMap<u32, SlotTrip>,
+    // (In slot order: a blast or slide loses slots in the order it finds
+    // them, and each spill and scrap cell depends on those before it, so
+    // a hashed order differed run to run and broke replays; performance
+    // critic, 13 Dec.)
+    pub trips: std::collections::BTreeMap<u32, SlotTrip>,
     /// Slots home with a load and no hauler to take it.
     pub waiting: Vec<u32>,
     /// Seconds in a row its search found nothing.
@@ -839,8 +852,21 @@ impl Sim {
             }
             let dock = self.pick_dock(h, self.site_pos(h));
             let at = self.dock_pos(h, dock);
-            if hit(at) {
-                n += self.slot_cloud_lose(h, 1.0, at);
+            // The share of the cloud the hit reaches: points across it
+            // (judged by its middle alone, a crater 10 m across there took
+            // cutters drawn 30 m off; accuracy critic, 13 Dec).
+            let w = self.eco.fleet.wait_cloud_m;
+            let mut got = 0;
+            for j in 0..CLOUD_SAMPLES {
+                let hh = dft_hash(h as u64, j as i64, 0xC1D);
+                let r = w * crate::noise::unit(hh).sqrt();
+                let a = crate::noise::unit(hh ^ 0x9E37) * std::f64::consts::TAU;
+                if hit((at.0 + a.cos() * r, at.1 + a.sin() * r * 0.8)) {
+                    got += 1;
+                }
+            }
+            if got > 0 {
+                n += self.slot_cloud_lose(h, got as f64 / CLOUD_SAMPLES as f64, at);
             }
         }
         n

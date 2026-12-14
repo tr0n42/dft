@@ -9066,11 +9066,22 @@ impl Sim {
             // (kind 4), and each flock's cloud at its drop-off point (kind 5).
             if self.slots_on() {
                 let now = self.tick;
+                // (A flock whose slots can't be within reach is skipped
+                // whole: they fly within twice the search reach of its
+                // landing point, and to a neighbour's; performance critic,
+                // 13 Dec: every slot on the planet was looked at.)
+                let slack = 2.0 * self.eco.harvester.search_m + self.eco.fleet.wait_cloud_m + 100.0;
                 for h in 0..self.slot_flocks.len().min(self.hubs.len()) {
+                    work += 1;
+                    let (_, dh) = a.away(self.site_pos(h));
+                    if dh > a.rep.push_m + slack {
+                        continue;
+                    }
                     let f = &self.slot_flocks[h];
                     for (&i, trip) in &f.trips {
                         work += 2;
-                        if f.waiting.contains(&i) {
+                        // (Waiting at home with a load: in the cloud, below.)
+                        if trip.home_at != u64::MAX && trip.home_at <= now && f.waiting.contains(&i) {
                             continue;
                         }
                         let (_, d) = a.away(self.slot_pos(trip, now));
@@ -9191,11 +9202,19 @@ impl Sim {
                 let Some(trip) = self.slot_flocks.get(fl).and_then(|f| f.trips.get(&i)) else { return };
                 let p = self.slot_pos(trip, self.tick);
                 let chance = CUTTER_WRECK_MAX * ((kpa - CUTTER_WRECK_KPA) / (CUTTER_WRECK_FULL - CUTTER_WRECK_KPA)).clamp(0.0, 1.0);
+                // (Each slot its own roll: one a flock, a whole flock lived
+                // or died together; performance critic, 13 Dec.)
+                let roll = crate::noise::unit(hash(a.blast, 4 + ((fl as i64) << 8), i as i64, 0xA1B5));
                 if roll < chance {
                     self.slot_lose(fl, i, p);
                     self.units.blast_kills += 1;
                     a.rep.wrecked += 1;
+                    return;
                 }
+                // The rest thrown as flown cutters are (critics, 13 Dec:
+                // survivors flew on into the fireball untouched).
+                let speed = self.cutter_speed().max(10.0);
+                push(self, a, 4, crate::swarm::slot_id(fl as u32, i), p, speed);
             }
             // A flock's cloud of slots: that chance's share of it wrecked.
             5 => {
@@ -9208,6 +9227,8 @@ impl Sim {
                 let n = self.slot_cloud_lose(fl, chance, at);
                 self.units.blast_kills += n;
                 a.rep.wrecked += n;
+                // The rest of the cloud thrown together.
+                push(self, a, 5, fl as u32, at, HAULER_BACK_MPS);
             }
             1 => {
                 let Some(k) = self.haulers.iter().position(|hl| hl.id == h.id && hl.alive) else { return };

@@ -38,7 +38,15 @@ pub struct FlowField {
     down: Vec<u8>,
     /// A number no other field built in this run has (drawing caches key on it).
     pub id: u64,
+    /// Each square's distance from its middle to the nearest square of rock
+    /// (in units, capped at CLEAR_CAP): how much room a stream has there
+    /// (flock flow, src/flock_flow.rs). Squares never looked at (beyond the
+    /// reached ones) count as open.
+    clear: Vec<u8>,
 }
+
+/// Clearance kept up to this many units (40 m).
+const CLEAR_CAP: u32 = 200;
 
 static NEXT_FIELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -124,7 +132,8 @@ impl FlowField {
             }
             d += 1;
         }
-        let mut f = FlowField { hub, ox, oy, n, dist, down: Vec::new(), id: NEXT_FIELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
+        let clear = clearance(&seen, n);
+        let mut f = FlowField { hub, ox, oy, n, dist, down: Vec::new(), id: NEXT_FIELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed), clear };
         f.down = (0..size).map(|i| if f.dist[i] == FAR { NO_STEP } else { f.find_downhill(i) }).collect();
         f
     }
@@ -328,6 +337,106 @@ impl FlowField {
     pub fn covers(&self, p: (f64, f64)) -> bool {
         self.square(p.0, p.1).is_some()
     }
+
+    /// Room round point p (m): how far it is to the nearest rock the field
+    /// saw, between the squares' middles (bilinear); 40 m at most, and 40
+    /// off the field.
+    pub fn clear_m(&self, x: f64, y: f64) -> f64 {
+        let (fx, fy) = ((x - self.ox as f64) / CELL as f64 - 0.5, (y - self.oy as f64) / CELL as f64 - 0.5);
+        let (x0, y0) = (fx.floor(), fy.floor());
+        let (ax, ay) = (fx - x0, fy - y0);
+        let (x0, y0) = (x0 as i64, y0 as i64);
+        let at = |sx: i64, sy: i64| -> f64 {
+            if sx < 0 || sy < 0 || sx >= self.n || sy >= self.n {
+                return CLEAR_CAP as f64;
+            }
+            self.clear[(sy * self.n + sx) as usize] as f64
+        };
+        let u = at(x0, y0) * (1.0 - ax) * (1.0 - ay) + at(x0 + 1, y0) * ax * (1.0 - ay) + at(x0, y0 + 1) * (1.0 - ax) * ay + at(x0 + 1, y0 + 1) * ax * ay;
+        // (From a square's middle to the rock square's edge: a square less.)
+        (u * M_PER_UNIT - CELL as f64 * 0.5).max(0.0)
+    }
+
+    /// Which way the room round p grows fastest (not normalised; m per m).
+    pub fn clear_grad(&self, x: f64, y: f64) -> (f64, f64) {
+        let e = CELL as f64 * 0.5;
+        ((self.clear_m(x + e, y) - self.clear_m(x - e, y)) / (2.0 * e), (self.clear_m(x, y + e) - self.clear_m(x, y - e)) / (2.0 * e))
+    }
+
+    /// The field's way from the hub to `to` as points: the hub, the middles of
+    /// the squares walked down from `to` (in order from the hub), and `to`.
+    /// None if `to` wasn't reached.
+    pub fn way_points(&self, to: (f64, f64)) -> Option<Vec<(f64, f64)>> {
+        let mut i = self.entry_square(to)?;
+        let mut pts = vec![to];
+        let mut guard = 0;
+        while let Some(next) = self.downhill(i) {
+            guard += 1;
+            if guard > 4096 {
+                break;
+            }
+            pts.push(self.middle(next));
+            i = next;
+        }
+        pts.push(self.hub);
+        pts.reverse();
+        Some(pts)
+    }
+}
+
+/// Each square's distance (in units) to the nearest square known to be rock
+/// (`seen` 2), by a two-pass chamfer transform with the sweep's own costs
+/// (side 10, corner 14), capped at CLEAR_CAP.
+fn clearance(seen: &[u8], n: i64) -> Vec<u8> {
+    let size = (n * n) as usize;
+    let mut d = vec![CLEAR_CAP; size];
+    for (i, &s) in seen.iter().enumerate() {
+        if s == 2 {
+            d[i] = 0;
+        }
+    }
+    let n_ = n as usize;
+    // Forward: from the left, below, and the corners below.
+    for y in 0..n_ {
+        for x in 0..n_ {
+            let i = y * n_ + x;
+            let mut v = d[i];
+            if x > 0 {
+                v = v.min(d[i - 1] + STRAIGHT);
+            }
+            if y > 0 {
+                v = v.min(d[i - n_] + STRAIGHT);
+                if x > 0 {
+                    v = v.min(d[i - n_ - 1] + DIAG);
+                }
+                if x + 1 < n_ {
+                    v = v.min(d[i - n_ + 1] + DIAG);
+                }
+            }
+            d[i] = v.min(CLEAR_CAP);
+        }
+    }
+    // Backward: from the right, above, and the corners above.
+    for y in (0..n_).rev() {
+        for x in (0..n_).rev() {
+            let i = y * n_ + x;
+            let mut v = d[i];
+            if x + 1 < n_ {
+                v = v.min(d[i + 1] + STRAIGHT);
+            }
+            if y + 1 < n_ {
+                v = v.min(d[i + n_] + STRAIGHT);
+                if x + 1 < n_ {
+                    v = v.min(d[i + n_ + 1] + DIAG);
+                }
+                if x > 0 {
+                    v = v.min(d[i + n_ - 1] + DIAG);
+                }
+            }
+            d[i] = v.min(CLEAR_CAP);
+        }
+    }
+    d.into_iter().map(|v| v as u8).collect()
 }
 
 #[cfg(test)]

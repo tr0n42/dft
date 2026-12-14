@@ -326,7 +326,7 @@ fn feeds(fleet: Res<Fleet>, mut out: ResMut<Feeds>, time: Res<Time<Real>>, mut l
 
 /// A slot's id among the drawn drones (high bit set: never a drone's).
 fn slot_id(flock: u32, slot: u32) -> u32 {
-    0x8000_0000 | (dft_sim::noise::hash(flock as u64, slot as i64, 0, 0x5107) as u32 & 0x7FFF_FFFF)
+    dft_sim::swarm::slot_id(flock, slot)
 }
 
 /// The leg a slot's trip is on at game time `t` (out, hovering at a cell
@@ -1225,6 +1225,14 @@ fn draw(
                 let (ox, oy) = swirl(&leg, id as u64, now, real_t, x, y);
                 (x + ox, y + oy)
             };
+            // (Thrown by a blast's front, as a flown cutter is.)
+            let (x, y) = match blown.get(&(4, id)) {
+                Some(b) => {
+                    let o = b.at(now);
+                    (x + o.0, y + o.1)
+                }
+                None => (x, y),
+            };
             if x < l - FORM_MAX_M || x > r + FORM_MAX_M || y < b - FORM_MAX_M || y > t + FORM_MAX_M {
                 continue;
             }
@@ -1244,7 +1252,15 @@ fn draw(
                     continue;
                 }
                 let id = slot_id(cl.flock, j);
-                let (ox, oy) = swirl(&leg, id as u64, now, real_t, cl.at.0, cl.at.1);
+                let (mut ox, mut oy) = swirl(&leg, id as u64, now, real_t, cl.at.0, cl.at.1);
+                // (The cloud thrown together by a blast's front, each a
+                // little more or less.)
+                if let Some(b) = blown.get(&(5, cl.flock)) {
+                    let o = b.at(now);
+                    let k = 0.7 + 0.6 * dft_sim::noise::unit(id as u64);
+                    ox += o.0 * k;
+                    oy += o.1 * k;
+                }
                 seen.push(Seen { id, x: cl.at.0 + ox, y: cl.at.1 + oy, state: 0, env: 0.0, dir: (1.0, 0.0), flock: flock_key(&leg) });
             }
         }
@@ -1297,16 +1313,30 @@ fn draw(
         // hotter for one that melted; their scrap is the simulation's.
         {
             let (l2, b2, r2, t2) = (l - 20.0, b - 20.0, r + 20.0, t + 20.0);
+            // (Its light lasts DEATH_LIGHT_S on fire's steps, white-hot to red,
+            // through `envelope`; one frame of light and fixed colours broke
+            // the lighting rules; art critic, 13 Dec. Sparks once, as it goes.)
+            const DEATH_LIGHT_S: f64 = 0.6;
+            let before = fleet.prev_clock.unwrap_or(now);
             fleet.slot_deaths.retain(|&(p, at, heat)| {
                 if now < at {
                     return now > at - 30.0;
                 }
-                if now < at + 1.0 && p.0 > l2 && p.0 < r2 && p.1 > b2 && p.1 < t2 {
-                    let c = if heat >= 1.0 { [255.0, 120.0, 40.0] } else { [255.0, 200.0, 140.0] };
-                    crate::fx::spark(p.0, p.1, 10, c, 18.0);
-                    crate::fx::emit(p.0, p.1, 6.0, c, 0.8);
+                let age = now - at;
+                if age > DEATH_LIGHT_S {
+                    return false;
                 }
-                false
+                if p.0 > l2 && p.0 < r2 && p.1 > b2 && p.1 < t2 {
+                    let q = (age / DEATH_LIGHT_S) * 0.6 + if heat >= 1.0 { 0.15 } else { 0.0 };
+                    let f = crate::look::FIRE.at(q);
+                    let c = [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0];
+                    if before < at {
+                        crate::fx::spark(p.0, p.1, 10, c, 18.0);
+                    }
+                    let k = crate::look::envelope(age, DEATH_LIGHT_S, 0.02, 0.45);
+                    crate::fx::emit(p.0, p.1, 6.0, c, (0.8 * k) as f32);
+                }
+                true
             });
         }
         // (Slots out on hot trips, by their drawn id: their heat.)

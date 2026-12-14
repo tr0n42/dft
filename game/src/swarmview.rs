@@ -305,8 +305,10 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
         let ranges = sh.ranges(&v);
         let in_view: f64 = ranges.iter().map(|(a0, a1)| ((a1 - a0) * sh.alt).min(v.w.max(v.h) * v.mpp * 1.5)).sum();
         let g0 = grid.max(((in_view * sh.h * 4.0) / BAND_MOST).sqrt());
-        // (Far out, blocks of two pixels at least, so the clumps read.)
-        let g = ((g0 / grid).ceil() * grid).max(if v.mpp > 0.5 { 2.0 * grid } else { grid });
+        // (From orbit, blocks of two pixels at least, so the clumps read;
+        // closer, the ground's own grain: at 1.5 m a pixel the floor made
+        // the band twice as coarse as the ground; art critic, 13 Dec.)
+        let g = ((g0 / grid).ceil() * grid).max(if v.mpp > 20.0 { 2.0 * grid } else { grid });
         // Never thinner than a few blocks a side: from orbit a ragged band of
         // clumps, never a stroke (art and cinematic critics, 13 Dec).
         let min_half = 1.5 * g;
@@ -434,7 +436,11 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                     let (at, t0, rf) = ((bl.air_x, bl.air_y), bl.t, *rf);
                                     let (ex, ey) = (x - at.0, y - at.1);
                                     let dd = ex.hypot(ey).max(1.0);
-                                    flash = flash.max((1.0 - dd / (3.0 * rf)).max(0.0).sqrt() * (-(now_g - t0) / 0.4).exp());
+                                    // (The flash lights it through the light
+                                    // field alone: lifted a step here too, it
+                                    // went cream, past the palette's lightest;
+                                    // art critic, 13 Dec.)
+                                    let _ = &mut flash;
                                     let reach = rf * flinch;
                                     // (When its front reaches here, by the
                                     // shock's own table, as the smoke is
@@ -449,7 +455,12 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                         // hundred metres of band, flung its own way and
                                         // distance, coming back at its own pace, so gaps
                                         // open between them; its cells loosen a little.
-                                        let fs = (reach * 0.1).clamp(6.0, 150.0);
+                                        // (Pieces a few times the band's half
+                                        // thickness, so they read as solid clumps
+                                        // with sky between; as long as 150 m they
+                                        // were wider than the band and dissolved;
+                                        // art and cinematic critics, 13 Dec.)
+                                        let fs = (4.0 * sh.h).clamp(6.0, 150.0);
                                         let fk = dft_sim::noise::hash((s / fs).floor() as i64 as u64, (w / (fs * 0.6)).floor() as i64, (t0 * 100.0) as i64, 0xF1A6);
                                         let (f1, f2, f3) = (dft_sim::noise::unit(fk), crate::rnd::unit(fk, 1), crate::rnd::unit(fk, 2));
                                         let since = now_g - ta;
@@ -457,7 +468,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                             // (Flung tens of metres to a few hundred,
                                             // by how near and how big: thrown its
                                             // whole reach, it all left the screen.)
-                                            let far = (0.15 * reach).clamp(15.0, 300.0) * (1.0 - dd / reach) * (0.5 + 1.1 * f2);
+                                            let far = (0.15 * reach).clamp(15.0, 300.0 * flinch.max(1.0)) * (1.0 - dd / reach) * (0.5 + 1.1 * f2);
                                             // The front passing hands it its push and
                                             // runs on (Benjamin, 13 Dec: "flinch
                                             // outwards with the blast front moving
@@ -478,8 +489,11 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                             // not the flowing texture: no flicker.)
                                             let hc = dft_sim::noise::hash((s / g).floor() as i64 as u64, (w / g).floor() as i64, 0, 0xF1A7);
                                             let (j1, j2) = (dft_sim::noise::unit(hc) - 0.5, crate::rnd::unit(hc, 1) - 0.5);
-                                            x += dx * push + j1 * 0.3 * push;
-                                            y += dy * push + j2 * 0.3 * push;
+                                            // (A little loosening of its cells:
+                                            // at 0.3 of the push each scattered on
+                                            // its own into an even spray.)
+                                            x += dx * push + j1 * 0.04 * push;
+                                            y += dy * push + j2 * 0.04 * push;
                                             // (The leading fragments thinned while they fly.)
                                             gone = gone.max(0.25 * f2 * (push / far.max(1e-6)).clamp(0.0, 1.0));
                                             PUSH_MAX.fetch_max(push as u32, std::sync::atomic::Ordering::Relaxed);
@@ -490,7 +504,7 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                     if x > l - g && x < r + g && y > b - g && y < t + g {
                                         let gr = crate::rnd::unit(hh, 7) as f32;
                                         let lit = crate::rnd::unit(hh, 9) < 0.05 && d > 0.45;
-                                        let step = ((d * 4.0) as usize + (flash * 4.0).round() as usize).min(4);
+                                        let step = ((d * 4.0) as usize).min(4);
                                         let (layer, metal) = match step {
                                             0 => (0, crate::look::Metal::Dark),
                                             1 => (0, crate::look::Metal::Sinew),
@@ -527,11 +541,17 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
                                                 }
                                                 c
                                             };
-                                            let p = v.to_screen(x, y);
-                                            // (Snapped to the world's grain.)
-                                            let half_px = (0.5 * g / v.mpp) as f32;
+                                            // Snapped to the world's grid, in whole
+                                            // pixels (from the band's own coordinates
+                                            // its blocks sat between pixels and were
+                                            // blended soft; art critic, 13 Dec).
+                                            let (sx, sy) = ((x / g).floor() * g + 0.5 * g, (y / g).floor() * g + 0.5 * g);
+                                            let p = v.to_screen(sx, sy);
+                                            let side = (g / v.mpp).round().max(1.0) as f32;
+                                            let half_px = 0.5 * side;
+                                            let (cx, cy) = ((p.x - half_px).round() + half_px, (p.y - half_px).round() + half_px);
                                             let (pos, col) = &mut o[layer];
-                                            square(pos, col, p.x, p.y, half_px.max(0.5), c);
+                                            square(pos, col, cx, cy, half_px, c);
                                         }
                                     }
                                 }

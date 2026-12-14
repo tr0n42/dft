@@ -66,7 +66,7 @@ mod fauna;
 mod far;
 #[path = "units/slots.rs"]
 mod slots;
-pub use slots::{SlotCloud, SlotTripView};
+pub use slots::{slot_id, SlotCloud, SlotTripView};
 pub use far::{Far, COVER_PER_M, FAR_BUDGET, FAR_MPP, SECTOR_M};
 pub use fauna::AnimalView;
 #[allow(unused_imports)]
@@ -853,6 +853,8 @@ pub struct Sim {
     /// (its own body and stockpile that made no cell).
     pub mother_harm: [f64; 4],
     mother_strikes: Vec<MotherStrike>,
+    /// Swarm matter falling to the ground (immolate.rs `Falling`).
+    falling: std::collections::VecDeque<immolate::Falling>,
     /// Drones the flocks had room for at the pool's last round (economy on:
     /// no more are built than there is work for).
     pub last_room: u64,
@@ -1470,6 +1472,7 @@ impl Sim {
             collected_mats: vec![0.0; world.planet.mats.len()],
             mother_harm: [0.0; 4],
             mother_strikes: Vec::new(),
+            falling: std::collections::VecDeque::new(),
             last_room: 0,
             stock_spent: 0.0,
             fuser: crate::fuser::Fuser::default(),
@@ -4597,6 +4600,7 @@ impl Sim {
             self.try_build();
             let t6 = clock();
             self.mother_work();
+            self.land_falling();
             if self.tick % self.ticks(5.0) == 0 {
                 self.flock_work();
             }
@@ -5437,7 +5441,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 19; // 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 20; // 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -5540,8 +5544,8 @@ impl Sim {
     /// the test that older saves still load).
     #[doc(hidden)]
     pub fn write_save_as(&self, o: &mut crate::save::W, version: u32) {
-        // (Two back too: the version-18 test of how 17's cell lists load.)
-        assert!((SIM_VERSION - 2..=SIM_VERSION).contains(&version), "can only write this save version or the two before");
+        // (Three back too: the version-18 test of how 17's cell lists load.)
+        assert!((SIM_VERSION - 3..=SIM_VERSION).contains(&version), "can only write this save version or the three before");
         debug_assert!(self.blast_jobs.is_empty() && self.fissure_jobs.is_empty(), "finish_blasts before write_save");
         crate::save::write_world(o, &self.world);
         o.u32(version);
@@ -5747,6 +5751,9 @@ impl Sim {
         self.bodies.write_drops(o);
         if version >= 19 {
             self.write_slots(o);
+        }
+        if version >= 20 {
+            self.write_falling(o);
         }
     }
 
@@ -6032,6 +6039,9 @@ impl Sim {
         }
         if version >= 19 {
             s.read_slots(r)?;
+        }
+        if version >= 20 {
+            s.read_falling(r)?;
         }
         // Older saves kept every cell ever loosened or cracked, dug away
         // or not. Dropped here, with the whole world read (the far field's

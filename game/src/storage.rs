@@ -658,7 +658,9 @@ fn place(
                 // Toward the ground and along it, as `Fall` keeps them.
                 let vr = -(vx * ux + vy * uy);
                 let vt = vx * tx + vy * ty;
-                let spin = (crate::rnd::unit(f.seed, 500 + k as u64) - 0.5) * 3.0;
+                // (A slow tumble at most: spinning at 1.5 rad/s the pieces
+                // read as turned sprites off the grid; art critic, 13 Dec.)
+                let spin = (crate::rnd::unit(f.seed, 500 + k as u64) - 0.5) * 0.3;
                 st.falling.push(Fall { x: px0, y: py0, vr, vt, turn: f.a - std::f64::consts::FRAC_PI_2, spin, w: pw, h: f.h, flip: f.v < 0.0, hull, image, lamp_image: Handle::default() });
             }
         }
