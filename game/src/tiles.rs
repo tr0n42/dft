@@ -851,7 +851,11 @@ pub fn build_area(p: &Planet, area: Area, live: Option<Arc<Shared>>, collapse: f
     // placeholder art in the first place." The open air is left clear;
     // AIR_DRAWN brings the old look back.)
     let atm = if AIR_DRAWN { p.spec.atmosphere_m * whole } else { 0.0 };
-    let deep = if AIR_DRAWN { HAZE_DEEP_M * whole } else { 0.0 };
+    // (`deep` also says how far below the old floor eaten ground still
+    // counts as open sky, not a cave: kept with the haze off, or every
+    // eaten cell drew as a dark cave, grey blocks where the cutters dug;
+    // 15 Dec, filmed.)
+    let deep = HAZE_DEEP_M * whole;
     // (Thicker air is denser: the Dev planet's 600 m as it was, a hothouse's
     // 6 km murkier. Its layers stand out more with glamour.)
     let density = (1.0 + 0.25 * (p.spec.atmosphere_m.max(1.0) / 600.0).log10()).clamp(0.75, 1.3);

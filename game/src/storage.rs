@@ -959,3 +959,35 @@ fn place(
     st.cloud.send(front, &mut meshes, &mut materials, &mut buffers);
     st.cloud_back.send(back, &mut meshes, &mut materials, &mut buffers);
 }
+
+#[cfg(test)]
+mod pictures {
+    use super::*;
+
+    /// (Not a check: storage ships' pictures for the critics, raw RGBA in
+    /// out/critic-haulers/storage-<cap>-<seed>.rgba with its size in the
+    /// name; tools turn them into PNGs.)
+    #[test]
+    #[ignore]
+    fn storage_pictures() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("out").join("critic-haulers");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (k, cap) in [2.0e7, 8.0e7, 3.2e8, 1.28e9].into_iter().enumerate() {
+            for seed in 0..3u64 {
+                let d = design(cap, seed * 7919 + k as u64);
+                let ore: Vec<[u8; 3]> = (0..d.w * d.h).map(|i| {
+                    let n = grain(i % d.w, i / d.w, 9);
+                    [(110.0 + 40.0 * n) as u8, (92.0 + 30.0 * n) as u8, (70.0 + 20.0 * n) as u8]
+                }).collect();
+                let (px, lamps) = paint(&d, &ore);
+                let mut out = px.clone();
+                for i in 0..d.w * d.h {
+                    if lamps[i * 4 + 3] > 0 {
+                        out[i * 4..i * 4 + 4].copy_from_slice(&[90, 230, 140, 255]);
+                    }
+                }
+                std::fs::write(dir.join(format!("storage-{:.0}t-{seed}-{}x{}.rgba", cap / 1000.0, d.w, d.h)), out).unwrap();
+            }
+        }
+    }
+}

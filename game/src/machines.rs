@@ -122,7 +122,7 @@ static PARAM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 
 /// A thrust vent's flame, coolest first (FIRE's lower steps, kept short so a
 /// vent is never brighter than a blast).
-pub const VENT_FLAME: [[f32; 3]; 3] = [[0.55, 0.16, 0.05], [0.86, 0.42, 0.12], [1.0, 0.72, 0.36]];
+pub const VENT_FLAME: [[f32; 3]; 3] = [[0.82, 0.27, 0.08], [1.0, 0.56, 0.16], [1.0, 0.8, 0.32]];
 
 /// The swarm's compression: kg of matter a hold cell takes (storage ships
 /// and haulers alike).
@@ -151,6 +151,7 @@ const DEFAULTS: &[(&str, f64)] = &[
     ("hauler.arm_long_min", 8.0), ("hauler.arm_long_max", 10.0),
     ("hauler.arm_sway", 3.0), ("hauler.arm_spread", 0.45), ("hauler.arm_beat_hz", 0.27),
     ("hauler.vent_flame_min", 2.0), ("hauler.vent_flame_max", 3.0),
+    ("hauler.style", 0.0), ("hauler.scale", 1.0), ("hauler.bay_min", 3.0), ("hauler.bay_max", 4.0),
 ];
 
 /// The body plans' numbers in force.
@@ -262,6 +263,12 @@ pub struct Design {
     pub sockets: Vec<(i32, i32, bool)>,
     /// Its hold cells in the order they fill (bottom row first).
     pub hold: Vec<(i32, i32)>,
+    /// A hauler's body baked at each turn step, facing right (the first
+    /// TURN_STEPS) then left: (cell x, cell y, block, the design cell it
+    /// came from, or i32::MIN for a cell the weld added), metres from its
+    /// middle, upright. (Laid out fresh each frame it broke into pieces
+    /// at its turns: art critic, 15 Dec.)
+    pub turns: Vec<Vec<(i32, i32, B, i32, i32)>>,
 }
 
 impl Design {
@@ -453,6 +460,12 @@ impl Raster {
         let x = cu * self.cos - cw * self.sin;
         let y = cu * self.sin + cw * self.cos;
         self.puts.push(((x / self.g).floor() as i32, (y / self.g).floor() as i32, c));
+    }
+
+    /// A cell already turned onto the grid (metres from the middle, the
+    /// world's axes), folded as `put`'s are zoomed out.
+    pub fn put_cell(&mut self, x: i32, y: i32, c: [f32; 4]) {
+        self.puts.push(((x as f32 / self.g).floor() as i32, (y as f32 / self.g).floor() as i32, c));
     }
 
     /// Fill single-cell holes the turn left (a cell with three or four of
@@ -754,7 +767,7 @@ pub fn hauler_hold_cells(capacity_kg: f64) -> usize {
 /// organs by the seed, in whole blocks: the hold's proportions, the rim's
 /// plate pattern, spine processes along the back, the head's size and eye
 /// count, the tail's length, a second horn.
-fn hauler_design(seed: u64, hold_n: usize, p: &Params) -> Design {
+fn hauler_design_v1(seed: u64, hold_n: usize, p: &Params) -> Design {
     let r = |s: u64| unit(seed, s);
     let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo) as f64) as i32;
     let mut d = Design::default();
@@ -884,6 +897,254 @@ fn hauler_design(seed: u64, hold_n: usize, p: &Params) -> Design {
     d
 }
 
+/// A hauler's design in the style `hauler.style` asks for, baked at every
+/// turn: 0 the 13 Dec design as it was; 1 the same with the storage ships'
+/// light and dark (a near-black shell lit along its top, its lower edges in
+/// shadow, so the hold leads; art and cinematic critics, 15 Dec); 2 the
+/// redesign (`hauler_design_e`).
+fn hauler_design(seed: u64, hold_n: usize, p: &Params) -> Design {
+    let style = p.geti("hauler.style");
+    let mut d = match style {
+        2.. => hauler_design_e(seed, hold_n, p),
+        _ => hauler_design_v1(seed, hold_n, p),
+    };
+    if style == 1 {
+        for c in &mut d.cells {
+            c.2 = match c.2 {
+                B::M(Metal::Light) => B::M(Metal::Armour),
+                B::M(Metal::Strut) | B::M(Metal::Armour) => B::M(Metal::Sinew),
+                b => b,
+            };
+        }
+    }
+    // (The redesign a step lighter than the storage ships: out in the open
+    // against black space, with no haze since 15 Dec, a near-black shell
+    // vanished; in the game, filmed.)
+    match style {
+        1 => lit_from_above(&mut d, Metal::Armour, Metal::Dark),
+        2.. => lit_from_above(&mut d, Metal::Light, Metal::Sinew),
+        _ => {}
+    }
+    d.turns = bake_hauler(&d);
+    d
+}
+
+/// The storage ships' light: in each column the topmost shell block lit
+/// (Armour), the lowest in shadow (Dark). Bone, organs and the hold kept.
+fn lit_from_above(d: &mut Design, lit: Metal, shadow: Metal) {
+    let shell = |b: B| matches!(b, B::M(Metal::Sinew) | B::M(Metal::Armour) | B::M(Metal::Strut) | B::M(Metal::Dark) | B::M(Metal::Light));
+    let mut top: HashMap<i32, i32> = HashMap::new();
+    let mut bot: HashMap<i32, i32> = HashMap::new();
+    for &(u, w, b) in &d.cells {
+        if shell(b) {
+            let t = top.entry(u).or_insert(w);
+            *t = (*t).max(w);
+            let o = bot.entry(u).or_insert(w);
+            *o = (*o).min(w);
+        }
+    }
+    for c in &mut d.cells {
+        if !shell(c.2) {
+            continue;
+        }
+        if top.get(&c.0) == Some(&c.1) {
+            c.2 = B::M(lit);
+        } else if bot.get(&c.0) == Some(&c.1) && top.get(&c.0) != Some(&c.1) {
+            c.2 = B::M(shadow);
+        }
+    }
+}
+
+/// A hauler's body at every turn step and both facings, welded into one
+/// piece each (the cutters' way, `bake`), each cell knowing the design cell
+/// it came from.
+fn bake_hauler(d: &Design) -> Vec<Vec<(i32, i32, B, i32, i32)>> {
+    let mut out = Vec::new();
+    for right in [true, false] {
+        for s in 0..TURN_STEPS {
+            let a = s as f32 * std::f32::consts::TAU / TURN_STEPS as f32;
+            let (sn, cs) = a.sin_cos();
+            let mut m: HashMap<(i32, i32), (B, i32, i32)> = HashMap::new();
+            let organ = |b: B| !matches!(b, B::M(_));
+            for pass in 0..2 {
+                for &(u, w, b) in &d.cells {
+                    if organ(b) != (pass == 1) {
+                        continue;
+                    }
+                    let fu = if right { u as f32 - d.mid.0 } else { d.mid.0 - u as f32 - 1.0 };
+                    let (cu, cw) = (fu + 0.5, w as f32 - d.mid.1 + 0.5);
+                    let (x, y) = (cu * cs - cw * sn, cu * sn + cw * cs);
+                    let k = (x.floor() as i32, y.floor() as i32);
+                    let k = if pass == 1 && m.get(&k).is_some_and(|o| organ(o.0)) {
+                        let mut opts: Vec<((i32, i32), f32)> = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|&(dx, dy)| ((k.0 + dx, k.1 + dy), ((k.0 + dx) as f32 + 0.5 - x).powi(2) + ((k.1 + dy) as f32 + 0.5 - y).powi(2))).filter(|(c, _)| !m.get(c).is_some_and(|o| organ(o.0))).collect();
+                        opts.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+                        opts.first().map(|o| o.0).unwrap_or(k)
+                    } else {
+                        k
+                    };
+                    m.insert(k, (b, u, w));
+                }
+            }
+            // (Welded: what the turn left loose joined to the rest.)
+            let mut shape: HashMap<(i32, i32), B> = m.iter().map(|(k, v)| (*k, v.0)).collect();
+            weld(&mut shape, B::M(Metal::Sinew));
+            let mut v: Vec<(i32, i32, B, i32, i32)> = shape.into_iter().map(|(k, b)| {
+                let (su, sw) = m.get(&k).map_or((i32::MIN, i32::MIN), |o| (o.1, o.2));
+                (k.0, k.1, b, su, sw)
+            }).collect();
+            v.sort_unstable_by_key(|c| (c.1, c.0));
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// The hauler redesigned (style 2; the art critic's "Option E", 15 Dec):
+/// the same grain and about the same size (`hauler.scale` grows every organ
+/// but the hold), the storage ships' light and dark, fewer and bigger
+/// organs. Front to +u. The hold: its cells in bays of `hauler.bay_min` to
+/// `bay_max` columns with a pale rib between (ribs beside the ore, never on
+/// it: the accuracy critic), the ribs rising through the back as spine
+/// processes; a near-black shell round it. A heavy head with a jaw line and
+/// one 2 x 2 eye cluster in a dark socket, a stepped horn. A tail of
+/// vertebrae, each segment shorter than the last, a narrower dark joint
+/// between, a pale process on each. Two vents and a sagging cable under the
+/// belly; four sockets (the middle two the long feeding arms); one lamp.
+fn hauler_design_e(seed: u64, hold_n: usize, p: &Params) -> Design {
+    let r = |s: u64| unit(seed, s);
+    let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo).max(0) as f64) as i32;
+    let sc = p.get("hauler.scale").clamp(0.6, 2.0);
+    let scale = |n: i32| ((n as f64) * sc).round().max(1.0) as i32;
+    let mut d = Design::default();
+    let hw = ri(1, p.geti("hauler.hold_w_min"), p.geti("hauler.hold_w_max")).max(((hold_n as f64).sqrt() * 1.1).round() as i32);
+    let hh = ((hold_n as i32 + hw - 1) / hw).max(3);
+    let bay = ri(2, p.geti("hauler.bay_min"), p.geti("hauler.bay_max")).max(2);
+    // Hold column x at u: a rib after every `bay` columns.
+    let col = |x: i32| x + x / bay;
+    let width = col(hw - 1) + 1;
+    let ribs: Vec<i32> = (1..hw).filter(|x| x % bay == 0).map(|x| col(x) - 1).collect();
+    let y0 = 1;
+    let mut k = 0usize;
+    for y in 0..hh {
+        for x in 0..hw {
+            let (u, w) = (col(x), y0 + y);
+            if k < hold_n {
+                d.put(u, w, B::Hold);
+                d.hold.push((u, w));
+                k += 1;
+            } else {
+                d.put(u, w, B::M(Metal::Dark));
+            }
+        }
+    }
+    for &u in &ribs {
+        for w in y0..y0 + hh {
+            d.put(u, w, B::M(Metal::Bone));
+        }
+        // (Up through the back as a spine process.)
+        d.put(u, y0 + hh, B::M(Metal::Bone));
+        d.put(u, y0 + hh + 1, B::M(Metal::Bone));
+    }
+    // The shell: a block all round, a second under the belly.
+    for u in -1..=width {
+        if !d.has(u, y0 + hh) {
+            d.put(u, y0 + hh, B::M(Metal::Armour));
+        }
+        d.put(u, y0 - 1, B::M(Metal::Armour));
+    }
+    for u in 0..width {
+        d.put(u, y0 - 2, B::M(Metal::Armour));
+    }
+    for w in y0..y0 + hh {
+        d.put(-1, w, B::M(Metal::Armour));
+        d.put(width, w, B::M(Metal::Armour));
+    }
+    // The head: heavy, its front rounded, a jaw line, the eyes in a socket.
+    let hd = scale(ri(6, 4, 5));
+    let (fx, hb, ht) = (width + 1, y0 - 2, y0 + hh + 1);
+    for x in 0..hd {
+        let front = x >= hd - 2;
+        let cut = if x == hd - 1 { 2 } else if x == hd - 2 { 1 } else { 0 };
+        for w in (hb + cut)..=(ht - cut) {
+            let _ = front;
+            d.put(fx + x, w, B::M(Metal::Armour));
+        }
+    }
+    // (The jaw: a dark line along its lower third, open at the tip.)
+    let jaw = hb + ((ht - hb) / 3).max(1);
+    for x in 0..hd - 1 {
+        d.put(fx + x, jaw, B::M(Metal::Dark));
+    }
+    // (Eyes: 2 x 2 in a dark socket, high and forward.)
+    let (ex, ey) = (fx + hd - 3, ht - 3);
+    for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (2, -1), (-1, 0), (2, 0), (-1, 1), (2, 1), (-1, 2), (0, 2), (1, 2), (2, 2)] {
+        if d.has(ex + dx, ey + dy) {
+            d.put(ex + dx, ey + dy, B::M(Metal::Dark));
+        }
+    }
+    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        d.put(ex + dx, ey + dy, B::Eye);
+    }
+    // (A horn, stepped up and forward off the brow.)
+    let hu = fx + hd / 2;
+    d.put(hu, ht + 1, B::M(Metal::Bone));
+    d.put(hu + 1, ht + 1, B::M(Metal::Bone));
+    d.put(hu + 1, ht + 2, B::M(Metal::Bone));
+    // The tail: vertebrae.
+    let segs = scale(ri(9, 2, 3)).clamp(1, 6);
+    let seg_len = scale(2);
+    let mut x = -2;
+    let mut sh = (hh + 1).max(3);
+    let mut mid = y0 + hh / 2;
+    for s in 0..segs {
+        let lo = mid - sh / 2;
+        for dx in 0..seg_len {
+            for w in lo..lo + sh {
+                d.put(x - dx, w, B::M(Metal::Armour));
+            }
+        }
+        // (A pale process on top of each.)
+        d.put(x - seg_len / 2, lo + sh, B::M(Metal::Bone));
+        x -= seg_len;
+        // (The joint: dark, two blocks shorter than the segment.)
+        let jh = (sh - 2).max(1);
+        for w in (mid - jh / 2)..(mid - jh / 2 + jh) {
+            d.put(x, w, B::M(Metal::Dark));
+        }
+        x -= 1;
+        sh = (sh - 2).max(2);
+        if s % 2 == 0 {
+            mid -= 1;
+        }
+    }
+    d.put(x, mid, B::M(Metal::Bone));
+    d.put(x - 1, mid, B::M(Metal::Bone));
+    // The belly: two vents, a cable sagging between.
+    let (v0, v1) = (1, width - 2);
+    d.put(v0, y0 - 3, B::Vent);
+    d.put(v1, y0 - 3, B::Vent);
+    for u in (v0 + 1)..v1 {
+        let sag = if u > v0 + 1 && u < v1 - 1 { 1 } else { 0 };
+        d.put(u, y0 - 3 - sag, B::M(Metal::Armour));
+        if sag == 1 {
+            d.put(u, y0 - 3, B::M(Metal::Armour));
+        }
+    }
+    // One lamp, at the front of the back.
+    d.put(width, y0 + hh, B::Lamp);
+    // Four sockets under the belly, the middle two long.
+    let cols: Vec<i32> = (0..4).map(|i| (i * (width - 1) + 1) / 3).collect();
+    for (i, &c) in cols.iter().enumerate() {
+        d.sockets.push((c, y0 - 3, i == 1 || i == 2));
+    }
+    let mut m: HashMap<(i32, i32), B> = d.cells.iter().map(|&(u, w, b)| ((u, w), b)).collect();
+    weld(&mut m, B::M(Metal::Armour));
+    d.cells = m.into_iter().map(|((u, w), b)| (u, w, b)).collect();
+    d.cells.sort_unstable_by_key(|c| (c.1, c.0));
+    d.finish();
+    d
+}
+
 static HAULERS: LazyLock<Mutex<HashMap<(u64, usize, u64), Arc<Vec<Design>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The body's hauler designs (made once per body seed, hold size and numbers).
@@ -947,8 +1208,14 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
     let pr = params();
     let id = look.id;
     let right = look.right;
-    let (sn, cs) = look.angle.sin_cos();
-    let mut ras = Raster::new(scr, p, look.angle);
+    // (At its turn step: the body is baked at the sixteen steps, and the
+    // arms and flames go with it.)
+    let tstep = std::f32::consts::TAU / TURN_STEPS as f32;
+    let step = ((look.angle / tstep).round() as i32).rem_euclid(TURN_STEPS as i32) as usize;
+    let angle = if d.turns.is_empty() { look.angle } else { step as f32 * tstep };
+    let (sn, cs) = angle.sin_cos();
+    let mut ras = Raster::new(scr, p, angle);
+    let style2 = pr.geti("hauler.style") >= 2;
     let fu = |u: i32| -> f32 { if right { u as f32 - d.mid.0 } else { d.mid.0 - u as f32 - 1.0 } };
     let fw = |w: i32| -> f32 { w as f32 - d.mid.1 };
     let world = |uu: f32, ww: f32| -> (f32, f32) { ((uu + 0.5) * cs - (ww + 0.5) * sn, (uu + 0.5) * sn + (ww + 0.5) * cs) };
@@ -960,7 +1227,17 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
     let eye = 0.5 + 0.25 * lamp;
     let eyec = lin([lc[0] * eye, lc[1] * eye, lc[2] * eye]);
     let (fmin, fmax) = (pr.geti("hauler.vent_flame_min").max(1), pr.geti("hauler.vent_flame_max").max(1));
-    for &(u, w, bk) in &d.cells {
+    let fallback: Vec<(i32, i32, B, i32, i32)>;
+    let baked: &[(i32, i32, B, i32, i32)] = match d.turns.get(if right { step } else { TURN_STEPS as usize + step }) {
+        Some(t) => t,
+        None => {
+            fallback = d.cells.iter().map(|&(u, w, b)| (i32::MIN, i32::MIN, b, u, w)).collect();
+            &fallback
+        }
+    };
+    for &(bx, by, bk, u, w) in baked {
+        // (A cell the weld added: shell.)
+        let (u, w, bk) = if u == i32::MIN { (bx, by, if bk == B::Hold { B::M(Metal::Dark) } else { bk }) } else { (u, w, bk) };
         let c = match bk {
             B::M(m) => lin(m.rgb(grime(id as u64, u, w))),
             B::Lamp => {
@@ -979,7 +1256,11 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             }
             B::Cargo => lin(Metal::Dark.rgb(0.0)),
         };
-        ras.put(fu(u), fw(w), c);
+        if bx == i32::MIN {
+            ras.put(fu(u), fw(w), c);
+        } else {
+            ras.put_cell(bx, by, c);
+        }
         // A vent's flame under it, hottest at the vent, flickering slowly
         // (never at random frame to frame).
         if bk == B::Vent && look.thrust {
@@ -1014,6 +1295,7 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             (len2, tx - fu(colm), g)
         });
         let len = reach.map_or(len, |r| r.0);
+        let arm_len = len;
         let ph = rr(1) * 6.283;
         let curl = if rr(2) < 0.5 { -1.0 } else { 1.0 } * (0.6 + rr(3)) * if long { 1.5 } else { 1.0 };
         // Outer arms spread most, the middle ones hardly at all.
@@ -1022,8 +1304,15 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             let h = dft_sim::noise::unit(dft_sim::noise::hash(id as u64, ti as i64 * 64 + k as i64, dx as i64, 0x51E7)) as f32;
             // (Bone bands staggered arm to arm, so neighbouring arms never
             // line up into one pale bar.)
-            let c = if k > 0 && (k + ti as i32 * 2) % 4 == 0 { Metal::Bone.rgb(h) } else { Metal::Sinew.rgb(h) };
+            // (The redesign: sinew all along, bone only at the socket, two
+            // blocks wide over its first third: the art critic, 15 Dec, "the
+            // tentacles are speckle".)
+            let bone = if style2 { k == 0 } else { k > 0 && (k + ti as i32 * 2) % 4 == 0 };
+            let c = if bone { Metal::Bone.rgb(h) } else { Metal::Sinew.rgb(h) };
             ras.put(fu(colm) + dx as f32, fw(root_w) - k as f32, lin(c));
+            if style2 && k * 3 <= arm_len {
+                ras.put(fu(colm) + dx as f32 + 1.0, fw(root_w) - k as f32, lin(Metal::Sinew.rgb(h)));
+            }
         };
         put(&mut ras, 0, 0);
         let mut px = 0i32;
@@ -1050,7 +1339,7 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             put(&mut ras, nx, k);
             px = nx;
         }
-        if long {
+        if long && !style2 {
             ras.put(fu(colm) + px as f32, fw(root_w) - (len + 1) as f32, lampc);
         }
     }
@@ -1094,6 +1383,32 @@ mod tests {
                     assert!(d.cells.iter().filter(|c| c.2 == B::Eye).count() >= 2);
                     assert_eq!(d.cells.iter().filter(|c| c.2 == B::Vent).count(), 2);
                     assert_eq!(d.sockets.len(), 6);
+                }
+            }
+        }
+    }
+
+    /// Every hauler, in every style and at both sizes, is one piece at every
+    /// turn step and facing, its hold whole (the art critic's blocking
+    /// finding, 15 Dec: laid out fresh each frame it broke apart at 22.5,
+    /// 45 and 67.5 degrees).
+    #[test]
+    fn every_hauler_is_one_piece_at_every_turn_in_every_style() {
+        for (style, scale) in [(0, 1.0), (1, 1.0), (2, 1.0), (2, 1.3)] {
+            let p = load(&format!("hauler.style={style},hauler.scale={scale}"), 0);
+            for seed in [1u64, 77001, 9_000_000_007] {
+                for n in [5usize, 34, 80] {
+                    let d = hauler_design(dft_sim::noise::hash(seed, n as i64, 1, 0x4A11), n, &p);
+                    assert_eq!(d.hold.len(), n, "style {style}: hold of {} for {n}", d.hold.len());
+                    assert_eq!(d.turns.len(), 2 * TURN_STEPS as usize);
+                    for (k, t) in d.turns.iter().enumerate() {
+                        let cells: Vec<(i32, i32)> = t.iter().map(|c| (c.0, c.1)).collect();
+                        assert!(one_piece(&cells), "style {style} scale {scale} seed {seed} n {n}: turn {k} in pieces");
+                    }
+                    if style == 2 {
+                        assert_eq!(d.cells.iter().filter(|c| c.2 == B::Eye).count(), 4, "the 2 x 2 eye cluster");
+                        assert_eq!(d.sockets.len(), 4);
+                    }
                 }
             }
         }

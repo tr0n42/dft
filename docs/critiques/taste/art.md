@@ -102,6 +102,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* a unit's own work smoke is scaled to the unit: wisps about its size, thin, not clouds; size an effect to what makes it.
 - **15 Dec 2026, the mother swarm seen whole (a thin even band round the planet, its edges densest).** "the mother swarm is too dense on the outsides so it looks like a giant paramecium. it should look like a loose swarm and probaly needs to be thicker by default with more variations in thickness instead of a thin film over the whole planet. the mother swarm will look like a sky city at some point so its general shape needs to be more amorphous and varying in density."
   *Lesson:* a swarm's outline must not read as a membrane: density falls off at its edges, never peaks there; its body is thick and uneven (amorphous, varying in thickness and density along its length), not an even film; leave room for it to become a sky city.
+- **15 Dec 2026, the generated haulers (1 m blocks, about 25 m long) at close zoom.** "THey're so chunky they're almost unrecognizable when viewed up close. if we review the first iteration of the storage ships (not the procedurally generated ones) looked good for a "grimy pixelized" look at scale."
+  *Lesson:* a machine must stay recognisable up close; too few blocks for its organs reads as a blob. The storage ships' painted look (dark plated hull, per-block grain, shadowed lower edges, cargo behind a strut cage) is a reference he likes for the grimy pixel look at scale.
 
 ## Verdicts on the art critic
 
