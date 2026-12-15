@@ -13,7 +13,7 @@
 //! The edge between charted and uncharted is a faint grey line, breathing. Open sky is
 //! never fogged, so the body's outline always shows. F2 turns the fog off and on.
 use crate::view::View;
-use bevy::asset::RenderAssetUsages;
+use bevy::asset::{uuid_handle, RenderAssetUsages};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -22,6 +22,49 @@ use bevy::tasks::{ComputeTaskPool, ParallelSlice, ParallelSliceMut};
 // 17,000-drone swarm sees took 4 ms a frame; performance sub-milestone,
 // 10 Dec.)
 use bevy::platform::collections::{HashMap, HashSet};
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::storage::{ShaderBuffer, ShaderBufferData};
+use bevy::shader::{Shader, ShaderRef};
+use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
+
+pub const FOG_SHADER: Handle<Shader> = uuid_handle!("2f7c1d0e-5a4b-4c3e-8f21-9b6d0a4e7c13");
+
+/// The fog shaded on the graphics card (shaders/fog.wgsl), a quad over the
+/// view; its numbers (`FogParams`, the shader's), and its lists (the grids,
+/// the outline, the craters) in one buffer.
+#[derive(ShaderType, Clone, Copy, Debug, Default)]
+pub struct FogParams {
+    view: Vec4,
+    size: Vec4,
+    grid: Vec4,
+    dims: Vec4,
+    near: Vec4,
+    radial: Vec4,
+    middle: Vec4,
+    limits: Vec4,
+    dots: Vec4,
+    rings: Vec4,
+    edge: Vec4,
+    offs: Vec4,
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+pub struct FogMaterial {
+    #[uniform(0)]
+    p: FogParams,
+    #[storage(1, read_only)]
+    d: Handle<ShaderBuffer>,
+}
+
+impl Material2d for FogMaterial {
+    fn fragment_shader() -> ShaderRef {
+        ShaderRef::Handle(FOG_SHADER)
+    }
+
+    fn alpha_mode(&self) -> AlphaMode2d {
+        AlphaMode2d::Blend
+    }
+}
 
 /// A charted cell's side, metres (the finest grid).
 pub const CELL: f64 = 12.0;
@@ -48,7 +91,8 @@ pub struct FogPlugin;
 
 impl Plugin for FogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(Update, (toggle, chart, draw).chain());
+        app.world_mut().resource_mut::<Assets<Shader>>().insert(&FOG_SHADER, Shader::from_wgsl(include_str!("shaders/fog.wgsl"), "shaders/fog.wgsl")).ok();
+        app.add_plugins(Material2dPlugin::<FogMaterial>::default()).add_systems(Startup, setup).add_systems(Update, (toggle, chart, draw).chain());
     }
 }
 
@@ -119,6 +163,12 @@ pub struct Fog {
     heights_seen: u64,
     image: Handle<Image>,
     sprite: Entity,
+    /// The quad the card shades it on, its material and its lists; and
+    /// whether the processor draws it instead (DFT_FOG_CPU=1, to compare).
+    quad: Entity,
+    material: Handle<FogMaterial>,
+    buffer: Handle<ShaderBuffer>,
+    on_cpu: bool,
     /// Charted cells from a save, for the body with this id (applied once
     /// that body is up).
     pub restore: Option<(usize, Vec<(i64, i64)>)>,
@@ -215,12 +265,16 @@ impl Fog {
     }
 }
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, o: Res<crate::Options>) {
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, o: Res<crate::Options>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<FogMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
     let mut img = Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 4], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD);
     img.sampler = ImageSampler::nearest();
     let image = images.add(img);
     let sprite = commands.spawn((Sprite { image: image.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, 8.0))).id();
-    commands.insert_resource(Fog { on: !o.no_fog, seen: vec![Bits::default(); GRIDS], live: vec![HashMap::new(); GRIDS], pruned: 0.0, cursor: 0, far_cursor: 0, body: 0, surface: Vec::new(), base: Vec::new(), heights_seen: 0, image, sprite, restore: None, blast_discs: Vec::new() });
+    let buffer = buffers.add(ShaderBuffer::with_size(16, RenderAssetUsages::RENDER_WORLD));
+    let material = materials.add(FogMaterial { p: FogParams::default(), d: buffer.clone() });
+    let quad = commands.spawn((Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, 8.0), Visibility::Hidden)).id();
+    let on_cpu = std::env::var_os("DFT_FOG_CPU").is_some_and(|v| v != "0");
+    commands.insert_resource(Fog { on: !o.no_fog, seen: vec![Bits::default(); GRIDS], live: vec![HashMap::new(); GRIDS], pruned: 0.0, cursor: 0, far_cursor: 0, body: 0, surface: Vec::new(), base: Vec::new(), heights_seen: 0, image, sprite, quad, material, buffer, on_cpu, restore: None, blast_discs: Vec::new() });
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut fog: ResMut<Fog>) {
@@ -231,7 +285,10 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut fog: ResMut<Fog>) {
 
 /// Chart what the drones and landing points can see (a share of the swarm
 /// each frame).
-fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate::Run>, body: Res<crate::Body>, time: Res<Time<Real>>, view: Res<View>) {
+fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate::Run>, body: Res<crate::Body>, time: Res<Time<Real>>, view: Res<View>, mut perf: ResMut<crate::log::Perf>) {
+    // (Timed with the drawing, as the fog's part: untimed until the code
+    // review of 14 Dec 2026.)
+    let _timed = crate::log::Timed::new(&mut perf, crate::log::P_FOG);
     let id = std::sync::Arc::as_ptr(&body.0) as usize;
     if fog.body != id {
         // A new body: forget the charts, and learn its outline.
@@ -445,17 +502,44 @@ fn pow2_at_least(v: f64) -> f64 {
 }
 
 /// Draw the overlay for this frame.
-fn draw(fog: Res<Fog>, view: Res<View>, time: Res<Time<Real>>, mut images: ResMut<Assets<Image>>, mut q: Query<(&mut Sprite, &mut Visibility)>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>) {
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    fog: Res<Fog>,
+    view: Res<View>,
+    time: Res<Time<Real>>,
+    mut images: ResMut<Assets<Image>>,
+    // (Told apart by the fog's material: a sprite has a Mesh2d of its own.)
+    mut q: Query<(&mut Sprite, &mut Visibility), Without<MeshMaterial2d<FogMaterial>>>,
+    mut quads: Query<(&mut Transform, &mut Visibility), With<MeshMaterial2d<FogMaterial>>>,
+    mut materials: ResMut<Assets<FogMaterial>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    body: Res<crate::Body>,
+    mut perf: ResMut<crate::log::Perf>,
+) {
     let t0 = std::time::Instant::now();
     let Ok((mut sprite, mut vis)) = q.get_mut(fog.sprite) else { return };
-    if !fog.on || fog.surface.is_empty() {
-        *vis = Visibility::Hidden;
+    let Ok((mut qtf, mut qvis)) = quads.get_mut(fog.quad) else { return };
+    let on = fog.on && !fog.surface.is_empty();
+    let (sv, qv) = match (on, fog.on_cpu) {
+        (false, _) => (Visibility::Hidden, Visibility::Hidden),
+        (true, true) => (Visibility::Visible, Visibility::Hidden),
+        (true, false) => (Visibility::Hidden, Visibility::Visible),
+    };
+    if *vis != sv {
+        *vis = sv;
+    }
+    if *qvis != qv {
+        *qvis = qv;
+    }
+    if !on {
         return;
     }
-    *vis = Visibility::Visible;
     let v = *view;
     let (ow, oh) = ((v.w / PX).ceil().max(1.0) as usize, (v.h / PX).ceil().max(1.0) as usize);
-    let now = time.elapsed_secs_f64() as f32;
+    // (DFT_FOG_NOW=<s>: the breathing and the pulse held at that time, to
+    // compare the card's drawing with the processor's, DFT_FOG_CPU=1.)
+    static HELD: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    let now = HELD.get_or_init(|| std::env::var("DFT_FOG_NOW").ok().and_then(|v| v.parse().ok())).unwrap_or(time.elapsed_secs_f64() as f32);
     // The grid to draw from: cells a few pixels across at least.
     let mut k = 0;
     while k + 1 < GRIDS && CELL * 2f64.powi(k as i32) / v.mpp < MIN_CELL_PX {
@@ -553,6 +637,53 @@ fn draw(fog: Res<Fog>, view: Res<View>, time: Res<Time<Real>>, mut images: ResMu
     let memory = [10.0, 13.0, 24.0];
     let dot = [74.0, 90.0, 88.0];
     let glow = [150.0, 150.0, 148.0];
+    if !fog.on_cpu {
+        // On the card (shaders/fog.wgsl): the numbers in the body's own
+        // coordinates worked out here, in 64-bit, as offsets from the
+        // view's middle; the lists in one buffer.
+        let (vx, vy) = (v.x, v.y);
+        let rc = vx.hypot(vy);
+        let (ux, uy) = if rc > 0.0 { (vx / rc, vy / rc) } else { (1.0, 0.0) };
+        let mut d: Vec<f32> = Vec::with_capacity(charted.len() * 2 + near.len() + surface.len() + craters.len() * 3);
+        d.extend_from_slice(&charted);
+        let off_live = d.len();
+        d.extend_from_slice(&live);
+        let off_near = d.len();
+        d.extend_from_slice(&near);
+        let off_surface = d.len();
+        d.extend(surface.iter().map(|&s| (s as f64 - rc) as f32));
+        let off_craters = d.len();
+        for &(cx, cy, cr) in &craters {
+            d.extend([(cx - vx) as f32, (cy - vy) as f32, cr as f32]);
+        }
+        let f = |v: f64| v as f32;
+        let p = FogParams {
+            view: Vec4::new(f(v.w), f(v.h), f(v.mpp), f(PX)),
+            size: Vec4::new(ow as f32, oh as f32, ns as f32, craters.len() as f32),
+            grid: Vec4::new(f(vx / cs - 0.5 - gx0 as f64), f(vy / cs - 0.5 - gy0 as f64), f(1.0 / cs), f(cs)),
+            dims: Vec4::new(gw as f32, gh as f32, nw as f32, nh as f32),
+            near: Vec4::new(f(vx / cs2 - 0.5 - nx0 as f64), f(vy / cs2 - 0.5 - ny0 as f64), f(1.0 / cs2), 0.0),
+            radial: Vec4::new(f(rc), f(ux), f(uy), if inner2 > 0.0 { 1.0 } else { 0.0 }),
+            middle: Vec4::new(f(vx), f(vy), 0.0, 0.0),
+            limits: Vec4::new(f(planet.max_radius - rc), f(inner - rc), f(surf_min - rc), 0.0),
+            dots: Vec4::new(f((vx / dot_sp).rem_euclid(1.0)), f((vy / dot_sp).rem_euclid(1.0)), f(1.0 / dot_sp), f(dot_r)),
+            rings: Vec4::new(f(ring_sp), f(1.6 * v.mpp / ring_sp), f((rc / radius * 3.0 - now as f64 * 0.12).rem_euclid(1.0)), f(3.0 / radius)),
+            edge: Vec4::new(f((now as f64 * 1.6 + (vx + vy) / (cs * 2.0)).rem_euclid(std::f64::consts::TAU)), f(1.0 / (cs * 2.0)), 0.0, 0.0),
+            offs: Vec4::new(off_live as f32, off_near as f32, off_surface as f32, off_craters as f32),
+        };
+        let bytes: Vec<u8> = d.iter().flat_map(|x| x.to_le_bytes()).collect();
+        if let Some(mut b) = buffers.get_mut(&fog.buffer) {
+            let size = bytes.len() as u64;
+            b.data = ShaderBufferData::Initialized { data: bytes.into(), buffer_size: size };
+        }
+        if let Some(mut m) = materials.get_mut(&fog.material) {
+            m.p = p;
+        }
+        qtf.translation = Vec3::new(0.0, 0.0, 8.0);
+        qtf.scale = Vec3::new((ow as f64 * PX) as f32, (oh as f64 * PX) as f32, 1.0);
+        perf.add(crate::log::P_FOG, t0);
+        return;
+    }
     let mut px = vec![0u8; ow * oh * 4];
     px.par_chunk_map_mut(ComputeTaskPool::get(), ow * 4 * 8, |chunk_i, rows| {
         let row0 = chunk_i * 8;

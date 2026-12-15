@@ -76,6 +76,7 @@ tonight, with why), **his call** (changes a look or deletes something).
 | 6b: the tunnelers' scan, a 30-45 ms step every 30 game seconds | its 96 columns worked out side by side, weighed in the same order | the same fingerprint on one thread and all (unit lab, tunnelers, 5 min). **Measured, no gain shown:** the columns are 6-9 ms; the 30-45 ms is the first scan over new ground building its plants and generated rock (39 ms once on the asteroid, then under 5 ms) |
 | frame 3 (part): live ground's sheets copied whole and sent to the card whole, 1 MB a sheet, for every sheet a square changed on, every frame; and never freed | only the square's own rectangle sent (`RenderQueue::write_texture`, taken with its frame); the sheets kept on the card alone; empty sheets at the end of their lists let go | blast bench, 500 kt at 0.2 m a pixel, two runs each: render thread 2.82-2.83 ms a frame before, 2.50-2.56 after; memory 0.67 / 0.65-0.66 GiB; frames the same (60 fps, worst 26-30 ms both). At 50 kt / 0.3 and 500 kt / 0.5 no difference (few sheets there). Filmed on the tape, 500 kt at 0.2 m a pixel, 30 frames before and after: no square out of place (the differences are a flying clump and smoke edges, which differ between any two runs). Painting zoomed in is still on the main thread (live ground 2.5-2.7 ms average, 6.8 max in that scene, inside its 6 ms budget): left |
 | frame 7 (part): the simulation copied its stats and worked out far ground's redraw area while holding the hand-off lock the screen waits on | both done before the lock | compiles; publish 0.07 ms average in the blast bench (it was never long here) |
+| frame 5: the fog of war shaded on the processor, every pixel, every frame (and its charting untimed) | shaded on the graphics card (`shaders/fog.wgsl`, one quad): the processor sends the grids, the outline and the craters, with everything in the body's own coordinates (millions of metres, past 32-bit numbers) worked out in 64-bit as offsets from the view's middle. The old path stays behind `DFT_FOG_CPU=1`; `DFT_FOG_NOW=<s>` holds the breathing and pulse still to compare them. The charting is now timed with it | blast bench, same build, two runs each: fog 1.65-1.67 ms a frame on the processor, 0.02 on the card (0.08 with the charting now counted); main thread 5.5-5.7 ms a frame, 3.9-4.0; render thread 3.2-3.4, 3.0-3.05; the card's own time 0.69 / 0.66 ms (no cost seen). Filmed on the tape, 50 kt blast, 2 minutes, fog clock held: the two drawings the same but for a few tens of pixels of moving things, a counter and the smoke; with the fog off a third of the picture changes (so it was really drawn). (A first film matched only because a query filter dropped the fog's sprite after one frame: sprites carry a Mesh2d in this Bevy; caught by the bench's fog time reading 0, fixed before the films that count) |
 
 (More rows are added below as the night goes on; see the log at the end.)
 
@@ -98,7 +99,7 @@ tonight, with why), **his call** (changes a look or deletes something).
     measuring. Not in any report.
 7. **Dynamic geometry by the old mesh route** (frame 4): the rects route
    exists; a structural change.
-8. **Fog shaded on the processor** (frame 5).
+8. (done: the fog on the card.)
 9. **Blasts scan every cutter** (physics 3), **the ejecta queue re-sorted
    on every append** (physics 4), **talus re-surveyed every tick**
    (physics 5), **the settle queue rebuilt every tick** (physics 9), **the
@@ -139,3 +140,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 14 Dec, night: small fixes (cutter model on load, light cache, tile uploads, empty meshes, records cap).
 - 14 Dec, night: test cover and time; blast scans, the thrown-ground queue, the heat queue; the screen's state on loading; the lever cached; fast maps. The mother swarm split measured and taken out.
 - 14 Dec, late night: live ground's pictures sent a square at a time; sheets freed; the hand-off lock shortened. The blast bench takes a yield (`--kt`).
+- 14 Dec, late night: the fog of war shaded on the graphics card.
