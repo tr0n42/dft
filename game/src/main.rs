@@ -114,7 +114,6 @@ mod tape;
 mod stars;
 mod accumulator;
 mod energy_art;
-mod energyships;
 mod stockpile;
 mod storage;
 mod swarmview;
@@ -651,7 +650,7 @@ fn main() {
         .insert_resource(Body(planet, Arc::new(source)))
         .insert_resource(Run(run))
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin, accumulator::AccumulatorPlugin, energyships::EnergyShipsPlugin))
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin, farview::FarViewPlugin))
         .add_plugins(tape::TapePlugin)
         .add_systems(Startup, |mut c: Commands| {

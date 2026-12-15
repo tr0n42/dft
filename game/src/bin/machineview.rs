@@ -528,16 +528,17 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
             // its buffer rising and falling, burning.
             let len = energy_art::LEN as f64;
             let fw = ((len + 90.0) / mpp).ceil() as usize;
-            let fh = ((energy_art::H as f64 + 60.0 + 70.0) / mpp).ceil() as usize;
+            let fh = ((energy_art::H as f64 + 60.0 + 90.0) / mpp).ceil() as usize;
             let mut cv = Canvas::new(fw * frames, fh);
             let r0 = 50_000.0f64;
             let a0 = std::f64::consts::FRAC_PI_2;
-            let step = 10.0 / r0;
-            let cycle = 32.0;
+            let step = 36.0 / r0;
+            let stride_s = 20.0;
+            let cycle = 4.0 * stride_s;
             let scr = Screen { mpp, w: 2.0, h: 2.0 };
             for f in 0..frames {
                 let t = cycle * f as f64 / frames as f64;
-                let kk = (t / 8.0).floor() as usize;
+                let kk = (t / stride_s).floor() as usize;
                 let order = [0u8, 3, 1, 2];
                 let half = 0.4 * len / r0;
                 let mut foot_a = [a0 - half, a0 - half / 3.0, a0 + half / 3.0, a0 + half];
@@ -552,15 +553,15 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                 let from = foot_a[leg as usize];
                 let feet_r = [r0; 4];
                 let trips: Vec<(bool, f64, f64, u16)> = (0..8).map(|i| {
-                    let start = (i as f64 * 4.0) - 8.0 + (t / 32.0).floor() * 32.0;
-                    (i % 2 == 1, start, start + 6.0, 0)
+                    let start = (i as f64 * 10.0) - 20.0 + (t / cycle).floor() * cycle;
+                    (i % 2 == 1, start, start + 14.0, 0)
                 }).collect();
                 let a = dft_sim::swarm::AccView {
                     id: k as u32,
                     a: body,
                     foot_a,
                     foot_r: feet_r,
-                    stride: Some((leg, from, from - step, r0, body, body - step / 4.0, kk as f64 * 8.0, kk as f64 * 8.0 + 8.0)),
+                    stride: Some((leg, from, from - step, r0, body, body - step / 4.0, kk as f64 * stride_s, kk as f64 * stride_s + stride_s)),
                     walked: 0.0,
                     tier,
                     burning: true,
@@ -584,31 +585,14 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                     let shade = 46 + (dft_sim::noise::unit(dft_sim::noise::hash(cell as u64, 1, 0, 9)) * 14.0) as u8;
                     cv.rect((f * fw + px) as i64, gy, (f * fw + px) as i64 + 1, fh as i64, [shade, shade - 4, shade - 9]);
                 }
-                // Its body: the painted picture, turned and flipped as in the
-                // game.
-                let d = energy_art::design_for(tier);
                 let (mut pos, mut col) = (Vec::new(), Vec::new());
-                let mut ras = machines::Raster::new(&scr, to_screen(p.mid.0, p.mid.1), p.angle as f32);
-                let (w, h) = (energy_art::LEN, energy_art::H);
-                for y in 0..h {
-                    for x in 0..w {
-                        let i = (y * w + x) * 4;
-                        if d.px[i + 3] == 0 {
-                            continue;
-                        }
-                        let c = [d.px[i] as f32 / 255.0, d.px[i + 1] as f32 / 255.0, d.px[i + 2] as f32 / 255.0];
-                        let lx = x as f32 - w as f32 / 2.0;
-                        let lx = if p.facing < 0.0 { -lx - 1.0 } else { lx };
-                        ras.put(lx, (h - 1 - y) as f32 - h as f32 / 2.0, machines::lin(c));
-                    }
-                }
-                ras.flush(&mut pos, &mut col);
-                let (mut lights, mut puffs) = (Vec::new(), Vec::new());
+                let mut lights = Vec::new();
+                let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
                 energy_art::draw(&scr, &to_screen, &a, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
                 cv.quads(cx, cy, &pos, &col);
                 // Its smoke, drawn as soot blocks here (the game pours fluid
                 // smoke).
-                for (si, &(sx, sy, side)) in puffs.iter().enumerate() {
+                for (si, &(sx, sy, side, _amt, _soot, _steam)) in puffs.smoke.iter().enumerate() {
                     for n in 0..10 {
                         let age = ((t * 0.7 + n as f64 * 0.37 + si as f64 * 0.21) % 3.0) / 3.0;
                         let (x, y) = (sx + side * 6.0 * age, sy + 30.0 * age);
@@ -626,27 +610,23 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
             (cv.png(), fw)
         }
         "ship" => {
-            // Built block by block, then its cells lit one by one.
-            let p = energy_art::paint_ship(dft_sim::noise::hash(k as u64, 3, 0, 0xE5E5));
-            let (w, h) = (energy_art::SW, energy_art::SH);
-            let sc = (1.0 / mpp).max(1.0).round() as usize;
-            let (fw, fh) = (w * sc + 40, h * sc + 40);
+            // Two ships: the first grown, filling; the second growing from the
+            // keel up, then filling.
+            let (fw, fh) = (((energy_art::SW as f64 * 2.4) / mpp).ceil() as usize, ((energy_art::SH as f64 * 2.0) / mpp).ceil() as usize);
             let mut cv = Canvas::new(fw * frames, fh);
-            let lc = [(LC[0] * 255.0) as u8, (LC[1] * 255.0) as u8, (LC[2] * 255.0) as u8];
+            let scr = Screen { mpp, w: 2.0, h: 2.0 };
+            let r0 = 50_000.0f64;
+            let alt = r0;
             for f in 0..frames {
                 let q = f as f64 / (frames - 1) as f64;
-                let built = ((q / 0.5).min(1.0) * p.order.len() as f64) as usize;
-                let lit = (((q - 0.5) / 0.5).clamp(0.0, 1.0) * p.cells.len() as f64) as usize;
-                let shown: std::collections::HashSet<usize> = p.order.iter().take(built).copied().collect();
-                let lamps = energy_art::ship_lamps(&p, lit);
-                for y in 0..h {
-                    for x in 0..w {
-                        let i = y * w + x;
-                        let c = if lamps[i * 4 + 3] > 0 { lc } else if shown.contains(&i) && p.px[i * 4 + 3] > 0 { [p.px[i * 4], p.px[i * 4 + 1], p.px[i * 4 + 2]] } else { continue };
-                        let (x0, y0) = ((f * fw + 20 + x * sc) as i64, (20 + y * sc) as i64);
-                        cv.rect(x0, y0, x0 + sc as i64 - 1, y0 + sc as i64 - 1, c);
-                    }
-                }
+                let now = 24.0 * q;
+                let reserve = 25_000.0 * (0.2 + 1.6 * q);
+                let centre = std::f64::consts::FRAC_PI_2;
+                let mid = (0.0, r0);
+                let to_screen = |x: f64, y: f64| Vec2::new(((x - mid.0) / mpp) as f32, ((y - mid.1) / mpp) as f32);
+                let (mut pos, mut col) = (Vec::new(), Vec::new());
+                energy_art::draw_ships(&scr, &to_screen, &|_a| (r0 + 6.0, 0.0), centre, alt, 2, &[0.0], reserve, 25_000.0, now, now, LC, 0.85, &mut pos, &mut col);
+                cv.quads((f * fw + fw / 2) as f32, (fh / 2) as f32, &pos, &col);
                 cv.rule(fh - 1);
             }
             (cv.png(), fw)

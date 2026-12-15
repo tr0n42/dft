@@ -1914,6 +1914,15 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             for (x, y, reach, c, i) in al {
                 crate::fx::emit(x, y, reach, c, i);
             }
+            // The energy storage ships, in the mother swarm (energy_art.rs).
+            if shape.exists() {
+                let (n, built, reserve, ship_e) = {
+                    let out = run.0.out.lock();
+                    (out.stats.energy_ships as usize, out.stats.ships_built.clone(), out.stats.energy, out.stats.ship_e)
+                };
+                let lamp = crate::lights::Lights::pulse(real_t, shape.centre);
+                quads += crate::energy_art::draw_ships(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.alt, n, &built, reserve, ship_e, now, real_t, lc, lamp, &mut pos, &mut col);
+            }
         }
         dp.mark(2);
         // The specialists (sappers, tunnelers, heat-sink bots, foresters).

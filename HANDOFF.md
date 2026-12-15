@@ -4640,6 +4640,21 @@ Code window's own desktop.
   - Open: the stack smoke still looks blocky; it is drawn side on (art
     wanted three-quarters); the far view rope; device beats; footfall dust;
     refining's energy cost (a question for Benjamin); stress timings.
+- **The energy units' graphics pass (15 Dec, evening; Benjamin: "they look
+  awful")**:
+  - game/src/energy_art.rs, rewritten. Drawn on the grid, with a carapace of
+    scale plates, glowing slits whose warmth climbs the flank, a heart vessel
+    by tier, one heartbeat, heavy legs, a head with an eye cluster, visible
+    couriers.
+  - The energy ships are egg-shaped sacs drawn in the drones' pass
+    (energyships.rs is gone).
+  - The viewer's Animation section shows the Accumulator, a ship and a
+    hauler, looping.
+  - Refining grows each hour (`refine_growth_per_h`); the fuel takes raw
+    stock first.
+  - The answer to the reviews: docs/critiques/2026-12-15-accumulator/response-build.md.
+  - Next: Benjamin's look in the viewer, then a second critics' round. The
+    stack smoke is still a slab.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

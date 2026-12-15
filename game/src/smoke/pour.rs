@@ -168,26 +168,49 @@ pub fn thick_at(p: (f64, f64)) -> f32 {
 }
 
 /// Smoke from one of the Accumulator's stacks at (x, y), game time `t`
-/// (accumulator.rs): a plume sized to what makes it (the art critic, 15 Dec:
-/// several metres across at the mouth, near-grey), mostly soot, warm, rising
-/// with a drift to `side`. Its room is claimed as the wisps' is, only while
-/// it is in view (the performance critic: never a grid held for good).
-pub fn stack(x: f64, y: f64, t: f64, amount: f32, side: f64) {
+/// (accumulator.rs): a plume sized to what makes it (the art critic, 15 Dec),
+/// its room claimed only while in view (the performance critic). With its
+/// soot share (the rest rock dust) and, for the heart's
+/// fission vent, steam instead.
+pub fn stack_full(x: f64, y: f64, t: f64, amount: f32, side: f64, soot_share: f32, steam: bool) {
     let rr = x.hypot(y).max(1.0);
     let up = (x / rr, y / rr);
     let along = (-up.1, up.0);
     let rise = crate::tune::screen("stack_rise", 7.0);
-    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("stack_amount", 1.5) as f32 * amount;
+    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("stack_amount", 0.6) as f32 * amount;
     super::claim_wisps(x, y, 60.0, t, WISP_KEEP_S);
     super::source(super::Source {
         age0: 0.0, at: (x, y),
-        r: crate::tune::screen("stack_r", 2.0),
-        dust: k * 0.15,
-        soot: k * 0.85,
-        steam: 0.0,
+        r: crate::tune::screen("stack_r", 1.5),
+        dust: if steam { 0.0 } else { k * (1.0 - soot_share) },
+        soot: if steam { 0.0 } else { k * soot_share },
+        steam: if steam { k } else { 0.0 },
         heat: 60.0,
         vel: ((up.0 * rise + along.0 * side) as f32, (up.1 * rise + along.1 * side) as f32),
         take: 0.3,
         size: 0.0,
     });
+}
+
+/// Dust kicked up where one of the Accumulator's feet lands: a low ring of
+/// rock dust `size` m across, spreading along the ground.
+pub fn foot_dust(x: f64, y: f64, t: f64, size: f32) {
+    let rr = x.hypot(y).max(1.0);
+    let up = (x / rr, y / rr);
+    let along = (-up.1, up.0);
+    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("foot_dust", 2.0) as f32;
+    super::claim_wisps(x, y, 40.0, t, WISP_KEEP_S);
+    for side in [-1.0f64, 1.0] {
+        super::source(super::Source {
+            age0: 0.0, at: (x + along.0 * side * size as f64 * 0.3, y + along.1 * side * size as f64 * 0.3),
+            r: size as f64 * 0.3,
+            dust: k,
+            soot: 0.0,
+            steam: 0.0,
+            heat: 5.0,
+            vel: ((up.0 * 0.8 + along.0 * side * 3.0) as f32, (up.1 * 0.8 + along.1 * side * 3.0) as f32),
+            take: 0.3,
+            size: 0.0,
+        });
+    }
 }

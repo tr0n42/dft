@@ -262,12 +262,6 @@ fn paint(d: &Design, ore: &[[u8; 3]]) -> (Vec<u8>, Vec<u8>) {
     (px, lamps)
 }
 
-/// A picture from sRGB bytes, drawn with nearest sampling (for the other
-/// big machines' sprites: accumulator.rs, energy ships).
-pub fn picture_pub(w: usize, h: usize, px: Vec<u8>) -> Image {
-    picture(w, h, px)
-}
-
 fn picture(w: usize, h: usize, px: Vec<u8>) -> Image {
     let mut img = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     img.sampler = bevy::image::ImageSampler::nearest();
