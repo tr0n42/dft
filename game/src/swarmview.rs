@@ -36,6 +36,8 @@ impl Plugin for SwarmViewPlugin {
 /// The stockpile is held in the mother swarm at this many kg per square
 /// metre of it: the more it holds, the thicker it is.
 pub const STORE_KG_PER_M2: f64 = 50.0;
+/// Its thickness with nothing stored (m).
+const BASE_THICK_M: f64 = 60.0;
 
 /// The most blocks the band may take a frame: past that its grain coarsens
 /// (performance critic, 13 Dec: at most about 20k quads).
@@ -79,7 +81,10 @@ impl Shape {
         let (centre, half, alt) = mother;
         let length = (2.0 * half * alt).max(1.0);
         let room = ((alt - max_radius) * 0.6).max(20.0);
-        let thick = 14.0 + (held / (length * STORE_KG_PER_M2)).min(room);
+        // (60 m at least, from 14: Benjamin, 15 Dec, "probaly needs to be
+        // thicker by default with more variations in thickness instead of
+        // a thin film over the whole planet".)
+        let thick = BASE_THICK_M + (held / (length * STORE_KG_PER_M2)).min(room);
         Shape { centre, half, alt, h: thick * 0.5, t, whole: half >= PI - 1e-6 }
     }
 
@@ -113,19 +118,38 @@ impl Shape {
         let tt = self.t;
         // Waves along it, drifting slowly (wrapping cleanly round a whole ring).
         let (wx, wy) = if self.whole { let k = (TAU * self.alt / scale / 6.0).round().max(1.0); ((d * k).cos(), (d * k).sin()) } else { (x, 0.0) };
-        let mid = self.alt + 0.45 * self.h * wave(wx * 1.3 + wy * 0.7, tt * 0.05);
-        let mut half = self.h * (1.0 + 0.55 * wave(wx * 0.9 - wy * 0.5 + 3.0, -tt * 0.04));
+        // (Amorphous, Benjamin, 15 Dec: "its general shape needs to be more
+        // amorphous and varying in density": its middle wanders up to most
+        // of its thickness, on two scales, and its thickness runs from
+        // about 0.4 to 1.7 times its mean, a long swell and shorter lumps
+        // on it; it was a ribbon of even thickness, its ends fat round caps,
+        // "a giant paramecium".)
+        let mid = self.alt + self.h * (0.6 * wave(wx * 1.3 + wy * 0.7, tt * 0.05) + 0.3 * wave(wx * 3.7 - wy * 2.1 + 1.1, tt * 0.09));
+        let swell = 0.5 + 0.5 * wave(wx * 0.9 - wy * 0.5 + 3.0, -tt * 0.04);
+        let lumps = 0.5 + 0.5 * wave(wx * 2.9 + wy * 1.7 + 5.0, tt * 0.07);
+        let knots = 0.5 + 0.5 * wave(wx * 6.3 - wy * 3.9 + 7.0, -tt * 0.11);
+        let mut half = self.h * (0.3 + 0.8 * swell + 0.4 * lumps + 0.25 * knots);
         if !self.whole {
-            // The ends: rounded, and fat (the swarm piles into its growing edges).
+            // The ends: thinning out raggedly over a few thicknesses (no cap).
             let to_end = (self.half - d.abs()) * self.alt;
-            let cap = self.h * 1.6;
-            if to_end < cap {
-                let q = to_end / cap;
-                half *= (1.0 - (1.0 - q) * (1.0 - q)).max(0.0).sqrt();
+            let fade = self.h * (2.5 + 1.5 * (0.5 + 0.5 * wave(d.signum() * 7.0, tt * 0.06)));
+            if to_end < fade {
+                let q = (to_end / fade).max(0.0);
+                half *= q * q * (3.0 - 2.0 * q);
             }
-            half *= 1.0 + 0.6 * (-to_end / (self.h * 5.0)).exp();
         }
         (mid, half.max(0.0))
+    }
+
+    /// How crowded the swarm is at angle `a` (0.25 to 1): stretches of it
+    /// loose, others thick with drones, drifting along it.
+    pub fn crowd(&self, a: f64) -> f64 {
+        let d = self.local(a);
+        let scale = (self.h * 6.0).max(60.0);
+        let x = d * self.alt / scale;
+        let (wx, wy) = if self.whole { let k = (TAU * self.alt / scale / 6.0).round().max(1.0); ((d * k).cos(), (d * k).sin()) } else { (x, 0.0) };
+        let c = 0.5 + 0.5 * (0.65 * wave(wx * 1.7 + wy * 1.1 + 9.0, self.t * 0.05) + 0.35 * wave(wx * 4.3 - wy * 2.3 + 2.0, -self.t * 0.08));
+        0.25 + 0.75 * c.clamp(0.0, 1.0)
     }
 
     /// Whether world point (x, y) is inside the swarm (with a margin, m).
@@ -134,7 +158,7 @@ impl Shape {
             return false;
         }
         let r = (x * x + y * y).sqrt();
-        if (r - self.alt).abs() > self.h * 3.0 + margin {
+        if (r - self.alt).abs() > self.h * 4.0 + margin {
             return false;
         }
         let (mid, half) = self.at(y.atan2(x));
@@ -333,7 +357,11 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
             let a = sh.centre + s / sh.alt;
             let (mid, half) = sh.at(a);
             let half_d = half.max(min_half);
-            let rr = mid + wl.clamp(-0.97, 0.97) * half_d;
+            // (Not held at its edge: clamped there, every drone straying out
+            // piled up on it, an outline, "a giant paramecium"; Benjamin, 15
+            // Dec. The drones' own spread thins out toward the edge, with a
+            // few stragglers past it.)
+            let rr = mid + wl.clamp(-1.6, 1.6) * half_d;
             ((a.cos() * rr, a.sin() * rr), half_d, a)
         };
         // A front's scatter (as the band's cells were scattered): where a
@@ -522,11 +550,17 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                             let (a1, a2, a3) = (TAU * (tt * slow * lazy / (9.0 + 14.0 * unit(h, 6)) * if unit(h, 7) < 0.5 { 1.0 } else { -1.0 } + unit(h, 8)), TAU * (tt * slow * lazy / (4.0 + 5.0 * unit(h, 9)) * if unit(h, 10) < 0.5 { 1.0 } else { -1.0 } + unit(h, 11)), TAU * (tt * slow / (1.6 + 1.8 * unit(h, 12)) + unit(h, 13)));
                             let (r1, r2) = (0.25 + 0.5 * unit(h, 14), 0.1 + 0.2 * unit(h, 15));
                             let ds = (14.0 + 26.0 * unit(h, 16)) * a1.cos() + 7.0 * a2.cos() + 1.5 * a3.cos();
-                            let wl = r1 * a1.sin() + r2 * a2.sin() + (unit(h, 17) - 0.5) * 0.5;
+                            // (Across: crowded at the middle, thinning to its
+                            // edges and a little past, a sum of three draws
+                            // with a slow loop over it.)
+                            let wl = 1.25 * (unit(h, 17) + unit(h, 19) + unit(h, 20) - 1.5) * 0.66 + 0.35 * (r1 * a1.sin() + r2 * a2.sin());
                             let (q, half_d, a) = place(sj + ds, wl);
                             (q, sj + ds, wl * half_d, a)
                         };
                         let (q, s, w, a) = at(real);
+                        if unit(h, 21) > sh.crowd(a) {
+                            continue;
+                        }
                         let (q2, ..) = at(real + 0.1);
                         let (x, y, gone) = scatter(q.0, q.1, s, w);
                         if unit(h, 18) < gone {
@@ -545,7 +579,9 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
             let layer = (unit(hr, 1) * 3.0) as usize % 3;
             let pace = (12.0 + 20.0 * unit(hr, 2)) * [0.6, 0.8, 1.0][layer] * boil;
             let sense = if unit(hr, 3) < 0.5 { 1.0 } else { -1.0 };
-            let lane = 0.12 + 0.6 * unit(hr, 4);
+            // (Inner lanes: out to 0.72 of the way to the edge, and clamped
+            // there, the ropes drew the band's outline.)
+            let lane = 0.05 + 0.4 * unit(hr, 4);
             let side = if unit(hr, 5) < 0.5 { 1.0 } else { -1.0 };
             let bend_m = 90.0 + 220.0 * unit(hr, 6);
             let bend = 0.12 + 0.22 * unit(hr, 7);
@@ -617,6 +653,9 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                     let twist = thick * (TAU * (p / pitch) + unit(h, 5) * TAU).sin() + (unit(h, 6) - 0.5) * thick;
                     let (s, wl) = on_rope(p);
                     let (q, half_d, a) = place(s, wl + twist);
+                    if unit(h, 8) > sh.crowd(a) {
+                        continue;
+                    }
                     let (s2, wl2) = on_rope(p + sense * 1.5);
                     let (q2, ..) = place(s2, wl2 + twist);
                     let (x, y, gone) = scatter(q.0, q.1, s, (wl + twist) * half_d);
