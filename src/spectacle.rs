@@ -178,6 +178,18 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::SwarmBoil, key: "swarm_boil", real: 0.5, movie: 2.5, sim: false },
 ];
 
+/// Every part's factor and lever position at once, indexed by `part as
+/// usize` (see `Tune::spectacle`, and the screen's cache in game tune.rs).
+pub fn all(get: impl Fn(&str, f64) -> f64) -> (Vec<f64>, Vec<f64>) {
+    let n = PARTS.iter().map(|a| a.part as usize).max().map_or(0, |m| m + 1);
+    let (mut f, mut p) = (vec![1.0; n], vec![TODAY; n]);
+    for a in PARTS {
+        f[a.part as usize] = factor(&get, a.part);
+        p[a.part as usize] = position(&get, a.part);
+    }
+    (f, p)
+}
+
 /// A part's anchors.
 pub fn anchor(part: Part) -> &'static Anchor {
     PARTS.iter().find(|a| a.part == part).expect("every part has anchors")

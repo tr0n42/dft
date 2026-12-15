@@ -19,7 +19,9 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use dft_sim::materials::{MatId, VACUUM};
 use dft_sim::planet::Planet;
-use std::collections::{HashMap, HashSet};
+// (Bevy's maps, with a fast hasher, as fog.rs: the standard one's hashing
+// showed in the frame's hot loops; the code review of 14 Dec 2026.)
+use bevy::platform::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -267,6 +269,8 @@ pub struct Tiles {
     /// When each 64-cell block last changed (seconds): zoomed-in tiles, many
     /// to a block, check it rather than being marked one by one.
     block_changed: HashMap<(i64, i64), f64>,
+    /// The size past which `block_changed` is next pruned.
+    block_prune_at: usize,
     /// A game loaded from a save: the ground may have changed anywhere, so
     /// every tile reads the running world.
     pub all_touched: bool,
@@ -365,6 +369,15 @@ impl Tiles {
                 }
             }
         }
+        // (Only a zoomed-in tile's picture older than a change matters (see
+        // `show`): changes older than every such picture are let go. Kept,
+        // it gained a record for every block ever changed: the code review
+        // of 14 Dec 2026.)
+        if self.block_changed.len() > self.block_prune_at.max(200_000) {
+            let oldest = self.slots.iter().filter(|(k, _)| k.level < 0).map(|(_, s)| s.image_from).fold(f64::INFINITY, f64::min);
+            self.block_changed.retain(|_, t| *t > oldest);
+            self.block_prune_at = 2 * self.block_changed.len();
+        }
         for (bx, by) in blocks {
             self.block_changed.insert((bx, by), now);
             for l in 0..LEVELS {
@@ -459,7 +472,7 @@ fn keys_in_view(view: &View, level: i8, margin: i64, under: bool) -> Vec<Key> {
     out.sort_by(|a, b| {
         let da = (a.ix as f64 - cx).powi(2) + (a.iy as f64 - cy).powi(2);
         let db = (b.ix as f64 - cx).powi(2) + (b.iy as f64 - cy).powi(2);
-        da.partial_cmp(&db).unwrap()
+        da.total_cmp(&db)
     });
     out
 }
@@ -665,7 +678,7 @@ pub struct Area<'a> {
     pub tex: i64,
     pub under: bool,
     pub sway: bool,
-    pub hide: Option<&'a std::collections::HashMap<(i64, i64), u32>>,
+    pub hide: Option<&'a HashMap<(i64, i64), u32>>,
     /// The open air left clear (live.rs: laid over a tile that already has
     /// its haze, it was hazed twice, a pale square in the sky).
     pub no_air: bool,
@@ -1327,7 +1340,7 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
     if tiles.slots.len() > keep {
         let recent = tiles.frame.saturating_sub(1);
         let held: HashSet<Key> = tiles.held.iter().map(|h| h.0).collect();
-        let mut ages: Vec<(u64, Key)> = tiles.slots.iter().filter(|(k, s)| s.task.is_none() && s.seen < recent && !held.contains(k)).map(|(k, s)| (s.seen, *k)).collect();
+        let mut ages: Vec<(u64, Key)> = tiles.slots.iter().filter(|(k, s)| s.task.is_none() && s.seen < recent && !held.contains(*k)).map(|(k, s)| (s.seen, *k)).collect();
         ages.sort();
         let drop = (tiles.slots.len() - keep * 9 / 10).min(ages.len());
         for (_, k) in ages.into_iter().take(drop) {

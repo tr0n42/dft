@@ -59,16 +59,44 @@ fn forced() -> &'static BTreeMap<String, f64> {
     })
 }
 
+/// Bumped whenever the screen's numbers change (see `lever`).
+static SCREEN_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// The spectacle lever's factors and positions for every part, worked out
+/// again only when the screen's numbers have changed: asked for by name, a
+/// formatted key and four lookups a time, it was asked per hauler and
+/// several times per blast every frame (the code review of 14 Dec 2026).
+fn lever(part: dft_sim::spectacle::Part) -> (f64, f64) {
+    static CACHE: RwLock<(u64, Vec<f64>, Vec<f64>)> = RwLock::new((0, Vec::new(), Vec::new()));
+    let generation = SCREEN_GEN.load(std::sync::atomic::Ordering::Acquire);
+    if let Ok(c) = CACHE.read() {
+        if c.0 == generation {
+            return (c.1[part as usize], c.2[part as usize]);
+        }
+    }
+    let (f, p) = dft_sim::spectacle::all(screen);
+    let out = (f[part as usize], p[part as usize]);
+    if let Ok(mut c) = CACHE.write() {
+        *c = (generation, f, p);
+    }
+    out
+}
+
 /// Times today's value for a part of a blast, by the spectacle lever
 /// (dft_sim::spectacle) as data/tune.toml sets it.
 pub fn spectacle(part: dft_sim::spectacle::Part) -> f64 {
-    dft_sim::spectacle::factor(screen, part)
+    lever(part).0
+}
+
+/// Where the spectacle lever is for `part` (0 to 1).
+pub fn spectacle_position(part: dft_sim::spectacle::Part) -> f64 {
+    lever(part).1
 }
 
 /// For what a real blast doesn't show at all: 0 at the lever's real end
 /// (for `part`), 1 at today's look, 2 at the movie end, evenly between.
 pub fn unreal(part: dft_sim::spectacle::Part) -> f64 {
-    let s = dft_sim::spectacle::position(screen, part);
+    let s = lever(part).1;
     let t = dft_sim::spectacle::TODAY;
     if s <= t { s / t } else { 1.0 + (s - t) / (1.0 - t) }
 }
@@ -87,6 +115,7 @@ impl Tuning {
         }
         if let Ok(mut m) = SCREEN.write() {
             m.insert(e.key.clone(), e.value);
+            SCREEN_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
     }
 

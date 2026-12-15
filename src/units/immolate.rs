@@ -55,45 +55,12 @@ pub struct Falling {
     pub mat: crate::materials::MatId,
 }
 
-/// The cells falling, filed by the tick each lands, each tick's in the
-/// order they were let fall: the order a stable sort of the whole queue by
-/// landing gave. (It was one queue sorted whole each time cells were let
-/// fall: a 1 Mt blast's 111 lost haulers each let theirs fall into a queue
-/// grown to 150,000, sorted 111 times in one step; code review, 14 Dec.)
-#[derive(Default)]
-pub struct FallingQueue {
-    by_land: std::collections::BTreeMap<u64, std::collections::VecDeque<Falling>>,
-    n: usize,
-}
+/// The cells falling, filed by the tick each lands (see `DueQueue`).
+pub type FallingQueue = crate::dueq::DueQueue<Falling>;
 
-impl FallingQueue {
-    pub fn push(&mut self, f: Falling) {
-        self.by_land.entry(f.land).or_default().push_back(f);
-        self.n += 1;
-    }
-
-    /// The first cell to land, if it lands by `tick`.
-    pub fn pop_due(&mut self, tick: u64) -> Option<Falling> {
-        let mut e = self.by_land.first_entry()?;
-        if *e.key() > tick {
-            return None;
-        }
-        let f = e.get_mut().pop_front();
-        if e.get().is_empty() {
-            e.remove();
-        }
-        if f.is_some() {
-            self.n -= 1;
-        }
-        f
-    }
-
-    pub fn len(&self) -> usize {
-        self.n
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &Falling> {
-        self.by_land.values().flat_map(|q| q.iter())
+impl crate::dueq::Due for Falling {
+    fn due(&self) -> u64 {
+        self.land
     }
 }
 

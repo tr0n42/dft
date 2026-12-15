@@ -14,6 +14,11 @@ use std::sync::Mutex;
 /// The strikes being shown, kept from frame to frame.
 pub static SHOWN: Mutex<Vec<Incoming>> = Mutex::new(Vec::new());
 
+/// The world before let go (a save loaded, a new body): the strikes shown.
+pub fn forget() {
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// How long the spotter's mark shows before it hits (s), at most.
 const MARK_S: f64 = 6.0;
 /// How long its trail through the air lasts after it has passed (s), with

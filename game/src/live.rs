@@ -24,7 +24,10 @@ use crate::view::View;
 use bevy::prelude::*;
 use dft_sim::materials::VACUUM;
 use rayon::prelude::*;
-use std::collections::{HashMap, VecDeque};
+// (Bevy's maps, with a fast hasher, as fog.rs: the standard one's hashing
+// showed in the frame's hot loops; the code review of 14 Dec 2026.)
+use bevy::platform::collections::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 /// A square's side (cells): the simulation's own grain of change.
 const SQ: i64 = 8;
@@ -214,10 +217,27 @@ pub struct Live {
     /// Zoomed out, squares are painted in the background (see `paint`):
     /// those on their way, and those done (size, square, level, its
     /// changes' count when sent, texels a side, picture).
-    flying: std::collections::HashSet<(i64, i64)>,
+    flying: HashSet<(i64, i64)>,
     done: std::sync::Arc<std::sync::Mutex<Vec<Painted>>>,
     /// The sheets of pictures, by their pictures' size (see `PAGE`).
     pages: HashMap<u32, Vec<Page>>,
+}
+
+impl Live {
+    /// Everything of the world before let go (a save loaded, a new body):
+    /// its squares' sprites, the cells on their way, the cells kept hidden
+    /// for them, its sheets. (Kept, a load to an earlier time in a close-up
+    /// blast left its blocks and holes on screen until the clock caught up:
+    /// the code review of 14 Dec 2026.) Pictures still being painted for it
+    /// go into the old list, and are dropped with it.
+    pub fn reset(&mut self, commands: &mut Commands) {
+        for s in self.squares.values() {
+            if let Some(e) = s.entity {
+                commands.entity(e).despawn();
+            }
+        }
+        *self = Live::default();
+    }
 }
 
 /// A slot freed.

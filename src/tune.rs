@@ -12,9 +12,12 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The simulation's tuned numbers, by name.
+/// The simulation's tuned numbers, by name; and the spectacle lever's
+/// factors and positions for every part, worked out once after a change
+/// (asked for by name, a formatted key and four lookups a time, per crater
+/// cell: the code review of 14 Dec 2026).
 #[derive(Clone, Debug, Default)]
-pub struct Tune(BTreeMap<String, f64>);
+pub struct Tune(BTreeMap<String, f64>, std::sync::OnceLock<(Vec<f64>, Vec<f64>)>);
 
 impl Tune {
     /// The number named `key`, or `default` (the value the code had before
@@ -29,6 +32,22 @@ impl Tune {
 
     pub fn set(&mut self, key: &str, value: f64) {
         self.0.insert(key.to_string(), value);
+        self.1 = std::sync::OnceLock::new();
+    }
+
+    fn lever(&self) -> &(Vec<f64>, Vec<f64>) {
+        self.1.get_or_init(|| crate::spectacle::all(|k, d| self.get(k, d)))
+    }
+
+    /// Times today's value for `part` by the spectacle lever (as
+    /// `spectacle::factor` over these numbers).
+    pub fn spectacle(&self, part: crate::spectacle::Part) -> f64 {
+        self.lever().0[part as usize]
+    }
+
+    /// Where the lever is for `part` (as `spectacle::position`).
+    pub fn spectacle_position(&self, part: crate::spectacle::Part) -> f64 {
+        self.lever().1[part as usize]
     }
 }
 

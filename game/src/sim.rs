@@ -5,7 +5,7 @@
 use dft_sim::swarm::{Leg, LegChanges, Sim};
 use parking_lot::{Mutex, MutexGuard};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::collections::HashSet;
+use bevy::platform::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -411,7 +411,7 @@ pub struct Mirror {
     origin: (i64, i64),
     /// The leaves that aren't as generated and cells' looks beyond their
     /// material (a blast's marks), by chunk of CHUNK x CHUNK leaves.
-    chunks: std::collections::HashMap<(i64, i64), Arc<Chunk>>,
+    chunks: bevy::platform::collections::HashMap<(i64, i64), Arc<Chunk>>,
     /// Leaves with looks, in all.
     n_looks: usize,
     /// Ground eaten out of sight (see dft_sim::world::FarCut).

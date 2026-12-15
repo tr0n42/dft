@@ -436,6 +436,7 @@ fn finish_switch(
     mut fog: ResMut<crate::fog::Fog>,
     mut cam: ResMut<crate::camera::Camera>,
     time: Res<Time<Real>>,
+    mut live: ResMut<crate::live::Live>,
 ) {
     let Some((task, _, _)) = &mut saves.switching else { return };
     let Some(result) = block_on(poll_once(task)) else { return };
@@ -453,6 +454,12 @@ fn finish_switch(
             sim::stop(&run.0);
             fleet.clear();
             tiles.clear(&mut commands);
+            // (The screen's own memories of the world before let go too:
+            // only the drones and tiles were; code review, 14 Dec.)
+            live.reset(&mut commands);
+            crate::drones::forget_recent_booms();
+            crate::kinetic::forget();
+            crate::ion::forget();
             view.fit(&planet);
             if let Ok(mut w) = windows.single_mut() {
                 w.title = crate::title(&planet);

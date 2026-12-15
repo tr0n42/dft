@@ -440,7 +440,6 @@ impl Sim {
         }
         if !pieces.is_empty() {
             self.eject.extend(pieces);
-            self.eject.make_contiguous().sort_by_key(|e| e.due);
         }
     }
 

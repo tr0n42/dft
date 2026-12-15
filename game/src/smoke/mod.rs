@@ -796,7 +796,7 @@ fn setup(mut smoke: ResMut<Smoke>, mut meshes: ResMut<Assets<Mesh>>, mut buffers
 }
 
 #[allow(clippy::too_many_arguments)]
-fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::drones::Fleet>, view: Res<View>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut materials: ResMut<Assets<SmokeMaterial>>, mut q: Query<&mut Visibility>) {
+fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::drones::Fleet>, view: Res<View>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut buffers: ResMut<Assets<ShaderBuffer>>, mut materials: ResMut<Assets<SmokeMaterial>>, mut q: Query<&mut Visibility>, real: Res<Time<bevy::time::Real>>) {
     let _t0 = std::time::Instant::now();
     let _timer = CpuTimer(_t0);
     let mut sources = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
@@ -1028,7 +1028,17 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     let mut steps: Vec<f32> = Vec::new();
     if smoke.owed >= STEP_S - 1e-9 {
         let n = ((smoke.owed + 1e-9) / STEP_S).floor() as usize;
-        if n <= STEPS_MOST {
+        // (After a slow frame (past 20 ms), fewer longer steps rather than
+        // more of them: more steps made the next frame slower still; the
+        // code review of 14 Dec 2026. As long as each stays within
+        // STEP_LONGEST.)
+        let slow = real.delta_secs_f64() > 0.020;
+        if slow && n > 1 && smoke.owed / STEP_LONGEST < n as f64 {
+            let k = ((smoke.owed / STEP_LONGEST).ceil() as usize).clamp(1, STEPS_MOST);
+            let dt = (smoke.owed / k as f64).min(STEP_LONGEST);
+            steps = vec![dt as f32; k];
+            smoke.owed -= k as f64 * dt;
+        } else if n <= STEPS_MOST {
             steps = vec![STEP_S as f32; n];
             smoke.owed -= n as f64 * STEP_S;
         } else {

@@ -113,8 +113,11 @@ fn specialists_survive_a_save() {
 
 /// The refinery's fuser: on a lava world, which holds no uranium, it fuses
 /// more once the fleet's is spent (mostly from iron and calcium), so
-/// sappers keep coming past the fleet's 25 charges; and every nuclear blast
-/// leaves some unreacted uranium in its rubble for the cutters.
+/// sappers keep coming past the fleet's charges; and every nuclear blast
+/// leaves some unreacted uranium in its rubble for the cutters. (The fleet
+/// brings uranium for three charges here, not the game's 25: the same
+/// proof, the fleet's spent sooner. Waiting for the 26th sapper made this
+/// the slowest test, up to 4,800 game seconds; code review, 14 Dec.)
 #[test]
 fn the_fuser_keeps_sappers_coming() {
     // (Sappers as a kept count: this is about their charges, not when they
@@ -124,9 +127,11 @@ fn the_fuser_keeps_sappers_coming() {
     // (Sappers only: tunnelers and heat sinks opening the lava world's magma
     // ocean set its liquid moving, which a test sees all of.)
     e.units.bay.retain(|b| matches!(b.unit, Unit::Cutter | Unit::Hauler | Unit::Sapper));
+    const FLEET_CHARGES: u64 = 3;
+    e.production.start_refined.insert("U".to_string(), 8.0 * FLEET_CHARGES as f64);
     let mut s = Sim::new(World::new(body("lava-world", 3.0)), e);
     assert!(s.prod.bays_of(Unit::Sapper) > 0);
-    watch(&mut s, 2400);
+    watch(&mut s, 600);
     // (On this world, where many of the first cutters die, the economy's
     // pace swings by minutes from run to run: on 29 Nov sand and magma
     // falling as columns left the 26th sapper just past 2,400 s. What's
@@ -134,15 +139,15 @@ fn the_fuser_keeps_sappers_coming() {
     // Dec, a blast's front's pace changed, the 26th was past 3,600 s, with
     // 12 to 17 sappers by 2,400 s as today's changes were switched on and
     // off.)
-    let mut t = 2400.0;
-    while s.prod.built[Unit::Sapper.index()] <= 25 && t < 4800.0 {
+    let mut t = 600.0;
+    while s.prod.built[Unit::Sapper.index()] <= FLEET_CHARGES && t < 4800.0 {
         t += 300.0;
         s.run(t);
         println!("  t {t:>5.0} s: sappers built {}, fuser made {:.1}", s.prod.built[Unit::Sapper.index()], s.fuser.made.iter().sum::<f64>());
     }
     let made: f64 = s.fuser.made.iter().sum();
     assert!(made > 0.0, "the fuser made something");
-    assert!(s.prod.built[Unit::Sapper.index()] > 25, "more sappers than the fleet's 25 charges");
+    assert!(s.prod.built[Unit::Sapper.index()] > FLEET_CHARGES, "more sappers than the fleet's {FLEET_CHARGES} charges");
     let (_, _, doped, _) = s.charge_totals();
     assert!(doped > 0.0, "uranium left in the rubble");
     // And it survives a save.

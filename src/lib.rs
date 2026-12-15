@@ -31,6 +31,7 @@ macro_rules! flag_text {
 pub mod bodies;
 pub mod charge;
 pub mod deep;
+pub mod dueq;
 pub mod economy;
 pub mod elements;
 pub mod flora;

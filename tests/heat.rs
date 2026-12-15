@@ -87,8 +87,14 @@ fn lava_world_same_on_any_thread_count() {
             (h, temps.len(), s.sandbox.stats.cells_stepped, s.deaths, s.world.ledger.mined_kg().to_bits(), s.burned)
         })
     };
-    let one = run(1);
-    let many = run(3);
+    // (The two runs side by side: each is its own world on its own pool, so
+    // they don't share anything; one after another this test took some five
+    // minutes. Code review, 14 Dec.)
+    let (one, many) = std::thread::scope(|sc| {
+        let a = sc.spawn(|| run(1));
+        let b = sc.spawn(|| run(3));
+        (a.join().unwrap(), b.join().unwrap())
+    });
     assert_eq!(one, many, "the run changed with the number of threads");
 }
 
@@ -110,7 +116,12 @@ fn clearing_the_dead_keeps_runs_the_same() {
         assert!(s.drone_count() > 1900, "the swarm should keep its numbers");
         (s.compactions, s.deaths, s.drone_count(), s.world.ledger.mined_kg().to_bits(), s.burned, s.sandbox.stats.cells_stepped)
     };
-    let a = run();
+    // (The two runs side by side, each its own world: see above.)
+    let (a, b) = std::thread::scope(|sc| {
+        let x = sc.spawn(run);
+        let y = sc.spawn(run);
+        (x.join().unwrap(), y.join().unwrap())
+    });
     assert!(a.0 > 0, "the dead should have been cleared at least once");
-    assert_eq!(a, run());
+    assert_eq!(a, b);
 }

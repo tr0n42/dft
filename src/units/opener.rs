@@ -249,33 +249,52 @@ impl Sim {
                 f.unbuilt(p, &mut keys);
                 f.prepare(p, &keys);
             }
-            for j in 0..n {
-                let a = m.centre - reach + 2.0 * reach * (j as f64 + 0.5) / n as f64;
-                let (ux, uy) = (a.cos(), a.sin());
-                let g = self.ground_at(a, true);
-                let hard_here = stalled.iter().any(|s| ang_dist(s.1.atan2(s.0), a) * g < 100.0);
-                let mut d = 24.0;
-                while d <= spec.max_depth_m && g - d > min_r {
-                    let p = (ux * (g - d), uy * (g - d));
-                    if self.behind_cap(p) {
-                        break;
-                    }
-                    if hot(cell_of(p)) {
-                        // A magma layer here: open it for the heat sinks
-                        // (unless it is capped already).
-                        let at = (ux * (g - d + 6.0), uy * (g - d + 6.0));
-                        if !self.units.heat_jobs.iter().any(|jb| dist2(jb.at, at) < 200.0 * 200.0) {
-                            consider(at, Aim::Magma, spec.magma_score / (1.0 + d / d0), &mut best);
+            // (Each column's candidates worked out side by side, then weighed
+            // in column order as before, so the same one wins: one column
+            // after another this was a 30-45 ms step every 30 game seconds
+            // on the dev planet; the code review of 14 Dec 2026.)
+            let t0 = crate::swarm::clock();
+            let cols: Vec<Vec<((f64, f64), Aim, f64)>> = {
+                use rayon::prelude::*;
+                (0..n)
+                    .into_par_iter()
+                    .map(|j| {
+                        let mut out = Vec::new();
+                        let a = m.centre - reach + 2.0 * reach * (j as f64 + 0.5) / n as f64;
+                        let (ux, uy) = (a.cos(), a.sin());
+                        let g = self.ground_at(a, true);
+                        let hard_here = stalled.iter().any(|s| ang_dist(s.1.atan2(s.0), a) * g < 100.0);
+                        let mut d = 24.0;
+                        while d <= spec.max_depth_m && g - d > min_r {
+                            let p = (ux * (g - d), uy * (g - d));
+                            if self.behind_cap(p) {
+                                break;
+                            }
+                            if hot(cell_of(p)) {
+                                // A magma layer here: open it for the heat
+                                // sinks (unless it is capped already).
+                                let at = (ux * (g - d + 6.0), uy * (g - d + 6.0));
+                                if !self.units.heat_jobs.iter().any(|jb| dist2(jb.at, at) < 200.0 * 200.0) {
+                                    out.push((at, Aim::Magma, spec.magma_score / (1.0 + d / d0)));
+                                }
+                                break;
+                            }
+                            let w = self.opener_worth(p);
+                            out.push((p, Aim::Value, w / (1.0 + d / d0)));
+                            if hard_here && d >= 40.0 && d <= 64.0 {
+                                out.push((p, Aim::Hard, spec.hard_score / (1.0 + d / d0)));
+                            }
+                            d += 32.0;
                         }
-                        break;
-                    }
-                    let w = self.opener_worth(p);
-                    consider(p, Aim::Value, w / (1.0 + d / d0), &mut best);
-                    if hard_here && d >= 40.0 && d <= 64.0 {
-                        consider(p, Aim::Hard, spec.hard_score / (1.0 + d / d0), &mut best);
-                    }
-                    d += 32.0;
-                }
+                        out
+                    })
+                    .collect()
+            };
+            for (p, why, score) in cols.into_iter().flatten() {
+                consider(p, why, score, &mut best);
+            }
+            if crate::flag!("DFT_SLOW") && crate::swarm::clock() - t0 > 0.005 {
+                eprintln!("slow opener scan (columns): {:.1} ms for {n} columns", (crate::swarm::clock() - t0) * 1000.0);
             }
             // A frozen passage through magma no one has gone on down: on
             // from its bottom.
@@ -320,11 +339,16 @@ impl Sim {
     /// Whether any opener would find work now (for the director; looked at
     /// now and then, see `opener_scan`).
     pub(super) fn opener_scan(&mut self) {
+        let t0 = crate::swarm::clock();
         if self.units.mat_value.is_empty() || self.tick % self.ticks(60.0) == 0 {
             self.opener_values();
         }
+        let t1 = crate::swarm::clock();
         let from = self.mother_pos();
         self.units.opener_work = self.opener_target(from, true, u32::MAX).is_some();
+        if crate::flag!("DFT_SLOW") && crate::swarm::clock() - t0 > 0.005 {
+            eprintln!("slow opener scan (whole): {:.1} ms, values {:.1} ms", (crate::swarm::clock() - t0) * 1000.0, (t1 - t0) * 1000.0);
+        }
     }
 
     pub(super) fn launch_opener(&mut self) {

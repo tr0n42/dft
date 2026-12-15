@@ -71,6 +71,29 @@ fn thread_count_never_changes_the_run() {
     assert_eq!(one, run(many));
 }
 
+/// The same for the statistical cutters, the game's own since 14 Dec 2026
+/// (the code review: the default model had almost no cover). Eight minutes,
+/// so waves, the director's rounds and loose rock have all run.
+#[test]
+fn slots_same_start_same_run_on_any_thread_count() {
+    let mut e = eco();
+    e.units.slot_cutters = true;
+    let run = |threads: usize| {
+        let e = e.clone();
+        rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+            let mut s = sim(e);
+            s.run(480.0);
+            (s.state_hash(), s.world.ledger.mined_kg(), s.slot_count())
+        })
+    };
+    let many = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
+    let (a, b, c) = (run(many), run(many), run(1));
+    fingerprint("slots_same_start_same_run_on_any_thread_count", a.0);
+    println!("slots after 8 min: {} slots, mined {:.0} t", a.2, a.1 / 1000.0);
+    assert_eq!(a, b, "the same start ran differently");
+    assert_eq!(a, c, "one thread ran differently from {many}");
+}
+
 #[test]
 fn books_balance_and_mass_is_accounted_for() {
     let mut s = sim(eco());

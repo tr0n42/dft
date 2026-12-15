@@ -305,6 +305,12 @@ fn stream_at(leg: &Leg, id: u64, now: f64) -> Option<(f64, f64)> {
 /// condensation shell and the dust ring ride).
 static RECENT_BOOMS: std::sync::Mutex<Vec<dft_sim::swarm::Boom>> = std::sync::Mutex::new(Vec::new());
 
+/// The world before let go (a save loaded, a new body): its recent blasts,
+/// which the mother swarm would flinch at again once the clock reached them.
+pub fn forget_recent_booms() {
+    RECENT_BOOMS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// Blasts gone off within `within` game s before `now`.
 pub fn booms_lately(now: f64, within: f64) -> Vec<dft_sim::swarm::Boom> {
     RECENT_BOOMS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|b| b.t <= now && now - b.t < within).cloned().collect()

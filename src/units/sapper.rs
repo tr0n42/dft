@@ -87,7 +87,7 @@ impl Sim {
     /// Times today's value for a part of a blast, by the spectacle lever
     /// (src/spectacle.rs) as the world's tuning sets it.
     pub(crate) fn spectacle(&self, part: crate::spectacle::Part) -> f64 {
-        crate::spectacle::factor(|k, d| self.world.tune.get(k, d), part)
+        self.world.tune.spectacle(part)
     }
 
     /// The crater a buried charge throws out, half-width and depth at its
@@ -106,7 +106,7 @@ impl Sim {
         let (a, b) = (SHOT_CRATER[i], SHOT_CRATER[(i + 1).min(SHOT_CRATER.len() - 1)]);
         let f = if b.0 > a.0 { ((l - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 0.0 };
         let real = ((a.1 + (b.1 - a.1) * f) * w, (a.2 + (b.2 - a.2) * f) * w);
-        let s = crate::spectacle::position(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::Crater);
+        let s = self.world.tune.spectacle_position(crate::spectacle::Part::Crater);
         let pick = |r: f64, t: f64| crate::spectacle::blend(r, t, 1.3 * r.max(t), s);
         (pick(real.0, today.0), pick(real.1, today.1))
     }
@@ -1757,6 +1757,12 @@ pub(super) struct Ejecta {
     pub(super) key: u32,
     pub(super) rise_t: f64,
     pub(super) hop: f64,
+}
+
+impl crate::dueq::Due for Ejecta {
+    fn due(&self) -> u64 {
+        self.due
+    }
 }
 
 impl Ejecta {
@@ -4025,8 +4031,7 @@ impl Sim {
     fn eject_due(&mut self, upto: u64) {
         let mut flying = Vec::new();
         let mut whole = Vec::new();
-        while self.eject.front().is_some_and(|e| e.due <= upto) {
-            let Some(e) = self.eject.pop_front() else { break };
+        while let Some(e) = self.eject.pop_due(upto) {
             if e.whole {
                 whole.push(e);
                 continue;
@@ -6358,7 +6363,6 @@ impl Sim {
                     j.lifted_by = j.lifted_by.max(base + last + late);
                     j.plants.append(&mut sp.plants);
                     self.eject.extend(sp.pieces.drain(..).map(|p| Ejecta { due: base + p.due + late, ..p }));
-                    self.eject.make_contiguous().sort_by_key(|e| e.due);
                     *budget = budget.saturating_sub(n);
                 } else {
                     sp.stage = SpallStage::Kill(0);
@@ -8346,7 +8350,6 @@ impl Sim {
     pub(super) fn crater_throw(&mut self, cr: Crater, dome: Option<(u32, f64)>) -> crate::swarm::CellBits {
         let now = self.tick;
         self.last_crater = (cr.cells.len(), cr.dmax);
-        let later = self.eject.back().is_some_and(|e| e.due > now + cr.pieces.first().map_or(0, |p| p.due));
         let (key, rise_t) = dome.unwrap_or((0, 0.0));
         self.eject.extend(cr.pieces.into_iter().map(|mut p| {
             for q in p.each.iter_mut() {
@@ -8355,11 +8358,6 @@ impl Sim {
             }
             Ejecta { due: now + p.due, key, rise_t, ..p }
         }));
-        // (Only when another crater's ground is still due later than some of
-        // this one's does the queue need putting back in order.)
-        if later {
-            self.eject.make_contiguous().sort_by_key(|e| e.due);
-        }
         cr.cells
     }
 
@@ -8862,29 +8860,44 @@ impl Sim {
     /// trip goes or came from, and where it last cut (off screen, cutters do
     /// their trips at once and wait at their hauler, so where they work
     /// tells, not where they are). Returns how many.
-    fn wreck_cutters(&mut self, hit: &dyn Fn((f64, f64)) -> bool) -> u64 {
+    fn wreck_cutters(&mut self, hit: &(dyn Fn((f64, f64)) -> bool + Sync)) -> u64 {
+        use rayon::prelude::*;
+        let t0 = crate::swarm::clock();
         let now = self.time();
         let speed = self.leg_speed();
-        let mut dead: Vec<(u32, (f64, f64))> = Vec::new();
-        for (id, d) in self.drones.iter().enumerate() {
-            if !d.alive {
-                continue;
-            }
-            let leg = self.leg_of(d, speed);
-            if leg.state == Leg::RESTING {
-                continue;
-            }
-            let p = leg.at(now);
-            if hit(p) || (leg.state != 0 && (hit(leg.from) || hit(leg.to))) || d.last.is_some_and(|c| hit(mid(c))) {
-                dead.push((id as u32, p));
-            }
-        }
+        // (Side by side, in order: the scan only reads, and the wrecking
+        // after it goes in drone order as before. One after another it
+        // passed every cutter on the body some eight times a blast: the
+        // code review of 14 Dec 2026.)
+        let dead: Vec<(u32, (f64, f64))> = {
+            let me = &*self;
+            me.drones
+                .par_iter()
+                .enumerate()
+                .with_min_len(4096)
+                .filter_map(|(id, d)| {
+                    if !d.alive {
+                        return None;
+                    }
+                    let leg = me.leg_of(d, speed);
+                    if leg.state == Leg::RESTING {
+                        return None;
+                    }
+                    let p = leg.at(now);
+                    (hit(p) || (leg.state != 0 && (hit(leg.from) || hit(leg.to))) || d.last.is_some_and(|c| hit(mid(c)))).then_some((id as u32, p))
+                })
+                .collect()
+        };
         let n = dead.len() as u64;
         for (id, p) in dead {
             self.wreck_drone(id, p, (0.0, 0.0));
         }
         // (Cutters as slots, where they are on their trips: the same rule.)
-        n + self.wreck_slots(hit)
+        let n = n + self.wreck_slots(hit);
+        if crate::flag!("DFT_SLOW") && crate::swarm::clock() - t0 > 0.005 {
+            eprintln!("slow wreck: {:.1} ms, {} drones, {} slots, {n} wrecked", (crate::swarm::clock() - t0) * 1000.0, self.drones.len(), self.slot_count());
+        }
+        n
     }
 
     /// A blast's shock reaches the surface, and the ground jumps (Benjamin,
@@ -9655,7 +9668,6 @@ impl Sim {
         }
         if !pieces.is_empty() {
             self.eject.extend(pieces);
-            self.eject.make_contiguous().sort_by_key(|e| e.due);
         }
     }
 

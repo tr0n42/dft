@@ -20,8 +20,8 @@ Claude Code runs on his PC in this folder, so build and test here directly. The 
 cloud-workspace routine (stage files, copy them over, check md5) is gone.
 
 - Sim crate: `cargo build --release`. Tests: `cargo test --release --no-fail-fast`, which takes
-  about 25 minutes, so run it in the background. `run-tests.bat` runs it group by group into
-  `test-results.txt`.
+  about 25 minutes (39 measured on 14 Dec, less since), so run it in the background. `run-tests.bat`
+  runs every test file (and the library's tests) one by one into `test-results.txt`.
 - Game: `cd game && cargo build --release --ignore-rust-version`, or `run-game.bat`. Its
   cutters are the statistical ones ("slots", `units.slot_cutters` in data/economy.toml, the
   default since 14 Dec); `DFT_SLOT_CUTTERS=0` or `run-game-old-cutters.bat` flies them one by

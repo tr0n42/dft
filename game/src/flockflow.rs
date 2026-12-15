@@ -24,7 +24,9 @@ use bevy::tasks::{ComputeTaskPool, ParallelSliceMut};
 use dft_sim::eikonal::Way;
 use dft_sim::flock_flow as ff;
 use dft_sim::swarm::{SlotCloud, SlotTripView};
-use std::collections::{HashMap, HashSet};
+// (Bevy's maps, with a fast hasher, as fog.rs: the standard one's hashing
+// showed in the frame's hot loops; the code review of 14 Dec 2026.)
+use bevy::platform::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// A drawn cutter is never flown faster than this to close a gap (m/s), and
@@ -388,11 +390,6 @@ impl Flow {
         });
         q.file(ChartFlight { a, b, t0, t1, over, n, k: 0 });
         q.n += 1;
-    }
-
-    /// Whether there are any slots at all (cutters are slots this game).
-    pub fn any(&self) -> bool {
-        !self.flocks.is_empty()
     }
 
     /// Where each flock's cloud waits (for the audit: things may come and go there).

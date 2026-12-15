@@ -12,6 +12,7 @@
 //!   SEEN    "all" (default: everything is on screen, drawn exactly) or
 //!           "none" (everything off screen: the shortcuts)
 //!   ECON=1  the real economy (factory, stockpile) instead of free drones
+//!   SLOTS=1 the statistical cutters
 use dft_sim::economy::Economy;
 use dft_sim::production::Unit;
 use dft_sim::swarm::{Sim, UNIT_NAMES};
@@ -53,6 +54,10 @@ fn main() {
             })
             .collect(),
     };
+    // SLOTS=1: the statistical cutters (the game's own since 14 Dec).
+    if std::env::var("SLOTS").is_ok() {
+        e.units.slot_cutters = true;
+    }
     let keep: Option<u32> = std::env::var("KEEP").ok().and_then(|v| v.parse().ok());
     let econ = std::env::var("ECON").is_ok();
     e.units.bay.retain(|b| matches!(b.unit, Unit::Cutter | Unit::Hauler) || units.contains(&b.unit));

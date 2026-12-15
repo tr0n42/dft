@@ -16,8 +16,12 @@ fn eco() -> Economy {
 }
 
 fn round_trip(body: &str, minutes: f64, free: Option<u64>) {
+    round_trip_with(body, minutes, free, eco());
+}
+
+fn round_trip_with(body: &str, minutes: f64, free: Option<u64>, eco: Economy) {
     let planet = Arc::new(dft_sim::load_body(&data(), body).unwrap());
-    let mut s = Sim::new(World::shared(planet.clone()), eco());
+    let mut s = Sim::new(World::shared(planet.clone()), eco.clone());
     s.free_drones = free;
     s.run(minutes * 60.0);
     let t = std::time::Instant::now();
@@ -29,7 +33,7 @@ fn round_trip(body: &str, minutes: f64, free: Option<u64>) {
     let save_s = t.elapsed().as_secs_f64();
     let t = std::time::Instant::now();
     let back = dft_sim::save::unpack(b"TEST", 1, &packed).unwrap();
-    let mut l = Sim::read_save(&mut R(&back, 0), planet, eco()).unwrap();
+    let mut l = Sim::read_save(&mut R(&back, 0), planet, eco).unwrap();
     l.free_drones = free;
     let load_s = t.elapsed().as_secs_f64();
     println!(
@@ -57,12 +61,22 @@ fn round_trip(body: &str, minutes: f64, free: Option<u64>) {
     let t0 = l.time();
     l.run(t0 + 120.0);
     assert!(l.consumed_share() > before, "the loaded game should keep digging");
-    assert!(l.drone_count() > 0);
+    // (Cutters of either kind: flown ones are drones, statistical ones slots.)
+    assert!(l.drone_count() as u64 + l.slot_count() > 0);
 }
 
 #[test]
 fn save_and_load_small_body() {
     round_trip("tutorial-1-2km", 20.0, None);
+}
+
+/// The same with the statistical cutters, the game's own (the code review
+/// of 14 Dec 2026).
+#[test]
+fn save_and_load_small_body_slots() {
+    let mut e = eco();
+    e.units.slot_cutters = true;
+    round_trip_with("tutorial-1-2km", 20.0, None, e);
 }
 
 #[test]

@@ -1389,23 +1389,30 @@ impl Sim {
     /// cutting), lost: on trips, and in their flocks' clouds (all of a cloud
     /// whose middle is hit). Returns how many. (Stage 4: as `wreck_cutters`
     /// does for flown cutters.)
-    pub(super) fn wreck_slots(&mut self, hit: &dyn Fn((f64, f64)) -> bool) -> u64 {
+    pub(super) fn wreck_slots(&mut self, hit: &(dyn Fn((f64, f64)) -> bool + Sync)) -> u64 {
+        use rayon::prelude::*;
         if !self.slots_on() {
             return 0;
         }
         let now = self.tick;
-        let mut dead: Vec<(usize, u32, (f64, f64))> = Vec::new();
-        for (h, f) in self.slot_flocks.iter().enumerate() {
-            for (&i, trip) in &f.trips {
-                if f.waiting.contains(&i) {
-                    continue;
-                }
-                let p = self.slot_pos(trip, now);
-                if hit(p) {
-                    dead.push((h, i, p));
-                }
-            }
-        }
+        // (Flock by flock side by side, each in its slot order, joined in
+        // flock order: the same list as one after another. Those waiting
+        // looked up in a set, not the list searched per trip: the code
+        // review of 14 Dec 2026.)
+        let me = &*self;
+        let dead: Vec<(usize, u32, (f64, f64))> = me
+            .slot_flocks
+            .par_iter()
+            .enumerate()
+            .flat_map_iter(|(h, f)| {
+                let waiting: std::collections::HashSet<u32> = if f.waiting.len() > 8 { f.waiting.iter().copied().collect() } else { Default::default() };
+                let is_waiting = move |i: &u32| if f.waiting.len() > 8 { waiting.contains(i) } else { f.waiting.contains(i) };
+                f.trips.iter().filter(move |(i, _)| !is_waiting(i)).filter_map(move |(&i, trip)| {
+                    let p = me.slot_pos(trip, now);
+                    hit(p).then_some((h, i, p))
+                })
+            })
+            .collect();
         let mut n = dead.len() as u64;
         for (h, i, p) in dead {
             self.slot_lose(h, i, p);

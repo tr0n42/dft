@@ -558,13 +558,12 @@ impl Sandbox {
         }
         // Cells warming out of sight that the new area covers go back to the
         // warming cadence.
+        // (Only those taken out of the queue: it was emptied and filled
+        // again whole on every camera move; the code review of 14 Dec 2026.
+        // The same order both ways.)
         if !self.far.is_empty() {
-            for c in self.far.drain() {
-                if in_attention(a, c) {
-                    self.warm.insert(c);
-                } else {
-                    self.far.insert(c);
-                }
+            for c in self.far.drain_where(|c| in_attention(a, *c)) {
+                self.warm.insert(c);
             }
         }
     }

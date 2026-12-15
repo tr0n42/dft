@@ -119,6 +119,11 @@ struct Thermal {
 
 static STATE: Mutex<State> = Mutex::new(State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), pending: Vec::new(), blobs: Vec::new(), bolts: Vec::new() });
 
+/// The world before let go (a save loaded, a new body): every beam shown.
+pub fn forget() {
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State { shows: Vec::new(), now: Vec::new(), ended: Vec::new(), thermals: Vec::new(), let_go: Vec::new(), pending: Vec::new(), blobs: Vec::new(), bolts: Vec::new() };
+}
+
 /// How long its shaft glows after it ends, cooling (s).
 const AFTERGLOW_S: f64 = 11.0;
 /// How long the mouth keeps breathing a thinning stem after the beam

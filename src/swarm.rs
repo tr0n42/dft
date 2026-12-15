@@ -1109,7 +1109,7 @@ pub struct Sim {
     /// time, lifted only as it goes (so the crater opens as it is thrown),
     /// in pieces of a cell or a clump (see `sapper::Ejecta`). Not saved:
     /// what is left of it stays put.
-    eject: std::collections::VecDeque<sapper::Ejecta>,
+    eject: crate::dueq::DueQueue<sapper::Ejecta>,
     /// The last crater thrown: its cells, and how deep its bowl was planned
     /// at the middle (m), for the timings and tests.
     pub last_crater: (usize, f64),

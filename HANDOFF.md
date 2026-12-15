@@ -4452,6 +4452,28 @@ Code window's own desktop.
   sectors still show as squares.
 - **Tests:** the full suite on the final simulation code: 177 passed, 0
   failed (logs/tests-flow2.txt). Commits not pushed until 4 pm.
+- **The code review (night of 14 Dec; his ask: "a full code review ...
+  performance and stability through more clever implementations of
+  cpu/gpu heavy code")**: five blind reports and what was done with each
+  finding, measured, in `docs/reviews/2026-12-14-code-review/`
+  (`response.md`: done, measured-and-left, open in order, his calls).
+  Made a difference: the screen's ground copy lock-free (worst close-up
+  blast frame 29-32 -> 17.6 ms); a 1 Mt blast in a 50k swarm (0.7 s and
+  0.9 s steps -> 0.18 and 0.06); director survey 353 -> 30 ms; damaged
+  saves refused, not crashes; a dead simulation shown, autosave stopped;
+  replay hazards closed; the screen let go of the old world on a load.
+  Tests: slot determinism and save tests added; suite 39 -> 24 min;
+  `run-tests.bat` runs all 26 files. Tools: `tools/perf/blastbench.py`
+  (close-up blast bench, perf/blastbench.csv), `src/bin/blastcmp.rs`
+  (blasts among 20k cutters, fingerprints every 5 s: run on two builds to
+  prove a change leaves results alone), `unitlab` takes SLOTS=1, the
+  shared due-tick queue `src/dueq.rs`. Measured and left: the mother swarm
+  split (no gain), the hash (not the cost), the tunnelers' columns (the
+  cost is the first pass over new ground). Next in order: response.md's
+  open list (live ground off the main thread, then the fog on the card).
+  Full suite before the last batch: 182 passed, 0 failed; the files the
+  last batch touches, rerun on the final code: 106 passed, 0 failed
+  (logs/tests-review-late.txt).
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

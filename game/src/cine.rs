@@ -143,7 +143,7 @@ pub fn recipe(bm: &Boom) -> Vec<Beat> {
     // first as it fades, staggered, as fuel and debris go off. A
     // conventional charge's only.
     if ball > 0.0 && bm.charge == Charge::Conventional {
-        let pos = dft_sim::spectacle::position(crate::tune::screen, dft_sim::spectacle::Part::Bursts);
+        let pos = crate::tune::spectacle_position(dft_sim::spectacle::Part::Bursts);
         let n = (5.0 * ((pos - dft_sim::spectacle::TODAY) / (1.0 - dft_sim::spectacle::TODAY)).clamp(0.0, 1.0)).round() as u64;
         let tf = (bm.fireball_s as f64).max(0.05);
         let u = |k: u64| crate::rnd::unit(bm.seed ^ 0xB0_57, k);
