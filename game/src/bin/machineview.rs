@@ -277,6 +277,10 @@ fn draw_all(out: &Path, seed: u64) -> String {
     }
     let _ = writeln!(legend, "\ncutter designs: {nc}; hauler designs: {nh} (hold {hold_n} cells)");
     std::fs::write(out.join("legend.txt"), &legend).ok();
+    // (And as a script, for the self-refreshing page machine-viewer.bat
+    // opens: a page opened from a file can load a script but not read text.)
+    let js = format!("window.LEGEND = {:?};\n", legend);
+    std::fs::write(out.join("legend.js"), js).ok();
     legend
 }
 

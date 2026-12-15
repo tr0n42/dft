@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Machine viewer</title>
+<style>
+  body { background: #0a0b0e; color: #d8dae0; font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 16px 20px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 4px 0 10px; color: #a9adb8; max-width: 70em; }
+  code { color: #ffe08a; }
+  .bar { position: sticky; top: 0; background: #0a0b0e; padding: 6px 0 8px; z-index: 2; }
+  .bar button { background: #22252d; color: #d8dae0; border: 1px solid #3a3f4b; padding: 4px 10px; margin-right: 6px; cursor: pointer; }
+  .bar button[aria-pressed="true"] { background: #3a4a3a; border-color: #6a8f6a; }
+  img { image-rendering: pixelated; display: block; max-width: none; margin: 8px 0 18px; }
+  #stamp { color: #7d8290; margin-left: 10px; }
+  pre { color: #a9adb8; font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Machine viewer <span id="stamp"></span></h1>
+  <button data-z="1" aria-pressed="true">1x</button><button data-z="2" aria-pressed="false">2x</button>
+  <button id="pause" aria-pressed="false">Pause refresh</button>
+</div>
+<p>The machines the game generates, drawn with the game's own code. Keep the black window that opened with this page running: whenever <code>data/machines.toml</code> is saved (open it in Notepad, change a number, save), the pictures here are drawn again within a second or two. Close the black window to stop.</p>
+<h2>Sheet: every design, close up and zoomed out</h2>
+<img id="sheet" alt="Every machine design at several zooms">
+<h2>Animation: hovering, flying, turning</h2>
+<img id="anim" alt="Hauler hovering, flying and turning; cutters' eyes">
+<h2>What each panel is, and the numbers in force</h2>
+<pre id="legend"></pre>
+<script>
+  let zoom = 1, paused = false;
+  const imgs = ["sheet", "anim"];
+  function load() {
+    if (paused) return;
+    const t = Date.now();
+    for (const id of imgs) {
+      const el = document.getElementById(id);
+      const fresh = new Image();
+      fresh.onload = () => { el.src = fresh.src; el.style.width = (fresh.naturalWidth * zoom) + "px"; };
+      fresh.src = id + ".png?t=" + t;
+    }
+    // (The legend as a script the viewer writes: a page opened from a file
+    // can load a script but not fetch text.)
+    const sc = document.createElement("script");
+    sc.onload = () => { document.getElementById("legend").textContent = window.LEGEND || ""; sc.remove(); };
+    sc.src = "legend.js?t=" + t;
+    document.body.appendChild(sc);
+    document.getElementById("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();
+  }
+  document.querySelectorAll("[data-z]").forEach(b => b.onclick = () => {
+    zoom = +b.dataset.z;
+    document.querySelectorAll("[data-z]").forEach(o => o.setAttribute("aria-pressed", o === b ? "true" : "false"));
+    paused = false; load();
+  });
+  document.getElementById("pause").onclick = e => { paused = !paused; e.target.setAttribute("aria-pressed", paused); e.target.textContent = paused ? "Resume refresh" : "Pause refresh"; if (!paused) load(); };
+  load();
+  setInterval(load, 2000);
+</script>
+</body>
+</html>
