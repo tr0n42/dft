@@ -156,3 +156,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 15 Dec, small hours: the heat pass's records and sort; the settle queue measured and left; `blastcmp` BIG mode.
 - 15 Dec, small hours: the 1 Mt detonation's cost found (the mother swarm's scrap falling); the ground walk through a reader.
 - 15 Dec, small hours: Bevy's unused parts left out of the build.
+- 15 Dec, small hours: the full suite on the final code, 183 passed, 0 failed, 20 ignored, 1,175 s (logs/tests-night2-results.txt). Dev log entry published.

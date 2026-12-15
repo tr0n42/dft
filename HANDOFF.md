@@ -4474,6 +4474,30 @@ Code window's own desktop.
   Full suite before the last batch: 182 passed, 0 failed; the files the
   last batch touches, rerun on the final code: 106 passed, 0 failed
   (logs/tests-review-late.txt).
+- **The code review, second half (small hours of 15 Dec)**: the graphics
+  card's side. The fog of war shaded on the card (`shaders/fog.wgsl`;
+  1.65 ms of the processor a frame to 0.02; `DFT_FOG_CPU=1` the old path,
+  `DFT_FOG_NOW=<s>` holds its clock to compare). Dynamic blocks moved off
+  meshes made anew every frame onto `rects.rs`'s 16-byte records
+  (`RectLayer`, corners in half pixels or finer): the mother swarm, the
+  slot cutters (made on the drawing helpers), the far view, the couriers
+  (meshes re-sent at the whole-body view 3.0 MB a frame to 0.7; the
+  drawing thread's preparing 14 ms to 2.7 there, 6.8 to 1.5 zoomed in on
+  33,000 cutters). Live ground's pictures sent a square at a time, its
+  empty sheets freed. Bevy built with only what the game uses (exe 117 ->
+  82 MB). The heat pass's per-cell record 376 -> 40 bytes and its sort
+  side by side (identical results). New measures: `render_prep_ms` in the
+  log (the drawing thread's frame `render_ms` includes waiting for the
+  screen: not a cost), `passes` with `DFT_GPUTIME`, `meshprof` with
+  `DFT_DRAWPROF` (meshes changed a frame, by name), `blastbench.py --kt`,
+  `BIG=<kt> blastcmp` (one big blast, every step timed, fingerprints).
+  Measured and left: per-flock cloud sending (no gain at today's slot
+  counts), the settle queue (5 ms at most in a 1 Mt test). Found, his
+  call: a 1 Mt blast under the mother swarm sets off in 274 ms, nearly all
+  of it 937,572 cells of its scrap set falling. Still on meshes: haulers,
+  units, flown cutters, light strips, effects. Lesson: in Bevy 0.20 a
+  sprite has a `Mesh2d` of its own, so `With/Without<Mesh2d>` doesn't tell
+  sprites from meshes (the fog's first version quit after one frame).
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 
