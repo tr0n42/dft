@@ -399,6 +399,12 @@ fn holds() -> [usize; 5] {
 /// unloading, durability, parts, energy; missing ones 0).
 fn query_tiers(q: &str) -> machines::HaulerTiers {
     let mut t = [0u8; machines::HAULER_LEVER_N];
+    // (Each tier as its own parameter, t0 to t5, as the generic page sends.)
+    for (i, x) in t.iter_mut().enumerate() {
+        if let Some(v) = query(q, &format!("t{i}")) {
+            *x = v.trim().parse().unwrap_or(0).min(4);
+        }
+    }
     if let Some(v) = query(q, "tiers") {
         for (i, x) in v.split(',').take(machines::HAULER_LEVER_N).enumerate() {
             t[i] = x.trim().parse().unwrap_or(0).min(4);
@@ -584,7 +590,7 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                     (i % 2 == 1, start, start + 14.0, 0)
                 }).collect();
                 let a = dft_sim::swarm::AccView {
-                    id: k as u32,
+                    id: seed as u32,
                     a: body,
                     foot_a,
                     foot_r: feet_r,
@@ -653,6 +659,7 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                 let to_screen = |x: f64, y: f64| Vec2::new(((x - mid.0) / mpp) as f32, ((y - mid.1) / mpp) as f32);
                 let (mut pos, mut col) = (Vec::new(), Vec::new());
                 energy_art::draw_ships(&scr, &to_screen, &|_a| (r0 + 6.0, 0.0), centre, alt, 2, &[0.0], reserve, 25_000.0, now, now, LC, 0.85, &mut pos, &mut col);
+                let _ = seed;
                 cv.quads((f * fw + fw / 2) as f32, (fh / 2) as f32, &pos, &col);
                 cv.rule(fh - 1);
             }
@@ -677,6 +684,62 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
             }
             (cv.png(), cell)
         }
+    }
+}
+
+/// Every unit the viewer knows: its controls (each sent back as a query
+/// parameter of its id) and the views it has. One entry here is all a new
+/// unit needs to appear in the viewer (plus its model and its animation in
+/// `model_for_unit` and `anim_png`).
+const UNITS: &str = r#"[
+ {"id":"hauler","name":"Hauler","about":"Carries the cutters' loads up to the mother swarm. Face-on block model, turned up to 45 degrees; its upgrades change its parts.",
+  "controls":[
+   {"id":"seed","label":"Body seed","kind":"seed","value":77001},
+   {"id":"design","label":"Design","kind":"designs"},
+   {"id":"fill","label":"Hold fill","kind":"range","min":0,"max":1,"step":0.25,"value":0.5},
+   {"id":"t0","label":"Hold tier","kind":"range","min":0,"max":4,"step":1,"value":0},
+   {"id":"t1","label":"Thrusters","kind":"range","min":0,"max":4,"step":1,"value":0},
+   {"id":"t2","label":"Loading & unloading","kind":"range","min":0,"max":4,"step":1,"value":0},
+   {"id":"t3","label":"Durability","kind":"range","min":0,"max":4,"step":1,"value":0},
+   {"id":"t4","label":"Fewer parts","kind":"range","min":0,"max":4,"step":1,"value":0}],
+  "views":["model","anim","sheet","refit"],"anim_mpp":0.15},
+ {"id":"accumulator","name":"Accumulator","about":"The swarm's energy converter: a strider with a reactor slung under it, a receiving bay for fuel, an export bay for charged cells, and stacks that change with its device.",
+  "controls":[
+   {"id":"seed","label":"Seed","kind":"seed","value":77001},
+   {"id":"tier","label":"Device","kind":"select","options":[["0","0 furnace"],["1","1 fission"],["2","2 fusion"],["3","3 antimatter"],["4","4 black hole"]],"value":"0"}],
+  "views":["model","anim"],"anim_mpp":0.6},
+ {"id":"ship","name":"Energy storage ship","about":"Holds the swarm's reserve of energy in the mother swarm; its cell nodules light with its share of the reserve.",
+  "controls":[
+   {"id":"seed","label":"Ship number","kind":"seed","value":0}],
+  "views":["model","anim"],"anim_mpp":0.25}
+]"#;
+
+/// A unit's block model as JSON for the 3D view.
+fn model_for_unit(unit: &str, q: &str, seed: u64, k: usize, fill: f32) -> String {
+    match unit {
+        "accumulator" => acc_model_json(seed, query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4)),
+        "ship" => {
+            let m = energy_art::ship_for(seed as usize % 64);
+            let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", (c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
+            let mut keys: Vec<&(i32, i32, i32)> = m.vox.cells.keys().collect();
+            keys.sort();
+            let cells: Vec<String> = keys.iter().map(|key| {
+                let (x, y, z) = **key;
+                let b = m.vox.cells[*key];
+                let (c, kind) = match b {
+                    B::M(mm) => {
+                        let c = mm.rgb(machines::grime(seed, x * 131 + z, y));
+                        (hex([c[0] * 0.72, c[1] * 0.72, c[2] * 0.72]), "m")
+                    }
+                    B::Lamp => (hex(LC), "lamp"),
+                    B::Eye => (hex(LC), "eye"),
+                    _ => (hex(Metal::Dark.rgb(0.1)), "m"),
+                };
+                format!("[{x},{y},{z},\"{c}\",\"{kind}\"]")
+            }).collect();
+            format!("{{\"seed\":{seed},\"design\":0,\"designs\":1,\"hold\":0,\"cells\":[{}]}}", cells.join(","))
+        }
+        _ => model_json(seed, k, fill, query_tiers(q)),
     }
 }
 
@@ -718,11 +781,8 @@ fn serve(port: u16) {
             "/model" => {
                 request_numbers(q);
                 let t0 = std::time::Instant::now();
-                let j = if query(q, "unit").as_deref() == Some("accumulator") {
-                    acc_model_json(seed, query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4))
-                } else {
-                    model_json(seed, k, fill, query_tiers(q))
-                };
+                let unit = query(q, "unit").unwrap_or_else(|| "hauler".into());
+                let j = model_for_unit(&unit, q, seed, k, fill);
                 println!("model: seed {seed}, design {k}, in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
                 ("200 OK", "application/json", j.into_bytes())
             }
@@ -732,6 +792,7 @@ fn serve(port: u16) {
                 let from = to.map(|t| t.saturating_sub(1));
                 ("200 OK", "image/png", refit_png(seed, k, fill, mpp, from, to))
             }
+            "/units" => ("200 OK", "application/json", UNITS.as_bytes().to_vec()),
             "/anim.png" => {
                 request_numbers(q);
                 let unit = query(q, "unit").unwrap_or_else(|| "accumulator".into());

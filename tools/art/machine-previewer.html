@@ -2,88 +2,126 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Machine previewer</title>
+<title>Unit viewer</title>
 <style>
   :root { color-scheme: dark; }
   body { background: #0a0b0e; color: #d8dae0; font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 14px 20px 40px; }
-  h1 { font-size: 18px; margin: 0 0 6px; }
-  h2 { font-size: 15px; margin: 18px 0 6px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 6px; }
   p { margin: 4px 0 10px; color: #a9adb8; max-width: 72em; }
   code { color: #ffe08a; }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 8px 0 10px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 0 10px; border-bottom: 1px solid #262a33; margin-bottom: 12px; }
   .bar label { color: #a9adb8; }
-  input[type=number] { width: 9em; }
+  input[type=number] { width: 8em; }
   input, select, button { background: #1b1e25; color: #d8dae0; border: 1px solid #3a3f4b; padding: 4px 8px; font: inherit; }
   button { cursor: pointer; }
   button.main { background: #2c3a2c; border-color: #5f8a5f; }
+  select.unit { font-size: 16px; padding: 6px 10px; border-color: #5f8a5f; }
+  #status { color: #7d8290; }
+  .panels { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .panel { background: #0d0f13; border: 1px solid #262a33; padding: 10px 12px; }
+  .panel .tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 6px 0; color: #a9adb8; }
   #view { background: #0a0b0e; border: 1px solid #262a33; cursor: grab; display: block; }
   #view:active { cursor: grabbing; }
-  #status { color: #7d8290; }
-  .sheetwrap { position: relative; display: inline-block; margin-top: 4px; }
-  #sheet { image-rendering: pixelated; display: block; }
-  #sheet.fit, #refit.fit { width: calc(100vw - 110px); }
-  #refit { image-rendering: pixelated; display: block; }
+  #anim { image-rendering: pixelated; background: #0a0b0e; display: block; max-width: 100%; }
+  .wide { width: 100%; }
+  #sheet, #refit { image-rendering: pixelated; display: block; max-width: 100%; }
+  .sheetwrap { position: relative; display: inline-block; }
   #pick { position: absolute; border: 2px solid #ffe08a; pointer-events: none; box-sizing: border-box; }
-  .labels { position: absolute; left: -54px; top: 0; color: #7d8290; font-size: 12px; }
-  .labels div { position: absolute; width: 50px; text-align: right; }
-  .cols { color: #7d8290; font-size: 12px; position: relative; height: 16px; }
-  .cols span { position: absolute; text-align: center; }
-  .left { padding-left: 56px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
-<h1>Machine previewer: face-on haulers</h1>
-<p>The block model the game generates a hauler from, and under it the sprite sheet the game draws it with. Drag the model to turn it, scroll to zoom. <b>Regenerate</b> rereads <code>data/machines.toml</code>, so save a change there (in Notepad) and press it. <b>New seed</b> makes a different body's designs.</p>
+<h1>Unit viewer</h1>
+<p>Pick a unit, set its controls, and turn its block model with the mouse (scroll to zoom). <b>Regenerate</b> rereads <code>data/machines.toml</code> and makes it again. Its animation plays beside it. Every unit the game has is in the list.</p>
 <div class="bar">
-  <label>Body seed <input id="seed" type="number" value="77001"></label>
-  <button id="newseed">New seed</button>
-  <label>Design <select id="design"></select></label>
-  <label>Hold <select id="fill"><option value="0">empty</option><option value="0.5" selected>half</option><option value="1">full</option></select></label>
-  <label>Sheet zoom <select id="mpp"><option value="0.08">0.08 m a pixel</option><option value="0.12" selected>0.12 m a pixel</option><option value="0.2">0.2 m a pixel</option><option value="0.4">0.4 m a pixel</option></select></label>
-  <label>Hold <input id="t0" type="range" min="0" max="4" value="0"> <span id="t0v">0</span></label>
-  <label>Thrusters <input id="t1" type="range" min="0" max="4" value="0"> <span id="t1v">0</span></label>
-  <label>Loading &amp; unloading <input id="t2" type="range" min="0" max="4" value="0"> <span id="t2v">0</span></label>
-  <label>Durability <input id="t3" type="range" min="0" max="4" value="0"> <span id="t3v">0</span></label>
-  <label>Fewer parts <input id="t4" type="range" min="0" max="4" value="0"> <span id="t4v">0</span></label>
-  <label>3D model <select id="munit"><option value="hauler">Hauler</option><option value="accumulator">Accumulator</option></select></label>
-  <label>its tier <select id="mtier"><option value="0">0 furnace</option><option value="1">1 fission</option><option value="2">2 fusion</option><option value="3">3 antimatter</option><option value="4">4 black hole</option></select></label>
+  <label>Unit <select id="unit" class="unit"></select></label>
+  <span id="controls" style="display:contents"></span>
   <button id="regen" class="main">Regenerate</button>
-  <label><input id="spin" type="checkbox"> Turn by itself</label>
-  <button id="front">Face on</button>
-  <label><input id="full" type="checkbox"> Sheet at full size</label>
   <span id="status"></span>
 </div>
-<canvas id="view" width="960" height="560" aria-label="The hauler's block model, turned with the mouse"></canvas>
-<h2>Animation: the unit's moving parts, looping</h2>
-<p>
-  <label>Unit <select id="aunit"><option value="accumulator">Accumulator</option><option value="ship">Energy storage ship</option><option value="hauler">Hauler (the design above)</option></select></label>
-  <label>Device tier <select id="atier"><option value="0">0 furnace</option><option value="1">1 fission</option><option value="2">2 fusion</option><option value="3">3 antimatter</option><option value="4">4 black hole</option></select></label>
-  <label>Zoom <select id="ampp"><option value="0.25">0.25 m a pixel</option><option value="0.5" selected>0.5</option><option value="1">1</option><option value="2">2</option></select></label>
-  <label>Speed <input id="afps" type="range" min="2" max="30" value="12"> <span id="afpsv">12</span> frames a second</label>
-  <button id="aplay">Pause</button>
-</p>
-<div class="left"><canvas id="anim" style="image-rendering: pixelated; background:#0a0b0e; max-width: calc(100vw - 110px)"></canvas></div>
-<h2>Refit: from one tier lower to the tiers above (couriers coming down, building, done)</h2>
-<p>Each tier slider above one lower is where this refit starts (no lower: unchanged). The new blocks go on one by one, each glowing as it is fitted; the parts taken off fade out.</p>
-<div class="left"><img id="refit" class="fit" alt="A refit, frame by frame"></div>
-<h2>Sprite sheet: the seven turns (rows, 45 degrees one way to 45 the other) by the sixteen upright steps (columns)</h2>
-<p>The yellow box is the picture nearest the model's turn above (upright, step 0). In the game a hauler shows one of these, by where it is round the planet and where it flies.</p>
-<div class="left">
-  <div class="cols" id="cols"></div>
-  <div class="sheetwrap">
-    <div class="labels" id="rows"></div>
-    <img id="sheet" class="fit" alt="The design's sprite sheet">
-    <div id="pick"></div>
+<p id="about"></p>
+<div class="panels">
+  <div class="panel">
+    <h2>Block model</h2>
+    <div class="tools">
+      <label><input id="spin" type="checkbox"> Turn by itself</label>
+      <button id="front">Face on</button>
+      <button id="side">Side on</button>
+      <span id="turn"></span>
+    </div>
+    <canvas id="view" width="900" height="560" aria-label="The unit's block model, turned with the mouse"></canvas>
   </div>
+  <div class="panel" id="animpanel">
+    <h2>Animation: its moving parts, looping</h2>
+    <div class="tools">
+      <label>Zoom <select id="ampp"><option value="0.15">0.15 m a pixel</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="0.6">0.6</option><option value="1">1</option><option value="2">2</option></select></label>
+      <label>Speed <input id="afps" type="range" min="2" max="30" value="12"> <span id="afpsv">12</span> a second</label>
+      <button id="aplay">Pause</button>
+      <span id="astatus"></span>
+    </div>
+    <canvas id="anim" aria-label="The unit's animation"></canvas>
+  </div>
+</div>
+<div class="panel wide hidden" id="sheetpanel" style="margin-top:16px">
+  <h2>Sprite sheet: seven turns (rows, 45 degrees one way to 45 the other) by sixteen upright steps (columns)</h2>
+  <div class="tools"><label>Zoom <select id="mpp"><option value="0.08">0.08 m a pixel</option><option value="0.12" selected>0.12</option><option value="0.2">0.2</option><option value="0.4">0.4</option></select></label> The yellow box is the picture nearest the model's turn.</div>
+  <div class="sheetwrap"><img id="sheet" alt="The sprite sheet"><div id="pick"></div></div>
+</div>
+<div class="panel wide hidden" id="refitpanel" style="margin-top:16px">
+  <h2>Refit: from one tier lower to the tiers set above (couriers coming down, building, done)</h2>
+  <img id="refit" alt="A refit, frame by frame">
 </div>
 <script>
 const $ = id => document.getElementById(id);
 const cv = $("view"), g = cv.getContext("2d");
+let units = [], unit = null;
 let faces = [], centre = [0, 0, 0], extent = 10;
-let yaw = 0, pitch = 0.18, zoom = 1, spin = false;
+let yaw = 0, pitch = 0.18, zoom = 1;
 
+// ---- The units, and their controls (from the viewer: /units) ----
+async function loadUnits() {
+  units = await (await fetch("/units")).json();
+  $("unit").innerHTML = units.map(u => `<option value="${u.id}">${u.name}</option>`).join("");
+  const saved = localStorage.getItem("unit");
+  if (saved && units.some(u => u.id === saved)) $("unit").value = saved;
+  pickUnit();
+}
+function pickUnit() {
+  unit = units.find(u => u.id === $("unit").value) || units[0];
+  localStorage.setItem("unit", unit.id);
+  $("about").textContent = unit.about || "";
+  $("controls").innerHTML = unit.controls.map(c => {
+    if (c.kind === "seed") return `<label>${c.label} <input id="c_${c.id}" type="number" value="${c.value}"></label><button id="new_${c.id}">New</button>`;
+    if (c.kind === "designs") return `<label>${c.label} <select id="c_${c.id}"><option value="0">1</option></select></label>`;
+    if (c.kind === "select") return `<label>${c.label} <select id="c_${c.id}">${c.options.map(o => `<option value="${o[0]}" ${o[0] === c.value ? "selected" : ""}>${o[1]}</option>`).join("")}</select></label>`;
+    return `<label>${c.label} <input id="c_${c.id}" type="range" min="${c.min}" max="${c.max}" step="${c.step}" value="${c.value}"> <span id="v_${c.id}">${c.value}</span></label>`;
+  }).join("");
+  for (const c of unit.controls) {
+    const el = $("c_" + c.id);
+    if (c.kind === "range") el.oninput = () => { $("v_" + c.id).textContent = el.value; };
+    el.onchange = () => regenerate(true);
+    if (c.kind === "seed") $("new_" + c.id).onclick = () => { el.value = Math.floor(Math.random() * 1e6); regenerate(false); };
+  }
+  $("sheetpanel").classList.toggle("hidden", !unit.views.includes("sheet"));
+  $("refitpanel").classList.toggle("hidden", !unit.views.includes("refit"));
+  $("animpanel").classList.toggle("hidden", !unit.views.includes("anim"));
+  if (unit.anim_mpp) $("ampp").value = String(unit.anim_mpp);
+  yaw = unit.id === "hauler" ? 0 : -0.5; pitch = 0.18; zoom = 1;
+  regenerate(false);
+}
+// Every control as a query parameter (the unit's own, by id).
+function params() {
+  const q = [`unit=${unit.id}`];
+  for (const c of unit.controls) {
+    const v = $("c_" + c.id).value;
+    q.push(`${c.id}=${encodeURIComponent(v)}`);
+  }
+  return q.join("&") + `&t=${Date.now()}`;
+}
+
+// ---- The block model, drawn as lit cube faces ----
 const DIRS = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
-// The four corners of a cube's face toward `d`, from its lower corner.
 function corners(x, y, z, d) {
   const [dx, dy, dz] = d;
   if (dx) { const X = x + (dx > 0 ? 1 : 0); return [[X,y,z],[X,y+1,z],[X,y+1,z+1],[X,y,z+1]]; }
@@ -91,7 +129,6 @@ function corners(x, y, z, d) {
   const Z = z + (dz > 0 ? 1 : 0); return [[x,y,Z],[x+1,y,Z],[x+1,y+1,Z],[x,y+1,Z]];
 }
 function hexrgb(h) { return [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)]; }
-
 function build(model) {
   const occ = new Set(model.cells.map(c => c[0] + "," + c[1] + "," + c[2]));
   const lo = [1e9,1e9,1e9], hi = [-1e9,-1e9,-1e9];
@@ -102,26 +139,23 @@ function build(model) {
     const rgb = hexrgb(col);
     for (const d of DIRS) {
       if (occ.has((x + d[0]) + "," + (y + d[1]) + "," + (z + d[2]))) continue;
-      faces.push({ pts: corners(x, y, z, d), n: d, rgb, glow: kind === "eye" || kind === "lamp" });
+      faces.push({ pts: corners(x, y, z, d), n: d, rgb, glow: kind === "eye" || kind === "lamp" || kind === "vent" });
     }
   }
   centre = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   extent = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
 }
-
 function draw() {
   const W = cv.width, H = cv.height;
   g.fillStyle = "#0a0b0e"; g.fillRect(0, 0, W, H);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  // Model -> view: turn about the up axis by yaw, then tip by pitch.
   const view = (p) => {
     const x = p[0] - centre[0], y = p[1] - centre[1], z = p[2] - centre[2];
     const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
     const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
     return [x1, y2, z2];
   };
-  const k = Math.min(W, H) * 0.8 / extent * zoom;
-  // Light from above, a little in front and to the left (in the model's frame).
+  const k = Math.min(W, H) * 0.85 / extent * zoom;
   const L = [-0.35, 0.8, 0.5], Ln = Math.hypot(...L);
   const list = [];
   for (const f of faces) {
@@ -131,8 +165,7 @@ function draw() {
     const depth = (ps[0][2] + ps[1][2] + ps[2][2] + ps[3][2]) / 4;
     const lam = Math.max(0, (f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2]) / Ln);
     const s = f.glow ? 1.15 : 0.45 + 0.65 * lam;
-    const c = f.rgb.map(v => Math.min(255, Math.round(v * s)));
-    list.push({ ps, depth, c });
+    list.push({ ps, depth, c: f.rgb.map(v => Math.min(255, Math.round(v * s))) });
   }
   list.sort((a, b) => a.depth - b.depth);
   for (const f of list) {
@@ -143,54 +176,10 @@ function draw() {
     g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 0.6;
     g.fill(); g.stroke();
   }
-  // The turn as the game would draw it.
   const deg = Math.round(((yaw * 180 / Math.PI + 540) % 360) - 180);
-  g.fillStyle = "#7d8290"; g.font = "13px system-ui";
-  g.fillText(`turn ${deg} degrees, tipped ${Math.round(pitch * 180 / Math.PI)} (the game shows -45 to 45, upright)`, 12, H - 12);
+  $("turn").textContent = `turned ${deg} degrees, tipped ${Math.round(pitch * 180 / Math.PI)}`;
   pickSprite(deg);
 }
-
-function pickSprite(deg) {
-  const img = $("sheet");
-  if (!img.naturalWidth) return;
-  const cell = img.width / 16;
-  const t = Math.max(-3, Math.min(3, Math.round(deg / 15)));
-  const pk = $("pick");
-  pk.style.left = "0px"; pk.style.top = ((t + 3) * cell) + "px";
-  pk.style.width = cell + "px"; pk.style.height = cell + "px";
-}
-
-function labels() {
-  const img = $("sheet"), cell = img.width / 16;
-  $("rows").innerHTML = [-45, -30, -15, 0, 15, 30, 45].map((d, i) => `<div style="top:${i * cell + cell / 2 - 8}px">${d}°</div>`).join("");
-  $("cols").innerHTML = Array.from({ length: 16 }, (_, i) => `<span style="left:${i * cell}px;width:${cell}px">${(i * 22.5).toFixed(1)}°</span>`).join("");
-  draw();
-}
-
-async function regenerate(keepDesign) {
-  const seed = $("seed").value || "77001", design = $("design").value || "0", fill = $("fill").value, mpp = $("mpp").value;
-  $("status").textContent = "making it...";
-  const tiers = [0, 1, 2, 3, 4].map(i => $("t" + i).value).join(",") + ",0";
-  const q = `seed=${encodeURIComponent(seed)}&design=${design}&fill=${fill}&tiers=${tiers}&t=${Date.now()}`;
-  try {
-    const r = await fetch(`/model?${q}&unit=${$("munit").value}&tier=${$("mtier").value}`);
-    const m = await r.json();
-    if (!keepDesign || $("design").options.length !== m.designs) {
-      $("design").innerHTML = Array.from({ length: m.designs }, (_, i) => `<option value="${i}">${i + 1} of ${m.designs}</option>`).join("");
-      $("design").value = String(m.design);
-    }
-    build(m);
-    draw();
-    const img = $("sheet");
-    img.onload = labels;
-    img.src = `/sheet.png?${q}&mpp=${mpp}`;
-    $("refit").src = `/refit.png?${q}&mpp=${mpp}`;
-    $("status").textContent = `seed ${m.seed}, design ${m.design + 1}: ${m.cells.length} blocks, hold of ${m.hold} cells`;
-  } catch (e) {
-    $("status").textContent = "couldn't reach the previewer: is its black window still open?";
-  }
-}
-
 let drag = null;
 cv.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY, yaw, pitch]; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener("pointermove", e => {
@@ -200,18 +189,31 @@ cv.addEventListener("pointermove", e => {
   draw();
 });
 cv.addEventListener("pointerup", () => { drag = null; });
-cv.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(0.3, Math.min(5, zoom * (e.deltaY < 0 ? 1.1 : 0.9))); draw(); }, { passive: false });
-$("regen").onclick = () => regenerate(true);
-$("newseed").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e9); $("design").value = "0"; regenerate(false); };
-$("design").onchange = () => regenerate(true);
-$("munit").onchange = () => regenerate(true);
-$("mtier").onchange = () => regenerate(true);
-// The animation: a strip of frames from /anim.png, played in a loop.
-const anim = { img: null, frames: 32, i: 0, playing: true, timer: null };
+cv.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(0.3, Math.min(8, zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); draw(); }, { passive: false });
+$("front").onclick = () => { yaw = 0; pitch = 0.18; draw(); };
+$("side").onclick = () => { yaw = Math.PI / 2; pitch = 0.18; draw(); };
+function spinLoop() {
+  if ($("spin").checked && !drag) { yaw += 0.012; draw(); }
+  requestAnimationFrame(spinLoop);
+}
+
+// ---- The extra views a unit may have: sprite sheet, refit ----
+function pickSprite(deg) {
+  const img = $("sheet");
+  if ($("sheetpanel").classList.contains("hidden") || !img.naturalWidth) return;
+  const cell = img.width / 16;
+  const t = Math.max(-3, Math.min(3, Math.round(deg / 15)));
+  const pk = $("pick");
+  pk.style.left = "0px"; pk.style.top = ((t + 3) * cell) + "px";
+  pk.style.width = cell + "px"; pk.style.height = cell + "px";
+}
+
+// ---- The animation: a strip of frames from /anim.png, looping ----
+const anim = { img: null, frames: 32, i: 0, playing: true };
 function loadAnim() {
-  const unit = $("aunit").value;
-  anim.frames = unit === "ship" ? 24 : 32;
-  const tiers = [0, 1, 2, 3, 4].map(i => $("t" + i).value).join(",") + ",0";
+  if (!unit || !unit.views.includes("anim")) return;
+  anim.frames = unit.id === "ship" ? 24 : 32;
+  $("astatus").textContent = "making it...";
   const img = new Image();
   img.onload = () => {
     anim.img = img;
@@ -220,39 +222,54 @@ function loadAnim() {
     c.height = img.height;
     anim.i = 0;
     drawAnim();
+    $("astatus").textContent = "";
   };
-  img.src = `/anim.png?unit=${unit}&tier=${$("atier").value}&mpp=${$("ampp").value}&frames=${anim.frames}&seed=${encodeURIComponent($("seed").value)}&design=${$("design").value}&tiers=${tiers}&t=${Date.now()}`;
+  img.src = `/anim.png?${params()}&mpp=${$("ampp").value}&frames=${anim.frames}`;
 }
 function drawAnim() {
   if (!anim.img) return;
-  const c = $("anim"), g = c.getContext("2d");
-  const fw = c.width;
-  g.imageSmoothingEnabled = false;
-  g.clearRect(0, 0, c.width, c.height);
-  g.drawImage(anim.img, anim.i * fw, 0, fw, c.height, 0, 0, fw, c.height);
+  const c = $("anim"), gg = c.getContext("2d");
+  gg.imageSmoothingEnabled = false;
+  gg.clearRect(0, 0, c.width, c.height);
+  gg.drawImage(anim.img, anim.i * c.width, 0, c.width, c.height, 0, 0, c.width, c.height);
 }
 function tick() {
-  if (anim.playing && anim.img) {
-    anim.i = (anim.i + 1) % anim.frames;
-    drawAnim();
-  }
-  anim.timer = setTimeout(tick, 1000 / Number($("afps").value));
+  if (anim.playing && anim.img) { anim.i = (anim.i + 1) % anim.frames; drawAnim(); }
+  setTimeout(tick, 1000 / Number($("afps").value));
 }
-["aunit", "atier", "ampp"].forEach(id => $(id).onchange = loadAnim);
+$("ampp").onchange = loadAnim;
 $("afps").oninput = e => { $("afpsv").textContent = e.target.value; };
 $("aplay").onclick = () => { anim.playing = !anim.playing; $("aplay").textContent = anim.playing ? "Pause" : "Play"; };
-loadAnim();
-tick();
-[0, 1, 2, 3, 4].forEach(i => { $("t" + i).oninput = e => { $("t" + i + "v").textContent = e.target.value; }; $("t" + i).onchange = () => regenerate(true); });
-$("fill").onchange = () => regenerate(true);
+
+// ---- Making it ----
+async function regenerate(keepDesign) {
+  $("status").textContent = "making it...";
+  try {
+    const m = await (await fetch(`/model?${params()}`)).json();
+    const ds = unit.controls.find(c => c.kind === "designs");
+    if (ds) {
+      const el = $("c_" + ds.id);
+      if (!keepDesign || el.options.length !== m.designs) {
+        el.innerHTML = Array.from({ length: m.designs }, (_, i) => `<option value="${i}">${i + 1} of ${m.designs}</option>`).join("");
+        el.value = String(m.design);
+      }
+    }
+    build(m);
+    draw();
+    if (unit.views.includes("sheet")) { $("sheet").src = `/sheet.png?${params()}&mpp=${$("mpp").value}`; $("sheet").onload = () => pickSprite(0); }
+    if (unit.views.includes("refit")) $("refit").src = `/refit.png?${params()}&mpp=${$("mpp").value}`;
+    loadAnim();
+    $("status").textContent = `${unit.name}: ${m.cells.length} blocks`;
+  } catch (e) {
+    $("status").textContent = "couldn't reach the viewer: is its black window still open?";
+  }
+}
+$("unit").onchange = pickUnit;
+$("regen").onclick = () => regenerate(true);
 $("mpp").onchange = () => regenerate(true);
-$("seed").onchange = () => regenerate(false);
-$("front").onclick = () => { yaw = 0; pitch = 0.18; draw(); };
-$("full").onchange = e => { $("sheet").classList.toggle("fit", !e.target.checked); labels(); };
-window.addEventListener("resize", () => { if ($("sheet").naturalWidth) labels(); });
-$("spin").onchange = e => { spin = e.target.checked; if (spin) requestAnimationFrame(tick); };
-function tick() { if (!spin) return; yaw += 0.01; draw(); requestAnimationFrame(tick); }
-regenerate(false);
+loadUnits();
+spinLoop();
+tick();
 </script>
 </body>
 </html>

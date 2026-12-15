@@ -99,7 +99,9 @@ pub struct AccModel {
     pub chassis: Vec<Pic>,
     pub reactor: Vec<Pic>,
     /// The block models themselves (for the 3D viewer).
+    #[allow(dead_code)]
     pub vox: Vox,
+    #[allow(dead_code)]
     pub rvox: Vox,
 }
 
@@ -391,6 +393,7 @@ pub fn model_for(seed: u64, tier: u8) -> std::sync::Arc<AccModel> {
 
 /// Its picture's height (m) for framing: chassis, deck and stacks, and the
 /// legs' rise above it.
+#[allow(dead_code)]
 pub const H: usize = 150;
 
 /// Its heartbeat at time `t` (0 to 1): the tier sets tempo and character
@@ -842,88 +845,90 @@ fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
     }
 }
 
-/// An energy storage ship's picture size (m).
+/// An energy storage ship's size (m): length, height.
 pub const SW: usize = 64;
 pub const SH: usize = 26;
 
-/// A painted ship: each cell's colour (sRGB, bottom row first; alpha 0 for
-/// air), its cell nodules (cell indices, bottom first), its eyes.
-pub struct Painted {
-    pub px: Vec<[f32; 4]>,
-    pub nodes: Vec<(usize, f32)>,
-    pub eyes: Vec<usize>,
+/// An energy storage ship, a block model (Benjamin, 15 Dec: every machine a
+/// 3D model): a ribbed egg-shaped sac, darker as the mass ships are, cell
+/// nodules clustered on its flank (lamps, lit with its share of the reserve
+/// from the bottom up), a prow with eyes. Baked face on (`pic`).
+pub struct ShipModel {
+    #[allow(dead_code)]
+    pub vox: Vox,
+    pub pic: Pic,
 }
 
-/// Paint an energy storage ship: a ribbed egg-shaped sac, darker as the
-/// mass ships are, with clusters of cell nodules and a prow with eyes.
-pub fn paint_ship(seed: u64) -> Painted {
-    let (w, h) = (SW, SH);
-    let mut px = vec![[0.0f32; 4]; w * h];
-    let cx = 28.0f32;
-    let cy = 12.0f32;
-    let inside = |x: f32, y: f32| -> bool {
-        // (An egg: fuller at the rear.)
-        let u = (x - cx) / if x < cx { 27.0 } else { 24.0 };
-        let v = (y - cy) / (11.0 - 2.0 * u.max(0.0));
-        u * u + v * v <= 1.0
-    };
-    let dark = 0.55f32;
-    let mut nodes = Vec::new();
-    let mut eyes = Vec::new();
-    for y in 0..h {
-        for x in 0..w {
-            let (fx, fy) = (x as f32, y as f32);
-            if !inside(fx, fy) {
-                continue;
+pub fn ship_vox(seed: u64) -> Vox {
+    let mut v = Vox::default();
+    let (cx, cy, cz) = (30.0f32, 12.0f32, 9.0f32);
+    for x in 0..60i32 {
+        for y in 0..24i32 {
+            for z in 0..19i32 {
+                let (fx, fy, fz) = (x as f32, y as f32, z as f32);
+                // (An egg: fuller at the rear.)
+                let u = (fx - cx) / if fx < cx { 29.0 } else { 26.0 };
+                let w = (fy - cy) / (11.0 - 2.0 * u.max(0.0));
+                let q = (fz - cz) / 9.0;
+                if u * u + w * w + q * q > 1.0 {
+                    continue;
+                }
+                let rib = ((fx + 2.5 * (fy - cy).abs() / 11.0) % (6.0 + 3.0 * unit(seed, (x / 8) as u64) as f32)) < 1.0;
+                v.put(x, y, z, B::M(if rib { Metal::Bone } else { Metal::Sinew }));
             }
-            let g = unit(seed ^ ((x as u64) << 8) ^ y as u64, 0xE5) as f32;
-            let up = !inside(fx, fy + 1.0);
-            let down = !inside(fx, fy - 1.0);
-            let step = if up { 1 } else if down { -1 } else { 0 };
-            let rib = ((fx + 3.0 * (fy - cy).abs() / 11.0 + seed as f32 % 5.0) % (6.0 + 3.0 * unit(seed, (x / 8) as u64) as f32)) < 1.0;
-            let c = if rib { Metal::Bone.lit(g, step) } else { Metal::Sinew.lit(g, step) };
-            px[y * w + x] = [c[0] * dark * 1.3, c[1] * dark * 1.3, c[2] * dark * 1.3, 1.0];
         }
     }
-    // Cell nodules: clusters of 1x1 to 3x3 in the lower two thirds.
+    // Cell nodules on its near flank, in clusters, the lower two thirds.
     for ci in 0..12u64 {
-        let nx = 6.0 + 42.0 * unit(seed, 100 + ci) as f32;
+        let nx = 6.0 + 44.0 * unit(seed, 100 + ci) as f32;
         let ny = 4.0 + 10.0 * unit(seed, 200 + ci) as f32;
         let n = 2 + (4.0 * unit(seed, 300 + ci)) as i32;
         for k in 0..n {
             let s = 1 + (3.0 * unit(seed, 400 + ci * 9 + k as u64)) as i32;
-            let ox = nx + (unit(seed, 500 + ci * 9 + k as u64) as f32 - 0.5) * 6.0;
-            let oy = ny + (unit(seed, 600 + ci * 9 + k as u64) as f32 - 0.5) * 3.0;
+            let ox = (nx + (unit(seed, 500 + ci * 9 + k as u64) as f32 - 0.5) * 6.0) as i32;
+            let oy = (ny + (unit(seed, 600 + ci * 9 + k as u64) as f32 - 0.5) * 3.0) as i32;
             for dy in 0..s {
                 for dx in 0..s {
-                    let (x, y) = ((ox as i32 + dx) as usize, (oy as i32 + dy) as usize);
-                    if x < w && y < h && inside(x as f32, y as f32 - 1.0) && px[y * w + x][3] > 0.0 {
-                        let i = y * w + x;
-                        px[i] = [0.06, 0.07, 0.07, 1.0];
-                        nodes.push((i, y as f32));
+                    let (x, y) = (ox + dx, oy + dy);
+                    // The front-most block of that column becomes a nodule.
+                    if let Some(z) = (0..19).rev().find(|&z| v.has(x, y, z)) {
+                        v.put(x, y, z, B::Lamp);
                     }
                 }
             }
         }
     }
-    nodes.sort_by(|a, b| a.1.total_cmp(&b.1));
-    nodes.dedup_by_key(|n| n.0);
-    // The prow: a head at the front with an eye cluster.
-    for x in 50..58usize {
-        for y in 9..16usize {
-            let u = (x as f32 - 50.0) / 8.0;
-            if (y as f32 - 12.5).abs() > 3.5 * (1.0 - u * u).max(0.0) + 0.5 {
+    // The prow: a head at the front, eyes in the swarm's light.
+    for x in 54..62i32 {
+        let u = (x as f32 - 54.0) / 8.0;
+        let hh = 3.5 * (1.0 - u * u).max(0.0) + 0.5;
+        for y in 9..16i32 {
+            if (y as f32 - 12.5).abs() > hh {
                 continue;
             }
-            let g = unit(seed ^ ((x as u64) << 8) ^ y as u64, 0xE6) as f32;
-            let c = Metal::Armour.lit(g, 0);
-            px[y * w + x] = [c[0] * dark, c[1] * dark, c[2] * dark, 1.0];
+            for z in 6..13 {
+                v.put(x, y, z, B::M(Metal::Armour));
+            }
         }
     }
-    for &(x, y) in &[(53usize, 13usize), (55, 12), (53, 11)] {
-        eyes.push(y * w + x);
+    for &(x, y) in &[(57, 13), (59, 12), (57, 11)] {
+        v.put(x, y, 13, B::Eye);
     }
-    Painted { px, nodes, eyes }
+    v.anchor = (30, 12);
+    hollow(&mut v);
+    v
+}
+
+pub fn ship_model(seed: u64) -> ShipModel {
+    let v = ship_vox(seed);
+    let (cells, socks) = vox_turn(&v, 0, seed);
+    ShipModel { pic: Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }, vox: v }
+}
+
+/// The ships' models, by index (made once each).
+pub fn ship_for(k: usize) -> std::sync::Arc<ShipModel> {
+    static SHIPS: std::sync::LazyLock<std::sync::Mutex<HashMap<usize, std::sync::Arc<ShipModel>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+    SHIPS.lock().unwrap().entry(k).or_insert_with(|| std::sync::Arc::new(ship_model(dft_sim::noise::hash(k as u64, 3, 0, 0xE5E5)))).clone()
 }
 
 /// Draw the energy storage ships in the mother swarm: `n` of them, the
@@ -933,14 +938,13 @@ pub fn paint_ship(seed: u64) -> Painted {
 /// `alt` its radius.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_ships(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64) -> (f64, f64), centre: f64, alt: f64, n: usize, built: &[f64], reserve: f64, ship_e: f64, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
-    static PAINTED: std::sync::LazyLock<std::sync::Mutex<HashMap<usize, std::sync::Arc<Painted>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
     static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<usize, (f32, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
     let mut quads = 0;
     let first = n.saturating_sub(built.len());
     let spacing = 76.0 / alt.max(1.0);
     let mut ends: Vec<((f64, f64), (f64, f64))> = Vec::new();
     for k in 0..n.min(64) {
-        let p = PAINTED.lock().unwrap().entry(k).or_insert_with(|| std::sync::Arc::new(paint_ship(dft_sim::noise::hash(k as u64, 3, 0, 0xE5E5)))).clone();
+        let sm = ship_for(k);
         let a = centre + (k as f64 - (n as f64 - 1.0) / 2.0) * spacing;
         let (mid, half) = at(a);
         let rr = mid - half * 0.45 + (real_t * 0.11 + k as f64 * 1.7).sin() * 1.5;
@@ -958,37 +962,36 @@ pub fn draw_ships(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn F
             e.1 = real_t;
             e.0
         };
-        let level = fill * SH as f32 * 0.75;
+        let (ylo, yhi) = sm.pic.cells.iter().fold((i32::MAX, i32::MIN), |m, c| (m.0.min(c.1), m.1.max(c.1)));
+        let span = (yhi - ylo).max(1) as f32;
+        let (nlo, nhi) = sm.pic.cells.iter().filter(|c| c.2 == B::Lamp).fold((i32::MAX, i32::MIN), |m, c| (m.0.min(c.1), m.1.max(c.1)));
+        let nspan = (nhi - nlo).max(1) as f32;
         let mut ras = Raster::new(scr, to_screen(c.0, c.1), ang);
-        let grow_y = grown * (SH as f32 + 2.0);
-        for y in 0..SH {
-            for x in 0..SW {
-                let i = y * SW + x;
-                let px = p.px[i];
-                if px[3] <= 0.0 {
-                    continue;
-                }
-                if y as f32 > grow_y + 2.0 * unit(x as u64, k as u64) as f32 - 1.0 {
-                    continue;
-                }
-                ras.put(x as f32 - SW as f32 / 2.0, y as f32 - SH as f32 / 2.0, lin([px[0], px[1], px[2]]));
-            }
-        }
-        // Lit nodules: below the fill line, which wobbles a block.
-        for &(i, ny) in &p.nodes {
-            let x = i % SW;
-            let wob = (real_t * 0.9 + x as f64 * 0.4 + k as f64).sin() as f32;
-            if ny > level + wob || ny > grow_y {
+        let grow_y = ylo as f32 + grown * (span + 2.0);
+        for &(x, y, b, _hi, step, g) in &sm.pic.cells {
+            if y as f32 > grow_y + 2.0 * unit(x as u64, k as u64) as f32 - 1.0 {
                 continue;
             }
-            let dith = if unit(i as u64, k as u64 ^ 0x77) > 0.5 { 0.85 } else { 1.0 };
-            let c = [lc[0] * lamp * dith, lc[1] * lamp * dith, lc[2] * lamp * dith];
-            ras.put(x as f32 - SW as f32 / 2.0, (i / SW) as f32 - SH as f32 / 2.0, lin(c));
-        }
-        if grown >= 1.0 {
-            for &i in &p.eyes {
-                ras.put((i % SW) as f32 - SW as f32 / 2.0, (i / SW) as f32 - SH as f32 / 2.0, lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]));
-            }
+            let col3 = match b {
+                B::M(mm) => {
+                    let c3 = mm.lit(g, step as i32);
+                    [c3[0] * 0.72, c3[1] * 0.72, c3[2] * 0.72]
+                }
+                B::Lamp => {
+                    // (Lit below the fill line, which wobbles a block.)
+                    let wob = (real_t * 0.9 + x as f64 * 0.4 + k as f64).sin() as f32;
+                    let level = nlo as f32 + fill * (nspan + 1.0);
+                    if fill > 0.01 && (y as f32) < level + wob {
+                        let dith = if unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, k as u64 ^ 0x77) > 0.5 { 0.85 } else { 1.0 };
+                        [lc[0] * lamp * dith, lc[1] * lamp * dith, lc[2] * lamp * dith]
+                    } else {
+                        [0.06, 0.07, 0.07]
+                    }
+                }
+                B::Eye => if grown >= 1.0 { [lc[0] * lamp, lc[1] * lamp, lc[2] * lamp] } else { [0.06, 0.07, 0.07] },
+                _ => [0.06, 0.07, 0.07],
+            };
+            ras.put(x as f32, y as f32, lin(col3));
         }
         quads += ras.flush(pos, col);
         // Couriers at its growing keel while it is built.

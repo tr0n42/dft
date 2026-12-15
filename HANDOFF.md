@@ -4674,6 +4674,19 @@ Code window's own desktop.
     with high knees; feet splayed (`splay` 0.6).
   - The viewer's 3D view has a model picker (Hauler or Accumulator with its
     tier). Its animation shows the strider.
+- **The unit viewer made generic (15 Dec, late; Benjamin: "we need the
+  viewer to be generic so it'll work for anything we build")**:
+  - machine-viewer.bat opens one page. A unit dropdown builds that unit's
+    controls, shows its 3D block model (drag to turn, scroll to zoom, turn by
+    itself, face or side on) and its looping animation. The sprite sheet and
+    refit panels appear only for units that have them.
+  - The units and their controls come from `UNITS` in
+    game/src/bin/machineview.rs (`/units`). A new unit is one entry there,
+    plus its model in `model_for_unit` and its animation in `anim_png`.
+  - Every control is sent as its own query parameter (`unit=`, `seed=`,
+    `tier=`, `t0=`..).
+  - The energy ship is a block model too (`ship_vox`, baked face on), drawn
+    from its picture in the game.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 
