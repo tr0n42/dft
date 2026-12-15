@@ -22,11 +22,21 @@ from each review here, and never marks them liked on its own.
 
 ## In-run (reset every run; numbers and in-run optimisation)
 
+- **Grid** (Swarm > grid). Three upgrades in order. Capacitors raise the reserve cap, ×1.5 a tier. Digestion speeds up processing (`digest_s`; processing yield moves here). Trickle raises the mother swarm's own output. On screen, the mother swarm's storage organs swell and glow as the reserve fills. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Speed costs power.** Each thruster tier raises a hauler's running draw, and energy reduction in the same branch pays it back. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Heat sink output and count** (Heat sink > thermal). Raises `power_per_tonne` and `keep`. On screen, its tentacles glow brighter. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+
 - **Refit Crews** (Swarm > refit crews). Raises the refit numbers: more refits at once (`per_fleet` 20, 10, 5), faster work (`work_s` 20 down to 5), faster descent. You see more courier strands, and faster ones. A priority pick on Swarm makes Hauler tiers spread faster. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Logistics** (Hauler > after Hauling Capacity). Hold doors (`unload_s`), then a fourth and fifth drop-off point per flock (`max_docks`), and patience (`max_stay_s`). from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Carapace** (Hauler). Raises service life (`life_s`). from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 
 ## Meta (between runs; swarm and game progression, unlocks)
+
+- **The swarm is the battery.** Every unit's power cells (the recipes' "stores beamed energy") add to the reserve cap. The reserve grows as the swarm replicates, and a hauler that is lost takes its power with it. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Hunger.** While in debt, the mother swarm burns its own stockpile for energy rather than stopping: a starving swarm eats itself. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Triage.** Choose which consumer is fed first while in debt: a priority choice, which suits an idler. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Mother trickle grows with the mother swarm.** `base_power` scales with how far the mother swarm has grown. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **The Reactor**, a producer to unlock (docs/design/game-design-plan.md). from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
 
 - **Castes.** The swarm keeps a hauler design per flock instead of one for all: sprinters (agility) for far flocks, barges (hold) for near ones, chosen by trip length. It changes how the swarm plays, not only how fast. Needs a target per hauler (hook below). from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Overhaul.** Each refit also renews service life, and couriers break down spent haulers for their mass: the swarm eats its own dead. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
@@ -34,12 +44,24 @@ from each review here, and never marks them liked on its own.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
+- **+10% reserve cap** (small). from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Blast harvest** (new behaviour). Each sapper blast pays back a share of its yield as energy: destruction feeds the mandate. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Overflow becomes growth** (new behaviour). Energy wasted over a full reserve lengthens the mother swarm. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Cold world** (game changer). Once the mother swarm surrounds a body, it drinks the core's heat, so power grows with how much of the planet has been eaten. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Dark battery** (game changer). The reserve carries over between runs. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+- **Waste is a signal** (theme). Energy wasted is heat given off, which a dark forest notices. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
+
 - **Head start** (small). Every run starts at hold 1 and agility 1. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Digestion in flight** (new behaviour). Haulers process their load on the way up and arrive with the energy already made: the hold becomes a stomach. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Budding** (game changer). A full top-tier hauler stops at the end of its lift and roots as a new segment of the mother swarm (`mother_kg_per_m`), so every later trip is shorter: the swarm replicates through its own logistics. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Dark hull** (game changer, silence). Biomechanical fins replace the flames, and civilisations don't escalate against haulers: silence as a stat. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 
 ## Hooks to keep open
+
+- **Consumers ask at a rate** (E/s), and orders waiting for energy count as asked, so the stall measures real demand. from: docs/critiques/2026-12-15-energy/gameflow.md.
+- **A stall per use, in priority order**, so triage is possible. from: docs/critiques/2026-12-15-energy/gameflow.md.
+- **A running draw per unit, in the data** (zero today), so energy reduction has something to cut. from: docs/critiques/2026-12-15-energy/gameflow.md.
+- **A record per producer** (where it is, what it makes, whether it is alive), so damage to production can be modelled. from: docs/critiques/2026-12-15-energy/gameflow.md.
 
 Things the code should keep as data or track per unit, so that a lever
 stays possible later.

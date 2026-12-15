@@ -528,6 +528,31 @@ impl Default for RefitSpec {
     }
 }
 
+/// The energy grid (src/energy.rs; Benjamin, 15 Dec: "an economy of deltas
+/// with a usable reserve pool").
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnergySpec {
+    /// The reserve pool's size at the start (E): what is made beyond it is
+    /// wasted. (Expandable: the swarm's reserve lever, to come.)
+    pub reserve_e: f64,
+    /// Delivered mass is digested into energy over about this long (s).
+    #[serde(default = "digest_s")]
+    pub digest_s: f64,
+    /// Making parts draws this much energy per kg as the fabricator works.
+    #[serde(default)]
+    pub fab_e_per_kg: f64,
+}
+
+fn digest_s() -> f64 {
+    120.0
+}
+
+impl Default for EnergySpec {
+    fn default() -> Self {
+        EnergySpec { reserve_e: 50_000.0, digest_s: 120.0, fab_e_per_kg: 0.0 }
+    }
+}
+
 /// The scripted idle player: checks in now and then and buys a little.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Player {
@@ -614,6 +639,8 @@ pub struct Economy {
     pub levers: Vec<Lever>,
     #[serde(default)]
     pub refit: RefitSpec,
+    #[serde(default)]
+    pub energy: EnergySpec,
     #[serde(default)]
     pub perk: Vec<Perk>,
     pub intelligence: Intelligence,
@@ -830,7 +857,8 @@ pub struct HeatSinkSpec {
     /// kg a second each.
     pub crew: u32,
     pub crew_kg_per_s: f64,
-    /// Power it beams up per tonne frozen (E).
+    /// Energy it makes per tonne frozen for every 1,000 K of heat it takes
+    /// out (cooling to 300 K, plus the latent heat): E.
     pub power_per_tonne: f64,
     /// Only liquids that freeze at or above this are worth it (magma, molten
     /// metal and sulfur; not water or methane).

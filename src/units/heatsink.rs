@@ -255,6 +255,18 @@ impl Sim {
         (1.0 + (t - fk).max(0.0) / 600.0).min(4.0)
     }
 
+    /// The heat freezing cell `c` (of `m`) takes out, in thousands of
+    /// kelvin-equivalents: from its temperature down to CHILL_K, plus its
+    /// latent heat (the materials keep latent heat as kelvin). Energy is
+    /// paid by it, so a hot heavy magma pays more than a cool light melt
+    /// (the accuracy critic, 15 Dec: by the heat, not by the tonne).
+    fn freeze_heat_kk(&self, c: (i64, i64), m: MatId) -> f64 {
+        let mat = self.world.planet.mats.get(m);
+        let fk = mat.freezes_at_k.unwrap_or(1000.0);
+        let t = self.sandbox.temps.get(&c).copied().unwrap_or(fk + 300.0);
+        ((t - CHILL_K).max(0.0) + mat.latent_melt_k.unwrap_or(0.0)) / 1000.0
+    }
+
     /// Freeze cell `c` (hot liquid of `m`) to what it freezes to; kg frozen.
     fn freeze_cell(&mut self, c: (i64, i64), m: MatId) -> f64 {
         let Some(to) = self.units.freeze_to.get(m as usize).copied().flatten() else { return 0.0 };
@@ -426,7 +438,14 @@ impl Sim {
                 break;
             }
             b.bank -= cost;
-            b.frozen_kg += self.freeze_cell(c, m);
+            let heat = self.freeze_heat_kk(c, m);
+            let kg = self.freeze_cell(c, m);
+            b.frozen_kg += kg;
+            // (The heat it takes out of the magma, kept: the grid's first
+            // ground producer; Benjamin, 15 Dec: "We generate energy from
+            // specific units both in the swarm and on the ground (heatsink,
+            // and more to come)".)
+            self.make_energy(crate::energy::Source::HeatSink, kg / 1000.0 * heat * hs.power_per_tonne);
             if b.tips.len() < 6 {
                 b.tips.push(c);
             }
@@ -475,7 +494,10 @@ impl Sim {
                         continue;
                     }
                     b.bank -= cost;
-                    b.frozen_kg += self.freeze_cell(c, m);
+                    let heat = self.freeze_heat_kk(c, m);
+                    let kg = self.freeze_cell(c, m);
+                    b.frozen_kg += kg;
+                    self.make_energy(crate::energy::Source::HeatSink, kg / 1000.0 * heat * hs.power_per_tonne);
                     if b.tips.len() < 6 {
                         b.tips.push(c);
                     }

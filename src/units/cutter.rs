@@ -366,6 +366,12 @@ impl Sim {
     /// `kg` of a load on its way burnt as fuel: gone from what is on its way
     /// (it stayed counted there for ever: the accuracy critic, 13 Dec).
     pub(super) fn burn_fuel(&mut self, kg: f64) {
+        // (On the energy grid both ways: made from cargo, spent running the
+        // cutter; the reserve doesn't move. The accuracy critic, 15 Dec: the
+        // biggest flow there is, missing from the books.)
+        let e = kg * self.eco.seed_swarm.processing_energy_per_tonne / 1000.0;
+        self.grid.make(crate::energy::Source::Cargo, e);
+        self.grid.spend(crate::energy::Use::Upkeep, e);
         self.fuel_kg += kg;
         self.transit.take(kg, None);
         self.mats_take(kg, false);

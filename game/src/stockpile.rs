@@ -12,7 +12,7 @@ pub struct StockpilePlugin;
 
 impl Plugin for StockpilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(EguiPrimaryContextPass, stockpile);
+        app.add_systems(EguiPrimaryContextPass, (stockpile, energy_window));
     }
 }
 
@@ -442,4 +442,70 @@ fn materials(ui: &mut egui::Ui, p: &dft_sim::planet::Planet, collected: &[f64], 
     if !finder.status.is_empty() {
         ui.label(egui::RichText::new(&finder.status).color(egui::Color32::from_rgb(255, 235, 64)));
     }
+}
+
+/// The energy grid's window, under the matter window (Benjamin, 15 Dec: "an
+/// economy of deltas with a usable reserve pool"): its title the delta
+/// (smoothed over about 30 s, so a delivery's digestion doesn't jump it about)
+/// and the reserve against its cap; open, who makes and who spends.
+fn energy_window(mut contexts: EguiContexts, run: Option<Res<Run>>, mut smooth: Local<(f64, f64)>) -> Result {
+    let Some(run) = run else { return Ok(()) };
+    let ctx = contexts.ctx_mut()?;
+    let (reserve, grid) = {
+        let out = run.0.out.lock();
+        (out.stats.energy, out.stats.grid.clone())
+    };
+    let Some(g) = grid else { return Ok(()) };
+    // (The delta's 30 s average, by real time between frames.)
+    let now = ctx.input(|i| i.time);
+    let dt = if smooth.1 > 0.0 { (now - smooth.1).clamp(0.0, 1.0) } else { 1.0 };
+    smooth.1 = now;
+    smooth.0 += (g.delta() - smooth.0) * (dt / 30.0).min(1.0);
+    let e = |x: f64| if x.abs() >= 1e6 { format!("{:.1}M", x / 1e6) } else if x.abs() >= 1e4 { format!("{:.0}k", x / 1e3) } else { format!("{x:.0}") };
+    let sign = if smooth.0 >= 0.0 { "+" } else { "" };
+    let title = format!("Energy  {sign}{} E/s  ·  {} / {}", e(smooth.0), e(reserve), e(g.cap));
+    egui::Window::new(title)
+        .id(egui::Id::new("energy-window"))
+        .default_open(false)
+        .collapsible(true)
+        .resizable(false)
+        .anchor(egui::Align2::RIGHT_TOP, [-10.0, 44.0])
+        .show(ctx, |ui| {
+            egui::Grid::new("energy-grid").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
+                ui.label(egui::RichText::new("Made").strong());
+                ui.label(egui::RichText::new(format!("{} E/s", e(g.made_rate.iter().sum()))).monospace());
+                ui.end_row();
+                for (n, r) in dft_sim::energy::SOURCE_NAMES.iter().zip(g.made_rate) {
+                    if r > 0.0 {
+                        ui.label(format!("   {n}"));
+                        ui.label(egui::RichText::new(format!("{} E/s", e(r))).monospace());
+                        ui.end_row();
+                    }
+                }
+                ui.label(egui::RichText::new("Spent").strong());
+                ui.label(egui::RichText::new(format!("{} E/s", e(g.spent_rate.iter().sum()))).monospace());
+                ui.end_row();
+                for (n, r) in dft_sim::energy::USE_NAMES.iter().zip(g.spent_rate) {
+                    if r > 0.0 {
+                        ui.label(format!("   {n}"));
+                        ui.label(egui::RichText::new(format!("{} E/s", e(r))).monospace());
+                        ui.end_row();
+                    }
+                }
+                ui.label("still digesting");
+                ui.label(egui::RichText::new(format!("{} E", e(g.digesting))).monospace());
+                ui.end_row();
+                if g.wasted_rate > 0.0 {
+                    ui.label("wasted (reserve full)");
+                    ui.label(egui::RichText::new(format!("{} E/s", e(g.wasted_rate))).monospace());
+                    ui.end_row();
+                }
+                if g.stall < 1.0 {
+                    ui.label(egui::RichText::new("in debt: building at").color(egui::Color32::from_rgb(255, 120, 90)));
+                    ui.label(egui::RichText::new(format!("{:.0}%", g.stall * 100.0)).monospace());
+                    ui.end_row();
+                }
+            });
+        });
+    Ok(())
 }

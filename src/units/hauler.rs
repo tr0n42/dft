@@ -345,15 +345,15 @@ impl Sim {
             let gain: u32 = (0..HAULER_LEVER_N).map(|i| want[i].saturating_sub(hl.tiers[i]) as u32).sum();
             let parts = self.eco.lever_mult("hauler", "parts", want[T_PARTS]);
             let (m, e) = (self.eco.hauler.mass_cost * parts * rs.part_share * gain as f64, self.eco.hauler.energy_cost * parts * rs.part_share * gain as f64);
-            if self.mass < m || self.energy - e < 5.0 * self.upkeep() {
+            if self.mass < m || self.energy - e < self.energy_floor() {
                 if crate::flag!("DFT_REFITDBG") && self.tick % self.ticks(10.0) == 0 {
-                    eprintln!("refit waits: mass {:.0} of {m:.0}, energy {:.0} (needs {e:.0} over {:.0})", self.mass, self.energy, 5.0 * self.upkeep());
+                    eprintln!("refit waits: mass {:.0} of {m:.0}, energy {:.0} (needs {e:.0} over {:.0})", self.mass, self.energy, self.energy_floor());
                 }
                 break;
             }
             self.mass -= m;
             self.spent_mass += m;
-            self.energy -= e;
+            self.spend_energy(crate::energy::Use::Refits, e);
             let here = self.hauler_pos(k);
             let mother = self.rendezvous(self.haulers[k].site.min(self.hubs.len().saturating_sub(1)));
             let down = dist2(here, mother).sqrt() / rs.descend_mps.max(1.0);
@@ -397,7 +397,7 @@ impl Sim {
         // (Fewer parts: built at the swarm's tiers, so cheaper.)
         let parts = self.eco.lever_mult("hauler", "parts", self.hauler_tiers[T_PARTS]);
         let (e, m) = (self.eco.hauler.energy_cost * parts, self.eco.hauler.mass_cost * parts);
-        if self.energy - e < 5.0 * self.upkeep() {
+        if self.energy - e < self.energy_floor() {
             return false;
         }
         if self.eco.recipe.hauler.parts.is_empty() {
@@ -412,7 +412,7 @@ impl Sim {
                 None => return false,
             }
         }
-        self.energy -= e;
+        self.spend_energy(crate::energy::Use::Haulers, e);
         true
     }
 
@@ -548,7 +548,8 @@ impl Sim {
                         }
                     }
                     // Delivered to the mother swarm.
-                    self.energy += kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
+                    let e = kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
+                    self.grid.digesting += e;
                     self.mass += cr;
                     self.delivered_credited += cr;
                     // A share goes into the mother swarm itself, so it spreads.

@@ -538,3 +538,42 @@ fn slot_early_pace() {
         println!("      {}", slots.slot_debug());
     }
 }
+
+#[test]
+fn the_energy_grid_keeps_its_books() {
+    // The reserve is always the start, plus all made, less all spent and
+    // wasted; it never passes its cap; the stall stays in 0 to 1 (Benjamin,
+    // 15 Dec: energy "an economy of deltas with a usable reserve pool").
+    let mut s = sim(eco());
+    let e0 = s.energy;
+    let g0 = (s.grid.made_total, s.grid.spent_total, s.grid.wasted_total);
+    for k in 1..=10 {
+        s.run(60.0 * k as f64);
+        let g = &s.grid;
+        let expect = e0 + (g.made_total - g0.0) - (g.spent_total - g0.1) - (g.wasted_total - g0.2);
+        println!(
+            "{:>4} s: reserve {:.0} of {:.0}, delta {:+.1} E/s (made {:.1}, spent {:.1}), digesting {:.0}, wasted {:.0}, stall {:.2}",
+            60 * k, s.energy, g.cap, g.delta(), g.made_rate.iter().sum::<f64>(), g.spent_rate.iter().sum::<f64>(), g.digesting, g.wasted_total, g.stall
+        );
+        assert!((s.energy - expect).abs() <= 1e-6 * expect.abs().max(1.0) + 1e-6, "books off: reserve {} against {}", s.energy, expect);
+        assert!(s.energy <= g.cap + 1e-6, "reserve {} over its cap {}", s.energy, g.cap);
+        assert!((0.0..=1.0).contains(&g.stall));
+    }
+}
+
+#[test]
+fn energy_debt_slows_the_factory() {
+    // Parts that cost more energy than the swarm makes: the reserve runs dry,
+    // demand goes unmet (debt), and the stall falls below 1.
+    let mut e = Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap();
+    e.energy.fab_e_per_kg = 50.0;
+    let mut s = sim(e);
+    let mut lowest: f64 = 1.0;
+    for k in 1..=10 {
+        s.run(30.0 * k as f64);
+        lowest = lowest.min(s.grid.stall);
+        println!("{:>4} s: reserve {:.0}, stall {:.2}, short so far {:.0} E", 30 * k, s.energy, s.grid.stall, s.grid.short_total);
+    }
+    assert!(s.grid.short_total > 0.0, "no demand ever went unmet");
+    assert!(lowest < 1.0, "the stall never fell");
+}

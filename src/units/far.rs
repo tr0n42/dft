@@ -712,7 +712,8 @@ impl Sim {
     /// kg delivered to the mother swarm from out of sight (worth `cr`):
     /// as a hauler unloading there.
     fn far_credit(&mut self, kg: f64, cr: f64) {
-        self.energy += kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
+        let e = kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
+        self.grid.digesting += e;
         self.mass += cr;
         self.delivered_credited += cr;
         if self.mother.half < std::f64::consts::PI {

@@ -33,6 +33,7 @@ pub mod charge;
 pub mod deep;
 pub mod dueq;
 pub mod economy;
+pub mod energy;
 pub mod elements;
 pub mod flora;
 pub mod life;

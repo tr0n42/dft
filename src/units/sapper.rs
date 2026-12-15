@@ -10508,7 +10508,7 @@ impl Sim {
         let need = self.fissile_per_charge();
         let can = self.stock.refined[u] + f.makeable(els, &self.stock.refined, u, crate::fuser::DEPTH).0;
         // (Three steps of fusing at most, for every kilogram.)
-        let energy = self.energy - 5.0 * self.upkeep() - f.spare_energy;
+        let energy = self.energy - self.energy_floor() - f.spare_energy;
         can >= need && energy >= 3.0 * need * f.energy_per_kg
     }
 

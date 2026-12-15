@@ -633,6 +633,39 @@
           <p class="answer"><b>What I did with it:</b> took both challenges (build the change, don't hide it) and the speed and agility parts that physics asked for. Left for Benjamin: flight energy, and the test beat after a refit. Open: the dock gap, matter coming back from parts taken off, and moving the other couriers onto the new painter.</p>
         </div>
       </li>
+      <li><span class="d">15 Dec, afternoon</span><b>A fifth critic for game flow, the hauler's six levers, and energy as deltas.</b>
+        <p><strong>The game-flow critic.</strong> Benjamin asked for a "wouldn't it be cool if..." critic. For every feature it:</p>
+        <ul>
+          <li>finds each lever and says how it could become an in-run, meta or lottery upgrade;</li>
+          <li>proposes ideas for the trees;</li>
+          <li>names the hooks the code should keep open;</li>
+          <li>holds the feature to the theme: "Destruction is our hobby but consumption is our mandate."</li>
+        </ul>
+        <p>It never blocks a feature. Its ideas collect in docs/design/upgrade-ideas.md until Benjamin picks them. In its first review it caught that thruster speed barely shortened a trip. It also proposed castes, budding and dark hulls.</p>
+        <p><strong>The hauler's levers, as Benjamin set them.</strong></p>
+        <ul>
+          <li><b>Thrusters</b> are one upgrade for all movement. "Speed is a max velocity and acceleration is just a visual cue": a trip takes the base time over its top speed. How it eases in and out is only drawn, and "the bigger they get the more unwieldy they are."</li>
+          <li><b>Loading and unloading</b> are rates with their own upgrade. A bigger hold takes longer to fill and to empty unless this upgrade keeps up.</li>
+          <li>Every unit gets three more: <b>durability</b> (slower wear), <b>fewer parts</b> (cheaper to build and refit) and <b>energy reduction</b> (planned, waiting for energy to have running costs).</li>
+        </ul>
+        <p>Each lever shows on the machine: longer flames, vents and fins for thrusters; a long feeding arm per loading tier; pale armour plates for durability; the seams going for fewer parts. A feeding mouth set into the frame was tried first, but under the light from above it read as nothing.</p>
+        <figure><img src="img/m7-hauler-six-levers.jpg" alt="One hauler at each lever's top tier"><figcaption><span class="k">New</span><b>One hauler design at each lever's top tier, and with all of them, at 0.12 m a pixel.</b> From the machine viewer, which has a slider for each.</figcaption></figure>
+        <p><strong>Energy, as Benjamin defined it.</strong> "An economy of deltas with a usable reserve pool", as in Total Annihilation and Supreme Commander. The bones:</p>
+        <ul>
+          <li>every E is booked to a producer (mother swarm, processing, heat sinks, the cutters' own cargo) or to a consumer (upkeep, cutters, haulers, parts, refits, ground units, fuser, research);</li>
+          <li>the reserve is capped, and anything made beyond the cap is wasted;</li>
+          <li>builds draw their cost over their build time, and in debt everything working by the second slows to the share that was paid;</li>
+          <li>delivered mass is digested into energy over about two minutes;</li>
+          <li>the heat sink makes energy from the heat it takes out of magma.</li>
+        </ul>
+        <p>The game shows it in an Energy window under Swarm matter: the delta (averaged over 30 s) and the reserve against its cap.</p>
+        <p><strong>Said plainly.</strong> The books balance to the last E in a 10-minute test. Forcing debt slows the factory, as it should. The starting values need tuning: the factory is starved for about the first minute, and later the reserve fills and wastes thousands of E a second. The design is in docs/design/energy.md.</p>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">rework</span></h4><ul><li>The stall slowed builders without saving energy, because builds paid in full up front. Builds now draw over their build time.</li><li>The heat sink was paid by the tonne. It is now paid by the heat removed.</li><li>Mass coming back from the mother swarm was paid for twice. It is no longer.</li></ul></div>
+          <div class="critic flow"><h4>Game flow <span class="v">rich</span></h4><ul><li>Debt could never happen. With builds drawing by the second, it now can.</li><li>Income came in lumps bigger than the reserve. It is now digested over time.</li><li>Ideas: capacitors, "the swarm is the battery", hunger, blast harvest, a cold world, a dark battery.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> took both critics' shared challenge (Total Annihilation's per-second builds, now rather than later) and every major finding. Deferred: triage between consumers, a record per producer, a running draw per unit, and the lopsided brownout of the older cutter models. Reviews: docs/critiques/2026-12-15-energy/.</p>
+        </div>
+      </li>
     </ol>
   </div>
   <figure>

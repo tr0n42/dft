@@ -175,6 +175,9 @@ pub struct Stats {
     pub packet: u64,
     pub consumed: f64,
     pub energy: f64,
+    /// The energy grid's books (src/energy.rs): rates per source and use,
+    /// the cap, the stall.
+    pub grid: Option<dft_sim::energy::Grid>,
     pub mass: f64,
     pub awake: usize,
     pub loose: usize,
@@ -1125,6 +1128,7 @@ fn run(shared: &Shared) {
                 stats.packet = s.packet + s.far_cutters();
                 stats.consumed = s.consumed_share();
                 stats.energy = s.energy;
+                stats.grid = Some(s.grid.clone());
                 stats.mass = s.mass;
                 stats.awake = s.sandbox.awake();
                 stats.loose = s.bodies.count();

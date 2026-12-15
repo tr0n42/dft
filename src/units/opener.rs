@@ -620,10 +620,10 @@ impl Sim {
                 tonnes += mat.density / 1000.0;
             }
             let need_e = tonnes * spec.energy_per_tonne;
-            if o.progress_s < need_s || self.energy - need_e < 5.0 * self.upkeep() {
+            if o.progress_s < need_s || self.energy - need_e < self.energy_floor() {
                 break;
             }
-            self.energy -= need_e;
+            self.spend_energy(crate::energy::Use::Units, need_e);
             o.progress_s -= need_s;
             for c in cells {
                 let m = self.world.material(c.0, c.1);

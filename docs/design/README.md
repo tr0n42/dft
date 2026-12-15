@@ -13,6 +13,7 @@ export, so they show as `[embedded content: ...]` or picture placeholders.
 | [ground-units.md](ground-units.md) | Ground units: agreed behaviour (written here, no live doc; wins over older docs). Built: see ../ground-units-notes.md and the v2 page | 25 Nov 2026 | v2 page: https://claude.ai/artifact/USiKVvYxSPM5Hyu2NwwCUD |
 | [unit-pipeline.md](unit-pipeline.md) | Special units: the development cycle, parts pool, upgrades shown on the model (refitted in place by couriers), the workbench and test beds (draft, for Benjamin) | 15 Dec 2026 | - |
 | [upgrade-flow.md](upgrade-flow.md) | Game flow: an idler; the run tree (radial branches researched together, priority picks take the lion's share), the meta tree (unlocks, between runs) and the lottery; the three kinds of upgrade (Benjamin's words, 15 Dec) | 15 Dec 2026 | - |
+| [energy.md](energy.md) | Energy: an economy of deltas with a reserve pool (Total Annihilation style), producers and consumers, debt slowing builds; the bones built 15 Dec | 15 Dec 2026 | - |
 | [flora-design.md](flora-design.md) | Life L1 — Procedural Flora Design | 6 Nov 2026 (rev 14) | https://claude.ai/artifact/Ss3ZUbdBKLF9Kk3dJbrS4o |
 
 Not copied, because they're pages rather than docs:

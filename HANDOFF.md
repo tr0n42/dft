@@ -4599,6 +4599,26 @@ Code window's own desktop.
     arm per tier on a bone collar (a mouth in the frame was tried and read
     as nothing); durability as pale plates over the frame; parts as the
     seams going, a row a tier.
+- **Energy as deltas with a reserve (15 Dec; Benjamin's design,
+  docs/design/energy.md)**:
+  - src/energy.rs `Grid`. Every energy change goes through
+    `Sim::make_energy` / `spend_energy`; consumers that run by the second
+    use `grid.draw(use, asked, paid)`.
+  - Builds in factory bays draw their cost over their build time; hauler
+    bays draw first. The fabricator draws `fab_e_per_kg`. `stall` = paid
+    over asked.
+  - The reserve is capped at `[energy] reserve_e`. Processing is digested
+    over `digest_s`.
+  - The heat sink makes energy by heat removed (`freeze_heat_kk`); the
+    cutters' cargo burn is booked both ways.
+  - The lump floor is `energy_floor()` = min(5 × upkeep, half the cap).
+    Builders leave `energy_keep()` = a second of upkeep + 1 E (a reserve at
+    0 halts the flown and far cutters).
+  - Sim save version 24. The game's Energy window is in stockpile.rs.
+  - Tests: `the_energy_grid_keeps_its_books`, `energy_debt_slows_the_factory`.
+  - Starting values to tune: the factory is starved for about the first
+    minute; later the reserve fills and wastes thousands of E/s.
+  - Critics: docs/critiques/2026-12-15-energy/.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

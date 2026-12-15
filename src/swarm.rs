@@ -73,6 +73,7 @@ pub use fauna::AnimalView;
 use {abductor::*, cutter::*, fauna::*, forester::*, heatsink::*, opener::*, platform::*, sapper::*, tunneler::*};
 pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerTiers, HaulerView, HAULER_LEVERS, HAULER_LEVER_N};
+use crate::energy::{Source, Use};
 pub use platform::{GroundReport, Skills, UnitView};
 pub use fissure::{Fissures, FISSURE_GROUND_N, FISSURE_POOL, FISSURE_POOL_M, FISSURE_R_PER_CBRT_KT, FISSURE_CRACKED_S, FISSURE_DET_RUN_S, FISSURE_DET_S, FISSURE_FALL_S, FISSURE_FILL_S, FISSURE_FULL_S, FISSURE_IN_S, FISSURE_SLUMP_AFTER, FISSURE_TIP, FISSURE_CAVE_S};
 pub use kinetic::{Impactor, Incoming, HYDRO_MPS, KT_J, VAPOUR_MPS};
@@ -825,7 +826,11 @@ pub struct Sim {
     pub world: World,
     pub eco: Economy,
     pub tick: u64,
+    /// The energy reserve (E): the grid's pool, capped at `grid.cap`.
     pub energy: f64,
+    /// The energy grid's books: who makes and who spends, the delta, the
+    /// stall (src/energy.rs).
+    pub grid: crate::energy::Grid,
     /// Mass delivered and credited, minus everything spent.
     pub mass: f64,
     /// Elements delivered to the mother swarm, kept to build cutters and
@@ -1523,6 +1528,7 @@ impl Sim {
             fuser: crate::fuser::Fuser::default(),
             world,
             energy: eco.seed_swarm.start_energy,
+            grid: crate::energy::Grid::new(eco.energy.reserve_e),
             eco,
             tick: 0,
             mass: 0.0,
@@ -2067,7 +2073,8 @@ impl Sim {
             self.mother.returned_kg += back;
             self.mass += back;
             self.recovered_mass += back;
-            self.energy += back / 1000.0 * ss.processing_energy_per_tonne;
+            // (No energy for it: it was paid for when it was delivered; the
+            // accuracy critic, 15 Dec.)
         }
     }
 
@@ -3335,7 +3342,7 @@ impl Sim {
     /// Pay for a cutter, as `pay_hauler`; `energy` is what it costs now.
     fn pay_cutter(&mut self, energy: f64) -> bool {
         let m = self.eco.harvester.mass_cost;
-        if self.energy - energy <= 5.0 * self.upkeep() {
+        if self.energy - energy <= self.energy_floor() {
             return false;
         }
         if self.eco.recipe.harvester.parts.is_empty() {
@@ -3350,7 +3357,7 @@ impl Sim {
                 None => return false,
             }
         }
-        self.energy -= energy;
+        self.spend_energy(Use::Cutters, energy);
         true
     }
 
@@ -3957,7 +3964,7 @@ impl Sim {
         if !factory && !self.eco.recipe.part.is_empty() {
             self.stock_spent += self.parts.make_ahead(&mut self.stock, &self.world.planet.mats.elements, &self.eco.recipe);
         }
-        let reserve = 5.0 * self.upkeep();
+        let reserve = self.energy_floor();
         // A Refiner when hauls get long.
         if self.refiner_unlocked
             && self.avg_haul > self.eco.refiner.min_haul_m
@@ -3968,7 +3975,7 @@ impl Sim {
                 let (x, y) = (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
                 let h = self.nearest_hub(x, y);
                 if ((self.hubs[h].x - x) * (self.hubs[h].x - x) + (self.hubs[h].y - y) * (self.hubs[h].y - y)).sqrt() > self.eco.refiner.spacing_m {
-                    self.energy -= self.eco.refiner.energy_cost;
+                    self.spend_energy(Use::Units, self.eco.refiner.energy_cost);
                     self.mass -= self.eco.refiner.mass_cost;
                     self.spent_mass += self.eco.refiner.mass_cost;
                     self.hubs.push(Hub { x, y, kind: HubKind::Refiner, ring: None });
@@ -3996,9 +4003,10 @@ impl Sim {
             let t = &self.eco.tunneler;
             let want = ((self.harvesters_alive() as f64 / t.per_harvesters) as u32).clamp(1, t.max_count);
             if (self.tunnelers.len() as u32) < want && self.energy - t.energy_cost > reserve && self.mass >= t.mass_cost {
-                self.energy -= t.energy_cost;
-                self.mass -= t.mass_cost;
-                self.spent_mass += t.mass_cost;
+                let (e, m) = (t.energy_cost, t.mass_cost);
+                self.spend_energy(Use::Units, e);
+                self.mass -= m;
+                self.spent_mass += m;
                 self.tunnelers.push(Bore { x: 0.0, y: 0.0, hx: 0.0, hy: 0.0, aim: (0.0, 0.0), length: 0.0, progress_s: 0.0, active: false, resume_at: self.tick, prev: (0.0, 0.0), moved_at: self.tick });
             }
         }
@@ -4006,7 +4014,7 @@ impl Sim {
         let harvesters = self.harvesters_alive();
         if self.scout_unlocked && (self.scouts as f64) < harvesters as f64 / self.eco.scout.per_harvesters {
             if self.energy - self.eco.scout.energy_cost > reserve && self.mass >= self.eco.scout.mass_cost {
-                self.energy -= self.eco.scout.energy_cost;
+                self.spend_energy(Use::Units, self.eco.scout.energy_cost);
                 self.mass -= self.eco.scout.mass_cost;
                 self.spent_mass += self.eco.scout.mass_cost;
                 self.scouts += 1;
@@ -4065,8 +4073,9 @@ impl Sim {
         let dt = self.ticks(1.0) as f64 * self.eco.tick_s;
         // The fuser tops up what nothing else can make (uranium), from
         // energy above the reserve.
-        let available = self.energy - 5.0 * self.upkeep();
-        self.energy -= self.fuser.work(&self.eco.fuser, &self.world.planet.mats.elements, &mut self.stock, dt, available);
+        let available = self.energy - self.energy_floor();
+        let e = self.fuser.work(&self.eco.fuser, &self.world.planet.mats.elements, &mut self.stock, dt, available);
+        self.spend_energy(Use::Fuser, e);
         if self.instant_build {
             self.build_now();
             return;
@@ -4079,20 +4088,40 @@ impl Sim {
             _ => true,
         });
         // Each bay works through the second: a quick unit done, it starts
-        // the next, as long as there are orders, parts and energy.
-        for b in 0..self.prod.bays.len() {
-            let mut budget = dt;
+        // the next, as long as there are orders and parts. A build draws its
+        // energy over its build time, as in Total Annihilation (Benjamin, 15
+        // Dec; the accuracy critic: so a stall saves energy): each bay asks
+        // for its job's rate and works only the share of the time the
+        // reserve pays for. (Hauler bays draw first: cutters are no use
+        // without a hauler to fill.)
+        let mut bays: Vec<usize> = (0..self.prod.bays.len()).collect();
+        bays.sort_by_key(|&b| self.prod.bays[b].unit != crate::production::Unit::Hauler);
+        for b in bays {
+            let build_s = self.prod.bays[b].build_s.max(1e-6);
+            let mut left = dt;
             for _ in 0..100_000 {
+                if left <= 1e-12 {
+                    break;
+                }
                 if self.prod.bays[b].job.is_none() && !self.start_unit(b) {
                     break;
                 }
                 let Some(mut j) = self.prod.bays[b].job else { break };
-                if j.left_s > budget {
-                    j.left_s -= budget;
+                let unit = j.order.unit();
+                let rate = self.unit_energy(unit) / build_s;
+                let want = j.left_s.min(left);
+                let ask = rate * want;
+                let avail = (self.energy - self.energy_keep()).max(0.0);
+                let work = if ask > 0.0 { want * (avail / ask).min(1.0) } else { want };
+                let paid = rate * work;
+                self.energy -= paid;
+                self.grid.draw(crate::energy::use_for_unit(unit), ask, paid);
+                if work < j.left_s - 1e-12 {
+                    j.left_s -= work;
                     self.prod.bays[b].job = Some(j);
                     break;
                 }
-                budget -= j.left_s;
+                left -= work;
                 self.prod.bays[b].job = None;
                 self.finish_unit(j.order);
             }
@@ -4109,7 +4138,14 @@ impl Sim {
     /// mass) in the most urgent need.
     fn fabricate(&mut self, dt: f64) {
         // Through the whole second: a run finished, it switches and goes on.
-        let mut budget = dt;
+        // (It draws energy as it works, `fab_e_per_kg` for every kg it could
+        // make: Benjamin, 15 Dec, parts creation is a consumer. What the
+        // reserve can't cover is demand unmet, debt, and it works only that
+        // share of the time.)
+        let ask = self.eco.production.fab_kg_per_s * dt * self.eco.energy.fab_e_per_kg;
+        let share = if ask > 0.0 && !self.prod.fab.idle && !self.prod.fab.stalled { ((self.energy - self.energy_keep()).max(0.0) / ask).min(1.0) } else { 1.0 };
+        let mut budget = dt * share;
+        let mut worked = 0.0;
         for _ in 0..64 {
             if budget <= 1e-9 {
                 break;
@@ -4118,7 +4154,13 @@ impl Sim {
             if used <= 0.0 || self.prod.fab.idle || self.prod.fab.stalled {
                 break;
             }
+            worked += used;
             budget -= used;
+        }
+        if ask > 0.0 && worked > 0.0 || share < 1.0 {
+            let paid = ask * worked / dt;
+            self.energy -= paid;
+            self.grid.draw(Use::Parts, if share < 1.0 { ask } else { paid }, paid);
         }
     }
 
@@ -4251,7 +4293,7 @@ impl Sim {
             let energy = self.unit_energy(unit);
             // (A hauler waiting goes first: cutters are no use without one.)
             let held = if unit != Unit::Hauler && self.prod.orders.iter().any(|o| o.unit() == Unit::Hauler) { self.eco.hauler.energy_cost } else { 0.0 };
-            if self.energy - energy - held <= 5.0 * self.upkeep() {
+            if self.energy - energy - held <= self.energy_floor() {
                 k += 1;
                 continue;
             }
@@ -4267,7 +4309,7 @@ impl Sim {
                 continue;
             }
             self.stock_spent += self.stock.take(&take);
-            self.energy -= energy;
+            self.spend_energy(crate::energy::use_for_unit(unit), energy);
             self.prod.orders.remove(k);
             self.finish_unit(order);
         }
@@ -4301,12 +4343,8 @@ impl Sim {
         if swarm_waiting {
             return false;
         }
-        // (A hauler waiting on energy goes first: cutters are no use until
-        // there is a hauler to fill.)
-        let held = if unit == Unit::Cutter && self.prod.queued(Unit::Hauler) > 0 && self.prod.building(Unit::Hauler) < self.prod.bays_of(Unit::Hauler) { self.eco.hauler.energy_cost } else { 0.0 };
-        if self.energy - energy - held <= 5.0 * self.upkeep() {
-            return false;
-        }
+        // (Its energy is drawn over its build time, in the bay loop.)
+        let _ = energy;
         let rec = self.recipe_now(unit);
         if !self.parts.can_claim(&self.eco.recipe, &rec) {
             return false;
@@ -4316,7 +4354,6 @@ impl Sim {
             return false;
         }
         self.parts.claim(&self.eco.recipe, &rec);
-        self.energy -= energy;
         let order = self.prod.orders.remove(k).expect("found above");
         self.prod.bays[b].job = Some(Job { order, left_s: self.prod.bays[b].build_s });
         true
@@ -4459,7 +4496,8 @@ impl Sim {
             self.window_mined += kg;
             self.mass += credited;
             self.delivered_credited += credited;
-            self.energy += kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
+            let e = kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
+            self.grid.digesting += e;
             // The block's cells are gone from the frontier; its surroundings
             // become diggable.
             let (x0, x1, y0, y1) = self.world.tree.bounds(leaf);
@@ -4489,6 +4527,32 @@ impl Sim {
                 }
             }
         }
+    }
+
+    /// Energy made by `src` (into the reserve, booked on the grid).
+    pub(crate) fn make_energy(&mut self, src: Source, e: f64) {
+        self.energy += e;
+        self.grid.make(src, e);
+    }
+
+    /// Energy spent on `u` (out of the reserve, booked on the grid).
+    pub(crate) fn spend_energy(&mut self, u: Use, e: f64) {
+        self.energy -= e;
+        self.grid.spend(u, e);
+    }
+
+    /// The reserve kept back from lump purchases: five seconds of upkeep,
+    /// but never more than half the reserve's size, so a big swarm's upkeep
+    /// can't lock buying out for good (the accuracy critic, 15 Dec).
+    pub(crate) fn energy_floor(&self) -> f64 {
+        (5.0 * self.upkeep()).min(0.5 * self.grid.cap)
+    }
+
+    /// What builders leave in the reserve: a second of upkeep, and never
+    /// all of it (a reserve at 0 is a brownout, which halts working cutters:
+    /// builders drawing it to 0 with nothing owed must not).
+    fn energy_keep(&self) -> f64 {
+        self.upkeep() + 1.0
     }
 
     fn upkeep(&self) -> f64 {
@@ -4707,12 +4771,31 @@ impl Sim {
         self.prof[2] += t3 - t2;
         let dt = self.eco.tick_s;
         self.stock.refine(self.eco.refiner.swarm_kg_per_s * dt);
-        self.energy += self.eco.seed_swarm.base_power * dt;
-        self.energy -= self.upkeep() * dt;
-        if self.energy < 0.0 {
-            self.energy = 0.0;
+        // The grid (src/energy.rs): the mother swarm's trickle in, the
+        // running costs out; what upkeep finds missing is debt (short), and
+        // what is made over a full reserve is wasted. Each second the grid
+        // publishes its rates, its delta and its stall.
+        self.make_energy(Source::Mother, self.eco.seed_swarm.base_power * dt);
+        // (Delivered mass digested into energy over about `digest_s`: income
+        // as a flow, not a lump at each unloading; the game-flow critic.)
+        let digested = self.grid.digesting * (dt / self.eco.energy.digest_s.max(dt)).min(1.0);
+        self.grid.digesting -= digested;
+        self.make_energy(Source::Processing, digested);
+        let need = self.upkeep() * dt;
+        let pay = need.min(self.energy.max(0.0));
+        self.energy -= pay;
+        self.grid.draw(Use::Upkeep, need, pay);
+        if pay < need {
+            self.energy = self.energy.max(0.0);
             self.brownout_ticks += 1;
             self.window_brownout += 1;
+        }
+        if self.free_drones.is_none() && self.energy > self.grid.cap {
+            self.grid.waste(self.energy - self.grid.cap);
+            self.energy = self.grid.cap;
+        }
+        if self.tick % self.ticks(1.0) == 0 {
+            self.grid.close_second(1.0);
         }
         if self.tick % self.ticks(self.eco.player.check_in_every_s) == 0 && self.tick > 0 {
             self.check_ins += 1;
@@ -4911,6 +4994,9 @@ impl Sim {
         let mut mix = |v: u64| h = hash(h, v as i64, 0, 0x5A);
         mix(self.tick);
         mix(self.energy.to_bits());
+        for v in self.grid.hash_parts() {
+            mix(v);
+        }
         mix(self.mass.to_bits());
         mix(self.harvesters_built);
         mix(self.packet);
@@ -5629,7 +5715,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 23; // 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 24; // 24: the energy grid (15 Dec); 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -5739,6 +5825,13 @@ impl Sim {
         o.u32(version);
         o.u64(self.tick);
         o.f64(self.energy);
+        if version >= 24 {
+            let g = self.grid.numbers();
+            o.u32(g.len() as u32);
+            for v in g {
+                o.f64(v);
+            }
+        }
         o.f64(self.mass);
         o.u32(self.stock.kg.len() as u32);
         for (a, b) in self.stock.kg.iter().zip(&self.transit.kg) {
@@ -5991,6 +6084,11 @@ impl Sim {
         s.tick = r.u64()?;
         s.events = EventQueue::starting_at(s.tick);
         s.energy = r.f64()?;
+        if version >= 24 {
+            let n = r.u32()? as usize;
+            let g: Vec<f64> = (0..n).map(|_| r.f64()).collect::<Result<_, _>>()?;
+            s.grid = crate::energy::Grid::from_numbers(&g).ok_or_else(|| "corrupt save: the energy grid".to_string())?;
+        }
         s.mass = r.f64()?;
         let n = r.u32()? as usize;
         for i in 0..n {

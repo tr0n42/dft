@@ -239,6 +239,11 @@ cost_growth = 8.0
 effect = 1.0
 lever = "hauler.parts"
 
+[energy]                     # the energy grid (src/energy.rs; Benjamin, 15 Dec: "an economy of deltas with a usable reserve pool")
+reserve_e = 50000            # the reserve pool's size (E): what is made beyond it is wasted; when demand finds it empty, builders slow to the share supply meets
+digest_s = 120               # delivered mass is digested into energy over about this long (a flow, not a lump at each unloading; the game-flow critic, 15 Dec)
+fab_e_per_kg = 0.01          # making parts draws this much energy per kg as the fabricator works (parts creation is a consumer: Benjamin, 15 Dec); short of it, it slows
+
 [refit]                      # refits in place: couriers bring a unit's new parts down and fit them where it works
 at_once_min = 4              # refits under way at once: at least this many...
 per_fleet = 20               # ...and one for every this many haulers
@@ -428,7 +433,7 @@ life_s = 900                 # (unused: cooling never fails)
 grow_m_per_s = 0.5           # its tentacles grow down through the magma this fast...
 reach_m = 30                 # ...this far: a pool it can reach all of from one spot is "small"
 freeze_per_s = 40            # cells of magma frozen to stone a second, at their freezing point
-power_per_tonne = 0          # (no power beamed yet: the economy is undecided)
+power_per_tonne = 2.0        # E per tonne frozen for every 1,000 K of heat taken out (cooled to 300 K, plus its latent heat): magma at its freezing point about 3 E/t (the energy grid's first ground producer; 15 Dec)
 wall_m = 3                   # a passage's frozen walls, each side of a tunneler's 12 m
 passage_max_m = 400          # the longest passage it freezes down through magma
 crew = 60                    # its own cutters, digging out the passage's middle...

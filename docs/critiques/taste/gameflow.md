@@ -68,8 +68,8 @@ for the thrusters. We'll have to invent levers as we go."
 **Lesson.** Levers are invented as features are built, so this critic's
 job is to find them in each new feature.
 
-The hauler's first upgrade sets are Thrusters (flight speed, agility) and
-Hauling Capacity (cargo).
+The hauler's first upgrade sets were Thrusters (flight speed, agility) and
+Hauling Capacity (cargo); superseded the same day (below): one Thrusters upgrade.
 
 ## 15 Dec 2026: one movement upgrade; loading; what every ship gets
 
