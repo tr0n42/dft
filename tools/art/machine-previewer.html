@@ -45,6 +45,8 @@
   <label>Loading &amp; unloading <input id="t2" type="range" min="0" max="4" value="0"> <span id="t2v">0</span></label>
   <label>Durability <input id="t3" type="range" min="0" max="4" value="0"> <span id="t3v">0</span></label>
   <label>Fewer parts <input id="t4" type="range" min="0" max="4" value="0"> <span id="t4v">0</span></label>
+  <label>3D model <select id="munit"><option value="hauler">Hauler</option><option value="accumulator">Accumulator</option></select></label>
+  <label>its tier <select id="mtier"><option value="0">0 furnace</option><option value="1">1 fission</option><option value="2">2 fusion</option><option value="3">3 antimatter</option><option value="4">4 black hole</option></select></label>
   <button id="regen" class="main">Regenerate</button>
   <label><input id="spin" type="checkbox"> Turn by itself</label>
   <button id="front">Face on</button>
@@ -171,7 +173,7 @@ async function regenerate(keepDesign) {
   const tiers = [0, 1, 2, 3, 4].map(i => $("t" + i).value).join(",") + ",0";
   const q = `seed=${encodeURIComponent(seed)}&design=${design}&fill=${fill}&tiers=${tiers}&t=${Date.now()}`;
   try {
-    const r = await fetch(`/model?${q}`);
+    const r = await fetch(`/model?${q}&unit=${$("munit").value}&tier=${$("mtier").value}`);
     const m = await r.json();
     if (!keepDesign || $("design").options.length !== m.designs) {
       $("design").innerHTML = Array.from({ length: m.designs }, (_, i) => `<option value="${i}">${i + 1} of ${m.designs}</option>`).join("");
@@ -202,6 +204,8 @@ cv.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(0.3, Mat
 $("regen").onclick = () => regenerate(true);
 $("newseed").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e9); $("design").value = "0"; regenerate(false); };
 $("design").onchange = () => regenerate(true);
+$("munit").onchange = () => regenerate(true);
+$("mtier").onchange = () => regenerate(true);
 // The animation: a strip of frames from /anim.png, played in a loop.
 const anim = { img: null, frames: 32, i: 0, playing: true, timer: null };
 function loadAnim() {

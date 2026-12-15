@@ -446,6 +446,33 @@ fn model_json(seed: u64, k: usize, fill: f32, tiers: machines::HaulerTiers) -> S
     format!("{{\"seed\":{seed},\"design\":{k},\"designs\":{},\"hold\":{},\"cells\":[{}]}}", designs.len(), v.hold.len(), cells.join(","))
 }
 
+/// The Accumulator's block models (chassis, and the reactor hung under it)
+/// for the 3D view, at device tier `tier`.
+fn acc_model_json(seed: u64, tier: u8) -> String {
+    let m = energy_art::model_for(0xACC5_EED0 ^ seed, tier);
+    let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", (c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
+    let glow = energy_art::FIRE.at(0.35);
+    let mut cells: Vec<String> = Vec::new();
+    let (ax, ay) = (m.rvox.anchor.0, m.rvox.anchor.1);
+    for (vox, off) in [(&m.vox, (0, 0, 0)), (&m.rvox, (energy_art::LEN as i32 / 2 - ax, -9 - ay, 4))] {
+        let mut keys: Vec<&(i32, i32, i32)> = vox.cells.keys().collect();
+        keys.sort();
+        for key in keys {
+            let (x, y, z) = *key;
+            let b = vox.cells[key];
+            let (c, kind) = match b {
+                B::M(mm) => (hex(mm.rgb(machines::grime(seed, x * 131 + z, y))), "m"),
+                B::Hold => (hex([0.5, 0.39, 0.27]), "hold"),
+                B::Eye | B::Lamp => (hex(LC), if b == B::Eye { "eye" } else { "lamp" }),
+                B::Vent => (hex(glow), "vent"),
+                B::Cargo => (hex(Metal::Dark.rgb(0.0)), "m"),
+            };
+            cells.push(format!("[{},{},{},\"{c}\",\"{kind}\"]", x + off.0, y + off.1, z + off.2));
+        }
+    }
+    format!("{{\"seed\":{seed},\"design\":0,\"designs\":1,\"hold\":0,\"cells\":[{}]}}", cells.join(","))
+}
+
 /// A design's sprite sheet: its seven turns (rows, -45 to 45 degrees) by
 /// its sixteen upright steps (columns), at `mpp` m a pixel.
 fn sheet_png(seed: u64, k: usize, fill: f32, mpp: f64, tiers: machines::HaulerTiers) -> Vec<u8> {
@@ -527,8 +554,8 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
             // body, the ground scrolling under it; couriers coming and going,
             // its buffer rising and falling, burning.
             let len = energy_art::LEN as f64;
-            let fw = ((len + 90.0) / mpp).ceil() as usize;
-            let fh = ((energy_art::H as f64 + 60.0 + 90.0) / mpp).ceil() as usize;
+            let fw = ((len + 140.0) / mpp).ceil() as usize;
+            let fh = ((energy_art::H as f64 + 80.0) / mpp).ceil() as usize;
             let mut cv = Canvas::new(fw * frames, fh);
             let r0 = 50_000.0f64;
             let a0 = std::f64::consts::FRAC_PI_2;
@@ -540,7 +567,7 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                 let t = cycle * f as f64 / frames as f64;
                 let kk = (t / stride_s).floor() as usize;
                 let order = [0u8, 3, 1, 2];
-                let half = 0.4 * len / r0;
+                let half = 0.6 * len / r0;
                 let mut foot_a = [a0 - half, a0 - half / 3.0, a0 + half / 3.0, a0 + half];
                 let mut body = a0;
                 // (Facing -1 here: walking toward smaller angle, leftward on
@@ -576,7 +603,7 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                 };
                 let p = energy_art::pose(&a, t);
                 let to_screen = |x: f64, y: f64| Vec2::new(((x - p.mid.0) / mpp) as f32, ((y - p.mid.1) / mpp) as f32);
-                let (cx, cy) = ((f * fw + fw / 2) as f32, (fh as f32 * 0.42).round());
+                let (cx, cy) = ((f * fw + fw / 2) as f32, (fh as f32 * 0.5).round());
                 // The ground: rock in bands that move with the world.
                 let gy = (cy - to_screen(0.0, r0).y).round() as i64;
                 for px in 0..fw {
@@ -691,7 +718,11 @@ fn serve(port: u16) {
             "/model" => {
                 request_numbers(q);
                 let t0 = std::time::Instant::now();
-                let j = model_json(seed, k, fill, query_tiers(q));
+                let j = if query(q, "unit").as_deref() == Some("accumulator") {
+                    acc_model_json(seed, query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4))
+                } else {
+                    model_json(seed, k, fill, query_tiers(q))
+                };
                 println!("model: seed {seed}, design {k}, in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
                 ("200 OK", "application/json", j.into_bytes())
             }

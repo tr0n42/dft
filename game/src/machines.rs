@@ -1219,10 +1219,10 @@ pub struct Vox {
 }
 
 impl Vox {
-    fn put(&mut self, x: i32, y: i32, z: i32, b: B) {
+    pub fn put(&mut self, x: i32, y: i32, z: i32, b: B) {
         self.cells.insert((x, y, z), b);
     }
-    fn fill(&mut self, x0: i32, x1: i32, y0: i32, y1: i32, z0: i32, z1: i32, b: B) {
+    pub fn fill(&mut self, x0: i32, x1: i32, y0: i32, y1: i32, z0: i32, z1: i32, b: B) {
         for x in x0..=x1 {
             for y in y0..=y1 {
                 for z in z0..=z1 {
@@ -1231,7 +1231,7 @@ impl Vox {
             }
         }
     }
-    fn has(&self, x: i32, y: i32, z: i32) -> bool {
+    pub fn has(&self, x: i32, y: i32, z: i32) -> bool {
         self.cells.contains_key(&(x, y, z))
     }
 }

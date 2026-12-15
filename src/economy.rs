@@ -616,6 +616,9 @@ pub struct AccumulatorSpec {
     pub step_m: f64,
     #[serde(default = "slope_deg")]
     pub slope_deg: f64,
+    /// Its feet planted this far out from its middle, as a share of its length.
+    #[serde(default = "splay")]
+    pub splay: f64,
     /// The farthest a foot steps down (m): its legs' reach.
     #[serde(default = "reach_down_m")]
     pub reach_down_m: f64,
@@ -675,6 +678,9 @@ fn step_m() -> f64 {
 fn slope_deg() -> f64 {
     30.0
 }
+fn splay() -> f64 {
+    0.6
+}
 fn reach_down_m() -> f64 {
     25.0
 }
@@ -716,7 +722,7 @@ pub struct AccDevice {
 
 impl Default for AccumulatorSpec {
     fn default() -> Self {
-        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), device: Vec::new() }
+        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), device: Vec::new() }
     }
 }
 

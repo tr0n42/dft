@@ -4655,6 +4655,25 @@ Code window's own desktop.
   - The answer to the reviews: docs/critiques/2026-12-15-accumulator/response-build.md.
   - Next: Benjamin's look in the viewer, then a second critics' round. The
     stack smoke is still a slab.
+- **The Accumulator as a 3D strider (15 Dec, late; Benjamin: "a 3d model
+  like everything else ... somwhere between the walking mausoleum from Elden
+  Ring and the Factory Strider from Helldivers 2. More mechanical than
+  biological ... the heart being the reactor hanging below the strider and
+  the upper part being the mechanisms, receiving and export bays,
+  smokestacks (which should change based on the tech being used)")**:
+  - energy_art.rs `acc_vox`: a chassis block model (hull, seams, sinew
+    cables, bone ribs underneath, hip housings, a sensor cab with eyes) and
+    a deck carrying the receiving bay (its hold shows the hopper's fuel), the
+    export bay's cell racks (lit with charge), crane arms, a mast, and the
+    tier's stacks: chimneys, cooling towers, fusion spires, antimatter
+    needles, a black-hole stack.
+  - The reactor pod is a separate model slung on tendons; it swings, and its
+    seams glow by tier.
+  - Both are hollowed, baked with `vox_turn` at seven turns (`acc_model`),
+    and drawn at turn -2 on the grid. Long two-bone legs (thigh 50, shin 100)
+    with high knees; feet splayed (`splay` 0.6).
+  - The viewer's 3D view has a model picker (Hauler or Accumulator with its
+    tier). Its animation shows the strider.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

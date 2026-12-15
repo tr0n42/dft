@@ -288,7 +288,8 @@ impl Sim {
             let r0 = self.mother.radius.max(1.0);
             let a = self.mother.centre + spec.start_off_m / r0;
             let g = self.acc_ground(a, self.world.planet.surface_radius(a.cos(), a.sin()));
-            let half = spec.length_m * 0.4 / g.max(1.0);
+            // (Feet planted wide, past its hips: a strider's splay, knees high.)
+            let half = spec.length_m * spec.splay / g.max(1.0);
             let foot_a = [a - half, a - half / 3.0, a + half / 3.0, a + half];
             let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
             let landed = now + self.ticks(spec.land_s);

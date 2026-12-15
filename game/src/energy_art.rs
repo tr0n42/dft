@@ -60,316 +60,338 @@ fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Its length and its picture's height (m), how far its belly rides over
-/// the ground standing, and its legs' two lengths.
-pub const LEN: usize = 200;
-pub const H: usize = 100;
-const BELLY_M: f64 = 34.0;
-const THIGH_M: f32 = 30.0;
-const SHIN_M: f32 = 30.0;
-/// The shell's rear and front ends (picture x), its belly's line, and its
-/// hips (picture x), rear to front.
-const SX0: f32 = 6.0;
-const SX1: f32 = 178.0;
-const BELLY_Y: i32 = 9;
-const HIPS: [f32; 4] = [30.0, 64.0, 114.0, 150.0];
+// ---- The Accumulator: a block model (Benjamin, 15 Dec: "the accumulator
+// needs to be a 3d model like everything else. and it should sit visually
+// somwhere between the walking mausoleum from Elden Ring and the Factory
+// Strider from Helldivers 2. More mechanical than biological but still using
+// biomechanical organs. I envision the heart being the reactor hanging below
+// the strider and the upper part being the mechanisms, receiving and export
+// bays, smokestacks (which should change based on the tech being used), and
+// other procedural elements."). Our own design: those two are its feel (a
+// walking building, a factory striding on long legs), not its shape.
 
-/// What a cell of the body is.
-#[derive(Clone, Copy, PartialEq)]
-enum K {
-    Air,
-    Plate,
-    Lip,
-    Seam,
-    Rib,
-    RibTop,
-    Spine,
-    Slit,
-    Sinew,
-    Vessel,
-    Crack,
-    Horn,
-    Mouth,
-    Skirt,
-    Pore,
+use crate::machines::{vox_turn, Vox, B};
+
+/// The chassis: its length, height and depth (m), and how high its belly
+/// rides over the ground standing; the legs' two lengths.
+pub const LEN: usize = 170;
+const CH_H: i32 = 26;
+const CH_D: i32 = 40;
+const RIDE_M: f64 = 64.0;
+const THIGH_M: f32 = 50.0;
+const SHIN_M: f32 = 100.0;
+/// The hips along its length (model x), rear to front.
+const HIPS: [i32; 4] = [22, 54, 116, 148];
+/// The turn it is drawn at (vox_turn's steps of 15 degrees): its front end
+/// a little toward the camera.
+const YAW: i32 = -2;
+
+/// One baked picture of a block model: its cells (x, y from the anchor,
+/// block, hold index, light step, grime) and its sockets (x, y, depth, near).
+pub struct Pic {
+    pub cells: Vec<(i32, i32, B, i32, i8, f32)>,
+    pub socks: Vec<(f32, f32, f32, bool)>,
 }
 
-/// A painted body: each cell's kind and colour (sRGB, bottom row first),
-/// and where its live parts are.
-pub struct Design {
-    w: usize,
-    h: usize,
-    kind: Vec<K>,
-    col: Vec<[f32; 3]>,
-    /// Slit cells: (x, y, depth 1 at a slit's deep middle, the share of the
-    /// flank's height it sits at, the slit it belongs to).
-    slits: Vec<(i32, i32, f32, f32, u16)>,
-    /// Plate and rib cells beside a slit: (cell index, the slit cell's index
-    /// in `slits`), lit by it.
-    rims: Vec<(usize, usize)>,
-    /// The heart's cracks, and the band across it.
-    cracks: Vec<(i32, i32)>,
-    band: Vec<(i32, i32)>,
-    /// Stack mouths (picture x, y of the mouth's top, mouth width).
-    pub stacks: Vec<(f32, f32, f32)>,
-    /// Where the neck leaves the shell, the hatch cells leave by, the heart's
-    /// middle (picture x, y).
-    neck: (f32, f32),
-    hatch: (f32, f32),
-    heart: (f32, f32),
+/// The Accumulator's models baked: chassis and reactor pictures by turn
+/// (index 0 is turn -3), and the live cells' places in the chassis pictures.
+pub struct AccModel {
+    pub chassis: Vec<Pic>,
+    pub reactor: Vec<Pic>,
+    /// The block models themselves (for the 3D viewer).
+    pub vox: Vox,
+    pub rvox: Vox,
 }
 
-fn top(x: f32) -> f32 {
-    let u = ((x - (SX0 + SX1) / 2.0) / ((SX1 - SX0) / 2.0)).clamp(-1.0, 1.0);
-    // (A turtle's back: fuller toward the rear, the front falling to the neck.)
-    let skew = 1.0 - 0.18 * u;
-    BELLY_Y as f32 + 4.0 + 44.0 * skew * (1.0 - u * u).max(0.0).powf(0.6)
+/// Keep only a model's outer skin (the turn shows only front-most blocks;
+/// the viewer's 3D view draws fewer).
+fn hollow(v: &mut Vox) {
+    let inner: Vec<(i32, i32, i32)> = v.cells.keys().copied().filter(|&(x, y, z)| {
+        [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)].iter().all(|&(dx, dy, dz)| v.cells.contains_key(&(x + dx, y + dy, z + dz)))
+    }).collect();
+    for c in inner {
+        v.cells.remove(&c);
+    }
 }
 
-/// Paint the body for device tier `tier`.
-pub fn design(tier: u8) -> Design {
-    let (w, h) = (LEN, H);
-    let mut kind = vec![K::Air; w * h];
-    let idx = |x: i32, y: i32| -> Option<usize> {
-        if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
-            None
-        } else {
-            Some(y as usize * w + x as usize)
-        }
-    };
-    let set = |kind: &mut Vec<K>, x: i32, y: i32, k: K| {
-        if let Some(i) = idx(x, y) {
-            kind[i] = k;
-        }
-    };
-    let get = |kind: &Vec<K>, x: i32, y: i32| -> K { idx(x, y).map_or(K::Air, |i| kind[i]) };
-    let n = |a: i64, b: i64| unit(a as u64 ^ 0xC0FF, b as u64);
-    // The carapace: scale plates in rows that follow the dome.
-    for x in SX0 as i32..=SX1 as i32 {
-        let t = top(x as f32);
-        // A scalloped skirt edge over the hips.
-        let skirt = BELLY_Y - 1 - (((x as f32 * 0.31).sin() * 1.5) as i32).max(0);
-        for y in skirt..=t as i32 {
-            let d = t - y as f32;
-            let ph = 7.0 + 2.5 * n(x as i64 / 23, 1) as f32;
-            let r = ((d + 1.5 * n(x as i64 / 9, 2) as f32) / ph).floor() as i64;
-            let yy = (d + 1.5 * n(x as i64 / 9, 2) as f32).rem_euclid(ph);
-            // (Joints few and uneven, as overlapping scales have: not bricks.)
-            let seg = 18.0 + 16.0 * n(r, 3) as f32;
-            let jx = x as f32 + r as f32 * 13.0 + 6.0 * n(r * 7 + (x as i64) / 40, 8) as f32;
-            let joint = (jx / seg).fract() < 1.0 / seg && yy > 1.5;
-            let k = if y < BELLY_Y + 2 {
-                K::Skirt
-            } else if yy < 1.0 {
-                K::Lip
-            } else if yy >= ph - 1.0 || joint {
-                K::Seam
-            } else {
-                K::Plate
-            };
-            set(&mut kind, x, y, k);
+/// Build the chassis and reactor for device tier `tier` from `seed`.
+pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
+    let r = |s: u64| unit(seed, s);
+    let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo) as f64) as i32;
+    let mut v = Vox::default();
+    let l = LEN as i32;
+    let zf = CH_D - 1;
+    let a = |m: Metal| B::M(m);
+    // The hull: a long armoured block, its ends chamfered, its belly drawn in.
+    for x in 0..l {
+        let end = x.min(l - 1 - x);
+        let cut = (8 - end).max(0);
+        let top = CH_H - cut / 2;
+        let bot = (cut / 2).max(if end < 30 { 0 } else { 0 });
+        for y in bot..=top {
+            let inset = if y < 3 { 3 - y } else { 0 } + cut / 3;
+            v.fill(x, x, y, y, inset, zf - inset, a(Metal::Armour));
         }
     }
-    // Sinew loops sagging between the hips (no slab under it).
-    for pair in [(HIPS[0], HIPS[1]), (HIPS[1], HIPS[2]), (HIPS[2], HIPS[3])] {
-        let (a, b) = pair;
-        for x in a as i32..=b as i32 {
-            let u = (x as f32 - a) / (b - a);
-            let sag = 4.0 * (std::f32::consts::PI * u).sin();
-            let y = (BELLY_Y as f32 - 1.0 - sag) as i32;
-            set(&mut kind, x, y, K::Sinew);
-            set(&mut kind, x, y + 1, K::Sinew);
-        }
+    // A light rim along its top edge, dark plate seams on its face.
+    for x in 4..l - 4 {
+        v.put(x, CH_H, zf, a(Metal::Light));
     }
-    // Arched rib hoops: up the flank and sweeping back, closer toward the
-    // rear, tapering.
-    let mut xb = 22.0f32;
-    let mut k = 0;
-    while xb < 168.0 {
-        for i in 0..60 {
-            let s = i as f32 / 60.0;
-            let x = xb - 9.0 * s * s;
-            let t = top(x);
-            let y = BELLY_Y as f32 + 2.0 + s * (t - BELLY_Y as f32 - 6.0);
-            let wdt = (3.0 - 2.0 * s).round() as i32;
-            for dx in 0..wdt.max(1) {
-                set(&mut kind, x as i32 - dx, y as i32, K::Rib);
-            }
-            set(&mut kind, x as i32 + 1, y as i32, K::RibTop);
-            if s > 0.85 {
-                break;
+    let mut x = ri(1, 10, 18);
+    while x < l - 6 {
+        for y in 2..CH_H {
+            v.put(x, y, zf, a(Metal::Dark));
+        }
+        x += ri(x as u64 + 2, 14, 26);
+    }
+    for &y in &[9, 18] {
+        for x in 4..l - 4 {
+            if v.has(x, y, zf) {
+                v.put(x, y, zf, a(Metal::Dark));
             }
         }
-        xb += 10.0 + 8.0 * n(k, 4) as f32 * (0.6 + 0.4 * xb / 168.0);
-        k += 1;
     }
-    // Slits between the plates on the lower flank, irregular, 1-3 wide.
-    let mut slits = Vec::new();
-    let flank_lo = BELLY_Y as f32 + 3.0;
-    for si in 0..34u64 {
-        let x0 = 18.0 + 150.0 * n(si as i64, 10) as f32;
-        let t = top(x0);
-        let hf = (n(si as i64, 11) as f32).powf(1.3) * 0.62;
-        let y0 = flank_lo + hf * (t - flank_lo);
-        let len = 4.0 + 7.0 * n(si as i64, 12) as f32;
-        let wdt = 1.0 + 2.0 * n(si as i64, 13) as f32;
-        for i in 0..(len as i32) {
-            let u = i as f32 / len - 0.5;
-            let half = (wdt * (1.0 - 4.0 * u * u)).max(0.6);
-            let x = (x0 + i as f32) as i32;
-            let yc = y0 - u * 2.0;
-            for dy in -(half as i32)..=(half as i32) {
-                let y = (yc + dy as f32) as i32;
-                if !matches!(get(&kind, x, y), K::Plate | K::Lip | K::Seam) {
-                    continue;
+    // Grilles: rows of dark vents low on the face.
+    for k in 0..ri(3, 3, 6) {
+        let gx = ri(10 + k as u64, 12, l - 30);
+        for x in gx..gx + 8 {
+            for y in (3..8).step_by(2) {
+                v.put(x, y, zf, a(Metal::Dark));
+            }
+        }
+    }
+    // Underneath: bone ribs, an organ's, hanging a block or two.
+    let mut x = 8;
+    while x < l - 8 {
+        for z in 6..zf - 6 {
+            v.put(x, -1, z, a(Metal::Bone));
+            if (z / 5) % 2 == 0 {
+                v.put(x, -2, z, a(Metal::Bone));
+            }
+        }
+        x += ri(x as u64 + 40, 9, 15);
+    }
+    // Sinew cable bundles along its face, sagging between brackets.
+    for (ci, &cy) in [5, 14].iter().enumerate() {
+        let mut bx = 6;
+        while bx < l - 20 {
+            let span = ri(bx as u64 * 3 + ci as u64, 22, 34);
+            for i in 0..=span {
+                let u = i as f32 / span as f32;
+                let sag = (3.0 * (std::f32::consts::PI * u).sin()) as i32;
+                v.put(bx + i, cy - sag, zf + 1, a(Metal::Sinew));
+            }
+            v.fill(bx, bx + 1, cy - 1, cy + 1, zf + 1, zf + 1, a(Metal::Armour));
+            bx += span;
+        }
+    }
+    // Hip housings, near and far: a heavy block with a dark socket.
+    for &hx in &HIPS {
+        for (z0, z1, near) in [(zf + 1, zf + 3, true), (-3, -1, false)] {
+            v.fill(hx - 5, hx + 5, 1, 11, z0, z1, a(Metal::Armour));
+            let zc = if near { z1 } else { z0 };
+            v.fill(hx - 2, hx + 2, 4, 8, zc, zc, a(Metal::Dark));
+            v.sockets.push((hx, 6, zc, near));
+        }
+    }
+    // The sensor cab at the front: lower, forward, a cluster of eyes.
+    let cab_x = l - 14;
+    for x in cab_x..l + 7 {
+        let hh = 18 - ((x - cab_x) as f32 * 0.25) as i32;
+        v.fill(x, x, 4, hh, 8, zf - 6, a(Metal::Armour));
+    }
+    for (ei, &(ex, ey)) in [(l - 2, 13), (l + 1, 14), (l + 4, 13), (l - 1, 10), (l + 2, 10), (l + 5, 11)].iter().enumerate() {
+        let _ = ei;
+        v.put(ex, ey, zf - 5, B::Eye);
+        v.put(ex + 1, ey, zf - 5, B::Eye);
+        v.put(l + 7, ey, 12 + (ex - l).rem_euclid(14), B::Eye);
+    }
+    for x in cab_x..l + 6 {
+        v.put(x, 17, zf - 5, a(Metal::Light));
+    }
+    // The deck.
+    let deck = CH_H + 1;
+    v.fill(6, l - 16, deck, deck, 2, zf - 2, a(Metal::Dark));
+    // The receiving bay, forward: walls round a hold where fuel comes in.
+    let (rb0, rb1) = (ri(20, 118, 124), ri(21, 142, 148));
+    let rh = ri(22, 9, 12);
+    for x in rb0..=rb1 {
+        for y in deck + 1..=deck + rh {
+            let wall = x == rb0 || x == rb1 || y == deck + rh;
+            v.put(x, y, zf - 1, if wall { a(Metal::Armour) } else { B::Hold });
+            v.put(x, y, 2, a(Metal::Armour));
+        }
+    }
+    let mut hold = Vec::new();
+    for y in deck + 1..deck + rh {
+        for x in rb0 + 1..rb1 {
+            hold.push((x, y, zf - 1));
+        }
+    }
+    v.hold = hold;
+    for &cx in &[rb0, rb1] {
+        v.put(cx, deck + rh + 1, zf - 1, B::Lamp);
+    }
+    // The export bay, aft: a frame of racks, glowing cells in rows.
+    let (eb0, eb1) = (ri(23, 12, 16), ri(24, 40, 46));
+    let eh = ri(25, 13, 17);
+    for x in eb0..=eb1 {
+        for y in deck + 1..=deck + eh {
+            let frame = x == eb0 || x == eb1 || y == deck + eh || y == deck + 1;
+            let slot = !frame && (x - eb0) % 3 != 0 && (y - deck) % 4 != 0;
+            v.put(x, y, zf - 2, if frame { a(Metal::Armour) } else if slot { B::Lamp } else { a(Metal::Dark) });
+            v.put(x, y, 3, a(Metal::Armour));
+        }
+    }
+    // Crane arms: segmented, a joint every few blocks, a sinew cable along.
+    for (k, base) in [(0u64, rb0 - 4), (1u64, eb1 + 4)] {
+        let mut p = (base as f32, deck as f32);
+        let dir = if k == 0 { 1.0f32 } else { -1.0 };
+        let segs = ri(30 + k, 3, 4);
+        for s in 0..segs {
+            let ang = (70.0 - 35.0 * s as f32).to_radians();
+            let len = 7.0;
+            for i in 0..len as i32 {
+                let (x, y) = (p.0 + dir * ang.cos() * i as f32, p.1 + ang.sin() * i as f32);
+                v.fill(x as i32, x as i32 + 1, y as i32, y as i32 + 1, zf - 5, zf - 4, a(Metal::Armour));
+                v.put(x as i32, y as i32 + 2, zf - 3, a(Metal::Sinew));
+            }
+            p = (p.0 + dir * ang.cos() * len, p.1 + ang.sin() * len);
+            v.fill(p.0 as i32 - 1, p.0 as i32 + 1, p.1 as i32 - 1, p.1 as i32 + 1, zf - 6, zf - 3, a(Metal::Bone));
+        }
+    }
+    // A mast at the front, segmented.
+    let mx = l - 22;
+    for y in deck..deck + ri(31, 16, 22) {
+        v.fill(mx, mx + 1, y, y, zf - 8, zf - 7, a(if (y / 3) % 2 == 0 { Metal::Armour } else { Metal::Dark }));
+    }
+    // The stacks, by the device it runs (mid-deck): furnace chimneys; fission
+    // cooling towers; fusion spires of stacked pods; antimatter needles in
+    // collars; one squat dark stack for the black hole. A vent block marks
+    // each mouth and glow band (drawn by tier each frame).
+    let (s0, s1) = (eb1 + 8, rb0 - 8);
+    let zc = zf / 2;
+    match tier {
+        0 => {
+            let n = ri(40, 3, 4);
+            for i in 0..n {
+                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
+                let tall = ri(41 + i as u64, 24, 40);
+                let wdt = ri(45 + i as u64, 2, 3);
+                for y in deck..deck + tall {
+                    let band = (y - deck) % 8 == 7;
+                    v.fill(cx - wdt, cx + wdt, y, y, zc - wdt, zc + wdt + 4, a(if band { Metal::Dark } else { Metal::Armour }));
                 }
-                let depth = (1.0 - 2.0 * u.abs()) * (1.0 - dy.abs() as f32 / (half + 1.0));
-                set(&mut kind, x, y, K::Slit);
-                slits.push((x, y, depth.clamp(0.0, 1.0), ((y as f32 - flank_lo) / (top(x as f32) - flank_lo)).clamp(0.0, 1.0), si as u16));
+                v.fill(cx - wdt + 1, cx + wdt - 1, deck + tall, deck + tall, zc - wdt + 1, zc + wdt + 3, B::Vent);
             }
         }
-    }
-    // The heart: a vessel bulging from the back between x 96 and 132, cracks
-    // across it.
-    let (hx0, hx1) = (96.0f32, 132.0f32);
-    let mut cracks = Vec::new();
-    let mut band = Vec::new();
-    for x in hx0 as i32..=hx1 as i32 {
-        let u = (x as f32 - (hx0 + hx1) / 2.0) / ((hx1 - hx0) / 2.0);
-        let bulge = 9.0 * (1.0 - u * u).max(0.0).powf(0.6);
-        let t = top(x as f32);
-        for y in (t - 6.0) as i32..=(t + bulge) as i32 {
-            set(&mut kind, x, y, K::Vessel);
-        }
-        let mid = (t + bulge * 0.45) as i32;
-        for y in mid - 1..=mid + 1 {
-            band.push((x, y));
-        }
-    }
-    for c in 0..4u64 {
-        let mut x = hx0 + 6.0 + 8.0 * c as f32 + 3.0 * n(c as i64, 20) as f32;
-        let t = top(x);
-        let mut y = t - 4.0;
-        for i in 0..18 {
-            if get(&kind, x as i32, y as i32) == K::Vessel {
-                set(&mut kind, x as i32, y as i32, K::Crack);
-                cracks.push((x as i32, y as i32));
-            }
-            y += 1.0;
-            x += if n(c as i64 * 31 + i, 21) < 0.5 { -1.0 } else { 1.0 } * (n(c as i64 * 37 + i, 22) as f32).round();
-        }
-    }
-    // A crest of bone spines along the back, leaning back.
-    let mut sx = 26.0f32;
-    let mut j = 0;
-    while sx < 166.0 {
-        if !(hx0 - 2.0..hx1 + 2.0).contains(&sx) {
-            let t = top(sx);
-            let tall = 3 + (3.0 * n(j, 30)) as i32;
-            for i in 0..tall {
-                let lean = (i as f32 * 0.4) as i32;
-                set(&mut kind, sx as i32 - lean, t as i32 + 1 + i, K::Spine);
-                if i < tall / 2 {
-                    set(&mut kind, sx as i32 - lean + 1, t as i32 + 1 + i, K::Spine);
-                }
-            }
-        }
-        sx += 8.0 + 4.0 * n(j, 31) as f32;
-        j += 1;
-    }
-    // Horn stacks: thick at the base, curving back, flared sooted mouths.
-    let mut stacks = Vec::new();
-    for (si, &bx) in [44.0f32, 60.0, 76.0].iter().enumerate() {
-        let base = top(bx) - 3.0;
-        let tall = 30.0 + 6.0 * si as f32;
-        let steps = tall as i32;
-        let mut tip = (bx, base, 5.0);
-        for i in 0..steps {
-            let f = i as f32 / steps as f32;
-            let cx = bx - 12.0 * f * f;
-            let cy = base + i as f32;
-            let r = 4.5 - 2.5 * f + if f > 0.9 { 1.5 * (f - 0.9) / 0.1 } else { 0.0 };
-            for dx in -(r as i32)..=(r as i32) {
-                let mouth = f > 0.9 && dx.abs() < r as i32;
-                set(&mut kind, (cx + dx as f32) as i32, cy as i32, if mouth { K::Mouth } else { K::Horn });
-            }
-            tip = (cx, cy, 2.0 * r);
-        }
-        stacks.push((tip.0, tip.1 + 1.0, tip.2));
-    }
-    // The hatch the cells leave by: a pore on the back.
-    let hatch = (146.0f32, top(146.0));
-    for dx in -1..=1 {
-        set(&mut kind, hatch.0 as i32 + dx, hatch.1 as i32, K::Pore);
-    }
-    // Rims: plate and rib cells within two blocks of a slit.
-    let mut rims = Vec::new();
-    for (si, &(x, y, _, _, _)) in slits.iter().enumerate() {
-        for dy in -2..=2 {
-            for dx in -2..=2 {
-                if let Some(i) = idx(x + dx, y + dy) {
-                    if matches!(kind[i], K::Plate | K::Lip | K::Rib | K::RibTop | K::Seam) {
-                        rims.push((i, si));
+        1 => {
+            for i in 0..2 {
+                let cx = s0 + (s1 - s0) * (2 * i + 1) / 4;
+                let tall = 34;
+                for y in 0..tall {
+                    let t = y as f32 / tall as f32;
+                    let rr = (11.0 * (1.0 - 0.38 * (std::f32::consts::PI * t).sin())) as i32;
+                    for dx in -rr..=rr {
+                        let dz = ((rr * rr - dx * dx) as f32).sqrt() as i32;
+                        v.put(cx + dx, deck + y, zc + dz, a(if y % 6 == 5 { Metal::Dark } else { Metal::Armour }));
                     }
                 }
+                for dx in -9..=9 {
+                    v.put(cx + dx, deck + tall, zc + 6, B::Vent);
+                }
+            }
+        }
+        2 => {
+            for i in 0..3 {
+                let cx = s0 + (s1 - s0) * (2 * i + 1) / 6;
+                let pods = ri(50 + i as u64, 5, 7);
+                for p in 0..pods {
+                    let y0 = deck + p * 6;
+                    v.fill(cx - 3, cx + 3, y0, y0 + 4, zc - 3, zc + 3, a(Metal::Armour));
+                    v.fill(cx - 2, cx + 2, y0 + 5, y0 + 5, zc - 2, zc + 3, B::Vent);
+                }
+            }
+        }
+        3 => {
+            for i in 0..2 {
+                let cx = s0 + (s1 - s0) * (2 * i + 1) / 4;
+                let tall = ri(60 + i as u64, 40, 48);
+                for y in deck..deck + tall {
+                    let collar = (y - deck) % 10 == 0;
+                    let rr = if collar { 4 } else { 1 };
+                    v.fill(cx - rr, cx + rr, y, y, zc - rr, zc + rr, a(if collar { Metal::Bone } else { Metal::Armour }));
+                    if collar {
+                        v.put(cx, y + 1, zc + 2, B::Vent);
+                    }
+                }
+                v.put(cx, deck + tall, zc + 1, B::Vent);
+            }
+        }
+        _ => {
+            let cx = (s0 + s1) / 2;
+            let tall = 22;
+            for y in 0..tall {
+                let rr = 10 - y / 6;
+                v.fill(cx - rr, cx + rr, deck + y, deck + y, zc - rr, zc + rr, a(if y % 5 == 4 { Metal::Bone } else { Metal::Dark }));
+            }
+            v.fill(cx - 5, cx + 5, deck + tall, deck + tall + 1, zc, zc + 6, B::Vent);
+        }
+    }
+    v.anchor = (l / 2, 0);
+    hollow(&mut v);
+    // The reactor: a pod slung under it, ribbed, its seams glowing with the
+    // device inside (the heart).
+    let mut rv = Vox::default();
+    let (rx, ry, rz) = (26.0f32, 17.0f32, 15.0f32);
+    for x in -(rx as i32)..=(rx as i32) {
+        for y in -(ry as i32)..=(ry as i32) {
+            for z in -(rz as i32)..=(rz as i32) {
+                let (u, w, q) = (x as f32 / rx, y as f32 / ry, z as f32 / rz);
+                // (Fuller below: it hangs.)
+                let w2 = if w < 0.0 { w * 0.85 } else { w * 1.1 };
+                if u * u + w2 * w2 + q * q > 1.0 {
+                    continue;
+                }
+                let rib = (x + 100) % 8 == 0;
+                let seam = !rib && (y == -4 || y == 4 || y == -10) && (x + 100) % 8 > 1;
+                rv.put(x + rx as i32, y + ry as i32, z + rz as i32, if seam { B::Vent } else if rib { a(Metal::Bone) } else { a(Metal::Armour) });
             }
         }
     }
-    // Paint: the machine palette lit from above, grime toward the belly,
-    // soot under the stacks.
-    let mut col = vec![[0.0f32; 3]; w * h];
-    for y in 0..h as i32 {
-        for x in 0..w as i32 {
-            let i = y as usize * w + x as usize;
-            let k = kind[i];
-            if k == K::Air {
-                continue;
-            }
-            let g = unit(((x as u64) << 20) ^ y as u64, 0xACC) as f32;
-            let up = get(&kind, x, y + 1) == K::Air;
-            let down = get(&kind, x, y - 1) == K::Air;
-            let step = if up { 1 } else if down { -1 } else { 0 };
-            let mut c = match k {
-                K::Plate => Metal::Armour.lit(g, step),
-                K::Lip => Metal::Armour.lit(g, step.max(0) + 1),
-                K::Seam => Metal::Dark.rgb(g),
-                K::Rib => Metal::Bone.lit(g, step.min(0)),
-                K::RibTop => Metal::Light.lit(g, 0),
-                K::Spine => Metal::Bone.lit(g, step),
-                K::Slit => Metal::Dark.rgb(g * 0.4),
-                K::Sinew => Metal::Sinew.lit(g, -1),
-                K::Vessel => Metal::Armour.lit(g, step - 1),
-                K::Crack => Metal::Dark.rgb(0.1),
-                K::Horn => if (y / 4) % 2 == 0 { Metal::Bone.lit(g, step.min(0)) } else { Metal::Armour.lit(g, step) },
-                K::Mouth => Metal::Dark.rgb(0.05),
-                K::Skirt => Metal::Armour.lit(g, -1),
-                K::Pore => Metal::Dark.rgb(0.0),
-                K::Air => [0.0; 3],
-            };
-            // Grime toward the belly; soot below the stacks.
-            let t = top(x as f32).max(1.0);
-            let grime = 0.72 + 0.28 * ((y as f32 - BELLY_Y as f32) / (t - BELLY_Y as f32)).clamp(0.0, 1.0);
-            let soot = stacks.iter().map(|s| {
-                let dx = (x as f32 - s.0 - 6.0).abs();
-                if dx < 5.0 && y as f32 > t - 22.0 { (1.0 - dx / 5.0) * unit(x as u64, y as u64 / 3) as f32 } else { 0.0 }
-            }).fold(0.0f32, f32::max);
-            let f = grime * (1.0 - 0.35 * soot);
-            if !matches!(k, K::Slit | K::Crack | K::Mouth | K::Pore) {
-                c = [c[0] * f, c[1] * f, c[2] * f];
-            }
-            col[i] = c;
-        }
+    // Its mount on top, and a drip-spike under.
+    rv.fill(rx as i32 - 4, rx as i32 + 4, 2 * ry as i32 - 1, 2 * ry as i32 + 2, rz as i32 - 4, rz as i32 + 4, a(Metal::Armour));
+    for y in -6..0 {
+        let rr = (y + 6) / 2;
+        rv.fill(rx as i32 - rr, rx as i32 + rr, y, y, rz as i32 - rr, rz as i32 + rr, a(Metal::Bone));
     }
-    let _ = tier;
-    Design { w, h, kind, col, slits, rims, cracks, band, stacks, neck: (SX1 - 2.0, 24.0), hatch: (hatch.0, hatch.1 + 1.0), heart: ((hx0 + hx1) / 2.0, top((hx0 + hx1) / 2.0) + 4.0) }
+    rv.anchor = (rx as i32, 2 * ry as i32 + 2);
+    hollow(&mut rv);
+    (v, rv)
 }
 
-/// The painted bodies, by tier (painted once each).
-static DESIGNS: std::sync::LazyLock<std::sync::Mutex<HashMap<u8, std::sync::Arc<Design>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
-
-pub fn design_for(tier: u8) -> std::sync::Arc<Design> {
-    DESIGNS.lock().unwrap().entry(tier).or_insert_with(|| std::sync::Arc::new(design(tier))).clone()
+/// Bake both models at the seven turns.
+pub fn acc_model(seed: u64, tier: u8) -> AccModel {
+    let (v, rv) = acc_vox(seed, tier);
+    let bake = |m: &Vox| -> Vec<Pic> {
+        (-3..=3).map(|k| {
+            let (cells, socks) = vox_turn(m, k, seed);
+            Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }
+        }).collect()
+    };
+    AccModel { chassis: bake(&v), reactor: bake(&rv), vox: v, rvox: rv }
 }
+
+/// The baked models, by (seed, tier) (made once each).
+static MODELS: std::sync::LazyLock<std::sync::Mutex<HashMap<(u64, u8), std::sync::Arc<AccModel>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+pub fn model_for(seed: u64, tier: u8) -> std::sync::Arc<AccModel> {
+    MODELS.lock().unwrap().entry((seed, tier)).or_insert_with(|| std::sync::Arc::new(acc_model(seed, tier))).clone()
+}
+
+/// Its picture's height (m) for framing: chassis, deck and stacks, and the
+/// legs' rise above it.
+pub const H: usize = 150;
 
 /// Its heartbeat at time `t` (0 to 1): the tier sets tempo and character
 /// (the cinematic critic: a ragged cough, slow and steady, a hard pinch,
@@ -404,15 +426,18 @@ pub fn beat(tier: u8, t: f64, id: u32) -> f32 {
     b.clamp(0.0, 1.0) as f32
 }
 
-/// Where it is at game time `now`.
+/// Where it is at game time `now`: its chassis's anchor (the middle of its
+/// belly, world m), the angle of its length (the way its front points when
+/// facing +1), which way it faces, its feet, how folded (at landfall), a foot
+/// just planted, and its reactor's swing (radians).
 pub struct Pose {
     pub mid: (f64, f64),
     pub angle: f64,
     pub facing: f32,
     pub feet: [(f64, f64); 4],
     pub folded: f32,
-    /// A foot just planted (for its dust): its world point and how long ago.
     pub planted: Option<((f64, f64), f64)>,
+    pub swing: f64,
 }
 
 pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
@@ -423,17 +448,19 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     let mut body_a = a.a;
     let mut sink = 0.0;
     let mut planted = None;
+    let mut sway = 0.0;
     if let Some((leg, from, to, to_r, b0, b1, t0, t1)) = a.stride {
         let p = ((now - t0) / (t1 - t0).max(1e-3)).clamp(0.0, 1.0);
-        // (Lifted slowly, set down fast; the body sinking toward the planted
-        // diagonal mid-stride and rising again.)
+        // (Lifted slowly, set down fast; the chassis dipping toward the
+        // planted feet mid-stride, its reactor swaying after it.)
         let q = p.powf(1.8);
         let l = leg as usize;
         fa[l] = from + (to - from) * q;
         fr[l] = a.foot_r[l] + (to_r - a.foot_r[l]) * q;
-        lift[l] = 7.0 * (std::f64::consts::PI * p.powf(0.7)).sin().max(0.0);
+        lift[l] = 9.0 * (std::f64::consts::PI * p.powf(0.7)).sin().max(0.0);
         body_a = b0 + (b1 - b0) * smooth(p);
-        sink = 2.5 * (std::f64::consts::PI * p).sin();
+        sink = 2.0 * (std::f64::consts::PI * p).sin();
+        sway = 0.04 * (std::f64::consts::PI * 2.0 * p).sin() * (to - from).signum();
         if now >= t1 - 0.8 && now <= t1 + 0.2 {
             planted = Some((at(to, to_r), now - (t1 - 0.8)));
         }
@@ -441,24 +468,348 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     let feet: [(f64, f64); 4] = std::array::from_fn(|i| at(fa[i], fr[i] + lift[i]));
     let rear = ((feet[0].0 + feet[1].0) / 2.0, (feet[0].1 + feet[1].1) / 2.0);
     let front = ((feet[2].0 + feet[3].0) / 2.0, (feet[2].1 + feet[3].1) / 2.0);
-    // (Its length pointed clockwise round the body, so its picture's up is
-    // away from the body's centre.)
+    // (Its length pointed clockwise round the body, so its up is away from
+    // the body's centre.)
     let angle = (rear.1 - front.1).atan2(rear.0 - front.0);
     let ground = fr.iter().sum::<f64>() / 4.0;
     let breath = beat(a.tier, now, a.id) as f64;
-    let mut r = ground + BELLY_M - BELLY_Y as f64 + H as f64 / 2.0 - sink + breath * 1.0;
+    let mut r = ground + RIDE_M - sink + breath * 0.8;
     let mut folded = 0.0f32;
     if now < a.landed {
-        // Carried down from the mother swarm, folded, at landfall.
+        // Carried down from the mother swarm, legs folded, at landfall.
         let t = ((now - a.dropped) / (a.landed - a.dropped).max(1e-3)).clamp(0.0, 1.0);
-        let high = a.mother_r - 20.0;
+        let high = a.mother_r - 30.0;
         r = high + (r - high) * smooth(t);
         folded = (1.0 - ((t - 0.8) / 0.2).clamp(0.0, 1.0)) as f32;
     } else if now < a.landed + 1.5 {
-        // Its weight settling on touchdown.
         r -= 3.0 * (std::f64::consts::PI * (now - a.landed) / 1.5).sin();
     }
-    Pose { mid: at(body_a, r), angle, facing: -a.facing, feet, folded, planted }
+    let swing = sway + 0.015 * (now * 0.6 + a.id as f64).sin();
+    Pose { mid: at(body_a, r), angle, facing: -a.facing, feet, folded, planted, swing }
+}
+
+/// Draw it: far legs, the reactor slung under it, the chassis, near legs,
+/// its couriers. Lights into `lights` (world x, y, reach, colour 0-255,
+/// intensity); what to pour into `puffs`. Returns the blocks drawn.
+#[allow(clippy::too_many_arguments)]
+pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs) -> usize {
+    let p = pose(a, now);
+    let m = model_for(0xACC5_EED0 ^ a.id as u64, a.tier);
+    let yi = (YAW + 3) as usize;
+    let pic = &m.chassis[yi];
+    let rpic = &m.reactor[yi];
+    let f = p.facing;
+    let (ca, sa) = (p.angle.cos(), p.angle.sin());
+    let up = (p.mid.0 / p.mid.0.hypot(p.mid.1).max(1.0), p.mid.1 / p.mid.0.hypot(p.mid.1).max(1.0));
+    // Picture (x, y) to the chassis frame (mirrored facing the other way) and
+    // to the world.
+    let lx = |x: f32| if f < 0.0 { -x - 1.0 } else { x };
+    let to_world = |x: f32, y: f32| -> (f64, f64) {
+        let (u, w) = (lx(x) as f64 + 0.5, y as f64 + 0.5);
+        (p.mid.0 + u * ca - w * sa, p.mid.1 + u * sa + w * ca)
+    };
+    let beat_v = beat(a.tier, now, a.id);
+    let fill = eased_charge(a.id, a.charge.max(if a.burning { 0.1 } else { 0.0 }), real_t);
+    let mid_s = to_screen(p.mid.0, p.mid.1);
+    let mut quads = 0;
+    // Its legs: hips on the chassis (near: feet 0 and 2; far: 1 and 3), the
+    // thigh rising to a knee above it, the long shin down to the foot.
+    let socks = &pic.socks;
+    let hip_of = |leg: usize| -> (f64, f64) {
+        let order: Vec<usize> = (0..4).collect();
+        let hi = if f > 0.0 { 3 - order[leg] } else { order[leg] };
+        let near = leg % 2 == 0;
+        let s = socks.iter().filter(|s| s.3 == near).nth(hi.min(1) + if hi >= 2 { 0 } else { 0 }).copied();
+        // (The sockets come in hip order, near and far each: pick by x.)
+        let mut mine: Vec<(f32, f32, f32, bool)> = socks.iter().filter(|s| s.3 == near).copied().collect();
+        mine.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let pick = mine.get(hi.min(mine.len().saturating_sub(1))).copied().or(s).unwrap_or((0.0, 6.0, 0.0, near));
+        to_world(pick.0, pick.1)
+    };
+    let draw_leg = |ras: &mut Raster, leg: usize| {
+        let far = leg % 2 == 1;
+        let shade = if far { -1 } else { 0 };
+        let hip = hip_of(leg);
+        let foot = if p.folded > 0.0 {
+            let tucked = (hip.0 - up.0 * 14.0, hip.1 - up.1 * 14.0);
+            let wgt = p.folded as f64;
+            (p.feet[leg].0 * (1.0 - wgt) + tucked.0 * wgt, p.feet[leg].1 * (1.0 - wgt) + tucked.1 * wgt)
+        } else {
+            p.feet[leg]
+        };
+        let rel = |q: (f64, f64)| ((q.0 - p.mid.0) as f32, (q.1 - p.mid.1) as f32);
+        let (hx, hy) = rel(hip);
+        let (fx, fy) = rel(foot);
+        let (dx, dy) = (fx - hx, fy - hy);
+        let dist = dx.hypot(dy).max(1e-3);
+        // Two-bone: the knee where the thigh and shin meet, on the side away
+        // from the ground (a strider's high knee).
+        let d = dist.min(THIGH_M + SHIN_M - 0.5).max((SHIN_M - THIGH_M).abs() + 0.5);
+        let a1 = (THIGH_M * THIGH_M + d * d - SHIN_M * SHIN_M) / (2.0 * d);
+        let hgt = (THIGH_M * THIGH_M - a1 * a1).max(0.0).sqrt();
+        let (ux, uy) = (dx / dist, dy / dist);
+        let (nx, ny) = (-uy, ux);
+        let s = if nx * up.0 as f32 + ny * up.1 as f32 > 0.0 { 1.0 } else { -1.0 };
+        let knee = (hx + ux * a1 + nx * hgt * s, hy + uy * a1 + ny * hgt * s);
+        let seg = |ras: &mut Raster, a0: (f32, f32), a1: (f32, f32), w0: f32, w1: f32| {
+            let len = (a1.0 - a0.0).hypot(a1.1 - a0.1).max(1e-3);
+            let nn = len.ceil() as i32;
+            let (px, py) = (-(a1.1 - a0.1) / len, (a1.0 - a0.0) / len);
+            for i in 0..=nn {
+                let t = i as f32 / nn as f32;
+                let (cx, cy) = (a0.0 + (a1.0 - a0.0) * t, a0.1 + (a1.1 - a0.1) * t);
+                let wdt = w0 + (w1 - w0) * t;
+                let kk = (wdt / 2.0).ceil() as i32;
+                let band = i % 7 == 0;
+                for j in -kk..=kk {
+                    let o = j as f32 * (wdt / (2.0 * kk.max(1) as f32));
+                    let g = unit((leg as u64) << 16 ^ (i as u64) << 5 ^ (j + 16) as u64, 0x1E6) as f32;
+                    // (A piston line along its upper side; armour bands.)
+                    let c = if band { Metal::Dark.rgb(g) } else if j == kk - 1 { Metal::Light.lit(g, shade) } else if j == -kk { Metal::Armour.lit(g, shade - 1) } else { Metal::Armour.lit(g, shade) };
+                    ras.put((cx + px * o).floor(), (cy + py * o).floor(), lin(c));
+                }
+            }
+        };
+        seg(ras, (hx, hy), knee, 10.0, 8.0);
+        seg(ras, knee, (fx, fy), 7.0, 4.0);
+        // Joint housings at hip and knee; a sinew cable from hip to shin.
+        for &(jx, jy, r) in &[(hx, hy, 4i32), (knee.0, knee.1, 4)] {
+            for j in -r..=r {
+                for k in -r..=r {
+                    let rr = j * j + k * k;
+                    if rr <= r * r {
+                        let c = if rr <= 2 { Metal::Dark.rgb(0.2) } else { Metal::Armour.lit(0.5, shade + if k > 0 { 1 } else { 0 }) };
+                        ras.put((jx + j as f32).floor(), (jy + k as f32).floor(), lin(c));
+                    }
+                }
+            }
+        }
+        let mid_shin = (knee.0 + (fx - knee.0) * 0.4, knee.1 + (fy - knee.1) * 0.4);
+        for i in 0..=30 {
+            let t = i as f32 / 30.0;
+            let sag = 5.0 * (std::f32::consts::PI * t).sin();
+            let (x, y) = (hx + (mid_shin.0 - hx) * t - up.0 as f32 * sag, hy + (mid_shin.1 - hy) * t - up.1 as f32 * sag);
+            ras.put(x.floor(), y.floor(), lin(Metal::Sinew.lit(0.4, shade)));
+        }
+        // The foot: a splayed pad with claws.
+        let side = (up.1 as f32, -up.0 as f32);
+        for j in -5i32..=5 {
+            for k in 0i32..2 {
+                let (x, y) = (fx + side.0 * j as f32 + up.0 as f32 * k as f32, fy + side.1 * j as f32 + up.1 as f32 * k as f32);
+                ras.put(x.floor(), y.floor(), lin(if k == 0 { Metal::Dark.rgb(0.3) } else { Metal::Armour.lit(0.4, shade) }));
+            }
+        }
+        for &j in &[-6i32, 0, 6] {
+            let (x, y) = (fx + side.0 * j as f32, fy + side.1 * j as f32);
+            ras.put(x.floor(), y.floor(), lin(Metal::Bone.lit(0.6, shade)));
+        }
+    };
+    let mut ras = Raster::new(scr, mid_s, 0.0);
+    for leg in [1usize, 3] {
+        draw_leg(&mut ras, leg);
+    }
+    quads += ras.flush(pos, col);
+    // The reactor, slung under the chassis on tendons, swinging; its seams
+    // glowing with the device (the heart).
+    let hang = 9.0f64;
+    let rtop = (p.mid.0 - up.0 * hang, p.mid.1 - up.1 * hang);
+    let ra = p.angle + p.swing;
+    let mut ras = Raster::new(scr, to_screen(rtop.0, rtop.1), ra as f32);
+    let glow = |q: f64| tier_glow(a.tier, q);
+    let heart_q = match a.tier {
+        0 => 0.5 - 0.2 * beat_v as f64 * fill as f64,
+        1 => 0.55 - 0.1 * beat_v as f64,
+        2 => 0.4 - 0.3 * beat_v as f64,
+        3 => 0.5 - 0.35 * beat_v as f64,
+        _ => 0.4,
+    };
+    for &(x, y, b, _hi, step, g) in &rpic.cells {
+        let c = match b {
+            B::M(mm) => mm.lit(g, step as i32),
+            B::Vent => {
+                if a.tier >= 4 {
+                    if y % 3 == 0 { glow(0.3) } else { Metal::Dark.rgb(0.0) }
+                } else {
+                    mix(Metal::Dark.rgb(0.1), glow(heart_q), (0.35 + 0.65 * fill).min(1.0))
+                }
+            }
+            _ => Metal::Dark.rgb(0.2),
+        };
+        ras.put(lx(x as f32), y as f32, lin(c));
+    }
+    quads += ras.flush(pos, col);
+    // Its tendons, chassis to reactor.
+    let mut ras = Raster::new(scr, mid_s, 0.0);
+    for &k in &[-14.0f32, -5.0, 5.0, 14.0] {
+        let top = to_world(k, -2.0);
+        let rr = (rtop.0 + (ca * (k * 0.4) as f64), rtop.1 + (sa * (k * 0.4) as f64));
+        for i in 0..=16 {
+            let t = i as f64 / 16.0;
+            let (x, y) = (top.0 + (rr.0 - top.0) * t, top.1 + (rr.1 - top.1) * t);
+            ras.put(((x - p.mid.0) as f32).floor(), ((y - p.mid.1) as f32).floor(), lin(Metal::Sinew.lit(0.5, -1)));
+        }
+    }
+    quads += ras.flush(pos, col);
+    // The chassis, its live blocks lit: the receiving bay's hold showing the
+    // fuel, the export racks lit with its charge from the bottom up, the eyes
+    // scanning, the stacks' mouths and bands by tier.
+    let mut lamps: Vec<i32> = pic.cells.iter().filter(|c| matches!(c.2, B::Lamp)).map(|c| c.1).collect();
+    lamps.sort_unstable();
+    let lit_to = lamps.get(((fill * lamps.len() as f32) as usize).min(lamps.len().saturating_sub(1))).copied().unwrap_or(i32::MIN);
+    let n_hold = pic.cells.iter().filter(|c| matches!(c.2, B::Hold)).count().max(1);
+    let mut ras = Raster::new(scr, mid_s, p.angle as f32);
+    let mut vents: Vec<(i32, i32)> = Vec::new();
+    for &(x, y, b, hi, step, g) in &pic.cells {
+        let c = match b {
+            B::M(mm) => mm.lit(g, step as i32),
+            B::Hold => {
+                if hi >= 0 && (hi as f32) < a.hopper * n_hold as f32 {
+                    let gg = unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x0E) as f32;
+                    [0.5 + 0.1 * gg, 0.39 + 0.08 * gg, 0.27 + 0.05 * gg]
+                } else {
+                    Metal::Dark.rgb(0.05)
+                }
+            }
+            B::Lamp => {
+                if fill > 0.02 && y <= lit_to {
+                    let dith = if unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x77) > 0.5 { 0.85 } else { 1.0 };
+                    [lc[0] * lamp * dith, lc[1] * lamp * dith, lc[2] * lamp * dith]
+                } else {
+                    Metal::Dark.rgb(0.2)
+                }
+            }
+            B::Eye => {
+                let scan = (0.55 + 0.45 * ((real_t * 0.6 - x as f64 * 0.3).sin() as f32)).max(0.2);
+                [lc[0] * lamp * scan, lc[1] * lamp * scan, lc[2] * lamp * scan]
+            }
+            B::Vent => {
+                vents.push((x, y));
+                match a.tier {
+                    0 => if a.burning { FIRE.at(0.32 + 0.15 * (1.0 - beat_v as f64)) } else { Metal::Dark.rgb(0.05) },
+                    1 => Metal::Dark.rgb(0.15),
+                    2 => FIRE.at(0.15 + 0.3 * (1.0 - beat_v as f64)),
+                    3 => PLASMA.at(0.15 + 0.4 * (1.0 - beat_v as f64)),
+                    _ => if y % 2 == 0 { FIRE.at(0.32) } else { Metal::Dark.rgb(0.0) },
+                }
+            }
+            _ => Metal::Dark.rgb(0.2),
+        };
+        ras.put(lx(x as f32), y as f32, lin(c));
+    }
+    quads += ras.flush(pos, col);
+    // The near legs, in front.
+    let mut ras = Raster::new(scr, mid_s, 0.0);
+    for leg in [0usize, 2] {
+        draw_leg(&mut ras, leg);
+    }
+    quads += ras.flush(pos, col);
+    // Lights: the reactor's glow under it, in the tier's colour; the stacks.
+    let lcol = tier_glow(a.tier, 0.35);
+    let lcol = [lcol[0] * 255.0, lcol[1] * 255.0, lcol[2] * 255.0];
+    lights.push((rtop.0 - up.0 * 20.0, rtop.1 - up.1 * 20.0, 110.0, lcol, 0.3 + 0.5 * fill));
+    // Smoke from the stacks' mouths (the top vent block of each stack):
+    // furnace soot chuffing with the beat, now and then a black belch;
+    // fission steam; the later devices barely a breath.
+    let mut tops: Vec<(i32, i32)> = Vec::new();
+    for &(x, y) in &vents {
+        match tops.iter_mut().find(|t| (t.0 - x).abs() <= 6) {
+            Some(t) => {
+                if y > t.1 {
+                    *t = (x, y);
+                }
+            }
+            None => tops.push((x, y)),
+        }
+    }
+    if a.burning || a.tier > 0 {
+        let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15;
+        for &(x, y) in &tops {
+            let (wx, wy) = to_world(x as f32, y as f32 + 1.0);
+            match a.tier {
+                0 => {
+                    lights.push((wx, wy, 30.0, [255.0, 150.0, 70.0], 0.4 + 0.4 * beat_v));
+                    puffs.smoke.push((wx, wy, -(f as f64) * 1.5, (0.4 + 0.9 * beat_v) * if belch { 3.0 } else { 1.0 }, if belch { 1.0 } else { 0.85 }, false));
+                }
+                1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.8 + 0.6 * beat_v, 0.0, true)),
+                _ => {}
+            }
+        }
+    }
+    if let Some((at, _)) = p.planted {
+        puffs.dust.push((at.0, at.1, 14.0));
+    }
+    // Couriers: fuel down into the receiving bay in jittered, winding lanes,
+    // milling a moment before they go in; cells up from the export bay on a
+    // lane of their own, glowing, with a spark trail.
+    let bay = |kind: B| -> (f64, f64) {
+        let cells: Vec<&(i32, i32, B, i32, i8, f32)> = pic.cells.iter().filter(|c| c.2 == kind).collect();
+        if cells.is_empty() {
+            return to_world(0.0, 40.0);
+        }
+        let x = cells.iter().map(|c| c.0 as f32).sum::<f32>() / cells.len() as f32;
+        let y = cells.iter().map(|c| c.1).max().unwrap_or(30) as f32 + 2.0;
+        to_world(x, y)
+    };
+    let intake = bay(B::Hold);
+    let export = bay(B::Lamp);
+    let side_dir = (-up.1, up.0);
+    let mut n = 0;
+    for (k, &(goes_up, t0, t1, _el)) in a.trips.iter().enumerate() {
+        if n > 160 {
+            break;
+        }
+        let low = if goes_up { export } else { intake };
+        let lane = (if goes_up { 1.0 } else { -1.0 }) * (14.0 + 10.0 * unit(k as u64, 3));
+        let high = (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0);
+        for i in 0..6u64 {
+            let lag = i as f64 * 0.045 + unit(k as u64 * 13 + i, 7) * 0.05;
+            let mut s = ((now - t0) / (t1 - t0).max(1e-3) - lag).clamp(0.0, 1.0);
+            if s <= 0.0 || s >= 1.0 {
+                continue;
+            }
+            if !goes_up {
+                s = 1.0 - s;
+            }
+            let e = smooth(s);
+            let (x, y) = (low.0 + (high.0 - low.0) * e, low.1 + (high.1 - low.1) * e);
+            let jitter = 4.0 * unit(k as u64 * 7 + i, 9) - 2.0;
+            let wind = (s * std::f64::consts::PI).sin() * (lane + jitter) * (now * 0.7 + k as f64 * 1.3 + i as f64 * 0.6).sin();
+            let (mut wx, mut wy) = (x + side_dir.0 * wind, y + side_dir.1 * wind);
+            if !goes_up && s < 0.08 {
+                let ang = now * 2.0 + i as f64 * 1.1;
+                wx += ang.cos() * 5.0;
+                wy += ang.sin() * 3.0;
+            }
+            let sp = to_screen(wx, wy);
+            let dir = if goes_up { (up.0 as f32, up.1 as f32) } else { (-up.0 as f32, -up.1 as f32) };
+            crate::machines::draw_courier(scr, sp, (k * 7 + i as usize) as u32 ^ 0xACC, dir, lc, lamp, pos, col);
+            let mut r2 = Raster::new(scr, sp, 0.0);
+            if goes_up {
+                let c = lin([lc[0] * 1.4, lc[1] * 1.4, lc[2] * 1.4]);
+                for (ux, uy) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0), (0.0, -3.0), (1.0, -3.0)] {
+                    r2.put(ux - 0.5, uy, c);
+                }
+                r2.put(-0.5 - dir.0 * 2.0, -2.0 - dir.1 * 2.0, lin([lc[0] * 0.6, lc[1] * 0.6, lc[2] * 0.6]));
+            } else {
+                for (ux, uy) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0)] {
+                    let g = unit((k as u64) << 8 ^ i ^ (ux as u64) << 3 ^ (uy.abs() as u64), 0x0E) as f32;
+                    r2.put(ux - 0.5, uy, lin([0.52 + 0.1 * g, 0.4 + 0.08 * g, 0.27 + 0.05 * g]));
+                }
+            }
+            quads += r2.flush(pos, col);
+            n += 1;
+        }
+    }
+    // Carried down at landfall: a knot of couriers round it.
+    if p.folded > 0.0 || now < a.landed {
+        for i in 0..60u64 {
+            let ang = now * 0.5 + i as f64 * 0.37;
+            let rr = 90.0 + 30.0 * unit(i, 41);
+            let (wx, wy) = (p.mid.0 + ang.cos() * rr, p.mid.1 + 20.0 * up.1 + ang.sin() * rr * 0.4);
+            crate::machines::draw_courier(scr, to_screen(wx, wy), i as u32 ^ 0xD20, (ang.cos() as f32, ang.sin() as f32), lc, lamp, pos, col);
+        }
+    }
+    quads
 }
 
 /// The charge shown, eased toward the simulation's over about 2 s (a cell
@@ -489,365 +840,6 @@ fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
         3 => PLASMA.at(q),
         _ => FIRE.at(0.3 + q * 0.3),
     }
-}
-
-/// Draw it: the far legs, its body, the near legs, its head, its couriers.
-/// Lights into `lights` (world x, y, reach, colour 0-255, intensity); what to
-/// pour into `puffs`. Returns the blocks drawn.
-#[allow(clippy::too_many_arguments)]
-pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs) -> usize {
-    let p = pose(a, now);
-    let d = design_for(a.tier);
-    let f = p.facing;
-    let (ca, sa) = (p.angle.cos(), p.angle.sin());
-    let (w, h) = (d.w as f32, d.h as f32);
-    // Picture (x, y) to the body's frame (m from its middle) and to the world.
-    let local = |x: f32, y: f32| -> (f32, f32) {
-        let lx = x - w / 2.0;
-        (if f < 0.0 { -lx - 1.0 } else { lx }, y - h / 2.0)
-    };
-    let to_world = |x: f32, y: f32| -> (f64, f64) {
-        let (lx, ly) = local(x, y);
-        let (lx, ly) = (lx as f64 + 0.5, ly as f64 + 0.5);
-        (p.mid.0 + lx * ca - ly * sa, p.mid.1 + lx * sa + ly * ca)
-    };
-    let beat_v = beat(a.tier, now, a.id);
-    let fill = eased_charge(a.id, a.charge.max(if a.burning { 0.12 } else { 0.0 }), real_t);
-    let glow_lvl = (fill * 0.85 + 0.15 * beat_v * a.burning as i32 as f32).clamp(0.0, 1.0);
-    let mut quads = 0;
-    let mid_s = to_screen(p.mid.0, p.mid.1);
-    // Legs: hip (picture) to foot (world).
-    let hips_w: [(f64, f64); 4] = std::array::from_fn(|leg| {
-        let hx = HIPS[if f > 0.0 { 3 - leg } else { leg }];
-        to_world(hx, BELLY_Y as f32 - 1.0)
-    });
-    let draw_leg = |ras: &mut Raster, leg: usize| {
-        let far = leg % 2 == 1;
-        let shade = if far { -1 } else { 0 };
-        let hip = hips_w[leg];
-        let foot = if p.folded > 0.0 {
-            let tuck = (hip.0 - (p.mid.0 - hip.0) * 0.0, hip.1);
-            let wgt = p.folded as f64;
-            let dn = (ca * 0.0 + sa * 1.0, -ca * 1.0 + sa * 0.0);
-            let tucked = (tuck.0 + dn.0 * 8.0, tuck.1 + dn.1 * 8.0);
-            (p.feet[leg].0 * (1.0 - wgt) + tucked.0 * wgt, p.feet[leg].1 * (1.0 - wgt) + tucked.1 * wgt)
-        } else {
-            p.feet[leg]
-        };
-        let rel = |q: (f64, f64)| ((q.0 - p.mid.0) as f32, (q.1 - p.mid.1) as f32);
-        let (hx, hy) = rel(hip);
-        let (fx, fy) = rel(foot);
-        let (dx, dy) = (fx - hx, fy - hy);
-        let dist = dx.hypot(dy).max(1e-3);
-        let along = (dist / 2.0).min((THIGH_M + SHIN_M) / 2.0 - 0.01);
-        let bend = (THIGH_M * THIGH_M - along * along).max(0.0).sqrt();
-        // Knees forward on the front legs, back on the hind (front = toward
-        // the head).
-        let head_dir = (ca as f32 * f, sa as f32 * f);
-        let front = (hx * head_dir.0 + hy * head_dir.1) > 0.0;
-        let (nx, ny) = (-dy / dist, dx / dist);
-        let s = if (nx * head_dir.0 + ny * head_dir.1 > 0.0) == front { 1.0 } else { -1.0 };
-        let knee = (hx + dx / 2.0 + nx * bend * s, hy + dy / 2.0 + ny * bend * s);
-        let seg = |ras: &mut Raster, a0: (f32, f32), a1: (f32, f32), w0: f32, w1: f32, band: bool| {
-            let len = (a1.0 - a0.0).hypot(a1.1 - a0.1).max(1e-3);
-            let nn = len.ceil() as i32;
-            let (px, py) = (-(a1.1 - a0.1) / len, (a1.0 - a0.0) / len);
-            for i in 0..=nn {
-                let t = i as f32 / nn as f32;
-                let (cx, cy) = (a0.0 + (a1.0 - a0.0) * t, a0.1 + (a1.1 - a0.1) * t);
-                let wdt = w0 + (w1 - w0) * t;
-                let kk = (wdt / 2.0).ceil() as i32;
-                let ring = band && i % 5 == 0;
-                for j in -kk..=kk {
-                    let o = j as f32 * (wdt / (2.0 * kk.max(1) as f32));
-                    let g = unit((leg as u64) << 16 ^ (i as u64) << 5 ^ (j + 16) as u64, 0x1E6) as f32;
-                    let edge = j == -kk;
-                    let c = if ring { Metal::Dark.rgb(g) } else if edge { Metal::Armour.lit(g, shade - 1) } else if j == kk { Metal::Armour.lit(g, shade + 1) } else { Metal::Armour.lit(g, shade) };
-                    ras.put((cx + px * o).floor(), (cy + py * o).floor(), lin(c));
-                }
-            }
-        };
-        seg(ras, (hx, hy), knee, 13.0, 10.0, true);
-        seg(ras, knee, (fx, fy), 9.0, 7.0, true);
-        // The knee's bone knuckle, and the foot's pad.
-        for j in -2..=2 {
-            for k2 in -2..=2 {
-                if j * j + k2 * k2 <= 6 {
-                    ras.put((knee.0 + j as f32).floor(), (knee.1 + k2 as f32).floor(), lin(Metal::Bone.lit(0.5, shade + if k2 > 0 { 1 } else { 0 })));
-                }
-            }
-        }
-        let up = ((p.mid.0 / p.mid.0.hypot(p.mid.1).max(1.0)) as f32, (p.mid.1 / p.mid.0.hypot(p.mid.1).max(1.0)) as f32);
-        let side = (up.1, -up.0);
-        for j in -5i32..=5 {
-            for k2 in 0i32..3 {
-                let x = fx + side.0 * j as f32 + up.0 * k2 as f32;
-                let y = fy + side.1 * j as f32 + up.1 * k2 as f32;
-                let c = if k2 == 0 { Metal::Dark.rgb(0.3) } else if k2 == 2 && j.abs() < 5 { Metal::Armour.lit(0.4, shade + 1) } else { Metal::Sinew.lit(0.4, shade - 1) };
-                ras.put(x.floor(), y.floor(), lin(c));
-            }
-        }
-    };
-    // The far legs, behind the body.
-    let mut ras = Raster::new(scr, mid_s, 0.0);
-    for leg in [1usize, 3] {
-        draw_leg(&mut ras, leg);
-    }
-    quads += ras.flush(pos, col);
-    // The body, onto the grid.
-    let mut ras = Raster::new(scr, mid_s, p.angle as f32);
-    // Lit share of each slit cell, for its rims.
-    let mut lit: Vec<f32> = vec![0.0; d.slits.len()];
-    let pal = |q: f64| tier_glow(a.tier, q);
-    for (i, &(x, y, depth, hf, sid)) in d.slits.iter().enumerate() {
-        // (The warmth reaches up the flank as the buffer fills; at the top
-        // tier it marches in toward the heart.)
-        let churn = 0.05 * ((real_t * 0.7 + sid as f64 * 1.3).sin() as f32);
-        let mut m = ((glow_lvl - hf + churn) / 0.08).clamp(0.0, 1.0);
-        if a.tier >= 4 {
-            let toward = if (x as f32) < d.heart.0 { 1.0 } else { -1.0 };
-            let wave = 0.6 + 0.4 * ((x as f64 * 0.12 * toward as f64 - real_t * 1.2).sin() as f32);
-            m *= wave;
-        }
-        lit[i] = m;
-        let dither = if unit(((x as u64) << 20) ^ y as u64, 0x5117) > 0.5 { 0.08 } else { 0.0 };
-        let q = (0.62 - 0.42 * depth as f64 * (0.75 + 0.25 * beat_v as f64) + dither).clamp(0.05, 0.95);
-        let c = mix(d.col[y as usize * d.w + x as usize], pal(q), m);
-        let (lx, ly) = local(x as f32, y as f32);
-        ras.put(lx, ly, lin(c));
-    }
-    let mut tint: HashMap<usize, (f32, [f32; 3])> = HashMap::new();
-    for &(ci, si) in &d.rims {
-        let m = lit[si];
-        if m > 0.0 {
-            let e = tint.entry(ci).or_insert((0.0, pal(0.4)));
-            e.0 = e.0.max(m * 0.22);
-        }
-    }
-    for y in 0..d.h {
-        for x in 0..d.w {
-            let i = y * d.w + x;
-            let k = d.kind[i];
-            if matches!(k, K::Air | K::Slit) {
-                continue;
-            }
-            let mut c = d.col[i];
-            if let Some(&(m, g)) = tint.get(&i) {
-                c = mix(c, g, m);
-            }
-            let (lx, ly) = local(x as f32, y as f32);
-            ras.put(lx, ly, lin(c));
-        }
-    }
-    // The heart's cracks and band, by tier, eased with the beat.
-    for (ci, &(x, y)) in d.cracks.iter().enumerate() {
-        let c = match a.tier {
-            0 => continue,
-            1 => FIRE.at(0.58 - 0.08 * beat_v as f64),
-            2 => FIRE.at(0.38 - 0.24 * beat_v as f64),
-            3 => {
-                // (A white flash now and then on a crack, fading through the
-                // plasma's steps.)
-                let k = (real_t * 0.8 + ci as f64 * 0.37).floor();
-                let since = real_t * 0.8 + ci as f64 * 0.37 - k;
-                let q = if unit(k as u64, ci as u64) > 0.7 { (since / 0.5).min(0.55) } else { 0.5 };
-                PLASMA.at(q)
-            }
-            _ => Metal::Dark.rgb(0.0),
-        };
-        let (lx, ly) = local(x as f32, y as f32);
-        ras.put(lx, ly, lin(c));
-    }
-    if a.tier >= 4 {
-        for &(x, y) in &d.band {
-            let (lx, ly) = local(x as f32, y as f32);
-            ras.put(lx, ly, lin(FIRE.at(0.32 + 0.1 * (1.0 - beat_v as f64))));
-        }
-    }
-    // The stacks' fire, deep in their mouths, rising with the beat.
-    if a.burning {
-        for &(sx, sy, mw) in &d.stacks {
-            let rise = 1.0 + 2.5 * beat_v;
-            for i in 0..4 {
-                let fi = i as f32;
-                if fi > rise {
-                    break;
-                }
-                let fade = (rise - fi).min(1.0);
-                for dx in -((mw / 2.0 - 1.0) as i32)..=((mw / 2.0 - 1.0) as i32) {
-                    let q = 0.32 + 0.12 * fi as f64 + 0.05 * (dx.abs() as f64);
-                    let c = mix(Metal::Dark.rgb(0.05), FIRE.at(q), fade);
-                    let (lx, ly) = local(sx + dx as f32, sy - 1.0 + fi);
-                    ras.put(lx, ly, lin(c));
-                }
-            }
-        }
-    }
-    quads += ras.flush(pos, col);
-    // The near legs, in front.
-    let mut ras = Raster::new(scr, mid_s, 0.0);
-    for leg in [0usize, 2] {
-        draw_leg(&mut ras, leg);
-    }
-    quads += ras.flush(pos, col);
-    // The head: on vertebrae from the shell's front, lowered, swaying with the
-    // beat, dipping with its mandibles parted as fuel arrives.
-    let arriving = a.trips.iter().any(|&(up, _, t1, _)| !up && now > t1 - 2.5 && now < t1 + 0.5);
-    let open = if arriving { 1.0f32 } else { 0.0 };
-    let sway = beat_v * 1.0;
-    let mut ras = Raster::new(scr, mid_s, p.angle as f32);
-    let (nx, ny) = d.neck;
-    let hx = nx + 20.0;
-    let hy = ny - 10.0 - 2.0 * open + sway;
-    for v in 0..4 {
-        let t = v as f32 / 4.0;
-        let (cx, cy) = (nx + (hx - 6.0 - nx) * t, ny + (hy + 6.0 - ny) * t);
-        for dx in -3i32..=3 {
-            for dy in -3i32..=3 {
-                if dx * dx + dy * dy <= 8 {
-                    let g = unit(v as u64 * 97 + (dx + 4) as u64 * 9 + (dy + 4) as u64, 0xBEE) as f32;
-                    let c = if dy == 3 { Metal::Bone.lit(g, 1) } else { Metal::Bone.lit(g, if dy < -1 { -1 } else { 0 }) };
-                    let (lx, ly) = local(cx + dx as f32, cy + dy as f32);
-                    ras.put(lx, ly, lin(c));
-                }
-            }
-        }
-    }
-    for dx in -15i32..=15 {
-        for dy in -11i32..=11 {
-            let u = dx as f32 / 15.0;
-            let v = dy as f32 / 11.0;
-            if u * u + v * v > 1.0 {
-                continue;
-            }
-            let g = unit((dx + 20) as u64 * 41 + (dy + 20) as u64, 0x4EAD) as f32;
-            let mut c = Metal::Armour.lit(g, if dy > 8 { 1 } else if dy < -6 { -1 } else { 0 });
-            // The brow: a heavy ridge.
-            if (dy == 4 || dy == 5) && dx > -9 {
-                c = Metal::Light.lit(g, 0);
-            }
-            let (lx, ly) = local(hx + dx as f32, hy + dy as f32);
-            ras.put(lx, ly, lin(c));
-        }
-    }
-    // Eyes: a cluster of 2x2 under the brow, a slow scan of light across them.
-    let eyes: [(i32, i32); 9] = [(-6, 1), (-2, 2), (2, 1), (6, 2), (-4, -2), (0, -1), (4, -2), (8, -1), (10, 1)];
-    for (ei, &(ex, ey)) in eyes.iter().enumerate() {
-        let scan = (0.55 + 0.45 * ((real_t * 0.6 - ei as f64 * 0.5).sin() as f32)).max(0.2);
-        let c = [lc[0] * lamp * scan, lc[1] * lamp * scan, lc[2] * lamp * scan];
-        for (ddx, ddy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-            let (lx, ly) = local(hx + ex as f32 + ddx as f32, hy + ey as f32 + ddy as f32);
-            ras.put(lx, ly, lin(c));
-        }
-    }
-    // The maw and its mandibles.
-    for dx in 8i32..=17 {
-        for dy in -9i32..=-4 {
-            let (lx, ly) = local(hx + dx as f32, hy + dy as f32 - open * 1.0);
-            ras.put(lx, ly, lin(Metal::Dark.rgb(0.0)));
-        }
-        for t in 0..2 {
-            let (lx, ly) = local(hx + dx as f32, hy - 3.0 + t as f32);
-            ras.put(lx, ly, lin(Metal::Bone.lit(0.6, 1)));
-            let (lx, ly) = local(hx + dx as f32 - 1.0, hy - 10.0 - open * 4.0 - t as f32);
-            ras.put(lx, ly, lin(Metal::Bone.lit(0.6, -1)));
-        }
-    }
-    quads += ras.flush(pos, col);
-    let maw = to_world(hx + 17.0, hy - 6.0);
-    // Lights: from inside the belly onto the ground and its own edges, in the
-    // tier's colour; the stacks' fire.
-    let lcol = tier_glow(a.tier, 0.35);
-    let lcol = [lcol[0] * 255.0, lcol[1] * 255.0, lcol[2] * 255.0];
-    if glow_lvl > 0.05 {
-        for k in 0..5 {
-            let x = 30.0 + 30.0 * k as f32;
-            let (gx, gy) = to_world(x, BELLY_Y as f32);
-            lights.push((gx, gy, 70.0, lcol, 0.25 + 0.45 * glow_lvl));
-        }
-    }
-    // Smoke from the stacks, chuffing with the beat, now and then a black
-    // belch; steam from the heart at fission.
-    if a.burning {
-        let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15;
-        for &(sx, sy, mw) in &d.stacks {
-            let (wx, wy) = to_world(sx, sy + 1.0);
-            lights.push((wx, wy, 25.0 + mw as f64, [255.0, 150.0, 70.0], 0.4 + 0.4 * beat_v));
-            puffs.smoke.push((wx, wy, -(f as f64) * 1.5, (0.4 + 0.9 * beat_v) * if belch { 3.0 } else { 1.0 }, if belch { 1.0 } else { 0.85 }, false));
-        }
-    }
-    if a.tier == 1 {
-        let (wx, wy) = to_world(d.heart.0, d.heart.1 + 4.0);
-        puffs.smoke.push((wx, wy, 0.0, 0.6 + 0.6 * beat_v, 0.0, true));
-    }
-    if let Some((at, _)) = p.planted {
-        puffs.dust.push((at.0, at.1, 12.0));
-    }
-    // Couriers: fuel down to its maw in jittered, winding lanes, milling a
-    // moment before they go in; cells up from its hatch on a lane of their
-    // own, glowing, with a spark trail.
-    let hatch = to_world(d.hatch.0, d.hatch.1);
-    let up_dir = (p.mid.0 / p.mid.0.hypot(p.mid.1).max(1.0), p.mid.1 / p.mid.0.hypot(p.mid.1).max(1.0));
-    let side_dir = (-up_dir.1, up_dir.0);
-    let mut n = 0;
-    for (k, &(up, t0, t1, _el)) in a.trips.iter().enumerate() {
-        if n > 160 {
-            break;
-        }
-        let low = if up { hatch } else { maw };
-        let lane = (if up { 1.0 } else { -1.0 }) * (14.0 + 10.0 * unit(k as u64, 3));
-        let high = (up_dir.0 * a.mother_r + side_dir.0 * lane * 3.0, up_dir.1 * a.mother_r + side_dir.1 * lane * 3.0);
-        for i in 0..6 {
-            let lag = i as f64 * 0.045 + unit(k as u64 * 13 + i, 7) * 0.05;
-            let mut s = ((now - t0) / (t1 - t0).max(1e-3) - lag).clamp(0.0, 1.0);
-            if s <= 0.0 || s >= 1.0 {
-                continue;
-            }
-            if !up {
-                s = 1.0 - s;
-            }
-            let e = smooth(s);
-            let (x, y) = (low.0 + (high.0 - low.0) * e, low.1 + (high.1 - low.1) * e);
-            let jitter = 4.0 * unit(k as u64 * 7 + i, 9) - 2.0;
-            let wind = (s * std::f64::consts::PI).sin() * (lane + jitter) * (now * 0.7 + k as f64 * 1.3 + i as f64 * 0.6).sin();
-            let (mut wx, mut wy) = (x + side_dir.0 * wind, y + side_dir.1 * wind);
-            if !up && s < 0.08 {
-                // Milling at the maw before going in.
-                let ang = now * 2.0 + i as f64 * 1.1;
-                wx += ang.cos() * 4.0;
-                wy += ang.sin() * 4.0;
-            }
-            let sp = to_screen(wx, wy);
-            let dir = if up { (up_dir.0 as f32, up_dir.1 as f32) } else { (-up_dir.0 as f32, -up_dir.1 as f32) };
-            crate::machines::draw_courier(scr, sp, (k * 7 + i as usize) as u32 ^ 0xACC, dir, lc, lamp, pos, col);
-            let mut r2 = Raster::new(scr, sp, 0.0);
-            if up {
-                let c = lin([lc[0] * 1.4, lc[1] * 1.4, lc[2] * 1.4]);
-                for (ux, uy) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0), (0.0, -3.0), (1.0, -3.0)] {
-                    r2.put(ux - 0.5, uy, c);
-                }
-                // (Its spark trail.)
-                r2.put(-0.5 - dir.0 * 2.0, -2.0 - dir.1 * 2.0, lin([lc[0] * 0.6, lc[1] * 0.6, lc[2] * 0.6]));
-            } else {
-                for (ux, uy) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0)] {
-                    let g = unit((k as u64) << 8 ^ i ^ (ux as u64) << 3 ^ (uy.abs() as u64), 0x0E) as f32;
-                    r2.put(ux - 0.5, uy, lin([0.52 + 0.1 * g, 0.4 + 0.08 * g, 0.27 + 0.05 * g]));
-                }
-            }
-            quads += r2.flush(pos, col);
-            n += 1;
-        }
-    }
-    // Carried down at landfall: a knot of couriers round it.
-    if p.folded > 0.0 || now < a.landed {
-        for i in 0..48 {
-            let ang = now * 0.5 + i as f64 * 0.37;
-            let rr = 70.0 + 30.0 * unit(i, 41);
-            let (wx, wy) = (p.mid.0 + ang.cos() * rr, p.mid.1 + ang.sin() * rr * 0.5);
-            crate::machines::draw_courier(scr, to_screen(wx, wy), i as u32 ^ 0xD20, (ang.cos() as f32, ang.sin() as f32), lc, lamp, pos, col);
-        }
-    }
-    quads
 }
 
 /// An energy storage ship's picture size (m).

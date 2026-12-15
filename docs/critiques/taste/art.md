@@ -127,3 +127,13 @@ Benjamin, on the Accumulator and the energy storage ships as first drawn (a grey
 **Lesson.** A big machine drawn as plain panels and rods reads as awful, however correct its parts. The bar is the biomechanical mandate, carried out fully.
 
 **Workflow.** "the unit viewer needs the ability to animate the units as well. all of them will have movable parts." Every unit is reviewed animated in the machine viewer.
+
+## 15 Dec 2026: the Accumulator, a 3D strider
+
+Benjamin, after the second pass (a domed creature): "we are making a little bit of progress. the accumulator needs to be a 3d model like everything else. and it should sit visually somwhere between the walking mausoleum from Elden Ring and the Factory Strider from Helldivers 2. More mechanical than biological but still using biomechanical organs. I envision the heart being the reactor hanging below the strider and the upper part being the mechanisms, receiving and export bays, smokestacks (which should change based on the tech being used), and other procedural elements."
+
+**Lessons.**
+- Every machine is a 3D block model.
+- Big working machines lean mechanical: plated hulls, decks, bays, stacks. Biomechanical organs (sinew, bone, the reactor-heart) stay in them.
+- A unit's tech shows in its silhouette (stacks by tier).
+- The two named machines are the feel (a walking building, a factory on legs), not a shape to copy.
