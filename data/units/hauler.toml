@@ -15,17 +15,17 @@ never = ["tail"]           # Benjamin, 15 Dec: "I don't like the tails being put
 [[function]]
 lever = "cargo"
 part = "hold"
-shows = "one hold cell per 150 t carried; a bay more each tier"
+shows = "one hold cell per 150 t carried; a rounded pod beside the hull each tier"
 
 [[function]]
-lever = "flight_speed"
-part = "vents"
-shows = "bigger vents, then more of them; longer flames"
+lever = "thrusters"
+part = "vents and fins"
+shows = "longer flames; a vent more each tier; finned side jets gaining ribs"
 
 [[function]]
-lever = "agility"
-part = "vanes"
-shows = "steering vanes on its flanks, more and longer each tier"
+lever = "handling"
+part = "arms"
+shows = "a long feeding arm more each tier, from a bone collar"
 
 [[part]]
 name = "hold"
@@ -36,8 +36,12 @@ name = "vents"
 where = "under it, firing down"
 
 [[part]]
-name = "vanes"
-where = "its flanks, seen when it turns"
+name = "fins"
+where = "low on each side, sticking out past its face-on outline"
+
+[[part]]
+name = "arms"
+where = "under it: four at tier 0, a long feeding arm more each loading tier"
 
 [rig.arms]
 count = 4

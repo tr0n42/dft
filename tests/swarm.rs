@@ -498,9 +498,9 @@ fn hauler_upgrades_arrive_by_refit_and_keep_the_books() {
     let mut s = sim(eco());
     s.run(300.0);
     let (before, _) = s.hauler_tier_counts();
-    assert!(before.iter().all(|t| *t == [0, 0, 0]), "tiers before any upgrade: {before:?}");
+    assert!(before.iter().all(|t| *t == [0; 6]), "tiers before any upgrade: {before:?}");
     let m0 = s.mass;
-    for u in ["hauler hold", "thruster speed", "thruster agility"] {
+    for u in ["hauler hold", "thrusters", "loading and unloading", "hauler durability", "hauler parts"] {
         assert!(s.test_buy(u), "no upgrade {u}");
     }
     let mut most_busy = 0;
@@ -509,11 +509,11 @@ fn hauler_upgrades_arrive_by_refit_and_keep_the_books() {
         s.run(t0 + 15.0 * k as f64);
         let (tiers, busy) = s.hauler_tier_counts();
         most_busy = most_busy.max(busy);
-        let done = tiers.iter().filter(|t| **t == [1, 1, 1]).count();
+        let done = tiers.iter().filter(|t| **t == [1, 1, 1, 1, 1, 0]).count();
         println!("+{:>3} s: {done} of {} haulers refitted, {busy} under way", 15 * k, tiers.len());
     }
     let (tiers, _) = s.hauler_tier_counts();
-    let done = tiers.iter().filter(|t| **t == [1, 1, 1]).count();
+    let done = tiers.iter().filter(|t| **t == [1, 1, 1, 1, 1, 0]).count();
     assert!(done * 2 >= tiers.len(), "only {done} of {} haulers refitted in 5 minutes", tiers.len());
     assert!(most_busy >= 1 && most_busy <= 4.max(tiers.len() / 20), "{most_busy} refits at once");
     assert!(s.mass < m0 + s.mass.abs() * 10.0, "mass {m0} -> {}", s.mass);

@@ -121,3 +121,9 @@ with another entry, say so in your review rather than choosing silently.
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.
 - **10 Dec 2026.** The knots' billows on the blast's fluid cloud (round five, docs/critiques/2026-12-10-conv-fluid-5: "150 smaller knots", each block shaded by its knot) answered this critic's call for a cauliflower cap; Benjamin called the result "sprites drawn over the fluid sim" and had the knots taken out. Texture asked for must come from the fluid, not a layer over it.
 - **13 Dec 2026.** After the round in docs/critiques/2026-12-12-smoke-inside (this critic: pass with changes; open items the ion cloud flat inside, terraces in the 3 Mt, the fireball's hand-over over a grey ball), Benjamin, having tried it: "okay, we're looking good.  I'd say this pass for smoke is done." The open items did not stop him.
+
+## 15 Dec 2026: mass shown in how machines move
+
+Benjamin: "i'd like the acceleration and deceleration to imply mass, so the bigger they get the more unwieldy they are."
+
+**Lesson.** A machine's easing in and out should show its size and its load. A bigger, fuller hauler starts and stops more slowly. The trip time doesn't change, only how the trip is drawn.

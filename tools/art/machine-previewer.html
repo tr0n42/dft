@@ -40,9 +40,11 @@
   <label>Design <select id="design"></select></label>
   <label>Hold <select id="fill"><option value="0">empty</option><option value="0.5" selected>half</option><option value="1">full</option></select></label>
   <label>Sheet zoom <select id="mpp"><option value="0.08">0.08 m a pixel</option><option value="0.12" selected>0.12 m a pixel</option><option value="0.2">0.2 m a pixel</option><option value="0.4">0.4 m a pixel</option></select></label>
-  <label>Hold tier <input id="t0" type="range" min="0" max="4" value="0"> <span id="t0v">0</span></label>
-  <label>Thruster speed <input id="t1" type="range" min="0" max="4" value="0"> <span id="t1v">0</span></label>
-  <label>Thruster agility <input id="t2" type="range" min="0" max="3" value="0"> <span id="t2v">0</span></label>
+  <label>Hold <input id="t0" type="range" min="0" max="4" value="0"> <span id="t0v">0</span></label>
+  <label>Thrusters <input id="t1" type="range" min="0" max="4" value="0"> <span id="t1v">0</span></label>
+  <label>Loading &amp; unloading <input id="t2" type="range" min="0" max="4" value="0"> <span id="t2v">0</span></label>
+  <label>Durability <input id="t3" type="range" min="0" max="4" value="0"> <span id="t3v">0</span></label>
+  <label>Fewer parts <input id="t4" type="range" min="0" max="4" value="0"> <span id="t4v">0</span></label>
   <button id="regen" class="main">Regenerate</button>
   <label><input id="spin" type="checkbox"> Turn by itself</label>
   <button id="front">Face on</button>
@@ -157,7 +159,7 @@ function labels() {
 async function regenerate(keepDesign) {
   const seed = $("seed").value || "77001", design = $("design").value || "0", fill = $("fill").value, mpp = $("mpp").value;
   $("status").textContent = "making it...";
-  const tiers = [0, 1, 2].map(i => $("t" + i).value).join(",");
+  const tiers = [0, 1, 2, 3, 4].map(i => $("t" + i).value).join(",") + ",0";
   const q = `seed=${encodeURIComponent(seed)}&design=${design}&fill=${fill}&tiers=${tiers}&t=${Date.now()}`;
   try {
     const r = await fetch(`/model?${q}`);
@@ -191,7 +193,7 @@ cv.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(0.3, Mat
 $("regen").onclick = () => regenerate(true);
 $("newseed").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e9); $("design").value = "0"; regenerate(false); };
 $("design").onchange = () => regenerate(true);
-[0, 1, 2].forEach(i => { $("t" + i).oninput = e => { $("t" + i + "v").textContent = e.target.value; }; $("t" + i).onchange = () => regenerate(true); });
+[0, 1, 2, 3, 4].forEach(i => { $("t" + i).oninput = e => { $("t" + i + "v").textContent = e.target.value; }; $("t" + i).onchange = () => regenerate(true); });
 $("fill").onchange = () => regenerate(true);
 $("mpp").onchange = () => regenerate(true);
 $("seed").onchange = () => regenerate(false);

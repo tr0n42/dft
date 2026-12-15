@@ -262,8 +262,14 @@ pub struct HaulerSpec {
     /// It lifts off part-full after this long at its flock (seconds).
     pub max_stay_s: f64,
     pub speed: f64,
-    /// Seconds to unload at the mother swarm.
+    /// Seconds to unload a full tier-0 hold at the mother swarm (a bigger
+    /// load takes longer; the handling lever shortens it).
     pub unload_s: f64,
+    /// A full tier-0 hold is taken in no faster than this (seconds):
+    /// loading is a rate, so a bigger hold takes longer to fill unless the
+    /// handling lever keeps up (Benjamin, 15 Dec).
+    #[serde(default = "load_s")]
+    pub load_s: f64,
     /// Seconds of service before it breaks down.
     pub life_s: f64,
     pub mass_cost: f64,
@@ -278,10 +284,11 @@ pub struct HaulerSpec {
     /// from its drop-off point to the mother swarm overhead).
     #[serde(default = "trip_cap")]
     pub trip_cap: f64,
-    /// The share of a trip (at tier 0, half full) spent speeding up and
-    /// slowing down: the rest is cruising (the accuracy critic, 15 Dec: one
-    /// equation of motion, t = d/v + v/a). Agility raises the acceleration,
-    /// flight speed the cruising speed.
+    /// The share of a trip (at tier 0, half full) drawn speeding up and
+    /// slowing down. Only drawn: a trip takes distance / top speed
+    /// (Benjamin, 15 Dec: "Speed is a max velocity and acceleration is just a
+    /// visual cue"); the share grows with the hauler's mass, so a bigger,
+    /// fuller hauler is drawn more unwieldy.
     #[serde(default = "accel_share")]
     pub accel_share: f64,
 }
@@ -294,9 +301,13 @@ fn accel_share() -> f64 {
     0.3
 }
 
+fn load_s() -> f64 {
+    60.0
+}
+
 impl Default for HaulerSpec {
     fn default() -> Self {
-        HaulerSpec { capacity_kg: 5_000_000.0, max_stay_s: 600.0, speed: 40.0, unload_s: 30.0, life_s: 3600.0, mass_cost: 2000.0, energy_cost: 1000.0, wait_trigger: 6, mother_alt_m: 400.0, trip_cap: 1.5, accel_share: 0.3 }
+        HaulerSpec { capacity_kg: 5_000_000.0, max_stay_s: 600.0, speed: 40.0, unload_s: 30.0, load_s: 60.0, life_s: 3600.0, mass_cost: 2000.0, energy_cost: 1000.0, wait_trigger: 6, mother_alt_m: 400.0, trip_cap: 1.5, accel_share: 0.3 }
     }
 }
 
@@ -910,9 +921,15 @@ impl Economy {
         Ok(e)
     }
 
+    /// Lever `unit.key`: the unit's own row, or else the row every unit
+    /// shares (`unit = "*"` in data/levers.toml).
+    pub fn lever(&self, unit: &str, key: &str) -> Option<&Lever> {
+        self.levers.iter().find(|l| l.unit == unit && l.key == key).or_else(|| self.levers.iter().find(|l| l.unit == "*" && l.key == key))
+    }
+
     /// Lever `unit.key`'s multiplier at `tier` (1 if there is no such lever).
     pub fn lever_mult(&self, unit: &str, key: &str, tier: u8) -> f64 {
-        match self.levers.iter().find(|l| l.unit == unit && l.key == key) {
+        match self.lever(unit, key) {
             Some(l) => crate::noise::powi(l.per_tier, tier.min(l.max_tier) as i32),
             None => 1.0,
         }
@@ -920,6 +937,6 @@ impl Economy {
 
     /// Lever `unit.key`'s highest tier (0 if there is no such lever).
     pub fn lever_max(&self, unit: &str, key: &str) -> u8 {
-        self.levers.iter().find(|l| l.unit == unit && l.key == key).map_or(0, |l| l.max_tier)
+        self.lever(unit, key).map_or(0, |l| l.max_tier)
     }
 }

@@ -4578,6 +4578,27 @@ Code window's own desktop.
   (status "idea" until Benjamin likes one). Game flow:
   docs/design/upgrade-flow.md. A new session loads it as the type
   `critic-gameflow`; this session ran it through general-purpose.
+- **The hauler's six levers (15 Dec, Benjamin's answers)**:
+  - cargo, thrusters (one movement upgrade: top speed, up, down and
+    sideways), handling (loading and unloading), then the three every unit
+    has: durability, parts (fewer parts, cheaper) and energy (planned, no
+    upgrade yet).
+  - The shared ones are `unit = "*"` rows in data/levers.toml; a unit's own
+    row of the same key wins (`Economy::lever`).
+  - Tiers are `HaulerTiers` = [u8; 6] (`HAULER_LEVERS`, `T_*`). Sim save
+    version 23.
+  - A trip takes the tier-0 time over its top speed. `ramp` (drawn only)
+    grows with mass: hold size plus load ("acceleration ... a visual cue";
+    imply mass).
+  - Loading is a rate: a full tier-0 hold in no less than `load_s` 60.
+    Unloading takes `unload_s` per full tier-0 hold. Both are divided by the
+    handling tier.
+  - Durability slows wear (service life). Parts cuts build cost, refit cost
+    and the scrap a hauler leaves.
+  - Drawn: thrusters as flames, vents and fins; handling as a long feeding
+    arm per tier on a bone collar (a mouth in the frame was tried and read
+    as nothing); durability as pale plates over the frame; parts as the
+    seams going, a row a tier.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

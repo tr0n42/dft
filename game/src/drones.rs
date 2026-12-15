@@ -1740,9 +1740,9 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         let (cap0, per_tier) = (if hauler_kg.0 > 0.0 { hauler_kg.0 } else { 5.0e6 }, if hauler_kg.1 > 0.0 { hauler_kg.1 } else { 1.5 });
         let holds = crate::machines::hauler_holds(cap0, per_tier);
         let seed = body.0.spec.seed;
-        let hdesigns = crate::machines::haulers_t(seed, holds, [0; 3]);
-        let mut tier_sets: std::collections::HashMap<[u8; 3], Option<std::sync::Arc<Vec<crate::machines::Design>>>> = std::collections::HashMap::new();
-        let mut set_for = |t: [u8; 3]| -> Option<std::sync::Arc<Vec<crate::machines::Design>>> { tier_sets.entry(t).or_insert_with(|| crate::machines::haulers_ready(seed, holds, t)).clone() };
+        let hdesigns = crate::machines::haulers_t(seed, holds, [0; crate::machines::HAULER_LEVER_N]);
+        let mut tier_sets: std::collections::HashMap<crate::machines::HaulerTiers, Option<std::sync::Arc<Vec<crate::machines::Design>>>> = std::collections::HashMap::new();
+        let mut set_for = |t: crate::machines::HaulerTiers| -> Option<std::sync::Arc<Vec<crate::machines::Design>>> { tier_sets.entry(t).or_insert_with(|| crate::machines::haulers_ready(seed, holds, t)).clone() };
         let mut lit_haulers = 0usize;
         let scr = crate::machines::Screen::from(&v);
         let mut hlights: Vec<crate::machines::MachineLight> = Vec::new();

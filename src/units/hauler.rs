@@ -48,14 +48,15 @@ pub struct Hauler {
     pub since: u64,
     /// What its load is made of (for drawing).
     pub mix: Mix6,
-    /// Its lever tiers (cargo, flight speed, agility: `HAULER_LEVERS`), and
-    /// what they make of it: its hold (kg), and its cruising speed and
-    /// acceleration as multiples of a tier-0 hauler's (Benjamin, 15 Dec:
-    /// "flight speed and agility are the levers for the thrusters").
-    pub tiers: [u8; 3],
+    /// Its lever tiers (cargo, thrusters, handling: `HAULER_LEVERS`), and
+    /// what they make of it: its hold (kg), and its top speed and its
+    /// loading and unloading rate as multiples of a tier-0 hauler's
+    /// (Benjamin, 15 Dec: one movement upgrade, thrusters; "we also need
+    /// upgrades to loading and unloading speed for haulers").
+    pub tiers: HaulerTiers,
     pub cap: f64,
     pub vmul: f64,
-    pub amul: f64,
+    pub hmul: f64,
     /// A refit under way, by couriers from the mother swarm.
     pub refit: Option<Refit>,
     /// Its flight's share spent speeding up, and again slowing down (for
@@ -63,15 +64,28 @@ pub struct Hauler {
     pub ramp: f32,
 }
 
-/// The hauler's levers, in the order of `Hauler::tiers` (data/levers.toml).
-pub const HAULER_LEVERS: [&str; 3] = ["cargo", "flight_speed", "agility"];
+/// The hauler's levers, in the order of `Hauler::tiers` (data/levers.toml):
+/// its own three, then the three every unit has (Benjamin, 15 Dec: "every
+/// ship type should also get durability upgrades, construction cost
+/// optimization (fewer parts, which all ships should be composed of), and
+/// energy reduction (not functional yet)").
+pub const HAULER_LEVERS: [&str; HAULER_LEVER_N] = ["cargo", "thrusters", "handling", "durability", "parts", "energy"];
+pub const HAULER_LEVER_N: usize = 6;
+/// A hauler's tier on each of its levers (`HAULER_LEVERS`).
+pub type HaulerTiers = [u8; HAULER_LEVER_N];
+/// Where each lever is in `HaulerTiers`.
+pub const T_CARGO: usize = 0;
+pub const T_THRUST: usize = 1;
+pub const T_HANDLING: usize = 2;
+pub const T_DURABILITY: usize = 3;
+pub const T_PARTS: usize = 4;
 
 /// A refit (Benjamin, 15 Dec 2026: "have couriers descend, envelop a unit,
 /// and upgrade it in situ"): the tiers it brings; when the couriers leave
 /// the mother swarm, reach the unit, and are done (ticks).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Refit {
-    pub to: [u8; 3],
+    pub to: HaulerTiers,
     pub start: u64,
     pub work: u64,
     pub end: u64,
@@ -97,9 +111,9 @@ pub struct HaulerView {
     /// Its lever tiers, its flight's share spent speeding up at each end,
     /// and a refit under way: its tiers to be, and when its couriers leave,
     /// reach it and are done (game seconds).
-    pub tiers: [u8; 3],
+    pub tiers: HaulerTiers,
     pub ramp: f32,
-    pub refit: Option<([u8; 3], f64, f64, f64)>,
+    pub refit: Option<(HaulerTiers, f64, f64, f64)>,
 }
 
 /// Where along a flight (0 to 1) it is at a share `k` of its time:
@@ -228,17 +242,18 @@ impl Sim {
         t0 * (1.0 + extra * (1.0 - (-(t - t0) / (t0 * extra)).exp()))
     }
 
-    /// A hauler's hold (kg), cruising speed and acceleration (as multiples
-    /// of tier 0's) at lever tiers `t` (cargo, flight speed, agility).
-    pub(crate) fn hauler_stats(&self, t: [u8; 3]) -> (f64, f64, f64) {
+    /// A hauler's hold (kg), top speed and loading-and-unloading rate (as
+    /// multiples of tier 0's) at lever tiers `t` (cargo, thrusters,
+    /// handling).
+    pub(crate) fn hauler_stats(&self, t: HaulerTiers) -> (f64, f64, f64) {
         let m = |i: usize| self.eco.lever_mult("hauler", HAULER_LEVERS[i], t[i]);
-        (self.eco.hauler.capacity_kg * self.up_cached_cargo * m(0), m(1), m(2))
+        (self.eco.hauler.capacity_kg * self.up_cached_cargo * m(T_CARGO), m(T_THRUST), m(T_HANDLING))
     }
 
     /// The hauler tiers the swarm has unlocked: each upgrade naming a hauler
     /// lever ("hauler.cargo") gives a tier a level, up to the lever's most.
     pub(crate) fn update_hauler_tiers(&mut self) {
-        let mut t = [0u8; 3];
+        let mut t = [0u8; HAULER_LEVER_N];
         for (i, u) in self.eco.upgrade.iter().enumerate() {
             let Some(l) = u.lever.as_deref().and_then(|l| l.strip_prefix("hauler.")) else { continue };
             if let Some(j) = HAULER_LEVERS.iter().position(|&k| k == l) {
@@ -250,28 +265,37 @@ impl Sim {
     }
 
     /// Seconds hauler k takes to fly a way of `way` m carrying `load` kg,
-    /// and the share of it spent speeding up (and again slowing down): one
-    /// equation of motion, t = d/v + v/a (or 2 sqrt(d/a) if it never reaches
-    /// cruising speed), as the accuracy critic asked (15 Dec). A tier-0
-    /// hauler half full takes `hauler_trip_s`, `accel_share` of it speeding
-    /// up and slowing down; flight speed raises v, agility a; its hull
-    /// weighs about a full hold's worth, so full it accelerates at three
-    /// quarters of that, empty at one and a half.
+    /// and the share of it drawn speeding up (and again slowing down).
+    /// Benjamin, 15 Dec: "Speed is a max velocity and acceleration is just a
+    /// visual cue"; "i'd like the acceleration and deceleration to imply
+    /// mass, so the bigger they get the more unwieldy they are." So the trip
+    /// takes a tier-0 trip's time over its top speed, whatever it carries,
+    /// and the share drawn ramping grows with its mass: its hull taken as
+    /// heavy as its hold is big, plus its load, against a tier-0 hauler half
+    /// full (`accel_share` there).
     pub(super) fn hauler_flight_s(&self, k: usize, way: f64, load: f64) -> (f64, f32) {
         let t0 = self.hauler_trip_s(way).max(1e-3);
-        let d = way.max(0.0);
-        if d < 1e-3 {
+        if way < 1e-3 {
             return (0.0, 0.0);
         }
-        let ks = self.eco.hauler.accel_share.clamp(0.01, 0.5);
         let hl = &self.haulers[k];
-        let v0 = d / ((1.0 - ks) * t0);
-        let a0 = v0 / (ks * t0);
-        let hull = self.eco.hauler.capacity_kg.max(1.0);
-        let v = v0 * hl.vmul;
-        let a = a0 * hl.amul * (1.5 * hull) / (hull + load.max(0.0));
-        let (t, ta) = if d >= v * v / a { (d / v + v / a, v / a) } else { let ta = (d / a).sqrt(); (2.0 * ta, ta) };
-        (t, (ta / t).clamp(0.0, 0.5) as f32)
+        let t = t0 / hl.vmul.max(1e-3);
+        let cap0 = self.eco.hauler.capacity_kg.max(1.0);
+        let rel = (hl.cap + load.max(0.0)) / (1.5 * cap0);
+        let ramp = (self.eco.hauler.accel_share * rel.sqrt()).clamp(0.08, 0.45);
+        (t, ramp as f32)
+    }
+
+    /// Seconds hauler k takes to take in `load` kg (at least: loading is a
+    /// rate) and to empty it at the mother swarm: `load_s` and `unload_s`
+    /// for a full tier-0 hold, more for more, over its handling rate. (A
+    /// tier-0 hauler unloads in `unload_s` at most-full or less, as before.)
+    pub(super) fn hauler_load_s(&self, k: usize, load: f64) -> (f64, f64) {
+        let spec = &self.eco.hauler;
+        let hl = &self.haulers[k];
+        let share = load.max(0.0) / spec.capacity_kg.max(1.0);
+        let h = hl.hmul.max(1e-3);
+        (spec.load_s * share / h, spec.unload_s * share.max(1.0) / h)
     }
 
     /// The refit queue, each second: refits done are fitted; free places
@@ -292,12 +316,12 @@ impl Sim {
                 continue;
             }
             if now >= r.end || self.haulers[k].state != HaulerState::Working {
-                let (cap, vmul, amul) = self.hauler_stats(r.to);
+                let (cap, vmul, hmul) = self.hauler_stats(r.to);
                 let hl = &mut self.haulers[k];
                 hl.tiers = r.to;
                 hl.cap = cap;
                 hl.vmul = vmul;
-                hl.amul = amul;
+                hl.hmul = hmul;
                 hl.refit = None;
             } else {
                 busy += 1;
@@ -318,8 +342,9 @@ impl Sim {
             if !hl.alive || hl.refit.is_some() || hl.state != HaulerState::Working || hl.tiers == want || hl.life_left < rs.min_life_s {
                 continue;
             }
-            let gain: u32 = (0..3).map(|i| want[i].saturating_sub(hl.tiers[i]) as u32).sum();
-            let (m, e) = (self.eco.hauler.mass_cost * rs.part_share * gain as f64, self.eco.hauler.energy_cost * rs.part_share * gain as f64);
+            let gain: u32 = (0..HAULER_LEVER_N).map(|i| want[i].saturating_sub(hl.tiers[i]) as u32).sum();
+            let parts = self.eco.lever_mult("hauler", "parts", want[T_PARTS]);
+            let (m, e) = (self.eco.hauler.mass_cost * parts * rs.part_share * gain as f64, self.eco.hauler.energy_cost * parts * rs.part_share * gain as f64);
             if self.mass < m || self.energy - e < 5.0 * self.upkeep() {
                 if crate::flag!("DFT_REFITDBG") && self.tick % self.ticks(10.0) == 0 {
                     eprintln!("refit waits: mass {:.0} of {m:.0}, energy {:.0} (needs {e:.0} over {:.0})", self.mass, self.energy, 5.0 * self.upkeep());
@@ -354,7 +379,7 @@ impl Sim {
 
     /// (Tests and the screen.) The haulers' tiers, and how many are being
     /// refitted now.
-    pub fn hauler_tier_counts(&self) -> (Vec<[u8; 3]>, usize) {
+    pub fn hauler_tier_counts(&self) -> (Vec<HaulerTiers>, usize) {
         let alive: Vec<&Hauler> = self.haulers.iter().filter(|h| h.alive).collect();
         (alive.iter().map(|h| h.tiers).collect(), alive.iter().filter(|h| h.refit.is_some()).count())
     }
@@ -369,7 +394,9 @@ impl Sim {
             let room = self.eco.production.hauler_orders_per_bay as usize * self.prod.bays_of(crate::production::Unit::Hauler);
             return self.prod.queued(crate::production::Unit::Hauler) < room;
         }
-        let (e, m) = (self.eco.hauler.energy_cost, self.eco.hauler.mass_cost);
+        // (Fewer parts: built at the swarm's tiers, so cheaper.)
+        let parts = self.eco.lever_mult("hauler", "parts", self.hauler_tiers[T_PARTS]);
+        let (e, m) = (self.eco.hauler.energy_cost * parts, self.eco.hauler.mass_cost * parts);
         if self.energy - e < 5.0 * self.upkeep() {
             return false;
         }
@@ -409,8 +436,8 @@ impl Sim {
         self.next_hauler_id += 1;
         // (Built at the tiers the swarm has now: the performance critic.)
         let tiers = self.hauler_tiers;
-        let (cap, vmul, amul) = self.hauler_stats(tiers);
-        self.haulers.push(Hauler { id, site: h, dock: 0, state: HaulerState::Idle, load: 0.0, credited: 0.0, from: at, to: at, t0: self.tick, t1: self.tick, life_left: self.eco.hauler.life_s, alive: true, lift_at: 0, since: self.tick, mix: Default::default(), tiers, cap, vmul, amul, refit: None, ramp: 0.0 });
+        let (cap, vmul, hmul) = self.hauler_stats(tiers);
+        self.haulers.push(Hauler { id, site: h, dock: 0, state: HaulerState::Idle, load: 0.0, credited: 0.0, from: at, to: at, t0: self.tick, t1: self.tick, life_left: self.eco.hauler.life_s, alive: true, lift_at: 0, since: self.tick, mix: Default::default(), tiers, cap, vmul, hmul, refit: None, ramp: 0.0 });
         if self.tick == 0 {
             self.place_docks();
             let k = self.haulers.len() - 1;
@@ -455,8 +482,10 @@ impl Sim {
             let (drift_m_s, load_min_s) = (fleet.drift_m_s, fleet.load_min_s);
             let hot_here = self.contact_k((here.0.floor() as i64, here.1.floor() as i64)) > self.eco.harvester.melt_k;
             let now = self.tick;
+            // (Durability: it wears more slowly.)
+            let wear = 1.0 / self.eco.lever_mult("hauler", "durability", self.haulers[k].tiers[T_DURABILITY]);
             let hl = &mut self.haulers[k];
-            hl.life_left -= dt;
+            hl.life_left -= dt * wear;
             // On its way to a point that has moved since it set off: it turns
             // for where the point is now (it flew to the old spot and only
             // then drifted over, while its cutters went to the new one;
@@ -487,7 +516,9 @@ impl Sim {
                         hl.life_left = 0.0;
                     }
                     let stayed = (now - hl.since) as f64 * self.eco.tick_s;
-                    if (hl.load >= hl.cap && stayed >= load_min_s) || (hl.load > 0.0 && stayed >= spec.max_stay_s) {
+                    let taken_in = stayed >= load_min_s.max(self.hauler_load_s(k, self.haulers[k].load).0);
+                    let hl = &mut self.haulers[k];
+                    if (hl.load >= hl.cap && taken_in) || (hl.load > 0.0 && stayed >= spec.max_stay_s) {
                         if self.happenings.len() < 400 {
                             self.happenings.push((Happening::HaulerLift, here.0, here.1));
                         }
@@ -496,6 +527,8 @@ impl Sim {
                 }
                 HaulerState::Lifting if now >= hl.t1 => {
                     let (kg, cr) = (hl.load, hl.credited);
+                    let unload = self.hauler_load_s(k, kg).1;
+                    let hl = &mut self.haulers[k];
                     hl.mix = Default::default();
                     self.transit.take(kg, Some(&mut self.stock));
                     self.mats_take(kg, true);
@@ -505,7 +538,7 @@ impl Sim {
                     hl.state = HaulerState::Unloading;
                     hl.from = hl.to;
                     hl.t0 = now;
-                    hl.t1 = now + (spec.unload_s / self.eco.tick_s).ceil() as u64;
+                    hl.t1 = now + (unload / self.eco.tick_s).ceil() as u64;
                     if hl.lift_at > 0 {
                         // Its trip from lifting off to free again, for the director.
                         let trip = (hl.t1 - hl.lift_at) as f64 * self.eco.tick_s;
@@ -556,7 +589,7 @@ impl Sim {
                 self.spill_cargo_as(at, lost, (0.0, 0.0), k as u64, true);
                 let ts = crate::swarm::clock();
                 self.haulers_lost += 1;
-                let n = (self.eco.hauler.mass_cost / 100.0).round() as u32;
+                let n = (self.eco.hauler.mass_cost * self.eco.lever_mult("hauler", "parts", self.haulers[k].tiers[T_PARTS]) / 100.0).round() as u32;
                 self.explode(at, n.clamp(1, 40), 12.0);
                 t_lost += crate::swarm::clock() - tl;
                 t_spill += ts - tl;

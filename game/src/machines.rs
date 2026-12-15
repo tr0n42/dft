@@ -941,13 +941,13 @@ fn hauler_design_v1(seed: u64, hold_n: usize, p: &Params) -> Design {
 /// redesign (`hauler_design_e`).
 #[allow(dead_code)]
 fn hauler_design(seed: u64, hold_n: usize, p: &Params) -> Design {
-    hauler_design_t(seed, &[hold_n; 5], [0; 3], p)
+    hauler_design_t(seed, &[hold_n; 5], [0; HAULER_LEVER_N], p)
 }
 
 /// A hauler's design at lever tiers `tiers` (cargo, flight speed, agility),
 /// `holds` its hold cells at each cargo tier. (Styles 0-2 just take the
 /// tier's hold.)
-fn hauler_design_t(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Design {
+fn hauler_design_t(seed: u64, holds: &[usize], tiers: HaulerTiers, p: &Params) -> Design {
     let style = p.geti("hauler.style");
     if style >= 3 {
         return hauler_design_vox(seed, holds, tiers, p);
@@ -1244,7 +1244,9 @@ impl Vox {
 /// own organs (ribs, a pod with a vent) that show when it turns; plates
 /// with dark seams; spine processes along its back; vents, a sagging cable
 /// and four arm sockets under it; one lamp. No tail (Benjamin, 15 Dec).
-pub fn hauler_vox(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Vox {
+pub use dft_sim::swarm::{HaulerTiers, HAULER_LEVER_N};
+
+pub fn hauler_vox(seed: u64, holds: &[usize], tiers: HaulerTiers, p: &Params) -> Vox {
     let r = |s: u64| unit(seed, s);
     let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo).max(0) as f64) as i32;
     let mut v = Vox::default();
@@ -1271,7 +1273,11 @@ pub fn hauler_vox(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Vox
         v.cells.remove(&(width - 1, y, 0));
     }
     // Plates on the front frame and flanks: a dark seam every third row.
-    for y in (by0 + 1..by1).filter(|y| (y - by0) % 3 == 0) {
+    // (Fewer parts, the lever every unit has: fewer, larger plates, so the
+    // seams go a row a tier, from the top.)
+    let seams: Vec<i32> = (by0 + 1..by1).filter(|y| (y - by0) % 3 == 0).collect();
+    let keep = seams.len().saturating_sub(tiers[4] as usize);
+    for &y in seams.iter().take(keep) {
         for x in 0..flank {
             v.put(x, y, zf, B::M(Metal::Dark));
             v.put(width - 1 - x, y, zf, B::M(Metal::Dark));
@@ -1434,7 +1440,8 @@ pub fn hauler_vox(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Vox
     // the accuracy critic), in a fixed order along the belly; and finned side
     // jets low on each side, sinew lobes gaining a pale rib a tier (the art
     // critic: ribs, not length), a jet at each tip.
-    let ag = tiers[2] as i32;
+    // (Thrusters, one upgrade for all its movement: Benjamin, 15 Dec.)
+    let ag = (tiers[1] as i32).min(3);
     let slots = [x0 + win / 2, x0 + win / 2 - 3, x0 + win / 2 + 3];
     for &x in slots.iter().take(ag.max(0) as usize) {
         v.put(x, by0 - 2, zf - 2, B::Vent);
@@ -1453,6 +1460,28 @@ pub fn hauler_vox(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Vox
                 v.put(side + out * (1 + k), by0 - 1 + 1 + (k % 2), zf - 1, B::M(Metal::Bone));
             }
             v.put(side + out * 3, by0, zf - 2, B::Vent);
+        }
+    }
+    // Loading and unloading: a long feeding arm more each tier (the arms
+    // are what take the cutters' loads in), each from a bone collar under
+    // the body: under the flanks first, then at the belly's ends. (A mouth
+    // in the frame was tried: under the light from above it read as nothing.)
+    let extra = [1, width - 2, x0 - 2, x0 + win + 1];
+    for &x in extra.iter().take(tiers[2].min(4) as usize) {
+        v.put(x, by0 - 1, zf - 1, B::M(Metal::Bone));
+        v.put(x, by0 - 1, zf - 2, B::M(Metal::Bone));
+        v.sockets.push((x, by0 - 2, zf - 1, true));
+    }
+    // Durability: pale armour plates laid over its front frame, from the top
+    // down, a quarter more of it each tier.
+    let d = tiers[3].min(4) as i32;
+    if d > 0 {
+        let rows = ((by1 - by0 + 1) * d + 3) / 4;
+        for y in (by1 + 1 - rows)..=by1 {
+            for x in 0..flank {
+                v.put(x, y, zf, B::M(Metal::Light));
+                v.put(width - 1 - x, y, zf, B::M(Metal::Light));
+            }
         }
     }
     v
@@ -1478,7 +1507,7 @@ pub const VOX_TURNS: usize = (2 * VOX_TURN_MOST + 1) as usize;
 /// (`vox_turn`), each turned onto the grid at the sixteen steps upright to
 /// the body and welded, its hold whole in every one (the accuracy critic:
 /// one cell for every 150 t, at every turn).
-fn hauler_design_vox(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Design {
+fn hauler_design_vox(seed: u64, holds: &[usize], tiers: HaulerTiers, p: &Params) -> Design {
     let v = hauler_vox(seed, holds, tiers, p);
     let mut d = Design::default();
     let pics: Vec<_> = (-VOX_TURN_MOST..=VOX_TURN_MOST).map(|k| vox_turn(&v, k, seed)).collect();
@@ -1575,6 +1604,15 @@ fn turn_cells(cells: &[VCell], a: f32) -> Vec<VCell> {
 /// block, its hold index or -1, its light step -1/0/1, its grime).
 /// A block's key in its model, the same at every tier and turn (a refit
 /// tells new blocks from old by it).
+/// A block type's part of a picture cell's key, so a block that changes
+/// material in a refit counts as refitted.
+fn block_key(b: B) -> u32 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    b.hash(&mut h);
+    h.finish() as u32
+}
+
 pub fn vox_key(x: i32, y: i32, z: i32) -> u32 {
     (dft_sim::noise::hash(x as u64, y as i64, z as i64, 0xB10C) & 0xFFFF_FFFF) as u32
 }
@@ -1706,7 +1744,7 @@ pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32, 
             let hi = if matches!(b, B::Hold) && !is_flank { hold_ix.get(&(vx, y, vz)).copied().unwrap_or(-1) } else { -1 };
             // (The hold shows only on the front; on a flank it is hull.)
             let b = if is_flank && matches!(b, B::Hold | B::Eye | B::Cargo) { B::M(Metal::Dark) } else { b };
-            out.push((sx, y - ym, b, hi, step, g, vox_key(vx, y, vz)));
+            out.push((sx, y - ym, b, hi, step, g, vox_key(vx, y, vz) ^ block_key(b)));
         }
     }
     // Sockets: their columns as placed, their depth for in front or behind.
@@ -1722,12 +1760,12 @@ static HAULERS: LazyLock<Mutex<HashMap<HaulerKey, Arc<Vec<Design>>>>> = LazyLock
 /// The body's hauler designs (made once per body seed, hold size and numbers).
 #[allow(dead_code)]
 pub fn haulers(seed: u64, hold_n: usize) -> Arc<Vec<Design>> {
-    haulers_t(seed, [hold_n; 5], [0; 3])
+    haulers_t(seed, [hold_n; 5], [0; HAULER_LEVER_N])
 }
 
 /// The body's hauler designs at lever tiers `tiers` (`holds`: hold cells at
 /// each cargo tier), made now if not made yet.
-pub fn haulers_t(seed: u64, holds: [usize; 5], tiers: [u8; 3]) -> Arc<Vec<Design>> {
+pub fn haulers_t(seed: u64, holds: [usize; 5], tiers: HaulerTiers) -> Arc<Vec<Design>> {
     let p = params();
     let key = (seed, holds, tiers, p.generation);
     if let Some(d) = HAULERS.lock().unwrap().get(&key) {
@@ -1745,7 +1783,7 @@ pub fn haulers_t(seed: u64, holds: [usize; 5], tiers: [u8; 3]) -> Arc<Vec<Design
 /// thread of their own, a design at a time (the performance critic, 15 Dec:
 /// "cook on job_pool, one design at a time ... draw the old design until the
 /// new one is ready"), and meanwhile None.
-pub fn haulers_ready(seed: u64, holds: [usize; 5], tiers: [u8; 3]) -> Option<Arc<Vec<Design>>> {
+pub fn haulers_ready(seed: u64, holds: [usize; 5], tiers: HaulerTiers) -> Option<Arc<Vec<Design>>> {
     let p = params();
     let key = (seed, holds, tiers, p.generation);
     if let Some(d) = HAULERS.lock().unwrap().get(&key) {
@@ -1764,10 +1802,10 @@ pub fn haulers_ready(seed: u64, holds: [usize; 5], tiers: [u8; 3]) -> Option<Arc
     None
 }
 
-type HaulerKey = (u64, [usize; 5], [u8; 3], u64);
+type HaulerKey = (u64, [usize; 5], HaulerTiers, u64);
 static COOKING: LazyLock<Mutex<std::collections::HashSet<HaulerKey>>> = LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
 
-fn make_haulers(seed: u64, holds: [usize; 5], tiers: [u8; 3], p: &Params) -> Vec<Design> {
+fn make_haulers(seed: u64, holds: [usize; 5], tiers: HaulerTiers, p: &Params) -> Vec<Design> {
     let n = p.get("hauler.variants").max(1.0) as usize;
     // (Made side by side, a design a thread: a face-on design's 112
     // pictures take about 10 ms.)
@@ -1813,9 +1851,9 @@ pub struct HaulerLook<'a> {
     /// A face-on hauler's turn toward (+) or away from the camera, in steps
     /// of 15 degrees (-VOX_TURN_MOST to VOX_TURN_MOST); others ignore it.
     pub yaw: i32,
-    /// Its lever tiers (cargo, flight speed, agility): flight speed shows
+    /// Its lever tiers (`dft_sim::swarm::HAULER_LEVERS`): thrusters show
     /// in its flames (longer, wider at the root).
-    pub tiers: [u8; 3],
+    pub tiers: HaulerTiers,
     /// A refit under way: the design it had, and how far the couriers'
     /// work on it has gone (below 0 they are still coming down; 0 to 1
     /// building). `d` is then the design it is becoming.
@@ -2255,7 +2293,7 @@ mod tests {
         for seed in [1u64, 77001] {
             let s = dft_sim::noise::hash(seed, 0, 1, 0x4A11);
             let mut ms_most = 0.0f64;
-            for t in [[0u8, 0, 0], [1, 0, 0], [2, 1, 1], [4, 0, 0], [0, 4, 3], [4, 4, 3]] {
+            for t in [[0u8, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0], [2, 1, 1, 1, 1, 0], [4, 0, 0, 0, 0, 0], [0, 4, 4, 0, 0, 0], [0, 0, 0, 4, 4, 0], [4, 4, 4, 4, 4, 0]] {
                 let t0 = std::time::Instant::now();
                 let d = hauler_design_t(s, &holds, t, &p);
                 ms_most = ms_most.max(t0.elapsed().as_secs_f64() * 1e3);
@@ -2269,7 +2307,7 @@ mod tests {
                     hs.dedup();
                     assert_eq!(hs.len(), n, "seed {seed} tiers {t:?}: picture {k} shows {} of {n} hold cells", hs.len());
                 }
-                if t != [0, 0, 0] {
+                if t != [0; 6] {
                     let from = t.map(|x| x.saturating_sub(1));
                     let o = hauler_design_t(s, &holds, from, &p);
                     let fit = refit_cells(&o, &d, VOX_TURN_MOST as usize, 0).iter().filter(|c| c.3).count();

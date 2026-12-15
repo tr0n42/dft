@@ -36,6 +36,52 @@
 # Cutters keep their own levers ([cutter_levers] in economy.toml, applied to
 # every cutter at once); they are listed here for the tree only.
 
+# ---- Every unit (unit = "*": a unit's own row of the same key wins) ------
+# Benjamin, 15 Dec 2026: "every ship type should also get durability
+# upgrades, construction cost optimization (fewer parts, which all ships
+# should be composed of), and energy reduction (not functional yet)".
+# Each unit keeps its own tier on each (live for the hauler so far; the
+# cutters have theirs in [cutter_levers]: health, lifespan, cost, thrift).
+
+[[lever]]
+unit = "*"
+key = "durability"
+name = "Durability"
+branch = "durability"
+does = "how long it lasts: it wears more slowly (a hauler's service life), and in time how much heat and falling rock it takes"
+sim = "hauler: life_s (wear); others: their health or life"
+status = "live"
+part = "carapace"
+shows = "armour plates laid over its front frame, more of it covered each tier"
+per_tier = 1.3
+max_tier = 4
+
+[[lever]]
+unit = "*"
+key = "parts"
+name = "Fewer parts"
+branch = "construction"
+does = "what it costs to build and refit: the same machine from fewer parts (every machine is made of parts)"
+sim = "hauler: mass_cost, energy_cost (building, refits, and the scrap it leaves); others: their build cost"
+status = "live"
+part = "plating"
+shows = "fewer, larger plates: its seams go, a row a tier"
+per_tier = 0.85
+max_tier = 4
+
+[[lever]]
+unit = "*"
+key = "energy"
+name = "Energy reduction"
+branch = "construction"
+does = "how much energy it burns (not working yet: waits for the energy economy)"
+sim = "new"
+status = "planned"
+part = "none yet"
+shows = "not decided"
+per_tier = 0.85
+max_tier = 4
+
 # ---- Hauler (the pilot: data/units/hauler.toml) -------------------------
 
 [[lever]]
@@ -53,55 +99,29 @@ max_tier = 4
 
 [[lever]]
 unit = "hauler"
-key = "flight_speed"
-name = "Thrusters: speed"
+key = "thrusters"
+name = "Thrusters"
 branch = "thrusters"
-does = "how fast it flies to the mother swarm and back"
+does = "its top speed, up, down and sideways alike: a trip takes distance / top speed (Benjamin, 15 Dec: one movement upgrade, many tiers; 'Speed is a max velocity and acceleration is just a visual cue'). How it speeds up and slows down is drawn, from its mass: the bigger and fuller, the more unwieldy"
 sim = "hauler.speed"
 status = "live"
-part = "vents"
-shows = "longer, hotter flames (exhaust speed sets top speed)"
+part = "vents and fins"
+shows = "longer, hotter flames, two blocks a tier, wider at the root from tier 2; a vent more under it each tier up to 3; finned side jets gaining a rib a tier"
 per_tier = 1.25
 max_tier = 4
 
 [[lever]]
 unit = "hauler"
-key = "agility"
-name = "Thrusters: agility"
-branch = "thrusters"
-does = "how quickly it speeds up and slows down (its acceleration: t = d/v + v/a)"
-sim = "hauler.accel_share"
+key = "handling"
+name = "Loading and unloading"
+branch = "loading and unloading"
+does = "how fast it takes the cutters' loads in (a full tier-0 hold in load_s, more for a bigger load) and empties at the mother swarm (unload_s for a full tier-0 hold, more for a bigger one) (Benjamin, 15 Dec)"
+sim = "hauler.load_s, hauler.unload_s"
 status = "live"
-part = "vents and fins"
-shows = "a vent more under it each tier (thrust is acceleration), and finned side jets on its outline gaining ribs"
-per_tier = 1.3
-max_tier = 3
-
-[[lever]]
-unit = "hauler"
-key = "unload"
-name = "Hold doors"
-branch = "logistics"
-does = "how quickly it empties at the mother swarm"
-sim = "hauler.unload_s"
-status = "ready"
-part = "hold"
-shows = "the hold's front split into opening doors"
-per_tier = 1.5
-max_tier = 3
-
-[[lever]]
-unit = "hauler"
-key = "service_life"
-name = "Carapace"
-branch = "endurance"
-does = "how long it serves before it breaks down"
-sim = "hauler.life_s"
-status = "ready"
-part = "shell"
-shows = "thicker plates, another layer at the brow"
-per_tier = 1.5
-max_tier = 3
+part = "feeding arms"
+shows = "a long feeding arm more each tier, from a bone collar under the flanks, then at the belly's ends"
+per_tier = 1.4
+max_tier = 4
 
 [[lever]]
 unit = "hauler"

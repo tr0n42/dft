@@ -70,3 +70,35 @@ job is to find them in each new feature.
 
 The hauler's first upgrade sets are Thrusters (flight speed, agility) and
 Hauling Capacity (cargo).
+
+## 15 Dec 2026: one movement upgrade; loading; what every ship gets
+
+Benjamin's answers on the hauler's thrusters:
+
+> "We can combine up/down/lateral movement as one upgrade."
+
+> "Just combine movement into one upgrade type but multiple tiers of that type."
+
+> "we also need upgrades to loading and unloading speed for haulers."
+
+> "every ship type should also get durability upgrades, construction cost optimization (fewer parts, which all ships should be composed of), and energy reduction (not functional yet)."
+
+**Lessons.**
+- Prefer one upgrade type with many tiers over several narrow upgrades for the same function.
+- Every unit kind has three shared levers: durability, fewer parts (construction cost) and energy reduction. Look for them in every new unit.
+- For a carrier, throughput (loading and unloading) is a lever alongside capacity and speed.
+
+## 15 Dec 2026: the energy economy
+
+Benjamin:
+
+> "Energy is not a cumulative economy like mass is. It's an economy of deltas with a usable reserve pool. If you review the old game "Total Annihilation" and later "Supreme Commander", it's energy is defined as a positive or negative delta with an expandable reserve pool. As long as you produce more energy than you consume, you are good. You can produce whatever you want. However, if enough damage is done to your energy production, you go into the negative and everything you produce starts eating the energy debt from your reserve pool. I want energy to work like that, with producers and consumers."
+
+> "We generate energy from specific units both in the swarm and on the ground (heatsink, and more to come). This production is offset by drone creation, parts creation, maintenance, research, and other end-of-run mechanics I'll define later."
+
+> "begin the game flow critic thinking about how we can integrate this into upgrades and the game at large."
+
+**Lessons.**
+- Energy is a flow: production minus consumption, plus a reserve pool that can be expanded.
+- Look in every feature for its producers and its consumers.
+- Treat energy as its own branch of tension: losing production is a threat; the reserve is a buffer you can upgrade.

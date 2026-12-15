@@ -70,7 +70,8 @@ cost = 1.0                   # what it costs to build (under 1 is cheaper)
 capacity_kg = 5000000        # lifts off when this full (5,000 t)...
 max_stay_s = 600             # ...or after this long at its flock
 speed = 40.0                 # metres per second
-unload_s = 30                # seconds unloading at the mother swarm
+unload_s = 30                # seconds unloading a full tier-0 hold at the mother swarm (longer for a bigger load, shorter with the loading-and-unloading lever)
+load_s = 60                  # a hauler takes in a full tier-0 hold in no less than this (loading is a rate: a bigger hold takes longer to fill unless the loading-and-unloading lever keeps up)
 life_s = 3600                # seconds of service before it breaks down
 mass_cost = 2000
 energy_cost = 1000
@@ -211,18 +212,32 @@ effect = 1.0                 # (the lever's own per_tier sets what a tier does)
 lever = "hauler.cargo"
 
 [[upgrade]]
-name = "thruster speed"
+name = "thrusters"           # all its movement, up, down and sideways, in one (Benjamin, 15 Dec)
 base_cost = 450000000
 cost_growth = 8.0
 effect = 1.0
-lever = "hauler.flight_speed"
+lever = "hauler.thrusters"
 
 [[upgrade]]
-name = "thruster agility"
-base_cost = 450000000
+name = "loading and unloading"   # Benjamin, 15 Dec: "we also need upgrades to loading and unloading speed for haulers"
+base_cost = 400000000
 cost_growth = 8.0
 effect = 1.0
-lever = "hauler.agility"
+lever = "hauler.handling"
+
+[[upgrade]]
+name = "hauler durability"   # every unit gets one (Benjamin, 15 Dec)
+base_cost = 350000000
+cost_growth = 8.0
+effect = 1.0
+lever = "hauler.durability"
+
+[[upgrade]]
+name = "hauler parts"        # fewer parts: cheaper to build and refit (Benjamin, 15 Dec)
+base_cost = 350000000
+cost_growth = 8.0
+effect = 1.0
+lever = "hauler.parts"
 
 [refit]                      # refits in place: couriers bring a unit's new parts down and fit them where it works
 at_once_min = 4              # refits under way at once: at least this many...

@@ -42,3 +42,15 @@ speak to what you judge.
 ## Verdicts on the accuracy critic
 
 (None recorded yet.)
+
+## 15 Dec 2026: hauler motion, speed is top speed
+
+Benjamin, after the game-flow critic showed that the thruster speed tiers barely shortened trips under t = d/v + v/a:
+
+> "Speed is a max velocity and acceleration is just a visual cue."
+
+> "i'd like the acceleration and deceleration to imply mass, so the bigger they get the more unwieldy they are."
+
+**Lesson.** For the swarm's machines, top speed sets how long a trip takes in the simulation. Acceleration is drawn only, and it should show the machine's mass. Don't put acceleration back into trip times.
+
+**Verdict on the accuracy critic.** This overrules its 15 Dec finding for the hauler: "t = d/v + v/a ... agility multiplies a". That equation is gone from the simulation. The ramp it gave is kept only in the drawing.
