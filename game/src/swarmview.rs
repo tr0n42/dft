@@ -176,7 +176,7 @@ struct Layers {
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>) {
-    let layers = [Z_FAR, Z_MID, Z_NEAR, Z_NEAR + 0.05].map(|z| crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, z));
+    let layers = [Z_FAR, Z_MID, Z_NEAR, Z_NEAR + 0.05].map(|z| crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, z, 0.5));
     commands.insert_resource(Layers { layers, bufs: Default::default() });
 }
 
@@ -653,7 +653,7 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
     }
     let Layers { layers: rl, bufs } = &mut *layers;
     for (l, o) in rl.iter_mut().zip(out.iter()) {
-        l.send(crate::rects::blocks(&o.0, &o.1, 1.0), &mut meshes, &mut rect_materials, &mut buffers);
+        l.send(crate::rects::blocks(&o.0, &o.1, 1.0, 0.5), &mut meshes, &mut rect_materials, &mut buffers);
     }
     *bufs = out;
 }

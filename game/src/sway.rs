@@ -58,6 +58,7 @@ pub fn draw(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materi
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_SWAY);
     let h = handle.get_or_insert_with(|| {
         let h = meshes.add(empty());
+        crate::log::name_mesh(&h, "plant sway");
         commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, Z), NoFrustumCulling));
         h
     });

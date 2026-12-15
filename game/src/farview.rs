@@ -27,8 +27,6 @@
 
 use crate::look::Metal;
 use crate::view::View;
-use bevy::camera::visibility::NoFrustumCulling;
-use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use dft_sim::swarm::HaulerState;
 use std::f64::consts::TAU;
@@ -48,7 +46,10 @@ pub struct Mode {
 }
 
 #[derive(Resource)]
-struct Layer(Handle<Mesh>);
+/// Its blocks for the card (rects.rs's `RectLayer`: a mesh of six corners a
+/// block until 15 Dec, the code review of 14 Dec 2026), and its corners and
+/// colours as drawn, kept for their room.
+struct Layer(crate::rects::RectLayer, Vec<[f32; 3]>, Vec<[f32; 4]>);
 
 /// The far view fades in from this many metres a pixel to that.
 const FADE_FROM: f64 = 2.5;
@@ -72,14 +73,10 @@ const MARK_APART_PX: f32 = 26.0;
 const THREAD_DOTS: usize = 16;
 const BEAD_TAIL_S: f64 = 1.2;
 
-fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<ColorMaterial>>) {
-    let mut m = Mesh::new(PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default());
-    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3]);
-    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3]);
-    let h = meshes.add(m);
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>) {
     // (Over the ground and the cutters' marks, under blasts.)
-    commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, 10.8), NoFrustumCulling));
-    commands.insert_resource(Layer(h));
+    let h = crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, 10.8, 0.5);
+    commands.insert_resource(Layer(h, Vec::new(), Vec::new()));
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<Mode>) {
@@ -104,16 +101,11 @@ const SECTOR_MARK: [&str; 5] = ["o..o..o", "##.#.##", ".#####.", "..#.#..", "..e
 const HAULER_MARK: [&str; 3] = [".###.", "#ccc#", ".###."];
 
 #[allow(clippy::too_many_arguments)]
-fn draw(layer: Res<Layer>, mut meshes: ResMut<Assets<Mesh>>, view: Res<View>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, mode: Res<Mode>) {
-    let Some(mut mesh) = meshes.get_mut(&layer.0) else { return };
-    let (mut pos, mut col): (Vec<[f32; 3]>, Vec<[f32; 4]>) = match (mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION), mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR)) {
-        (Some(VertexAttributeValues::Float32x3(mut p)), Some(VertexAttributeValues::Float32x4(mut c))) => {
-            p.clear();
-            c.clear();
-            (p, c)
-        }
-        _ => (Vec::new(), Vec::new()),
-    };
+#[allow(clippy::too_many_arguments)]
+fn draw(mut layer: ResMut<Layer>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>, view: Res<View>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, mode: Res<Mode>) {
+    let (mut pos, mut col) = (std::mem::take(&mut layer.1), std::mem::take(&mut layer.2));
+    pos.clear();
+    col.clear();
     let v = *view;
     let fade = smooth((v.mpp - FADE_FROM) / (FADE_TO - FADE_FROM));
     if let (Some(run), true) = (&run, fade > 0.0) {
@@ -320,10 +312,8 @@ fn draw(layer: Res<Layer>, mut meshes: ResMut<Assets<Mesh>>, view: Res<View>, ru
             }
         }
     }
-    if pos.is_empty() {
-        pos.extend_from_slice(&[[0.0; 3]; 3]);
-        col.extend_from_slice(&[[0.0; 4]; 3]);
-    }
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
+    let recs = crate::rects::blocks(&pos, &col, 1.0, 0.5);
+    layer.0.send(recs, &mut meshes, &mut materials, &mut buffers);
+    layer.1 = pos;
+    layer.2 = col;
 }

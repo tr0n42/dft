@@ -365,8 +365,11 @@ struct Storage {
     made: u64,
     /// The sleeves of drones new ones are built in: the near side (over
     /// the drone, and the carriers) and the far side (behind it).
-    cloud: Handle<Mesh>,
-    cloud_back: Handle<Mesh>,
+    /// The couriers' blocks, in front of the mother swarm's middle layer and
+    /// behind it (rects.rs's `RectLayer`: meshes of six corners a block
+    /// until 15 Dec; the code review of 14 Dec 2026).
+    cloud: crate::rects::RectLayer,
+    cloud_back: crate::rects::RectLayer,
     /// The mother swarm it last saw (centre), to notice a new body.
     centre: f64,
     last: f64,
@@ -375,14 +378,11 @@ struct Storage {
 #[derive(Component)]
 struct StorageDrone;
 
-fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<ColorMaterial>>) {
-    let mut m = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD);
-    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3]);
-    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3]);
-    let cloud = meshes.add(m.clone());
-    commands.spawn((Mesh2d(cloud.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE + 0.01), bevy::camera::visibility::NoFrustumCulling));
-    let cloud_back = meshes.add(m);
-    commands.spawn((Mesh2d(cloud_back.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE - 0.01), bevy::camera::visibility::NoFrustumCulling));
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>) {
+    // (Their blocks are placed to a fraction of a pixel: kept to a
+    // sixteenth.)
+    let cloud = crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, crate::swarmview::Z_INSIDE + 0.01, 1.0 / 16.0);
+    let cloud_back = crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, crate::swarmview::Z_INSIDE - 0.01, 1.0 / 16.0);
     commands.insert_resource(Storage { falling: Vec::new(), couriers: Vec::new(), prev_held: 0.0, prev_spent: 0.0, courier_debt: 0.0, flights: Vec::new(), made: 0, cloud, cloud_back, centre: f64::NAN, last: 0.0 });
 }
 
@@ -400,6 +400,8 @@ fn place(
     run: Option<Res<Run>>,
     view: Res<crate::view::View>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<crate::rects::RectMaterial>>,
+    mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
     lights: Res<crate::lights::Lights>,
     swarm: Res<crate::swarmview::SwarmNow>,
     time: Res<Time<Real>>,
@@ -953,14 +955,7 @@ fn place(
             quad(&mut kp, &mut kc, Vec2::new(p.x + ox * cell, p.y + oy * cell), cell * 0.5, k);
         }
     }
-    for (h, mut p, mut c) in [(st.cloud.clone(), kp, kc), (st.cloud_back.clone(), bp, bc)] {
-        if let Some(mut m) = meshes.get_mut(&h) {
-            if p.is_empty() {
-                p.extend_from_slice(&[[0.0; 3]; 3]);
-                c.extend_from_slice(&[[0.0; 4]; 3]);
-            }
-            m.insert_attribute(Mesh::ATTRIBUTE_POSITION, p);
-            m.insert_attribute(Mesh::ATTRIBUTE_COLOR, c);
-        }
-    }
+    let (front, back) = (crate::rects::blocks(&kp, &kc, 1.0, 1.0 / 16.0), crate::rects::blocks(&bp, &bc, 1.0, 1.0 / 16.0));
+    st.cloud.send(front, &mut meshes, &mut materials, &mut buffers);
+    st.cloud_back.send(back, &mut meshes, &mut materials, &mut buffers);
 }

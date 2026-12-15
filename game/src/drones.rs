@@ -488,12 +488,18 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     });
     // (Rock in the air, under the drones: air.rs.)
     let hubs = meshes.add(empty_mesh(true));
+    crate::log::name_mesh(&hubs, "drones hubs");
+    for (i, k) in kinds.iter().enumerate() {
+        crate::log::name_mesh(k, ["drones kind 0", "drones kind 1", "drones kind 2", "drones kind 3", "drones kind 4", "drones kind 5"][i]);
+    }
     commands.spawn((Mesh2d(hubs.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, 14.0), NoFrustumCulling));
     // Haulers inside the mother swarm: behind its near layers.
     let hubs_back = meshes.add(empty_mesh(true));
+    crate::log::name_mesh(&hubs_back, "drones hubs back");
     commands.spawn((Mesh2d(hubs_back.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(Color::srgb(0.4, 0.4, 0.4)))), Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE + 0.06), NoFrustumCulling));
     // Explosions on top.
     let booms = meshes.add(empty_mesh(true));
+    crate::log::name_mesh(&booms, "drones booms");
     commands.spawn((Mesh2d(booms.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, 15.0), NoFrustumCulling));
     let detail: [Handle<Mesh>; 2] = std::array::from_fn(|i| {
         let h = meshes.add(empty_mesh(true));
@@ -1441,7 +1447,7 @@ fn draw(
             // (Tens of thousands of cutters seen close: the meshes were
             // copied and sent whole every frame; the code review of 14 Dec
             // 2026.)
-            let recs = [crate::rects::blocks(&det[0].0, &det[0].1, 1.0), crate::rects::blocks(&det[1].0, &det[1].1, inside_tint)];
+            let recs = [crate::rects::blocks(&det[0].0, &det[0].1, 1.0, 0.5), crate::rects::blocks(&det[1].0, &det[1].1, inside_tint, 0.5)];
             (recs, lamps, notes)
         });
         let mut recs_all: [Vec<[u32; 4]>; 2] = Default::default();

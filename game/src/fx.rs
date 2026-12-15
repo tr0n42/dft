@@ -362,6 +362,9 @@ fn draw(
         let bits_h = meshes.add(empty());
         let sparks_h = meshes.add(empty());
         let light_h = meshes.add(empty());
+        crate::log::name_mesh(&bits_h, "fx bits");
+        crate::log::name_mesh(&sparks_h, "fx sparks");
+        crate::log::name_mesh(&light_h, "fx light");
         commands.spawn((Mesh2d(sparks_h.clone()), MeshMaterial2d(add_materials.add(crate::glow::AddMaterial::default())), Transform::from_xyz(0.0, 0.0, 13.9), NoFrustumCulling));
         // Effects behind the machines (haulers and specialists at z 14),
         // over the cutters; an explosion (z 15) over them (Benjamin, 26

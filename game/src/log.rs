@@ -141,6 +141,11 @@ impl Plugin for LogPlugin {
             .add_systems(Startup, open)
             .add_systems(First, mark_update_start)
             .add_systems(Last, (sample, write_end_on_exit));
+        // DFT_DRAWPROF: the meshes changed this frame, by size (what the
+        // drawing thread copies and sends to the card), every 300 frames.
+        if dft_sim::flag!("DFT_DRAWPROF") {
+            app.add_systems(Last, mesh_prof);
+        }
         // The drawing thread's frame (from its start to the frame's
         // presenting) and, with DFT_GPUTIME, the graphics card's time for
         // each pass: a whole frame is the game's work, this and the card
@@ -168,6 +173,38 @@ static RENDER_FRAMES: Mutex<Vec<f64>> = Mutex::new(Vec::new());
 
 fn render_begin() {
     *RENDER_T0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+/// Names for meshes, for `mesh_prof`.
+static MESH_NAMES: Mutex<Vec<(AssetId<Mesh>, &'static str)>> = Mutex::new(Vec::new());
+
+/// A mesh named for the mesh profile (`DFT_DRAWPROF`).
+pub fn name_mesh(h: &Handle<Mesh>, name: &'static str) {
+    MESH_NAMES.lock().unwrap_or_else(|e| e.into_inner()).push((h.id(), name));
+}
+
+/// Meshes changed this frame (`DFT_DRAWPROF`): their bytes, summed over 300
+/// frames, the largest ten printed as averages a frame, by mesh.
+fn mesh_prof(mut ev: MessageReader<AssetEvent<Mesh>>, meshes: Res<Assets<Mesh>>, mut acc: Local<(std::collections::HashMap<AssetId<Mesh>, (usize, usize)>, u32)>) {
+    for e in ev.read() {
+        if let AssetEvent::Modified { id } | AssetEvent::Added { id } = e {
+            if let Some(m) = meshes.get(*id) {
+                let bytes = m.count_vertices() * m.get_vertex_size() as usize;
+                let a = acc.0.entry(*id).or_insert((0, 0));
+                a.0 += bytes;
+                a.1 = m.count_vertices();
+            }
+        }
+    }
+    acc.1 += 1;
+    if acc.1 >= 300 {
+        let mut v: Vec<_> = acc.0.drain().collect();
+        v.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+        let total: usize = v.iter().map(|x| x.1.0).sum();
+        let list: Vec<String> = v.iter().take(10).map(|(id, (b, n))| format!("{} {:.0} KB ({n} corners)", MESH_NAMES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == *id).map_or_else(|| format!("{id:?}"), |x| x.1.to_string()), *b as f64 / 300.0 / 1024.0)).collect();
+        eprintln!("meshprof: {:.0} KB a frame in all; {}", total as f64 / 300.0 / 1024.0, list.join("; "));
+        acc.1 = 0;
+    }
 }
 
 /// The drawing thread's preparing this second (s).

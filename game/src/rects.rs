@@ -98,7 +98,7 @@ thread_local! {
 /// This frame's blocks, as the effects' drawing left them (see `take`).
 /// (Over everything, under the rock in the air, and a blast's gas.)
 /// And the cutters as slots (drones.rs), in the open and inside the mother
-/// swarm, in half pixels (`record_half`), at their own depths (`Z_SLOTS`).
+/// swarm, in half pixels (`blocks`), at their own depths (`Z_SLOTS`).
 #[derive(Resource, Default)]
 pub struct Frame(pub [Vec<[u32; 4]>; 4], pub [Vec<[u32; 4]>; 2]);
 
@@ -200,17 +200,19 @@ impl Layer {
 }
 
 /// A layer of blocks at a depth of its own, for a drawing that keeps its
-/// own (the mother swarm, swarmview.rs): its blocks recorded with
-/// `record_half` (corners in half pixels, so on the half-pixel grid an
-/// odd-sized window's pixels are on) and sent each frame with `send`.
+/// own (the mother swarm, swarmview.rs; the far view; the storage drones):
+/// its blocks recorded with `blocks` or `record_in` in `unit`s of a pixel
+/// (a half for what is snapped to pixels, as an odd-sized window's pixels
+/// are on the half-pixel grid; finer for what is not) and sent each frame
+/// with `send`.
 /// (Its own mesh of six corners a block until 15 Dec: 40,000 blocks, 6.7
 /// MB copied and sent each frame, and the drawing thread's preparing grew
 /// to 14 ms a frame; the code review of 14 Dec 2026.)
 pub struct RectLayer(Layer);
 
 impl RectLayer {
-    pub fn new(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<RectMaterial>, buffers: &mut Assets<ShaderBuffer>, z: f32) -> RectLayer {
-        RectLayer(Layer::new(commands, meshes, materials, buffers, z, 0.5))
+    pub fn new(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<RectMaterial>, buffers: &mut Assets<ShaderBuffer>, z: f32, unit: f32) -> RectLayer {
+        RectLayer(Layer::new(commands, meshes, materials, buffers, z, unit))
     }
 
     pub fn send(&mut self, list: Vec<[u32; 4]>, meshes: &mut Assets<Mesh>, materials: &mut Assets<RectMaterial>, buffers: &mut Assets<ShaderBuffer>) {
@@ -218,33 +220,44 @@ impl RectLayer {
     }
 }
 
-/// `record` with its corners in half pixels (for a `RectLayer`), its colour
-/// linear (as a mesh's), turned to sRGB bytes here.
+/// `record` with its corners in `unit`s of a pixel (for a `RectLayer`), its
+/// colour linear (as a mesh's), turned to sRGB bytes here.
 #[inline]
-pub fn record_half(x0: f32, y0: f32, x1: f32, y1: f32, linear: [f32; 4]) -> [u32; 4] {
-    let px = |v: f32| ((v * 2.0).round().clamp(-32_000.0, 32_000.0) as i32 as u32) & 0xFFFF;
+pub fn record_in(unit: f32, x0: f32, y0: f32, x1: f32, y1: f32, linear: [f32; 4]) -> [u32; 4] {
+    let px = |v: f32| ((v / unit).round().clamp(-32_000.0, 32_000.0) as i32 as u32) & 0xFFFF;
     let a = (linear[3].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
     [px(x0) | (px(y0) << 16), px(x1) | (px(y1) << 16), srgb_byte(linear[0]) | (srgb_byte(linear[1]) << 8) | (srgb_byte(linear[2]) << 16) | (a << 24), 0]
 }
 
 /// Six corners a block (two triangles, as drawn into a mesh) to the card's
-/// blocks in half pixels (`record_half`): each block's bounds and its
+/// blocks in `unit`s of a pixel (`record_in`): each block's bounds and its
 /// first corner's colour, times `tint` (linear: a mesh's material's colour).
-pub fn blocks(p: &[[f32; 3]], c: &[[f32; 4]], tint: f32) -> Vec<[u32; 4]> {
-    p.chunks_exact(6)
-        .zip(c.chunks_exact(6))
-        .map(|(q, k)| {
-            let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-            for v in q {
-                x0 = x0.min(v[0]);
-                y0 = y0.min(v[1]);
-                x1 = x1.max(v[0]);
-                y1 = y1.max(v[1]);
-            }
-            let k = k[0];
-            record_half(x0, y0, x1, y1, [k[0] * tint, k[1] * tint, k[2] * tint, k[3]])
-        })
-        .collect()
+pub fn blocks(p: &[[f32; 3]], c: &[[f32; 4]], tint: f32, unit: f32) -> Vec<[u32; 4]> {
+    let one = |q: &[[f32; 3]], k: &[[f32; 4]]| {
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for v in q {
+            x0 = x0.min(v[0]);
+            y0 = y0.min(v[1]);
+            x1 = x1.max(v[0]);
+            y1 = y1.max(v[1]);
+        }
+        let k = k[0];
+        record_in(unit, x0, y0, x1, y1, [k[0] * tint, k[1] * tint, k[2] * tint, k[3]])
+    };
+    // (Many: side by side, in order.)
+    const APART: usize = 4096;
+    if p.len() / 6 > 2 * APART {
+        use bevy::tasks::ParallelSlice;
+        let n = p.len() / 6;
+        let starts: Vec<usize> = (0..n).step_by(APART).collect();
+        let parts = starts.par_chunk_map(bevy::tasks::ComputeTaskPool::get(), 1, |_, s| {
+            let a = s[0];
+            let b = (a + APART).min(n);
+            p[a * 6..b * 6].chunks_exact(6).zip(c[a * 6..b * 6].chunks_exact(6)).map(|(q, k)| one(q, k)).collect::<Vec<_>>()
+        });
+        return parts.concat();
+    }
+    p.chunks_exact(6).zip(c.chunks_exact(6)).map(|(q, k)| one(q, k)).collect()
 }
 
 /// A linear colour's channel as the sRGB byte it rounds to (as the card
