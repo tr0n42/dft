@@ -714,11 +714,16 @@ pub fn ground_below(w: &World, x: f64, y: f64) -> Cell {
     let (x, y, l) = if l > top { (ux * top, uy * top, top) } else { (x, y, l) };
     let mut c = (x.floor() as i64, y.floor() as i64);
     let mut r = l;
+    // (Through a reader keeping the 64 x 64 leaf it last read: the cells
+    // straight down nearly all share one. Looked up whole each, 937,000
+    // pieces of a burnt mother swarm let fall took 190 ms of a blast's
+    // setting off; the code review of 14 Dec 2026.)
+    let mut rd = w.reader();
     while r > 1.0 {
         let nr = r - 0.5;
         let n = ((ux * nr).floor() as i64, (uy * nr).floor() as i64);
         if n != c {
-            if w.material(n.0, n.1) != VACUUM {
+            if rd.get(n.0, n.1) != VACUUM {
                 break;
             }
             c = n;
@@ -744,11 +749,12 @@ pub fn ground_below_open(w: &World, x: f64, y: f64) -> Cell {
     let (ux, uy) = ((c.0 as f64 + 0.5) / l, (c.1 as f64 + 0.5) / l);
     let mut r = l;
     let mut last = c;
+    let mut rd = w.reader();
     while r < l + 4096.0 {
         r += 0.5;
         let n = ((ux * r).floor() as i64, (uy * r).floor() as i64);
         if n != last {
-            if w.material(n.0, n.1) == VACUUM {
+            if rd.get(n.0, n.1) == VACUUM {
                 return n;
             }
             last = n;
