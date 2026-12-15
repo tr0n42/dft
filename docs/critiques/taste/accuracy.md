@@ -36,6 +36,9 @@ speak to what you judge.
 - **14 Dec 2026, the fog of war and the cutters, Rubble asteroid, slots.** "the fog of war is lifting without something actively lifting it. I'm guessing it's an invisible cutter travelling. Cutters are also flying through the world itself, which i thought we already addressed."
   *Lesson:* whatever lifts fog is drawn where the fog lifts; nothing flies through solid ground, at any stage of a trip.
 
+- **15 Dec 2026, the 1 Mt blast under the mother swarm (937,572 scrap pieces falling at once, a 0.28 s freeze).** "let me give you a cheat rule that you can exploit to help with mass conservation. whenever it would be advantageous to do so, you may put higher densities of mass than would normally be allowed to within a single block or piece of debris. This will let you create fewer particles and open air in places where you need to without figuring out exactly how to distribute the displaced matter. So if we'd generate a million pieces, make sure that the destruction is masked behind a fireaball or some other opaque graphic, reduce the fallout to a manageable number of pieces, and then drop those pieces (while overloading them with mass) so they can be picked back up."
+  *Lesson:* mass must be conserved, not spread realistically: a piece holding more mass than its material allows is fine, and so is a thin layer where the real one would be thick, as long as the swap happens out of sight (in a fireball or other opaque cover) and the full mass can be mined back. Don't fault overloaded debris for its density.
+
 ## Verdicts on the accuracy critic
 
 (None recorded yet.)

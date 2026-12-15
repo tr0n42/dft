@@ -4498,6 +4498,17 @@ Code window's own desktop.
   units, flown cutters, light strips, effects. Lesson: in Bevy 0.20 a
   sprite has a `Mesh2d` of its own, so `With/Without<Mesh2d>` doesn't tell
   sprites from meshes (the fog's first version quit after one frame).
+- **Heavier pieces (15 Dec, morning; Benjamin's rule)**: "you may put
+  higher densities of mass than would normally be allowed to within a
+  single block or piece of debris", hidden behind a fireball, fallout cut
+  to a manageable count, picked back up at full mass. First use:
+  `packed drone-scrap` (materials.rs `generate_packed`, generated after
+  every other material so no ids move; `PACK` = 32 cells of scrap's mass,
+  scrap's buoyancy, colour and makeup; its melt and vapour too). A mother
+  swarm strike burning past 4,096 cells' worth falls packed; `let_fall`
+  works past 16,384 unseen falls in clumps landing side by side. 1 Mt
+  test set off 278 -> 19.7 ms; in the game 174.5 -> 29.7. Use the same
+  trick wherever one event makes hundreds of thousands of pieces.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

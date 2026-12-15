@@ -138,7 +138,7 @@ pub fn roles(mats: &MaterialTable) -> Vec<Role> {
         .zip(kinds)
         .map(|(m, k)| {
             let n = m.name.as_str();
-            if n == "vacuum" || n == "heart" || n == "drone-scrap" {
+            if n == "vacuum" || n == "heart" || n == "drone-scrap" || n == crate::materials::PACKED_SCRAP {
                 return Role::Fixed;
             }
             if m.state == State::Gas {

@@ -254,6 +254,11 @@ pub struct MaterialTable {
 
 pub const VACUUM: MatId = 0;
 
+/// Packed drone scrap (see `generate_packed`): this many cells of scrap's
+/// mass in one (3,200 kg, about a cutter's load, like a cell of rock).
+pub const PACK: f64 = 32.0;
+pub const PACKED_SCRAP: &str = "packed drone-scrap";
+
 impl MaterialTable {
     pub fn parse(text: &str, elements: ElementTable) -> Result<Self, String> {
         let f: File = toml::from_str(text).map_err(|e| e.to_string())?;
@@ -274,6 +279,7 @@ impl MaterialTable {
         let mut t = MaterialTable { elements, list: f.material, phases: Vec::new(), reactions: Vec::new(), burns: Vec::new(), oxidizer: Vec::new(), physics: f.physics, geology: Default::default(), glamour: None, life: f.life.clone(), specialties: None, pristine: None, glass: Vec::new() };
         t.generate_phases()?;
         t.generate_glasses();
+        t.generate_packed();
         if t.list.len() > MatId::MAX as usize {
             return Err(format!("{} materials with their phases; at most {}", t.list.len(), MatId::MAX));
         }
@@ -406,6 +412,53 @@ impl MaterialTable {
             });
             self.glass[i] = id;
         }
+        self.glass.resize(self.list.len(), VACUUM);
+    }
+
+    /// Packed drone scrap (and its melt), PACK cells of scrap's mass in one
+    /// cell: Benjamin, 15 Dec, "you may put higher densities of mass than
+    /// would normally be allowed to within a single block or piece of
+    /// debris", for when a strike would let fall a million pieces. It sinks
+    /// and floats as scrap does (its buoyancy is scrap's), looks like scrap,
+    /// and is mined back up at its full mass. Added after every other
+    /// material, so no material's number changes.
+    fn generate_packed(&mut self) {
+        let Ok(s) = self.id("drone-scrap") else { return };
+        let Ok(ms) = self.id("molten drone-scrap") else { return };
+        if self.id(PACKED_SCRAP).is_ok() {
+            return;
+        }
+        let (solid, melt) = (self.list[s as usize].clone(), self.list[ms as usize].clone());
+        let molten = format!("molten {PACKED_SCRAP}");
+        let mut a = solid.clone();
+        a.name = PACKED_SCRAP.to_string();
+        a.density = solid.density * PACK;
+        a.buoyancy = Some(solid.buoyancy());
+        a.melts_to = Some(molten.clone());
+        a.source = Some(s);
+        let mut b = melt.clone();
+        b.name = molten;
+        b.density = melt.density * PACK;
+        b.buoyancy = Some(melt.buoyancy());
+        b.freezes_to = Some(PACKED_SCRAP.to_string());
+        b.source = Some(ms);
+        // (And its vapour, if the melt boils.)
+        let mut c = None;
+        if let Some(v) = melt.boils_to.as_deref().and_then(|n| self.id(n).ok()) {
+            let vap = self.list[v as usize].clone();
+            let name = format!("{PACKED_SCRAP} vapour");
+            b.boils_to = Some(name.clone());
+            let mut x = vap.clone();
+            x.name = name;
+            x.density = vap.density * PACK;
+            x.buoyancy = Some(vap.buoyancy());
+            x.condenses_to = Some(b.name.clone());
+            x.source = Some(v);
+            c = Some(x);
+        }
+        self.list.push(a);
+        self.list.push(b);
+        self.list.extend(c);
         self.glass.resize(self.list.len(), VACUUM);
     }
 

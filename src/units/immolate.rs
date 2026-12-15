@@ -26,6 +26,13 @@ use super::*;
 /// screen's bodies are few: bodies::MAX_LOOSE); the rest fall unseen and
 /// land at their time.
 const TUMBLE_MOST: usize = 200;
+/// The mother swarm's burnt body falls packed (materials::PACK cells' mass
+/// in one cell) when it would make more cells than this.
+const PACK_ABOVE: usize = 4_096;
+/// Past this many unseen falls in one strike, they are worked out in
+/// clumps: each clump's cells fall together and land side by side, so the
+/// falls worked out stay about this many.
+const FALLS_MOST: usize = 16_384;
 /// Cells landed from the falling queue a tick at most (the rest wait).
 const LAND_A_TICK: usize = 2_000;
 /// A body with no air: what its flash burns (J/m2; 5 kJ/cm2, about what the
@@ -127,15 +134,33 @@ impl Sim {
             }
             // Its own body there: lost, its reach kept; it falls as cutter
             // scrap (whole cells; less than a cell stays in it).
+            // Past PACK_ABOVE cells it falls packed, PACK cells' mass in each
+            // (Benjamin, 15 Dec: "reduce the fallout to a manageable number
+            // of pieces, and then drop those pieces (while overloading them
+            // with mass) so they can be picked back up"), hidden in the
+            // fireball that burns it; what doesn't make a packed cell falls
+            // as plain scrap.
             if let Ok(scrap) = self.world.planet.mats.id("drone-scrap") {
                 let dens = self.world.planet.mats.get(scrap).density.max(1.0);
-                let n = (self.mother.grown_kg * fb / dens).floor().max(0.0) as usize;
-                let lost = n as f64 * dens;
+                let kg = self.mother.grown_kg * fb;
+                let n = (kg / dens).floor().max(0.0) as usize;
+                let packed = self.world.planet.mats.id(crate::materials::PACKED_SCRAP).ok().filter(|_| n > PACK_ABOVE);
+                let mut cells = Vec::new();
+                let mut lost = 0.0;
+                if let Some(p) = packed {
+                    let pd = self.world.planet.mats.get(p).density;
+                    let np = (kg / pd).floor() as usize;
+                    cells.extend(std::iter::repeat_n(p, np));
+                    lost += np as f64 * pd;
+                }
+                let nr = ((kg - lost) / dens).floor().max(0.0) as usize;
+                cells.extend(std::iter::repeat_n(scrap, nr));
+                lost += nr as f64 * dens;
                 self.mother.grown_kg -= lost;
                 self.mother.lost_kg += lost;
                 self.mother_harm[3] += lost;
                 self_fell = lost;
-                self.let_fall(vec![scrap; n], &burnt, at, salt ^ 0xB0D7);
+                self.let_fall(cells, &burnt, at, salt ^ 0xB0D7);
             }
         }
         // The storage it tore apart: the stockpile there falls.
@@ -239,15 +264,19 @@ impl Sim {
         // after another. (One after another, a 1 Mt blast under the mother
         // swarm, 180,000 pieces of stockpile and swarm each walking down to
         // the ground below, held one step for 700 ms; code review, 14 Dec.)
+        // Past FALLS_MOST, in clumps of `k` cells falling together (Benjamin,
+        // 15 Dec: "reduce the fallout to a manageable number of pieces"):
+        // the cells are mixed already, so a clump is mixed too.
         let w = &self.world;
         let tick = self.tick;
+        let k = (n - tumble).div_ceil(FALLS_MOST).max(1);
         let rest: Vec<Falling> = {
             use rayon::prelude::*;
             cells[tumble..]
-                .par_iter()
+                .par_chunks(k)
                 .enumerate()
-                .with_min_len(256)
-                .map(|(i, &m)| {
+                .with_min_len(64)
+                .flat_map_iter(|(i, ms)| {
                     let (p, v, g, l) = start(w, tumble + i);
                     // Its fall: from its height over the ground below, starting at
                     // its speed down, under the body's pull; drifting on sideways.
@@ -259,7 +288,8 @@ impl Sim {
                     let t = (-down + (down * down + 2.0 * g * hgt).max(0.0).sqrt()) / g;
                     let drift = (side * t).clamp(-300.0, 300.0);
                     let land = (p.0 - p.1 / l * drift, p.1 + p.0 / l * drift);
-                    Falling { land: tick + (t / tick_s).ceil() as u64, at: land, mat: m }
+                    let due = tick + (t / tick_s).ceil() as u64;
+                    ms.iter().map(move |&m| Falling { land: due, at: land, mat: m })
                 })
                 .collect()
         };
