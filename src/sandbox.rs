@@ -76,15 +76,20 @@ const FAR_EVERY: u64 = 100;
 /// worth handing out).
 const PAR_MIN: usize = 2048;
 
-/// A cell's heat for one tick, worked out ahead (see `Sandbox::heat_of`).
+/// A cell's heat for one tick, worked out ahead (see `Sandbox::heat_of`):
+/// the neighbours (by their place in `N4`) to wake, and those whose sunlight
+/// was looked up for the first time, with it. (Each neighbour was kept whole,
+/// 376 bytes a cell, collected anew every tick for every awake cell: 40 now;
+/// the code review of 14 Dec 2026.)
 #[derive(Clone, Copy, Default)]
 struct HeatOut {
-    tracked: bool,
     t: f64,
     dt: f64,
+    sun_v: [f32; 4],
+    tracked: bool,
     warming: bool,
-    wake: [Option<Cell>; 4],
-    sun_new: [Option<(Cell, f32)>; 8],
+    wake: u8,
+    sun_new: u8,
 }
 
 /// Running totals, for reports and tests.
@@ -145,6 +150,9 @@ pub struct Sandbox {
     /// (refreshed every SUN_STEP_S seconds).
     sun: Option<(f64, f64)>,
     sun_cache: CellMap<f32>,
+    /// The tick's heat worked out ahead (see `HeatOut`), its room kept from
+    /// tick to tick (nothing in it lasts past the tick).
+    heat_buf: Vec<HeatOut>,
     /// The body's own heat at cells looked up so far, and whether each is
     /// near the surface (no weight above to hold melting points up).
     ambient: Shards<f64>,
@@ -543,7 +551,7 @@ impl Sandbox {
         }
         let inert: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).state == State::Solid && by_mat[m].is_empty() && mats.burns[m].is_none()).collect();
         let flora: Vec<bool> = (0..mats.len()).map(|m| mats.get(m as MatId).name.starts_with("flora ")).collect();
-        Sandbox { flora, next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, shown: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new(), to_pour: Vec::new(), pour_on: false }
+        Sandbox { flora, next: CellQueue::default(), warm: CellQueue::default(), slow: CellQueue::default(), far: CellQueue::default(), latent: CellMap::default(), temps: CellMap::default(), tick: 0, time_s: 0.0, sun: None, sun_cache: CellMap::default(), heat_buf: Vec::new(), ambient: Default::default(), shallow: Default::default(), generated: Default::default(), sun_sensitive, sun_step: -1, seed: world.planet.spec.seed ^ 0x5A4D_B0C5, by_mat, stats: Stats::default(), attention: None, shown: None, far_settle: true, inert, dormant: Waiting::default(), vents: CellMap::default(), ejecta: Vec::new(), to_pour: Vec::new(), pour_on: false }
     }
 
     /// Where motion is simulated (see `Attention`; None, everywhere, is the
@@ -817,7 +825,6 @@ impl Sandbox {
     /// warming, the neighbours it should wake, and sunlight looked up.
     fn heat_of(&self, world: &World, c: Cell, m: MatId, heat_step: f64, phys: &crate::materials::Physics) -> HeatOut {
         let mut out = HeatOut::default();
-        let mut wi = 0usize;
             // 1. Heat.
             // Liquids and gases always carry their own temperature. A solid that
             // could melt only does once heat has reached it (it is already off
@@ -861,13 +868,13 @@ impl Sandbox {
                 // Sunlight is applied implicitly (it can be strong next to a
                 // long heat step): weight and weighted warmth of sunlit faces.
                 let (mut sun_w, mut sun_wk) = (0.0, 0.0);
-                for d in N4 {
+                for (i, d) in N4.into_iter().enumerate() {
                     let n = add(c, d);
                     let nm = world.material(n.0, n.1);
                     if nm == VACUUM {
                         // Radiating to open space; where the Sun shines in,
                         // toward what it warms bare ground to.
-                        match self.sun_peek(world, n, &mut out) {
+                        match self.sun_peek(world, c, i, &mut out) {
                             Some(sky) => {
                                 sun_w += heat_step * phys.sunlight;
                                 sun_wk += heat_step * phys.sunlight * sky;
@@ -880,8 +887,7 @@ impl Sandbox {
                     let k = phys.conduct * my_conduct.min(world.planet.mats.get(nm).conduct) * 2.0;
                     dt += share(heat_step * k) * (tn - t);
                     if (tn - t).abs() > phys.wake_gradient_k && Self::tracks_heat(world, nm) {
-                        out.wake[wi] = Some(n);
-                        wi += 1;
+                        out.wake |= 1 << i;
                     }
                 }
                 if sun_w > 0.0 {
@@ -899,23 +905,25 @@ impl Sandbox {
         out.tracked = tracked;
         out.t = t;
         out.dt = heat_dt;
-        let _ = (solid, wi);
+        let _ = solid;
         out
     }
 
     /// `sun_on` for reading only: a new lookup is noted in `out` (kept after).
-    fn sun_peek(&self, world: &World, n: Cell, out: &mut HeatOut) -> Option<f64> {
+    /// (Of c's neighbour `N4[i]`.)
+    fn sun_peek(&self, world: &World, c: Cell, i: usize, out: &mut HeatOut) -> Option<f64> {
         let (sx, sy) = self.sun?;
+        let n = add(c, N4[i]);
         if let Some(&v) = self.sun_cache.get(&n) {
             return (v > 0.0).then_some(v as f64);
         }
-        if let Some(&(_, v)) = out.sun_new.iter().flatten().find(|(k, _)| *k == n) {
+        if out.sun_new & (1 << i) != 0 {
+            let v = out.sun_v[i];
             return (v > 0.0).then_some(v as f64);
         }
         let v = Self::trace_sun(world, n, (sx, sy), self.sun_step as f64 * SUN_STEP_S);
-        if let Some(slot) = out.sun_new.iter_mut().find(|s| s.is_none()) {
-            *slot = Some((n, v.unwrap_or(0.0) as f32));
-        }
+        out.sun_new |= 1 << i;
+        out.sun_v[i] = v.unwrap_or(0.0) as f32;
         v
     }
 
@@ -924,9 +932,9 @@ impl Sandbox {
         if self.sun.is_none() {
             return false;
         }
-        N4.iter().any(|d| {
+        N4.iter().enumerate().any(|(i, d)| {
             let n = add(c, *d);
-            world.material(n.0, n.1) == VACUUM && self.sun_peek(world, n, out).is_some()
+            world.material(n.0, n.1) == VACUUM && self.sun_peek(world, c, i, out).is_some()
         })
     }
 
@@ -1167,8 +1175,15 @@ impl Sandbox {
             }
         }
         // Keys are unique (they include the cell), so an unstable sort gives
-        // the same order, faster.
-        cells.sort_unstable_by_key(|&((x, y), _)| (x * x + y * y, x, y));
+        // the same order, faster; and side by side, the same order on any
+        // number of threads (a million cells on a heat tick after a big
+        // blast took about 100 ms on one; the code review of 14 Dec 2026).
+        if cells.len() >= PAR_MIN * 16 {
+            use rayon::prelude::*;
+            cells.par_sort_unstable_by_key(|&((x, y), _)| (x * x + y * y, x, y));
+        } else {
+            cells.sort_unstable_by_key(|&((x, y), _)| (x * x + y * y, x, y));
+        }
         let mut changes = Vec::new();
         // Cells already changed this tick: each cell acts at most once.
         let mut touched = CellQueue::default();
@@ -1179,7 +1194,8 @@ impl Sandbox {
         // began (so the order cells are done in doesn't matter, and the
         // result is the same on any number of threads). The rest of the
         // tick then goes cell by cell in order, as before.
-        let pre: Vec<HeatOut> = {
+        let mut pre: Vec<HeatOut> = std::mem::take(&mut self.heat_buf);
+        {
             let me: &Sandbox = self;
             let w: &World = world;
             let one = |&(c, heat_step): &(Cell, f64)| -> HeatOut {
@@ -1192,18 +1208,21 @@ impl Sandbox {
                 }
                 me.heat_of(w, c, m, heat_step, &phys)
             };
+            pre.clear();
             if cells.len() >= PAR_MIN {
                 use rayon::prelude::*;
-                cells.par_iter().with_min_len(256).map(one).collect()
+                cells.par_iter().with_min_len(256).map(one).collect_into_vec(&mut pre);
             } else {
-                cells.iter().map(one).collect()
+                pre.extend(cells.iter().map(one));
             }
-        };
+        }
         let p2 = crate::swarm::clock();
         // Sunlight looked up for the first time this tick, kept.
-        for ho in &pre {
-            for &(n, v) in ho.sun_new.iter().flatten() {
-                self.sun_cache.insert(n, v);
+        for (ho, &(c, _)) in pre.iter().zip(&cells) {
+            for i in 0..4 {
+                if ho.sun_new & (1 << i) != 0 {
+                    self.sun_cache.insert(add(c, N4[i]), ho.sun_v[i]);
+                }
             }
         }
         for (i, &(c, heat_step)) in cells.iter().enumerate() {
@@ -1229,9 +1248,10 @@ impl Sandbox {
             let t = ho.t;
             let heat_dt = ho.dt;
             if tracked {
-                for n in ho.wake.iter().flatten() {
-                    if !self.slow.contains(n) {
-                        self.queue_heat(*n);
+                for (k, d) in N4.into_iter().enumerate() {
+                    let n = add(c, d);
+                    if ho.wake & (1 << k) != 0 && !self.slow.contains(&n) {
+                        self.queue_heat(n);
                     }
                 }
                 self.temps.insert(c, t);
@@ -1896,6 +1916,7 @@ impl Sandbox {
                 self.temps.remove(&c);
             }
         }
+        self.heat_buf = pre;
         let p3 = crate::swarm::clock();
         self.stats.prof[0] += p1 - p0;
         self.stats.prof[1] += p2 - p1;
