@@ -205,6 +205,9 @@ enum Shown {
 
 struct Slot {
     shown: Shown,
+    /// A hash of the picture it shows (0: none yet), to skip uploading the
+    /// same picture again (see `collect`).
+    px_hash: u64,
     task: Option<Task<Option<(Vec<u8>, bool, Vec<SwayCell>)>>>,
     /// Its plants drawn swaying (left out of its picture).
     plants: Arc<Vec<SwayCell>>,
@@ -1181,7 +1184,7 @@ fn request(mut tiles: ResMut<Tiles>, view: Res<View>, body: Res<crate::Body>, ru
         let task = AsyncComputeTaskPool::get().spawn(async move { build(&p, k, live, collapse, heights, thin) });
         tiles.building += 1;
         if fresh {
-            tiles.slots.insert(k, Slot { shown: Shown::Pending, task: Some(task), plants: Arc::new(Vec::new()), stale: false, built_at: now, image_from: now, changed_at: 0.0, seen: frame, ghost: false, away: false, lava: None });
+            tiles.slots.insert(k, Slot { shown: Shown::Pending, px_hash: 0, task: Some(task), plants: Arc::new(Vec::new()), stale: false, built_at: now, image_from: now, changed_at: 0.0, seen: frame, ghost: false, away: false, lava: None });
         } else {
             let s = tiles.slots.get_mut(&k).unwrap();
             s.task = Some(task);
@@ -1190,6 +1193,17 @@ fn request(mut tiles: ResMut<Tiles>, view: Res<View>, body: Res<crate::Body>, ru
         }
     }
     tiles.missing = missing;
+}
+
+/// A hash of a picture's bytes, eight at a time.
+fn px_hash(px: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ px.len() as u64;
+    for ch in px.chunks(8) {
+        let mut w = [0u8; 8];
+        w[..ch.len()].copy_from_slice(ch);
+        h = (h ^ u64::from_le_bytes(w)).wrapping_mul(0x0100_0000_01b3).rotate_left(23);
+    }
+    h.max(1)
 }
 
 fn image(px: Vec<u8>) -> Image {
@@ -1286,9 +1300,13 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
             }
             (None, _) => Shown::Empty,
             (Some(px), Shown::Sprite(e, h)) => {
-                // (The same picture again: no upload to the GPU.)
-                let same = images.get(&h).is_some_and(|img| img.data.as_deref() == Some(px.as_slice()));
-                if !same {
+                // (The same picture again: no upload to the GPU. Judged by a
+                // hash of the last picture: the image's own copy is gone
+                // once it is on the card, so comparing with it never found
+                // a match and every rebuild was uploaded; code review, 14 Dec.)
+                let ph = px_hash(&px);
+                if ph != s.px_hash {
+                    s.px_hash = ph;
                     if let Some(mut img) = images.get_mut(&h) {
                         img.data = Some(px);
                     }
@@ -1296,6 +1314,7 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
                 Shown::Sprite(e, h)
             }
             (Some(px), _) => {
+                s.px_hash = px_hash(&px);
                 let h = images.add(image(px));
                 let e = commands.spawn((Sprite { image: h.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::default(), Visibility::Hidden, Tile(k))).id();
                 Shown::Sprite(e, h)

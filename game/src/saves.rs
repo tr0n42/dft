@@ -311,7 +311,8 @@ pub fn read_file(path: &Path) -> Result<Start, String> {
         prev = c;
         charted.push(c);
     }
-    let (planet, eco) = crate::build_body(&source)?;
+    let (planet, mut eco) = crate::build_body(&source)?;
+    crate::cutter_model(&mut eco);
     let mut sim = dft_sim::swarm::Sim::read_save(&mut r, planet.clone(), eco)?;
     // A save from when the economy could be off: it goes on with the real
     // economy, its free energy dropped.

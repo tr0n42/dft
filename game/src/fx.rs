@@ -352,6 +352,7 @@ fn draw(
     mut bits: Local<Vec<Bit>>,
     mut plumes: Local<Vec<(f64, f64, f32, f32)>>,
     mut ground: Local<bevy::platform::collections::HashMap<(i64, i64), bool>>,
+    mut ground_body: Local<usize>,
     tiles: Res<crate::tiles::Tiles>,
     mut perf: ResMut<crate::log::Perf>,
     fleet: Res<crate::drones::Fleet>,
@@ -739,7 +740,12 @@ fn draw(
         // generator for each lit block, plants and all, a 10 Gt flash
         // lighting the whole screen was a 300 ms frame, then 30 ms a frame
         // while it glowed; 1 Dec.)
-        if ground.len() > 400_000 {
+        // (Kept for one body: a cell's answer is the body's. Keyed by cell
+        // alone and kept across a new body, it answered for the old one's
+        // ground until it filled: the code review of 14 Dec.)
+        let body_key = std::sync::Arc::as_ptr(&body.0) as usize;
+        if ground.len() > 400_000 || *ground_body != body_key {
+            *ground_body = body_key;
             ground.clear();
         }
         let known = &*ground;

@@ -1351,8 +1351,10 @@ impl Sandbox {
 
             // 3. Reactions with a touching cell.
             let mut reacted = false;
-            let options = self.by_mat[m as usize].clone();
-            for (ri, as_a) in options {
+            // (By index, not a copy of the list for every cell: the list
+            // doesn't change within the tick.)
+            for oi in 0..self.by_mat[m as usize].len() {
+                let (ri, as_a) = self.by_mat[m as usize][oi];
                 let r = world.planet.mats.reactions[ri];
                 let partner = if as_a { r.b } else { r.a };
                 for (k, d) in N4.iter().enumerate() {

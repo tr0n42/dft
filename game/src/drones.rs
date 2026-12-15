@@ -188,6 +188,12 @@ struct DrawMem {
     cut_stats_t: f64,
     /// DFT_DRAWPROF: flock flow's placing and painting, summed (ms).
     flow_ms: (f64, f64),
+    /// Which of the flown cutters' meshes (bits 0-5 `kinds`, 6-7 `detail`)
+    /// were left empty last frame: not touched again while they stay so.
+    /// (Taken and written back every frame, empty, each was marked changed
+    /// and sent to the card again: eight a frame with the statistical
+    /// cutters, which draw elsewhere; code review, 14 Dec.)
+    empty_meshes: u16,
 }
 
 /// DFT_DRAWPROF: how long each part of the drones' draw takes, printed every
@@ -950,7 +956,8 @@ fn draw(
     let chunk = 16384;
     let sky = fleet.paths.sky_r();
     let audit = crate::flowaudit::on();
-    let mut lists: [Vec<[f32; 3]>; 6] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.kinds[i]).map(|mut mm| take_positions(&mut *mm)).unwrap_or_default());
+    let empty_was = mem.empty_meshes;
+    let mut lists: [Vec<[f32; 3]>; 6] = std::array::from_fn(|i| if empty_was & (1 << i) != 0 { Vec::new() } else { meshes.get_mut(&meshes_r.kinds[i]).map(|mut mm| take_positions(&mut *mm)).unwrap_or_default() });
     let shape = &shape;
     // (Drones done flying back onto their paths are on them again; so are
     // machines thrown by a blast, and none is thrown from before the clock
@@ -1211,7 +1218,7 @@ fn draw(
             }
             (out, det, lamps)
         });
-        let mut dets: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.detail[i]).map(|mut mm| (take_positions(&mut *mm), take_colours(&mut *mm))).unwrap_or_default());
+        let mut dets: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = std::array::from_fn(|i| if empty_was & (1 << (6 + i)) != 0 { Default::default() } else { meshes.get_mut(&meshes_r.detail[i]).map(|mut mm| (take_positions(&mut *mm), take_colours(&mut *mm))).unwrap_or_default() });
         // Each eye lights the cutter round it (the mockup's emit: reach 3 m),
         // up to a few thousand in view.
         let mut lit = 0;
@@ -1233,8 +1240,14 @@ fn draw(
         for (i, (mut p, mut c)) in dets.into_iter().enumerate() {
             det_quads += p.len() / 6;
             if p.is_empty() {
+                if mem.empty_meshes & (1 << (6 + i)) != 0 {
+                    continue;
+                }
+                mem.empty_meshes |= 1 << (6 + i);
                 p.extend_from_slice(&[[0.0; 3]; 3]);
                 c.extend_from_slice(&[[0.0; 4]; 3]);
+            } else {
+                mem.empty_meshes &= !(1 << (6 + i));
             }
             if let Some(mut mm) = meshes.get_mut(&meshes_r.detail[i]) {
                 mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, p);
@@ -1245,6 +1258,10 @@ fn draw(
     if tiny || icons {
         // (No shapes drawn this frame.)
         for i in 0..2 {
+            if mem.empty_meshes & (1 << (6 + i)) != 0 {
+                continue;
+            }
+            mem.empty_meshes |= 1 << (6 + i);
             if let Some(mut mm) = meshes.get_mut(&meshes_r.detail[i]) {
                 mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3]);
                 mm.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3]);
@@ -1482,8 +1499,14 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
     for (k, mut list) in lists.into_iter().enumerate() {
         quads += list.len() / 6;
         if list.is_empty() {
+            if mem.empty_meshes & (1 << k) != 0 {
+                continue;
+            }
+            mem.empty_meshes |= 1 << k;
             // (An empty mesh makes the renderer complain every frame.)
             list.extend_from_slice(&[[0.0; 3]; 3]);
+        } else {
+            mem.empty_meshes &= !(1 << k);
         }
         if let Some(mut mm) = meshes.get_mut(&meshes_r.kinds[k]) {
             mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, list);

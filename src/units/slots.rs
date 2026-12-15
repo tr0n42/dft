@@ -112,6 +112,9 @@ const HOT_HOME: f32 = 0.75;
 #[derive(Debug, Clone, Copy)]
 pub struct Reach(pub [i64; 4]);
 
+/// Trips for the screen that may wait for it at most (see `slot_view_push`).
+const SLOT_VIEWS_MOST: usize = 200_000;
+
 /// A flock's work search made for this second's wave (see
 /// `slot_wave_searches`): its cells in the order `choose` takes them (those
 /// within its round reach first, each part best first, ties by cell), how
@@ -448,7 +451,7 @@ impl Sim {
         f.trips.insert(i, trip.clone());
         self.slot_events.push(std::cmp::Reverse((home_at, best as u32, i, u16::MAX)));
         let v = self.slot_view(best, i, &trip);
-        self.slot_views.push(v);
+        self.slot_view_push(v);
         // (Counted with the flock's cutters, so the director sees them.)
         self.hub_load[best] += 1;
         self.slot_clouds_changed = true;
@@ -500,7 +503,7 @@ impl Sim {
                 let trip = SlotTrip { dock: dock_g as u8, from: start, t0, stops: Vec::new(), home: to, home_at: t0 + fly, kg: 0.0, cr: 0.0, heat: -1.0, wave: 0, lag: moved as f32 / count.max(1) as f32, wave_n: count.min(u16::MAX as usize) as u16 };
                 self.slot_events.push(std::cmp::Reverse((trip.home_at, g as u32, j, u16::MAX)));
                 let v = self.slot_view(g, j, &trip);
-                self.slot_views.push(v);
+                self.slot_view_push(v);
                 self.slot_flocks[g].trips.insert(j, trip);
                 self.slot_moved(j, h as u32, g as u32);
             } else if let Some(i) = self.slot_flocks[h].waiting.pop() {
@@ -567,7 +570,7 @@ impl Sim {
             }
             self.slot_events.push(std::cmp::Reverse((home_at, g as u32, j, u16::MAX)));
             let v = self.slot_view(g, j, &trip);
-            self.slot_views.push(v);
+            self.slot_view_push(v);
             self.slot_flocks[g].trips.insert(j, trip);
             moved += 1;
         }
@@ -880,7 +883,7 @@ impl Sim {
                 self.slot_events.push(std::cmp::Reverse((done, h as u32, i, 0)));
                 self.slot_stats.0 += 1;
                 let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0, heat: -1.0, wave: wave.0, lag: wave.1, wave_n: wave.2 };
-                self.slot_views.push(self.slot_view(h, i, &trip));
+                self.slot_view_push(self.slot_view(h, i, &trip));
                 self.slot_flocks[h].trips.insert(i, trip);
                 return true;
             }
@@ -942,7 +945,7 @@ impl Sim {
         self.slot_events.push(std::cmp::Reverse((done, h as u32, i, 0)));
         self.slot_stats.0 += 1;
         let trip = SlotTrip { dock: dock as u8, from, t0: start, stops, home: from, home_at: u64::MAX, kg: 0.0, cr: 0.0, heat: -1.0, wave: wave.0, lag: wave.1, wave_n: wave.2 };
-        self.slot_views.push(self.slot_view(h, i, &trip));
+        self.slot_view_push(self.slot_view(h, i, &trip));
         self.slot_flocks[h].trips.insert(i, trip);
         true
     }
@@ -992,7 +995,7 @@ impl Sim {
             self.slot_stats.3 += tr.stops.len() as f64;
         }
         let tr = self.slot_flocks[h].trips[&i].clone();
-        self.slot_views.push(self.slot_view(h, i, &tr));
+        self.slot_view_push(self.slot_view(h, i, &tr));
     }
 
     fn slot_view(&self, h: usize, i: u32, trip: &SlotTrip) -> SlotTripView {
@@ -1545,7 +1548,7 @@ impl Sim {
         trip.home_at = self.tick;
         let mut v = self.slot_view(h, i, &trip);
         v.lost = true;
-        self.slot_views.push(v);
+        self.slot_view_push(v);
     }
 
     /// A slot's load into hauler k (as `unload_into`).
@@ -1591,6 +1594,18 @@ impl Sim {
     }
 
     /// The slots' trips set off since the last call (for the game).
+    /// A trip as the screen is to be shown it: kept for `take_slot_trips`,
+    /// no more than SLOT_VIEWS_MOST waiting (the oldest dropped past it).
+    /// (With no screen taking them (tests, benches), they piled up for good:
+    /// some 5,000 a game second at 50,000 cutters; code review, 14 Dec.)
+    fn slot_view_push(&mut self, v: SlotTripView) {
+        if self.slot_views.len() >= SLOT_VIEWS_MOST {
+            let cut = self.slot_views.len() / 2;
+            self.slot_views.drain(..cut);
+        }
+        self.slot_views.push(v);
+    }
+
     pub fn take_slot_trips(&mut self) -> Vec<SlotTripView> {
         std::mem::take(&mut self.slot_views)
     }

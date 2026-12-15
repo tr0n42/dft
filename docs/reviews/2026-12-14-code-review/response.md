@@ -51,6 +51,15 @@ tonight, with why), **his call** (changes a look or deletes something).
 | (found by measuring: a 1 Mt sapper under the swarm, 50,000 cutters, `DFT_BLAST_LOG`, `DFT_SLOW`) the detonation step: 654-740 ms | It was `mother_struck`: 300 kt of stockpile and 60 kt of the mother swarm's body fall, about 180,000 pieces, each walking down to the ground below one after another. Past the first 200 (which tumble as bodies and may change the ground), each fall only reads the world: now worked out side by side and added in order (`let_fall`) | detonation 696 / 179 ms. The mother-swarm blast test prints the same matter, harm and books every 5 s for a minute as the old code, line for line |
 | (same scene) one second after: the haulers' step, 625-900 ms | 118 haulers lost at once, their cargo (160,000 cells) thrown one by one. Two causes, timed: (1) each throw out of sight landed by `ground_below`, which assumes nothing stands more than 32 m over the original surface, so on a taller pile it started inside the pile and every cell searched up to a thousand places round it; (2) the falling queue sorted whole after each hauler's spill. Now a hauler's cargo past its first 200 cells falls as the mother swarm's spill does (`spill_cargo_as`, `let_fall`, landing over the next seconds); a cell let fall lands from the top of a pile (`ground_below_open`; `ground_below` itself unchanged: changing it moved a fissure's slump, test failed, reverted); the queue is filed by landing tick (`FallingQueue`, the same order) | haulers' step 744-900 / 59 ms. Sapper, blast, bodies, save and swarm tests pass |
 
+| build 6 (part): `run-game-old-cutters.bat` then F9 or `--continue` loaded the save with the statistical cutters | the launcher's choice applied to a loaded game as to a new one (`cutter_model`) | compiles; not run by hand |
+| frame 9 (bug): the light pass's ground cache kept across a new body | emptied when the body changes | compiles |
+| frame 15: the tiles' "same picture, no upload" check never fired | judged by a hash of the last picture | blast bench: render thread 4.1 / 3.2-3.5 ms a frame (three runs after) |
+| frame 14 (part): the old cutters' eight meshes taken and written back empty every frame | left alone while they stay empty | included in the above |
+| sim-core 5 (part): the screen's trip records piled up for good with no screen taking them | at most 200,000 kept | swarm, save tests pass |
+| physics 2 (part): a reacting cell's option list copied for every cell | read by index | sandbox and heat tests pass |
+| (measuring note) the blast bench's window starts at the blast, which can come at a different game time from one build to the next (the sapper arrives 30 s later in later builds: 134 against 105 s), so its frame parts follow the swarm's size then (2,000 against 3,000 cutters): compare like with like, or fix its window in game time | open | the simulation alone on the asteroid, 4 minutes, before / after the wave lists: 1,603 / 1,639 cutters, eaten 0.1100% / 0.1090% |
+| gpu 1: the smoke's ground-mask job stalling the frame | gone with the ground's copy made lock-free (it was waiting behind the publish's write) | blast bench worst frame 17.6 ms with a grid alive (was 29-32) |
+
 (More rows are added below as the night goes on; see the log at the end.)
 
 ## Open, in the order they would be taken
@@ -110,3 +119,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 14 Dec, night: the hash made parallel (and found not to be the cost); the countdown's plant cache moved off the step.
 - 14 Dec, night: the swarm's sector-return steps (director survey side by side; one search a flock a wave).
 - 14 Dec, night: a 1 Mt blast in a big swarm: the detonation and the haulers' step.
+- 14 Dec, night: small fixes (cutter model on load, light cache, tile uploads, empty meshes, records cap).

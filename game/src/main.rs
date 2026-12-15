@@ -488,6 +488,19 @@ pub struct Start {
 /// The body from its source, and the economy, from the data folder.
 /// (Built as its replays build it: `dft_sim::replay::build_planet`. Life is
 /// on in the game wherever a body's chemistry allows it.)
+/// The cutter model the launcher asked for (DFT_SLOT_CUTTERS: 0 the old
+/// flown cutters, 1 slots), over economy.toml's: for a new game and a
+/// loaded one alike. (Applied to new games only, `run-game-old-cutters.bat`
+/// then F9 or `--continue` loaded the save with the statistical cutters:
+/// the code review of 14 Dec 2026.)
+pub fn cutter_model(eco: &mut dft_sim::economy::Economy) {
+    match std::env::var("DFT_SLOT_CUTTERS").as_deref() {
+        Ok("0") => eco.units.slot_cutters = false,
+        Ok("1") => eco.units.slot_cutters = true,
+        _ => {}
+    }
+}
+
 pub fn build_body(src: &Source) -> Result<(Arc<dft_sim::planet::Planet>, dft_sim::economy::Economy), String> {
     let (planet, eco) = dft_sim::replay::build_planet(&data_dir(), &src.body_source())?;
     Ok((Arc::new(planet), eco))
@@ -518,11 +531,7 @@ pub fn make(r: &Recipe) -> Result<Start, String> {
     // DFT_SLOT_CUTTERS=0 flies them one by one, the old model
     // (run-game-old-cutters.bat); =1 forces slots. A recording replays
     // only with the same choice as it was made with.)
-    match std::env::var("DFT_SLOT_CUTTERS").as_deref() {
-        Ok("0") => eco.units.slot_cutters = false,
-        Ok("1") => eco.units.slot_cutters = true,
-        _ => {}
-    }
+    cutter_model(&mut eco);
     let mut sim = dft_sim::swarm::Sim::new(dft_sim::world::World::shared(planet.clone()), eco);
     // Every fresh game is recorded, to be replayed in a test (F8 saves it:
     // see `save_recording`). DFT_NO_RECORD=1 turns it off.
