@@ -112,13 +112,20 @@ impl Canvas {
         self.rect(0, y as i64, self.w as i64, y as i64 + 1, [40, 44, 52]);
     }
     fn save(&self, path: &Path) {
-        let f = std::fs::File::create(path).unwrap_or_else(|e| panic!("can't write {}: {e}", path.display()));
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(f), self.w as u32, self.h as u32);
-        enc.set_color(png::ColorType::Rgb);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut wr = enc.write_header().unwrap();
-        let data: Vec<u8> = self.px.iter().flat_map(|p| p.iter().copied()).collect();
-        wr.write_image_data(&data).unwrap();
+        std::fs::write(path, self.png()).unwrap_or_else(|e| panic!("can't write {}: {e}", path.display()));
+    }
+    /// The picture as PNG bytes.
+    fn png(&self) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut buf, self.w as u32, self.h as u32);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut wr = enc.write_header().unwrap();
+            let data: Vec<u8> = self.px.iter().flat_map(|p| p.iter().copied()).collect();
+            wr.write_image_data(&data).unwrap();
+        }
+        buf
     }
 }
 
@@ -330,8 +337,171 @@ fn draw_all(out: &Path, seed: u64) -> String {
     legend
 }
 
+// ---- The 3D previewer (--serve) ----------------------------------------
+//
+// Benjamin, 15 Dec 2026: "turn the machine viewer into a single 3d
+// previewer that I can rotate around along with it's sprite sheet
+// underneath that I can regenerate at will." machine-viewer.bat starts this
+// and opens http://127.0.0.1:8765/ (this computer only): the page
+// (tools/art/machine-previewer.html) draws a face-on hauler's block model,
+// turned with the mouse, and under it the sprite sheet the game draws it
+// from (seven turns by sixteen upright steps). Every request reads
+// data/machines.toml afresh, so a saved change shows on the next
+// regenerate.
+
+const PREVIEWER: &str = include_str!("../../../tools/art/machine-previewer.html");
+
+/// A query string's value for `k`, URL-decoded.
+fn query(q: &str, k: &str) -> Option<String> {
+    q.split('&').filter_map(|kv| kv.split_once('=')).find(|(a, _)| *a == k).map(|(_, v)| {
+        let v = v.replace('+', " ");
+        let b = v.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'%' && i + 2 < b.len() {
+                if let Ok(x) = u8::from_str_radix(&v[i + 1..i + 3], 16) {
+                    out.push(x);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    })
+}
+
+/// The numbers for a request: data/machines.toml read afresh, the face-on
+/// style, and the page's own `set` over them.
+fn request_numbers(q: &str) {
+    let set = query(q, "set").unwrap_or_default();
+    machines::set_overrides(&format!("hauler.style=3,{set}"));
+}
+
+/// A hauler design's block model as JSON: each block's place, colour
+/// (sRGB hex, as the game paints it at its grime) and kind.
+fn model_json(seed: u64, k: usize, fill: f32) -> String {
+    let p = machines::params();
+    let hold_n = machines::hauler_hold_cells(5.0e6);
+    let dseed = dft_sim::noise::hash(seed, k as i64, 1, 0x4A11);
+    let v = machines::hauler_vox(dseed, hold_n, &p);
+    let designs = machines::haulers(seed, hold_n);
+    let d = &designs[k.min(designs.len() - 1)];
+    let (hx0, hy0, hw, hh) = machines::hold_box(d);
+    let o = ore(hw, hh, k as u64 + 1);
+    let full = (fill.clamp(0.0, 1.0) * v.hold.len() as f32).round() as usize;
+    let hold_ix: std::collections::HashMap<(i32, i32, i32), usize> = v.hold.iter().enumerate().map(|(i, &c)| (c, i)).collect();
+    let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", (c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
+    let mut cells: Vec<String> = Vec::new();
+    let mut keys: Vec<&(i32, i32, i32)> = v.cells.keys().collect();
+    keys.sort();
+    for key in keys {
+        let (x, y, z) = *key;
+        let b = v.cells[key];
+        let (c, kind) = match b {
+            B::M(m) => (hex(m.rgb(machines::grime(dseed, x * 131 + z, y))), "m"),
+            B::Hold => {
+                let i = hold_ix.get(key).copied().unwrap_or(usize::MAX);
+                if i < full {
+                    let (u, w) = d.hold.get(i).copied().unwrap_or((hx0, hy0));
+                    let c = o.get((w - hy0) as usize * hw + (u - hx0) as usize).copied().unwrap_or([100, 90, 80]);
+                    (format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]), "hold")
+                } else {
+                    (hex(Metal::Dark.rgb(0.0)), "hold")
+                }
+            }
+            B::Eye | B::Lamp => (hex(LC), if b == B::Eye { "eye" } else { "lamp" }),
+            B::Vent => (hex(Metal::Dark.rgb(0.1)), "vent"),
+            B::Cargo => (hex(Metal::Dark.rgb(0.0)), "m"),
+        };
+        cells.push(format!("[{x},{y},{z},\"{c}\",\"{kind}\"]"));
+    }
+    format!("{{\"seed\":{seed},\"design\":{k},\"designs\":{},\"hold\":{},\"cells\":[{}]}}", designs.len(), v.hold.len(), cells.join(","))
+}
+
+/// A design's sprite sheet: its seven turns (rows, -45 to 45 degrees) by
+/// its sixteen upright steps (columns), at `mpp` m a pixel.
+fn sheet_png(seed: u64, k: usize, fill: f32, mpp: f64) -> Vec<u8> {
+    let hold_n = machines::hauler_hold_cells(5.0e6);
+    let designs = machines::haulers(seed, hold_n);
+    let d = &designs[k.min(designs.len() - 1)];
+    // (Each cell as big as the design's widest picture and its arms need.)
+    let reach = d.vturns.iter().flatten().map(|c| c.0.abs().max(c.1.abs())).max().unwrap_or(d.w.max(d.h)) as f64;
+    let arms = machines::params().get("hauler.arm_long_max") + 3.0;
+    let cell = ((2.0 * (reach + arms)) / mpp).ceil().clamp(60.0, 400.0) as usize;
+    let mut cv = Canvas::new(cell * 16, cell * machines::VOX_TURNS);
+    for (row, yaw) in (-machines::VOX_TURN_MOST..=machines::VOX_TURN_MOST).enumerate() {
+        for s in 0..16usize {
+            let a = s as f32 * std::f32::consts::TAU / 16.0;
+            hauler_yaw(&mut cv, (s * cell + cell / 2) as f32, (row * cell + cell / 2) as f32, mpp, d, k as u32 + 1, fill, 1.0, false, a, true, 1.0, yaw);
+        }
+        cv.rule((row + 1) * cell - 1);
+    }
+    cv.png()
+}
+
+fn serve(port: u16) {
+    use std::io::{Read, Write};
+    let listener = match std::net::TcpListener::bind(("127.0.0.1", port)) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("can't open the previewer on port {port}: {e} (is it already running?)");
+            return;
+        }
+    };
+    println!("The 3D previewer is at http://127.0.0.1:{port}/ (this computer only). Close this window to stop.");
+    for stream in listener.incoming() {
+        let Ok(mut st) = stream else { continue };
+        let mut buf = vec![0u8; 16384];
+        let mut n = 0;
+        while n < buf.len() {
+            match st.read(&mut buf[n..]) {
+                Ok(0) => break,
+                Ok(m) => {
+                    n += m;
+                    if buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+        let target = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+        let (path, q) = target.split_once('?').unwrap_or((&target, ""));
+        let seed: u64 = query(q, "seed").and_then(|v| v.parse().ok()).unwrap_or(77001);
+        let k: usize = query(q, "design").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let fill: f32 = query(q, "fill").and_then(|v| v.parse().ok()).unwrap_or(0.5);
+        let mpp: f64 = query(q, "mpp").and_then(|v| v.parse().ok()).unwrap_or(0.12f64).clamp(0.03, 2.0);
+        let (status, kind, body): (&str, &str, Vec<u8>) = match path {
+            "/" => ("200 OK", "text/html; charset=utf-8", PREVIEWER.as_bytes().to_vec()),
+            "/model" => {
+                request_numbers(q);
+                let t0 = std::time::Instant::now();
+                let j = model_json(seed, k, fill);
+                println!("model: seed {seed}, design {k}, in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+                ("200 OK", "application/json", j.into_bytes())
+            }
+            "/sheet.png" => {
+                request_numbers(q);
+                ("200 OK", "image/png", sheet_png(seed, k, fill, mpp))
+            }
+            _ => ("404 Not Found", "text/plain", b"not here".to_vec()),
+        };
+        let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", body.len());
+        let _ = st.write_all(head.as_bytes());
+        let _ = st.write_all(&body);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--serve") {
+        serve(std::env::var("DFT_PREVIEW_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8765));
+        return;
+    }
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let has = |k: &str| args.iter().any(|a| a == k);
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");

@@ -1,16 +1,17 @@
 @echo off
-rem The machine viewer: the swarm's generated machines (cutters, haulers) drawn with the game's own code.
-rem Opens a page in your browser that refreshes by itself. Change a number in data\machines.toml,
-rem save it, and the pictures are drawn again within a second or two. Close this window to stop.
+rem The machine previewer: a face-on hauler's block model you can turn with the mouse, and under it
+rem the sprite sheet the game draws it with. Opens in your browser. Regenerate there rereads
+rem data\machines.toml (change a number in Notepad, save, press Regenerate); New seed makes new designs.
+rem Close this window to stop. (The old picture sheets: machineview.exe without --serve.)
 cd /d "%~dp0game"
-echo Building the machine viewer (the first time takes a minute)...
+echo Building the machine previewer (the first time takes a minute)...
 cargo build --release --ignore-rust-version --bin machineview
 if errorlevel 1 (
+  echo.
+  echo The build failed. If a machine viewer window is still open, close it and run this again.
   pause
   exit /b
 )
-if not exist "%~dp0out\machines" mkdir "%~dp0out\machines"
-copy /y "%~dp0tools\art\machine-viewer.html" "%~dp0out\machines\view.html" > nul
-start "" "%~dp0out\machines\view.html"
-echo Watching data\machines.toml. Leave this window open; close it to stop.
-"%~dp0game\target\release\machineview.exe" --watch
+start "" "http://127.0.0.1:8765/"
+"%~dp0game\target\release\machineview.exe" --serve
+pause
