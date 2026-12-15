@@ -114,6 +114,8 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* anything already under way must look under way the moment it comes into view (zoom or scroll): resumed in progress, approximately, never restarting from nothing; restarts on a camera move are a fault.
 - **15 Dec 2026, the mother swarm seen whole.** "too dense on the outsides so it looks like a giant paramecium ... it should look like a loose swarm ... the mother swarm will look like a sky city at some point so its general shape needs to be more amorphous and varying in density."
   *Lesson:* the mother swarm should read as a living crowd and, later, a place: loose, thick and uneven, not a creature-like outline.
+- **15 Dec 2026, upgrades on units.** "instead of a return trip, have couriers descend, envelop a unit, and upgrade it in situ. Queue these upgrades to happen over time and within sim budget. flight speed and agility are the levers for the thrusters."
+  *Lesson:* an upgrade reaches each unit where it works, carried by couriers that wrap it while they change it, one unit after another over time, not all at once; a hauler's thrusters show its flight speed and agility.
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.

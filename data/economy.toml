@@ -200,6 +200,38 @@ base_cost = 750000000
 cost_growth = 8.0
 effect = 1.5
 
+# Upgrades that raise a machine lever (data/levers.toml) a tier a level:
+# couriers carry the new parts down and refit each unit where it works
+# ([refit]; Benjamin, 15 Dec 2026).
+[[upgrade]]
+name = "hauler hold"
+base_cost = 500000000
+cost_growth = 8.0
+effect = 1.0                 # (the lever's own per_tier sets what a tier does)
+lever = "hauler.cargo"
+
+[[upgrade]]
+name = "thruster speed"
+base_cost = 450000000
+cost_growth = 8.0
+effect = 1.0
+lever = "hauler.flight_speed"
+
+[[upgrade]]
+name = "thruster agility"
+base_cost = 450000000
+cost_growth = 8.0
+effect = 1.0
+lever = "hauler.agility"
+
+[refit]                      # refits in place: couriers bring a unit's new parts down and fit them where it works
+at_once_min = 4              # refits under way at once: at least this many...
+per_fleet = 20               # ...and one for every this many haulers
+descend_mps = 28             # the couriers' speed down from the mother swarm
+work_s = 20                  # their work on it once there
+part_share = 0.25            # each tier gained costs this share of a new hauler's mass and energy
+min_life_s = 300             # haulers with less service left than this aren't refitted
+
 # Starting advantages bought with Seed Mass between bodies (prestige).
 [[perk]]
 name = "Mk II drones"         # the big prestige jump: twice the speed and dig rate, so the second asteroid takes about half the time

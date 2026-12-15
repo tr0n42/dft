@@ -1563,7 +1563,7 @@ impl Sim {
         if kg <= 0.0 {
             return;
         }
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
+        let cap = self.haulers[k].cap;
         let was = self.haulers[k].load;
         self.haulers[k].load += kg;
         if was < cap && self.haulers[k].load >= cap {

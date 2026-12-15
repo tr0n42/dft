@@ -48,6 +48,33 @@ pub struct Hauler {
     pub since: u64,
     /// What its load is made of (for drawing).
     pub mix: Mix6,
+    /// Its lever tiers (cargo, flight speed, agility: `HAULER_LEVERS`), and
+    /// what they make of it: its hold (kg), and its cruising speed and
+    /// acceleration as multiples of a tier-0 hauler's (Benjamin, 15 Dec:
+    /// "flight speed and agility are the levers for the thrusters").
+    pub tiers: [u8; 3],
+    pub cap: f64,
+    pub vmul: f64,
+    pub amul: f64,
+    /// A refit under way, by couriers from the mother swarm.
+    pub refit: Option<Refit>,
+    /// Its flight's share spent speeding up, and again slowing down (for
+    /// drawing it as the simulation times it).
+    pub ramp: f32,
+}
+
+/// The hauler's levers, in the order of `Hauler::tiers` (data/levers.toml).
+pub const HAULER_LEVERS: [&str; 3] = ["cargo", "flight_speed", "agility"];
+
+/// A refit (Benjamin, 15 Dec 2026: "have couriers descend, envelop a unit,
+/// and upgrade it in situ"): the tiers it brings; when the couriers leave
+/// the mother swarm, reach the unit, and are done (ticks).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Refit {
+    pub to: [u8; 3],
+    pub start: u64,
+    pub work: u64,
+    pub end: u64,
 }
 
 /// A hauler as the screen needs it: it flies from `from` to `to` between
@@ -67,17 +94,44 @@ pub struct HaulerView {
     /// What its load is made of, and which hauler it is (for drawing).
     pub mix: Mix6,
     pub id: u32,
+    /// Its lever tiers, its flight's share spent speeding up at each end,
+    /// and a refit under way: its tiers to be, and when its couriers leave,
+    /// reach it and are done (game seconds).
+    pub tiers: [u8; 3],
+    pub ramp: f32,
+    pub refit: Option<([u8; 3], f64, f64, f64)>,
+}
+
+/// Where along a flight (0 to 1) it is at a share `k` of its time:
+/// speeding up evenly over the first `ramp` of it, cruising, then slowing
+/// down evenly over the last (the simulation's own timing, t = d/v + v/a);
+/// with no ramp given, eased.
+pub fn flight_share(k: f64, ramp: f64) -> f64 {
+    let k = k.clamp(0.0, 1.0);
+    if ramp <= 1e-4 {
+        return k * k * (3.0 - 2.0 * k);
+    }
+    let r = ramp.min(0.5);
+    let top = 1.0 / (1.0 - r);
+    if k < r {
+        0.5 * top * k * k / r
+    } else if k > 1.0 - r {
+        let u = 1.0 - k;
+        1.0 - 0.5 * top * u * u / r
+    } else {
+        0.5 * top * r + top * (k - r)
+    }
 }
 
 impl HaulerView {
     pub fn at(&self, t: f64) -> (f64, f64) {
         let k = if self.t1 > self.t0 { ((t - self.t0) / (self.t1 - self.t0)).clamp(0.0, 1.0) } else { 1.0 };
-        let k = k * k * (3.0 - 2.0 * k);
         if self.state == HaulerState::Working {
+            let k = k * k * (3.0 - 2.0 * k);
             // Drifting after its drop-off point: straight, eased.
             return (self.from.0 + (self.to.0 - self.from.0) * k, self.from.1 + (self.to.1 - self.from.1) * k);
         }
-        route_at(self.from, self.to, self.cruise, k)
+        route_at(self.from, self.to, self.cruise, flight_share(k, self.ramp as f64))
     }
 }
 
@@ -85,9 +139,8 @@ impl Sim {
     /// A working hauler at site h with the most room, if any.
     pub(super) fn hauler_at(&self, h: usize) -> Option<usize> {
         let mut best: Option<(usize, f64)> = None;
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
         let mut look = |i: usize, hl: &Hauler| {
-            if hl.alive && hl.site == h && hl.state == HaulerState::Working && hl.load < cap && best.is_none_or(|(_, l)| hl.load < l) {
+            if hl.alive && hl.site == h && hl.state == HaulerState::Working && hl.load < hl.cap && best.is_none_or(|(_, l)| hl.load < l) {
                 best = Some((i, hl.load));
             }
         };
@@ -109,7 +162,7 @@ impl Sim {
         let (kg, cr) = (d.hold, d.hold_cr);
         d.hold = 0.0;
         d.hold_cr = 0.0;
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
+        let cap = self.haulers[k].cap;
         let was = self.haulers[k].load;
         self.haulers[k].load += kg;
         if was < cap && self.haulers[k].load >= cap {
@@ -175,6 +228,131 @@ impl Sim {
         t0 * (1.0 + extra * (1.0 - (-(t - t0) / (t0 * extra)).exp()))
     }
 
+    /// A hauler's hold (kg), cruising speed and acceleration (as multiples
+    /// of tier 0's) at lever tiers `t` (cargo, flight speed, agility).
+    pub(crate) fn hauler_stats(&self, t: [u8; 3]) -> (f64, f64, f64) {
+        let m = |i: usize| self.eco.lever_mult("hauler", HAULER_LEVERS[i], t[i]);
+        (self.eco.hauler.capacity_kg * self.up_cached_cargo * m(0), m(1), m(2))
+    }
+
+    /// The hauler tiers the swarm has unlocked: each upgrade naming a hauler
+    /// lever ("hauler.cargo") gives a tier a level, up to the lever's most.
+    pub(crate) fn update_hauler_tiers(&mut self) {
+        let mut t = [0u8; 3];
+        for (i, u) in self.eco.upgrade.iter().enumerate() {
+            let Some(l) = u.lever.as_deref().and_then(|l| l.strip_prefix("hauler.")) else { continue };
+            if let Some(j) = HAULER_LEVERS.iter().position(|&k| k == l) {
+                let most = self.eco.lever_max("hauler", l);
+                t[j] = (t[j] as u32 + self.levels[i]).min(most as u32) as u8;
+            }
+        }
+        self.hauler_tiers = t;
+    }
+
+    /// Seconds hauler k takes to fly a way of `way` m carrying `load` kg,
+    /// and the share of it spent speeding up (and again slowing down): one
+    /// equation of motion, t = d/v + v/a (or 2 sqrt(d/a) if it never reaches
+    /// cruising speed), as the accuracy critic asked (15 Dec). A tier-0
+    /// hauler half full takes `hauler_trip_s`, `accel_share` of it speeding
+    /// up and slowing down; flight speed raises v, agility a; its hull
+    /// weighs about a full hold's worth, so full it accelerates at three
+    /// quarters of that, empty at one and a half.
+    pub(super) fn hauler_flight_s(&self, k: usize, way: f64, load: f64) -> (f64, f32) {
+        let t0 = self.hauler_trip_s(way).max(1e-3);
+        let d = way.max(0.0);
+        if d < 1e-3 {
+            return (0.0, 0.0);
+        }
+        let ks = self.eco.hauler.accel_share.clamp(0.01, 0.5);
+        let hl = &self.haulers[k];
+        let v0 = d / ((1.0 - ks) * t0);
+        let a0 = v0 / (ks * t0);
+        let hull = self.eco.hauler.capacity_kg.max(1.0);
+        let v = v0 * hl.vmul;
+        let a = a0 * hl.amul * (1.5 * hull) / (hull + load.max(0.0));
+        let (t, ta) = if d >= v * v / a { (d / v + v / a, v / a) } else { let ta = (d / a).sqrt(); (2.0 * ta, ta) };
+        (t, (ta / t).clamp(0.0, 0.5) as f32)
+    }
+
+    /// The refit queue, each second: refits done are fitted; free places
+    /// (at least `at_once_min`, one for every `per_fleet` haulers) go to
+    /// working haulers behind the swarm's tiers, in order, each paid for at
+    /// once (`part_share` of a hauler's cost for each tier it gains), its
+    /// couriers setting off from the mother swarm overhead. A refit never
+    /// holds a hauler back: one leaving its flock takes its new parts with
+    /// it, fitted on the way.
+    pub(super) fn refit_work(&mut self) {
+        let now = self.tick;
+        let want = self.hauler_tiers;
+        let mut busy = 0usize;
+        for k in 0..self.haulers.len() {
+            let Some(r) = self.haulers[k].refit else { continue };
+            if !self.haulers[k].alive {
+                self.haulers[k].refit = None;
+                continue;
+            }
+            if now >= r.end || self.haulers[k].state != HaulerState::Working {
+                let (cap, vmul, amul) = self.hauler_stats(r.to);
+                let hl = &mut self.haulers[k];
+                hl.tiers = r.to;
+                hl.cap = cap;
+                hl.vmul = vmul;
+                hl.amul = amul;
+                hl.refit = None;
+            } else {
+                busy += 1;
+            }
+        }
+        let alive = self.haulers.iter().filter(|h| h.alive).count();
+        let rs = self.eco.refit.clone();
+        let at_once = (rs.at_once_min as usize).max(alive / rs.per_fleet.max(1) as usize);
+        if busy >= at_once {
+            return;
+        }
+        let tick_s = self.eco.tick_s;
+        for k in 0..self.haulers.len() {
+            if busy >= at_once {
+                break;
+            }
+            let hl = &self.haulers[k];
+            if !hl.alive || hl.refit.is_some() || hl.state != HaulerState::Working || hl.tiers == want || hl.life_left < rs.min_life_s {
+                continue;
+            }
+            let gain: u32 = (0..3).map(|i| want[i].saturating_sub(hl.tiers[i]) as u32).sum();
+            let (m, e) = (self.eco.hauler.mass_cost * rs.part_share * gain as f64, self.eco.hauler.energy_cost * rs.part_share * gain as f64);
+            if self.mass < m || self.energy - e < 5.0 * self.upkeep() {
+                break;
+            }
+            self.mass -= m;
+            self.spent_mass += m;
+            self.energy -= e;
+            let here = self.hauler_pos(k);
+            let mother = self.rendezvous(self.haulers[k].site.min(self.hubs.len().saturating_sub(1)));
+            let down = dist2(here, mother).sqrt() / rs.descend_mps.max(1.0);
+            let work = now + (down / tick_s).ceil() as u64;
+            let end = work + (rs.work_s / tick_s).ceil() as u64;
+            self.haulers[k].refit = Some(Refit { to: want, start: now, work, end });
+            busy += 1;
+        }
+    }
+
+    /// (Tests and tools.) Buy a level of upgrade `name` for nothing, as the
+    /// player would (the hauler tiers follow). Returns whether there is one.
+    pub fn test_buy(&mut self, name: &str) -> bool {
+        let Some(i) = self.eco.upgrade.iter().position(|u| u.name == name) else { return false };
+        self.levels[i] += 1;
+        self.up_cached_cargo = self.up("cargo pods") * self.perk_cargo;
+        self.update_hauler_tiers();
+        true
+    }
+
+    /// (Tests and the screen.) The haulers' tiers, and how many are being
+    /// refitted now.
+    pub fn hauler_tier_counts(&self) -> (Vec<[u8; 3]>, usize) {
+        let alive: Vec<&Hauler> = self.haulers.iter().filter(|h| h.alive).collect();
+        (alive.iter().map(|h| h.tiers).collect(), alive.iter().filter(|h| h.refit.is_some()).count())
+    }
+
     /// Pay for a hauler (economy on): its energy, and its parts from the
     /// parts stock, any it is short of made at once from the stockpile (or
     /// its mass, with no recipe). Returns whether it could.
@@ -223,7 +401,10 @@ impl Sim {
         self.haulers_moved = true;
         let id = self.next_hauler_id;
         self.next_hauler_id += 1;
-        self.haulers.push(Hauler { id, site: h, dock: 0, state: HaulerState::Idle, load: 0.0, credited: 0.0, from: at, to: at, t0: self.tick, t1: self.tick, life_left: self.eco.hauler.life_s, alive: true, lift_at: 0, since: self.tick, mix: Default::default() });
+        // (Built at the tiers the swarm has now: the performance critic.)
+        let tiers = self.hauler_tiers;
+        let (cap, vmul, amul) = self.hauler_stats(tiers);
+        self.haulers.push(Hauler { id, site: h, dock: 0, state: HaulerState::Idle, load: 0.0, credited: 0.0, from: at, to: at, t0: self.tick, t1: self.tick, life_left: self.eco.hauler.life_s, alive: true, lift_at: 0, since: self.tick, mix: Default::default(), tiers, cap, vmul, amul, refit: None, ramp: 0.0 });
         if self.tick == 0 {
             self.place_docks();
             let k = self.haulers.len() - 1;
@@ -250,7 +431,7 @@ impl Sim {
             *r *= fade;
         }
         let spec = self.eco.hauler.clone();
-        let cap = spec.capacity_kg * self.up_cached_cargo;
+        self.refit_work();
         let mut arrived = Vec::new();
         for k in 0..self.haulers.len() {
             if !self.haulers[k].alive {
@@ -300,7 +481,7 @@ impl Sim {
                         hl.life_left = 0.0;
                     }
                     let stayed = (now - hl.since) as f64 * self.eco.tick_s;
-                    if (hl.load >= cap && stayed >= load_min_s) || (hl.load > 0.0 && stayed >= spec.max_stay_s) {
+                    if (hl.load >= hl.cap && stayed >= load_min_s) || (hl.load > 0.0 && stayed >= spec.max_stay_s) {
                         if self.happenings.len() < 400 {
                             self.happenings.push((Happening::HaulerLift, here.0, here.1));
                         }
@@ -433,7 +614,7 @@ impl Sim {
 
     /// Every hauler, for drawing.
     pub fn hauler_views(&self) -> Vec<HaulerView> {
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
+        let ts = self.eco.tick_s;
         self.haulers
             .iter()
             .filter(|h| h.alive)
@@ -441,7 +622,8 @@ impl Sim {
                 let (from, to) = (h.from, h.to);
                 // (Working, it drifts after its point the short way, never climbing.)
                 let cruise = if h.state == HaulerState::Working { len(from).max(len(to)) } else { route_cruise(from, to, self.world.planet.max_radius) };
-                HaulerView { from, to, cruise, t0: h.t0 as f64 * self.eco.tick_s, t1: h.t1 as f64 * self.eco.tick_s, since: h.since as f64 * self.eco.tick_s, fill: (h.load / cap).min(1.0) as f32, state: h.state, mix: h.mix, id: h.id }
+                let refit = h.refit.map(|r| (r.to, r.start as f64 * ts, r.work as f64 * ts, r.end as f64 * ts));
+                HaulerView { from, to, cruise, t0: h.t0 as f64 * ts, t1: h.t1 as f64 * ts, since: h.since as f64 * ts, fill: (h.load / h.cap.max(1.0)).min(1.0) as f32, state: h.state, mix: h.mix, id: h.id, tiers: h.tiers, ramp: h.ramp, refit }
             })
             .collect()
     }

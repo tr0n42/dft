@@ -1,0 +1,44 @@
+# The hauler's unit sheet (stage 0 of the cycle, docs/design/unit-pipeline.md):
+# what it does, what every variant keeps, and which of its parts shows which
+# lever (data/levers.toml). Read by the generator and the workbench.
+
+[unit]
+name = "hauler"
+does = "hovers over a flock taking the cutters' loads into its hold, then flies them up to the mother swarm"
+seen = "face-on, turning up to 45 degrees toward where it flies (Benjamin, 15 Dec)"
+
+[identity]                 # every variant has these
+organs = ["hold", "head", "eyes", "vents", "arms"]
+never = ["tail"]           # Benjamin, 15 Dec: "I don't like the tails being put onto the haulers"
+
+# Its levers this round (the rest of its rows in data/levers.toml wait).
+[[function]]
+lever = "cargo"
+part = "hold"
+shows = "one hold cell per 150 t carried; a bay more each tier"
+
+[[function]]
+lever = "flight_speed"
+part = "vents"
+shows = "bigger vents, then more of them; longer flames"
+
+[[function]]
+lever = "agility"
+part = "vanes"
+shows = "steering vanes on its flanks, more and longer each tier"
+
+[[part]]
+name = "hold"
+where = "the middle of its front, the biggest and brightest thing on it"
+
+[[part]]
+name = "vents"
+where = "under it, firing down"
+
+[[part]]
+name = "vanes"
+where = "its flanks, seen when it turns"
+
+[rig.arms]
+count = 4
+long = 2

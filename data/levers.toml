@@ -1,0 +1,341 @@
+# Machine levers: every number about a unit that an upgrade could change,
+# what it does in the simulation, and which part of the unit's model shows it
+# (Benjamin, 15 Dec 2026: "we need to decide what levers are possible for
+# machine functions ... they need to be able to be added later as we develop
+# upgrades but it also gives you a basis by which to develop an upgrade
+# tree"; "flight speed and agility are the levers for the thrusters. We'll
+# have to invent levers as we go").
+#
+# One row a lever:
+#   unit      which machine (cutter, hauler, sapper, tunneler, heatsink,
+#             forester, abductor)
+#   key       its name in code and saves
+#   name      what the player would read
+#   branch    where it sits in an upgrade tree (logistics, propulsion,
+#             extraction, reach, endurance, thermal)
+#   does      what it changes, in plain words
+#   sim       the economy number it multiplies (data/economy.toml), or
+#             "new" for one still to add to the simulation
+#   status    live: an upgrade raises it and the simulation reads it per
+#             unit; ready: the number exists, no upgrade reads it per unit
+#             yet; planned: still to build
+#   part      the part of the model that shows it (docs/design/unit-pipeline.md)
+#   shows     how the part changes as it rises
+#   per_tier  the multiplier each tier gives (tier n: per_tier^n)
+#   max_tier  how far it can go
+#
+# Cutters keep their own levers ([cutter_levers] in economy.toml, applied to
+# every cutter at once); they are listed here for the tree only.
+
+# ---- Hauler (the pilot: data/units/hauler.toml) -------------------------
+
+[[lever]]
+unit = "hauler"
+key = "cargo"
+name = "Hold"
+branch = "logistics"
+does = "how much it carries a trip"
+sim = "hauler.capacity_kg"
+status = "live"
+part = "hold"
+shows = "more hold cells (one per 150 t), a bay more every tier"
+per_tier = 1.5
+max_tier = 4
+
+[[lever]]
+unit = "hauler"
+key = "flight_speed"
+name = "Thrusters: speed"
+branch = "propulsion"
+does = "how fast it flies to the mother swarm and back"
+sim = "hauler.speed"
+status = "live"
+part = "vents"
+shows = "longer, hotter flames (exhaust speed sets top speed)"
+per_tier = 1.25
+max_tier = 4
+
+[[lever]]
+unit = "hauler"
+key = "agility"
+name = "Thrusters: agility"
+branch = "propulsion"
+does = "how quickly it speeds up and slows down (its acceleration: t = d/v + v/a)"
+sim = "hauler.accel_share"
+status = "live"
+part = "vents and fins"
+shows = "a vent more under it each tier (thrust is acceleration), and finned side jets on its outline gaining ribs"
+per_tier = 1.3
+max_tier = 3
+
+[[lever]]
+unit = "hauler"
+key = "unload"
+name = "Hold doors"
+branch = "logistics"
+does = "how quickly it empties at the mother swarm"
+sim = "hauler.unload_s"
+status = "ready"
+part = "hold"
+shows = "the hold's front split into opening doors"
+per_tier = 1.5
+max_tier = 3
+
+[[lever]]
+unit = "hauler"
+key = "service_life"
+name = "Carapace"
+branch = "endurance"
+does = "how long it serves before it breaks down"
+sim = "hauler.life_s"
+status = "ready"
+part = "shell"
+shows = "thicker plates, another layer at the brow"
+per_tier = 1.5
+max_tier = 3
+
+[[lever]]
+unit = "hauler"
+key = "arm_reach"
+name = "Feeding arms"
+branch = "reach"
+does = "how far out cutters can hand over their loads, so more at once"
+sim = "new"
+status = "planned"
+part = "arms"
+shows = "longer feeding arms, then a second pair"
+per_tier = 1.3
+max_tier = 3
+
+# ---- Sapper --------------------------------------------------------------
+
+[[lever]]
+unit = "sapper"
+key = "yield"
+name = "Charge"
+branch = "extraction"
+does = "the blast's size"
+sim = "units.sapper.yield_kt"
+status = "ready"
+part = "charge pod"
+shows = "a bigger pod on its back, more fins on it"
+per_tier = 2.0
+max_tier = 4
+
+[[lever]]
+unit = "sapper"
+key = "crawl"
+name = "Legs"
+branch = "reach"
+does = "how far it crawls through cracks and caves to find a deep spot"
+sim = "units.sapper.crawl_m"
+status = "ready"
+part = "legs"
+shows = "longer legs, another pair"
+per_tier = 1.5
+max_tier = 3
+
+# ---- Tunneler ------------------------------------------------------------
+
+[[lever]]
+unit = "tunneler"
+key = "drill_power"
+name = "Cone"
+branch = "extraction"
+does = "how fast it cuts down through rock"
+sim = "units.tunneler.drill_power"
+status = "ready"
+part = "cone"
+shows = "more teeth rings on its cone, a hotter tip"
+per_tier = 1.5
+max_tier = 4
+
+[[lever]]
+unit = "tunneler"
+key = "length"
+name = "Segments"
+branch = "reach"
+does = "how far it can bore"
+sim = "units.tunneler.max_length_m"
+status = "ready"
+part = "segments"
+shows = "another segment behind it"
+per_tier = 1.5
+max_tier = 3
+
+[[lever]]
+unit = "tunneler"
+key = "steering"
+name = "Steering fins"
+branch = "propulsion"
+does = "how far off straight down it can lean toward good ground"
+sim = "units.tunneler.max_lean_deg"
+status = "ready"
+part = "fins"
+shows = "fins round its middle segment, longer each tier"
+per_tier = 1.25
+max_tier = 3
+
+# ---- Heat-sink bot -------------------------------------------------------
+
+[[lever]]
+unit = "heatsink"
+key = "freeze_rate"
+name = "Radiators"
+branch = "thermal"
+does = "how fast it freezes magma to stone"
+sim = "units.heatsink.freeze_per_s"
+status = "ready"
+part = "radiators"
+shows = "more radiator fins, glowing brighter while it works"
+per_tier = 1.5
+max_tier = 4
+
+[[lever]]
+unit = "heatsink"
+key = "reach"
+name = "Tentacles"
+branch = "reach"
+does = "how far its tentacles reach into a pool"
+sim = "units.heatsink.reach_m"
+status = "ready"
+part = "tentacles"
+shows = "longer, thicker tentacles"
+per_tier = 1.3
+max_tier = 3
+
+# ---- Forester ------------------------------------------------------------
+
+[[lever]]
+unit = "forester"
+key = "claw_reach"
+name = "Claws"
+branch = "reach"
+does = "how far along the ground its claws reach"
+sim = "units.forester.reach_m"
+status = "ready"
+part = "claws"
+shows = "longer claw arms"
+per_tier = 1.3
+max_tier = 3
+
+[[lever]]
+unit = "forester"
+key = "bag"
+name = "Bag"
+branch = "logistics"
+does = "how much it gathers before couriers take its bag up"
+sim = "units.forester.bag_kg"
+status = "ready"
+part = "bag"
+shows = "a bigger bag, a second one"
+per_tier = 1.5
+max_tier = 3
+
+[[lever]]
+unit = "forester"
+key = "stride"
+name = "Legs"
+branch = "propulsion"
+does = "how fast it strides between stands"
+sim = "units.forester.stride_speed"
+status = "ready"
+part = "legs"
+shows = "longer legs"
+per_tier = 1.25
+max_tier = 3
+
+[[lever]]
+unit = "forester"
+key = "carapace"
+name = "Carapace"
+branch = "endurance"
+does = "how much harm it takes"
+sim = "units.forester.hp"
+status = "ready"
+part = "shell"
+shows = "thicker shell plates"
+per_tier = 1.5
+max_tier = 3
+
+# ---- Abductor ------------------------------------------------------------
+
+[[lever]]
+unit = "abductor"
+key = "palps"
+name = "Palps"
+branch = "reach"
+does = "how close an animal must be to be snatched"
+sim = "units.abductor.reach_m"
+status = "ready"
+part = "palps"
+shows = "longer palps"
+per_tier = 1.3
+max_tier = 3
+
+[[lever]]
+unit = "abductor"
+key = "sacs"
+name = "Stasis sacs"
+branch = "logistics"
+does = "how much it carries before couriers take its sacs up"
+sim = "units.abductor.bag_kg"
+status = "ready"
+part = "sacs"
+shows = "more sacs under its body"
+per_tier = 1.5
+max_tier = 3
+
+[[lever]]
+unit = "abductor"
+key = "chase"
+name = "Legs"
+branch = "propulsion"
+does = "how fast it runs animals down"
+sim = "units.abductor.chase_speed"
+status = "ready"
+part = "legs"
+shows = "longer legs, a faster gait"
+per_tier = 1.2
+max_tier = 3
+
+# ---- Cutter (its own generator; levers applied swarm-wide) ---------------
+
+[[lever]]
+unit = "cutter"
+key = "speed"
+name = "Wings"
+branch = "propulsion"
+does = "how fast it flies"
+sim = "cutter_levers.speed"
+status = "live"
+part = "wings"
+shows = "(the cutters' own generator)"
+per_tier = 1.25
+max_tier = 4
+
+[[lever]]
+unit = "cutter"
+key = "cut_speed"
+name = "Jaws"
+branch = "extraction"
+does = "how fast it cuts rock"
+sim = "cutter_levers.cut_speed"
+status = "live"
+part = "jaws"
+shows = "(the cutters' own generator)"
+per_tier = 1.25
+max_tier = 4
+
+[[lever]]
+unit = "cutter"
+key = "cargo"
+name = "Cargo cell"
+branch = "logistics"
+does = "how much it carries"
+sim = "cutter_levers.cargo"
+status = "live"
+part = "cargo"
+shows = "(the cutters' own generator)"
+per_tier = 1.25
+max_tier = 4

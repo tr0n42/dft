@@ -84,10 +84,9 @@ impl Sim {
     /// room for what is already coming to it. (One that the loads already
     /// on their way would fill doesn't count: it is as good as full.)
     pub(super) fn dock_served(&self, h: usize, d: usize) -> bool {
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
         let coming = self.incoming.get(&(h, d)).copied().unwrap_or(0.0);
         let mut yes = false;
-        self.each_hauler_of(h, |_, hl| yes |= hl.alive && hl.dock == d && matches!(hl.state, HaulerState::Returning | HaulerState::Working) && hl.load + coming < cap);
+        self.each_hauler_of(h, |_, hl| yes |= hl.alive && hl.dock == d && matches!(hl.state, HaulerState::Returning | HaulerState::Working) && hl.load + coming < hl.cap);
         yes
     }
 
@@ -169,10 +168,9 @@ impl Sim {
 
     /// A working hauler at flock h's drop-off point d with room, the emptiest.
     pub(super) fn hauler_at_dock(&self, h: usize, d: usize) -> Option<usize> {
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
         let mut best: Option<(usize, f64)> = None;
         self.each_hauler_of(h, |k, hl| {
-            if hl.alive && hl.dock == d && hl.state == HaulerState::Working && hl.load < cap && best.is_none_or(|(_, l)| hl.load < l) {
+            if hl.alive && hl.dock == d && hl.state == HaulerState::Working && hl.load < hl.cap && best.is_none_or(|(_, l)| hl.load < l) {
                 best = Some((k, hl.load));
             }
         });
@@ -191,7 +189,8 @@ impl Sim {
     /// higher). Haulers at a point that's gone go up to unload.
     pub(super) fn place_docks(&mut self) {
         let fs = self.eco.fleet.clone();
-        let cap = self.eco.hauler.capacity_kg * self.up_cached_cargo;
+        // (The hold of a hauler built now, at the swarm's tiers.)
+        let cap = self.hauler_stats(self.hauler_tiers).0;
         let n = self.hubs.len();
         if self.docks.len() < n {
             self.docks.resize(n, Vec::new());
@@ -300,12 +299,13 @@ impl Sim {
     pub(super) fn release_hauler(&mut self, k: usize) {
         let here = self.hauler_pos(k);
         let mother = self.rendezvous(self.haulers[k].site.min(self.hubs.len() - 1));
-        let trip_s = self.hauler_trip_s(self.hauler_way(here, mother));
+        let (trip_s, ramp) = self.hauler_flight_s(k, self.hauler_way(here, mother), self.haulers[k].load);
         let now = self.tick;
         let tick_s = self.eco.tick_s;
         let hl = &mut self.haulers[k];
         hl.state = HaulerState::Lifting;
         hl.lift_at = now;
+        hl.ramp = ramp;
         hl.from = here;
         hl.to = mother;
         hl.t0 = now;
@@ -476,8 +476,10 @@ impl Sim {
     pub(super) fn send_to_dock(&mut self, k: usize, h: usize, d: usize) {
         let from = self.hauler_pos(k);
         let to = self.dock_pos(h, d);
-        let t1 = self.tick + self.ticks(self.hauler_trip_s(self.hauler_way(from, to)));
+        let (trip_s, ramp) = self.hauler_flight_s(k, self.hauler_way(from, to), self.haulers[k].load);
+        let t1 = self.tick + self.ticks(trip_s);
         let hl = &mut self.haulers[k];
+        hl.ramp = ramp;
         hl.site = h;
         hl.dock = d;
         hl.state = HaulerState::Returning;

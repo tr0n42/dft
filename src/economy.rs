@@ -278,15 +278,25 @@ pub struct HaulerSpec {
     /// from its drop-off point to the mother swarm overhead).
     #[serde(default = "trip_cap")]
     pub trip_cap: f64,
+    /// The share of a trip (at tier 0, half full) spent speeding up and
+    /// slowing down: the rest is cruising (the accuracy critic, 15 Dec: one
+    /// equation of motion, t = d/v + v/a). Agility raises the acceleration,
+    /// flight speed the cruising speed.
+    #[serde(default = "accel_share")]
+    pub accel_share: f64,
 }
 
 fn trip_cap() -> f64 {
     1.5
 }
 
+fn accel_share() -> f64 {
+    0.3
+}
+
 impl Default for HaulerSpec {
     fn default() -> Self {
-        HaulerSpec { capacity_kg: 5_000_000.0, max_stay_s: 600.0, speed: 40.0, unload_s: 30.0, life_s: 3600.0, mass_cost: 2000.0, energy_cost: 1000.0, wait_trigger: 6, mother_alt_m: 400.0, trip_cap: 1.5 }
+        HaulerSpec { capacity_kg: 5_000_000.0, max_stay_s: 600.0, speed: 40.0, unload_s: 30.0, life_s: 3600.0, mass_cost: 2000.0, energy_cost: 1000.0, wait_trigger: 6, mother_alt_m: 400.0, trip_cap: 1.5, accel_share: 0.3 }
     }
 }
 
@@ -455,6 +465,56 @@ pub struct Upgrade {
     pub cost_growth: f64,
     /// Each level multiplies the ability by this.
     pub effect: f64,
+    /// A machine lever it raises a tier a level ("hauler.cargo": unit and
+    /// key in data/levers.toml); its units take the tier when couriers
+    /// refit them (`[refit]`).
+    #[serde(default)]
+    pub lever: Option<String>,
+}
+
+/// A machine lever (data/levers.toml): what an upgrade can change about a
+/// unit, a tier at a time.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Lever {
+    pub unit: String,
+    pub key: String,
+    /// Each tier multiplies its number by this.
+    pub per_tier: f64,
+    pub max_tier: u8,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct LeverFile {
+    #[serde(default)]
+    lever: Vec<Lever>,
+}
+
+/// Refits in place (Benjamin, 15 Dec 2026: "have couriers descend, envelop a
+/// unit, and upgrade it in situ. Queue these upgrades to happen over time and
+/// within sim budget"): how many at once, how long, what they cost.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RefitSpec {
+    /// Refits under way at once: at least `at_once_min`, and one for every
+    /// `per_fleet` units, so a tier reaches a big fleet in good time (the
+    /// performance critic, 15 Dec).
+    pub at_once_min: u32,
+    pub per_fleet: u32,
+    /// The couriers' speed down from the mother swarm (m/s), and how long
+    /// their work takes once there (s).
+    pub descend_mps: f64,
+    pub work_s: f64,
+    /// What a refit costs: this share of the unit's own mass and energy
+    /// cost for every tier it gains (the parts are made, carried down and
+    /// fitted; the accuracy critic: no matter from nowhere).
+    pub part_share: f64,
+    /// Units with less service left than this aren't refitted.
+    pub min_life_s: f64,
+}
+
+impl Default for RefitSpec {
+    fn default() -> Self {
+        RefitSpec { at_once_min: 4, per_fleet: 20, descend_mps: 28.0, work_s: 20.0, part_share: 0.25, min_life_s: 300.0 }
+    }
 }
 
 /// The scripted idle player: checks in now and then and buys a little.
@@ -538,6 +598,11 @@ pub struct Economy {
     pub launch: Launch,
     pub player: Player,
     pub upgrade: Vec<Upgrade>,
+    /// The machine levers (data/levers.toml, beside economy.toml).
+    #[serde(skip)]
+    pub levers: Vec<Lever>,
+    #[serde(default)]
+    pub refit: RefitSpec,
     #[serde(default)]
     pub perk: Vec<Perk>,
     pub intelligence: Intelligence,
@@ -836,6 +901,25 @@ impl Economy {
 
     pub fn load(path: &str) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        Self::parse(&text)
+        let mut e = Self::parse(&text)?;
+        let levers = std::path::Path::new(path).with_file_name("levers.toml");
+        if let Ok(t) = std::fs::read_to_string(&levers) {
+            let f: LeverFile = toml::from_str(&t).map_err(|e| format!("{}: {e}", levers.display()))?;
+            e.levers = f.lever;
+        }
+        Ok(e)
+    }
+
+    /// Lever `unit.key`'s multiplier at `tier` (1 if there is no such lever).
+    pub fn lever_mult(&self, unit: &str, key: &str, tier: u8) -> f64 {
+        match self.levers.iter().find(|l| l.unit == unit && l.key == key) {
+            Some(l) => crate::noise::powi(l.per_tier, tier.min(l.max_tier) as i32),
+            None => 1.0,
+        }
+    }
+
+    /// Lever `unit.key`'s highest tier (0 if there is no such lever).
+    pub fn lever_max(&self, unit: &str, key: &str) -> u8 {
+        self.levers.iter().find(|l| l.unit == unit && l.key == key).map_or(0, |l| l.max_tier)
     }
 }

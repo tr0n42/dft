@@ -1062,6 +1062,10 @@ pub struct Sim {
     pub check_ins: u32,
     /// Cargo multiplier from upgrades and perks, kept current for target choice.
     up_cached_cargo: f64,
+    /// The hauler lever tiers the swarm has unlocked (cargo, flight speed,
+    /// agility; units/hauler.rs `update_hauler_tiers`): haulers take them
+    /// when couriers refit them.
+    pub(crate) hauler_tiers: [u8; 3],
     /// How well the swarm sees each cell's effort and value right now (0 = blind, 1 = exact).
     pub sense_effort: f64,
     pub sense_value: f64,
@@ -1636,6 +1640,7 @@ impl Sim {
             ready_at: None,
             check_ins: 0,
             up_cached_cargo: 1.0,
+            hauler_tiers: [0; 3],
             sense_effort: 0.0,
             sense_value: 0.0,
             sandbox,
@@ -4543,6 +4548,7 @@ impl Sim {
             };
             self.purchases.push((self.time(), name));
             self.up_cached_cargo = self.up("cargo pods") * self.perk_cargo;
+            self.update_hauler_tiers();
             self.update_sense();
         }
     }
@@ -4908,6 +4914,8 @@ impl Sim {
         for h in &self.haulers {
             mix(h.load.to_bits());
             mix(h.t1);
+            mix(u32::from_le_bytes([h.tiers[0], h.tiers[1], h.tiers[2], 0]) as u64);
+            mix(h.refit.map_or(0, |r| r.end));
         }
         mix(self.starved);
         mix(self.bodies.hash());
@@ -5613,7 +5621,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 21; // 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 22; // 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -5794,6 +5802,24 @@ impl Sim {
             }
             o.u64(h.t0);
             o.u64(h.t1);
+            if version >= 22 {
+                for t in h.tiers {
+                    o.u8(t);
+                }
+                match h.refit {
+                    Some(rf) => {
+                        o.u8(1);
+                        for t in rf.to {
+                            o.u8(t);
+                        }
+                        o.u64(rf.start);
+                        o.u64(rf.work);
+                        o.u64(rf.end);
+                    }
+                    None => o.u8(0),
+                }
+                o.f64(h.ramp as f64);
+            }
         }
         o.u64(self.starved);
         o.u64(self.haulers_lost);
@@ -6057,13 +6083,27 @@ impl Sim {
             let state = match b % 8 { 0 => HaulerState::Working, 1 => HaulerState::Lifting, 2 => HaulerState::Unloading, 4 => HaulerState::Idle, _ => HaulerState::Returning };
             let v: Vec<f64> = (0..7).map(|_| r.f64()).collect::<Result<_, _>>()?;
             let (t0, t1) = (r.u64()?, r.u64()?);
+            let (mut tiers, mut refit, mut ramp) = ([0u8; 3], None, 0.0f32);
+            if version >= 22 {
+                for t in tiers.iter_mut() {
+                    *t = r.u8()?;
+                }
+                if r.u8()? == 1 {
+                    let mut to = [0u8; 3];
+                    for t in to.iter_mut() {
+                        *t = r.u8()?;
+                    }
+                    refit = Some(hauler::Refit { to, start: r.u64()?, work: r.u64()?, end: r.u64()? });
+                }
+                ramp = r.f64()? as f32;
+            }
             if site >= nh {
                 return Err(bad("a hauler's flock"));
             }
             s.haulers_moved = true;
             let id = s.next_hauler_id;
             s.next_hauler_id += 1;
-            s.haulers.push(Hauler { id, site, dock, state, load: v[0], credited: v[1], from: (v[2], v[3]), to: (v[4], v[5]), t0, t1, life_left: v[6], alive: true, lift_at: 0, since: t1, mix: Default::default() });
+            s.haulers.push(Hauler { id, site, dock, state, load: v[0], credited: v[1], from: (v[2], v[3]), to: (v[4], v[5]), t0, t1, life_left: v[6], alive: true, lift_at: 0, since: t1, mix: Default::default(), tiers, cap: 0.0, vmul: 1.0, amul: 1.0, refit, ramp });
         }
         s.starved = r.u64()?;
         s.haulers_lost = r.u64()?;
@@ -6122,6 +6162,14 @@ impl Sim {
             s.open.insert_tile((k.0 * 64, k.1 * 64), &rows);
         }
         s.up_cached_cargo = s.up("cargo pods") * s.perk_cargo;
+        s.update_hauler_tiers();
+        for k in 0..s.haulers.len() {
+            let (cap, vmul, amul) = s.hauler_stats(s.haulers[k].tiers);
+            let hl = &mut s.haulers[k];
+            hl.cap = cap;
+            hl.vmul = vmul;
+            hl.amul = amul;
+        }
         s.update_sense();
         let mut prev = (0i64, 0i64);
         for _ in 0..r.u64()? {

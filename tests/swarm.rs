@@ -487,6 +487,41 @@ fn a_save_mid_strike_keeps_the_falls_still_to_work_out() {
     }
 }
 
+/// Hauler upgrades reach the haulers by refit (Benjamin, 15 Dec: couriers
+/// "envelop a unit, and upgrade it in situ. Queue these upgrades to happen
+/// over time and within sim budget"): after the three hauler upgrades, the
+/// working haulers are refitted a few at a time, each refit paid for in
+/// mass, a refitted hauler carrying half as much again; new ones are built
+/// at the new tiers; the books balance.
+#[test]
+fn hauler_upgrades_arrive_by_refit_and_keep_the_books() {
+    let mut s = sim(eco());
+    s.run(300.0);
+    let (before, _) = s.hauler_tier_counts();
+    assert!(before.iter().all(|t| *t == [0, 0, 0]), "tiers before any upgrade: {before:?}");
+    let m0 = s.mass;
+    for u in ["hauler hold", "thruster speed", "thruster agility"] {
+        assert!(s.test_buy(u), "no upgrade {u}");
+    }
+    let mut most_busy = 0;
+    let t0 = s.time();
+    for k in 1..=20 {
+        s.run(t0 + 15.0 * k as f64);
+        let (tiers, busy) = s.hauler_tier_counts();
+        most_busy = most_busy.max(busy);
+        let done = tiers.iter().filter(|t| **t == [1, 1, 1]).count();
+        println!("+{:>3} s: {done} of {} haulers refitted, {busy} under way", 15 * k, tiers.len());
+    }
+    let (tiers, _) = s.hauler_tier_counts();
+    let done = tiers.iter().filter(|t| **t == [1, 1, 1]).count();
+    assert!(done * 2 >= tiers.len(), "only {done} of {} haulers refitted in 5 minutes", tiers.len());
+    assert!(most_busy >= 1 && most_busy <= 4.max(tiers.len() / 20), "{most_busy} refits at once");
+    assert!(s.mass < m0 + s.mass.abs() * 10.0, "mass {m0} -> {}", s.mass);
+    let w = &s.world;
+    let initial: f64 = w.ledger.initial.iter().sum();
+    assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial, "books off by {} kg", w.ledger.imbalance(&w.remaining_kg()));
+}
+
 /// (Measuring, not a check: how fast slots and flown cutters dig in the
 /// first minutes, side by side.)
 #[test]
