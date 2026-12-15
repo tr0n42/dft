@@ -547,6 +547,50 @@ impl Planet {
         self.profile_g[PROFILE_N]
     }
 
+    /// Whether the generator leaves the square of `side` cells from (x0, y0)
+    /// wholly empty because it lies above the ground (and above any plants
+    /// there): the surface sampled every half metre across the square's
+    /// span of directions. A few microseconds, where reading its cells one
+    /// by one took a hundred or so (a strike's falling bodies high over the
+    /// ground asked for 134 such squares of air at once: 53 ms; 15 Dec).
+    pub fn square_above_ground(&self, x0: i64, y0: i64, side: i64) -> bool {
+        let (ax, ay, bx, by) = (x0 as f64, y0 as f64, (x0 + side) as f64, (y0 + side) as f64);
+        // Its nearest point to the middle.
+        let nx = 0.0f64.clamp(ax, bx);
+        let ny = 0.0f64.clamp(ay, by);
+        let near = nx.hypot(ny);
+        if near > self.max_radius {
+            return true;
+        }
+        if near <= 0.0 {
+            return false;
+        }
+        // Its span of directions, from the middle of the square's.
+        let (mx, my) = ((ax + bx) * 0.5, (ay + by) * 0.5);
+        let a0 = my.atan2(mx);
+        let mut lo = 0.0f64;
+        let mut hi = 0.0f64;
+        for (x, y) in [(ax, ay), (bx, ay), (ax, by), (bx, by)] {
+            let mut d = y.atan2(x) - a0;
+            if d > std::f64::consts::PI {
+                d -= std::f64::consts::TAU;
+            } else if d < -std::f64::consts::PI {
+                d += std::f64::consts::TAU;
+            }
+            lo = lo.min(d);
+            hi = hi.max(d);
+        }
+        let top = if self.flora.is_some() { crate::flora::REACH } else { 0.0 } + 2.0;
+        let n = (((hi - lo) * self.max_radius / 0.5).ceil() as usize).clamp(1, 4096);
+        for k in 0..=n {
+            let a = a0 + lo + (hi - lo) * k as f64 / n as f64;
+            if self.surface_radius(a.cos(), a.sin()) + top >= near {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Surface radius in the direction (ux, uy), which must have length 1.
     pub fn surface_radius(&self, ux: f64, uy: f64) -> f64 {
         match &self.relief {

@@ -158,3 +158,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 15 Dec, small hours: Bevy's unused parts left out of the build.
 - 15 Dec, small hours: the full suite on the final code, 183 passed, 0 failed, 20 ignored, 1,175 s (logs/tests-night2-results.txt). Dev log entry published.
 - 15 Dec, morning: his rule (heavier pieces, out of sight): the burnt mother swarm falls as packed scrap, big spills worked out in clumps; the 1 Mt test sets off in 278 / 19.7 ms.
+- 15 Dec, late morning: his rule (chaos over later frames): a strike's falls worked out FALLS_A_TICK a tick (saved, v21); ground colliders skip squares above the ground (`Planet::square_above_ground`; identical fingerprints, first step 85 / 31 ms); tile hash and lava on the workers (worst frame 7 / 0.6 ms). In game: set off 158 / 3.9 ms. `blastcmp` `SLOWSTEP=<ms>`.

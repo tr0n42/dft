@@ -2306,8 +2306,9 @@ impl Bodies {
                     }
                     v
                 }
-                // Mined out whole since: nothing to stand on.
-                None if w.in_empty_region(lx, ly) => Vec::new(),
+                // Mined out whole since, or never anything there (air over
+                // the ground): nothing to stand on.
+                None if w.in_empty_region(lx, ly) || w.planet.square_above_ground(lx, ly, LEAF) => Vec::new(),
                 None => {
                     if self.untouched_vox.len() > 512 {
                         self.untouched_vox.clear();

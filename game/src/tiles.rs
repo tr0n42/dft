@@ -210,7 +210,7 @@ struct Slot {
     /// A hash of the picture it shows (0: none yet), to skip uploading the
     /// same picture again (see `collect`).
     px_hash: u64,
-    task: Option<Task<Option<(Vec<u8>, bool, Vec<SwayCell>)>>>,
+    task: Option<Task<BuildResult>>,
     /// Its plants drawn swaying (left out of its picture).
     plants: Arc<Vec<SwayCell>>,
     /// It shows some of the backdrop behind eaten ground (redrawn as the
@@ -290,7 +290,19 @@ pub struct Tiles {
 }
 
 /// What a tile's build gives (see `build`).
-type BuildResult = Option<(Vec<u8>, bool, Vec<SwayCell>)>;
+type BuildResult = Option<Built>;
+
+/// A tile's picture as its worker made it, with what the main thread needs
+/// of it worked out there too: its hash (to skip uploading the same picture)
+/// and its lava. (Worked out on the main thread, a wave of tiles after a big
+/// blast arriving at once took up to 7 ms of one frame; 15 Dec.)
+struct Built {
+    px: Vec<u8>,
+    ghost: bool,
+    plants: Vec<SwayCell>,
+    hash: u64,
+    lava: Option<Lava>,
+}
 
 /// The longest a rebuilt picture is held back for the rest of its wave (s).
 const WAVE_MAX_S: f64 = 0.5;
@@ -1194,7 +1206,7 @@ fn request(mut tiles: ResMut<Tiles>, view: Res<View>, body: Res<crate::Body>, ru
         let collapse = tiles.collapse;
         let heights = tiles.heights.as_ref().map(|h| h.1.clone());
         let thin = tiles.thin;
-        let task = AsyncComputeTaskPool::get().spawn(async move { build(&p, k, live, collapse, heights, thin) });
+        let task = AsyncComputeTaskPool::get().spawn(async move { build(&p, k, live, collapse, heights, thin).map(|(px, ghost, plants)| Built { hash: px_hash(&px), lava: lava_of(&px), px, ghost, plants }) });
         tiles.building += 1;
         if fresh {
             tiles.slots.insert(k, Slot { shown: Shown::Pending, px_hash: 0, task: Some(task), plants: Arc::new(Vec::new()), stale: false, built_at: now, image_from: now, changed_at: 0.0, seen: frame, ghost: false, away: false, lava: None });
@@ -1288,11 +1300,11 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
     }
     for (k, result, built_at) in up {
         let Some(s) = tiles.slots.get_mut(&k) else { continue };
-        let result = result.map(|(px, ghost, plants)| {
-            s.ghost = ghost;
-            s.plants = Arc::new(plants);
-            s.lava = lava_of(&px);
-            px
+        let result = result.map(|b| {
+            s.ghost = b.ghost;
+            s.plants = Arc::new(b.plants);
+            s.lava = b.lava;
+            (b.px, b.hash)
         });
         if result.is_none() {
             s.plants = Arc::new(Vec::new());
@@ -1312,12 +1324,11 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
                 Shown::Empty
             }
             (None, _) => Shown::Empty,
-            (Some(px), Shown::Sprite(e, h)) => {
+            (Some((px, ph)), Shown::Sprite(e, h)) => {
                 // (The same picture again: no upload to the GPU. Judged by a
                 // hash of the last picture: the image's own copy is gone
                 // once it is on the card, so comparing with it never found
                 // a match and every rebuild was uploaded; code review, 14 Dec.)
-                let ph = px_hash(&px);
                 if ph != s.px_hash {
                     s.px_hash = ph;
                     if let Some(mut img) = images.get_mut(&h) {
@@ -1326,8 +1337,8 @@ fn collect(mut commands: Commands, mut tiles: ResMut<Tiles>, mut images: ResMut<
                 }
                 Shown::Sprite(e, h)
             }
-            (Some(px), _) => {
-                s.px_hash = px_hash(&px);
+            (Some((px, ph)), _) => {
+                s.px_hash = ph;
                 let h = images.add(image(px));
                 let e = commands.spawn((Sprite { image: h.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::default(), Visibility::Hidden, Tile(k))).id();
                 Shown::Sprite(e, h)

@@ -450,6 +450,43 @@ fn a_blast_engulfing_the_mother_swarm_burns_and_spills_and_keeps_the_books() {
     assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial, "books off by {} kg", w.ledger.imbalance(&w.remaining_kg()));
 }
 
+/// A strike's falls are worked out over the ticks after it (Benjamin, 15
+/// Dec: chaos "can be pushed to another frame to maintain frame time"): a
+/// save in the middle keeps what is still to work out and what is falling,
+/// kilogram for kilogram, and the loaded game lands it all.
+#[test]
+fn a_save_mid_strike_keeps_the_falls_still_to_work_out() {
+    let mut s = sim(eco());
+    s.run(600.0);
+    let over = s.mother_pos_now();
+    let up = s.mother.radius - over.0.hypot(over.1);
+    s.test_blast_at(over, 100.0, -(up - 30.0), false);
+    let mut k = 0;
+    while s.falls_pending() == 0 && k < 20 {
+        s.step();
+        k += 1;
+    }
+    s.step();
+    let pending = s.falls_pending();
+    assert!(pending > 0, "the strike's falls were all worked out at once");
+    let mut o = dft_sim::save::W::default();
+    s.write_save(&mut o);
+    let mut l = Sim::read_save(&mut dft_sim::save::R(&o.0, 0), s.world.planet.clone(), eco()).unwrap();
+    let (a, b): (f64, f64) = (s.falling_kg().iter().sum(), l.falling_kg().iter().sum());
+    println!("{pending} cells still to work out; {:.0} t falling or to fall, {:.0} t after loading", a / 1000.0, b / 1000.0);
+    assert_eq!(l.falls_pending(), pending, "the falls still to work out lost in the save");
+    assert!((a - b).abs() < 1e-6 * a.max(1.0), "falling matter {a} kg saved, {b} kg loaded");
+    let t = s.time() + 90.0;
+    s.run(t);
+    l.run(t);
+    for g in [&s, &l] {
+        assert_eq!(g.falls_pending(), 0, "falls never worked out");
+        let w = &g.world;
+        let initial: f64 = w.ledger.initial.iter().sum();
+        assert!(w.ledger.imbalance(&w.remaining_kg()) < 1e-6 * initial, "books off by {} kg", w.ledger.imbalance(&w.remaining_kg()));
+    }
+}
+
 /// (Measuring, not a check: how fast slots and flown cutters dig in the
 /// first minutes, side by side.)
 #[test]

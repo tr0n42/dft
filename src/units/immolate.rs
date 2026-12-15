@@ -33,6 +33,12 @@ const PACK_ABOVE: usize = 4_096;
 /// clumps: each clump's cells fall together and land side by side, so the
 /// falls worked out stay about this many.
 const FALLS_MOST: usize = 16_384;
+/// Unseen falls (clumps) worked out a tick at most; the rest wait for the
+/// next ticks (Benjamin, 15 Dec: "If the user can't predict the velocity or
+/// trajectory of an object within a chaotic system, its generation and
+/// movement can be pushed to another frame to maintain frame time"). They
+/// start in the fireball, out of sight, and land seconds later.
+const FALLS_A_TICK: usize = 2_048;
 /// Cells landed from the falling queue a tick at most (the rest wait).
 const LAND_A_TICK: usize = 2_000;
 /// A body with no air: what its flash burns (J/m2; 5 kJ/cm2, about what the
@@ -64,6 +70,45 @@ pub struct Falling {
 
 /// The cells falling, filed by the tick each lands (see `DueQueue`).
 pub type FallingQueue = crate::dueq::DueQueue<Falling>;
+
+/// A strike's unseen falls still to be worked out (`FALLS_A_TICK` clumps a
+/// tick): `cells` in clumps of `k`, the first clump the strike's piece
+/// number `next`; from along `from`, flung from a blast at `at`, set off at
+/// tick `tick0`.
+#[derive(Debug, Clone)]
+pub struct FallJob {
+    pub cells: Vec<crate::materials::MatId>,
+    pub from: Vec<(f64, f64)>,
+    pub at: (f64, f64),
+    pub salt: u64,
+    pub tick0: u64,
+    pub k: usize,
+    pub next: usize,
+}
+
+/// Piece `k` of a strike: where it starts, how fast, the body's pull there,
+/// and its distance from the middle.
+fn fall_start(w: &crate::world::World, from: &[(f64, f64)], at: (f64, f64), salt: u64, k: usize) -> ((f64, f64), (f64, f64), f64, f64) {
+    let h = hash(salt, k as i64, 7, 0x5B22);
+    let p = from[(crate::noise::unit(h) * from.len() as f64) as usize % from.len()];
+    let p = (p.0 + (crate::noise::unit(h ^ 0x11) - 0.5) * 30.0, p.1 + (crate::noise::unit(h ^ 0x22) - 0.5) * 30.0);
+    // Down, and out from the blast.
+    let l = p.0.hypot(p.1).max(1.0);
+    let (ox, oy) = (p.0 - at.0, p.1 - at.1);
+    let ol = ox.hypot(oy).max(1.0);
+    let s = 10.0 + 25.0 * crate::noise::unit(h ^ 0x33);
+    let v = (-p.0 / l * 15.0 + ox / ol * s, -p.1 / l * 15.0 + oy / ol * s);
+    // (Never near the body's escape speed: on a small body it all
+    // flew off into space rather than falling below.)
+    let g = {
+        let q = crate::bodies::pull(&w.planet, p.0, p.1);
+        q.0.hypot(q.1)
+    };
+    let most = 0.4 * (2.0 * g * l).sqrt();
+    let vs = v.0.hypot(v.1).max(1e-6);
+    let v = if vs > most { (v.0 * most / vs, v.1 * most / vs) } else { v };
+    (p, v, g, l)
+}
 
 impl crate::dueq::Due for Falling {
     fn due(&self) -> u64 {
@@ -227,79 +272,83 @@ impl Sim {
             let j = (crate::noise::unit(hash(salt, i as i64, n as i64, 0x5B21)) * (i + 1) as f64) as usize;
             cells.swap(i, j.min(i));
         }
-        let tick_s = self.eco.tick_s.max(1e-9);
-        // Each piece's start: where, how fast, and the body's pull there.
-        let start = |w: &crate::world::World, k: usize| {
-            let h = hash(salt, k as i64, 7, 0x5B22);
-            let p = from[(crate::noise::unit(h) * from.len() as f64) as usize % from.len()];
-            let p = (p.0 + (crate::noise::unit(h ^ 0x11) - 0.5) * 30.0, p.1 + (crate::noise::unit(h ^ 0x22) - 0.5) * 30.0);
-            // Down, and out from the blast.
-            let l = p.0.hypot(p.1).max(1.0);
-            let (ox, oy) = (p.0 - at.0, p.1 - at.1);
-            let ol = ox.hypot(oy).max(1.0);
-            let s = 10.0 + 25.0 * crate::noise::unit(h ^ 0x33);
-            let v = (-p.0 / l * 15.0 + ox / ol * s, -p.1 / l * 15.0 + oy / ol * s);
-            // (Never near the body's escape speed: on a small body it all
-            // flew off into space rather than falling below.)
-            let g = {
-                let q = crate::bodies::pull(&w.planet, p.0, p.1);
-                q.0.hypot(q.1)
-            };
-            let most = 0.4 * (2.0 * g * l).sqrt();
-            let vs = v.0.hypot(v.1).max(1e-6);
-            let v = if vs > most { (v.0 * most / vs, v.1 * most / vs) } else { v };
-            (p, v, g, l)
-        };
         // The first TUMBLE_MOST tumble as bodies, one after another (each
         // may change the ground).
         let tumble = n.min(TUMBLE_MOST);
         for (k, &m) in cells[..tumble].iter().enumerate() {
-            let (p, v, _, _) = start(&self.world, k);
+            let (p, v, _, _) = fall_start(&self.world, from, at, salt, k);
             if let Some(c) = self.bodies.fling(&mut self.world, p, m, v) {
                 self.scrap_landed(c);
             }
         }
         // The rest only fall, each worked out from the ground as it stands
-        // after those: side by side, kept in order, so the same as one
-        // after another. (One after another, a 1 Mt blast under the mother
-        // swarm, 180,000 pieces of stockpile and swarm each walking down to
-        // the ground below, held one step for 700 ms; code review, 14 Dec.)
-        // Past FALLS_MOST, in clumps of `k` cells falling together (Benjamin,
-        // 15 Dec: "reduce the fallout to a manageable number of pieces"):
-        // the cells are mixed already, so a clump is mixed too.
-        let w = &self.world;
-        let tick = self.tick;
-        let k = (n - tumble).div_ceil(FALLS_MOST).max(1);
-        let rest: Vec<Falling> = {
-            use rayon::prelude::*;
-            cells[tumble..]
-                .par_chunks(k)
-                .enumerate()
-                .with_min_len(64)
-                .flat_map_iter(|(i, ms)| {
-                    let (p, v, g, l) = start(w, tumble + i);
-                    // Its fall: from its height over the ground below, starting at
-                    // its speed down, under the body's pull; drifting on sideways.
-                    let c = crate::bodies::ground_below(w, p.0, p.1);
-                    let hgt = (c.0 as f64 + 0.5 - p.0).hypot(c.1 as f64 + 0.5 - p.1);
-                    let down = (v.0 * -p.0 + v.1 * -p.1) / l;
-                    let side = (v.0 * -p.1 + v.1 * p.0) / l;
-                    let g = g.max(1e-4);
-                    let t = (-down + (down * down + 2.0 * g * hgt).max(0.0).sqrt()) / g;
-                    let drift = (side * t).clamp(-300.0, 300.0);
-                    let land = (p.0 - p.1 / l * drift, p.1 + p.0 / l * drift);
-                    let due = tick + (t / tick_s).ceil() as u64;
-                    ms.iter().map(move |&m| Falling { land: due, at: land, mat: m })
-                })
-                .collect()
-        };
-        for f in rest {
-            self.falling.push(f);
+        // then, FALLS_A_TICK a tick from this one on (`work_falls`). (All
+        // in one step, a 1 Mt blast under the mother swarm held it 700 ms
+        // walking 180,000 pieces down to the ground one after another;
+        // side by side, then packed and clumped, 17 ms; code review, 14-15
+        // Dec.) Past FALLS_MOST, in clumps of `k` cells falling together
+        // (Benjamin, 15 Dec: "reduce the fallout to a manageable number of
+        // pieces"): the cells are mixed already, so a clump is mixed too.
+        if n > tumble {
+            let k = (n - tumble).div_ceil(FALLS_MOST).max(1);
+            cells.drain(..tumble);
+            self.fall_jobs.push(FallJob { cells, from: from.to_vec(), at, salt, tick0: self.tick, k, next: tumble });
         }
+    }
+
+    /// Up to FALLS_A_TICK of the strikes' falls waiting are worked out:
+    /// side by side, kept in order, so the same on any number of cores.
+    /// Each lands when it would have, counted from its strike (or now, if
+    /// that has passed).
+    fn work_falls(&mut self) {
+        let mut budget = FALLS_A_TICK;
+        let mut jobs = std::mem::take(&mut self.fall_jobs);
+        let tick_s = self.eco.tick_s.max(1e-9);
+        while budget > 0 && !jobs.is_empty() {
+            let job = &mut jobs[0];
+            let c = job.cells.len().div_ceil(job.k).min(budget);
+            let take = (c * job.k).min(job.cells.len());
+            let w = &self.world;
+            let (from, at, salt, tick0, next) = (&job.from[..], job.at, job.salt, job.tick0, job.next);
+            let rest: Vec<Falling> = {
+                use rayon::prelude::*;
+                job.cells[..take]
+                    .par_chunks(job.k)
+                    .enumerate()
+                    .with_min_len(64)
+                    .flat_map_iter(|(i, ms)| {
+                        let (p, v, g, l) = fall_start(w, from, at, salt, next + i);
+                        // Its fall: from its height over the ground below, starting at
+                        // its speed down, under the body's pull; drifting on sideways.
+                        let c = crate::bodies::ground_below(w, p.0, p.1);
+                        let hgt = (c.0 as f64 + 0.5 - p.0).hypot(c.1 as f64 + 0.5 - p.1);
+                        let down = (v.0 * -p.0 + v.1 * -p.1) / l;
+                        let side = (v.0 * -p.1 + v.1 * p.0) / l;
+                        let g = g.max(1e-4);
+                        let t = (-down + (down * down + 2.0 * g * hgt).max(0.0).sqrt()) / g;
+                        let drift = (side * t).clamp(-300.0, 300.0);
+                        let land = (p.0 - p.1 / l * drift, p.1 + p.0 / l * drift);
+                        let due = tick0 + (t / tick_s).ceil() as u64;
+                        ms.iter().map(move |&m| Falling { land: due, at: land, mat: m })
+                    })
+                    .collect()
+            };
+            job.cells.drain(..take);
+            job.next += c;
+            budget -= c;
+            if job.cells.is_empty() {
+                jobs.remove(0);
+            }
+            self.falling.extend(rest);
+        }
+        // (Strikes set off while these were worked out go after them.)
+        jobs.append(&mut self.fall_jobs);
+        self.fall_jobs = jobs;
     }
 
     /// Each tick: what has fallen this far lands (LAND_A_TICK at most).
     pub(super) fn land_falling(&mut self) {
+        self.work_falls();
         let mut k = 0;
         while k < LAND_A_TICK {
             let Some(f) = self.falling.pop_due(self.tick) else { break };
@@ -334,12 +383,70 @@ impl Sim {
         Ok(())
     }
 
+    /// The strikes' falls still to work out, saved (version 21).
+    pub(super) fn write_fall_jobs(&self, o: &mut crate::save::W) {
+        o.u64(self.fall_jobs.len() as u64);
+        for j in &self.fall_jobs {
+            o.u64(j.cells.len() as u64);
+            for &m in &j.cells {
+                o.u16(m as u16);
+            }
+            o.u64(j.from.len() as u64);
+            for p in &j.from {
+                o.f64(p.0);
+                o.f64(p.1);
+            }
+            o.f64(j.at.0);
+            o.f64(j.at.1);
+            o.u64(j.salt);
+            o.u64(j.tick0);
+            o.u64(j.k as u64);
+            o.u64(j.next as u64);
+        }
+    }
+
+    pub(super) fn read_fall_jobs(&mut self, r: &mut crate::save::R) -> Result<(), String> {
+        let n = r.u64()? as usize;
+        let mats = self.world.planet.mats.len();
+        let mut jobs = Vec::new();
+        for _ in 0..n {
+            let nc = r.u64()? as usize;
+            let mut cells = Vec::new();
+            for _ in 0..nc {
+                let m = r.u16()? as usize;
+                if m >= mats {
+                    return Err(format!("a falling cell of material {m}, of {mats}"));
+                }
+                cells.push(m as crate::materials::MatId);
+            }
+            let nf = r.u64()? as usize;
+            let mut from = Vec::new();
+            for _ in 0..nf {
+                from.push((r.f64()?, r.f64()?));
+            }
+            let at = (r.f64()?, r.f64()?);
+            let (salt, tick0, k, next) = (r.u64()?, r.u64()?, r.u64()? as usize, r.u64()? as usize);
+            if k == 0 || (from.is_empty() && !cells.is_empty()) {
+                return Err("a strike's falls without a clump size or a start".into());
+            }
+            jobs.push(FallJob { cells, from, at, salt, tick0, k, next });
+        }
+        self.fall_jobs = jobs;
+        Ok(())
+    }
+
+    /// Cells of strikes' falls not yet worked out (`FallJob`).
+    pub fn falls_pending(&self) -> usize {
+        self.fall_jobs.iter().map(|j| j.cells.len()).sum()
+    }
+
     /// Kg of swarm matter still falling, by material (for the books).
     pub fn falling_kg(&self) -> Vec<f64> {
         let mut v = vec![0.0; self.world.planet.mats.len()];
-        for f in self.falling.iter() {
-            if let Some(x) = v.get_mut(f.mat as usize) {
-                *x += self.world.planet.mats.get(f.mat).density;
+        let jobs = self.fall_jobs.iter().flat_map(|j| j.cells.iter().copied());
+        for m in self.falling.iter().map(|f| f.mat).chain(jobs) {
+            if let Some(x) = v.get_mut(m as usize) {
+                *x += self.world.planet.mats.get(m).density;
             }
         }
         v

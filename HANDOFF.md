@@ -4509,6 +4509,19 @@ Code window's own desktop.
   works past 16,384 unseen falls in clumps landing side by side. 1 Mt
   test set off 278 -> 19.7 ms; in the game 174.5 -> 29.7. Use the same
   trick wherever one event makes hundreds of thousands of pieces.
+- **Chaos over later ticks (15 Dec, late morning; Benjamin's rule)**: "If
+  the user can't predict the velocity or trajectory of an object within a
+  chaotic system, its generation and movement can be pushed to another
+  frame". A strike's unseen falls are a `FallJob` (immolate.rs), worked out
+  `FALLS_A_TICK` (2,048) clumps a tick in `land_falling`, saved (sim save
+  v21; test `a_save_mid_strike_keeps_the_falls_still_to_work_out`). Rock
+  bodies' ground colliders skip squares wholly above the ground
+  (`Planet::square_above_ground`; 134 squares of sky read cell by cell
+  were 53 ms). Ground tiles' hash and lava scan done on the workers.
+  In game, 1 Mt under the mother swarm: set off 158 -> 3.9 ms; worst tile
+  frame 7 -> 0.6 ms. `SLOWSTEP=<ms>` in blastcmp prints each slow step's
+  timers. Next: the sand pass after a 1 Mt surface blast (50-100 ms steps
+  for ~20 s), the cutters' drawing (6-9 ms) and lights (3.5 ms) then.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

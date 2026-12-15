@@ -37,8 +37,14 @@ fn main() {
         let mut next = t0 + 5.0;
         while s.time() < t0 + 90.0 {
             let c = std::time::Instant::now();
+            let (p0, p2, pu, pb) = (s.prof, s.prof2, s.unit_prof, s.bodies.prof);
             s.step();
             let ms = c.elapsed().as_secs_f64() * 1000.0;
+            // SLOWSTEP=<ms>: each step longer, with its timers' shares (ms).
+            if std::env::var("SLOWSTEP").ok().and_then(|v| v.parse::<f64>().ok()).is_some_and(|m| ms > m) {
+                let d = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| format!("{:.0}", (x - y) * 1e3)).collect::<Vec<_>>().join(" ");
+                println!("slow step at +{:.1} s: {ms:.0} ms; prof [{}]; prof2 [{}]; units [{}]; bodies [{}] (slabs, drops, ground, physics); {} bodies, {} drops hopping", s.time() - t0, d(&s.prof, &p0), d(&s.prof2, &p2), d(&s.unit_prof, &pu), d(&s.bodies.prof, &pb), s.bodies.count(), s.bodies.hopping());
+            }
             longest = longest.max(ms);
             all_longest = all_longest.max(ms);
             if s.time() >= next {

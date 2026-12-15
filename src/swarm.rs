@@ -855,6 +855,9 @@ pub struct Sim {
     mother_strikes: Vec<MotherStrike>,
     /// Swarm matter falling to the ground (immolate.rs `Falling`).
     falling: immolate::FallingQueue,
+    /// Strikes' falls still to be worked out, a few thousand a tick
+    /// (immolate.rs `FallJob`).
+    fall_jobs: Vec<immolate::FallJob>,
     /// Drones the flocks had room for at the pool's last round (economy on:
     /// no more are built than there is work for).
     pub last_room: u64,
@@ -1510,6 +1513,7 @@ impl Sim {
             mother_harm: [0.0; 4],
             mother_strikes: Vec::new(),
             falling: Default::default(),
+            fall_jobs: Vec::new(),
             last_room: 0,
             slot_spare: 0,
             stock_spent: 0.0,
@@ -5609,7 +5613,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 20; // 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 21; // 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -5712,8 +5716,8 @@ impl Sim {
     /// the test that older saves still load).
     #[doc(hidden)]
     pub fn write_save_as(&self, o: &mut crate::save::W, version: u32) {
-        // (Three back too: the version-18 test of how 17's cell lists load.)
-        assert!((SIM_VERSION - 3..=SIM_VERSION).contains(&version), "can only write this save version or the three before");
+        // (Four back too: the version-18 test of how 17's cell lists load.)
+        assert!((SIM_VERSION - 4..=SIM_VERSION).contains(&version), "can only write this save version or the four before");
         debug_assert!(self.blast_jobs.is_empty() && self.fissure_jobs.is_empty(), "finish_blasts before write_save");
         crate::save::write_world(o, &self.world);
         o.u32(version);
@@ -5922,6 +5926,9 @@ impl Sim {
         }
         if version >= 20 {
             self.write_falling(o);
+        }
+        if version >= 21 {
+            self.write_fall_jobs(o);
         }
     }
 
@@ -6210,6 +6217,9 @@ impl Sim {
         }
         if version >= 20 {
             s.read_falling(r)?;
+        }
+        if version >= 21 {
+            s.read_fall_jobs(r)?;
         }
         // Older saves kept every cell ever loosened or cracked, dug away
         // or not. Dropped here, with the whole world read (the far field's
