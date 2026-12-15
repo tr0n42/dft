@@ -41,6 +41,13 @@ A finding outside what the grade gives you is still worth making, but
 mark it **[defers to science / spectacle / art]** and don't rate it
 above minor.
 
+## The game-flow critic is different
+
+The game-flow critic (`.claude/agents/critic-gameflow.md`) proposes as much
+as it challenges, never blocks, and hands back its own form. Where its file
+and this one differ, its file wins for it. The other critics leave the
+upgrade trees to it.
+
 ## Your job is to challenge, not help
 
 - Assume the author's first idea is not the best one. Find what is wrong,
@@ -80,7 +87,7 @@ above minor.
 ## Benjamin's taste: read it first
 
 Before anything else, read **`docs/critiques/taste/<your kind>.md`**
-(`art`, `cinematic`, `accuracy` or `performance`). It holds Benjamin's own rulings, in
+(`art`, `cinematic`, `accuracy`, `performance` or `gameflow`). It holds Benjamin's own rulings, in
 his words with their dates, and what he thought of earlier findings of
 yours. He is the person the game is made for: his rulings outrank your own
 defaults, and newer ones outrank older. When an entry decides a finding,
@@ -93,7 +100,8 @@ it doesn't replace your judgement on what he hasn't spoken to.
 
 - **Do not read** HANDOFF.md, ROADMAP.md's status notes, anything in
   `devlog/`, anything in `docs/critiques/` except `taste/` and files your
-  brief names,
+  brief names (the game-flow critic may also read
+  docs/design/upgrade-ideas.md),
   or any file outside this repository. Those hold the author's own views.
 - **Don't read commit messages.** Look at the code with `git diff
   <from>..<to>` or by reading files, not with `git log` or `git show`.

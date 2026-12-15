@@ -4569,6 +4569,15 @@ Code window's own desktop.
   a test beat after a refit; storage and flock couriers onto
   `draw_courier`; flames through `look::FIRE` with dithered tips; a faster
   turn per agility tier. Critics: docs/critiques/2026-12-15-levers-refit/.
+- **A fifth critic, game flow (15 Dec; Benjamin: the "wouldn't it be cool
+  if..." critic)**: .claude/agents/critic-gameflow.md, taste/gameflow.md.
+  It finds every lever in a feature and how it could be an in-run, meta or
+  lottery upgrade; it proposes tree ideas, names hooks to keep open, and
+  holds the feature to the theme (consume, replicate, keep the universe
+  quiet). It never blocks. Its ideas go to docs/design/upgrade-ideas.md
+  (status "idea" until Benjamin likes one). Game flow:
+  docs/design/upgrade-flow.md. A new session loads it as the type
+  `critic-gameflow`; this session ran it through general-purpose.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

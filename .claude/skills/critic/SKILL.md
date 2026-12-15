@@ -1,6 +1,6 @@
 ---
 name: critic
-description: Run a feature past the three independent critics (accuracy, cinematic, art), record their reviews, answer them, and put their observations in the dev log. Use for anything worth evaluating, a new weapon or kind, a new visible effect, a design proposal before building it, a rule or tuning change that alters how blasts look or behave widely. Not for bug fixes, refactors, speed work or small tunings.
+description: Run a feature past the independent critics (accuracy, cinematic, art; performance when frame cost changes; game flow, the "wouldn't it be cool if" upgrade-tree critic, for anything an upgrade could build on), record their reviews, answer them, and put their observations in the dev log. Use for anything worth evaluating, a new weapon or kind, a new visible effect, a design proposal before building it, a rule or tuning change that alters how blasts look or behave widely. Not for bug fixes, refactors, speed work or small tunings.
 ---
 
 # The critic engine
@@ -20,13 +20,27 @@ changes how much work a frame or a simulation step does: optimisations,
 level-of-detail and other "smoke and mirrors", new effects that are
 expensive. On how it looks and what physics says it defers to the others.
 
+A fifth, the **game-flow critic** (15 Dec 2026), is the "wouldn't it be
+cool if..." critic: it finds every lever in a feature and **how** it could
+be leveraged as an upgrade (in-run: a dynamic tree for in-run optimisation;
+meta: swarm and game progression, unlocks; lottery: from a plain +x% to a
+lever up to absolute game changers), proposes ideas for the trees, notes
+hooks to keep open, and holds the feature to the theme (the swarm is the
+monster in the dark that keeps everything quiet; "Destruction is our hobby
+but consumption is our mandate"). Benjamin: "it doesn't really have
+precedence over implementation of game features, it will be essential to a
+complex and rewarding run-based meta progression." Spawn it alongside the
+others for every feature worth a review (units, weapons, unit behaviours,
+economy and swarm changes; less for pure drawing or speed work). It never
+blocks; its findings go to Benjamin as options.
+
 They are independent agents that know nothing of the author's context:
 third-party evaluators programmed with the project's knowledge (its
 documents and code), not with the author's ideas. The point is the
 tension: stay physically accurate at the lever's real end, offer
 entertaining options on the spectacle lever, and keep to the art style.
 
-Their definitions are `.claude/agents/critic-{accuracy,cinematic,art,performance}.md`
+Their definitions are `.claude/agents/critic-{accuracy,cinematic,art,performance,gameflow}.md`
 and the rules they share are `.claude/skills/critic/common.md`. Edit those
 files to change what they know; never brief them with it.
 
@@ -76,7 +90,8 @@ band at the top is the sky"); judgements are not.
 
 In one message, three Agent calls, each with the same brief:
 `subagent_type: critic-accuracy`, `critic-cinematic`, `critic-art` (and a
-fourth, `critic-performance`, when the work changes what a frame costs). If
+fourth, `critic-performance`, when the work changes what a frame costs, and `critic-gameflow` for any feature an
+upgrade could build on). If
 those types aren't loaded (a session started before they existed), use
 `general-purpose` with the prompt starting: "Your instructions are in
 .claude/agents/critic-<kind>.md in this repo. Read that file and follow it
@@ -92,6 +107,11 @@ Save each review **unedited** to
 `docs/critiques/<yyyy-mm-dd>-<subject>/<accuracy|cinematic|art>.md`, the
 brief to `brief.md`, and the proposal, if there was one, to `proposal.md`.
 
+The game-flow critic's review has its own form (levers found, ideas, hooks,
+combos). Save it as `gameflow.md`, and copy its ideas and hooks into
+**docs/design/upgrade-ideas.md** (kind, where, how, from, status "idea"),
+merging with what is there. Only Benjamin moves an idea past "idea".
+
 ## 4. Answer every finding
 
 Write `response.md` in the same folder: for each finding, one of
@@ -102,6 +122,11 @@ Write `response.md` in the same folder: for each finding, one of
   say so in the dev log;
 - **deferred:** to Benjamin's eye test, or to later work, and where it's
   written down.
+
+The game-flow critic's hooks are answered like findings (accepted, rejected,
+deferred). Its ideas need no answer beyond the ledger. It never outranks the
+others: where an idea conflicts with physics, the look or the frame budget,
+they win, and the idea is kept in the ledger with the conflict noted.
 
 When critics disagree, the grade settles it: on a real thing the accuracy
 critic wins at spectacle 0 (the others' wishes go on the lever); on

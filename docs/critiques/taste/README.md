@@ -7,7 +7,8 @@ its future decisions. I believe the science critic is already well
 established, but the cinematic and art critics need a little bit of
 evolution."
 
-One file per critic (art.md, cinematic.md, accuracy.md). Each critic reads
+One file per critic (art.md, cinematic.md, accuracy.md, performance.md,
+gameflow.md). Each critic reads
 its own file before every review. An entry is:
 
 - **the date and Benjamin's words**, quoted, never paraphrased into
