@@ -128,10 +128,15 @@ fn write_uploads(mut pending: ResMut<Pending>, images: Res<bevy::render::render_
     });
 }
 
+/// Frames a sheet stays wholly free before it is let go (about 10 s).
+const PAGE_IDLE_FRAMES: u32 = 600;
+
 /// A sheet of squares' pictures, all `tex` texels a side.
 struct Page {
     image: Handle<Image>,
     free: Vec<u32>,
+    /// Frames it has been wholly free (see the sheets let go in `show`).
+    idle: u32,
 }
 
 /// Where a square's picture is: its size (texels a side), sheet and slot.
@@ -334,7 +339,7 @@ fn put_picture(squares: &mut HashMap<(i64, i64), Square>, pages: &mut HashMap<u3
                     );
                     img.sampler = bevy::image::ImageSampler::nearest();
                     let n = per_side(tex) * per_side(tex);
-                    list.push(Page { image: images.add(img), free: (0..n).rev().collect() });
+                    list.push(Page { image: images.add(img), free: (0..n).rev().collect(), idle: 0 });
                     list.len() - 1
                 }
             };
@@ -684,9 +689,18 @@ pub fn show(mut commands: Commands, mut live: ResMut<Live>, tiles: Res<crate::ti
     // first). (Kept, one big blast seen close in left about 200 sheets, a
     // megabyte each on the card, for the rest of the game: the code review
     // of 14 Dec 2026.)
+    // (Only after a while wholly free, and never the first: let go the
+    // moment it emptied, a sheet was often wanted again the next frame, and
+    // a new sheet isn't on the card for a frame or two, so the squares put
+    // on it showed nothing over their hidden tiles: blocks blinking where
+    // cutters dug, 203 in 3 s; Benjamin, 15 Dec: "I'm still seeing blinking
+    // blocks when zoomed in".)
     for (tex, list) in live.pages.iter_mut() {
         let n = (per_side(*tex) * per_side(*tex)) as usize;
-        while list.last().is_some_and(|p| p.free.len() >= n) {
+        for p in list.iter_mut() {
+            p.idle = if p.free.len() >= n { p.idle.saturating_add(1) } else { 0 };
+        }
+        while list.len() > 1 && list.last().is_some_and(|p| p.free.len() >= n && p.idle > PAGE_IDLE_FRAMES) {
             list.pop();
         }
     }

@@ -155,9 +155,10 @@ struct DrawMem {
     /// The colour of the cell each drone cut last on screen (its cargo cell
     /// flying home shows it).
     cut_col: std::collections::HashMap<u32, [u8; 3]>,
-    /// When each drone was last seen cutting on screen (game s): one coming
-    /// into view after a while unseen gets its wisps resumed (see the cuts).
-    wisp_seen: std::collections::HashMap<u32, f64>,
+    /// The views close enough for wisps over the last WISP_GAP_S (game s,
+    /// and the view's left, bottom, right, top): a cut at a spot none of
+    /// them showed gets its wisps resumed (see the cuts).
+    wisp_views: std::collections::VecDeque<(f64, [f64; 4])>,
     /// DFT_DRAWPROF: time per part of the draw (see `DrawProf`).
     prof: ([f64; 6], u32, f64),
     /// Chips of cuts waiting for their moment (see `Chip`).
@@ -1821,8 +1822,10 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             if mem.cut_col.len() > 200_000 {
                 mem.cut_col.clear();
             }
-            if mem.wisp_seen.len() > 200_000 {
-                mem.wisp_seen.clear();
+            // (Views older than WISP_GAP_S, or from the future after a load,
+            // forgotten.)
+            while mem.wisp_views.front().is_some_and(|v| now - v.0 > WISP_GAP_S || v.0 > now) {
+                mem.wisp_views.pop_front();
             }
             for &(id, (x, y)) in &cuts {
                 if x < l || x > r || y < b || y > t {
@@ -1839,13 +1842,16 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 // of 'resume from' state for smoke ... to imitate smoke
                 // already in progress when the zoom could otherwise see it
                 // ... so it doesn't look like the cutters start drilling when
-                // I zoom in"): a cutter seen cutting for the first time in a
-                // while (zoomed in, scrolled to, loaded) gets the wisps it
-                // would have made lately, already risen and spread by their
-                // age, as if it had been cutting all along. Not the same
-                // wisps, but the same look.
-                let last = mem.wisp_seen.insert(id, now);
-                if last.is_none_or(|t| now - t > WISP_GAP_S || t > now) {
+                // I zoom in"): a cut at a spot no view showed close in over
+                // the last WISP_GAP_S (zoomed in, scrolled to, loaded) gets
+                // the wisps it would have made lately, already risen and
+                // spread by their age, as if it had been cutting all along.
+                // Not the same wisps, but the same look. (By cutter, a cutter
+                // back from a trip home was resumed too, and the wisps piled
+                // up into a cloud.)
+                let (fx, fy) = (cx as f64 + 0.5, cy as f64 + 0.5);
+                let seen = mem.wisp_views.iter().any(|v| fx >= v.1[0] && fx <= v.1[2] && fy >= v.1[1] && fy <= v.1[3]);
+                if !seen {
                     let h = dft_sim::noise::hash(id as u64, cx, cy, 0x7715);
                     let n = 1 + (crate::rnd::unit(h, 0) * 3.0) as usize;
                     for k in 0..n {
@@ -1870,6 +1876,18 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                         speed: 2.5 + 6.0 * u(6),
                         hot: u(7) < 0.35,
                     });
+                }
+            }
+            // This view, for the cuts of the frames to come (the same view
+            // as the last kept once, its time renewed).
+            let here = [l, b, r, t];
+            match mem.wisp_views.back_mut() {
+                Some(v) if v.1 == here => v.0 = now,
+                _ => {
+                    mem.wisp_views.push_back((now, here));
+                    if mem.wisp_views.len() > 2000 {
+                        mem.wisp_views.pop_front();
+                    }
                 }
             }
         }

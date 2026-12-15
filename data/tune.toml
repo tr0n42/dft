@@ -137,13 +137,13 @@ max = 3.0
 note = "A cutter's smoke wisp: its width where it starts (m, either side). Benjamin, 15 Dec: 'closer to the size of the cutter itself. I'm imaginin thin little wisps'."
 
 [wisp_amount]
-value = 8.0
+value = 4.0
 min = 0.5
 max = 30.0
 note = "A cutter's smoke wisp: how thick (dust and soot put in, against smoke_pour_k). Thinner wisps fade into the haze sooner."
 
 [wisp_life_s]
-value = 12.0
+value = 5.0
 min = 2.0
 max = 40.0
 note = "A cutter's smoke wisp: how long it lasts (game s), its last smoke_fade_s fading. Short, so wisps don't pile up into a cloud over a busy face."

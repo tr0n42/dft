@@ -588,6 +588,10 @@ struct Grid {
     /// source's radius (its cloud's virtual origin).
     last_fed: f64,
     r0: f64,
+    /// Holding only the cutters' wisps: its smoke's clock never runs slow
+    /// (the flying cutters always stir its air: on the slow clock a 12 s
+    /// wisp lasted a minute and they piled up into a cloud; 15 Dec).
+    fine: bool,
     /// The grids it took over from, their air copied in before its first
     /// step: each one's buffer, corner and cell size.
     remap_from: Vec<(Handle<ShaderBuffer>, (f64, f64), f64)>,
@@ -987,7 +991,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     let mut keep: Vec<Grid> = Vec::new();
     let mut old: Vec<Grid> = std::mem::take(&mut smoke.grids);
     for &((lo, hi), fine) in &clusters {
-        if let Some(i) = old.iter().position(|g| g.holds(lo, hi)) {
+        // (A grid of only wisps doesn't take in other room: too fine, and
+        // on the wisps' clock.)
+        if let Some(i) = old.iter().position(|g| g.holds(lo, hi) && (fine || !g.fine)) {
             keep.push(old.swap_remove(i));
             continue;
         }
@@ -1022,7 +1028,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             eprintln!("SMOKEDBG grid {:.0} m cells at ({:.0}, {:.0}), room {:.0} x {:.0} m, from {:?}", h, corner.0, corner.1, hi.0 - lo.0, hi.1 - lo.1, from.iter().map(|g| g.h()).collect::<Vec<_>>());
         }
         retire.extend(from);
-        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from });
+        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine });
     }
     retire.extend(old);
     smoke.grids = keep;
@@ -1434,7 +1440,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             fines: crate::tune::screen("smoke_fines", 0.35) as f32,
             quiet: {
                 let lo = crate::tune::screen("smoke_quiet", 0.35) as f32;
-                [lo, lo + 0.15, busy_rate() as f32, if fed && !vacuum() { 1.0 } else { 0.0 }]
+                [lo, lo + 0.15, if g.fine { 1.0 } else { busy_rate() as f32 }, if fed && !vacuum() && !g.fine { 1.0 } else { 0.0 }]
             },
             light: {
                 let every = crate::tune::screen("smoke_light_every", 1.0).round().max(1.0) as u32;

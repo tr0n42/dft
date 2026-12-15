@@ -66,6 +66,9 @@ const AIR_SMOOTH_M: f64 = 120.0;
 /// The haze reaches this far down into eaten ground below its floor (m),
 /// thinning out, so a freshly cut cell shows haze rather than a blank hole.
 const HAZE_DEEP_M: f64 = 100.0;
+/// Whether the tiles paint the atmosphere and its haze (off since 15 Dec,
+/// placeholder art to be redesigned).
+const AIR_DRAWN: bool = false;
 /// The atmosphere thins (its height, depth and strength) as the body is
 /// eaten, gone when this share of it is.
 const HAZE_GONE_AT: f64 = 0.5;
@@ -843,8 +846,12 @@ pub fn build_area(p: &Planet, area: Area, live: Option<Arc<Shared>>, collapse: f
     let gm = tx::GHOST_M;
     // The atmosphere as the body is eaten: lower, shallower and fainter.
     let whole = 1.0 - thin;
-    let atm = p.spec.atmosphere_m * whole;
-    let deep = HAZE_DEEP_M * whole;
+    // (Not drawn since 15 Dec: Benjamin, "maybe just drop haze and
+    // atmosphere entirely and we'll redesign them later. it was all
+    // placeholder art in the first place." The open air is left clear;
+    // AIR_DRAWN brings the old look back.)
+    let atm = if AIR_DRAWN { p.spec.atmosphere_m * whole } else { 0.0 };
+    let deep = if AIR_DRAWN { HAZE_DEEP_M * whole } else { 0.0 };
     // (Thicker air is denser: the Dev planet's 600 m as it was, a hothouse's
     // 6 km murkier. Its layers stand out more with glamour.)
     let density = (1.0 + 0.25 * (p.spec.atmosphere_m.max(1.0) / 600.0).log10()).clamp(0.75, 1.3);

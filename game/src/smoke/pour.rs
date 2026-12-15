@@ -83,10 +83,10 @@ pub fn wisp(x: f64, y: f64, t: f64, amount: f32, side: f64, age: f64) {
     let (px, py) = (x + up.0 * rise * a + along.0 * drift * a, y + up.1 * rise * a + along.1 * drift * a);
     let r = r0 + 0.25 * a;
     let thin = (r0 / r).powi(2) as f32;
-    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("wisp_amount", 8.0) as f32 * amount * thin;
+    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("wisp_amount", 4.0) as f32 * amount * thin;
     super::claim_wisps(px, py, WISP_ROOM_M, t, WISP_KEEP_S);
     // (Born near the end of smoke's life: it lives `wisp_life_s`, fading.)
-    let life = (super::life_s() - crate::tune::screen("wisp_life_s", 12.0).max(0.5) + a).max(0.0) as f32;
+    let life = (super::life_s() - crate::tune::screen("wisp_life_s", 5.0).max(0.5) + a).max(0.0) as f32;
     super::source(super::Source {
         age0: life, at: (px, py),
         r,
