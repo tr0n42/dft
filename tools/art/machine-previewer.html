@@ -21,7 +21,8 @@
   #status { color: #7d8290; }
   .sheetwrap { position: relative; display: inline-block; margin-top: 4px; }
   #sheet { image-rendering: pixelated; display: block; }
-  #sheet.fit { width: calc(100vw - 110px); }
+  #sheet.fit, #refit.fit { width: calc(100vw - 110px); }
+  #refit { image-rendering: pixelated; display: block; }
   #pick { position: absolute; border: 2px solid #ffe08a; pointer-events: none; box-sizing: border-box; }
   .labels { position: absolute; left: -54px; top: 0; color: #7d8290; font-size: 12px; }
   .labels div { position: absolute; width: 50px; text-align: right; }
@@ -39,6 +40,9 @@
   <label>Design <select id="design"></select></label>
   <label>Hold <select id="fill"><option value="0">empty</option><option value="0.5" selected>half</option><option value="1">full</option></select></label>
   <label>Sheet zoom <select id="mpp"><option value="0.08">0.08 m a pixel</option><option value="0.12" selected>0.12 m a pixel</option><option value="0.2">0.2 m a pixel</option><option value="0.4">0.4 m a pixel</option></select></label>
+  <label>Hold tier <input id="t0" type="range" min="0" max="4" value="0"> <span id="t0v">0</span></label>
+  <label>Thruster speed <input id="t1" type="range" min="0" max="4" value="0"> <span id="t1v">0</span></label>
+  <label>Thruster agility <input id="t2" type="range" min="0" max="3" value="0"> <span id="t2v">0</span></label>
   <button id="regen" class="main">Regenerate</button>
   <label><input id="spin" type="checkbox"> Turn by itself</label>
   <button id="front">Face on</button>
@@ -46,6 +50,9 @@
   <span id="status"></span>
 </div>
 <canvas id="view" width="960" height="560" aria-label="The hauler's block model, turned with the mouse"></canvas>
+<h2>Refit: from one tier lower to the tiers above (couriers coming down, building, done)</h2>
+<p>Each tier slider above one lower is where this refit starts (no lower: unchanged). The new blocks go on one by one, each glowing as it is fitted; the parts taken off fade out.</p>
+<div class="left"><img id="refit" class="fit" alt="A refit, frame by frame"></div>
 <h2>Sprite sheet: the seven turns (rows, 45 degrees one way to 45 the other) by the sixteen upright steps (columns)</h2>
 <p>The yellow box is the picture nearest the model's turn above (upright, step 0). In the game a hauler shows one of these, by where it is round the planet and where it flies.</p>
 <div class="left">
@@ -150,7 +157,8 @@ function labels() {
 async function regenerate(keepDesign) {
   const seed = $("seed").value || "77001", design = $("design").value || "0", fill = $("fill").value, mpp = $("mpp").value;
   $("status").textContent = "making it...";
-  const q = `seed=${encodeURIComponent(seed)}&design=${design}&fill=${fill}&t=${Date.now()}`;
+  const tiers = [0, 1, 2].map(i => $("t" + i).value).join(",");
+  const q = `seed=${encodeURIComponent(seed)}&design=${design}&fill=${fill}&tiers=${tiers}&t=${Date.now()}`;
   try {
     const r = await fetch(`/model?${q}`);
     const m = await r.json();
@@ -163,6 +171,7 @@ async function regenerate(keepDesign) {
     const img = $("sheet");
     img.onload = labels;
     img.src = `/sheet.png?${q}&mpp=${mpp}`;
+    $("refit").src = `/refit.png?${q}&mpp=${mpp}`;
     $("status").textContent = `seed ${m.seed}, design ${m.design + 1}: ${m.cells.length} blocks, hold of ${m.hold} cells`;
   } catch (e) {
     $("status").textContent = "couldn't reach the previewer: is its black window still open?";
@@ -182,6 +191,7 @@ cv.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(0.3, Mat
 $("regen").onclick = () => regenerate(true);
 $("newseed").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e9); $("design").value = "0"; regenerate(false); };
 $("design").onchange = () => regenerate(true);
+[0, 1, 2].forEach(i => { $("t" + i).oninput = e => { $("t" + i + "v").textContent = e.target.value; }; $("t" + i).onchange = () => regenerate(true); });
 $("fill").onchange = () => regenerate(true);
 $("mpp").onchange = () => regenerate(true);
 $("seed").onchange = () => regenerate(false);

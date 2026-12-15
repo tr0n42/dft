@@ -606,6 +606,33 @@
         <figure><img src="img/m7-faceon-haulers.jpg" alt="Face-on haulers turned from -45 to 45 degrees"><figcaption><span class="k">New</span><b>Two designs, turned from 45 degrees one way to 45 the other, at 0.1 m a pixel.</b> Hold empty, half and full in turn.</figcaption></figure>
         <p><strong>Said plainly.</strong> In the game, close up and on the planet's sides, it is still made of 1 m blocks, and at a diagonal step it still jumbles. The machine viewer is now his to run: machine-viewer.bat opens a page that redraws whenever data/machines.toml is saved.</p>
       </li>
+      <li><span class="d">15 Dec, afternoon</span><b>Machine levers, and refits made in place by couriers.</b> Benjamin: "we need to decide what levers are possible for machine functions ... they need to be able to be added later as we develop upgrades but it also gives you a basis by which to develop an upgrade tree. instead of a return trip, have couriers descend, envelop a unit, and upgrade it in situ. Queue these upgrades to happen over time and within sim budget. flight speed and agility are the levers for the thrusters."
+        <p><strong>The levers.</strong> data/levers.toml lists every unit's levers in one place: what each one changes in the simulation, which branch of the upgrade tree it sits on, and which part of the machine shows it. Three are live for the hauler: hold (cargo), thruster speed and thruster agility. The rest are written down, ready for when their upgrades come.</p>
+        <p><strong>In the simulation.</strong> Each hauler now carries its own tiers. Its trip follows one equation of motion: top speed from the speed lever, acceleration from agility, and a full hold climbs slower. Buying an upgrade raises the swarm's tiers. New haulers are built at the new tiers, and working haulers are refitted where they stand, at least 4 at once or one per 20 haulers. Each refit is paid for in mass and energy, and it waits when the swarm has none to spare. A hauler that fills during a refit lifts off at once. Refits are saved, and they are part of the state that replays check.</p>
+        <p><strong>How it looks.</strong> All four critics said eight couriers can't hide a model being swapped. The art and cinematic critics both asked for the change to be built in front of the player, and that is how it's done. The generator keeps a hauler's face across its tiers and only adds to it:</p>
+        <ul>
+          <li>a hold tier adds a rounded pod beside the hull, its cells filled in the same order as before, so the load stays where it was;</li>
+          <li>a speed tier adds longer flames, two blocks a tier, wider at the root from tier 2;</li>
+          <li>an agility tier adds vents and finned side jets, a rib more a tier.</li>
+        </ul>
+        <p>A refit is then a list of blocks to add and take off. Couriers come down from the mother swarm in a winding strand, one per changed block (up to 90), and settle on their blocks. Each block goes on in its own turn, glowing in the swarm's light and then cooling to metal. Each courier goes back up once its block is done.</p>
+        <figure><img src="img/m7-hauler-tiers-refit.jpg" alt="A hauler at different hold, speed and agility tiers, and a refit frame by frame"><figcaption><span class="k">New</span><b>One hauler design at its tiers, and a refit (hold 1 to 2, speed 1 to 2, agility 0 to 1), at 0.12 and 0.15 m a pixel.</b> From the machine viewer, which now has a slider for each tier and draws the refit under the model.</figcaption></figure>
+        <p><strong>Said plainly.</strong> The viewer shows the refit clearly. In the game I filmed one at 0.15 m a pixel: the hauler was docked at a slant, and its couriers were hard to tell apart from the waiting cutters. That needs his eye test. Still open:</p>
+        <ul>
+          <li>the dock gap for very wide haulers;</li>
+          <li>a test beat after a refit (the first lift-off showing the new lever);</li>
+          <li>the storage ships' and flocks' couriers moved over to the new courier painter;</li>
+          <li>whether flying should cost energy. That is Benjamin's call.</li>
+        </ul>
+        <p>Critics' reviews and answers: docs/critiques/2026-12-15-levers-refit/.</p>
+        <div class="critics">
+          <div class="critic acc"><h4>Accuracy <span class="v">pass with changes</span></h4><ul><li>Agility had nothing to act on: trips had no acceleration in them. Now t = d/v + v/a.</li><li>A refit made matter from nothing. It is now paid from stock (parts taken off are not yet credited back).</li><li>Flying costs no energy, and the levers multiply that up. Left for Benjamin.</li></ul></div>
+          <div class="critic cin"><h4>Cinematic <span class="v">pass with changes</span></h4><ul><li>Eight couriers can't wrap a hauler. Now one per changed block.</li><li>No reveal: new blocks now glow and cool, and the couriers peel away.</li><li>Agility must show face-on and in motion. Now fins past the outline, and a sharper launch.</li></ul></div>
+          <div class="critic art"><h4>Art <span class="v">rework</span></h4><ul><li>The tier swap redrew more than half the hauler. The layout is now kept across tiers, so a refit only adds blocks.</li><li>A bigger hold made a cage of long bars. Capacity now comes as rounded pods.</li><li>The couriers needed one painter of their own in the machine palette. Done for refits.</li></ul></div>
+          <div class="critic perf"><h4>Performance <span class="v">pass with changes</span></h4><ul><li>A new tier set stalled a frame while it cooked. It now cooks on a thread of its own, and the old look is drawn meanwhile (26 ms at most a design).</li><li>Four at once would never finish a big fleet. Now one per 20 haulers, and new haulers are built at the new tiers.</li></ul></div>
+          <p class="answer"><b>What I did with it:</b> took both challenges (build the change, don't hide it) and the speed and agility parts that physics asked for. Left for Benjamin: flight energy, and the test beat after a refit. Open: the dock gap, matter coming back from parts taken off, and moving the other couriers onto the new painter.</p>
+        </div>
+      </li>
     </ol>
   </div>
   <figure>

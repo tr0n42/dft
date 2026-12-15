@@ -208,6 +208,8 @@ pub struct Stats {
     pub cutters_built: u64,
     /// What a hauler carries when full (kg): its hold is drawn at the swarm's compression.
     pub hauler_capacity_kg: f64,
+    /// The hauler cargo lever's multiplier a tier (data/levers.toml).
+    pub hauler_cargo_per_tier: f64,
     pub haulers_away: usize,
     /// Cutters lost when their energy ran out; cutters waiting for a hauler.
     pub starved: u64,
@@ -1032,6 +1034,20 @@ fn run(shared: &Shared) {
                 let slow0 = (s.prof2, s.prof3, s.prof4, s.prof5, s.unit_prof, s.sandbox.stats.prof, s.bodies.prof);
                 s.step();
                 debug_dump(&s);
+                // (DFT_BUY=name,name and DFT_BUY_AT=<game s>: buy those
+                // upgrades then, for filming refits. A dev switch: not in the
+                // recording, so such a run won't replay.)
+                {
+                    static BOUGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                    if let (Some(list), Some(at)) = (dft_sim::flag_text!("DFT_BUY"), dft_sim::flag_text!("DFT_BUY_AT").and_then(|v| v.parse::<f64>().ok())) {
+                        if s.time() >= at && !BOUGHT.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                            for name in list.split(',') {
+                                let ok = s.test_buy(name.trim());
+                                eprintln!("DFT_BUY: {} at {:.1} s: {}", name.trim(), s.time(), if ok { "bought" } else { "no such upgrade" });
+                            }
+                        }
+                    }
+                }
                 let ms = t0.elapsed().as_secs_f64() * 1000.0;
                 if ms > dft_sim::flag_text!("DFT_SLOW_MS").and_then(|v| v.parse::<f64>().ok()).unwrap_or(100.0) && dft_sim::flag!("DFT_SLOW") {
                     let d = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| format!("{:.0}", (x - y) * 1000.0)).collect::<Vec<_>>().join("/");
@@ -1146,6 +1162,7 @@ fn run(shared: &Shared) {
                 stats.mother_burnt = { let m = &s.mother; if m.lost_kg > 0.0 { m.lost_kg / (m.grown_kg + m.lost_kg) } else { 0.0 } };
                 stats.cutters_built = s.harvesters_built;
                 stats.hauler_capacity_kg = s.eco.hauler.capacity_kg;
+                stats.hauler_cargo_per_tier = s.eco.lever_mult("hauler", "cargo", 1);
                 if rest_counted.elapsed() >= Duration::from_secs(1) {
                     rest_counted = Instant::now();
                     stats.resting = s.resting_count();

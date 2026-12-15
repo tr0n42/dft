@@ -290,11 +290,15 @@ pub struct Design {
     /// or away from the camera (-45 to 45 degrees), each at the sixteen
     /// steps upright to the body, yaw first: (cell x, cell y, block, hold
     /// index or -1, its colour for hull blocks, linear). Empty for others.
-    pub vturns: Vec<Vec<(i32, i32, B, i32, [f32; 4])>>,
+    pub vturns: Vec<Vec<VCell>>,
     /// Each turn's sockets (x, y, long), vents and lamps, before the
     /// upright step (cells from its middle).
     pub vparts: Vec<VParts>,
 }
+
+/// One cell of a face-on hauler's picture: (x, y, block, hold index or -1,
+/// its colour for hull blocks (linear), the key of the model block it shows).
+pub type VCell = (i32, i32, B, i32, [f32; 4], u32);
 
 /// Where a face-on hauler's live parts are in one turn's picture.
 #[derive(Clone, Debug, Default)]
@@ -935,11 +939,20 @@ fn hauler_design_v1(seed: u64, hold_n: usize, p: &Params) -> Design {
 /// light and dark (a near-black shell lit along its top, its lower edges in
 /// shadow, so the hold leads; art and cinematic critics, 15 Dec); 2 the
 /// redesign (`hauler_design_e`).
+#[allow(dead_code)]
 fn hauler_design(seed: u64, hold_n: usize, p: &Params) -> Design {
+    hauler_design_t(seed, &[hold_n; 5], [0; 3], p)
+}
+
+/// A hauler's design at lever tiers `tiers` (cargo, flight speed, agility),
+/// `holds` its hold cells at each cargo tier. (Styles 0-2 just take the
+/// tier's hold.)
+fn hauler_design_t(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Design {
     let style = p.geti("hauler.style");
     if style >= 3 {
-        return hauler_design_vox(seed, hold_n, p);
+        return hauler_design_vox(seed, holds, tiers, p);
     }
+    let hold_n = holds.get(tiers[0] as usize).or(holds.first()).copied().unwrap_or(1);
     let mut d = match style {
         2 => hauler_design_e(seed, hold_n, p),
         _ => hauler_design_v1(seed, hold_n, p),
@@ -1200,6 +1213,9 @@ pub struct Vox {
     pub hold: Vec<(i32, i32, i32)>,
     /// Arm sockets: (x, y, z, long).
     pub sockets: Vec<(i32, i32, i32, bool)>,
+    /// The point its pictures are lined up on (x, y): the same at every
+    /// tier, so a refit's new parts land where its old ones were.
+    pub anchor: (i32, i32),
 }
 
 impl Vox {
@@ -1228,10 +1244,14 @@ impl Vox {
 /// own organs (ribs, a pod with a vent) that show when it turns; plates
 /// with dark seams; spine processes along its back; vents, a sagging cable
 /// and four arm sockets under it; one lamp. No tail (Benjamin, 15 Dec).
-pub fn hauler_vox(seed: u64, hold_n: usize, p: &Params) -> Vox {
+pub fn hauler_vox(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Vox {
     let r = |s: u64| unit(seed, s);
     let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo).max(0) as f64) as i32;
     let mut v = Vox::default();
+    // (The body is laid out for the tier-0 hold, the same at every tier;
+    // more hold comes as pods welded on: the art critic, 15 Dec, "a new tier
+    // only adds cells ... and never moves the head, eyes or old hold cells".)
+    let hold_n = holds.first().copied().unwrap_or(1).max(1);
     let hw = ri(1, p.geti("hauler.hold_w_min"), p.geti("hauler.hold_w_max")).max(((hold_n as f64).sqrt() * 1.1).round() as i32);
     let hh = ((hold_n as i32 + hw - 1) / hw).max(3);
     let bay = ri(2, p.geti("hauler.bay_min"), p.geti("hauler.bay_max")).max(2);
@@ -1363,7 +1383,89 @@ pub fn hauler_vox(seed: u64, hold_n: usize, p: &Params) -> Vox {
     v.sockets = sx.iter().enumerate().map(|(i, &x)| (x, by0 - 2, if i == 1 || i == 2 { zf } else { zf - 3 }, i == 1 || i == 2)).collect();
     // One lamp, on the head.
     v.put(hx + head_w / 2, hy1, hz0, B::Lamp);
+    v.anchor = (x0 + win / 2, by0 + (by1 - by0) / 2);
+    // Cargo tiers: a rounded pod each, welded on outside the flanks (left,
+    // right, then further out each side), its window showing the cells the
+    // tier adds, one per 150 t like the rest; the hold fills the body's
+    // window first, then the pods in order.
+    let (mut left_x, mut right_x) = (-3, width + 2);
+    let mid_y = by0 + (by1 - by0) / 2;
+    for k in 1..=(tiers[0] as usize).min(holds.len().saturating_sub(1)) {
+        let n = holds[k].saturating_sub(holds[k - 1]).max(1) as i32;
+        // (Rounded and about as tall as wide: a vessel, not a bar.)
+        let ph = (((n as f64).sqrt() * 1.15).round() as i32).clamp(3, hh + 4);
+        let pw = (n + ph - 1) / ph;
+        let left = k % 2 == 1;
+        // Its window's columns, then a rounded shell a block round it.
+        let wx0 = if left { left_x - pw } else { right_x + 1 };
+        let wy0 = mid_y - ph / 2;
+        let (sx0, sx1, sy0, sy1) = (wx0 - 1, wx0 + pw, wy0 - 1, wy0 + ph);
+        for x in sx0..=sx1 {
+            for y in sy0..=sy1 {
+                let corner = (x == sx0 || x == sx1) && (y == sy0 || y == sy1);
+                if !corner {
+                    v.fill(x, x, y, y, zf - 3, zf, B::M(Metal::Armour));
+                }
+            }
+        }
+        let mut c = 0;
+        for row in 0..ph {
+            for col in 0..pw {
+                if c >= n {
+                    break;
+                }
+                let (x, y) = (wx0 + col, wy0 + row);
+                v.put(x, y, zf - 1, B::M(Metal::Dark));
+                v.put(x, y, zf, B::Hold);
+                v.hold.push((x, y, zf));
+                c += 1;
+            }
+        }
+        // (Joined to the body by a neck of shell.)
+        let (nx0, nx1) = if left { (sx1, left_x + 2) } else { (right_x - 2, sx0) };
+        v.fill(nx0.min(nx1), nx0.max(nx1), mid_y - 1, mid_y, zf - 3, zf - 1, B::M(Metal::Armour));
+        if left {
+            left_x = sx0 - 1;
+        } else {
+            right_x = sx1 + 1;
+        }
+    }
+    // Agility tiers: a vent more under it each tier (thrust is acceleration:
+    // the accuracy critic), in a fixed order along the belly; and finned side
+    // jets low on each side, sinew lobes gaining a pale rib a tier (the art
+    // critic: ribs, not length), a jet at each tip.
+    let ag = tiers[2] as i32;
+    let slots = [x0 + win / 2, x0 + win / 2 - 3, x0 + win / 2 + 3];
+    for &x in slots.iter().take(ag.max(0) as usize) {
+        v.put(x, by0 - 2, zf - 2, B::Vent);
+    }
+    if ag > 0 {
+        for (side, out) in [(-1, -1), (width, 1)] {
+            for dy in 0..4 {
+                for dx in 1..=3 {
+                    let round = dx == 3 && (dy == 0 || dy == 3);
+                    if !round {
+                        v.put(side + out * dx, by0 - 1 + dy, zf - 2, B::M(Metal::Sinew));
+                    }
+                }
+            }
+            for k in 0..ag.min(3) {
+                v.put(side + out * (1 + k), by0 - 1 + 1 + (k % 2), zf - 1, B::M(Metal::Bone));
+            }
+            v.put(side + out * 3, by0, zf - 2, B::Vent);
+        }
+    }
     v
+}
+
+/// A hauler's hold cells at each cargo tier (0 to 4): its tier-0 hold of
+/// `cap0_kg` grown by `per_tier` a tier, one cell per KG_PER_HOLD_CELL.
+pub fn hauler_holds(cap0_kg: f64, per_tier: f64) -> [usize; 5] {
+    let mut h = [0usize; 5];
+    for (t, x) in h.iter_mut().enumerate() {
+        *x = hauler_hold_cells(cap0_kg * per_tier.powi(t as i32));
+    }
+    h
 }
 
 /// The turn steps a face-on hauler is drawn at (15 degrees each; 0 face
@@ -1376,15 +1478,15 @@ pub const VOX_TURNS: usize = (2 * VOX_TURN_MOST + 1) as usize;
 /// (`vox_turn`), each turned onto the grid at the sixteen steps upright to
 /// the body and welded, its hold whole in every one (the accuracy critic:
 /// one cell for every 150 t, at every turn).
-fn hauler_design_vox(seed: u64, hold_n: usize, p: &Params) -> Design {
-    let v = hauler_vox(seed, hold_n, p);
+fn hauler_design_vox(seed: u64, holds: &[usize], tiers: [u8; 3], p: &Params) -> Design {
+    let v = hauler_vox(seed, holds, tiers, p);
     let mut d = Design::default();
     let pics: Vec<_> = (-VOX_TURN_MOST..=VOX_TURN_MOST).map(|k| vox_turn(&v, k, seed)).collect();
     // The face-on picture as the plain design (its size, its hold's cells
     // in fill order, for the hold's colours).
     let (c0, s0) = &pics[VOX_TURN_MOST as usize];
     let mut hold2: Vec<(i32, i32, i32)> = Vec::new();
-    for &(x, y, b, hi, _, _) in c0 {
+    for &(x, y, b, hi, _, _, _) in c0 {
         d.cells.push((x, y, b));
         if hi >= 0 {
             hold2.push((hi, x, y));
@@ -1400,12 +1502,12 @@ fn hauler_design_vox(seed: u64, hold_n: usize, p: &Params) -> Design {
             vents: cells.iter().filter(|c| c.2 == B::Vent).map(|c| (c.0 as f32, c.1 as f32)).collect(),
             lamps: cells.iter().filter(|c| c.2 == B::Lamp).map(|c| (c.0 as f32, c.1 as f32)).collect(),
         });
-        let coloured: Vec<(i32, i32, B, i32, [f32; 4])> = cells.iter().map(|&(x, y, b, hi, step, g)| {
+        let coloured: Vec<VCell> = cells.iter().map(|&(x, y, b, hi, step, g, key)| {
             let c = match b {
                 B::M(m) => lin(m.lit(g, step as i32)),
                 _ => [0.0; 4],
             };
-            (x, y, b, hi, c)
+            (x, y, b, hi, c, key)
         }).collect();
         for s in 0..TURN_STEPS {
             d.vturns.push(turn_cells(&coloured, s as f32 * std::f32::consts::TAU / TURN_STEPS as f32));
@@ -1418,12 +1520,12 @@ fn hauler_design_vox(seed: u64, hold_n: usize, p: &Params) -> Design {
 /// onto the grid: hull first, then the organs over it, an organ landing on
 /// another taking the nearest free cell (out to two away), so no hold cell
 /// or eye is lost; then welded into one piece.
-fn turn_cells(cells: &[(i32, i32, B, i32, [f32; 4])], a: f32) -> Vec<(i32, i32, B, i32, [f32; 4])> {
+fn turn_cells(cells: &[VCell], a: f32) -> Vec<VCell> {
     let (sn, cs) = a.sin_cos();
     let organ = |b: B| !matches!(b, B::M(_));
-    let mut m: HashMap<(i32, i32), (B, i32, [f32; 4])> = HashMap::new();
+    let mut m: HashMap<(i32, i32), (B, i32, [f32; 4], u32)> = HashMap::new();
     for pass in 0..2 {
-        for &(x, y, b, hi, c) in cells {
+        for &(x, y, b, hi, c, key) in cells {
             if organ(b) != (pass == 1) {
                 continue;
             }
@@ -1448,15 +1550,15 @@ fn turn_cells(cells: &[(i32, i32, B, i32, [f32; 4])], a: f32) -> Vec<(i32, i32, 
                     k = bc.0;
                 }
             }
-            m.insert(k, (b, hi, c));
+            m.insert(k, (b, hi, c, key));
         }
     }
     let mut shape: HashMap<(i32, i32), B> = m.iter().map(|(k, v)| (*k, v.0)).collect();
     weld(&mut shape, B::M(Metal::Sinew));
     let weld_c = lin(Metal::Sinew.lit(0.5, -1));
-    let mut out: Vec<(i32, i32, B, i32, [f32; 4])> = shape.into_iter().map(|(k, b)| match m.get(&k) {
-        Some(o) => (k.0, k.1, o.0, o.1, o.2),
-        None => (k.0, k.1, b, -1, weld_c),
+    let mut out: Vec<VCell> = shape.into_iter().map(|(k, b)| match m.get(&k) {
+        Some(o) => (k.0, k.1, o.0, o.1, o.2, o.3),
+        None => (k.0, k.1, b, -1, weld_c, (k.0 as u32).wrapping_mul(0x9E37_79B9) ^ (k.1 as u32)),
     }).collect();
     out.sort_unstable_by_key(|c| (c.1, c.0));
     out
@@ -1471,7 +1573,13 @@ fn turn_cells(cells: &[(i32, i32, B, i32, [f32; 4])], a: f32) -> Vec<(i32, i32, 
 /// front-most first. Each cell shaded by the model's smoothed surface
 /// there, lit from above (its own up). Cells: (x, y from its middle, the
 /// block, its hold index or -1, its light step -1/0/1, its grime).
-pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32)>, Vec<(f32, f32, f32, bool)>) {
+/// A block's key in its model, the same at every tier and turn (a refit
+/// tells new blocks from old by it).
+pub fn vox_key(x: i32, y: i32, z: i32) -> u32 {
+    (dft_sim::noise::hash(x as u64, y as i64, z as i64, 0xB10C) & 0xFFFF_FFFF) as u32
+}
+
+pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32, u32)>, Vec<(f32, f32, f32, bool)>) {
     let (mut x0, mut x1, mut y0, mut y1, mut z0, mut z1) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN, i32::MAX, i32::MIN);
     for &(x, y, z) in v.cells.keys() {
         x0 = x0.min(x);
@@ -1518,7 +1626,7 @@ pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32)>
     let drop_n = ((wcols as f32) * (1.0 - theta.cos())).round() as usize;
     let flank_n = ((dcols as f32) * theta.sin()).round() as i32;
     // The columns that may drop, in a fixed order by the design's seed.
-    let keep = |x: i32| x <= edge_l || x >= edge_r || (y0..=y1).any(|y| matches!(front.get(&(x, y)), Some((B::Hold | B::Eye, _))));
+    let keep = |x: i32| x <= edge_l || x >= edge_r || x == v.anchor.0 || (y0..=y1).any(|y| matches!(front.get(&(x, y)), Some((B::Hold | B::Eye, _))));
     let mut order: Vec<i32> = (x0..=x1).filter(|&x| !keep(x)).collect();
     order.sort_by_key(|&x| dft_sim::noise::hash(seed, x as i64, 0, 0xC011));
     let dropped: std::collections::HashSet<i32> = order.into_iter().take(drop_n).collect();
@@ -1562,12 +1670,14 @@ pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32)>
         }
         s / 9.0
     };
-    let n = cols.len() as i32;
-    let ym = ((y0 + y1 + 1) as f32 * 0.5).floor() as i32;
+    // (Lined up on the model's anchor: its column stays put at every turn,
+    // and at every tier.)
+    let ym = v.anchor.1;
+    let ai = cols.iter().position(|&(f, c)| !f && c >= v.anchor.0).unwrap_or(cols.len() / 2) as i32;
     let mut out = Vec::new();
     let mut xmap: HashMap<i32, i32> = HashMap::new();
     for (sx, &(is_flank, c)) in cols.iter().enumerate() {
-        let sx = sx as i32 - n / 2;
+        let sx = sx as i32 - ai;
         if !is_flank {
             xmap.insert(c, sx);
         }
@@ -1596,7 +1706,7 @@ pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32)>
             let hi = if matches!(b, B::Hold) && !is_flank { hold_ix.get(&(vx, y, vz)).copied().unwrap_or(-1) } else { -1 };
             // (The hold shows only on the front; on a flank it is hull.)
             let b = if is_flank && matches!(b, B::Hold | B::Eye | B::Cargo) { B::M(Metal::Dark) } else { b };
-            out.push((sx, y - ym, b, hi, step, g));
+            out.push((sx, y - ym, b, hi, step, g, vox_key(vx, y, vz)));
         }
     }
     // Sockets: their columns as placed, their depth for in front or behind.
@@ -1607,31 +1717,68 @@ pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32)>
     (out, socks)
 }
 
-static HAULERS: LazyLock<Mutex<HashMap<(u64, usize, u64), Arc<Vec<Design>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static HAULERS: LazyLock<Mutex<HashMap<HaulerKey, Arc<Vec<Design>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The body's hauler designs (made once per body seed, hold size and numbers).
+#[allow(dead_code)]
 pub fn haulers(seed: u64, hold_n: usize) -> Arc<Vec<Design>> {
+    haulers_t(seed, [hold_n; 5], [0; 3])
+}
+
+/// The body's hauler designs at lever tiers `tiers` (`holds`: hold cells at
+/// each cargo tier), made now if not made yet.
+pub fn haulers_t(seed: u64, holds: [usize; 5], tiers: [u8; 3]) -> Arc<Vec<Design>> {
     let p = params();
-    let n = p.get("hauler.variants").max(1.0) as usize;
+    let key = (seed, holds, tiers, p.generation);
+    if let Some(d) = HAULERS.lock().unwrap().get(&key) {
+        return d.clone();
+    }
+    let d = Arc::new(make_haulers(seed, holds, tiers, &p));
     let mut m = HAULERS.lock().unwrap();
     // (Only the newest numbers' designs kept: the viewer remakes them on
     // every save of the numbers; the performance critic, 15 Dec.)
-    m.retain(|k, _| k.2 == p.generation);
-    m.entry((seed, hold_n, p.generation))
-        .or_insert_with(|| {
-            // (Made side by side, a design a thread: a face-on design's 112
-            // pictures take about 10 ms, and twelve one after another held
-            // the first frame with haulers in it.)
-            let mut v: Vec<Option<Design>> = (0..n).map(|_| None).collect();
-            std::thread::scope(|sc| {
-                for (k, slot) in v.iter_mut().enumerate() {
-                    let p = &p;
-                    sc.spawn(move || *slot = Some(hauler_design(dft_sim::noise::hash(seed, k as i64, 1, 0x4A11), hold_n, p)));
-                }
-            });
-            Arc::new(v.into_iter().map(|d| d.unwrap_or_default()).collect())
-        })
-        .clone()
+    m.retain(|k, _| k.3 == p.generation);
+    m.entry(key).or_insert(d).clone()
+}
+
+/// As `haulers_t`, but never waiting: designs not made yet are made on a
+/// thread of their own, a design at a time (the performance critic, 15 Dec:
+/// "cook on job_pool, one design at a time ... draw the old design until the
+/// new one is ready"), and meanwhile None.
+pub fn haulers_ready(seed: u64, holds: [usize; 5], tiers: [u8; 3]) -> Option<Arc<Vec<Design>>> {
+    let p = params();
+    let key = (seed, holds, tiers, p.generation);
+    if let Some(d) = HAULERS.lock().unwrap().get(&key) {
+        return Some(d.clone());
+    }
+    let mut cooking = COOKING.lock().unwrap();
+    if cooking.insert(key) {
+        std::thread::spawn(move || {
+            let p = params();
+            let n = p.get("hauler.variants").max(1.0) as usize;
+            let v: Vec<Design> = (0..n).map(|k| hauler_design_t(dft_sim::noise::hash(seed, k as i64, 1, 0x4A11), &holds, tiers, &p)).collect();
+            HAULERS.lock().unwrap().insert(key, Arc::new(v));
+            COOKING.lock().unwrap().remove(&key);
+        });
+    }
+    None
+}
+
+type HaulerKey = (u64, [usize; 5], [u8; 3], u64);
+static COOKING: LazyLock<Mutex<std::collections::HashSet<HaulerKey>>> = LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
+
+fn make_haulers(seed: u64, holds: [usize; 5], tiers: [u8; 3], p: &Params) -> Vec<Design> {
+    let n = p.get("hauler.variants").max(1.0) as usize;
+    // (Made side by side, a design a thread: a face-on design's 112
+    // pictures take about 10 ms.)
+    let mut v: Vec<Option<Design>> = (0..n).map(|_| None).collect();
+    std::thread::scope(|sc| {
+        for (k, slot) in v.iter_mut().enumerate() {
+            let holds = &holds;
+            sc.spawn(move || *slot = Some(hauler_design_t(dft_sim::noise::hash(seed, k as i64, 1, 0x4A11), holds, tiers, p)));
+        }
+    });
+    v.into_iter().map(|d| d.unwrap_or_default()).collect()
 }
 
 /// A hauler's longest arm and its tip light, below its belly (m): how high
@@ -1666,7 +1813,63 @@ pub struct HaulerLook<'a> {
     /// A face-on hauler's turn toward (+) or away from the camera, in steps
     /// of 15 degrees (-VOX_TURN_MOST to VOX_TURN_MOST); others ignore it.
     pub yaw: i32,
+    /// Its lever tiers (cargo, flight speed, agility): flight speed shows
+    /// in its flames (longer, wider at the root).
+    pub tiers: [u8; 3],
+    /// A refit under way: the design it had, and how far the couriers'
+    /// work on it has gone (below 0 they are still coming down; 0 to 1
+    /// building). `d` is then the design it is becoming.
+    pub refit: Option<(&'a Design, f32)>,
 }
+
+/// How far into a refit's work (0 to 1) a block of key `key` is fitted (or,
+/// for one taken off, removed): each in its own seeded turn.
+pub fn refit_turn(key: u32) -> f32 {
+    unit(key as u64, 0x2EF1) as f32 * 0.92 + 0.04
+}
+
+/// A face-on hauler's refit at turn `yi` and upright step `step`: the cells
+/// being fitted (in `new`, not in `old`) and those being taken off (in
+/// `old`, not in `new`), each with its turn (`refit_turn`): (x, y, turn,
+/// fitted?).
+pub fn refit_cells(old: &Design, new: &Design, yi: usize, step: usize) -> Vec<(i32, i32, f32, bool)> {
+    let i = yi * TURN_STEPS as usize + step;
+    let (Some(a), Some(b)) = (old.vturns.get(i), new.vturns.get(i)) else { return Vec::new() };
+    let ka: std::collections::HashSet<u32> = a.iter().map(|c| c.5).collect();
+    let kb: std::collections::HashSet<u32> = b.iter().map(|c| c.5).collect();
+    let mut out: Vec<(i32, i32, f32, bool)> = b.iter().filter(|c| !ka.contains(&c.5)).map(|c| (c.0, c.1, refit_turn(c.5), true)).collect();
+    out.extend(a.iter().filter(|c| !kb.contains(&c.5)).map(|c| (c.0, c.1, refit_turn(c.5), false)));
+    out
+}
+
+/// A courier (one painter for every courier: refits, and in time the
+/// storage ships' and the flocks'; the art critic, 15 Dec): a small
+/// biomechanical carrier in the machine palette, its own shape (a hunched
+/// shell over a pale spine plate, two sinew legs hanging, one eye in the
+/// swarm's light), in cells of `COURIER_CELL_M`, facing `dir`.
+pub fn draw_courier(scr: &Screen, p: Vec2, id: u32, dir: (f32, f32), lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    const SHAPE: [(i32, i32, u8); 9] = [(0, 1, 1), (1, 1, 1), (2, 1, 2), (0, 2, 3), (1, 2, 3), (-1, 1, 1), (0, 0, 4), (2, 0, 4), (3, 1, 5)];
+    let cell_px = COURIER_CELL_M / scr.mpp as f32;
+    let a = dir.1.atan2(dir.0);
+    let mut ras = Raster::px(p, cell_px, a);
+    for &(x, y, k) in &SHAPE {
+        let g = grime(id as u64, x, y);
+        let c = match k {
+            1 => lin(Metal::Armour.lit(g, 0)),
+            2 => lin(Metal::Armour.lit(g, 1)),
+            3 => lin(Metal::Bone.rgb(g)),
+            4 => lin(Metal::Sinew.rgb(g)),
+            _ => lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]),
+        };
+        ras.put(x as f32 - 1.0, y as f32 - 1.0, c);
+    }
+    ras.flush(pos, col);
+}
+
+/// A courier's cell (m): finer than the ground's, as the cutters' are (it
+/// is a small, numerous carrier: Benjamin's cutters-only exception covers
+/// the swarm's small fliers drawn as stand-ins).
+pub const COURIER_CELL_M: f32 = 0.4;
 
 /// A hauler's hold box: lowest corner and size, in its design's cells.
 pub fn hold_box(d: &Design) -> (i32, i32, usize, usize) {
@@ -1712,20 +1915,78 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
     let (fmin, fmax) = (pr.geti("hauler.vent_flame_min").max(1), pr.geti("hauler.vent_flame_max").max(1));
     let yi = (look.yaw.clamp(-VOX_TURN_MOST, VOX_TURN_MOST) + VOX_TURN_MOST) as usize;
     if vox {
-        let cells = &d.vturns[yi * TURN_STEPS as usize + step];
-        for &(cx, cy, bk, hi, c) in cells {
+        let pidx = yi * TURN_STEPS as usize + step;
+        let cells = &d.vturns[pidx];
+        // (A refit: coming down, the old body as it was; building, the old
+        // body's blocks being taken off fade out in their turn, and the new
+        // ones are fitted in theirs, each glowing a moment as it goes on.)
+        let (old, prog) = match look.refit {
+            Some((o, p)) if !o.vturns.is_empty() => (Some(o), p),
+            _ => (None, 1.0),
+        };
+        let hold_c = |hi: i32| -> [f32; 4] {
+            if hi >= 0 && (hi as usize) < look.full && !look.ore.is_empty() {
+                let o = look.ore[hi as usize % look.ore.len()];
+                lin([o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0])
+            } else {
+                lin(Metal::Dark.rgb(0.0))
+            }
+        };
+        let (new_keys, old_keys): (std::collections::HashSet<u32>, std::collections::HashSet<u32>) = match old {
+            Some(o) => (cells.iter().map(|c| c.5).collect(), o.vturns[pidx].iter().map(|c| c.5).collect()),
+            None => Default::default(),
+        };
+        if let Some(o) = old {
+            for &(cx, cy, bk, hi, c, key) in &o.vturns[pidx] {
+                let gone = !new_keys.contains(&key);
+                if prog >= 0.0 && gone && refit_turn(key) <= prog {
+                    continue;
+                }
+                if prog < 0.0 || gone {
+                    let c = match bk {
+                        B::M(_) => c,
+                        B::Hold => hold_c(hi),
+                        B::Eye => eyec,
+                        B::Lamp => lampc,
+                        _ => lin(Metal::Dark.rgb(0.1)),
+                    };
+                    ras.put_cell(cx, cy, c);
+                }
+            }
+        }
+        let glow_c = lin([lc[0], lc[1], lc[2]]);
+        for &(cx, cy, bk, hi, c, key) in cells {
+            if old.is_some() {
+                if prog < 0.0 && !old_keys.contains(&key) {
+                    continue;
+                }
+                if prog < 0.0 {
+                    continue;
+                }
+                if !old_keys.contains(&key) {
+                    let t = refit_turn(key);
+                    if t > prog {
+                        continue;
+                    }
+                    // (Just fitted: glowing in the swarm's light, cooling to
+                    // its own colour.)
+                    let since = ((prog - t) / 0.08).clamp(0.0, 1.0);
+                    if since < 1.0 {
+                        let base = if let B::M(_) = bk { c } else { lin(Metal::Light.rgb(0.5)) };
+                        let k = 1.0 - since;
+                        ras.put_cell(cx, cy, [base[0] + (glow_c[0] - base[0]) * k, base[1] + (glow_c[1] - base[1]) * k, base[2] + (glow_c[2] - base[2]) * k, 1.0]);
+                        continue;
+                    }
+                }
+            }
             let c = match bk {
                 B::M(_) => c,
                 B::Lamp => lampc,
                 B::Eye => eyec,
                 B::Vent => lin(if look.thrust { VENT_FLAME[2] } else { Metal::Dark.rgb(0.1) }),
-                B::Hold => match d.hold.get(hi.max(0) as usize).filter(|_| hi >= 0 && (hi as usize) < look.full) {
-                    Some(&(u, w)) => {
-                        let o = look.ore.get((w - hy0) as usize * hw + (u - hx0) as usize).copied().unwrap_or([60, 55, 50]);
-                        lin([o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0])
-                    }
-                    None => lin(Metal::Dark.rgb(0.0)),
-                },
+                // (Each hold cell's colour by its place in the fill order, the
+                // same at every tier: a refit keeps the load as it was.)
+                B::Hold => hold_c(hi),
                 B::Cargo => lin(Metal::Dark.rgb(0.0)),
             };
             ras.put_cell(cx, cy, c);
@@ -1735,13 +1996,20 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             lights.push((world(lx, ly), 5.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.55 * lamp));
         }
         if look.thrust {
+            // (Flight speed: exhaust speed, so longer flames, a block more a
+            // tier and wider at the root from tier 2; the flicker a block at a
+            // time at the tip, never the whole flame.)
+            let sp = look.tiers[1] as i32;
             for (vi, &(vx, vy)) in parts.vents.iter().enumerate() {
-                let len = fmin + ((look.t * 7.0 + id as f64 * 1.3 + vi as f64).sin() > 0.2) as i32 * (fmax - fmin).max(0);
+                let len = fmin + 2 * sp + ((look.t * 7.0 + id as f64 * 1.3 + vi as f64).sin() > 0.2) as i32 * (fmax - fmin).max(0);
                 for k in 1..=len {
-                    let st = (len - k).min(2) as usize;
+                    let st = ((len - k) * 3 / len.max(1)).min(2) as usize;
                     ras.put(vx, vy - k as f32, lin(VENT_FLAME[st]));
+                    if sp >= 2 && k * 2 <= len {
+                        ras.put(vx + 1.0, vy - k as f32, lin(VENT_FLAME[st.saturating_sub(1)]));
+                    }
                 }
-                lights.push((world(vx, vy - len as f32), 6.0, [255.0, 160.0, 70.0], 0.8));
+                lights.push((world(vx, vy - len as f32), 6.0 + 2.0 * sp as f32, [255.0, 160.0, 70.0], 0.8));
             }
         }
     } else {
@@ -1971,6 +2239,44 @@ mod tests {
                 }
                 println!("face-on hauler seed {seed} hold {n}: baked {} pictures in {ms:.1} ms", d.vturns.len());
             }
+        }
+    }
+
+    #[test]
+    fn tiered_haulers_are_whole_and_refits_have_blocks_to_fit() {
+        // Every lever tier a face-on hauler can show (cargo pods, flight
+        // speed, agility fins): each picture in one piece, all its tier's hold
+        // cells shown, and a refit to it from a tier lower fitting new blocks.
+        let p = load("hauler.style=3", 0);
+        let holds = hauler_holds(5.0e6, 1.5);
+        for w in holds.windows(2) {
+            assert!(w[1] > w[0], "holds grow with the cargo tier: {holds:?}");
+        }
+        for seed in [1u64, 77001] {
+            let s = dft_sim::noise::hash(seed, 0, 1, 0x4A11);
+            let mut ms_most = 0.0f64;
+            for t in [[0u8, 0, 0], [1, 0, 0], [2, 1, 1], [4, 0, 0], [0, 4, 3], [4, 4, 3]] {
+                let t0 = std::time::Instant::now();
+                let d = hauler_design_t(s, &holds, t, &p);
+                ms_most = ms_most.max(t0.elapsed().as_secs_f64() * 1e3);
+                let n = holds[t[0] as usize];
+                assert_eq!(d.hold.len(), n, "seed {seed} tiers {t:?}");
+                for (k, pic) in d.vturns.iter().enumerate() {
+                    let cells: Vec<(i32, i32)> = pic.iter().map(|c| (c.0, c.1)).collect();
+                    assert!(one_piece(&cells), "seed {seed} tiers {t:?}: picture {k} in pieces");
+                    let mut hs: Vec<i32> = pic.iter().filter(|c| c.2 == B::Hold).map(|c| c.3).collect();
+                    hs.sort_unstable();
+                    hs.dedup();
+                    assert_eq!(hs.len(), n, "seed {seed} tiers {t:?}: picture {k} shows {} of {n} hold cells", hs.len());
+                }
+                if t != [0, 0, 0] {
+                    let from = t.map(|x| x.saturating_sub(1));
+                    let o = hauler_design_t(s, &holds, from, &p);
+                    let fit = refit_cells(&o, &d, VOX_TURN_MOST as usize, 0).iter().filter(|c| c.3).count();
+                    assert!(fit > 0, "seed {seed}: a refit {from:?} -> {t:?} fits nothing");
+                }
+            }
+            println!("tiered haulers seed {seed}: slowest design {ms_most:.1} ms");
         }
     }
 

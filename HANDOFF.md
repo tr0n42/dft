@@ -4533,6 +4533,42 @@ Code window's own desktop.
   "paramecium" outline), inner rope lanes, `BASE_THICK_M` 60, thickness on
   three scales, ragged ends, `Shape::crowd`. Saves: no backward
   compatibility during development (his rule).
+- **Haulers, face-on, from block models (15 Dec)**: machines.rs style 3
+  (data/machines.toml `hauler.style`): `hauler_vox` builds a 3D model of
+  1 m blocks (hold front and biggest, head with 2x2 eyes, flanks, vents,
+  arms, no tail); `vox_turn` turns it a column at a time to 7 yaws (-45 to
+  45), each in the 16 upright steps (`turn_cells`): 112 pictures a design.
+  Styles 0-2 (side view; option pictures by hauler-options.bat) remain.
+  Critics: docs/critiques/2026-12-15-haulers/, 2026-12-15-voxel-haulers/.
+- **The machine viewer is a 3D previewer (15 Dec)**: machine-viewer.bat runs
+  `machineview --serve` (127.0.0.1:8765) and opens
+  tools/art/machine-previewer.html: the block model turned with the mouse,
+  the sprite sheet, sliders for the hold, speed and agility tiers, and a
+  refit strip (`/model`, `/sheet.png`, `/refit.png`, all taking
+  `tiers=c,s,a`). Design path for every special unit:
+  docs/design/unit-pipeline.md (prompt, approve the look, parts pool and
+  variety, upgrade-driven parts, the workbench).
+- **Machine levers and refits in place (15 Dec; Benjamin: "have couriers
+  descend, envelop a unit, and upgrade it in situ")**: data/levers.toml is
+  every unit's levers (sim number, branch, the part that shows it); live:
+  hauler cargo, flight_speed, agility. Each hauler has its own tiers, cap,
+  vmul, amul (src/units/hauler.rs); trip t = d/v + v/a. Upgrades "hauler
+  hold", "thruster speed", "thruster agility" (economy.toml) name their
+  lever. `[refit]`: at least 4 at once or one per 20 haulers, paid in mass
+  and energy, skipped near end of life; a hauler that fills mid-refit lifts
+  and finishes. Sim save version 22. Game: designs keyed by tiers
+  (`haulers_t`, cooked off the frame by `haulers_ready`); the generator keeps
+  the layout across tiers (pods outside the flanks for cargo, longer flames
+  for speed, vents and fins for agility), each picture cell keyed to its
+  model block, so `refit_cells` is the diff; drawn block by block, one
+  `draw_courier` per changed block (up to 90). Dev switches: `DFT_BUY=name,..`
+  with `DFT_BUY_AT=<game s>` buys upgrades then (no replay);
+  `DFT_REFITDBG=1` prints refits. Refits need spare mass: buy after ~150 s
+  on the dev planet. Open: dock gap from the widest design; parts taken off
+  credited back; spill on death mid-refit; flight energy (Benjamin's call);
+  a test beat after a refit; storage and flock couriers onto
+  `draw_courier`; flames through `look::FIRE` with dithered tips; a faster
+  turn per agility tier. Critics: docs/critiques/2026-12-15-levers-refit/.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

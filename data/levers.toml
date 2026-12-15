@@ -11,8 +11,17 @@
 #             forester, abductor)
 #   key       its name in code and saves
 #   name      what the player would read
-#   branch    where it sits in an upgrade tree (logistics, propulsion,
-#             extraction, reach, endurance, thermal)
+#   branch    the set of upgrades it sits in under its unit's branch of the
+#             run tree (Benjamin, 15 Dec: the run tree's branches are the
+#             units, Cutter, Hauler, Swarm, ...; "the Hauler's initial
+#             upgrade set is Thrusters and Hauling Capacity", each a leaf off
+#             the hauler node, unlocked in order). Hauler sets are his names;
+#             the others (logistics, propulsion, extraction, reach,
+#             endurance, thermal) are placeholders until he names them.
+#
+# Every lever here is raised by run upgrades (reset each run). Meta upgrades
+# unlock units and features and choose which run upgrades a run holds; the
+# lottery gives permanent bonuses. See docs/design/upgrade-flow.md.
 #   does      what it changes, in plain words
 #   sim       the economy number it multiplies (data/economy.toml), or
 #             "new" for one still to add to the simulation
@@ -33,7 +42,7 @@
 unit = "hauler"
 key = "cargo"
 name = "Hold"
-branch = "logistics"
+branch = "hauling capacity"
 does = "how much it carries a trip"
 sim = "hauler.capacity_kg"
 status = "live"
@@ -46,7 +55,7 @@ max_tier = 4
 unit = "hauler"
 key = "flight_speed"
 name = "Thrusters: speed"
-branch = "propulsion"
+branch = "thrusters"
 does = "how fast it flies to the mother swarm and back"
 sim = "hauler.speed"
 status = "live"
@@ -59,7 +68,7 @@ max_tier = 4
 unit = "hauler"
 key = "agility"
 name = "Thrusters: agility"
-branch = "propulsion"
+branch = "thrusters"
 does = "how quickly it speeds up and slows down (its acceleration: t = d/v + v/a)"
 sim = "hauler.accel_share"
 status = "live"

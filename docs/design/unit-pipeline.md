@@ -118,7 +118,7 @@ Each function row says which stat it reads (the economy's number), which
 part shows it, how, and at which values the part changes. Parts not listed
 under a function are free (looks only).
 
-## 4. Upgrades change the model, on the next trip up
+## 4. Upgrades change the model, refitted in place
 
 - **A design is a function of** the unit kind, the body's seed, the variant
   number and the **tier of each function**: `design(kind, seed, variant,
@@ -126,15 +126,31 @@ under a function are free (looks only).
 - **When an upgrade is bought**, the tiers change and the new designs are
   cooked on a worker thread (a face-on hauler takes 6-16 ms a design now; 12
   designs side by side, about 20 ms), never in a frame.
-- **Each unit keeps the design it was built or last refitted with** (its
-  look version). It changes over only when it next docks at the mother swarm,
-  as Benjamin described: a hauler unloading there swaps to the new design,
-  hidden in the swarm with a short refit glow. So a newly bought hold shows up
-  hauler by hauler as they come home, not all at once.
-- Old versions are kept until no unit uses them.
-- In the simulation the upgrade takes effect as now (the fleet's cargo
-  multiplier); only the drawing waits for the refit. The look version is
-  drawing state, kept out of the simulation's hash and replays.
+- **Superseded (Benjamin, 15 Dec): refits happen in place, not on the trip
+  up.** "instead of a return trip, have couriers descend, envelop a unit, and
+  upgrade it in situ. Queue these upgrades to happen over time and within sim
+  budget." So the tiers live in the simulation, on each unit:
+  - each hauler carries its own tiers (cargo, flight speed, agility) and the
+    hold, top speed and acceleration they give (src/units/hauler.rs);
+  - buying an upgrade raises the swarm's tiers; new haulers are built at them;
+    working haulers are refitted where they are, a few at once (at least 4,
+    one per 20 haulers), each paid for in mass and energy;
+  - a refit is timed in simulation ticks (start, couriers arrive, done),
+    saved and mixed into the state hash, and the game draws to those times;
+  - a hauler that fills mid-refit lifts at once, the refit finished (a refit
+    never holds back a lift).
+- **The refit is drawn as building** (the art critic's challenge, 15 Dec):
+  the generator keeps a hauler's layout across tiers (a cargo tier adds a
+  rounded pod outside the flanks, a speed tier longer flames, an agility tier
+  vents and finned side jets), so a refit is a list of blocks to add and take
+  off. Couriers (one painter, `draw_courier`) come down in a winding strand,
+  one per changed block, up to 90; each block goes on in its own seeded turn,
+  glowing in the swarm's light and cooling, and its courier goes back up.
+  Couriers are drawing stand-ins; the simulation only keeps the times.
+- New designs are cooked off the frame (one thread per tier set, a design at
+  a time; the slowest, every tier at its top, 26 ms) and the hauler is drawn
+  at its old tiers until they are ready.
+- The lever catalogue is data/levers.toml, every unit's levers in one place.
 
 ## 5. The workbench: the viewer grows into it
 
@@ -168,7 +184,7 @@ and tuned:
    with sockets on the block model; tier inputs; the motion panel; the dock,
    lift-off and flank scenes; the quick checks.
 2. **The hauler as the pilot** through stages 2-4: hold and vents tied to
-   cargo and thrust tiers, variants, refit on the next trip up in the game.
+   cargo and thrust tiers, variants, refits in place by couriers in the game (done 15 Dec).
 3. **Each specialist** through stages 0-1 from Benjamin's prompt, then 2-4:
    the forester and abductor (walkers) bring the walking rig and the walker
    scene; the tunneler its shaft scene; the sapper and heat-sink bot theirs.

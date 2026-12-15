@@ -138,6 +138,9 @@ struct Meshes {
 
 /// What the drones' drawing keeps between frames: which materials are
 /// plants (not ground for feet), and the steady clock it draws by.
+/// A refit's couriers drawn at most, a hauler.
+const COURIERS_MOST: usize = 90;
+
 /// A face-on hauler's turn plays a picture every this long (real s).
 const HAULER_YAW_STEP_S: f64 = 0.09;
 
@@ -911,7 +914,7 @@ fn draw(
             let Fleet { paths, legs, .. } = &mut *fleet;
             paths.work(legs);
         }
-        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, out.stats.hauler_capacity_kg)
+        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, (out.stats.hauler_capacity_kg, out.stats.hauler_cargo_per_tier))
     };
     let ms_out = t_out.elapsed().as_secs_f64() * 1000.0;
     let t_take = std::time::Instant::now();
@@ -1731,7 +1734,15 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 true
             });
         }
-        let hdesigns = crate::machines::haulers(body.0.spec.seed, crate::machines::hauler_hold_cells(if hauler_kg > 0.0 { hauler_kg } else { 5.0e6 }));
+        // Each hauler drawn at its own lever tiers (cargo, flight speed,
+        // agility): the designs for tiers not cooked yet are cooked in the
+        // background, the tier-0 ones drawn meanwhile.
+        let (cap0, per_tier) = (if hauler_kg.0 > 0.0 { hauler_kg.0 } else { 5.0e6 }, if hauler_kg.1 > 0.0 { hauler_kg.1 } else { 1.5 });
+        let holds = crate::machines::hauler_holds(cap0, per_tier);
+        let seed = body.0.spec.seed;
+        let hdesigns = crate::machines::haulers_t(seed, holds, [0; 3]);
+        let mut tier_sets: std::collections::HashMap<[u8; 3], Option<std::sync::Arc<Vec<crate::machines::Design>>>> = std::collections::HashMap::new();
+        let mut set_for = |t: [u8; 3]| -> Option<std::sync::Arc<Vec<crate::machines::Design>>> { tier_sets.entry(t).or_insert_with(|| crate::machines::haulers_ready(seed, holds, t)).clone() };
         let mut lit_haulers = 0usize;
         let scr = crate::machines::Screen::from(&v);
         let mut hlights: Vec<crate::machines::MachineLight> = Vec::new();
@@ -1752,7 +1763,17 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             let lamp = crate::lights::Lights::pulse(real_t, a);
             // Its design (machines.rs: generated per body, by its number),
             // facing the way it last flew, upright to the body in steps.
-            let d = &hdesigns[(dft_sim::noise::hash(hl.id as u64, 0, 0, 0x4A11) % hdesigns.len() as u64) as usize];
+            let di = (dft_sim::noise::hash(hl.id as u64, 0, 0, 0x4A11) % hdesigns.len() as u64) as usize;
+            let own = set_for(hl.tiers);
+            let d_own: &crate::machines::Design = own.as_ref().and_then(|s| s.get(di)).unwrap_or(&hdesigns[di]);
+            // A refit under way: drawn as the design it is becoming, its new
+            // blocks fitted in their turns (machines.rs), once that design
+            // is cooked.
+            let refit_set = hl.refit.and_then(|r| set_for(r.0).map(|s| (s, r)));
+            if dft_sim::flag!("DFT_REFITDBG") && hl.refit.is_some() && (real_t * 2.0).fract() < 0.02 {
+                eprintln!("refit in view: hauler {} at {now:.1} s, design cooked {}, picture cells {}", hl.id, refit_set.is_some(), d_own.vturns.len());
+            }
+            let d: &crate::machines::Design = refit_set.as_ref().and_then(|(s, _)| s.get(di)).unwrap_or(d_own);
             let moving = matches!(hl.state, dft_sim::swarm::HaulerState::Lifting | dft_sim::swarm::HaulerState::Returning);
             if moving {
                 let (dx, dy) = (hl.to.0 - hl.from.0, hl.to.1 - hl.from.1);
@@ -1820,9 +1841,60 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     let g = (near * 1.5).min(1.0) * (1.0 - (late.max(0.0) / 0.5)).max(0.0) * ext as f64;
                     (lx as f32, ly as f32, g as f32)
                 });
-            let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t, reach, yaw };
+                        let refit_look = refit_set.as_ref().map(|(_, r)| {
+                let prog = if now < r.2 { -1.0 } else { ((now - r.2) / (r.3 - r.2).max(1e-3)).clamp(0.0, 1.0) as f32 };
+                (d_own, prog)
+            });
+            let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t, reach, yaw, tiers: refit_set.as_ref().map_or(hl.tiers, |(_, r)| r.0), refit: refit_look };
             hlights.clear();
             quads += crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
+            // The refit's couriers (Benjamin, 15 Dec: "have couriers descend,
+            // envelop a unit, and upgrade it in situ"): stand-ins, one for each
+            // block being fitted or taken off (up to COURIERS_MOST), coming down
+            // from the mother swarm overhead in a winding strand, settling on
+            // their blocks, and going back up as each block is done.
+            if let (Some((_, r)), true) = (refit_set.as_ref(), !d.vturns.is_empty() && !d_own.vturns.is_empty()) {
+                let tstep = std::f32::consts::TAU / 16.0;
+                let step = ((ang / tstep).round() as i32).rem_euclid(16) as usize;
+                let yi = (yaw.clamp(-crate::machines::VOX_TURN_MOST, crate::machines::VOX_TURN_MOST) + crate::machines::VOX_TURN_MOST) as usize;
+                let cells = crate::machines::refit_cells(d_own, d, yi, step);
+                let n = cells.len().min(COURIERS_MOST);
+                let mother = (a.cos() * shape.alt.max(x.hypot(y) + 60.0), a.sin() * shape.alt.max(x.hypot(y) + 60.0));
+                let prog = look.refit.map_or(1.0, |r| r.1);
+                if dft_sim::flag!("DFT_REFITDBG") && (real_t * 2.0).fract() < 0.02 {
+                    eprintln!("refit drawn: hauler {} at {now:.1} s, work {prog:.2}, {} blocks changing, {n} couriers", hl.id, cells.len());
+                }
+                for i in 0..n {
+                    let (cx, cy, turn, _) = cells[i * cells.len() / n.max(1)];
+                    let target = (x + cx as f64 + 0.5, y + cy as f64 + 0.5);
+                    let hsh = dft_sim::noise::hash(hl.id as u64, i as i64, 0, 0xC0E1);
+                    let ph = dft_sim::noise::unit(hsh) * std::f64::consts::TAU;
+                    // (Along the way: a share 0 at the mother swarm, 1 on its block.)
+                    let along = if now < r.2 {
+                        let f = ((now - r.1) / (r.2 - r.1).max(1e-3)).clamp(0.0, 1.0);
+                        let off = 0.3 * dft_sim::noise::unit(hsh ^ 7);
+                        ((f - off) / (1.0 - off)).clamp(0.0, 1.0)
+                    } else if (turn as f64) > prog as f64 {
+                        1.0
+                    } else {
+                        1.0 - ((prog - turn) as f64 / 0.25).clamp(0.0, 1.0)
+                    };
+                    if along <= 0.0 {
+                        continue;
+                    }
+                    let e = along * along * (3.0 - 2.0 * along);
+                    let (mx, my) = (mother.0 + (target.0 - mother.0) * e, mother.1 + (target.1 - mother.1) * e);
+                    // (Winding: off the straight way most at mid-flight.)
+                    let (dx, dy) = (target.0 - mother.0, target.1 - mother.1);
+                    let dl = dx.hypot(dy).max(1.0);
+                    let wind = (along * std::f64::consts::PI).sin() * 14.0 * (now * 0.9 + ph + along * 6.0).sin();
+                    let wob = if along >= 1.0 { 0.25 * (now * 3.0 + ph).sin() } else { 0.0 };
+                    let (wx, wy) = (mx - dy / dl * wind + wob, my + dx / dl * wind);
+                    let dir = if along >= 1.0 { ((now + ph).cos() as f32, 1.0) } else { (dx as f32, dy as f32) };
+                    let sp = v.to_screen(wx, wy);
+                    crate::machines::draw_courier(&scr, sp, hl.id.wrapping_mul(97).wrapping_add(i as u32), dir, lc, lamp, pos, col);
+                }
+            }
             if lit_haulers < 600 {
                 for &((dx, dy), reach, c, i) in &hlights {
                     crate::fx::emit(x + dx as f64, y + dy as f64, reach as f64, c, i);

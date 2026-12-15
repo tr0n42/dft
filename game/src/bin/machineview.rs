@@ -144,17 +144,17 @@ fn lamp_at(t: f64, phase: f64) -> f32 {
 /// One hauler drawn at (cx, cy) of the canvas.
 #[allow(clippy::too_many_arguments)]
 fn hauler(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, d: &Design, id: u32, fill: f32, ext: f32, thrust: bool, angle: f32, right: bool, t: f64) {
-    hauler_yaw(cv, cx, cy, mpp, d, id, fill, ext, thrust, angle, right, t, 0);
+    hauler_yaw(cv, cx, cy, mpp, d, id, fill, ext, thrust, angle, right, t, 0, [0; 3]);
 }
 
 /// As `hauler`, a face-on one turned `yaw` steps toward (+) or away.
 #[allow(clippy::too_many_arguments)]
-fn hauler_yaw(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, d: &Design, id: u32, fill: f32, ext: f32, thrust: bool, angle: f32, right: bool, t: f64, yaw: i32) {
+fn hauler_yaw(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, d: &Design, id: u32, fill: f32, ext: f32, thrust: bool, angle: f32, right: bool, t: f64, yaw: i32, tiers: [u8; 3]) {
     let scr = Screen { mpp, w: 2.0, h: 2.0 };
     let (_, _, hw, hh) = machines::hold_box(d);
     let o = ore(hw, hh, id as u64);
     let full = (fill.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
-    let look = HaulerLook { id, right, angle, ext, thrust, full, ore: &o, lc: LC, lamp: lamp_at(t, id as f64), t, reach: None, yaw };
+    let look = HaulerLook { id, right, angle, ext, thrust, full, ore: &o, lc: LC, lamp: lamp_at(t, id as f64), t, reach: None, yaw, tiers, refit: None };
     let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
     machines::draw_hauler(&scr, Vec2::ZERO, d, &look, &mut pos, &mut col, &mut lights);
     cv.quads(cx, cy, &pos, &col);
@@ -295,7 +295,7 @@ fn draw_all(out: &Path, seed: u64) -> String {
         for k in 0..rows {
             for (i, yaw) in (-machines::VOX_TURN_MOST..=machines::VOX_TURN_MOST).enumerate() {
                 let fill = [0.0f32, 0.5, 1.0][(i + k) % 3];
-                hauler_yaw(&mut tv, (i as i32 * cw + cw / 2) as f32, (k as i32 * ch + 120) as f32, 0.1, &haulers[k], k as u32 + 1, fill, 1.0, false, 0.0, true, 1.0, yaw);
+                hauler_yaw(&mut tv, (i as i32 * cw + cw / 2) as f32, (k as i32 * ch + 120) as f32, 0.1, &haulers[k], k as u32 + 1, fill, 1.0, false, 0.0, true, 1.0, yaw, [0; 3]);
             }
             tv.rule((k as i32 * ch + ch - 1) as usize);
         }
@@ -303,7 +303,7 @@ fn draw_all(out: &Path, seed: u64) -> String {
         for (r, yaw) in [0, machines::VOX_TURN_MOST].into_iter().enumerate() {
             for s in 0..16 {
                 let a = s as f32 * std::f32::consts::TAU / 16.0;
-                hauler_yaw(&mut tv, ((s % 8) * 200 + 100) as f32, (y + (s / 8) * 150 + 75) as f32, 0.25, &haulers[0], 1, 0.6, 1.0, false, a, true, 1.0, yaw);
+                hauler_yaw(&mut tv, ((s % 8) * 200 + 100) as f32, (y + (s / 8) * 150 + 75) as f32, 0.25, &haulers[0], 1, 0.6, 1.0, false, a, true, 1.0, yaw, [0; 3]);
             }
             let _ = r;
             y += 300;
@@ -313,7 +313,7 @@ fn draw_all(out: &Path, seed: u64) -> String {
             tv.ground(0, tw, (y + 100) as usize, (y + 120) as usize, mpp);
             for k in 0..nh {
                 let yaw = (k as i32 % turns) - machines::VOX_TURN_MOST;
-                hauler_yaw(&mut tv, (k as i32 * 130 + 70) as f32, (y + 60) as f32, mpp, &haulers[k], k as u32 + 1, 0.5, 1.0, false, 0.0, true, 1.0, yaw);
+                hauler_yaw(&mut tv, (k as i32 * 130 + 70) as f32, (y + 60) as f32, mpp, &haulers[k], k as u32 + 1, 0.5, 1.0, false, 0.0, true, 1.0, yaw, [0; 3]);
             }
             let _ = r;
             y += 120;
@@ -382,12 +382,33 @@ fn request_numbers(q: &str) {
 
 /// A hauler design's block model as JSON: each block's place, colour
 /// (sRGB hex, as the game paints it at its grime) and kind.
-fn model_json(seed: u64, k: usize, fill: f32) -> String {
+/// The hauler's hold cells at each cargo tier, from data/economy.toml's
+/// hauler and data/levers.toml's cargo lever.
+fn holds() -> [usize; 5] {
+    let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("data");
+    let e = dft_sim::economy::Economy::load(&data.join("economy.toml").to_string_lossy()).ok();
+    let cap = e.as_ref().map_or(5.0e6, |e| e.hauler.capacity_kg);
+    let per = e.as_ref().map_or(1.5, |e| e.lever_mult("hauler", "cargo", 1));
+    machines::hauler_holds(cap, per)
+}
+
+/// A request's tiers ("tiers=1,0,2": cargo, flight speed, agility).
+fn query_tiers(q: &str) -> [u8; 3] {
+    let mut t = [0u8; 3];
+    if let Some(v) = query(q, "tiers") {
+        for (i, x) in v.split(',').take(3).enumerate() {
+            t[i] = x.trim().parse().unwrap_or(0).min(4);
+        }
+    }
+    t
+}
+
+fn model_json(seed: u64, k: usize, fill: f32, tiers: [u8; 3]) -> String {
     let p = machines::params();
-    let hold_n = machines::hauler_hold_cells(5.0e6);
+    let hs = holds();
     let dseed = dft_sim::noise::hash(seed, k as i64, 1, 0x4A11);
-    let v = machines::hauler_vox(dseed, hold_n, &p);
-    let designs = machines::haulers(seed, hold_n);
+    let v = machines::hauler_vox(dseed, &hs, tiers, &p);
+    let designs = machines::haulers_t(seed, hs, tiers);
     let d = &designs[k.min(designs.len() - 1)];
     let (hx0, hy0, hw, hh) = machines::hold_box(d);
     let o = ore(hw, hh, k as u64 + 1);
@@ -423,21 +444,70 @@ fn model_json(seed: u64, k: usize, fill: f32) -> String {
 
 /// A design's sprite sheet: its seven turns (rows, -45 to 45 degrees) by
 /// its sixteen upright steps (columns), at `mpp` m a pixel.
-fn sheet_png(seed: u64, k: usize, fill: f32, mpp: f64) -> Vec<u8> {
-    let hold_n = machines::hauler_hold_cells(5.0e6);
-    let designs = machines::haulers(seed, hold_n);
+fn sheet_png(seed: u64, k: usize, fill: f32, mpp: f64, tiers: [u8; 3]) -> Vec<u8> {
+    let designs = machines::haulers_t(seed, holds(), tiers);
     let d = &designs[k.min(designs.len() - 1)];
     // (Each cell as big as the design's widest picture and its arms need.)
     let reach = d.vturns.iter().flatten().map(|c| c.0.abs().max(c.1.abs())).max().unwrap_or(d.w.max(d.h)) as f64;
     let arms = machines::params().get("hauler.arm_long_max") + 3.0;
-    let cell = ((2.0 * (reach + arms)) / mpp).ceil().clamp(60.0, 400.0) as usize;
+    let cell = ((2.0 * (reach + arms)) / mpp).ceil().clamp(60.0, 900.0) as usize;
     let mut cv = Canvas::new(cell * 16, cell * machines::VOX_TURNS);
     for (row, yaw) in (-machines::VOX_TURN_MOST..=machines::VOX_TURN_MOST).enumerate() {
         for s in 0..16usize {
             let a = s as f32 * std::f32::consts::TAU / 16.0;
-            hauler_yaw(&mut cv, (s * cell + cell / 2) as f32, (row * cell + cell / 2) as f32, mpp, d, k as u32 + 1, fill, 1.0, false, a, true, 1.0, yaw);
+            hauler_yaw(&mut cv, (s * cell + cell / 2) as f32, (row * cell + cell / 2) as f32, mpp, d, k as u32 + 1, fill, 1.0, true, a, true, 1.0, yaw, tiers);
         }
         cv.rule((row + 1) * cell - 1);
+    }
+    cv.png()
+}
+
+/// A refit from tiers `from` to `to`, face on and upright, as a strip of
+/// frames: the couriers coming down (3 frames), building (8, the work from
+/// start to end, each new block glowing as it is fitted), and done (1).
+fn refit_png(seed: u64, k: usize, fill: f32, mpp: f64, from: [u8; 3], to: [u8; 3]) -> Vec<u8> {
+    let hs = holds();
+    let olds = machines::haulers_t(seed, hs, from);
+    let news = machines::haulers_t(seed, hs, to);
+    let (old, new) = (&olds[k.min(olds.len() - 1)], &news[k.min(news.len() - 1)]);
+    let reach = new.vturns.iter().flatten().map(|c| c.0.abs().max(c.1.abs())).max().unwrap_or(20) as f64;
+    let arms = machines::params().get("hauler.arm_long_max") + 3.0;
+    let cell = ((2.0 * (reach + arms)) / mpp).ceil().clamp(80.0, 700.0) as usize;
+    let frames = 12usize;
+    let mut cv = Canvas::new(cell * frames, cell + cell / 2);
+    let scr = Screen { mpp, w: 2.0, h: 2.0 };
+    let cells = machines::refit_cells(old, new, machines::VOX_TURN_MOST as usize, 0);
+    let n = cells.len().min(90);
+    for f in 0..frames {
+        let (cx, cy) = ((f * cell + cell / 2) as f32, (cell / 2 + cell / 2) as f32);
+        // (Coming down: -1 then the share of the way; building: 0 to 1.)
+        let (prog, come) = if f < 3 { (-1.0f32, (f + 1) as f32 / 3.0) } else if f < 11 { ((f - 3) as f32 / 7.0, 1.0) } else { (1.0, 1.0) };
+        let (d, refit) = if f == 11 { (new, None) } else { (new, Some((old, prog))) };
+        let (_, _, hw, hh) = machines::hold_box(d);
+        let o = ore(hw, hh, k as u64 + 1);
+        let full = (fill.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
+        let look = HaulerLook { id: k as u32 + 1, right: true, angle: 0.0, ext: 1.0, thrust: false, full, ore: &o, lc: LC, lamp: 0.8, t: 1.0, reach: None, yaw: 0, tiers: if f == 11 { to } else { from }, refit };
+        let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
+        machines::draw_hauler(&scr, Vec2::ZERO, d, &look, &mut pos, &mut col, &mut lights);
+        // Its couriers: coming down from above, then on their blocks till each
+        // is done, then going back up.
+        if f < 11 {
+            for i in 0..n {
+                let (bx, by, turn, _) = cells[i * cells.len() / n.max(1)];
+                let tx = (bx as f32 + 0.5) / mpp as f32;
+                let ty = (by as f32 + 0.5) / mpp as f32;
+                let top = cell as f32 * 0.6;
+                let along = if prog < 0.0 { (come - 0.3 * dft_sim::noise::unit(dft_sim::noise::hash(i as u64, 7, 0, 1)) as f32).clamp(0.0, 1.0) } else if turn > prog { 1.0 } else { 1.0 - ((prog - turn) / 0.25).clamp(0.0, 1.0) };
+                if along <= 0.0 {
+                    continue;
+                }
+                let wind = (along * std::f32::consts::PI).sin() * 30.0 * ((i as f32) * 1.7).sin();
+                let p = Vec2::new(tx + wind, ty + top * (1.0 - along));
+                machines::draw_courier(&scr, p, i as u32, (0.0, 1.0), LC, 0.8, &mut pos, &mut col);
+            }
+        }
+        cv.quads(cx, cy, &pos, &col);
+        cv.rule(cell * frames);
     }
     cv.png()
 }
@@ -480,13 +550,19 @@ fn serve(port: u16) {
             "/model" => {
                 request_numbers(q);
                 let t0 = std::time::Instant::now();
-                let j = model_json(seed, k, fill);
+                let j = model_json(seed, k, fill, query_tiers(q));
                 println!("model: seed {seed}, design {k}, in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
                 ("200 OK", "application/json", j.into_bytes())
             }
+            "/refit.png" => {
+                request_numbers(q);
+                let to = query_tiers(q);
+                let from = to.map(|t| t.saturating_sub(1));
+                ("200 OK", "image/png", refit_png(seed, k, fill, mpp, from, to))
+            }
             "/sheet.png" => {
                 request_numbers(q);
-                ("200 OK", "image/png", sheet_png(seed, k, fill, mpp))
+                ("200 OK", "image/png", sheet_png(seed, k, fill, mpp, query_tiers(q)))
             }
             _ => ("404 Not Found", "text/plain", b"not here".to_vec()),
         };

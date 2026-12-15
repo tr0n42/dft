@@ -321,6 +321,9 @@ impl Sim {
             let gain: u32 = (0..3).map(|i| want[i].saturating_sub(hl.tiers[i]) as u32).sum();
             let (m, e) = (self.eco.hauler.mass_cost * rs.part_share * gain as f64, self.eco.hauler.energy_cost * rs.part_share * gain as f64);
             if self.mass < m || self.energy - e < 5.0 * self.upkeep() {
+                if crate::flag!("DFT_REFITDBG") && self.tick % self.ticks(10.0) == 0 {
+                    eprintln!("refit waits: mass {:.0} of {m:.0}, energy {:.0} (needs {e:.0} over {:.0})", self.mass, self.energy, 5.0 * self.upkeep());
+                }
                 break;
             }
             self.mass -= m;
@@ -332,6 +335,9 @@ impl Sim {
             let work = now + (down / tick_s).ceil() as u64;
             let end = work + (rs.work_s / tick_s).ceil() as u64;
             self.haulers[k].refit = Some(Refit { to: want, start: now, work, end });
+            if crate::flag!("DFT_REFITDBG") {
+                eprintln!("refit: hauler {} at {:.1} s, from {:?} to {:?}, couriers there at {:.1} s, done {:.1} s", self.haulers[k].id, now as f64 * tick_s, self.haulers[k].tiers, want, work as f64 * tick_s, end as f64 * tick_s);
+            }
             busy += 1;
         }
     }
