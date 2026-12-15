@@ -4522,6 +4522,17 @@ Code window's own desktop.
   frame 7 -> 0.6 ms. `SLOWSTEP=<ms>` in blastcmp prints each slow step's
   timers. Next: the sand pass after a 1 Mt surface blast (50-100 ms steps
   for ~20 s), the cutters' drawing (6-9 ms) and lights (3.5 ms) then.
+- **Wisps, no haze, a looser mother swarm (15 Dec)**: cutters' smoke is
+  `smoke::wisp` (pour.rs): about a cutter across, lives `wisp_life_s` via
+  a starting age (`Source::age0`), on grids as fine as 0.5 m
+  (`LADDER`'s new rungs, only for wisp-only room: `claim_wisps`, `fine`),
+  whose clock never runs slow. Resumed (drones.rs, `wisp_views`): a cut at
+  a spot no close view showed in the last 6 s gets aged wisps. Haze and
+  atmosphere off (`tiles::AIR_DRAWN`; Benjamin: placeholder art, redesign
+  later). Mother swarm (swarmview.rs): no clamp at the edge (it made the
+  "paramecium" outline), inner rope lanes, `BASE_THICK_M` 60, thickness on
+  three scales, ragged ends, `Shape::crowd`. Saves: no backward
+  compatibility during development (his rule).
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 
