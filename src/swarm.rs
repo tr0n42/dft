@@ -4510,6 +4510,15 @@ impl Sim {
         for _ in 0..self.eco.player.buys_per_check_in {
             let mut options: Vec<(f64, usize)> = Vec::new();
             for (i, u) in self.eco.upgrade.iter().enumerate() {
+                // (An upgrade raising a lever already at its most is not for
+                // sale: the game-flow critic, 15 Dec, found the buyer paying
+                // for levels no refit could fit.)
+                if let Some((unit, key)) = u.lever.as_deref().and_then(|l| l.split_once('.')) {
+                    let known = self.eco.levers.iter().any(|l| l.unit == unit && l.key == key);
+                    if known && self.levels[i] >= self.eco.lever_max(unit, key) as u32 {
+                        continue;
+                    }
+                }
                 options.push((u.base_cost * crate::noise::powi(u.cost_growth, self.levels[i] as i32), i));
             }
             if LEGACY_UNITS && !self.scout_unlocked {
@@ -4522,7 +4531,7 @@ impl Sim {
                 options.push((self.eco.tunneler.unlock_cost, 1002));
             }
             options.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let (cost, which) = options[0];
+            let Some(&(cost, which)) = options.first() else { return };
             if self.mass < cost {
                 return;
             }

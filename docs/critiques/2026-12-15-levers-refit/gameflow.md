@@ -1,0 +1,35 @@
+## Game-flow critic: machine levers, the hauler's three levers, and refits in place
+
+**Leverage:** rich. The hauler lever system gives every run upgrade a body and a moment you can watch: you see the couriers come down and the hauler visibly grows. But one of the three levers does almost nothing in the sim, and the tiers sit in fixed arrays that every new lever will have to break open.
+
+**Theme:** On theme. The refit turns eaten matter into new organs while the unit keeps working (`part_share`, economy.toml:227-233). It is growth fed by consumption, and the hauler is the swarm's gut. Silence goes untouched. The thrusters are the loudest thing on the machine, and they could become a lever for silence on civilised worlds.
+
+### Levers found
+1. **Hold** (in-run, plus a lottery start tier; Hauler > Hauling Capacity): 1.5^n, so tier 4 carries 5.06 times as much. This is the clearest upgrade in the picture: tier 0 is about 21 m across and hold 4 about 50 m (measured at 0.12 m a pixel). But it only pays when the flock fills it within `max_stay_s` 600 s (economy.toml:71).
+2. **Thrusters: speed** (in-run; Hauler > Thrusters): it barely works, by the sim's own equation. I ran `hauler_flight_s` (hauler.rs:260-275) in Python, giving trip time as a share of tier 0's. With agility at 0, speed tiers 0 to 4 give: empty 0.90, 0.81, 0.76, 0.75, 0.75; full at hold 0, 1.10, 1.06, 1.06, 1.06, 1.06; full at hold 4, 1.84 at every tier. The hauler never reaches cruise, so its time is 2√(d/a). The player sees longer flames on the full lift, the leg that carries the mass, and gets 0 to 4%.
+3. **Thrusters: agility** (in-run; Hauler > Thrusters): this is the real lever. Agility 3 takes a full hold-4 lift from 1.84 to 1.24. On the machine it is hard to see: in the panel with hold 4, speed 4 and agility 3, the side jets are hidden by the pods and there are fewer flames than with speed 4 alone [defers to art].
+4. **Refit crews** (in-run, Swarm branch, not catalogued): `at_once_min`, `per_fleet`, `descend_mps`, `work_s`, `part_share`. Each is a ready-made number in the Swarm branch, and each shows as more, faster courier strands. A ladder: per_fleet 20 → 10 → 5 (more refits at once), work_s 20 → 5.
+5. **Patience** (in-run, Hauler > logistics): `max_stay_s` and `fill_min_s`/`max_docks` (economy.toml:81-92). The cap on haulers per flock is the "unit caps" kind of upgrade Benjamin named.
+6. **Hold doors and carapace** (`unload_s`, `life_s`): already marked "ready" in levers.toml. The refit could also renew `life_left` (see Meta below).
+
+### Wouldn't it be cool if...
+- **In-run:** a *Refit Crews* set in the Swarm branch, so a priority pick on Swarm makes Hauler tiers spread faster. Building on `refit_work`, the two branches pull on each other without either one doing the other's job. A *Logistics* set after Hauling Capacity: hold doors, then a fourth or fifth drop-off point (`max_docks`).
+- **Meta:** *Castes*. The swarm stops building one hauler and keeps a design per flock: sprinters (agility) for far flocks, barges (hold) for near ones, chosen by trip length. This changes how the swarm plays, not only how fast, and gives unit-pipeline's `design(kind, seed, variant, tiers)` its variant. *Overhaul*: each refit also renews service life, and couriers break down spent haulers for their mass, so the swarm eats its own dead (economy.toml's "remains are revived or consumed" loop). *Tier ceilings*: meta raises a lever's `max_tier`, which is how the meta tree "decides what a run holds."
+- **Lottery:** a small one, every run starts at hold 1 / agility 1. A new behaviour, *Digestion in flight*: haulers process their load on the way up and arrive with energy already made, so the hold becomes a stomach. A game changer, *Budding*: a full hauler at top tier stops at the end of its lift and roots as a new segment of the mother swarm (`mother_kg_per_m`). Every trip after that is shorter, and the swarm replicates by its own logistics. Another, *Dark hull*: biomech fins replace the flames, and civilisations don't escalate against haulers. Silence as a stat.
+
+### Hooks missing now
+1. [major] **Tiers fixed at three slots**: `tiers: [u8; 3]` (hauler.rs:55, :100), `HAULER_LEVERS` (hauler.rs:67), `hauler_tiers` (swarm.rs:1068), and the save code (swarm.rs:5805-5820). Adding hold doors or carapace means editing the struct, the view, the save and the hash. The other six units would copy the pattern six times. Keep a tier list per unit, indexed by its rows in levers.toml.
+2. [major] **One target for the whole swarm**: `let want = self.hauler_tiers` (hauler.rs:286), so every hauler converges on the same design. This blocks castes, variants and any choice of design per flock. Store a target on each hauler (`hl.target`) and have `refit_work` compare against that.
+3. [minor] **Tier comes from one source and the cap is fixed**: tier is just the sum of upgrade levels (`update_hauler_tiers`, hauler.rs:240). It is clamped to `max_tier` (economy.rs:916). Meta start tiers, lottery bonuses and meta-raised caps have nowhere to go. Make tier = run + meta + lottery, and cap = the catalogue's cap plus a meta extra. Related: `hauler_stats` (hauler.rs:233) bakes `up_cached_cargo` into `hl.cap`, so a change to the swarm-wide cargo multiplier doesn't reach working haulers until their next refit.
+4. [minor] **The buyer ignores the cap**: `bot_buy` keeps buying levels past `max_tier`, wasting mass (swarm.rs:4512-4513). Upgrades have no branch, set or order (economy.toml:206-225), and levers.toml has no kind (run, meta or permanent), which upgrade-flow.md requires.
+5. [minor] **No event when a refit starts or ends**: `Happening` (swarm.rs:721-735). Nothing can react to it: the camera, the stats, or lottery effects that fire "on refit."
+6. [minor] **The refit numbers aren't in levers.toml**, so the Swarm branch can't name them.
+
+### Combos and trade-offs
+- **Speed versus agility, inside Thrusters.** If speed is researched first, the player watches flames grow for two to four upgrades with nothing to show for it. Put agility first, or let speed tiers raise thrust too. Otherwise the most visible upgrade in the set is a dud.
+- **Hold × agility**: a real and good trade. Hold 4 nearly doubles the full lift (1.10 → 1.84) for 5.06 times the load. Agility buys that back.
+- **Hold × Cutter branch**: a bigger hold only pays if cutters fill it within 600 s. Picking Hauler early, while cutters are few, is a trap, and that is exactly the kind of priority choice an idler needs. Show the fill on the hold so the player can read it.
+- **Refits versus cutter building**: refits wait until energy is above 5× upkeep (hauler.rs `refit_work`). A swarm short of energy delays its own upgrades, which links the Swarm branch to the Hauler branch.
+
+### Confidence
+Medium-high. The flight-time numbers come from re-running `hauler_flight_s`'s formula in Python at `accel_share` 0.3. The hooks come from reading `git diff 59ef50d..a47fff0`. I didn't watch a run, and the effects on real trips also depend on `trip_cap`.

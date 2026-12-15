@@ -138,3 +138,36 @@ agree. I took them.
    the face-on path is still built.
 7. **Design memory isn't counted** — deferred. A tier set's designs are
    kept for the session; at most a few sets are in use at once.
+
+## Game flow (the fifth critic's first review, gameflow.md)
+
+Its ideas went to docs/design/upgrade-ideas.md as "idea". Below are the
+answers to its levers, hooks and combos.
+
+- **Speed barely shortens trips** (lever 2): checked, and true.
+  - At tier 0, a half-full hauler spends 30% of a trip speeding up and
+    slowing down, so v²/a is about 0.43 of the way.
+  - At speed tier 2 a hauler can no longer reach top speed on an average
+    leg, and the trip becomes 2√(d/a), which speed doesn't touch.
+  - A full hauler at speed 1 takes 1.06 of the base trip against 1.10 at
+    tier 0. Higher speed tiers add nothing.
+  - Left for Benjamin: let speed tiers raise thrust too; or put agility
+    before speed in the Thrusters set; or have speed shorten only long
+    trips (on purpose, as the critic suggests); or lower `accel_share`.
+- **1. Tiers fixed at three slots** [major]: deferred, on record. This
+  becomes a list per unit, indexed by its levers.toml rows, when a second
+  unit's levers go live (the next unit through the pipeline).
+- **2. One target for the whole swarm** [major]: deferred. A target per
+  hauler comes with castes (meta), if Benjamin likes that idea.
+- **3. Tier from one source, cap fixed**: deferred to when the meta tree
+  and lottery exist (tier = run + meta + lottery). The cargo perk only
+  reaching a hauler at its next refit is on record.
+- **4. The buyer ignores the cap**: accepted, fixed. An upgrade whose lever
+  is at its top tier is no longer for sale (src/swarm.rs `bot_buy`); swarm
+  tests pass (17). Branch, set and order for upgrades, and a kind for
+  levers, come with research by priority (docs/design/upgrade-flow.md).
+- **5. No event when a refit starts or ends**: deferred, on record.
+- **6. Refit numbers not in levers.toml**: deferred; they join the Swarm
+  branch's levers when it is catalogued.
+- **Agility hidden behind the pods** [defers to art]: on record for the
+  art critic's next hauler round.
