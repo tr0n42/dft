@@ -137,11 +137,17 @@ fn lamp_at(t: f64, phase: f64) -> f32 {
 /// One hauler drawn at (cx, cy) of the canvas.
 #[allow(clippy::too_many_arguments)]
 fn hauler(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, d: &Design, id: u32, fill: f32, ext: f32, thrust: bool, angle: f32, right: bool, t: f64) {
+    hauler_yaw(cv, cx, cy, mpp, d, id, fill, ext, thrust, angle, right, t, 0);
+}
+
+/// As `hauler`, a face-on one turned `yaw` steps toward (+) or away.
+#[allow(clippy::too_many_arguments)]
+fn hauler_yaw(cv: &mut Canvas, cx: f32, cy: f32, mpp: f64, d: &Design, id: u32, fill: f32, ext: f32, thrust: bool, angle: f32, right: bool, t: f64, yaw: i32) {
     let scr = Screen { mpp, w: 2.0, h: 2.0 };
     let (_, _, hw, hh) = machines::hold_box(d);
     let o = ore(hw, hh, id as u64);
     let full = (fill.clamp(0.0, 1.0) * d.hold.len() as f32).round() as usize;
-    let look = HaulerLook { id, right, angle, ext, thrust, full, ore: &o, lc: LC, lamp: lamp_at(t, id as f64), t, reach: None };
+    let look = HaulerLook { id, right, angle, ext, thrust, full, ore: &o, lc: LC, lamp: lamp_at(t, id as f64), t, reach: None, yaw };
     let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
     machines::draw_hauler(&scr, Vec2::ZERO, d, &look, &mut pos, &mut col, &mut lights);
     cv.quads(cx, cy, &pos, &col);
@@ -271,6 +277,46 @@ fn draw_all(out: &Path, seed: u64) -> String {
     }
     let _ = writeln!(legend, "rows {ay}-{}: cutter designs 0-7 (rows), eye pulse over 4 s in 12 frames (columns) at 0.06 m a pixel", ay + 300);
     av.save(&out.join("anim.png"));
+    // ---- turns.png: face-on haulers (hauler.style = 3) at every turn ----
+    if !haulers[0].vturns.is_empty() {
+        let turns = machines::VOX_TURNS as i32;
+        let (cw, ch) = (340i32, 300i32);
+        let tw = (cw * turns) as usize;
+        let rows = nh.min(4);
+        let tall = rows as i32 * ch + 2 * 300 + 2 * 120;
+        let mut tv = Canvas::new(tw, tall as usize);
+        for k in 0..rows {
+            for (i, yaw) in (-machines::VOX_TURN_MOST..=machines::VOX_TURN_MOST).enumerate() {
+                let fill = [0.0f32, 0.5, 1.0][(i + k) % 3];
+                hauler_yaw(&mut tv, (i as i32 * cw + cw / 2) as f32, (k as i32 * ch + 120) as f32, 0.1, &haulers[k], k as u32 + 1, fill, 1.0, false, 0.0, true, 1.0, yaw);
+            }
+            tv.rule((k as i32 * ch + ch - 1) as usize);
+        }
+        let mut y = rows as i32 * ch;
+        for (r, yaw) in [0, machines::VOX_TURN_MOST].into_iter().enumerate() {
+            for s in 0..16 {
+                let a = s as f32 * std::f32::consts::TAU / 16.0;
+                hauler_yaw(&mut tv, ((s % 8) * 200 + 100) as f32, (y + (s / 8) * 150 + 75) as f32, 0.25, &haulers[0], 1, 0.6, 1.0, false, a, true, 1.0, yaw);
+            }
+            let _ = r;
+            y += 300;
+            tv.rule(y as usize - 1);
+        }
+        for (r, mpp) in [0.4f64, 1.5].into_iter().enumerate() {
+            tv.ground(0, tw, (y + 100) as usize, (y + 120) as usize, mpp);
+            for k in 0..nh {
+                let yaw = (k as i32 % turns) - machines::VOX_TURN_MOST;
+                hauler_yaw(&mut tv, (k as i32 * 130 + 70) as f32, (y + 60) as f32, mpp, &haulers[k], k as u32 + 1, 0.5, 1.0, false, 0.0, true, 1.0, yaw);
+            }
+            let _ = r;
+            y += 120;
+        }
+        tv.save(&out.join("turns.png"));
+        let _ = writeln!(legend, "turns.png {} x {}: face-on haulers (hauler.style = 3); light pass not drawn.", tw, tall);
+        let _ = writeln!(legend, "rows 0-{}: designs 0-{} at 0.1 m a pixel, turned -45 to 45 degrees in 15-degree steps (left to right; hold empty / half / full in turn)", rows as i32 * ch, rows - 1);
+        let _ = writeln!(legend, "next 300 rows: design 0 face on through its 16 steps upright to the body (0.25 m a pixel); next 300: the same turned 45 degrees");
+        let _ = writeln!(legend, "last 240 rows: every design at 0.4 m a pixel, then at 1.5, each at a different turn, over ground");
+    }
     let _ = writeln!(legend, "\nnumbers in force (data/machines.toml, then --set):");
     for (k, v) in p.all() {
         let _ = writeln!(legend, "  {k} = {v}");

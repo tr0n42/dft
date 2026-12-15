@@ -27,18 +27,21 @@
 <img id="sheet" alt="Every machine design at several zooms">
 <h2>Animation: hovering, flying, turning</h2>
 <img id="anim" alt="Hauler hovering, flying and turning; cutters' eyes">
+<h2 id="turns-h">Face-on haulers turning (hauler.style = 3)</h2>
+<img id="turns" alt="Face-on haulers at every turn and upright step">
 <h2>What each panel is, and the numbers in force</h2>
 <pre id="legend"></pre>
 <script>
   let zoom = 1, paused = false;
-  const imgs = ["sheet", "anim"];
+  const imgs = ["sheet", "anim", "turns"];
   function load() {
     if (paused) return;
     const t = Date.now();
     for (const id of imgs) {
       const el = document.getElementById(id);
       const fresh = new Image();
-      fresh.onload = () => { el.src = fresh.src; el.style.width = (fresh.naturalWidth * zoom) + "px"; };
+      fresh.onload = () => { el.src = fresh.src; el.style.width = (fresh.naturalWidth * zoom) + "px"; el.style.display = "block"; };
+      fresh.onerror = () => { el.style.display = "none"; };
       fresh.src = id + ".png?t=" + t;
     }
     // (The legend as a script the viewer writes: a page opened from a file

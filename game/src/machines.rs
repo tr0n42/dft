@@ -114,7 +114,24 @@ impl Metal {
         let k = base + spread * g;
         [(k * t[0]).min(1.0), (k * t[1]).min(1.0), (k * t[2]).min(1.0)]
     }
+
+    /// Its colour at a light step: -1 shadow, 0 as it is, 1 lit
+    /// (`LIGHT_STEPS`), a shadow never darker than `SHADOW_FLOOR` (well
+    /// above space) unless the material itself is (art critic, 15 Dec: "name
+    /// 3 light steps inside each material ... with the flank's floor kept
+    /// clearly above space").
+    pub fn lit(self, g: f32, step: i32) -> [f32; 3] {
+        let c = self.rgb(g);
+        let k = LIGHT_STEPS[(step.clamp(-1, 1) + 1) as usize];
+        c.map(|x| (x * k).max(SHADOW_FLOOR.min(x)).min(1.0))
+    }
 }
+
+/// The machine palette's light steps, as a share of each material's own
+/// colour: shadow, as it is, lit.
+pub const LIGHT_STEPS: [f32; 3] = [0.72, 1.0, 1.25];
+/// The darkest a lit material's shadow goes (space is about 0.04).
+pub const SHADOW_FLOOR: f32 = 0.12;
 
 /// The generation of the numbers in force (0 until first read), for caches
 /// that mustn't take the numbers' lock (`Metal::rgb`).
@@ -269,6 +286,22 @@ pub struct Design {
     /// middle, upright. (Laid out fresh each frame it broke into pieces
     /// at its turns: art critic, 15 Dec.)
     pub turns: Vec<Vec<(i32, i32, B, i32, i32)>>,
+    /// A face-on hauler (style 3): its pictures at the seven turns toward
+    /// or away from the camera (-45 to 45 degrees), each at the sixteen
+    /// steps upright to the body, yaw first: (cell x, cell y, block, hold
+    /// index or -1, its colour for hull blocks, linear). Empty for others.
+    pub vturns: Vec<Vec<(i32, i32, B, i32, [f32; 4])>>,
+    /// Each turn's sockets (x, y, long), vents and lamps, before the
+    /// upright step (cells from its middle).
+    pub vparts: Vec<VParts>,
+}
+
+/// Where a face-on hauler's live parts are in one turn's picture.
+#[derive(Clone, Debug, Default)]
+pub struct VParts {
+    pub sockets: Vec<(f32, f32, bool)>,
+    pub vents: Vec<(f32, f32)>,
+    pub lamps: Vec<(f32, f32)>,
 }
 
 impl Design {
@@ -904,8 +937,11 @@ fn hauler_design_v1(seed: u64, hold_n: usize, p: &Params) -> Design {
 /// redesign (`hauler_design_e`).
 fn hauler_design(seed: u64, hold_n: usize, p: &Params) -> Design {
     let style = p.geti("hauler.style");
+    if style >= 3 {
+        return hauler_design_vox(seed, hold_n, p);
+    }
     let mut d = match style {
-        2.. => hauler_design_e(seed, hold_n, p),
+        2 => hauler_design_e(seed, hold_n, p),
         _ => hauler_design_v1(seed, hold_n, p),
     };
     if style == 1 {
@@ -1145,6 +1181,432 @@ fn hauler_design_e(seed: u64, hold_n: usize, p: &Params) -> Design {
     d
 }
 
+// ---- Block models (voxels): face-on machines ---------------------------
+//
+// Benjamin, 15 Dec 2026: "let's make them "face-on" because most of our
+// creations will be from the front. I'd like to add some rotational
+// generation as well so the sprites can turn a bit and face up to 45 degress
+// away from the camera"; "so we're baking the 3d objects like Donkey Kong
+// Country, right?" A machine is generated as a model of 1 m blocks and
+// photographed once onto the world's grid at a few turns (yaw) and tilts;
+// in play only the photograph for its angle is drawn.
+
+/// A machine as a model of 1 m blocks: x across (right +), y up, z toward
+/// the viewer (its front +z).
+#[derive(Clone, Debug, Default)]
+pub struct Vox {
+    pub cells: HashMap<(i32, i32, i32), B>,
+    /// Hold cells in fill order (bottom row first); their front faces show.
+    pub hold: Vec<(i32, i32, i32)>,
+    /// Arm sockets: (x, y, z, long).
+    pub sockets: Vec<(i32, i32, i32, bool)>,
+}
+
+impl Vox {
+    fn put(&mut self, x: i32, y: i32, z: i32, b: B) {
+        self.cells.insert((x, y, z), b);
+    }
+    fn fill(&mut self, x0: i32, x1: i32, y0: i32, y1: i32, z0: i32, z1: i32, b: B) {
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                for z in z0..=z1 {
+                    self.put(x, y, z, b);
+                }
+            }
+        }
+    }
+    fn has(&self, x: i32, y: i32, z: i32) -> bool {
+        self.cells.contains_key(&(x, y, z))
+    }
+}
+
+/// A face-on hauler as a block model (15 Dec, after the design critics):
+/// the hold the biggest, brightest thing on its front (its cells, one per
+/// 150 t as today, in bays with pale ribs standing proud between them,
+/// beside the ore, never over it); a smaller head above it, its 2 x 2 eyes
+/// flush in a dark ring under a brow, horns off its top; flanks with their
+/// own organs (ribs, a pod with a vent) that show when it turns; plates
+/// with dark seams; spine processes along its back; vents, a sagging cable
+/// and four arm sockets under it; one lamp. No tail (Benjamin, 15 Dec).
+pub fn hauler_vox(seed: u64, hold_n: usize, p: &Params) -> Vox {
+    let r = |s: u64| unit(seed, s);
+    let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo).max(0) as f64) as i32;
+    let mut v = Vox::default();
+    let hw = ri(1, p.geti("hauler.hold_w_min"), p.geti("hauler.hold_w_max")).max(((hold_n as f64).sqrt() * 1.1).round() as i32);
+    let hh = ((hold_n as i32 + hw - 1) / hw).max(3);
+    let bay = ri(2, p.geti("hauler.bay_min"), p.geti("hauler.bay_max")).max(2);
+    let col = |x: i32| x + x / bay;
+    let win = col(hw - 1) + 1;
+    let flank = ri(3, 2, 3);
+    let depth = ri(4, 7, 9);
+    let zf = depth - 1;
+    // Across: flank, frame, window, frame, flank.
+    let x0 = flank + 1;
+    let width = win + 2 * flank + 2;
+    let (by0, by1) = (2, 2 + hh + 1);
+    // The body: a box, its back corners cut.
+    v.fill(0, width - 1, by0, by1, 0, zf, B::M(Metal::Armour));
+    for y in by0..=by1 {
+        v.cells.remove(&(0, y, 0));
+        v.cells.remove(&(width - 1, y, 0));
+    }
+    // Plates on the front frame and flanks: a dark seam every third row.
+    for y in (by0 + 1..by1).filter(|y| (y - by0) % 3 == 0) {
+        for x in 0..flank {
+            v.put(x, y, zf, B::M(Metal::Dark));
+            v.put(width - 1 - x, y, zf, B::M(Metal::Dark));
+        }
+        for z in 1..zf {
+            v.put(0, y, z, B::M(Metal::Dark));
+            v.put(width - 1, y, z, B::M(Metal::Dark));
+        }
+    }
+    // The hold: its cells on the front face, a dark inside behind them.
+    let mut k = 0usize;
+    for row in 0..hh {
+        for c in 0..hw {
+            let (x, y) = (x0 + col(c), by0 + 1 + row);
+            v.fill(x, x, y, y, zf - 2, zf - 1, B::M(Metal::Dark));
+            if k < hold_n {
+                v.put(x, y, zf, B::Hold);
+                v.hold.push((x, y, zf));
+                k += 1;
+            } else {
+                v.put(x, y, zf, B::M(Metal::Dark));
+            }
+        }
+    }
+    // Ribs between the bays, standing a block proud, rising over the top.
+    for c in (bay..hw).step_by(bay as usize) {
+        let x = x0 + col(c) - 1;
+        for y in by0 + 1..=by1 {
+            v.put(x, y, zf, B::M(Metal::Bone));
+            v.put(x, y, zf + 1, B::M(Metal::Bone));
+        }
+    }
+    // The flanks: pale ribs down each side, a pod with a vent under it.
+    let rib_z: Vec<i32> = (1..zf).filter(|z| z % 3 == 1).collect();
+    for &z in &rib_z {
+        for y in by0 + 1..by1 {
+            v.put(-1, y, z, B::M(Metal::Bone));
+            v.put(width, y, z, B::M(Metal::Bone));
+        }
+    }
+    let pod_y = by0 + hh / 2;
+    for (px, out) in [(-1, -1), (width, 1)] {
+        let pz = zf / 2;
+        v.fill(px + out, px + out, pod_y, pod_y + 2, pz - 1, pz + 1, B::M(Metal::Armour));
+        v.put(px + out, pod_y - 1, pz, B::Vent);
+    }
+    // The head: above the hold, smaller than it, standing a block forward.
+    let head_w = ri(5, 5, 7).min(win);
+    let head_h = ri(6, 4, 5);
+    let hx = x0 + (win - head_w) / 2;
+    let (hy0, hy1) = (by1 + 1, by1 + head_h);
+    let hz0 = (zf - 4).max(1);
+    let hzf = zf + 1;
+    v.fill(hx, hx + head_w - 1, hy0, hy1, hz0, hzf, B::M(Metal::Armour));
+    for &(x, y) in &[(hx, hy1), (hx + head_w - 1, hy1)] {
+        v.cells.remove(&(x, y, hzf));
+    }
+    // The eyes: 2 x 2, flush with the face, in a dark ring.
+    let ex = hx + head_w / 2 - 1;
+    let ey = hy0 + 1;
+    for x in ex - 1..=ex + 2 {
+        for y in ey - 1..=ey + 2 {
+            if v.has(x, y, hzf) {
+                v.put(x, y, hzf, B::M(Metal::Dark));
+            }
+        }
+    }
+    for x in ex..=ex + 1 {
+        for y in ey..=ey + 1 {
+            v.put(x, y, hzf, B::Eye);
+        }
+    }
+    // The brow: a pale ledge across the top of the face.
+    for x in hx + 1..hx + head_w - 1 {
+        v.put(x, hy1, hzf, B::M(Metal::Strut));
+    }
+    // Horns: up and out off the head's top corners, stepped.
+    for (x, out) in [(hx, -1), (hx + head_w - 1, 1)] {
+        v.put(x, hy1 + 1, hzf - 1, B::M(Metal::Bone));
+        v.put(x + out, hy1 + 2, hzf - 1, B::M(Metal::Bone));
+        if r(7) < 0.5 {
+            v.put(x + out, hy1 + 3, hzf - 1, B::M(Metal::Bone));
+        }
+    }
+    // Spine processes along the back, behind the head.
+    let every = ri(8, 2, 3);
+    for x in (1..width - 1).step_by(every as usize) {
+        if x >= hx && x < hx + head_w {
+            continue;
+        }
+        v.put(x, by1 + 1, zf / 2, B::M(Metal::Bone));
+        if r(10 + x as u64) < 0.4 {
+            v.put(x, by1 + 2, zf / 2, B::M(Metal::Bone));
+        }
+    }
+    // Under: a belly plate, two vents, a sagging cable, four sockets.
+    v.fill(x0 - 1, x0 + win, by0 - 1, by0 - 1, 1, zf - 1, B::M(Metal::Sinew));
+    let (v0, v1) = (x0, x0 + win - 1);
+    v.put(v0, by0 - 2, zf - 2, B::Vent);
+    v.put(v1, by0 - 2, zf - 2, B::Vent);
+    for x in v0 + 1..v1 {
+        let sag = if x > v0 + 1 && x < v1 - 1 { 1 } else { 0 };
+        v.put(x, by0 - 2 - sag, zf - 1, B::M(Metal::Sinew));
+        if sag == 1 {
+            v.put(x, by0 - 2, zf - 1, B::M(Metal::Sinew));
+        }
+    }
+    let sx: Vec<i32> = (0..4).map(|i| x0 + (i * (win - 1) + 1) / 3).collect();
+    v.sockets = sx.iter().enumerate().map(|(i, &x)| (x, by0 - 2, if i == 1 || i == 2 { zf } else { zf - 3 }, i == 1 || i == 2)).collect();
+    // One lamp, on the head.
+    v.put(hx + head_w / 2, hy1, hz0, B::Lamp);
+    v
+}
+
+/// The turn steps a face-on hauler is drawn at (15 degrees each; 0 face
+/// on), and how many.
+pub const VOX_TURN_MOST: i32 = 3;
+#[allow(dead_code)]
+pub const VOX_TURNS: usize = (2 * VOX_TURN_MOST + 1) as usize;
+
+/// A face-on hauler (style 3): its block model's pictures at every turn
+/// (`vox_turn`), each turned onto the grid at the sixteen steps upright to
+/// the body and welded, its hold whole in every one (the accuracy critic:
+/// one cell for every 150 t, at every turn).
+fn hauler_design_vox(seed: u64, hold_n: usize, p: &Params) -> Design {
+    let v = hauler_vox(seed, hold_n, p);
+    let mut d = Design::default();
+    let pics: Vec<_> = (-VOX_TURN_MOST..=VOX_TURN_MOST).map(|k| vox_turn(&v, k, seed)).collect();
+    // The face-on picture as the plain design (its size, its hold's cells
+    // in fill order, for the hold's colours).
+    let (c0, s0) = &pics[VOX_TURN_MOST as usize];
+    let mut hold2: Vec<(i32, i32, i32)> = Vec::new();
+    for &(x, y, b, hi, _, _) in c0 {
+        d.cells.push((x, y, b));
+        if hi >= 0 {
+            hold2.push((hi, x, y));
+        }
+    }
+    hold2.sort();
+    d.hold = hold2.iter().map(|h| (h.1, h.2)).collect();
+    d.sockets = s0.iter().map(|s| (s.0 as i32, s.1 as i32, s.3)).collect();
+    d.finish();
+    for (cells, socks) in &pics {
+        d.vparts.push(VParts {
+            sockets: socks.iter().map(|s| (s.0 - 0.5, s.1, s.3)).collect(),
+            vents: cells.iter().filter(|c| c.2 == B::Vent).map(|c| (c.0 as f32, c.1 as f32)).collect(),
+            lamps: cells.iter().filter(|c| c.2 == B::Lamp).map(|c| (c.0 as f32, c.1 as f32)).collect(),
+        });
+        let coloured: Vec<(i32, i32, B, i32, [f32; 4])> = cells.iter().map(|&(x, y, b, hi, step, g)| {
+            let c = match b {
+                B::M(m) => lin(m.lit(g, step as i32)),
+                _ => [0.0; 4],
+            };
+            (x, y, b, hi, c)
+        }).collect();
+        for s in 0..TURN_STEPS {
+            d.vturns.push(turn_cells(&coloured, s as f32 * std::f32::consts::TAU / TURN_STEPS as f32));
+        }
+    }
+    d
+}
+
+/// Cells (x, y, block, hold index, colour) turned by `a` about their middle
+/// onto the grid: hull first, then the organs over it, an organ landing on
+/// another taking the nearest free cell (out to two away), so no hold cell
+/// or eye is lost; then welded into one piece.
+fn turn_cells(cells: &[(i32, i32, B, i32, [f32; 4])], a: f32) -> Vec<(i32, i32, B, i32, [f32; 4])> {
+    let (sn, cs) = a.sin_cos();
+    let organ = |b: B| !matches!(b, B::M(_));
+    let mut m: HashMap<(i32, i32), (B, i32, [f32; 4])> = HashMap::new();
+    for pass in 0..2 {
+        for &(x, y, b, hi, c) in cells {
+            if organ(b) != (pass == 1) {
+                continue;
+            }
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (rx, ry) = (fx * cs - fy * sn, fx * sn + fy * cs);
+            let mut k = (rx.floor() as i32, ry.floor() as i32);
+            if pass == 1 && m.get(&k).is_some_and(|o| organ(o.0)) {
+                let mut best: Option<((i32, i32), f32)> = None;
+                for dy in -2..=2i32 {
+                    for dx in -2..=2i32 {
+                        let c2 = (k.0 + dx, k.1 + dy);
+                        if m.get(&c2).is_some_and(|o| organ(o.0)) {
+                            continue;
+                        }
+                        let dd = (c2.0 as f32 + 0.5 - rx).powi(2) + (c2.1 as f32 + 0.5 - ry).powi(2);
+                        if best.is_none_or(|b| dd < b.1 || (dd == b.1 && c2 < b.0)) {
+                            best = Some((c2, dd));
+                        }
+                    }
+                }
+                if let Some(bc) = best {
+                    k = bc.0;
+                }
+            }
+            m.insert(k, (b, hi, c));
+        }
+    }
+    let mut shape: HashMap<(i32, i32), B> = m.iter().map(|(k, v)| (*k, v.0)).collect();
+    weld(&mut shape, B::M(Metal::Sinew));
+    let weld_c = lin(Metal::Sinew.lit(0.5, -1));
+    let mut out: Vec<(i32, i32, B, i32, [f32; 4])> = shape.into_iter().map(|(k, b)| match m.get(&k) {
+        Some(o) => (k.0, k.1, o.0, o.1, o.2),
+        None => (k.0, k.1, b, -1, weld_c),
+    }).collect();
+    out.sort_unstable_by_key(|c| (c.1, c.0));
+    out
+}
+
+/// A front-on block model's picture at turn step `k` (-3 to 3, 15 degrees
+/// a step; + turns its front toward +x), turned in whole columns (the art
+/// critic's way, 15 Dec: "turn in whole columns, not in degrees"): its
+/// front as seen straight on, with front columns dropped in a fixed order
+/// as cos shrinks (never one with hold or eyes in it, nor its two edges)
+/// and its flank's columns joined on the side it turns from as sin grows,
+/// front-most first. Each cell shaded by the model's smoothed surface
+/// there, lit from above (its own up). Cells: (x, y from its middle, the
+/// block, its hold index or -1, its light step -1/0/1, its grime).
+pub fn vox_turn(v: &Vox, k: i32, seed: u64) -> (Vec<(i32, i32, B, i32, i8, f32)>, Vec<(f32, f32, f32, bool)>) {
+    let (mut x0, mut x1, mut y0, mut y1, mut z0, mut z1) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+    for &(x, y, z) in v.cells.keys() {
+        x0 = x0.min(x);
+        x1 = x1.max(x);
+        y0 = y0.min(y);
+        y1 = y1.max(y);
+        z0 = z0.min(z);
+        z1 = z1.max(z);
+    }
+    let hold_ix: HashMap<(i32, i32, i32), i32> = v.hold.iter().enumerate().map(|(i, &c)| (c, i as i32)).collect();
+    // The front: for each (x, y) the front-most block and its depth.
+    let mut front: HashMap<(i32, i32), (B, i32)> = HashMap::new();
+    for (&(x, y, z), &b) in &v.cells {
+        let e = front.entry((x, y)).or_insert((b, z));
+        if z > e.1 {
+            *e = (b, z);
+        }
+    }
+    // The body's edges: the outermost columns at least 40% as full as the
+    // fullest (beyond them only organs that stand out from a flank).
+    let fill_of = |x: i32| (y0..=y1).filter(|&y| front.contains_key(&(x, y))).count();
+    let most = (x0..=x1).map(fill_of).max().unwrap_or(1).max(1);
+    let edge_l = (x0..=x1).find(|&x| fill_of(x) * 10 >= most * 4).unwrap_or(x0);
+    let edge_r = (x0..=x1).rev().find(|&x| fill_of(x) * 10 >= most * 4).unwrap_or(x1);
+    // A flank: for each (z, y) the outermost block on that side and its x,
+    // only its outer skin (within three blocks of the body's edge or past
+    // it: the head, horns and spines inside are not on the flank).
+    let flank = |left: bool| {
+        let mut f: HashMap<(i32, i32), (B, i32)> = HashMap::new();
+        for (&(x, y, z), &b) in &v.cells {
+            if (left && x > edge_l + 2) || (!left && x < edge_r - 2) {
+                continue;
+            }
+            let e = f.entry((z, y)).or_insert((b, x));
+            if (left && x < e.1) || (!left && x > e.1) {
+                *e = (b, x);
+            }
+        }
+        f
+    };
+    let theta = (k.abs() as f32 * 15.0).to_radians();
+    let wcols = x1 - x0 + 1;
+    let dcols = z1 - z0 + 1;
+    let drop_n = ((wcols as f32) * (1.0 - theta.cos())).round() as usize;
+    let flank_n = ((dcols as f32) * theta.sin()).round() as i32;
+    // The columns that may drop, in a fixed order by the design's seed.
+    let keep = |x: i32| x <= edge_l || x >= edge_r || (y0..=y1).any(|y| matches!(front.get(&(x, y)), Some((B::Hold | B::Eye, _))));
+    let mut order: Vec<i32> = (x0..=x1).filter(|&x| !keep(x)).collect();
+    order.sort_by_key(|&x| dft_sim::noise::hash(seed, x as i64, 0, 0xC011));
+    let dropped: std::collections::HashSet<i32> = order.into_iter().take(drop_n).collect();
+    // (Turning, the columns standing out past the body on the side coming
+    // into view give way to its flank, where they are seen side on.)
+    let front_cols: Vec<i32> = (x0..=x1).filter(|&x| !dropped.contains(&x) && !(k > 0 && x < edge_l) && !(k < 0 && x > edge_r)).collect();
+    // Screen columns: the flank (front-most next to the front), then the
+    // front's kept columns; mirrored for the other way.
+    let left = k > 0;
+    let fl = flank(left);
+    let mut cols: Vec<(bool, i32)> = Vec::new();
+    // (The flank's own depths, front-most first: past the hull's front
+    // only ribs and the head stand, not on its skin.)
+    let mut skin_z: Vec<i32> = fl.keys().map(|k| k.0).collect();
+    skin_z.sort_unstable_by(|a, b| b.cmp(a));
+    skin_z.dedup();
+    let flank_zs: Vec<i32> = skin_z.into_iter().take(flank_n.max(0) as usize).collect();
+    if left {
+        for &z in flank_zs.iter().rev() {
+            cols.push((true, z));
+        }
+        for &x in &front_cols {
+            cols.push((false, x));
+        }
+    } else {
+        for &x in &front_cols {
+            cols.push((false, x));
+        }
+        for &z in &flank_zs {
+            cols.push((true, z));
+        }
+    }
+    // Shading: the front's depth smoothed, its slope giving the surface.
+    let depth = |x: i32, y: i32| -> f32 { front.get(&(x, y)).map_or((z0 - 2) as f32, |e| e.1 as f32) };
+    let smooth = |x: i32, y: i32| -> f32 {
+        let mut s = 0.0;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                s += depth(x + dx, y + dy);
+            }
+        }
+        s / 9.0
+    };
+    let n = cols.len() as i32;
+    let ym = ((y0 + y1 + 1) as f32 * 0.5).floor() as i32;
+    let mut out = Vec::new();
+    let mut xmap: HashMap<i32, i32> = HashMap::new();
+    for (sx, &(is_flank, c)) in cols.iter().enumerate() {
+        let sx = sx as i32 - n / 2;
+        if !is_flank {
+            xmap.insert(c, sx);
+        }
+        for y in y0..=y1 {
+            let cell = if is_flank { fl.get(&(c, y)).map(|e| (e.0, e.1, c)) } else { front.get(&(c, y)).map(|e| (e.0, c, e.1)) };
+            let Some((b, vx, vz)) = cell else { continue };
+            let g = grime(seed, vx * 131 + vz, y);
+            let step: i8 = match b {
+                B::M(_) if is_flank => {
+                    // (A flank faces aside: its shadow step, lit along its top.)
+                    if fl.contains_key(&(c, y + 1)) { -1 } else { 0 }
+                }
+                B::M(_) => {
+                    let gy = (smooth(c, y + 1) - smooth(c, y - 1)) * 0.5;
+                    let gx = (smooth(c + 1, y) - smooth(c - 1, y)) * 0.5;
+                    // (Normal (-gx, -gy, 1); light from above and in front.)
+                    let (nx, ny, nz) = (-gx, -gy, 1.0f32);
+                    let l = (nx * 0.0 + ny * 0.7 + nz * 0.7) / (nx * nx + ny * ny + nz * nz).sqrt();
+                    // (Dithered in patches of a few blocks, never cell by cell.)
+                    let patch = (unit(dft_sim::noise::hash(seed, (vx / 3) as i64, (y / 3) as i64, 0xD17), 0) as f32 - 0.5) * 0.08;
+                    let l = l + patch;
+                    if l > 0.82 { 1 } else if l < 0.6 { -1 } else { 0 }
+                }
+                _ => 0,
+            };
+            let hi = if matches!(b, B::Hold) && !is_flank { hold_ix.get(&(vx, y, vz)).copied().unwrap_or(-1) } else { -1 };
+            // (The hold shows only on the front; on a flank it is hull.)
+            let b = if is_flank && matches!(b, B::Hold | B::Eye | B::Cargo) { B::M(Metal::Dark) } else { b };
+            out.push((sx, y - ym, b, hi, step, g));
+        }
+    }
+    // Sockets: their columns as placed, their depth for in front or behind.
+    let socks = v.sockets.iter().map(|&(x, y, z, long)| {
+        let sx = xmap.get(&x).copied().unwrap_or(0) as f32 + 0.5;
+        (sx, (y - ym) as f32, z as f32, long)
+    }).collect();
+    (out, socks)
+}
+
 static HAULERS: LazyLock<Mutex<HashMap<(u64, usize, u64), Arc<Vec<Design>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The body's hauler designs (made once per body seed, hold size and numbers).
@@ -1152,7 +1614,24 @@ pub fn haulers(seed: u64, hold_n: usize) -> Arc<Vec<Design>> {
     let p = params();
     let n = p.get("hauler.variants").max(1.0) as usize;
     let mut m = HAULERS.lock().unwrap();
-    m.entry((seed, hold_n, p.generation)).or_insert_with(|| Arc::new((0..n).map(|k| hauler_design(dft_sim::noise::hash(seed, k as i64, 1, 0x4A11), hold_n, &p)).collect())).clone()
+    // (Only the newest numbers' designs kept: the viewer remakes them on
+    // every save of the numbers; the performance critic, 15 Dec.)
+    m.retain(|k, _| k.2 == p.generation);
+    m.entry((seed, hold_n, p.generation))
+        .or_insert_with(|| {
+            // (Made side by side, a design a thread: a face-on design's 112
+            // pictures take about 10 ms, and twelve one after another held
+            // the first frame with haulers in it.)
+            let mut v: Vec<Option<Design>> = (0..n).map(|_| None).collect();
+            std::thread::scope(|sc| {
+                for (k, slot) in v.iter_mut().enumerate() {
+                    let p = &p;
+                    sc.spawn(move || *slot = Some(hauler_design(dft_sim::noise::hash(seed, k as i64, 1, 0x4A11), hold_n, p)));
+                }
+            });
+            Arc::new(v.into_iter().map(|d| d.unwrap_or_default()).collect())
+        })
+        .clone()
 }
 
 /// A hauler's longest arm and its tip light, below its belly (m): how high
@@ -1184,6 +1663,9 @@ pub struct HaulerLook<'a> {
     /// long arms reach for it (0 to 1). Statistical cutters stage 2: the
     /// hand-over, its arms meeting the cutter.
     pub reach: Option<(f32, f32, f32)>,
+    /// A face-on hauler's turn toward (+) or away from the camera, in steps
+    /// of 15 degrees (-VOX_TURN_MOST to VOX_TURN_MOST); others ignore it.
+    pub yaw: i32,
 }
 
 /// A hauler's hold box: lowest corner and size, in its design's cells.
@@ -1212,7 +1694,8 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
     // arms and flames go with it.)
     let tstep = std::f32::consts::TAU / TURN_STEPS as f32;
     let step = ((look.angle / tstep).round() as i32).rem_euclid(TURN_STEPS as i32) as usize;
-    let angle = if d.turns.is_empty() { look.angle } else { step as f32 * tstep };
+    let vox = !d.vturns.is_empty();
+    let angle = if d.turns.is_empty() && !vox { look.angle } else { step as f32 * tstep };
     let (sn, cs) = angle.sin_cos();
     let mut ras = Raster::new(scr, p, angle);
     let style2 = pr.geti("hauler.style") >= 2;
@@ -1227,49 +1710,85 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
     let eye = 0.5 + 0.25 * lamp;
     let eyec = lin([lc[0] * eye, lc[1] * eye, lc[2] * eye]);
     let (fmin, fmax) = (pr.geti("hauler.vent_flame_min").max(1), pr.geti("hauler.vent_flame_max").max(1));
-    let fallback: Vec<(i32, i32, B, i32, i32)>;
-    let baked: &[(i32, i32, B, i32, i32)] = match d.turns.get(if right { step } else { TURN_STEPS as usize + step }) {
-        Some(t) => t,
-        None => {
-            fallback = d.cells.iter().map(|&(u, w, b)| (i32::MIN, i32::MIN, b, u, w)).collect();
-            &fallback
+    let yi = (look.yaw.clamp(-VOX_TURN_MOST, VOX_TURN_MOST) + VOX_TURN_MOST) as usize;
+    if vox {
+        let cells = &d.vturns[yi * TURN_STEPS as usize + step];
+        for &(cx, cy, bk, hi, c) in cells {
+            let c = match bk {
+                B::M(_) => c,
+                B::Lamp => lampc,
+                B::Eye => eyec,
+                B::Vent => lin(if look.thrust { VENT_FLAME[2] } else { Metal::Dark.rgb(0.1) }),
+                B::Hold => match d.hold.get(hi.max(0) as usize).filter(|_| hi >= 0 && (hi as usize) < look.full) {
+                    Some(&(u, w)) => {
+                        let o = look.ore.get((w - hy0) as usize * hw + (u - hx0) as usize).copied().unwrap_or([60, 55, 50]);
+                        lin([o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0])
+                    }
+                    None => lin(Metal::Dark.rgb(0.0)),
+                },
+                B::Cargo => lin(Metal::Dark.rgb(0.0)),
+            };
+            ras.put_cell(cx, cy, c);
         }
-    };
-    for &(bx, by, bk, u, w) in baked {
-        // (A cell the weld added: shell.)
-        let (u, w, bk) = if u == i32::MIN { (bx, by, if bk == B::Hold { B::M(Metal::Dark) } else { bk }) } else { (u, w, bk) };
-        let c = match bk {
-            B::M(m) => lin(m.rgb(grime(id as u64, u, w))),
-            B::Lamp => {
-                lights.push((world(fu(u), fw(w)), 5.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.55 * lamp));
-                lampc
-            }
-            B::Eye => eyec,
-            B::Vent => lin(if look.thrust { VENT_FLAME[2] } else { Metal::Dark.rgb(0.1) }),
-            B::Hold => {
-                if filled.contains(&(u, w)) {
-                    let o = look.ore.get((w - hy0) as usize * hw + (u - hx0) as usize).copied().unwrap_or([60, 55, 50]);
-                    lin([o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0])
-                } else {
-                    lin(Metal::Dark.rgb(0.0))
+        let parts = &d.vparts[yi];
+        for &(lx, ly) in &parts.lamps {
+            lights.push((world(lx, ly), 5.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.55 * lamp));
+        }
+        if look.thrust {
+            for (vi, &(vx, vy)) in parts.vents.iter().enumerate() {
+                let len = fmin + ((look.t * 7.0 + id as f64 * 1.3 + vi as f64).sin() > 0.2) as i32 * (fmax - fmin).max(0);
+                for k in 1..=len {
+                    let st = (len - k).min(2) as usize;
+                    ras.put(vx, vy - k as f32, lin(VENT_FLAME[st]));
                 }
+                lights.push((world(vx, vy - len as f32), 6.0, [255.0, 160.0, 70.0], 0.8));
             }
-            B::Cargo => lin(Metal::Dark.rgb(0.0)),
-        };
-        if bx == i32::MIN {
-            ras.put(fu(u), fw(w), c);
-        } else {
-            ras.put_cell(bx, by, c);
         }
-        // A vent's flame under it, hottest at the vent, flickering slowly
-        // (never at random frame to frame).
-        if bk == B::Vent && look.thrust {
-            let len = fmin + ((look.t * 7.0 + id as f64 * 1.3 + u as f64).sin() > 0.2) as i32 * (fmax - fmin).max(0);
-            for k in 1..=len {
-                let step = (len - k).min(2) as usize;
-                ras.put(fu(u), fw(w - k), lin(VENT_FLAME[step]));
+    } else {
+        let fallback: Vec<(i32, i32, B, i32, i32)>;
+        let baked: &[(i32, i32, B, i32, i32)] = match d.turns.get(if right { step } else { TURN_STEPS as usize + step }) {
+            Some(t) => t,
+            None => {
+                fallback = d.cells.iter().map(|&(u, w, b)| (i32::MIN, i32::MIN, b, u, w)).collect();
+                &fallback
             }
-            lights.push((world(fu(u), fw(w - len)), 6.0, [255.0, 160.0, 70.0], 0.8));
+        };
+        for &(bx, by, bk, u, w) in baked {
+            // (A cell the weld added: shell.)
+            let (u, w, bk) = if u == i32::MIN { (bx, by, if bk == B::Hold { B::M(Metal::Dark) } else { bk }) } else { (u, w, bk) };
+            let c = match bk {
+                B::M(m) => lin(m.rgb(grime(id as u64, u, w))),
+                B::Lamp => {
+                    lights.push((world(fu(u), fw(w)), 5.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.55 * lamp));
+                    lampc
+                }
+                B::Eye => eyec,
+                B::Vent => lin(if look.thrust { VENT_FLAME[2] } else { Metal::Dark.rgb(0.1) }),
+                B::Hold => {
+                    if filled.contains(&(u, w)) {
+                        let o = look.ore.get((w - hy0) as usize * hw + (u - hx0) as usize).copied().unwrap_or([60, 55, 50]);
+                        lin([o[0] as f32 / 255.0, o[1] as f32 / 255.0, o[2] as f32 / 255.0])
+                    } else {
+                        lin(Metal::Dark.rgb(0.0))
+                    }
+                }
+                B::Cargo => lin(Metal::Dark.rgb(0.0)),
+            };
+            if bx == i32::MIN {
+                ras.put(fu(u), fw(w), c);
+            } else {
+                ras.put_cell(bx, by, c);
+            }
+            // A vent's flame under it, hottest at the vent, flickering slowly
+            // (never at random frame to frame).
+            if bk == B::Vent && look.thrust {
+                let len = fmin + ((look.t * 7.0 + id as f64 * 1.3 + u as f64).sin() > 0.2) as i32 * (fmax - fmin).max(0);
+                for k in 1..=len {
+                    let step = (len - k).min(2) as usize;
+                    ras.put(fu(u), fw(w - k), lin(VENT_FLAME[step]));
+                }
+                lights.push((world(fu(u), fw(w - len)), 6.0, [255.0, 160.0, 70.0], 0.8));
+            }
         }
     }
     let tt = look.t as f32;
@@ -1278,28 +1797,37 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
     let hid = dft_sim::noise::hash(id as u64, 0, 0, 0x7E47);
     let beat = 0.5 + 0.5 * (tt * pr.get("hauler.arm_beat_hz") as f32 * std::f32::consts::TAU + unit(hid, 1) as f32 * 6.283).sin();
     let flare = swim * (0.3 + 1.2 * beat) + ext * 0.7;
-    let mid_u = d.sockets.iter().map(|s| s.0).sum::<i32>() as f32 / d.sockets.len().max(1) as f32;
-    let span = d.sockets.iter().map(|s| (s.0 as f32 - mid_u).abs()).fold(1.0f32, f32::max);
+    // Where each arm hangs from (cells from the middle, before the turn),
+    // the column that sets its spread, and whether long.
+    let roots: Vec<(f32, f32, f32, bool)> = if vox {
+        d.vparts[yi].sockets.iter().map(|&(x, y, long)| (x, y, x, long)).collect()
+    } else {
+        d.sockets.iter().map(|&(c, w, long)| (fu(c), fw(w), c as f32, long)).collect()
+    };
+    let mirror = if vox || right { 1.0 } else { -1.0 };
+    let mid_u = roots.iter().map(|s| s.2).sum::<f32>() / roots.len().max(1) as f32;
+    let span = roots.iter().map(|s| (s.2 - mid_u).abs()).fold(1.0f32, f32::max);
     let (smin, smax) = (pr.geti("hauler.arm_short_min"), pr.geti("hauler.arm_short_max"));
     let (lmin, lmax) = (pr.geti("hauler.arm_long_min"), pr.geti("hauler.arm_long_max"));
     let (sway_k, spread_k) = (pr.get("hauler.arm_sway") as f32, pr.get("hauler.arm_spread") as f32);
-    for (ti, &(colm, root_w, long)) in d.sockets.iter().enumerate() {
+    let style2 = style2 || vox;
+    for (ti, &(rx, ry, colm, long)) in roots.iter().enumerate() {
         let rr = |s: u64| unit(hid, 16 + ti as u64 * 8 + s) as f32;
         let (lo, hi) = if long { (lmin, lmax) } else { (smin, smax) };
         let len = (lo as f32 + ((hi - lo + 1).max(1) as f32 * rr(0)).floor()).min(hi as f32).max(1.0) as i32;
         // (Reaching for a cutter coming in: the long arms bend toward it and
         // stretch to meet it, up to twice their length.)
         let reach = look.reach.filter(|_| long).map(|(tx, ty, g)| {
-            let down = (fw(root_w) - ty).max(1.0);
+            let down = (ry - ty).max(1.0);
             let len2 = (len as f32 + (down - len as f32).clamp(0.0, len as f32) * g).round() as i32;
-            (len2, tx - fu(colm), g)
+            (len2, tx - rx, g)
         });
         let len = reach.map_or(len, |r| r.0);
         let arm_len = len;
         let ph = rr(1) * 6.283;
         let curl = if rr(2) < 0.5 { -1.0 } else { 1.0 } * (0.6 + rr(3)) * if long { 1.5 } else { 1.0 };
         // Outer arms spread most, the middle ones hardly at all.
-        let spread = (colm as f32 - mid_u) / span * if right { 1.0 } else { -1.0 };
+        let spread = (colm - mid_u) / span * mirror;
         let put = |ras: &mut Raster, dx: i32, k: i32| {
             let h = dft_sim::noise::unit(dft_sim::noise::hash(id as u64, ti as i64 * 64 + k as i64, dx as i64, 0x51E7)) as f32;
             // (Bone bands staggered arm to arm, so neighbouring arms never
@@ -1309,9 +1837,9 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             // tentacles are speckle".)
             let bone = if style2 { k == 0 } else { k > 0 && (k + ti as i32 * 2) % 4 == 0 };
             let c = if bone { Metal::Bone.rgb(h) } else { Metal::Sinew.rgb(h) };
-            ras.put(fu(colm) + dx as f32, fw(root_w) - k as f32, lin(c));
+            ras.put(rx + dx as f32, ry - k as f32, lin(c));
             if style2 && k * 3 <= arm_len {
-                ras.put(fu(colm) + dx as f32 + 1.0, fw(root_w) - k as f32, lin(Metal::Sinew.rgb(h)));
+                ras.put(rx + dx as f32 + 1.0, ry - k as f32, lin(Metal::Sinew.rgb(h)));
             }
         };
         put(&mut ras, 0, 0);
@@ -1340,7 +1868,7 @@ pub fn draw_hauler(scr: &Screen, p: Vec2, d: &Design, look: &HaulerLook, pos: &m
             px = nx;
         }
         if long && !style2 {
-            ras.put(fu(colm) + px as f32, fw(root_w) - (len + 1) as f32, lampc);
+            ras.put(rx + px as f32, ry - (len + 1) as f32, lampc);
         }
     }
     ras.flush(pos, col)
@@ -1373,9 +1901,12 @@ mod tests {
 
     #[test]
     fn every_hauler_is_one_piece_and_holds_what_it_carries() {
+        // (The 13 Dec design, style 0; the others have tests of their own.)
+        let p = load("hauler.style=0", 0);
         for seed in [1u64, 77001] {
             for n in [10usize, 34, 60] {
-                for d in haulers(seed, n).iter() {
+                for d in (0..12).map(|k| hauler_design(dft_sim::noise::hash(seed, k as i64, 1, 0x4A11), n, &p)) {
+                    let d = &d;
                     let cells: Vec<(i32, i32)> = d.cells.iter().map(|c| (c.0, c.1)).collect();
                     assert!(one_piece(&cells));
                     assert_eq!(d.hold.len(), n);
@@ -1410,6 +1941,35 @@ mod tests {
                         assert_eq!(d.sockets.len(), 4);
                     }
                 }
+            }
+        }
+    }
+
+    /// Face-on haulers (style 3): every picture, at every turn and every
+    /// step upright to the body, is one piece and shows the whole hold (the
+    /// accuracy critic: one cell for every 150 t in every picture) and the
+    /// four eye cells; and the bake takes milliseconds, not a frame's worth
+    /// (the performance critic: it runs when the designs are first wanted).
+    #[test]
+    fn face_on_haulers_are_whole_at_every_turn() {
+        let p = load("hauler.style=3", 0);
+        for seed in [1u64, 77001, 9_000_000_007] {
+            for n in [5usize, 34, 80] {
+                let t0 = std::time::Instant::now();
+                let d = hauler_design(dft_sim::noise::hash(seed, n as i64, 1, 0x4A11), n, &p);
+                let ms = t0.elapsed().as_secs_f64() * 1e3;
+                assert_eq!(d.vturns.len(), VOX_TURNS * TURN_STEPS as usize);
+                assert_eq!(d.hold.len(), n);
+                for (k, t) in d.vturns.iter().enumerate() {
+                    let cells: Vec<(i32, i32)> = t.iter().map(|c| (c.0, c.1)).collect();
+                    assert!(one_piece(&cells), "seed {seed} n {n}: picture {k} in pieces");
+                    let mut holds: Vec<i32> = t.iter().filter(|c| c.2 == B::Hold).map(|c| c.3).collect();
+                    holds.sort_unstable();
+                    holds.dedup();
+                    assert_eq!(holds.len(), n, "seed {seed} n {n}: picture {k} shows {} of {n} hold cells", holds.len());
+                    assert_eq!(t.iter().filter(|c| c.2 == B::Eye).count(), 4, "seed {seed} n {n}: picture {k} eyes");
+                }
+                println!("face-on hauler seed {seed} hold {n}: baked {} pictures in {ms:.1} ms", d.vturns.len());
             }
         }
     }

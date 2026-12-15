@@ -138,6 +138,9 @@ struct Meshes {
 
 /// What the drones' drawing keeps between frames: which materials are
 /// plants (not ground for feet), and the steady clock it draws by.
+/// A face-on hauler's turn plays a picture every this long (real s).
+const HAULER_YAW_STEP_S: f64 = 0.09;
+
 /// A cutter unseen cutting this long (game s) gets its wisps resumed when
 /// next seen (about how long a wisp lasts).
 const WISP_GAP_S: f64 = 6.0;
@@ -181,6 +184,11 @@ struct DrawMem {
     speed_fast_prev: std::collections::HashSet<u32>,
     speed_fast_now: std::collections::HashSet<u32>,
     /// Which way each hauler faces (true: along +u), kept from its last flight.
+    /// Each face-on hauler's turn toward or away from the camera (steps)
+    /// and when it last stepped (real s): turns play a picture at a time
+    /// (cinematic critic, 15 Dec: "play a turn as animation at a fixed
+    /// pace ... through every picture").
+    hauler_yaw: std::collections::HashMap<u32, (i32, f64)>,
     facing: std::collections::HashMap<u32, bool>,
     /// DFT_CUTDBG: leg changes of drones flying out, by the new leg's state
     /// (0 waiting, 1 out, 2 home, 3 resting, 4 gone), how far the drawn drone
@@ -1755,6 +1763,24 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 }
             }
             let right = *mem.facing.entry(hl.id).or_insert(dft_sim::noise::hash(hl.id as u64, 1, 0, 0x4A12) % 2 == 0);
+            // A face-on hauler turns its face toward where it flies, up to
+            // 45 degrees flying straight along the body; facing the camera
+            // while it works.
+            let yaw = {
+                let want = if moving {
+                    let (dx, dy) = (hl.to.0 - hl.from.0, hl.to.1 - hl.from.1);
+                    let along = (dx * a.sin() - dy * a.cos()) / dx.hypot(dy).max(1.0);
+                    ((along * 1.5).clamp(-1.0, 1.0) * crate::machines::VOX_TURN_MOST as f64).round() as i32
+                } else {
+                    0
+                };
+                let e = mem.hauler_yaw.entry(hl.id).or_insert((want, real_t));
+                if e.0 != want && real_t - e.1 >= HAULER_YAW_STEP_S {
+                    e.0 += (want - e.0).signum();
+                    e.1 = real_t;
+                }
+                e.0
+            };
             let ang = crate::machines::steady_angle((1u64 << 40) | hl.id as u64, angle);
             // Too small to see its blocks (under HAULER_MARK_PX across): one
             // block of hull its size, its lamp's colour at the middle (no
@@ -1794,7 +1820,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     let g = (near * 1.5).min(1.0) * (1.0 - (late.max(0.0) / 0.5)).max(0.0) * ext as f64;
                     (lx as f32, ly as f32, g as f32)
                 });
-            let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t, reach };
+            let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t, reach, yaw };
             hlights.clear();
             quads += crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
             if lit_haulers < 600 {

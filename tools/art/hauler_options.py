@@ -9,8 +9,9 @@ EXE = os.path.join(ROOT, 'game', 'target', 'release', 'machineview.exe')
 OPTS = [
     ('0', 'hauler.style=0', 'TODAY (13 Dec design)'),
     ('1', 'hauler.style=1', 'OPTION 1: today\'s shape, the storage ships\' light and dark'),
-    ('2', 'hauler.style=2', 'OPTION 2 (the game\'s default now): the redesign'),
-    ('3', 'hauler.style=2,hauler.scale=1.3', 'OPTION 3: the redesign, organs 1.3x bigger'),
+    ('2', 'hauler.style=2', 'OPTION 2: the side-on redesign'),
+    ('3', 'hauler.style=2,hauler.scale=1.3', 'OPTION 3: the side-on redesign, organs 1.3x bigger'),
+    ('4', 'hauler.style=3', 'OPTION 4 (the game\'s default now): face-on, from a block model (its turns: out/hauler-options/4/turns.png)'),
 ]
 rows = []
 for key, sets, label in OPTS:
