@@ -202,7 +202,7 @@ impl Sim {
             return;
         }
         let take: Vec<f64> = got.iter().map(|g| g * k).collect();
-        let moved = self.stock.take(&take);
+        let moved = self.stock.take_raw_first(&take);
         for (b, t) in self.fuel_bunker.iter_mut().zip(&take) {
             *b += t;
         }

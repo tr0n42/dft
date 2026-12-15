@@ -4801,7 +4801,13 @@ impl Sim {
         self.prof[1] += t2 - t1;
         self.prof[2] += t3 - t2;
         let dt = self.eco.tick_s;
-        self.stock.refine(self.eco.refiner.swarm_kg_per_s * dt);
+        // (Complex material is simplified at a set rate that grows with time:
+        // Benjamin, 15 Dec, "assume complex material is simplified at a
+        // static rate, increasing over time"; no energy cost yet. The refiner
+        // machines come later.)
+        let hours = self.tick as f64 * self.eco.tick_s / 3600.0;
+        let rate = self.eco.refiner.swarm_kg_per_s * (1.0 + self.eco.refiner.refine_growth_per_h * hours);
+        self.stock.refine(rate * dt);
         // The grid (src/energy.rs): the mother swarm's trickle in, the
         // running costs out; what upkeep finds missing is debt (short), and
         // what is made over a full reserve is wasted. Each second the grid

@@ -366,6 +366,26 @@ impl Stock {
         kg
     }
 
+    /// As `take`, the raw (unrefined, still in its minerals) stock first,
+    /// the pure element only for the rest: the Accumulator's fuel (Benjamin,
+    /// 15 Dec: "we should use complex materials as raw input if possible. if
+    /// both pathways are available, then we can keep feeding it"), leaving
+    /// the refined stock for the factory.
+    pub fn take_raw_first(&mut self, take: &[f64]) -> f64 {
+        let mut kg = 0.0;
+        for (i, &t) in take.iter().enumerate() {
+            if t > 0.0 {
+                let t = t.min(self.kg[i]);
+                let raw = (self.kg[i] - self.refined[i]).max(0.0);
+                let from_pure = (t - raw).max(0.0);
+                self.kg[i] -= t;
+                self.refined[i] = (self.refined[i] - from_pure).max(0.0).min(self.kg[i]);
+                kg += t;
+            }
+        }
+        kg
+    }
+
     /// For each component of a part, the element most of it would be made
     /// of now from the refined stockpile (None if it can't be), for the panel.
     pub fn sources(&self, elements: &ElementTable, p: &PartKind) -> Vec<(String, Option<String>)> {

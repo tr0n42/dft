@@ -23,8 +23,7 @@ impl Plugin for EnergyShipsPlugin {
     }
 }
 
-const W: usize = 64;
-const H: usize = 22;
+use crate::energy_art::{paint_ship as paint, ship_lamps as lamp_pic, Painted, SH as H, SW as W};
 
 struct Ship {
     hull: Entity,
@@ -44,101 +43,6 @@ struct Ships {
 
 #[derive(Component)]
 struct EnergyShip;
-
-/// The painted ship: its picture, its cells in the order they light (bottom
-/// row first), and the order its blocks are set in when it is built.
-struct Painted {
-    px: Vec<u8>,
-    cells: Vec<Vec<usize>>,
-    order: Vec<usize>,
-}
-
-fn paint(seed: u64) -> Painted {
-    use crate::machines::Metal;
-    let mut kind = vec![0u8; W * H];
-    let idx = |x: usize, y: usize| (H - 1 - y) * W + x;
-    let top = |x: f32| -> f32 {
-        let u = ((x - 31.0) / 29.0).clamp(-1.0, 1.0);
-        3.0 + 15.0 * (1.0 - u * u).max(0.0).powf(0.5)
-    };
-    for x in 2..61 {
-        let t = top(x as f32) as usize;
-        for y in 1..=t.min(H - 1) {
-            kind[idx(x, y)] = if y <= 2 { 5 } else { 1 };
-        }
-    }
-    // The prow: tapering forward, an eye in the swarm's light.
-    for x in 58..63 {
-        for y in 3..(10 - (x - 58)) {
-            kind[idx(x, y)] = 1;
-        }
-    }
-    // Ribs, pale, every eight blocks.
-    for x in (6..58).step_by(8) {
-        let t = top(x as f32) as usize;
-        for y in 3..t.min(H - 1) {
-            kind[idx(x, y)] = 3;
-        }
-    }
-    // The bank: 2x2 cells in a dark cage, rows of them.
-    let mut cells: Vec<Vec<usize>> = Vec::new();
-    for (row, y0) in [4usize, 7, 10, 13].iter().enumerate() {
-        for x0 in (8..56).step_by(3) {
-            let ok = (0..2).all(|dy| (0..2).all(|dx| top((x0 + dx) as f32) as usize > y0 + dy + 1));
-            if !ok || (x0 - 6) % 8 == 0 || (x0 - 5) % 8 == 0 {
-                continue;
-            }
-            let mut c = Vec::new();
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    kind[idx(x0 + dx, y0 + dy)] = 4;
-                    c.push(idx(x0 + dx, y0 + dy));
-                }
-            }
-            let _ = row;
-            cells.push(c);
-        }
-    }
-    kind[idx(60, 6)] = 6;
-    let mut px = vec![0u8; W * H * 4];
-    for y in 0..H {
-        for x in 0..W {
-            let i = idx(x, y);
-            let b = kind[i];
-            if b == 0 {
-                continue;
-            }
-            let g = crate::rnd::unit(seed ^ (i as u64) << 8, 0xE5) as f32;
-            let air_up = y + 1 >= H || kind[idx(x, y + 1)] == 0;
-            let air_down = y == 0 || kind[idx(x, y - 1)] == 0;
-            let step = if air_up { 1 } else if air_down { -1 } else { 0 };
-            let c = match b {
-                1 => Metal::Armour.lit(g, step),
-                3 => Metal::Bone.lit(g, step),
-                4 => Metal::Dark.rgb(0.2),
-                5 => Metal::Sinew.lit(g, -1),
-                _ => Metal::Light.rgb(0.8),
-            };
-            px[i * 4] = (c[0] * 255.0) as u8;
-            px[i * 4 + 1] = (c[1] * 255.0) as u8;
-            px[i * 4 + 2] = (c[2] * 255.0) as u8;
-            px[i * 4 + 3] = 255;
-        }
-    }
-    let mut order: Vec<(f64, usize)> = (0..W * H).filter(|&i| px[i * 4 + 3] > 0).map(|i| (crate::rnd::unit(seed, i as u64 + 7), i)).collect();
-    order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    Painted { px, cells, order: order.into_iter().map(|e| e.1).collect() }
-}
-
-fn lamp_pic(p: &Painted, lit: usize) -> Vec<u8> {
-    let mut px = vec![0u8; W * H * 4];
-    for c in p.cells.iter().take(lit) {
-        for &i in c {
-            px[i * 4..i * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
-        }
-    }
-    px
-}
 
 #[allow(clippy::too_many_arguments)]
 fn place(mut commands: Commands, mut st: ResMut<Ships>, mut images: ResMut<Assets<Image>>, run: Option<Res<crate::Run>>, view: Res<crate::view::View>, swarm: Res<crate::swarmview::SwarmNow>, lights: Res<crate::lights::Lights>, fleet: Res<crate::drones::Fleet>, time: Res<Time<Real>>, mut q: Query<(&mut Transform, &mut Sprite, &mut Visibility), With<EnergyShip>>) {

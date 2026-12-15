@@ -52,6 +52,15 @@
   <span id="status"></span>
 </div>
 <canvas id="view" width="960" height="560" aria-label="The hauler's block model, turned with the mouse"></canvas>
+<h2>Animation: the unit's moving parts, looping</h2>
+<p>
+  <label>Unit <select id="aunit"><option value="accumulator">Accumulator</option><option value="ship">Energy storage ship</option><option value="hauler">Hauler (the design above)</option></select></label>
+  <label>Device tier <select id="atier"><option value="0">0 furnace</option><option value="1">1 fission</option><option value="2">2 fusion</option><option value="3">3 antimatter</option><option value="4">4 black hole</option></select></label>
+  <label>Zoom <select id="ampp"><option value="0.25">0.25 m a pixel</option><option value="0.5" selected>0.5</option><option value="1">1</option><option value="2">2</option></select></label>
+  <label>Speed <input id="afps" type="range" min="2" max="30" value="12"> <span id="afpsv">12</span> frames a second</label>
+  <button id="aplay">Pause</button>
+</p>
+<div class="left"><canvas id="anim" style="image-rendering: pixelated; background:#0a0b0e; max-width: calc(100vw - 110px)"></canvas></div>
 <h2>Refit: from one tier lower to the tiers above (couriers coming down, building, done)</h2>
 <p>Each tier slider above one lower is where this refit starts (no lower: unchanged). The new blocks go on one by one, each glowing as it is fitted; the parts taken off fade out.</p>
 <div class="left"><img id="refit" class="fit" alt="A refit, frame by frame"></div>
@@ -193,6 +202,43 @@ cv.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(0.3, Mat
 $("regen").onclick = () => regenerate(true);
 $("newseed").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e9); $("design").value = "0"; regenerate(false); };
 $("design").onchange = () => regenerate(true);
+// The animation: a strip of frames from /anim.png, played in a loop.
+const anim = { img: null, frames: 32, i: 0, playing: true, timer: null };
+function loadAnim() {
+  const unit = $("aunit").value;
+  anim.frames = unit === "ship" ? 24 : 32;
+  const tiers = [0, 1, 2, 3, 4].map(i => $("t" + i).value).join(",") + ",0";
+  const img = new Image();
+  img.onload = () => {
+    anim.img = img;
+    const c = $("anim");
+    c.width = img.width / anim.frames;
+    c.height = img.height;
+    anim.i = 0;
+    drawAnim();
+  };
+  img.src = `/anim.png?unit=${unit}&tier=${$("atier").value}&mpp=${$("ampp").value}&frames=${anim.frames}&seed=${encodeURIComponent($("seed").value)}&design=${$("design").value}&tiers=${tiers}&t=${Date.now()}`;
+}
+function drawAnim() {
+  if (!anim.img) return;
+  const c = $("anim"), g = c.getContext("2d");
+  const fw = c.width;
+  g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, c.width, c.height);
+  g.drawImage(anim.img, anim.i * fw, 0, fw, c.height, 0, 0, fw, c.height);
+}
+function tick() {
+  if (anim.playing && anim.img) {
+    anim.i = (anim.i + 1) % anim.frames;
+    drawAnim();
+  }
+  anim.timer = setTimeout(tick, 1000 / Number($("afps").value));
+}
+["aunit", "atier", "ampp"].forEach(id => $(id).onchange = loadAnim);
+$("afps").oninput = e => { $("afpsv").textContent = e.target.value; };
+$("aplay").onclick = () => { anim.playing = !anim.playing; $("aplay").textContent = anim.playing ? "Pause" : "Play"; };
+loadAnim();
+tick();
 [0, 1, 2, 3, 4].forEach(i => { $("t" + i).oninput = e => { $("t" + i + "v").textContent = e.target.value; }; $("t" + i).onchange = () => regenerate(true); });
 $("fill").onchange = () => regenerate(true);
 $("mpp").onchange = () => regenerate(true);

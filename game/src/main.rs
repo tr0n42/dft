@@ -113,6 +113,7 @@ mod smoke;
 mod tape;
 mod stars;
 mod accumulator;
+mod energy_art;
 mod energyships;
 mod stockpile;
 mod storage;

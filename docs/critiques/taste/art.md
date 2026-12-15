@@ -119,3 +119,11 @@ disagree, say so in your review rather than choosing silently.
 - **10 Dec 2026.** The knots' billows on the blast's fluid cloud (round five, docs/critiques/2026-12-10-conv-fluid-5: "150 smaller knots", each block shaded by its knot) answered this critic's call for a cauliflower cap; Benjamin called the result "sprites drawn over the fluid sim" and had the knots taken out. Texture asked for must come from the fluid, not a layer over it.
 - **13 Dec 2026.** After the round in docs/critiques/2026-12-12-smoke-inside (this critic: rework; open items the ion cloud flat inside, terraces in the 3 Mt, the fireball's hand-over over a grey ball), Benjamin, having tried it: "okay, we're looking good.  I'd say this pass for smoke is done." He passed what this critic called rework; the open items did not stop him.
 - **13 Dec 2026.** The art critic (review and style study, docs/critiques/2026-12-13-cutters-haulers) called the 1 m cutter with one-third-metre cells a blocking break of the grain rule and wanted cutters at 1 m blocks; Benjamin, after seeing them at 4-5 m: "draw them on a different scale than the blocks ... the only unit type we violate the art rule for". He overruled the critic on the cutters' scale, not on hard edges.
+
+## 15 Dec 2026: the energy units' first drawing
+
+Benjamin, on the Accumulator and the energy storage ships as first drawn (a grey domed shell with orange slits between ribs, thin straight legs, three pipe stacks; plain hulls with green cells): "We definitely need graphics passes on the energy units though. they look awful."
+
+**Lesson.** A big machine drawn as plain panels and rods reads as awful, however correct its parts. The bar is the biomechanical mandate, carried out fully.
+
+**Workflow.** "the unit viewer needs the ability to animate the units as well. all of them will have movable parts." Every unit is reviewed animated in the machine viewer.

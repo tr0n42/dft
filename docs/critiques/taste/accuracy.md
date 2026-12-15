@@ -54,3 +54,13 @@ Benjamin, after the game-flow critic showed that the thruster speed tiers barely
 **Lesson.** For the swarm's machines, top speed sets how long a trip takes in the simulation. Acceleration is drawn only, and it should show the machine's mass. Don't put acceleration back into trip times.
 
 **Verdict on the accuracy critic.** This overrules its 15 Dec finding for the hauler: "t = d/v + v/a ... agility multiplies a". That equation is gone from the simulation. The ramp it gave is kept only in the drawing.
+
+## 15 Dec 2026: refining, for now
+
+Benjamin, asked whether refining should cost energy (physically, burning refined elements only returns what refining spent):
+
+> "right now let's just assume complex material is simplified at a static rate, increasing over time. we'll have a whole mechanic based on that later. refining will eventually cost maintenance energy but not as of yet. I'm aware that it would conceivably cost more energy to refine than to burn the resultant products. That's why we should use complex materials as raw input if possible. if both pathways are available, then we can keep feeding it."
+
+**Lessons.**
+- Until the refiner machines come, refining is a fixed rate that grows with time and costs no energy. Don't flag the furnace's net gain from refined elements as a fault.
+- Prefer raw, complex material as fuel; burning refined material too is accepted.

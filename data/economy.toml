@@ -121,7 +121,8 @@ upkeep = 4.0
 energy_bonus = 0.35          # extra share of processing energy for mass delivered to a Refiner
 min_haul_m = 250             # the swarm builds one when the average haul gets this long
 spacing_m = 250              # no closer than this to another delivery point
-swarm_kg_per_s = 50000       # raw stockpile the mother swarm refines into pure elements each second (until refiner ships)
+swarm_kg_per_s = 50000       # raw stockpile the mother swarm refines into pure elements each second at the start (until refiner ships)...
+refine_growth_per_h = 1.0    # ...faster each hour by this much of that (Benjamin, 15 Dec: "a static rate, increasing over time"; no energy cost yet)
 
 [intelligence]               # how well drones judge what to dig (0 = blind, 1 = exact)
 # Entry n is used at "swarm intelligence" level n. Drones first learn effort

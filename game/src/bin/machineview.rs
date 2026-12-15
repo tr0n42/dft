@@ -36,6 +36,9 @@
 #[path = "../machines.rs"]
 #[allow(dead_code)]
 mod machines;
+#[path = "../energy_art.rs"]
+#[allow(dead_code)]
+mod energy_art;
 
 use bevy::math::Vec2;
 use machines::{B, Design, HaulerLook, Metal, Screen};
@@ -513,6 +516,163 @@ fn refit_png(seed: u64, k: usize, fill: f32, mpp: f64, from: machines::HaulerTie
     cv.png()
 }
 
+/// An animation as a strip of `frames` frames side by side: the unit
+/// `unit` ("accumulator", "ship" or "hauler") through one loop of its
+/// moving parts, at `mpp`. Returns the PNG and each frame's width.
+fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, tiers: machines::HaulerTiers) -> (Vec<u8>, usize) {
+    let frames = frames.clamp(2, 96);
+    match unit {
+        "accumulator" => {
+            // One cycle of its walk (four strides of 8 s), the camera on its
+            // body, the ground scrolling under it; couriers coming and going,
+            // its buffer rising and falling, burning.
+            let len = energy_art::LEN as f64;
+            let fw = ((len + 90.0) / mpp).ceil() as usize;
+            let fh = ((energy_art::H as f64 + 60.0 + 70.0) / mpp).ceil() as usize;
+            let mut cv = Canvas::new(fw * frames, fh);
+            let r0 = 50_000.0f64;
+            let a0 = std::f64::consts::FRAC_PI_2;
+            let step = 10.0 / r0;
+            let cycle = 32.0;
+            let scr = Screen { mpp, w: 2.0, h: 2.0 };
+            for f in 0..frames {
+                let t = cycle * f as f64 / frames as f64;
+                let kk = (t / 8.0).floor() as usize;
+                let order = [0u8, 3, 1, 2];
+                let half = 0.4 * len / r0;
+                let mut foot_a = [a0 - half, a0 - half / 3.0, a0 + half / 3.0, a0 + half];
+                let mut body = a0;
+                // (Facing -1 here: walking toward smaller angle, leftward on
+                // screen, head first.)
+                for j in 0..kk {
+                    foot_a[order[j % 4] as usize] -= step;
+                    body -= step / 4.0;
+                }
+                let leg = order[kk % 4];
+                let from = foot_a[leg as usize];
+                let feet_r = [r0; 4];
+                let trips: Vec<(bool, f64, f64, u16)> = (0..8).map(|i| {
+                    let start = (i as f64 * 4.0) - 8.0 + (t / 32.0).floor() * 32.0;
+                    (i % 2 == 1, start, start + 6.0, 0)
+                }).collect();
+                let a = dft_sim::swarm::AccView {
+                    id: k as u32,
+                    a: body,
+                    foot_a,
+                    foot_r: feet_r,
+                    stride: Some((leg, from, from - step, r0, body, body - step / 4.0, kk as f64 * 8.0, kk as f64 * 8.0 + 8.0)),
+                    walked: 0.0,
+                    tier,
+                    burning: true,
+                    hopper: 0.5,
+                    charge: (0.55 + 0.35 * (t / cycle * std::f64::consts::TAU).sin()) as f32,
+                    el: 0,
+                    trips,
+                    mother_r: r0 + 160.0,
+                    dropped: -100.0,
+                    landed: -80.0,
+                    facing: -1.0,
+                };
+                let p = energy_art::pose(&a, t);
+                let to_screen = |x: f64, y: f64| Vec2::new(((x - p.mid.0) / mpp) as f32, ((y - p.mid.1) / mpp) as f32);
+                let (cx, cy) = ((f * fw + fw / 2) as f32, (fh as f32 * 0.42).round());
+                // The ground: rock in bands that move with the world.
+                let gy = (cy - to_screen(0.0, r0).y).round() as i64;
+                for px in 0..fw {
+                    let wx = p.mid.0 + (px as f64 - fw as f64 / 2.0) * mpp;
+                    let cell = (wx / 2.0).floor() as i64;
+                    let shade = 46 + (dft_sim::noise::unit(dft_sim::noise::hash(cell as u64, 1, 0, 9)) * 14.0) as u8;
+                    cv.rect((f * fw + px) as i64, gy, (f * fw + px) as i64 + 1, fh as i64, [shade, shade - 4, shade - 9]);
+                }
+                // Its body: the painted picture, turned and flipped as in the
+                // game.
+                let d = energy_art::design_for(tier);
+                let (mut pos, mut col) = (Vec::new(), Vec::new());
+                let mut ras = machines::Raster::new(&scr, to_screen(p.mid.0, p.mid.1), p.angle as f32);
+                let (w, h) = (energy_art::LEN, energy_art::H);
+                for y in 0..h {
+                    for x in 0..w {
+                        let i = (y * w + x) * 4;
+                        if d.px[i + 3] == 0 {
+                            continue;
+                        }
+                        let c = [d.px[i] as f32 / 255.0, d.px[i + 1] as f32 / 255.0, d.px[i + 2] as f32 / 255.0];
+                        let lx = x as f32 - w as f32 / 2.0;
+                        let lx = if p.facing < 0.0 { -lx - 1.0 } else { lx };
+                        ras.put(lx, (h - 1 - y) as f32 - h as f32 / 2.0, machines::lin(c));
+                    }
+                }
+                ras.flush(&mut pos, &mut col);
+                let (mut lights, mut puffs) = (Vec::new(), Vec::new());
+                energy_art::draw(&scr, &to_screen, &a, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
+                cv.quads(cx, cy, &pos, &col);
+                // Its smoke, drawn as soot blocks here (the game pours fluid
+                // smoke).
+                for (si, &(sx, sy, side)) in puffs.iter().enumerate() {
+                    for n in 0..10 {
+                        let age = ((t * 0.7 + n as f64 * 0.37 + si as f64 * 0.21) % 3.0) / 3.0;
+                        let (x, y) = (sx + side * 6.0 * age, sy + 30.0 * age);
+                        let s0 = to_screen(x, y);
+                        let rr = ((1.0 + 5.0 * age) / mpp) as i64;
+                        let g = (40.0 + 30.0 * age) as u8;
+                        let (x0, y0) = ((cx + s0.x) as i64, (cy - s0.y) as i64);
+                        if age < 0.95 {
+                            cv.rect(x0 - rr, y0 - rr, x0 + rr, y0 + rr, [g, g - 2, g - 4]);
+                        }
+                    }
+                }
+                cv.rule(fh - 1);
+            }
+            (cv.png(), fw)
+        }
+        "ship" => {
+            // Built block by block, then its cells lit one by one.
+            let p = energy_art::paint_ship(dft_sim::noise::hash(k as u64, 3, 0, 0xE5E5));
+            let (w, h) = (energy_art::SW, energy_art::SH);
+            let sc = (1.0 / mpp).max(1.0).round() as usize;
+            let (fw, fh) = (w * sc + 40, h * sc + 40);
+            let mut cv = Canvas::new(fw * frames, fh);
+            let lc = [(LC[0] * 255.0) as u8, (LC[1] * 255.0) as u8, (LC[2] * 255.0) as u8];
+            for f in 0..frames {
+                let q = f as f64 / (frames - 1) as f64;
+                let built = ((q / 0.5).min(1.0) * p.order.len() as f64) as usize;
+                let lit = (((q - 0.5) / 0.5).clamp(0.0, 1.0) * p.cells.len() as f64) as usize;
+                let shown: std::collections::HashSet<usize> = p.order.iter().take(built).copied().collect();
+                let lamps = energy_art::ship_lamps(&p, lit);
+                for y in 0..h {
+                    for x in 0..w {
+                        let i = y * w + x;
+                        let c = if lamps[i * 4 + 3] > 0 { lc } else if shown.contains(&i) && p.px[i * 4 + 3] > 0 { [p.px[i * 4], p.px[i * 4 + 1], p.px[i * 4 + 2]] } else { continue };
+                        let (x0, y0) = ((f * fw + 20 + x * sc) as i64, (20 + y * sc) as i64);
+                        cv.rect(x0, y0, x0 + sc as i64 - 1, y0 + sc as i64 - 1, c);
+                    }
+                }
+                cv.rule(fh - 1);
+            }
+            (cv.png(), fw)
+        }
+        _ => {
+            // A hauler: turning from one side to the other and back, thrusting,
+            // its arms swaying, its hold filling.
+            let designs = machines::haulers_t(seed, holds(), tiers);
+            let d = &designs[k.min(designs.len() - 1)];
+            let reach = d.vturns.iter().flatten().map(|c| c.0.abs().max(c.1.abs())).max().unwrap_or(20) as f64;
+            let arms = machines::params().get("hauler.arm_long_max") + 3.0;
+            let cell = ((2.0 * (reach + arms)) / mpp).ceil().clamp(80.0, 700.0) as usize;
+            let mut cv = Canvas::new(cell * frames, cell);
+            for f in 0..frames {
+                let q = f as f64 / frames as f64;
+                let yaw = (3.0 * (q * std::f64::consts::TAU).sin()).round() as i32;
+                let t = q * 8.0;
+                let fill = (0.5 + 0.5 * (q * std::f64::consts::TAU).cos()) as f32;
+                hauler_yaw(&mut cv, (f * cell + cell / 2) as f32, (cell / 2) as f32, mpp, d, k as u32 + 1, fill, 1.0, true, 0.0, true, t, yaw, tiers);
+                cv.rule(cell - 1);
+            }
+            (cv.png(), cell)
+        }
+    }
+}
+
 fn serve(port: u16) {
     use std::io::{Read, Write};
     let listener = match std::net::TcpListener::bind(("127.0.0.1", port)) {
@@ -560,6 +720,14 @@ fn serve(port: u16) {
                 let to = query_tiers(q);
                 let from = to.map(|t| t.saturating_sub(1));
                 ("200 OK", "image/png", refit_png(seed, k, fill, mpp, from, to))
+            }
+            "/anim.png" => {
+                request_numbers(q);
+                let unit = query(q, "unit").unwrap_or_else(|| "accumulator".into());
+                let tier = query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4);
+                let frames = query(q, "frames").and_then(|v| v.parse().ok()).unwrap_or(32usize);
+                let (png, _fw) = anim_png(&unit, seed, k, tier, frames, mpp, query_tiers(q));
+                ("200 OK", "image/png", png)
             }
             "/sheet.png" => {
                 request_numbers(q);

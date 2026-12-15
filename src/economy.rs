@@ -457,6 +457,10 @@ pub struct Refiner {
     /// elements each second (until refiner ships take over).
     #[serde(default = "swarm_refine")]
     pub swarm_kg_per_s: f64,
+    /// How much faster refining gets each hour (1: twice as fast after an
+    /// hour, three times after two).
+    #[serde(default)]
+    pub refine_growth_per_h: f64,
 }
 
 fn swarm_refine() -> f64 {
