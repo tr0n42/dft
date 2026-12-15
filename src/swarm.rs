@@ -854,7 +854,7 @@ pub struct Sim {
     pub mother_harm: [f64; 4],
     mother_strikes: Vec<MotherStrike>,
     /// Swarm matter falling to the ground (immolate.rs `Falling`).
-    falling: std::collections::VecDeque<immolate::Falling>,
+    falling: immolate::FallingQueue,
     /// Drones the flocks had room for at the pool's last round (economy on:
     /// no more are built than there is work for).
     pub last_room: u64,
@@ -1400,6 +1400,12 @@ fn scent(world: &World, c: (i64, i64), far: bool) -> (f32, f32) {
 
 
 
+/// The most cells of a big spill thrown one by one (see `spill_cargo_as`).
+const SPILL_THROWN: usize = 200;
+
+/// DFT_SLOW: an explosion's time (ns in all): its crater, the rest before its scrap, its scrap.
+pub(crate) static EXPLODE_NS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
 impl Sim {
     pub fn new(world: World, eco: Economy) -> Self {
         Self::with_perks(world, eco, &[])
@@ -1503,7 +1509,7 @@ impl Sim {
             collected_mats: vec![0.0; world.planet.mats.len()],
             mother_harm: [0.0; 4],
             mother_strikes: Vec::new(),
-            falling: std::collections::VecDeque::new(),
+            falling: Default::default(),
             last_room: 0,
             slot_spare: 0,
             stock_spent: 0.0,
@@ -2121,7 +2127,9 @@ impl Sim {
         self.booms.push(Boom { x: at.0, y: at.1, size_m, buried: false, t: self.time(), shock_mps: 0.0, t_surface: 0.0, t_vent: 0.0, depth_m: 0.0, nuclear: false, charge: crate::charge::Charge::Nuclear, glow_m: 0.0, fireball_m: 0.0, fireball_s: 0.0, air_x: 0.0, air_y: 0.0, air_t: 0.0, air_m: 0.0, air_front: Default::default(), spall_m: 0.0, dome_mps: 0.0, hole_m: [0.0; 2], fissure_m: 0.0, seed: 0, fissure_ground: [0.0; fissure::FISSURE_GROUND_N], impact: [0.0; 4], hole_x: 0.0, cavity_m: 0.0, pull: 0.0 });
         // Blasts dig: a crater a good part of the blast's size, where it
         // reaches the ground.
+        let e0 = clock();
         self.crater(at, size_m as f64 * 0.45);
+        let e1 = clock();
         self.explosions += 1;
         // Sappers caught in it are destroyed, and go off.
         self.sappers_caught(at, size_m as f64 * 0.5);
@@ -2135,6 +2143,7 @@ impl Sim {
                 }
             }
         }
+        let e2 = clock();
         self.happen(Happening::Explosion, at);
         let scrap = self.world.planet.mats.id("drone-scrap").unwrap();
         for i in 0..cells.max(1) {
@@ -2147,6 +2156,9 @@ impl Sim {
                 self.scrap_landed(c);
             }
         }
+        EXPLODE_NS[0].fetch_add(((e1 - e0) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
+        EXPLODE_NS[1].fetch_add(((e2 - e1) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
+        EXPLODE_NS[2].fetch_add(((clock() - e2) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Liquid the sandbox blasted out of vents this tick: thrown (in sight
@@ -3220,6 +3232,15 @@ impl Sim {
     /// cargo was deleted with the machine; matter is never made or lost).
     /// What doesn't make a whole cell stays on its way, so the books keep it.
     fn spill_cargo(&mut self, at: (f64, f64), kg: f64, vel: (f64, f64), salt: u64) {
+        self.spill_cargo_as(at, kg, vel, salt, false);
+    }
+
+    /// As `spill_cargo`; `falls`: past the first SPILL_THROWN cells, the
+    /// rest falls as the mother swarm's own spill does (`let_fall`: each
+    /// cell's fall worked out side by side, landing over the next seconds),
+    /// for a load too big to throw cell by cell (a hauler's: a big blast's
+    /// lost haulers threw 160,000 cells in one step).
+    pub(super) fn spill_cargo_as(&mut self, at: (f64, f64), kg: f64, vel: (f64, f64), salt: u64, falls: bool) {
         if self.transit_mats_total <= 1e-9 || kg <= 0.0 {
             return;
         }
@@ -3254,6 +3275,11 @@ impl Sim {
         // landing from the air without ever going up, and the books of what
         // is in the air ran short by its mass: sapper_blast's crater test,
         // 751 t.)
+        if falls && cells.len() > SPILL_THROWN {
+            let rest = cells.split_off(SPILL_THROWN);
+            self.let_fall(rest, &[at], at, salt ^ 0x5B14);
+        }
+        let n = cells.len();
         let per = 48usize;
         for (k, chunk) in cells.chunks(per).enumerate() {
             let r = hash(salt, k as i64, n as i64, 0x5B12);

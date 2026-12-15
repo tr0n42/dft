@@ -55,6 +55,48 @@ pub struct Falling {
     pub mat: crate::materials::MatId,
 }
 
+/// The cells falling, filed by the tick each lands, each tick's in the
+/// order they were let fall: the order a stable sort of the whole queue by
+/// landing gave. (It was one queue sorted whole each time cells were let
+/// fall: a 1 Mt blast's 111 lost haulers each let theirs fall into a queue
+/// grown to 150,000, sorted 111 times in one step; code review, 14 Dec.)
+#[derive(Default)]
+pub struct FallingQueue {
+    by_land: std::collections::BTreeMap<u64, std::collections::VecDeque<Falling>>,
+    n: usize,
+}
+
+impl FallingQueue {
+    pub fn push(&mut self, f: Falling) {
+        self.by_land.entry(f.land).or_default().push_back(f);
+        self.n += 1;
+    }
+
+    /// The first cell to land, if it lands by `tick`.
+    pub fn pop_due(&mut self, tick: u64) -> Option<Falling> {
+        let mut e = self.by_land.first_entry()?;
+        if *e.key() > tick {
+            return None;
+        }
+        let f = e.get_mut().pop_front();
+        if e.get().is_empty() {
+            e.remove();
+        }
+        if f.is_some() {
+            self.n -= 1;
+        }
+        f
+    }
+
+    pub fn len(&self) -> usize {
+        self.n
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Falling> {
+        self.by_land.values().flat_map(|q| q.iter())
+    }
+}
+
 impl Sim {
     /// A blast of `kt` at `at`: its fireball reaching `fire_m`, its air
     /// blast tearing storage apart out to `wreck_m` (where its overpressure
@@ -184,7 +226,7 @@ impl Sim {
     /// it), flung down and out from a blast at `at`: the first TUMBLE_MOST
     /// as bodies (in sight; out of sight set down at once), the rest landing
     /// on the ground below when they would reach it.
-    fn let_fall(&mut self, mut cells: Vec<crate::materials::MatId>, from: &[(f64, f64)], at: (f64, f64), salt: u64) {
+    pub(super) fn let_fall(&mut self, mut cells: Vec<crate::materials::MatId>, from: &[(f64, f64)], at: (f64, f64), salt: u64) {
         let n = cells.len();
         if n == 0 || from.is_empty() {
             return;
@@ -194,7 +236,8 @@ impl Sim {
             cells.swap(i, j.min(i));
         }
         let tick_s = self.eco.tick_s.max(1e-9);
-        for (k, m) in cells.into_iter().enumerate() {
+        // Each piece's start: where, how fast, and the body's pull there.
+        let start = |w: &crate::world::World, k: usize| {
             let h = hash(salt, k as i64, 7, 0x5B22);
             let p = from[(crate::noise::unit(h) * from.len() as f64) as usize % from.len()];
             let p = (p.0 + (crate::noise::unit(h ^ 0x11) - 0.5) * 30.0, p.1 + (crate::noise::unit(h ^ 0x22) - 0.5) * 30.0);
@@ -207,42 +250,62 @@ impl Sim {
             // (Never near the body's escape speed: on a small body it all
             // flew off into space rather than falling below.)
             let g = {
-                let q = crate::bodies::pull(&self.world.planet, p.0, p.1);
+                let q = crate::bodies::pull(&w.planet, p.0, p.1);
                 q.0.hypot(q.1)
             };
             let most = 0.4 * (2.0 * g * l).sqrt();
             let vs = v.0.hypot(v.1).max(1e-6);
             let v = if vs > most { (v.0 * most / vs, v.1 * most / vs) } else { v };
-            if k < TUMBLE_MOST {
-                if let Some(c) = self.bodies.fling(&mut self.world, p, m, v) {
-                    self.scrap_landed(c);
-                }
-                continue;
+            (p, v, g, l)
+        };
+        // The first TUMBLE_MOST tumble as bodies, one after another (each
+        // may change the ground).
+        let tumble = n.min(TUMBLE_MOST);
+        for (k, &m) in cells[..tumble].iter().enumerate() {
+            let (p, v, _, _) = start(&self.world, k);
+            if let Some(c) = self.bodies.fling(&mut self.world, p, m, v) {
+                self.scrap_landed(c);
             }
-            // Its fall: from its height over the ground below, starting at
-            // its speed down, under the body's pull; drifting on sideways.
-            let c = crate::bodies::ground_below(&self.world, p.0, p.1);
-            let hgt = (c.0 as f64 + 0.5 - p.0).hypot(c.1 as f64 + 0.5 - p.1);
-            let down = (v.0 * -p.0 + v.1 * -p.1) / l;
-            let side = (v.0 * -p.1 + v.1 * p.0) / l;
-            let g = g.max(1e-4);
-            let t = (-down + (down * down + 2.0 * g * hgt).max(0.0).sqrt()) / g;
-            let drift = (side * t).clamp(-300.0, 300.0);
-            let land = (p.0 - p.1 / l * drift, p.1 + p.0 / l * drift);
-            self.falling.push_back(Falling { land: self.tick + (t / tick_s).ceil() as u64, at: land, mat: m });
         }
-        self.falling.make_contiguous().sort_by_key(|f| f.land);
+        // The rest only fall, each worked out from the ground as it stands
+        // after those: side by side, kept in order, so the same as one
+        // after another. (One after another, a 1 Mt blast under the mother
+        // swarm, 180,000 pieces of stockpile and swarm each walking down to
+        // the ground below, held one step for 700 ms; code review, 14 Dec.)
+        let w = &self.world;
+        let tick = self.tick;
+        let rest: Vec<Falling> = {
+            use rayon::prelude::*;
+            cells[tumble..]
+                .par_iter()
+                .enumerate()
+                .with_min_len(256)
+                .map(|(i, &m)| {
+                    let (p, v, g, l) = start(w, tumble + i);
+                    // Its fall: from its height over the ground below, starting at
+                    // its speed down, under the body's pull; drifting on sideways.
+                    let c = crate::bodies::ground_below(w, p.0, p.1);
+                    let hgt = (c.0 as f64 + 0.5 - p.0).hypot(c.1 as f64 + 0.5 - p.1);
+                    let down = (v.0 * -p.0 + v.1 * -p.1) / l;
+                    let side = (v.0 * -p.1 + v.1 * p.0) / l;
+                    let g = g.max(1e-4);
+                    let t = (-down + (down * down + 2.0 * g * hgt).max(0.0).sqrt()) / g;
+                    let drift = (side * t).clamp(-300.0, 300.0);
+                    let land = (p.0 - p.1 / l * drift, p.1 + p.0 / l * drift);
+                    Falling { land: tick + (t / tick_s).ceil() as u64, at: land, mat: m }
+                })
+                .collect()
+        };
+        for f in rest {
+            self.falling.push(f);
+        }
     }
 
     /// Each tick: what has fallen this far lands (LAND_A_TICK at most).
     pub(super) fn land_falling(&mut self) {
         let mut k = 0;
         while k < LAND_A_TICK {
-            match self.falling.front() {
-                Some(f) if f.land <= self.tick => {}
-                _ => break,
-            }
-            let f = self.falling.pop_front().expect("front");
+            let Some(f) = self.falling.pop_due(self.tick) else { break };
             if let Some(c) = self.bodies.set_down_below(&mut self.world, f.at, f.mat) {
                 self.scrap_landed(c);
             }
@@ -253,7 +316,7 @@ impl Sim {
     /// The falling cells, saved (version 20).
     pub(super) fn write_falling(&self, o: &mut crate::save::W) {
         o.u64(self.falling.len() as u64);
-        for f in &self.falling {
+        for f in self.falling.iter() {
             o.u64(f.land);
             o.f64(f.at.0);
             o.f64(f.at.1);
@@ -263,12 +326,12 @@ impl Sim {
 
     pub(super) fn read_falling(&mut self, r: &mut crate::save::R) -> Result<(), String> {
         let n = r.u64()? as usize;
-        let mut q = std::collections::VecDeque::with_capacity(n.min(1 << 20));
+        let mut q = FallingQueue::default();
         for _ in 0..n {
             let land = r.u64()?;
             let at = (r.f64()?, r.f64()?);
             let mat = r.u64()? as crate::materials::MatId;
-            q.push_back(Falling { land, at, mat });
+            q.push(Falling { land, at, mat });
         }
         self.falling = q;
         Ok(())
@@ -277,7 +340,7 @@ impl Sim {
     /// Kg of swarm matter still falling, by material (for the books).
     pub fn falling_kg(&self) -> Vec<f64> {
         let mut v = vec![0.0; self.world.planet.mats.len()];
-        for f in &self.falling {
+        for f in self.falling.iter() {
             if let Some(x) = v.get_mut(f.mat as usize) {
                 *x += self.world.planet.mats.get(f.mat).density;
             }

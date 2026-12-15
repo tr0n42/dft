@@ -2618,6 +2618,8 @@ impl ShockField {
     }
 }
 
+static START_NS: std::sync::Mutex<Vec<(&'static str, f64)>> = std::sync::Mutex::new(Vec::new());
+
 /// A sapper's blast going off (Benjamin's idea, 26 Nov: the shock as a
 /// moving front). Its front runs out from the charge at the rock's own speed
 /// (see `BlastTimeline`), and each tick the rock the front has passed is
@@ -5751,6 +5753,7 @@ impl Sim {
     /// drones and sappers caught in it; then its shock front is set going.
     /// `depth`: how deep it is (m; less than 0 in the air), when that is
     /// known (a test blast), or None to look at the ground over it.
+    // (DFT_BLAST_LOG: marks through `blast_start`.)
     pub(super) fn blast_start(&mut self, at: (f64, f64), yield_kt: f64, fissile: f64, charge: Charge, bore: &[(f64, f64)], half: f64, depth: Option<f64>) {
         let t_start = std::time::Instant::now();
         let sp = &self.eco.units.sapper;
@@ -5759,11 +5762,13 @@ impl Sim {
         self.units.blasts += 1;
         self.happen(Happening::Explosion, at);
         let c0 = cell_of(at);
+        if blast_log() { START_NS.lock().unwrap().push(("primed", clock())); }
         let (blast, primed_plan, primed_spall, primed_field, primed_ground) = match self.primed_take(at, yield_kt, charge) {
             Some((b, Some((cr, sp, f)), g)) => (b, cr, sp, f, g),
             Some((b, None, g)) => (b, None, None, None, g),
             None => (hash(self.tick, c0.0, c0.1, 0x5A99), None, None, None, None),
         };
+        if blast_log() { START_NS.lock().unwrap().push(("setup", clock())); }
         let BlastSetup { r, column, lt, ground, ground_h, depth, h, shock, time, top, height } = self.blast_setup(at, yield_kt, charge, depth);
         // Out of sight (no part of it on screen) it is approximated: the
         // heart goes straight to glass, and nothing is thrown or blown out of
@@ -5866,10 +5871,12 @@ impl Sim {
         // Its air blast, on a body with air (see `AirBlast`): the plants it
         // looks at start past what the ground's jump (or the crater) takes.
         // In the open, past its crater and what its fireball takes.
+        if blast_log() { START_NS.lock().unwrap().push(("flash", clock())); }
         let flash = self.flash_new(&time, at);
         if let Some(f) = flash.as_ref() {
             self.flash_last = Some(f.rep);
         }
+        if blast_log() { START_NS.lock().unwrap().push(("air", clock())); }
         let air = (self.has_air() && !fissure).then(|| {
             let taken = time.spall_m.max(hole_m).max(flash.as_ref().map_or(0.0, |f| f.ground_r));
             self.air_blast(&time, at, up, blast, taken)
@@ -5958,8 +5965,10 @@ impl Sim {
             } else {
                 0.0
             };
+            if blast_log() { START_NS.lock().unwrap().push(("mother", clock())); }
             self.mother_struck(at, time.fireball_m, wreck_m, time.kt);
         }
+        if blast_log() { START_NS.lock().unwrap().push(("after the mother swarm", clock())); }
         let column_end = if column { ((height + 1.0).powi(2) + (r * lt).powi(2)).sqrt() + 1.0 } else { 0.0 };
         // The shock's field, out as far as any crack can reach (the far zone
         // past the farthest a ray can go, or beside the column).
@@ -5970,23 +5979,27 @@ impl Sim {
         let hole: (&[(f64, f64)], f64) = if column { (&shaft, SHAFT_HALF as f64) } else { (bore, half) };
         // (Worked out during its countdown, if it was: see `prime_blast`.
         // Left to its first ticks, a 10 Mt blast's took 0.5 s of them.)
+        if blast_log() { START_NS.lock().unwrap().push(("the field", clock())); }
         let field = match primed_field {
             Some(f) if bore.is_empty() => f,
             _ => ShockField::new(at, r, (0.45 + 1.7 * h) / r, inner, hole, field_reach),
         };
         // The plant overlay over all it reaches, built ahead of it on all
         // cores, a few chunks a tick, round its crater first.
+        if blast_log() { START_NS.lock().unwrap().push(("plants near", clock())); }
         if let Some(f) = self.world.planet.flora.as_ref() {
             let todo = f.unbuilt_near(&self.world.planet, at, field_reach, top);
             self.flora_todo.extend(todo);
         }
         // A burst too high over the ground for its fireball to reach it
         // breaks no rock: it has no rays, column, cracks or rubble.
+        if blast_log() { START_NS.lock().unwrap().push(("ground", clock())); }
         let groundless = time.kind == CraterKind::Air || fissure;
         // The ground its shock breaks made ahead, so the front need not ask
         // the generator for each cell one by one (60% of a 10 Mt blast's
         // front work: 2 Dec): what the countdown made of it, or from now.
         let ground = if groundless { GroundPrep::disc(&self.world, at, 0.0) } else { primed_ground.unwrap_or_else(|| self.blast_ground(at, r, lt, height, column)) };
+        if blast_log() { START_NS.lock().unwrap().push(("the job", clock())); }
         self.blast_jobs.push(BlastJob {
             at,
             born,
@@ -6074,12 +6087,25 @@ impl Sim {
         // Sappers caught in it go off too, a moment later.
         // (A fissure charge's: all through the rock it loosens.)
         let r = if fissure { time.spall_m } else { r };
+        if blast_log() { START_NS.lock().unwrap().push(("sappers caught", clock())); }
         self.sappers_caught(at, r * 0.9);
         // Drones caught in the rock it breaks, and haulers near it: the
         // director never pulls them back. (Those on the ground it throws are
         // caught when its shock gets there: see `spall_harm`.)
+        if blast_log() { START_NS.lock().unwrap().push(("harm", clock())); }
         self.blast_harm(at, top, r);
         if blast_log() {
+            {
+                let mut v = START_NS.lock().unwrap();
+                let end = clock();
+                let mut parts = String::new();
+                for k in 0..v.len() {
+                    let next = v.get(k + 1).map_or(end, |x| x.1);
+                    parts += &format!("{} {:.0}, ", v[k].0, (next - v[k].1) * 1e3);
+                }
+                v.clear();
+                eprintln!("blast log: setting off, ms from each mark to the next: {parts}");
+            }
             eprintln!("blast log: {yield_kt:.0} kt {charge:?} {depth:.0} m deep at ({:.0}, {:.0}) set off in {:.1} ms (seen {seen}, shock at the ground {:.2} s, dome bursts {:.2} s)", at.0, at.1, t_start.elapsed().as_secs_f64() * 1e3, time.t_surface, time.t_vent);
         }
     }

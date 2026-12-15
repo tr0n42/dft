@@ -239,6 +239,10 @@ impl Sim {
     /// wait free at the mother swarm; wear out. Then the fleet commander's
     /// second (`fleet_work`).
     pub(super) fn hauler_work(&mut self) {
+        let hq0 = crate::swarm::clock();
+        let mut t_lost = 0.0;
+        let mut t_spill = 0.0;
+        let mut n_lost = 0;
         let dt = self.ticks(1.0) as f64 * self.eco.tick_s;
         // (What was brought lately fades: a few minutes' worth.)
         let fade = (-dt / 240.0).exp();
@@ -357,14 +361,19 @@ impl Sim {
                 // Broken down: it self-destructs where it is, and its cargo
                 // falls out as cells (what isn't a whole cell stays on its
                 // way, kept in the books).
+                let tl = crate::swarm::clock();
                 let at = self.hauler_pos(k);
                 let hl = &mut self.haulers[k];
                 hl.alive = false;
                 let lost = std::mem::take(&mut hl.load);
-                self.spill_cargo(at, lost, (0.0, 0.0), k as u64);
+                self.spill_cargo_as(at, lost, (0.0, 0.0), k as u64, true);
+                let ts = crate::swarm::clock();
                 self.haulers_lost += 1;
                 let n = (self.eco.hauler.mass_cost / 100.0).round() as u32;
                 self.explode(at, n.clamp(1, 40), 12.0);
+                t_lost += crate::swarm::clock() - tl;
+                t_spill += ts - tl;
+                n_lost += 1;
             }
         }
         for (k, site, dock) in arrived {
@@ -407,11 +416,19 @@ impl Sim {
             }
             self.site_wait[site].extend(keep);
         }
+        let ha = crate::swarm::clock();
         self.haulers.retain(|h| h.alive);
         self.haulers_moved = true;
         let t = crate::swarm::clock();
         self.fleet_work();
         self.prof3[5] += crate::swarm::clock() - t;
+        if crate::flag!("DFT_SLOW") && crate::swarm::clock() - hq0 > 0.05 {
+            eprintln!("slow haulers at t {:.1}: {n_lost} lost in {:.0} ms (their cargo {:.0}), the arrivals {:.0} ms, the fleet {:.0} ms, all {:.0} ms ({} haulers)", self.time(), t_lost * 1e3, t_spill * 1e3, (ha - hq0 - t_lost) * 1e3, (crate::swarm::clock() - t) * 1e3, (crate::swarm::clock() - hq0) * 1e3, self.haulers.len());
+            let v: Vec<String> = crate::swarm::EXPLODE_NS.iter().map(|a| format!("{:.0}", a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6)).collect();
+            eprintln!("   their explosions, ms in all: craters {} | sappers caught, heat {} | scrap thrown {}", v[0], v[1], v[2]);
+            let f: Vec<u64> = crate::bodies::FLING_NS.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed)).collect();
+            eprintln!("   cells thrown: {} in all; finding the ground below {:.0} ms, landing {:.0} ms", f[2], f[0] as f64 / 1e6, f[1] as f64 / 1e6);
+        }
     }
 
     /// Every hauler, for drawing.

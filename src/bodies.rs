@@ -696,6 +696,15 @@ pub struct Bodies {
 
 /// The open cell resting on the ground straight below (x, y), toward the
 /// body's centre: where something falling from there comes to rest.
+/// DFT_SLOW: what throwing cells costs (ns in all): finding the ground below, landing on it; and how many thrown.
+pub static FLING_NS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+struct FlingTimer(f64);
+impl std::ops::Drop for FlingTimer {
+    fn drop(&mut self) {
+        FLING_NS[1].fetch_add(((crate::swarm::clock() - self.0) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 pub fn ground_below(w: &World, x: f64, y: f64) -> Cell {
     let l = (x * x + y * y).sqrt().max(1.0);
     let (ux, uy) = (x / l, y / l);
@@ -715,6 +724,35 @@ pub fn ground_below(w: &World, x: f64, y: f64) -> Cell {
             c = n;
         }
         r = nr;
+    }
+    c
+}
+
+/// As `ground_below`, but from inside something solid (a pile taller than
+/// the room `ground_below` leaves over the surface) up to its top first:
+/// from inside, `ground_below` gives the solid cell itself, and every cell
+/// set down on a tall pile then searched up to a thousand places round it
+/// for room (a 1 Mt blast's lost haulers, their cargo let fall: 0.8 s in
+/// one step; code review, 14 Dec). Only for cells let fall (see
+/// `set_down_below`): the other callers keep `ground_below`'s answer.
+pub fn ground_below_open(w: &World, x: f64, y: f64) -> Cell {
+    let c = ground_below(w, x, y);
+    if w.material(c.0, c.1) == VACUUM {
+        return c;
+    }
+    let l = ((c.0 as f64 + 0.5).powi(2) + (c.1 as f64 + 0.5).powi(2)).sqrt().max(1.0);
+    let (ux, uy) = ((c.0 as f64 + 0.5) / l, (c.1 as f64 + 0.5) / l);
+    let mut r = l;
+    let mut last = c;
+    while r < l + 4096.0 {
+        r += 0.5;
+        let n = ((ux * r).floor() as i64, (uy * r).floor() as i64);
+        if n != last {
+            if w.material(n.0, n.1) == VACUUM {
+                return n;
+            }
+            last = n;
+        }
     }
     c
 }
@@ -1213,6 +1251,7 @@ impl Bodies {
     /// nearest open cell (and falls from there if it is powder). Returns the
     /// cell it was set into, if it was.
     pub fn fling(&mut self, w: &mut World, at: (f64, f64), m: MatId, vel: (f64, f64)) -> Option<Cell> {
+        FLING_NS[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let c = (at.0.floor() as i64, at.1.floor() as i64);
         if self.loose.len() < MAX_LOOSE && self.shows(c) && w.material(c.0, c.1) == VACUUM && w.in_bounds(c.0, c.1) {
             let spin = ((c.0 * 31 + c.1 * 17).rem_euclid(13) as Real - 6.0) * 0.8;
@@ -1220,7 +1259,11 @@ impl Bodies {
             return None;
         }
         // Out of sight (or too much in the air): it lands on the ground below.
+        let q0 = crate::swarm::clock();
         let c = ground_below(w, at.0, at.1);
+        FLING_NS[0].fetch_add(((crate::swarm::clock() - q0) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
+        let q1 = crate::swarm::clock();
+        let _q = FlingTimer(q1);
         for ring in 0..16i64 {
             for dy in -ring..=ring {
                 for dx in -ring..=ring {
@@ -1236,7 +1279,7 @@ impl Bodies {
     /// One cell of `m`, not yet in the grid, set down on the ground below
     /// `at` (the nearest open cell to it), as `fling` does out of sight.
     pub fn set_down_below(&mut self, w: &mut World, at: (f64, f64), m: MatId) -> Option<Cell> {
-        let c = ground_below(w, at.0, at.1);
+        let c = ground_below_open(w, at.0, at.1);
         for ring in 0..16i64 {
             for dy in -ring..=ring {
                 for dx in -ring..=ring {
