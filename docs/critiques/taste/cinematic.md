@@ -127,3 +127,16 @@ with another entry, say so in your review rather than choosing silently.
 Benjamin: "i'd like the acceleration and deceleration to imply mass, so the bigger they get the more unwieldy they are."
 
 **Lesson.** A machine's easing in and out should show its size and its load. A bigger, fuller hauler starts and stops more slowly. The trip time doesn't change, only how the trip is drawn.
+
+## 15 Dec 2026: the Accumulator
+
+Benjamin, specifying the swarm's energy converter:
+
+> "a drone called an "Accumulator" that sits low to the ground on four legs and slowly migrates across the surface of a planet ... It meanders around, a lot like the giant turtle walkers from Elden Ring."
+
+> "the accumulator should be pretty massive and visible from orbit in some form, even if it's a few pixels."
+
+**Lessons.**
+- Huge, slow, meandering walkers are welcome.
+- A machine's size should read at every zoom, from orbit too. (The art critic adds: honestly, not as a marker.)
+- The feel is the reference, not the design: invent the creature, never copy another game's.

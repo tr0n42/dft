@@ -166,3 +166,28 @@ pub fn thick_at(p: (f64, f64)) -> f32 {
     }
     best
 }
+
+/// Smoke from one of the Accumulator's stacks at (x, y), game time `t`
+/// (accumulator.rs): a plume sized to what makes it (the art critic, 15 Dec:
+/// several metres across at the mouth, near-grey), mostly soot, warm, rising
+/// with a drift to `side`. Its room is claimed as the wisps' is, only while
+/// it is in view (the performance critic: never a grid held for good).
+pub fn stack(x: f64, y: f64, t: f64, amount: f32, side: f64) {
+    let rr = x.hypot(y).max(1.0);
+    let up = (x / rr, y / rr);
+    let along = (-up.1, up.0);
+    let rise = crate::tune::screen("stack_rise", 7.0);
+    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("stack_amount", 1.5) as f32 * amount;
+    super::claim_wisps(x, y, 60.0, t, WISP_KEEP_S);
+    super::source(super::Source {
+        age0: 0.0, at: (x, y),
+        r: crate::tune::screen("stack_r", 2.0),
+        dust: k * 0.15,
+        soot: k * 0.85,
+        steam: 0.0,
+        heat: 60.0,
+        vel: ((up.0 * rise + along.0 * side) as f32, (up.1 * rise + along.1 * side) as f32),
+        take: 0.3,
+        size: 0.0,
+    });
+}

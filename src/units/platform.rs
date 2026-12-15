@@ -705,6 +705,7 @@ impl Sim {
         self.unit_prof[U_HEATSINK] += q - q1;
         let ab = self.unit_prof[U_ABDUCTOR];
         self.walkers_work();
+        self.accumulators_work();
         self.fires_work();
         self.prof2[9] += clock() - q;
         // (Walkers are timed together; the abductors' hunts on their own.)

@@ -12,7 +12,7 @@ buys_per_check_in = 2        # and buys at most two things
 [seed_swarm]
 start_harvesters = 1000     # the mother swarm arrives with this many cutters (upgrades add more)
 start_energy = 400
-base_power = 2.0             # E per second that never stops, so the swarm can always recover
+base_power = 0.0             # E per second from the mother swarm itself: none since the Accumulator (Benjamin, 15 Dec: "the swarm only consumes energy and the accumulator produces it")
 free_build_every_s = 60      # a free Harvester at least this often, whatever happens
 processing_energy_per_tonne = 12.0   # E made by processing 1,000 kg of delivered mass
 hover_m = 20                 # height of landing points above the ground
@@ -240,9 +240,67 @@ effect = 1.0
 lever = "hauler.parts"
 
 [energy]                     # the energy grid (src/energy.rs; Benjamin, 15 Dec: "an economy of deltas with a usable reserve pool")
-reserve_e = 50000            # the reserve pool's size (E): what is made beyond it is wasted; when demand finds it empty, builders slow to the share supply meets
+ship_e = 25000               # each energy storage ship holds this much (E); the reserve's cap is the ships' total
+start_ships = 2              # energy storage ships the swarm arrives with...
+start_fill = 0.8             # ...this full: their charge is the starting pool (Benjamin, 15 Dec: "a starting pool included in said ships to bring to the planet at landfall")
+build_when_full_s = 30       # a ship more when the reserve has been full this long with charge waiting below...
+ship_mass = 400000           # ...at this mass (kg)...
+max_ships = 48               # ...up to this many
 digest_s = 120               # delivered mass is digested into energy over about this long (a flow, not a lump at each unloading; the game-flow critic, 15 Dec)
 fab_e_per_kg = 0.01          # making parts draws this much energy per kg as the fabricator works (parts creation is a consumer: Benjamin, 15 Dec); short of it, it slows
+
+[accumulator]                # the swarm's energy converter (src/units/accumulator.rs; Benjamin, 15 Dec): a giant four-legged walker; couriers bring fuel down, carry charged cells up
+length_m = 200               # its length (m): the giant on the ground (the cinematic critic: 2-4 pixels from orbit, honestly)
+walk_mps = 0.3               # it walks this fast (on average)...
+step_m = 10                  # ...a foot's stride (m), one foot at a time, the body a quarter stride with each...
+slope_deg = 30               # ...never a step up steeper than this (loose rock's angle of repose)...
+reach_down_m = 25            # ...nor down further than its legs reach...
+start_off_m = 600            # set down this far from the mother swarm's middle at landfall...
+land_s = 15                  # ...lowered from the mother swarm over this long
+roam_m = 300                 # ...to a goal at most this far along the surface, under the mother swarm...
+graze_s = [60, 180]          # ...and grazes there this long before the next
+burn_kg_per_s = 500          # fuel it burns a second at most (kg)
+buffer_e = 20000             # its own buffer of charge (E): it burns only while this has room
+hopper_kg = 40000            # its hopper (kg): couriers bring fuel only while this has room
+courier_kg = 5000            # a courier's load of fuel down (kg; elements leave the stockpile and credited mass is spent)
+cell_e = 5000                # a charged cell carried up (E): only while the energy storage ships have room
+courier_every_s = 5          # a courier leaves each way at most this often
+courier_mps = 25             # couriers' speed between it and the mother swarm
+tier = 0                     # its device tier: 0 the furnace only (upgrades fit the others in time)
+abundance_exp = 0.5          # fuel choice: E per kg x stock^this (the best fuel, but plenty counts)
+fuel_share = 0.25            # energy first: this share of every delivery is set aside as its fuel...
+bunker_kg = 200000           # ...while the fuel bunker holds less than this (kg)
+start_fuel = { C = 20000, O = 53300 }   # the fuel it lands with: 20 t of carbon and the oxygen it burns in (about 164,000 E: it carries the swarm until the first deliveries)
+
+# Its devices, in tier order: the fuels each takes (E per kg) and what it
+# makes of anything else. (The yields are the game's own: each tier a big
+# step, not the real ratios, which span ten orders of magnitude.)
+[[accumulator.device]]
+name = "furnace"             # churning and burning: any element at its oxide's real formation energy (the element table), with the oxygen it burns in; uranium and thorium kept for charges
+per_mj = 0.25                # E for each MJ a kg gives: carbon 8.2 E/kg, silicon 8.1, aluminium 7.8, hydrogen 35, iron 1.9
+never = ["U", "Th"]
+
+[[accumulator.device]]
+name = "fission"
+fuels = { U = 400.0, Th = 300.0 }
+burn_mul = 0.1               # a tenth of the furnace's mass, for far more energy
+
+[[accumulator.device]]
+name = "fusion"
+fuels = { H = 2000.0, He = 1500.0, Li = 1200.0 }
+burn_mul = 0.1
+
+[[accumulator.device]]
+name = "antimatter"          # makes no energy itself (annihilating antimatter gives back only what making it took: the accuracy critic): it packs charge into antimatter cells
+cell_mul = 20                # twenty times as much a courier
+fuels = { H = 2000.0, He = 1500.0, Li = 1200.0 }
+burn_mul = 0.1
+
+[[accumulator.device]]
+name = "black hole"          # feeds a held black hole any matter (at most 0.42 of its rest mass as energy, in nature)
+any = 40000.0
+burn_mul = 0.05
+cell_mul = 20
 
 [refit]                      # refits in place: couriers bring a unit's new parts down and fit them where it works
 at_once_min = 4              # refits under way at once: at least this many...

@@ -577,3 +577,42 @@ fn energy_debt_slows_the_factory() {
     assert!(s.grid.short_total > 0.0, "no demand ever went unmet");
     assert!(lowest < 1.0, "the stall never fell");
 }
+
+#[test]
+fn the_accumulator_feeds_the_swarm() {
+    // The free accumulator burns fuel from the stockpile and sends charged
+    // cells up to the energy storage ships; the swarm makes no energy of its
+    // own; mass and energy books both balance (Benjamin, 15 Dec).
+    let mut s = sim(eco());
+    let (cap0, e0) = s.eco.energy.start();
+    assert!((s.energy - e0).abs() < 1e-9 && (s.grid.cap - cap0).abs() < 1e-9, "starting pool {} of {}", s.energy, s.grid.cap);
+    let mut walked = 0.0;
+    for k in 1..=10 {
+        s.run(120.0 * k as f64);
+        let v = s.accumulator_views();
+        assert_eq!(v.len(), 1, "one accumulator, free");
+        let a = &v[0];
+        walked = a.walked;
+        let g = &s.grid;
+        println!(
+            "{:>5} s: reserve {:.0} of {:.0} ({} ships), from accumulators {:.0} E in all, spent {:.0} E/s, burnt {:.0} t, hopper {:.2}, buffer {:.2}, walked {:.0} m, trips {}",
+            120 * k, s.energy, g.cap, s.energy_ships, g.made_total, g.spent_rate.iter().sum::<f64>(), s.acc_exhaust_kg / 1000.0, a.hopper, a.charge, a.walked, a.trips.len()
+        );
+        assert!(g.made_rate[0] == 0.0 && g.made_rate[1] == 0.0, "the swarm made energy itself");
+        let _ = crate_source_acc();
+        println!("        feet {:?} stride {:?}", a.foot_r.map(|r| r.round()), a.stride.map(|s| (s.0, s.3.round())));
+    }
+    assert!(s.acc_exhaust_kg > 0.0, "it burnt nothing");
+    assert!(s.grid.made_total > 0.0, "no energy arrived");
+    assert!(walked > 1.0, "it never walked");
+    let expect = s.delivered_credited + s.recovered_mass - s.spent_mass;
+    assert!((s.mass - expect).abs() < 1e-6 * s.delivered_credited.max(1.0), "mass books: {} vs {expect}", s.mass);
+    // What went down is in the hopper, on its way, or burnt to exhaust.
+    let v = &s.accumulator_views()[0];
+    println!("fuel down {:.0} t, exhaust {:.0} t, hopper {:.2} full", s.acc_fuel_kg / 1000.0, s.acc_exhaust_kg / 1000.0, v.hopper);
+    assert!(s.acc_exhaust_kg <= s.acc_fuel_kg + 1e-6);
+}
+
+fn crate_source_acc() -> usize {
+    dft_sim::energy::Source::Accumulator as usize
+}

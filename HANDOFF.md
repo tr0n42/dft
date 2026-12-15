@@ -4619,6 +4619,27 @@ Code window's own desktop.
   - Starting values to tune: the factory is starved for about the first
     minute; later the reserve fills and wastes thousands of E/s.
   - Critics: docs/critiques/2026-12-15-energy/.
+- **The Accumulator and energy storage ships (15 Dec; Benjamin's spec,
+  docs/design/energy.md)**:
+  - Simulation: src/units/accumulator.rs, worked once a second from
+    platform.rs. It walks in strides (`acc_walk`, `acc_ground`, slope and
+    reach limits).
+  - Fuel: a bunker filled from deliveries (`tithe_fuel`, called after each
+    hauler or far unloading is credited), plus `start_fuel`. The furnace's
+    yield comes from the element table (`device_yield`). Exhaust is booked
+    as `acc_exhaust_kg`; trips are timed in ticks.
+  - The ships are `energy_ships`; the cap is ships × `ship_e`. Processing
+    energy and `base_power` are off. Sim save version 25.
+  - Game: accumulator.rs (the body painted once as a sprite, `pose()`
+    eases it between strides; legs, glow, stacks and couriers are drawn
+    into the drones' blocks) and energyships.rs (sprites, cells lit ship by
+    ship). Stack smoke: smoke::stack.
+  - Camera shots `acc<mpp>` and `accfilm<mpp>` follow it.
+    `DFT_ACCDBG=1` prints its fuel and steps.
+  - Test: `the_accumulator_feeds_the_swarm`.
+  - Open: the stack smoke still looks blocky; it is drawn side on (art
+    wanted three-quarters); the far view rope; device beats; footfall dust;
+    refining's energy cost (a question for Benjamin); stress timings.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

@@ -102,3 +102,16 @@ Benjamin:
 - Energy is a flow: production minus consumption, plus a reserve pool that can be expanded.
 - Look in every feature for its producers and its consumers.
 - Treat energy as its own branch of tension: losing production is a threat; the reserve is a buffer you can upgrade.
+
+## 15 Dec 2026: the Accumulator and the energy storage ships
+
+Benjamin:
+
+> "It will start out churning and burning but evenutally we'll be able to make it more efficient as we go. This will cost mass (starting with the most efficient elements to burn or use in abundance) and give energy. This way, the swarm only consumes energy and the accumulator produces it along with the heatsink."
+
+> "the accumulator's spare energy is containerized in some form and hauled back to the swarm for storage in energy storage ships."
+
+**Lessons.**
+- Energy production lives in units in the world, and the swarm only consumes.
+- A converter's efficiency is an upgrade ladder that starts crude.
+- Energy moves as cargo (cells) between the producers and the storage ships, as mass does.

@@ -1902,6 +1902,19 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             }
             lit_haulers += 1;
         }
+        // The accumulators (accumulator.rs): legs, glow, couriers over the
+        // body's sprite; their light on the ground.
+        {
+            let accs = run.0.out.lock().stats.accs.clone();
+            let mut al: Vec<(f64, f64, f64, [f32; 3], f32)> = Vec::new();
+            for a in &accs {
+                let lamp = crate::lights::Lights::pulse(real_t, a.a);
+                quads += crate::accumulator::draw(&scr, &v, a, now, real_t, lc, lamp, &mut pos, &mut col, &mut al);
+            }
+            for (x, y, reach, c, i) in al {
+                crate::fx::emit(x, y, reach, c, i);
+            }
+        }
         dp.mark(2);
         // The specialists (sappers, tunnelers, heat-sink bots, foresters).
         // Solid ground for feet: the screen's copy of the world (plants

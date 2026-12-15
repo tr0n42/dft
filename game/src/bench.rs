@@ -49,6 +49,10 @@ pub enum Shot {
     /// Keep the view and save a picture every sixth frame (ten a second at
     /// 60) to the logs folder as film-NNNN.png, for a GIF.
     Film,
+    /// Follow the first accumulator at this many metres a pixel (`acc0.3`),
+    /// and with `accfilm0.3` film it too.
+    Acc(f64),
+    AccFilm(f64),
 }
 
 impl Shot {
@@ -68,6 +72,8 @@ impl Shot {
             Shot::Speed(_) => "speed",
             Shot::Film => "film",
             Shot::Mother(_) => "mother",
+            Shot::Acc(_) => "acc",
+            Shot::AccFilm(_) => "accfilm",
         }
     }
 }
@@ -89,6 +95,8 @@ pub fn parse(plan: &str) -> Result<Vec<(Shot, f64)>, String> {
                 "load" => Shot::Load,
                 "snap" => Shot::Snap,
                 "film" => Shot::Film,
+                z if z.starts_with("accfilm") => Shot::AccFilm(z[7..].parse().map_err(|_| format!("camera step {step}: accfilm takes metres a pixel, e.g. accfilm0.3"))?),
+                z if z.starts_with("acc") => Shot::Acc(z[3..].parse().map_err(|_| format!("camera step {step}: acc takes metres a pixel, e.g. acc0.3"))?),
                 z if z.starts_with("mother") => Shot::Mother(z[6..].parse().map_err(|_| format!("camera step {step}: mother takes metres a pixel, e.g. mother1.5"))?),
                 z if z.starts_with("glide") => Shot::Glide(z[5..].parse().map_err(|_| format!("camera step {step}: glide takes metres a pixel, e.g. glide0.5"))?),
                 z if z.starts_with("speed") => Shot::Speed(z[5..].parse().map_err(|_| format!("camera step {step}: speed takes 1 to 8"))?),
@@ -159,6 +167,7 @@ fn direct(
     mut saves: ResMut<crate::saves::Saves>,
     mut commands: Commands,
     swarm: Res<crate::swarmview::SwarmNow>,
+    fleet: Res<crate::drones::Fleet>,
 ) {
     let now = time.elapsed_secs_f64();
     if !script.started {
@@ -249,6 +258,23 @@ fn direct(
             view.y = sh.alt * sh.centre.sin();
             view.mpp = m;
             script.target = (view.x, view.y);
+        }
+        Shot::Acc(m) | Shot::AccFilm(m) => {
+            let first = run.0.out.lock().stats.accs.first().cloned();
+            if let Some(a) = first {
+                let p = crate::accumulator::pose(&a, fleet.clock);
+                view.x = p.mid.0;
+                view.y = p.mid.1;
+            }
+            view.mpp = m;
+            script.target = (view.x, view.y);
+            if matches!(shot, Shot::AccFilm(_)) {
+                script.frames += 1;
+                if script.frames % 6 == 0 {
+                    let path = crate::log::log_dir().join(format!("film-{:04}.png", script.frames / 6));
+                    commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path));
+                }
+            }
         }
         Shot::Film => {
             script.frames += 1;

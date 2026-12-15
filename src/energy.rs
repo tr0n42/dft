@@ -27,8 +27,11 @@
 pub enum Source {
     /// The mother swarm's own trickle, always on (`seed_swarm.base_power`).
     Mother = 0,
-    /// Processing what is delivered (`processing_energy_per_tonne`).
+    /// Processing what is delivered (`processing_energy_per_tonne`; off
+    /// since the Accumulator, 15 Dec: "the swarm only consumes energy").
     Processing,
+    /// Accumulators: matter burnt into energy, carried up in cells.
+    Accumulator,
     /// Heat sinks: heat taken out of magma (`units.heatsink.power_per_tonne`).
     HeatSink,
     /// Cutters burning their own cargo to keep running (booked on both
@@ -37,8 +40,8 @@ pub enum Source {
     /// Anything else (start-up grants, tools).
     Other,
 }
-pub const SOURCES: usize = 5;
-pub const SOURCE_NAMES: [&str; SOURCES] = ["mother swarm", "processing", "heat sinks", "cutters' cargo", "other"];
+pub const SOURCES: usize = 6;
+pub const SOURCE_NAMES: [&str; SOURCES] = ["mother swarm", "processing", "accumulators", "heat sinks", "cutters' cargo", "other"];
 
 /// What energy is spent on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

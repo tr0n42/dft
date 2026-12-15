@@ -56,6 +56,9 @@ mod tunneler;
 mod opener;
 #[path = "units/heatsink.rs"]
 mod heatsink;
+#[path = "units/accumulator.rs"]
+mod accumulator;
+pub use accumulator::AccView;
 #[path = "units/forester.rs"]
 mod forester;
 #[path = "units/abductor.rs"]
@@ -831,6 +834,22 @@ pub struct Sim {
     /// The energy grid's books: who makes and who spends, the delta, the
     /// stall (src/energy.rs).
     pub grid: crate::energy::Grid,
+    /// The accumulators (units/accumulator.rs): the swarm's energy
+    /// converters; the first comes free with the swarm (`acc_dropped`).
+    pub(crate) accumulators: Vec<accumulator::Accumulator>,
+    pub(crate) acc_dropped: bool,
+    /// Fuel (with its oxygen) taken down to the accumulators, and burnt to
+    /// exhaust, in all (kg; the exhaust leaves to space as its smoke).
+    pub acc_fuel_kg: f64,
+    pub acc_exhaust_kg: f64,
+    /// Fuel set aside for the accumulators from each delivery (kg, by
+    /// element): what their couriers take down.
+    pub fuel_bunker: Vec<f64>,
+    /// The energy storage ships: how many (the reserve's cap is theirs),
+    /// since when the reserve has been full, and when each was built (ticks).
+    pub energy_ships: u32,
+    pub(crate) ship_full_since: u64,
+    pub(crate) ship_built_at: Vec<u64>,
     /// Mass delivered and credited, minus everything spent.
     pub mass: f64,
     /// Elements delivered to the mother swarm, kept to build cutters and
@@ -1434,7 +1453,11 @@ impl Sim {
                     sim.stock.refined[i] += kg;
                 }
             }
-            sim.energy += sim.eco.production.start_energy;
+            // (With the Accumulator the starting pool is the energy storage
+            // ships' charge alone.)
+            if !sim.eco.accumulator.enabled {
+                sim.energy += sim.eco.production.start_energy;
+            }
         }
         // The mother swarm arrives over the highest ground on the body (the
         // most to eat, the shortest climb), and the ring of landing points
@@ -1527,8 +1550,16 @@ impl Sim {
             stock_spent: 0.0,
             fuser: crate::fuser::Fuser::default(),
             world,
-            energy: eco.seed_swarm.start_energy,
-            grid: crate::energy::Grid::new(eco.energy.reserve_e),
+            energy: if eco.accumulator.enabled { eco.energy.start().1 } else { eco.seed_swarm.start_energy },
+            grid: crate::energy::Grid::new(if eco.accumulator.enabled { eco.energy.start().0 } else { eco.energy.reserve_e.max(50_000.0) }),
+            accumulators: Vec::new(),
+            acc_dropped: false,
+            acc_fuel_kg: 0.0,
+            acc_exhaust_kg: 0.0,
+            fuel_bunker: Vec::new(),
+            energy_ships: if eco.accumulator.enabled { eco.energy.start_ships } else { 0 },
+            ship_full_since: 0,
+            ship_built_at: Vec::new(),
             eco,
             tick: 0,
             mass: 0.0,
@@ -4497,7 +4528,7 @@ impl Sim {
             self.mass += credited;
             self.delivered_credited += credited;
             let e = kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
-            self.grid.digesting += e;
+            let _ = e; // (Processing makes no energy since the Accumulator: Benjamin, 15 Dec, "the swarm only consumes energy".)
             // The block's cells are gone from the frontier; its surroundings
             // become diggable.
             let (x0, x1, y0, y1) = self.world.tree.bounds(leaf);
@@ -4997,6 +5028,7 @@ impl Sim {
         for v in self.grid.hash_parts() {
             mix(v);
         }
+        self.accumulators_hash(&mut mix);
         mix(self.mass.to_bits());
         mix(self.harvesters_built);
         mix(self.packet);
@@ -5715,7 +5747,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 24; // 24: the energy grid (15 Dec); 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 25; // 25: accumulators and energy storage ships (15 Dec); 24: the energy grid (15 Dec); 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -5831,6 +5863,9 @@ impl Sim {
             for v in g {
                 o.f64(v);
             }
+        }
+        if version >= 25 {
+            self.save_accumulators(o);
         }
         o.f64(self.mass);
         o.u32(self.stock.kg.len() as u32);
@@ -6088,6 +6123,9 @@ impl Sim {
             let n = r.u32()? as usize;
             let g: Vec<f64> = (0..n).map(|_| r.f64()).collect::<Result<_, _>>()?;
             s.grid = crate::energy::Grid::from_numbers(&g).ok_or_else(|| "corrupt save: the energy grid".to_string())?;
+        }
+        if version >= 25 {
+            s.load_accumulators(r)?;
         }
         s.mass = r.f64()?;
         let n = r.u32()? as usize;

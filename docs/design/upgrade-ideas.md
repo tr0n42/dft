@@ -22,6 +22,9 @@ from each review here, and never marks them liked on its own.
 
 ## In-run (reset every run; numbers and in-run optimisation)
 
+- **Accumulator branch** (its own branch). Throat raises the burn rate: the maw widens and the stacks pour harder. Omnivory makes "anything else" burn better. Cells raise the buffer and cell size. A priority pick trades growth now for energy. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **Ship capacity** (Swarm > grid). Raises `ship_e` and `max_ships`: longer cell banks. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+
 - **Grid** (Swarm > grid). Three upgrades in order. Capacitors raise the reserve cap, ×1.5 a tier. Digestion speeds up processing (`digest_s`; processing yield moves here). Trickle raises the mother swarm's own output. On screen, the mother swarm's storage organs swell and glow as the reserve fills. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
 - **Speed costs power.** Each thruster tier raises a hauler's running draw, and energy reduction in the same branch pays it back. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
 - **Heat sink output and count** (Heat sink > thermal). Raises `power_per_tonne` and `keep`. On screen, its tentacles glow brighter. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
@@ -31,6 +34,11 @@ from each review here, and never marks them liked on its own.
 - **Carapace** (Hauler). Raises service life (`life_s`). from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 
 ## Meta (between runs; swarm and game progression, unlocks)
+
+- **Device tiers.** Meta fits fission, then fusion and the rest; in-run tiers tune each. A new organ grows in its back. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **Grazing.** It walks to fuel in the ground (coal seams, sulfur, plants) and eats it with its maw. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **Herd.** A second and a third Accumulator, each fitted differently. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **Charge goes home.** The ships' charge at launch is the next run's starting fill. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 
 - **The swarm is the battery.** Every unit's power cells (the recipes' "stores beamed energy") add to the reserve cap. The reserve grows as the swarm replicates, and a hauler that is lost takes its power with it. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
 - **Hunger.** While in debt, the mother swarm burns its own stockpile for energy rather than stopping: a starving swarm eats itself. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
@@ -43,6 +51,12 @@ from each review here, and never marks them liked on its own.
 - **Tier ceilings.** The meta tree raises a lever's `max_tier`; this is how meta decides what a run can hold. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
+
+- **+15% energy per kg from one element**, rolled each run. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **Antimatter cells into charges** (new behaviour). The fuser makes sapper charges from its cells, so overflow becomes blasts. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **Event horizon** (game changer). The black hole eats anything. At the run's end it drops its singularity into the core: the planet's last flood of energy. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **Brood** (game changer). An Accumulator kept full long enough lays a juvenile. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **A silence ladder** (theme). The furnace is loud and the black hole silent. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 
 - **+10% reserve cap** (small). from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
 - **Blast harvest** (new behaviour). Each sapper blast pays back a share of its yield as energy: destruction feeds the mandate. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.

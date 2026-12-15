@@ -42,6 +42,37 @@ Benjamin, 15 Dec 2026:
   delta, averaged over about 30 s, and the reserve against its cap. Open,
   it shows each producer and consumer, digestion, waste and debt.
 
+## The Accumulator and the energy storage ships (15 Dec)
+
+Benjamin: "a drone called an "Accumulator" that sits low to the ground on
+four legs and slowly migrates across the surface of a planet. One is
+included and dropped for free with the initial swarm ... It is our main
+energy converter ... This way, the swarm only consumes energy and the
+accumulator produces it"; "the accumulator's spare energy is containerized in
+some form and hauled back to the swarm for storage in energy storage ships."
+
+- **The swarm only consumes.** Processing deliveries makes no energy, and
+  the mother swarm's trickle is 0. Producers: Accumulators, heat sinks, and
+  the cutters' own cargo burn (booked on both sides).
+- **The Accumulator** (src/units/accumulator.rs, game/src/accumulator.rs,
+  `[accumulator]` in data/economy.toml):
+  - a 200 m four-legged walker, free with the swarm, lowered at landfall;
+  - it walks in strides (one foot at a time, solid ground sampled where the
+    foot lands, slopes limited) and meanders under the mother swarm;
+  - couriers carry fuel down from a bunker: a share of every delivery,
+    plus 20 t of carbon and its oxygen it lands with;
+  - it burns the fuel into its buffer. The furnace's yield for each element
+    comes from the element table's oxide energy, and the oxygen is booked
+    with it, as is the exhaust;
+  - couriers carry its spare charge up in cells to the ships;
+  - devices: furnace, fission, fusion, antimatter (denser cells, no net
+    energy), black hole. Tier 0 only for now.
+- **Energy storage ships** (game/src/energyships.rs): the reserve's cap is
+  theirs (`ship_e` 25,000 each, 2 at landfall, 80% charged). A new one is
+  built when the reserve has no room for another cell. Each ship's cells
+  light with its own share of the reserve.
+- Reviews: docs/critiques/2026-12-15-accumulator/.
+
 ## Next
 
 - More producers: reactors, the mother swarm's own collectors.

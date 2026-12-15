@@ -532,9 +532,28 @@ impl Default for RefitSpec {
 /// with a usable reserve pool").
 #[derive(Debug, Clone, Deserialize)]
 pub struct EnergySpec {
-    /// The reserve pool's size at the start (E): what is made beyond it is
-    /// wasted. (Expandable: the swarm's reserve lever, to come.)
+    /// (Unused since the energy storage ships: the reserve is theirs.)
+    #[serde(default)]
     pub reserve_e: f64,
+    /// Each energy storage ship holds this much (E): the reserve's cap is
+    /// the ships' total.
+    #[serde(default = "ship_e")]
+    pub ship_e: f64,
+    /// Ships the swarm arrives with, and how full (their charge is the
+    /// starting pool: Benjamin, 15 Dec, "a starting pool included in said
+    /// ships to bring to the planet at landfall").
+    #[serde(default = "start_ships")]
+    pub start_ships: u32,
+    #[serde(default = "start_fill")]
+    pub start_fill: f64,
+    /// A ship more when the reserve has been full this long with charge
+    /// waiting below (s), at this mass, up to this many.
+    #[serde(default = "build_when_full_s")]
+    pub build_when_full_s: f64,
+    #[serde(default = "ship_mass")]
+    pub ship_mass: f64,
+    #[serde(default = "max_ships")]
+    pub max_ships: u32,
     /// Delivered mass is digested into energy over about this long (s).
     #[serde(default = "digest_s")]
     pub digest_s: f64,
@@ -546,10 +565,154 @@ pub struct EnergySpec {
 fn digest_s() -> f64 {
     120.0
 }
+fn ship_e() -> f64 {
+    25_000.0
+}
+fn start_ships() -> u32 {
+    2
+}
+fn start_fill() -> f64 {
+    0.8
+}
+fn build_when_full_s() -> f64 {
+    30.0
+}
+fn ship_mass() -> f64 {
+    400_000.0
+}
+fn max_ships() -> u32 {
+    48
+}
 
 impl Default for EnergySpec {
     fn default() -> Self {
-        EnergySpec { reserve_e: 50_000.0, digest_s: 120.0, fab_e_per_kg: 0.0 }
+        EnergySpec { reserve_e: 0.0, ship_e: ship_e(), start_ships: start_ships(), start_fill: start_fill(), build_when_full_s: build_when_full_s(), ship_mass: ship_mass(), max_ships: max_ships(), digest_s: 120.0, fab_e_per_kg: 0.0 }
+    }
+}
+
+impl EnergySpec {
+    /// The reserve's cap and its charge at landfall.
+    pub fn start(&self) -> (f64, f64) {
+        let cap = self.start_ships as f64 * self.ship_e;
+        (cap, cap * self.start_fill)
+    }
+}
+
+/// The Accumulator (src/units/accumulator.rs): the swarm's energy converter.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccumulatorSpec {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Its length (m), walking speed (m/s), a foot's stride (m), the
+    /// steepest step it takes (degrees), how far a goal may be (m), and how
+    /// long it grazes at each (s, least and most).
+    pub length_m: f64,
+    pub walk_mps: f64,
+    #[serde(default = "step_m")]
+    pub step_m: f64,
+    #[serde(default = "slope_deg")]
+    pub slope_deg: f64,
+    /// The farthest a foot steps down (m): its legs' reach.
+    #[serde(default = "reach_down_m")]
+    pub reach_down_m: f64,
+    pub roam_m: f64,
+    pub graze_s: [f64; 2],
+    /// Set down this far from the mother swarm's middle (m), landing this
+    /// long after it is let go at landfall (s).
+    #[serde(default = "start_off_m")]
+    pub start_off_m: f64,
+    #[serde(default = "land_s")]
+    pub land_s: f64,
+    /// Fuel it burns a second at most (kg), its own buffer (E), its hopper
+    /// (kg).
+    pub burn_kg_per_s: f64,
+    pub buffer_e: f64,
+    pub hopper_kg: f64,
+    /// A courier's load of fuel down (kg), a charged cell up (E), how often
+    /// one leaves each way (s), and how fast couriers fly (m/s).
+    pub courier_kg: f64,
+    pub cell_e: f64,
+    pub courier_every_s: f64,
+    pub courier_mps: f64,
+    /// Its device tier (0: the furnace only).
+    pub tier: u8,
+    /// How much abundance counts in choosing fuel: score = E per kg ×
+    /// stock^this (0: the best fuel always; 1: the most plentiful).
+    #[serde(default = "half")]
+    pub abundance_exp: f64,
+    /// Elements the factory builds with are never burnt below this (kg).
+    #[serde(default)]
+    pub build_keep_kg: f64,
+    /// The share of every delivery set aside as fuel while the bunker holds
+    /// less than `bunker_kg`.
+    #[serde(default = "fuel_share")]
+    pub fuel_share: f64,
+    #[serde(default = "bunker_kg")]
+    pub bunker_kg: f64,
+    /// The fuel it lands with in its bunker (element symbol -> kg).
+    #[serde(default)]
+    pub start_fuel: std::collections::BTreeMap<String, f64>,
+    /// Its devices, in tier order.
+    pub device: Vec<AccDevice>,
+}
+
+fn half() -> f64 {
+    0.5
+}
+fn fuel_share() -> f64 {
+    0.25
+}
+fn bunker_kg() -> f64 {
+    200_000.0
+}
+fn step_m() -> f64 {
+    10.0
+}
+fn slope_deg() -> f64 {
+    30.0
+}
+fn reach_down_m() -> f64 {
+    25.0
+}
+fn start_off_m() -> f64 {
+    600.0
+}
+fn land_s() -> f64 {
+    15.0
+}
+fn one_f() -> f64 {
+    1.0
+}
+
+/// One of the accumulator's devices: the fuels it takes (element symbol ->
+/// E per kg) and what it makes of any other element.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccDevice {
+    pub name: String,
+    /// Fuels it takes at a set yield (element symbol -> E per kg).
+    #[serde(default)]
+    pub fuels: std::collections::BTreeMap<String, f64>,
+    /// Burning: E for each MJ an element's oxide formation gives a kg (the
+    /// element table's chemistry); 0 for devices that don't burn.
+    #[serde(default)]
+    pub per_mj: f64,
+    /// What it makes of any other element (E per kg).
+    #[serde(default)]
+    pub any: f64,
+    /// Elements it never takes (uranium kept for charges, say).
+    #[serde(default)]
+    pub never: Vec<String>,
+    /// Its throughput: burn rate and cell size as multiples of the
+    /// accumulator's (the game-flow critic, 15 Dec: throughput per device).
+    #[serde(default = "one_f")]
+    pub burn_mul: f64,
+    #[serde(default = "one_f")]
+    pub cell_mul: f64,
+}
+
+impl Default for AccumulatorSpec {
+    fn default() -> Self {
+        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), device: Vec::new() }
     }
 }
 
@@ -641,6 +804,8 @@ pub struct Economy {
     pub refit: RefitSpec,
     #[serde(default)]
     pub energy: EnergySpec,
+    #[serde(default)]
+    pub accumulator: AccumulatorSpec,
     #[serde(default)]
     pub perk: Vec<Perk>,
     pub intelligence: Intelligence,

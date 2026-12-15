@@ -530,9 +530,11 @@ impl Sim {
         }
         // What they carried, delivered.
         if kg > 0.0 {
+            let before = self.stock.kg.clone();
             self.transit.take(kg, Some(&mut self.stock));
             self.mats_take(kg, true);
             self.far_credit(kg, cr);
+            self.tithe_fuel(&before);
         }
         for &h in flocks {
             self.flock[h].dead = true;
@@ -713,7 +715,7 @@ impl Sim {
     /// as a hauler unloading there.
     fn far_credit(&mut self, kg: f64, cr: f64) {
         let e = kg / 1000.0 * self.eco.seed_swarm.processing_energy_per_tonne * self.up("processing yield");
-        self.grid.digesting += e;
+        let _ = e; // (Processing makes no energy since the Accumulator: Benjamin, 15 Dec, "the swarm only consumes energy".)
         self.mass += cr;
         self.delivered_credited += cr;
         if self.mother.half < std::f64::consts::PI {
