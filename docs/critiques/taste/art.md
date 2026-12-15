@@ -104,6 +104,8 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* a swarm's outline must not read as a membrane: density falls off at its edges, never peaks there; its body is thick and uneven (amorphous, varying in thickness and density along its length), not an even film; leave room for it to become a sky city.
 - **15 Dec 2026, the generated haulers (1 m blocks, about 25 m long) at close zoom.** "THey're so chunky they're almost unrecognizable when viewed up close. if we review the first iteration of the storage ships (not the procedurally generated ones) looked good for a "grimy pixelized" look at scale."
   *Lesson:* a machine must stay recognisable up close; too few blocks for its organs reads as a blob. The storage ships' painted look (dark plated hull, per-block grain, shadowed lower edges, cargo behind a strut cage) is a reference he likes for the grimy pixel look at scale.
+- **15 Dec 2026, the hauler options (a tail of vertebrae on every design).** "I don't like the tails being put onto the haulers. let's make them "face-on" because most of our creations will be from the front. I'd like to add some rotational generation as well so the sprites can turn a bit and face up to 45 degress away from the camera."
+  *Lesson:* haulers have no tails; machines are designed to be seen from the front (face-on), turning toward or away from the camera by up to 45 degrees, not drawn as side-on profiles.
 
 ## Verdicts on the art critic
 
