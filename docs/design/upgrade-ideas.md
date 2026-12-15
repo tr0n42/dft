@@ -41,12 +41,12 @@ from each review here, and never marks them liked on its own.
 
 ## Hooks to keep open
 
+Things the code should keep as data or track per unit, so that a lever
+stays possible later.
+
 - **Tiers as a list per unit**, indexed by its levers.toml rows, not `[u8; 3]` (src/units/hauler.rs). Due when a second unit's levers go live. from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
 - **A refit target per hauler**, not one for the whole swarm (`refit_work`'s `want`). Needed for castes. from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
 - **Tier = run + meta + lottery, and cap = catalogue + meta extra**, not just the sum of run levels. from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
 - **A refit event** (`Happening`), so the camera, the stats and "on refit" effects can react. from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
 - **The refit numbers in levers.toml** (Swarm branch). from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
 - **Thrusters: speed barely shortens a trip** (acceleration-limited at tier 2 and up): let speed tiers raise thrust too, or order agility first. For Benjamin. from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
-
-Things the code should keep as data or track per unit, so that a lever
-stays possible later.
