@@ -85,6 +85,7 @@ tonight, with why), **his call** (changes a look or deletes something).
 | physics 2 (no-change part): the heat pass's record a cell 376 bytes (its neighbours kept whole), collected anew every tick; the hot cells sorted on one thread | the record 40 bytes (the neighbours to wake and the sunlight looked up as bit masks over the four sides, the sunlight in four floats); its list kept from tick to tick; the sort side by side past 32,768 cells (unique keys: the same order on any number of threads). (`by_mat` was already indexed, not cloned.) Left: spreading the warm queue over the ticks (changes results: his call) | identical: a 1 Mt blast among 20,000 cutters (`BIG=1000 blastcmp`, new), 90 s step by step: the same fingerprint every 5 s on the build before and after; `blastcmp` eight blasts, both cutter models, the same final fingerprints as before tonight's changes; tests/heat.rs (5) and tests/sandbox.rs (7) pass. Time over each 5 s, first 30 s: heat 22-26 / 12-15 ms, cell pass 52-79 / 26-50 ms; the longest step (the detonation, 76-77 ms) unchanged |
 | physics 9: the settle queue rebuilt and sorted every tick | **measured, left:** in the 1 Mt test above, settling's longest step is 5 ms (85 ms over the first 5 s); the review's 10-25 ms needs half a million cells settling at once, not seen here | |
 | (found while measuring) a 1 Mt blast under the mother swarm sets off in 286 ms, 285 of them the mother swarm struck: burnt whole, its own body let fall as 937,572 cells of scrap (246 ms), its stockpile as more (37 ms); each piece's fall walks down to the ground below, through ground never generated cell by cell | the walk reads through a leaf-keeping reader (`ground_below`, `ground_below_open`) | identical (the 1 Mt test's fingerprints the same throughout); set off in 286 / 274 ms. **Open, his call:** the rest is the count of pieces (a 1.1 µs walk each, already side by side); fewer, bigger pieces for a mother swarm that size would cure it but change how it falls |
+| build 3: Bevy and bevy_egui built with all their default parts (3D, glTF, audio, gamepads, UI, scenes, picking) | only what the game uses: Bevy's 2D renderer and window, the multi-threaded executor, system info, PNG, gizmos (the finder), the tone-mapping tables, the clipboard; bevy_egui's renderer, fonts and clipboard | the exe 117 MB / 82 MB; a full rebuild of the game 2 min 7 s; blast bench: main thread 3.9-4.0 / 3.6 ms a frame, render thread 2.3 / 2.2, 60 fps. Filmed close up on the asteroid against the build before: the same but for smoke and the fog's pulse (both vary run to run); smoke still drawn (blast bench's 45 s shot); the F1 panel opens and draws (`--dev`, filmed) |
 
 (More rows are added below as the night goes on; see the log at the end.)
 
@@ -118,7 +119,7 @@ tonight, with why), **his call** (changes a look or deletes something).
     neither the cutter model nor a hash of its data: build 6.)
 12. **The tests run the old cutters** (build 1) and take 39 minutes
     (build 2).
-13. **Bevy built with 3D, audio, gamepads, UI** (build 3).
+13. (done: Bevy's parts trimmed.)
 14. The rest: see each report.
 
 ## His call (not done without him)
@@ -154,3 +155,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 15 Dec, small hours: the far view and the couriers on the 16-byte route; meshes profiled by name.
 - 15 Dec, small hours: the heat pass's records and sort; the settle queue measured and left; `blastcmp` BIG mode.
 - 15 Dec, small hours: the 1 Mt detonation's cost found (the mother swarm's scrap falling); the ground walk through a reader.
+- 15 Dec, small hours: Bevy's unused parts left out of the build.
