@@ -152,6 +152,12 @@ impl Plugin for LogPlugin {
             use bevy::render::{Render, RenderSystems};
             ra.add_systems(Render, render_begin.in_set(RenderSystems::ExtractCommands));
             ra.add_systems(Render, render_end.in_set(RenderSystems::PostCleanup));
+            // (Where the preparing ends and the drawing and presenting
+            // begin: the frame's whole time on the drawing thread includes
+            // waiting for the screen's refresh, which is no cost; its
+            // preparing (the meshes, pictures and buffers sent to the card)
+            // is; the code review of 14 Dec 2026.)
+            ra.add_systems(Render, render_prepared.after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render));
         }
     }
 }
@@ -162,6 +168,15 @@ static RENDER_FRAMES: Mutex<Vec<f64>> = Mutex::new(Vec::new());
 
 fn render_begin() {
     *RENDER_T0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+/// The drawing thread's preparing this second (s).
+static RENDER_PREP: Mutex<Vec<f64>> = Mutex::new(Vec::new());
+
+fn render_prepared() {
+    if let Some(t0) = *RENDER_T0.lock().unwrap_or_else(|e| e.into_inner()) {
+        RENDER_PREP.lock().unwrap_or_else(|e| e.into_inner()).push(t0.elapsed().as_secs_f64());
+    }
 }
 
 fn render_end() {
@@ -511,6 +526,25 @@ fn sample(windows: Query<&Window, With<bevy::window::PrimaryWindow>>, log: Optio
         // (The card's time a frame: every pass's, as Bevy last measured it.)
         let gpu: f64 = diags.iter().filter(|d| d.path().as_str().starts_with("render/") && d.path().as_str().ends_with("/elapsed_gpu")).filter_map(|d| d.average()).sum();
         let _ = write!(l, ",\"render_ms\":{{\"avg\":{},\"p95\":{},\"max\":{}}},\"gpu_ms\":{}", num(avg(&r) * 1000.0), num(pct(&r, 0.95) * 1000.0), num(pct(&r, 1.0) * 1000.0), num(gpu));
+        let mut rp = std::mem::take(&mut *RENDER_PREP.lock().unwrap_or_else(|e| e.into_inner()));
+        rp.sort_by(|a, b| a.total_cmp(b));
+        let _ = write!(l, ",\"render_prep_ms\":{{\"avg\":{},\"max\":{}}}", num(avg(&rp) * 1000.0), num(pct(&rp, 1.0) * 1000.0));
+        // (DFT_GPUTIME: the passes by name, the drawing thread's time and the
+        // card's, the costliest first: what the drawing thread's frame goes
+        // on; the code review of 14 Dec 2026.)
+        if std::env::var_os("DFT_GPUTIME").is_some() {
+            let mut passes: Vec<(String, f64, f64)> = Vec::new();
+            for d in diags.iter() {
+                let path = d.path().as_str();
+                if let Some(name) = path.strip_prefix("render/").and_then(|p| p.strip_suffix("/elapsed_cpu")) {
+                    let gpu = diags.iter().find(|e| e.path().as_str() == format!("render/{name}/elapsed_gpu")).and_then(|e| e.average()).unwrap_or(0.0);
+                    passes.push((name.to_string(), d.average().unwrap_or(0.0), gpu));
+                }
+            }
+            passes.sort_by(|a, b| (b.1 + b.2).total_cmp(&(a.1 + a.2)));
+            let list: Vec<String> = passes.iter().take(8).map(|(n, c, g)| format!("[{},{},{}]", text(n), num(*c), num(*g))).collect();
+            let _ = write!(l, ",\"passes\":[{}]", list.join(","));
+        }
     }
     let _ = write!(l, ",\"parts_ms\":{},\"parts_max_ms\":{},\"quads\":{},\"tiles_shown\":{},\"hole_frames\":{},\"holes_max\":{},\"tiles\":{{\"kept\":{},\"building\":{},\"level\":{},\"first_builds\":{},\"rebuilds\":{},\"worker_builds\":{},\"worker_ms_each\":{},\"live_reads\":{},\"wait_ms\":{},\"hold_ms\":{}}}", list_f(&parts_ms), list_f(&parts_max_ms), log.quads, log.tiles_shown, log.hole_frames, log.holes_max, kept, building, level, log.built, log.rebuilt, td[0], num(if td[0] > 0 { td[1] as f64 / td[0] as f64 / 1e6 } else { 0.0 }), td[2], num(td[3] as f64 / 1e6), num(td[4] as f64 / 1e6));
     let _ = write!(

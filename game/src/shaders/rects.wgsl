@@ -6,7 +6,8 @@ struct ViewHead {
 };
 
 struct RectParams {
-    // x: how many are listed; y: the depth drawn at.
+    // x: how many are listed; y: the depth drawn at; z: pixels a unit of
+    // the corners (1, or 0.5: rects.rs's `RectLayer`).
     a: vec4<f32>,
 };
 
@@ -50,8 +51,8 @@ fn vertex(@location(0) which: vec3<f32>) -> Out {
     let ci = array<u32, 6>(0u, 1u, 1u, 0u, 1u, 0u);
     let cj = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
     let corner = u32(which.y + 0.5);
-    let x = select(lo(r.x), lo(r.y), ci[corner] == 1u);
-    let y = select(hi(r.x), hi(r.y), cj[corner] == 1u);
+    let x = select(lo(r.x), lo(r.y), ci[corner] == 1u) * p.a.z;
+    let y = select(hi(r.x), hi(r.y), cj[corner] == 1u) * p.a.z;
     out.clip = view.clip_from_world * vec4<f32>(x, y, p.a.y, 1.0);
     let c = unpack4x8unorm(r.z);
     out.colour = vec4<f32>(to_linear(c.r), to_linear(c.g), to_linear(c.b), c.a);

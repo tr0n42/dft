@@ -21,10 +21,7 @@
 //! `Shape` is shared: the storage drones and the drawing of cutters and
 //! haulers use it to know where the swarm is (to put what's inside behind).
 
-use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
-use bevy::camera::visibility::NoFrustumCulling;
 use bevy::tasks::ParallelSlice;
 use std::f64::consts::{PI, TAU};
 
@@ -168,59 +165,37 @@ impl Shape {
     }
 }
 
+/// Its four layers (far, middle, near, and the currents over the near), as
+/// blocks for the card (rects.rs's `RectLayer`), and each one's corners and
+/// colours as drawn this frame (six corners a block, as the cutters' own
+/// drawing makes them), kept for their room.
 #[derive(Resource)]
 struct Layers {
-    far: Handle<Mesh>,
-    mid: Handle<Mesh>,
-    near: Handle<Mesh>,
-    currents: Handle<Mesh>,
+    layers: [crate::rects::RectLayer; 4],
+    bufs: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 4],
 }
 
-fn empty_mesh() -> Mesh {
-    let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD);
-    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3]);
-    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3]);
-    m
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>) {
+    let layers = [Z_FAR, Z_MID, Z_NEAR, Z_NEAR + 0.05].map(|z| crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, z));
+    commands.insert_resource(Layers { layers, bufs: Default::default() });
 }
 
-fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<ColorMaterial>>) {
-    let mut make = |z: f32| {
-        let h = meshes.add(empty_mesh());
-        commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::default())), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
-        h
-    };
-    let far = make(Z_FAR);
-    let mid = make(Z_MID);
-    let near = make(Z_NEAR);
-    let currents = make(Z_NEAR + 0.05);
-    commands.insert_resource(Layers { far, mid, near, currents });
-}
-
-fn take(mesh: &mut Mesh) -> (Vec<[f32; 3]>, Vec<[f32; 4]>) {
-    let p = match mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION) {
-        Some(VertexAttributeValues::Float32x3(mut v)) => {
-            v.clear();
-            v
-        }
-        _ => Vec::new(),
-    };
-    let c = match mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR) {
-        Some(VertexAttributeValues::Float32x4(mut v)) => {
-            v.clear();
-            v
-        }
-        _ => Vec::new(),
-    };
-    (p, c)
-}
-
-fn put(mesh: &mut Mesh, mut p: Vec<[f32; 3]>, mut c: Vec<[f32; 4]>) {
-    if p.is_empty() {
-        p.extend_from_slice(&[[0.0; 3]; 3]);
-        c.extend_from_slice(&[[0.0; 4]; 3]);
-    }
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, p);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, c);
+/// Six corners a block (two triangles, as drawn into a mesh) to the card's
+/// blocks: each block's bounds and its first corner's colour.
+fn blocks(p: &[[f32; 3]], c: &[[f32; 4]]) -> Vec<[u32; 4]> {
+    p.chunks_exact(6)
+        .zip(c.chunks_exact(6))
+        .map(|(q, k)| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for v in q {
+                x0 = x0.min(v[0]);
+                y0 = y0.min(v[1]);
+                x1 = x1.max(v[0]);
+                y1 = y1.max(v[1]);
+            }
+            crate::rects::record_half(x0, y0, x1, y1, k[0])
+        })
+        .collect()
 }
 
 /// The swarm as drawn this frame (for every drawing system). It follows
@@ -268,18 +243,17 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     }
 }
 
-fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, mut burnt_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>) {
+fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, mut burnt_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_SWARMVIEW);
     let real = time.elapsed_secs_f64();
     let t_draw = std::time::Instant::now();
     let sh = swarm.0;
     let v = *view;
     let (l, b, r, t) = v.bounds();
-    let mut out: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 4] = std::array::from_fn(|_| (Vec::new(), Vec::new()));
-    for (i, hdl) in [&layers.far, &layers.mid, &layers.near, &layers.currents].into_iter().enumerate() {
-        if let Some(mut m) = meshes.get_mut(hdl) {
-            out[i] = take(&mut m);
-        }
+    let mut out = std::mem::take(&mut layers.bufs);
+    for o in out.iter_mut() {
+        o.0.clear();
+        o.1.clear();
     }
     // Hunger: the share of the swarm resting in it (nowhere to work), eased.
     if let Some(run) = &run {
@@ -695,10 +669,9 @@ fn draw(layers: Res<Layers>, mut meshes: ResMut<Assets<Mesh>>, view: Res<crate::
             *a = (0.0, 0);
         }
     }
-    for (i, hdl) in [&layers.far, &layers.mid, &layers.near, &layers.currents].into_iter().enumerate() {
-        if let Some(mut m) = meshes.get_mut(hdl) {
-            let (p, c) = std::mem::take(&mut out[i]);
-            put(&mut m, p, c);
-        }
+    let Layers { layers: rl, bufs } = &mut *layers;
+    for (l, o) in rl.iter_mut().zip(out.iter()) {
+        l.send(blocks(&o.0, &o.1), &mut meshes, &mut rect_materials, &mut buffers);
     }
+    *bufs = out;
 }

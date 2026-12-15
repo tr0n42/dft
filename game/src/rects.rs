@@ -156,6 +156,83 @@ struct Layer {
     buffer: Handle<ShaderBuffer>,
     room: usize,
     z: f32,
+    /// Pixels a unit of the records' corners (1, or 0.5 for `half`).
+    unit: f32,
+}
+
+impl Layer {
+    fn new(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<RectMaterial>, buffers: &mut Assets<ShaderBuffer>, z: f32, unit: f32) -> Layer {
+        let room = 4096;
+        let mesh = meshes.add(corners(room));
+        let buffer = buffers.add(ShaderBuffer::with_size((room * 16) as u64, RenderAssetUsages::RENDER_WORLD));
+        let material = materials.add(RectMaterial { p: RectParams::default(), rects: buffer.clone() });
+        commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, z), bevy::camera::visibility::NoFrustumCulling));
+        Layer { mesh, material, buffer, room, z, unit }
+    }
+
+    /// The frame's blocks to the card (the buffer grown, with the mesh's
+    /// corners, when short).
+    fn send(&mut self, list: Vec<[u32; 4]>, meshes: &mut Assets<Mesh>, materials: &mut Assets<RectMaterial>, buffers: &mut Assets<ShaderBuffer>) {
+        let n = list.len();
+        if n > self.room {
+            self.room = (n * 2).next_power_of_two();
+            if meshes.insert(&self.mesh, corners(self.room)).is_err() {
+                return;
+            }
+        }
+        if n > 0 || materials.get(&self.material).is_some_and(|m| m.p.a.x > 0.0) {
+            let size = (self.room * 16) as u64;
+            if let Some(mut b) = buffers.get_mut(&self.buffer) {
+                b.data = ShaderBufferData::Initialized { data: list.into(), buffer_size: size };
+            }
+            if let Some(mut m) = materials.get_mut(&self.material) {
+                m.p = RectParams { a: Vec4::new(n as f32, self.z, self.unit, 0.0) };
+            }
+        }
+    }
+}
+
+/// A layer of blocks at a depth of its own, for a drawing that keeps its
+/// own (the mother swarm, swarmview.rs): its blocks recorded with
+/// `record_half` (corners in half pixels, so on the half-pixel grid an
+/// odd-sized window's pixels are on) and sent each frame with `send`.
+/// (Its own mesh of six corners a block until 15 Dec: 40,000 blocks, 6.7
+/// MB copied and sent each frame, and the drawing thread's preparing grew
+/// to 14 ms a frame; the code review of 14 Dec 2026.)
+pub struct RectLayer(Layer);
+
+impl RectLayer {
+    pub fn new(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<RectMaterial>, buffers: &mut Assets<ShaderBuffer>, z: f32) -> RectLayer {
+        RectLayer(Layer::new(commands, meshes, materials, buffers, z, 0.5))
+    }
+
+    pub fn send(&mut self, list: Vec<[u32; 4]>, meshes: &mut Assets<Mesh>, materials: &mut Assets<RectMaterial>, buffers: &mut Assets<ShaderBuffer>) {
+        self.0.send(list, meshes, materials, buffers);
+    }
+}
+
+/// `record` with its corners in half pixels (for a `RectLayer`), its colour
+/// linear (as a mesh's), turned to sRGB bytes here.
+#[inline]
+pub fn record_half(x0: f32, y0: f32, x1: f32, y1: f32, linear: [f32; 4]) -> [u32; 4] {
+    let px = |v: f32| ((v * 2.0).round().clamp(-32_000.0, 32_000.0) as i32 as u32) & 0xFFFF;
+    let a = (linear[3].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    [px(x0) | (px(y0) << 16), px(x1) | (px(y1) << 16), srgb_byte(linear[0]) | (srgb_byte(linear[1]) << 8) | (srgb_byte(linear[2]) << 16) | (a << 24), 0]
+}
+
+/// A linear colour's channel as the sRGB byte it rounds to (as the card
+/// writes it to the screen), by the 255 linear values where the bytes
+/// change, without a power a channel.
+#[inline]
+pub fn srgb_byte(linear: f32) -> u32 {
+    static AT: std::sync::OnceLock<[f32; 255]> = std::sync::OnceLock::new();
+    let at = AT.get_or_init(|| {
+        std::array::from_fn(|j| {
+            let s = (j as f64 + 0.5) / 255.0;
+            (if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }) as f32
+        })
+    });
+    at.partition_point(|&t| t <= linear) as u32
 }
 
 #[derive(Resource)]
@@ -171,41 +248,17 @@ fn corners(room: usize) -> Mesh {
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
-    let mut layer = |z: f32| {
-        let room = 4096;
-        let mesh = meshes.add(corners(room));
-        let buffer = buffers.add(ShaderBuffer::with_size((room * 16) as u64, RenderAssetUsages::RENDER_WORLD));
-        let material = materials.add(RectMaterial { p: RectParams::default(), rects: buffer.clone() });
-        commands.spawn((Mesh2d(mesh.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, z), bevy::camera::visibility::NoFrustumCulling));
-        Layer { mesh, material, buffer, room, z }
-    };
-    let layers = [layer(Z), layer(Z_UNDER), layer(Z_GROUND), layer(Z_GAS), layer(Z_VEIL)];
+    let layers = [Z, Z_UNDER, Z_GROUND, Z_GAS, Z_VEIL].map(|z| Layer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, z, 1.0));
     commands.insert_resource(Rects(layers));
     commands.insert_resource(Frame::default());
     commands.insert_resource(Ground::default());
 }
 
-/// The frame's blocks to the card (the buffer grown, with the mesh's
-/// corners, when short).
+/// The frame's blocks to the card.
 fn send(mut r: ResMut<Rects>, mut frame: ResMut<Frame>, mut ground: ResMut<Ground>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
     let [a, b, d, e] = std::mem::take(&mut frame.0);
     let lists = [a, b, std::mem::take(&mut ground.0), d, e];
     for (r, list) in r.0.iter_mut().zip(lists) {
-        let n = list.len();
-        if n > r.room {
-            r.room = (n * 2).next_power_of_two();
-            if meshes.insert(&r.mesh, corners(r.room)).is_err() {
-                continue;
-            }
-        }
-        if n > 0 || materials.get(&r.material).is_some_and(|m| m.p.a.x > 0.0) {
-            let size = (r.room * 16) as u64;
-            if let Some(mut b) = buffers.get_mut(&r.buffer) {
-                b.data = ShaderBufferData::Initialized { data: list.into(), buffer_size: size };
-            }
-            if let Some(mut m) = materials.get_mut(&r.material) {
-                m.p = RectParams { a: Vec4::new(n as f32, r.z, 0.0, 0.0) };
-            }
-        }
+        r.send(list, &mut meshes, &mut materials, &mut buffers);
     }
 }

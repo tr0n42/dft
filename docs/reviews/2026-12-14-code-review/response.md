@@ -78,6 +78,8 @@ tonight, with why), **his call** (changes a look or deletes something).
 | frame 7 (part): the simulation copied its stats and worked out far ground's redraw area while holding the hand-off lock the screen waits on | both done before the lock | compiles; publish 0.07 ms average in the blast bench (it was never long here) |
 | frame 5: the fog of war shaded on the processor, every pixel, every frame (and its charting untimed) | shaded on the graphics card (`shaders/fog.wgsl`, one quad): the processor sends the grids, the outline and the craters, with everything in the body's own coordinates (millions of metres, past 32-bit numbers) worked out in 64-bit as offsets from the view's middle. The old path stays behind `DFT_FOG_CPU=1`; `DFT_FOG_NOW=<s>` holds the breathing and pulse still to compare them. The charting is now timed with it | blast bench, same build, two runs each: fog 1.65-1.67 ms a frame on the processor, 0.02 on the card (0.08 with the charting now counted); main thread 5.5-5.7 ms a frame, 3.9-4.0; render thread 3.2-3.4, 3.0-3.05; the card's own time 0.69 / 0.66 ms (no cost seen). Filmed on the tape, 50 kt blast, 2 minutes, fog clock held: the two drawings the same but for a few tens of pixels of moving things, a counter and the smoke; with the fog off a third of the picture changes (so it was really drawn). (A first film matched only because a query filter dropped the fog's sprite after one frame: sprites carry a Mesh2d in this Bevy; caught by the bench's fog time reading 0, fixed before the films that count) |
 | frame 6, sim-core 5: every flock's whole cloud list sent whenever any changed (every tick) | **measured, left:** tried marks per flock (only changed flocks sent, a rolling re-send of all within 64 hand-offs as a safety net, the screen merging per flock). Swarm bench, old build / new: dev planet 150k asked, hand-off 0.49 / 0.50 ms average (max 4.2 / 4.7); Earth test 240M asked, 1.3 / 1.4 ms (max 6.8 / 5.6), drones part the same. Today's build keeps about 114,000 cutters as slots on the Earth test (the rest fold into far sectors), not the review's 4.8 million, so there is nothing for it to save: taken out again. Worth doing if slot counts in the millions come back | |
+| frame 4 (part): the mother swarm drawn as three meshes of six corners a block made anew every frame (about 40,000 blocks, 6.7 MB, copied by Bevy and sent whole) | its blocks go to the card as 16-byte records (`rects.rs`'s new `RectLayer`, corners in half pixels for odd-sized windows, colours turned to sRGB bytes by a table, not a power a channel); the drawing code unchanged | the drawing thread's preparing (newly logged: `render_prep_ms`), dev planet 150k asked, whole body, the swarm grown: 13.5-14.7 ms a frame before, 5.0-5.6 after; main thread 11-12.5 ms, 8.3; frame rate 55.7-59.6, 60.0. Swarm bench whole-body hold: main 10.1-10.4 / 8.4 ms, 95th percentile 13.8-14.2 / 9.2. Filmed at 5 min (band up) on both builds: the band the same in look (the two runs' worlds drift apart, so not pixel for pixel); every block the mother swarm draws is an upright rectangle (`quad`, `machines.rs`'s two) |
+| (measuring note) `render_ms` (the drawing thread's frame) runs to the frame's presenting, so it includes waiting for the screen's refresh: not a cost on its own. `render_prep_ms` (to the end of preparing) is; and with `DFT_GPUTIME` the log now lists the costliest passes | | |
 
 (More rows are added below as the night goes on; see the log at the end.)
 
@@ -96,8 +98,8 @@ tonight, with why), **his call** (changes a look or deletes something).
 6b. **The tunnelers' scan through the fog**: a 30 to 45 ms step every 30
     game seconds while a tunneler bay exists (`opener_scan`), seen while
     measuring. Not in any report.
-7. **Dynamic geometry by the old mesh route** (frame 4): the rects route
-   exists; a structural change.
+7. **Dynamic geometry by the old mesh route** (frame 4): the mother swarm
+   moved (done); the cutters, haulers and marks still go the mesh route.
 8. (done: the fog on the card.)
 9. **Blasts scan every cutter** (physics 3), **the ejecta queue re-sorted
    on every append** (physics 4), **talus re-surveyed every tick**
@@ -140,3 +142,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 14 Dec, night: test cover and time; blast scans, the thrown-ground queue, the heat queue; the screen's state on loading; the lever cached; fast maps. The mother swarm split measured and taken out.
 - 14 Dec, late night: live ground's pictures sent a square at a time; sheets freed; the hand-off lock shortened. The blast bench takes a yield (`--kt`).
 - 14 Dec, late night: the fog of war shaded on the graphics card.
+- 15 Dec, small hours: the mother swarm's blocks on the 16-byte route; the drawing thread's preparing logged; the cutters' cloud lists measured and left.
