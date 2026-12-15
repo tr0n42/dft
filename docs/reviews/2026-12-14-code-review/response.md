@@ -45,6 +45,9 @@ tonight, with why), **his call** (changes a look or deletes something).
 | sim-core 4, physics 1: the world re-hashed every game second while recording | each stored node hashed on its own and the results added (no sort, all cores, the same sum on any number of threads); materials packed at 16 bits (at 8, numbers past 255 overlapped); the recording format is now `dft-recording 2` and says so to an older one. **Measured, and the reviewers' size was wrong for the asteroid**: the hash took 0.1-0.4 ms there (about 800 stored nodes); the blast bench's longest step is the same with recording on and off (two runs printing every step over 20 ms). Kept for large bodies, where the reviewers' 60-80 ms is plausible but **not yet measured** | determinism tests (same start, thread count), save, far and world tests pass |
 | (found while measuring the above) a 50 kt sapper's countdown held one simulation step for 90 ms | the plants' cache it fills ahead of the blast is filled on a helper thread (it changes nothing in the world; the screen fills the same cache): its first batch took 38 ms against a 20 ms allowance | the countdown's steps now 47, 49, 24 ms: its stated allowance (30 ms of work and at least 15 for the ground). Blast, crater, plant and world tests pass |
 
+| sim-core 3: each slot in a wave runs its own full work search | One search per flock per wave, all the flocks due made side by side before any wave is sent (they only read the world); cells handed out from a list sorted once into the order `choose` takes them, each looked at again as it is handed out; the search goes on past the first ring until it has a cell per cutter in the wave (`weigh_n`); a less picky list made the same way when first needed; a list taken by neighbours remade (three times a second at most) rather than searched slot by slot; a list that covered its whole reach and is used up ends the wave's picky search. Timed part by part (`DFT_SLOW`: "slow slot second", "a slot's plan") | swarm bench, 2 runs each, before / after: at 4 m a pixel longest step 335, 311 / 116, 206 ms; simulation 114, 146 / 79, 113 ms a game second; eaten by the end 0.0070, 0.0069 / 0.0072, 0.0068. Slot test (15 min): mined 430,002 / 430,158 t; delivered at that moment 416,044 / 400,367 t; crushed by falling rock over 30 min 112 / 220 (of about 4,800) |
+| (found while measuring) the director's survey of new ground for new flocks | each direction's walk down from the sky made side by side, the cells added in order: the same result | the director's round when 14,678 cutters were out of work: 353 ms, of which surveying 258 / 30 ms in all |
+
 (More rows are added below as the night goes on; see the log at the end.)
 
 ## Open, in the order they would be taken
@@ -57,8 +60,9 @@ tonight, with why), **his call** (changes a look or deletes something).
    every flock's lists and trips.
 4. **`out` taken about 30 times a frame** (frame 7): the heaviest part
    (the cutters' news) is out from under it now.
-5. **Each slot in a wave runs its own full work search** (sim-core 3):
-   changes hashes, so it wants the bench and a look at digging.
+5. (done: one search a flock a wave. Open: crushes doubled in the slot
+   test, 112 to 220 of about 4,800, not looked into; deliveries lag 4% at
+   15 minutes with mining the same.)
 6. (done: the hash; but see its row: not the cost guessed.)
 6b. **The tunnelers' scan through the fog**: a 30 to 45 ms step every 30
     game seconds while a tunneler bay exists (`opener_scan`), seen while
@@ -101,3 +105,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 14 Dec, later: the baseline exe built (ba5fa57); `tools/perf/blastbench.py`; the ground's copy lock-free; saves hardened; the replay hazards.
 - 14 Dec, night: the cutters' news bounded and the fog's queue made lazy.
 - 14 Dec, night: the hash made parallel (and found not to be the cost); the countdown's plant cache moved off the step.
+- 14 Dec, night: the swarm's sector-return steps (director survey side by side; one search a flock a wave).

@@ -1383,6 +1383,15 @@ impl Sim {
     /// The search behind `pick_target`, changing nothing: fills `cands` with
     /// the cells weighed (cell, score, distance) and returns the round reach.
     pub(super) fn weigh(&self, hx: f64, hy: f64, reach_m: f64, packet: bool, peel: bool, picky: bool, field: Option<&FlowField>, cands: &mut Vec<((i64, i64), f64, f64)>) -> f64 {
+        self.weigh_n(hx, hy, reach_m, packet, peel, picky, field, cands, 1)
+    }
+
+    /// As `weigh`, looking on past the first ring with anything in it until
+    /// `want` cells are weighed (or its reach runs out): enough for a
+    /// whole wave of slots to be handed cells from one search (slots.rs
+    /// `slot_wave_searches`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn weigh_n(&self, hx: f64, hy: f64, reach_m: f64, packet: bool, peel: bool, picky: bool, field: Option<&FlowField>, cands: &mut Vec<((i64, i64), f64, f64)>, want: usize) -> f64 {
         let (bx, by) = ((hx as i64).div_euclid(BUCKET), (hy as i64).div_euclid(BUCKET));
         let scouting = self.scouts > 0;
         // Look no further than reach_m from where the search starts.
@@ -1502,7 +1511,7 @@ impl Sim {
             // Enough weighed, or a little further looked once something was
             // found (further with Scouts): stop. Keep only cells inside the
             // circle these rings fully cover, so the reach is round.
-            if weighed >= CANDIDATES || found_at.is_some_and(|f| ring >= f + extra) {
+            if weighed >= CANDIDATES.max(want) || (found_at.is_some_and(|f| ring >= f + extra) && weighed >= want) {
                 last_ring = Some(ring);
                 reach = ((ring - 1).max(0) * BUCKET) as f64;
             }

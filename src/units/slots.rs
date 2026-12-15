@@ -112,6 +112,33 @@ const HOT_HOME: f32 = 0.75;
 #[derive(Debug, Clone, Copy)]
 pub struct Reach(pub [i64; 4]);
 
+/// A flock's work search made for this second's wave (see
+/// `slot_wave_searches`): its cells in the order `choose` takes them (those
+/// within its round reach first, each part best first, ties by cell), how
+/// far down it they have been handed out, and whether the search covered
+/// its whole reach (fewer cells found than it wanted).
+pub(crate) struct WaveList {
+    order: Vec<(i64, i64)>,
+    next: usize,
+    whole: bool,
+    /// How many times it was made again this second (see `slot_plan`).
+    again: u8,
+}
+
+impl WaveList {
+    fn new(reach: f64, mut cands: Vec<((i64, i64), f64, f64)>, want: usize) -> WaveList {
+        let whole = cands.len() < want;
+        cands.retain(|c| c.1 != f64::NEG_INFINITY);
+        cands.sort_by(|a, b| (a.2 > reach).cmp(&(b.2 > reach)).then(b.1.total_cmp(&a.1)).then(a.0.cmp(&b.0)));
+        WaveList { order: cands.into_iter().map(|c| c.0).collect(), next: 0, whole, again: 0 }
+    }
+}
+
+static WHY: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// DFT_SLOW: where a slot's planning spends its time (ns in all, see `slot_second`).
+static PLAN_NS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+
 impl Default for Reach {
     fn default() -> Self {
         Reach([i64::MAX, i64::MAX, i64::MIN, i64::MIN])
@@ -253,6 +280,118 @@ impl Sim {
         let j = self.slot_uid;
         self.slot_uid = self.slot_uid.wrapping_add(1);
         j
+    }
+
+    /// The searches for the flocks that may send a wave this second (see
+    /// `slot_second`), side by side: flock -> (reach, candidates best last).
+    fn slot_wave_searches(&self, n: usize, per: u64) -> std::collections::HashMap<usize, WaveList> {
+        use rayon::prelude::*;
+        let reach_m = self.eco.harvester.search_m;
+        let jobs: Vec<(usize, (f64, f64), std::sync::Arc<crate::flow::FlowField>, usize)> = (0..n)
+            .filter_map(|h| {
+                let f = &self.slot_flocks[h];
+                if self.flock[h].dead || self.hub_dry.get(h).copied().unwrap_or(false) {
+                    return None;
+                }
+                let ready = f.idle.len() + f.waiting.len();
+                if ready == 0 {
+                    return None;
+                }
+                // (As the wave's own test below, on the slots that may be
+                // idle by then: waiting ones join them first.)
+                let beat = WAVE_S_MIN + dft_hash(h as u64, 0, 0x5A7E) % (WAVE_S_MAX - WAVE_S_MIN + 1);
+                let sec = self.time().floor() as u64 + dft_hash(h as u64, 1, 0x5A7E) % beat;
+                if sec % beat != 0 && (ready as u32) * 2 < f.n.max(1) {
+                    return None;
+                }
+                let at = self.site_pos(h);
+                let field = self.field_for(h, at)?;
+                // (Cells enough for the whole wave it may send.)
+                let want = ready.min(WAVE_MOST.max(f.n as usize / 3));
+                Some((h, at, field, want))
+            })
+            .collect();
+        let _ = per;
+        if jobs.is_empty() {
+            return Default::default();
+        }
+        let me: &Self = self;
+        jobs.par_iter()
+            .with_min_len(4)
+            .map(|(h, at, field, want)| {
+                let mut c = Vec::new();
+                let r = me.weigh_n(at.0, at.1, reach_m, false, true, true, Some(field), &mut c, *want);
+                (*h, WaveList::new(r, c, *want))
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    /// The less picky search's cell for a slot of flock `h` (cells that pay
+    /// badly too), from a list made the first time this second the flock
+    /// needs one (see `slot_wave_pick`); a search of its own if the flock
+    /// sends no wave this second (no lists then) or its list ran out short
+    /// of its reach.
+    fn slot_wave_loose_pick(&mut self, h: usize, at: (f64, f64), reach: f64) -> Option<(i64, i64)> {
+        if !self.slot_wave_cands.contains_key(&h) {
+            return self.pick_target(at.0, at.1, reach, false, true, false, Some(h));
+        }
+        if !self.slot_wave_loose.contains_key(&h) {
+            let want = WAVE_MOST.max(self.slot_flocks[h].n as usize / 3);
+            let field = self.field_for(h, at);
+            let mut c = Vec::new();
+            let r = self.weigh_n(at.0, at.1, reach, false, true, false, field.as_deref(), &mut c, want);
+            self.slot_wave_loose.insert(h, WaveList::new(r, c, want));
+        }
+        // (The picky list's hand-out, on this list.)
+        let picky = self.slot_wave_cands.remove(&h);
+        let loose = self.slot_wave_loose.remove(&h);
+        if let Some(l) = loose {
+            self.slot_wave_cands.insert(h, l);
+        }
+        let got = self.slot_wave_pick(h);
+        let l = self.slot_wave_cands.remove(&h);
+        if let Some(l) = l {
+            self.slot_wave_loose.insert(h, l);
+        }
+        if let Some(p) = picky {
+            self.slot_wave_cands.insert(h, p);
+        }
+        match got {
+            Ok(c) => c,
+            Err(()) => self.pick_target(at.0, at.1, reach, false, true, false, Some(h)),
+        }
+    }
+
+    /// The best cell still free in flock `h`'s list made this second (see
+    /// `slot_wave_searches`), taken (reserved): Ok(Some(cell)); Ok(None)
+    /// when its list is used up and its search had covered its whole reach
+    /// (a search afresh could only find the same cells, all taken now);
+    /// Err(()) when it has no list, or one used up short of its reach.
+    fn slot_wave_pick(&mut self, h: usize) -> Result<Option<(i64, i64)>, ()> {
+        let Some(list) = self.slot_wave_cands.get_mut(&h) else { return Err(()) };
+        let hold = self.eco.harvester.hold_kg * self.up_cached_cargo;
+        let (w, progress, reserved) = (&self.world, &self.progress, &self.reserved);
+        let mats = &w.planet.mats;
+        // (In the order `choose` would take them, so the same cell as
+        // `choose` over what is still free: a cell taken by another stays
+        // taken this second.)
+        while let Some(&c) = list.order.get(list.next) {
+            let m = w.material(c.0, c.1);
+            let ok = m != VACUUM && {
+                let left = mats.get(m).density - progress.get(&c).copied().unwrap_or(0.0);
+                let loads = ((left / hold).ceil() as u8).clamp(1, 4);
+                reserved.get(&c).copied().unwrap_or(0) < loads
+            };
+            if ok {
+                *self.reserved.entry(c).or_insert(0) += 1;
+                self.counts[3] += 1;
+                return Ok(Some(c));
+            }
+            list.next += 1;
+        }
+        if list.whole { Ok(None) } else { Err(()) }
     }
 
     /// A stop at `cell` for a slot of flock `h`: its flock's box takes it in
@@ -454,7 +593,20 @@ impl Sim {
                 self.slot_busy.3 += self.slot_flocks[h].n as f64;
             }
         }
+        // The work searches of every flock that may send a wave this second,
+        // made side by side before any is sent (each only reads the world),
+        // one a flock: its slots all look from the same place with the same
+        // reach, so the same search was made for each of up to 96 slots in
+        // turn, and a sector come near was a step of 220 to 300 ms (code
+        // review, 14 Dec). Handed out best first as the wave is sent, each
+        // cell looked at again then (it may have been taken meanwhile);
+        // a flock whose list runs out searches afresh, as before.
+        let sq0 = crate::swarm::clock();
+        self.slot_wave_cands = self.slot_wave_searches(n, per);
+        let sq1 = crate::swarm::clock();
+        let (mut t_dead, mut t_melt, mut t_wait, mut t_wave, mut n_afresh) = (0.0, 0.0, 0.0, 0.0, 0u64);
         for h in 0..n {
+            let ta = crate::swarm::clock();
             if self.flock[h].dead {
                 // A flock gone (merged, or run out of work): its slots not out
                 // on a trip move to the nearest live flock.
@@ -466,6 +618,7 @@ impl Sim {
                         self.slot_move(h, g, k);
                     }
                 }
+                t_dead += crate::swarm::clock() - ta;
                 continue;
             }
             // Lava or glowing ground through its cloud (stage 4; as waiting
@@ -498,6 +651,8 @@ impl Sim {
                     self.burned += n;
                 }
             }
+            let tb = crate::swarm::clock();
+            t_melt += tb - ta;
             // Waiting ones first.
             if !self.slot_flocks[h].waiting.is_empty() {
                 if let Some(k) = self.hauler_at(h) {
@@ -523,11 +678,20 @@ impl Sim {
             // in order, strung out over WAVE_STRING_S so they leave as one
             // ribbon along the same way and hit the face together; a flock
             // with half its slots idle goes at once (hunger won't wait).
+            let tc = crate::swarm::clock();
+            t_wait += tc - tb;
             let f = &self.slot_flocks[h];
             let beat = WAVE_S_MIN + dft_hash(h as u64, 0, 0x5A7E) % (WAVE_S_MAX - WAVE_S_MIN + 1);
             let sec = self.time().floor() as u64 + dft_hash(h as u64, 1, 0x5A7E) % beat;
             if sec % beat != 0 && (f.idle.len() as u32) * 2 < f.n.max(1) {
                 continue;
+            }
+            if !self.slot_wave_cands.contains_key(&h) {
+                n_afresh += 1;
+                if crate::flag!("DFT_SLOW") {
+                    let why = if self.hub_dry.get(h).copied().unwrap_or(false) { "dry" } else if self.field_for(h, self.site_pos(h)).is_none() { if self.fields.get(h).is_some_and(|f| f.is_some()) { "its field drifted" } else { "no field yet" } } else { "not due by its beat" };
+                    WHY.lock().unwrap().push(why);
+                }
             }
             let mut idle = std::mem::take(&mut self.slot_flocks[h].idle);
             idle.sort_unstable();
@@ -564,6 +728,8 @@ impl Sim {
                 }
             }
             let _ = tried;
+            self.slot_wave_cands.remove(&h);
+            t_wave += crate::swarm::clock() - tc;
             if !keep.is_empty() {
                 self.slot_clouds_changed = true;
             }
@@ -581,6 +747,21 @@ impl Sim {
         }
         // (Flocks with more slots than work are seen to by the director's
         // round with the pool: `slot_pool_round`.)
+        // (Only this second's waves use them.)
+        self.slot_wave_cands.clear();
+        self.slot_wave_loose.clear();
+        // (DFT_SLOW: a slow second's parts said.)
+        if crate::flag!("DFT_SLOW") && crate::swarm::clock() - sq0 > 0.05 {
+            let v: Vec<String> = PLAN_NS.iter().map(|a| format!("{:.0}", a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6)).collect();
+            let mut why = WHY.lock().unwrap();
+            let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+            for w in why.drain(..) {
+                *counts.entry(w).or_default() += 1;
+            }
+            eprintln!("   no list because: {counts:?}");
+            eprintln!("   a slot's plan, ms in all: its dock {} | loose rock {} | its list {} | a fresh search {} | the way there {}", v[0], v[1], v[2], v[3], v[4]);
+            eprintln!("slow slot second at t {:.1}: searches side by side {:.0} ms, gone flocks {:.0}, melting {:.0}, waiting {:.0}, waves {:.0} ({n_afresh} flocks with no list); {n} flocks", self.time(), (sq1 - sq0) * 1e3, t_dead * 1e3, t_melt * 1e3, t_wait * 1e3, t_wave * 1e3);
+        }
     }
 
     /// The director's round for slots with nothing to cut (as its round with
@@ -669,17 +850,22 @@ impl Sim {
         if self.hub_dry.get(h).copied().unwrap_or(false) {
             return false;
         }
+        let p0 = crate::swarm::clock();
         let (hx, hy) = self.site_pos(h);
         let dock = self.pick_dock(h, (hx, hy));
         let from = self.dock_pos(h, dock);
+        PLAN_NS[0].fetch_add(((crate::swarm::clock() - p0) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
         let reach = self.eco.harvester.search_m;
         // Loose rock adrift near the flock first (as a flown cutter takes it
         // before cutting anything): it flies to where the body will be and
         // takes it whole. (Slots left it all in the air, and with 50,000 of
         // them the simulation spent two thirds more on loose bodies than
         // with flown cutters; 14 Dec.)
+        let p1 = crate::swarm::clock();
+        let grabbed = if self.grab_adrift { self.take_adrift(h, from) } else { None };
+        PLAN_NS[1].fetch_add(((crate::swarm::clock() - p1) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
         if self.grab_adrift {
-            if let Some(b) = self.take_adrift(h, from) {
+            if let Some(b) = grabbed {
                 let speed = self.cutter_speed().max(0.1);
                 let mut aim = b.at;
                 for _ in 0..2 {
@@ -699,11 +885,46 @@ impl Sim {
                 return true;
             }
         }
-        let Some(first) = self.pick_target(hx, hy, reach, false, true, true, Some(h)).or_else(|| if self.sense_effort > 0.0 { self.pick_target(hx, hy, reach, false, true, false, Some(h)) } else { None }) else {
+        let p2 = crate::swarm::clock();
+        let mut ahead = self.slot_wave_pick(h);
+        // (Its list taken by neighbouring flocks short of its reach: made
+        // again, up to three times a second, not searched for slot by slot.)
+        if ahead.is_err() {
+            if let Some(again) = self.slot_wave_cands.get(&h).map(|l| l.again).filter(|&a| a < 3) {
+                let want = WAVE_MOST.max(self.slot_flocks[h].n as usize / 3);
+                if let Some(field) = self.field_for(h, (hx, hy)) {
+                    let mut c = Vec::new();
+                    let r = self.weigh_n(hx, hy, reach, false, true, true, Some(&field), &mut c, want);
+                    let mut l = WaveList::new(r, c, want);
+                    l.again = again + 1;
+                    self.slot_wave_cands.insert(h, l);
+                    ahead = self.slot_wave_pick(h);
+                }
+            }
+        }
+        PLAN_NS[2].fetch_add(((crate::swarm::clock() - p2) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
+        let p3 = crate::swarm::clock();
+        if crate::flag!("DFT_WAVEDBG") {
+            static N: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+            N[match ahead { Ok(Some(_)) => 0, Ok(None) => 1, Err(()) => 2 }].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let v: Vec<u64> = N.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect();
+            if v.iter().sum::<u64>() % 5000 == 0 {
+                eprintln!("wavedbg: {} cells from a wave's list, {} lists used up over their whole reach, {} searched afresh", v[0], v[1], v[2]);
+            }
+        }
+        // (A list used up over its whole reach: nothing more to find this
+        // picky way; the less picky search below, as before.)
+        let (ahead, searched) = match ahead {
+            Ok(c) => (c, true),
+            Err(()) => (None, false),
+        };
+        let Some(first) = ahead.or_else(|| if searched { None } else { self.pick_target(hx, hy, reach, false, true, true, Some(h)) }).or_else(|| if self.sense_effort > 0.0 { self.slot_wave_loose_pick(h, (hx, hy), reach) } else { None }) else {
             self.hub_dry[h] = true;
             self.hub_gen += 1;
             return false;
         };
+        PLAN_NS[3].fetch_add(((crate::swarm::clock() - p3) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
+        let p4 = crate::swarm::clock();
         // Only the first stop now: the cells behind it aren't open yet, and
         // a flown cutter picks its next cell when its cut is done (planned
         // all at once, trips came home half full; 13 Dec).
@@ -711,6 +932,7 @@ impl Sim {
         let c = (first.0 as f64 + 0.5, first.1 as f64 + 0.5);
         let straight = dist2(from, c).sqrt();
         let way = self.field_for(h, from).and_then(|f| f.reach_m(first)).map_or(straight, |d| d.max(straight));
+        PLAN_NS[4].fetch_add(((crate::swarm::clock() - p4) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
         let m = self.world.material(first.0, first.1);
         let kg = self.cut_kg(first, self.hold_cap());
         let arrive = start + self.ticks(way / speed);

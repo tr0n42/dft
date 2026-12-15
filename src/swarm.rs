@@ -1191,6 +1191,11 @@ pub struct Sim {
     /// This tick's searches for work made ahead, side by side (drone ->
     /// the reach and cells weighed), see `prefetch_searches`.
     pub(super) prefetched: HashMap<u32, (f64, Vec<((i64, i64), f64, f64)>), Fast>,
+    /// The work searches made for this second's waves, by flock (see
+    /// `slot_wave_searches`); empty between.
+    pub(super) slot_wave_cands: std::collections::HashMap<usize, slots::WaveList>,
+    /// The same for the less picky search, made when first needed.
+    pub(super) slot_wave_loose: std::collections::HashMap<usize, slots::WaveList>,
     /// (Profiling) a cut: mining the cell from the world, opening it (face,
     /// sandbox, bodies), the whole cut, the whole far trip, (spare), cells mined.
     pub prof5: [f64; 6],
@@ -1672,6 +1677,8 @@ impl Sim {
             inbound_idx: HashMap::default(),
             inbound_stale: true,
             prefetched: HashMap::default(),
+            slot_wave_cands: Default::default(),
+            slot_wave_loose: Default::default(),
             prof5: [0.0; 6],
             turned: 0,
             focus: None,
@@ -2602,11 +2609,12 @@ impl Sim {
         }
     }
 
-    /// As `survey_dir`, but through deep open ground (a big crater) in 4 m
-    /// strides, refined to 0.5 m at the end: slivers thinner than a stride
-    /// can be passed over, which only matters for the very first look.
-    /// Returns whether the cell found is solid ground (not liquid).
-    fn survey_dir_fast(&mut self, ux: f64, uy: f64, bare: bool) -> bool {
+    /// The first solid cell down the direction (ux, uy) from the sky, if
+    /// any: only reads the world (its cell is added to the dig face by the
+    /// caller). As `survey_dir`, but through deep open ground (a big crater)
+    /// in 4 m strides, refined to 0.5 m at the end: slivers thinner than a
+    /// stride can be passed over, which only matters for the very first look.
+    fn survey_dir_cell(&self, ux: f64, uy: f64, bare: bool) -> Option<(i64, i64)> {
         let top = self.world.planet.max_radius + 1.0;
         // (Over ground eaten out of sight: from just above its level, not
         // the ground as it was, which may be far above now.)
@@ -2624,16 +2632,12 @@ impl Sim {
         }
         while r > 0.0 {
             if solid(&self.world, r) {
-                let c = ((ux * r).floor() as i64, (uy * r).floor() as i64);
-                self.add_frontier(c);
-                let m = self.world.material(c.0, c.1);
                 // (Liquid counts too: seas are drunk like anything else.)
-                let _ = m;
-                return true;
+                return Some(((ux * r).floor() as i64, (uy * r).floor() as i64));
             }
             r -= 0.5;
         }
-        false
+        None
     }
 
     /// A small body: every solid surface cell, found by marching in from
@@ -2701,15 +2705,28 @@ impl Sim {
                 f.prepare(p, &keys);
             }
         }
-        let mut solid = 0;
+        // Each direction's walk down only reads the world: walked side by
+        // side, then their cells added to the dig face in order, so the
+        // same as one after another on any number of cores. (One after
+        // another, a director's round opening thirty zones on the 30 km
+        // body was a step of 260 ms; code review, 14 Dec.)
+        let mut dirs = Vec::with_capacity(2 * half as usize + 1);
         for _ in 0..=2 * half {
-            if self.survey_dir_fast(vx, vy, bare) {
-                solid += 1;
-            }
+            dirs.push((vx, vy));
             let (nx, ny) = (vx * c - vy * s, vx * s + vy * c);
             let l = (nx * nx + ny * ny).sqrt();
             vx = nx / l;
             vy = ny / l;
+        }
+        let found: Vec<Option<(i64, i64)>> = {
+            use rayon::prelude::*;
+            let me = &*self;
+            dirs.par_iter().with_min_len(32).map(|&(x, y)| me.survey_dir_cell(x, y, bare)).collect()
+        };
+        let mut solid = 0;
+        for cell in found.into_iter().flatten() {
+            self.add_frontier(cell);
+            solid += 1;
         }
         solid
     }
@@ -3588,15 +3605,23 @@ impl Sim {
         }
         // Cutters as slots with nothing to cut where they are: the same
         // round for them (see `slot_pool_round`).
+        let qa = clock();
         let (slot_left, slot_sent) = if self.slots_on() { self.slot_pool_round() } else { (0, 0) };
+        let qb = clock();
         // (Those left over in flocks the camera isn't near: to far sectors
         // with room, as resting flown cutters go.)
         let slot_left = if slot_left > 0 && self.far.any_far { slot_left - self.slot_spare_to_far() } else { slot_left };
+        let qc = clock();
         let sent = sent + slot_sent;
         // Drones still out of work: to far sectors with room.
         let at1 = clock();
         let near_full = total_room.saturating_sub(sent as u64) == 0;
         self.far_take_pool(near_full);
+        let qd = clock();
+        // (DFT_SLOW: the director's slow parts said.)
+        if crate::flag!("DFT_SLOW") && qd - qa > 0.05 {
+            eprintln!("slow director at t {:.1}: slots to rooms {:.0} ms, spare slots to the far field {:.0} ms, the far field's pool {:.0} ms", self.time(), (qb - qa) * 1e3, (qc - qb) * 1e3, (qd - qc) * 1e3);
+        }
         let at2 = clock();
         // Room left after this round's sends: what new cutters may fill.
         // (Less the slots with nothing to cut still waiting at their
@@ -3642,6 +3667,7 @@ impl Sim {
     /// from where it already is), safe from lava, with open space to hover
     /// in. Returns how many it opened.
     fn open_flocks(&mut self, n: usize) -> usize {
+        let o0 = clock();
         let live: Vec<(f64, f64)> = (0..self.hubs.len()).filter(|&h| !self.flock[h].dead && self.hubs[h].kind == HubKind::Seed).map(|h| self.site_pos(h)).collect();
         let gap2 = NEW_FLOCK_GAP_M * NEW_FLOCK_GAP_M;
         // On a body too big to survey whole, only ground near where the
@@ -3674,6 +3700,7 @@ impl Sim {
                 }
             }
         }
+        let o1 = clock();
         // The live flocks in squares a gap wide: a face's nearest flock is
         // looked for in the squares round it, not among every flock (every
         // face bucket against every flock was up to 170 ms a pool round with
@@ -3719,6 +3746,7 @@ impl Sim {
             }
         }
         cands.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let o2 = clock();
         let mut opened: Vec<(f64, f64)> = Vec::new();
         let dbg = std::env::var("DFT_DEBUG_OPEN").is_ok();
         let (mut no_open, mut close, mut danger) = (0, 0, 0);
@@ -3754,6 +3782,9 @@ impl Sim {
             }
             self.new_flock(p.0, p.1);
             opened.push(p);
+        }
+        if crate::flag!("DFT_SLOW") && clock() - o0 > 0.05 {
+            eprintln!("open_flocks {:.0} ms: surveying {:.0}, looking through {} buckets {:.0}, opening {} {:.0}", (clock() - o0) * 1e3, (o1 - o0) * 1e3, self.buckets.len(), (o2 - o1) * 1e3, opened.len(), (clock() - o2) * 1e3);
         }
         if dbg {
             eprintln!("open_flocks t={:.0}: buckets {} cands {} no_open {} close {} danger {} opened {}", self.time(), self.buckets.len(), ncands, no_open, close, danger, opened.len());
