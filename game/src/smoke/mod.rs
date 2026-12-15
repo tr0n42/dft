@@ -56,7 +56,12 @@ pub const REMAP_SHADER: Handle<Shader> = uuid_handle!("3f6a1c88-5d2e-4b07-9e43-c
 pub const N: u32 = 512;
 /// The cell sizes a grid can have (m): steps of two, so the one grid is
 /// never more than twice as coarse as the room asked for needs.
-pub const LADDER: [f64; 9] = [2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0];
+pub const LADDER: [f64; 11] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0];
+/// The finest rung for anything but the cutters' wisps (2 m): blasts', fires'
+/// and vents' air as before the wisps came (15 Dec).
+const RUNG_COARSE_MOST: usize = 2;
+/// The cell size movers' drag rates are worked out for (m).
+const MOVER_H: f64 = 4.0;
 /// The step (game s).
 pub const STEP_S: f64 = 1.0 / 60.0;
 /// Steps a frame at most; past them the step lengthens up to this many
@@ -108,6 +113,10 @@ pub struct Source {
     pub vel: (f32, f32),
     pub take: f32,
     pub size: f64,
+    /// Its age when put in, on smoke's clock (s; 0 for new smoke): a
+    /// cutter's wisp comes in near the end of smoke's life, so it fades in
+    /// seconds instead of piling up for a minute.
+    pub age0: f32,
 }
 
 static QUEUE: Mutex<Vec<Source>> = Mutex::new(Vec::new());
@@ -128,6 +137,16 @@ pub fn set_fires(f: &[(f64, f64, f32)]) {
 /// was, and once that blast was older than smoke's life, a fire's smoke
 /// was taken out as it came: 12 Dec, filmed).
 const FIRE_TAKE: f32 = -1.0;
+
+/// Room for the cutters' wisps round (x, y), `w` m either side, asked for
+/// at game time `t` and kept `keep` s: a grid holding only such room may
+/// be as fine as half a metre a cell.
+pub fn claim_wisps(x: f64, y: f64, w: f64, t: f64, keep: f64) {
+    let mut q = CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner());
+    if q.len() < CLAIMS_MOST {
+        q.push(Claim { lo: (x - w, y - w), hi: (x + w, y + w), t, born: None, feed_s: 0.0, keep: Some(keep), fine: true });
+    }
+}
 
 /// Puts smoke, heat or a push into the air this frame.
 pub fn source(s: Source) {
@@ -197,6 +216,12 @@ struct Claim {
     /// still rising), keeping smoke's clock slow: `smoke_fed_s` at 1 kt,
     /// as the yield's fourth root (a cloud's rise time scales about so).
     feed_s: f64,
+    /// How long it is kept after it was last asked for (s; None: as long
+    /// as smoke can live). The cutters' wisps: a few seconds.
+    keep: Option<f64>,
+    /// Only wisps' room: a grid holding only such room may be finer than
+    /// 2 m a cell (`LADDER`'s first rungs).
+    fine: bool,
 }
 
 static CLAIMS_IN: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
@@ -260,22 +285,23 @@ type Room = ((f64, f64), (f64, f64));
 
 /// The rung for a grid holding room `w` m across: the finest whose grid is
 /// a fifth wider, with two cells to spare either side.
-fn rung_for(w: f64) -> usize {
-    LADDER.iter().position(|&h| N as f64 * h >= 1.2 * w + 4.0 * h).unwrap_or(LADDER.len() - 1)
+fn rung_for(w: f64, fine: bool) -> usize {
+    let r = LADDER.iter().position(|&h| N as f64 * h >= 1.2 * w + 4.0 * h).unwrap_or(LADDER.len() - 1);
+    if fine { r } else { r.max(RUNG_COARSE_MOST) }
 }
 
 /// How wide (m) the grid for room `w` m across is.
-fn span_for(w: f64) -> f64 {
-    N as f64 * LADDER[rung_for(w)]
+fn span_for(w: f64, fine: bool) -> f64 {
+    N as f64 * LADDER[rung_for(w, fine)]
 }
 
 /// The live claims in clusters, each the box round them: claims whose
 /// boxes, widened by an eighth of their size either side, touch; and
 /// clusters whose grids (as wide as `span_for` makes them) would overlap.
-fn cluster_rooms(claims: &[Claim]) -> Vec<Room> {
+fn cluster_rooms(claims: &[Claim]) -> Vec<(Room, bool)> {
     let touch = |a: &Room, b: &Room| a.0 .0 <= b.1 .0 && b.0 .0 <= a.1 .0 && a.0 .1 <= b.1 .1 && b.0 .1 <= a.1 .1;
-    let reach = |b: &Room| {
-        let w = 0.5 * span_for((b.1 .0 - b.0 .0).max(b.1 .1 - b.0 .1));
+    let reach = |b: &Room, fine: bool| {
+        let w = 0.5 * span_for((b.1 .0 - b.0 .0).max(b.1 .1 - b.0 .1), fine);
         let m = (0.5 * (b.0 .0 + b.1 .0), 0.5 * (b.0 .1 + b.1 .1));
         ((m.0 - w, m.1 - w), (m.0 + w, m.1 + w))
     };
@@ -286,11 +312,12 @@ fn cluster_rooms(claims: &[Claim]) -> Vec<Room> {
             ((c.lo.0 - k, c.lo.1 - k), (c.hi.0 + k, c.hi.1 + k))
         })
         .collect();
+    let mut fine: Vec<bool> = claims.iter().map(|c| c.fine).collect();
     loop {
         let mut pair = None;
         for i in 0..boxes.len() {
             for j in i + 1..boxes.len() {
-                if touch(&boxes[i], &boxes[j]) || touch(&reach(&boxes[i]), &reach(&boxes[j])) {
+                if touch(&boxes[i], &boxes[j]) || touch(&reach(&boxes[i], fine[i]), &reach(&boxes[j], fine[j])) {
                     pair = Some((i, j));
                     break;
                 }
@@ -301,6 +328,8 @@ fn cluster_rooms(claims: &[Claim]) -> Vec<Room> {
         }
         let Some((i, j)) = pair else { break };
         let b = boxes.swap_remove(j);
+        let fb = fine.swap_remove(j);
+        fine[i] &= fb;
         let a = &mut boxes[i];
         *a = ((a.0 .0.min(b.0 .0), a.0 .1.min(b.0 .1)), (a.1 .0.max(b.1 .0), a.1 .1.max(b.1 .1)));
     }
@@ -319,10 +348,12 @@ fn cluster_rooms(claims: &[Claim]) -> Vec<Room> {
             }
         }
         let b = boxes.swap_remove(best.2);
+        let fb = fine.swap_remove(best.2);
+        fine[best.1] &= fb;
         let a = &mut boxes[best.1];
         *a = ((a.0 .0.min(b.0 .0), a.0 .1.min(b.0 .1)), (a.1 .0.max(b.1 .0), a.1 .1.max(b.1 .1)));
     }
-    boxes
+    boxes.into_iter().zip(fine).collect()
 }
 
 /// Grids at most.
@@ -330,7 +361,7 @@ const GRIDS_MOST: usize = 6;
 
 /// A claim added to the live ones: refreshes one that already holds it.
 fn add_claim(claims: &mut Vec<Claim>, c: Claim) {
-    if let Some(k) = claims.iter_mut().find(|k| c.born.is_none() && k.lo.0 <= c.lo.0 && k.lo.1 <= c.lo.1 && k.hi.0 >= c.hi.0 && k.hi.1 >= c.hi.1) {
+    if let Some(k) = claims.iter_mut().find(|k| c.born.is_none() && k.fine == c.fine && k.lo.0 <= c.lo.0 && k.lo.1 <= c.lo.1 && k.hi.0 >= c.hi.0 && k.hi.1 >= c.hi.1) {
         k.t = k.t.max(c.t);
         return;
     }
@@ -339,6 +370,8 @@ fn add_claim(claims: &mut Vec<Claim>, c: Claim) {
         k.lo = (k.lo.0.min(c.lo.0), k.lo.1.min(c.lo.1));
         k.hi = (k.hi.0.max(c.hi.0), k.hi.1.max(c.hi.1));
         k.t = k.t.max(c.t);
+        k.fine &= c.fine;
+        k.keep = match (k.keep, c.keep) { (Some(a), Some(b)) => Some(a.max(b)), _ => None };
         return;
     }
     claims.push(c);
@@ -426,7 +459,7 @@ pub fn pulse(at: (f64, f64), t0: f64, tnt_kg: f64) {
         let w = reach.max(0.5 * top);
         let pts: Vec<(f64, f64)> = [(-w, -0.1 * top), (w, -0.1 * top), (-w, top), (w, top)].iter().map(|&(s, u)| (at.0 + side.0 * s + up.0 * u, at.1 + side.1 * s + up.1 * u)).collect();
         let (lo, hi) = hull(&pts);
-        CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner()).push(Claim { lo, hi, t: t0, born: Some(t0), feed_s: feed_s(tnt_kg) });
+        CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner()).push(Claim { lo, hi, t: t0, born: Some(t0), feed_s: feed_s(tnt_kg), keep: None, fine: false });
     }
     let mut ps = PULSES.lock().unwrap_or_else(|e| e.into_inner());
     if ps.len() >= FRONTS_MOST {
@@ -809,7 +842,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             let rr = view.x.hypot(view.y).max(1.0);
             let up = (view.x / rr, view.y / rr);
             let g = body.0.surface_radius(up.0, up.1) + v[1];
-            sources.push(Source { at: (up.0 * g, up.1 * g), r: v[0], dust: 0.0, soot: 0.002, steam: 0.0, heat: v[2] as f32, vel: (0.0, 0.0), take: 0.0, size: 10.0 * v[0] });
+            sources.push(Source { age0: 0.0, at: (up.0 * g, up.1 * g), r: v[0], dust: 0.0, soot: 0.002, steam: 0.0, heat: v[2] as f32, vel: (0.0, 0.0), take: 0.0, size: 10.0 * v[0] });
         }
     }
     let mut movers = std::mem::take(&mut *MOVERS.lock().unwrap_or_else(|e| e.into_inner()));
@@ -828,7 +861,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 eprintln!("SMOKEDBG fires {} patches, {} cells burning", fires.len(), fires.iter().map(|f| f.2).sum::<f32>());
             }
             for &(x, y, n) in fires.iter() {
-                sources.push(Source { at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
+                sources.push(Source { age0: 0.0, at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
             }
         }
     }
@@ -873,7 +906,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             if speed < 1.0 {
                 continue;
             }
-            let h = LADDER[1];
+            let h = MOVER_H;
             let rate = 0.5 * 1.0 * 4.0 * speed / (h * h * h) * wake * stride as f64;
             movers.push(Mover { at: p1, r: 2.0 * wake.sqrt(), vel: (vel.0 as f32, vel.1 as f32), rate: rate as f32 });
         }
@@ -884,7 +917,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 break;
             }
             let speed = (vel.0 as f64).hypot(vel.1 as f64);
-            let h = LADDER[1];
+            let h = MOVER_H;
             let rate = 0.5 * 1.0 * 4.0 * speed / (h * h * h) * wake * n as f64;
             movers.push(Mover { at, r: 2.0 * wake.sqrt(), vel, rate: rate as f32 });
         }
@@ -917,7 +950,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
             let k = ((dp / 1e5).min(3.0) * dtf) as f32;
             let v = (0.5 * u).min(50.0);
-            sources.push(Source { at: (ux * g, uy * g), r: (0.05 * r).clamp(6.0, 200.0), dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((tx * v) as f32, (ty * v) as f32), take: 0.15, size: 0.0 });
+            sources.push(Source { age0: 0.0, at: (ux * g, uy * g), r: (0.05 * r).clamp(6.0, 200.0), dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((tx * v) as f32, (ty * v) as f32), take: 0.15, size: 0.0 });
         }
     }
     // The room live smoke has asked for: blasts' (from `pulse`) and each
@@ -930,13 +963,13 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         let Smoke { claims, .. } = &mut *smoke;
         // (Kept as long as their smoke can live: its clock may run slow.)
         let most = life_most_s();
-        claims.retain(|c| now - c.t < c.feed_s + most + 1.0 && c.t <= now + 5.0);
+        claims.retain(|c| now - c.t < c.keep.unwrap_or(c.feed_s + most + 1.0) && c.t <= now + 5.0);
         for c in std::mem::take(&mut *CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner())) {
             add_claim(claims, Claim { t: c.t.max(now - 1.0), ..c });
         }
         for s in sources.iter().filter(|s| s.size > 0.0) {
             let k = 0.5 * s.size;
-            add_claim(claims, Claim { lo: (s.at.0 - k, s.at.1 - k), hi: (s.at.0 + k, s.at.1 + k), t: now, born: None, feed_s: 0.0 });
+            add_claim(claims, Claim { lo: (s.at.0 - k, s.at.1 - k), hi: (s.at.0 + k, s.at.1 + k), t: now, born: None, feed_s: 0.0, keep: None, fine: false });
         }
     }
     // The room in clusters: claims whose boxes, each widened by an eighth of
@@ -953,12 +986,12 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     let mut retire = Vec::new();
     let mut keep: Vec<Grid> = Vec::new();
     let mut old: Vec<Grid> = std::mem::take(&mut smoke.grids);
-    for &(lo, hi) in &clusters {
+    for &((lo, hi), fine) in &clusters {
         if let Some(i) = old.iter().position(|g| g.holds(lo, hi)) {
             keep.push(old.swap_remove(i));
             continue;
         }
-        let rung = rung_for((hi.0 - lo.0).max(hi.1 - lo.1));
+        let rung = rung_for((hi.0 - lo.0).max(hi.1 - lo.1), fine);
         let h = LADDER[rung];
         let span = N as f64 * h;
         let mid = (0.5 * (lo.0 + hi.0), 0.5 * (lo.1 + hi.1));
@@ -1230,7 +1263,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             let e = bodies.entry(key).or_insert([(m.at.0 - g.corner.0) as f32, (m.at.1 - g.corner.1) as f32, (2.0 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             // (Callers give the rate for an 8 m cell's air; this grid's cells
             // hold (h/8)³ as much: the accuracy critic, 11 Dec.)
-            let rate = m.rate * (LADDER[1] / h).powi(3) as f32;
+            let rate = m.rate * (MOVER_H / h).powi(3) as f32;
             let w = e[3] + rate;
             if w > 0.0 {
                 e[8] = (e[8] * e[3] + m.vel.0 * rate) / w;
@@ -1288,17 +1321,20 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         let lasting = mine.len();
         // (Sources merged by place the same way, at most SOURCES_MOST.)
         let mut merged: std::collections::HashMap<(i64, i64), [f32; 16]> = std::collections::HashMap::new();
+        // (A source smaller than a cell is put in over most of one, so a
+        // cutter's wisp is never missed between the cells' middles.)
         for s in sources.iter().filter(|s| owner.get(&((s.at.0 * 8.0) as i64, (s.at.1 * 8.0) as i64)).is_some_and(|&o| o == g.corner_key())) {
             let cell = (2.0 * h).max(s.r);
             let key = (((s.at.0 - g.corner.0) / cell).floor() as i64, ((s.at.1 - g.corner.1) / cell).floor() as i64, (s.r / h).log2().round() as i64);
             let key = (key.0 ^ (key.2 << 32), key.1);
-            let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r.max(0.75 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             // (Its age when put in: from the latest blast whose room it is in.)
             let born = claims.iter().filter(|c| c.born.is_some() && s.at.0 >= c.lo.0 && s.at.1 >= c.lo.1 && s.at.0 <= c.hi.0 && s.at.1 <= c.hi.1).filter_map(|c| c.born).fold(f64::MIN, f64::max);
             if born > f64::MIN && s.take != FIRE_TAKE {
                 // (On smoke's clock: busy, early in a blast's life.)
                 e[11] = e[11].max(((now - born).max(0.0) * busy_rate()) as f32);
             }
+            e[11] = e[11].max(s.age0);
             e[3] += s.dust;
             e[4] += s.soot;
             e[5] += s.steam;
@@ -1487,7 +1523,7 @@ mod tests {
     use super::*;
 
     fn room(x: f64, y: f64, w: f64) -> Claim {
-        Claim { lo: (x - w, y - w), hi: (x + w, y + w), t: 0.0, born: None, feed_s: 0.0 }
+        Claim { lo: (x - w, y - w), hi: (x + w, y + w), t: 0.0, born: None, feed_s: 0.0, keep: None, fine: false }
     }
 
     /// Blasts far apart get a grid each; near ones, or ones whose grids

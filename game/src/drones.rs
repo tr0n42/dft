@@ -138,6 +138,10 @@ struct Meshes {
 
 /// What the drones' drawing keeps between frames: which materials are
 /// plants (not ground for feet), and the steady clock it draws by.
+/// A cutter unseen cutting this long (game s) gets its wisps resumed when
+/// next seen (about how long a wisp lasts).
+const WISP_GAP_S: f64 = 6.0;
+
 #[derive(Default)]
 struct DrawMem {
     flora: Vec<bool>,
@@ -151,6 +155,9 @@ struct DrawMem {
     /// The colour of the cell each drone cut last on screen (its cargo cell
     /// flying home shows it).
     cut_col: std::collections::HashMap<u32, [u8; 3]>,
+    /// When each drone was last seen cutting on screen (game s): one coming
+    /// into view after a while unseen gets its wisps resumed (see the cuts).
+    wisp_seen: std::collections::HashMap<u32, f64>,
     /// DFT_DRAWPROF: time per part of the draw (see `DrawProf`).
     prof: ([f64; 6], u32, f64),
     /// Chips of cuts waiting for their moment (see `Chip`).
@@ -1814,6 +1821,9 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             if mem.cut_col.len() > 200_000 {
                 mem.cut_col.clear();
             }
+            if mem.wisp_seen.len() > 200_000 {
+                mem.wisp_seen.clear();
+            }
             for &(id, (x, y)) in &cuts {
                 if x < l || x > r || y < b || y > t {
                     continue;
@@ -1825,6 +1835,24 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 });
                 let Some(c) = face else { continue };
                 mem.cut_col.insert(id, c);
+                // Its wisps resumed (Benjamin, 15 Dec: "we'll need some kind
+                // of 'resume from' state for smoke ... to imitate smoke
+                // already in progress when the zoom could otherwise see it
+                // ... so it doesn't look like the cutters start drilling when
+                // I zoom in"): a cutter seen cutting for the first time in a
+                // while (zoomed in, scrolled to, loaded) gets the wisps it
+                // would have made lately, already risen and spread by their
+                // age, as if it had been cutting all along. Not the same
+                // wisps, but the same look.
+                let last = mem.wisp_seen.insert(id, now);
+                if last.is_none_or(|t| now - t > WISP_GAP_S || t > now) {
+                    let h = dft_sim::noise::hash(id as u64, cx, cy, 0x7715);
+                    let n = 1 + (crate::rnd::unit(h, 0) * 3.0) as usize;
+                    for k in 0..n {
+                        let u = |j: u64| crate::rnd::unit(h, 10 * k as u64 + j + 1);
+                        crate::smoke::wisp(cx as f64 + 0.5, cy as f64 + 0.5, now, (0.5 + 0.8 * u(1)) as f32, 2.0 * u(2) - 1.0, 0.5 + 5.5 * u(3));
+                    }
+                }
                 // Each bite its own (Benjamin, 13 Dec: cutters start working in
                 // a pattern, so the chips came in patterns): a little later or
                 // sooner, anywhere on the cell, none to four chips at their own
@@ -1862,8 +1890,11 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 // some smoke on occasion"). `cut_smoke`: the share of hot
                 // sparks that smoke.
                 let roll = crate::rnd::unit(dft_sim::noise::hash((ch.x * 16.0) as i64 as u64, (ch.y * 16.0) as i64, (ch.due * 100.0) as i64, 0x50FF), 1);
+                // (Since 15 Dec a thin wisp about a cutter across, not a puff
+                // 8 m wide: `smoke::wisp`.)
                 if roll < crate::tune::screen("cut_smoke", 0.4) {
-                    crate::smoke::pour_hot(ch.x, ch.y, 4.0, 2.0, 1.5, (0.5 + 0.8 * roll) as f32, 0.15, 0.6);
+                    let side = 2.0 * crate::rnd::unit(dft_sim::noise::hash((ch.x * 16.0) as i64 as u64, (ch.y * 16.0) as i64, 7, 0x51DE), 2) - 1.0;
+                    crate::smoke::wisp(ch.x, ch.y, now, (0.5 + 0.8 * roll) as f32, side, 0.0);
                 }
             }
             false
@@ -2211,7 +2242,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     if gage < tf {
                         let k = (dtf / tf) as f32;
                         let rg = r * (gage / tf).max(0.2).powf(0.4);
-                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: if bm.nuclear { 0.002 * k } else { 0.0 }, soot: if bm.nuclear { 0.0004 * k } else { 0.01 * k }, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
+                        crate::smoke::source(crate::smoke::Source { age0: 0.0, at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: if bm.nuclear { 0.002 * k } else { 0.0 }, soot: if bm.nuclear { 0.0004 * k } else { 0.01 * k }, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
                     }
                     // (Dust at the ground under it, a little narrower than
                     // it, for the inflow under the rising fireball to draw
@@ -2220,7 +2251,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     // dome 2.5 km high that hid everything moving in it.)
                     if gage < 4.0 {
                         let k = (dtf / 4.0) as f32;
-                        crate::smoke::source(crate::smoke::Source { at: (bm.x + up.0 * 0.15 * r, bm.y + up.1 * 0.15 * r), r: 0.6 * r, dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
+                        crate::smoke::source(crate::smoke::Source { age0: 0.0, at: (bm.x + up.0 * 0.15 * r, bm.y + up.1 * 0.15 * r), r: 0.6 * r, dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
                     }
                     // While the fireball is drawn, the air's hot gas is held
                     // with it: where it is, as big, rising as it rises, so
@@ -2237,7 +2268,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                             let t = (gage - tf).max(0.0);
                             let w = (crate::cine::thermal_rise(bm, t + 0.1) - crate::cine::thermal_rise(bm, t)) / 0.1;
                             let take = crate::tune::screen("smoke_hold_take", 0.15) as f32;
-                            crate::smoke::source(crate::smoke::Source { at: (fx, fy), r: 0.9 * fr, dust: 0.0, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((up.0 * w) as f32, (up.1 * w) as f32), take, size });
+                            crate::smoke::source(crate::smoke::Source { age0: 0.0, at: (fx, fy), r: 0.9 * fr, dust: 0.0, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((up.0 * w) as f32, (up.1 * w) as f32), take, size });
                         }
                     }
                 }

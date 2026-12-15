@@ -44,7 +44,7 @@ pub fn pour_full(x: f64, y: f64, rise: f64, spread: f64, out: (f64, f64), size: 
     let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * amount;
     let (vx, vy) = (up.0 * rise + out.0, up.1 * rise + out.1);
     super::source(super::Source {
-        at: (x, y),
+        age0: 0.0, at: (x, y),
         r: (2.0 * size as f64).max(4.0),
         dust: k * tint,
         soot: k * (1.0 - tint),
@@ -55,6 +55,49 @@ pub fn pour_full(x: f64, y: f64, rise: f64, spread: f64, out: (f64, f64), size: 
         size: REACH_M,
     });
     let _ = spread;
+}
+
+/// Room a cutter's wisp asks for either side (m), and how long it keeps it
+/// after the last (s).
+const WISP_ROOM_M: f64 = 24.0;
+const WISP_KEEP_S: f64 = 20.0;
+
+/// A thin wisp of a cutter's cutting at (x, y), game time `t` (Benjamin, 15
+/// Dec: "make the puffs of smoke from cutter digging a smaller, closer to
+/// the size of the cutter itself. I'm imaginin thin little wisps"): about a
+/// cutter across (`wisp_r` m), a little rock dust and soot, barely warm,
+/// rising slowly with a drift to one side (`side`, -1 to 1). `age` s: one
+/// put in as if made that long ago (see drones.rs, the wisps resumed), risen
+/// and drifted that far, wider and thinner. Its room is fine and brief
+/// (`claim_wisps`): a grid of only wisps may be half a metre a cell.
+pub fn wisp(x: f64, y: f64, t: f64, amount: f32, side: f64, age: f64) {
+    let rr = x.hypot(y).max(1.0);
+    let up = (x / rr, y / rr);
+    let along = (-up.1, up.0);
+    let rise = crate::tune::screen("wisp_rise", 1.2);
+    let drift = 0.6 * side;
+    let r0 = crate::tune::screen("wisp_r", 0.6);
+    let a = age.max(0.0);
+    // (Risen and drifted for `age`, spread as a puff does, thinning as it
+    // spreads: the same smoke over a wider patch.)
+    let (px, py) = (x + up.0 * rise * a + along.0 * drift * a, y + up.1 * rise * a + along.1 * drift * a);
+    let r = r0 + 0.25 * a;
+    let thin = (r0 / r).powi(2) as f32;
+    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("wisp_amount", 8.0) as f32 * amount * thin;
+    super::claim_wisps(px, py, WISP_ROOM_M, t, WISP_KEEP_S);
+    // (Born near the end of smoke's life: it lives `wisp_life_s`, fading.)
+    let life = (super::life_s() - crate::tune::screen("wisp_life_s", 12.0).max(0.5) + a).max(0.0) as f32;
+    super::source(super::Source {
+        age0: life, at: (px, py),
+        r,
+        dust: k * 0.6,
+        soot: k * 0.4,
+        steam: 0.0,
+        heat: if a > 0.0 { 0.0 } else { 20.0 },
+        vel: ((up.0 * rise + along.0 * drift) as f32, (up.1 * rise + along.1 * drift) as f32),
+        take: 0.3,
+        size: 0.0,
+    });
 }
 
 /// What an ion beam's plume pours each frame: where (m), its velocity
@@ -78,7 +121,7 @@ pub fn feed_plume(reach: f64, sources: &[PlumeSource], stirs: &[((f64, f64), (f6
     let k = crate::tune::screen("smoke_plume_k", 0.001) as f32;
     for s in sources {
         super::source(super::Source {
-            at: s.at,
+            age0: 0.0, at: s.at,
             r: s.r.max(3.0),
             dust: k * s.dust * s.tint,
             soot: k * s.dust * (1.0 - s.tint),

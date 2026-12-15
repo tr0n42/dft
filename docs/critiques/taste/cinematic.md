@@ -110,6 +110,10 @@ with another entry, say so in your review rather than choosing silently.
   *Lesson:* a crowd of machines in smoke tears it about, more than their true drag would; he liked it at `swarm_churn` 1.5 to 2.5.
 - **14 Dec 2026, cutters cutting, and haulers in smoke.** "can we randomly generate puffs of smoke as cutters break through material, causing sparks? We already have the FX for it, but we need to add some smoke on occasion. Also, haulers are not interacting with smoke, everything should be interacting with it."
   *Lesson:* work makes smoke now and then where it makes sparks; every machine that moves through smoke moves it, none exempt.
+- **15 Dec 2026, the cutters' digging smoke when the view changes.** "they disappear entirely and start fresh when I zoom out then back in. we'll need some kind of 'resume from' state for smoke that we can plce into simulation playback to imitate smoke already in progress when the zoom could otherwise see it. it doens't need to be exact, just something so it doesn't look like the cutters start drilling when I zoom in. it also exhibits the same behavior when I scroll around."
+  *Lesson:* anything already under way must look under way the moment it comes into view (zoom or scroll): resumed in progress, approximately, never restarting from nothing; restarts on a camera move are a fault.
+- **15 Dec 2026, the mother swarm seen whole.** "too dense on the outsides so it looks like a giant paramecium ... it should look like a loose swarm ... the mother swarm will look like a sky city at some point so its general shape needs to be more amorphous and varying in density."
+  *Lesson:* the mother swarm should read as a living crowd and, later, a place: loose, thick and uneven, not a creature-like outline.
 
 ## Verdicts on the cinematic critic
 - **9 Dec 2026.** He called the fluid plume (commit 076b2d9) "fantastic" after the cinematic critic's round-nine "rework": he went past the verdict. The critic's knots-as-heartbeat challenge (round eight) was part of what he liked.

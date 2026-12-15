@@ -128,7 +128,31 @@ note = "Cutter lever, live: what a cutter costs to build (under 1 is cheaper). M
 value = 0.4
 min = 0.0
 max = 1.0
-note = "The share of a cutter's hot sparks (about one bite in three throws one) that come with a puff of smoke: the rock's dust and a little soot, into the smoke module's air. Benjamin, 14 Dec: 'add some smoke on occasion'."
+note = "The share of a cutter's hot sparks (about one bite in three throws one) that come with a wisp of smoke: the rock's dust and a little soot, into the smoke module's air. Benjamin, 14 Dec: 'add some smoke on occasion'."
+
+[wisp_r]
+value = 0.6
+min = 0.2
+max = 3.0
+note = "A cutter's smoke wisp: its width where it starts (m, either side). Benjamin, 15 Dec: 'closer to the size of the cutter itself. I'm imaginin thin little wisps'."
+
+[wisp_amount]
+value = 8.0
+min = 0.5
+max = 30.0
+note = "A cutter's smoke wisp: how thick (dust and soot put in, against smoke_pour_k). Thinner wisps fade into the haze sooner."
+
+[wisp_life_s]
+value = 12.0
+min = 2.0
+max = 40.0
+note = "A cutter's smoke wisp: how long it lasts (game s), its last smoke_fade_s fading. Short, so wisps don't pile up into a cloud over a busy face."
+
+[wisp_rise]
+value = 1.2
+min = 0.0
+max = 5.0
+note = "A cutter's smoke wisp: how fast it rises (m/s); it drifts to one side at about half that."
 
 [swarm_churn]
 value = 2.5

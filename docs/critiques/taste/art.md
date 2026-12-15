@@ -98,6 +98,10 @@ disagree, say so in your review rather than choosing silently.
   *Lesson:* nothing painted in fire's blocks over or beside the fluid smoke: what a blast lets out of the ground is the fluid's alone (it was the painted gas under the rising dome and in the open crater; the earlier ruling of 10 Dec, "sprites drawn over the fluid sim", again).
 - **14 Dec 2026, cutters coming down from the mother swarm.** "descend in a swirling whirlpool pattern."
   *Lesson:* the swarm's streams are drawn as winding strands (three arms round a funnel), never as rows or ladders: taped, the first try came down in rungs.
+- **15 Dec 2026, the cutters' digging smoke (puffs some 8 m across).** "make the puffs of smoke from cutter digging a smaller, closer to the size of the cutter itself. I'm imaginin thin little wisps versus the larger ones we have now."
+  *Lesson:* a unit's own work smoke is scaled to the unit: wisps about its size, thin, not clouds; size an effect to what makes it.
+- **15 Dec 2026, the mother swarm seen whole (a thin even band round the planet, its edges densest).** "the mother swarm is too dense on the outsides so it looks like a giant paramecium. it should look like a loose swarm and probaly needs to be thicker by default with more variations in thickness instead of a thin film over the whole planet. the mother swarm will look like a sky city at some point so its general shape needs to be more amorphous and varying in density."
+  *Lesson:* a swarm's outline must not read as a membrane: density falls off at its edges, never peaks there; its body is thick and uneven (amorphous, varying in thickness and density along its length), not an even film; leave room for it to become a sky city.
 
 ## Verdicts on the art critic
 
