@@ -133,9 +133,6 @@ struct Meshes {
     /// Cutters close enough to see their shapes (in the open, and inside
     /// the mother swarm), cell by cell in colour.
     detail: [Handle<Mesh>; 2],
-    /// Cutters as slots (flock flow v2), at every zoom: in the open, and
-    /// inside the mother swarm.
-    slots: [Handle<Mesh>; 2],
     booms: Handle<Mesh>,
 }
 
@@ -504,13 +501,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
         h
     });
-    let slots: [Handle<Mesh>; 2] = std::array::from_fn(|i| {
-        let h = meshes.add(empty_mesh(true));
-        let (c, z) = if i == 0 { (Color::WHITE, 10.6) } else { (Color::srgb(0.4, 0.4, 0.4), crate::swarmview::Z_INSIDE + 0.055) };
-        commands.spawn((Mesh2d(h.clone()), MeshMaterial2d(materials.add(ColorMaterial::from(c))), Transform::from_xyz(0.0, 0.0, z), NoFrustumCulling));
-        h
-    });
-    commands.insert_resource(Meshes { kinds, hubs, hubs_back, detail, slots, booms });
+    // (The cutters as slots: rects.rs's `Z_SLOTS` layers.)
+    commands.insert_resource(Meshes { kinds, hubs, hubs_back, detail, booms });
 }
 
 /// A hauler's size along, for culling (m; the designs are 14-22).
@@ -1369,6 +1361,7 @@ fn draw(
         let tendrils = crate::tune::screen("flow_tendrils", 3.0) as usize;
         let tcell = (crate::machines::cutter_cell_m() / v.mpp as f32).round();
         let show_t = fleet.flow.show_t();
+        let inside_tint = Color::srgb(0.4, 0.4, 0.4).to_linear().red;
         let parts = drawn.par_chunk_map(pool, 1024, |_, part| {
             let mut det: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = Default::default();
             let mut lamps: Vec<(f64, f64)> = Vec::new();
@@ -1442,9 +1435,16 @@ fn draw(
                     }
                 }
             }
-            (det, lamps, notes)
+            // To the card as 16-byte blocks (rects.rs), not meshes of six
+            // corners a block (inside the mother swarm, dimmed as its
+            // mesh's grey material dimmed it), made here on each helper.
+            // (Tens of thousands of cutters seen close: the meshes were
+            // copied and sent whole every frame; the code review of 14 Dec
+            // 2026.)
+            let recs = [crate::rects::blocks(&det[0].0, &det[0].1, 1.0), crate::rects::blocks(&det[1].0, &det[1].1, inside_tint)];
+            (recs, lamps, notes)
         });
-        let mut dets: [(Vec<[f32; 3]>, Vec<[f32; 4]>); 2] = std::array::from_fn(|i| meshes.get_mut(&meshes_r.slots[i]).map(|mut mm| (take_positions(&mut *mm), take_colours(&mut *mm))).unwrap_or_default());
+        let mut recs_all: [Vec<[u32; 4]>; 2] = Default::default();
         let mut lit = 0;
         for (det, lamps, notes) in parts {
             if audit {
@@ -1457,21 +1457,11 @@ fn draw(
                 }
             }
             for i in 0..2 {
-                dets[i].0.extend_from_slice(&det[i].0);
-                dets[i].1.extend_from_slice(&det[i].1);
+                det_quads += det[i].len();
+                recs_all[i].extend_from_slice(&det[i]);
             }
         }
-        for (i, (mut p, mut c)) in dets.into_iter().enumerate() {
-            det_quads += p.len() / 6;
-            if p.is_empty() {
-                p.extend_from_slice(&[[0.0; 3]; 3]);
-                c.extend_from_slice(&[[0.0; 4]; 3]);
-            }
-            if let Some(mut mm) = meshes.get_mut(&meshes_r.slots[i]) {
-                mm.insert_attribute(Mesh::ATTRIBUTE_POSITION, p);
-                mm.insert_attribute(Mesh::ATTRIBUTE_COLOR, c);
-            }
-        }
+        rect_frame.1 = recs_all;
         if audit {
             crate::flowaudit::flow_stats(&fleet.flow.stats);
         }

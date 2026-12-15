@@ -180,24 +180,6 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     commands.insert_resource(Layers { layers, bufs: Default::default() });
 }
 
-/// Six corners a block (two triangles, as drawn into a mesh) to the card's
-/// blocks: each block's bounds and its first corner's colour.
-fn blocks(p: &[[f32; 3]], c: &[[f32; 4]]) -> Vec<[u32; 4]> {
-    p.chunks_exact(6)
-        .zip(c.chunks_exact(6))
-        .map(|(q, k)| {
-            let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-            for v in q {
-                x0 = x0.min(v[0]);
-                y0 = y0.min(v[1]);
-                x1 = x1.max(v[0]);
-                y1 = y1.max(v[1]);
-            }
-            crate::rects::record_half(x0, y0, x1, y1, k[0])
-        })
-        .collect()
-}
-
 /// The swarm as drawn this frame (for every drawing system). It follows
 /// the simulation's swarm slowly: grown longer, thicker or higher, it takes
 /// its time getting there rather than jumping.
@@ -671,7 +653,7 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
     }
     let Layers { layers: rl, bufs } = &mut *layers;
     for (l, o) in rl.iter_mut().zip(out.iter()) {
-        l.send(blocks(&o.0, &o.1), &mut meshes, &mut rect_materials, &mut buffers);
+        l.send(crate::rects::blocks(&o.0, &o.1, 1.0), &mut meshes, &mut rect_materials, &mut buffers);
     }
     *bufs = out;
 }

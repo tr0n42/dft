@@ -80,6 +80,7 @@ tonight, with why), **his call** (changes a look or deletes something).
 | frame 6, sim-core 5: every flock's whole cloud list sent whenever any changed (every tick) | **measured, left:** tried marks per flock (only changed flocks sent, a rolling re-send of all within 64 hand-offs as a safety net, the screen merging per flock). Swarm bench, old build / new: dev planet 150k asked, hand-off 0.49 / 0.50 ms average (max 4.2 / 4.7); Earth test 240M asked, 1.3 / 1.4 ms (max 6.8 / 5.6), drones part the same. Today's build keeps about 114,000 cutters as slots on the Earth test (the rest fold into far sectors), not the review's 4.8 million, so there is nothing for it to save: taken out again. Worth doing if slot counts in the millions come back | |
 | frame 4 (part): the mother swarm drawn as three meshes of six corners a block made anew every frame (about 40,000 blocks, 6.7 MB, copied by Bevy and sent whole) | its blocks go to the card as 16-byte records (`rects.rs`'s new `RectLayer`, corners in half pixels for odd-sized windows, colours turned to sRGB bytes by a table, not a power a channel); the drawing code unchanged | the drawing thread's preparing (newly logged: `render_prep_ms`), dev planet 150k asked, whole body, the swarm grown: 13.5-14.7 ms a frame before, 5.0-5.6 after; main thread 11-12.5 ms, 8.3; frame rate 55.7-59.6, 60.0. Swarm bench whole-body hold: main 10.1-10.4 / 8.4 ms, 95th percentile 13.8-14.2 / 9.2. Filmed at 5 min (band up) on both builds: the band the same in look (the two runs' worlds drift apart, so not pixel for pixel); every block the mother swarm draws is an upright rectangle (`quad`, `machines.rs`'s two) |
 | (measuring note) `render_ms` (the drawing thread's frame) runs to the frame's presenting, so it includes waiting for the screen's refresh: not a cost on its own. `render_prep_ms` (to the end of preparing) is; and with `DFT_GPUTIME` the log now lists the costliest passes | | |
+| frame 4 (part): the cutters as slots (the default) drawn into two meshes of six corners a block, made anew every frame | their blocks go as 16-byte records too (two `rects.rs` layers at the meshes' depths; inside the mother swarm dimmed as its grey material did), made on the drawing helpers as they draw (made after, on the main thread, the drones part went from about 2.5 to 5.8 ms at 0.3 m a pixel) | swarm bench, dev planet 150k, drawing thread's preparing, before (the mother-swarm build) / after: 0.3 m a pixel 6.8 / 1.5 ms a frame (26,700 / 33,000 blocks), 1.5 m a pixel 4.0 / 1.9, 4 m a pixel 6.2-6.5 / 4.3; drones part 2.2-2.6 / 2.5 ms; 60 fps throughout. Filmed close up on the asteroid (0.5 m a pixel, 8 frames, frame-locked): every cutter-coloured pixel the same on both builds. Blast bench: 60 fps, worst frame 17.5 ms, main 3.98 ms, preparing 1.4 |
 
 (More rows are added below as the night goes on; see the log at the end.)
 
@@ -99,7 +100,8 @@ tonight, with why), **his call** (changes a look or deletes something).
     game seconds while a tunneler bay exists (`opener_scan`), seen while
     measuring. Not in any report.
 7. **Dynamic geometry by the old mesh route** (frame 4): the mother swarm
-   moved (done); the cutters, haulers and marks still go the mesh route.
+   and the slot cutters moved (done); haulers, units, flown cutters and
+   effects' shapes still go the mesh route.
 8. (done: the fog on the card.)
 9. **Blasts scan every cutter** (physics 3), **the ejecta queue re-sorted
    on every append** (physics 4), **talus re-surveyed every tick**
@@ -143,3 +145,4 @@ tonight, with why), **his call** (changes a look or deletes something).
 - 14 Dec, late night: live ground's pictures sent a square at a time; sheets freed; the hand-off lock shortened. The blast bench takes a yield (`--kt`).
 - 14 Dec, late night: the fog of war shaded on the graphics card.
 - 15 Dec, small hours: the mother swarm's blocks on the 16-byte route; the drawing thread's preparing logged; the cutters' cloud lists measured and left.
+- 15 Dec, small hours: the slot cutters' blocks on the 16-byte route too.

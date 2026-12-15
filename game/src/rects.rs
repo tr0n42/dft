@@ -97,8 +97,15 @@ thread_local! {
 
 /// This frame's blocks, as the effects' drawing left them (see `take`).
 /// (Over everything, under the rock in the air, and a blast's gas.)
+/// And the cutters as slots (drones.rs), in the open and inside the mother
+/// swarm, in half pixels (`record_half`), at their own depths (`Z_SLOTS`).
 #[derive(Resource, Default)]
-pub struct Frame(pub [Vec<[u32; 4]>; 4]);
+pub struct Frame(pub [Vec<[u32; 4]>; 4], pub [Vec<[u32; 4]>; 2]);
+
+/// The cutters as slots: in the open (over the waiting drones, 10.5, under
+/// the rock in the air) and inside the mother swarm (behind its near
+/// layers). (Their own two meshes, at these depths, until 15 Dec.)
+const Z_SLOTS: [f32; 2] = [10.6, crate::swarmview::Z_INSIDE + 0.055];
 
 /// An upright rectangle on screen, pixels from the window's middle (+y up),
 /// left, bottom, right and top, in sRGB colour `c` (0 to 1) with alpha.
@@ -220,6 +227,26 @@ pub fn record_half(x0: f32, y0: f32, x1: f32, y1: f32, linear: [f32; 4]) -> [u32
     [px(x0) | (px(y0) << 16), px(x1) | (px(y1) << 16), srgb_byte(linear[0]) | (srgb_byte(linear[1]) << 8) | (srgb_byte(linear[2]) << 16) | (a << 24), 0]
 }
 
+/// Six corners a block (two triangles, as drawn into a mesh) to the card's
+/// blocks in half pixels (`record_half`): each block's bounds and its
+/// first corner's colour, times `tint` (linear: a mesh's material's colour).
+pub fn blocks(p: &[[f32; 3]], c: &[[f32; 4]], tint: f32) -> Vec<[u32; 4]> {
+    p.chunks_exact(6)
+        .zip(c.chunks_exact(6))
+        .map(|(q, k)| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for v in q {
+                x0 = x0.min(v[0]);
+                y0 = y0.min(v[1]);
+                x1 = x1.max(v[0]);
+                y1 = y1.max(v[1]);
+            }
+            let k = k[0];
+            record_half(x0, y0, x1, y1, [k[0] * tint, k[1] * tint, k[2] * tint, k[3]])
+        })
+        .collect()
+}
+
 /// A linear colour's channel as the sRGB byte it rounds to (as the card
 /// writes it to the screen), by the 255 linear values where the bytes
 /// change, without a power a channel.
@@ -236,7 +263,7 @@ pub fn srgb_byte(linear: f32) -> u32 {
 }
 
 #[derive(Resource)]
-struct Rects([Layer; 5]);
+struct Rects([Layer; 5], [Layer; 2]);
 
 /// A mesh of `room` blocks' corners, each only its block's number and which
 /// corner it is (see air.rs's `corners`).
@@ -249,7 +276,8 @@ fn corners(room: usize) -> Mesh {
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RectMaterial>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
     let layers = [Z, Z_UNDER, Z_GROUND, Z_GAS, Z_VEIL].map(|z| Layer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, z, 1.0));
-    commands.insert_resource(Rects(layers));
+    let slots = Z_SLOTS.map(|z| Layer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, z, 0.5));
+    commands.insert_resource(Rects(layers, slots));
     commands.insert_resource(Frame::default());
     commands.insert_resource(Ground::default());
 }
@@ -259,6 +287,9 @@ fn send(mut r: ResMut<Rects>, mut frame: ResMut<Frame>, mut ground: ResMut<Groun
     let [a, b, d, e] = std::mem::take(&mut frame.0);
     let lists = [a, b, std::mem::take(&mut ground.0), d, e];
     for (r, list) in r.0.iter_mut().zip(lists) {
+        r.send(list, &mut meshes, &mut materials, &mut buffers);
+    }
+    for (r, list) in r.1.iter_mut().zip(std::mem::take(&mut frame.1)) {
         r.send(list, &mut meshes, &mut materials, &mut buffers);
     }
 }
