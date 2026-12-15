@@ -1359,6 +1359,56 @@ fn run(shared: &Shared) {
                 let (slot_trips, slot_clouds, slot_moves) = (s.take_slot_trips(), s.take_slot_clouds(), s.take_slot_moves());
                 let mother_hits = s.take_mother_strikes();
                 let t_now = s.time();
+                // (Worked out before the hand-off's lock, not under it: the
+                // screen waits on that lock; the code review of 14 Dec 2026.)
+                let stats_now = stats.clone();
+                let mut far_rect: Option<[i64; 4]> = None;
+                // Ground eaten far off (whole sectors, see dft_sim::world::
+                // FarCut): every 2 s at most, one area to redraw, round the
+                // sectors whose level came down, as far as the view goes.
+                if far_drawn_at.elapsed() >= Duration::from_secs(2) && far_drawn != s.world.far.levels {
+                    far_drawn_at = Instant::now();
+                    let lv = &s.world.far.levels;
+                    let n = lv.len();
+                    let tau = std::f64::consts::TAU;
+                    let (mut bx0, mut bx1, mut by0, mut by1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                    let vr = c.view.map(|(r, _)| (r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64));
+                    for k in 0..n {
+                        let was = far_drawn.get(k).copied().unwrap_or(f32::INFINITY);
+                        if lv[k] == was {
+                            continue;
+                        }
+                        let top = if was.is_finite() { was as f64 } else { s.world.planet.max_radius };
+                        let (r0, r1) = (lv[k] as f64 - dft_sim::world::FAR_PIT_M, top + dft_sim::world::FAR_RAMP_M);
+                        let (mut sx0, mut sx1, mut sy0, mut sy1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                        for a in [tau * (k as f64 - 0.5) / n as f64, tau * (k as f64 + 0.5) / n as f64, tau * (k as f64 + 1.5) / n as f64] {
+                            for r in [r0, r1] {
+                                let (x, y) = (a.cos() * r, a.sin() * r);
+                                sx0 = sx0.min(x);
+                                sx1 = sx1.max(x);
+                                sy0 = sy0.min(y);
+                                sy1 = sy1.max(y);
+                            }
+                        }
+                        // (Only sectors the view shows.)
+                        if let Some((vx0, vx1, vy0, vy1)) = vr {
+                            if sx1 < vx0 || sx0 > vx1 || sy1 < vy0 || sy0 > vy1 {
+                                continue;
+                            }
+                        }
+                        bx0 = bx0.min(sx0);
+                        bx1 = bx1.max(sx1);
+                        by0 = by0.min(sy0);
+                        by1 = by1.max(sy1);
+                    }
+                    far_drawn = lv.clone();
+                    if let Some(([vx0, vx1, vy0, vy1], _)) = c.view {
+                        let (x0, x1, y0, y1) = (bx0.max(vx0 as f64), bx1.min(vx1 as f64), by0.max(vy0 as f64), by1.min(vy1 as f64));
+                        if x0 < x1 && y0 < y1 {
+                            far_rect = Some([x0.floor() as i64, x1.ceil() as i64 + 1, y0.floor() as i64, y1.ceil() as i64 + 1]);
+                        }
+                    }
+                }
                 let track = s.world.track.as_mut().unwrap();
                 pub_mark(4, tp);
                 let mut out = shared.out.lock();
@@ -1430,7 +1480,7 @@ fn run(shared: &Shared) {
                     out.fields = f;
                     out.fields_version = fields_seen;
                 }
-                out.stats = stats.clone();
+                out.stats = stats_now;
                 out.at = Some(Instant::now());
                 out.blocks.extend(track.blocks.drain());
                 // (Tiles over leaves just copied are redrawn from the copy.)
@@ -1442,57 +1492,14 @@ fn run(shared: &Shared) {
                 }
                 out.fine.extend(fine);
                 out.rects.append(&mut track.rects);
-                // Ground eaten far off (whole sectors, see dft_sim::world::
-                // FarCut): every 2 s at most, one area to redraw, round the
-                // sectors whose level came down, as far as the view goes.
                 // (DFT_SIZES=1: the simulation's stores' sizes every 30 s, on
                 // stderr, for tracking down memory.)
                 if dft_sim::flag!("DFT_SIZES") && sizes_at.elapsed() >= Duration::from_secs(30) {
                     sizes_at = Instant::now();
                     eprintln!("t {:.0}: {:?}; out legs {} changes {} hubs {} fields {} blocks {} rects {} fine {}", s.time(), s.sizes(), out.leg_full.as_ref().map_or(0, |v| v.len()), out.leg_changes.len(), out.hubs.len(), out.fields.iter().flatten().count(), out.blocks.len(), out.rects.len(), out.fine.len());
                 }
-                if far_drawn_at.elapsed() >= Duration::from_secs(2) && far_drawn != s.world.far.levels {
-                    far_drawn_at = Instant::now();
-                    let lv = &s.world.far.levels;
-                    let n = lv.len();
-                    let tau = std::f64::consts::TAU;
-                    let (mut bx0, mut bx1, mut by0, mut by1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-                    let vr = c.view.map(|(r, _)| (r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64));
-                    for k in 0..n {
-                        let was = far_drawn.get(k).copied().unwrap_or(f32::INFINITY);
-                        if lv[k] == was {
-                            continue;
-                        }
-                        let top = if was.is_finite() { was as f64 } else { s.world.planet.max_radius };
-                        let (r0, r1) = (lv[k] as f64 - dft_sim::world::FAR_PIT_M, top + dft_sim::world::FAR_RAMP_M);
-                        let (mut sx0, mut sx1, mut sy0, mut sy1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-                        for a in [tau * (k as f64 - 0.5) / n as f64, tau * (k as f64 + 0.5) / n as f64, tau * (k as f64 + 1.5) / n as f64] {
-                            for r in [r0, r1] {
-                                let (x, y) = (a.cos() * r, a.sin() * r);
-                                sx0 = sx0.min(x);
-                                sx1 = sx1.max(x);
-                                sy0 = sy0.min(y);
-                                sy1 = sy1.max(y);
-                            }
-                        }
-                        // (Only sectors the view shows.)
-                        if let Some((vx0, vx1, vy0, vy1)) = vr {
-                            if sx1 < vx0 || sx0 > vx1 || sy1 < vy0 || sy0 > vy1 {
-                                continue;
-                            }
-                        }
-                        bx0 = bx0.min(sx0);
-                        bx1 = bx1.max(sx1);
-                        by0 = by0.min(sy0);
-                        by1 = by1.max(sy1);
-                    }
-                    far_drawn = lv.clone();
-                    if let Some(([vx0, vx1, vy0, vy1], _)) = c.view {
-                        let (x0, x1, y0, y1) = (bx0.max(vx0 as f64), bx1.min(vx1 as f64), by0.max(vy0 as f64), by1.min(vy1 as f64));
-                        if x0 < x1 && y0 < y1 {
-                            out.rects.push([x0.floor() as i64, x1.ceil() as i64 + 1, y0.floor() as i64, y1.ceil() as i64 + 1]);
-                        }
-                    }
+                if let Some(r) = far_rect {
+                    out.rects.push(r);
                 }
                 pub_mark(7, tp);
                 let pt = tp.elapsed().as_secs_f64();

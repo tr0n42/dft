@@ -81,6 +81,53 @@ const MPP_SQUARES_MAX: f64 = 64.0;
 /// 3,000 of them and the frame rate fell from 60 to 18.)
 const PAGE: u32 = 512;
 
+/// A square's picture on its way to the graphics card: its sheet, its
+/// corner there and its side (texels, its border included), its texels.
+/// (Until 14 Dec the picture was written into the sheet's copy kept in
+/// memory, and Bevy copied that whole sheet, 1 MB, and sent the card all
+/// of it, for every sheet a square changed on, every frame; now only the
+/// square goes, a few KB, and the sheets are kept on the card alone: the
+/// code review of 14 Dec 2026.)
+struct Upload {
+    image: AssetId<Image>,
+    x: u32,
+    y: u32,
+    side: u32,
+    px: Vec<u8>,
+}
+
+/// The frame's pictures to send, taken by the drawing side as it takes the
+/// frame (`extract_uploads`), so each goes with the frame that shows it.
+static UPLOADS: std::sync::Mutex<Vec<Upload>> = std::sync::Mutex::new(Vec::new());
+
+/// The drawing side's pictures to send, and how many frames each has
+/// waited for its sheet (one made this frame is ready after the assets are
+/// prepared; one let go is never: dropped after a few).
+#[derive(Resource, Default)]
+struct Pending(Vec<(Upload, u8)>);
+
+fn extract_uploads(mut pending: ResMut<Pending>) {
+    let mut u = UPLOADS.lock().unwrap_or_else(|e| e.into_inner());
+    pending.0.extend(u.drain(..).map(|u| (u, 0)));
+}
+
+fn write_uploads(mut pending: ResMut<Pending>, images: Res<bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>>, queue: Res<bevy::render::renderer::RenderQueue>) {
+    use bevy::render::render_resource::{Extent3d, Origin3d, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect};
+    pending.0.retain_mut(|(u, age)| {
+        let Some(g) = images.get(u.image) else {
+            *age += 1;
+            return *age < 8;
+        };
+        queue.write_texture(
+            TexelCopyTextureInfo { texture: &g.texture, mip_level: 0, origin: Origin3d { x: u.x, y: u.y, z: 0 }, aspect: TextureAspect::All },
+            &u.px,
+            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(u.side * 4), rows_per_image: None },
+            Extent3d { width: u.side, height: u.side, depth_or_array_layers: 1 },
+        );
+        false
+    });
+}
+
 /// A sheet of squares' pictures, all `tex` texels a side.
 struct Page {
     image: Handle<Image>,
@@ -123,6 +170,11 @@ impl Plugin for LivePlugin {
         // DFT_NO_LIVE=1: without it, to compare (the films of ground moving).
         if std::env::var_os("DFT_NO_LIVE").is_none() {
             app.add_systems(Update, (clock_in, take, paint, show, clock_out).chain().after(crate::tiles::place));
+            if let Some(ra) = app.get_sub_app_mut(bevy::render::RenderApp) {
+                ra.init_resource::<Pending>()
+                    .add_systems(bevy::render::ExtractSchedule, extract_uploads)
+                    .add_systems(bevy::render::Render, write_uploads.in_set(bevy::render::RenderSystems::PrepareResources));
+            }
         }
     }
 }
@@ -277,7 +329,8 @@ fn put_picture(squares: &mut HashMap<(i64, i64), Square>, pages: &mut HashMap<u3
                         bevy::render::render_resource::TextureDimension::D2,
                         &[0, 0, 0, 0],
                         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-                        bevy::asset::RenderAssetUsages::all(),
+                        // (On the card alone: see `Upload`.)
+                        bevy::asset::RenderAssetUsages::RENDER_WORLD,
                     );
                     img.sampler = bevy::image::ImageSampler::nearest();
                     let n = per_side(tex) * per_side(tex);
@@ -291,24 +344,24 @@ fn put_picture(squares: &mut HashMap<(i64, i64), Square>, pages: &mut HashMap<u3
             o
         }
     };
-    let Some(mut img) = pages.get(&tex).and_then(|v| v.get(slot.page as usize)).and_then(|p| images.get_mut(&p.image)) else { return };
-    let Some(data) = img.data.as_mut() else { return };
+    let Some(image) = pages.get(&tex).and_then(|v| v.get(slot.page as usize)).map(|p| p.image.id()) else { return };
     let (cx, cy) = slot_corner(slot);
-    let (t, w) = (tex as usize, PAGE as usize);
+    let t = tex as usize;
     if px.len() < t * t * 4 {
         return;
     }
     // Its rows, and a border round them of its edge texels again.
-    for r in 0..t + 2 {
+    let w = t + 2;
+    let mut out = vec![0u8; w * w * 4];
+    for r in 0..w {
         let sr = r.saturating_sub(1).min(t - 1);
         let src = &px[sr * t * 4..(sr + 1) * t * 4];
-        let y = cy as usize - 1 + r;
-        let row = y * w * 4;
-        let x = cx as usize;
-        data[row + x * 4..row + (x + t) * 4].copy_from_slice(src);
-        data[row + (x - 1) * 4..row + x * 4].copy_from_slice(&src[0..4]);
-        data[row + (x + t) * 4..row + (x + t + 1) * 4].copy_from_slice(&src[(t - 1) * 4..t * 4]);
+        let row = &mut out[r * w * 4..(r + 1) * w * 4];
+        row[4..(t + 1) * 4].copy_from_slice(src);
+        row[0..4].copy_from_slice(&src[0..4]);
+        row[(t + 1) * 4..].copy_from_slice(&src[(t - 1) * 4..t * 4]);
     }
+    UPLOADS.lock().unwrap_or_else(|e| e.into_inner()).push(Upload { image, x: cx - 1, y: cy - 1, side: w as u32, px: out });
 }
 
 /// A square painted in the background.
@@ -624,6 +677,17 @@ pub fn show(mut commands: Commands, mut live: ResMut<Live>, tiles: Res<crate::ti
             if let Some(o) = s.slot {
                 free_slot(&mut live.pages, o);
             }
+        }
+    }
+    // Sheets at the end of their lists with nothing left on them let go
+    // (new squares go on the first sheet with room, so the last ones empty
+    // first). (Kept, one big blast seen close in left about 200 sheets, a
+    // megabyte each on the card, for the rest of the game: the code review
+    // of 14 Dec 2026.)
+    for (tex, list) in live.pages.iter_mut() {
+        let n = (per_side(*tex) * per_side(*tex)) as usize;
+        while list.last().is_some_and(|p| p.free.len() >= n) {
+            list.pop();
         }
     }
     let Live { squares, pages, .. } = &mut *live;

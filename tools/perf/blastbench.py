@@ -4,7 +4,7 @@ times are what is measured). The scene of the code review of 14 Dec 2026:
 the frame's worst case is a blast seen close, where the ground repaints,
 the smoke runs and the simulation publishes most.
 
-  python tools/perf/blastbench.py --tag <name> [--mpp 0.3] [--runs 1] [--exe path]
+  python tools/perf/blastbench.py --tag <name> [--mpp 0.3] [--kt 50] [--runs 1] [--exe path]
 
 Prints the numbers and adds a row a run to perf/blastbench.csv. Numbers are
 over the seconds from the blast to the end, from the game's own log.
@@ -16,13 +16,13 @@ GAME = os.path.join(ROOT, 'game')
 PARTS = ["tile changes", "tile requests", "tile results", "tile placing", "drones", "dev panel", "fog", "lights and effects", "plant sway", "lava", "swarm view", "live ground"]
 
 
-def run_once(exe, mpp, env_extra):
+def run_once(exe, mpp, env_extra, kt='50'):
     # (The game writes its log beside its own source: another build of it,
     # kept elsewhere to measure against, writes there.)
     logs = os.path.join(os.path.abspath(os.path.join(os.path.dirname(exe), '..', '..', '..')), 'logs')
     before = set(glob.glob(os.path.join(logs, 'game-*.jsonl')))
     env = dict(os.environ, DFT_SAPPER_AT='62', DFT_SHOTS_REALTIME='1', **env_extra)
-    args = [exe, '--corner', '--size', '1280x720', '--background', '--no-autosave', '--view', f'-420,-2500,{mpp}', '--test-sapper', '50', '--shots', '45']
+    args = [exe, '--corner', '--size', '1280x720', '--background', '--no-autosave', '--view', f'-420,-2500,{mpp}', '--test-sapper', kt, '--shots', '45']
     try:
         subprocess.run(args, cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(exe)))), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600, env=env)
     except subprocess.TimeoutExpired:
@@ -77,6 +77,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', required=True)
     ap.add_argument('--mpp', default='0.3')
+    ap.add_argument('--kt', default='50', help='the sapper\'s yield (kt)')
     ap.add_argument('--runs', type=int, default=1)
     ap.add_argument('--exe', default=os.path.join(GAME, 'target', 'release', 'dark-forest.exe'))
     ap.add_argument('--env', action='append', default=[], help='NAME=value, repeatable')
@@ -84,12 +85,12 @@ def main():
     env_extra = dict(e.split('=', 1) for e in a.env)
     path = os.path.join(ROOT, 'perf', 'blastbench.csv')
     for k in range(a.runs):
-        log = run_once(a.exe, a.mpp, env_extra)
+        log = run_once(a.exe, a.mpp, env_extra, a.kt)
         r = read(log) if log else None
         if not r:
             print(f'run {k + 1}: no result (log {log})')
             continue
-        r = {'tag': a.tag, 'when': time.strftime('%Y-%m-%d %H:%M'), 'mpp': a.mpp, 'log': os.path.basename(log), **r}
+        r = {'tag': a.tag if a.kt == '50' else f'{a.tag}@{a.kt}kt', 'when': time.strftime('%Y-%m-%d %H:%M'), 'mpp': a.mpp, 'log': os.path.basename(log), **r}
         new = not os.path.exists(path)
         with open(path, 'a', newline='', encoding='utf-8') as f:
             wtr = csv.DictWriter(f, fieldnames=list(r.keys()))
