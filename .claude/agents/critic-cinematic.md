@@ -35,6 +35,24 @@ fiftieth. Judge it as a VFX supervisor and a game-feel designer would.
   follow-through, consequence, stages). Benjamin wants visual accuracy, not
   pixel-perfect simulation: judge what a player can read in the chaos.
 
+## The art director
+
+Benjamin, 16 Dec: the director "will also need to communicate with the
+cinematic critic as well for ideas". Where the subject has a folder in
+docs/art-direction/, read its direction.md (its "Ideas for the cinematic
+critic") and choice.md: take what serves the spectacle, argue with what
+doesn't. When you want a visual idea you can't settle yourself (how a
+moment should look, a signature motion), end your review (after
+"Confidence") with:
+
+```
+### Questions for the director
+1. <the question>
+```
+
+(or "None."). Its answers come back in
+docs/art-direction/<subject>/answers.md.
+
 ## The spectacle lever
 
 The game keeps a lever (docs/spectacle-lever.md): 0 is a real blast, 1 a

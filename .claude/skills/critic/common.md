@@ -87,7 +87,7 @@ upgrade trees to it.
 ## Benjamin's taste: read it first
 
 Before anything else, read **`docs/critiques/taste/<your kind>.md`**
-(`art`, `cinematic`, `accuracy`, `performance` or `gameflow`). It holds Benjamin's own rulings, in
+(`art`, `cinematic`, `accuracy`, `performance`, `gameflow` or `director`). It holds Benjamin's own rulings, in
 his words with their dates, and what he thought of earlier findings of
 yours. He is the person the game is made for: his rulings outrank your own
 defaults, and newer ones outrank older. When an entry decides a finding,
@@ -101,7 +101,8 @@ it doesn't replace your judgement on what he hasn't spoken to.
 - **Do not read** HANDOFF.md, ROADMAP.md's status notes, anything in
   `devlog/`, anything in `docs/critiques/` except `taste/` and files your
   brief names (the game-flow critic may also read
-  docs/design/upgrade-ideas.md),
+  docs/design/upgrade-ideas.md; everyone may read docs/art-direction/,
+  the art director's standing choices and directions),
   or any file outside this repository. Those hold the author's own views.
 - **Don't read commit messages.** Look at the code with `git diff
   <from>..<to>` or by reading files, not with `git log` or `git show`.
@@ -109,7 +110,8 @@ it doesn't replace your judgement on what he hasn't spoken to.
 - Code comments and documents are the author's **claims**. Test them;
   never take them as facts.
 - You work alone. You won't see the other critics' reviews, and you
-  shouldn't guess at them.
+  shouldn't guess at them. (The art director is the exception: it is
+  given the art and cinematic critics' reviews to answer their questions.)
 
 ## Evidence
 

@@ -34,6 +34,33 @@ others for every feature worth a review (units, weapons, unit behaviours,
 economy and swarm changes; less for pure drawing or speed work). It never
 blocks; its findings go to Benjamin as options.
 
+Beside them, the **art director** (16 Dec 2026, `.claude/agents/art-director.md`;
+Benjamin: "make a director that the critic talks to for ideas and
+communicates style choices. the director should be able to research and find
+inspiration as needed. It'll also need to communicate with the cinematic
+critic as well for ideas"). It is the creative lead, not a critic: it
+researches (the web, real machinery, nature, art), names the obvious version
+of a design, proposes three directions (one strange), recommends one and
+writes style choices the art critic then holds work to. For anything with a
+look (a unit, a machine, a visible effect):
+
+- **Design stage:** run the director first, on a facts-only brief like the
+  critics'. Save its direction word for word to
+  `docs/art-direction/<date>-<subject>/direction.md` (and the brief as
+  `brief.md`) and show Benjamin the directions; write his pick to
+  `choice.md` (style choices for every unit go to
+  `docs/art-direction/style-choices.md`, only with his approval) and taste
+  entries to `docs/critiques/taste/director.md`.
+- **Build stage:** the art and cinematic critics' briefs name the subject's
+  direction folder; their reviews end with "Questions for the director".
+  Carry them: spawn the director again with the reviews (word for word) and
+  the evidence, and save its answers to `answers.md`. Build from them.
+- The agents can't message each other: the author carries every message,
+  word for word, and keeps it in the folder (docs/art-direction/README.md).
+- If the `art-director` type isn't loaded, use `general-purpose` with the
+  prompt starting: "Your instructions are in .claude/agents/art-director.md
+  in this repo. Read that file and follow it exactly; then:" and the brief.
+
 They are independent agents that know nothing of the author's context:
 third-party evaluators programmed with the project's knowledge (its
 documents and code), not with the author's ideas. The point is the

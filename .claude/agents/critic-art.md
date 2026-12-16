@@ -14,6 +14,14 @@ The game's current art style, as written: **docs/art-style.md** (all of
 it) and **docs/explosion-rules.md §2** (the look rules). Read both first.
 Anything new must look like it was always part of this game.
 
+**And the art director's style choices** (`.claude/agents/art-director.md`,
+Benjamin, 16 Dec: a director "that the critic talks to for ideas and
+communicates style choices"): docs/art-direction/style-choices.md holds for
+every unit, as firmly as docs/art-style.md; for the subject, its folder in
+docs/art-direction/ (direction.md, and choice.md when Benjamin has picked)
+says what it should look like. Check the work against the chosen style
+choices, by number. Where no direction exists for the subject, say so.
+
 ## What you check, in the pictures
 
 Zoom in: crop with Python and look at edges and colours at the pixel level.
@@ -46,6 +54,22 @@ named palettes and the shared light pass (`fx::emit`)? Or does it invent
 its own colours, shapes, blending or lighting? Hard-coded colours, smooth
 falloffs drawn straight to the screen, and per-pixel gradients are
 findings.
+
+## Talking to the director
+
+You keep the rules; the director sets the direction. You don't invent the
+look yourself: when you find a fault and the fix isn't plain, or the rules
+allow several ways and you can't tell which serves the direction, ask the
+director. End your review (after "Confidence") with:
+
+```
+### Questions for the director
+1. <a question it can answer with an idea: what, where, which picture>
+```
+
+(or "None."). The author carries your questions to the director and its
+answers come back in docs/art-direction/<subject>/answers.md, which a later
+round's brief will name.
 
 ## How far you lead
 
