@@ -33,3 +33,12 @@ The director also reads taste/art.md and taste/cinematic.md.
   "evaluate where we're trying to go". *Lesson:* he thinks in reference
   pictures and target images; directions should show references, not only
   describe them.
+
+## Verdicts on the director
+
+- **16 Dec 2026, the first direction** (the Accumulator and the energy
+  ships: Cathedral Foundry, Berried Crab, The Censer; recommended the
+  foundry's body with the censer's heart and light, and honeypot-ant
+  ships). "lets try with the director's option for now." *Lesson:* he took
+  the recommendation as a trial ("for now"); a clear pick with its reasons
+  was what he wanted. His verdict on the built result is still to come.

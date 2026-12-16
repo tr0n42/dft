@@ -44,6 +44,7 @@ impl Steps {
     }
 }
 pub const FIRE: Steps = Steps(&[[1.0, 1.0, 0.94], [1.0, 0.93, 0.62], [1.0, 0.8, 0.32], [1.0, 0.56, 0.16], [0.82, 0.27, 0.08], [0.45, 0.15, 0.08], [0.27, 0.22, 0.2], [0.38, 0.36, 0.35]]);
+pub const ION: Steps = Steps(&[[1.0, 1.0, 1.0], [0.85, 0.93, 1.0], [0.6, 0.82, 1.0], [0.35, 0.55, 0.85], [0.18, 0.28, 0.6], [0.32, 0.36, 0.45]]);
 pub const PLASMA: Steps = Steps(&[[1.0, 1.0, 1.0], [0.9, 0.86, 1.0], [0.74, 0.64, 1.0], [0.52, 0.38, 0.92], [0.38, 0.24, 0.66], [0.27, 0.19, 0.42], [0.3, 0.27, 0.36]]);
 
 fn unit(a: u64, b: u64) -> f64 {
@@ -101,7 +102,7 @@ pub fn acc_len() -> f64 {
 #[allow(dead_code)]
 pub fn acc_frame_h() -> f64 {
     let p = machines::params();
-    ap(&p, "ride") + ap(&p, "hull_h_max") + ap(&p, "needle_h_max").max(ap(&p, "chimney_h_max")).max(ap(&p, "tower_h")) + 20.0
+    ap(&p, "ride") + ap(&p, "hull_h_max") * ap(&p, "mid_h") + ap(&p, "stack_base_h") + ap(&p, "horn_h").max(ap(&p, "chimney_h_max")).max(ap(&p, "tower_h")) + 20.0
 }
 
 /// One baked picture of a block model: its cells (x, y from the anchor,
@@ -147,50 +148,86 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
     let ri = |s: u64, lo: i32, hi: i32| if hi <= lo { lo } else { lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo) as f64) as i32 };
     // A design's pick from a _min/_max pair.
     let rng = |s: u64, k: &str| ri(s, api(p, &format!("{k}_min")), api(p, &format!("{k}_max")));
-    let mut v = Vox::default();
-    let l = api(p, "length").max(60);
-    let zf = api(p, "depth").max(12) - 1;
-    let ch_h = rng(90, "hull_h").max(8);
-    let chamfer = api(p, "chamfer").max(0);
     let a = |m: Metal| B::M(m);
-    // The hull: a long armoured block, its ends chamfered, its belly drawn in.
+    let mut v = Vox::default();
+    let l = api(p, "length").max(80);
+    let zf = api(p, "depth").max(16) - 1;
+    // The massing (the director's Cathedral Foundry, 16 Dec): three heights
+    // stepping up from the rear (low, sloping down to the export pods) through
+    // the middle to the tall front (the receiving maw and the cab); front and
+    // back not mirrored.
+    let h_front = rng(90, "hull_h").max(12);
+    let h_mid = (h_front as f64 * ap(p, "mid_h")).round() as i32;
+    let h_rear = (h_front as f64 * ap(p, "rear_h")).round() as i32;
+    let front_len = rng(91, "front_len").min(l / 2);
+    let rear_len = rng(92, "rear_len").min(l / 3);
+    let x_front = l - front_len;
+    let chamfer = api(p, "chamfer").max(0);
+    let top_at = |x: i32| -> i32 {
+        if x >= x_front {
+            h_front
+        } else if x >= rear_len {
+            h_mid
+        } else {
+            // (The rear slopes down to its end.)
+            h_rear + (h_mid - 2 - h_rear) * x / rear_len.max(1)
+        }
+    };
     for x in 0..l {
         let end = x.min(l - 1 - x);
         let cut = (chamfer - end).max(0);
-        let top = ch_h - cut / 2;
-        let bot = cut / 2;
-        for y in bot..=top {
+        let top = top_at(x) - cut / 2;
+        for y in cut / 2..=top {
             let inset = if y < 3 { 3 - y } else { 0 } + cut / 3;
-            v.fill(x, x, y, y, inset, zf - inset, a(Metal::Armour));
+            // (The upper carapace darkest, the hull's face the middle value:
+            // the value plan.)
+            let roof = y > top - 3;
+            v.fill(x, x, y, y, inset, zf - inset, a(if roof { Metal::Dark } else { Metal::Armour }));
         }
-    }
-    // A light rim along its top edge, dark plate seams on its face.
-    for x in 4..l - 4 {
-        v.put(x, ch_h, zf, a(Metal::Light));
-    }
-    let (se0, se1) = (api(p, "seam_every_min").max(2), api(p, "seam_every_max").max(2));
-    let mut x = ri(1, 10, 18);
-    while x < l - 6 {
-        for y in 2..ch_h {
-            v.put(x, y, zf, a(Metal::Dark));
-        }
-        x += ri(x as u64 + 2, se0, se1);
-    }
-    for &y in &[ch_h * 9 / 26, ch_h * 18 / 26] {
-        for x in 4..l - 4 {
-            if v.has(x, y, zf) {
-                v.put(x, y, zf, a(Metal::Dark));
+        // The roof's plates, a step proud at each section's edge.
+        if x == x_front || x == rear_len {
+            for y in 0..=top_at(x).max(top_at(x - 1)) {
+                v.put(x, y, zf + 1, a(Metal::Dark));
             }
         }
     }
-    // Grilles: rows of dark vents low on the face.
+    // Detail gathers at the front (the maw and the cab); the middle and rear
+    // are quiet plate. A few seams and grilles on the front section.
+    let n_seams = api(p, "seams").max(0);
+    for i in 0..n_seams {
+        let x = x_front + (front_len * (i + 1)) / (n_seams + 1);
+        for y in 2..h_front - 3 {
+            v.put(x, y, zf, a(Metal::Dark));
+        }
+    }
     for k in 0..rng(3, "grilles") {
-        let gx = ri(10 + k as u64, 12, (l - 30).max(13));
-        for x in gx..gx + 8 {
+        let gx = x_front + 3 + k * 9;
+        for x in gx..(gx + 6).min(l - 4) {
             for y in (3..8).step_by(2) {
                 v.put(x, y, zf, a(Metal::Dark));
             }
         }
+    }
+    // The section joints, dark, down the face.
+    for &x in &[rear_len, x_front] {
+        for y in 1..top_at(x) - 2 {
+            v.put(x, y, zf, a(Metal::Dark));
+        }
+    }
+    // Sinew cables along the front section, sagging between brackets.
+    let (cs0, cs1) = (api(p, "cable_span_min").max(4), api(p, "cable_span_max").max(4));
+    let sag_m = ap(p, "cable_sag") as f32;
+    let cy = h_front * 5 / 26;
+    let mut bx = x_front - 10;
+    while bx < l - 12 {
+        let span = ri(bx as u64 * 3, cs0, cs1).min(l - 12 - bx).max(4);
+        for i in 0..=span {
+            let u = i as f32 / span as f32;
+            let sag = (sag_m * (std::f32::consts::PI * u).sin()) as i32;
+            v.put(bx + i, cy - sag, zf + 1, a(Metal::Sinew));
+        }
+        v.fill(bx, bx + 1, cy - 1, cy + 1, zf + 1, zf + 1, a(Metal::Armour));
+        bx += span;
     }
     // Underneath: bone ribs, an organ's, hanging a block or two.
     let (re0, re1) = (api(p, "rib_every_min").max(2), api(p, "rib_every_max").max(2));
@@ -204,220 +241,334 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
         }
         x += ri(x as u64 + 40, re0, re1);
     }
-    // Sinew cable bundles along its face, sagging between brackets.
-    let (cs0, cs1) = (api(p, "cable_span_min").max(4), api(p, "cable_span_max").max(4));
-    let sag_m = ap(p, "cable_sag") as f32;
-    for (ci, &cy) in [ch_h * 5 / 26, ch_h * 14 / 26].iter().enumerate() {
-        let mut bx = 6;
-        while bx < l - 20 {
-            let span = ri(bx as u64 * 3 + ci as u64, cs0, cs1);
-            for i in 0..=span {
-                let u = i as f32 / span as f32;
-                let sag = (sag_m * (std::f32::consts::PI * u).sin()) as i32;
-                v.put(bx + i, cy - sag, zf + 1, a(Metal::Sinew));
-            }
-            v.fill(bx, bx + 1, cy - 1, cy + 1, zf + 1, zf + 1, a(Metal::Armour));
-            bx += span;
-        }
-    }
-    // Hip housings, near and far: a heavy block with a dark socket.
-    let (hw, hh) = (api(p, "hip_w").max(2), api(p, "hip_h").max(4));
+    // The hips: bone knuckles on the roof's edges, near and far (the legs
+    // rise from them like buttresses and never cross the face).
+    let kn = api(p, "knuckle").max(2);
     for hx in acc_hips(p) {
-        for (z0, z1, near) in [(zf + 1, zf + 3, true), (-3, -1, false)] {
-            v.fill(hx - hw, hx + hw, 1, hh, z0, z1, a(Metal::Armour));
-            let zc = if near { z1 } else { z0 };
-            v.fill(hx - 2, hx + 2, hh / 2 - 2, hh / 2 + 2, zc, zc, a(Metal::Dark));
-            v.sockets.push((hx, hh / 2 + 1, zc, near));
+        let ty = top_at(hx.clamp(0, l - 1));
+        for (z0, z1, near) in [(zf - 2, zf + 2, true), (-2, 2, false)] {
+            v.fill(hx - kn, hx + kn, ty - kn, ty + 1, z0, z1, a(Metal::Bone));
+            v.sockets.push((hx, ty - 1, if near { z1 } else { z0 }, near));
         }
     }
-    // The sensor cab at the front: lower, forward, a cluster of eyes.
+    // The cab at the front, low: a cluster of eyes under a brow.
     let cab_len = api(p, "cab_len").max(4);
-    let cab_h = api(p, "cab_h").max(8);
-    let cab_x = l - cab_len;
-    for x in cab_x..l + 7 {
-        let hh = cab_h - ((x - cab_x) as f32 * 0.25) as i32;
-        v.fill(x, x, 4, hh, 8, zf - 6, a(Metal::Armour));
+    let cab_h = ((h_front as f64) * ap(p, "cab_h")).round() as i32;
+    for x in l - 2..l + cab_len {
+        let hh = cab_h - ((x - l + 2) as f32 * 0.5) as i32;
+        v.fill(x, x, 4, hh.max(6), 8, zf - 6, a(Metal::Armour));
+        v.put(x, hh.max(6) + 1, zf - 6, a(Metal::Bone));
     }
-    let ey = cab_h - 5;
-    for &(ex, ey) in &[(l - 2, ey), (l + 1, ey + 1), (l + 4, ey), (l - 1, ey - 3), (l + 2, ey - 3), (l + 5, ey - 2)] {
+    let ey = cab_h / 2 + 2;
+    for &(ex, ey) in &[(l + 1, ey), (l + 3, ey + 2), (l + 5, ey), (l + 2, ey - 3), (l + 4, ey - 3), (l + 6, ey - 2)] {
         v.put(ex, ey, zf - 5, B::Eye);
         v.put(ex + 1, ey, zf - 5, B::Eye);
-        v.put(l + 7, ey, 12 + (ex - l).rem_euclid(14), B::Eye);
+        v.put(l + cab_len, ey, 12 + (ex - l).rem_euclid(12), B::Eye);
     }
-    for x in cab_x..l + 6 {
-        v.put(x, cab_h - 1, zf - 5, a(Metal::Light));
-    }
-    // The deck.
-    let deck = ch_h + 1;
-    v.fill(6, l - 16, deck, deck, 2, zf - 2, a(Metal::Dark));
-    // The receiving bay, forward: walls round a hold where fuel comes in.
-    let rb1 = l - rng(21, "recv_end");
-    let rb0 = rb1 - rng(20, "recv_w").max(4);
-    let rh = rng(22, "recv_h").max(3);
-    for x in rb0..=rb1 {
-        for y in deck + 1..=deck + rh {
-            let wall = x == rb0 || x == rb1 || y == deck + rh;
-            v.put(x, y, zf - 1, if wall { a(Metal::Armour) } else { B::Hold });
-            v.put(x, y, 2, a(Metal::Armour));
-        }
-    }
+    // The receiving maw: a deep mouth high in the front section's face,
+    // showing the fuel (the hold), between jaws of bone teeth.
+    let mw = rng(20, "maw_w").min(front_len - 6).max(6);
+    let mh = rng(22, "maw_h").min(h_front - cab_h - 2).max(4);
+    let (m0, m1) = (l - 4 - mw, l - 4);
+    let (my0, my1) = (h_front - 3 - mh, h_front - 3);
     let mut hold = Vec::new();
-    for y in deck + 1..deck + rh {
-        for x in rb0 + 1..rb1 {
-            hold.push((x, y, zf - 1));
+    for y in my0..my1 {
+        for x in m0..m1 {
+            v.put(x, y, zf - 2, B::Hold);
+            v.cells.remove(&(x, y, zf));
+            v.cells.remove(&(x, y, zf - 1));
+            hold.push((x, y, zf - 2));
         }
     }
     v.hold = hold;
-    for &cx in &[rb0, rb1] {
-        v.put(cx, deck + rh + 1, zf - 1, B::Lamp);
-    }
-    // The export bay, aft: a frame of racks, glowing cells in rows.
-    let eb0 = rng(23, "export_start");
-    let eb1 = eb0 + rng(24, "export_w").max(4);
-    let eh = rng(25, "export_h").max(4);
-    for x in eb0..=eb1 {
-        for y in deck + 1..=deck + eh {
-            let frame = x == eb0 || x == eb1 || y == deck + eh || y == deck + 1;
-            let slot = !frame && (x - eb0) % 3 != 0 && (y - deck) % 4 != 0;
-            v.put(x, y, zf - 2, if frame { a(Metal::Armour) } else if slot { B::Lamp } else { a(Metal::Dark) });
-            v.put(x, y, 3, a(Metal::Armour));
+    let teeth = api(p, "teeth").max(2);
+    for i in 0..teeth {
+        let tx = m0 + 1 + i * (mw - 2) / (teeth - 1).max(1);
+        for d in 0..3 {
+            v.put(tx, my1 - 1 - d, zf, a(Metal::Bone));
+            v.put(tx, my0 + d, zf, a(Metal::Bone));
         }
     }
-    // Crane arms: segmented, a joint every few blocks, a sinew cable along.
+    for x in m0 - 1..=m1 {
+        v.put(x, my1, zf + 1, a(Metal::Bone));
+        v.put(x, my0 - 1, zf + 1, a(Metal::Bone));
+    }
+    for &cx in &[m0 - 1, m1] {
+        v.put(cx, my1 + 1, zf, B::Lamp);
+    }
+    // A crane arm over the maw, segmented, a sinew cable along it.
     let seg_len = ap(p, "crane_seg").max(2.0) as f32;
-    for (k, base) in [(0u64, rb0 - 4), (1u64, eb1 + 4)] {
-        let mut pt = (base as f32, deck as f32);
-        let dir = if k == 0 { 1.0f32 } else { -1.0 };
-        let segs = rng(30 + k, "crane_segs");
+    {
+        let mut pt = ((m0 - 2) as f32, h_front as f32);
+        let segs = rng(30, "crane_segs");
         for s in 0..segs {
-            let ang = (70.0 - 35.0 * s as f32).to_radians();
+            let ang = (75.0 - 40.0 * s as f32).to_radians();
             for i in 0..seg_len as i32 {
-                let (x, y) = (pt.0 + dir * ang.cos() * i as f32, pt.1 + ang.sin() * i as f32);
+                let (x, y) = (pt.0 + ang.cos() * i as f32, pt.1 + ang.sin() * i as f32);
                 v.fill(x as i32, x as i32 + 1, y as i32, y as i32 + 1, zf - 5, zf - 4, a(Metal::Armour));
                 v.put(x as i32, y as i32 + 2, zf - 3, a(Metal::Sinew));
             }
-            pt = (pt.0 + dir * ang.cos() * seg_len, pt.1 + ang.sin() * seg_len);
+            pt = (pt.0 + ang.cos() * seg_len, pt.1 + ang.sin() * seg_len);
             v.fill(pt.0 as i32 - 1, pt.0 as i32 + 1, pt.1 as i32 - 1, pt.1 as i32 + 1, zf - 6, zf - 3, a(Metal::Bone));
         }
     }
-    // A mast at the front, segmented.
-    let mx = l - 22;
-    for y in deck..deck + rng(31, "mast") {
+    // A mast at the front corner, segmented.
+    let mx = l - 6;
+    for y in h_front..h_front + rng(31, "mast") {
         v.fill(mx, mx + 1, y, y, zf - 8, zf - 7, a(if (y / 3) % 2 == 0 { Metal::Armour } else { Metal::Dark }));
     }
-    // The stacks, by the device it runs (mid-deck): furnace chimneys; fission
-    // cooling towers; fusion spires of stacked pods; antimatter needles in
-    // collars; one squat dark crown for the black hole. A vent block marks
-    // each mouth and glow band (drawn by tier each frame).
-    let (s0, s1) = (eb1 + 8, rb0 - 8);
+    // The export pods: charge leaves in pods budding from the rear slope,
+    // glowing (lamps, lit with its charge), each on a bone stalk.
+    let pods = rng(23, "export_pods").max(1);
+    let pr = api(p, "pod_r").max(2);
+    for i in 0..pods {
+        // (Spaced a pod and a gap apart along the slope, near and far in turn.)
+        let px = 3 + pr + i * (2 * pr + 3);
+        if px > rear_len + 4 {
+            break;
+        }
+        let py = top_at(px) + pr + 1;
+        let pz = if i % 2 == 0 { zf - 5 } else { 6 };
+        v.fill(px, px, top_at(px) - 1, py - pr + 1, pz, pz, a(Metal::Bone));
+        for dx in -pr..=pr {
+            for dy in -pr..=pr {
+                for dz in -pr..=pr {
+                    if dx * dx + dy * dy + dz * dz <= pr * pr {
+                        v.put(px + dx, py + dy, pz + dz, B::Lamp);
+                    }
+                }
+            }
+        }
+    }
+    // The stacks, at the rear corner of the middle section, rising from a
+    // tower base; each device named by its silhouette alone: tapered sooted
+    // chimneys; two wide waisted cooling towers; a squat ring of bone round a
+    // vent; paired horns; no stack, a dark crown. A vent block marks each
+    // mouth (drawn by tier each frame).
+    let base_h = api(p, "stack_base_h").max(2);
+    let pad = api(p, "stack_base_pad").max(1);
     let zc = zf / 2;
+    let sx0 = rear_len + 6;
+    let deck = h_mid + 1;
+    let base = |v: &mut Vox, cx: i32, hw: i32| {
+        for y in deck - 1..deck + base_h {
+            let w = hw + pad + if y < deck + 2 { 1 } else { 0 };
+            v.fill(cx - w, cx + w, y, y, zc - w, zc + w, a(if y == deck + base_h - 1 { Metal::Bone } else { Metal::Armour }));
+        }
+    };
+    let top0 = deck + base_h;
     match tier {
         0 => {
             let n = rng(40, "chimneys").max(1);
+            let mut cx = sx0;
             for i in 0..n {
-                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
-                let tall = rng(41 + i as u64, "chimney_h").max(4);
-                let wdt = rng(45 + i as u64, "chimney_w").max(1);
-                for y in deck..deck + tall {
-                    let band = (y - deck) % 8 == 7;
-                    v.fill(cx - wdt, cx + wdt, y, y, zc - wdt, zc + wdt + 4, a(if band { Metal::Dark } else { Metal::Armour }));
+                let w = rng(45 + i as u64, "chimney_w").max(2);
+                cx += w + pad + 1;
+                base(&mut v, cx, w);
+                let tall = rng(41 + i as u64, "chimney_h").max(6);
+                for y in 0..tall {
+                    // (Tapered: a block narrower every third of its height.)
+                    let ww = (w - (2 * y / tall)).max(2);
+                    let soot = y > tall - 6 || y % 9 == 8;
+                    v.fill(cx - ww, cx + ww, top0 + y, top0 + y, zc - ww, zc + ww, a(if soot { Metal::Dark } else { Metal::Armour }));
                 }
-                v.fill(cx - wdt + 1, cx + wdt - 1, deck + tall, deck + tall, zc - wdt + 1, zc + wdt + 3, B::Vent);
+                let ww = (w - 1).max(2);
+                v.fill(cx - ww + 1, cx + ww - 1, top0 + tall, top0 + tall, zc - ww + 1, zc + ww - 1, B::Vent);
+                cx += w + pad + 3;
             }
         }
         1 => {
             let n = api(p, "towers").max(1);
-            let tall = api(p, "tower_h").max(4);
-            let r0 = ap(p, "tower_r").max(2.0) as f32;
+            let tall = api(p, "tower_h").max(6);
+            let r0 = ap(p, "tower_r").max(3.0) as f32;
             let waist = ap(p, "tower_waist") as f32;
-            for i in 0..n {
-                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
+            let mut cx = sx0;
+            for _ in 0..n {
+                cx += r0 as i32 + pad;
+                base(&mut v, cx, r0 as i32 - 2);
                 for y in 0..tall {
                     let t = y as f32 / tall as f32;
-                    let rr = (r0 * (1.0 - waist * (std::f32::consts::PI * t).sin())) as i32;
+                    let rr = (r0 * (1.0 - waist * (std::f32::consts::PI * t.powf(0.8)).sin())) as i32;
                     for dx in -rr..=rr {
                         let dz = ((rr * rr - dx * dx) as f32).sqrt() as i32;
-                        v.put(cx + dx, deck + y, zc + dz, a(if y % 6 == 5 { Metal::Dark } else { Metal::Armour }));
+                        v.put(cx + dx, top0 + y, zc + dz, a(if y % 7 == 6 { Metal::Dark } else { Metal::Armour }));
+                        v.put(cx + dx, top0 + y, zc - dz, a(Metal::Armour));
                     }
                 }
-                let mouth = (r0 * 0.82) as i32;
-                for dx in -mouth..=mouth {
-                    v.put(cx + dx, deck + tall, zc + 6, B::Vent);
+                // (Its mouth: the rim of its top, glowing.)
+                let rr = (r0 * (1.0 - waist * (std::f32::consts::PI * 1.0f32).sin())) as i32;
+                for dx in -rr..=rr {
+                    let dz = ((rr * rr - dx * dx) as f32).sqrt() as i32;
+                    v.put(cx + dx, top0 + tall, zc + dz, B::Vent);
+                    v.put(cx + dx, top0 + tall, zc - dz, B::Vent);
                 }
+                cx += r0 as i32 + pad + 4;
             }
         }
         2 => {
-            let n = api(p, "spires").max(1);
-            for i in 0..n {
-                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
-                let pods = rng(50 + i as u64, "pods").max(1);
-                for q in 0..pods {
-                    let y0 = deck + q * 6;
-                    v.fill(cx - 3, cx + 3, y0, y0 + 4, zc - 3, zc + 3, a(Metal::Armour));
-                    v.fill(cx - 2, cx + 2, y0 + 5, y0 + 5, zc - 2, zc + 3, B::Vent);
+            let rr = api(p, "ring_r").max(4);
+            let rh = api(p, "ring_h").max(3);
+            let th = api(p, "ring_thick").max(1);
+            let cx = sx0 + rr + pad;
+            base(&mut v, cx, rr - 1);
+            for y in 0..rh {
+                for dx in -rr..=rr {
+                    for dz in -rr..=rr {
+                        let d = ((dx * dx + dz * dz) as f32).sqrt();
+                        if d <= rr as f32 && d > (rr - th) as f32 {
+                            v.put(cx + dx, top0 + y, zc + dz, a(if y % 4 == 3 { Metal::Armour } else { Metal::Bone }));
+                        }
+                    }
+                }
+            }
+            // The vent: a glowing core standing in the ring, its top over the
+            // ring's rim.
+            for y in 0..rh + 3 {
+                for dx in -3i32..=3 {
+                    for dz in -3i32..=3 {
+                        if dx * dx + dz * dz <= 9 {
+                            v.put(cx + dx, top0 + y, zc + dz, if y >= rh - 2 || dz == 3 { B::Vent } else { a(Metal::Dark) });
+                        }
+                    }
                 }
             }
         }
         3 => {
-            let n = api(p, "needles").max(1);
-            for i in 0..n {
-                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
-                let tall = rng(60 + i as u64, "needle_h").max(4);
-                for y in deck..deck + tall {
-                    let collar = (y - deck) % 10 == 0;
-                    let rr = if collar { 4 } else { 1 };
-                    v.fill(cx - rr, cx + rr, y, y, zc - rr, zc + rr, a(if collar { Metal::Bone } else { Metal::Armour }));
-                    if collar {
-                        v.put(cx, y + 1, zc + 2, B::Vent);
-                    }
+            let hh = api(p, "horn_h").max(8);
+            let hw = api(p, "horn_w").max(2);
+            let curve = ap(p, "horn_curve") as f32;
+            let cx = sx0 + hw + pad + 8;
+            base(&mut v, cx, hw + 6);
+            for side in [-1i32, 1] {
+                for y in 0..hh {
+                    let t = y as f32 / hh as f32;
+                    let off = side as f32 * (6.0 + curve * t * t);
+                    let w = ((hw as f32) * (1.0 - 0.8 * t)).max(1.0) as i32;
+                    let x = cx + off as i32;
+                    v.fill(x - w, x + w, top0 + y, top0 + y, zc - w, zc + w, a(if y % 8 == 7 { Metal::Bone } else { Metal::Dark }));
                 }
-                v.put(cx, deck + tall, zc + 1, B::Vent);
+                let x = cx + (side as f32 * (6.0 + curve)) as i32;
+                v.put(x, top0 + hh, zc, B::Vent);
             }
+            v.fill(cx - 2, cx + 2, top0, top0, zc - 2, zc + 2, B::Vent);
         }
         _ => {
-            let cx = (s0 + s1) / 2;
-            let tall = api(p, "crown_h").max(4);
-            let r0 = api(p, "crown_r").max(3);
-            for y in 0..tall {
-                let rr = (r0 - y * r0 / (tall + tall / 2).max(1)).max(2);
-                v.fill(cx - rr, cx + rr, deck + y, deck + y, zc - rr, zc + rr, a(if y % 5 == 4 { Metal::Bone } else { Metal::Dark }));
+            let cr = api(p, "crown_r").max(4);
+            let ch = api(p, "crown_h").max(3);
+            let spikes = api(p, "crown_spikes").max(3);
+            let cx = sx0 + cr + pad;
+            for y in deck - 1..deck + ch {
+                v.fill(cx - cr, cx + cr, y, y, zc - cr, zc + cr, a(Metal::Dark));
             }
-            v.fill(cx - r0 / 2, cx + r0 / 2, deck + tall, deck + tall + 1, zc, zc + 6, B::Vent);
+            for i in 0..spikes {
+                let ang = std::f32::consts::TAU * i as f32 / spikes as f32;
+                let (sx, sz) = (cx + (ang.cos() * (cr - 1) as f32) as i32, zc + (ang.sin() * (cr - 1) as f32) as i32);
+                for y in 0..ch / 2 + 3 {
+                    v.put(sx, deck + ch + y, sz, a(if y % 3 == 2 { Metal::Bone } else { Metal::Dark }));
+                }
+            }
+            v.fill(cx - 2, cx + 2, deck + ch, deck + ch, zc - 2, zc + 2, B::Vent);
         }
     }
     v.anchor = (l / 2, 0);
     hollow(&mut v);
-    // The reactor: a pod slung under it, ribbed, its seams glowing with the
-    // device inside (the heart).
+    (v, heart_vox(tier, p))
+}
+
+/// The heart (the director's Censer, 16 Dec): the largest lit mass on the
+/// machine, slung under it in a bone cradle; each device a shape of its own,
+/// not just a tint: a barred firebox; a ribbed vessel; a cage of bone rings
+/// round a core; nested shells; a black core in a bright rim. Its anchor is
+/// the cradle's top.
+pub fn heart_vox(tier: u8, p: &Params) -> Vox {
+    let a = |m: Metal| B::M(m);
     let mut rv = Vox::default();
-    let (rx, ry, rz) = (ap(p, "reactor_rx").max(4.0) as f32, ap(p, "reactor_ry").max(4.0) as f32, ap(p, "reactor_rz").max(4.0) as f32);
-    let rib_every = api(p, "reactor_rib_every").max(2);
-    let s4 = (ry * 4.0 / 17.0).round() as i32;
-    let s10 = (ry * 10.0 / 17.0).round() as i32;
-    for x in -(rx as i32)..=(rx as i32) {
-        for y in -(ry as i32)..=(ry as i32) {
-            for z in -(rz as i32)..=(rz as i32) {
-                let (u, w, q) = (x as f32 / rx, y as f32 / ry, z as f32 / rz);
-                // (Fuller below: it hangs.)
-                let w2 = if w < 0.0 { w * 0.85 } else { w * 1.1 };
-                if u * u + w2 * w2 + q * q > 1.0 {
-                    continue;
-                }
-                let rib = (x + 1000) % rib_every == 0;
-                let seam = !rib && (y == -s4 || y == s4 || y == -s10) && (x + 1000) % rib_every > 1;
-                rv.put(x + rx as i32, y + ry as i32, z + rz as i32, if seam { B::Vent } else if rib { a(Metal::Bone) } else { a(Metal::Armour) });
+    let r = ap(p, "heart_r").max(5.0) as f32;
+    let ri = r as i32 + 2;
+    let c = ri;
+    let put = |rv: &mut Vox, x: i32, y: i32, z: i32, b: B| rv.put(x + c, y + c, z + c, b);
+    for x in -ri..=ri {
+        for y in -ri..=ri {
+            for z in -ri..=ri {
+                let (fx, fy, fz) = (x as f32, y as f32, z as f32);
+                let d = (fx * fx + fy * fy + fz * fz).sqrt();
+                let b = match tier {
+                    0 => {
+                        // A rounded box (a superellipse), bars down its front.
+                        let q = (fx / r).powi(4) + (fy / (r * 0.9)).powi(4) + (fz / (r * 0.8)).powi(4);
+                        if q > 1.0 {
+                            continue;
+                        }
+                        if (x + 100) % 4 == 0 { a(Metal::Bone) } else if y.abs() as f32 > r * 0.78 { a(Metal::Dark) } else { B::Vent }
+                    }
+                    1 => {
+                        let q = (fx / (r * 1.1)).powi(2) + (fy / r).powi(2) + (fz / (r * 0.8)).powi(2);
+                        if q > 1.0 {
+                            continue;
+                        }
+                        if (y + 100) % 4 == 0 { a(Metal::Bone) } else { B::Vent }
+                    }
+                    2 => {
+                        // The core, and three rings of bone round it.
+                        let core = d <= r * 0.55;
+                        let ring = |u: f32, w: f32| ((u * u + w * w).sqrt() - r * 0.9).abs() < 1.5;
+                        let rings = (ring(fx, fy) && fz.abs() < 1.5) || (ring(fx, fz) && fy.abs() < 1.5) || (ring(fy, fz) && (fx - fy * 0.3).abs() < 1.5);
+                        if core { B::Vent } else if rings { a(Metal::Bone) } else { continue }
+                    }
+                    3 => {
+                        // Nested shells, each cut with openings, a core inside.
+                        let shell = |rr: f32, k: i32| (d - rr).abs() < 1.0 && ((y + 100 + k) / 5 + (x + 100) / 7) % 3 != 0;
+                        if d <= r * 0.35 { B::Vent } else if shell(r, 0) { a(Metal::Armour) } else if shell(r * 0.65, 2) { a(Metal::Bone) } else { continue }
+                    }
+                    _ => {
+                        // A black core, a bright rim round it facing out.
+                        if d <= r * 0.7 {
+                            a(Metal::Dark)
+                        } else if ((fx * fx + fy * fy).sqrt() - r * 0.85).abs() < 1.3 && fz.abs() < 1.5 {
+                            B::Vent
+                        } else {
+                            continue;
+                        }
+                    }
+                };
+                put(&mut rv, x, y, z, b);
             }
         }
     }
-    // Its mount on top, and a drip-spike under.
-    rv.fill(rx as i32 - 4, rx as i32 + 4, 2 * ry as i32 - 1, 2 * ry as i32 + 2, rz as i32 - 4, rz as i32 + 4, a(Metal::Armour));
-    for y in -6..0 {
-        let rr = (y + 6) / 2;
-        rv.fill(rx as i32 - rr, rx as i32 + rr, y, y, rz as i32 - rr, rz as i32 + rr, a(Metal::Bone));
+    // The cradle: a bone cup over its top, and the mount the tendons hold.
+    let top = match tier {
+        0 => (r * 0.9) as i32,
+        1 | 3 => r as i32,
+        2 => (r * 0.9) as i32 + 1,
+        _ => (r * 0.85) as i32 + 1,
+    };
+    for x in -6..=6 {
+        for z in -4..=4 {
+            put(&mut rv, x, top + 1, z, a(Metal::Bone));
+            if x.abs() >= 5 {
+                put(&mut rv, x, top, z, a(Metal::Bone));
+            }
+        }
     }
-    rv.anchor = (rx as i32, 2 * ry as i32 + 2);
+    for y in top + 2..top + 4 {
+        for x in -2..=2 {
+            put(&mut rv, x, y, 0, a(Metal::Armour));
+        }
+    }
+    // (A drip-spike under it.)
+    for y in 1..5 {
+        put(&mut rv, 0, -(top + y), 0, a(Metal::Bone));
+    }
+    // Rings and cages need a spine to hang together: a bone rod through the
+    // middle, top to bottom.
+    for y in -top..=top {
+        if !rv.has(c, y + c, c) {
+            put(&mut rv, 0, y, 0, a(Metal::Bone));
+        }
+    }
+    rv.anchor = (c, c + top + 3);
     hollow(&mut rv);
-    (v, rv)
+    rv
 }
 
 /// The hips along its length (model x), rear to front.
@@ -514,7 +665,9 @@ pub struct Pose {
 
 pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     let pp = machines::params();
-    let (lift_m, sink_m, sway_m, swing_m, ride_m) = (ap(&pp, "lift"), ap(&pp, "sink"), ap(&pp, "sway"), ap(&pp, "swing"), ap(&pp, "ride"));
+    let (lift_m, drop_m, roll_m, ride_m) = (ap(&pp, "lift"), ap(&pp, "drop"), ap(&pp, "roll"), ap(&pp, "ride"));
+    let (hold, settle) = (ap(&pp, "hold").clamp(0.0, 0.8), ap(&pp, "settle").clamp(0.02, 0.5));
+    let (heart_swing, heart_lag, idle) = (ap(&pp, "heart_swing"), ap(&pp, "heart_lag"), ap(&pp, "swing"));
     let at = |ang: f64, r: f64| (ang.cos() * r, ang.sin() * r);
     let mut fa = a.foot_a;
     let mut fr = a.foot_r;
@@ -523,18 +676,26 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     let mut sink = 0.0;
     let mut planted = None;
     let mut sway = 0.0;
+    let mut heart = 0.0;
     if let Some((leg, from, to, to_r, b0, b1, t0, t1)) = a.stride {
         let p = ((now - t0) / (t1 - t0).max(1e-3)).clamp(0.0, 1.0);
-        // (Lifted slowly, set down fast; the chassis dipping toward the
-        // planted feet mid-stride, its reactor swaying after it.)
-        let q = p.powf(1.8);
+        // (A pause, the foot lifted slowly and set down fast; as it lands the
+        // hull drops and rolls, then rises through the next stride's start:
+        // a walking dragline's lift, swing and heavy settle.)
+        let pm = ((p - hold) / (1.0 - hold)).clamp(0.0, 1.0);
+        let q = pm.powf(1.8);
         let l = leg as usize;
         fa[l] = from + (to - from) * q;
         fr[l] = a.foot_r[l] + (to_r - a.foot_r[l]) * q;
-        lift[l] = lift_m * (std::f64::consts::PI * p.powf(0.7)).sin().max(0.0);
-        body_a = b0 + (b1 - b0) * smooth(p);
-        sink = sink_m * (std::f64::consts::PI * p).sin();
-        sway = sway_m * (std::f64::consts::PI * 2.0 * p).sin() * (to - from).signum();
+        lift[l] = lift_m * (std::f64::consts::PI * pm.powf(0.7)).sin().max(0.0);
+        body_a = b0 + (b1 - b0) * smooth(pm);
+        let land = if p > 1.0 - settle { smooth((p - (1.0 - settle)) / settle) } else { 0.0 };
+        let rise = if p < 0.35 { 1.0 - smooth(p / 0.35) } else { 0.0 };
+        let drop = land.max(rise);
+        sink = drop_m * drop;
+        sway = roll_m * drop * (to - from).signum();
+        // The heart swings after the body, a censer on its chains.
+        heart = heart_swing * (std::f64::consts::TAU * (p - heart_lag)).sin() * (to - from).signum();
         if now >= t1 - 0.8 && now <= t1 + 0.2 {
             planted = Some((at(to, to_r), now - (t1 - 0.8)));
         }
@@ -544,7 +705,7 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     let front = ((feet[2].0 + feet[3].0) / 2.0, (feet[2].1 + feet[3].1) / 2.0);
     // (Its length pointed clockwise round the body, so its up is away from
     // the body's centre.)
-    let angle = (rear.1 - front.1).atan2(rear.0 - front.0);
+    let angle = (rear.1 - front.1).atan2(rear.0 - front.0) + sway;
     let ground = fr.iter().sum::<f64>() / 4.0;
     let breath = beat(a.tier, now, a.id) as f64;
     let mut r = ground + ride_m - sink + breath * 0.8;
@@ -558,7 +719,7 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     } else if now < a.landed + 1.5 {
         r -= 3.0 * (std::f64::consts::PI * (now - a.landed) / 1.5).sin();
     }
-    let swing = sway + swing_m * (now * 0.6 + a.id as f64).sin();
+    let swing = heart + idle * (now * 0.6 + a.id as f64).sin();
     Pose { mid: at(body_a, r), angle, facing: -a.facing, feet, folded, planted, swing }
 }
 
@@ -571,9 +732,11 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     let pp = machines::params();
     let m = model_for(seed, a.id as usize, a.tier);
     let yi = (yaw.unwrap_or_else(|| api(&pp, "yaw")).clamp(-3, 3) + 3) as usize;
-    let (thigh, shin) = (ap(&pp, "thigh") as f32, ap(&pp, "shin") as f32);
-    let (thigh_w, knee_w, shin_w, foot_w) = (ap(&pp, "thigh_w") as f32, ap(&pp, "knee_w") as f32, ap(&pp, "shin_w") as f32, ap(&pp, "foot_w") as f32);
-    let (splay, joint_r) = (api(&pp, "foot_splay").max(1), api(&pp, "joint_r").max(1));
+    let (thigh, shin, pier) = (ap(&pp, "thigh") as f32, ap(&pp, "shin") as f32, ap(&pp, "pier").max(0.0) as f32);
+    let (thigh_w, knee_w, shin_w) = (ap(&pp, "thigh_w") as f32, ap(&pp, "knee_w") as f32, ap(&pp, "shin_w") as f32);
+    let (pier_w, foot_w) = (ap(&pp, "pier_w") as f32, ap(&pp, "foot_w") as f32);
+    let (swell_every, swell) = (ap(&pp, "swell_every") as f32, ap(&pp, "swell") as f32);
+    let joint_r = api(&pp, "joint_r").max(1);
     let pic = &m.chassis[yi];
     let rpic = &m.reactor[yi];
     let f = p.facing;
@@ -618,10 +781,12 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         let rel = |q: (f64, f64)| ((q.0 - p.mid.0) as f32, (q.1 - p.mid.1) as f32);
         let (hx, hy) = rel(hip);
         let (fx, fy) = rel(foot);
-        let (dx, dy) = (fx - hx, fy - hy);
+        // The pier stands straight up from the foot to the ankle; the thigh
+        // and shin bend at a knee high over the roof (a buttress's arch).
+        let pier_now = pier * (1.0 - p.folded);
+        let (ax, ay) = (fx + up.0 as f32 * pier_now, fy + up.1 as f32 * pier_now);
+        let (dx, dy) = (ax - hx, ay - hy);
         let dist = dx.hypot(dy).max(1e-3);
-        // Two-bone: the knee where the thigh and shin meet, on the side away
-        // from the ground (a strider's high knee).
         let d = dist.min(thigh + shin - 0.5).max((shin - thigh).abs() + 0.5);
         let a1 = (thigh * thigh + d * d - shin * shin) / (2.0 * d);
         let hgt = (thigh * thigh - a1 * a1).max(0.0).sqrt();
@@ -629,87 +794,95 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         let (nx, ny) = (-uy, ux);
         let s = if nx * up.0 as f32 + ny * up.1 as f32 > 0.0 { 1.0 } else { -1.0 };
         let knee = (hx + ux * a1 + nx * hgt * s, hy + uy * a1 + ny * hgt * s);
-        let seg = |ras: &mut Raster, a0: (f32, f32), a1: (f32, f32), w0: f32, w1: f32| {
+        // A segment, thick at its upper end and tapering, swelling every so
+        // often (no long plain bar), armour bands, a lit upper edge.
+        let seg = |ras: &mut Raster, a0: (f32, f32), a1: (f32, f32), w0: f32, w1: f32, salt: u64| {
             let len = (a1.0 - a0.0).hypot(a1.1 - a0.1).max(1e-3);
             let nn = len.ceil() as i32;
             let (px, py) = (-(a1.1 - a0.1) / len, (a1.0 - a0.0) / len);
             for i in 0..=nn {
                 let t = i as f32 / nn as f32;
                 let (cx, cy) = (a0.0 + (a1.0 - a0.0) * t, a0.1 + (a1.1 - a0.1) * t);
-                let wdt = w0 + (w1 - w0) * t;
+                let along = i as f32;
+                let swelling = swell_every > 1.0 && (along % swell_every) < 3.0 && along > 4.0 && along < len - 4.0;
+                let wdt = w0 + (w1 - w0) * t + if swelling { swell } else { 0.0 };
                 let kk = (wdt / 2.0).ceil() as i32;
-                let band = i % 7 == 0;
+                let band = i % 6 == 0 || (swelling && (along % swell_every) < 1.0);
                 for j in -kk..=kk {
                     let o = j as f32 * (wdt / (2.0 * kk.max(1) as f32));
-                    let g = unit((leg as u64) << 16 ^ (i as u64) << 5 ^ (j + 16) as u64, 0x1E6) as f32;
-                    // (A piston line along its upper side; armour bands.)
-                    let c = if band { Metal::Dark.rgb(g) } else if j == kk - 1 { Metal::Light.lit(g, shade) } else if j == -kk { Metal::Armour.lit(g, shade - 1) } else { Metal::Armour.lit(g, shade) };
+                    let g = unit(salt << 20 ^ (leg as u64) << 16 ^ (i as u64) << 5 ^ (j + 16) as u64, 0x1E6) as f32;
+                    let c = if band { Metal::Dark.rgb(g) } else if swelling { Metal::Bone.lit(g, shade) } else if j == kk - 1 { Metal::Light.lit(g, shade) } else if j == -kk { Metal::Armour.lit(g, shade - 1) } else { Metal::Armour.lit(g, shade) };
                     ras.put((cx + px * o).floor(), (cy + py * o).floor(), lin(c));
                 }
             }
         };
-        seg(ras, (hx, hy), knee, thigh_w, knee_w);
-        seg(ras, knee, (fx, fy), shin_w, foot_w);
-        // Joint housings at hip and knee; a sinew cable from hip to shin.
-        for &(jx, jy, r) in &[(hx, hy, joint_r), (knee.0, knee.1, joint_r)] {
+        seg(ras, (hx, hy), knee, thigh_w, knee_w, 1);
+        seg(ras, knee, (ax, ay), knee_w * 0.9, shin_w, 2);
+        if pier_now > 1.0 {
+            seg(ras, (ax, ay), (fx, fy), pier_w, foot_w, 3);
+        }
+        // Joint housings at hip, knee and ankle; a sinew cable hip to shin.
+        for &(jx, jy, r) in &[(hx, hy, joint_r), (knee.0, knee.1, joint_r), (ax, ay, (joint_r - 1).max(1))] {
             for j in -r..=r {
                 for k in -r..=r {
                     let rr = j * j + k * k;
                     if rr <= r * r {
-                        let c = if rr <= 2 { Metal::Dark.rgb(0.2) } else { Metal::Armour.lit(0.5, shade + if k > 0 { 1 } else { 0 }) };
+                        let c = if rr <= 2 { Metal::Dark.rgb(0.2) } else { Metal::Bone.lit(0.5, shade + if k > 0 { 1 } else { 0 }) };
                         ras.put((jx + j as f32).floor(), (jy + k as f32).floor(), lin(c));
                     }
                 }
             }
         }
-        let mid_shin = (knee.0 + (fx - knee.0) * 0.4, knee.1 + (fy - knee.1) * 0.4);
-        for i in 0..=30 {
-            let t = i as f32 / 30.0;
-            let sag = 5.0 * (std::f32::consts::PI * t).sin();
+        let mid_shin = (knee.0 + (ax - knee.0) * 0.4, knee.1 + (ay - knee.1) * 0.4);
+        for i in 0..=40 {
+            let t = i as f32 / 40.0;
+            let sag = 6.0 * (std::f32::consts::PI * t).sin();
             let (x, y) = (hx + (mid_shin.0 - hx) * t - up.0 as f32 * sag, hy + (mid_shin.1 - hy) * t - up.1 as f32 * sag);
             ras.put(x.floor(), y.floor(), lin(Metal::Sinew.lit(0.4, shade)));
         }
-        // The foot: a splayed pad with claws.
+        // The foot: the pier's splayed base, with claws.
         let side = (up.1 as f32, -up.0 as f32);
-        for j in -splay..=splay {
-            for k in 0i32..2 {
-                let (x, y) = (fx + side.0 * j as f32 + up.0 as f32 * k as f32, fy + side.1 * j as f32 + up.1 as f32 * k as f32);
-                ras.put(x.floor(), y.floor(), lin(if k == 0 { Metal::Dark.rgb(0.3) } else { Metal::Armour.lit(0.4, shade) }));
-            }
-        }
-        for &j in &[-splay - 1, 0, splay + 1] {
+        let fw = (foot_w / 2.0).ceil() as i32;
+        for &j in &[-fw - 1, 0, fw + 1] {
             let (x, y) = (fx + side.0 * j as f32, fy + side.1 * j as f32);
             ras.put(x.floor(), y.floor(), lin(Metal::Bone.lit(0.6, shade)));
         }
     };
+    // (All four behind the hull, the far pair first: the legs rise over the
+    // roof and stand clear below the belly, never across its face.)
     let mut ras = Raster::new(scr, mid_s, 0.0);
     for leg in [1usize, 3] {
         draw_leg(&mut ras, leg);
     }
     quads += ras.flush(pos, col);
+    let mut ras = Raster::new(scr, mid_s, 0.0);
+    for leg in [0usize, 2] {
+        draw_leg(&mut ras, leg);
+    }
+    quads += ras.flush(pos, col);
     // The reactor, slung under the chassis on tendons, swinging; its seams
     // glowing with the device (the heart).
-    let hang = ap(&pp, "reactor_hang");
+    let hang = ap(&pp, "heart_hang");
     let rtop = (p.mid.0 - up.0 * hang, p.mid.1 - up.1 * hang);
     let ra = p.angle + p.swing;
     let mut ras = Raster::new(scr, to_screen(rtop.0, rtop.1), ra as f32);
     let glow = |q: f64| tier_glow(a.tier, q);
+    // (The heart is the lightest value on the machine: its glow near the
+    // palette's bright end, brighter with its charge and its beat.)
     let heart_q = match a.tier {
-        0 => 0.5 - 0.2 * beat_v as f64 * fill as f64,
-        1 => 0.55 - 0.1 * beat_v as f64,
-        2 => 0.4 - 0.3 * beat_v as f64,
-        3 => 0.5 - 0.35 * beat_v as f64,
-        _ => 0.4,
+        0 => 0.32 - 0.14 * beat_v as f64 * fill as f64,
+        1 => 0.3 - 0.12 * beat_v as f64,
+        2 => 0.22 - 0.15 * beat_v as f64,
+        3 => 0.3 - 0.25 * beat_v as f64,
+        _ => 0.12,
     };
     for &(x, y, b, _hi, step, g) in &rpic.cells {
         let c = match b {
             B::M(mm) => mm.lit(g, step as i32),
             B::Vent => {
-                if a.tier >= 4 {
-                    if y % 3 == 0 { glow(0.3) } else { Metal::Dark.rgb(0.0) }
-                } else {
-                    mix(Metal::Dark.rgb(0.1), glow(heart_q), (0.35 + 0.65 * fill).min(1.0))
-                }
+                // (Dithered a step, so the glow has grain.)
+                let d = if unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x4EA) > 0.7 { 0.08 } else { 0.0 };
+                mix(Metal::Dark.rgb(0.1), glow(heart_q + d), (0.55 + 0.45 * fill).min(1.0))
             }
             _ => Metal::Dark.rgb(0.2),
         };
@@ -719,14 +892,20 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // Its tendons, chassis to reactor.
     let mut ras = Raster::new(scr, mid_s, 0.0);
     let nt = api(&pp, "tendons").max(1);
-    let half = (ap(&pp, "reactor_rx") as f32 * 0.55).max(2.0);
+    let half = (ap(&pp, "heart_r") as f32 * 1.4).max(2.0);
+    let (rca, rsa) = (ra.cos(), ra.sin());
     for k in (0..nt).map(|i| if nt == 1 { 0.0 } else { -half + 2.0 * half * i as f32 / (nt - 1) as f32 }) {
         let top = to_world(k, -2.0);
-        let rr = (rtop.0 + (ca * (k * 0.4) as f64), rtop.1 + (sa * (k * 0.4) as f64));
-        for i in 0..=16 {
-            let t = i as f64 / 16.0;
-            let (x, y) = (top.0 + (rr.0 - top.0) * t, top.1 + (rr.1 - top.1) * t);
+        // (To the cradle's rim, which swings with the heart.)
+        let off = (k * 0.3).clamp(-6.0, 6.0) as f64;
+        let rr = (rtop.0 + rca * off, rtop.1 + rsa * off);
+        let n = 24;
+        for i in 0..=n {
+            let t = i as f64 / n as f64;
+            let sag = 3.0 * (std::f64::consts::PI * t).sin() * if k < 0.0 { -1.0 } else { 1.0 };
+            let (x, y) = (top.0 + (rr.0 - top.0) * t + ca * sag, top.1 + (rr.1 - top.1) * t + sa * sag);
             ras.put(((x - p.mid.0) as f32).floor(), ((y - p.mid.1) as f32).floor(), lin(Metal::Sinew.lit(0.5, -1)));
+            ras.put(((x - p.mid.0) as f32).floor() + 1.0, ((y - p.mid.1) as f32).floor(), lin(Metal::Sinew.lit(0.3, -1)));
         }
     }
     quads += ras.flush(pos, col);
@@ -765,11 +944,11 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             B::Vent => {
                 vents.push((x, y));
                 match a.tier {
-                    0 => if a.burning { FIRE.at(0.32 + 0.15 * (1.0 - beat_v as f64)) } else { Metal::Dark.rgb(0.05) },
-                    1 => Metal::Dark.rgb(0.15),
-                    2 => FIRE.at(0.15 + 0.3 * (1.0 - beat_v as f64)),
-                    3 => PLASMA.at(0.15 + 0.4 * (1.0 - beat_v as f64)),
-                    _ => if y % 2 == 0 { FIRE.at(0.32) } else { Metal::Dark.rgb(0.0) },
+                    0 => if a.burning { FIRE.at(0.4 + 0.15 * (1.0 - beat_v as f64)) } else { Metal::Dark.rgb(0.05) },
+                    1 => ION.at(0.5 + 0.2 * (1.0 - beat_v as f64)),
+                    2 => PLASMA.at(0.3 + 0.3 * (1.0 - beat_v as f64)),
+                    3 => PLASMA.at(0.25 + 0.4 * (1.0 - beat_v as f64)),
+                    _ => Metal::Dark.rgb(0.0),
                 }
             }
             _ => Metal::Dark.rgb(0.2),
@@ -777,16 +956,18 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         ras.put(lx(x as f32), y as f32, lin(c));
     }
     quads += ras.flush(pos, col);
-    // The near legs, in front.
-    let mut ras = Raster::new(scr, mid_s, 0.0);
-    for leg in [0usize, 2] {
-        draw_leg(&mut ras, leg);
-    }
-    quads += ras.flush(pos, col);
     // Lights: the reactor's glow under it, in the tier's colour; the stacks.
     let lcol = tier_glow(a.tier, 0.35);
     let lcol = [lcol[0] * 255.0, lcol[1] * 255.0, lcol[2] * 255.0];
-    lights.push((rtop.0 - up.0 * 20.0, rtop.1 - up.1 * 20.0, 110.0, lcol, 0.3 + 0.5 * fill));
+    let hr = ap(&pp, "heart_r");
+    let hc = (rtop.0 - up.0 * (hr + 4.0), rtop.1 - up.1 * (hr + 4.0));
+    let li = if a.tier >= 4 { 0.25 } else { 0.55 + 0.6 * fill * (0.7 + 0.3 * beat_v) };
+    lights.push((hc.0, hc.1, 120.0, lcol, li));
+    // (Its light on the belly over it and the legs' inner faces.)
+    for &k in &[-45.0f32, 0.0, 45.0] {
+        let b = to_world(k, -1.0);
+        lights.push((b.0, b.1, 45.0, lcol, li * 0.45));
+    }
     // Smoke from the stacks' mouths (the top vent block of each stack):
     // furnace soot chuffing with the beat, now and then a black belch;
     // fission steam; the later devices barely a breath.
@@ -808,9 +989,11 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             match a.tier {
                 0 => {
                     lights.push((wx, wy, 30.0, [255.0, 150.0, 70.0], 0.4 + 0.4 * beat_v));
-                    puffs.smoke.push((wx, wy, -(f as f64) * 1.5, (0.4 + 0.9 * beat_v) * if belch { 3.0 } else { 1.0 }, if belch { 1.0 } else { 0.85 }, false));
+                    puffs.smoke.push((wx, wy, -(f as f64) * 1.5, (0.2 + 0.45 * beat_v) * if belch { 2.0 } else { 1.0 }, if belch { 1.0 } else { 0.9 }, false));
                 }
-                1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.8 + 0.6 * beat_v, 0.0, true)),
+                1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.4 + 0.3 * beat_v, 0.0, true)),
+                2 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.12 + 0.1 * beat_v, 0.0, true)),
+                3 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.05, 0.0, true)),
                 _ => {}
             }
         }
@@ -915,10 +1098,10 @@ pub struct Puffs {
 pub fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
     match tier {
         0 => FIRE.at(q),
-        1 => FIRE.at(0.42 + q * 0.25),
-        2 => FIRE.at(0.12 + q * 0.5),
-        3 => PLASMA.at(q),
-        _ => FIRE.at(0.3 + q * 0.3),
+        1 => ION.at(q),
+        2 => PLASMA.at(q),
+        3 => PLASMA.at(q * 0.8),
+        _ => FIRE.at(q * 0.6),
     }
 }
 
@@ -926,80 +1109,103 @@ pub fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
 pub const SW: usize = 64;
 pub const SH: usize = 26;
 
-/// An energy storage ship, a block model (Benjamin, 15 Dec: every machine a
-/// 3D model): a ribbed egg-shaped sac, darker as the mass ships are, cell
-/// nodules clustered on its flank (lamps, lit with its share of the reserve
-/// from the bottom up), a prow with eyes. Baked face on (`pic`).
+/// An energy storage ship (the director's honeypot ant, 16 Dec: hard back
+/// plates that overlap when it is empty and spread apart on a stretched,
+/// glowing membrane as it fills, so the lit share is its charge, readable at
+/// any zoom). Block models at FILL_STATES fills, each baked face on; a prow
+/// with eyes; a light rim along its back keeps an empty one visible against
+/// space.
+pub const FILL_STATES: usize = 9;
 pub struct ShipModel {
     #[allow(dead_code)]
     pub vox: Vox,
-    pub pic: Pic,
+    /// Its pictures from empty to full.
+    pub pics: Vec<Pic>,
 }
 
-pub fn ship_vox(seed: u64) -> Vox {
+/// The ship from `seed` at fill `f` (0 to 1).
+pub fn ship_vox_at(seed: u64, f: f32) -> Vox {
     let mut v = Vox::default();
-    let (cx, cy, cz) = (30.0f32, 12.0f32, 9.0f32);
-    for x in 0..60i32 {
-        for y in 0..24i32 {
-            for z in 0..19i32 {
-                let (fx, fy, fz) = (x as f32, y as f32, z as f32);
+    let n = 6 + (4.0 * unit(seed, 1)) as i32; // 6 to 9 plates
+    let pw = 5.0f32;
+    let spacing = pw * (0.85 + 0.75 * f);
+    let body = n as f32 * spacing + 4.0;
+    let girth = 0.6 + 0.4 * f;
+    let (hx, hy, hz) = (body / 2.0, 11.0 * girth, 9.0 * girth);
+    let x0 = -(body / 2.0).ceil() as i32 - 1;
+    for x in x0..=-x0 {
+        for y in -(hy.ceil() as i32)..=(hy.ceil() as i32) {
+            for z in -(hz.ceil() as i32)..=(hz.ceil() as i32) {
+                let (fx, fy, fz) = (x as f32 + 0.5, y as f32, z as f32);
                 // (An egg: fuller at the rear.)
-                let u = (fx - cx) / if fx < cx { 29.0 } else { 26.0 };
-                let w = (fy - cy) / (11.0 - 2.0 * u.max(0.0));
-                let q = (fz - cz) / 9.0;
+                let u = fx / hx;
+                let w = fy / (hy * (1.0 - 0.12 * u.max(0.0)));
+                let q = fz / hz;
                 if u * u + w * w + q * q > 1.0 {
                     continue;
                 }
-                let rib = ((fx + 2.5 * (fy - cy).abs() / 11.0) % (6.0 + 3.0 * unit(seed, (x / 8) as u64) as f32)) < 1.0;
-                v.put(x, y, z, B::M(if rib { Metal::Bone } else { Metal::Sinew }));
+                // Which plate this column is under, and how far into it.
+                let s = (fx + body / 2.0 - 2.0) / spacing;
+                let k = s.floor();
+                let into = (s - k) * spacing;
+                let plate = k >= 0.0 && (k as i32) < n && into < pw;
+                // (Empty, the plates overlap: each one's rear edge shows as a
+                // lighter lip over the next.)
+                let lip = plate && into < 1.0;
+                let b = if !plate && k >= 0.0 && (k as i32) < n {
+                    B::Lamp
+                } else if lip {
+                    B::M(Metal::Armour)
+                } else {
+                    B::M(Metal::Dark)
+                };
+                v.put(x, y, z, b);
             }
         }
     }
-    // Cell nodules on its near flank, in clusters, the lower two thirds.
-    for ci in 0..12u64 {
-        let nx = 6.0 + 44.0 * unit(seed, 100 + ci) as f32;
-        let ny = 4.0 + 10.0 * unit(seed, 200 + ci) as f32;
-        let n = 2 + (4.0 * unit(seed, 300 + ci)) as i32;
-        for k in 0..n {
-            let s = 1 + (3.0 * unit(seed, 400 + ci * 9 + k as u64)) as i32;
-            let ox = (nx + (unit(seed, 500 + ci * 9 + k as u64) as f32 - 0.5) * 6.0) as i32;
-            let oy = (ny + (unit(seed, 600 + ci * 9 + k as u64) as f32 - 0.5) * 3.0) as i32;
-            for dy in 0..s {
-                for dx in 0..s {
-                    let (x, y) = (ox + dx, oy + dy);
-                    // The front-most block of that column becomes a nodule.
-                    if let Some(z) = (0..19).rev().find(|&z| v.has(x, y, z)) {
-                        v.put(x, y, z, B::Lamp);
-                    }
-                }
+    // The light rim along its back: the top block of each column.
+    let cols: Vec<i32> = (x0..=-x0).collect();
+    for x in cols {
+        if let Some(y) = (-20..=20).rev().find(|&y| v.has(x, y, 0)) {
+            if v.cells.get(&(x, y, 0)) != Some(&B::Lamp) {
+                v.put(x, y, 0, B::M(Metal::Light));
             }
         }
     }
     // The prow: a head at the front, eyes in the swarm's light.
-    for x in 54..62i32 {
-        let u = (x as f32 - 54.0) / 8.0;
-        let hh = 3.5 * (1.0 - u * u).max(0.0) + 0.5;
-        for y in 9..16i32 {
-            if (y as f32 - 12.5).abs() > hh {
+    let px = (-x0) - 3;
+    for x in px..px + 8 {
+        let uu = (x - px) as f32 / 8.0;
+        let hh = 3.5 * (1.0 - uu * uu).max(0.0) + 0.5;
+        for y in -3..=4 {
+            if (y as f32 - 0.5).abs() > hh {
                 continue;
             }
-            for z in 6..13 {
+            for z in -3..=3 {
                 v.put(x, y, z, B::M(Metal::Armour));
             }
         }
     }
-    for &(x, y) in &[(57, 13), (59, 12), (57, 11)] {
-        v.put(x, y, 13, B::Eye);
+    for &(x, y) in &[(px + 3, 1), (px + 5, 0), (px + 3, -1)] {
+        v.put(x, y, 4, B::Eye);
     }
-    v.anchor = (30, 12);
+    v.anchor = (0, 0);
     hollow(&mut v);
     v
 }
 
+#[allow(dead_code)]
+pub fn ship_vox(seed: u64) -> Vox {
+    ship_vox_at(seed, 1.0)
+}
+
 pub fn ship_model(seed: u64) -> ShipModel {
-    let v = ship_vox(seed);
-    let (cells, socks) = vox_turn(&v, 0, seed);
-    ShipModel { pic: Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }, vox: v }
+    let pics = (0..FILL_STATES).map(|i| {
+        let v = ship_vox_at(seed, i as f32 / (FILL_STATES - 1) as f32);
+        let (cells, socks) = vox_turn(&v, 0, seed);
+        Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }
+    }).collect();
+    ShipModel { pics, vox: ship_vox_at(seed, 1.0) }
 }
 
 /// The ships' models, by index (made once each).
@@ -1018,7 +1224,7 @@ pub fn draw_ships(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn F
     static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<usize, (f32, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
     let mut quads = 0;
     let first = n.saturating_sub(built.len());
-    let spacing = 76.0 / alt.max(1.0);
+    let spacing = 92.0 / alt.max(1.0);
     let mut ends: Vec<((f64, f64), (f64, f64))> = Vec::new();
     for k in 0..n.min(64) {
         let sm = ship_for(k);
@@ -1039,31 +1245,23 @@ pub fn draw_ships(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn F
             e.1 = real_t;
             e.0
         };
-        let (ylo, yhi) = sm.pic.cells.iter().fold((i32::MAX, i32::MIN), |m, c| (m.0.min(c.1), m.1.max(c.1)));
+        // (The picture nearest its fill: the plates spread a block a step.)
+        let pic = &sm.pics[((fill * (FILL_STATES - 1) as f32).round() as usize).min(FILL_STATES - 1)];
+        let (ylo, yhi) = pic.cells.iter().fold((i32::MAX, i32::MIN), |m, c| (m.0.min(c.1), m.1.max(c.1)));
         let span = (yhi - ylo).max(1) as f32;
-        let (nlo, nhi) = sm.pic.cells.iter().filter(|c| c.2 == B::Lamp).fold((i32::MAX, i32::MIN), |m, c| (m.0.min(c.1), m.1.max(c.1)));
-        let nspan = (nhi - nlo).max(1) as f32;
         let mut ras = Raster::new(scr, to_screen(c.0, c.1), ang);
         let grow_y = ylo as f32 + grown * (span + 2.0);
-        for &(x, y, b, _hi, step, g) in &sm.pic.cells {
+        for &(x, y, b, _hi, step, g) in &pic.cells {
             if y as f32 > grow_y + 2.0 * unit(x as u64, k as u64) as f32 - 1.0 {
                 continue;
             }
             let col3 = match b {
-                B::M(mm) => {
-                    let c3 = mm.lit(g, step as i32);
-                    [c3[0] * 0.72, c3[1] * 0.72, c3[2] * 0.72]
-                }
+                B::M(mm) => mm.lit(g, step as i32),
                 B::Lamp => {
-                    // (Lit below the fill line, which wobbles a block.)
-                    let wob = (real_t * 0.9 + x as f64 * 0.4 + k as f64).sin() as f32;
-                    let level = nlo as f32 + fill * (nspan + 1.0);
-                    if fill > 0.01 && (y as f32) < level + wob {
-                        let dith = if unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, k as u64 ^ 0x77) > 0.5 { 0.85 } else { 1.0 };
-                        [lc[0] * lamp * dith, lc[1] * lamp * dith, lc[2] * lamp * dith]
-                    } else {
-                        [0.06, 0.07, 0.07]
-                    }
+                    // (The stretched membrane between the plates, glowing;
+                    // its share of the ship is the charge.)
+                    let dith = if unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, k as u64 ^ 0x77) > 0.5 { 0.8 } else { 1.0 };
+                    if fill > 0.01 { [lc[0] * lamp * dith, lc[1] * lamp * dith, lc[2] * lamp * dith] } else { [0.06, 0.07, 0.07] }
                 }
                 B::Eye => if grown >= 1.0 { [lc[0] * lamp, lc[1] * lamp, lc[2] * lamp] } else { [0.06, 0.07, 0.07] },
                 _ => [0.06, 0.07, 0.07],
@@ -1086,27 +1284,7 @@ pub fn draw_ships(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn F
         let end = |lx: f64| (c.0 + lx * ca, c.1 + lx * sa);
         ends.push((end(-(SW as f64) / 2.0 + 2.0), end(SW as f64 / 2.0 - 4.0)));
     }
-    // Sinew moorings between neighbours, sagging.
-    let mut ras = Raster::new(scr, Vec2::ZERO, 0.0);
-    let origin = to_screen(0.0, 0.0);
-    let _ = origin;
-    for k in 1..ends.len() {
-        let (a0, a1) = (ends[k - 1].1, ends[k].0);
-        let len = (a1.0 - a0.0).hypot(a1.1 - a0.1);
-        let steps = (len / 1.0) as i32;
-        for s in 0..=steps {
-            let t = s as f64 / steps.max(1) as f64;
-            let (x, y) = (a0.0 + (a1.0 - a0.0) * t, a0.1 + (a1.1 - a0.1) * t);
-            let rr = x.hypot(y).max(1.0);
-            let sag = 4.0 * (std::f64::consts::PI * t).sin();
-            let (x, y) = (x - x / rr * sag, y - y / rr * sag);
-            let sp = to_screen(x, y);
-            let mut r1 = Raster::new(scr, sp, 0.0);
-            r1.put(-0.5, -0.5, lin(Metal::Sinew.lit(0.4, -1)));
-            quads += r1.flush(pos, col);
-        }
-    }
-    let _ = &mut ras;
+    let _ = &ends;
     quads
 }
 
@@ -1175,14 +1353,15 @@ mod tests {
             xs.iter().max().unwrap() - xs.iter().min().unwrap()
         };
         let (v0, r0) = acc_vox(dseed, 0, &p);
-        let (v1, r1) = acc_vox(dseed, 0, &p.with(&[("accumulator.length", 220.0), ("accumulator.reactor_rx", 34.0)]));
+        let (v1, r1) = acc_vox(dseed, 0, &p.with(&[("accumulator.length", 220.0), ("accumulator.heart_r", 22.0)]));
         let grew = span(&v1, |c| c.0) - span(&v0, |c| c.0);
         assert!((grew - 50).abs() <= 3, "length: grew {grew} for 50");
         assert!(span(&r1, |c| c.0) > span(&r0, |c| c.0), "the reactor's size");
-        let tall = p.with(&[("accumulator.hull_h_min", 40.0), ("accumulator.hull_h_max", 40.0)]);
+        let tall = p.with(&[("accumulator.hull_h_min", 60.0), ("accumulator.hull_h_max", 60.0)]);
         let (v2, _) = acc_vox(dseed, 0, &tall);
-        let top = |v: &Vox| v.cells.iter().filter(|(_, b)| matches!(b, B::M(Metal::Light))).map(|(c, _)| c.1).max().unwrap();
-        assert!(top(&v2) >= 40, "the hull's height: rim at {}", top(&v2));
+        // (The maw sits under the front section's roof.)
+        let maw_top = |v: &Vox| v.hold.iter().map(|c| c.1).max().unwrap();
+        assert!(maw_top(&v2) >= 55 && maw_top(&v0) <= 44, "the hull's height: maw tops {} and {}", maw_top(&v0), maw_top(&v2));
         assert_eq!(acc_hips(&p.with(&[("accumulator.hip_inset", 30.0)]))[0], 30);
     }
 }

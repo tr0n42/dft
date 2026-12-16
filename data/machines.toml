@@ -68,87 +68,102 @@ bay_min = 3           # the redesign's hold: a rib every so many columns
 bay_max = 4
 
 [accumulator]
-# The Accumulator, the energy converter that walks the ground (game/src/energy_art.rs):
-# a chassis on four long legs, a reactor slung under it, bays and stacks on its deck.
-# Sizes in metres (its blocks are the world's 1 m). A _min/_max pair is a range each
-# design picks from; variants is how many designs a body seed makes.
+# The Accumulator, the energy converter that walks the ground (game/src/energy_art.rs),
+# after the art director's Cathedral Foundry with the Censer's heart (Benjamin, 16 Dec:
+# "lets try with the director's option for now"; docs/art-direction/2026-12-16-accumulator/).
+# Sizes in metres (its blocks are the world's 1 m). A _min/_max pair is a range each design
+# picks from; variants is how many designs a body seed makes.
 variants = 6
 length = 170          # the chassis, rear to front
 depth = 40            # its depth, front face to back
-hull_h_min = 24       # the hull's height
-hull_h_max = 28
-chamfer = 8           # how far its ends are cut back
-seam_every_min = 14   # dark plate seams across its face, one every so many blocks
-seam_every_max = 26
-grilles_min = 3       # rows of vents low on its face
-grilles_max = 6
-rib_every_min = 9     # bone ribs hanging under its belly
-rib_every_max = 15
-cable_span_min = 22   # sinew cables along its face, bracket to bracket
-cable_span_max = 34
+# The massing: three heights stepping up from the rear to the front.
+hull_h_min = 40       # the front section's height (the tallest)
+hull_h_max = 46
+mid_h = 0.78          # the middle section's, as a share of the front's
+rear_h = 0.45         # the rear's lowest point (it slopes down to its end)
+front_len_min = 46    # the front section's length
+front_len_max = 56
+rear_len_min = 40     # the rear (sloping) section's
+rear_len_max = 50
+chamfer = 6           # how far its ends are cut back
+# Detail gathers at the front: the maw, the cab, a few seams and grilles, the cables.
+seams = 3
+grilles_min = 2
+grilles_max = 3
+cable_span_min = 14
+cable_span_max = 22
 cable_sag = 3
-hip_inset = 22        # the rear hips this far from the rear (front hips mirror it)
+rib_every_min = 9     # bone ribs under its belly
+rib_every_max = 15
+# The legs, rising from bone knuckles on the roof's edges like buttresses, the knee above
+# the roof, down to a pier of a foot. Drawn behind the hull: never across its face.
+hip_inset = 22        # the rear hips this far from the rear (the front hips mirror them)
 hip_gap = 32          # and the middle hips this far in from those
-hip_w = 5             # a hip housing's half-width and its height
-hip_h = 11
+knuckle = 4           # a hip knuckle's size
 ride = 64             # how high its belly rides over the ground, standing
-thigh = 50            # the legs: thigh and shin lengths
-shin = 100
-thigh_w = 10          # their widths: the thigh at the hip and at the knee, the shin
-knee_w = 8            # at the knee and at the foot
-shin_w = 7
-foot_w = 4
-foot_splay = 5        # the foot pad's half-width
-joint_r = 4           # hip and knee housings' radius
-cab_len = 14          # the sensor cab at the front
-cab_h = 18
-recv_end_min = 22     # the receiving bay (fuel in): its front end this far from the front,
-recv_end_max = 28
-recv_w_min = 18       # its length
-recv_w_max = 30
-recv_h_min = 9        # its height
-recv_h_max = 12
-export_start_min = 12 # the export bay (charge out): its rear end this far from the rear,
-export_start_max = 16
-export_w_min = 24     # its length
-export_w_max = 34
-export_h_min = 13     # its height
-export_h_max = 17
-crane_segs_min = 3    # crane arms over the bays: segments, each this long
+thigh = 45            # hip to knee
+shin = 110            # knee to ankle
+pier = 18             # ankle to the ground: the foot's pier
+thigh_w = 12          # widths: the thigh at the hip and at the knee
+knee_w = 9
+shin_w = 7            # the shin at the ankle
+pier_w = 6            # the pier at the ankle and splayed at the ground
+foot_w = 11
+swell_every = 18      # a swelling every so many metres along a leg (no long plain bars)
+swell = 2             # how much wider a swelling is
+joint_r = 5           # hip, knee and ankle housings' radius
+# The front: the cab (eyes) low, the receiving maw high.
+cab_len = 10
+cab_h = 0.55          # the cab's height, a share of the front's
+maw_w_min = 22        # the maw (fuel comes in): its width and height
+maw_w_max = 30
+maw_h_min = 10
+maw_h_max = 14
+teeth = 6             # bone teeth on each jaw
+crane_segs_min = 3    # a crane arm over the maw: segments, each this long
 crane_segs_max = 4
 crane_seg = 7
-mast_min = 16         # the mast at the front
+mast_min = 14         # the mast at the front corner
 mast_max = 22
-# The stacks, by device: 0 furnace chimneys, 1 fission cooling towers, 2 fusion
-# spires of pods, 3 antimatter needles, 4 a black hole's crown.
-chimneys_min = 3
-chimneys_max = 4
-chimney_h_min = 24
+# The rear: charge leaves in glowing pods budding from its slope.
+export_pods_min = 4
+export_pods_max = 6
+pod_r = 4
+# The stacks, at the middle section's rear corner on a tower base; each device named by
+# its silhouette: 0 tapered sooted chimneys, 1 two waisted cooling towers, 2 a squat ring
+# of bone round a vent, 3 paired horns, 4 no stack, a dark crown.
+stack_base_h = 8
+stack_base_pad = 2
+chimneys_min = 2
+chimneys_max = 3
+chimney_h_min = 30
 chimney_h_max = 40
-chimney_w_min = 2     # half-width
-chimney_w_max = 3
+chimney_w_min = 3     # half-width at the base (at least 3: 7 m wide)
+chimney_w_max = 4
 towers = 2
-tower_h = 34
-tower_r = 11
+tower_h = 36
+tower_r = 12
 tower_waist = 0.38    # how much a tower narrows at its waist
-spires = 3
-pods_min = 5
-pods_max = 7
-needles = 2
-needle_h_min = 40
-needle_h_max = 48
-crown_h = 22
-crown_r = 10
-# The reactor (its heart), slung under the chassis.
-reactor_rx = 26       # its half-length, half-height and half-depth
-reactor_ry = 17
-reactor_rz = 15
-reactor_rib_every = 8
-reactor_hang = 9      # how far under the belly it hangs
-tendons = 4           # sinew tendons it hangs from
-# Its gait (each stride as the simulation walks it).
+ring_r = 13
+ring_h = 12
+ring_thick = 3
+horn_h = 44
+horn_w = 5
+horn_curve = 14       # how far the horns sweep outward
+crown_r = 13
+crown_h = 8
+crown_spikes = 7
+# The heart, slung under it in a bone cradle, swinging like a censer, lighting it from below.
+heart_r = 15          # its radius (30 m across)
+heart_hang = 14       # from the belly to the cradle's top (open sky between)
+tendons = 4           # sagging sinew tendons it hangs from
+# Its gait (each stride as the simulation walks it): a pause, a lift, a swing, a heavy settle.
 lift = 9              # how high a foot lifts
-sink = 2              # how far the chassis dips mid-stride
-sway = 0.04           # how far it tips (radians) mid-stride
-swing = 0.015         # the reactor's idle swing (radians)
+drop = 2              # how far the hull drops as the foot lands, then rises
+roll = 0.03           # how far it rolls (radians) as it settles
+hold = 0.15           # the share of a stride the foot waits before lifting
+settle = 0.12         # the share of a stride the drop takes, at its end
+heart_swing = 0.12    # the heart's swing each stride (radians; 3 m at its middle)
+heart_lag = 0.25      # how far (a share of a stride) its swing lags the body
+swing = 0.015         # its idle swing
 yaw = -2              # the turn it is drawn at, in steps of 15 degrees (front toward the camera)
