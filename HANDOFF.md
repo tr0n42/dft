@@ -4725,6 +4725,15 @@ Code window's own desktop.
   device change over time, needs the sim); the undertrack footprints; export
   pods that bud; the spectacle lever parts. The claude.ai viewer copy
   (https://claude.ai/artifact/LJ5HYN7we2GW3oDzib6Jnc) is rebaked with it.
+- **The Accumulator made vertical (16 Dec, later; Benjamin's atmosphere-processor
+  ruling, taste files)**: the director's Twin Stoves on a Bustle Ring
+  (docs/art-direction/2026-12-16-accumulator-vertical/direction.md), built: two lobes
+  round a recessed core with a lit mouth, a V of sky with the maw, a stepped crown,
+  stacks on the rear shoulder, a faceted collar at 98 m with the legs springing from
+  it (curved, plated, piers on plinths), the heart on a stalk with 38 m of air under
+  it (a test). Face on (yaw 0). **Waiting on Benjamin:** his look, and the sim's
+  `splay` 0.6 -> 0.45 for the narrow stance the director recommends (taller than
+  wide overall). The critics haven't reviewed this form yet.
 - **Found, not fixed: the dev planet's energy in the game.** At 3:45 the
   reserve is 50 of 50,000 in the game (two ships), while the sim alone on the
   same body holds 60-70k of 75k (three ships). Next: record a game run (F8)
