@@ -25,7 +25,7 @@ fn due(key: (u32, usize), real_t: f64, per_s: f64) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>) -> usize {
     let mut puffs = crate::energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
-    let q = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, now, real_t, lc, lamp, pos, col, lights, &mut puffs);
+    let q = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, pos, col, lights, &mut puffs);
     let on = |x: f64, y: f64| {
         let sp = v.to_screen(x, y);
         sp.x.abs() < v.w as f32 * 0.6 + 200.0 && sp.y.abs() < v.h as f32 * 0.6 + 200.0

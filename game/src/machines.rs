@@ -169,6 +169,37 @@ const DEFAULTS: &[(&str, f64)] = &[
     ("hauler.arm_sway", 3.0), ("hauler.arm_spread", 0.45), ("hauler.arm_beat_hz", 0.27),
     ("hauler.vent_flame_min", 2.0), ("hauler.vent_flame_max", 3.0),
     ("hauler.style", 0.0), ("hauler.scale", 1.0), ("hauler.bay_min", 3.0), ("hauler.bay_max", 4.0),
+    ("accumulator.variants", 6.0),
+    ("accumulator.length", 170.0), ("accumulator.depth", 40.0),
+    ("accumulator.hull_h_min", 24.0), ("accumulator.hull_h_max", 28.0), ("accumulator.chamfer", 8.0),
+    ("accumulator.seam_every_min", 14.0), ("accumulator.seam_every_max", 26.0),
+    ("accumulator.grilles_min", 3.0), ("accumulator.grilles_max", 6.0),
+    ("accumulator.rib_every_min", 9.0), ("accumulator.rib_every_max", 15.0),
+    ("accumulator.cable_span_min", 22.0), ("accumulator.cable_span_max", 34.0), ("accumulator.cable_sag", 3.0),
+    ("accumulator.hip_inset", 22.0), ("accumulator.hip_gap", 32.0), ("accumulator.hip_w", 5.0), ("accumulator.hip_h", 11.0),
+    ("accumulator.ride", 64.0), ("accumulator.thigh", 50.0), ("accumulator.shin", 100.0),
+    ("accumulator.thigh_w", 10.0), ("accumulator.knee_w", 8.0), ("accumulator.shin_w", 7.0), ("accumulator.foot_w", 4.0),
+    ("accumulator.foot_splay", 5.0), ("accumulator.joint_r", 4.0),
+    ("accumulator.cab_len", 14.0), ("accumulator.cab_h", 18.0),
+    ("accumulator.recv_end_min", 22.0), ("accumulator.recv_end_max", 28.0),
+    ("accumulator.recv_w_min", 18.0), ("accumulator.recv_w_max", 30.0),
+    ("accumulator.recv_h_min", 9.0), ("accumulator.recv_h_max", 12.0),
+    ("accumulator.export_start_min", 12.0), ("accumulator.export_start_max", 16.0),
+    ("accumulator.export_w_min", 24.0), ("accumulator.export_w_max", 34.0),
+    ("accumulator.export_h_min", 13.0), ("accumulator.export_h_max", 17.0),
+    ("accumulator.crane_segs_min", 3.0), ("accumulator.crane_segs_max", 4.0), ("accumulator.crane_seg", 7.0),
+    ("accumulator.mast_min", 16.0), ("accumulator.mast_max", 22.0),
+    ("accumulator.chimneys_min", 3.0), ("accumulator.chimneys_max", 4.0),
+    ("accumulator.chimney_h_min", 24.0), ("accumulator.chimney_h_max", 40.0),
+    ("accumulator.chimney_w_min", 2.0), ("accumulator.chimney_w_max", 3.0),
+    ("accumulator.towers", 2.0), ("accumulator.tower_h", 34.0), ("accumulator.tower_r", 11.0), ("accumulator.tower_waist", 0.38),
+    ("accumulator.spires", 3.0), ("accumulator.pods_min", 5.0), ("accumulator.pods_max", 7.0),
+    ("accumulator.needles", 2.0), ("accumulator.needle_h_min", 40.0), ("accumulator.needle_h_max", 48.0),
+    ("accumulator.crown_h", 22.0), ("accumulator.crown_r", 10.0),
+    ("accumulator.reactor_rx", 26.0), ("accumulator.reactor_ry", 17.0), ("accumulator.reactor_rz", 15.0),
+    ("accumulator.reactor_rib_every", 8.0), ("accumulator.reactor_hang", 9.0), ("accumulator.tendons", 4.0),
+    ("accumulator.lift", 9.0), ("accumulator.sink", 2.0), ("accumulator.sway", 0.04), ("accumulator.swing", 0.015),
+    ("accumulator.yaw", -2.0),
 ];
 
 /// The body plans' numbers in force.
@@ -184,8 +215,17 @@ impl Params {
     pub fn get(&self, key: &str) -> f64 {
         self.map.get(key).copied().unwrap_or_else(|| DEFAULTS.iter().find(|d| d.0 == key).map_or(0.0, |d| d.1))
     }
-    fn geti(&self, key: &str) -> i32 {
+    pub fn geti(&self, key: &str) -> i32 {
         self.get(key).round() as i32
+    }
+    /// These numbers with `set` over them (for tests: no global change).
+    #[allow(dead_code)]
+    pub fn with(&self, set: &[(&str, f64)]) -> Params {
+        let mut map = self.map.clone();
+        for &(k, v) in set {
+            map.insert(k.to_string(), v);
+        }
+        Params { map, generation: self.generation }
     }
     /// Every number, in the defaults' order (for the viewer's sheet).
     #[allow(dead_code)]

@@ -33,9 +33,11 @@ for u in units:
                 total += save(f"hauler-{d}-{up}.json", get("/model?" + q))
                 total += save(f"hauler-{d}-{up}.png", get(f"/anim.png?{q}&mpp=0.15&frames=32"))
     elif u["id"] == "accumulator":
-        u["controls"] = [u["controls"][1]]
+        # (The game's body seed, its first design; the five devices.)
+        u["controls"] = [c for c in u["controls"] if c["id"] == "tier"]
+        u["views"] = ["model", "anim"]
         for t in range(5):
-            q = f"unit=accumulator&seed=77001&tier={t}"
+            q = f"unit=accumulator&seed=2898652880&design=0&tier={t}"
             total += save(f"accumulator-{t}.json", get("/model?" + q))
             total += save(f"accumulator-{t}.png", get(f"/anim.png?{q}&mpp=0.6&frames=32"))
     elif u["id"] == "ship":

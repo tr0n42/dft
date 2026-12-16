@@ -70,21 +70,39 @@ fn smooth(t: f64) -> f64 {
 // other procedural elements."). Our own design: those two are its feel (a
 // walking building, a factory striding on long legs), not its shape.
 
-use crate::machines::{vox_turn, Vox, B};
+use crate::machines::{self, vox_turn, Params, Vox, B};
 
-/// The chassis: its length, height and depth (m), and how high its belly
-/// rides over the ground standing; the legs' two lengths.
-pub const LEN: usize = 170;
-const CH_H: i32 = 26;
-const CH_D: i32 = 40;
-const RIDE_M: f64 = 64.0;
-const THIGH_M: f32 = 50.0;
-const SHIN_M: f32 = 100.0;
-/// The hips along its length (model x), rear to front.
-const HIPS: [i32; 4] = [22, 54, 116, 148];
-/// The turn it is drawn at (vox_turn's steps of 15 degrees): its front end
-/// a little toward the camera.
-const YAW: i32 = -2;
+/// The body seed the game's Accumulators are made from; an Accumulator's
+/// design is its id among the variants (as a hauler's is).
+pub const ACC_SEED: u64 = 0xACC5_EED0;
+
+/// Its numbers (data/machines.toml `[accumulator]`, read like the hauler's:
+/// the viewer rereads them every time it draws, `--set` tries others).
+fn ap(p: &Params, k: &str) -> f64 {
+    p.get(&format!("accumulator.{k}"))
+}
+fn api(p: &Params, k: &str) -> i32 {
+    p.geti(&format!("accumulator.{k}"))
+}
+
+/// How many designs a body seed makes.
+#[allow(dead_code)]
+pub fn acc_variants() -> usize {
+    api(&machines::params(), "variants").max(1) as usize
+}
+
+/// The chassis length (m) in force.
+#[allow(dead_code)]
+pub fn acc_len() -> f64 {
+    ap(&machines::params(), "length")
+}
+
+/// A picture tall enough for it standing (m): its ride, hull and stacks.
+#[allow(dead_code)]
+pub fn acc_frame_h() -> f64 {
+    let p = machines::params();
+    ap(&p, "ride") + ap(&p, "hull_h_max") + ap(&p, "needle_h_max").max(ap(&p, "chimney_h_max")).max(ap(&p, "tower_h")) + 20.0
+}
 
 /// One baked picture of a block model: its cells (x, y from the anchor,
 /// block, hold index, light step, grime) and its sockets (x, y, depth, near).
@@ -116,20 +134,31 @@ fn hollow(v: &mut Vox) {
     }
 }
 
-/// Build the chassis and reactor for device tier `tier` from `seed`.
-pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
+/// Design `k` of body seed `seed` (its own seed, as a hauler design's).
+pub fn acc_design_seed(seed: u64, k: usize) -> u64 {
+    dft_sim::noise::hash(seed, k as i64, 1, 0xACC0)
+}
+
+/// Build the chassis and reactor of the design with seed `dseed`, for
+/// device tier `tier`, from the numbers `p`.
+pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
+    let seed = dseed;
     let r = |s: u64| unit(seed, s);
-    let ri = |s: u64, lo: i32, hi: i32| lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo) as f64) as i32;
+    let ri = |s: u64, lo: i32, hi: i32| if hi <= lo { lo } else { lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo) as f64) as i32 };
+    // A design's pick from a _min/_max pair.
+    let rng = |s: u64, k: &str| ri(s, api(p, &format!("{k}_min")), api(p, &format!("{k}_max")));
     let mut v = Vox::default();
-    let l = LEN as i32;
-    let zf = CH_D - 1;
+    let l = api(p, "length").max(60);
+    let zf = api(p, "depth").max(12) - 1;
+    let ch_h = rng(90, "hull_h").max(8);
+    let chamfer = api(p, "chamfer").max(0);
     let a = |m: Metal| B::M(m);
     // The hull: a long armoured block, its ends chamfered, its belly drawn in.
     for x in 0..l {
         let end = x.min(l - 1 - x);
-        let cut = (8 - end).max(0);
-        let top = CH_H - cut / 2;
-        let bot = (cut / 2).max(if end < 30 { 0 } else { 0 });
+        let cut = (chamfer - end).max(0);
+        let top = ch_h - cut / 2;
+        let bot = cut / 2;
         for y in bot..=top {
             let inset = if y < 3 { 3 - y } else { 0 } + cut / 3;
             v.fill(x, x, y, y, inset, zf - inset, a(Metal::Armour));
@@ -137,16 +166,17 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
     }
     // A light rim along its top edge, dark plate seams on its face.
     for x in 4..l - 4 {
-        v.put(x, CH_H, zf, a(Metal::Light));
+        v.put(x, ch_h, zf, a(Metal::Light));
     }
+    let (se0, se1) = (api(p, "seam_every_min").max(2), api(p, "seam_every_max").max(2));
     let mut x = ri(1, 10, 18);
     while x < l - 6 {
-        for y in 2..CH_H {
+        for y in 2..ch_h {
             v.put(x, y, zf, a(Metal::Dark));
         }
-        x += ri(x as u64 + 2, 14, 26);
+        x += ri(x as u64 + 2, se0, se1);
     }
-    for &y in &[9, 18] {
+    for &y in &[ch_h * 9 / 26, ch_h * 18 / 26] {
         for x in 4..l - 4 {
             if v.has(x, y, zf) {
                 v.put(x, y, zf, a(Metal::Dark));
@@ -154,8 +184,8 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
         }
     }
     // Grilles: rows of dark vents low on the face.
-    for k in 0..ri(3, 3, 6) {
-        let gx = ri(10 + k as u64, 12, l - 30);
+    for k in 0..rng(3, "grilles") {
+        let gx = ri(10 + k as u64, 12, (l - 30).max(13));
         for x in gx..gx + 8 {
             for y in (3..8).step_by(2) {
                 v.put(x, y, zf, a(Metal::Dark));
@@ -163,6 +193,7 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
         }
     }
     // Underneath: bone ribs, an organ's, hanging a block or two.
+    let (re0, re1) = (api(p, "rib_every_min").max(2), api(p, "rib_every_max").max(2));
     let mut x = 8;
     while x < l - 8 {
         for z in 6..zf - 6 {
@@ -171,16 +202,18 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
                 v.put(x, -2, z, a(Metal::Bone));
             }
         }
-        x += ri(x as u64 + 40, 9, 15);
+        x += ri(x as u64 + 40, re0, re1);
     }
     // Sinew cable bundles along its face, sagging between brackets.
-    for (ci, &cy) in [5, 14].iter().enumerate() {
+    let (cs0, cs1) = (api(p, "cable_span_min").max(4), api(p, "cable_span_max").max(4));
+    let sag_m = ap(p, "cable_sag") as f32;
+    for (ci, &cy) in [ch_h * 5 / 26, ch_h * 14 / 26].iter().enumerate() {
         let mut bx = 6;
         while bx < l - 20 {
-            let span = ri(bx as u64 * 3 + ci as u64, 22, 34);
+            let span = ri(bx as u64 * 3 + ci as u64, cs0, cs1);
             for i in 0..=span {
                 let u = i as f32 / span as f32;
-                let sag = (3.0 * (std::f32::consts::PI * u).sin()) as i32;
+                let sag = (sag_m * (std::f32::consts::PI * u).sin()) as i32;
                 v.put(bx + i, cy - sag, zf + 1, a(Metal::Sinew));
             }
             v.fill(bx, bx + 1, cy - 1, cy + 1, zf + 1, zf + 1, a(Metal::Armour));
@@ -188,35 +221,39 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
         }
     }
     // Hip housings, near and far: a heavy block with a dark socket.
-    for &hx in &HIPS {
+    let (hw, hh) = (api(p, "hip_w").max(2), api(p, "hip_h").max(4));
+    for hx in acc_hips(p) {
         for (z0, z1, near) in [(zf + 1, zf + 3, true), (-3, -1, false)] {
-            v.fill(hx - 5, hx + 5, 1, 11, z0, z1, a(Metal::Armour));
+            v.fill(hx - hw, hx + hw, 1, hh, z0, z1, a(Metal::Armour));
             let zc = if near { z1 } else { z0 };
-            v.fill(hx - 2, hx + 2, 4, 8, zc, zc, a(Metal::Dark));
-            v.sockets.push((hx, 6, zc, near));
+            v.fill(hx - 2, hx + 2, hh / 2 - 2, hh / 2 + 2, zc, zc, a(Metal::Dark));
+            v.sockets.push((hx, hh / 2 + 1, zc, near));
         }
     }
     // The sensor cab at the front: lower, forward, a cluster of eyes.
-    let cab_x = l - 14;
+    let cab_len = api(p, "cab_len").max(4);
+    let cab_h = api(p, "cab_h").max(8);
+    let cab_x = l - cab_len;
     for x in cab_x..l + 7 {
-        let hh = 18 - ((x - cab_x) as f32 * 0.25) as i32;
+        let hh = cab_h - ((x - cab_x) as f32 * 0.25) as i32;
         v.fill(x, x, 4, hh, 8, zf - 6, a(Metal::Armour));
     }
-    for (ei, &(ex, ey)) in [(l - 2, 13), (l + 1, 14), (l + 4, 13), (l - 1, 10), (l + 2, 10), (l + 5, 11)].iter().enumerate() {
-        let _ = ei;
+    let ey = cab_h - 5;
+    for &(ex, ey) in &[(l - 2, ey), (l + 1, ey + 1), (l + 4, ey), (l - 1, ey - 3), (l + 2, ey - 3), (l + 5, ey - 2)] {
         v.put(ex, ey, zf - 5, B::Eye);
         v.put(ex + 1, ey, zf - 5, B::Eye);
         v.put(l + 7, ey, 12 + (ex - l).rem_euclid(14), B::Eye);
     }
     for x in cab_x..l + 6 {
-        v.put(x, 17, zf - 5, a(Metal::Light));
+        v.put(x, cab_h - 1, zf - 5, a(Metal::Light));
     }
     // The deck.
-    let deck = CH_H + 1;
+    let deck = ch_h + 1;
     v.fill(6, l - 16, deck, deck, 2, zf - 2, a(Metal::Dark));
     // The receiving bay, forward: walls round a hold where fuel comes in.
-    let (rb0, rb1) = (ri(20, 118, 124), ri(21, 142, 148));
-    let rh = ri(22, 9, 12);
+    let rb1 = l - rng(21, "recv_end");
+    let rb0 = rb1 - rng(20, "recv_w").max(4);
+    let rh = rng(22, "recv_h").max(3);
     for x in rb0..=rb1 {
         for y in deck + 1..=deck + rh {
             let wall = x == rb0 || x == rb1 || y == deck + rh;
@@ -235,8 +272,9 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
         v.put(cx, deck + rh + 1, zf - 1, B::Lamp);
     }
     // The export bay, aft: a frame of racks, glowing cells in rows.
-    let (eb0, eb1) = (ri(23, 12, 16), ri(24, 40, 46));
-    let eh = ri(25, 13, 17);
+    let eb0 = rng(23, "export_start");
+    let eb1 = eb0 + rng(24, "export_w").max(4);
+    let eh = rng(25, "export_h").max(4);
     for x in eb0..=eb1 {
         for y in deck + 1..=deck + eh {
             let frame = x == eb0 || x == eb1 || y == deck + eh || y == deck + 1;
@@ -246,40 +284,40 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
         }
     }
     // Crane arms: segmented, a joint every few blocks, a sinew cable along.
+    let seg_len = ap(p, "crane_seg").max(2.0) as f32;
     for (k, base) in [(0u64, rb0 - 4), (1u64, eb1 + 4)] {
-        let mut p = (base as f32, deck as f32);
+        let mut pt = (base as f32, deck as f32);
         let dir = if k == 0 { 1.0f32 } else { -1.0 };
-        let segs = ri(30 + k, 3, 4);
+        let segs = rng(30 + k, "crane_segs");
         for s in 0..segs {
             let ang = (70.0 - 35.0 * s as f32).to_radians();
-            let len = 7.0;
-            for i in 0..len as i32 {
-                let (x, y) = (p.0 + dir * ang.cos() * i as f32, p.1 + ang.sin() * i as f32);
+            for i in 0..seg_len as i32 {
+                let (x, y) = (pt.0 + dir * ang.cos() * i as f32, pt.1 + ang.sin() * i as f32);
                 v.fill(x as i32, x as i32 + 1, y as i32, y as i32 + 1, zf - 5, zf - 4, a(Metal::Armour));
                 v.put(x as i32, y as i32 + 2, zf - 3, a(Metal::Sinew));
             }
-            p = (p.0 + dir * ang.cos() * len, p.1 + ang.sin() * len);
-            v.fill(p.0 as i32 - 1, p.0 as i32 + 1, p.1 as i32 - 1, p.1 as i32 + 1, zf - 6, zf - 3, a(Metal::Bone));
+            pt = (pt.0 + dir * ang.cos() * seg_len, pt.1 + ang.sin() * seg_len);
+            v.fill(pt.0 as i32 - 1, pt.0 as i32 + 1, pt.1 as i32 - 1, pt.1 as i32 + 1, zf - 6, zf - 3, a(Metal::Bone));
         }
     }
     // A mast at the front, segmented.
     let mx = l - 22;
-    for y in deck..deck + ri(31, 16, 22) {
+    for y in deck..deck + rng(31, "mast") {
         v.fill(mx, mx + 1, y, y, zf - 8, zf - 7, a(if (y / 3) % 2 == 0 { Metal::Armour } else { Metal::Dark }));
     }
     // The stacks, by the device it runs (mid-deck): furnace chimneys; fission
     // cooling towers; fusion spires of stacked pods; antimatter needles in
-    // collars; one squat dark stack for the black hole. A vent block marks
+    // collars; one squat dark crown for the black hole. A vent block marks
     // each mouth and glow band (drawn by tier each frame).
     let (s0, s1) = (eb1 + 8, rb0 - 8);
     let zc = zf / 2;
     match tier {
         0 => {
-            let n = ri(40, 3, 4);
+            let n = rng(40, "chimneys").max(1);
             for i in 0..n {
                 let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
-                let tall = ri(41 + i as u64, 24, 40);
-                let wdt = ri(45 + i as u64, 2, 3);
+                let tall = rng(41 + i as u64, "chimney_h").max(4);
+                let wdt = rng(45 + i as u64, "chimney_w").max(1);
                 for y in deck..deck + tall {
                     let band = (y - deck) % 8 == 7;
                     v.fill(cx - wdt, cx + wdt, y, y, zc - wdt, zc + wdt + 4, a(if band { Metal::Dark } else { Metal::Armour }));
@@ -288,37 +326,43 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
             }
         }
         1 => {
-            for i in 0..2 {
-                let cx = s0 + (s1 - s0) * (2 * i + 1) / 4;
-                let tall = 34;
+            let n = api(p, "towers").max(1);
+            let tall = api(p, "tower_h").max(4);
+            let r0 = ap(p, "tower_r").max(2.0) as f32;
+            let waist = ap(p, "tower_waist") as f32;
+            for i in 0..n {
+                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
                 for y in 0..tall {
                     let t = y as f32 / tall as f32;
-                    let rr = (11.0 * (1.0 - 0.38 * (std::f32::consts::PI * t).sin())) as i32;
+                    let rr = (r0 * (1.0 - waist * (std::f32::consts::PI * t).sin())) as i32;
                     for dx in -rr..=rr {
                         let dz = ((rr * rr - dx * dx) as f32).sqrt() as i32;
                         v.put(cx + dx, deck + y, zc + dz, a(if y % 6 == 5 { Metal::Dark } else { Metal::Armour }));
                     }
                 }
-                for dx in -9..=9 {
+                let mouth = (r0 * 0.82) as i32;
+                for dx in -mouth..=mouth {
                     v.put(cx + dx, deck + tall, zc + 6, B::Vent);
                 }
             }
         }
         2 => {
-            for i in 0..3 {
-                let cx = s0 + (s1 - s0) * (2 * i + 1) / 6;
-                let pods = ri(50 + i as u64, 5, 7);
-                for p in 0..pods {
-                    let y0 = deck + p * 6;
+            let n = api(p, "spires").max(1);
+            for i in 0..n {
+                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
+                let pods = rng(50 + i as u64, "pods").max(1);
+                for q in 0..pods {
+                    let y0 = deck + q * 6;
                     v.fill(cx - 3, cx + 3, y0, y0 + 4, zc - 3, zc + 3, a(Metal::Armour));
                     v.fill(cx - 2, cx + 2, y0 + 5, y0 + 5, zc - 2, zc + 3, B::Vent);
                 }
             }
         }
         3 => {
-            for i in 0..2 {
-                let cx = s0 + (s1 - s0) * (2 * i + 1) / 4;
-                let tall = ri(60 + i as u64, 40, 48);
+            let n = api(p, "needles").max(1);
+            for i in 0..n {
+                let cx = s0 + (s1 - s0) * (2 * i + 1) / (2 * n);
+                let tall = rng(60 + i as u64, "needle_h").max(4);
                 for y in deck..deck + tall {
                     let collar = (y - deck) % 10 == 0;
                     let rr = if collar { 4 } else { 1 };
@@ -332,12 +376,13 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
         }
         _ => {
             let cx = (s0 + s1) / 2;
-            let tall = 22;
+            let tall = api(p, "crown_h").max(4);
+            let r0 = api(p, "crown_r").max(3);
             for y in 0..tall {
-                let rr = 10 - y / 6;
+                let rr = (r0 - y * r0 / (tall + tall / 2).max(1)).max(2);
                 v.fill(cx - rr, cx + rr, deck + y, deck + y, zc - rr, zc + rr, a(if y % 5 == 4 { Metal::Bone } else { Metal::Dark }));
             }
-            v.fill(cx - 5, cx + 5, deck + tall, deck + tall + 1, zc, zc + 6, B::Vent);
+            v.fill(cx - r0 / 2, cx + r0 / 2, deck + tall, deck + tall + 1, zc, zc + 6, B::Vent);
         }
     }
     v.anchor = (l / 2, 0);
@@ -345,7 +390,10 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
     // The reactor: a pod slung under it, ribbed, its seams glowing with the
     // device inside (the heart).
     let mut rv = Vox::default();
-    let (rx, ry, rz) = (26.0f32, 17.0f32, 15.0f32);
+    let (rx, ry, rz) = (ap(p, "reactor_rx").max(4.0) as f32, ap(p, "reactor_ry").max(4.0) as f32, ap(p, "reactor_rz").max(4.0) as f32);
+    let rib_every = api(p, "reactor_rib_every").max(2);
+    let s4 = (ry * 4.0 / 17.0).round() as i32;
+    let s10 = (ry * 10.0 / 17.0).round() as i32;
     for x in -(rx as i32)..=(rx as i32) {
         for y in -(ry as i32)..=(ry as i32) {
             for z in -(rz as i32)..=(rz as i32) {
@@ -355,8 +403,8 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
                 if u * u + w2 * w2 + q * q > 1.0 {
                     continue;
                 }
-                let rib = (x + 100) % 8 == 0;
-                let seam = !rib && (y == -4 || y == 4 || y == -10) && (x + 100) % 8 > 1;
+                let rib = (x + 1000) % rib_every == 0;
+                let seam = !rib && (y == -s4 || y == s4 || y == -s10) && (x + 1000) % rib_every > 1;
                 rv.put(x + rx as i32, y + ry as i32, z + rz as i32, if seam { B::Vent } else if rib { a(Metal::Bone) } else { a(Metal::Armour) });
             }
         }
@@ -372,23 +420,44 @@ pub fn acc_vox(seed: u64, tier: u8) -> (Vox, Vox) {
     (v, rv)
 }
 
+/// The hips along its length (model x), rear to front.
+pub fn acc_hips(p: &Params) -> [i32; 4] {
+    let l = api(p, "length").max(60);
+    let (inset, gap) = (api(p, "hip_inset"), api(p, "hip_gap"));
+    [inset, inset + gap, l - inset - gap, l - inset]
+}
+
 /// Bake both models at the seven turns.
-pub fn acc_model(seed: u64, tier: u8) -> AccModel {
-    let (v, rv) = acc_vox(seed, tier);
+pub fn acc_model(dseed: u64, tier: u8, p: &Params) -> AccModel {
+    let (v, rv) = acc_vox(dseed, tier, p);
     let bake = |m: &Vox| -> Vec<Pic> {
         (-3..=3).map(|k| {
-            let (cells, socks) = vox_turn(m, k, seed);
+            let (cells, socks) = vox_turn(m, k, dseed);
             Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }
         }).collect()
     };
     AccModel { chassis: bake(&v), reactor: bake(&rv), vox: v, rvox: rv }
 }
 
-/// The baked models, by (seed, tier) (made once each).
-static MODELS: std::sync::LazyLock<std::sync::Mutex<HashMap<(u64, u8), std::sync::Arc<AccModel>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+/// The baked models, by (body seed, design, tier) and the numbers'
+/// generation (made once each; a change of numbers makes them afresh, as the
+/// haulers' are).
+#[allow(clippy::type_complexity)]
+static MODELS: std::sync::LazyLock<std::sync::Mutex<HashMap<(u64, usize, u8, u64), std::sync::Arc<AccModel>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
-pub fn model_for(seed: u64, tier: u8) -> std::sync::Arc<AccModel> {
-    MODELS.lock().unwrap().entry((seed, tier)).or_insert_with(|| std::sync::Arc::new(acc_model(seed, tier))).clone()
+/// Design `k` (taken among the variants) of body seed `seed` at tier `tier`.
+pub fn model_for(seed: u64, k: usize, tier: u8) -> std::sync::Arc<AccModel> {
+    let p = machines::params();
+    let k = k % api(&p, "variants").max(1) as usize;
+    let key = (seed, k, tier, p.generation);
+    let mut m = MODELS.lock().unwrap();
+    if let Some(x) = m.get(&key) {
+        return x.clone();
+    }
+    m.retain(|kk, _| kk.3 == p.generation);
+    let x = std::sync::Arc::new(acc_model(acc_design_seed(seed, k), tier, &p));
+    m.insert(key, x.clone());
+    x
 }
 
 /// Its picture's height (m) for framing: chassis, deck and stacks, and the
@@ -444,6 +513,8 @@ pub struct Pose {
 }
 
 pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
+    let pp = machines::params();
+    let (lift_m, sink_m, sway_m, swing_m, ride_m) = (ap(&pp, "lift"), ap(&pp, "sink"), ap(&pp, "sway"), ap(&pp, "swing"), ap(&pp, "ride"));
     let at = |ang: f64, r: f64| (ang.cos() * r, ang.sin() * r);
     let mut fa = a.foot_a;
     let mut fr = a.foot_r;
@@ -460,10 +531,10 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
         let l = leg as usize;
         fa[l] = from + (to - from) * q;
         fr[l] = a.foot_r[l] + (to_r - a.foot_r[l]) * q;
-        lift[l] = 9.0 * (std::f64::consts::PI * p.powf(0.7)).sin().max(0.0);
+        lift[l] = lift_m * (std::f64::consts::PI * p.powf(0.7)).sin().max(0.0);
         body_a = b0 + (b1 - b0) * smooth(p);
-        sink = 2.0 * (std::f64::consts::PI * p).sin();
-        sway = 0.04 * (std::f64::consts::PI * 2.0 * p).sin() * (to - from).signum();
+        sink = sink_m * (std::f64::consts::PI * p).sin();
+        sway = sway_m * (std::f64::consts::PI * 2.0 * p).sin() * (to - from).signum();
         if now >= t1 - 0.8 && now <= t1 + 0.2 {
             planted = Some((at(to, to_r), now - (t1 - 0.8)));
         }
@@ -476,7 +547,7 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     let angle = (rear.1 - front.1).atan2(rear.0 - front.0);
     let ground = fr.iter().sum::<f64>() / 4.0;
     let breath = beat(a.tier, now, a.id) as f64;
-    let mut r = ground + RIDE_M - sink + breath * 0.8;
+    let mut r = ground + ride_m - sink + breath * 0.8;
     let mut folded = 0.0f32;
     if now < a.landed {
         // Carried down from the mother swarm, legs folded, at landfall.
@@ -487,7 +558,7 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     } else if now < a.landed + 1.5 {
         r -= 3.0 * (std::f64::consts::PI * (now - a.landed) / 1.5).sin();
     }
-    let swing = sway + 0.015 * (now * 0.6 + a.id as f64).sin();
+    let swing = sway + swing_m * (now * 0.6 + a.id as f64).sin();
     Pose { mid: at(body_a, r), angle, facing: -a.facing, feet, folded, planted, swing }
 }
 
@@ -495,10 +566,14 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
 /// its couriers. Lights into `lights` (world x, y, reach, colour 0-255,
 /// intensity); what to pour into `puffs`. Returns the blocks drawn.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs) -> usize {
+pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, seed: u64, yaw: Option<i32>, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs) -> usize {
     let p = pose(a, now);
-    let m = model_for(0xACC5_EED0 ^ a.id as u64, a.tier);
-    let yi = (YAW + 3) as usize;
+    let pp = machines::params();
+    let m = model_for(seed, a.id as usize, a.tier);
+    let yi = (yaw.unwrap_or_else(|| api(&pp, "yaw")).clamp(-3, 3) + 3) as usize;
+    let (thigh, shin) = (ap(&pp, "thigh") as f32, ap(&pp, "shin") as f32);
+    let (thigh_w, knee_w, shin_w, foot_w) = (ap(&pp, "thigh_w") as f32, ap(&pp, "knee_w") as f32, ap(&pp, "shin_w") as f32, ap(&pp, "foot_w") as f32);
+    let (splay, joint_r) = (api(&pp, "foot_splay").max(1), api(&pp, "joint_r").max(1));
     let pic = &m.chassis[yi];
     let rpic = &m.reactor[yi];
     let f = p.facing;
@@ -547,9 +622,9 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         let dist = dx.hypot(dy).max(1e-3);
         // Two-bone: the knee where the thigh and shin meet, on the side away
         // from the ground (a strider's high knee).
-        let d = dist.min(THIGH_M + SHIN_M - 0.5).max((SHIN_M - THIGH_M).abs() + 0.5);
-        let a1 = (THIGH_M * THIGH_M + d * d - SHIN_M * SHIN_M) / (2.0 * d);
-        let hgt = (THIGH_M * THIGH_M - a1 * a1).max(0.0).sqrt();
+        let d = dist.min(thigh + shin - 0.5).max((shin - thigh).abs() + 0.5);
+        let a1 = (thigh * thigh + d * d - shin * shin) / (2.0 * d);
+        let hgt = (thigh * thigh - a1 * a1).max(0.0).sqrt();
         let (ux, uy) = (dx / dist, dy / dist);
         let (nx, ny) = (-uy, ux);
         let s = if nx * up.0 as f32 + ny * up.1 as f32 > 0.0 { 1.0 } else { -1.0 };
@@ -573,10 +648,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                 }
             }
         };
-        seg(ras, (hx, hy), knee, 10.0, 8.0);
-        seg(ras, knee, (fx, fy), 7.0, 4.0);
+        seg(ras, (hx, hy), knee, thigh_w, knee_w);
+        seg(ras, knee, (fx, fy), shin_w, foot_w);
         // Joint housings at hip and knee; a sinew cable from hip to shin.
-        for &(jx, jy, r) in &[(hx, hy, 4i32), (knee.0, knee.1, 4)] {
+        for &(jx, jy, r) in &[(hx, hy, joint_r), (knee.0, knee.1, joint_r)] {
             for j in -r..=r {
                 for k in -r..=r {
                     let rr = j * j + k * k;
@@ -596,13 +671,13 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         }
         // The foot: a splayed pad with claws.
         let side = (up.1 as f32, -up.0 as f32);
-        for j in -5i32..=5 {
+        for j in -splay..=splay {
             for k in 0i32..2 {
                 let (x, y) = (fx + side.0 * j as f32 + up.0 as f32 * k as f32, fy + side.1 * j as f32 + up.1 as f32 * k as f32);
                 ras.put(x.floor(), y.floor(), lin(if k == 0 { Metal::Dark.rgb(0.3) } else { Metal::Armour.lit(0.4, shade) }));
             }
         }
-        for &j in &[-6i32, 0, 6] {
+        for &j in &[-splay - 1, 0, splay + 1] {
             let (x, y) = (fx + side.0 * j as f32, fy + side.1 * j as f32);
             ras.put(x.floor(), y.floor(), lin(Metal::Bone.lit(0.6, shade)));
         }
@@ -614,7 +689,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     quads += ras.flush(pos, col);
     // The reactor, slung under the chassis on tendons, swinging; its seams
     // glowing with the device (the heart).
-    let hang = 9.0f64;
+    let hang = ap(&pp, "reactor_hang");
     let rtop = (p.mid.0 - up.0 * hang, p.mid.1 - up.1 * hang);
     let ra = p.angle + p.swing;
     let mut ras = Raster::new(scr, to_screen(rtop.0, rtop.1), ra as f32);
@@ -643,7 +718,9 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     quads += ras.flush(pos, col);
     // Its tendons, chassis to reactor.
     let mut ras = Raster::new(scr, mid_s, 0.0);
-    for &k in &[-14.0f32, -5.0, 5.0, 14.0] {
+    let nt = api(&pp, "tendons").max(1);
+    let half = (ap(&pp, "reactor_rx") as f32 * 0.55).max(2.0);
+    for k in (0..nt).map(|i| if nt == 1 { 0.0 } else { -half + 2.0 * half * i as f32 / (nt - 1) as f32 }) {
         let top = to_world(k, -2.0);
         let rr = (rtop.0 + (ca * (k * 0.4) as f64), rtop.1 + (sa * (k * 0.4) as f64));
         for i in 0..=16 {
@@ -835,7 +912,7 @@ pub struct Puffs {
 }
 
 /// The tier's light colour (0-255) and palette step for its glow.
-fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
+pub fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
     match tier {
         0 => FIRE.at(q),
         1 => FIRE.at(0.42 + q * 0.25),
@@ -1031,4 +1108,81 @@ pub fn draw_ships(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn F
     }
     let _ = &mut ras;
     quads
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One piece, blocks touching at faces, edges or corners.
+    fn whole(v: &Vox) -> bool {
+        let Some(&first) = v.cells.keys().next() else { return false };
+        let mut seen = std::collections::HashSet::from([first]);
+        let mut todo = vec![first];
+        while let Some((x, y, z)) = todo.pop() {
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let c = (x + dx, y + dy, z + dz);
+                        if v.cells.contains_key(&c) && seen.insert(c) {
+                            todo.push(c);
+                        }
+                    }
+                }
+            }
+        }
+        seen.len() == v.cells.len()
+    }
+
+    #[test]
+    fn every_accumulator_design_is_whole_with_its_organs_at_every_device() {
+        let p = machines::params();
+        for k in 0..acc_variants() {
+            for tier in 0..5u8 {
+                let (v, rv) = acc_vox(acc_design_seed(ACC_SEED, k), tier, &p);
+                assert!(whole(&v), "design {k} tier {tier}: chassis in pieces");
+                assert!(whole(&rv), "design {k} tier {tier}: reactor in pieces");
+                assert!(!v.hold.is_empty(), "design {k}: no receiving bay");
+                assert_eq!(v.sockets.len(), 8, "design {k}: four hips, near and far");
+                assert!(v.cells.values().filter(|b| **b == B::Eye).count() >= 6, "design {k}: its eyes");
+                assert!(v.cells.values().any(|b| *b == B::Lamp), "design {k}: no export cells");
+                assert!(v.cells.values().any(|b| *b == B::Vent), "design {k} tier {tier}: no stack mouths");
+                assert!(rv.cells.values().any(|b| *b == B::Vent), "design {k} tier {tier}: the reactor's seams");
+            }
+        }
+    }
+
+    #[test]
+    fn accumulator_designs_differ_and_repeat_by_seed() {
+        let p = machines::params();
+        let shape = |k: usize| {
+            let (v, _) = acc_vox(acc_design_seed(ACC_SEED, k), 0, &p);
+            let mut c: Vec<_> = v.cells.into_iter().collect();
+            c.sort_by_key(|e| e.0);
+            c
+        };
+        assert_eq!(shape(0), shape(0));
+        let shapes: std::collections::HashSet<_> = (0..acc_variants()).map(|k| format!("{:?}", shape(k))).collect();
+        assert_eq!(shapes.len(), acc_variants(), "designs repeat");
+    }
+
+    #[test]
+    fn the_accumulators_numbers_shape_it() {
+        let p = machines::params();
+        let dseed = acc_design_seed(ACC_SEED, 0);
+        let span = |v: &Vox, f: fn(&(i32, i32, i32)) -> i32| {
+            let xs: Vec<i32> = v.cells.keys().map(f).collect();
+            xs.iter().max().unwrap() - xs.iter().min().unwrap()
+        };
+        let (v0, r0) = acc_vox(dseed, 0, &p);
+        let (v1, r1) = acc_vox(dseed, 0, &p.with(&[("accumulator.length", 220.0), ("accumulator.reactor_rx", 34.0)]));
+        let grew = span(&v1, |c| c.0) - span(&v0, |c| c.0);
+        assert!((grew - 50).abs() <= 3, "length: grew {grew} for 50");
+        assert!(span(&r1, |c| c.0) > span(&r0, |c| c.0), "the reactor's size");
+        let tall = p.with(&[("accumulator.hull_h_min", 40.0), ("accumulator.hull_h_max", 40.0)]);
+        let (v2, _) = acc_vox(dseed, 0, &tall);
+        let top = |v: &Vox| v.cells.iter().filter(|(_, b)| matches!(b, B::M(Metal::Light))).map(|(c, _)| c.1).max().unwrap();
+        assert!(top(&v2) >= 40, "the hull's height: rim at {}", top(&v2));
+        assert_eq!(acc_hips(&p.with(&[("accumulator.hip_inset", 30.0)]))[0], 30);
+    }
 }

@@ -30,6 +30,8 @@
 //!              cutters' eyes pulsing (12 frames over 4 s);
 //!   frames/    the hovering and flying frames one by one (anim-hover-NN.png,
 //!              anim-fly-NN.png), for flipping through;
+//!   accumulator.png, accumulator-walk.png  the Accumulator standing at its
+//!              seven turns by its five devices, and walking (0.5 m a pixel);
 //!   legend.txt what each panel is, where, at what zoom, and the numbers used.
 //! The light pass (lamps lighting the hull and ground) is the game's, not
 //! drawn here: lamps show as their own blocks only.
@@ -327,6 +329,15 @@ fn draw_all(out: &Path, seed: u64) -> String {
         let _ = writeln!(legend, "next 300 rows: design 0 face on through its 16 steps upright to the body (0.25 m a pixel); next 300: the same turned 45 degrees");
         let _ = writeln!(legend, "last 240 rows: every design at 0.4 m a pixel, then at 1.5, each at a different turn, over ground");
     }
+    // ---- accumulator.png, accumulator-walk.png ----
+    {
+        std::fs::write(out.join("accumulator.png"), acc_sheet_png(energy_art::ACC_SEED, 0, 0.5)).ok();
+        let (walk, fw) = anim_png("accumulator", energy_art::ACC_SEED, 0, 0, 8, 0.5, [0; machines::HAULER_LEVER_N]);
+        std::fs::write(out.join("accumulator-walk.png"), walk).ok();
+        let _ = writeln!(legend, "\naccumulator.png: the Accumulator (the game's body seed, design 0) standing at 0.5 m a pixel: seven turns (rows, -45 to 45 degrees; the game draws accumulator.yaw) by the five devices (columns: furnace, fission, fusion, antimatter, black hole), over ground");
+        let _ = writeln!(legend, "accumulator-walk.png: the same at the furnace, 8 frames ({fw} px each) through one cycle of four strides at 0.5 m a pixel, its smoke drawn as soot squares (the game pours fluid smoke)");
+        let _ = writeln!(legend, "accumulator designs per body seed: {}", energy_art::acc_variants());
+    }
     let _ = writeln!(legend, "\nnumbers in force (data/machines.toml, then --set):");
     for (k, v) in p.all() {
         let _ = writeln!(legend, "  {k} = {v}");
@@ -454,13 +465,17 @@ fn model_json(seed: u64, k: usize, fill: f32, tiers: machines::HaulerTiers) -> S
 
 /// The Accumulator's block models (chassis, and the reactor hung under it)
 /// for the 3D view, at device tier `tier`.
-fn acc_model_json(seed: u64, tier: u8) -> String {
-    let m = energy_art::model_for(0xACC5_EED0 ^ seed, tier);
+fn acc_model_json(seed: u64, k: usize, tier: u8) -> String {
+    let n = energy_art::acc_variants();
+    let k = k % n;
+    let m = energy_art::model_for(seed, k, tier);
+    let p = machines::params();
     let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", (c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
-    let glow = energy_art::FIRE.at(0.35);
+    let glow = energy_art::tier_glow(tier, 0.35);
     let mut cells: Vec<String> = Vec::new();
     let (ax, ay) = (m.rvox.anchor.0, m.rvox.anchor.1);
-    for (vox, off) in [(&m.vox, (0, 0, 0)), (&m.rvox, (energy_art::LEN as i32 / 2 - ax, -9 - ay, 4))] {
+    let hang = p.get("accumulator.reactor_hang").round() as i32;
+    for (vox, off) in [(&m.vox, (0, 0, 0)), (&m.rvox, (m.vox.anchor.0 - ax, -hang - ay, 4))] {
         let mut keys: Vec<&(i32, i32, i32)> = vox.cells.keys().collect();
         keys.sort();
         for key in keys {
@@ -476,7 +491,164 @@ fn acc_model_json(seed: u64, tier: u8) -> String {
             cells.push(format!("[{},{},{},\"{c}\",\"{kind}\"]", x + off.0, y + off.1, z + off.2));
         }
     }
-    format!("{{\"seed\":{seed},\"design\":0,\"designs\":1,\"hold\":0,\"cells\":[{}]}}", cells.join(","))
+    format!("{{\"seed\":{seed},\"design\":{k},\"designs\":{n},\"hold\":{},\"cells\":[{}]}}", m.vox.hold.len(), cells.join(","))
+}
+
+/// The Accumulator standing on flat ground (a planet of radius `R0`), for
+/// the viewer's still pictures: design `k`, device tier `tier`.
+const R0: f64 = 50_000.0;
+fn acc_standing(k: usize, tier: u8) -> dft_sim::swarm::AccView {
+    let a0 = std::f64::consts::FRAC_PI_2;
+    let half = 0.6 * energy_art::acc_len() / R0;
+    dft_sim::swarm::AccView {
+        id: k as u32,
+        a: a0,
+        foot_a: [a0 - half, a0 - half / 3.0, a0 + half / 3.0, a0 + half],
+        foot_r: [R0; 4],
+        stride: None,
+        walked: 0.0,
+        tier,
+        burning: true,
+        hopper: 0.5,
+        charge: 0.6,
+        el: 0,
+        trips: Vec::new(),
+        mother_r: R0 + 160.0,
+        dropped: -100.0,
+        landed: -80.0,
+        facing: -1.0,
+    }
+}
+
+/// One Accumulator standing, drawn whole (legs, reactor, chassis) by the
+/// game's code at turn `yaw` into the panel whose middle is (cx, cy), with
+/// ground under it.
+fn acc_still(cv: &mut Canvas, cx: f32, cy: f32, x0: usize, x1: usize, bottom: usize, mpp: f64, seed: u64, k: usize, tier: u8, yaw: i32) {
+    let a = acc_standing(k, tier);
+    let p = energy_art::pose(&a, 0.0);
+    let to_screen = |x: f64, y: f64| Vec2::new(((x - p.mid.0) / mpp) as f32, ((y - p.mid.1) / mpp) as f32);
+    let gy = (cy - to_screen(0.0, R0).y).round().max(0.0) as usize;
+    cv.ground(x0, x1, gy, bottom, mpp);
+    let scr = Screen { mpp, w: 2.0, h: 2.0 };
+    let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
+    let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
+    energy_art::draw(&scr, &to_screen, &a, seed, Some(yaw), 0.0, 0.0, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
+    cv.quads(cx, cy, &pos, &col);
+}
+
+/// The Accumulator's sheet: its seven turns (rows, -45 to 45 degrees) by its
+/// five devices (columns, furnace to black hole), standing, at `mpp` (at
+/// least 0.4 m a pixel: it is 170 m long). The game draws it at one turn
+/// (accumulator.yaw), so each row is a choice of how it is seen.
+fn acc_sheet_png(seed: u64, k: usize, mpp: f64) -> Vec<u8> {
+    let mpp = mpp.max(0.4);
+    let fw = ((energy_art::acc_len() + 140.0) / mpp).ceil() as usize;
+    let fh = ((energy_art::acc_frame_h() + 40.0) / mpp).ceil() as usize;
+    let mut cv = Canvas::new(fw * 5, fh * machines::VOX_TURNS);
+    for (row, yaw) in (-machines::VOX_TURN_MOST..=machines::VOX_TURN_MOST).enumerate() {
+        for tier in 0..5u8 {
+            let (cx, cy) = ((tier as usize * fw + fw / 2) as f32, (row * fh) as f32 + fh as f32 * 0.62);
+            acc_still(&mut cv, cx, cy, tier as usize * fw, (tier as usize + 1) * fw, (row + 1) * fh, mpp, seed, k, tier, yaw);
+            cv.rect(((tier as usize + 1) * fw) as i64 - 1, (row * fh) as i64, ((tier as usize + 1) * fw) as i64, ((row + 1) * fh) as i64, [40, 44, 52]);
+        }
+        cv.rule((row + 1) * fh - 1);
+    }
+    cv.png()
+}
+
+/// The Accumulator refitted from device `from` to `to`, at the turn the game
+/// draws it, as a strip of frames: couriers coming down (3), the old stacks
+/// taken down and the new ones built (8, each new block glowing as it is
+/// fitted), done (1). Its chassis and reactor as baked; the legs, drawn live,
+/// are left out.
+fn acc_refit_png(seed: u64, k: usize, mpp: f64, from: u8, to: u8) -> Vec<u8> {
+    use std::collections::HashSet;
+    let mpp = mpp.max(0.3);
+    let p = machines::params();
+    let yi = (p.geti("accumulator.yaw").clamp(-3, 3) + 3) as usize;
+    let hang = p.get("accumulator.reactor_hang") as f32;
+    let (old, new) = (energy_art::model_for(seed, k, from), energy_art::model_for(seed, k, to));
+    let (oc, nc) = (&old.chassis[yi].cells, &new.chassis[yi].cells);
+    let key = |c: &(i32, i32, B, i32, i8, f32)| (c.0, c.1, c.2);
+    let ok: HashSet<_> = oc.iter().map(key).collect();
+    let nk: HashSet<_> = nc.iter().map(key).collect();
+    let mut gone: Vec<_> = oc.iter().filter(|c| !nk.contains(&key(c))).copied().collect();
+    gone.sort_by_key(|c| -c.1);
+    let mut added: Vec<_> = nc.iter().filter(|c| !ok.contains(&key(c))).copied().collect();
+    added.sort_by_key(|c| c.1);
+    let kept: Vec<_> = nc.iter().filter(|c| ok.contains(&key(c))).copied().collect();
+    let ymax = oc.iter().chain(nc.iter()).map(|c| c.1).max().unwrap_or(60) as f64;
+    let rh = new.reactor[yi].cells.iter().map(|c| -c.1).max().unwrap_or(40) as f64;
+    let (top, bot) = (ymax + 30.0, hang as f64 + rh + 10.0);
+    let fw = ((energy_art::acc_len() + 60.0) / mpp).ceil() as usize;
+    let fh = ((top + bot) / mpp).ceil() as usize;
+    let frames = 12usize;
+    let mut cv = Canvas::new(fw * frames, fh);
+    let scr = Screen { mpp, w: 2.0, h: 2.0 };
+    let paint = |ras: &mut machines::Raster, c: &(i32, i32, B, i32, i8, f32), tier: u8, glow: bool| {
+        let col = if glow {
+            [LC[0] * 1.3, LC[1] * 1.3, LC[2] * 1.3]
+        } else {
+            match c.2 {
+                B::M(mm) => mm.lit(c.5, c.4 as i32),
+                B::Vent => energy_art::tier_glow(tier, 0.35),
+                B::Lamp => [LC[0] * 0.8, LC[1] * 0.8, LC[2] * 0.8],
+                B::Eye => LC,
+                B::Hold => [0.5, 0.39, 0.27],
+                _ => Metal::Dark.rgb(0.2),
+            }
+        };
+        ras.put(c.0 as f32, c.1 as f32, machines::lin(col));
+    };
+    for f in 0..frames {
+        let (cx, cy) = ((f * fw + fw / 2) as f32, (top / mpp) as f32);
+        let (mut pos, mut col) = (Vec::new(), Vec::new());
+        // (Building: the first half takes the old parts down, top first; the
+        // second puts the new ones up, bottom first.)
+        let prog = if f < 3 { 0.0f32 } else if f < 11 { (f - 3) as f32 / 7.0 } else { 1.0 };
+        let gone_n = if f < 3 { 0 } else { ((prog * 2.0).min(1.0) * gone.len() as f32) as usize };
+        let add_n = if f == 11 { added.len() } else { (((prog - 0.5) * 2.0).clamp(0.0, 1.0) * added.len() as f32) as usize };
+        let tier = if prog >= 0.5 { to } else { from };
+        let mut ras = machines::Raster::new(&scr, Vec2::ZERO, 0.0);
+        for c in &new.reactor[yi].cells {
+            ras.put(c.0 as f32, c.1 as f32 - hang, machines::lin(match c.2 { B::M(mm) => mm.lit(c.5, c.4 as i32), B::Vent => energy_art::tier_glow(tier, 0.35), _ => Metal::Dark.rgb(0.2) }));
+        }
+        for c in &kept {
+            paint(&mut ras, c, tier, false);
+        }
+        for c in gone.iter().skip(gone_n) {
+            paint(&mut ras, c, from, false);
+        }
+        let band = (added.len() / 12).max(1);
+        for (i, c) in added.iter().take(add_n).enumerate() {
+            paint(&mut ras, c, to, f < 11 && i + band >= add_n);
+        }
+        ras.flush(&mut pos, &mut col);
+        // Couriers: coming down, then over the work's front, then gone.
+        if f < 11 {
+            let work: Vec<(i32, i32)> = if f < 3 {
+                Vec::new()
+            } else if prog < 0.5 {
+                gone.iter().skip(gone_n).take(40).map(|c| (c.0, c.1)).collect()
+            } else {
+                added.iter().skip(add_n.saturating_sub(40)).take(40).map(|c| (c.0, c.1)).collect()
+            };
+            for i in 0..40usize {
+                let (tx, ty) = match work.get(i * work.len().max(1) / 40) {
+                    Some(&(x, y)) => (x as f32 / mpp as f32, (y as f32 + 2.0) / mpp as f32),
+                    None => {
+                        let u = dft_sim::noise::unit(dft_sim::noise::hash(i as u64, 3, 0, 5)) as f32;
+                        let down = (f + 1) as f32 / 3.0;
+                        ((u - 0.5) * fw as f32 * 0.8, cy * (1.0 - 0.7 * down))
+                    }
+                };
+                machines::draw_courier(&scr, Vec2::new(tx, ty), i as u32, (0.0, -1.0), LC, 0.8, &mut pos, &mut col);
+            }
+        }
+        cv.quads(cx, cy, &pos, &col);
+        cv.rect(((f + 1) * fw) as i64 - 1, 0, ((f + 1) * fw) as i64, fh as i64, [40, 44, 52]);
+    }
+    cv.png()
 }
 
 /// A design's sprite sheet: its seven turns (rows, -45 to 45 degrees) by
@@ -559,9 +731,9 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
             // One cycle of its walk (four strides of 8 s), the camera on its
             // body, the ground scrolling under it; couriers coming and going,
             // its buffer rising and falling, burning.
-            let len = energy_art::LEN as f64;
+            let len = energy_art::acc_len();
             let fw = ((len + 140.0) / mpp).ceil() as usize;
-            let fh = ((energy_art::H as f64 + 80.0) / mpp).ceil() as usize;
+            let fh = ((energy_art::acc_frame_h() + 80.0) / mpp).ceil() as usize;
             let mut cv = Canvas::new(fw * frames, fh);
             let r0 = 50_000.0f64;
             let a0 = std::f64::consts::FRAC_PI_2;
@@ -590,7 +762,7 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                     (i % 2 == 1, start, start + 14.0, 0)
                 }).collect();
                 let a = dft_sim::swarm::AccView {
-                    id: seed as u32,
+                    id: k as u32,
                     a: body,
                     foot_a,
                     foot_r: feet_r,
@@ -621,7 +793,7 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
                 let (mut pos, mut col) = (Vec::new(), Vec::new());
                 let mut lights = Vec::new();
                 let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
-                energy_art::draw(&scr, &to_screen, &a, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
+                energy_art::draw(&scr, &to_screen, &a, seed, None, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
                 cv.quads(cx, cy, &pos, &col);
                 // Its smoke, drawn as soot blocks here (the game pours fluid
                 // smoke).
@@ -693,6 +865,8 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
 /// `model_for_unit` and `anim_png`).
 const UNITS: &str = r#"[
  {"id":"hauler","name":"Hauler","about":"Carries the cutters' loads up to the mother swarm. Face-on block model, turned up to 45 degrees; its upgrades change its parts.",
+  "sheet_title":"Sprite sheet: seven turns (rows, 45 degrees one way to 45 the other) by sixteen upright steps (columns)",
+  "refit_title":"Refit: from one tier lower to the tiers set above (couriers coming down, building, done)",
   "controls":[
    {"id":"seed","label":"Body seed","kind":"seed","value":77001},
    {"id":"design","label":"Design","kind":"designs"},
@@ -703,11 +877,15 @@ const UNITS: &str = r#"[
    {"id":"t3","label":"Durability","kind":"range","min":0,"max":4,"step":1,"value":0},
    {"id":"t4","label":"Fewer parts","kind":"range","min":0,"max":4,"step":1,"value":0}],
   "views":["model","anim","sheet","refit"],"anim_mpp":0.15},
- {"id":"accumulator","name":"Accumulator","about":"The swarm's energy converter: a strider with a reactor slung under it, a receiving bay for fuel, an export bay for charged cells, and stacks that change with its device.",
+ {"id":"accumulator","name":"Accumulator","about":"The swarm's energy converter: a strider with a reactor slung under it, a receiving bay for fuel, an export bay for charged cells, and stacks that change with its device. Its numbers are [accumulator] in data/machines.toml; the default body seed is the game's (design 1 is the one that lands).",
   "controls":[
-   {"id":"seed","label":"Seed","kind":"seed","value":77001},
+   {"id":"seed","label":"Body seed","kind":"seed","value":2898652880},
+   {"id":"design","label":"Design","kind":"designs"},
    {"id":"tier","label":"Device","kind":"select","options":[["0","0 furnace"],["1","1 fission"],["2","2 fusion"],["3","3 antimatter"],["4","4 black hole"]],"value":"0"}],
-  "views":["model","anim"],"anim_mpp":0.6},
+  "views":["model","anim","sheet","refit"],"anim_mpp":0.6,
+  "sheet_cols":5,"sheet_col":"tier","sheet_min_mpp":0.4,
+  "sheet_title":"Sprite sheet: seven turns (rows, 45 degrees one way to 45 the other) by the five devices (columns), standing; the game draws the turn accumulator.yaw sets",
+  "refit_title":"Refit: from the device one lower to the device set above (couriers coming down, the old stacks taken down, the new built, done); chassis and reactor only"},
  {"id":"ship","name":"Energy storage ship","about":"Holds the swarm's reserve of energy in the mother swarm; its cell nodules light with its share of the reserve.",
   "controls":[
    {"id":"seed","label":"Ship number","kind":"seed","value":0}],
@@ -717,7 +895,7 @@ const UNITS: &str = r#"[
 /// A unit's block model as JSON for the 3D view.
 fn model_for_unit(unit: &str, q: &str, seed: u64, k: usize, fill: f32) -> String {
     match unit {
-        "accumulator" => acc_model_json(seed, query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4)),
+        "accumulator" => acc_model_json(seed, k, query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4)),
         "ship" => {
             let m = energy_art::ship_for(seed as usize % 64);
             let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", (c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
@@ -788,9 +966,14 @@ fn serve(port: u16) {
             }
             "/refit.png" => {
                 request_numbers(q);
-                let to = query_tiers(q);
-                let from = to.map(|t| t.saturating_sub(1));
-                ("200 OK", "image/png", refit_png(seed, k, fill, mpp, from, to))
+                if query(q, "unit").as_deref() == Some("accumulator") {
+                    let to = query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(1u8).clamp(1, 4);
+                    ("200 OK", "image/png", acc_refit_png(seed, k, mpp, to - 1, to))
+                } else {
+                    let to = query_tiers(q);
+                    let from = to.map(|t| t.saturating_sub(1));
+                    ("200 OK", "image/png", refit_png(seed, k, fill, mpp, from, to))
+                }
             }
             "/units" => ("200 OK", "application/json", UNITS.as_bytes().to_vec()),
             "/anim.png" => {
@@ -803,7 +986,11 @@ fn serve(port: u16) {
             }
             "/sheet.png" => {
                 request_numbers(q);
-                ("200 OK", "image/png", sheet_png(seed, k, fill, mpp, query_tiers(q)))
+                if query(q, "unit").as_deref() == Some("accumulator") {
+                    ("200 OK", "image/png", acc_sheet_png(seed, k, mpp))
+                } else {
+                    ("200 OK", "image/png", sheet_png(seed, k, fill, mpp, query_tiers(q)))
+                }
             }
             _ => ("404 Not Found", "text/plain", b"not here".to_vec()),
         };

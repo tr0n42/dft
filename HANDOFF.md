@@ -4687,6 +4687,32 @@ Code window's own desktop.
     `tier=`, `t0=`..).
   - The energy ship is a block model too (`ship_vox`, baked face on), drawn
     from its picture in the game.
+- **The art director (16 Dec; Benjamin: "make a director that the critic
+  talks to for ideas and communicates style choices ... research and find
+  inspiration ... communicate with the cinematic critic")**:
+  `.claude/agents/art-director.md`, taste/director.md, docs/art-direction/
+  (README: the round). Its first direction is
+  docs/art-direction/2026-12-16-accumulator/direction.md: Cathedral Foundry,
+  Berried Crab, The Censer; it recommends the foundry's body with the
+  censer's heart and light, and honeypot-ant ships. **Waiting on Benjamin's
+  pick** (write it to choice.md). The claude.ai copy of the viewer:
+  tools/art/bake-viewer.py.
+- **The Accumulator in the hauler's pipeline (16 Dec; Benjamin: "We need the
+  Accumulator to be in the same development pipeline as the hauler")**:
+  - Its numbers are `[accumulator]` in data/machines.toml (sizes, ranges a
+    design picks from, stacks per device, reactor, legs, gait, the turn it
+    is drawn at); `machines::params()` like the hauler's, so the viewer's
+    Regenerate rereads them and `--set accumulator.x=...` tries others.
+  - `accumulator.variants` designs per body seed (6): `acc_design_seed`,
+    `model_for(seed, k, tier)` (cached by the numbers' generation). The game
+    draws design id % variants of `ACC_SEED`; `draw` takes the seed and an
+    optional turn.
+  - The viewer: Body seed (the game's by default), Design and Device
+    controls; its sprite sheet (seven turns by five devices, standing) and a
+    refit strip (one device to the next: old stacks down, new up); the
+    command line writes accumulator.png and accumulator-walk.png.
+  - Tests (game): every design whole with its organs at every device;
+    designs differ and repeat; the numbers shape it.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 

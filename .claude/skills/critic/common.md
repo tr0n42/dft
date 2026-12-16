@@ -140,11 +140,17 @@ it doesn't replace your judgement on what he hasn't spoken to.
   as often as you like. It writes sheet.png (every design at the game's
   zooms, over ground), anim.png (a hauler hovering, flying with its vents
   lit, turning; cutters' eyes pulsing), frames/ and legend.txt (what each
-  panel is, and every number used). `--set section.key=value,...` tries other
-  body-plan numbers (data/machines.toml; `--params` lists them) for that run
+  panel is, and every number used), and accumulator.png (the Accumulator
+  standing at its seven turns by its five devices) and accumulator-walk.png.
+  `--set section.key=value,...` tries other
+  body-plan numbers (data/machines.toml: `[hauler]`, `[accumulator]` and
+  the rest; `--params` lists them) for that run
   only, so you can show the author a variation instead of only describing
-  it; say which numbers in your review. Don't build it or edit
-  data/machines.toml.
+  it; say which numbers in your review. With `--serve` (set
+  DFT_PREVIEW_PORT to a free port; stop it when done), `/anim.png`,
+  `/sheet.png`, `/refit.png` and `/model` take `unit=hauler|accumulator|ship`,
+  `seed`, `design`, `tier` and `set=section.key=value,...` the same way.
+  Don't build it or edit data/machines.toml.
 
 ## What you hand back
 

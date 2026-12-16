@@ -66,3 +66,89 @@ style = 3             # 0 the 13 Dec design; 1 that with the storage ships' ligh
 scale = 1.0           # the redesign's organs (not its hold) grown by this (1.3: option 3)
 bay_min = 3           # the redesign's hold: a rib every so many columns
 bay_max = 4
+
+[accumulator]
+# The Accumulator, the energy converter that walks the ground (game/src/energy_art.rs):
+# a chassis on four long legs, a reactor slung under it, bays and stacks on its deck.
+# Sizes in metres (its blocks are the world's 1 m). A _min/_max pair is a range each
+# design picks from; variants is how many designs a body seed makes.
+variants = 6
+length = 170          # the chassis, rear to front
+depth = 40            # its depth, front face to back
+hull_h_min = 24       # the hull's height
+hull_h_max = 28
+chamfer = 8           # how far its ends are cut back
+seam_every_min = 14   # dark plate seams across its face, one every so many blocks
+seam_every_max = 26
+grilles_min = 3       # rows of vents low on its face
+grilles_max = 6
+rib_every_min = 9     # bone ribs hanging under its belly
+rib_every_max = 15
+cable_span_min = 22   # sinew cables along its face, bracket to bracket
+cable_span_max = 34
+cable_sag = 3
+hip_inset = 22        # the rear hips this far from the rear (front hips mirror it)
+hip_gap = 32          # and the middle hips this far in from those
+hip_w = 5             # a hip housing's half-width and its height
+hip_h = 11
+ride = 64             # how high its belly rides over the ground, standing
+thigh = 50            # the legs: thigh and shin lengths
+shin = 100
+thigh_w = 10          # their widths: the thigh at the hip and at the knee, the shin
+knee_w = 8            # at the knee and at the foot
+shin_w = 7
+foot_w = 4
+foot_splay = 5        # the foot pad's half-width
+joint_r = 4           # hip and knee housings' radius
+cab_len = 14          # the sensor cab at the front
+cab_h = 18
+recv_end_min = 22     # the receiving bay (fuel in): its front end this far from the front,
+recv_end_max = 28
+recv_w_min = 18       # its length
+recv_w_max = 30
+recv_h_min = 9        # its height
+recv_h_max = 12
+export_start_min = 12 # the export bay (charge out): its rear end this far from the rear,
+export_start_max = 16
+export_w_min = 24     # its length
+export_w_max = 34
+export_h_min = 13     # its height
+export_h_max = 17
+crane_segs_min = 3    # crane arms over the bays: segments, each this long
+crane_segs_max = 4
+crane_seg = 7
+mast_min = 16         # the mast at the front
+mast_max = 22
+# The stacks, by device: 0 furnace chimneys, 1 fission cooling towers, 2 fusion
+# spires of pods, 3 antimatter needles, 4 a black hole's crown.
+chimneys_min = 3
+chimneys_max = 4
+chimney_h_min = 24
+chimney_h_max = 40
+chimney_w_min = 2     # half-width
+chimney_w_max = 3
+towers = 2
+tower_h = 34
+tower_r = 11
+tower_waist = 0.38    # how much a tower narrows at its waist
+spires = 3
+pods_min = 5
+pods_max = 7
+needles = 2
+needle_h_min = 40
+needle_h_max = 48
+crown_h = 22
+crown_r = 10
+# The reactor (its heart), slung under the chassis.
+reactor_rx = 26       # its half-length, half-height and half-depth
+reactor_ry = 17
+reactor_rz = 15
+reactor_rib_every = 8
+reactor_hang = 9      # how far under the belly it hangs
+tendons = 4           # sinew tendons it hangs from
+# Its gait (each stride as the simulation walks it).
+lift = 9              # how high a foot lifts
+sink = 2              # how far the chassis dips mid-stride
+sway = 0.04           # how far it tips (radians) mid-stride
+swing = 0.015         # the reactor's idle swing (radians)
+yaw = -2              # the turn it is drawn at, in steps of 15 degrees (front toward the camera)

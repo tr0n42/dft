@@ -64,12 +64,12 @@
   </div>
 </div>
 <div class="panel wide hidden" id="sheetpanel" style="margin-top:16px">
-  <h2>Sprite sheet: seven turns (rows, 45 degrees one way to 45 the other) by sixteen upright steps (columns)</h2>
+  <h2 id="sheettitle">Sprite sheet</h2>
   <div class="tools"><label>Zoom <select id="mpp"><option value="0.08">0.08 m a pixel</option><option value="0.12" selected>0.12</option><option value="0.2">0.2</option><option value="0.4">0.4</option></select></label> The yellow box is the picture nearest the model's turn.</div>
   <div class="sheetwrap"><img id="sheet" alt="The sprite sheet"><div id="pick"></div></div>
 </div>
 <div class="panel wide hidden" id="refitpanel" style="margin-top:16px">
-  <h2>Refit: from one tier lower to the tiers set above (couriers coming down, building, done)</h2>
+  <h2 id="refittitle">Refit</h2>
   <img id="refit" alt="A refit, frame by frame">
 </div>
 <script>
@@ -104,6 +104,8 @@ function pickUnit() {
     if (c.kind === "seed") $("new_" + c.id).onclick = () => { el.value = Math.floor(Math.random() * 1e6); regenerate(false); };
   }
   $("sheetpanel").classList.toggle("hidden", !unit.views.includes("sheet"));
+  $("sheettitle").textContent = unit.sheet_title || "Sprite sheet";
+  $("refittitle").textContent = unit.refit_title || "Refit";
   $("refitpanel").classList.toggle("hidden", !unit.views.includes("refit"));
   $("animpanel").classList.toggle("hidden", !unit.views.includes("anim"));
   if (unit.anim_mpp) $("ampp").value = String(unit.anim_mpp);
@@ -201,11 +203,14 @@ function spinLoop() {
 function pickSprite(deg) {
   const img = $("sheet");
   if ($("sheetpanel").classList.contains("hidden") || !img.naturalWidth) return;
-  const cell = img.width / 16;
+  // (Columns: sixteen upright steps, or the unit's own; rows: seven turns.)
+  const cols = unit.sheet_cols || 16;
+  const cw = img.width / cols, ch = img.height / 7;
+  const col = unit.sheet_col ? Number($("c_" + unit.sheet_col).value) : 0;
   const t = Math.max(-3, Math.min(3, Math.round(deg / 15)));
   const pk = $("pick");
-  pk.style.left = "0px"; pk.style.top = ((t + 3) * cell) + "px";
-  pk.style.width = cell + "px"; pk.style.height = cell + "px";
+  pk.style.left = (col * cw) + "px"; pk.style.top = ((t + 3) * ch) + "px";
+  pk.style.width = cw + "px"; pk.style.height = ch + "px";
 }
 
 // ---- The animation: a strip of frames from /anim.png, looping ----
@@ -256,8 +261,10 @@ async function regenerate(keepDesign) {
     }
     build(m);
     draw();
-    if (unit.views.includes("sheet")) { $("sheet").src = `/sheet.png?${params()}&mpp=${$("mpp").value}`; $("sheet").onload = () => pickSprite(0); }
-    if (unit.views.includes("refit")) $("refit").src = `/refit.png?${params()}&mpp=${$("mpp").value}`;
+    // (A big unit's sheet at no finer than its own least zoom.)
+    const smpp = Math.max(Number($("mpp").value), unit.sheet_min_mpp || 0);
+    if (unit.views.includes("sheet")) { $("sheet").src = `/sheet.png?${params()}&mpp=${smpp}`; $("sheet").onload = () => pickSprite(0); }
+    if (unit.views.includes("refit")) $("refit").src = `/refit.png?${params()}&mpp=${smpp}`;
     loadAnim();
     $("status").textContent = `${unit.name}: ${m.cells.length} blocks`;
   } catch (e) {
