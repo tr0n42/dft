@@ -77,9 +77,9 @@ variants = 6
 length = 170          # the chassis, rear to front
 depth = 40            # its depth, front face to back
 # The massing: three heights stepping up from the rear to the front.
-hull_h_min = 40       # the front section's height (the tallest)
-hull_h_max = 46
-mid_h = 0.78          # the middle section's, as a share of the front's
+hull_h_min = 46       # the front section's height (the tallest)
+hull_h_max = 50
+mid_h = 0.66          # the middle section's, as a share of the front's
 rear_h = 0.45         # the rear's lowest point (it slopes down to its end)
 front_len_min = 46    # the front section's length
 front_len_max = 56
@@ -96,22 +96,23 @@ cable_sag = 3
 rib_every_min = 9     # bone ribs under its belly
 rib_every_max = 15
 # The legs, rising from bone knuckles on the roof's edges like buttresses, the knee above
-# the roof, down to a pier of a foot. Drawn behind the hull: never across its face.
+# the roof, down to a pier on a plinth: widest at the hip, weight at the ground (the
+# director, 16 Dec, choice 4). Drawn behind the hull: never across its face.
 hip_inset = 22        # the rear hips this far from the rear (the front hips mirror them)
 hip_gap = 32          # and the middle hips this far in from those
 knuckle = 4           # a hip knuckle's size
 ride = 64             # how high its belly rides over the ground, standing
-thigh = 45            # hip to knee
-shin = 110            # knee to ankle
-pier = 18             # ankle to the ground: the foot's pier
-thigh_w = 12          # widths: the thigh at the hip and at the knee
-knee_w = 9
-shin_w = 7            # the shin at the ankle
-pier_w = 6            # the pier at the ankle and splayed at the ground
-foot_w = 11
-swell_every = 18      # a swelling every so many metres along a leg (no long plain bars)
-swell = 2             # how much wider a swelling is
-joint_r = 5           # hip, knee and ankle housings' radius
+thigh = 66            # hip to knee
+shin = 72            # knee to ankle
+pier = 32             # ankle to the ground: the foot's pier
+thigh_w = 16          # widths: the thigh at the hip and at the knee
+knee_w = 12
+shin_w = 6            # the shin at the ankle
+pier_w = 8            # the pier at the ankle and splayed at the ground
+foot_w = 16
+swell_every = 11      # a swelling every so many metres along a leg (no long plain bars)
+swell = 3             # how much wider a swelling is
+joint_r = 7           # hip, knee and ankle housings' radius
 # The front: the cab (eyes) low, the receiving maw high.
 cab_len = 10
 cab_h = 0.55          # the cab's height, a share of the front's
@@ -159,11 +160,14 @@ heart_hang = 14       # from the belly to the cradle's top (open sky between)
 tendons = 4           # sagging sinew tendons it hangs from
 # Its gait (each stride as the simulation walks it): a pause, a lift, a swing, a heavy settle.
 lift = 9              # how high a foot lifts
-drop = 2              # how far the hull drops as the foot lands, then rises
-roll = 0.03           # how far it rolls (radians) as it settles
 hold = 0.15           # the share of a stride the foot waits before lifting
-settle = 0.12         # the share of a stride the drop takes, at its end
-heart_swing = 0.12    # the heart's swing each stride (radians; 3 m at its middle)
-heart_lag = 0.25      # how far (a share of a stride) its swing lags the body
+drop = 4.5            # how far the hull drops as a foot lands
+settle_s = 0.45       # the drop takes this long, as the foot lands (seconds, whatever the stride)
+rebound = 0.15        # it kicks back up this share of the drop
+recover_s = 2.5       # and rises again over this long
+roll = 0.03           # how far it rolls (radians) as it settles
+heart_swing = 0.14    # the heart's swing, kicked as each foot lands (radians; about 4 m)
+heart_period = 11     # its swing's period (seconds: a pendulum about 30 m long)
+heart_decay = 12      # how long its swing takes to die away (seconds)
 swing = 0.015         # its idle swing
 yaw = -2              # the turn it is drawn at, in steps of 15 degrees (front toward the camera)

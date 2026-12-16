@@ -474,7 +474,7 @@ fn acc_model_json(seed: u64, k: usize, tier: u8) -> String {
     let glow = energy_art::tier_glow(tier, 0.35);
     let mut cells: Vec<String> = Vec::new();
     let (ax, ay) = (m.rvox.anchor.0, m.rvox.anchor.1);
-    let hang = p.get("accumulator.reactor_hang").round() as i32;
+    let hang = p.get("accumulator.heart_hang").round() as i32;
     for (vox, off) in [(&m.vox, (0, 0, 0)), (&m.rvox, (m.vox.anchor.0 - ax, -hang - ay, 4))] {
         let mut keys: Vec<&(i32, i32, i32)> = vox.cells.keys().collect();
         keys.sort();
@@ -566,7 +566,7 @@ fn acc_refit_png(seed: u64, k: usize, mpp: f64, from: u8, to: u8) -> Vec<u8> {
     let mpp = mpp.max(0.3);
     let p = machines::params();
     let yi = (p.geti("accumulator.yaw").clamp(-3, 3) + 3) as usize;
-    let hang = p.get("accumulator.reactor_hang") as f32;
+    let hang = p.get("accumulator.heart_hang") as f32;
     let (old, new) = (energy_art::model_for(seed, k, from), energy_art::model_for(seed, k, to));
     let (oc, nc) = (&old.chassis[yi].cells, &new.chassis[yi].cells);
     let key = |c: &(i32, i32, B, i32, i8, f32)| (c.0, c.1, c.2);

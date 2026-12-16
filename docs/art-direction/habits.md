@@ -13,3 +13,10 @@ where it was seen (picture), and what to do instead.
 4. **One mid-grey everywhere.** Detail spread evenly, no darks, no focus. Instead: a value plan (darkest, middle, lightest, each with a job) and quiet areas where the eye rests.
 5. **A level shown as random speckle.** Instead: a fill read at any zoom, the lit fraction equal to the level.
 6. **Dark on dark in space.** A body that vanishes against space; lines thinner than a block. Instead: a light rim that keeps it readable, every line at least a block wide.
+
+## Found 16 Dec 2026, after the first build (2026-12-16-accumulator/answers.md)
+
+7. **The organ with a fish tail.** A side pod or tail lobe on a round organ (it came from turning a round model as if it were a box: its flank joined beside it). Instead: round organs drawn face on, no lobe.
+8. **A symmetric glyph for the exotic.** A plain ring for "black hole" reads as a letter, not a thing. Instead: something lopsided and physical (Luminet's 1979 image: one side of the disk far brighter, a lensed arc over the hole).
+9. **A level shown as stripes.** Even bright bands between even dark bands: a wasp, not a swollen store. Instead: the store swells, its plates become small islands, the glow is most of it.
+10. **The robot dog.** Knees at hull height, thigh and shin equal, slim feet: an animal. Instead: weight at the ground: legs on piers with plinths, widest at the hip, the inner legs framing what hangs between them.
