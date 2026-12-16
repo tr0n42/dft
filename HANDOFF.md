@@ -4713,6 +4713,22 @@ Code window's own desktop.
     command line writes accumulator.png and accumulator-walk.png.
   - Tests (game): every design whole with its organs at every device;
     designs differ and repeat; the numbers shape it.
+- **The director's option built (16 Dec; Benjamin: "lets try with the
+  director's option for now")**: Cathedral Foundry with the Censer's heart,
+  honeypot-ant ships, then a round of art and cinematic critics, the
+  director's answers to their questions (docs/art-direction/2026-12-16-accumulator/
+  answers.md: revised choices 4, 5, 6, 7, 10, 11, new 12) and a second build.
+  Reviews and response: docs/critiques/2026-12-16-accumulator-foundry/.
+  Open, in order: the light pass counting machine blocks as solid (so the
+  heart lights the belly; the director's route, one engine); the stack smoke
+  (darker soot, a lit rim); the feeding pulse and "one clock"; the moult (a
+  device change over time, needs the sim); the undertrack footprints; export
+  pods that bud; the spectacle lever parts. The claude.ai viewer copy
+  (https://claude.ai/artifact/LJ5HYN7we2GW3oDzib6Jnc) is rebaked with it.
+- **Found, not fixed: the dev planet's energy in the game.** At 3:45 the
+  reserve is 50 of 50,000 in the game (two ships), while the sim alone on the
+  same body holds 60-70k of 75k (three ships). Next: record a game run (F8)
+  and replay it in the sim to find where they part.
 
 ## Earlier session's report (night of 9 to 10 December 2026)
 
