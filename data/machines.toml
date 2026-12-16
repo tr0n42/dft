@@ -68,106 +68,120 @@ bay_min = 3           # the redesign's hold: a rib every so many columns
 bay_max = 4
 
 [accumulator]
-# The Accumulator, the energy converter that walks the ground (game/src/energy_art.rs),
-# after the art director's Cathedral Foundry with the Censer's heart (Benjamin, 16 Dec:
-# "lets try with the director's option for now"; docs/art-direction/2026-12-16-accumulator/).
+# The Accumulator, the energy converter that walks the ground (game/src/energy_art.rs): the
+# vertical form (Benjamin, 16 Dec: "a more vertical setup ... bi-lobe look and a cenrtal
+# recessed core ... heavy but stylized (less chunky) legs in more of a circular central collar
+# ... reactor hanging below and well off the ground ... taller than it is wide"), after the art
+# director's Twin Stoves on a Bustle Ring (docs/art-direction/2026-12-16-accumulator-vertical/).
 # Sizes in metres (its blocks are the world's 1 m). A _min/_max pair is a range each design
 # picks from; variants is how many designs a body seed makes.
 variants = 6
-length = 170          # the chassis, rear to front
-depth = 40            # its depth, front face to back
-# The massing: three heights stepping up from the rear to the front.
-hull_h_min = 46       # the front section's height (the tallest)
-hull_h_max = 50
-mid_h = 0.66          # the middle section's, as a share of the front's
-rear_h = 0.45         # the rear's lowest point (it slopes down to its end)
-front_len_min = 46    # the front section's length
-front_len_max = 56
-rear_len_min = 40     # the rear (sloping) section's
-rear_len_max = 50
-chamfer = 6           # how far its ends are cut back
-# Detail gathers at the front: the maw, the cab, a few seams and grilles, the cables.
-seams = 3
-grilles_min = 2
-grilles_max = 3
-cable_span_min = 14
-cable_span_max = 22
-cable_sag = 3
-rib_every_min = 9     # bone ribs under its belly
-rib_every_max = 15
-# The legs, rising from bone knuckles on the roof's edges like buttresses, the knee above
-# the roof, down to a pier on a plinth: widest at the hip, weight at the ground (the
-# director, 16 Dec, choice 4). Drawn behind the hull: never across its face.
-hip_inset = 22        # the rear hips this far from the rear (the front hips mirror them)
-hip_gap = 32          # and the middle hips this far in from those
-knuckle = 4           # a hip knuckle's size
-ride = 64             # how high its belly rides over the ground, standing
-thigh = 66            # hip to knee
-shin = 72            # knee to ankle
-pier = 32             # ankle to the ground: the foot's pier
-thigh_w = 16          # widths: the thigh at the hip and at the knee
-knee_w = 12
-shin_w = 6            # the shin at the ankle
-pier_w = 8            # the pier at the ankle and splayed at the ground
-foot_w = 16
-swell_every = 11      # a swelling every so many metres along a leg (no long plain bars)
-swell = 3             # how much wider a swelling is
-joint_r = 7           # hip, knee and ankle housings' radius
-# The front: the cab (eyes) low, the receiving maw high.
-cab_len = 10
-cab_h = 0.55          # the cab's height, a share of the front's
-maw_w_min = 22        # the maw (fuel comes in): its width and height
-maw_w_max = 30
+length = 200          # its stance's span, as the simulation's length_m (the viewer's feet)
+yaw = 0               # the turn it is drawn at (steps of 15 degrees): face on, as it is round in plan
+# The collar: a faceted ring round its middle, the legs springing from it.
+ride = 98             # the collar's underside over the ground, standing
+collar_h = 12
+collar_r = 32         # its radius (its width 64 m)
+collar_open = 4       # a lit slot through its middle (half-width), the core's light to the heart
+hip_ring = 45         # the hips round the ring at this angle (degrees from its middle)
+# The lobes: two, either side of a recessed core, standing on the collar.
+core_w = 12
+lobe_w_min = 32       # a lobe at its widest
+lobe_w_max = 36
+lobe_widest = 0.4     # where it is widest (a share of its height)
+lobe_waist = 0.68     # its width at the collar, a share of its widest
+lobe_top = 0.78       # and at its top
+lobe_depth = 0.9      # round in plan: its depth, a share of its width
+lobe_h_min = 88       # the front lobe's height
+lobe_h_max = 96
+rear_lobe = 0.84      # the rear lobe's, a share of the front's
+band_min = 7          # plate bands across the lobes, uneven
+band_max = 12
+# The core between them: recessed, vertebrae across it, its foot a lit mouth (the fire).
+core_recess = 6
+rib_every = 6
+mouth_h = 18          # the mouth's height
+mouth = 7             # how far it widens each side at its foot
+cleft_from = 0.62     # from this share of the front lobe's height the lobes part (the V of sky)
+cleft = 10            # by this much more
+# The maw at the bottom of the cleft: fuel comes in here.
+maw_w_min = 12
+maw_w_max = 16
 maw_h_min = 10
-maw_h_max = 14
-teeth = 6             # bone teeth on each jaw
-crane_segs_min = 3    # a crane arm over the maw: segments, each this long
-crane_segs_max = 4
-crane_seg = 7
-mast_min = 14         # the mast at the front corner
+maw_h_max = 12
+teeth = 6
+# The front lobe's crown: a stepped cap, the swarm's lamps on its first step, a mast.
+cap_steps = 3
+cap_step = 6
+cap_inset = 2
+cap_lamps_every = 4
+mast_min = 14
 mast_max = 22
-# The rear: charge leaves in glowing pods budding from its slope.
-export_pods_min = 4
-export_pods_max = 6
-pod_r = 4
-# The stacks, at the middle section's rear corner on a tower base; each device named by
-# its silhouette: 0 tapered sooted chimneys, 1 two waisted cooling towers, 2 a squat ring
-# of bone round a vent, 3 paired horns, 4 no stack, a dark crown.
+# The rear lobe: its stacks on its outer shoulder, by device (0 tapered sooted chimneys,
+# 1 a waisted cooling tower, 2 a bone ring round a glowing core, 3 paired horns, 4 a dark
+# crown), and the export pods down its flank.
+stack_at = 0.8        # the shoulder, a share of the rear lobe's height
 stack_base_h = 8
 stack_base_pad = 2
 chimneys_min = 2
 chimneys_max = 3
 chimney_h_min = 30
-chimney_h_max = 40
-chimney_w_min = 3     # half-width at the base (at least 3: 7 m wide)
+chimney_h_max = 44
+chimney_w_min = 3
 chimney_w_max = 4
-towers = 2
 tower_h = 36
-tower_r = 12
-tower_waist = 0.38    # how much a tower narrows at its waist
-ring_r = 13
-ring_h = 12
+tower_r = 11
+tower_waist = 0.38
+ring_r = 11
+ring_h = 10
 ring_thick = 3
-horn_h = 44
-horn_w = 5
-horn_curve = 14       # how far the horns sweep outward
-crown_r = 13
+horn_h = 40
+horn_w = 4
+horn_curve = 12
+crown_r = 10
 crown_h = 8
 crown_spikes = 7
-# The heart, slung under it in a bone cradle, swinging like a censer, lighting it from below.
-heart_r = 15          # its radius (30 m across)
-heart_hang = 14       # from the belly to the cradle's top (open sky between)
-tendons = 4           # sagging sinew tendons it hangs from
+export_pods_min = 4
+export_pods_max = 6
+pod_r = 4
+pods_from = 0.14      # down the rear lobe's flank, from and to these shares of its height
+pods_to = 0.56
+# The legs: heavy but stylised, from the collar: curved segments tapering hip to ankle,
+# plate seams with a lit lip, an angular bone plate at the knee, a pier on a faceted plinth.
+# The outer legs (the simulation's feet 120 m out) long; the inner (40 m out) shorter and
+# slimmer, bowing out round the heart. A value step darker than the lobes, the far ones two.
+thigh_out = 46
+shin_out = 104
+pier_out = 16
+thigh_in = 48
+shin_in = 54
+pier_in = 12
+thigh_w = 14          # widths at the hip, the knee and the ankle
+knee_w = 10
+shin_w = 6
+in_w = 0.85           # the inner legs' widths, a share of those
+pier_w = 5
+foot_w = 16           # the plinth's width and height
+foot_h = 4
+thigh_bow = 0.06      # how far each segment bows, a share of its length
+shin_bow = 0.07
+plate_every = 11
+knee_plate = 6
+# The heart, hung under the collar on a vertebra stalk and sagging tendons, high off the
+# ground, swinging like a censer, lighting what is under it.
+heart_r = 18          # its radius (36 m across)
+heart_hang = 12       # from the collar's underside to its cradle
+stalk_w = 5
+tendons = 4
 # Its gait (each stride as the simulation walks it): a pause, a lift, a swing, a heavy settle.
 lift = 9              # how high a foot lifts
 hold = 0.15           # the share of a stride the foot waits before lifting
-drop = 4.5            # how far the hull drops as a foot lands
+drop = 4.5            # how far the body drops as a foot lands
 settle_s = 0.45       # the drop takes this long, as the foot lands (seconds, whatever the stride)
 rebound = 0.15        # it kicks back up this share of the drop
 recover_s = 2.5       # and rises again over this long
-roll = 0.03           # how far it rolls (radians) as it settles
-heart_swing = 0.14    # the heart's swing, kicked as each foot lands (radians; about 4 m)
-heart_period = 11     # its swing's period (seconds: a pendulum about 30 m long)
+roll = 0.03           # how far it rocks (radians) as it settles
+heart_swing = 0.14    # the heart's swing, kicked as each foot lands (radians)
+heart_period = 12     # its swing's period (seconds: a pendulum about 34 m long)
 heart_decay = 12      # how long its swing takes to die away (seconds)
 swing = 0.015         # its idle swing
-yaw = -2              # the turn it is drawn at, in steps of 15 degrees (front toward the camera)

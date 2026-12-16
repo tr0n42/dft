@@ -20,3 +20,9 @@ where it was seen (picture), and what to do instead.
 8. **A symmetric glyph for the exotic.** A plain ring for "black hole" reads as a letter, not a thing. Instead: something lopsided and physical (Luminet's 1979 image: one side of the disk far brighter, a lensed arc over the hole).
 9. **A level shown as stripes.** Even bright bands between even dark bands: a wasp, not a swollen store. Instead: the store swells, its plates become small islands, the glow is most of it.
 10. **The robot dog.** Knees at hull height, thigh and shin equal, slim feet: an animal. Instead: weight at the ground: legs on piers with plinths, widest at the hip, the inner legs framing what hangs between them.
+
+## Found 16 Dec 2026, the vertical form (2026-12-16-accumulator-vertical/direction.md)
+
+11. **The heart on the floor.** Anything hung lower than about a third of its carrier's height reads as dragging, not hanging. Instead: at least 38 m of open air under the Accumulator's heart at its deepest drop.
+12. **The egg on spider legs.** One smooth ovoid on thin straight legs. Instead: two lobes with a lit cleft, legs springing from a heavy collar, curved and tapered, hard plates at hip, knee and foot.
+13. **The root flare.** Legs bent low that crawl along the ground drag as badly as a low heart. Instead: knees high, piers standing up from plinths.
