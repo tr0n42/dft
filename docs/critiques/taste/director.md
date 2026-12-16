@@ -34,6 +34,8 @@ The director also reads taste/art.md and taste/cinematic.md.
   pictures and target images; directions should show references, not only
   describe them.
 
+- **16 Dec 2026, after the Foundry build.** "I'd like for it to be a more vertical setup to it.  closer to what Alien's atmosphere processor looks like from the outside with it's bi-lobe look and a cenrtal recessed core works, but with heavy but stylized (less chunky) legs in more of a circular central \"collar' with it's reactor hanging below and well off the ground.  It's kind of dragging on the ground now. definitely taller than it is wide and a little less rectangular while mixing organic shapes with angular rigidity." He was looking at the Cathedral Foundry build (a long stepped hull on buttress legs, the heart slung under it) and sent a still of the atmosphere processor from Aliens (1986): a dark, tall, rounded mass with a stepped upper tier, red lights, a lit recess at its base. *Lesson:* he wants the Accumulator vertical, taller than wide, a building more than a vehicle: two lobes round a recessed core, legs from a round collar, the heart hung high, organic curves against hard angles. The film is a touchstone for feel and silhouette; reach it by our own route. Long low hulls read as wrong to him for this unit.
+
 ## Verdicts on the director
 
 - **16 Dec 2026, the first direction** (the Accumulator and the energy
