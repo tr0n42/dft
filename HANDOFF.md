@@ -4428,6 +4428,23 @@ Still open from before: the dev planet's energy in the game (below).
   air, a dusty shock-heated fireball and ground surge at the hit, the furnace stacks' puffing tongues.
   GIFs: out/viewer-recordings/landing-fire.gif, furnace-flames.gif.
 
+**Evening, 17 Dec** (Benjamin: "work on the 'still open' stuff", the reactor "spawn[s] from nowhere", "reduce wobble",
+the crater still deforming "a full minute after impact", a 50 m scan against the fog, a lumbering stride; then a recording
+of the sky filled with fire after twelve minutes; and the test window coming up over his work):
+- **Test windows** (fixed first, on his order): on Claude Code's own virtual desktop, top-right corner over its window,
+  only once Windows confirms it is there; off screen otherwise. The cause was the process walk reaching Explorer's
+  Program Manager through `timeout`. `dark-forest.exe --where-host` reports the host without opening a window.
+- **Reactor** kept in a holding cell in the belly (a ribbed recess), let down on its stalk as it wakes, armoured doors
+  swinging open before and nearly shut after. **Stride**: foot planted 45% of the stride, lifted 22 m straight up, over,
+  straight down. **Legs' wave** a third. **Fog**: the Accumulator scans 50 m round its body and feet.
+- **Craters** grow in at most 12 s; their ground gathered and their finishing done a few rows a tick (the 235 ms and
+  253 ms frames at the hit and the finish are gone; worst about 80 ms now).
+- **Fire**: the burn rate floored and fuel capped (fuel whose rate thinned stayed and spread: the recorded sky); hot gas
+  that isn't burning back to the old dull glow (the Ember Plates lit lava air as plates and dots); flames drawn over the
+  machines (a third smoke layer); the wake poured from over the package. A 13-minute run is clean; 190 tests pass.
+- **Still slow after a landing**: median about 20 ms, p95 about 46 ms a frame; the main thread about 22 ms (the
+  Accumulator's drawing about 5, the moved ground's redraw about 4), the drawing thread 12-15. A performance pass is next.
+
 **Open from the fire review:** Ember Plates not yet seen in a film (the stage-1 bench: 0.5/2/8 m a pixel, air
 and vacuum); seams from the fluid's own burn instead of noise; a products (oxygen) field; the fluid drawn in
 front of the machine at the hit; the 240 ms frame at the hit (crater setup); about 21 ms median frames after
