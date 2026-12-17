@@ -1931,6 +1931,14 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 let g = a.foot_r.iter().sum::<f64>() / 4.0 + 110.0;
                 let sp = v.to_screen(a.a.cos() * g, a.a.sin() * g);
                 let reach = (220.0 / v.mpp) as f32;
+                // (Falling from orbit it is far over its ground: judged where
+                // it is then.)
+                let sp = if now < a.landed + 1.0 {
+                    let p = crate::accumulator::pose(a, now);
+                    v.to_screen(p.mid.0, p.mid.1)
+                } else {
+                    sp
+                };
                 if sp.x.abs() > v.w as f32 * 0.5 + reach || sp.y.abs() > v.h as f32 * 0.5 + reach {
                     continue;
                 }

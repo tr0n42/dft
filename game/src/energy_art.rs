@@ -943,10 +943,12 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
         let pit = if a.pit_r > 0.0 { a.pit_r } else { ground - 4.0 };
         let low = pit + crouch;
         if t < 0.0 {
-            // Falling from beyond orbit, faster and faster, its shield's foot
+            // Falling from beyond orbit, faster and faster to the very end
+            // (fastest as it hits: Benjamin, 17 Dec, it had slowed before the
+            // impact, "making the impact look flacid"), its shield's foot
             // reaching the ground as it hits.
             let s = ((now - a.dropped) / (a.landed - a.dropped).max(1e-3)).clamp(0.0, 1.0);
-            r = ground + under + alt * (1.0 - s) * (1.0 - s);
+            r = ground + under + alt * (1.0 - (0.35 * s + 0.65 * s * s));
             boot.fall = s as f32;
         } else {
             let rise = smooth((t - crash1) / (rise1 - crash1));
@@ -1500,7 +1502,11 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     let hgt = (thigh * thigh - a1 * a1).max(0.0).sqrt();
     let (ux, uy) = (dx / dist, dy / dist);
     let (nx, ny) = (-uy, ux);
-    let s = if nx * out.0 + ny * out.1 + 0.6 * (nx * up.0 + ny * up.1) >= 0.0 { 1.0 } else { -1.0 };
+    // (The knee above the line from hip to ankle, always, a harvestman's: it
+    // flipped below it, legs hanging in loops through the rock, when the
+    // feet stood higher than the hips, in its crater. Out breaks the tie
+    // only where the line is near upright.)
+    let s = if (nx * up.0 + ny * up.1) * 4.0 + (nx * out.0 + ny * out.1) >= 0.0 { 1.0 } else { -1.0 };
     let mut knee = (hip.0 + ux * a1 + nx * hgt * s, hip.1 + uy * a1 + ny * hgt * s);
     // (The knee's own motion: up ahead of the lift; a damped bounce after a
     // stamp, each leg at its own phase, the leg that landed the most.)
@@ -1514,7 +1520,20 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     // (Waking from its delivery, its segments are steered: folded round
     // its thorax, unfurling one by one upward, crashing down to the stance.)
     let [_, knee, ankle, sole] = boot.steer([hip, knee, ankle, sole], up, out);
-    let foot = (sole.0 - up.0 * fh, sole.1 - up.1 * fh);
+    // The foot's own up: along the leg's end in the air, the ground's up as
+    // it plants (Benjamin, 17 Dec: the toes "angled funny" as the legs
+    // unfolded), eased between.
+    let grounded = match *boot {
+        LegBoot::Stand => 1.0 - (mo.lifted * 3.0).clamp(0.0, 1.0),
+        LegBoot::Crash(c) => c.powi(4),
+        _ => 0.0,
+    };
+    let (ex, ey) = (ankle.0 - sole.0, ankle.1 - sole.1);
+    let el = ex.hypot(ey).max(1e-3);
+    let (px, py) = (ex / el + (up.0 - ex / el) * grounded, ey / el + (up.1 - ey / el) * grounded);
+    let pl = px.hypot(py).max(1e-3);
+    let pad_up = (px / pl, py / pl);
+    let foot = (sole.0 - pad_up.0 * fh, sole.1 - pad_up.1 * fh);
     // The leg as a snake (Benjamin, 17 Dec: "The legs should be like snakes,
     // not segments. what's why we made each little piece independently
     // movable"): one smooth curve through hip, knee, ankle and foot (no
@@ -1594,7 +1613,9 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
             ras.put((c.0 + nrm.0 * o).floor(), (c.1 + nrm.1 * o).floor(), lin_d(col));
         }
     }
-    // The pad: small, faceted, bone toes biting into the ground.
+    // The pad: small, faceted, bone toes biting into the ground (curled in,
+    // in the air).
+    let up = pad_up;
     let side = (up.1, -up.0);
     let fw = n.foot_w * wk;
     let rows = fh.max(1.0) as i32;
@@ -1608,9 +1629,10 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
         }
     }
     if n.toe > 0.0 {
+        let toe = (n.toe * (0.4 + 0.6 * grounded)).ceil().max(1.0);
         for tx in [-fw / 2.0, 0.0, fw / 2.0] {
-            for kk in 0..n.toe as i32 {
-                let x = tx + tx.signum() * kk as f32 * 0.6;
+            for kk in 0..toe as i32 {
+                let x = tx + tx.signum() * kk as f32 * 0.6 * (2.0 * grounded - 1.0);
                 let (wx, wy) = (foot.0 + side.0 * x - up.0 * (kk + 1) as f32, foot.1 + side.1 * x - up.1 * (kk + 1) as f32);
                 ras.put(wx.floor(), wy.floor(), lin_d(Metal::Bone.lit(0.5, shade)));
             }
