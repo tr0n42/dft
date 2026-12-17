@@ -185,3 +185,14 @@ more like a rube Goldberg machine, but are visually compelling and seem at least
 - Connected systems over isolated parts: every device's parts linked (pipes, cables, conduits), even where hidden
   behind chassis parts; Rube Goldberg is welcome if it is compelling and somewhat plausible. Science fiction is fine.
 - Internal piping and mechanisms may be shared across seeds; the variety lives outside.
+
+### 17 Dec, the Accumulator's lobes (the parts engine, between rounds 1 and 2)
+Benjamin, while the parts were being fitted to the lobes: "Remember that the bass shape and hole of the unit needs to
+remain more or less identifiable in the bilo construction." Then: "You can make the lobes bigger if you are hurting for
+physical space. I'm okay making that part even more pronounced even if you have to widen the leg base a little".
+
+**Lessons.**
+- The bi-lobe silhouette and the hole (the V of sky between the lobes) are the unit's identity: parts must never fill or
+  frame the V, and must not blur the two lobes into one mass.
+- Where parts crowd the chassis, the answer is a bigger, more pronounced chassis (wider stance if needed), not smaller or
+  fewer parts.

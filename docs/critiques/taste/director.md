@@ -94,3 +94,11 @@ more like a rube Goldberg machine, but are visually compelling and seem at least
 - 17 Dec 2026, verdict on the director: of its three directions for the Accumulator's parts engine, Benjamin picked its
   recommendation, "Circuit + token" (flow-first circuit, a token per device, budding only on the flanks), over the
   Colony and the Marble Run alone.
+
+### 17 Dec, the Accumulator's lobes
+Benjamin: "You can make the lobes bigger if you are hurting for physical space. I'm okay making that part even more
+pronounced even if you have to widen the leg base a little" (after "the bass shape and hole of the unit needs to remain
+more or less identifiable in the bilo construction").
+
+**Lesson.** The chassis's defining shapes may grow to make room for detail; the silhouette's identity (two lobes, the V)
+is fixed, its size is not.
