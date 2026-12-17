@@ -377,7 +377,19 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
                 col = mix(col, pal[d.pa.x + min(5u, d.pa.y - 1u)].rgb, 0.4 * burn_k);
             }
         }
-        if t_k > 750.0 && load * glow_k > 0.04 {
+        // (Hot gas that is not burning: the old glow, dull fire steps mixed
+        // in by its heat from about 800 K. The Ember Plates drawn for it lit
+        // the hot air over lava and burning ground as bright plates and a
+        // grid of dots, and filled the sky under the furnace after twelve
+        // minutes: Benjamin, 17 Dec, recorded.)
+        if !burning {
+            let hot = smoothstep(0.62, 0.92, heat) * glow_k;
+            if hot > 0.0 {
+                let fire = palette(d.pa.x, d.pa.y, mix(0.95, 0.45, clamp(hot, 0.0, 1.0)));
+                col = mix(col, fire, clamp(hot, 0.0, 0.9));
+            }
+        }
+        if burning && t_k > 750.0 && load * glow_k > 0.04 {
             let tt = t_k * (1.0 + 0.16 * g);
             // (White only past 2,900 K: only the first instant of a blast's
             // fireball; never in a burning flame, whose top is 2,250 K.)
