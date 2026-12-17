@@ -502,142 +502,147 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
     let t = d.now;
     let hr = d.heart_r;
     let lev = lever();
-    // The pour: every 180-300 s, starting on a footfall; it tips 25
-    // degrees over 2 s, pours for 5 s, rights over 3 s; its melt drops to
-    // half and refills over 20 s.
-    let (p0, pi) = d.drum_event(180.0, 300.0, 0x9008);
-    let k = t - p0;
-    let pour_s = 4.0 + 2.0 * h(pi, 1, 0x9009);
-    let tip = if k < 2.0 {
-        smooth(k / 2.0)
-    } else if k < 2.0 + pour_s {
-        1.0
-    } else if k < 5.0 + pour_s {
-        1.0 - smooth((k - 2.0 - pour_s) / 3.0)
-    } else {
-        0.0
-    };
-    let tip_dir = if h(pi, 2, 0x900A) < 0.5 { -1.0 } else { 1.0 };
-    let tip_a = tip * 25f64.to_radians() * tip_dir;
-    let pouring = k >= 1.6 && k < 2.0 + pour_s;
-    let melt = if k < 2.0 + pour_s { 1.0 } else if k < 22.0 + pour_s { 0.5 + 0.5 * smooth((k - 2.0 - pour_s) / 20.0) } else { 1.0 };
-    // (The slosh as it starts to tip: the melt's level lags, 3 blocks.)
-    let slosh = if k < 3.0 { 3.0 * (k * 6.0).sin() * (1.0 - k / 3.0) } else { 0.0 };
-    // The ladle: 36 m at its lip, 24 at its foot, 30 tall, its open top a
-    // molten surface kept level as it swings; crusted soot, drips.
-    let (lip_w, foot_w, tall) = (hr as f32, hr as f32 * 0.67, hr as f32 * 1.67 / 2.0);
-    let mut ras = d.ras_heart(tip_a, (0.0, 0.0));
-    let rel = d.heart_ang - d.p.angle + tip_a;
-    let (rs, rc) = (rel.sin() as f32, rel.cos() as f32);
-    let level = tall - 0.5 - (1.0 - melt as f32) * tall * 0.9;
-    let n = tall.ceil() as i32;
-    for w in -n..=n {
-        let q = (w as f32 + tall) / (2.0 * tall);
-        let half = foot_w + (lip_w - foot_w) * q;
-        let half = if w < -n + 4 { half - (4 - (w + n)) as f32 * 1.2 } else { half };
-        let hn = half.ceil() as i32;
-        for u in -hn..=hn {
-            let edge = u.abs() >= hn - 1 || w <= -n + 1;
-            let dd = dith(u as f64, w as f64, 0x1AC);
-            let gg = h(u as u64 + 99, w as u64 + 99, 0x1AD);
-            let hgt = u as f32 * rs + w as f32 * rc + slosh as f32 * (u as f32 / lip_w);
-            let c = if !edge && w > n - 6 && hgt < level {
-                // The melt: crust at its rim, soot islands, bright under.
-                if hgt > level - 1.5 && (u.abs() >= hn - 3 || gg < 0.15) {
-                    if gg < 0.4 { st(&SOOT, 3) } else { FIRE.0[4] }
-                } else {
-                    stf(&FIRE, 1.0 + gg * 1.2 + 0.3 * (t * 2.0 + u as f64 * 0.7).sin(), dd)
-                }
-            } else if !edge && w > n - 6 {
-                // (Emptied: a crust with soot islands, never a black slot.)
-                if gg < 0.3 { st(&SOOT, 4) } else { FIRE.0[5] }
-            } else if [-12, -6, 0, 6, 12].iter().any(|&b| (u - b).abs() <= 1) && w > -n + 2 && w < n - 1 {
-                Metal::Dark.rgb(0.2)
-            } else if edge && w == n {
-                FIRE.0[4]
+    // The reactor (Benjamin, 17 Dec: "make the furnace reactor more
+    // technologically appropriate"; the molten ladle's lava "accidentally
+    // falls from it and it's ugly"): a banded pressure vessel. Its firebox
+    // door low on its face with a grate glowing through it, cooling fins
+    // down its flanks, two gauges, inspection ports pulsing with the beat,
+    // an ash hopper under it with a grate (sparks fall from it now and
+    // then), a hood over it gathering its fumes into the duct up the stalk.
+    let burning = d.a.burning;
+    let beat = d.beat as f64;
+    let (half_w, half_h) = ((hr * 0.78) as i32, (hr * 0.82) as i32);
+    let hood_h = 6;
+    let hop_h = 6;
+    let mut ras = d.ras_heart(0.0, (0.0, 0.0));
+    // The hopper under it, narrowing to its grate.
+    for k in 0..hop_h {
+        let w = -half_h - 1 - k;
+        let hw = half_w - 2 - k * (half_w - 4) / hop_h;
+        for u in -hw..=hw {
+            let c = if u.abs() == hw { Metal::Dark.lit(0.35, 0) } else if k == hop_h - 1 { if burning && (u + (t * 4.0) as i32) % 3 == 0 { FIRE.0[4] } else { Metal::Dark.rgb(0.12) } } else { Metal::Armour.lit(0.4, -1) };
+            ras.put(u as f32, w as f32, lin(c));
+        }
+    }
+    // The vessel.
+    for w in -half_h..=half_h {
+        // (Rounded shoulders top and bottom.)
+        let edge_in = ((w.abs() - (half_h - 4)).max(0)) as i32;
+        let hw = half_w - edge_in;
+        for u in -hw..=hw {
+            let gg = h((u + 99) as u64, (w + 99) as u64, 0x1AD);
+            let band = (w + half_h) % 7 == 0;
+            let rim = u.abs() >= hw - 1;
+            let c = if rim {
+                Metal::Dark.lit(0.4, 0)
+            } else if band {
+                if u % 4 == 0 { Metal::Bone.lit(0.5, 1) } else { Metal::Dark.lit(0.35, 0) }
             } else {
-                // (Runs down its sides from the lip, the longest still hot.)
-                let run = h(u as u64 + 500, 1, 0x1AE);
-                let len = 2.0 + 14.0 * h(u as u64 + 500, 2, 0x1AF);
-                if run < 0.32 && ((n - w) as f64) <= len {
-                    let hot = h(u as u64 + 500, 3, 0x1B0) < 0.4;
-                    let creep = ((t * 0.7 + run * 20.0) % len) as i32;
-                    if hot && (n - w) == creep { FIRE.0[1] } else if hot { FIRE.0[3] } else { FIRE.0[5] }
-                } else {
-                    stf(&SOOT, 3.0 + gg * 2.5, dd)
-                }
+                stf(&SOOT, 1.0 + gg * 1.2 + 0.8 * ((w + half_h) as f64 / (2 * half_h) as f64), dith(u as f64, w as f64, 0x1AC))
             };
             ras.put(u as f32, w as f32, lin(c));
         }
     }
-    // Its hood (Benjamin, 17 Dec: fire "igniting randomly in the belly,
-    // making smoke and stuff obscuring the accumulator model"; "think
-    // logically about the piping ... to route exhaust into it's
-    // smokestacks"): a riveted cone over the melt, a glowing slit at its
-    // rim, gathering the fumes into the duct up its stalk. No open flames.
-    {
-        let hood_h = 7;
-        for k in 0..=hood_h {
-            let w = n + 1 + k;
-            let q = k as f32 / hood_h as f32;
-            let half = (lip_w + 1.0) * (1.0 - q) + 3.0 * q;
-            let hn = half.ceil() as i32;
-            for u in -hn..=hn {
-                let edge = u.abs() >= hn - 1;
-                let c = if k == 0 && !edge {
-                    // (The slit between melt and hood: its glow.)
-                    if melt > 0.3 { stf(&FIRE, 2.0 + 0.6 * (t * 3.0 + u as f64 * 0.4).sin(), dith(u as f64, 0.0, 0x40D)) } else { FIRE.0[5] }
-                } else if edge || k == hood_h {
-                    Metal::Dark.lit(0.4, 0)
-                } else if (u + k) % 6 == 0 {
-                    Metal::Bone.lit(0.35, 0)
-                } else {
-                    stf(&SOOT, 2.5 + h(u as u64 + 7, k as u64, 0x40E) * 2.0, dith(u as f64, k as f64, 0x40F))
-                };
-                ras.put(u as f32, w as f32, lin(c));
+    // Cooling fins down its flanks.
+    for w in (-half_h + 5..half_h - 4).step_by(3) {
+        for s in [-1i32, 1] {
+            for k in 1..=3 {
+                ras.put((s * (half_w + k)) as f32, w as f32, lin(if k == 3 { Metal::Light.lit(0.4, 0) } else { Metal::Armour.lit(0.45, 0) }));
             }
         }
     }
+    // The firebox door, low on its face: a frame, a grate, the fire behind.
+    let (dw, dh, dy) = (half_w / 2, half_h / 3, -half_h + 4);
+    for w in dy..=dy + dh {
+        for u in -dw..=dw {
+            let frame = u.abs() == dw || w == dy || w == dy + dh;
+            let bar = u % 3 == 0;
+            let c = if frame {
+                Metal::Light.lit(0.5, 0)
+            } else if bar {
+                Metal::Dark.rgb(0.15)
+            } else if burning {
+                let f = 1.4 + 1.6 * ((w - dy) as f64 / dh as f64) - 0.5 * beat + 0.3 * (t * 7.0 + u as f64).sin();
+                stf(&FIRE, f, dith(u as f64, w as f64, 0x40C))
+            } else {
+                Metal::Dark.rgb(0.1)
+            };
+            ras.put(u as f32, w as f32, lin(c));
+        }
+    }
+    // Inspection ports up its face, pulsing with the beat; two gauges.
+    for (k, w) in [dy + dh + 6, dy + dh + 13].into_iter().enumerate() {
+        for u in [-half_w / 2, half_w / 2] {
+            for (du, dv) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let c = if burning { stf(&FIRE, 2.6 - 1.2 * beat + 0.3 * k as f64, 0.5) } else { Metal::Dark.rgb(0.1) };
+                ras.put((u + du) as f32, (w + dv) as f32, lin(c));
+            }
+        }
+    }
+    for (gu, gw) in [(-half_w + 4, half_h - 7), (half_w - 6, half_h - 7)] {
+        for du in -1..=1 {
+            for dv in -1..=1 {
+                let c = if du == 0 && dv == 0 { Metal::Dark.rgb(0.05) } else { Metal::Light.lit(0.55, 1) };
+                ras.put((gu + du) as f32, (gw + dv) as f32, lin(c));
+            }
+        }
+        // (Its needle, swinging with the beat.)
+        let nu = if beat > 0.5 { 1 } else { 0 };
+        ras.put((gu + nu) as f32, (gw + 1) as f32, lin(FIRE.0[3]));
+    }
+    // The hood: a cone to its exhaust collar, under the duct.
+    for k in 0..hood_h {
+        let w = half_h + 1 + k;
+        let hw = (half_w - 3) - k * (half_w - 7) / hood_h;
+        for u in -hw..=hw {
+            let c = if u.abs() == hw || k == hood_h - 1 { Metal::Dark.lit(0.4, 0) } else if (u + k) % 5 == 0 { Metal::Bone.lit(0.35, 0) } else { Metal::Armour.lit(0.45, -1) };
+            ras.put(u as f32, w as f32, lin(c));
+        }
+    }
     o.quads += ras.flush(o.pos, o.col);
-    // Its trunnions: two bone arms from the cradle to its sides.
+    let top_w = half_h + 1 + hood_h;
+    // Its trunnions, and the hood's pipe up to the cradle, in line with the
+    // duct beside the stalk.
+    let lip_w = half_w as f32;
     let mut ras = d.ras_heart(0.0, (0.0, d.heart_drop));
     cradle(&mut ras, 10);
-    // (The hood's pipe up to the cradle, in line with the duct beside the
-    // stalk.)
-    let hood_top = d.heart_drop - (n + 8) as f64;
+    let hood_top = d.heart_drop - top_w as f64;
     if hood_top > 0.0 {
         for i in 0..=(hood_top as i32) {
             for x in -8..=-5 {
-                let c = if i % 4 == 0 { Metal::Dark.lit(0.4, 0) } else if x == -7 || x == -6 { if d.a.burning { stf(&FIRE, 3.0 + 0.8 * ((t * 9.0 - i as f64) / 16.0).rem_euclid(1.0), 0.5) } else { Metal::Dark.rgb(0.22) } } else { Metal::Armour.lit(0.4, -1) };
+                let c = if i % 4 == 0 { Metal::Dark.lit(0.4, 0) } else if x == -7 || x == -6 { if burning { stf(&FIRE, 3.0 + 0.8 * ((t * 9.0 - i as f64) / 16.0).rem_euclid(1.0), 0.5) } else { Metal::Dark.rgb(0.22) } } else { Metal::Armour.lit(0.4, -1) };
                 ras.put(x as f32, -(i as f32), lin(c));
             }
         }
     }
     for s in [-1.0f32, 1.0] {
         for i in 0..(d.heart_drop as i32) {
-            let x = s * (8.0 + (lip_w - 6.0) * i as f32 / d.heart_drop as f32);
+            let x = s * (8.0 + (lip_w - 6.0) * i as f32 / d.heart_drop.max(1.0) as f32);
             for j in -1..=2 {
                 ras.put(x + j as f32 * s, -(i as f32), lin(Metal::Bone.lit(0.5, if j == 2 { -1 } else { 0 })));
             }
         }
     }
     o.quads += ras.flush(o.pos, o.col);
-    // Drips: one every 1.5-4 s from its lowest point (more on the lever), a
-    // burst at each footfall; falling at the body's own pull, stretching;
-    // where they land the ground's own top cells glow and cool to a crust.
-    let low = d.heart_pt(0.0, -(tall as f64) - 1.0);
-    let lo = 1.5 / lev[0].max(0.1);
-    let mut new: Vec<(f64, u64)> = events_in(m.last_t, t, lo, lo * 2.7, 0xD819);
-    let ff = d.since_footfall();
-    if ff >= 0.0 && ff < t - m.last_t + 1e-6 && t - m.last_t < 1.0 {
-        for i in 0..((5.0 + h(t.to_bits(), 1, 0xD81A) * 8.0) * lev[0]) as u64 {
-            new.push((t - h(i, t.to_bits(), 0xD81B) * 0.2, 1000 + i));
+    // Sparks from its ash grate now and then (every 4-10 s; a few at a
+    // footfall), falling at the body's pull, fading from FIRE 1 to 4;
+    // where they land the ground's own top cell scorches: a glow, then
+    // soot, kept two minutes.
+    let low = d.heart_pt(0.0, -(half_h + hop_h) as f64 - 1.0);
+    if burning {
+        let lo = 4.0 / lev[0].max(0.1);
+        let mut new: Vec<(f64, u64)> = events_in(m.last_t, t, lo, lo * 2.5, 0xD819);
+        let ff = d.since_footfall();
+        if ff >= 0.0 && ff < t - m.last_t + 1e-6 && t - m.last_t < 1.0 {
+            for i in 0..((2.0 + h(t.to_bits(), 1, 0xD81A) * 3.0) * lev[0]) as u64 {
+                new.push((t - h(i, t.to_bits(), 0xD81B) * 0.2, 1000 + i));
+            }
         }
-    }
-    for (at, i) in new {
-        let off = (h(i, 3, 0xD81C) - 0.5) * 16.0;
-        let (ca, sa) = (d.p.angle.cos(), d.p.angle.sin());
-        m.drops.push((low.0 + ca * off, low.1 + sa * off, at));
+        for (at, i) in new {
+            let off = (h(i, 3, 0xD81C) - 0.5) * 10.0;
+            let (ca, sa) = (d.p.angle.cos(), d.p.angle.sin());
+            m.drops.push((low.0 + ca * off, low.1 + sa * off, at));
+        }
     }
     let g = d.a.g.max(1e-4);
     let mut splat_new = Vec::new();
@@ -647,107 +652,50 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
         let gp = d.ground_under((x, y));
         let fall = (r - gp.0.hypot(gp.1)).max(0.0);
         let dt = t - t0;
-        let fallen = 0.5 * g * dt * dt;
+        // (A spark falls a little faster than the pull alone at first: thrown
+        // down off the grate.)
+        let fallen = 3.0 * dt + 0.5 * g * dt * dt;
         if fallen >= fall {
-            splat_new.push((gp.0, gp.1, t0 + (2.0 * fall / g).sqrt(), 3.0 + 2.0 * h(t0.to_bits(), 5, 0xD81D) as f32));
+            splat_new.push((gp.0, gp.1, t, 1.0 + h(t0.to_bits(), 5, 0xD81D) as f32));
             return false;
         }
-        // (Hung a long while on a body that hardly pulls: let go after 3
-        // minutes, cooled.)
-        if dt > 180.0 {
+        if dt > 60.0 {
             return false;
         }
         let (px, py) = (x / r * (r - fallen), y / r * (r - fallen));
-        let stretch = (1.0 + g * dt * 0.08).min(3.0) as i32;
-        let (ux, uy) = (x / r, y / r);
-        for kk in 0..stretch {
-            let (wx, wy) = (px + ux * kk as f64 - d.p.mid.0, py + uy * kk as f64 - d.p.mid.1);
-            let c = if dt > 20.0 { FIRE.0[5] } else if kk == 0 { FIRE.0[1] } else { FIRE.0[2] };
-            ras.put(wx.floor() as f32, wy.floor() as f32, lin(c));
-        }
+        let c = if dt < 1.0 { FIRE.0[1] } else if dt < 3.0 { FIRE.0[2] } else if dt < 8.0 { FIRE.0[3] } else { FIRE.0[4] };
+        ras.put((px - d.p.mid.0).floor() as f32, (py - d.p.mid.1).floor() as f32, lin(c));
         true
     });
     o.quads += ras.flush(o.pos, o.col);
     m.splats.extend(splat_new);
-    // The pour's stream, and the pool it builds.
-    let lip = d.heart_pt(tip_dir * lip_w as f64, tall as f64);
-    if pouring {
-        let foot = d.ground_under(lip);
-        let fall = (lip.0.hypot(lip.1) - foot.0.hypot(foot.1)).max(1.0);
-        let mut rr = d.ras_level(lip);
-        let half = (2.0 * lev[0]).round().max(1.0) as i32;
-        for kk in 0..(fall as i32) {
-            for j in -half..=half {
-                let dd = dith(j as f64, kk as f64, 0x5712);
-                let gg = h(kk as u64, (t * 12.0) as u64 ^ (j + 8) as u64, 0x5713);
-                rr.put(j as f32 + tip_dir as f32 * 2.0, -(kk as f32), lin(stf(&FIRE, 1.0 + gg * 2.0, dd)));
-            }
-        }
-        o.quads += rr.flush(o.pos, o.col);
-        o.lights.push((foot.0, foot.1, 40.0, light_of(FIRE.0[2]), 1.2));
-        if !m.pools.iter().any(|p| (p.2 - p0).abs() < 1.0) {
-            m.pools.push((foot.0, foot.1, p0, ((14.0 + 6.0 * h(pi, 4, 0x5714)) * lev[0]) as f32));
-        }
-        // (No smoke from the pour: the machine's fumes leave by its stacks.)
-    }
-    // Splats: the ground's own top cells, FIRE 2, 4, 5, then soot, holding
-    // as a crust two minutes.
-    m.splats.retain(|s| t - s.2 < 150.0);
-    m.pools.retain(|s| t - s.2 < 240.0);
+    m.pools.clear();
+    // Scorches: the ground's own top cells where a spark landed: a glow for
+    // a few seconds, then soot, two minutes.
+    m.splats.retain(|s| t - s.2 < 120.0);
     for &(x, y, t0, w) in m.splats.iter() {
         let age = t - t0;
         if age < 0.0 {
             continue;
         }
-        let c = if age < 6.0 { FIRE.0[2] } else if age < 14.0 { FIRE.0[4] } else if age < 22.0 { FIRE.0[5] } else if age < 30.0 { st(&SOOT, 2) } else { st(&SOOT, 5) };
+        let c = if age < 1.5 { FIRE.0[3] } else if age < 4.0 { FIRE.0[5] } else { st(&SOOT, 5) };
         let mut rr = Raster::new(d.scr, (d.to_screen)(d.p.mid.0, d.p.mid.1), 0.0);
-        let n = (w / 2.0).ceil() as i32;
+        let n = w.round() as i32;
         let r = x.hypot(y).max(1.0);
         let (tx, ty) = (-y / r, x / r);
         for u in -n..=n {
-            let q = d.ground_under((x + tx * u as f64 + x / r * 3.0, y + ty * u as f64 + y / r * 3.0));
+            let q = d.ground_under((x + tx * u as f64 + x / r * 2.0, y + ty * u as f64 + y / r * 2.0));
             rr.put((q.0 - d.p.mid.0).floor() as f32, (q.1 - d.p.mid.1).floor() as f32, lin(c));
         }
         o.quads += rr.flush(o.pos, o.col);
+        if age < 1.5 {
+            o.lights.push((x, y, 8.0, light_of(FIRE.0[2]), 0.6 * (1.0 - age / 1.5) as f32));
+        }
     }
-    // The pool: it seeks its level, filling the lowest columns first up to
-    // one flat top; crusting from its edge in over 40 s.
-    for &(x, y, t0, w) in m.pools.iter() {
-        let age = t - t0;
-        let grow = (age / 6.0).clamp(0.2, 1.0) as f32;
-        let n = (w * grow / 2.0).ceil() as i32;
-        let crust = ((age - 8.0) / 40.0).clamp(0.0, 1.0) as f32;
-        let r = x.hypot(y).max(1.0);
-        let (tx, ty) = (-y / r, x / r);
-        let (ux, uy) = (x / r, y / r);
-        let tops: Vec<(i32, (f64, f64), f64)> = (-n..=n)
-            .map(|u| {
-                let q = d.ground_under((x + tx * u as f64 + ux * 4.0, y + ty * u as f64 + uy * 4.0));
-                (u, q, q.0.hypot(q.1))
-            })
-            .collect();
-        let lowest = tops.iter().map(|c| c.2).fold(f64::INFINITY, f64::min);
-        let flat = lowest + 1.5;
-        let mut rr = Raster::new(d.scr, (d.to_screen)(d.p.mid.0, d.p.mid.1), 0.0);
-        for &(u, q, rq) in &tops {
-            if rq > flat + 0.5 {
-                continue;
-            }
-            let from_edge = 1.0 - u.abs() as f32 / n.max(1) as f32;
-            let hot = from_edge > crust;
-            let depth = ((flat - rq).round() as i32).max(1);
-            for wv in 0..depth {
-                let (px, py) = (q.0 + ux * wv as f64, q.1 + uy * wv as f64);
-                let dd = dith(u as f64, wv as f64, 0x7000);
-                let gg = h((u + 64) as u64, (t * 3.0) as u64, 0x7001);
-                let c = if hot { stf(&FIRE, 1.5 + gg * 1.5 + wv as f64 * 0.5, dd) } else if age < 120.0 { FIRE.0[5] } else { st(&SOOT, 4) };
-                rr.put((px - d.p.mid.0).floor() as f32, (py - d.p.mid.1).floor() as f32, lin(c));
-            }
-        }
-        o.quads += rr.flush(o.pos, o.col);
-        if crust < 1.0 {
-            o.lights.push((x, y, 25.0, light_of(FIRE.0[3]), 0.8 * (1.0 - crust)));
-        }
+    // Its fire's light through the door, on the ground under it.
+    if burning {
+        let door = d.heart_pt(0.0, dy as f64);
+        o.lights.push((door.0, door.1, 40.0, light_of(FIRE.0[2]), (0.8 + 0.5 * beat) as f32));
     }
     // The core: a choked flue, lumps falling from the maw to the mouth,
     // grey above, glowing below; the mouth a grate with flame tongues.
