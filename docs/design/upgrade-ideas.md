@@ -32,6 +32,15 @@ from each review here, and never marks them liked on its own.
 - **Refit Crews** (Swarm > refit crews). Raises the refit numbers: more refits at once (`per_fleet` 20, 10, 5), faster work (`work_s` 20 down to 5), faster descent. You see more courier strands, and faster ones. A priority pick on Swarm makes Hauler tiers spread faster. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Logistics** (Hauler > after Hauling Capacity). Hold doors (`unload_s`), then a fourth and fifth drop-off point per flock (`max_docks`), and patience (`max_stay_s`). from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Carapace** (Hauler). Raises service life (`life_s`). from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
+- **Event horizon reach** (Accumulator > Containment). The black hole's `pull_m`, `ground_m`, `eat_cells_s` in a ladder (reach 30/40/55 m, cells 6/10/16 a second); its field arcs widen. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Digestion of the hole** (+x%, also lottery). `eat_e_per_kg` 2 -> 20 -> 200; the jets fire more often as it pays more. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Flare cadence and size** (Accumulator > Antimatter). Strikes every 90/60/40 s, 0.01/0.03/0.1 kt: more loose ground for the cutters (each costs its charge). from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Zap discipline** (durability). `zap_m` shrinks to 0 over tiers, the gimbal's ribs drawn tighter. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **One more arch, rod or claw** per tier of a device: the upgrade shows on the machine. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Gait** (Accumulator > Legs). `walk_mps`, `step_m`, `roam_m`: walking raises antimatter's strikes, so Legs and Antimatter multiply. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Scavenger gait.** The black hole walks to the spot with the most loose ground (sappers' craters) to vacuum it. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Slag recovery** (furnace). Its drips and pours become a crust the cutters mine back, a share of the burnt mass. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
@@ -49,6 +58,9 @@ from each review here, and never marks them liked on its own.
 - **Castes.** The swarm keeps a hauler design per flock instead of one for all: sprinters (agility) for far flocks, barges (hold) for near ones, chosen by trip length. It changes how the swarm plays, not only how fast. Needs a target per hauler (hook below). from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Overhaul.** Each refit also renews service life, and couriers break down spent haulers for their mass: the swarm eats its own dead. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Tier ceilings.** The meta tree raises a lever's `max_tier`; this is how meta decides what a run can hold. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
+- **Hybrid hearts.** A higher device keeps a lower one's effects (the black hole with antimatter's strikes): the effects are separate data rows. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Feeding the hole on purpose.** Cutters near the end of their life fly into the hole as their last trip. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -69,6 +81,10 @@ from each review here, and never marks them liked on its own.
 - **Digestion in flight** (new behaviour). Haulers process their load on the way up and arrive with the energy already made: the hold becomes a stomach. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Budding** (game changer). A full top-tier hauler stops at the end of its lift and roots as a new segment of the mother swarm (`mother_kg_per_m`), so every later trip is shorter: the swarm replicates through its own logistics. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Dark hull** (game changer, silence). Biomechanical fins replace the flames, and civilisations don't escalate against haulers: silence as a stat. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
+- **Zapped matter is caught** (new behaviour). A zap books its mass into an antimatter cell. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Hawking bloom** (game changer). At the run's end the held hole evaporates in one flash worth all it ate, which the next run starts with as charge. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- **Feral orbit** (game changer). An antimatter Accumulator throws its strikes at whatever on the surface makes signals: the strike becomes a silencer. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+
 
 ## Hooks to keep open
 
@@ -86,3 +102,8 @@ stays possible later.
 - **A refit event** (`Happening`), so the camera, the stats and "on refit" effects can react. from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
 - **The refit numbers in levers.toml** (Swarm branch). from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
 - **Thrusters: speed barely shortens a trip** (acceleration-limited at tier 2 and up): let speed tiers raise thrust too, or order agility first. For Benjamin. from: docs/critiques/2026-12-15-levers-refit/gameflow.md.
+- Per-device in-run levels in `AccView` (the drawing can't show tiers of arches, rods, claws yet). from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- Accumulator rows in data/levers.toml. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- Cell size travelling with the cell, not read from the first Accumulator (mixed devices). from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- A "fed" happening for swallows and zaps (camera, stats, on-swallow effects). from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
+- Overflow (eaten with the buffer full) counted as a waste flow. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
