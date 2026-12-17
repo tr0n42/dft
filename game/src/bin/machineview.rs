@@ -776,6 +776,37 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
         let start = (i as f64 * cycle / 8.0) - cycle / 4.0 + (t / cycle).floor() * cycle;
         (i % 2 == 1, start, start + cycle * 0.18, 0)
     }).collect();
+    // (What the devices do to the world, shown on a schedule here: in the
+    // game the simulation decides, minutes apart. Antimatter: a ground
+    // strike every 20 s, a zap every 20 s; the black hole: a cutter
+    // swallowed every 20 s, loose ground rising to it.)
+    let (ca0, sa0) = (body.cos(), body.sin());
+    let tan = (-sa0, ca0);
+    let heart = (ca0 * (r0 + 64.0), sa0 * (r0 + 64.0));
+    let ground = (ca0 * r0, sa0 * r0);
+    let mut events = Vec::new();
+    let cyc = (t / 20.0).floor();
+    for c in [cyc - 1.0, cyc] {
+        let base = c * 20.0;
+        match tier {
+            3 => {
+                let off = 12.0 * ((c * 1.7).sin());
+                events.push((dft_sim::swarm::AccEventKind::Flare, ground.0 + tan.0 * off, ground.1 + tan.1 * off, base + 12.0, 0));
+                events.push((dft_sim::swarm::AccEventKind::Zap, heart.0 + tan.0 * 20.0 + ca0 * 8.0, heart.1 + tan.1 * 20.0 + sa0 * 8.0, base + 5.0, 1));
+            }
+            4 => {
+                events.push((dft_sim::swarm::AccEventKind::EatCutters, heart.0 - tan.0 * 28.0 + ca0 * 10.0, heart.1 - tan.1 * 28.0 + sa0 * 10.0, base + 3.0, 1));
+                for i in 0..40 {
+                    let off = 25.0 * ((i as f64 * 2.3).sin());
+                    events.push((dft_sim::swarm::AccEventKind::EatCell, ground.0 + tan.0 * off, ground.1 + tan.1 * off, base + i as f64 * 0.4, 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    events.retain(|e| e.3 <= t + 1.0 && t - e.3 < 12.0);
+    // (A strike's event is known a second before it goes off.)
+    events.retain(|e| e.0 == dft_sim::swarm::AccEventKind::Flare || e.3 <= t);
     let a = dft_sim::swarm::AccView {
         id: k as u32,
         a: body,
@@ -793,7 +824,7 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
         dropped: -100.0,
         landed: -80.0,
         facing: -1.0,
-        events: Vec::new(),
+        events,
     };
     let p = energy_art::pose(&a, t);
     let to_screen = |x: f64, y: f64| Vec2::new(((x - p.mid.0) / mpp) as f32, ((y - p.mid.1) / mpp) as f32);
