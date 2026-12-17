@@ -959,6 +959,11 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
             let _ = alt;
             r = ground + under + a.impact_mps.max(1.0) * (a.landed - now).max(0.0);
             boot.fall = s as f32;
+            // (Not running while it falls: its stacks vented steam from 28 km
+            // up at 2 km/s, each puff asking for fine room at a new place every
+            // frame, and the graphics card was lost in seconds (fission and
+            // antimatter, 17 Dec).)
+            boot.mech = 0.0;
         } else {
             let rise = smooth((t - crash1) / (rise1 - crash1));
             // (Rising in heaves, a groan in each.)
