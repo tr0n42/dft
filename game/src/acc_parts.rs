@@ -1179,7 +1179,10 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                             for dx in 0..10 {
                                 let edge = dx == 0 || dx == 9 || dy == 0;
                                 let lump = dy >= 6 && !at_top && h(dx as u64, dy as u64, 0x5C1) < 0.8;
-                                put(ras, x + dx - 1, y + dy, if lump { c.fuel_c } else if edge { Metal::Bone.lit(0.55, 0) } else { Metal::Strut.lit(0.5, 1) });
+                                // (Its heap's middle smouldering: a lit patch of its medium, 4 x 2,
+                                // the brightest thing on the rail: the director.)
+                                let coal = dy >= 6 && (3..7).contains(&dx) && !at_top;
+                                put(ras, x + dx - 1, y + dy, if coal { FIRE.0[2 + ((t * 3.0) as usize + dx as usize) % 2] } else if lump { c.fuel_c } else if edge { Metal::Bone.lit(0.55, 0) } else { Metal::Strut.lit(0.5, 1) });
                             }
                         }
                     }
@@ -1208,7 +1211,7 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                         for dy in 0..10 {
                             for dx in 0..8 {
                                 let cap = dy < 2 || dy > 7;
-                                let mote = (4..6).contains(&dy) && (3..5).contains(&dx);
+                                let mote = (4..6).contains(&dy) && (2..6).contains(&dx);
                                 put(ras, x + dx, y + dy, if mote { PLASMA.0[glow] } else if cap { Metal::Bone.lit(0.55, 0) } else { [0.18, 0.14, 0.26] });
                             }
                         }
@@ -1217,7 +1220,8 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                         for dy in 0..8 {
                             for dx in 0..10 {
                                 let rim = dx == 0 || dx == 9 || dy == 0 || dy == 7;
-                                put(ras, x + dx, y + dy, if rim { ION.0[if at_top { 1 } else { 3 }] } else { c.fuel_c.map(|v| v * 0.6) });
+                                let lit = (3..7).contains(&dx) && (3..5).contains(&dy);
+                                put(ras, x + dx, y + dy, if lit { ION.0[if at_top { 0 } else { 1 }] } else if rim { Metal::Bone.lit(0.55, 0) } else { c.fuel_c });
                             }
                         }
                     }
