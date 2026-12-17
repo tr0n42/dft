@@ -127,7 +127,7 @@ const GROW_LEAST_S: f64 = 0.5;
 /// (Benjamin, 17 Dec: "the ground deforms from the landing a full minute
 /// after impact almost. it should be settled by the time the thing even comes
 /// to life"). What is seen counts over the strict growth time.
-const GROW_MOST_S: f64 = 6.0;
+const GROW_MOST_S: f64 = 12.0;
 const FLOW_DEPTH: f64 = 0.25;
 const FLOW_ALONG: f64 = 0.3;
 /// A gap left in the ground an impact crater moved is closed by moving the
