@@ -99,6 +99,18 @@ pub fn entry_lever() -> [f64; 2] {
     *ENTRY.lock().unwrap()
 }
 
+/// The parts engine's lever factors: flow, cascade, token (1 where nobody set them: the
+/// machine viewer).
+static PARTS_LEVER: std::sync::Mutex<[f64; 3]> = std::sync::Mutex::new([1.0, 1.0, 1.0]);
+
+pub fn set_parts_lever(f: [f64; 3]) {
+    *PARTS_LEVER.lock().unwrap() = f;
+}
+
+pub fn parts_lever() -> [f64; 3] {
+    *PARTS_LEVER.lock().unwrap()
+}
+
 fn lever() -> [f64; 5] {
     *SPECTACLE.lock().unwrap()
 }

@@ -68,6 +68,9 @@ pub enum Part {
     AccStamp,
     AccEntry,
     AccWake,
+    AccFlow,
+    AccCascade,
+    AccToken,
 }
 
 /// A part's anchors.
@@ -201,6 +204,12 @@ pub const PARTS: &[Anchor] = &[
     // slam, heaves and shudder, today's 4 m drop and heaves.)
     Anchor { part: Part::AccEntry, key: "acc_entry", real: 1.0, movie: 1.0, sim: false },
     Anchor { part: Part::AccWake, key: "acc_wake", real: 0.5, movie: 2.0, sim: false },
+    // (Its parts engine (game/src/acc_parts.rs; the cinematic critic, 17 Dec): how fast its
+    // media run through the glass, how long its chain's payoff flares, and how big its token is.
+    // Only what is drawn.)
+    Anchor { part: Part::AccFlow, key: "acc_flow", real: 0.8, movie: 1.5, sim: false },
+    Anchor { part: Part::AccCascade, key: "acc_cascade", real: 0.7, movie: 2.0, sim: false },
+    Anchor { part: Part::AccToken, key: "acc_token", real: 1.0, movie: 1.6, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as

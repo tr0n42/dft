@@ -110,6 +110,11 @@ pub struct Ctx {
     pub mpp: f64,
     /// The hull's finish (multiplied into the parts' still blocks, as into the hull's).
     pub finish: [f32; 3],
+    /// The spectacle lever's parts: `acc_flow` (the media's speed), `acc_cascade` (how long the
+    /// payoff flares), `acc_token` (the token's size).
+    pub flow_k: f64,
+    pub cascade_k: f64,
+    pub token_k: f64,
 }
 
 /// The parts (the shared library first, then each device's own).
@@ -1173,6 +1178,18 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                 let (x, y) = p.path[i];
                 let at_top = c.since_payoff < 1.5;
                 let glow = if at_top { 1 } else { 2 };
+                // (Its size on the spectacle lever, `acc_token`: each of its blocks drawn k by k,
+                // grown from its foot.)
+                let k = c.token_k.clamp(0.5, 3.0);
+                let tput = |ras: &mut Raster, x: i32, y: i32, dx: i32, dy: i32, col: [f32; 3]| {
+                    let (a0, a1) = ((dx as f64 * k).floor() as i32, ((dx + 1) as f64 * k).floor() as i32);
+                    let (b0, b1) = ((dy as f64 * k).floor() as i32, ((dy + 1) as f64 * k).floor() as i32);
+                    for yy in b0..b1.max(b0 + 1) {
+                        for xx in a0..a1.max(a0 + 1) {
+                            put(ras, x + xx, y + yy, col);
+                        }
+                    }
+                };
                 match p.med {
                     Med::HotBlast => {
                         for dy in 0..8 {
@@ -1182,7 +1199,7 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                                 // (Its heap's middle smouldering: a lit patch of its medium, 4 x 2,
                                 // the brightest thing on the rail: the director.)
                                 let coal = dy >= 6 && (3..7).contains(&dx) && !at_top;
-                                put(ras, x + dx - 1, y + dy, if coal { FIRE.0[2 + ((t * 3.0) as usize + dx as usize) % 2] } else if lump { c.fuel_c } else if edge { Metal::Bone.lit(0.55, 0) } else { Metal::Strut.lit(0.5, 1) });
+                                tput(ras, x, y, dx - 1, dy, if coal { FIRE.0[2 + ((t * 3.0) as usize + dx as usize) % 2] } else if lump { c.fuel_c } else if edge { Metal::Bone.lit(0.55, 0) } else { Metal::Strut.lit(0.5, 1) });
                             }
                         }
                     }
@@ -1192,18 +1209,21 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                                 let cap = dy == 0 || dy == 10;
                                 let band = (4..7).contains(&dy) && dx > 0 && dx < 7;
                                 // (A fuel cask: bone, its yellowcake band the brightest thing on the rail.)
-                                put(ras, x + dx, y + dy, if band { YELLOWCAKE[glow - 1] } else if cap { Metal::Bone.lit(0.55, 0) } else { Metal::Light.lit(0.45, 0) });
+                                tput(ras, x, y, dx, dy, if band { YELLOWCAKE[glow - 1] } else if cap { Metal::Bone.lit(0.55, 0) } else { Metal::Light.lit(0.45, 0) });
                             }
                         }
                     }
                     Med::Halo => {
-                        for dy in -5i32..=5 {
-                            for dx in -5i32..=5 {
-                                let d2 = dx * dx + dy * dy;
-                                if d2 <= 25 {
-                                    let col = if d2 <= 9 { HALO.0[glow] } else if (dx + dy) % 3 == 0 { Metal::Bone.lit(0.55, 0) } else { Metal::Dark.rgb(0.1) };
-                                    put(ras, x + 5 + dx, y + 5 + dy, col);
+                        // (A frost-white fuel canister, its HALO band lit: the director.)
+                        for dy in 0..8i32 {
+                            for dx in 0..10i32 {
+                                let cap = (dx == 0 || dx == 9) && (dy == 0 || dy == 7);
+                                if cap {
+                                    continue;
                                 }
+                                let band = (3..5).contains(&dy) && (2..8).contains(&dx);
+                                let col = if band { HALO.0[glow] } else if dx == 0 || dx == 9 || dy == 0 || dy == 7 { Metal::Bone.lit(0.55, 0) } else { STEAM.0[1] };
+                                tput(ras, x, y, dx, dy, col);
                             }
                         }
                     }
@@ -1212,7 +1232,7 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                             for dx in 0..8 {
                                 let cap = dy < 2 || dy > 7;
                                 let mote = (4..6).contains(&dy) && (2..6).contains(&dx);
-                                put(ras, x + dx, y + dy, if mote { PLASMA.0[glow] } else if cap { Metal::Bone.lit(0.55, 0) } else { [0.18, 0.14, 0.26] });
+                                tput(ras, x, y, dx, dy, if mote { PLASMA.0[glow] } else if cap { Metal::Bone.lit(0.55, 0) } else { [0.18, 0.14, 0.26] });
                             }
                         }
                     }
@@ -1221,7 +1241,7 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                             for dx in 0..10 {
                                 let rim = dx == 0 || dx == 9 || dy == 0 || dy == 7;
                                 let lit = (3..7).contains(&dx) && (3..5).contains(&dy);
-                                put(ras, x + dx, y + dy, if lit { ION.0[if at_top { 0 } else { 1 }] } else if rim { Metal::Bone.lit(0.55, 0) } else { c.fuel_c });
+                                tput(ras, x, y, dx, dy, if lit { ION.0[if at_top { 0 } else { 1 }] } else if rim { Metal::Bone.lit(0.55, 0) } else { c.fuel_c });
                             }
                         }
                     }
@@ -1514,7 +1534,7 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
     let mut c = c.clone();
     c.chain = lay.chain.max(1);
     c.stage = (c.stamp_k % (c.chain as u64 + 1)) as i32;
-    c.since_payoff = if c.stage == c.chain { c.since_stamp } else { 1e9 };
+    c.since_payoff = if c.stage == c.chain { c.since_stamp / c.cascade_k.max(0.1) } else { 1e9 };
     // (Priming at its wake: the media fill the conduits from the heart outward at 25 m/s, and
     // its parts start once it has; a start is a sequence, not a switch: the cinematic critic.)
     let reach = c.prime * 25.0;
@@ -1538,6 +1558,7 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
         ras.put(x as f32, y as f32, [col[0] * fin[0], col[1] * fin[1], col[2] * fin[2], col[3]]);
     }
     let far = c.mpp >= 3.0;
+    let flow_c = Ctx { t: c.t * c.flow_k, ..c.clone() };
     for (ri, r) in lay.routes.iter().enumerate() {
         if far {
             // (Far off, each trunk one continuous lit core at its medium's middle step; the
@@ -1551,7 +1572,7 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
             continue;
         }
         for &(x, y, s) in &r.glass {
-            let col = if s > reach { Metal::Dark.rgb(0.1) } else { med_at(r.med, if r.back { -s } else { s }, &c, ri as u64) };
+            let col = if s > reach { Metal::Dark.rgb(0.1) } else { med_at(r.med, if r.back { -s } else { s }, &flow_c, ri as u64) };
             ras.put(x as f32, y as f32, lin(col));
         }
     }

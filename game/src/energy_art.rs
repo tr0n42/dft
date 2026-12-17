@@ -1312,6 +1312,9 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             lamp_clash: false,
             mpp: scr.mpp,
             finish,
+            flow_k: crate::acc_devices::parts_lever()[0],
+            cascade_k: crate::acc_devices::parts_lever()[1],
+            token_k: crate::acc_devices::parts_lever()[2],
         };
         payoff = crate::acc_parts::payoff_now(&lay, ctx.stamp_k, ctx.since_stamp);
         let mut ras = Raster::new(scr, mid_s, p.angle as f32);
