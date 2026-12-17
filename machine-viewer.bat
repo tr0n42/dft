@@ -5,8 +5,8 @@ rem a recorder that saves a smooth GIF (out\viewer-recordings). It opens in a wi
 rem close that window and the viewer stops by itself.
 rem Regenerate rereads data\machines.toml (change a number in Notepad, save, press Regenerate).
 cd /d "%~dp0game"
-echo Building the machine viewer (the first time takes a minute)...
-cargo build --release --ignore-rust-version --bin machineview
+echo Building the machine viewer and the game (the first time takes a few minutes)...
+cargo build --release --ignore-rust-version --bin machineview --bin dark-forest
 if errorlevel 1 (
   echo.
   echo The build failed. If a machine viewer window is still open, close it and run this again.

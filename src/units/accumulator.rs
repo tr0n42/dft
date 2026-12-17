@@ -559,7 +559,7 @@ impl Sim {
                     self.fuel_bunker[i] += kg;
                 }
             }
-            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(30.0), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed, next_up: landed, last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None });
+            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.graze_s[1].max(1.0)), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed, next_up: landed, last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None });
         }
         for k in 0..self.accumulators.len() {
             let dt = ((now - self.accumulators[k].last) as f64 * self.eco.tick_s).max(0.0);
@@ -683,14 +683,25 @@ impl Sim {
         }
         let d = (ac.goal_a - ac.a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
         if (d * r).abs() < spec.step_m * 0.25 {
-            // At its goal: graze, then a new goal under the mother swarm.
+            // At its goal: a moment's pause, then wandering on (Benjamin, 17
+            // Dec: "always be roaming the planet, pacing back and forth
+            // underneath the mother swarm and maybe just outside of it. it
+            // needs to be wadnering, not walking with purpose, almost like
+            // it's grazing"): a short way either way, back toward the
+            // middle once it is past the mother swarm's edge and `roam_out_m`.
             let h = crate::noise::hash(ac.id as u64, now as i64, 0, 0xACC0);
             let graze = spec.graze_s[0] + crate::noise::unit(h) * (spec.graze_s[1] - spec.graze_s[0]);
-            let span = ((self.mother.half * self.mother.radius - spec.length_m).max(spec.length_m)) / r;
-            let step = (crate::noise::unit(h ^ 0x5EED) * 2.0 - 1.0) * spec.roam_m / r;
-            let mut g = ac.a + step;
+            let span = (self.mother.half * self.mother.radius + spec.roam_out_m) / r;
+            let len = (0.3 + 0.7 * crate::noise::unit(h ^ 0x5EEE)) * spec.roam_m / r;
+            let sign = if crate::noise::unit(h ^ 0x5EED) < 0.5 { -1.0 } else { 1.0 };
+            let mut g = ac.a + sign * len;
             if ang_dist(g, self.mother.centre) > span {
-                g = ac.a - step;
+                g = ac.a - sign * len;
+            }
+            if ang_dist(g, self.mother.centre) > span {
+                // (Strayed past it: back toward the middle.)
+                let back = (self.mother.centre - ac.a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                g = ac.a + back.signum() * len;
             }
             let pause = self.ticks(graze);
             let ac = &mut self.accumulators[k];
@@ -716,7 +727,7 @@ impl Sim {
         if rise > spec.step_m * spec.slope_deg.to_radians().tan() || -rise > spec.reach_down_m {
             // Too steep: graze a moment, and turn back.
             let back = ac.a - (ac.goal_a - ac.a);
-            let pause = self.ticks(20.0);
+            let pause = self.ticks(spec.graze_s[1].max(1.0));
             let ac = &mut self.accumulators[k];
             ac.goal_a = back;
             ac.pause_until = now + pause;

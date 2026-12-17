@@ -923,6 +923,83 @@ fn draw_live(sim: &dft_sim::swarm::Sim, seed: u64, _k: usize, mpp: f64, fw: usiz
     cv
 }
 
+/// The game's folder, and its program if built.
+fn game_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn game_exe() -> Option<PathBuf> {
+    let p = game_dir().join("target").join("release").join("dark-forest.exe");
+    p.exists().then_some(p)
+}
+
+/// A recording of the real game (Benjamin, 17 Dec: the viewer's own drawing
+/// was a mock-up; "Real game window"): the game started on the live planet's
+/// body with the device asked for and the camera on the Accumulator,
+/// filmed by its tape (game/src/tape.rs: each frame an exact step of game
+/// time) from game time `from` for `secs` at `speed`, then made a GIF by
+/// tools/film/tape.py. The game runs behind other windows and closes itself
+/// when the film is done. Returns JSON as `record`.
+fn record_game(tier: u8, from: f64, secs: f64, fps: f64, speed: f64, mpp: f64) -> String {
+    let started = std::time::Instant::now();
+    let names = ["furnace", "fission", "fusion", "antimatter", "black-hole"];
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let name = format!("game-accumulator-{}-{stamp}", names[tier.min(4) as usize]);
+    let dir = recordings_dir();
+    let frames_dir = dir.join(format!("{name}-frames"));
+    let _ = std::fs::create_dir_all(&frames_dir);
+    let gif = dir.join(format!("{name}.gif"));
+    let esc = |p: &std::path::Path| p.display().to_string().replace('\\', "\\\\");
+    let reply = |n: usize, err: &str| {
+        let kb = std::fs::metadata(&gif).map(|m| m.len() / 1024).unwrap_or(0);
+        format!(
+            "{{\"name\":\"{name}\",\"gif\":\"{}\",\"frames\":\"{}\",\"n\":{n},\"kb\":{kb},\"seconds\":{:.1},\"error\":\"{}\"}}",
+            esc(&gif),
+            esc(&frames_dir),
+            started.elapsed().as_secs_f64(),
+            err.replace('"', "'")
+        )
+    };
+    let Some(exe) = game_exe() else { return reply(0, "the game isn't built: run machine-viewer.bat again") };
+    // (Each game second at `speed` is 60/speed frames; one kept in every
+    // 60/fps plays back at `speed` times real time at `fps`.)
+    let every = (60.0 / fps).round().max(1.0) as u32;
+    let span = secs * speed;
+    let plan = format!("{span:.2}@{speed}x/{every}");
+    let run = std::process::Command::new(&exe)
+        .current_dir(game_dir())
+        .env("DFT_ACC_TIER", tier.to_string()).env("DFT_TOP_START", "1")
+        .env("DFT_LOOK_ACC", format!("{mpp}"))
+        .env("DFT_NO_RECORD", "1")
+        .env("DFT_TAPE", &plan)
+        .env("DFT_TAPE_DIR", &frames_dir)
+        .env("DFT_TAPE_ZERO", format!("{from:.1}"))
+        .args(["--body", LIVE_BODY, "--size", "1280x720", "--background", "--no-autosave"])
+        // (Claude's test runs: over its own window, on its desktop.)
+        .args(if std::env::var_os("DFT_VIEWER_CORNER").is_some() { vec!["--corner"] } else { vec![] })
+        .output();
+    if let Err(e) = run {
+        return reply(0, &format!("couldn't start the game: {e}"));
+    }
+    let n = std::fs::read_dir(&frames_dir).map(|d| d.filter(|e| e.as_ref().is_ok_and(|e| e.file_name().to_string_lossy().ends_with(".png"))).count()).unwrap_or(0);
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let out = std::process::Command::new("python")
+        .arg(root.join("tools").join("film").join("tape.py"))
+        .arg("gif")
+        .arg(&frames_dir)
+        .arg(&gif)
+        .arg("0")
+        .arg(format!("{span:.2}"))
+        .args(["--speed", &format!("{speed}"), "--fps", &format!("{fps}"), "--w", "720"])
+        .output();
+    let err = match &out {
+        Ok(o) if o.status.success() => String::new(),
+        Ok(o) => String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("").to_string(),
+        Err(e) => format!("couldn't run python: {e}"),
+    };
+    reply(n, &err)
+}
+
 /// Where the viewer's recordings go.
 fn recordings_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out").join("viewer-recordings")
@@ -1357,8 +1434,21 @@ fn serve_on(listener: std::net::TcpListener, started: Option<std::time::Instant>
                 let secs: f64 = query(q, "secs").and_then(|v| v.parse().ok()).unwrap_or(10.0f64).clamp(1.0, 60.0);
                 let fps: f64 = query(q, "fps").and_then(|v| v.parse().ok()).unwrap_or(20.0f64).clamp(5.0, 30.0);
                 let speed: f64 = query(q, "speed").and_then(|v| v.parse().ok()).unwrap_or(1.0f64).clamp(0.25, 10.0);
-                let j = record(seed, k, tier, t0, secs, fps, speed, mpp);
+                let j = if query(q, "unit").as_deref() == Some("accumulator") { record_game(tier, t0, secs, fps, speed, mpp) } else { record(seed, k, tier, t0, secs, fps, speed, mpp) };
                 ("200 OK", "application/json", j.into_bytes())
+            }
+            "/watch" => {
+                // The real game, on the live planet's body, with the device
+                // asked for, the camera on the Accumulator.
+                let tier = query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4);
+                let msg = match game_exe() {
+                    Some(exe) => match std::process::Command::new(exe).current_dir(game_dir()).env("DFT_ACC_TIER", tier.to_string()).env("DFT_TOP_START", "1").env("DFT_LOOK_ACC", format!("{mpp}")).args(["--body", LIVE_BODY, "--size", "1280x720"]).spawn() {
+                        Ok(_) => "the game is starting in its own window".to_string(),
+                        Err(e) => format!("couldn't start the game: {e}"),
+                    },
+                    None => "the game isn't built: run machine-viewer.bat again".to_string(),
+                };
+                ("200 OK", "text/plain", msg.into_bytes())
             }
             "/recording.gif" => {
                 let name = query(q, "name").unwrap_or_default();

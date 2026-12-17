@@ -53,7 +53,7 @@
     <canvas id="view" width="900" height="560" aria-label="The unit's block model, turned with the mouse"></canvas>
   </div>
   <div class="panel" id="animpanel">
-    <h2>Animation: its moving parts (the Accumulator: the real simulation, live on the dev planet)</h2>
+    <h2>Animation: its moving parts (the Accumulator: the real game)</h2>
     <div class="tools">
       <label>Zoom <select id="ampp"><option value="0.15">0.15 m a pixel</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="0.6">0.6</option><option value="1">1</option><option value="2">2</option></select></label>
       <label>Speed <input id="afps" type="range" min="2" max="30" value="12"> <span id="afpsv">12</span> a second</label>
@@ -61,7 +61,12 @@
       <button id="aplay">Pause</button>
       <span id="astatus"></span>
     </div>
+    <div class="tools" id="watchwrap">
+      <button id="watch">Watch in the game</button>
+      <span id="wstatus">the real game on the dev planet, this device, the camera on the Accumulator (its own window)</span>
+    </div>
     <div class="tools" id="recwrap">
+      <label>From game time <select id="rfrom"><option value="60">1 min</option><option value="120" selected>2 min</option><option value="300">5 min</option><option value="600">10 min</option></select></label>
       <label>Record <select id="rsecs"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s (a whole stride)</option><option value="40">40 s</option></select></label>
       <label><select id="rfps"><option value="20">20 frames a second</option><option value="30" selected>30 frames a second</option></select></label>
       <button id="rec">Record a GIF</button>
@@ -256,10 +261,18 @@ function liveLoop() {
 }
 function loadAnim() {
   if (!unit || !unit.views.includes("anim")) return;
+  // (The Accumulator is shown by the real game: Watch, or Record a film of
+  // it; Benjamin, 17 Dec. No drawing of its own here.)
+  const acc = unit.id === "accumulator";
+  $("alivew").style.display = acc ? "" : "none";
+  $("recwrap").style.display = acc ? "" : "none";
+  $("watchwrap").style.display = acc ? "" : "none";
+  $("anim").style.display = acc ? "none" : "";
+  $("aplay").style.display = acc ? "none" : "";
+  $("ampp").parentElement.style.display = "";
+  if (acc) { live.on = false; live.gen++; $("astatus").textContent = ""; return; }
   const wasLive = live.on;
-  live.on = unit.id === "accumulator";
-  $("alivew").style.display = live.on ? "" : "none";
-  $("recwrap").style.display = live.on ? "" : "none";
+  live.on = false;
   $("afps").parentElement.style.display = live.on ? "none" : "";
   live.gen++;
   if (live.on) { anim.img = null; if (!wasLive) { live.base = 0; live.t0 = performance.now(); live.speed = Number($("alive").value); } liveLoop(); return; }
@@ -298,14 +311,19 @@ $("alive").onchange = () => { live.base = liveT(); live.t0 = performance.now(); 
 // The recorder: the viewer draws the walk from here, each frame an exact
 // step of game time (smooth whatever the drawing costs), and saves the
 // frames and a GIF in out/viewer-recordings.
+$("watch").onclick = async () => {
+  try {
+    $("wstatus").textContent = await (await fetch(`/watch?${params()}&mpp=${$("ampp").value}`)).text();
+  } catch (e) { $("wstatus").textContent = "couldn't reach the viewer: start machine-viewer.bat again"; }
+};
 $("rec").onclick = async () => {
-  if (!live.on) { $("rstatus").textContent = "the recorder is for the Accumulator"; return; }
+  if (unit.id !== "accumulator") { $("rstatus").textContent = "the recorder is for the Accumulator"; return; }
   const secs = Number($("rsecs").value), fps = Number($("rfps").value), speed = Number($("alive").value);
-  const from = liveT();
+  const from = Number($("rfrom").value);
   $("rec").disabled = true;
   const n = Math.round(secs * fps);
   const began = performance.now();
-  const tick = setInterval(() => { $("rstatus").textContent = `drawing ${n} frames and making the GIF... ${((performance.now() - began) / 1000).toFixed(0)} s`; }, 250);
+  const tick = setInterval(() => { $("rstatus").textContent = `filming the game (it runs behind your windows and closes itself), then making the GIF... ${((performance.now() - began) / 1000).toFixed(0)} s`; }, 250);
   try {
     const r = await (await fetch(`/record?${params()}&mpp=${$("ampp").value}&gt=${from.toFixed(3)}&secs=${secs}&fps=${fps}&speed=${speed}`)).json();
     if (r.error) {

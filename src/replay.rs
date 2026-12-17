@@ -50,6 +50,9 @@ pub fn apply_economy(eco: &mut crate::economy::Economy, changes: &[(String, Stri
     for (k, v) in changes {
         match k.as_str() {
             "slot_cutters" => eco.units.slot_cutters = v.trim() == "1",
+            // (The mother swarm over the top of the map, not the highest
+            // ground: the machine viewer's films, upright.)
+            "top_start" => eco.seed_swarm.highest_start = v.trim() != "1",
             "acc_tier" => {
                 if let Ok(t) = v.trim().parse::<u8>() {
                     eco.accumulator.tier = t.min(eco.accumulator.device.len().saturating_sub(1) as u8);

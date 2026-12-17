@@ -623,6 +623,9 @@ pub struct AccumulatorSpec {
     #[serde(default = "reach_down_m")]
     pub reach_down_m: f64,
     pub roam_m: f64,
+    /// How far past the mother swarm's edge it wanders (m).
+    #[serde(default = "roam_out_m")]
+    pub roam_out_m: f64,
     pub graze_s: [f64; 2],
     /// Set down this far from the mother swarm's middle (m), landing this
     /// long after it is let go at landfall (s).
@@ -695,6 +698,10 @@ fn start_off_m() -> f64 {
 fn land_s() -> f64 {
     15.0
 }
+fn roam_out_m() -> f64 {
+    100.0
+}
+
 fn two() -> f64 {
     2.0
 }
@@ -778,7 +785,7 @@ pub struct AccDevice {
 
 impl Default for AccumulatorSpec {
     fn default() -> Self {
-        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
+        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, roam_out_m: 100.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
     }
 }
 

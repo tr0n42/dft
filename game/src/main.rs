@@ -514,6 +514,10 @@ pub fn economy_changes() -> Vec<(String, String)> {
     if let Some(t) = std::env::var("DFT_ACC_TIER").ok().and_then(|v| v.trim().parse::<u8>().ok()) {
         out.push(("acc_tier".to_string(), t.to_string()));
     }
+    // (DFT_TOP_START=1: the mother swarm over the top of the map.)
+    if std::env::var("DFT_TOP_START").as_deref() == Ok("1") {
+        out.push(("top_start".to_string(), "1".to_string()));
+    }
     out
 }
 

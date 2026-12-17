@@ -271,7 +271,8 @@ fn direct(
             view.y = p.mid.1 + p.mid.1 / r * 10.0;
             if !cam.acc_framed {
                 cam.acc_framed = true;
-                view.mpp = 0.45;
+                // (DFT_LOOK_ACC a number over 0.05: that zoom, m a pixel.)
+                view.mpp = std::env::var("DFT_LOOK_ACC").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&m| m > 0.05).unwrap_or(0.45);
             }
             cam.status = "on the Accumulator (pan or drag to let go)".into();
             return;
