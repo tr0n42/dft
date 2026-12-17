@@ -4445,6 +4445,29 @@ of the sky filled with fire after twelve minutes; and the test window coming up 
 - **Still slow after a landing**: median about 20 ms, p95 about 46 ms a frame; the main thread about 22 ms (the
   Accumulator's drawing about 5, the moved ground's redraw about 4), the drawing thread 12-15. A performance pass is next.
 
+**Night, 17 Dec: the parts engine** (Benjamin: more variety between devices and seeds, "a good procedural generation
+engine that we can then take to other units", "connected systems that may look more like a rube Goldberg machine";
+he picked the director's "Circuit + token"; then "the bass shape and hole of the unit needs to remain more or less
+identifiable", and "You can make the lobes bigger if you are hurting for physical space"):
+- **game/src/acc_parts.rs**, the parts engine: a design sheet (seed, device) lays out the parts (a shared library: pump
+  bulbs, vats, globes, valves, gauges, fins, hatches, the ladder; and five per device, e.g. furnace firebox, stoves,
+  bellows; fission grate, capsules, pressurizer, carousel; fusion iris, injector, coldbox, beamline; antimatter bubble
+  chamber, trap train, horseshoe; black hole dark glass, sling, catcher, pylons), routes conduits between them (trunks 7
+  wide climbing the lobes in jogs, branches 5, capillaries 3, sagging lamp looms), and draws each device's medium in
+  the conduits' sight glass (hot blast, neutron beads, plasma pulses, trap bottles, matter falling toward the hole...).
+- **The conductor:** each 15 m walked is a "stamp"; a token (skip car, fuel cask, canister, trap bottle, slug) rides
+  its rail one stage a stamp; the last stage is the payoff (window flares, ladder, stacks cough, the black hole's sling).
+- **After the critics' round 1 and the director's answers** (docs/critiques/2026-12-17-acc-parts-r1/, response.md;
+  docs/art-direction/2026-12-17-acc-variety/answers-r1.md): no goalpost round the V; fusion's beamline a ring-magnet
+  arch low in the V; fission's second hue YELLOWCAKE; open-hook bubble tracks; the far view folds the glass into lit
+  trunks; parts take the hull finish and cast light. Lever parts `acc_flow`, `acc_cascade`, `acc_token`.
+- **Bigger lobes** (40-48 m wide, 96-118 high), the stance 220 m, and the V opened (from 0.45 of the height, 34 m more
+  a side) so the two lobes and the V read in a black silhouette at 4 m a pixel. Accumulator tests pass (3 + 1).
+- **Round 2** of the art and cinematic critics running on out/critic-r2/ (designs sheets, five 30 s films, GIFs).
+- **Open:** the parts in the voxel model (so they turn with the yaw; the art critic's challenge, a big step); fuel colour
+  from the ground; seeding the heart; `acc_drips` rename; leg gaps at 0.25 m a pixel; the game-flow critic's ideas to
+  docs/design/upgrade-ideas.md.
+
 **Open from the fire review:** Ember Plates not yet seen in a film (the stage-1 bench: 0.5/2/8 m a pixel, air
 and vacuum); seams from the fluid's own burn instead of noise; a products (oxygen) field; the fluid drawn in
 front of the machine at the hit; the 240 ms frame at the hit (crater setup); about 21 ms median frames after
