@@ -121,6 +121,13 @@ const EJECT_MAX_MPS: f64 = 2_000.0;
 const GROW_POW: f64 = 0.4;
 const GROW_STRENGTH: f64 = 2.0;
 const GROW_LEAST_S: f64 = 0.5;
+/// And at most this long (s): on a small body the time to fall its own depth
+/// runs to a minute (a 280 m crater under 0.024 m/s² took 53 s), and the
+/// ground went on deforming long after everything round it had moved on
+/// (Benjamin, 17 Dec: "the ground deforms from the landing a full minute
+/// after impact almost. it should be settled by the time the thing even comes
+/// to life"). What is seen counts over the strict growth time.
+const GROW_MOST_S: f64 = 6.0;
 const FLOW_DEPTH: f64 = 0.25;
 const FLOW_ALONG: f64 = 0.3;
 /// A gap left in the ground an impact crater moved is closed by moving the
@@ -131,7 +138,7 @@ const FLOW_OUT: f64 = 3.0;
 const IMPACT_CELLS: f64 = 300_000.0;
 /// At most about this many of an impact crater's cells moved a tick (see
 /// `impact_flows_step`).
-const FLOW_CELLS_A_TICK: u64 = 60_000;
+const FLOW_CELLS_A_TICK: u64 = 30_000;
 /// The least share of its energy that goes off where it stops (its flash,
 /// fireball and air blast), however much of its path its crater takes.
 const BLAST_LEAST: f64 = 0.2;
@@ -229,6 +236,24 @@ pub(super) struct ImpactFlow {
     /// The tick it finished growing on (its last slices then go round once
     /// more before its walls are loosened).
     grown_at: Option<u64>,
+    /// The ground it moves, gathered a few rows a tick from its middle out
+    /// (the box's half-width in cells, its middle cell, and the next row's
+    /// turn: 0, +1, -1, +2, ...); None once all gathered. (All at once, half
+    /// a million cells for a 280 m crater, the hit's frame took 240 ms.)
+    gather: Option<(i64, (i64, i64), i64)>,
+    /// Its finishing, once grown (see `finish_step`).
+    fin: Option<Finish>,
+}
+
+/// An impact crater's finishing under way: the gaps its flow left looked
+/// for (phase 0), closed (1), its walls loosened (2), a row at a time
+/// (`row`, from its box's middle row less its half-width).
+pub(super) struct Finish {
+    phase: u8,
+    row: i64,
+    gaps: Vec<((i64, i64), f64)>,
+    gi: usize,
+    closed: usize,
 }
 
 /// A cell an impact crater moves: where it is exactly (in the crater's
@@ -535,7 +560,7 @@ impl Sim {
         // a second.
         let t_grav = 0.8 * (dt / g).sqrt();
         let t_str = GROW_STRENGTH * dt / (y / rho_t).sqrt();
-        let t_grow = t_grav.min(t_str).max(GROW_LEAST_S);
+        let t_grow = t_grav.min(t_str).max(GROW_LEAST_S).min(GROW_MOST_S);
         let out = FLOW_OUT * r_t;
         if super::sapper::blast_log() {
             eprintln!("blast log: kinetic transient crater {dt:.0} m across, {depth:.0} m deep, growing over {t_grow:.1} s (ball {l:.1} m, pull {g:.2}; gravity regime {d_gravity:.0} m, strength {d_strength:.0} m)");
@@ -551,27 +576,13 @@ impl Sim {
         let lean = theta.cos();
         let (hc, along) = (FLOW_DEPTH * r_t, FLOW_ALONG * r_t * lean);
         let centre = (j.entry.0 - up.0 * hc + fwd.0 * along, j.entry.1 - up.1 * hc + fwd.1 * along);
-        // The ground it moves: every solid cell within `out` of the centre.
-        let mut cells = Vec::new();
+        // The ground it moves: every solid cell within `out` of the centre,
+        // gathered over its first ticks (`gather_rows`).
+        let cells = Vec::new();
         let k = out.ceil() as i64 + 1;
         let c0 = cell_of(centre);
-        for cy in c0.1 - k..=c0.1 + k {
-            for cx in c0.0 - k..=c0.0 + k {
-                let c = (cx, cy);
-                let p = mid(c);
-                if (p.0 - centre.0).hypot(p.1 - centre.1) >= out {
-                    continue;
-                }
-                let m = self.world.material(c.0, c.1);
-                if m != VACUUM {
-                    let d = (p.0 - centre.0, p.1 - centre.1);
-                    let (h, v) = (d.0 * fwd.0 + d.1 * fwd.1, (d.0 * up.0 + d.1 * up.1) / (depth / r_t).max(0.2));
-                    cells.push(FlowCell { at: (h, v), start: c, now: c, above: v > 0.0, gone: false, loose: false, seen: 0.0 });
-                }
-            }
-        }
         let blast = hash(j.t0.to_bits(), cell_of(j.entry).0, cell_of(j.entry).1, 0x1A9C);
-        self.impact_flows.push(ImpactFlow { centre, up, fwd, r_t, rc: 0.0, aspect: depth / r_t, out, t0: self.time(), t_grow, g, lean, g0: len(j.entry), a0: j.entry.1.atan2(j.entry.0), blast, cells, thrown: 0, pushed: 0.0, grown_at: None });
+        self.impact_flows.push(ImpactFlow { centre, up, fwd, r_t, rc: 0.0, aspect: depth / r_t, out, t0: self.time(), t_grow, g, lean, g0: len(j.entry), a0: j.entry.1.atan2(j.entry.0), blast, cells, thrown: 0, pushed: 0.0, grown_at: None, gather: Some((k, c0, 0)), fin: None });
         self.impact_flows_step();
         // What is left past its crater goes off where it stops.
         (1.0 - (depth / theta.sin()) / j.len.max(1e-6)).clamp(BLAST_LEAST, 1.0)
@@ -602,6 +613,13 @@ impl Sim {
         let mut pieces: Vec<Ejecta> = Vec::new();
         let mut changes = Vec::new();
         for mut f in flows.drain(..) {
+            if f.fin.is_some() {
+                if !self.finish_step(&mut f) {
+                    keep.push(f);
+                }
+                continue;
+            }
+            self.gather_rows(&mut f);
             // (A big crater stepped every few ticks, by how much ground it
             // moves: a 280 m one moves half a million cells, and stepped
             // every tick took 1.2 s a game second, the game slowed under
@@ -788,24 +806,47 @@ impl Sim {
             if q >= 1.0 && f.grown_at.is_none() {
                 f.grown_at = Some(self.tick);
             }
-            if f.grown_at.is_some_and(|t| self.tick >= t + stride) {
-                // Grown: its walls loose, to slump in (the breccia lens),
-                // and round any gap the flow left in the ground it moved
-                // (cells set down further out than their place).
-                let k = f.out.ceil() as i64;
-                let c0 = cell_of(f.centre);
-                // The gaps the flow left in the ground it moved (cells set
-                // down one to a cell as they got there, some places nobody
-                // got to) closed: deepest first, the ground over each moved
-                // down a cell into it, so the ground over it sinks by as
-                // much (none lost; moved through the world, so seen
-                // sliding). (Left, they stood as holes under the floor a
-                // quarter of a minute on, the loosened cells round each
-                // falling in only to leave it a cell higher; Benjamin, 3
-                // Dec, "empty spaces in the holes".)
-                let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
-                let mut gaps: Vec<((i64, i64), f64)> = Vec::new();
-                for cy in c0.1 - k..=c0.1 + k {
+            if f.gather.is_none() && f.grown_at.is_some_and(|t| self.tick >= t + stride) {
+                // Grown: its gaps closed and its walls loosened, a few rows a
+                // tick (`finish_step`; all at once over its box, 700,000
+                // cells for a 280 m crater, it took a 250 ms frame).
+                f.fin = Some(Finish { phase: 0, row: -(f.out.ceil() as i64), gaps: Vec::new(), gi: 0, closed: 0 });
+                keep.push(f);
+            } else {
+                keep.push(f);
+            }
+        }
+        self.impact_flows = keep;
+        if !changes.is_empty() {
+            self.apply_sandbox(changes);
+        }
+        if !pieces.is_empty() {
+            self.eject.extend(pieces);
+        }
+    }
+
+    /// A grown crater's finishing, about FLOW_CELLS_A_TICK cells' worth a
+    /// tick: the gaps its flow left in the ground it moved found and closed
+    /// (deepest first, the ground over each moved down a cell into it, so
+    /// the ground over it sinks by as much: none lost; moved through the
+    /// world, so seen sliding; left, they stood as holes under the floor:
+    /// Benjamin, 3 Dec, "empty spaces in the holes"), then its walls
+    /// loosened to slump in (the breccia lens). True when done.
+    fn finish_step(&mut self, f: &mut ImpactFlow) -> bool {
+        let Some(mut fin) = f.fin.take() else { return true };
+        let k = f.out.ceil() as i64;
+        let c0 = cell_of(f.centre);
+        let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
+        let rows_a_tick = ((FLOW_CELLS_A_TICK as i64) / (2 * k + 1)).max(1);
+        match fin.phase {
+            0 => {
+                for _ in 0..rows_a_tick {
+                    if fin.row > k {
+                        fin.gaps.sort_by(|a, b| a.1.total_cmp(&b.1));
+                        fin.phase = 1;
+                        break;
+                    }
+                    let cy = c0.1 + fin.row;
                     for cx in c0.0 - k..=c0.0 + k {
                         let c = (cx, cy);
                         let p = mid(c);
@@ -815,13 +856,17 @@ impl Sim {
                         }
                         let up = (step(p.0 / r), step(p.1 / r));
                         if self.world.material(c.0 + up.0, c.1 + up.1) != VACUUM {
-                            gaps.push((c, r));
+                            fin.gaps.push((c, r));
                         }
                     }
+                    fin.row += 1;
                 }
-                gaps.sort_by(|a, b| a.1.total_cmp(&b.1));
-                let mut closed = 0;
-                for (g, _) in gaps {
+            }
+            1 => {
+                let mut moved = 0usize;
+                while fin.gi < fin.gaps.len() && moved < FLOW_CELLS_A_TICK as usize / 4 {
+                    let g = fin.gaps[fin.gi].0;
+                    fin.gi += 1;
                     if self.world.material(g.0, g.1) != VACUUM {
                         continue;
                     }
@@ -834,11 +879,27 @@ impl Sim {
                         run.push(q);
                         q = (q.0 + up.0, q.1 + up.1);
                     }
+                    moved += run.len().max(1);
                     if !run.is_empty() && self.shift_run(&run, (-up.0, -up.1), 1, None) > 0 {
-                        closed += 1;
+                        fin.closed += 1;
                     }
                 }
-                for cy in c0.1 - k..=c0.1 + k {
+                if fin.gi >= fin.gaps.len() {
+                    fin.gaps = Vec::new();
+                    fin.phase = 2;
+                    fin.row = -k;
+                }
+            }
+            _ => {
+                for _ in 0..rows_a_tick {
+                    if fin.row > k {
+                        if super::sapper::blast_log() {
+                            let moved = f.cells.iter().filter(|c| !c.gone && c.now != c.start).count();
+                            eprintln!("blast log: kinetic crater grown: {} cells thrown out, {moved} of {} within {:.0} m moved, {} gaps closed", f.thrown, f.cells.len(), f.out, fin.closed);
+                        }
+                        return true;
+                    }
+                    let cy = c0.1 + fin.row;
                     for cx in c0.0 - k..=c0.0 + k {
                         let c = (cx, cy);
                         if self.world.material(c.0, c.1) == VACUUM || self.loose.contains(&c) {
@@ -852,22 +913,44 @@ impl Sim {
                             }
                         }
                     }
+                    fin.row += 1;
                 }
-                if super::sapper::blast_log() {
-                    let moved = f.cells.iter().filter(|c| !c.gone && c.now != c.start).count();
-                    eprintln!("blast log: kinetic crater grown: {} cells thrown out, {moved} of {} within {:.0} m moved, {closed} gaps closed", f.thrown, f.cells.len(), f.out);
-                }
-            } else {
-                keep.push(f);
             }
         }
-        self.impact_flows = keep;
-        if !changes.is_empty() {
-            self.apply_sandbox(changes);
+        f.fin = Some(fin);
+        false
+    }
+
+    /// An impact crater's ground gathered, rows from its middle out, until
+    /// about FLOW_CELLS_A_TICK cells have been looked at this tick.
+    fn gather_rows(&self, f: &mut ImpactFlow) {
+        let Some((k, c0, mut turn)) = f.gather else { return };
+        let mut looked = 0u64;
+        let e = f.aspect.max(0.2);
+        while looked < FLOW_CELLS_A_TICK {
+            // (Rows 0, +1, -1, +2, -2, ...)
+            let off = if turn % 2 == 0 { turn / 2 } else { -(turn + 1) / 2 };
+            if off.abs() > k {
+                f.gather = None;
+                return;
+            }
+            let cy = c0.1 + off;
+            for cx in c0.0 - k..=c0.0 + k {
+                let c = (cx, cy);
+                let p = mid(c);
+                if (p.0 - f.centre.0).hypot(p.1 - f.centre.1) >= f.out {
+                    continue;
+                }
+                if self.world.material(c.0, c.1) != VACUUM {
+                    let d = (p.0 - f.centre.0, p.1 - f.centre.1);
+                    let (h, v) = (d.0 * f.fwd.0 + d.1 * f.fwd.1, (d.0 * f.up.0 + d.1 * f.up.1) / e);
+                    f.cells.push(FlowCell { at: (h, v), start: c, now: c, above: v > 0.0, gone: false, loose: false, seen: 0.0 });
+                }
+            }
+            looked += (2 * k + 1) as u64;
+            turn += 1;
         }
-        if !pieces.is_empty() {
-            self.eject.extend(pieces);
-        }
+        f.gather = Some((k, c0, turn));
     }
 
     /// A projectile's channel cut from where it had got to `to` m along its

@@ -78,6 +78,8 @@ const HUB_SENSE: i64 = 5;
 /// one charts (about a sector's width, see dft_sim::swarm::SECTOR_M).
 const FAR_PER_FRAME: usize = 16;
 const FAR_STRETCH_M: f64 = 1100.0;
+/// How far round itself the Accumulator scans the ground (m).
+const ACC_SCAN_M: f64 = 50.0;
 /// Seconds a cell stays live after a drone was last seen in it, fading out.
 const LIVE_S: f64 = 1.5;
 /// The overlay is drawn at a pixel of this many screen pixels.
@@ -479,6 +481,27 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
         let c = cell(x, y);
         for &(dx, dy) in &hub_near {
             fog.mark((c.0 + dx, c.1 + dy), now);
+        }
+    }
+    // The Accumulator scans the ground round it about ACC_SCAN_M deep: round
+    // its body's ground and each foot (Benjamin, 17 Dec: "grant a field of
+    // view around the accumulator that scans about 50m deep to alleviate the
+    // fog of war"); once it has landed.
+    {
+        let accs = run.0.out.lock().stats.accs.clone();
+        let sight = disc((ACC_SCAN_M / CELL).ceil() as i64);
+        for a in accs.iter().filter(|a| t >= a.landed) {
+            let g = a.foot_r.iter().sum::<f64>() / 4.0;
+            let mut spots = vec![(a.a.cos() * g, a.a.sin() * g)];
+            for k in 0..4 {
+                spots.push((a.foot_a[k].cos() * a.foot_r[k], a.foot_a[k].sin() * a.foot_r[k]));
+            }
+            for (x, y) in spots {
+                let c = cell(x, y);
+                for &(dx, dy) in &sight {
+                    fog.mark((c.0 + dx, c.1 + dy), now);
+                }
+            }
         }
     }
     if !diggers.is_empty() {

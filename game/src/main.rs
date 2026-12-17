@@ -853,17 +853,25 @@ fn screenshot_when_ready(mut commands: Commands, o: Res<Options>, time: Res<Time
 /// monitor ... not exceed the width of the Code window"; tests only), kept
 /// on top without taking focus; then shown. With no such window found: the
 /// top right corner of the main screen, as before.
-fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy::window::PrimaryMonitor>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>, mut tries: Local<(u32, isize)>) {
+fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy::window::PrimaryMonitor>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>, mut tries: Local<(u32, isize)>, mut target: Local<Option<IVec2>>) {
     if !o.corner {
         return;
     }
-    // (Shown; still to be put on the host window's desktop: tried while it
-    // was hidden, and again for a few frames now it shows.)
+    // (Shown off screen; put on the host window's desktop, and only then
+    // moved over the host window. Shown in place first, it came up over
+    // whatever Benjamin was doing on his own desktop, on top, whenever the
+    // move to the host's desktop failed or came late (17 Dec: "you're
+    // bringing up the game window in front of everything again.... fix
+    // it"). If it never gets there it stays off screen: its frames are
+    // still drawn and filmed.)
     if *done {
-        if tries.1 != 0 && tries.0 < 30 {
+        if tries.1 != 0 && tries.0 < 600 {
             tries.0 += 1;
             if to_host_desktop(tries.1, tries.0 == 3) && tries.0 >= 3 {
                 tries.1 = 0;
+                if let (Some(p), Ok(mut w)) = (target.take(), windows.single_mut()) {
+                    w.position = bevy::window::WindowPosition::At(p);
+                }
             }
         }
         return;
@@ -891,7 +899,8 @@ fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy:
         let ww = w.physical_width() as i32;
         let x = hx + (hw - ww).max(0) / 2;
         let y = hy + ((hh - w.physical_height() as i32) / 2).max(0);
-        w.position = bevy::window::WindowPosition::At(IVec2::new(x, y));
+        *target = Some(IVec2::new(x, y));
+        w.position = bevy::window::WindowPosition::At(IVec2::new(-32000, -32000));
         w.window_level = bevy::window::WindowLevel::AlwaysOnTop;
         w.visible = true;
         if std::env::var("DFT_MINIMIZED").as_deref() == Ok("real") {
@@ -900,9 +909,10 @@ fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy:
         *done = true;
         return;
     }
-    eprintln!("test window: no host window found; top right corner");
-    let x = m.physical_position.x + m.physical_width as i32 - w.physical_width() as i32 - 24;
-    w.position = bevy::window::WindowPosition::At(IVec2::new(x.max(m.physical_position.x), m.physical_position.y + 8));
+    // (No host window found: off screen, never over Benjamin's work.)
+    eprintln!("test window: no host window found; off screen");
+    let _ = &m;
+    w.position = bevy::window::WindowPosition::At(IVec2::new(-32000, -32000));
     w.visible = true;
     if std::env::var("DFT_MINIMIZED").as_deref() == Ok("real") {
         w.set_minimized(true);

@@ -234,6 +234,8 @@ const IGNITE_K: f32 = 500.0;
 const FUEL_STOICH: f32 = 0.08;
 const SOOT_LEAN: f32 = 0.01;
 const FUEL_QUENCH: f32 = 3.0;
+const RATE_LEAST: f32 = 0.5;
+const FUEL_MOST: f32 = 0.2;
 const SOOT_COOL_S: f32 = 0.5;
 const SOOT_COOL_FLOOR: f32 = 250.0;
 const SOOT_RICH: f32 = 0.12;
@@ -421,10 +423,17 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
     // room the burning makes is counted once, by its heat), raising it by
     // q T / (3.5 p) (air at constant pressure holds 3.5 p a cubic metre),
     // never past the flame's own temperature. Nothing burns with no air.
+    // (At most FUEL_MOST in a cell.)
+    fuel = min(fuel, FUEL_MOST);
     if fuel > 1e-9 && p.cool_s >= 0.0 && !ground {
-        let rate_c = ratem / fuel;
+        // (At least RATE_LEAST: the rate is carried apart from the fuel, and
+        // where it thinned to next to nothing its fuel neither burned nor
+        // went out; it stayed, kept hot by its neighbours, and over twelve
+        // minutes the furnace's grid filled with it, drawn as fire over the
+        // whole sky: Benjamin, 17 Dec, recorded.)
+        let rate_c = max(ratem / fuel, RATE_LEAST);
         let t_now = t_air / max(1.0 - heat, 0.02);
-        if t_now > IGNITE_K && rate_c > 0.0 {
+        if t_now > IGNITE_K {
             // (How rich: against the fuel the air in the cell can burn, which
             // is less as the gas is hotter (thinner, by T_air / T: the
             // accuracy critic, 17 Dec); richer, it burns only as fast as air

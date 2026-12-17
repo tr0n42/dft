@@ -887,8 +887,14 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
         // with speed: no pause, no snap.)
         let heel = hold;
         let u = ((p - hold) / (1.0 - hold)).clamp(0.0, 1.0);
-        let along = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
-        let up_m = lift_m * (std::f64::consts::PI * u.powf(0.8)).sin().max(0.0);
+        // (Up first, then over, then down: the foot leaves the ground
+        // before it moves along it, and is set down from above, never
+        // dragged (Benjamin, 17 Dec: "gingerly sliding it's foot as it
+        // scrapes across the ground"). Along it in the middle three
+        // quarters of the swing; up by a sine.)
+        let ua = ((u - 0.14) / 0.72).clamp(0.0, 1.0);
+        let along = ua * ua * ua * (ua * (ua * 6.0 - 15.0) + 10.0);
+        let up_m = lift_m * (std::f64::consts::PI * u).sin().max(0.0).powf(0.6);
         let l = leg as usize;
         fa[l] = from + (to - from) * along;
         fr[l] = a.foot_r[l] + (to_r - a.foot_r[l]) * along;
@@ -1078,7 +1084,13 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // The reactor, slung under the chassis on tendons, swinging; its seams
     // glowing with the device (the heart).
     let hang = ap(&pp, "heart_hang");
-    let rtop = (p.mid.0 - up.0 * hang, p.mid.1 - up.1 * hang);
+    // (Waking, the heart is let down from its holding cell in the belly on
+    // its stalk: the cradle lowered with it, from the collar's underside.
+    // Benjamin, 17 Dec: "the belly reactor piece seems to spawn from
+    // nowhere. maybe create a holding cell in the chassis that deploys
+    // it".)
+    let deploy = (p.boot.heart as f64).clamp(0.0, 1.0);
+    let rtop = (p.mid.0 - up.0 * hang * deploy, p.mid.1 - up.1 * hang * deploy);
     let ra = p.angle + p.swing;
     // (The heart itself is the device's: acc_devices.rs draws it after the
     // chassis, with the core's contents and the crown.)
@@ -1100,7 +1112,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         heart_ang: ra,
         heart_r: hr,
         // (Waking, the heart drops into view from under the collar.)
-        heart_drop: hr * 0.4 + (hr + 4.0 - hr * 0.4) * p.boot.heart as f64,
+        // (From inside its cell, its middle a little over the collar's
+        // underside, to hanging under the cradle; bouncing once on its
+        // stalk as the boot's heart overshoots.)
+        heart_drop: -(hr + 2.0) + (2.0 * hr + 6.0) * p.boot.heart as f64,
         ground_r: a.foot_r.iter().sum::<f64>() / 4.0,
         ground,
     };
@@ -1194,14 +1209,66 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         ras.put(lx(x as f32), y as f32, lin(c));
     }
     quads += ras.flush(pos, col);
+    // Its holding cell: a ribbed recess in the belly (seen in the cut, as the
+    // ground is), the heart sitting in it until it is let down.
+    let (bay_w, bay_h) = ((2.0 * hr + 6.0) as f32, (2.0 * hr + 6.0) as f32);
+    if p.boot.t > 0.0 {
+        let mut ras = Raster::new(scr, mid_s, p.angle as f32);
+        let hw = (bay_w / 2.0).round() as i32;
+        for y in 0..bay_h as i32 {
+            for x in -hw..=hw {
+                let wall = x.abs() >= hw - 1 || y >= bay_h as i32 - 2;
+                let rib = y % 5 == 0;
+                let c = if wall { Metal::Dark.lit(0.35, 0) } else if rib { Metal::Bone.lit(0.3, -1) } else { Metal::Dark.rgb(0.07) };
+                ras.put(x as f32, y as f32, lin(c));
+            }
+        }
+        quads += ras.flush(pos, col);
+    }
     // Its delivery: the package falling, the shield breaking up.
     quads += draw_delivery(scr, to_screen, &p, a, now, pos, col, lights, puffs, ground);
     // The device: its heart, the core's contents, its crown, and what it
     // does to the world round it (once its heart has dropped into view).
-    if p.boot.heart > 0.02 {
+    // (Drawn from the moment its legs are down, sitting in its cell.)
+    if p.boot.heart > 0.02 || matches!(p.boot.legs, LegBoot::Stand) && p.boot.t > 0.0 {
         let mut o = crate::acc_devices::Out { pos: &mut *pos, col: &mut *col, lights: &mut *lights, smoke: &mut puffs.smoke, dust: &mut puffs.dust, quads: 0 };
         crate::acc_devices::draw(&dev, &mut o);
         quads += o.quads;
+    }
+    // The cell's doors, in front: two armoured flaps hinged at its sides,
+    // swinging down and out over 1.5 s before the heart is let down, then
+    // back to nearly shut round its stalk; a seam of its light as they part.
+    if p.boot.t > 0.0 {
+        let (light1, heart1) = (ap(&pp, "light_to"), ap(&pp, "heart_to"));
+        let t = p.boot.t;
+        let open = smooth(((t - (light1 - 1.5)) / 1.5).clamp(0.0, 1.0));
+        let close = smooth(((t - heart1 - 0.5) / 2.0).clamp(0.0, 1.0));
+        let ang = (std::f64::consts::FRAC_PI_2 * 0.95 * open * (1.0 - 0.8 * close)) as f32;
+        let mut ras = Raster::new(scr, mid_s, p.angle as f32);
+        let len = bay_w / 2.0;
+        for s in [-1.0f32, 1.0] {
+            let hinge = -s * bay_w / 2.0;
+            let (dx, dy) = (s * ang.cos(), -ang.sin());
+            let n = len.ceil() as i32;
+            for i in 0..=n {
+                // (Four blocks thick, across the flap: its outer face lit,
+                // ribbed every six blocks.)
+                let (nx, ny) = (-dy * s, dx * s);
+                for th in 0..4 {
+                    let q = th as f32 - 1.5;
+                    for sub in 0..2 {
+                        let (x, y) = (hinge + dx * (i as f32 + 0.5 * sub as f32) + nx * q, dy * (i as f32 + 0.5 * sub as f32) + ny * q);
+                        let c = if th == 3 { Metal::Light.lit(0.45, 0) } else if i % 6 == 0 { Metal::Bone.lit(0.35, 0) } else { Metal::Dark.lit(0.3, 0) };
+                        ras.put(x.round(), y.round(), lin(c));
+                    }
+                }
+            }
+        }
+        quads += ras.flush(pos, col);
+        if open > 0.05 && close < 1.0 {
+            let lc2 = tier_glow(a.tier, 0.3);
+            lights.push((p.mid.0 - up.0 * 6.0, p.mid.1 - up.1 * 6.0, 50.0, [lc2[0] * 255.0, lc2[1] * 255.0, lc2[2] * 255.0], (1.2 * open * (1.0 - close)) as f32));
+        }
     }
     // Lights: its glow on the ground and its belly, in the device's colour.
     let lcol = tier_glow(a.tier, 0.35);
@@ -1593,7 +1660,7 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
         let l = dx.hypot(dy).max(1e-4);
         (p, (dx / l, dy / l))
     };
-    let swing_amp = n.wave_m * (0.35 + 1.6 * mo.lifted + 1.2 * (-mo.since_fall / 1.2).exp());
+    let swing_amp = n.wave_m * (0.35 + 0.8 * mo.lifted + 0.6 * (-mo.since_fall / 1.2).exp());
     let lambda = n.wave_len.max(5.0);
     let phase = leg as f32 * 1.9;
     let link = n.link_m.max(1.0);

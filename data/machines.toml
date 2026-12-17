@@ -182,7 +182,7 @@ foot_h = 2
 toe = 3               # its bone toes' bite into the ground (m)
 # (Benjamin, 17 Dec: "The legs should be like snakes, not segments": one smooth body of small
 # scale plates, a wave running down it from the hip.)
-wave_m = 1.6          # the wave's height (m) standing; more as it swings and after a stamp
+wave_m = 0.5          # the wave's height (m) standing; more as it swings and after a stamp (Benjamin, 17 Dec: "reduce wobble in the legs"; was 1.6)
 wave_len = 55         # its length along the leg (m)
 wave_hz = 0.35        # how fast it runs down (waves a second)
 link_m = 3            # each scale plate's length (m)
@@ -210,8 +210,8 @@ light_to = 15.0
 heart_to = 18.0
 wake_to = 21.0
 # Its gait (each stride as the simulation walks it): a pause, a lift, a swing, a heavy settle.
-lift = 12             # how high a foot lifts (at the swing's middle)
-hold = 0.15           # the share of a stride spent shifting its weight before the heel lifts
+lift = 22             # how high a foot lifts (at the swing's middle) (Benjamin, 17 Dec: it slid its feet, "it needs to slowly stride in a lumbering fashion"; was 12)
+hold = 0.45           # the share of a stride spent shifting its weight before the heel lifts (the foot planted, the body still: a lumbering pause, then a quick high swing; was 0.15)
 hover = 4             # how high the foot hangs over its spot before the stamp
 shift_m = 2           # how far the body leans away from the lifting foot first
 drop = 4.5            # how far the body drops as a foot lands
