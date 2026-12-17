@@ -40,5 +40,11 @@ pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::s
             crate::smoke::foot_dust(x, y, now, size);
         }
     }
+    // (Air its device pushes: the black hole drawing smoke in.)
+    for (at, r, vel) in crate::acc_devices::take_movers() {
+        if on(at.0, at.1) {
+            crate::smoke::mover(crate::smoke::Mover { at, r, vel, rate: 1.0 });
+        }
+    }
     q
 }

@@ -112,6 +112,7 @@ mod sim;
 mod smoke;
 mod tape;
 mod stars;
+mod acc_devices;
 mod accumulator;
 mod energy_art;
 mod stockpile;

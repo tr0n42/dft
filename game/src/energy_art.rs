@@ -47,17 +47,17 @@ pub const FIRE: Steps = Steps(&[[1.0, 1.0, 0.94], [1.0, 0.93, 0.62], [1.0, 0.8, 
 pub const ION: Steps = Steps(&[[1.0, 1.0, 1.0], [0.85, 0.93, 1.0], [0.6, 0.82, 1.0], [0.35, 0.55, 0.85], [0.18, 0.28, 0.6], [0.32, 0.36, 0.45]]);
 pub const PLASMA: Steps = Steps(&[[1.0, 1.0, 1.0], [0.9, 0.86, 1.0], [0.74, 0.64, 1.0], [0.52, 0.38, 0.92], [0.38, 0.24, 0.66], [0.27, 0.19, 0.42], [0.3, 0.27, 0.36]]);
 
-fn unit(a: u64, b: u64) -> f64 {
+pub(crate) fn unit(a: u64, b: u64) -> f64 {
     dft_sim::noise::unit(dft_sim::noise::hash(a, b as i64, 0, 0xEA27))
 }
 
 #[allow(dead_code)]
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+pub(crate) fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let t = t.clamp(0.0, 1.0);
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
-fn smooth(t: f64) -> f64 {
+pub(crate) fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -118,6 +118,8 @@ pub struct Pic {
 pub struct AccModel {
     pub chassis: Vec<Pic>,
     pub reactor: Vec<Pic>,
+    /// Where its parts are (model metres), for the devices' drawing.
+    pub geo: AccGeo,
     /// The block models themselves (for the 3D viewer).
     #[allow(dead_code)]
     pub vox: Vox,
@@ -144,6 +146,39 @@ pub fn acc_design_seed(seed: u64, k: usize) -> u64 {
 /// Build the chassis and reactor of the design with seed `dseed`, for
 /// device tier `tier`, from the numbers `p`.
 pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
+    let (v, rv, _) = acc_vox_geo(dseed, tier, p);
+    (v, rv)
+}
+
+/// Where an Accumulator's parts are, in model metres (x along its walk from
+/// its middle, +x its front; y up from the collar's underside): what the
+/// devices' drawing (acc_devices.rs) works on.
+#[derive(Clone, Debug, Default)]
+pub struct AccGeo {
+    /// The core's half-width, the lobes' foot (the collar's top), the maw's
+    /// foot and height, its half-width, the mouth's height.
+    pub core_half: i32,
+    pub y0: i32,
+    pub maw_y: i32,
+    pub maw_h: i32,
+    pub maw_w: i32,
+    pub mouth_h: i32,
+    /// The lobes' rows: (y, inner x, outer x), the front lobe's at +x, the
+    /// rear's at -x (given as positive).
+    pub front: Vec<(i32, i32, i32)>,
+    pub rear: Vec<(i32, i32, i32)>,
+    /// The plate bands' seams (y; their lit lips a block above).
+    pub bands: Vec<i32>,
+    /// The stacks' mouths (x, y), the crown's top (x, y), the rear
+    /// shoulder's deck (x, y), the pods (x, y).
+    pub stacks: Vec<(i32, i32)>,
+    pub crown: (i32, i32),
+    pub shoulder: (i32, i32),
+    pub pods: Vec<(i32, i32)>,
+}
+
+fn acc_vox_geo(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox, AccGeo) {
+    let mut geo = AccGeo::default();
     let seed = dseed;
     let r = |s: u64| unit(seed, s);
     let ri = |s: u64, lo: i32, hi: i32| if hi <= lo { lo } else { lo + (r(s) * (hi - lo + 1) as f64).floor().min((hi - lo) as f64) as i32 };
@@ -219,11 +254,13 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
         let mut y = rng(12, "band");
         while y < h_front {
             b.push(y);
-            y += rng(13 + y as u64, "band").max(3);
+            // (Fusion's skin slick: bands half as far apart again.)
+            let gap = rng(13 + y as u64, "band").max(3);
+            y += if tier == 2 { gap * 3 / 2 } else { gap };
         }
         b
     };
-    let lobe_cells = |v: &mut Vox, front: bool| {
+    let mut lobe_cells = |v: &mut Vox, front: bool| {
         let h = if front { h_front } else { h_rear };
         let s = if front { 1 } else { -1 };
         for yy in 0..h {
@@ -242,6 +279,11 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
             let cx = (inner + outer) as f32 / 2.0;
             let hw = (outer - inner) as f32 / 2.0;
             let y = y0 + yy;
+            if front {
+                geo.front.push((y, inner, outer));
+            } else {
+                geo.rear.push((y, inner, outer));
+            }
             let roof = yy >= h - 3;
             let band = bands.iter().find(|&&b| b == yy || b + 1 == yy).copied();
             for xa in inner..=outer {
@@ -275,6 +317,7 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
     };
     lobe_cells(&mut v, true);
     lobe_cells(&mut v, false);
+    geo.bands = bands.iter().map(|b| y0 + b).collect();
     // The core: recessed between the lobes, dark, crossed by bone vertebrae;
     // its bottom widening into a lit mouth (the device's fire), brightest at
     // its foot. It rises to the maw at the bottom of the cleft.
@@ -310,6 +353,12 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
     // between jaws of bone teeth.
     let mw = (rng(20, "maw_w").max(6) + 1) / 2;
     let mh = rng(22, "maw_h").max(4);
+    geo.core_half = core_half;
+    geo.y0 = y0;
+    geo.maw_y = maw_y;
+    geo.maw_h = mh;
+    geo.maw_w = mw;
+    geo.mouth_h = mouth_h;
     let mut hold = Vec::new();
     for y in maw_y..maw_y + mh {
         for x in -mw..=mw {
@@ -375,6 +424,7 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
         v.put(mx, yy, 0, a(if (yy / 3) % 2 == 0 { Metal::Armour } else { Metal::Dark }));
     }
     v.put(mx, y + mast, 0, B::Eye);
+    geo.crown = (mx, y);
     // A cluster of eyes low on the front lobe's outer face, under a bone brow.
     let ex = core_half + (width_at(0.1) * 0.7) as i32;
     let zf = (lobe_depth * lobe_w * 0.5 * 0.7) as i32 + 1;
@@ -399,22 +449,34 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
         }
     };
     let top0 = deck + base_h;
+    geo.shoulder = (sx, deck);
     match tier {
         0 => {
+            // (The art director, 17 Dec: unequal chimneys, each leaning a
+            // block aside every 6-9 m, each its own way, a lit ring of fire
+            // 3 m under its mouth.)
             let n = rng(40, "chimneys").max(1);
             let mut cx = sx + 6;
             for i in 0..n {
                 let w = rng(45 + i as u64, "chimney_w").max(2);
                 cx -= w + pad + 1;
                 base(&mut v, cx, w);
-                let tall = rng(41 + i as u64, "chimney_h").max(6);
+                let tall = rng(41 + i as u64, "chimney_h").max(6) + (i as i32 * 7) % 11;
+                let lean = if r(47 + i as u64) < 0.5 { -1 } else { 1 };
+                let every = ri(48 + i as u64, 6, 9);
+                let mut ox = 0;
                 for y in 0..tall {
+                    if y > 0 && y % every == 0 {
+                        ox += lean;
+                    }
                     let ww = (w - (2 * y / tall)).max(2);
                     let soot = y > tall - 6 || y % 9 == 8;
-                    v.fill(cx - ww, cx + ww, top0 + y, top0 + y, -ww, ww, a(if soot { Metal::Dark } else { Metal::Armour }));
+                    let ring = y == tall - 3 || y == tall - 4;
+                    v.fill(cx + ox - ww, cx + ox + ww, top0 + y, top0 + y, -ww, ww, if ring { B::Vent } else { a(if soot { Metal::Dark } else { Metal::Armour }) });
                 }
                 let ww = (w - 1).max(2);
-                v.fill(cx - ww + 1, cx + ww - 1, top0 + tall, top0 + tall, -ww + 1, ww - 1, B::Vent);
+                v.fill(cx + ox - ww + 1, cx + ox + ww - 1, top0 + tall, top0 + tall, -ww + 1, ww - 1, B::Vent);
+                geo.stacks.push((cx + ox, top0 + tall));
                 cx -= w + pad + 1;
             }
         }
@@ -438,6 +500,7 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
                 }
             }
             let rr = (r0 * (1.0 - waist * (std::f32::consts::PI * 1.0f32).sin())) as i32;
+            geo.stacks.push((cx, top0 + tall));
             for dx in -rr..=rr {
                 let dz = ((rr * rr - dx * dx) as f32).sqrt() as i32;
                 v.put(cx + dx, top0 + tall, dz, B::Vent);
@@ -445,6 +508,13 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
             }
         }
         2 => {
+            // (No stack: a plasma arch spans the V of sky instead, drawn live
+            // by acc_devices.rs; a low bone saddle on the shoulder it springs
+            // from.)
+            base(&mut v, sx, 4);
+            geo.stacks.push((sx, top0));
+        }
+        99 => {
             let rr = api(p, "ring_r").max(4);
             let rh = api(p, "ring_h").max(3);
             let th = api(p, "ring_thick").max(1);
@@ -486,6 +556,7 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
                 }
                 let x = cx + (side as f32 * (5.0 + curve)) as i32;
                 v.put(x, top0 + hh, 0, B::Vent);
+                geo.stacks.push((x, top0 + hh));
             }
             v.fill(cx - 2, cx + 2, top0, top0, -2, 2, B::Vent);
         }
@@ -505,6 +576,7 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
                 }
             }
             v.fill(cx - 2, cx + 2, deck + ch, deck + ch, -2, 2, B::Vent);
+            geo.stacks.push((cx, deck + ch + ch / 2 + 3));
         }
     }
     // The export pods: charge leaves in pods on bone stalks down the rear
@@ -518,6 +590,7 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
         let yy = y0 + (t * h_rear as f32) as i32;
         let edge = core_half + width_at(t) as i32;
         let px = -(edge + pr + 1);
+        geo.pods.push((px - pr, yy));
         let pz = if i % 2 == 0 { (lobe_depth * lobe_w * 0.2) as i32 } else { -(lobe_depth * lobe_w * 0.2) as i32 };
         for x in px..=-edge {
             v.put(x, yy, pz, a(Metal::Bone));
@@ -534,7 +607,7 @@ pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
     }
     v.anchor = (0, 0);
     hollow(&mut v);
-    (v, heart_vox(tier, p))
+    (v, heart_vox(tier, p), geo)
 }
 
 /// The heart (the director's Censer, 16 Dec): the largest lit mass on the
@@ -666,7 +739,7 @@ pub fn acc_hips(p: &Params) -> [i32; 4] {
 
 /// Bake both models at the seven turns.
 pub fn acc_model(dseed: u64, tier: u8, p: &Params) -> AccModel {
-    let (v, rv) = acc_vox(dseed, tier, p);
+    let (v, rv, geo) = acc_vox_geo(dseed, tier, p);
     let bake = |m: &Vox| -> Vec<Pic> {
         (-3..=3).map(|k| {
             let (cells, socks) = vox_turn(m, k, dseed);
@@ -680,7 +753,7 @@ pub fn acc_model(dseed: u64, tier: u8, p: &Params) -> AccModel {
         Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }
     };
     let reactor = (0..7).map(|_| Pic { cells: face.cells.clone(), socks: face.socks.clone() }).collect();
-    AccModel { chassis: bake(&v), reactor, vox: v, rvox: rv }
+    AccModel { chassis: bake(&v), reactor, geo, vox: v, rvox: rv }
 }
 
 /// The baked models, by (body seed, design, tier) and the numbers'
@@ -867,7 +940,6 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     let yi = (yaw.unwrap_or_else(|| api(&pp, "yaw")).clamp(-3, 3) + 3) as usize;
     let leg_n = LegNumbers::read(&pp);
     let pic = &m.chassis[yi];
-    let rpic = &m.reactor[yi];
     let f = p.facing;
     let (ca, sa) = (p.angle.cos(), p.angle.sin());
     let up = (p.mid.0 / p.mid.0.hypot(p.mid.1).max(1.0), p.mid.1 / p.mid.0.hypot(p.mid.1).max(1.0));
@@ -924,37 +996,28 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     let hang = ap(&pp, "heart_hang");
     let rtop = (p.mid.0 - up.0 * hang, p.mid.1 - up.1 * hang);
     let ra = p.angle + p.swing;
-    let mut ras = Raster::new(scr, to_screen(rtop.0, rtop.1), ra as f32);
-    let glow = |q: f64| tier_glow(a.tier, q);
-    // (The heart is the lightest value on the machine: its glow near the
-    // palette's bright end, brighter with its charge and its beat.)
-    let heart_q = match a.tier {
-        0 => 0.32 - 0.14 * beat_v as f64 * fill as f64,
-        1 => 0.3 - 0.12 * beat_v as f64,
-        2 => 0.22 - 0.15 * beat_v as f64,
-        3 => 0.3 - 0.25 * beat_v as f64,
-        _ => 0.12,
-    } + 0.3 * (1.0 - fill as f64) - 0.25 * p.flare as f64;
-    for &(x, y, b, _hi, step, g) in &rpic.cells {
-        let c = match b {
-            B::M(Metal::Bone) if p.flare as f64 > 0.25 + 0.5 * unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0xC2A) => Metal::Bone.lit(g, step as i32 + 1),
-            B::M(mm) => mm.lit(g, step as i32),
-            B::Cargo => {
-                let d = unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x4EB) - 0.5;
-                glow((heart_q + 0.3 + d * 0.15).clamp(0.0, 1.0))
-            }
-            B::Vent => {
-                // (Ordered dither across a palette step: as its brightness
-                // moves, its blocks change one by one, never all at once;
-                // always on the palette.)
-                let d = unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x4EA) - 0.5;
-                glow((heart_q + d * 0.15).clamp(0.0, 1.0))
-            }
-            _ => Metal::Dark.rgb(0.2),
-        };
-        ras.put(lx(x as f32), y as f32, lin(c));
-    }
-    quads += ras.flush(pos, col);
+    // (The heart itself is the device's: acc_devices.rs draws it after the
+    // chassis, with the core's contents and the crown.)
+    let hr = ap(&pp, "heart_r");
+    let dev = crate::acc_devices::Dev {
+        scr,
+        to_screen,
+        a,
+        p: &p,
+        geo: &m.geo,
+        now,
+        real_t,
+        lc,
+        lamp,
+        fill,
+        beat: beat_v,
+        up,
+        cradle: rtop,
+        heart_ang: ra,
+        heart_r: hr,
+        heart_drop: hr + 4.0,
+        ground_r: a.foot_r.iter().sum::<f64>() / 4.0,
+    };
     // Its tendons, chassis to reactor.
     let mut ras = Raster::new(scr, mid_s, 0.0);
     let nt = api(&pp, "tendons").max(1);
@@ -1001,7 +1064,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     let mut vents: Vec<(i32, i32)> = Vec::new();
     for &(x, y, b, hi, step, g) in &pic.cells {
         let c = match b {
-            B::M(mm) => mm.lit(g, step as i32),
+            B::M(mm) => crate::acc_devices::skin(&dev, x, y, mm, g, step).unwrap_or_else(|| mm.lit(g, step as i32)),
             B::Hold => {
                 if hi >= 0 && (hi as f32) < a.hopper * n_hold as f32 {
                     let gg = unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x0E) as f32;
@@ -1030,12 +1093,11 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                 let up_q = if low { ((y as f64 - 12.0) / 20.0).clamp(0.0, 1.0) * 0.3 } else { 0.0 };
                 let dq = (unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x40C) - 0.5) * 0.15;
                 let up_q = up_q + if low { dq } else { 0.0 };
-                match a.tier {
-                    0 => if a.burning { FIRE.at((0.25 + up_q + 0.15 * (1.0 - beat_v as f64)).clamp(0.0, 1.0)) } else { Metal::Dark.rgb(0.05) },
-                    1 => ION.at((0.3 + up_q + 0.2 * (1.0 - beat_v as f64)).clamp(0.0, 1.0)),
-                    2 => PLASMA.at((0.2 + up_q + 0.3 * (1.0 - beat_v as f64)).clamp(0.0, 1.0)),
-                    3 => PLASMA.at((0.2 + up_q + 0.4 * (1.0 - beat_v as f64)).clamp(0.0, 1.0)),
-                    _ => if low { FIRE.at((0.45 + up_q).clamp(0.0, 1.0)) } else { Metal::Dark.rgb(0.0) },
+                // (Each device its own palette: the art director's choice 2.)
+                if a.tier == 0 && !a.burning {
+                    Metal::Dark.rgb(0.05)
+                } else {
+                    crate::acc_devices::vent_colour(&dev, 0.2 + up_q + 0.25 * (1.0 - beat_v as f64), low)
                 }
             }
             _ => Metal::Dark.rgb(0.2),
@@ -1043,13 +1105,17 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         ras.put(lx(x as f32), y as f32, lin(c));
     }
     quads += ras.flush(pos, col);
-    // Lights: the reactor's glow under it, in the tier's colour; the stacks.
+    // The device: its heart, the core's contents, its crown, and what it
+    // does to the world round it.
+    {
+        let mut o = crate::acc_devices::Out { pos: &mut *pos, col: &mut *col, lights: &mut *lights, smoke: &mut puffs.smoke, dust: &mut puffs.dust, quads: 0 };
+        crate::acc_devices::draw(&dev, &mut o);
+        quads += o.quads;
+    }
+    // Lights: its glow on the ground and its belly, in the device's colour.
     let lcol = tier_glow(a.tier, 0.35);
     let lcol = [lcol[0] * 255.0, lcol[1] * 255.0, lcol[2] * 255.0];
-    let hr = ap(&pp, "heart_r");
-    let hc = (rtop.0 - up.0 * (hr + 4.0), rtop.1 - up.1 * (hr + 4.0));
     let li = if a.tier >= 4 { 0.25 } else { 0.55 + 0.6 * fill * (0.7 + 0.3 * beat_v) };
-    lights.push((hc.0, hc.1, 120.0, lcol, li));
     // A pool of its light on the ground under it (the ground itself lit),
     // sliding with its swing, brightest at the bottom of each swing.
     let ride = ap(&pp, "ride");
@@ -1086,7 +1152,6 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                     puffs.smoke.push((wx, wy, -(f as f64) * 1.5, (0.2 + 0.45 * beat_v) * if belch { 2.0 } else { 1.0 }, if belch { 1.0 } else { 0.9 }, false));
                 }
                 1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.4 + 0.3 * beat_v, 0.0, true)),
-                2 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.12 + 0.1 * beat_v, 0.0, true)),
                 3 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.05, 0.0, true)),
                 _ => {}
             }
@@ -1392,8 +1457,8 @@ pub struct Puffs {
 pub fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
     match tier {
         0 => FIRE.at(q),
-        1 => ION.at(q),
-        2 => PLASMA.at(q),
+        1 => crate::acc_devices::CRIT.at(q),
+        2 => crate::acc_devices::HALO.at(q),
         3 => PLASMA.at(q * 0.8),
         _ => FIRE.at(q * 0.6),
     }
