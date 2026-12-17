@@ -537,7 +537,7 @@ fn acc_still(cv: &mut Canvas, cx: f32, cy: f32, x0: usize, x1: usize, bottom: us
     let scr = Screen { mpp, w: 2.0, h: 2.0 };
     let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
     let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
-    energy_art::draw(&scr, &to_screen, &a, seed, Some(yaw), 0.0, 0.0, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
+    energy_art::draw(&scr, &to_screen, &a, seed, Some(yaw), 0.0, 0.0, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs, None);
     cv.quads(cx, cy, &pos, &col);
 }
 
@@ -842,7 +842,7 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
     let (mut pos, mut col) = (Vec::new(), Vec::new());
     let mut lights = Vec::new();
     let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
-    energy_art::draw(&scr, &to_screen, &a, seed, None, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
+    energy_art::draw(&scr, &to_screen, &a, seed, None, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs, None);
     cv.quads(cx, cy, &pos, &col);
     // Its smoke, drawn as soot blocks here (the game pours fluid smoke).
     for (si, &(sx, sy, side, _amt, _soot, _steam)) in puffs.smoke.iter().enumerate() {

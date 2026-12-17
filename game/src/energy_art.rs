@@ -933,7 +933,7 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
 /// its couriers. Lights into `lights` (world x, y, reach, colour 0-255,
 /// intensity); what to pour into `puffs`. Returns the blocks drawn.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, seed: u64, yaw: Option<i32>, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs) -> usize {
+pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, seed: u64, yaw: Option<i32>, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs, ground: Option<&dyn Fn((f64, f64)) -> (f64, f64)>) -> usize {
     let p = pose(a, now);
     let pp = machines::params();
     let m = model_for(seed, a.id as usize, a.tier);
@@ -1017,6 +1017,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         heart_r: hr,
         heart_drop: hr + 4.0,
         ground_r: a.foot_r.iter().sum::<f64>() / 4.0,
+        ground,
     };
     // Its tendons, chassis to reactor.
     let mut ras = Raster::new(scr, mid_s, 0.0);
@@ -1157,9 +1158,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             }
         }
     }
-    if let Some((at, _)) = p.planted {
-        puffs.dust.push((at.0, at.1, 14.0));
-    }
+    // (The stamp's dust is the device module's, on the lever.)
     // Couriers: fuel down into the receiving bay in jittered, winding lanes,
     // milling a moment before they go in; cells up from the export bay on a
     // lane of their own, glowing, with a spark trail.
@@ -1255,6 +1254,7 @@ struct LegNumbers {
     plate_min: f32,
     plate_max: f32,
     bastion: f32,
+    bastion_in: f32,
     bastion_w: f32,
     foot_w: f32,
     foot_h: f32,
@@ -1283,6 +1283,7 @@ impl LegNumbers {
             plate_min: g("plate_min").max(4.0),
             plate_max: g("plate_max").max(4.0),
             bastion: g("bastion").max(0.0),
+            bastion_in: g("bastion_in").max(0.0),
             bastion_w: g("bastion_w").max(1.0),
             foot_w: g("foot_w"),
             foot_h: g("foot_h").max(1.0),
@@ -1381,12 +1382,12 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     seg(ras, knee, ankle, &|t| if t < 0.5 { waist + (kw - waist) * ((0.5 - t) / 0.5).powi(2) } else { waist + (greave - waist) * ((t - 0.5) / 0.5).powi(2) }, 0.0, 2);
     // The knee's bastion: an angular bone wedge pointing up and out, wider
     // than the leg, its upper face lit.
-    if n.bastion > 0.0 {
+    if (if outer { n.bastion } else { n.bastion_in }) > 0.0 {
         let (bx, by) = (out.0 * 0.6 + up.0 * 0.8, out.1 * 0.6 + up.1 * 0.8);
         let bl = (bx * bx + by * by).sqrt().max(1e-3);
         let (bx, by) = (bx / bl, by / bl);
         let (qx, qy) = (-by, bx);
-        let len = n.bastion * wk;
+        let len = if outer { n.bastion } else { n.bastion_in };
         let steps = (len * 1.4).ceil() as i32;
         for i in 0..=steps {
             let t = i as f32 / steps as f32;

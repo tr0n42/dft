@@ -107,6 +107,14 @@ pub const FUME: Palette = Palette(&[[0.7, 0.66, 0.58], [0.6, 0.56, 0.5], [0.5, 0
 
 /// Steam and condensation: white to pale grey.
 pub const STEAM: Palette = Palette(&[[0.97, 0.97, 0.99], [0.88, 0.88, 0.9], [0.78, 0.78, 0.8]]);
+/// The Accumulator's fission device's green (the sapper's `SAP_GREEN` as
+/// steps) and its fusion device's pink (hydrogen plasma's), the art director
+/// 17 Dec, signed off by the art critic (acc_devices.rs holds copies, for the
+/// machine viewer; a test keeps them the same).
+#[allow(dead_code)]
+pub const CRIT: Palette = Palette(&[[0.92, 1.0, 0.8], [0.6, 1.0, 0.26], [0.4, 0.78, 0.18], [0.25, 0.5, 0.14], [0.16, 0.3, 0.12], [0.22, 0.26, 0.2]]);
+#[allow(dead_code)]
+pub const HALO: Palette = Palette(&[[1.0, 1.0, 1.0], [1.0, 0.88, 0.95], [1.0, 0.66, 0.86], [0.92, 0.42, 0.72], [0.64, 0.24, 0.54], [0.36, 0.18, 0.34]]);
 
 /// Opacity in quarters, dithered block by block (rule 8): `g` the block's
 /// own roll, -0.5 to 0.5 (`grain`). On average as opaque as `a`; as `a`
@@ -714,3 +722,15 @@ impl Falling {
 /// The swarm's machines' palette (machines.rs, where the machine viewer can
 /// reach it too).
 pub use crate::machines::Metal;
+
+#[cfg(test)]
+mod acc_palettes {
+    /// The Accumulator's palettes in acc_devices.rs (copies, for the machine
+    /// viewer) are look.rs's.
+    #[test]
+    fn the_devices_palettes_are_looks() {
+        for (a, b) in [(super::CRIT.0, crate::acc_devices::CRIT.0), (super::HALO.0, crate::acc_devices::HALO.0), (super::SOOT.0, crate::acc_devices::SOOT.0), (super::STEAM.0, crate::acc_devices::STEAM.0), (super::DUST.0, crate::acc_devices::DUST.0)] {
+            assert_eq!(a, b);
+        }
+    }
+}

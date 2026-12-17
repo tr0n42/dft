@@ -1907,6 +1907,22 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         {
             let accs = run.0.out.lock().stats.accs.clone();
             let mut al: Vec<(f64, f64, f64, [f32; 3], f32)> = Vec::new();
+            // (The ground's real top under a point, for what its devices lay
+            // on the ground: the middle of the top solid cell straight down,
+            // looked for from 8 m over it to 60 m under.)
+            let mirror = run.0.mirror.read_recursive();
+            let ground = |q: (f64, f64)| -> (f64, f64) {
+                let r = q.0.hypot(q.1).max(1.0);
+                let (ux, uy) = (q.0 / r, q.1 / r);
+                for k in -8..60 {
+                    let rr = r - k as f64;
+                    let (x, y) = ((ux * rr).floor() as i64, (uy * rr).floor() as i64);
+                    if mirror.get(x, y).unwrap_or_else(|| body.0.base_material(x, y)) != dft_sim::materials::VACUUM {
+                        return (ux * (rr - 0.5), uy * (rr - 0.5));
+                    }
+                }
+                (ux * (r - 60.0), uy * (r - 60.0))
+            };
             for a in &accs {
                 // (Only in view: a box round it of its size and the black
                 // hole's reach; the performance critic, 17 Dec. Its devices'
@@ -1919,7 +1935,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     continue;
                 }
                 let lamp = crate::lights::Lights::pulse(real_t, a.a);
-                quads += crate::accumulator::draw(&scr, &v, a, now, real_t, lc, lamp, &mut pos, &mut col, &mut al);
+                quads += crate::accumulator::draw(&scr, &v, a, now, real_t, lc, lamp, &mut pos, &mut col, &mut al, &ground);
             }
             for (x, y, reach, c, i) in al {
                 crate::fx::emit(x, y, reach, c, i);

@@ -61,6 +61,11 @@ pub enum Part {
     ShockCurl,
     SwarmFlinch,
     SwarmBoil,
+    AccDrips,
+    AccArches,
+    AccAnnihilation,
+    AccSwallow,
+    AccStamp,
 }
 
 /// A part's anchors.
@@ -176,6 +181,17 @@ pub const PARTS: &[Anchor] = &[
     // it; the cinematic critic's anchors, 13 Dec.)
     Anchor { part: Part::SwarmFlinch, key: "swarm_flinch", real: 0.3, movie: 3.0, sim: false },
     Anchor { part: Part::SwarmBoil, key: "swarm_boil", real: 0.5, movie: 2.5, sim: false },
+    // (The Accumulator's devices, an invented machine (game/src/acc_devices.rs;
+    // the art director's parts and the cinematic critic's anchors, 17 Dec):
+    // the furnace's drips, pour stream and pool; fusion's arches and an
+    // escaping arch's whip; antimatter's strike flash and its annihilations
+    // round it; how much the black hole's swallowed ground streams in as it
+    // rises; the dust each footfall rolls out. Only what is drawn.)
+    Anchor { part: Part::AccDrips, key: "acc_drips", real: 0.5, movie: 2.0, sim: false },
+    Anchor { part: Part::AccArches, key: "acc_arches", real: 0.6, movie: 2.0, sim: false },
+    Anchor { part: Part::AccAnnihilation, key: "acc_annihilation", real: 0.5, movie: 3.0, sim: false },
+    Anchor { part: Part::AccSwallow, key: "acc_swallow", real: 0.3, movie: 10.0, sim: false },
+    Anchor { part: Part::AccStamp, key: "acc_stamp", real: 0.5, movie: 2.5, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as
