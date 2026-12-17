@@ -485,7 +485,7 @@ fn model_json(seed: u64, k: usize, fill: f32, tiers: machines::HaulerTiers) -> S
 fn acc_model_json(seed: u64, k: usize, tier: u8) -> String {
     let n = energy_art::acc_variants();
     let k = k % n;
-    let m = energy_art::model_for(seed, k, tier);
+    let m = energy_art::model_for_turns(seed, k, tier);
     let p = machines::params();
     let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", (c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
     let glow = energy_art::tier_glow(tier, 0.35);
@@ -590,7 +590,7 @@ fn acc_refit_png(seed: u64, k: usize, mpp: f64, from: u8, to: u8) -> Vec<u8> {
     let p = machines::params();
     let yi = (p.geti("accumulator.yaw").clamp(-3, 3) + 3) as usize;
     let hang = p.get("accumulator.heart_hang") as f32;
-    let (old, new) = (energy_art::model_for(seed, k, from), energy_art::model_for(seed, k, to));
+    let (old, new) = (energy_art::model_for_turns(seed, k, from), energy_art::model_for_turns(seed, k, to));
     let (oc, nc) = (&old.chassis[yi].cells, &new.chassis[yi].cells);
     let key = |c: &(i32, i32, B, i32, i8, f32)| (c.0, c.1, c.2);
     let ok: HashSet<_> = oc.iter().map(key).collect();

@@ -737,11 +737,18 @@ pub fn acc_hips(p: &Params) -> [i32; 4] {
     [-hx, -hx, hx, hx]
 }
 
-/// Bake both models at the seven turns.
-pub fn acc_model(dseed: u64, tier: u8, p: &Params) -> AccModel {
+/// Bake both models at the seven turns (`all`), or only at the game's own
+/// turn (`yaw`; the others left empty): the game draws one, and baking all
+/// seven stalled the frame some 50 ms when one first came into view or
+/// changed device (the performance critic, 17 Dec).
+pub fn acc_model(dseed: u64, tier: u8, p: &Params, all: bool) -> AccModel {
     let (v, rv, geo) = acc_vox_geo(dseed, tier, p);
+    let only = api(p, "yaw").clamp(-3, 3);
     let bake = |m: &Vox| -> Vec<Pic> {
         (-3..=3).map(|k| {
+            if !all && k != only {
+                return Pic { cells: Vec::new(), socks: Vec::new() };
+            }
             let (cells, socks) = vox_turn(m, k, dseed);
             Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }
         }).collect()
@@ -760,19 +767,29 @@ pub fn acc_model(dseed: u64, tier: u8, p: &Params) -> AccModel {
 /// generation (made once each; a change of numbers makes them afresh, as the
 /// haulers' are).
 #[allow(clippy::type_complexity)]
-static MODELS: std::sync::LazyLock<std::sync::Mutex<HashMap<(u64, usize, u8, u64), std::sync::Arc<AccModel>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+static MODELS: std::sync::LazyLock<std::sync::Mutex<HashMap<(u64, usize, u8, u64, bool), std::sync::Arc<AccModel>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
 /// Design `k` (taken among the variants) of body seed `seed` at tier `tier`.
 pub fn model_for(seed: u64, k: usize, tier: u8) -> std::sync::Arc<AccModel> {
+    model_with(seed, k, tier, false)
+}
+
+/// As `model_for`, every turn baked (the machine viewer turns it).
+#[allow(dead_code)]
+pub fn model_for_turns(seed: u64, k: usize, tier: u8) -> std::sync::Arc<AccModel> {
+    model_with(seed, k, tier, true)
+}
+
+fn model_with(seed: u64, k: usize, tier: u8, all: bool) -> std::sync::Arc<AccModel> {
     let p = machines::params();
     let k = k % api(&p, "variants").max(1) as usize;
-    let key = (seed, k, tier, p.generation);
+    let key = (seed, k, tier, p.generation, all);
     let mut m = MODELS.lock().unwrap();
     if let Some(x) = m.get(&key) {
         return x.clone();
     }
     m.retain(|kk, _| kk.3 == p.generation);
-    let x = std::sync::Arc::new(acc_model(acc_design_seed(seed, k), tier, &p));
+    let x = std::sync::Arc::new(acc_model(acc_design_seed(seed, k), tier, &p, all));
     m.insert(key, x.clone());
     x
 }
@@ -1012,7 +1029,7 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
 pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, seed: u64, yaw: Option<i32>, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs, ground: Option<&dyn Fn((f64, f64)) -> (f64, f64)>) -> usize {
     let p = pose(a, now);
     let pp = machines::params();
-    let m = model_for(seed, a.id as usize, a.tier);
+    let m = if yaw.is_some() { model_for_turns(seed, a.id as usize, a.tier) } else { model_for(seed, a.id as usize, a.tier) };
     let yi = (yaw.unwrap_or_else(|| api(&pp, "yaw")).clamp(-3, 3) + 3) as usize;
     let leg_n = LegNumbers::read(&pp);
     let p_prev = pose(a, now - 0.25);
