@@ -1102,6 +1102,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     };
     // (All four behind the hull, the far pair first: the legs rise over the
     // roof and stand clear below the belly, never across its face.)
+    let prof_t0 = std::time::Instant::now();
     let mut ras = Raster::new(scr, mid_s, 0.0);
     for leg in [1usize, 3] {
         draw_leg(&mut ras, leg);
@@ -1112,6 +1113,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         draw_leg(&mut ras, leg);
     }
     quads += ras.flush(pos, col);
+    let prof_legs = prof_t0.elapsed().as_secs_f64() * 1000.0;
     // The reactor, slung under the chassis on tendons, swinging; its seams
     // glowing with the device (the heart).
     let hang = ap(&pp, "heart_hang");
@@ -1281,6 +1283,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         ras.put(lx(x as f32), y as f32, lin(c));
     }
     quads += ras.flush(pos, col);
+    let prof_chassis = prof_t0.elapsed().as_secs_f64() * 1000.0;
     // Its parts (acc_parts.rs, the director's Circuit with each device's token: Benjamin, 17
     // Dec): the cell window, the flank parts, the face panels, the ladder, and the conduits
     // between them with the device's medium in their glass. (They replace the cell's black
@@ -1303,6 +1306,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         crate::acc_parts::draw(&mut ras, &lay, &ctx);
         quads += ras.flush(pos, col);
     }
+    let prof_parts = prof_t0.elapsed().as_secs_f64() * 1000.0;
     // Its delivery: the package falling, the shield breaking up.
     quads += draw_delivery(scr, to_screen, &p, a, now, pos, col, lights, puffs, ground);
     // The device: its heart, the core's contents, its crown, and what it
@@ -1312,6 +1316,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         let mut o = crate::acc_devices::Out { pos: &mut *pos, col: &mut *col, lights: &mut *lights, smoke: &mut puffs.smoke, dust: &mut puffs.dust, quads: 0 };
         crate::acc_devices::draw(&dev, &mut o);
         quads += o.quads;
+    }
+    if dft_sim::flag!("DFT_DRAWPROF") {
+        let d = prof_t0.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("accsplit: legs {:.2} tendons+chassis {:.2} parts {:.2} delivery+device {:.2} ms", prof_legs, prof_chassis - prof_legs, prof_parts - prof_chassis, d - prof_parts);
     }
     // The cell's doors, in front: two armoured flaps hinged at its sides,
     // swinging down and out over 1.5 s before the heart is let down, then
@@ -1757,7 +1765,25 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     let lambda = n.wave_len.max(5.0);
     let phase = leg as f32 * 1.9;
     let link = n.link_m.max(1.0);
-    let steps = (total / 0.35).ceil() as i32;
+    // (The leg's colours worked out once a call: six kinds of block by eight grains, each
+    // already linear; worked out per block, with a hash each, the legs were 3.9 of the
+    // Accumulator's 5 ms a frame (the performance critic, 17 Dec, measured).)
+    let lut: Vec<[f32; 4]> = (0..6 * 8)
+        .map(|k| {
+            let (kind, gi) = (k / 8, k % 8);
+            let g = (gi as f32 + 0.5) / 8.0;
+            lin_d(match kind {
+                0 => Metal::Dark.rgb(0.3),
+                1 => Metal::Light.lit(g, shade + 1),
+                2 => Metal::Strut.lit(g, shade + 1),
+                3 => Metal::Dark.rgb(0.5),
+                4 => Metal::Armour.lit(g, shade + 1),
+                _ => Metal::Armour.lit(g, shade),
+            })
+        })
+        .collect();
+    // (A sample every 0.6 m along it: at 0.35 every block was laid about three times.)
+    let steps = (total / 0.6).ceil() as i32;
     for i in 0..=steps {
         let s = i as f32 / steps as f32 * total;
         let (c, tng) = at(s);
@@ -1775,25 +1801,31 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
         let lit_side = ks;
         let gap = in_link > 0.9;
         let lip = in_link < 0.12;
+        let li = (s / link) as u32;
         for j in -kw..=kw {
             let o = j as f32 * (wdt / (2.0 * kw.max(1) as f32));
-            let g = unit((leg as u64) << 16 ^ (s / link) as u64 ^ ((j + 32) as u64) << 8, 0x5A4E) as f32;
+            // (A cheap grain per plate and column.)
+            let mut hsh = li.wrapping_mul(0x9E37_79B1) ^ ((j + 32) as u32).wrapping_mul(0x85EB_CA6B) ^ (leg as u32).wrapping_mul(0xC2B2_AE35);
+            hsh ^= hsh >> 15;
+            hsh = hsh.wrapping_mul(0x2C1B_3C6D);
+            hsh ^= hsh >> 12;
+            let gi = (hsh & 7) as usize;
             let edge = j.abs() == kw;
             let toward = j as f32 * lit_side > 0.0;
-            let col = if gap {
-                Metal::Dark.rgb(0.3)
+            let kind = if gap {
+                0
             } else if lip && toward {
-                Metal::Light.lit(g, shade + 1)
+                1
             } else if edge && toward {
-                Metal::Strut.lit(g, shade + 1)
+                2
             } else if edge {
-                Metal::Dark.rgb(0.5)
+                3
             } else if toward {
-                Metal::Armour.lit(g, shade + 1)
+                4
             } else {
-                Metal::Armour.lit(g, shade)
+                5
             };
-            ras.put((c.0 + nrm.0 * o).floor(), (c.1 + nrm.1 * o).floor(), lin_d(col));
+            ras.put((c.0 + nrm.0 * o).floor(), (c.1 + nrm.1 * o).floor(), lut[kind * 8 + gi]);
         }
     }
     // The pad: small, faceted, bone toes biting into the ground (curled in,
