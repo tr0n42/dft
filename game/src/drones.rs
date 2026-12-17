@@ -1943,7 +1943,11 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     continue;
                 }
                 let lamp = crate::lights::Lights::pulse(real_t, a.a);
+                let t_acc = std::time::Instant::now();
                 quads += crate::accumulator::draw(&scr, &v, a, now, real_t, lc, lamp, &mut pos, &mut col, &mut al, &ground);
+                if dft_sim::flag!("DFT_DRAWPROF") {
+                    eprintln!("accprof: {:.2} ms, {} quads so far", t_acc.elapsed().as_secs_f64() * 1000.0, quads);
+                }
             }
             for (x, y, reach, c, i) in al {
                 crate::fx::emit(x, y, reach, c, i);
