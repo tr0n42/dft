@@ -141,3 +141,14 @@ Benjamin, specifying the swarm's energy converter:
 - Huge, slow, meandering walkers are welcome.
 - A machine's size should read at every zoom, from orbit too. (The art critic adds: honestly, not as a marker.)
 - The feel is the reference, not the design: invent the creature, never copy another game's.
+
+## 17 Dec 2026: the Accumulator's devices and legs
+
+Benjamin, after the vertical Accumulator: "the accumulator redesign is much better. Two things. the legs look bad and animate poorly in the viewer. is that true of the game? If so, there needs to be animation parity between the two. second, the power production methods need to be way more unique and entertaining along with upper level internals unique to each. The conventional burner should be a grimy, dripping flaming mess. Fission needs to take cues from the sapper. Fusion needs to be slick and toroidal with plasma and magnetized plasma arches being cintained by tiny drones. antimatter needs to be an exotic looking pair of mini-stars, with annihilations occuring randomly around it, even blasting part of the ground as it walks and rarely zapping and annihilating cutters that get too close. The black hole version needs to be a naked black hole hald together by magnetic containment fields. it should pull particulate matter and stuff into it, including hapless cutters and smoke and nearby loose material (all of which get converted to energy)."
+
+**Lessons.**
+- The bi-lobe vertical form is right (a verdict on the 16 Dec direction).
+- Long legs drawn as thin chains of blocks with knees dropping below the hips read as weak and spidery: bad.
+- A tier is a different machine, not a tint: each device its own heart, its own upper-body internals, its own effects on the world.
+- Devices act on the world and the swarm (ground blasted, cutters lost, smoke and loose matter swallowed): danger and appetite are part of the show.
+- The viewer and the game animate alike (parity is a rule).
