@@ -633,6 +633,21 @@ pub struct AccumulatorSpec {
     pub start_off_m: f64,
     #[serde(default = "land_s")]
     pub land_s: f64,
+    /// Its delivery (Benjamin, 17 Dec): a package from beyond orbit, `land_s`
+    /// falling, hitting at `impact_mps` with `pod_kg` (a kinetic strike,
+    /// units/kinetic.rs); `wake_s` after it hits it has unfurled, lit up,
+    /// dropped its reactor and starts walking; for `climb_s` after that a
+    /// step may be as steep as `climb_deg` (crawling out of its crater).
+    #[serde(default = "pod_kg")]
+    pub pod_kg: f64,
+    #[serde(default = "impact_mps")]
+    pub impact_mps: f64,
+    #[serde(default = "wake_s")]
+    pub wake_s: f64,
+    #[serde(default = "climb_s")]
+    pub climb_s: f64,
+    #[serde(default = "climb_deg")]
+    pub climb_deg: f64,
     /// Fuel it burns a second at most (kg), its own buffer (E), its hopper
     /// (kg).
     pub burn_kg_per_s: f64,
@@ -695,6 +710,26 @@ fn reach_down_m() -> f64 {
 fn start_off_m() -> f64 {
     600.0
 }
+fn pod_kg() -> f64 {
+    4.0e6
+}
+
+fn impact_mps() -> f64 {
+    2000.0
+}
+
+fn wake_s() -> f64 {
+    22.0
+}
+
+fn climb_s() -> f64 {
+    150.0
+}
+
+fn climb_deg() -> f64 {
+    65.0
+}
+
 fn land_s() -> f64 {
     15.0
 }
@@ -785,7 +820,7 @@ pub struct AccDevice {
 
 impl Default for AccumulatorSpec {
     fn default() -> Self {
-        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, roam_out_m: 100.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
+        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, land_s: 15.0, pod_kg: 4.0e6, impact_mps: 2000.0, wake_s: 22.0, climb_s: 150.0, climb_deg: 65.0, roam_m: 300.0, roam_out_m: 100.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
     }
 }
 

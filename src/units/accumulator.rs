@@ -105,6 +105,10 @@ pub struct Accumulator {
     /// Antimatter: a ground strike coming, where and when (tick; its
     /// warning is the second before).
     pub flare: Option<((f64, f64), u64)>,
+    /// Its delivery: whether its package has hit, and the crater's floor
+    /// under its middle (radius, m; 0 until it is known).
+    pub impacted: bool,
+    pub pit_r: f64,
 }
 
 /// Something an accumulator's device did to the world: where, when (tick),
@@ -213,6 +217,12 @@ pub struct AccView {
     pub events: Vec<(AccEventKind, f64, f64, f64, u32)>,
     /// The body's pull at its surface (m/s²; for what it drips).
     pub g: f64,
+    /// Its delivery: the crater's floor under its middle (radius, m; 0 not
+    /// yet), how long after hitting it wakes (s), and the body's air's
+    /// height (m: its package glows in air).
+    pub pit_r: f64,
+    pub wake_s: f64,
+    pub air_m: f64,
 }
 
 /// What a kg of element `el` gives in device `d` (E), and the oxygen it
@@ -559,13 +569,29 @@ impl Sim {
                     self.fuel_bunker[i] += kg;
                 }
             }
-            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.graze_s[1].max(1.0)), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed, next_up: landed, last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None });
+            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, impacted: false, pit_r: 0.0 });
         }
         for k in 0..self.accumulators.len() {
             let dt = ((now - self.accumulators[k].last) as f64 * self.eco.tick_s).max(0.0);
             self.accumulators[k].last = now;
             if now < self.accumulators[k].landed {
                 continue;
+            }
+            // Its package hits: a kinetic strike where it comes down (the
+            // crater it sits in); two seconds on, the crater's floor under it.
+            if !self.accumulators[k].impacted {
+                self.accumulators[k].impacted = true;
+                let ac = &self.accumulators[k];
+                let g = ac.foot_r.iter().sum::<f64>() / 4.0;
+                let over = (ac.a.cos() * (g + 50.0), ac.a.sin() * (g + 50.0));
+                let heading = if (ac.goal_a - ac.a) >= 0.0 { 1.0 } else { -1.0 };
+                self.kinetic_strike(over, crate::swarm::Impactor { mass_kg: spec.pod_kg, speed_mps: spec.impact_mps, aspect: 1.0, density: 3000.0, angle_deg: 90.0, heading });
+            }
+            if self.accumulators[k].pit_r == 0.0 && now >= self.accumulators[k].landed + self.ticks(2.0) {
+                let ac = &self.accumulators[k];
+                let g = ac.foot_r.iter().sum::<f64>() / 4.0;
+                let pit = self.acc_ground(ac.a, g);
+                self.accumulators[k].pit_r = pit.max(1.0);
             }
             let dev = self.device_at(self.accumulators[k].tier).cloned();
             let (burn_mul, cell_mul) = dev.as_ref().map_or((1.0, 1.0), |d| (d.burn_mul, d.cell_mul));
@@ -724,7 +750,9 @@ impl Sim {
         if crate::flag!("DFT_ACCDBG") {
             eprintln!("acc stride try: leg {leg} foot {:.1} -> {:.1} (rise {rise:.1}), goal off {:.0} m", ac.foot_r[leg as usize], to_r, d * r);
         }
-        if rise > spec.step_m * spec.slope_deg.to_radians().tan() || -rise > spec.reach_down_m {
+        // (Crawling out of its crater, for a while after it wakes: steeper.)
+        let slope = if now < ac.landed + self.ticks(spec.wake_s + spec.climb_s) { spec.climb_deg.max(spec.slope_deg) } else { spec.slope_deg };
+        if rise > spec.step_m * slope.to_radians().tan() || -rise > spec.reach_down_m {
             // Too steep: graze a moment, and turn back.
             let back = ac.a - (ac.goal_a - ac.a);
             let pause = self.ticks(spec.graze_s[1].max(1.0));
@@ -791,6 +819,9 @@ impl Sim {
                 },
                 events: a.events.iter().map(|e| (e.kind, e.at.0, e.at.1, e.tick as f64 * ts, e.n)).collect(),
                 g: self.world.planet.real_surface_gravity(),
+                pit_r: a.pit_r,
+                wake_s: spec.wake_s,
+                air_m: self.world.planet.spec.atmosphere_m,
             })
             .collect()
     }
@@ -842,6 +873,10 @@ impl Sim {
                     o.u64(s.end);
                 }
                 None => o.u8(0),
+            }
+            if version >= 27 {
+                o.u8(a.impacted as u8);
+                o.f64(a.pit_r);
             }
             if version >= 26 {
                 o.u64(a.took_at);
@@ -897,6 +932,7 @@ impl Sim {
             } else {
                 None
             };
+            let (impacted, pit_r) = if version >= 27 { (r.u8()? == 1, r.f64()?) } else { (true, 0.0) };
             let took_at = if version >= 26 { r.u64()? } else { 0 };
             let flare = if version >= 26 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
             let nt = r.u32()? as usize;
@@ -904,7 +940,7 @@ impl Sim {
             for _ in 0..nt {
                 trips.push(AccTrip { up: r.u8()? == 1, start: r.u64()?, arrive: r.u64()?, kg: r.f64()?, e: r.f64()?, el: r.u32()? as u16 });
             }
-            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare });
+            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, impacted, pit_r });
         }
         // (The reserve's cap is the ships'; with no accumulator, as it was.)
         if self.eco.accumulator.enabled {
@@ -929,6 +965,7 @@ impl Sim {
             if let Some((at, t)) = a.flare {
                 mix(at.0.to_bits() ^ at.1.to_bits().rotate_left(13) ^ t.rotate_left(41));
             }
+            mix(a.pit_r.to_bits() ^ a.impacted as u64);
         }
     }
 }

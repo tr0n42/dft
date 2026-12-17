@@ -69,10 +69,14 @@ fn books(s: &Sim, label: &str) {
 #[test]
 fn antimatter_blasts_the_ground_and_zaps_cutters() {
     let mut s = sim(eco(3));
+    // (Past its landing: its package's hit is an explosion of its own.)
+    s.run(60.0);
     let blasts0 = s.explosions;
-    let seen = run_seeing(&mut s, 600.0);
+    // (Each strike costs its charge, about 15,700 E: fewer than its timer
+    // offers. Fifteen minutes.)
+    let seen = run_seeing(&mut s, 900.0);
     let n = |k: AccEventKind| seen.iter().filter(|e| e.0 == k).count();
-    println!("antimatter, 10 min: {} strikes, {} zaps, {} explosions, {} drones lost", n(AccEventKind::Flare), n(AccEventKind::Zap), s.explosions - blasts0, s.deaths);
+    println!("antimatter, to 15 min: {} strikes, {} zaps, {} explosions, {} drones lost", n(AccEventKind::Flare), n(AccEventKind::Zap), s.explosions - blasts0, s.deaths);
     assert!(n(AccEventKind::Flare) >= 3, "too few ground strikes");
     assert!(s.explosions > blasts0, "no strike went off");
     assert!(n(AccEventKind::Zap) >= 1, "no cutter zapped");

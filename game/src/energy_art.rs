@@ -829,6 +829,33 @@ pub struct Pose {
     pub swing: f64,
     /// The heart's flare at the bottom of its swing (0 to 1).
     pub flare: f32,
+    /// Its delivery and waking.
+    pub boot: Boot,
+}
+
+/// Its delivery and waking (Benjamin, 17 Dec: "delivered from beyond orbit
+/// in a package, encasing the entire lower section and folded legs in a heat
+/// shield ... hit the ground ... disintegrating the heat plate enclosure.
+/// then, the accumulator unfurls its legs ... segment by segment upwards.
+/// Then they crash down and lift the bot up. The bot is unlit at this point.
+/// It's internal circuitry begins to light up, churn as it rises into the
+/// air, then the reactor drops into view and all the mechnisms groan to
+/// life"). `t`: seconds since its package hit (less than 0 falling, `fall`
+/// 0 to 1 how far); the legs' stage; how lit (0 to 1), how far its heart
+/// has dropped into view (0 to 1, overshooting a little), how far its
+/// mechanisms have woken (0 to 1).
+#[derive(Clone, Copy, Debug)]
+pub struct Boot {
+    pub t: f64,
+    pub fall: f32,
+    pub legs: LegBoot,
+    pub lit: f32,
+    pub heart: f32,
+    pub mech: f32,
+}
+
+impl Boot {
+    pub const AWAKE: Boot = Boot { t: 1e9, fall: 1.0, legs: LegBoot::Stand, lit: 1.0, heart: 1.0, mech: 1.0 };
 }
 
 pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
@@ -904,18 +931,54 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
     let ground = fr.iter().sum::<f64>() / 4.0;
     let breath = beat(a.tier, now, a.id) as f64;
     let mut r = ground + ride_m - sink + breath * 0.8;
-    let mut folded = 0.0f32;
-    if now < a.landed {
-        // Carried down from the mother swarm, legs folded, at landfall.
-        let t = ((now - a.dropped) / (a.landed - a.dropped).max(1e-3)).clamp(0.0, 1.0);
-        let high = a.mother_r - 30.0;
-        r = high + (r - high) * smooth(t);
-        folded = (1.0 - ((t - 0.8) / 0.2).clamp(0.0, 1.0)) as f32;
-    } else if now < a.landed + 1.5 {
-        r -= 3.0 * (std::f64::consts::PI * (now - a.landed) / 1.5).sin();
+    let folded = 0.0f32;
+    // Its delivery and waking.
+    let t = now - a.landed;
+    let mut boot = Boot::AWAKE;
+    let mut swing = heart + idle * (now * 0.6 + a.id as f64).sin();
+    if t < a.wake_s.max(1.0) {
+        let g = |k: &str| ap(&pp, k);
+        let (alt, under, crouch) = (g("fall_alt"), g("shield_bottom"), g("crouch"));
+        let (unf0, unf1, crash1, rise1, light1, heart1, wake1) = (g("unfurl_from"), g("unfurl_to"), g("crash_to"), g("rise_to"), g("light_to"), g("heart_to"), g("wake_to"));
+        let pit = if a.pit_r > 0.0 { a.pit_r } else { ground - 4.0 };
+        let low = pit + crouch;
+        if t < 0.0 {
+            // Falling from beyond orbit, faster and faster, its shield's foot
+            // reaching the ground as it hits.
+            let s = ((now - a.dropped) / (a.landed - a.dropped).max(1e-3)).clamp(0.0, 1.0);
+            r = ground + under + alt * (1.0 - s) * (1.0 - s);
+            boot.fall = s as f32;
+        } else {
+            let rise = smooth((t - crash1) / (rise1 - crash1));
+            // (Rising in heaves, a groan in each.)
+            let heave = if (crash1..rise1).contains(&t) { 0.8 * ((t - crash1) * 5.0).sin().abs() * (1.0 - rise) } else { 0.0 };
+            r = low + (r - low) * rise - heave;
+            let mech = smooth((t - heart1) / (wake1 - heart1));
+            // (Its mechanisms grinding into motion: a shudder.)
+            if (heart1..wake1).contains(&t) {
+                r += 0.35 * (t * 23.0).sin() * (1.0 - mech);
+            }
+            boot.mech = mech as f32;
+        }
+        boot.t = t;
+        boot.legs = if t < unf0 {
+            LegBoot::Folded
+        } else if t < unf1 {
+            LegBoot::Unfurl(((t - unf0) / (unf1 - unf0)) as f32)
+        } else if t < crash1 {
+            LegBoot::Crash(((t - unf1) / (crash1 - unf1)) as f32)
+        } else {
+            LegBoot::Stand
+        };
+        boot.lit = smooth((t - rise1 + 1.0) / (light1 - rise1 + 1.0)) as f32;
+        // (The heart drops into view and bounces once on its stalk.)
+        let hk = ((t - light1) / (heart1 - light1)).max(0.0);
+        boot.heart = if hk <= 0.0 { 0.0 } else if hk < 1.0 { smooth(hk) as f32 } else { (1.0 + 0.08 * (-(hk - 1.0) * 3.0).exp() * ((hk - 1.0) * 9.0).sin()) as f32 };
+        if t < light1 {
+            swing = 0.0;
+        }
     }
-    let swing = heart + idle * (now * 0.6 + a.id as f64).sin();
-    Pose { mid: at(body_a, r), angle, facing: -a.facing, feet, folded, planted, swing, flare }
+    Pose { mid: at(body_a, r), angle, facing: -a.facing, feet, folded, planted, swing, flare, boot }
 }
 
 /// Draw it: far legs, the reactor slung under it, the chassis, near legs,
@@ -984,7 +1047,11 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             None => (99.0, false),
         };
         let mo = LegMotion { vel, lifted, since_fall, this_fell };
-        draw_one_leg(ras, &leg_n, leg, outer, leg % 2 == 1, hip, (fx, fy), (up.0 as f32, up.1 as f32), out, p.folded, &mo);
+        // (Falling, its legs are inside its package.)
+        if p.boot.t < 0.0 {
+            return;
+        }
+        draw_one_leg(ras, &leg_n, leg, outer, leg % 2 == 1, hip, (fx, fy), (up.0 as f32, up.1 as f32), out, p.folded, &mo, &p.boot.legs);
     };
     // (All four behind the hull, the far pair first: the legs rise over the
     // roof and stand clear below the belly, never across its face.)
@@ -1022,7 +1089,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         cradle: rtop,
         heart_ang: ra,
         heart_r: hr,
-        heart_drop: hr + 4.0,
+        // (Waking, the heart drops into view from under the collar.)
+        heart_drop: hr * 0.4 + (hr + 4.0 - hr * 0.4) * p.boot.heart as f64,
         ground_r: a.foot_r.iter().sum::<f64>() / 4.0,
         ground,
     };
@@ -1110,12 +1178,17 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             }
             _ => Metal::Dark.rgb(0.2),
         };
+        // (Waking, it lights up block by block: unlit, every lamp, eye and
+        // glow dark until its turn.)
+        let c = if p.boot.lit < 1.0 && matches!(b, B::Lamp | B::Eye | B::Vent) && unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0xB007) as f32 >= p.boot.lit { Metal::Dark.rgb(0.15) } else { c };
         ras.put(lx(x as f32), y as f32, lin(c));
     }
     quads += ras.flush(pos, col);
+    // Its delivery: the package falling, the shield breaking up.
+    quads += draw_delivery(scr, to_screen, &p, a, now, pos, col, lights, puffs);
     // The device: its heart, the core's contents, its crown, and what it
-    // does to the world round it.
-    {
+    // does to the world round it (once its heart has dropped into view).
+    if p.boot.heart > 0.02 {
         let mut o = crate::acc_devices::Out { pos: &mut *pos, col: &mut *col, lights: &mut *lights, smoke: &mut puffs.smoke, dust: &mut puffs.dust, quads: 0 };
         crate::acc_devices::draw(&dev, &mut o);
         quads += o.quads;
@@ -1150,7 +1223,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             None => tops.push((x, y)),
         }
     }
-    if a.burning || a.tier > 0 {
+    if (a.burning || a.tier > 0) && p.boot.mech > 0.5 {
         let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15;
         for &(x, y) in &tops {
             let (wx, wy) = to_world(x as f32, y as f32 + 1.0);
@@ -1228,13 +1301,18 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             n += 1;
         }
     }
-    // Carried down at landfall: a knot of couriers round it.
-    if p.folded > 0.0 || now < a.landed {
-        for i in 0..60u64 {
-            let ang = now * 0.5 + i as f64 * 0.37;
-            let rr = 90.0 + 30.0 * unit(i, 41);
-            let (wx, wy) = (p.mid.0 + ang.cos() * rr, p.mid.1 + 20.0 * up.1 + ang.sin() * rr * 0.4);
-            crate::machines::draw_courier(scr, to_screen(wx, wy), i as u32 ^ 0xD20, (ang.cos() as f32, ang.sin() as f32), lc, lamp, pos, col);
+    // Its legs crashing down: dust at every foot; its mechanisms groaning
+    // to life: steam from its joints.
+    let (crash1, heart1) = (ap(&pp, "crash_to"), ap(&pp, "heart_to"));
+    if (crash1..crash1 + 0.5).contains(&p.boot.t) {
+        for f in p.feet {
+            puffs.dust.push((f.0, f.1, 18.0));
+        }
+    }
+    if (heart1..heart1 + 2.5).contains(&p.boot.t) {
+        for k in [-30.0f32, -12.0, 12.0, 30.0] {
+            let (wx, wy) = to_world(k, 4.0);
+            puffs.smoke.push((wx, wy, k.signum() as f64 * 6.0, 0.7, 0.0, true));
         }
     }
     quads
@@ -1303,6 +1381,68 @@ impl LegNumbers {
     }
 }
 
+/// A leg's stage in waking from its delivery (`Boot`): folded round the
+/// thorax with its segments telescoped, unfurling (0 to 1: the femur first,
+/// then the tibia, then the metatarsus, each opening upward and drawing out
+/// to its length), crashing down (0 to 1, gathering speed) onto the stance,
+/// or standing (None).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LegBoot {
+    Stand,
+    Folded,
+    Unfurl(f32),
+    Crash(f32),
+}
+
+impl LegBoot {
+    /// The leg's joints (hip, knee, ankle, sole) as this stage has them,
+    /// from the standing ones.
+    fn steer(&self, p: [(f32, f32); 4], up: (f32, f32), out: (f32, f32)) -> [(f32, f32); 4] {
+        if *self == LegBoot::Stand {
+            return p;
+        }
+        use std::f32::consts::PI;
+        // (Angles in the plane of `out` and `up`: 0 straight out, up
+        // positive.)
+        let ang = |a: (f32, f32), b: (f32, f32)| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            (dx * up.0 + dy * up.1).atan2(dx * out.0 + dy * out.1)
+        };
+        let len = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0).hypot(b.1 - a.1);
+        let stand = [ang(p[0], p[1]), ang(p[1], p[2]), ang(p[2], p[3])];
+        let lens = [len(p[0], p[1]), len(p[1], p[2]), len(p[2], p[3])];
+        let folded = [-110f32.to_radians(), 72f32.to_radians(), -100f32.to_radians()];
+        let raised = [68f32.to_radians(), 18f32.to_radians(), -62f32.to_radians()];
+        let lerp_a = |a: f32, b: f32, t: f32| {
+            let d = (b - a + PI).rem_euclid(2.0 * PI) - PI;
+            a + d * t
+        };
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let (angs, scale): ([f32; 3], [f32; 3]) = match *self {
+            LegBoot::Folded => (folded, [0.35; 3]),
+            LegBoot::Unfurl(u) => {
+                let w = [smooth(u / 0.5), smooth((u - 0.25) / 0.5), smooth((u - 0.5) / 0.5)];
+                ([lerp_a(folded[0], raised[0], w[0]), lerp_a(folded[1], raised[1], w[1]), lerp_a(folded[2], raised[2], w[2])], [0.35 + 0.65 * w[0], 0.35 + 0.65 * w[1], 0.35 + 0.65 * w[2]])
+            }
+            LegBoot::Crash(c) => {
+                let k = c * c;
+                ([lerp_a(raised[0], stand[0], k), lerp_a(raised[1], stand[1], k), lerp_a(raised[2], stand[2], k)], [1.0; 3])
+            }
+            LegBoot::Stand => (stand, [1.0; 3]),
+        };
+        let dir = |a: f32| (out.0 * a.cos() + up.0 * a.sin(), out.1 * a.cos() + up.1 * a.sin());
+        let mut q = [p[0]; 4];
+        for i in 0..3 {
+            let d = dir(angs[i]);
+            q[i + 1] = (q[i].0 + d.0 * lens[i] * scale[i], q[i].1 + d.1 * lens[i] * scale[i]);
+        }
+        q
+    }
+}
+
 /// How a leg is moving this moment, for its segments' own motion: its
 /// foot's velocity (m/s, the chassis frame), how high it is lifted (a share
 /// of the lift), the seconds since the last foot came down, and whether it
@@ -1326,7 +1466,7 @@ pub struct LegMotion {
 /// never straight (asked for more reach, the segments stretch). Plates with a
 /// lit lip, bone knobs at the joints, a small pad and bone toes.
 #[allow(clippy::too_many_arguments)]
-fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: bool, hip: (f32, f32), foot: (f32, f32), up: (f32, f32), out: (f32, f32), folded: f32, mo: &LegMotion) {
+fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: bool, hip: (f32, f32), foot: (f32, f32), up: (f32, f32), out: (f32, f32), folded: f32, mo: &LegMotion, boot: &LegBoot) {
     let shade = if far { -1 } else { 0 };
     let dim = if far { 0.72 } else { 0.86 };
     let lin_d = |c: [f32; 3]| lin([c[0] * dim, c[1] * dim, c[2] * dim]);
@@ -1422,6 +1562,10 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
             }
         }
     };
+    // (Waking from its delivery, its segments are steered: folded round
+    // its thorax, unfurling one by one upward, crashing down to the stance.)
+    let [_, knee, ankle, sole] = boot.steer([hip, knee, ankle, sole], up, out);
+    let foot = (sole.0 - up.0 * fh, sole.1 - up.1 * fh);
     seg(ras, hip, knee, n.thigh_w, n.knee_w, n.thigh_bow, 1);
     seg(ras, knee, ankle, n.knee_w * 0.85, n.greave_w, 0.0, 2);
     seg(ras, ankle, sole, n.greave_w * 0.8, n.waist_w, 0.0, 3);
@@ -1466,6 +1610,134 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
             }
         }
     }
+}
+
+/// Its delivery (Benjamin, 17 Dec): falling, the heat shield round its lower
+/// body and folded legs, blunt at its foot, glowing from the foot up as it
+/// comes in faster (incandescent where it meets the air; dimmer on airless
+/// bodies, where only the lever's spectacle heats it), a sheath of fire under
+/// it and streaks of fire and smoke trailing up off its edges; on the hit, a
+/// flash, and the shield bursting into glowing plates thrown out and up,
+/// cooling as they fly. Returns the blocks drawn.
+#[allow(clippy::too_many_arguments)]
+fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a: &dft_sim::swarm::AccView, now: f64, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs) -> usize {
+    let t = p.boot.t;
+    if t > 8.0 {
+        return 0;
+    }
+    let pp = machines::params();
+    let (bot, rad, top) = (ap(&pp, "shield_bottom") as f32, ap(&pp, "shield_r") as f32, ap(&pp, "shield_top") as f32);
+    let (ca, sa) = (p.angle.cos(), p.angle.sin());
+    let up = (-sa, ca);
+    let world = |x: f32, y: f32| (p.mid.0 + x as f64 * ca - y as f64 * sa, p.mid.1 + x as f64 * sa + y as f64 * ca);
+    // The shield's half-width at height y (from the collar's underside): a
+    // blunt dome at its foot, tapering up to the collar.
+    let half = |y: f32| -> f32 {
+        let knee = -bot + 40.0;
+        if y < knee {
+            rad * (1.0 - ((knee - y) / 40.0).powi(2)).max(0.0).sqrt()
+        } else {
+            rad - (rad - 34.0) * ((y - knee) / (top - knee)).clamp(0.0, 1.0)
+        }
+    };
+    let mut quads = 0;
+    // (How hot: faster as it falls; in air hotter.)
+    let airy = if a.air_m > 50.0 { 1.0 } else { 0.4 };
+    if t < 0.0 {
+        let heat = (p.boot.fall as f64).powf(1.5) * airy;
+        let mut ras = Raster::new(scr, to_screen(p.mid.0, p.mid.1), p.angle as f32);
+        let mut y = -bot;
+        while y <= top {
+            let w = half(y);
+            let n = w.ceil() as i32;
+            for x in -n..=n {
+                let g = unit(((x + 400) as u64) << 12 ^ (y as i64 + 400) as u64, 0x5E1D) as f32;
+                let seam = (y as i32).rem_euclid(7) == 0 || ((x + (y as i32 / 7) * 3).rem_euclid(11) == 0);
+                // (Hottest at its foot, where it meets the air.)
+                let from_foot = ((y + bot) / (top + bot)).clamp(0.0, 1.0) as f64;
+                let h = heat * (1.0 - from_foot).powf(1.3) * (0.85 + 0.15 * g as f64);
+                let c = if h > 0.12 {
+                    FIRE.at((1.0 - h).clamp(0.0, 1.0) * 0.75 + if seam { 0.12 } else { 0.0 })
+                } else if seam {
+                    Metal::Dark.rgb(0.2)
+                } else {
+                    Metal::Armour.lit(g * 0.4, -1)
+                };
+                ras.put(x as f32, y, lin(c));
+            }
+            y += 1.0;
+        }
+        // The sheath of fire under it, flickering.
+        if heat > 0.15 {
+            for x in -(rad as i32 + 4)..=(rad as i32 + 4) {
+                let u = x as f32 / (rad + 4.0);
+                let yy = -bot - 3.0 + 6.0 * u * u * u.abs().sqrt() - 2.0 * unit((now * 30.0) as u64 ^ (x + 99) as u64, 0x5E1E) as f32;
+                ras.put(x as f32, yy.round(), lin(FIRE.at(0.05 + 0.3 * (1.0 - heat.min(1.0)))));
+            }
+        }
+        quads += ras.flush(pos, col);
+        // Streaks of fire trailing up off its edges, and smoke in air.
+        if heat > 0.1 {
+            let mut ras = Raster::new(scr, to_screen(p.mid.0, p.mid.1), p.angle as f32);
+            for i in 0..18u64 {
+                let side = if i % 2 == 0 { -1.0f32 } else { 1.0 };
+                let y0 = -bot + 6.0 + 30.0 * unit(i, 0x5E1F) as f32;
+                let x0 = side * (half(y0) + 1.0);
+                let len = (30.0 + 160.0 * heat as f32) * (0.5 + 0.5 * unit(i ^ (now * 8.0) as u64, 0x5E20) as f32);
+                for k in 0..len as i32 {
+                    let q = k as f32 / len;
+                    let wob = (q * 9.0 + now as f32 * 7.0 + i as f32).sin() * 2.0 * q;
+                    let c = if q < 0.3 { FIRE.at(0.15 + q as f64) } else if q < 0.7 { FIRE.at(0.45 + q as f64 * 0.4) } else { FIRE.0[6] };
+                    ras.put((x0 + side * q * 10.0 + wob).round(), (y0 + k as f32).round(), lin(c));
+                }
+            }
+            quads += ras.flush(pos, col);
+            if a.air_m > 50.0 {
+                for s in [-1.0f32, 1.0] {
+                    let (wx, wy) = world(s * rad, -bot + 20.0);
+                    puffs.smoke.push((wx, wy, 0.0, (0.6 * heat) as f32, 0.6, false));
+                }
+            }
+        }
+        let foot = world(0.0, -bot);
+        lights.push((foot.0, foot.1, 120.0, [255.0, 170.0, 90.0], (0.4 + 2.0 * heat) as f32));
+        return quads;
+    }
+    // The hit: a flash; the shield bursting into plates thrown out and up,
+    // glowing, cooling, falling at the body's pull, gone by 8 s.
+    let foot = world(0.0, -bot);
+    if t < 0.6 {
+        lights.push((foot.0, foot.1, 260.0, [255.0, 220.0, 170.0], (3.0 * (1.0 - t / 0.6)) as f32));
+    }
+    if t < 0.3 {
+        for k in [-40.0f64, 0.0, 40.0] {
+            puffs.dust.push((foot.0 + up.1 * k, foot.1 - up.0 * k, 40.0));
+        }
+    }
+    let g = a.g.max(0.05);
+    let mut ras = Raster::new(scr, to_screen(p.mid.0, p.mid.1), 0.0);
+    for i in 0..60u64 {
+        let y0 = -bot + (top + bot) * unit(i, 0x5E21) as f32;
+        let side = if i % 2 == 0 { -1.0f32 } else { 1.0 };
+        let x0 = side * half(y0) * (0.6 + 0.4 * unit(i, 0x5E22) as f32);
+        let o = world(x0, y0);
+        // (Out from its middle and up.)
+        let (ox, oy) = ((o.0 - p.mid.0) as f32, (o.1 - p.mid.1) as f32);
+        let ol = ox.hypot(oy).max(1.0);
+        let sp = 25.0 + 45.0 * unit(i, 0x5E23) as f32;
+        let (vx, vy) = (ox / ol * sp + up.0 as f32 * 20.0, oy / ol * sp + up.1 as f32 * 20.0);
+        let tt = t as f32;
+        let (x, y) = (ox + vx * tt - up.0 as f32 * 0.5 * g as f32 * tt * tt, oy + vy * tt - up.1 as f32 * 0.5 * g as f32 * tt * tt);
+        let size = 1 + (unit(i, 0x5E24) * 3.0) as i32;
+        let c = if tt < 2.5 { FIRE.at((0.1 + tt as f64 / 3.0).min(0.8)) } else { Metal::Dark.rgb(0.3) };
+        for du in 0..size {
+            for dv in 0..size.min(2) {
+                ras.put((x + du as f32).round(), (y + dv as f32).round(), lin(c));
+            }
+        }
+    }
+    quads += ras.flush(pos, col);
+    quads
 }
 
 /// The charge shown, eased toward the simulation's over about 2 s (a cell

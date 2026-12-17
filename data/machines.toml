@@ -186,6 +186,23 @@ heart_r = 18          # its radius (36 m across)
 heart_hang = 12       # from the collar's underside to its cradle
 stalk_w = 5
 tendons = 4
+# Its delivery and waking (Benjamin, 17 Dec; the simulation's land_s and wake_s in economy.toml):
+# the package seen falling from this high over the ground; its heat shield round the lower
+# body (its foot this far under the collar, this wide each way, its top this far over it);
+# after the hit the thorax resting this far over the crater's floor; then, seconds after the
+# hit: the legs unfurl, crash down, it rises, lights up, its heart drops, its mechanisms wake.
+fall_alt = 2500
+shield_bottom = 55
+shield_r = 58
+shield_top = 16
+crouch = 14
+unfurl_from = 1.2
+unfurl_to = 7.0
+crash_to = 7.6
+rise_to = 11.0
+light_to = 15.0
+heart_to = 18.0
+wake_to = 21.0
 # Its gait (each stride as the simulation walks it): a pause, a lift, a swing, a heavy settle.
 lift = 12             # how high a foot lifts (at the swing's middle)
 hold = 0.15           # the share of a stride spent shifting its weight before the heel lifts
