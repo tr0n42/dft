@@ -83,6 +83,8 @@ const Z: f32 = -200.0;
 /// sparks in the same air were drawn clear (Benjamin, 12 Dec: "the smoke
 /// looks a bit too transparent in all cases").
 const Z_FRONT: f32 = 4.0;
+/// Over the drones' blocks (z 14 and 15): only burning gas is drawn there.
+const Z_OVER: f32 = 16.0;
 /// Field slots in a grid's buffer (shaders/smoke.wgsl), and the multigrid's
 /// levels after them.
 pub const SLOTS: u32 = 51;
@@ -581,6 +583,11 @@ struct Grid {
     /// the ground (see `Z_FRONT`).
     front: Handle<SmokeMaterial>,
     front_entity: Entity,
+    /// Its flames drawn again over the machines and drones (`Z_OVER`): fire
+    /// engulfs what is in it (the build critics, 17 Dec: the Accumulator
+    /// drawn whole over its own landing's fire).
+    over: Handle<SmokeMaterial>,
+    over_entity: Entity,
     /// The ground's cells as walls: being worked out, and sent.
     walls_job: Option<Arc<Mutex<Option<Vec<f32>>>>>,
     walls_t: f64,
@@ -1028,19 +1035,23 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         let entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(material.clone()), Transform::from_xyz(0.0, 0.0, crate::tune::screen("smoke_z", Z as f64) as f32), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
         let front = materials.add(SmokeMaterial { d: DrawParams::default(), fields: buffer.clone(), pal: smoke.palettes.clone() });
         let front_entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(front.clone()), Transform::from_xyz(0.0, 0.0, Z_FRONT), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
+        let over = materials.add(SmokeMaterial { d: DrawParams::default(), fields: buffer.clone(), pal: smoke.palettes.clone() });
+        let over_entity = commands.spawn((Mesh2d(smoke.quad.clone()), MeshMaterial2d(over.clone()), Transform::from_xyz(0.0, 0.0, Z_OVER), bevy::camera::visibility::NoFrustumCulling, Visibility::Visible)).id();
         let r0 = from.first().map(|g| g.r0).or_else(|| sources.iter().find(|s| s.size > 0.0).map(|s| s.r)).unwrap_or(10.0);
         let remap_from: Vec<(Handle<ShaderBuffer>, (f64, f64), f64)> = from.iter().map(|g| (g.buffer.clone(), g.corner, g.h())).collect();
         if dft_sim::flag!("DFT_SMOKEDBG") {
             eprintln!("SMOKEDBG grid {:.0} m cells at ({:.0}, {:.0}), room {:.0} x {:.0} m, from {:?}", h, corner.0, corner.1, hi.0 - lo.0, hi.1 - lo.1, from.iter().map(|g| g.h()).collect::<Vec<_>>());
         }
         retire.extend(from);
-        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine });
+        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, over, over_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine });
     }
     retire.extend(old);
     smoke.grids = keep;
     for g in retire {
         commands.entity(g.entity).despawn();
         commands.entity(g.front_entity).despawn();
+        commands.entity(g.over_entity).despawn();
+        smoke.retiring.push((g.buffer.clone(), g.over, 30));
         smoke.retiring.push((g.buffer.clone(), g.front, 30));
         smoke.retiring.push((g.buffer, g.material, 30));
     }
@@ -1462,7 +1473,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         });
         // Its drawing: the blocks at the screen's grain.
         let shown = g.corner.0 < r && g.corner.0 + span > l && g.corner.1 < t && g.corner.1 + span > b && !dft_sim::flag!("DFT_SMOKENODRAW");
-        for e in [g.entity, g.front_entity] {
+        for e in [g.entity, g.front_entity, g.over_entity] {
             if let Ok(mut v) = q.get_mut(e) {
                 let want = if shown { Visibility::Visible } else { Visibility::Hidden };
                 if *v != want {
@@ -1470,10 +1481,14 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 }
             }
         }
-        for (k, handle) in [&g.material, &g.front].into_iter().enumerate() {
+        for (k, handle) in [&g.material, &g.front, &g.over].into_iter().enumerate() {
         let Some(mut mat) = materials.get_mut(handle) else { continue };
         {
-            let z = if k == 0 { crate::tune::screen("smoke_z", Z as f64) as f32 } else { Z_FRONT };
+            let z = match k {
+                0 => crate::tune::screen("smoke_z", Z as f64) as f32,
+                1 => Z_FRONT,
+                _ => Z_OVER,
+            };
             mat.d = DrawParams {
                 a: Vec4::new((g.corner.0 - view.x) as f32, (g.corner.1 - view.y) as f32, (1.0 / view.mpp) as f32, z),
                 b: Vec4::new(h as f32, N as f32, crate::look::grid_m(&view) as f32, opacity),

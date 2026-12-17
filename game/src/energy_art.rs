@@ -1844,7 +1844,9 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
                 for k in 0..4u64 {
                     let side = if (k + (now * per_s) as u64) % 2 == 0 { -1.0f32 } else { 1.0 };
                     let u = unit((now * 240.0) as u64 + k, 0x3A7E) as f32;
-                    let (wx, wy) = world(side * rad * 0.2, -bot + 10.0 + step * k as f32 / 4.0);
+                    // (From just over its top, where it has been: poured from its foot,
+                    // drawn over the machines the fire hid the package itself.)
+                    let (wx, wy) = world(side * rad * 0.2, top + 25.0 + step * k as f32 / 4.0);
                     let sv = side * (10.0 + 25.0 * u);
                     puffs.fire.push(FirePuff { at: (wx, wy), r: rad as f64 * (0.18 + 0.22 * u as f64), fuel: 0.006, burn: 2.5, heat: 1900.0, vel: (along.0 * sv, along.1 * sv), dust: 0.0, soot: 0.003, room: if k == 0 { 250.0 } else { 0.0 }, per_s, keep: 6.0 });
                 }

@@ -184,6 +184,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let coarse = max(sample(COARSE, fx, fy), 0.0);
     // (Fire's fuel: unburnt vapour and char, dark and smoky, 3,000 m² a kg.)
     let fuel = max(sample(FUEL, fx, fy), 0.0);
+    // (The layer over the machines draws only what burns.)
+    if d.f.w > 1.5 && !(fuel > 2e-4) {
+        discard;
+    }
     let c = dust + soot + steam + coarse + fuel;
     // (Written so that a cell holding something that is not a number is
     // left out too: `c < 1e-5` is false for it, and it was drawn, as black.)
