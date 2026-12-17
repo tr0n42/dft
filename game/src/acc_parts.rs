@@ -102,6 +102,8 @@ pub enum K {
     Ladder,
     // Furnace.
     Firebox,
+    Bellows,
+    Bin,
     Stoves,
     Skip,
     // Fission.
@@ -109,20 +111,24 @@ pub enum K {
     Capsules,
     Pressurizer,
     Carousel,
+    Turbine,
     // Fusion.
     Iris,
     Injector,
     Coldbox,
     Beamline,
+    Gyrotron,
     // Antimatter.
     Bubble,
     TrapTrain,
     Calorimeter,
     Horseshoe,
+    Penning,
     // Black hole.
     DarkGlass,
     Sling,
     Catcher,
+    Pylons,
 }
 
 /// A part placed on a mount: its box (x0, y0, w, h, in the chassis's blocks: x along its front,
@@ -210,49 +216,69 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
         _ => K::DarkGlass,
     };
     parts.push(place(a_k, -bw, 0, 2 * bw + 1, bh, seed ^ 0xA, ri(1, 5, 7), m_front));
-    // ---- B: the rear outer flank; F: the front outer flank (outline parts, masses).
+    // ---- B: the rear outer flank; F: the front outer flank (outline parts, masses). Each
+    // device has two or three options for each, picked by the seed (the director's choice 3: six
+    // seeds of one device must differ in at least three of these), and which flank takes which.
     let b_y = r_lo + 6;
     let b_x = -outer_at(&geo.rear, b_y + 20);
     let f_y = f_lo + 6;
     let f_x = outer_at(&geo.front, f_y + 15);
-    match tier {
+    let flank = |k: K, rear: bool, w: i32, hh: i32, dy: i32, n: i32, med: Med, salt: u64| -> Placed {
+        let (x0, y0) = if rear { (b_x - w + 2, b_y + dy) } else { (f_x - 1, f_y + dy) };
+        place(k, x0, y0, w, hh, seed ^ salt, n, med)
+    };
+    let opts: Vec<(K, i32, i32, i32, i32, Med)> = match tier {
+        // (kind, w, h, dy, n, medium)
         0 => {
             let n = ri(2, 2, 3);
-            let w = n * 12 + (n - 1);
-            let hh = ri(3, 38, 50);
-            parts.push(place(K::Stoves, b_x - w + 2, b_y, w, hh, seed ^ 0xB, n, Med::TopGas));
-            // The skip's rail up the front lobe's outer edge to the maw.
-            let mut p = place(K::Skip, f_x, f_y, 8, f_hi - f_y, seed ^ 0xF, 0, Med::HotBlast);
-            for y in (f_y..f_hi - 8).step_by(1) {
-                p.path.push((outer_at(&geo.front, y) + 2, y));
-            }
+            vec![(K::Stoves, n * 12 + (n - 1), ri(3, 38, 50), 0, n, Med::TopGas), (K::Bellows, 14, ri(19, 18, 26), 4, ri(20, 2, 3), Med::HotBlast), (K::Bin, 14, ri(21, 16, 22), 10, 0, Med::HotBlast)]
+        }
+        1 => vec![(K::Capsules, 22, ri(4, 36, 44), 0, 2, Med::Steam), (K::Turbine, 16, ri(22, 26, 34), 8, ri(23, 4, 6), Med::Steam), (K::Pressurizer, 7, ri(6, 22, 28), ri(5, 4, 12), 0, Med::Hot)],
+        2 => vec![(K::Injector, 18, 28, 20, 3, Med::Halo), (K::Coldbox, 12, 20, 6, 0, Med::Frost), (K::Gyrotron, 10, ri(24, 24, 32), 6, ri(25, 3, 4), Med::Halo)],
+        3 => vec![(K::TrapTrain, 10, ri(8, 40, 50), 0, 0, Med::Bottles), (K::Calorimeter, 14, ri(9, 26, 32), 4, ri(10, 3, 4), Med::Heat), (K::Penning, 10, ri(26, 26, 34), 6, ri(27, 3, 4), Med::Bottles)],
+        _ => vec![(K::Catcher, 16, 30, 10, 0, Med::OutSlug), (K::Sling, 12, ri(11, 30, 40), 8, ri(12, 6, 8), Med::OutSlug), (K::Pylons, 12, ri(28, 26, 36), 6, ri(29, 2, 3), Med::Infall)],
+    };
+    let pick_b = (r(30) * opts.len() as f64) as usize % opts.len();
+    let mut pick_f = (r(31) * opts.len() as f64) as usize % opts.len();
+    if pick_f == pick_b && opts.len() > 1 && r(32) < 0.7 {
+        pick_f = (pick_f + 1) % opts.len();
+    }
+    for (rear, pk, salt) in [(true, pick_b, 0xBu64), (false, pick_f, 0xFu64)] {
+        let (k, w, hh, dy, n, med) = opts[pk];
+        // (An injector on the front points the other way.)
+        let n = if k == K::Injector && !rear { -n } else { n };
+        parts.push(flank(k, rear, w, hh, dy, n, med, salt));
+    }
+    // The furnace's skip: its rail up the front lobe's outer edge on most seeds (its token).
+    if tier == 0 && r(33) < 0.75 {
+        let mut p = place(K::Skip, f_x, f_y, 8, f_hi - f_y, seed ^ 0xF5, 0, Med::HotBlast);
+        for y in f_y + 30..f_hi - 8 {
+            p.path.push((outer_at(&geo.front, y) + 2, y));
+        }
+        if p.path.len() > 8 {
             parts.push(p);
         }
-        1 => {
-            parts.push(place(K::Capsules, b_x - 23, b_y, 22, ri(4, 36, 44), seed ^ 0xB, 2, Med::Steam));
-            parts.push(place(K::Pressurizer, f_x - 1, f_y + ri(5, 4, 12), 7, ri(6, 22, 28), seed ^ 0xF, 0, Med::Hot));
-        }
-        2 => {
-            parts.push(place(K::Injector, b_x - 18, b_y + 20, 18, 28, seed ^ 0xB, 3, Med::Halo));
-            if r(7) < 0.5 {
-                parts.push(place(K::Coldbox, f_x - 1, f_y + 6, 12, 20, seed ^ 0xF, 0, Med::Frost));
-            } else {
-                parts.push(place(K::Injector, f_x - 1, f_y + 20, 18, 28, seed ^ 0xF1, -3, Med::Halo));
-            }
-        }
-        3 => {
-            parts.push(place(K::TrapTrain, b_x - 11, b_y, 10, ri(8, 40, 50), seed ^ 0xB, 0, Med::Bottles));
-            parts.push(place(K::Calorimeter, f_x - 1, f_y + 4, 14, ri(9, 26, 32), seed ^ 0xF, ri(10, 3, 4), Med::Heat));
-        }
-        _ => {
-            parts.push(place(K::Catcher, b_x - 16, b_y + 10, 16, 30, seed ^ 0xB, 0, Med::OutSlug));
-            parts.push(place(K::Sling, f_x - 1, f_y + 8, 12, ri(11, 30, 40), seed ^ 0xF, ri(12, 6, 8), Med::OutSlug));
+    }
+    // Budding (Direction 2, on the flanks only): a cluster of 1-3 shared modules low on one
+    // flank, beside its part, on about half the seeds.
+    let mut buds: Vec<usize> = Vec::new();
+    if r(34) < 0.55 {
+        let rear = r(35) < 0.5;
+        let n = ri(36, 1, 3);
+        let kinds = [K::Vat, K::Globe, K::PumpBulb];
+        for i in 0..n {
+            let k = kinds[(r(37 + i as u64) * 3.0) as usize % 3];
+            let (w, hh) = match k { K::Vat => (8, ri(38 + i as u64, 10, 14)), K::Globe => (10, 10), _ => (8, 8) };
+            let x0 = if rear { b_x - w - 16 - i * 3 } else { f_x + 14 + i * 3 };
+            buds.push(parts.len());
+            parts.push(place(k, x0, (if rear { b_y } else { f_y }) - 6 + i * 13, w, hh, seed ^ (0xB0D + i as u64), 0, m_panel));
         }
     }
-    // ---- D: the crown (a device part on some seeds).
+    // ---- D: the crown (a device part, or a shared globe, on most seeds).
     match tier {
         1 if r(13) < 0.7 => parts.push(place(K::Carousel, geo.crown.0 - 6, geo.crown.1 - 4, 13, 13, seed ^ 0xD, 6, Med::Hot)),
-        3 => parts.push(place(K::Horseshoe, geo.crown.0 - 9, geo.crown.1 - 6, 19, 17, seed ^ 0xD, ri(14, 8, 10), Med::Bottles)),
+        3 if r(13) < 0.8 => parts.push(place(K::Horseshoe, geo.crown.0 - 9, geo.crown.1 - 6, 19, 17, seed ^ 0xD, ri(14, 8, 10), Med::Bottles)),
+        _ if r(13) < 0.5 => parts.push(place(K::Globe, geo.crown.0 - 5, geo.crown.1 - 12, 10, 10, seed ^ 0xD1, 0, m_front)),
         _ => {}
     }
     // ---- I: the capacitor ladder beside the pods (every device ends in it: one species).
@@ -314,7 +340,8 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     lay(&[(tf, bh + 3), (tf, top_f)], 5, m_front, matches!(m_front, Med::Infall), seed ^ 0x70, false);
     lay(&[(tr, bh + 3), (tr, top_r)], 5, m_rear, matches!(m_rear, Med::Infall), seed ^ 0x71, false);
     // Branches to the flank parts (5 wide).
-    for p in parts.iter().filter(|p| matches!(p.k, K::Stoves | K::Capsules | K::Injector | K::TrapTrain | K::Catcher | K::Coldbox | K::Pressurizer | K::Calorimeter | K::Sling | K::Skip)) {
+    for (pi, p) in parts.iter().enumerate().filter(|(pi, p)| buds.contains(pi) || matches!(p.k, K::Stoves | K::Capsules | K::Injector | K::TrapTrain | K::Catcher | K::Coldbox | K::Pressurizer | K::Calorimeter | K::Sling | K::Skip | K::Bellows | K::Bin | K::Turbine | K::Gyrotron | K::Penning | K::Pylons)) {
+        let _ = pi;
         let port_y = (p.y0 + p.h / 2).min(if p.x0 < 0 { top_r - 4 } else { top_f - 4 });
         if p.x0 < 0 {
             lay(&[(tr, port_y), (p.x0 + p.w - 1, port_y)], 5, p.med, false, p.salt, false);
@@ -626,6 +653,60 @@ fn part_still(b: &mut Bake, p: &Placed) {
             }
         }
         K::Carousel | K::Horseshoe => {}
+        K::Bellows | K::Gyrotron | K::Penning => {
+            // Top and bottom plates, and a spine up the back (their moving bodies drawn live).
+            for x in x0..x0 + w {
+                for y in [y0, y0 + 1, y0 + hh - 2, y0 + hh - 1] {
+                    shell(b, x, y, y == y0 || y == y0 + hh - 1, false);
+                }
+            }
+            for y in y0..y0 + hh {
+                b.put(x0, y, Metal::Bone.lit(0.45, 0));
+            }
+        }
+        K::Bin => {
+            // A hopper, wide at its top, a grate at its foot.
+            for y in y0..y0 + hh {
+                let q = (y - y0) as f64 / hh as f64;
+                let half = (3.0 + (w as f64 / 2.0 - 3.0) * q) as i32;
+                let cx = x0 + w / 2;
+                for x in cx - half..=cx + half {
+                    let edge = (x - cx).abs() == half || y == y0;
+                    if edge || (y - y0) % 5 == 0 {
+                        shell(b, x, y, edge, !edge);
+                    }
+                }
+            }
+        }
+        K::Turbine => {
+            // Stepped discs widening upward on a shaft.
+            let n = p.n.max(3);
+            for k in 0..n {
+                let dy = k * hh / n;
+                let half = 3 + k * (w / 2 - 3) / (n - 1).max(1);
+                let cx = x0 + w / 2;
+                for y in y0 + dy..y0 + dy + 3 {
+                    for x in cx - half..=cx + half {
+                        shell(b, x, y, (x - cx).abs() == half || y == y0 + dy, false);
+                    }
+                }
+            }
+            for y in y0..y0 + hh {
+                b.put(x0 + w / 2, y, Metal::Dark.lit(0.4, 0));
+            }
+        }
+        K::Pylons => {
+            let n = p.n.max(2);
+            for k in 0..n {
+                let px = x0 + 1 + k * (w - 3) / (n - 1).max(1);
+                let ph = hh - (h(p.salt, k as u64, 0x9F1) * 8.0) as i32;
+                for y in y0..y0 + ph {
+                    for o in 0..3 {
+                        b.put(px + o, y, if o == 1 { Metal::Dark.lit(0.35, 0) } else if (y - y0) % 6 == 0 { Metal::Bone.lit(0.5, 0) } else { Metal::Strut.lit(0.45, 0) });
+                    }
+                }
+            }
+        }
         K::Injector => {
             // Three knuckled sections, angled down toward the heart.
             let dir = if p.n < 0 { -1 } else { 1 };
@@ -824,14 +905,19 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             }
         }
         K::Bubble => {
-            // Dark glass; single violet spiral tracks curling and fading over 0.5 s.
+            // Faintly violet chamber glass (never a black square: the director's habit 24),
+            // a lit bone grid of its cameras' frame, single violet spiral tracks curling and
+            // fading over 0.5 s.
             for y in y0 + 2..y0 + hh - 2 {
                 for x in x0 + 2..x0 + w - 2 {
-                    put(ras, x, y, Metal::Dark.rgb(0.05));
+                    let grid = (x - x0) % 10 == 0 || (y - y0) % 10 == 0;
+                    let g = h(x as u64, y as u64, 0xBB0);
+                    let col = if grid { Metal::Bone.lit(0.4, 0) } else if c.running { [PLASMA.0[5][0] * (0.55 + 0.2 * g as f32), PLASMA.0[5][1] * (0.55 + 0.2 * g as f32), PLASMA.0[5][2] * (0.6 + 0.2 * g as f32)] } else { Metal::Dark.rgb(0.05) };
+                    put(ras, x, y, col);
                 }
             }
             if c.running {
-                for k in 0..3u64 {
+                for k in 0..6u64 {
                     let slot = (t / 0.7 + k as f64 * 0.33).floor();
                     let age = t - (slot - k as f64 * 0.33) * 0.7;
                     if age > 0.5 {
@@ -1012,6 +1098,99 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                 let y = y0 + (ph / 0.15 * hh as f64) as i32;
                 put(ras, x0 + w / 2, y, FIRE.0[1]);
                 put(ras, x0 + w / 2, y + 1, FIRE.0[1]);
+            }
+        }
+        K::Bellows => {
+            // Accordion pleats breathing on the beat, a hot peep in each.
+            let n = p.n.max(2);
+            let seg = (hh - 4) / n;
+            for k in 0..n {
+                let sy = y0 + 2 + k * seg;
+                let squeeze = (c.beat * 2.0) as i32;
+                for y in sy..sy + seg {
+                    let z = ((y - sy) as i32 % 4 - 2).abs();
+                    let half = (w / 2 - 1) - z - squeeze;
+                    let cx = x0 + w / 2;
+                    for x in cx - half.max(2)..=cx + half.max(2) {
+                        put(ras, x, y, if (x - cx).abs() == half.max(2) { Metal::Dark.lit(0.35, 0) } else { Metal::Strut.lit(0.4, 0) });
+                    }
+                }
+                put(ras, x0 + w / 2, sy + seg / 2, med(k as f64 * 4.0));
+            }
+        }
+        K::Bin => {
+            // Its lumps (in the colour of what it eats), sinking as they feed; its grate glowing.
+            let level = y0 + hh - 2 - ((t * 0.3) as i32).rem_euclid(6);
+            for y in level - 2..level {
+                for x in x0 + 3..x0 + w - 3 {
+                    if h(x as u64, y as u64, 0xB17) < 0.7 {
+                        put(ras, x, y, c.fuel_c);
+                    }
+                }
+            }
+            for x in x0 + w / 2 - 2..=x0 + w / 2 + 2 {
+                put(ras, x, y0 + 1, med(x as f64));
+            }
+        }
+        K::Turbine => {
+            // Its blades' glints turning; steam flecks off its top.
+            let n = p.n.max(3);
+            for k in 0..n {
+                let dy = k * hh / n + 1;
+                let half = 3 + k * (w / 2 - 3) / (n - 1).max(1);
+                let cx = x0 + w / 2;
+                let g = ((t * 6.0) as i32 + k).rem_euclid(4);
+                for x in (cx - half + 1..cx + half).filter(|x| (x - cx + g).rem_euclid(4) == 0) {
+                    put(ras, x, y0 + dy, Metal::Light.lit(0.7, 1));
+                }
+            }
+            put(ras, x0 + w / 2, y0 + hh + ((t * 3.0) as i32).rem_euclid(5), med_at(Med::Steam, 0.0, c, p.salt));
+        }
+        K::Gyrotron => {
+            // A tube of ring coils, a pulse climbing it.
+            let n = p.n.max(3);
+            let cx = x0 + w / 2;
+            for y in y0 + 2..y0 + hh - 2 {
+                put(ras, cx, y, med((y - y0) as f64));
+                put(ras, cx + 1, y, med((y - y0) as f64 + 0.5));
+            }
+            for k in 0..n {
+                let y = y0 + 3 + k * (hh - 6) / (n - 1).max(1);
+                for x in x0 + 1..x0 + w - 1 {
+                    put(ras, x, y, Metal::Bone.lit(0.55, 0));
+                }
+            }
+        }
+        K::Penning => {
+            // A stack of traps, one mote hopping between them.
+            let n = p.n.max(3);
+            let seg = (hh - 4) / n;
+            let lit = ((t / 1.2) as i32).rem_euclid(n);
+            for k in 0..n {
+                let (cx, cy) = (x0 + w / 2, y0 + 2 + k * seg + seg / 2);
+                let r = (seg / 2 - 1).max(2);
+                for y in cy - r..=cy + r {
+                    for x in cx - r..=cx + r {
+                        let d2 = (x - cx).pow(2) + (y - cy).pow(2);
+                        if d2 <= r * r && d2 > (r - 1) * (r - 1) {
+                            put(ras, x, y, Metal::Bone.lit(0.5, 0));
+                        } else if d2 <= 1 && k == lit && c.running {
+                            put(ras, x, y, PLASMA.0[1]);
+                        }
+                    }
+                }
+            }
+        }
+        K::Pylons => {
+            // ION nodes pulsing down them, toward the hole.
+            let n = p.n.max(2);
+            for k in 0..n {
+                let px = x0 + 2 + k * (w - 3) / (n - 1).max(1);
+                let y = y0 + hh - 2 - ((t * 10.0 + k as f64 * 7.0) as i32).rem_euclid(hh - 4);
+                if c.running {
+                    put(ras, px, y, ION.0[2]);
+                    put(ras, px, y + 1, ION.0[3]);
+                }
             }
         }
         K::Catcher => {

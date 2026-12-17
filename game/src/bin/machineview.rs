@@ -1510,6 +1510,24 @@ fn main() {
         return;
     }
     std::fs::create_dir_all(&out).ok();
+    // (--acc-designs FILE: the five devices (rows) by six designs (columns), standing, at
+    // --mpp (default 1), for judging seed variety; no window.)
+    if let Some(file) = get("--acc-designs") {
+        let mpp: f64 = get("--mpp").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        let yaw = machines::params().geti("accumulator.yaw");
+        let fw = ((energy_art::acc_len() + 140.0) / mpp).ceil() as usize;
+        let fh = ((energy_art::acc_frame_h() + 40.0) / mpp).ceil() as usize;
+        let mut cv = Canvas::new(fw * 6, fh * 5);
+        for tier in 0..5u8 {
+            for k in 0..6usize {
+                let (cx, cy) = ((k * fw + fw / 2) as f32, (tier as usize * fh) as f32 + fh as f32 * 0.62);
+                acc_still(&mut cv, cx, cy, k * fw, (k + 1) * fw, (tier as usize + 1) * fh, mpp, seed, k, tier, yaw);
+            }
+            cv.rule((tier as usize + 1) * fh - 1);
+        }
+        std::fs::write(&file, cv.png()).ok();
+        return;
+    }
     let t0 = std::time::Instant::now();
     draw_all(&out, seed);
     println!("drew {} in {:.0} ms", out.display(), t0.elapsed().as_secs_f64() * 1000.0);

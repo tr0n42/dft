@@ -198,10 +198,16 @@ fn acc_vox_geo(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox, AccGeo) {
     let collar_r = api(p, "collar_r").max(12);
     let core_half = (api(p, "core_w").max(4) + 1) / 2;
     let lobe_w = rng(10, "lobe_w").max(10) as f32;
-    let (widest, waist, top_w) = (ap(p, "lobe_widest") as f32, ap(p, "lobe_waist") as f32, ap(p, "lobe_top") as f32);
+    // (Its shares picked within their ranges by the design (Benjamin, 17 Dec: "more variation
+    // between the different models"), keeping the two lobes and the cleft between them.)
+    let span = |k: &str, s: u64| -> f64 {
+        let (lo, hi) = (ap(p, &format!("{k}_min")), ap(p, &format!("{k}_max")));
+        if hi > lo { lo + (hi - lo) * r(s) } else { ap(p, k) }
+    };
+    let (widest, waist, top_w) = (span("lobe_widest", 61) as f32, ap(p, "lobe_waist") as f32, span("lobe_top", 62) as f32);
     let lobe_depth = ap(p, "lobe_depth") as f32;
     let h_front = rng(11, "lobe_h").max(20);
-    let h_rear = (h_front as f64 * ap(p, "rear_lobe")).round() as i32;
+    let h_rear = (h_front as f64 * span("rear_lobe", 63)).round() as i32;
     let (cleft_from, cleft) = (ap(p, "cleft_from") as f32, api(p, "cleft"));
     let y0 = collar_h; // the lobes stand on the collar
     // The collar: an octagon seen from the side (its top and bottom corners
@@ -1218,6 +1224,16 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     let n_hold = pic.cells.iter().filter(|c| matches!(c.2, B::Hold)).count().max(1);
     let mut ras = Raster::new(scr, mid_s, p.angle as f32);
     let mut vents: Vec<(i32, i32)> = Vec::new();
+    // (Its hull's finish, by its design: clean gunmetal, rust-warm, cold steel, bone, or soot;
+    // a small shift, never a colour (the director's choice 7: no plate lit; the planet will weigh
+    // it as wear).)
+    let finish: [f32; 3] = match (unit(seed ^ (a.id as u64).wrapping_mul(0x9E37_79B9), 0xF1A) * 5.0) as u32 {
+        0 => [1.0, 1.0, 1.0],
+        1 => [1.07, 0.97, 0.88],
+        2 => [0.92, 0.98, 1.07],
+        3 => [1.06, 1.04, 0.96],
+        _ => [0.86, 0.85, 0.84],
+    };
     for &(x, y, b, hi, step, g) in &pic.cells {
         let c = match b {
             B::M(mm) => crate::acc_devices::skin(&dev, x, y, mm, g, step).unwrap_or_else(|| mm.lit(g, step as i32)),
@@ -1261,6 +1277,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         // (Waking, it lights up block by block: unlit, every lamp, eye and
         // glow dark until its turn.)
         let c = if p.boot.lit < 1.0 && matches!(b, B::Lamp | B::Eye | B::Vent) && unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0xB007) as f32 >= p.boot.lit { Metal::Dark.rgb(0.15) } else { c };
+        let c = if matches!(b, B::M(_)) { [c[0] * finish[0], c[1] * finish[1], c[2] * finish[2]] } else { c };
         ras.put(lx(x as f32), y as f32, lin(c));
     }
     quads += ras.flush(pos, col);

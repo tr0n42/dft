@@ -86,16 +86,24 @@ collar_open = 4       # a lit slot through its middle (half-width), the core's l
 hip_ring = 45         # the hips round the ring at this angle (degrees from its middle)
 # The lobes: two, either side of a recessed core, standing on the collar.
 core_w = 12
-lobe_w_min = 32       # a lobe at its widest
-lobe_w_max = 36
+lobe_w_min = 30       # a lobe at its widest
+lobe_w_max = 38
 lobe_widest = 0.4     # where it is widest (a share of its height)
 lobe_waist = 0.68     # its width at the collar, a share of its widest
 lobe_top = 0.78       # and at its top
 lobe_depth = 0.9      # round in plan: its depth, a share of its width
-lobe_h_min = 88       # the front lobe's height
-lobe_h_max = 96
+lobe_h_min = 82       # the front lobe's height
+lobe_h_max = 102
 rear_lobe = 0.84      # the rear lobe's, a share of the front's
-band_min = 7          # plate bands across the lobes, uneven
+# (Benjamin, 17 Dec: "more variation between the different models": the design picks these shares
+# within their ranges too; the two lobes and the cleft between them stay.)
+rear_lobe_min = 0.74
+rear_lobe_max = 0.92
+lobe_widest_min = 0.32
+lobe_widest_max = 0.5
+lobe_top_min = 0.66
+lobe_top_max = 0.86
+band_min = 6          # plate bands across the lobes, uneven
 band_max = 12
 # The core between them: recessed, vertebrae across it, its foot a lit mouth (the fire).
 core_recess = 6
@@ -115,8 +123,8 @@ cap_steps = 3
 cap_step = 6
 cap_inset = 2
 cap_lamps_every = 4
-mast_min = 14
-mast_max = 22
+mast_min = 10
+mast_max = 26
 # The rear lobe: its stacks on its outer shoulder, by device (0 tapered sooted chimneys,
 # 1 a waisted cooling tower, 2 a bone ring round a glowing core, 3 paired horns, 4 a dark
 # crown), and the export pods down its flank.
@@ -124,7 +132,7 @@ stack_at = 0.8        # the shoulder, a share of the rear lobe's height
 stack_base_h = 8
 stack_base_pad = 2
 chimneys_min = 2
-chimneys_max = 3
+chimneys_max = 4
 chimney_h_min = 30
 chimney_h_max = 44
 chimney_w_min = 3

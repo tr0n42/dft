@@ -1456,12 +1456,20 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     }, 1, &|k, _, dd| Some(stf(&FIRE, (base * 0.25 + (1.0 - k) * 3.0).clamp(0.0, 5.0), dd)));
     // The hole: black, 12 m, a photon ring.
     for w in -7..=7 {
-        for u in -7..=7 {
+        for u in -7i32..=7 {
             let r = ((u * u + w * w) as f64).sqrt();
             if r <= 6.0 {
                 ras.put(u as f32, w as f32, lin(Metal::Dark.rgb(0.0)));
             } else if r <= 7.0 {
-                ras.put(u as f32, w as f32, lin(FIRE.0[0]));
+                // (A broken arc, never a closed ring, never white: FIRE 1 on the approaching
+                // side, FIRE 3-4 on the receding, a gap of 3+ blocks at its foot; white only in
+                // a swallow's flash (the art critic and the director, 17 Dec).)
+                let a = (w as f64).atan2(u as f64).to_degrees();
+                if w < -4 && u.abs() <= 2 {
+                    continue;
+                }
+                let c = if a > -100.0 && a < 100.0 { FIRE.0[1] } else if a.abs() >= 100.0 && a.abs() < 150.0 { FIRE.0[3] } else { FIRE.0[4] };
+                ras.put(u as f32, w as f32, lin(c));
             }
         }
     }
