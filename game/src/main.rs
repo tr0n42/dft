@@ -853,71 +853,80 @@ fn screenshot_when_ready(mut commands: Commands, o: Res<Options>, time: Res<Time
 /// monitor ... not exceed the width of the Code window"; tests only), kept
 /// on top without taking focus; then shown. With no such window found: the
 /// top right corner of the main screen, as before.
-fn to_corner(o: Res<Options>, monitors: Query<&bevy::window::Monitor, With<bevy::window::PrimaryMonitor>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>, mut tries: Local<(u32, isize)>, mut target: Local<Option<IVec2>>) {
+fn to_corner(o: Res<Options>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>, mut tries: Local<u32>) {
     if !o.corner {
         return;
     }
-    // (Shown off screen; put on the host window's desktop, and only then
-    // moved over the host window. Shown in place first, it came up over
-    // whatever Benjamin was doing on his own desktop, on top, whenever the
-    // move to the host's desktop failed or came late (17 Dec: "you're
-    // bringing up the game window in front of everything again.... fix
-    // it"). If it never gets there it stays off screen: its frames are
-    // still drawn and filmed.)
+    // (Never seen and never in the way: off screen for good, under every
+    // other window, out of the taskbar, and marked so it can never take
+    // focus, before it is first shown; its frames are still drawn and
+    // filmed. Put over the Claude Code window and kept on top (13 Dec), it
+    // covered whatever Benjamin was working in on that screen (17 Dec:
+    // "you're bringing up the game window in front of everything again....
+    // fix it"; "It's interfering with my work").)
     if *done {
-        if tries.1 != 0 && tries.0 < 600 {
-            tries.0 += 1;
-            if to_host_desktop(tries.1, tries.0 == 3) && tries.0 >= 3 {
-                tries.1 = 0;
-                if let (Some(p), Ok(mut w)) = (target.take(), windows.single_mut()) {
-                    w.position = bevy::window::WindowPosition::At(p);
-                }
-            }
-        }
         return;
     }
-    let (Ok(m), Ok(mut w)) = (monitors.single(), windows.single_mut()) else { return };
-    if let Some(((hx, hy, hw, hh), host)) = host_window() {
-        // On the host window's virtual desktop before it shows (a few
-        // frames' tries; then shown and moved after).
-        if !to_host_desktop(host, false) {
-            tries.0 += 1;
-            if tries.0 < 3 {
-                return;
-            }
-        }
-        // (Checked again once it shows: a hidden window names no desktop.)
-        tries.1 = host;
-        tries.0 = 0;
-        eprintln!("test window over the host window at {hx},{hy} {hw}x{hh}");
-        // (No wider than the host; the same shape if it must shrink.)
-        let (ww, wh) = (w.physical_width() as i32, w.physical_height() as i32);
-        if ww > hw && hw > 200 {
-            let k = hw as f32 / ww as f32;
-            w.resolution.set_physical_resolution(hw as u32, (wh as f32 * k) as u32);
-        }
-        let ww = w.physical_width() as i32;
-        let x = hx + (hw - ww).max(0) / 2;
-        let y = hy + ((hh - w.physical_height() as i32) / 2).max(0);
-        *target = Some(IVec2::new(x, y));
-        w.position = bevy::window::WindowPosition::At(IVec2::new(-32000, -32000));
-        w.window_level = bevy::window::WindowLevel::AlwaysOnTop;
-        w.visible = true;
-        if std::env::var("DFT_MINIMIZED").as_deref() == Ok("real") {
-            w.set_minimized(true);
-        }
-        *done = true;
-        return;
-    }
-    // (No host window found: off screen, never over Benjamin's work.)
-    eprintln!("test window: no host window found; off screen");
-    let _ = &m;
-    w.position = bevy::window::WindowPosition::At(IVec2::new(-32000, -32000));
+    let Ok(mut w) = windows.single_mut() else { return };
+    // (On screen, under everything: off screen it drew nothing, and no
+    // frames were filmed; hidden, it never ticked. Behind the Claude Code
+    // window, at its middle.)
+    let at = host_window().map(|((hx, hy, hw, hh), _)| IVec2::new(hx + (hw - w.physical_width() as i32).max(0) / 2, hy + (hh - w.physical_height() as i32).max(0) / 2)).unwrap_or(IVec2::new(40, 40));
+    w.position = bevy::window::WindowPosition::At(at);
+    w.window_level = bevy::window::WindowLevel::AlwaysOnBottom;
+    w.skip_taskbar = true;
+    w.focused = false;
     w.visible = true;
+    // (Not restyled here to WS_EX_NOACTIVATE: changing its own window's
+    // style from inside the frame hung the program before its first frame.
+    // Created unfocused, it is shown without being activated.)
+    let _ = &mut *tries;
+    eprintln!("test window: under every other window at {},{}, never focused", at.x, at.y);
     if std::env::var("DFT_MINIMIZED").as_deref() == Ok("real") {
         w.set_minimized(true);
     }
     *done = true;
+}
+
+/// This program's own window marked never to take focus and kept out of the
+/// taskbar and the task switcher (WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW); true
+/// once done.
+#[cfg(windows)]
+#[allow(dead_code)]
+fn quiet_window() -> bool {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+    unsafe {
+        struct Mine(u32, Vec<isize>);
+        unsafe extern "system" fn each(h: HWND, l: LPARAM) -> i32 {
+            unsafe {
+                let m = &mut *(l as *mut Mine);
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(h, &mut pid);
+                if pid == m.0 {
+                    m.1.push(h as isize);
+                }
+                1
+            }
+        }
+        let mut mine = Mine(std::process::id(), Vec::new());
+        EnumWindows(Some(each), &mut mine as *mut Mine as LPARAM);
+        if mine.1.is_empty() {
+            return false;
+        }
+        for h in mine.1 {
+            let ex = GetWindowLongPtrW(h as HWND, GWL_EXSTYLE);
+            let ex = (ex | WS_EX_NOACTIVATE as isize | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
+            SetWindowLongPtrW(h as HWND, GWL_EXSTYLE, ex);
+        }
+        true
+    }
+}
+
+#[cfg(not(windows))]
+#[allow(dead_code)]
+fn quiet_window() -> bool {
+    true
 }
 
 /// The window of the nearest process above this one that has one (the
@@ -1030,6 +1039,7 @@ fn host_window() -> Option<((i32, i32, i32, i32), isize)> {
 /// looking at, which may be another). True once it is there (or there is
 /// nothing to do); false to try again next frame.
 #[cfg(windows)]
+#[allow(dead_code)]
 fn to_host_desktop(host: isize, say: bool) -> bool {
     use windows_sys::core::GUID;
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
