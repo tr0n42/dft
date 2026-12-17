@@ -76,24 +76,27 @@ bay_max = 4
 # Sizes in metres (its blocks are the world's 1 m). A _min/_max pair is a range each design
 # picks from; variants is how many designs a body seed makes.
 variants = 6
-length = 200          # its stance's span, as the simulation's length_m (the viewer's feet)
+length = 220          # its stance's span, as the simulation's length_m (the viewer's feet)
 yaw = 0               # the turn it is drawn at (steps of 15 degrees): face on, as it is round in plan
 # The collar: a faceted ring round its middle, the legs springing from it.
 ride = 98             # the collar's underside over the ground, standing
 collar_h = 12
-collar_r = 32         # its radius (its width 64 m)
+collar_r = 40         # its radius (its width 64 m)
 collar_open = 4       # a lit slot through its middle (half-width), the core's light to the heart
 hip_ring = 45         # the hips round the ring at this angle (degrees from its middle)
 # The lobes: two, either side of a recessed core, standing on the collar.
 core_w = 12
-lobe_w_min = 30       # a lobe at its widest
-lobe_w_max = 38
+# (Benjamin, 17 Dec: "You can make the lobes bigger if you are hurting for physical space. I'm okay making
+# that part even more pronounced even if you have to widen the leg base a little": were 30-38 wide, 82-102 high,
+# the collar 32, the hips 24 and 12 out, the stance 200.)
+lobe_w_min = 40       # a lobe at its widest
+lobe_w_max = 48
 lobe_widest = 0.4     # where it is widest (a share of its height)
 lobe_waist = 0.68     # its width at the collar, a share of its widest
 lobe_top = 0.78       # and at its top
 lobe_depth = 0.9      # round in plan: its depth, a share of its width
-lobe_h_min = 82       # the front lobe's height
-lobe_h_max = 102
+lobe_h_min = 96       # the front lobe's height
+lobe_h_max = 118
 rear_lobe = 0.84      # the rear lobe's, a share of the front's
 # (Benjamin, 17 Dec: "more variation between the different models": the design picks these shares
 # within their ranges too; the two lobes and the cleft between them stay.)
@@ -110,8 +113,8 @@ core_recess = 6
 rib_every = 6
 mouth_h = 18          # the mouth's height
 mouth = 7             # how far it widens each side at its foot
-cleft_from = 0.62     # from this share of the front lobe's height the lobes part (the V of sky)
-cleft = 10            # by this much more
+cleft_from = 0.45     # from this share of the front lobe's height the lobes part (the V of sky)
+cleft = 34            # by this much more
 # The maw at the bottom of the cleft: fuel comes in here.
 maw_w_min = 12
 maw_w_max = 16
@@ -160,9 +163,9 @@ pods_to = 0.56
 # Every knee bent outward, never straighter than `reach` of the leg's length. Long overlapping
 # plates with a lit lip, a bone bastion on each knee, a faceted plinth with bone toes. A value
 # step darker than the lobes, the far ones two.
-hip_out_x = 24        # the hips, along its length and up from the collar's underside (m)
+hip_out_x = 30        # the hips, along its length and up from the collar's underside (m)
 hip_out_y = 6
-hip_in_x = 12
+hip_in_x = 15
 hip_in_y = 0
 # (Benjamin, 17 Dec: "establish a wider stance, closer to a daddy longlegs": a harvestman's
 # legs, femur up to a knee riding high, a long tibia down, a thin metatarsus to the foot;

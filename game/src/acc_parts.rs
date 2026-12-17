@@ -236,6 +236,7 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     let (f_lo, f_hi) = lobe_span(&geo.front);
     let (r_lo, r_hi) = lobe_span(&geo.rear);
     let outer_at = |rows: &[(i32, i32, i32)], y: i32| row(rows, y).map_or(0, |r| r.1);
+    let inner_at = |rows: &[(i32, i32, i32)], y: i32| row(rows, y).map_or(geo.core_half, |r| r.0);
     let place = |k: K, x0: i32, y0: i32, w: i32, h: i32, salt: u64, n: i32, med: Med| Placed { k, x0, y0, w, h, salt, n, path: Vec::new(), med };
     // The media for this device: (trunk front, trunk rear, panels, bridge).
     let (m_front, m_rear, m_panel, _m_bridge) = match tier {
@@ -441,8 +442,11 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     // Lamp-coloured looms (choice 6: sinew with the swarm's lamp sparks) sagging from the header
     // to the ladder, and to the crown part.
     if let Some(l) = parts.iter().find(|p| p.k == K::Ladder) {
-        routes.push(sag(&mut bake, (tf + 4, bh + 5), (l.x0 - 1, l.y0 + 2), 4.0 + h(seed, 48, 0x5A) * 6.0, Med::Lamp, seed ^ 0x1A));
-        routes.push(sag(&mut bake, (ftop_x, top_f), (l.x0 - 1, l.y0 + l.h - 3), 3.0 + h(seed, 49, 0x5A) * 5.0, Med::Lamp, seed ^ 0x1B));
+        routes.push(sag(&mut bake, if l.x0 < 0 { (tr - 4, bh + 5) } else { (tf + 4, bh + 5) }, (if l.x0 < 0 { l.x0 + l.w } else { l.x0 - 1 }, l.y0 + 2), 4.0 + h(seed, 48, 0x5A) * 6.0, Med::Lamp, seed ^ 0x1A));
+        // (From the trunk on the ladder's own side: a loom never crosses the V of sky.)
+        let (lx, ly) = if l.x0 < 0 { (rtop_x, top_r.min(geo.maw_y)) } else { (ftop_x, top_f.min(geo.maw_y)) };
+        let lend = if l.x0 < 0 { l.x0 + l.w } else { l.x0 - 1 };
+        routes.push(sag(&mut bake, (lx, ly), (lend, l.y0 + l.h - 3), 3.0 + h(seed, 49, 0x5A) * 5.0, Med::Lamp, seed ^ 0x1B));
     }
     if let Some(cp) = parts.iter().find(|p| matches!(p.k, K::Carousel | K::Horseshoe) || (p.k == K::Globe && p.salt == seed ^ 0xD1)) {
         routes.push(sag(&mut bake, (ftop_x, top_f), (cp.x0 + cp.w / 2, cp.y0), 3.0, m_front, seed ^ 0xD2));
@@ -450,9 +454,11 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     // E: the V of sky stays open (the director's R1): only fusion's beamline crosses it, a
     // rising arch in its lower half, shoulder to shoulder; and on half the black hole's seeds two
     // sinew tethers sag low across it toward the hole.
-    let y_v = f_hi.min(r_hi) - 22;
+    // (A third of the way up the V from the maw: its lower half.)
+    let y_v = geo.maw_y + geo.maw_h + (f_hi.min(r_hi) - geo.maw_y - geo.maw_h) / 3;
     if tier == 2 {
-        let (xa, xb) = (core + 3, -(core + 3));
+        // (From lobe to lobe, its feet a block into each.)
+        let (xa, xb) = (inner_at(&geo.front, y_v) + 1, -(inner_at(&geo.rear, y_v) + 1));
         let rise = 6.0 + h(seed, 51, 0x5C) * 4.0;
         routes.push(sag(&mut bake, (xa, y_v), (xb, y_v), -rise, Med::Halo, seed ^ 0xE));
         let mut bl = Placed { k: K::Beamline, x0: xb, y0: y_v, w: xa - xb, h: rise as i32, salt: seed ^ 0xE1, n: ri(18, 5, 7), path: Vec::new(), med: Med::Halo };
@@ -466,7 +472,8 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
         parts.push(bl);
     } else if tier >= 4 && r(17) < 0.5 {
         for (k, dy) in [(0u64, 0), (1, -5)] {
-            routes.push(sag(&mut bake, (core + 4, y_v + dy), (-(core + 4), y_v + dy - 3), 4.0 + h(seed, 52 + k, 0x5D) * 2.0, Med::Infall, seed ^ (0xE5 + k)));
+            let y = y_v + dy;
+            routes.push(sag(&mut bake, (inner_at(&geo.front, y) + 1, y), (-(inner_at(&geo.rear, y - 3) + 1), y - 3), 4.0 + h(seed, 52 + k, 0x5D) * 2.0, Med::Infall, seed ^ (0xE5 + k)));
         }
     }
     // The still blocks of every part.
@@ -600,15 +607,15 @@ pub fn med_at(m: Med, s: f64, c: &Ctx, salt: u64) -> [f32; 3] {
             // Surging at 6 m/s for 1.5 s after each stamp, creeping at 1 m/s between.
             let d = c.stamp_k as f64 * 7.5 + t + c.since_stamp.min(1.5) * 5.0;
             let q = (s - d).rem_euclid(13.0);
-            if q < 5.0 {
-                FIRE.0[if q < 2.0 { 2 } else { 3 }]
+            if q < 7.0 {
+                FIRE.0[if q < 2.0 { 2 } else if q < 5.0 { 3 } else { 4 }]
             } else {
                 SOOT.0[3]
             }
         }
         Med::TopGas => {
             let q = (s - 3.0 * t).rem_euclid(9.0);
-            if q < 1.0 { FIRE.0[5] } else { SOOT.0[2] }
+            if q < 2.0 { FIRE.0[3] } else if q < 4.0 { FIRE.0[5] } else { SOOT.0[2] }
         }
         Med::Hot | Med::Cold => {
             // Beads at random spacing (a counter's clicks), 2 blocks long at 12 m/s.
@@ -636,12 +643,13 @@ pub fn med_at(m: Med, s: f64, c: &Ctx, salt: u64) -> [f32; 3] {
             let cyc = (t / 1.2).floor();
             let d = cyc * 6.0 + 6.0 * smooth(((t - cyc * 1.2) / 0.2).min(1.0));
             let q = (s - d).rem_euclid(10.0);
-            if q < 2.0 { PLASMA.0[1] } else { PLASMA.0[5] }
+            // (Each bottle 3 long, its wake a step down: coverage, the art critic.)
+            if q < 3.0 { PLASMA.0[1] } else if q < 5.0 { PLASMA.0[3] } else { PLASMA.0[4] }
         }
         Med::Heat => {
             let k = (s / 8.0).floor();
             let since = (t + h(k as u64 ^ salt, 1, 0xF22) * 3.0).rem_euclid(3.0);
-            FIRE.0[((3.0 + since) as usize).min(5)]
+            FIRE.0[((2.0 + since) as usize).min(5)]
         }
         Med::Infall => {
             // Toward the hole (s falls), faster nearer it, the glass darker.
