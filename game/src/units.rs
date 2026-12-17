@@ -885,7 +885,12 @@ fn draw_tripod(pen: &mut Pen, un: &UnitView, x: f64, y: f64, now: f64, real_t: f
     let lamp: Rgb = [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0];
     // Which way it faces: its own frame's +u is clockwise round the body;
     // facing +1 (the simulation's) is counter-clockwise.
-    let face = if un.a >= 0.0 { -1.0f32 } else { 1.0 };
+    // (Never mirrored: walkers are drawn one way round always (Benjamin,
+    // 17 Dec: "hardcode the bot to never flip it's sprite.. this will be
+    // true of all walkers"). It was set by which side of the body it was on,
+    // and turned through edge-on when that changed.)
+    let face = 1.0f32;
+    let _ = un.a;
     let (sa, ca) = (y.atan2(x) - std::f64::consts::FRAC_PI_2).sin_cos();
     // A point of its own frame (u along, w up) in the world.
     let wpt_u = move |u: f64, w: f64| -> (f64, f64) { (x + u * ca - w * sa, y + u * sa + w * ca) };

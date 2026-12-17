@@ -994,7 +994,10 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
             swing = 0.0;
         }
     }
-    Pose { mid: at(body_a, r), angle, facing: -a.facing, feet, folded, planted, swing, flare, boot }
+    // (Never mirrored, whichever way it walks: Benjamin, 17 Dec, "the chassis
+    // graphics mirror in one frame just after deployment of the reactor.
+    // let's hardcode the bot to never flip it's sprite".)
+    Pose { mid: at(body_a, r), angle, facing: 1.0, feet, folded, planted, swing, flare, boot }
 }
 
 /// Draw it: far legs, the reactor slung under it, the chassis, near legs,
@@ -1119,6 +1122,26 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         ground_r: a.foot_r.iter().sum::<f64>() / 4.0,
         ground,
     };
+    // Its exhaust's way (Benjamin, 17 Dec: "think logically about the piping
+    // and wiring and mechanisms to route exhaust into it's smokestacks"):
+    // from the reactor's hood up a duct beside its stalk into its holding
+    // cell, up a riser on the core's rear edge to the rear shoulder's deck,
+    // and along a manifold under the deck into each stack's foot. The gas in
+    // it shown as pulses of the device's glow running up it with the beat;
+    // dark while it is cold. (Only for the devices with stacks to feed.)
+    let exhausts = a.tier <= 1;
+    let running = (a.burning || a.tier > 0) && p.boot.mech > 0.5;
+    let pulse = |s: f64| -> [f32; 3] {
+        if !running {
+            return Metal::Dark.rgb(0.22);
+        }
+        let q = ((s - now * 9.0) / 16.0).rem_euclid(1.0);
+        if q < 0.35 {
+            crate::acc_devices::vent_colour(&dev, 0.15 + q * 0.9 + 0.2 * (1.0 - beat_v as f64), false)
+        } else {
+            Metal::Dark.rgb(0.3)
+        }
+    };
     // Its tendons, chassis to reactor.
     let mut ras = Raster::new(scr, mid_s, 0.0);
     let nt = api(&pp, "tendons").max(1);
@@ -1135,6 +1158,16 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                 let (wx, wy) = (x + ca * j as f64, y + sa * j as f64);
                 let c = if i % 3 == 0 { Metal::Bone.lit(0.5, 0) } else if j.abs() == k { Metal::Dark.rgb(0.2) } else { Metal::Sinew.lit(0.5, 0) };
                 ras.put(((wx - p.mid.0) as f32).floor(), ((wy - p.mid.1) as f32).floor(), lin(c));
+            }
+            // (The exhaust duct beside it, on its rear side: a banded pipe,
+            // its gas glowing through a slot down its middle.)
+            if exhausts && deploy > 0.0 {
+                for j in -(k + 5)..=-(k + 2) {
+                    let (wx, wy) = (x + ca * j as f64, y + sa * j as f64);
+                    let s = (1.0 - t) * hang * deploy;
+                    let c = if i % 4 == 0 { Metal::Dark.lit(0.4, 0) } else if j == -(k + 3) || j == -(k + 4) { pulse(s) } else { Metal::Armour.lit(0.4, -1) };
+                    ras.put(((wx - p.mid.0) as f32).floor(), ((wy - p.mid.1) as f32).floor(), lin(c));
+                }
             }
         }
     }
@@ -1225,6 +1258,40 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         }
         quads += ras.flush(pos, col);
     }
+    // The riser and manifold, on the chassis's face.
+    if exhausts && p.boot.t > 0.0 && !m.geo.stacks.is_empty() {
+        let geo = &m.geo;
+        let mut ras = Raster::new(scr, mid_s, p.angle as f32);
+        let deck = geo.shoulder.1;
+        let top = (deck - 3).max(bay_h as i32 + 4);
+        let xr = -(geo.core_half + 2);
+        let x_end = geo.stacks.iter().map(|s| s.0).min().unwrap_or(xr) - 2;
+        let pipe_seg = |ras: &mut Raster, pts: &[(i32, i32)], s0: f64| -> f64 {
+            let mut s = s0;
+            for w in pts.windows(2) {
+                let (a0, b0) = (w[0], w[1]);
+                let n = (b0.0 - a0.0).abs().max((b0.1 - a0.1).abs());
+                let (dx, dy) = ((b0.0 - a0.0).signum(), (b0.1 - a0.1).signum());
+                for i in 0..=n {
+                    let (x, y) = (a0.0 + dx * i, a0.1 + dy * i);
+                    // (Across it: two walls and a glowing slot between.)
+                    let (nx, ny) = (-dy, dx);
+                    for o in -2i32..=2 {
+                        let c = if (s as i32) % 5 == 0 && o.abs() == 2 { Metal::Bone.lit(0.4, 0) } else if o.abs() == 2 { Metal::Dark.lit(0.35, 0) } else if o == 0 { pulse(s) } else { Metal::Armour.lit(0.45, -1) };
+                        ras.put(lx((x + nx * o) as f32), (y + ny * o) as f32, lin(c));
+                    }
+                    s += 1.0;
+                }
+            }
+            s
+        };
+        // (From the cell's top, where the stalk's duct comes in.)
+        let s1 = pipe_seg(&mut ras, &[(-6, bay_h as i32 - 2), (xr, bay_h as i32 - 2), (xr, top), (x_end, top)], hang);
+        for &(sx, _) in &geo.stacks {
+            pipe_seg(&mut ras, &[(sx, top), (sx, deck - 1)], s1 + (xr - sx).abs() as f64);
+        }
+        quads += ras.flush(pos, col);
+    }
     // Its delivery: the package falling, the shield breaking up.
     quads += draw_delivery(scr, to_screen, &p, a, now, pos, col, lights, puffs, ground);
     // The device: its heart, the core's contents, its crown, and what it
@@ -1289,8 +1356,13 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // Smoke from the stacks' mouths (the top vent block of each stack):
     // furnace soot chuffing with the beat, now and then a black belch;
     // fission steam; the later devices barely a breath.
-    let mut tops: Vec<(i32, i32)> = Vec::new();
-    for &(x, y) in &vents {
+    // (The stacks' own mouths; or the highest vent of each group above the
+    // shoulder's deck. Grouping every vent, the core's glowing vents low in
+    // the body counted as a stack, and fire and smoke came out of the
+    // middle of the machine: Benjamin, 17 Dec.)
+    let mut tops: Vec<(i32, i32)> = m.geo.stacks.clone();
+    let deck = m.geo.shoulder.1;
+    for &(x, y) in vents.iter().filter(|v| tops_empty_ok(&m.geo.stacks) && v.1 >= deck) {
         match tops.iter_mut().find(|t| (t.0 - x).abs() <= 6) {
             Some(t) => {
                 if y > t.1 {
@@ -1319,7 +1391,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                     // 2-3.5 m pour it was a 50 m lump that held its shape:
                     // the critics, 17 Dec.)
                     let puff = (0.5 + 0.5 * ((now * 0.6 + 0.37 * x as f64) * std::f64::consts::TAU).sin()).powi(2) as f32;
-                    let rise = if belch { 12.0 } else { 16.0 };
+                    // (From just over the mouth, rising fast: from the mouth
+                    // itself its fire ran down the chimney and the hull.)
+                    let rise = if belch { 18.0 } else { 24.0 };
+                    let (wx, wy) = (wx + upv.0 * 3.0, wy + upv.1 * 3.0);
                     puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 3.0 } else { 1.5 }, fuel: if belch { 0.05 } else { 0.004 + 0.02 * puff }, burn: 4.0, heat: 900.0, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: 0.004, room: 60.0, per_s: 8.0, keep: 20.0 });
                 }
                 1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.4 + 0.3 * beat_v, 0.0, true)),
@@ -1594,8 +1669,15 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     // flipped below it, legs hanging in loops through the rock, when the
     // feet stood higher than the hips, in its crater. Out breaks the tie
     // only where the line is near upright.)
-    let s = if (nx * up.0 + ny * up.1) * 4.0 + (nx * out.0 + ny * out.1) >= 0.0 { 1.0 } else { -1.0 };
-    let mut knee = (hip.0 + ux * a1 + nx * hgt * s, hip.1 + uy * a1 + ny * hgt * s);
+    // (One side for each leg, always: by the leg's own side of the body,
+    // never by where the line points. Chosen each frame by which side was
+    // up, the knee flipped as the line passed upright and the leg looked
+    // reversed (Benjamin, 17 Dec: "never flip the leg segment sprites
+    // either. if the angle changes beyond the vertical axis, parts of the
+    // leg look like that's in reverse").)
+    let ks = if out.0 * up.1 - out.1 * up.0 >= 0.0 { 1.0f32 } else { -1.0 };
+    let _ = (nx * up.0 + ny * up.1, nx * out.0 + ny * out.1);
+    let mut knee = (hip.0 + ux * a1 + nx * hgt * ks, hip.1 + uy * a1 + ny * hgt * ks);
     // (The knee's own motion: up ahead of the lift; a damped bounce after a
     // stamp, each leg at its own phase, the leg that landed the most.)
     let lead = 3.0 * mo.lifted;
@@ -1677,7 +1759,9 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
         let in_link = (s % link) / link;
         let wdt = ((n.thigh_w * (1.0 - q).powf(0.8) + n.waist_w * q) * (0.9 + 0.2 * (std::f32::consts::PI * in_link).sin())) * wk;
         let kw = (wdt / 2.0).ceil() as i32;
-        let lit_side = if nrm.0 * up.0 + nrm.1 * up.1 >= 0.0 { 1.0 } else { -1.0 };
+        // (Its lit face on the leg's own top side, fixed to the leg: by
+        // which side faced up it swapped as the leg passed upright.)
+        let lit_side = ks;
         let gap = in_link > 0.9;
         let lip = in_link < 0.12;
         for j in -kw..=kw {
@@ -2351,4 +2435,9 @@ mod tests {
             assert!(clear >= 38.0, "tier {tier}: {clear:.0} m under the heart");
         }
     }
+}
+
+/// Whether the vents are to be grouped into stack tops (no stacks known).
+fn tops_empty_ok(stacks: &[(i32, i32)]) -> bool {
+    stacks.is_empty()
 }

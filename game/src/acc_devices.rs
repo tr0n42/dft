@@ -570,21 +570,31 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
             ras.put(u as f32, w as f32, lin(c));
         }
     }
-    // Flames off the melt, 2-7 blocks, each lasting 0.3-0.8 s: licking up
-    // in air, jetting out and gone sooner where there is none (a vacuum's
-    // flames don't rise: the accuracy critic).
-    if melt > 0.3 {
-        let airless = d.a.g < 0.05;
-        for i in 0..12u64 {
-            let slot = (t / (0.3 + 0.5 * h(i, 1, 0xF2A))).floor() as u64;
-            if h(i, slot, 0xF2B) < 0.7 {
-                let u = (h(i, slot ^ 5, 0xF2C) * 2.0 - 1.0) * (lip_w as f64 - 3.0);
-                let len = if airless { 1 + (h(i, slot ^ 9, 0xF2D) * 3.0) as i32 } else { 2 + (h(i, slot ^ 9, 0xF2D) * 6.0) as i32 };
-                let lean = if airless { (u / lip_w as f64) * 0.8 } else { 0.0 };
-                for kk in 0..len {
-                    let (x, y) = (u + lean * kk as f64 - rs as f64 * kk as f64, level as f64 + 1.0 + rc as f64 * kk as f64);
-                    ras.put(x.round() as f32, y.round() as f32, lin(FIRE.0[(1 + kk as usize * 4 / len as usize).min(5)]));
-                }
+    // Its hood (Benjamin, 17 Dec: fire "igniting randomly in the belly,
+    // making smoke and stuff obscuring the accumulator model"; "think
+    // logically about the piping ... to route exhaust into it's
+    // smokestacks"): a riveted cone over the melt, a glowing slit at its
+    // rim, gathering the fumes into the duct up its stalk. No open flames.
+    {
+        let hood_h = 7;
+        for k in 0..=hood_h {
+            let w = n + 1 + k;
+            let q = k as f32 / hood_h as f32;
+            let half = (lip_w + 1.0) * (1.0 - q) + 3.0 * q;
+            let hn = half.ceil() as i32;
+            for u in -hn..=hn {
+                let edge = u.abs() >= hn - 1;
+                let c = if k == 0 && !edge {
+                    // (The slit between melt and hood: its glow.)
+                    if melt > 0.3 { stf(&FIRE, 2.0 + 0.6 * (t * 3.0 + u as f64 * 0.4).sin(), dith(u as f64, 0.0, 0x40D)) } else { FIRE.0[5] }
+                } else if edge || k == hood_h {
+                    Metal::Dark.lit(0.4, 0)
+                } else if (u + k) % 6 == 0 {
+                    Metal::Bone.lit(0.35, 0)
+                } else {
+                    stf(&SOOT, 2.5 + h(u as u64 + 7, k as u64, 0x40E) * 2.0, dith(u as f64, k as f64, 0x40F))
+                };
+                ras.put(u as f32, w as f32, lin(c));
             }
         }
     }
@@ -592,6 +602,17 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
     // Its trunnions: two bone arms from the cradle to its sides.
     let mut ras = d.ras_heart(0.0, (0.0, d.heart_drop));
     cradle(&mut ras, 10);
+    // (The hood's pipe up to the cradle, in line with the duct beside the
+    // stalk.)
+    let hood_top = d.heart_drop - (n + 8) as f64;
+    if hood_top > 0.0 {
+        for i in 0..=(hood_top as i32) {
+            for x in -8..=-5 {
+                let c = if i % 4 == 0 { Metal::Dark.lit(0.4, 0) } else if x == -7 || x == -6 { if d.a.burning { stf(&FIRE, 3.0 + 0.8 * ((t * 9.0 - i as f64) / 16.0).rem_euclid(1.0), 0.5) } else { Metal::Dark.rgb(0.22) } } else { Metal::Armour.lit(0.4, -1) };
+                ras.put(x as f32, -(i as f32), lin(c));
+            }
+        }
+    }
     for s in [-1.0f32, 1.0] {
         for i in 0..(d.heart_drop as i32) {
             let x = s * (8.0 + (lip_w - 6.0) * i as f32 / d.heart_drop as f32);
@@ -667,7 +688,7 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
         if !m.pools.iter().any(|p| (p.2 - p0).abs() < 1.0) {
             m.pools.push((foot.0, foot.1, p0, ((14.0 + 6.0 * h(pi, 4, 0x5714)) * lev[0]) as f32));
         }
-        o.smoke.push((foot.0, foot.1 + 2.0, 0.0, 0.6, 0.9, false));
+        // (No smoke from the pour: the machine's fumes leave by its stacks.)
     }
     // Splats: the ground's own top cells, FIRE 2, 4, 5, then soot, holding
     // as a crust two minutes.
@@ -726,9 +747,6 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
         o.quads += rr.flush(o.pos, o.col);
         if crust < 1.0 {
             o.lights.push((x, y, 25.0, light_of(FIRE.0[3]), 0.8 * (1.0 - crust)));
-            if h((t * 2.0) as u64, 1, 0x7002) < 0.3 {
-                o.smoke.push((x, y + 2.0, 0.0, 0.3, 1.0, false));
-            }
         }
     }
     // The core: a choked flue, lumps falling from the maw to the mouth,
@@ -741,7 +759,9 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
         let ph = (t * 6.0 / span + h(i, 1, 0xF1E)) % 1.0;
         let y = top - ph * span;
         let x = (h(i, 2, 0xF1F) * 2.0 - 1.0) * (geo.core_half as f64 - 1.5);
-        let c = if ph < 0.5 { Metal::Armour.lit(h(i, 3, 0xF20) as f32, -1) } else if ph < 0.8 { FIRE.0[4] } else { FIRE.0[3] };
+        // (Fuel falling down the chute to the holding cell and the reactor
+        // under it: unburnt, dark; it burns in the reactor, not here.)
+        let c = if ph < 0.85 { Metal::Armour.lit(h(i, 3, 0xF20) as f32, -1) } else { st(&SOOT, 3) };
         for (du, dw) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
             ras.put(d.lx((x + du) as f32), (y + dw) as f32, lin(c));
         }
@@ -752,15 +772,10 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
             ras.put(d.lx(bx as f32), yy as f32, lin(Metal::Dark.rgb(0.15)));
         }
     }
-    for i in 0..14u64 {
-        let slot = (t / (0.3 + 0.5 * h(i, 1, 0xF1A))).floor() as u64;
-        if h(i, slot, 0xF1B) < 0.6 {
-            let x = (h(i, slot ^ 5, 0xF1C) * 2.0 - 1.0) * (geo.core_half + 5) as f64;
-            let len = 2 + (h(i, slot ^ 9, 0xF1D) * 5.0) as i32;
-            for kk in 0..len {
-                ras.put(d.lx(x as f32), (gy + geo.mouth_h - 2 + kk) as f32, lin(FIRE.0[(1 + kk as usize * 3 / len as usize).min(4)]));
-            }
-        }
+    // (The chute's foot: a dull glow from the cell under it, no flames.)
+    for x in -(geo.core_half + 2)..=(geo.core_half + 2) {
+        let q = 0.5 + 0.5 * (t * 1.3 + x as f64 * 0.5).sin();
+        ras.put(d.lx(x as f32), gy as f32, lin(if q > 0.75 { FIRE.0[4] } else { FIRE.0[5] }));
     }
     // The tallest chimney spits a flame tongue on the cough.
     if let Some(&(sx, sy)) = geo.stacks.iter().max_by_key(|s| s.1) {
