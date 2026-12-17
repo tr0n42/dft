@@ -566,6 +566,12 @@ pub fn title(p: &dft_sim::planet::Planet) -> String {
 }
 
 fn main() {
+    // (--where-host: which window the test window would go over and the
+    // virtual desktop it is on, then quit; no window of its own.)
+    if std::env::args().any(|a| a == "--where-host") {
+        host_report();
+        return;
+    }
     // (The frame's own thread above the simulation: see sim::drawing_priority.)
     sim::drawing_priority();
     #[cfg(windows)]
@@ -853,39 +859,136 @@ fn screenshot_when_ready(mut commands: Commands, o: Res<Options>, time: Res<Time
 /// monitor ... not exceed the width of the Code window"; tests only), kept
 /// on top without taking focus; then shown. With no such window found: the
 /// top right corner of the main screen, as before.
-fn to_corner(o: Res<Options>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>, mut tries: Local<u32>) {
+fn to_corner(o: Res<Options>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut state: Local<(u8, u32, isize, Option<IVec2>)>) {
     if !o.corner {
         return;
     }
-    // (Never seen and never in the way: off screen for good, under every
-    // other window, out of the taskbar, and marked so it can never take
-    // focus, before it is first shown; its frames are still drawn and
-    // filmed. Put over the Claude Code window and kept on top (13 Dec), it
-    // covered whatever Benjamin was working in on that screen (17 Dec:
-    // "you're bringing up the game window in front of everything again....
-    // fix it"; "It's interfering with my work").)
-    if *done {
-        return;
-    }
+    // On the Claude Code window's own virtual desktop, in its top right
+    // corner over it, and nowhere else (Benjamin, 17 Dec: "it needs to be
+    // snapped to the top right corner over top of the claude code window and
+    // on it's dedicated desktop screen. I'm working on a different desktop
+    // and it's just coming up on top of my work over and over"). Shown off
+    // screen first, unfocused and out of the taskbar; moved to that desktop;
+    // put in the corner only once Windows says it is there. If that is
+    // never so (no Claude Code window found, or its desktop unknown), it
+    // stays off screen.
     let Ok(mut w) = windows.single_mut() else { return };
-    // (On screen, under everything: off screen it drew nothing, and no
-    // frames were filmed; hidden, it never ticked. Behind the Claude Code
-    // window, at its middle.)
-    let at = host_window().map(|((hx, hy, hw, hh), _)| IVec2::new(hx + (hw - w.physical_width() as i32).max(0) / 2, hy + (hh - w.physical_height() as i32).max(0) / 2)).unwrap_or(IVec2::new(40, 40));
-    w.position = bevy::window::WindowPosition::At(at);
-    w.window_level = bevy::window::WindowLevel::AlwaysOnBottom;
-    w.skip_taskbar = true;
-    w.focused = false;
-    w.visible = true;
-    // (Not restyled here to WS_EX_NOACTIVATE: changing its own window's
-    // style from inside the frame hung the program before its first frame.
-    // Created unfocused, it is shown without being activated.)
-    let _ = &mut *tries;
-    eprintln!("test window: under every other window at {},{}, never focused", at.x, at.y);
-    if std::env::var("DFT_MINIMIZED").as_deref() == Ok("real") {
-        w.set_minimized(true);
+    match state.0 {
+        0 => {
+            w.position = bevy::window::WindowPosition::At(IVec2::new(-32000, -32000));
+            w.skip_taskbar = true;
+            w.focused = false;
+            w.visible = true;
+            match host_window() {
+                Some(((hx, hy, hw, _hh), host)) => {
+                    // (No wider than the host; the same shape if it must shrink.)
+                    let (ww, wh) = (w.physical_width() as i32, w.physical_height() as i32);
+                    if ww > hw && hw > 200 {
+                        let k = hw as f32 / ww as f32;
+                        w.resolution.set_physical_resolution(hw as u32, (wh as f32 * k) as u32);
+                    }
+                    let ww = w.physical_width() as i32;
+                    state.2 = host;
+                    state.3 = Some(IVec2::new(hx + (hw - ww).max(0), hy));
+                    eprintln!("test window: Claude Code's window at {hx},{hy} {hw}x{_hh}; off screen until on its desktop");
+                    state.0 = 1;
+                }
+                None => {
+                    eprintln!("test window: no Claude Code window found; off screen");
+                    state.0 = 3;
+                }
+            }
+        }
+        1 => {
+            state.1 += 1;
+            if host_desktop_reached(state.2) {
+                if let Some(p) = state.3 {
+                    w.position = bevy::window::WindowPosition::At(p);
+                    w.window_level = bevy::window::WindowLevel::AlwaysOnTop;
+                    eprintln!("test window: on Claude Code's desktop, in its top right corner at {},{}", p.x, p.y);
+                }
+                state.0 = 2;
+            } else if state.1 > 600 {
+                eprintln!("test window: never got onto Claude Code's desktop; left off screen");
+                state.0 = 3;
+            }
+        }
+        _ => {}
     }
-    *done = true;
+}
+
+/// This program's window moved to the virtual desktop `host` is on; true
+/// only once Windows says it is there (never when the host's desktop can't
+/// be told: then it is no desktop's in particular, and stays off screen).
+#[cfg(windows)]
+fn host_desktop_reached(host: isize) -> bool {
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId};
+    #[repr(C)]
+    struct Vtbl {
+        query: unsafe extern "system" fn(*mut core::ffi::c_void, *const GUID, *mut *mut core::ffi::c_void) -> i32,
+        add_ref: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+        release: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+        on_current: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *mut i32) -> i32,
+        desktop_of: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *mut GUID) -> i32,
+        move_to: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *const GUID) -> i32,
+    }
+    const CLSID: GUID = GUID { data1: 0xaa509086, data2: 0x5ca9, data3: 0x4c25, data4: [0x8f, 0x95, 0x58, 0x9d, 0x3c, 0x07, 0xb4, 0x8a] };
+    const IID: GUID = GUID { data1: 0xa5cd92ff, data2: 0x29be, data3: 0x454c, data4: [0x8d, 0x04, 0xd8, 0x28, 0x79, 0xfb, 0x3f, 0x1b] };
+    unsafe {
+        struct Mine(u32, i64, isize);
+        unsafe extern "system" fn each(h: HWND, l: LPARAM) -> i32 {
+            unsafe {
+                let m = &mut *(l as *mut Mine);
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(h, &mut pid);
+                if pid != m.0 {
+                    return 1;
+                }
+                let mut r = std::mem::zeroed();
+                if GetWindowRect(h, &mut r) != 0 {
+                    let a = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+                    if a > m.1 {
+                        m.1 = a;
+                        m.2 = h as isize;
+                    }
+                }
+                1
+            }
+        }
+        let mut mine = Mine(std::process::id(), 0, 0);
+        EnumWindows(Some(each), &mut mine as *mut Mine as LPARAM);
+        if mine.2 == 0 || host == 0 {
+            return false;
+        }
+        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let mut obj: *mut core::ffi::c_void = std::ptr::null_mut();
+        if CoCreateInstance(&CLSID, std::ptr::null_mut(), CLSCTX_ALL, &IID, &mut obj) < 0 || obj.is_null() {
+            return false;
+        }
+        let v = &**(obj as *mut *const Vtbl);
+        let zero: GUID = std::mem::zeroed();
+        let same = |a: &GUID, b: &GUID| a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4;
+        let (mut want, mut have): (GUID, GUID) = (zero, zero);
+        let mut ok = false;
+        if (v.desktop_of)(obj, host as HWND, &mut want) >= 0 && !same(&want, &zero) {
+            if (v.desktop_of)(obj, mine.2 as HWND, &mut have) < 0 || !same(&want, &have) {
+                (v.move_to)(obj, mine.2 as HWND, &want);
+                have = zero;
+                (v.desktop_of)(obj, mine.2 as HWND, &mut have);
+            }
+            ok = same(&want, &have);
+        }
+        (v.release)(obj);
+        ok
+    }
+}
+
+#[cfg(not(windows))]
+fn host_desktop_reached(_host: isize) -> bool {
+    true
 }
 
 /// This program's own window marked never to take focus and kept out of the
@@ -994,6 +1097,20 @@ fn host_window() -> Option<((i32, i32, i32, i32), isize)> {
                     if IsWindowVisible(h) == 0 || !GetWindow(h, GW_OWNER).is_null() {
                         return 1;
                     }
+                    // (Never the desktop shell's own windows: launched through
+                    // `timeout`, the walk up reached Explorer, and its
+                    // "Program Manager" (the whole screen, on every desktop)
+                    // was taken for Claude Code's window; the test window
+                    // came up in the middle of whatever desktop Benjamin was
+                    // on: 17 Dec.)
+                    {
+                        let mut cls = [0u16; 64];
+                        let n = windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW(h, cls.as_mut_ptr(), 64);
+                        let c = String::from_utf16_lossy(&cls[..n.max(0) as usize]);
+                        if matches!(c.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+                            return 1;
+                        }
+                    }
                     let mut pid = 0u32;
                     GetWindowThreadProcessId(h, &mut pid);
                     let mut r: RECT = std::mem::zeroed();
@@ -1032,6 +1149,54 @@ fn host_window() -> Option<((i32, i32, i32, i32), isize)> {
     }
     None
 }
+
+/// --where-host: the host window found, its process and title, and its
+/// virtual desktop (and whether that is the one in view).
+#[cfg(windows)]
+fn host_report() {
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowTextW, GetWindowThreadProcessId};
+    let Some((r, h)) = host_window() else {
+        println!("no host window found");
+        return;
+    };
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h as HWND, &mut pid);
+        let mut buf = [0u16; 256];
+        let n = GetWindowTextW(h as HWND, buf.as_mut_ptr(), 256);
+        println!("host window {h:#x} pid {pid} at {},{} {}x{} title {:?}", r.0, r.1, r.2, r.3, String::from_utf16_lossy(&buf[..n.max(0) as usize]));
+        #[repr(C)]
+        struct Vtbl {
+            query: unsafe extern "system" fn(*mut core::ffi::c_void, *const GUID, *mut *mut core::ffi::c_void) -> i32,
+            add_ref: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+            release: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+            on_current: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *mut i32) -> i32,
+            desktop_of: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *mut GUID) -> i32,
+            move_to: unsafe extern "system" fn(*mut core::ffi::c_void, HWND, *const GUID) -> i32,
+        }
+        const CLSID: GUID = GUID { data1: 0xaa509086, data2: 0x5ca9, data3: 0x4c25, data4: [0x8f, 0x95, 0x58, 0x9d, 0x3c, 0x07, 0xb4, 0x8a] };
+        const IID: GUID = GUID { data1: 0xa5cd92ff, data2: 0x29be, data3: 0x454c, data4: [0x8d, 0x04, 0xd8, 0x28, 0x79, 0xfb, 0x3f, 0x1b] };
+        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let mut obj: *mut core::ffi::c_void = std::ptr::null_mut();
+        if CoCreateInstance(&CLSID, std::ptr::null_mut(), CLSCTX_ALL, &IID, &mut obj) < 0 || obj.is_null() {
+            println!("no virtual desktop manager");
+            return;
+        }
+        let v = &**(obj as *mut *const Vtbl);
+        let mut g: GUID = std::mem::zeroed();
+        let hr = (v.desktop_of)(obj, h as HWND, &mut g);
+        let mut cur = 0i32;
+        let hr2 = (v.on_current)(obj, h as HWND, &mut cur);
+        println!("its desktop {:08x}-{:04x} (result {hr:#x}); on the desktop in view: {} (result {hr2:#x})", g.data1, g.data2, cur != 0);
+        (v.release)(obj);
+    }
+}
+
+#[cfg(not(windows))]
+fn host_report() {}
 
 /// Put this program's own window on the virtual desktop window `host` is on
 /// (Benjamin, 14 Dec: "over top of the Claude Code window within the desktop
