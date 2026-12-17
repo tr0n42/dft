@@ -286,14 +286,14 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             p.bytes(&mut blocks);
         }
         let ub = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("smoke params"), contents: &blocks, usage: BufferUsages::UNIFORM });
-        let mut src_bytes = Vec::with_capacity(fr.sources.len().max(1) * 64);
+        let mut src_bytes = Vec::with_capacity(fr.sources.len().max(1) * 80);
         for s in &fr.sources {
             for v in s {
                 src_bytes.extend_from_slice(&v.to_le_bytes());
             }
         }
         if src_bytes.is_empty() {
-            src_bytes.resize(64, 0);
+            src_bytes.resize(80, 0);
         }
         let sb = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("smoke sources"), contents: &src_bytes, usage: BufferUsages::STORAGE });
         let bg = device.create_bind_group(

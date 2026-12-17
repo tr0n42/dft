@@ -85,7 +85,7 @@ const Z: f32 = -200.0;
 const Z_FRONT: f32 = 4.0;
 /// Field slots in a grid's buffer (shaders/smoke.wgsl), and the multigrid's
 /// levels after them.
-pub const SLOTS: u32 = 47;
+pub const SLOTS: u32 = 51;
 /// The ground within each cell, 16 x 16 sub-blocks, a bit each (slots 39 to
 /// 46, two rows a slot, as the float's bits; at 8 x 8 a big blast's 64 m
 /// cells left lavender notches 8 m wide along the ground): for the drawing, so smoke is
@@ -117,6 +117,12 @@ pub struct Source {
     /// cutter's wisp comes in near the end of smoke's life, so it fades in
     /// seconds instead of piling up for a minute.
     pub age0: f32,
+    /// Fuel put in (kg/m³): burns where the gas is hot enough (over about
+    /// 650 K) and has air, at `burn` (1/s, its own turnover: about its speed
+    /// over its size), giving heat (up to a flame's 2,250 K) and some soot
+    /// (docs/design/fluid-fire.md).
+    pub fuel: f32,
+    pub burn: f32,
 }
 
 static QUEUE: Mutex<Vec<Source>> = Mutex::new(Vec::new());
@@ -204,27 +210,27 @@ const FRONTS_MOST: usize = 16;
 /// middle), and when it was last asked for (game s). Kept for smoke's life
 /// after that; the grid holds every live claim.
 #[derive(Clone, Copy, Debug)]
-struct Claim {
-    lo: (f64, f64),
-    hi: (f64, f64),
-    t: f64,
+pub(crate) struct Claim {
+    pub(crate) lo: (f64, f64),
+    pub(crate) hi: (f64, f64),
+    pub(crate) t: f64,
     /// A blast's room: when it went off. Smoke put in inside it counts its
     /// age from then (rock it threw trails dust for a minute; aged from when
     /// it was put in, that dust kept the blast's cloud young past its life).
-    born: Option<f64>,
+    pub(crate) born: Option<f64>,
     /// A blast's: how long it counts as feeding its cloud (s; its cloud
     /// still rising), keeping smoke's clock slow: `smoke_fed_s` at 1 kt,
     /// as the yield's fourth root (a cloud's rise time scales about so).
-    feed_s: f64,
+    pub(crate) feed_s: f64,
     /// How long it is kept after it was last asked for (s; None: as long
     /// as smoke can live). The cutters' wisps: a few seconds.
-    keep: Option<f64>,
+    pub(crate) keep: Option<f64>,
     /// Only wisps' room: a grid holding only such room may be finer than
     /// 2 m a cell (`LADDER`'s first rungs).
-    fine: bool,
+    pub(crate) fine: bool,
 }
 
-static CLAIMS_IN: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
+pub(crate) static CLAIMS_IN: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
 const CLAIMS_MOST: usize = 256;
 
 /// How long smoke lives on its clock (s of quiet air; see the module's
@@ -652,7 +658,7 @@ pub(crate) struct GridFrame {
     pub g: f32,
     pub steps: Vec<f32>,
     pub time: f32,
-    pub sources: Vec<[f32; 16]>,
+    pub sources: Vec<[f32; 20]>,
     pub walls: Option<Vec<f32>>,
     pub flags: u32,
     pub tune: [f32; 8],
@@ -846,7 +852,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             let rr = view.x.hypot(view.y).max(1.0);
             let up = (view.x / rr, view.y / rr);
             let g = body.0.surface_radius(up.0, up.1) + v[1];
-            sources.push(Source { age0: 0.0, at: (up.0 * g, up.1 * g), r: v[0], dust: 0.0, soot: 0.002, steam: 0.0, heat: v[2] as f32, vel: (0.0, 0.0), take: 0.0, size: 10.0 * v[0] });
+            sources.push(Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (up.0 * g, up.1 * g), r: v[0], dust: 0.0, soot: 0.002, steam: 0.0, heat: v[2] as f32, vel: (0.0, 0.0), take: 0.0, size: 10.0 * v[0] });
         }
     }
     let mut movers = std::mem::take(&mut *MOVERS.lock().unwrap_or_else(|e| e.into_inner()));
@@ -865,7 +871,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 eprintln!("SMOKEDBG fires {} patches, {} cells burning", fires.len(), fires.iter().map(|f| f.2).sum::<f32>());
             }
             for &(x, y, n) in fires.iter() {
-                sources.push(Source { age0: 0.0, at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
+                sources.push(Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
             }
         }
     }
@@ -954,7 +960,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
             let k = ((dp / 1e5).min(3.0) * dtf) as f32;
             let v = (0.5 * u).min(50.0);
-            sources.push(Source { age0: 0.0, at: (ux * g, uy * g), r: (0.05 * r).clamp(6.0, 200.0), dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((tx * v) as f32, (ty * v) as f32), take: 0.15, size: 0.0 });
+            sources.push(Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (ux * g, uy * g), r: (0.05 * r).clamp(6.0, 200.0), dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((tx * v) as f32, (ty * v) as f32), take: 0.15, size: 0.0 });
         }
     }
     // The room live smoke has asked for: blasts' (from `pulse`) and each
@@ -1234,7 +1240,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         // What acts on it, in its own metres from its corner: first what acts
         // on every step (blast fronts reaching it, bodies in it), then the
         // sources, put in once.
-        let mut mine: Vec<[f32; 16]> = Vec::new();
+        let mut mine: Vec<[f32; 20]> = Vec::new();
         for (p, r) in &fronts {
             let d = (p.at.0 - (g.corner.0 + 0.5 * span)).hypot(p.at.1 - (g.corner.1 + 0.5 * span));
             if d - r > 0.75 * span {
@@ -1250,7 +1256,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             // the blast's energy as wind, so ten keeps it under a third.)
             let k = (shove as f64).clamp(0.0, 10.0);
             let l = C0 * positive_s(*r, p.tnt_kg) * k;
-            mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32, l as f32, front as f32, g.age as f32, curl, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            mine.push([(p.at.0 - g.corner.0) as f32, (p.at.1 - g.corner.1) as f32, *r as f32, u as f32, l as f32, front as f32, g.age as f32, curl, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         }
         let npulse = mine.len();
         // (Fed by a blast: its fronts crossing, or a blast under
@@ -1260,13 +1266,13 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         // (Bodies merged by place, cells four across, at most BODIES_MOST a
         // grid; every cell's step looks at each, and an ion beam's chunks
         // and a swarm sent thousands: frames of 250 ms.)
-        let mut bodies: std::collections::HashMap<(i64, i64), [f32; 16]> = std::collections::HashMap::new();
+        let mut bodies: std::collections::HashMap<(i64, i64), [f32; 20]> = std::collections::HashMap::new();
         for m in &movers {
             if !g.contains(m.at, 0.0) {
                 continue;
             }
             let key = (((m.at.0 - g.corner.0) / (4.0 * h)).floor() as i64, ((m.at.1 - g.corner.1) / (4.0 * h)).floor() as i64);
-            let e = bodies.entry(key).or_insert([(m.at.0 - g.corner.0) as f32, (m.at.1 - g.corner.1) as f32, (2.0 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            let e = bodies.entry(key).or_insert([(m.at.0 - g.corner.0) as f32, (m.at.1 - g.corner.1) as f32, (2.0 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             // (Callers give the rate for an 8 m cell's air; this grid's cells
             // hold (h/8)³ as much: the accuracy critic, 11 Dec.)
             let rate = m.rate * (MOVER_H / h).powi(3) as f32;
@@ -1320,20 +1326,20 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             // (Over the crowd's own breadth: its loops are some 15 m out.)
             e[2] = e[2].max((3.0 * h) as f32).max(18.0);
         }
-        let mut bodies: Vec<[f32; 16]> = bodies.into_values().collect();
+        let mut bodies: Vec<[f32; 20]> = bodies.into_values().collect();
         bodies.sort_by(|a, b| b[3].total_cmp(&a[3]));
         bodies.truncate(BODIES_MOST);
         mine.extend(bodies);
         let lasting = mine.len();
         // (Sources merged by place the same way, at most SOURCES_MOST.)
-        let mut merged: std::collections::HashMap<(i64, i64), [f32; 16]> = std::collections::HashMap::new();
+        let mut merged: std::collections::HashMap<(i64, i64), [f32; 20]> = std::collections::HashMap::new();
         // (A source smaller than a cell is put in over most of one, so a
         // cutter's wisp is never missed between the cells' middles.)
         for s in sources.iter().filter(|s| owner.get(&((s.at.0 * 8.0) as i64, (s.at.1 * 8.0) as i64)).is_some_and(|&o| o == g.corner_key())) {
             let cell = (2.0 * h).max(s.r);
             let key = (((s.at.0 - g.corner.0) / cell).floor() as i64, ((s.at.1 - g.corner.1) / cell).floor() as i64, (s.r / h).log2().round() as i64);
             let key = (key.0 ^ (key.2 << 32), key.1);
-            let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r.max(0.75 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r.max(0.75 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             // (Its age when put in: from the latest blast whose room it is in.)
             let born = claims.iter().filter(|c| c.born.is_some() && s.at.0 >= c.lo.0 && s.at.1 >= c.lo.1 && s.at.0 <= c.hi.0 && s.at.1 <= c.hi.1).filter_map(|c| c.born).fold(f64::MIN, f64::max);
             if born > f64::MIN && s.take != FIRE_TAKE {
@@ -1348,9 +1354,15 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             e[7] = e[7].max(s.take);
             e[8] = 0.5 * (e[8] + s.vel.0);
             e[9] = 0.5 * (e[9] + s.vel.1);
+            // (Fuel, and its rate as a mean by fuel.)
+            let fw = e[16] + s.fuel;
+            if fw > 0.0 {
+                e[17] = (e[17] * e[16] + s.burn * s.fuel) / fw;
+            }
+            e[16] = fw;
         }
-        let mut merged: Vec<[f32; 16]> = merged.into_values().collect();
-        merged.sort_by(|a, b| (b[3] + b[4] + b[5] + b[6] * 1e-4).total_cmp(&(a[3] + a[4] + a[5] + a[6] * 1e-4)));
+        let mut merged: Vec<[f32; 20]> = merged.into_values().collect();
+        merged.sort_by(|a, b| (b[3] + b[4] + b[5] + 10.0 * b[16] + b[6] * 1e-4).total_cmp(&(a[3] + a[4] + a[5] + 10.0 * a[16] + a[6] * 1e-4)));
         merged.truncate(SOURCES_MOST);
         // What the ground under each is made of colours its dust and sets
         // how much light it stops; water and ice go up as steam (Benjamin,
@@ -1392,7 +1404,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         mine.extend(merged);
         // (The lights in the smoke, last: kind 3, for the light pass only.)
         for &(a, b, k, r) in &lights {
-            mine.push([(a.0 - g.corner.0) as f32, (a.1 - g.corner.1) as f32, r as f32, k, 0.0, 0.0, 0.0, 0.0, (b.0 - g.corner.0) as f32, (b.1 - g.corner.1) as f32, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            mine.push([(a.0 - g.corner.0) as f32, (a.1 - g.corner.1) as f32, r as f32, k, 0.0, 0.0, 0.0, 0.0, (b.0 - g.corner.0) as f32, (b.1 - g.corner.1) as f32, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         }
         // The grain's two phases started afresh in turn, each while it is
         // hidden: B at a cycle's start (none of it shown), A half a cycle on

@@ -58,6 +58,7 @@ const TINT: u32 = 28u;
 const NEAR: u32 = 36u;
 const FINE: u32 = 39u;
 const COARSE: u32 = 37u;
+const FUEL: u32 = 47u;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -181,7 +182,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let heat = max(sample(DUST + 3u, fx, fy), 0.0);
     // (Coarse dust: grit that stops little light, 20 m² a kg.)
     let coarse = max(sample(COARSE, fx, fy), 0.0);
-    let c = dust + soot + steam + coarse;
+    // (Fire's fuel: unburnt vapour and char, dark and smoky, 3,000 m² a kg.)
+    let fuel = max(sample(FUEL, fx, fy), 0.0);
+    let c = dust + soot + steam + coarse + fuel;
     // (Written so that a cell holding something that is not a number is
     // left out too: `c < 1e-5` is false for it, and it was drawn, as black.)
     if !(c >= 1e-5) || !(c < 1e9) {
@@ -221,7 +224,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let depth = clamp(2.0 * (d.e.z + 0.25 * z) * d.f.x, d.b.w, d.f.y) * clamp(c / max(d.g.y, 1e-9), 0.05, 1.0);
     // Dust's light stopped a kilogram from the ground it came off.
     let kd = select(d.f.z, sample(TINT + 3u, fx, fy) / max(dust, 1e-12), sample(TINT + 3u, fx, fy) > 1e-9 * dust && dust > 1e-9);
-    let alpha = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 1500.0 * steam) * depth);
+    let alpha = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 1500.0 * steam + 3000.0 * fuel) * depth);
     // (In sixteenths, dithered lightly by the grain: in quarters a cloud's
     // thickness showed as contour bands across it: Benjamin, 12 Dec.)
     // (Its thin rim broken up by the grain it carries, in blocks and holes,
@@ -267,7 +270,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // opacity takes it, not its mass: 5% soot in dust is a third of the
     // optical depth; grit by mass coloured a cell it hardly shows in: the
     // accuracy critic, 12 Dec.)
-    let e_s = 8700.0 * soot;
+    let e_s = 8700.0 * soot + 3000.0 * fuel;
     let e_d = kd * dust + 20.0 * coarse;
     let e_w = 1500.0 * steam;
     let e_all = max(e_s + e_d + e_w, 1e-12);
@@ -329,10 +332,60 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // gas, cooling as the cloud takes over: one body, not a grey ball
     // under a fireball: the cinematic and art critics, 12 Dec), from about
     // 800 K.
-    let hot = smoothstep(0.62, 0.92, heat) * clamp(d.h.y, 0.0, 2.0);
-    if hot > 0.0 {
-        let fire = palette(d.pa.x, d.pa.y, mix(0.95, 0.45, clamp(hot, 0.0, 1.0)));
-        col = mix(col, fire, clamp(hot, 0.0, 0.9));
+    // Fire (docs/design/fluid-fire.md; the director's direction,
+    // docs/art-direction/2026-12-17-fluid-fire/): what glows is the
+    // particles in the gas (soot, dust, char, oxide) at the gas's
+    // temperature, so clean hot air hardly shows and a sooty flame is
+    // bright. Each block takes one of FIRE's steps by its temperature,
+    // pushed about a step by the grain's patches (never rings round one hot
+    // middle), the step replacing its colour. Two states:
+    // - burning (fuel in it): the Lit Seam: the gas dark with its own
+    //   soot, laced with bright folds two blocks and more wide, wider where
+    //   hotter (its hot pocket);
+    // - hot, not burning: Ember Plates: bright plates parted by dark cracks
+    //   that widen as it cools.
+    {
+        let t_k = 288.0 / max(1.0 - heat, 0.02);
+        let glow_k = clamp(d.h.y, 0.0, 2.0);
+        // (How much of it can glow: its particles' optical depth, steam
+        // aside; and how bright at its temperature, from dull red at 750 K.)
+        let load = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 3000.0 * fuel) * depth);
+        let vis = clamp((t_k - 750.0) / 700.0, 0.0, 1.0);
+        if t_k > 750.0 && load * glow_k > 0.04 {
+            // (In blocks, carried: folds some seven blocks apart, plates
+            // some nine across, whatever the grid's cells; by the grid's
+            // grain a fold was wider than a chimney's whole flame.)
+            let seam_n = (wa * grain_at(pqa / 12.0 + vec2<f32>(5.3, 1.7)) + wb * grain_at(pqb / 12.0 + vec2<f32>(5.3, 1.7))) * wn;
+            let crack_n = (wa * grain_at(pqa / 9.0 + vec2<f32>(17.0, 3.0)) + wb * grain_at(pqb / 9.0 + vec2<f32>(17.0, 3.0))) * wn;
+            let tt = t_k * (1.0 + 0.16 * g);
+            // (White only past 2,900 K: a flame's own top is 2,250, so only
+            // the first instant of a blast's fireball shows it.)
+            var step = 6u;
+            if tt > 2900.0 { step = 0u; } else if tt > 2050.0 { step = 1u; } else if tt > 1650.0 { step = 2u; } else if tt > 1300.0 { step = 3u; } else if tt > 1050.0 { step = 4u; } else if tt > 820.0 { step = 5u; }
+            let burning = fuel > 2e-4;
+            var lit = false;
+            if burning {
+                // (Seams wider where it is hotter: its hot pocket fills.)
+                let w = mix(0.03, 0.08, clamp((t_k - 900.0) / 1300.0, 0.0, 1.0));
+                lit = abs(seam_n) < w;
+            } else {
+                // (Cracks widening as it cools.)
+                let w = mix(0.03, 0.28, 1.0 - vis);
+                lit = abs(crack_n) > w;
+            }
+            // (Faint where its particles are few or it is barely hot: only
+            // some of its blocks, by their fixed roll.)
+            let strength = clamp(load * glow_k * mix(0.35, 1.0, vis) * 1.6, 0.0, 1.0);
+            if step < 6u && lit && strength > 0.35 {
+                let fire = pal[d.pa.x + min(step, d.pa.y - 1u)].rgb;
+                col = fire;
+                a = max(a, clamp(round(strength * 16.0) / 16.0, 0.5, 1.0));
+            } else if burning || step < 6u {
+                // (Between the seams and in the cracks: dark, its own soot,
+                // a step down from the smoke round it.)
+                col = col * select(0.8, 0.55, burning);
+            }
+        }
     }
     // Lit by lights inside it (lightning, a beam's shaft: the step's light
     // pass, through the smoke between), tinted toward the light's colour,

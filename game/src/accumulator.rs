@@ -28,7 +28,7 @@ pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::s
     let sp = |p: Part| crate::tune::spectacle(p);
     crate::acc_devices::set_spectacle([sp(Part::AccDrips), sp(Part::AccArches), sp(Part::AccAnnihilation), sp(Part::AccSwallow), sp(Part::AccStamp)]);
     crate::acc_devices::set_entry([crate::tune::unreal(Part::AccEntry), sp(Part::AccWake)]);
-    let mut puffs = crate::energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
+    let mut puffs = crate::energy_art::Puffs::default();
     let q = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, pos, col, lights, &mut puffs, Some(ground));
     let on = |x: f64, y: f64| {
         let sp = v.to_screen(x, y);
@@ -37,6 +37,13 @@ pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::s
     for (k, &(x, y, side, amount, soot, steam)) in puffs.smoke.iter().enumerate() {
         if on(x, y) && due((a.id, k), real_t, 6.0) {
             crate::smoke::stack_full(x, y, now, amount, side, soot, steam);
+        }
+    }
+    // (Fire into the fluid: the furnace's flames, the entry's wake and its
+    // fireball.)
+    for (k, fp) in puffs.fire.iter().enumerate() {
+        if on(fp.at.0, fp.at.1) && due((a.id, 200 + k), real_t, fp.per_s) {
+            crate::smoke::fire(fp, now);
         }
     }
     for (k, &(x, y, size)) in puffs.dust.iter().enumerate() {

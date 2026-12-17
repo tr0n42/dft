@@ -2414,7 +2414,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     if gage < tf {
                         let k = (dtf / tf) as f32;
                         let rg = r * (gage / tf).max(0.2).powf(0.4);
-                        crate::smoke::source(crate::smoke::Source { age0: 0.0, at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: if bm.nuclear { 0.002 * k } else { 0.0 }, soot: if bm.nuclear { 0.0004 * k } else { 0.01 * k }, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
+                        crate::smoke::source(crate::smoke::Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (bm.x + up.0 * 1.0 * rg, bm.y + up.1 * 1.0 * rg), r: rg, dust: if bm.nuclear { 0.002 * k } else { 0.0 }, soot: if bm.nuclear { 0.0004 * k } else { 0.01 * k }, steam: 0.0, heat: hot, vel: (0.0, 0.0), take: 0.0, size });
                     }
                     // (Dust at the ground under it, a little narrower than
                     // it, for the inflow under the rising fireball to draw
@@ -2423,7 +2423,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     // dome 2.5 km high that hid everything moving in it.)
                     if gage < 4.0 {
                         let k = (dtf / 4.0) as f32;
-                        crate::smoke::source(crate::smoke::Source { age0: 0.0, at: (bm.x + up.0 * 0.15 * r, bm.y + up.1 * 0.15 * r), r: 0.6 * r, dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
+                        crate::smoke::source(crate::smoke::Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (bm.x + up.0 * 0.15 * r, bm.y + up.1 * 0.15 * r), r: 0.6 * r, dust: 0.02 * k, soot: 0.0, steam: 0.0, heat: 0.0, vel: (0.0, 0.0), take: 0.0, size });
                     }
                     // While the fireball is drawn, the air's hot gas is held
                     // with it: where it is, as big, rising as it rises, so
@@ -2440,7 +2440,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                             let t = (gage - tf).max(0.0);
                             let w = (crate::cine::thermal_rise(bm, t + 0.1) - crate::cine::thermal_rise(bm, t)) / 0.1;
                             let take = crate::tune::screen("smoke_hold_take", 0.15) as f32;
-                            crate::smoke::source(crate::smoke::Source { age0: 0.0, at: (fx, fy), r: 0.9 * fr, dust: 0.0, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((up.0 * w) as f32, (up.1 * w) as f32), take, size });
+                            crate::smoke::source(crate::smoke::Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (fx, fy), r: 0.9 * fr, dust: 0.0, soot: 0.0, steam: 0.0, heat: 0.0, vel: ((up.0 * w) as f32, (up.1 * w) as f32), take, size });
                         }
                     }
                 }

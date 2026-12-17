@@ -554,7 +554,7 @@ fn acc_still(cv: &mut Canvas, cx: f32, cy: f32, x0: usize, x1: usize, bottom: us
     cv.ground(x0, x1, gy, bottom, mpp);
     let scr = Screen { mpp, w: 2.0, h: 2.0 };
     let (mut pos, mut col, mut lights) = (Vec::new(), Vec::new(), Vec::new());
-    let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
+    let mut puffs = energy_art::Puffs::default();
     energy_art::draw(&scr, &to_screen, &a, seed, Some(yaw), 0.0, 0.0, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs, None);
     cv.quads(cx, cy, &pos, &col);
 }
@@ -904,7 +904,7 @@ fn draw_live(sim: &dft_sim::swarm::Sim, seed: u64, _k: usize, mpp: f64, fw: usiz
     };
     let (mut pos, mut col) = (Vec::new(), Vec::new());
     let mut lights = Vec::new();
-    let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
+    let mut puffs = energy_art::Puffs::default();
     energy_art::draw(&scr, &to_screen, &a, seed, None, now, now, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs, Some(&ground));
     cv.quads(cx, cy, &pos, &col);
     // Its smoke, as soot blocks rising from where it is poured (the game
@@ -1149,7 +1149,7 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
     }
     let (mut pos, mut col) = (Vec::new(), Vec::new());
     let mut lights = Vec::new();
-    let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
+    let mut puffs = energy_art::Puffs::default();
     energy_art::draw(&scr, &to_screen, &a, seed, None, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs, None);
     cv.quads(cx, cy, &pos, &col);
     // Its smoke, drawn as soot blocks here (the game pours fluid smoke).

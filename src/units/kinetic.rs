@@ -129,6 +129,9 @@ const FLOW_ALONG: f64 = 0.3;
 const CLOSE_RUN_MAX: usize = 200;
 const FLOW_OUT: f64 = 3.0;
 const IMPACT_CELLS: f64 = 300_000.0;
+/// At most about this many of an impact crater's cells moved a tick (see
+/// `impact_flows_step`).
+const FLOW_CELLS_A_TICK: u64 = 60_000;
 /// The least share of its energy that goes off where it stops (its flash,
 /// fireball and air blast), however much of its path its crater takes.
 const BLAST_LEAST: f64 = 0.2;
@@ -590,6 +593,17 @@ impl Sim {
         let mut pieces: Vec<Ejecta> = Vec::new();
         let mut changes = Vec::new();
         for mut f in flows.drain(..) {
+            // (A big crater stepped every few ticks, by how much ground it
+            // moves: a 280 m one moves half a million cells, and stepped
+            // every tick took 1.2 s a game second, the game slowed under
+            // real time (17 Dec, measured). It grows over most of a minute;
+            // a few steps a second show it the same. By the tick, so the
+            // same on every machine.)
+            let stride = (f.cells.len() as u64).div_ceil(FLOW_CELLS_A_TICK).max(1);
+            if self.tick % stride != 0 && now - f.t0 > 0.0 {
+                keep.push(f);
+                continue;
+            }
             let q = ((now - f.t0) / f.t_grow).clamp(0.0, 1.0);
             let rc = f.r_t * q.powf(GROW_POW);
             let e = f.aspect.max(0.2);

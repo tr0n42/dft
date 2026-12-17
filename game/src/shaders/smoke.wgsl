@@ -173,6 +173,10 @@ struct Src {
     tg: f32,
     tb: f32,
     kext: f32, // a source: light its dust stops a kilogram (m²/kg; 0 none given)
+    fuel: f32, // a source: fuel put in (kg/m³: burnt gas, vapour, char), burning once hot
+    rate: f32, // a source: how fast its fuel burns where it has air (1/s: its own turnover, U/R)
+    _f0: f32,
+    _f1: f32,
 };
 
 @group(0) @binding(0) var<uniform> p: P;
@@ -210,6 +214,30 @@ const NEAR: u32 = 36u;
 const COARSE: u32 = 37u;
 const COARSE1: u32 = 38u;
 const COARSE_K: f32 = 20.0;
+// Fire (docs/design/fluid-fire.md): fuel carried with the gas (kg/m³), and
+// its burn rate times its mass (1/s kg/m³: a mean of the rates mixed, as
+// the age is), and the step's new values.
+const FUEL: u32 = 47u;
+const FUEL1: u32 = 48u;
+const RATE: u32 = 49u;
+const RATE1: u32 = 50u;
+// Its heat of burning (J/kg: hydrocarbons, char, vapour), the air's pressure
+// it burns at (Pa), the flame's temperature in air (K: hydrocarbons' adiabatic
+// flame, the hottest a cell's burning takes it), the least it burns at (K),
+// the fuel in a cubic metre of air that burns it all (kg/m³: air's 1.2 over
+// its fuel-air ratio of 15; richer, it burns only as fast as air mixes in,
+// and smokes), and the soot it leaves a kilogram burnt, lean and rich.
+const FUEL_HC: f32 = 4.5e7;
+const FUEL_P: f32 = 101325.0;
+const FLAME_K: f32 = 2250.0;
+const IGNITE_K: f32 = 500.0;
+const FUEL_STOICH: f32 = 0.08;
+const SOOT_LEAN: f32 = 0.01;
+const FUEL_LIT: f32 = 0.003;
+const FUEL_QUENCH: f32 = 3.0;
+const SOOT_COOL_S: f32 = 0.5;
+const SOOT_COOL_FLOOR: f32 = 250.0;
+const SOOT_RICH: f32 = 0.12;
 const T_AIR: f32 = 288.0;
 const RHO_AIR: f32 = 1.2;
 
@@ -309,6 +337,8 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
     var soot = f[idx(DUST + 1u, x, y)];
     var steam = f[idx(DUST + 2u, x, y)];
     var agem = f[idx(AGE, x, y)];
+    var fuel = max(f[idx(FUEL, x, y)], 0.0);
+    var ratem = max(f[idx(RATE, x, y)], 0.0);
     var tint = vec4<f32>(f[idx(TINT, x, y)], f[idx(TINT + 1u, x, y)], f[idx(TINT + 2u, x, y)], f[idx(TINT + 3u, x, y)]);
     // (The heat slot holds how much lighter than the air round it a cell
     // is, δ = 1 − T_air/T, the density deficit: mixed, it keeps the
@@ -358,6 +388,8 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         coarse += w * s.dust * (1.0 - p.fines);
         soot += w * s.soot;
         steam += w * s.steam;
+        fuel += w * s.fuel;
+        ratem += w * s.fuel * s.rate;
         heat = max(heat, w * (1.0 - t_air / (t_air + s.heat)));
         v = mix(v, vec2<f32>(s.vx, s.vy), clamp(w * s.take, 0.0, 1.0));
     }
@@ -380,6 +412,52 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
             }
             let kick = clamp(1.0 / max(rho_rel, 0.05) - 1.0, -1.0, 6.0) * min(s.dust, 400.0) * s.take;
             v += rel / d * kick;
+        }
+    }
+    // Its fuel burning: where it is hot enough, at its own rate (carried
+    // with it, its source's turnover: never from the grid's resolved
+    // swirl, which depends on the cell's size), slowed where it is richer
+    // than the air can burn (only its edge gets air: it smokes). The heat
+    // given goes into the gas before its expansion is worked out (so the
+    // room the burning makes is counted once, by its heat), raising it by
+    // q T / (3.5 p) (air at constant pressure holds 3.5 p a cubic metre),
+    // never past the flame's own temperature. Nothing burns with no air.
+    var flame_d = -1.0;
+    if fuel > 1e-9 && p.cool_s >= 0.0 && !ground {
+        let rate_c = ratem / fuel;
+        let t_now = t_air / max(1.0 - heat, 0.02);
+        if t_now > IGNITE_K && rate_c > 0.0 {
+            let rich = fuel / FUEL_STOICH;
+            let burned = fuel * (1.0 - exp(-rate_c * p.dt / (1.0 + rich)));
+            fuel -= burned;
+            ratem = fuel * rate_c;
+            // (A cell still holding fuel to burn is a flame: at least as hot
+            // as the flame, by how much fuel it has (to FUEL_LIT, past which
+            // it burns at the flame's own temperature). The grid carries the
+            // heat as the gas's lightness, spread by its own expansion: the
+            // heat burning gave a step was spread away as fast as it came,
+            // and its fire never got past 600 K: 17 Dec, filmed.)
+            // (From the air round it, not from itself: from itself, held a
+            // step at a time it climbed to the flame's top however little
+            // fuel was left, and a dying fire grew white: 17 Dec, filmed.)
+            let t_flame = mix(t_air, FLAME_K, clamp(fuel / FUEL_LIT, 0.0, 1.0));
+            let t_new = min(t_now + t_now * burned * FUEL_HC / (3.5 * FUEL_P), max(t_now, FLAME_K));
+            heat = clamp(1.0 - t_air / t_new, -0.5, 0.98);
+            // (The hold is set after the expansion is worked out: only the
+            // heat burning gives makes room; held every step and counted, it
+            // pumped the gas out step after step over the whole sky.)
+            flame_d = clamp(1.0 - t_air / t_flame, -0.5, 0.98);
+            soot += burned * mix(SOOT_LEAN, SOOT_RICH, clamp(rich - 1.0, 0.0, 1.0));
+        } else {
+            // (Fuel that has cooled under its ignition, mixed out into cold
+            // air, condenses into smoke (unburnt vapour and char, as soot):
+            // carried on as fuel it drifted off and lit again wherever it
+            // met hot gas, flames floating a hundred metres from any fire:
+            // 17 Dec, filmed.)
+            let gone = fuel * (1.0 - exp(-FUEL_QUENCH * p.dt));
+            fuel -= gone;
+            ratem = fuel * rate_c;
+            soot += gone * SOOT_RICH;
         }
     }
     // The air round it: colder with height (6.5 K a km to the tropopause at
@@ -438,6 +516,8 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         steam *= mixr;
         heat *= mixr;
         agem *= mixr;
+        fuel *= mixr;
+        ratem *= mixr;
         v *= mix(1.0, mixr, 0.5);
     }
     // Smoke ages; new smoke came in at age 0, so the mean falls where it
@@ -448,6 +528,8 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         let cn = dust + coarse + soot + steam;
         agem += cn * p.dt * clock_rate();
         if cn < 1e-12 || agem > p.life * cn {
+            fuel = 0.0;
+            ratem = 0.0;
             dust = 0.0;
             coarse = 0.0;
             soot = 0.0;
@@ -467,6 +549,8 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
             soot *= s;
             steam *= s;
             agem *= s;
+            fuel *= s;
+            ratem *= s;
         }
     }
     // A fireball radiates its first heat fast (above 1000 K over the air).
@@ -480,6 +564,18 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
             let ex1 = floor_k + (ex - floor_k) * exp(-p.dt / max(abs(p.cool_s), 0.1));
             heat1 = 1.0 - t_air / (t_air + ex1);
         }
+        // Burnt gas, sooty and no longer burning, radiates its heat in
+        // about SOOT_COOL_S down to a few hundred kelvin over the air (soot
+        // stops some 0.5 a metre at 1,500 K: the accuracy critic, 17 Dec);
+        // only where soot outweighs dust, so the calibrated cooling of a
+        // dusty fireball's cloud is left as it was. (Left at the fireball's
+        // 3 s over 1,000 K and slower under, a furnace's flue gas glowed as
+        // a hot cloud over the machine for seconds.)
+        let ex_n = t_air / max(1.0 - heat1, 0.02) - t_air;
+        if p.cool_s >= 0.0 && fuel < 1e-4 && soot > 2.0 * (dust + coarse) && ex_n > SOOT_COOL_FLOOR {
+            let ex2 = SOOT_COOL_FLOOR + (ex_n - SOOT_COOL_FLOOR) * exp(-p.dt / SOOT_COOL_S);
+            heat1 = 1.0 - t_air / (t_air + ex2);
+        }
     }
     // The air's expansion from heat put in and contraction as it cools
     // (sources, radiation; not mixing, which adds volume instead): at
@@ -487,6 +583,7 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
     // (With no air, `cool_s` under nothing, cooling draws nothing in: there
     // is no air round it to fill the room it leaves.)
     let cooled = select(heat1 - heat, 0.0, p.cool_s < 0.0);
+    heat1 = max(heat1, flame_d);
     let expand = ((heat_src - heat0) + cooled) / (max(1.0 - heat1, 0.02) * max(p.dt, 1e-4)) + entrain_div;
     let _t = t;
     let _hp = heat_pre;
@@ -500,7 +597,13 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         soot = 0.0;
         steam = 0.0;
         agem = 0.0;
+        fuel = 0.0;
+        ratem = 0.0;
     }
+    if !(fuel >= 0.0 && fuel < 1e6) { fuel = 0.0; }
+    if !(ratem >= 0.0 && ratem < 1e9) { ratem = 0.0; }
+    f[idx(FUEL, x, y)] = fuel;
+    f[idx(RATE, x, y)] = ratem;
     // (Nothing that is not a number is written back: the grit, the smoke's
     // age and the dust's colour here, the rest below.)
     if !(coarse >= 0.0 && coarse < 1e6) { coarse = 0.0; }
@@ -1089,8 +1192,8 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
     // Smoke's mass through each face (dust, soot, steam), for its age.
     var mf = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
     var fd = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
-    for (var k = 0u; k < 5u; k++) {
-        let slot = select(DUST + k, COARSE, k == 4u);
+    for (var k = 0u; k < 7u; k++) {
+        let slot = select(select(select(DUST + k, COARSE, k == 4u), FUEL, k == 5u), RATE, k == 6u);
         // Coarse dust's fall; the fines' a three-thousandth of it (Stokes,
         // as the square of the size); soot and steam float with the air.
         let fall = select(select(vec2<f32>(0.0), -up * p.settle * 0.0003, k == 0u), -up * p.settle, k == 4u);
@@ -1121,7 +1224,7 @@ fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         // East and north faces out, west and south in.
         let v = at0(slot, x, y) - p.dt / p.h * (fl[0] - fl[1] + fl[2] - fl[3]);
-        f[idx(select(DUST1 + k, COARSE1, k == 4u), id.x, id.y)] = max(v, 0.0);
+        f[idx(select(select(select(DUST1 + k, COARSE1, k == 4u), FUEL1, k == 5u), RATE1, k == 6u), id.x, id.y)] = max(v, 0.0);
         if k < 3u || k == 4u {
             for (var j = 0; j < 4; j++) {
                 mf[j] += fl[j];
@@ -1185,6 +1288,8 @@ fn carry_done(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     f[idx(AGE, id.x, id.y)] = f[idx(AGE1, id.x, id.y)];
     f[idx(COARSE, id.x, id.y)] = f[idx(COARSE1, id.x, id.y)];
+    f[idx(FUEL, id.x, id.y)] = f[idx(FUEL1, id.x, id.y)];
+    f[idx(RATE, id.x, id.y)] = f[idx(RATE1, id.x, id.y)];
     for (var k = 0u; k < 4u; k++) {
         f[idx(TINT + k, id.x, id.y)] = f[idx(TINT1 + k, id.x, id.y)];
     }

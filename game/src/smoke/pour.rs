@@ -44,7 +44,7 @@ pub fn pour_full(x: f64, y: f64, rise: f64, spread: f64, out: (f64, f64), size: 
     let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * amount;
     let (vx, vy) = (up.0 * rise + out.0, up.1 * rise + out.1);
     super::source(super::Source {
-        age0: 0.0, at: (x, y),
+        fuel: 0.0, burn: 0.0, age0: 0.0, at: (x, y),
         r: (2.0 * size as f64).max(4.0),
         dust: k * tint,
         soot: k * (1.0 - tint),
@@ -88,7 +88,7 @@ pub fn wisp(x: f64, y: f64, t: f64, amount: f32, side: f64, age: f64) {
     // (Born near the end of smoke's life: it lives `wisp_life_s`, fading.)
     let life = (super::life_s() - crate::tune::screen("wisp_life_s", 5.0).max(0.5) + a).max(0.0) as f32;
     super::source(super::Source {
-        age0: life, at: (px, py),
+        fuel: 0.0, burn: 0.0, age0: life, at: (px, py),
         r,
         dust: k * 0.6,
         soot: k * 0.4,
@@ -121,7 +121,7 @@ pub fn feed_plume(reach: f64, sources: &[PlumeSource], stirs: &[((f64, f64), (f6
     let k = crate::tune::screen("smoke_plume_k", 0.001) as f32;
     for s in sources {
         super::source(super::Source {
-            age0: 0.0, at: s.at,
+            fuel: 0.0, burn: 0.0, age0: 0.0, at: s.at,
             r: s.r.max(3.0),
             dust: k * s.dust * s.tint,
             soot: k * s.dust * (1.0 - s.tint),
@@ -180,7 +180,7 @@ pub fn stack_full(x: f64, y: f64, t: f64, amount: f32, side: f64, soot_share: f3
     let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * crate::tune::screen("stack_amount", 0.6) as f32 * amount;
     super::claim_wisps(x, y, 60.0, t, WISP_KEEP_S);
     super::source(super::Source {
-        age0: 0.0, at: (x, y),
+        fuel: 0.0, burn: 0.0, age0: 0.0, at: (x, y),
         r: crate::tune::screen("stack_r", 1.5),
         dust: if steam { 0.0 } else { k * (1.0 - soot_share) },
         soot: if steam { 0.0 } else { k * soot_share },
@@ -202,7 +202,7 @@ pub fn foot_dust(x: f64, y: f64, t: f64, size: f32) {
     super::claim_wisps(x, y, 40.0, t, WISP_KEEP_S);
     for side in [-1.0f64, 1.0] {
         super::source(super::Source {
-            age0: 0.0, at: (x + along.0 * side * size as f64 * 0.3, y + along.1 * side * size as f64 * 0.3),
+            fuel: 0.0, burn: 0.0, age0: 0.0, at: (x + along.0 * side * size as f64 * 0.3, y + along.1 * side * size as f64 * 0.3),
             r: size as f64 * 0.3,
             dust: k,
             soot: 0.0,
@@ -213,4 +213,36 @@ pub fn foot_dust(x: f64, y: f64, t: f64, size: f32) {
             size: 0.0,
         });
     }
+}
+
+/// Fire put into the fluid (docs/design/fluid-fire.md): fuel that burns
+/// where it is hot and has air, heat, and what glows (dust, soot), at game
+/// time `t`, its room claimed round it. Nothing on a body with no air
+/// (nothing burns, and there is no gas to hold the heat).
+pub fn fire(p: &crate::energy_art::FirePuff, t: f64) {
+    if super::vacuum() {
+        return;
+    }
+    let k = crate::tune::screen("fire_pour_k", 1.0) as f32;
+    if k <= 0.0 {
+        return;
+    }
+    if p.room > 0.0 {
+        let mut q = super::CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner());
+        q.push(super::Claim { lo: (p.at.0 - p.room, p.at.1 - p.room), hi: (p.at.0 + p.room, p.at.1 + p.room), t, born: None, feed_s: 0.0, keep: Some(p.keep), fine: p.room < 200.0 });
+    }
+    super::source(super::Source {
+        fuel: p.fuel * k,
+        burn: p.burn,
+        age0: 0.0,
+        at: p.at,
+        r: p.r,
+        dust: p.dust * k,
+        soot: p.soot * k,
+        steam: 0.0,
+        heat: p.heat,
+        vel: p.vel,
+        take: 0.6,
+        size: p.room,
+    });
 }

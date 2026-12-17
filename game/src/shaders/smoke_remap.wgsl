@@ -49,7 +49,8 @@ fn remap(@builtin(global_invocation_id) id: vec3<u32>) {
     // age times its mass (26).
     // (And dust's colour and light, 28..31.)
     // (And coarse dust, 37.)
-    var slots = array<u32, 13>(0u, 1u, 6u, 7u, 8u, 9u, 22u, 26u, 28u, 29u, 30u, 31u, 37u);
+    // (And fire's fuel and its rate, 47 and 49.)
+    var slots = array<u32, 15>(0u, 1u, 6u, 7u, 8u, 9u, 22u, 26u, 28u, 29u, 30u, 31u, 37u, 47u, 49u);
     let s = max(r.s, 1u);
     // (Only where the old grid reached: grids merging are copied in turn
     // onto the cleared buffer, each leaving the others' air alone.)
@@ -57,7 +58,7 @@ fn remap(@builtin(global_invocation_id) id: vec3<u32>) {
     if mid.x < 0.0 || mid.y < 0.0 || mid.x >= f32(r.n) || mid.y >= f32(r.n) {
         return;
     }
-    for (var k = 0u; k < 13u; k++) {
+    for (var k = 0u; k < 15u; k++) {
         let slot = slots[k];
         var acc = 0.0;
         for (var j = 0u; j < s; j++) {
