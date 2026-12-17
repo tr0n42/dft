@@ -114,3 +114,44 @@ about 2 ms a frame of processor time at 10 Mt close.
   longer, brighter (parts: `fire_size`, `fire_life`, `fire_glow`).
 - Whether flame in air should drive the simulation (setting plants alight from a fluid flame),
   or stay drawing only and keep the sandbox's own ignition.
+
+## Revised after the review (17 Dec 2026)
+
+The design-stage review (docs/critiques/2026-12-17-fluid-fire-design/, answered in response.md)
+and the director's direction (docs/art-direction/2026-12-17-fluid-fire/direction.md) change it so:
+
+- **The simulation decides what burns; the fluid only draws it.** No ignition from the fluid.
+- **Glow from particles**: emission = particle load (soot, dust, oxide) × Planck(T), with a
+  thick-cloud limit; a lean H2 or CO flame is faint, a sooty one bright, oxide smoke white. Burn
+  marks where the seams are; it is never the opacity.
+- **Two drawn states** (the director): burning gas as the Lit Seam (dark fuel-rich soot laced
+  with bright folds 2+ blocks wide where air mixes in, one hot pocket at the inflow, under a soot
+  roof, a 1-block dark frame); hot gas not burning as Ember Plates (bright plates parted by dark
+  cracks that widen as it cools). A FIRE step chosen per block, its temperature pushed by the
+  carried grain by about a step in patches 3+ blocks across (no rings), the step replacing the
+  colour. White only at the instant (at most 2% of a fire after 0.2 s). Steps near the sky's
+  value only as narrow seams. Two kinds in a cell: dithered patches each in its palette.
+- **Fuel and products per charge** from its recipe (RDX: CO, faint; Al/O, Mg/O: none, white
+  oxide light; no oxidizer carried, so nothing afterburns in vacuum); each fuel's flame
+  temperature caps its cells; a products quantity stands for the oxygen used, so a rich core
+  starves and smokes.
+- **Each source carries its burn curve** (energy against time, from the kind's timeline) and its
+  own turnover rate; the local burn is the curve × local mixing (never the grid's resolved
+  vorticity, which depends on the cell size).
+- **Energy** spread as a sphere's density by the air's pressure, only its heat share; heat goes
+  in before EXPAND (no double count). Exact exponential updates; burn stored as a rate.
+- **A fireball is formed in its first frame**: hot gas poured over the Glasstone radius already
+  moving out; the fluid takes over the roll, the rise and the break-up.
+- **Light**: an event's light emitted on the processor as it is poured; read-back light only for
+  fire that lingers (at most 8 a grid, emission-weighted centres over open cells, eased between
+  reads), on the ground through the `fx::glow` path; light inside smoke by the multigrid's coarse
+  levels (no light list); lights in their fire's own colour.
+- **Fine flames** claim fine room while in view, start already burning, go coarser rather than
+  vanish; cutters' flashes aggregated per coarse cell.
+- **Machines**: fire inside a machine stays in its blocks; what leaves it goes to the fluid.
+- **Painters that stay**: look::wall and the surge (to review at stage 2); fragments (flung
+  pieces, embers, the entry's slabs) stay solid things shedding fluid trails.
+- **The lever** acts on drawing and time, never on joules, for the real kinds.
+- **Stage 1's bench**, filmed frame-locked at 0.5, 2 and 8 m a pixel, in air and in vacuum, at
+  lever 0, 0.35 and 1, with DFT_SMOKETIME per kernel at 1, 3 and 6 grids, steps forced to 1 and
+  3 a frame, energy poured against burnt, the same charge on two grid sizes.

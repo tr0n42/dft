@@ -37,3 +37,11 @@ where it was seen (picture), and what to do instead.
 
 17. **The reticle.** Thin full circles with radial strokes round a focal point (the black hole's ION ring and diagonal claws, the antimatter's outline ellipses): a gunsight or an atom symbol. Instead: the holder grips from one side, the field shown in pieces where it works, no closed curve and no line through the centre.
 18. **Floating hardware.** A machine part hung in open air clear of its carrier (the fission cocoon and the antimatter cage, about 2 m clear of the cradle). Instead: every machine part touches the body; only the energy itself floats, and something visibly reaches for it.
+
+## Found 17 Dec 2026, fire as a fluid (2026-12-17-fluid-fire/direction.md)
+
+19. **The bullseye fireball.** A white centre with steps outward to a red rim (devlog/img/m7-nuc-surface.jpg; what "emission from temperature" gives by default). Instead: chemical fire bright in its folds and in one pocket low at the inflow, under a soot roof; hot gas that isn't burning drawn as plates cracking into dark.
+20. **Fire at the sky's value.** Steps within about 15 of the sky's luminance used as areas: on the air sky (98), FIRE 4 (105), FIRE 7 and SOOT's light end (93), PLASMA 3 (123, the sky's own hue), ION 5 (91). The 1 kt fireball in m7-conv.jpg dissolves into the sky cut to three colours. Instead: those steps only as seams of 2 blocks or less; every flame edge against air passes a frame at least 30 darker than the sky.
+21. **Leopard mottle.** Evenly spread dark holes in a lit body (m7-nuc-air.jpg at 5 s; the cap's red flecks in m7-mushroom.jpg at 20 s). Instead: darks as connected cracks or a roof, at least 3 blocks long.
+22. **The comb.** Flame tongues of even spacing and height (the furnace's grate, furnace-close-t13.png; the entry sheath). Instead: neighbours differ by 25% or more, one tongue dominant.
+23. **Fire as a frame-rate flicker.** Lengths and shells re-rolled at 8-30 Hz (the entry's sheath and streaks). Instead: change only as the gas moves; puff at about 1.5/sqrt(D) Hz.
