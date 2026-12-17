@@ -617,7 +617,27 @@ impl Sim {
                 // (None with no package mass: `Economy::load_flown`'s older
                 // tests.)
                 if spec.pod_kg > 0.0 {
-                    self.kinetic_strike(over, crate::swarm::Impactor { mass_kg: spec.pod_kg, speed_mps: spec.impact_mps, aspect: spec.impact_aspect, density: spec.impact_density, angle_deg: 90.0, heading });
+                    // (Its mass chosen for the crater it should dig, `crater_m`
+                    // across, on whatever ground it hits, at most `pod_kg`:
+                    // the impact model moves ground cell by cell, ejecta in a
+                    // sheet at 45 degrees, only for craters under about 290 m;
+                    // bigger, it fell back to a buried blast that threw slabs
+                    // straight up. Benjamin, 17 Dec: "shouldn't the crater be
+                    // much bigger and material being ejected primarily side to
+                    // side but also up and out?")
+                    let mk = |m: f64| crate::swarm::Impactor { mass_kg: m, speed_mps: spec.impact_mps, aspect: spec.impact_aspect, density: spec.impact_density, angle_deg: 90.0, heading };
+                    // (Where the strike itself goes in: its own ground.)
+                    let entry = self.kinetic_point(over, &mk(spec.pod_kg)).2;
+                    let (mut lo, mut hi) = (1.0e3f64, spec.pod_kg);
+                    if self.transient(&mk(hi), entry).dt > spec.crater_m || self.transient(&mk(hi), entry).too_big() {
+                        for _ in 0..40 {
+                            let mid = (lo * hi).sqrt();
+                            let tr = self.transient(&mk(mid), entry);
+                            if tr.dt > spec.crater_m || tr.too_big() { hi = mid } else { lo = mid }
+                        }
+                        hi = lo;
+                    }
+                    self.kinetic_strike(over, mk(hi));
                 }
             }
             if self.accumulators[k].pit_r == 0.0 && now >= self.accumulators[k].landed + self.ticks(2.0) {

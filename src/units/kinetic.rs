@@ -267,8 +267,8 @@ pub(super) struct KineticJob {
 /// the gravity and strength regimes give it, the ground's density, the
 /// pull, the rock's strength, the projectile's size as a ball and its angle.
 #[derive(Clone, Copy)]
-struct Transient {
-    dt: f64,
+pub(super) struct Transient {
+    pub(super) dt: f64,
     d_gravity: f64,
     d_strength: f64,
     rho_t: f64,
@@ -280,7 +280,7 @@ struct Transient {
 
 impl Transient {
     /// Too much ground round it to move cell by cell (see IMPACT_CELLS).
-    fn too_big(&self) -> bool {
+    pub(super) fn too_big(&self) -> bool {
         let out = FLOW_OUT * 0.5 * self.dt;
         0.5 * self.dt >= 1.5 && std::f64::consts::PI * out * out > 2.0 * IMPACT_CELLS
     }
@@ -346,7 +346,7 @@ impl Sim {
 
     /// A projectile's transient crater hitting the ground at `entry` (see
     /// COLLINS_K and STRENGTH_K).
-    fn transient(&self, imp: &Impactor, entry: (f64, f64)) -> Transient {
+    pub(super) fn transient(&self, imp: &Impactor, entry: (f64, f64)) -> Transient {
         let rho_t = self.ground_density(entry);
         let g = {
             let p = crate::bodies::pull(&self.world.planet, entry.0, entry.1);
