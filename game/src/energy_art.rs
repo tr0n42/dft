@@ -854,25 +854,14 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
         // shift to `hold`, the heel off to 0.3, the swing (highest, `lift`, at
         // half way), over its spot by 0.75 and hanging `hover` m over it, then
         // the stamp in the last `settle_s` s; the hull drops as it lands.)
-        let stamp = (settle_s / span).min(0.2);
-        let hover = ap(&pp, "hover");
-        let heel = hold + 0.15;
-        let (along, up_m) = if p < hold {
-            (0.0, 0.0)
-        } else if p < heel {
-            let k = (p - hold) / (heel - hold);
-            (0.04 * smooth(k), 0.25 * lift_m * smooth(k))
-        } else if p < 0.75 {
-            let k = (p - heel) / (0.75 - heel);
-            let h = if k < 0.45 { 0.25 + 0.75 * smooth(k / 0.45) } else { 1.0 - (1.0 - hover / lift_m.max(1e-3)) * smooth((k - 0.45) / 0.55) };
-            (0.04 + 0.96 * smooth(k), lift_m * h)
-        } else if p < 1.0 - stamp {
-            (1.0, hover)
-        } else {
-            // (Down fast, faster as it goes.)
-            let k = (p - (1.0 - stamp)) / stamp;
-            (1.0, hover * (1.0 - k * k))
-        };
+        // (Benjamin, 17 Dec: the phases' joins moved in "fits and jerks".
+        // One smooth arc now: along it by smootherstep, up it by a sine
+        // leaning late, so the foot rises gently, swings and comes down
+        // with speed: no pause, no snap.)
+        let heel = hold;
+        let u = ((p - hold) / (1.0 - hold)).clamp(0.0, 1.0);
+        let along = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+        let up_m = lift_m * (std::f64::consts::PI * u.powf(0.8)).sin().max(0.0);
         let l = leg as usize;
         fa[l] = from + (to - from) * along;
         fr[l] = a.foot_r[l] + (to_r - a.foot_r[l]) * along;
@@ -939,6 +928,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     let m = model_for(seed, a.id as usize, a.tier);
     let yi = (yaw.unwrap_or_else(|| api(&pp, "yaw")).clamp(-3, 3) + 3) as usize;
     let leg_n = LegNumbers::read(&pp);
+    let p_prev = pose(a, now - 0.25);
     let pic = &m.chassis[yi];
     let f = p.facing;
     let (ca, sa) = (p.angle.cos(), p.angle.sin());
@@ -977,7 +967,24 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         let hip_rel = if outer { (leg_n.hip_out_x * side, leg_n.hip_out_y) } else { (leg_n.hip_in_x * side, leg_n.hip_in_y) };
         let hip = (along.0 * hip_rel.0 + upv.0 * hip_rel.1, along.1 * hip_rel.0 + upv.1 * hip_rel.1);
         let out = (along.0 * side, along.1 * side);
-        draw_one_leg(ras, &leg_n, leg, outer, leg % 2 == 1, hip, (fx, fy), (up.0 as f32, up.1 as f32), out, p.folded);
+        // (Its foot's velocity over the last quarter second, in the
+        // chassis's frame; how high it is; the last footfall.)
+        let pf = p_prev.feet[leg];
+        let vel = (((foot.0 - pf.0) / 0.25) as f32, ((foot.1 - pf.1) / 0.25) as f32);
+        let ground_r = a.foot_r[leg];
+        let lifted = ((foot.0.hypot(foot.1) - ground_r) / ap(&pp, "lift").max(1.0)).clamp(0.0, 1.0) as f32;
+        let (since_fall, this_fell) = match a.stride {
+            Some((l, from, to, _, _, _, t0, _)) => ((now - t0) as f32, {
+                // (The foot that came down at t0: the one stepped before
+                // this stride's.)
+                let order = dft_sim::swarm::stride_order(to - from);
+                let i = order.iter().position(|&o| o == l).unwrap_or(0);
+                order[(i + 3) % 4] as usize == leg
+            }),
+            None => (99.0, false),
+        };
+        let mo = LegMotion { vel, lifted, since_fall, this_fell };
+        draw_one_leg(ras, &leg_n, leg, outer, leg % 2 == 1, hip, (fx, fy), (up.0 as f32, up.1 as f32), out, p.folded, &mo);
     };
     // (All four behind the hull, the far pair first: the legs rise over the
     // roof and stand clear below the belly, never across its face.)
@@ -1244,6 +1251,8 @@ struct LegNumbers {
     shin_out: f32,
     thigh_in: f32,
     shin_in: f32,
+    meta_out: f32,
+    meta_in: f32,
     thigh_w: f32,
     knee_w: f32,
     waist_w: f32,
@@ -1273,6 +1282,8 @@ impl LegNumbers {
             shin_out: g("shin_out").max(4.0),
             thigh_in: g("thigh_in").max(4.0),
             shin_in: g("shin_in").max(4.0),
+            meta_out: g("meta_out").max(1.0),
+            meta_in: g("meta_in").max(1.0),
             thigh_w: g("thigh_w"),
             knee_w: g("knee_w"),
             waist_w: g("waist_w"),
@@ -1292,26 +1303,46 @@ impl LegNumbers {
     }
 }
 
-/// One leg, in metres from the chassis's anchor: its hip, its foot (where
-/// the plinth stands), the world's up, the way out from the middle on its
-/// side. The knee is bent outward always, the leg never more than `reach` of
-/// its length straight (asked for more, the segments stretch, never the
-/// bend); its segments sheathed in long overlapping plates with a lit lip;
-/// a bone bastion on the knee; a faceted plinth with bone toes.
+/// How a leg is moving this moment, for its segments' own motion: its
+/// foot's velocity (m/s, the chassis frame), how high it is lifted (a share
+/// of the lift), the seconds since the last foot came down, and whether it
+/// was this one.
+pub struct LegMotion {
+    pub vel: (f32, f32),
+    pub lifted: f32,
+    pub since_fall: f32,
+    pub this_fell: bool,
+}
+
+/// One leg, in metres from the chassis's anchor, a harvestman's (Benjamin,
+/// 17 Dec: "make each segment indepentent on the legs so the movement is
+/// [not] so stiff and unnatural, like fits and jerks. establish a wider
+/// stance, closer to a daddy longlegs"): a femur rising steeply from the hip
+/// to a knee riding high, a long tibia falling to the ankle, a thin
+/// metatarsus to the foot. Each segment moves on its own: the metatarsus
+/// trails the foot's swing and straightens as it plants; the knee rises
+/// ahead of a lift and bounces, damped, after each stamp (the leg that
+/// landed most), its own phase in every leg; the bend always outward and
+/// never straight (asked for more reach, the segments stretch). Plates with a
+/// lit lip, bone knobs at the joints, a small pad and bone toes.
 #[allow(clippy::too_many_arguments)]
-fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: bool, hip: (f32, f32), foot: (f32, f32), up: (f32, f32), out: (f32, f32), folded: f32) {
+fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: bool, hip: (f32, f32), foot: (f32, f32), up: (f32, f32), out: (f32, f32), folded: f32, mo: &LegMotion) {
     let shade = if far { -1 } else { 0 };
-    // (The far legs a further step down, below the lit steps' floor.)
     let dim = if far { 0.72 } else { 0.86 };
     let lin_d = |c: [f32; 3]| lin([c[0] * dim, c[1] * dim, c[2] * dim]);
     let wk = if outer { 1.0 } else { n.in_w };
-    let (thigh0, shin0) = if outer { (n.thigh_out, n.shin_out) } else { (n.thigh_in, n.shin_in) };
+    let (thigh0, shin0, meta) = if outer { (n.thigh_out, n.shin_out, n.meta_out) } else { (n.thigh_in, n.shin_in, n.meta_in) };
     let fh = n.foot_h * (1.0 - folded);
-    // The ankle: the plinth's top.
-    let ankle = (foot.0 + up.0 * fh, foot.1 + up.1 * fh);
+    let sole = (foot.0 + up.0 * fh, foot.1 + up.1 * fh);
+    // The metatarsus: up from the foot and a little in, leaning back from
+    // the foot's way as it swings (dragged through the air), easing upright
+    // as it plants.
+    let back = 0.05f32;
+    let (mx, my) = (up.0 * 0.96 - out.0 * 0.28 - mo.vel.0 * back, up.1 * 0.96 - out.1 * 0.28 - mo.vel.1 * back);
+    let ml = mx.hypot(my).max(1e-3);
+    let ankle = (sole.0 + mx / ml * meta, sole.1 + my / ml * meta);
     let (dx, dy) = (ankle.0 - hip.0, ankle.1 - hip.1);
     let dist = dx.hypot(dy).max(1e-3);
-    // (Too far for the bend it keeps: both segments stretch.)
     let st = (dist / (n.reach * (thigh0 + shin0))).max(1.0);
     let (thigh, shin) = (thigh0 * st, shin0 * st);
     let d = dist.max((shin - thigh).abs() + 0.5);
@@ -1319,43 +1350,48 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     let hgt = (thigh * thigh - a1 * a1).max(0.0).sqrt();
     let (ux, uy) = (dx / dist, dy / dist);
     let (nx, ny) = (-uy, ux);
-    // (Outward, on its own side, every frame.)
-    let s = if nx * out.0 + ny * out.1 >= 0.0 { 1.0 } else { -1.0 };
-    let knee = (hip.0 + ux * a1 + nx * hgt * s, hip.1 + uy * a1 + ny * hgt * s);
-    // A segment: centre line bowed `bow` of its length away from the leg's
-    // inside, width `w(t)`; plates `plate_min`..`plate_max` long (seeded),
-    // each overlapping the next: its lower end a block wider with a dark
-    // edge, its upper end a lit lip; the edge toward the light lit.
-    let seg = |ras: &mut Raster, a0: (f32, f32), a1: (f32, f32), w: &dyn Fn(f32) -> f32, bow: f32, salt: u64| {
+    let s = if nx * out.0 + ny * out.1 + 0.6 * (nx * up.0 + ny * up.1) >= 0.0 { 1.0 } else { -1.0 };
+    let mut knee = (hip.0 + ux * a1 + nx * hgt * s, hip.1 + uy * a1 + ny * hgt * s);
+    // (The knee's own motion: up ahead of the lift; a damped bounce after a
+    // stamp, each leg at its own phase, the leg that landed the most.)
+    let lead = 3.0 * mo.lifted;
+    // (From rest at the footfall, each leg a beat after the last, so nothing
+    // jumps.)
+    let since = (mo.since_fall - leg as f32 * 0.06).max(0.0);
+    let k = (-since / 0.7).exp() * if mo.this_fell { 1.0 } else { 0.45 };
+    let bounce = 2.2 * k * (since * 13.0).sin();
+    knee = (knee.0 + up.0 * (lead + bounce), knee.1 + up.1 * (lead + bounce));
+    // A segment: a tapering run of plates (`plate_min`..`plate_max` long,
+    // seeded), each overlapping the next with a dark edge, a lit lip at its
+    // top; the edge toward the light lit.
+    let seg = |ras: &mut Raster, a0: (f32, f32), a1: (f32, f32), w0: f32, w1: f32, bow: f32, salt: u64| {
         let len = (a1.0 - a0.0).hypot(a1.1 - a0.1).max(1e-3);
         let nn = (len * 1.4).ceil() as i32;
         let (px, py) = (-(a1.1 - a0.1) / len, (a1.0 - a0.0) / len);
-        // (Bowed up and out: toward the side the light comes from.)
         let bs = if px * up.0 + py * up.1 >= 0.0 { 1.0 } else { -1.0 };
-        let lit_side = bs;
         let mut plate_at = 0.0f32;
-        let mut k = 0u64;
+        let mut kk = 0u64;
         let mut plen = n.plate_min + (n.plate_max - n.plate_min) * unit(salt << 16 ^ leg as u64 ^ 0x9A7, 0x51) as f32;
         for i in 0..=nn {
             let t = i as f32 / nn as f32;
             let along = t * len;
             while along - plate_at >= plen {
                 plate_at += plen;
-                k += 1;
-                plen = n.plate_min + (n.plate_max - n.plate_min) * unit(salt << 16 ^ leg as u64 ^ k << 4, 0x51) as f32;
+                kk += 1;
+                plen = n.plate_min + (n.plate_max - n.plate_min) * unit(salt << 16 ^ leg as u64 ^ kk << 4, 0x51) as f32;
             }
             let fpl = along - plate_at;
             let b = bow * len * (std::f32::consts::PI * t).sin() * bs;
             let (cx, cy) = (a0.0 + (a1.0 - a0.0) * t + px * b, a0.1 + (a1.1 - a0.1) * t + py * b);
-            let overlap = fpl > plen - 2.0;
+            let overlap = fpl > plen - 1.5;
             let lip = fpl < 1.0 && along > 1.0;
-            let wdt = w(t) * wk + if overlap { 2.0 } else { 0.0 };
-            let kk = (wdt / 2.0).ceil() as i32;
-            for j in -kk..=kk {
-                let o = j as f32 * (wdt / (2.0 * kk.max(1) as f32));
+            let wdt = (w0 + (w1 - w0) * t) * wk + if overlap { 1.0 } else { 0.0 };
+            let kw = (wdt / 2.0).ceil() as i32;
+            for j in -kw..=kw {
+                let o = j as f32 * (wdt / (2.0 * kw.max(1) as f32));
                 let g = unit(salt << 20 ^ (leg as u64) << 16 ^ (i as u64) << 5 ^ (j + 32) as u64, 0x1E6) as f32;
-                let edge = j.abs() == kk;
-                let toward = j as f32 * lit_side > 0.0;
+                let edge = j.abs() == kw;
+                let toward = j as f32 * bs > 0.0;
                 let c = if overlap && edge {
                     Metal::Dark.rgb(0.3)
                 } else if lip {
@@ -1364,10 +1400,8 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
                     Metal::Strut.lit(g, shade + 1)
                 } else if edge {
                     Metal::Dark.rgb(0.5)
-                } else if toward && j.abs() >= kk - 1 {
+                } else if toward {
                     Metal::Armour.lit(g, shade + 1)
-                } else if !toward && j.abs() >= kk / 2 {
-                    Metal::Armour.lit(g, shade - 1)
                 } else {
                     Metal::Armour.lit(g, shade)
                 };
@@ -1375,61 +1409,60 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
             }
         }
     };
-    let (tw, kw, waist, greave) = (n.thigh_w, n.knee_w, n.waist_w, n.greave_w);
-    seg(ras, hip, knee, &|t| tw + (kw - tw) * t, n.thigh_bow, 1);
-    // (The shin an hourglass: wide under the knee, a waist half way, a greave
-    // at the ankle.)
-    seg(ras, knee, ankle, &|t| if t < 0.5 { waist + (kw - waist) * ((0.5 - t) / 0.5).powi(2) } else { waist + (greave - waist) * ((t - 0.5) / 0.5).powi(2) }, 0.0, 2);
-    // The knee's bastion: an angular bone wedge pointing up and out, wider
-    // than the leg, its upper face lit.
-    if (if outer { n.bastion } else { n.bastion_in }) > 0.0 {
-        let (bx, by) = (out.0 * 0.6 + up.0 * 0.8, out.1 * 0.6 + up.1 * 0.8);
-        let bl = (bx * bx + by * by).sqrt().max(1e-3);
-        let (bx, by) = (bx / bl, by / bl);
-        let (qx, qy) = (-by, bx);
-        let len = if outer { n.bastion } else { n.bastion_in };
-        let steps = (len * 1.4).ceil() as i32;
+    // A joint: a bone knob.
+    let knob = |ras: &mut Raster, at: (f32, f32), r: f32| {
+        let rn = r.ceil() as i32;
+        for j in -rn..=rn {
+            for i in -rn..=rn {
+                let q = ((i * i + j * j) as f32).sqrt();
+                if q <= r {
+                    let lit = (i as f32 * up.0 + j as f32 * up.1) > 0.0;
+                    ras.put((at.0 + i as f32).floor(), (at.1 + j as f32).floor(), lin_d(Metal::Bone.lit(0.5, if lit { shade + 1 } else { shade })));
+                }
+            }
+        }
+    };
+    seg(ras, hip, knee, n.thigh_w, n.knee_w, n.thigh_bow, 1);
+    seg(ras, knee, ankle, n.knee_w * 0.85, n.greave_w, 0.0, 2);
+    seg(ras, ankle, sole, n.greave_w * 0.8, n.waist_w, 0.0, 3);
+    knob(ras, knee, n.knee_w * wk * 0.65);
+    knob(ras, ankle, n.greave_w * wk * 0.6);
+    // A spur on the knee, up and out (the bastion, now a harvestman's).
+    let spur = if outer { n.bastion } else { n.bastion_in };
+    if spur > 0.0 {
+        let (bx, by) = (out.0 * 0.5 + up.0 * 0.85, out.1 * 0.5 + up.1 * 0.85);
+        let bl = bx.hypot(by).max(1e-3);
+        let steps = (spur * 1.4).ceil() as i32;
         for i in 0..=steps {
             let t = i as f32 / steps as f32;
-            // (Faceted: full width for its first third, then stepping in.)
-            let w = n.bastion_w * wk * if t < 0.3 { 1.0 } else { 1.0 - (t - 0.3) / 0.7 * 0.85 };
-            let w = (w * 2.0).round() / 2.0;
-            let kk = (w / 2.0).ceil() as i32;
-            for j in -kk..=kk {
-                let o = j as f32 * (w / (2.0 * kk.max(1) as f32));
-                let (x, y) = (knee.0 - bx * 3.0 + bx * len * t + qx * o, knee.1 - by * 3.0 + by * len * t + qy * o);
-                let upper = (qx * o) * up.0 + (qy * o) * up.1 > 0.0;
-                let c = if j.abs() == kk { Metal::Dark.rgb(0.4) } else if upper { Metal::Bone.lit(0.55, shade + 1) } else { Metal::Bone.lit(0.45, shade - 1) };
-                ras.put(x.floor(), y.floor(), lin_d(c));
+            let w = (n.bastion_w * wk * (1.0 - t)).max(0.6);
+            let kw = (w / 2.0).ceil() as i32;
+            for j in -kw..=kw {
+                let o = j as f32 * (w / (2.0 * kw.max(1) as f32));
+                let (x, y) = (knee.0 + bx / bl * spur * t - by / bl * o, knee.1 + by / bl * spur * t + bx / bl * o);
+                ras.put(x.floor(), y.floor(), lin_d(Metal::Bone.lit(0.5, if j > 0 { shade + 1 } else { shade })));
             }
         }
     }
-    // The plinth: faceted, wide at the ground, bone toes biting into it.
+    // The pad: small, faceted, bone toes biting into the ground.
     let side = (up.1, -up.0);
     let fw = n.foot_w * wk;
     let rows = fh.max(1.0) as i32;
-    for k in 0..=rows {
-        let kf = k as f32 / rows as f32;
-        // (Chamfered top corners.)
-        let w = fw / 2.0 * (1.0 - 0.3 * kf) - if k == rows { 1.0 } else { 0.0 };
+    for kk in 0..=rows {
+        let w = fw / 2.0 * (1.0 - 0.35 * kk as f32 / rows as f32);
         let nw = w.ceil() as i32;
         for j in -nw..=nw {
-            let (x, y) = (foot.0 + side.0 * j as f32 + up.0 * k as f32, foot.1 + side.1 * j as f32 + up.1 * k as f32);
-            let edge = j.abs() == nw || k == rows;
-            let c = if k == 0 { Metal::Dark.rgb(0.3) } else if edge { Metal::Bone.lit(0.5, shade) } else { Metal::Armour.lit(0.4, shade) };
-            ras.put(x.floor(), y.floor(), lin_d(c));
+            let (x, y) = (foot.0 + side.0 * j as f32 + up.0 * kk as f32, foot.1 + side.1 * j as f32 + up.1 * kk as f32);
+            let edge = j.abs() == nw || kk == rows;
+            ras.put(x.floor(), y.floor(), lin_d(if edge { Metal::Bone.lit(0.5, shade) } else { Metal::Armour.lit(0.4, shade) }));
         }
     }
     if n.toe > 0.0 {
-        for tx in [-fw / 2.0 + 1.0, 0.0, fw / 2.0 - 1.0] {
-            for k in 0..n.toe as i32 {
-                // (Down into the ground and a little out, narrowing.)
-                let w = if k == 0 { 1 } else { 0 };
-                for j in -w..=w {
-                    let x = tx + j as f32 + tx.signum() * k as f32 * 0.5;
-                    let (wx, wy) = (foot.0 + side.0 * x - up.0 * (k + 1) as f32, foot.1 + side.1 * x - up.1 * (k + 1) as f32);
-                    ras.put(wx.floor(), wy.floor(), lin_d(Metal::Bone.lit(0.5, shade)));
-                }
+        for tx in [-fw / 2.0, 0.0, fw / 2.0] {
+            for kk in 0..n.toe as i32 {
+                let x = tx + tx.signum() * kk as f32 * 0.6;
+                let (wx, wy) = (foot.0 + side.0 * x - up.0 * (kk + 1) as f32, foot.1 + side.1 * x - up.1 * (kk + 1) as f32);
+                ras.put(wx.floor(), wy.floor(), lin_d(Metal::Bone.lit(0.5, shade)));
             }
         }
     }

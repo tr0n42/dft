@@ -55,3 +55,12 @@ Benjamin, after the vertical Accumulator: "the accumulator redesign is much bett
 - A tier is a different machine, not a tint: each device its own heart, its own upper-body internals, its own effects on the world.
 - Devices act on the world and the swarm (ground blasted, cutters lost, smoke and loose matter swallowed): danger and appetite are part of the show.
 - The viewer and the game animate alike (parity is a rule).
+
+## 17 Dec 2026 (later): the Accumulator's legs, a harvestman's
+
+Benjamin, after the first run of the standalone viewer with the director's column legs: "find an aethetically pleasing way to make each segment indepentent on the legs so the movement is [not] so stiff and unnatural, like fits and jerks. establish a wider stance, closer to a daddy longlegs. move the viewer to an actual sim of a planet instead of a mockup window ... I don't think it's worth the effort to make mockup animation windows."
+
+**Lessons.**
+- Verdict on the director's legs: the narrow columns (feet at 72 and 36 m) are overruled. A wide, harvestman stance: long thin legs, knees riding high, feet far out.
+- Rigid limbs moving as one piece through phased steps read as fits and jerks. Each segment moves on its own (trailing, leading, settling), along smooth paths.
+- Motion is judged on the real simulation, not on a mock-up animation.

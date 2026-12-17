@@ -768,6 +768,155 @@ fn acc_spec() -> dft_sim::economy::AccumulatorSpec {
     spec
 }
 
+/// The viewer's live planet (Benjamin, 17 Dec: "move the viewer to an actual
+/// sim of a planet instead of a mockup window ... I don't think it's worth the
+/// effort to make mockup animation windows"): the dev planet, built as the
+/// game builds it, run by the simulation itself with the Accumulator at the
+/// device asked for. The mother swarm comes in over the top of the map, so
+/// the Accumulator lands upright in view; the simulation is run on to its
+/// landing, then stepped to the page's clock.
+struct LivePlanet {
+    sim: dft_sim::swarm::Sim,
+    tier: u8,
+    /// Game time when the page's clock was 0.
+    t0: f64,
+}
+
+static LIVE: std::sync::Mutex<Option<LivePlanet>> = std::sync::Mutex::new(None);
+
+const LIVE_BODY: &str = "dev-planet";
+
+fn live_planet(tier: u8) -> Result<LivePlanet, String> {
+    let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("data");
+    let text = std::fs::read_to_string(data.join("bodies").join(format!("{LIVE_BODY}.toml"))).map_err(|e| format!("{LIVE_BODY}: {e}"))?;
+    let seed = dft_sim::spec::BodySpec::parse(&text)?.seed;
+    let src = dft_sim::replay::BodySource { name: LIVE_BODY.into(), text, seed, glamour: 0.0, economy: vec![("acc_tier".into(), tier.to_string())] };
+    let (planet, mut eco) = dft_sim::replay::build_planet(&data, &src)?;
+    eco.seed_swarm.highest_start = false;
+    let mut sim = dft_sim::swarm::Sim::new(dft_sim::world::World::shared(std::sync::Arc::new(planet)), eco);
+    // (On to a little after it lands: a minute at a time until it stands.)
+    let mut t = 30.0;
+    while t < 600.0 {
+        sim.run(t);
+        if let Some(a) = sim.accumulator_views().first() {
+            if a.landed + 3.0 < sim.time() {
+                break;
+            }
+        }
+        t += 30.0;
+    }
+    let t0 = sim.time();
+    Ok(LivePlanet { sim, tier, t0 })
+}
+
+/// The live planet at game time `gt` of the page's clock (it is run on to
+/// it, at most 3 game seconds a call so a frame never stalls; a clock run
+/// back restarts it), drawn round its Accumulator; or why not.
+fn live_frame(seed: u64, k: usize, tier: u8, gt: f64, mpp: f64) -> Canvas {
+    let (fw, fh) = acc_frame_size(mpp);
+    let mut guard = LIVE.lock().unwrap();
+    let fresh = match guard.as_ref() {
+        Some(lp) => lp.tier != tier || lp.t0 + gt + 1.0 < lp.sim.time() - 1.0 && gt < 0.5,
+        None => true,
+    };
+    if fresh {
+        match live_planet(tier) {
+            Ok(lp) => *guard = Some(lp),
+            Err(e) => {
+                eprintln!("the live planet: {e}");
+                return Canvas::new(fw, fh);
+            }
+        }
+    }
+    let lp = guard.as_mut().unwrap();
+    let target = lp.t0 + gt;
+    let now = lp.sim.time();
+    if target > now {
+        lp.sim.run(target.min(now + 3.0));
+    }
+    draw_live(&lp.sim, seed, k, mpp, fw, fh)
+}
+
+/// The live planet drawn round its first Accumulator: the ground cell by
+/// cell in its materials' colours (a little grain), the air, and the
+/// Accumulator by the game's own code.
+fn draw_live(sim: &dft_sim::swarm::Sim, seed: u64, _k: usize, mpp: f64, fw: usize, fh: usize) -> Canvas {
+    let mut cv = Canvas::new(fw, fh);
+    let Some(a) = sim.accumulator_views().into_iter().next() else { return cv };
+    let now = sim.time();
+    let p = energy_art::pose(&a, now);
+    // (The view on its middle, a little raised, so it stands whole.)
+    let r = p.mid.0.hypot(p.mid.1).max(1.0);
+    let centre = (p.mid.0 + p.mid.0 / r * 20.0, p.mid.1 + p.mid.1 / r * 20.0);
+    let (cx, cy) = ((fw / 2) as f32, (fh / 2) as f32);
+    let w = &sim.world;
+    let mats = &w.planet.mats;
+    let air = w.planet.spec.atmosphere_m;
+    let radius = w.planet.radius;
+    let cells_x = (fw as f64 * mpp).ceil() as i64 + 2;
+    let cells_y = (fh as f64 * mpp).ceil() as i64 + 2;
+    let x0 = (centre.0 - fw as f64 * mpp / 2.0).floor() as i64;
+    let y0 = (centre.1 - fh as f64 * mpp / 2.0).floor() as i64;
+    for j in 0..cells_y {
+        for i in 0..cells_x {
+            let (x, y) = (x0 + i, y0 + j);
+            let m = w.material(x, y);
+            let c: [u8; 3] = if m == dft_sim::materials::VACUUM {
+                // (The air thinning to space over its height.)
+                let hgt = ((x as f64 + 0.5).hypot(y as f64 + 0.5) - radius).max(0.0);
+                let k = (1.0 - hgt / air.max(1.0)).clamp(0.0, 1.0);
+                [(10.0 + 18.0 * k) as u8, (11.0 + 22.0 * k) as u8, (14.0 + 34.0 * k) as u8]
+            } else {
+                let base = mats.get(m).colour;
+                let g = dft_sim::noise::unit(dft_sim::noise::hash(x as u64, y, 0, 0x6A1)) as f32;
+                let k = 0.85 + 0.15 * g;
+                [(base[0] as f32 * k) as u8, (base[1] as f32 * k) as u8, (base[2] as f32 * k) as u8]
+            };
+            let sx0 = ((x as f64 - centre.0) / mpp + cx as f64).floor() as i64;
+            let sy1 = (cy as f64 - (y as f64 - centre.1) / mpp).ceil() as i64;
+            let sx1 = ((x as f64 + 1.0 - centre.0) / mpp + cx as f64).floor() as i64;
+            let sy0 = (cy as f64 - (y as f64 + 1.0 - centre.1) / mpp).ceil() as i64;
+            cv.rect(sx0, sy0, sx1.max(sx0 + 1), sy1.max(sy0 + 1), c);
+        }
+    }
+    let to_screen = |x: f64, y: f64| Vec2::new(((x - centre.0) / mpp) as f32, ((y - centre.1) / mpp) as f32);
+    let scr = Screen { mpp, w: 2.0, h: 2.0 };
+    let ground = |q: (f64, f64)| -> (f64, f64) {
+        let r = q.0.hypot(q.1).max(1.0);
+        let (ux, uy) = (q.0 / r, q.1 / r);
+        for k in -8..60 {
+            let rr = r - k as f64;
+            if w.material((ux * rr).floor() as i64, (uy * rr).floor() as i64) != dft_sim::materials::VACUUM {
+                return (ux * (rr - 0.5), uy * (rr - 0.5));
+            }
+        }
+        (ux * (r - 60.0), uy * (r - 60.0))
+    };
+    let (mut pos, mut col) = (Vec::new(), Vec::new());
+    let mut lights = Vec::new();
+    let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
+    energy_art::draw(&scr, &to_screen, &a, seed, None, now, now, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs, Some(&ground));
+    cv.quads(cx, cy, &pos, &col);
+    // Its smoke, as soot blocks rising from where it is poured (the game
+    // pours fluid smoke).
+    for (si, &(sx, sy, side, _amt, _soot, steam)) in puffs.smoke.iter().enumerate() {
+        for n in 0..10 {
+            let age = ((now * 0.7 + n as f64 * 0.37 + si as f64 * 0.21) % 3.0) / 3.0;
+            let rr = sx.hypot(sy).max(1.0);
+            let (x, y) = (sx + side * 6.0 * age * -sy / rr + sx / rr * 30.0 * age, sy + side * 6.0 * age * sx / rr + sy / rr * 30.0 * age);
+            let s0 = to_screen(x, y);
+            let rad = ((1.0 + 5.0 * age) / mpp) as i64;
+            let g = (40.0 + 30.0 * age) as u8;
+            let c = if steam { [g + 120, g + 120, g + 125] } else { [g, g - 2, g - 4] };
+            let (px, py) = ((cx + s0.x) as i64, (cy - s0.y) as i64);
+            if age < 0.95 {
+                cv.rect(px - rad, py - rad, px + rad, py + rad, c);
+            }
+        }
+    }
+    cv
+}
+
 /// Where the viewer's recordings go.
 fn recordings_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out").join("viewer-recordings")
@@ -785,12 +934,12 @@ fn record(seed: u64, k: usize, tier: u8, t0: f64, secs: f64, fps: f64, speed: f6
     let dir = recordings_dir();
     let frames_dir = dir.join(format!("{name}-frames"));
     let _ = std::fs::create_dir_all(&frames_dir);
-    let spec = acc_spec();
     let n = (secs * fps).round().max(1.0) as usize;
     for i in 0..n {
-        // (Game time: `speed` times real time, each frame an exact step.)
+        // (Game time: `speed` times real time, each frame an exact step of
+        // the live planet's simulation.)
         let t = t0 + i as f64 / fps * speed;
-        let cv = acc_walk_frame(&spec, seed, k, tier, t, mpp);
+        let cv = live_frame(seed, k, tier, t, mpp);
         let p = frames_dir.join(format!("shot-{:09.3}.png", i as f64 / fps));
         cv.save(&p);
     }
@@ -824,7 +973,7 @@ fn record(seed: u64, k: usize, tier: u8, t0: f64, secs: f64, fps: f64, speed: f6
 
 /// A walking frame's size (px) at `mpp`.
 fn acc_frame_size(mpp: f64) -> (usize, usize) {
-    (((energy_art::acc_len() + 140.0) / mpp).ceil() as usize, ((energy_art::acc_frame_h() + 80.0) / mpp).ceil() as usize)
+    (((energy_art::acc_len() + 240.0) / mpp).ceil() as usize, ((energy_art::acc_frame_h() + 100.0) / mpp).ceil() as usize)
 }
 
 /// The Accumulator walking at `t` s, one frame: walked by the simulation's
@@ -1188,7 +1337,7 @@ fn serve_on(listener: std::net::TcpListener, started: Option<std::time::Instant>
                 // request, the clock's milliseconds, to keep it uncached.)
                 let tier = query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4);
                 let t: f64 = query(q, "gt").and_then(|v| v.parse().ok()).unwrap_or(0.0f64).max(0.0);
-                let cv = acc_walk_frame(&acc_spec(), seed, k, tier, t, mpp);
+                let cv = live_frame(seed, k, tier, t, mpp);
                 ("200 OK", "image/png", cv.png())
             }
             "/record" => {

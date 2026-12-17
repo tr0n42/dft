@@ -156,24 +156,29 @@ hip_out_x = 24        # the hips, along its length and up from the collar's unde
 hip_out_y = 6
 hip_in_x = 12
 hip_in_y = 0
-thigh_out = 47
-shin_out = 128
-thigh_in = 24         # (the director's answers, 17 Dec: the inner knees above the hips too, columns framing the heart)
-shin_in = 104
-thigh_w = 15          # widths: at the hip, under the knee, the shin's waist, the greave
-knee_w = 12
-waist_w = 7.5
-greave_w = 13
+# (Benjamin, 17 Dec: "establish a wider stance, closer to a daddy longlegs": a harvestman's
+# legs, femur up to a knee riding high, a long tibia down, a thin metatarsus to the foot;
+# the simulation's feet 160 m and 80 m out, splay 0.8.)
+thigh_out = 105       # femur, tibia and metatarsus (m), the outer legs and the inner
+shin_out = 170
+meta_out = 34
+thigh_in = 72
+shin_in = 130
+meta_in = 28
+thigh_w = 9           # widths: the femur at the hip and the knee, the metatarsus at the foot, the tibia at the ankle
+knee_w = 6
+waist_w = 2
+greave_w = 3.5
 in_w = 0.85           # the inner legs' widths, a share of those
 thigh_bow = 0.08      # the thigh bowed up, a share of its length
 reach = 0.92          # the straightest a leg goes, a share of thigh and shin
 plate_min = 14        # the sheath plates' lengths (m), seeded between these
 plate_max = 18
-bastion = 16          # the knee's bone bastion: its length and width (m), the inner legs' shorter
-bastion_in = 10
-bastion_w = 15
-foot_w = 18           # the plinth's width and height
-foot_h = 5
+bastion = 9           # the knee's bone spur: its length and width at its root (m), the inner legs' shorter
+bastion_in = 6
+bastion_w = 4
+foot_w = 7            # the foot's pad: width and height
+foot_h = 2
 toe = 3               # its bone toes' bite into the ground (m)
 # The heart, hung under the collar on a vertebra stalk and sagging tendons, high off the
 # ground, swinging like a censer, lighting what is under it.
