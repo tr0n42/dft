@@ -99,6 +99,53 @@ pub struct Accumulator {
     pub trips: Vec<AccTrip>,
 }
 
+/// Its feet in the order they step walking toward growing angle (`dir` > 0)
+/// or the other way: diagonal pairs, leading with the foot at the front of
+/// its way (feet rear to front along its length: 0 and 2 the near side, 1
+/// and 3 the far). The game and the machine viewer walk it by this.
+pub fn stride_order(dir: f64) -> [u8; 4] {
+    if dir > 0.0 { [3, 0, 2, 1] } else { [0, 3, 1, 2] }
+}
+
+/// How long a stride takes (s): the body moves a quarter stride with each.
+pub fn stride_s(spec: &crate::economy::AccumulatorSpec) -> f64 {
+    (spec.step_m / 4.0) / spec.walk_mps.max(0.01)
+}
+
+/// Its feet's directions planted round its middle `a` on ground of radius
+/// `g`: wide, past its hips (a strider's splay).
+pub fn feet_round(spec: &crate::economy::AccumulatorSpec, a: f64, g: f64) -> [f64; 4] {
+    let half = spec.length_m * spec.splay / g.max(1.0);
+    [a - half, a - half / 3.0, a + half / 3.0, a + half]
+}
+
+/// It walking without a stop on flat ground of radius `r0` from `a0`, toward
+/// growing angle if `dir` > 0, at `t` s: its middle, its feet and the stride
+/// under way, as `AccView` holds them. The machine viewer's walk, by the same
+/// rules the simulation's (`acc_walk`) walks by.
+pub fn walk_on_flat(spec: &crate::economy::AccumulatorSpec, a0: f64, r0: f64, dir: f64, t: f64) -> (f64, [f64; 4], (u8, f64, f64, f64, f64, f64, f64, f64)) {
+    let ss = stride_s(spec);
+    let order = stride_order(dir);
+    let step = dir.signum() * spec.step_m / r0;
+    let k = (t / ss).floor().max(0.0) as usize;
+    let mut foot_a = feet_round(spec, a0, r0);
+    let mut body = a0;
+    // (Whole cycles of four strides move every foot and the body one step.)
+    let cycles = k / 4;
+    for f in foot_a.iter_mut() {
+        *f += step * cycles as f64;
+    }
+    body += step * cycles as f64;
+    for j in 0..k % 4 {
+        foot_a[order[j] as usize] += step;
+        body += step / 4.0;
+    }
+    let leg = order[k % 4];
+    let from = foot_a[leg as usize];
+    let t0 = k as f64 * ss;
+    (body, foot_a, (leg, from, from + step, r0, body, body + step / 4.0, t0, t0 + ss))
+}
+
 /// An accumulator as the screen needs it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccView {
@@ -289,8 +336,7 @@ impl Sim {
             let a = self.mother.centre + spec.start_off_m / r0;
             let g = self.acc_ground(a, self.world.planet.surface_radius(a.cos(), a.sin()));
             // (Feet planted wide, past its hips: a strider's splay, knees high.)
-            let half = spec.length_m * spec.splay / g.max(1.0);
-            let foot_a = [a - half, a - half / 3.0, a + half / 3.0, a + half];
+            let foot_a = feet_round(&spec, a, g);
             let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
             let landed = now + self.ticks(spec.land_s);
             // (It lands with its first fuel, `start_fuel`, as the energy
@@ -445,7 +491,7 @@ impl Sim {
         // Diagonal pairs, leading with the foot at the front of its way
         // (feet rear to front along its length: 0 and 2 the near side, 1 and
         // 3 the far).
-        let order = if dir > 0.0 { [3u8, 0, 2, 1] } else { [0u8, 3, 1, 2] };
+        let order = stride_order(dir);
         let leg = order[(ac.next_leg % 4) as usize];
         let step = dir * spec.step_m / r;
         let to = ac.foot_a[leg as usize] + step;
@@ -466,7 +512,7 @@ impl Sim {
             return;
         }
         let body_to = ac.a + step / 4.0;
-        let dur = self.ticks((spec.step_m / 4.0) / spec.walk_mps.max(0.01)).max(1);
+        let dur = self.ticks(stride_s(spec)).max(1);
         let ac = &mut self.accumulators[k];
         ac.stride = Some(Stride { leg, from: ac.foot_a[leg as usize], to, to_r, body_from: ac.a, body_to, start: now, end: now + dur });
         ac.next_leg = (ac.next_leg + 1) % 4;

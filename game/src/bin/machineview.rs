@@ -724,95 +724,124 @@ fn refit_png(seed: u64, k: usize, fill: f32, mpp: f64, from: machines::HaulerTie
 /// An animation as a strip of `frames` frames side by side: the unit
 /// `unit` ("accumulator", "ship" or "hauler") through one loop of its
 /// moving parts, at `mpp`. Returns the PNG and each frame's width.
+/// The Accumulator's walking numbers, as the game reads them
+/// (data/economy.toml `[accumulator]`), read afresh each time.
+fn acc_spec() -> dft_sim::economy::AccumulatorSpec {
+    // (Kept while the file is unchanged: reading it costs more than a frame.)
+    static KEPT: std::sync::Mutex<Option<(std::time::SystemTime, dft_sim::economy::AccumulatorSpec)>> = std::sync::Mutex::new(None);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("data").join("economy.toml");
+    let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    if let (Some(st), Some((at, spec))) = (stamp, KEPT.lock().unwrap().as_ref()) {
+        if *at == st {
+            return spec.clone();
+        }
+    }
+    let spec = match dft_sim::economy::Economy::load(path.to_str().unwrap_or("")) {
+        Ok(e) => e.accumulator,
+        Err(err) => {
+            eprintln!("couldn't read data/economy.toml ({err}): walking it by the defaults");
+            dft_sim::economy::AccumulatorSpec::default()
+        }
+    };
+    if let Some(st) = stamp {
+        *KEPT.lock().unwrap() = Some((st, spec.clone()));
+    }
+    spec
+}
+
+/// A walking frame's size (px) at `mpp`.
+fn acc_frame_size(mpp: f64) -> (usize, usize) {
+    (((energy_art::acc_len() + 140.0) / mpp).ceil() as usize, ((energy_art::acc_frame_h() + 80.0) / mpp).ceil() as usize)
+}
+
+/// The Accumulator walking at `t` s, one frame: walked by the simulation's
+/// own rules (`walk_on_flat`: its stride, its order of feet, its speed, from
+/// data/economy.toml) and drawn by the game's code, so what the viewer plays
+/// is what the game shows. The camera on its body, the ground scrolling
+/// under it; couriers coming and going, its buffer rising and falling.
+fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize, tier: u8, t: f64, mpp: f64) -> Canvas {
+    let (fw, fh) = acc_frame_size(mpp);
+    let mut cv = Canvas::new(fw, fh);
+    let r0 = 50_000.0f64;
+    let a0 = std::f64::consts::FRAC_PI_2;
+    let cycle = 4.0 * dft_sim::swarm::stride_s(spec);
+    let scr = Screen { mpp, w: 2.0, h: 2.0 };
+    // (Facing -1: walking toward smaller angle, leftward on screen.)
+    let (body, foot_a, stride) = dft_sim::swarm::walk_on_flat(spec, a0, r0, -1.0, t);
+    let trips: Vec<(bool, f64, f64, u16)> = (0..8).map(|i| {
+        let start = (i as f64 * cycle / 8.0) - cycle / 4.0 + (t / cycle).floor() * cycle;
+        (i % 2 == 1, start, start + cycle * 0.18, 0)
+    }).collect();
+    let a = dft_sim::swarm::AccView {
+        id: k as u32,
+        a: body,
+        foot_a,
+        foot_r: [r0; 4],
+        stride: Some(stride),
+        walked: 0.0,
+        tier,
+        burning: true,
+        hopper: 0.5,
+        charge: (0.55 + 0.35 * (t / cycle * std::f64::consts::TAU).sin()) as f32,
+        el: 0,
+        trips,
+        mother_r: r0 + 160.0,
+        dropped: -100.0,
+        landed: -80.0,
+        facing: -1.0,
+    };
+    let p = energy_art::pose(&a, t);
+    let to_screen = |x: f64, y: f64| Vec2::new(((x - p.mid.0) / mpp) as f32, ((y - p.mid.1) / mpp) as f32);
+    let (cx, cy) = ((fw / 2) as f32, (fh as f32 * 0.5).round());
+    // The ground: rock in bands that move with the world.
+    let gy = (cy - to_screen(0.0, r0).y).round() as i64;
+    for px in 0..fw {
+        let wx = p.mid.0 + (px as f64 - fw as f64 / 2.0) * mpp;
+        let cell = (wx / 2.0).floor() as i64;
+        let shade = 46 + (dft_sim::noise::unit(dft_sim::noise::hash(cell as u64, 1, 0, 9)) * 14.0) as u8;
+        cv.rect(px as i64, gy, px as i64 + 1, fh as i64, [shade, shade - 4, shade - 9]);
+    }
+    let (mut pos, mut col) = (Vec::new(), Vec::new());
+    let mut lights = Vec::new();
+    let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
+    energy_art::draw(&scr, &to_screen, &a, seed, None, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
+    cv.quads(cx, cy, &pos, &col);
+    // Its smoke, drawn as soot blocks here (the game pours fluid smoke).
+    for (si, &(sx, sy, side, _amt, _soot, _steam)) in puffs.smoke.iter().enumerate() {
+        for n in 0..10 {
+            let age = ((t * 0.7 + n as f64 * 0.37 + si as f64 * 0.21) % 3.0) / 3.0;
+            let (x, y) = (sx + side * 6.0 * age, sy + 30.0 * age);
+            let s0 = to_screen(x, y);
+            let rr = ((1.0 + 5.0 * age) / mpp) as i64;
+            let g = (40.0 + 30.0 * age) as u8;
+            let (x0, y0) = ((cx + s0.x) as i64, (cy - s0.y) as i64);
+            if age < 0.95 {
+                cv.rect(x0 - rr, y0 - rr, x0 + rr, y0 + rr, [g, g - 2, g - 4]);
+            }
+        }
+    }
+    cv
+}
+
 fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, tiers: machines::HaulerTiers) -> (Vec<u8>, usize) {
     let frames = frames.clamp(2, 96);
     match unit {
         "accumulator" => {
-            // One cycle of its walk (four strides of 8 s), the camera on its
-            // body, the ground scrolling under it; couriers coming and going,
-            // its buffer rising and falling, burning.
-            let len = energy_art::acc_len();
-            let fw = ((len + 140.0) / mpp).ceil() as usize;
-            let fh = ((energy_art::acc_frame_h() + 80.0) / mpp).ceil() as usize;
-            let mut cv = Canvas::new(fw * frames, fh);
-            let r0 = 50_000.0f64;
-            let a0 = std::f64::consts::FRAC_PI_2;
-            let step = 36.0 / r0;
-            let stride_s = 20.0;
-            let cycle = 4.0 * stride_s;
-            let scr = Screen { mpp, w: 2.0, h: 2.0 };
+            // One cycle of its walk (four strides), the frames spread evenly
+            // through it; the live view asks for one frame at a time
+            // (/frame.png) instead.
+            let spec = acc_spec();
+            let cycle = 4.0 * dft_sim::swarm::stride_s(&spec);
+            let (fw, fh) = acc_frame_size(mpp);
+            let mut strip = Canvas::new(fw * frames, fh);
             for f in 0..frames {
-                let t = cycle * f as f64 / frames as f64;
-                let kk = (t / stride_s).floor() as usize;
-                let order = [0u8, 3, 1, 2];
-                let half = 0.6 * len / r0;
-                let mut foot_a = [a0 - half, a0 - half / 3.0, a0 + half / 3.0, a0 + half];
-                let mut body = a0;
-                // (Facing -1 here: walking toward smaller angle, leftward on
-                // screen, head first.)
-                for j in 0..kk {
-                    foot_a[order[j % 4] as usize] -= step;
-                    body -= step / 4.0;
+                let one = acc_walk_frame(&spec, seed, k, tier, cycle * f as f64 / frames as f64, mpp);
+                for y in 0..fh {
+                    let row = &one.px[y * fw..(y + 1) * fw];
+                    strip.px[y * strip.w + f * fw..y * strip.w + (f + 1) * fw].copy_from_slice(row);
                 }
-                let leg = order[kk % 4];
-                let from = foot_a[leg as usize];
-                let feet_r = [r0; 4];
-                let trips: Vec<(bool, f64, f64, u16)> = (0..8).map(|i| {
-                    let start = (i as f64 * 10.0) - 20.0 + (t / cycle).floor() * cycle;
-                    (i % 2 == 1, start, start + 14.0, 0)
-                }).collect();
-                let a = dft_sim::swarm::AccView {
-                    id: k as u32,
-                    a: body,
-                    foot_a,
-                    foot_r: feet_r,
-                    stride: Some((leg, from, from - step, r0, body, body - step / 4.0, kk as f64 * stride_s, kk as f64 * stride_s + stride_s)),
-                    walked: 0.0,
-                    tier,
-                    burning: true,
-                    hopper: 0.5,
-                    charge: (0.55 + 0.35 * (t / cycle * std::f64::consts::TAU).sin()) as f32,
-                    el: 0,
-                    trips,
-                    mother_r: r0 + 160.0,
-                    dropped: -100.0,
-                    landed: -80.0,
-                    facing: -1.0,
-                };
-                let p = energy_art::pose(&a, t);
-                let to_screen = |x: f64, y: f64| Vec2::new(((x - p.mid.0) / mpp) as f32, ((y - p.mid.1) / mpp) as f32);
-                let (cx, cy) = ((f * fw + fw / 2) as f32, (fh as f32 * 0.5).round());
-                // The ground: rock in bands that move with the world.
-                let gy = (cy - to_screen(0.0, r0).y).round() as i64;
-                for px in 0..fw {
-                    let wx = p.mid.0 + (px as f64 - fw as f64 / 2.0) * mpp;
-                    let cell = (wx / 2.0).floor() as i64;
-                    let shade = 46 + (dft_sim::noise::unit(dft_sim::noise::hash(cell as u64, 1, 0, 9)) * 14.0) as u8;
-                    cv.rect((f * fw + px) as i64, gy, (f * fw + px) as i64 + 1, fh as i64, [shade, shade - 4, shade - 9]);
-                }
-                let (mut pos, mut col) = (Vec::new(), Vec::new());
-                let mut lights = Vec::new();
-                let mut puffs = energy_art::Puffs { smoke: Vec::new(), dust: Vec::new() };
-                energy_art::draw(&scr, &to_screen, &a, seed, None, t, t, LC, 0.8, &mut pos, &mut col, &mut lights, &mut puffs);
-                cv.quads(cx, cy, &pos, &col);
-                // Its smoke, drawn as soot blocks here (the game pours fluid
-                // smoke).
-                for (si, &(sx, sy, side, _amt, _soot, _steam)) in puffs.smoke.iter().enumerate() {
-                    for n in 0..10 {
-                        let age = ((t * 0.7 + n as f64 * 0.37 + si as f64 * 0.21) % 3.0) / 3.0;
-                        let (x, y) = (sx + side * 6.0 * age, sy + 30.0 * age);
-                        let s0 = to_screen(x, y);
-                        let rr = ((1.0 + 5.0 * age) / mpp) as i64;
-                        let g = (40.0 + 30.0 * age) as u8;
-                        let (x0, y0) = ((cx + s0.x) as i64, (cy - s0.y) as i64);
-                        if age < 0.95 {
-                            cv.rect(x0 - rr, y0 - rr, x0 + rr, y0 + rr, [g, g - 2, g - 4]);
-                        }
-                    }
-                }
-                cv.rule(fh - 1);
             }
-            (cv.png(), fw)
+            (strip.png(), fw)
         }
         "ship" => {
             // Two ships: the first grown, filling; the second growing from the
@@ -983,6 +1012,15 @@ fn serve(port: u16) {
                 let frames = query(q, "frames").and_then(|v| v.parse().ok()).unwrap_or(32usize);
                 let (png, _fw) = anim_png(&unit, seed, k, tier, frames, mpp, query_tiers(q));
                 ("200 OK", "image/png", png)
+            }
+            "/frame.png" => {
+                // One frame of its walk at `t` s (the live view: the page
+                // asks for frames as fast as they come, on its own clock).
+                request_numbers(q);
+                let tier = query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4);
+                let t: f64 = query(q, "t").and_then(|v| v.parse().ok()).unwrap_or(0.0f64).max(0.0);
+                let cv = acc_walk_frame(&acc_spec(), seed, k, tier, t, mpp);
+                ("200 OK", "image/png", cv.png())
             }
             "/sheet.png" => {
                 request_numbers(q);

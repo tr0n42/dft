@@ -501,6 +501,13 @@ pub fn cutter_model(eco: &mut dft_sim::economy::Economy) {
         Ok("1") => eco.units.slot_cutters = true,
         _ => {}
     }
+    // (The Accumulator's device, DFT_ACC_TIER 0 furnace .. 4 black hole, over
+    // economy.toml's `accumulator.tier`: the run-game-accumulator-*.bat
+    // launchers, to see each device in the game. A recording replays only
+    // with the same.)
+    if let Some(t) = std::env::var("DFT_ACC_TIER").ok().and_then(|v| v.trim().parse::<u8>().ok()) {
+        eco.accumulator.tier = t.min(eco.accumulator.device.len().saturating_sub(1) as u8);
+    }
 }
 
 pub fn build_body(src: &Source) -> Result<(Arc<dft_sim::planet::Planet>, dft_sim::economy::Economy), String> {

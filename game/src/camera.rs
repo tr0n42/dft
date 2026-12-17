@@ -135,6 +135,11 @@ pub struct Camera {
     /// A unit the camera is following (the Watch panel), over the director
     /// and the player alike until the player drags or pans.
     pub follow: Option<Follow>,
+    /// On the Accumulator (DFT_LOOK_ACC=1, the run-game-accumulator-*.bat
+    /// launchers) until the player pans or drags: zoom stays free. Whether it
+    /// has been framed yet.
+    pub on_acc: bool,
+    acc_framed: bool,
 }
 
 /// The camera on one unit: it glides there and zooms in, then stays on it.
@@ -193,6 +198,8 @@ fn setup(mut commands: Commands, o: Res<crate::Options>) {
         status: String::new(),
         why: "",
         follow: None,
+        on_acc: std::env::var_os("DFT_LOOK_ACC").is_some(),
+        acc_framed: false,
     });
 }
 
@@ -253,6 +260,23 @@ fn direct(
     }
     cam.happened.retain(|h| now - h.3 < HAPPENED_S);
     let _ = cam.hubs_seen;
+    if cam.on_acc {
+        let first = run.0.out.lock().stats.accs.first().cloned();
+        if let Some(a) = first {
+            // (Its collar's middle, a little above, so it stands whole in
+            // view with its heart and its feet.)
+            let p = crate::accumulator::pose(&a, fleet.clock);
+            let r = p.mid.0.hypot(p.mid.1).max(1.0);
+            view.x = p.mid.0 + p.mid.0 / r * 10.0;
+            view.y = p.mid.1 + p.mid.1 / r * 10.0;
+            if !cam.acc_framed {
+                cam.acc_framed = true;
+                view.mpp = 0.45;
+            }
+            cam.status = "on the Accumulator (pan or drag to let go)".into();
+            return;
+        }
+    }
     if cam.follow.is_some() {
         follow(&mut cam, &mut view, &fleet, &run, now);
         return;

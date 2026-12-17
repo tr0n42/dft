@@ -53,10 +53,11 @@
     <canvas id="view" width="900" height="560" aria-label="The unit's block model, turned with the mouse"></canvas>
   </div>
   <div class="panel" id="animpanel">
-    <h2>Animation: its moving parts, looping</h2>
+    <h2>Animation: its moving parts (the Accumulator plays live, walked by the game's own rules)</h2>
     <div class="tools">
       <label>Zoom <select id="ampp"><option value="0.15">0.15 m a pixel</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="0.6">0.6</option><option value="1">1</option><option value="2">2</option></select></label>
       <label>Speed <input id="afps" type="range" min="2" max="30" value="12"> <span id="afpsv">12</span> a second</label>
+      <label id="alivew">Game speed <select id="alive"><option value="1">1x (as the game plays it)</option><option value="2">2x</option><option value="4" selected>4x</option><option value="10">10x</option></select></label>
       <button id="aplay">Pause</button>
       <span id="astatus"></span>
     </div>
@@ -215,8 +216,39 @@ function pickSprite(deg) {
 
 // ---- The animation: a strip of frames from /anim.png, looping ----
 const anim = { img: null, frames: 32, i: 0, playing: true };
+// The Accumulator plays live: each frame drawn by the game's code at the
+// moment of its walk the page's clock has reached (the simulation's own
+// stride rules), as fast as the viewer makes them.
+const live = { on: false, t0: performance.now(), base: 0, busy: false, gen: 0 };
+function liveT() { return live.base + (performance.now() - live.t0) / 1000 * Number($("alive").value); }
+function liveLoop() {
+  if (!live.on || live.busy) return;
+  if (!anim.playing) { setTimeout(liveLoop, 100); return; }
+  live.busy = true;
+  const gen = live.gen, t = liveT();
+  const img = new Image();
+  img.onload = () => {
+    live.busy = false;
+    if (gen !== live.gen) { liveLoop(); return; }
+    const c = $("anim");
+    if (c.width !== img.width || c.height !== img.height) { c.width = img.width; c.height = img.height; }
+    const gg = c.getContext("2d");
+    gg.imageSmoothingEnabled = false;
+    gg.drawImage(img, 0, 0);
+    $("astatus").textContent = `game time ${t.toFixed(1)} s`;
+    requestAnimationFrame(liveLoop);
+  };
+  img.onerror = () => { live.busy = false; $("astatus").textContent = "couldn't reach the viewer: is its black window still open?"; setTimeout(liveLoop, 1000); };
+  img.src = `/frame.png?${params()}&mpp=${$("ampp").value}&t=${t.toFixed(3)}`;
+}
 function loadAnim() {
   if (!unit || !unit.views.includes("anim")) return;
+  const wasLive = live.on;
+  live.on = unit.id === "accumulator";
+  $("alivew").style.display = live.on ? "" : "none";
+  $("afps").parentElement.style.display = live.on ? "none" : "";
+  live.gen++;
+  if (live.on) { anim.img = null; if (!wasLive) { live.base = 0; live.t0 = performance.now(); } liveLoop(); return; }
   anim.frames = unit.id === "ship" ? 24 : 32;
   $("astatus").textContent = "making it...";
   const img = new Image();
@@ -244,7 +276,11 @@ function tick() {
 }
 $("ampp").onchange = loadAnim;
 $("afps").oninput = e => { $("afpsv").textContent = e.target.value; };
-$("aplay").onclick = () => { anim.playing = !anim.playing; $("aplay").textContent = anim.playing ? "Pause" : "Play"; };
+$("aplay").onclick = () => {
+  if (live.on) { if (anim.playing) { live.base = liveT(); } else { live.t0 = performance.now(); } }
+  anim.playing = !anim.playing; $("aplay").textContent = anim.playing ? "Pause" : "Play";
+};
+$("alive").onchange = () => { live.base = liveT(); live.t0 = performance.now(); };
 
 // ---- Making it ----
 async function regenerate(keepDesign) {

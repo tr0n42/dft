@@ -58,7 +58,7 @@ mod opener;
 mod heatsink;
 #[path = "units/accumulator.rs"]
 mod accumulator;
-pub use accumulator::AccView;
+pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccView};
 #[path = "units/forester.rs"]
 mod forester;
 #[path = "units/abductor.rs"]

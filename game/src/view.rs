@@ -152,6 +152,7 @@ fn controls(
     if kx != 0.0 || ky != 0.0 {
         cam.manual(now);
         cam.follow = None;
+        cam.on_acc = false;
         let speed = view.w.max(view.h) * view.mpp / 1.5;
         view.x += kx * speed * dt;
         view.y += ky * speed * dt;
@@ -168,6 +169,7 @@ fn controls(
     if (buttons.pressed(MouseButton::Right) || buttons.pressed(MouseButton::Left)) && motion.delta != Vec2::ZERO {
         cam.manual(now);
         cam.follow = None;
+        cam.on_acc = false;
         let (dx, dy) = (-(motion.delta.x as f64) * view.mpp, motion.delta.y as f64 * view.mpp);
         view.x += dx;
         view.y += dy;
