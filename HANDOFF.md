@@ -4412,6 +4412,28 @@ critic's runs), a taped stride and a filmed strike and swallow in the game,
 the full test suite after the critics' round, the skin baked into the model.
 Still open from before: the dev planet's energy in the game (below).
 
+**Later the same day** (after the devices):
+- **Legs** as snakes (a spline with a travelling wave), 15 m at the hip to 9 m at the foot (Benjamin).
+- **Delivery from orbit**: a heat-shielded package falls from 28 km at 2 km/s and strikes (the kinetic model);
+  the shield bursts into plates; the legs unfurl, crash down and lift it; it lights up, the reactor drops in,
+  it climbs out and grazes under the mother swarm. Test planet: `run-game-test-planet.bat` (camera at the top).
+- **Crater** (Benjamin: "much bigger ... side to side but also up and out"): the package's mass is chosen for a
+  280 m transient crater, the largest the impact model digs cell by cell (past that it fell back to a buried
+  blast that threw slabs straight up). Its flow moves a slice of about 60k cells a tick (whole, it cost 1.2 s
+  a game second, then 80-160 ms hitches).
+- **Fluid fire, stage 1** (docs/design/fluid-fire.md; design review docs/critiques/2026-12-17-fluid-fire-design/,
+  direction docs/art-direction/2026-12-17-fluid-fire/, build review docs/critiques/2026-12-17-fluid-fire-build/
+  with response.md): the smoke fluid carries fuel and its burn rate; it burns paying for its heat; drawn as the
+  Lit Seam (burning) and Ember Plates (hot); `smoke::fire` pours it. Used by the Accumulator: a burning wake in
+  air, a dusty shock-heated fireball and ground surge at the hit, the furnace stacks' puffing tongues.
+  GIFs: out/viewer-recordings/landing-fire.gif, furnace-flames.gif.
+
+**Open from the fire review:** Ember Plates not yet seen in a film (the stage-1 bench: 0.5/2/8 m a pixel, air
+and vacuum); seams from the fluid's own burn instead of noise; a products (oxygen) field; the fluid drawn in
+front of the machine at the hit; the 240 ms frame at the hit (crater setup); about 21 ms median frames after
+the hit (the Accumulator's drawing is 4-6 ms); the medium's GPU cost A/B against ec7be98; the spectacle
+lever's fire parts; the black-hole, antimatter and strobe calls above.
+
 ## Session report (14 to 16 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
