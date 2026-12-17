@@ -32,3 +32,8 @@ where it was seen (picture), and what to do instead.
 14. **The spider on a table.** Feet far wider than the body (a 254 m stance round an 84 m body), knees at hull height, legs straightening at full reach into one bar. Instead: columns under the mass, a stance at most twice the body's width, every knee bent outward at least 20°.
 15. **The chain of tiles.** Leg segments drawn as square tiles with a seam across every few metres: a chain or a centipede. Instead: long sheath plates (14-18 m) overlapping with a lit lip; a greave on the shin.
 16. **The tinted swap.** Tiers that change one organ's colour and a puff of smoke. Instead: each tier owns the heart, the core, the crown, the skin, a rhythm, a ground trace and one rare event, with its own far read that is a shape of light, not a tint.
+
+## Found 17 Dec 2026, after the devices build (2026-12-17-accumulator-devices/answers.md)
+
+17. **The reticle.** Thin full circles with radial strokes round a focal point (the black hole's ION ring and diagonal claws, the antimatter's outline ellipses): a gunsight or an atom symbol. Instead: the holder grips from one side, the field shown in pieces where it works, no closed curve and no line through the centre.
+18. **Floating hardware.** A machine part hung in open air clear of its carrier (the fission cocoon and the antimatter cage, about 2 m clear of the cradle). Instead: every machine part touches the body; only the energy itself floats, and something visibly reaches for it.

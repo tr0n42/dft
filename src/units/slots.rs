@@ -1550,8 +1550,10 @@ impl Sim {
             if !f.reach.meets(bx) {
                 continue;
             }
+            // (Those waiting looked up in a set: as `wreck_slots`.)
+            let waiting: std::collections::HashSet<u32> = f.waiting.iter().copied().collect();
             for (&i, trip) in &f.trips {
-                if f.waiting.contains(&i) {
+                if waiting.contains(&i) {
                     continue;
                 }
                 let p = self.slot_pos(trip, now);
@@ -1566,23 +1568,30 @@ impl Sim {
         near.into_iter().take(most).map(|(_, h, i, p)| (h, i, p)).collect()
     }
 
-    /// Slot i of flock h taken whole at `at` by an accumulator's device
-    /// (annihilated, swallowed): nothing falls, nothing spills. Returns its
-    /// mass with its load (kg). The game is sent its trip ending there.
-    pub(super) fn slot_take(&mut self, h: usize, i: u32, at: (f64, f64)) -> f64 {
-        let Some(mut trip) = self.slot_flocks[h].trips.remove(&i) else { return 0.0 };
+    /// Slot i of flock h taken at `at` by an accumulator's device: no wreck
+    /// falls; its load spills there if `spill` (a zap), or goes with it (a
+    /// swallow). Returns its own mass and its load's (kg). The game is sent
+    /// its trip ending there.
+    pub(super) fn slot_take(&mut self, h: usize, i: u32, at: (f64, f64), spill: bool) -> (f64, f64) {
+        let Some(mut trip) = self.slot_flocks[h].trips.remove(&i) else { return (0.0, 0.0) };
         self.slot_flocks[h].n -= 1;
         self.slot_flocks[h].joined.pop_back();
         self.hub_load[h] = self.hub_load[h].saturating_sub(1);
         self.deaths += 1;
         self.happen(Happening::Losses, at);
-        let kg = self.eco.harvester.mass_cost + trip.kg;
+        let body = self.eco.harvester.mass_cost;
+        let load = if spill {
+            self.spill_cargo(at, trip.kg, (0.0, 0.0), dft_hash(i as u64, self.tick as i64, h as i64));
+            0.0
+        } else {
+            trip.kg
+        };
         trip.home = at;
         trip.home_at = self.tick;
         let mut v = self.slot_view(h, i, &trip);
         v.lost = true;
         self.slot_view_push(v);
-        kg
+        (body, load)
     }
 
     /// Slot i of flock h lost on its trip at `at` (melted): its scrap falls

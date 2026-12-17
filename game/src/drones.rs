@@ -1908,6 +1908,16 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             let accs = run.0.out.lock().stats.accs.clone();
             let mut al: Vec<(f64, f64, f64, [f32; 3], f32)> = Vec::new();
             for a in &accs {
+                // (Only in view: a box round it of its size and the black
+                // hole's reach; the performance critic, 17 Dec. Its devices'
+                // memory runs from the clock, so frames skipped cost nothing
+                // in what is shown.)
+                let g = a.foot_r.iter().sum::<f64>() / 4.0 + 110.0;
+                let sp = v.to_screen(a.a.cos() * g, a.a.sin() * g);
+                let reach = (220.0 / v.mpp) as f32;
+                if sp.x.abs() > v.w as f32 * 0.5 + reach || sp.y.abs() > v.h as f32 * 0.5 + reach {
+                    continue;
+                }
                 let lamp = crate::lights::Lights::pulse(real_t, a.a);
                 quads += crate::accumulator::draw(&scr, &v, a, now, real_t, lc, lamp, &mut pos, &mut col, &mut al);
             }

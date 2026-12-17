@@ -871,6 +871,31 @@ impl Bodies {
         out
     }
 
+    /// The bodies in the air whose place is within `r` of any of `near`
+    /// (judged first by where each body is, before its cells are weighed:
+    /// the performance critic, 17 Dec, the whole planet's rubble walked
+    /// every second for the two nearest).
+    pub fn adrift_near(&self, w: &World, near: &[(f64, f64)], r: f64) -> Vec<Adrift> {
+        let mut out = Vec::new();
+        for l in &self.loose {
+            let f = &self.frames[&l.frame];
+            let t = f.phys.bodies[l.handle].translation();
+            let p = (t.x as f64 + f.origin.0, t.y as f64 + f.origin.1);
+            // (A body's origin lies within its own extent of its cells.)
+            let slack = l.cells.len() as f64;
+            if !near.iter().any(|q| (p.0 - q.0).hypot(p.1 - q.1) <= r + slack) {
+                continue;
+            }
+            let n = l.cells.len().max(1) as Real;
+            let (mx, my) = l.cells.iter().fold((0.0, 0.0), |a, ((i, j), _)| (a.0 + *i as Real + 0.5, a.1 + *j as Real + 0.5));
+            let at = self.world_point(l, Vector::new(mx / n, my / n));
+            let v = f.phys.bodies[l.handle].linvel();
+            let kg = l.cells.iter().map(|c| w.planet.mats.get(c.1).density).sum();
+            out.push(Adrift { id: l.id, at, vel: (v.x as f64, v.y as f64), kg });
+        }
+        out
+    }
+
     /// A drone takes body `id` out of the air, whole: its cells' materials
     /// (booked as mined), or none if it's gone (landed, or drifted off).
     pub fn grab(&mut self, w: &mut World, id: u64) -> Vec<MatId> {

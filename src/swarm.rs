@@ -843,8 +843,9 @@ pub struct Sim {
     pub acc_fuel_kg: f64,
     pub acc_exhaust_kg: f64,
     /// What the black hole has eaten (kg: cutters, loose ground, rubble),
-    /// turned to energy.
+    /// turned to energy; cutters antimatter has zapped (kg, vaporised).
     pub acc_eaten_kg: f64,
+    pub acc_zapped_kg: f64,
     /// Fuel set aside for the accumulators from each delivery (kg, by
     /// element): what their couriers take down.
     pub fuel_bunker: Vec<f64>,
@@ -1559,6 +1560,7 @@ impl Sim {
             acc_dropped: false,
             acc_fuel_kg: 0.0,
             acc_eaten_kg: 0.0,
+            acc_zapped_kg: 0.0,
             acc_exhaust_kg: 0.0,
             fuel_bunker: Vec::new(),
             energy_ships: if eco.accumulator.enabled { eco.energy.start_ships } else { 0 },

@@ -37,6 +37,27 @@ pub struct BodySource {
     pub text: String,
     pub seed: u64,
     pub glamour: f64,
+    /// The launcher's changes to the economy (`apply_economy`), kept so a
+    /// replay simulates what the game did: the cutter model, the
+    /// Accumulator's device (the performance critic, 17 Dec).
+    pub economy: Vec<(String, String)>,
+}
+
+/// A launcher's change to the economy, by name: `slot_cutters` (0 or 1),
+/// `acc_tier` (0 the furnace .. 4 the black hole). Unknown names are
+/// skipped.
+pub fn apply_economy(eco: &mut crate::economy::Economy, changes: &[(String, String)]) {
+    for (k, v) in changes {
+        match k.as_str() {
+            "slot_cutters" => eco.units.slot_cutters = v.trim() == "1",
+            "acc_tier" => {
+                if let Ok(t) = v.trim().parse::<u8>() {
+                    eco.accumulator.tier = t.min(eco.accumulator.device.len().saturating_sub(1) as u8);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The body and economy from a body file's text (resized already if it
@@ -52,7 +73,8 @@ pub fn build_planet(data: &Path, src: &BodySource) -> Result<(crate::planet::Pla
         spec.life = Some(1.0);
     }
     let planet = crate::planet::Planet::new(spec, mats)?;
-    let eco = crate::economy::Economy::load(&data.join("economy.toml").to_string_lossy())?;
+    let mut eco = crate::economy::Economy::load(&data.join("economy.toml").to_string_lossy())?;
+    apply_economy(&mut eco, &src.economy);
     Ok((planet, eco))
 }
 
@@ -315,6 +337,9 @@ impl Sim {
         let _ = writeln!(o, "body {}", r.source.name);
         let _ = writeln!(o, "seed {}", r.source.seed);
         let _ = writeln!(o, "glamour {:?}", r.source.glamour);
+        for (k, v) in &r.source.economy {
+            let _ = writeln!(o, "economy {k} {v}");
+        }
         let _ = writeln!(o, "until {}", self.tick);
         for (t, i) in &r.inputs {
             let _ = writeln!(o, "i {t} {}", write_input(i));
@@ -373,6 +398,7 @@ impl Replay {
             _ => return Err("not a recording (or a newer kind)".into()),
         }
         let (mut name, mut seed, mut glamour, mut until) = (String::new(), 0u64, 0.0f64, 0u64);
+        let mut economy = Vec::new();
         let (mut inputs, mut hashes, mut pace, mut parts) = (Vec::new(), Vec::new(), PaceLog::default(), Vec::new());
         for (n, line) in lines.enumerate() {
             let bad = |what: &str| format!("line {}: {what}: {line}", n + 2);
@@ -382,6 +408,10 @@ impl Replay {
                 "seed" => seed = v.parse().map_err(|_| bad("seed"))?,
                 "glamour" => glamour = v.parse().map_err(|_| bad("glamour"))?,
                 "until" => until = v.parse().map_err(|_| bad("until"))?,
+                "economy" => {
+                    let (a, b) = v.split_once(' ').ok_or_else(|| bad("economy"))?;
+                    economy.push((a.to_string(), b.to_string()));
+                }
                 "i" => {
                     let (t, rest) = v.split_once(' ').ok_or_else(|| bad("input"))?;
                     inputs.push((t.parse().map_err(|_| bad("tick"))?, read_input(rest).map_err(|e| bad(&e))?));
@@ -404,7 +434,7 @@ impl Replay {
                 _ => return Err(bad("unknown line")),
             }
         }
-        Ok(Replay { source: BodySource { name, text: body_text, seed, glamour }, inputs, hashes, pace, parts, until })
+        Ok(Replay { source: BodySource { name, text: body_text, seed, glamour, economy }, inputs, hashes, pace, parts, until })
     }
 
     /// The names of `Sim::state_parts`.

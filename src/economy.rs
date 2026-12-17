@@ -695,6 +695,10 @@ fn start_off_m() -> f64 {
 fn land_s() -> f64 {
     15.0
 }
+fn two() -> f64 {
+    2.0
+}
+
 fn heart_up_m() -> f64 {
     64.0
 }
@@ -749,6 +753,9 @@ pub struct AccDevice {
     pub zap_m: f64,
     #[serde(default)]
     pub zap_gap_s: f64,
+    /// The energy a zap takes from the charge (E: vaporising a cutter).
+    #[serde(default)]
+    pub zap_e: f64,
     /// The black hole: a cutter within `pull_m` of its heart is swallowed,
     /// one at most every `eat_gap_s` (s); loose ground and flying rubble
     /// within `ground_m` of the ground under it rise into it, at most
@@ -762,6 +769,9 @@ pub struct AccDevice {
     pub ground_m: f64,
     #[serde(default)]
     pub eat_cells_s: f64,
+    /// Flying rubble it takes in a second, at most.
+    #[serde(default = "two")]
+    pub eat_rubble_s: f64,
     #[serde(default)]
     pub eat_e_per_kg: f64,
 }

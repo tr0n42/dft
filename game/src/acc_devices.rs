@@ -1211,13 +1211,27 @@ fn black_hole(d: &Dev, o: &mut Out) {
     let t = d.now;
     // What it ate lately: the disk brighter for it.
     let ate = d.a.events.iter().filter(|e| matches!(e.0, AccEventKind::EatCell | AccEventKind::EatRubble | AccEventKind::EatCutters) && t - e.3 < 6.0 && t >= e.3).count();
-    let feeding = ate >= 8;
-    let glow = (0.0 + ate as f64 * 0.25).min(3.0);
+    // (Its appetite: each thing eaten counts as it arrives, easing in and
+    // dying away, so the meal swells and settles with no jump.)
+    let appetite: f64 = d
+        .a
+        .events
+        .iter()
+        .filter(|e| matches!(e.0, AccEventKind::EatCell | AccEventKind::EatRubble | AccEventKind::EatCutters) && t >= e.3)
+        .map(|e| smooth((t - e.3) / 2.0) * (-(t - e.3) / 4.0).exp() / 5.0)
+        .sum::<f64>()
+        .min(1.0);
+    let feeding = appetite > 0.6;
+    // (The meal's start: the first thing eaten in its last 12 s.)
+    let meal_t = d.a.events.iter().filter(|e| matches!(e.0, AccEventKind::EatCell | AccEventKind::EatRubble | AccEventKind::EatCutters) && t >= e.3 && t - e.3 < 12.0).map(|e| e.3).fold(f64::INFINITY, f64::min);
+    let glow = appetite * 3.0;
     // On a footfall the fields flicker and the hole slips off centre.
     let ff = d.since_footfall();
-    let slip = if ff < 0.6 { (1.0 - ff / 0.6) * 2.0 * if h(t.to_bits() >> 24, 1, 0x511) < 0.5 { -1.0 } else { 1.0 } } else { 0.0 };
+    // (Which way: by the footfall's own number, one way for the whole slip.)
+    let fall_no = d.a.stride.map_or(0, |s| (s.6 * 10.0) as u64);
+    let slip = if ff < 0.6 { (1.0 - ff / 0.6) * 2.0 * if h(fall_no, 1, 0x511) < 0.5 { -1.0 } else { 1.0 } } else { 0.0 };
     let flicker = ff < 0.3 && (t * 25.0).sin() > 0.0;
-    let lower = if feeding { 10.0 * smooth(((t % 30.0) / 2.0).min(1.0)) } else { 0.0 };
+    let lower = 10.0 * smooth((appetite - 0.3) / 0.5);
     let mut ras = d.ras_heart(0.0, (slip, -lower));
     // The disk: 34 m across, seen nearly edge on; its approaching side
     // bright, its receding side dull; the far side's lensed arc over the top.
@@ -1290,7 +1304,8 @@ fn black_hole(d: &Dev, o: &mut Out) {
     o.quads += ras.flush(o.pos, o.col);
     let hc = d.heart_pt(slip, -lower);
     // Jets when it feeds: ION, sideways, 60 m each way.
-    if feeding && (t % 30.0) > 2.0 && (t % 30.0) < 3.5 {
+    let since_meal = t - meal_t;
+    if feeding && (2.0..3.5).contains(&since_meal) {
         let mut ras = d.ras_heart(0.0, (slip, -lower));
         for s in [-1.0f32, 1.0] {
             for k in 8..68 {

@@ -497,18 +497,24 @@ pub struct Start {
 /// then F9 or `--continue` loaded the save with the statistical cutters:
 /// the code review of 14 Dec 2026.)
 pub fn cutter_model(eco: &mut dft_sim::economy::Economy) {
+    dft_sim::replay::apply_economy(eco, &economy_changes());
+}
+
+/// The launcher's changes to the economy: DFT_SLOT_CUTTERS (0 the old flown
+/// cutters, 1 slots) and DFT_ACC_TIER (the Accumulator's device, 0 furnace ..
+/// 4 black hole: the run-game-accumulator-*.bat launchers), over
+/// economy.toml's. Recorded with the body, so replays make the same.
+pub fn economy_changes() -> Vec<(String, String)> {
+    let mut out = Vec::new();
     match std::env::var("DFT_SLOT_CUTTERS").as_deref() {
-        Ok("0") => eco.units.slot_cutters = false,
-        Ok("1") => eco.units.slot_cutters = true,
+        Ok("0") => out.push(("slot_cutters".to_string(), "0".to_string())),
+        Ok("1") => out.push(("slot_cutters".to_string(), "1".to_string())),
         _ => {}
     }
-    // (The Accumulator's device, DFT_ACC_TIER 0 furnace .. 4 black hole, over
-    // economy.toml's `accumulator.tier`: the run-game-accumulator-*.bat
-    // launchers, to see each device in the game. A recording replays only
-    // with the same.)
     if let Some(t) = std::env::var("DFT_ACC_TIER").ok().and_then(|v| v.trim().parse::<u8>().ok()) {
-        eco.accumulator.tier = t.min(eco.accumulator.device.len().saturating_sub(1) as u8);
+        out.push(("acc_tier".to_string(), t.to_string()));
     }
+    out
 }
 
 pub fn build_body(src: &Source) -> Result<(Arc<dft_sim::planet::Planet>, dft_sim::economy::Economy), String> {
@@ -519,7 +525,7 @@ pub fn build_body(src: &Source) -> Result<(Arc<dft_sim::planet::Planet>, dft_sim
 impl Source {
     /// As a recording keeps it (src/replay.rs).
     pub fn body_source(&self) -> dft_sim::replay::BodySource {
-        dft_sim::replay::BodySource { name: self.name.clone(), text: self.text.clone(), seed: self.seed, glamour: self.glamour }
+        dft_sim::replay::BodySource { name: self.name.clone(), text: self.text.clone(), seed: self.seed, glamour: self.glamour, economy: economy_changes() }
     }
 }
 
