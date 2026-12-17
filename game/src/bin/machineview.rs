@@ -816,7 +816,7 @@ fn live_frame(seed: u64, k: usize, tier: u8, gt: f64, mpp: f64) -> Canvas {
     let (fw, fh) = acc_frame_size(mpp);
     let mut guard = LIVE.lock().unwrap();
     let fresh = match guard.as_ref() {
-        Some(lp) => lp.tier != tier || lp.t0 + gt + 1.0 < lp.sim.time() - 1.0 && gt < 0.5,
+        Some(lp) => lp.tier != tier,
         None => true,
     };
     if fresh {
@@ -833,6 +833,12 @@ fn live_frame(seed: u64, k: usize, tier: u8, gt: f64, mpp: f64) -> Canvas {
     let now = lp.sim.time();
     if target > now {
         lp.sim.run(target.min(now + 3.0));
+    }
+    // (The page's clock is a rate, not a place: run back, or more than the
+    // simulation could keep up with, it is taken from where the simulation
+    // is, so the planet never waits for the clock nor chases it.)
+    if target < now || target > lp.sim.time() + 0.5 {
+        lp.t0 = lp.sim.time() - gt;
     }
     draw_live(&lp.sim, seed, k, mpp, fw, fh)
 }

@@ -229,8 +229,11 @@ const anim = { img: null, frames: 32, i: 0, playing: true };
 // The Accumulator plays live: each frame drawn by the game's code at the
 // moment of its walk the page's clock has reached (the simulation's own
 // stride rules), as fast as the viewer makes them.
-const live = { on: false, t0: performance.now(), base: 0, busy: false, gen: 0 };
-function liveT() { return live.base + (performance.now() - live.t0) / 1000 * Number($("alive").value); }
+// (The clock runs at the speed it was set to since it was last set: a change
+// of speed starts a new stretch from where it was, never recounting the time
+// gone by at the new speed.)
+const live = { on: false, t0: performance.now(), base: 0, busy: false, gen: 0, speed: 4 };
+function liveT() { return live.base + (performance.now() - live.t0) / 1000 * live.speed; }
 function liveLoop() {
   if (!live.on || live.busy) return;
   if (!anim.playing) { setTimeout(liveLoop, 100); return; }
@@ -259,7 +262,7 @@ function loadAnim() {
   $("recwrap").style.display = live.on ? "" : "none";
   $("afps").parentElement.style.display = live.on ? "none" : "";
   live.gen++;
-  if (live.on) { anim.img = null; if (!wasLive) { live.base = 0; live.t0 = performance.now(); } liveLoop(); return; }
+  if (live.on) { anim.img = null; if (!wasLive) { live.base = 0; live.t0 = performance.now(); live.speed = Number($("alive").value); } liveLoop(); return; }
   anim.frames = unit.id === "ship" ? 24 : 32;
   $("astatus").textContent = "making it...";
   const img = new Image();
@@ -291,7 +294,7 @@ $("aplay").onclick = () => {
   if (live.on) { if (anim.playing) { live.base = liveT(); } else { live.t0 = performance.now(); } }
   anim.playing = !anim.playing; $("aplay").textContent = anim.playing ? "Pause" : "Play";
 };
-$("alive").onchange = () => { live.base = liveT(); live.t0 = performance.now(); };
+$("alive").onchange = () => { live.base = liveT(); live.t0 = performance.now(); live.speed = Number($("alive").value); };
 // The recorder: the viewer draws the walk from here, each frame an exact
 // step of game time (smooth whatever the drawing costs), and saves the
 // frames and a GIF in out/viewer-recordings.
