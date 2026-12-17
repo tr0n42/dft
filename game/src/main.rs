@@ -113,6 +113,7 @@ mod smoke;
 mod tape;
 mod stars;
 mod acc_devices;
+mod acc_parts;
 mod accumulator;
 mod energy_art;
 mod stockpile;

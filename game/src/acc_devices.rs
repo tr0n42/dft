@@ -237,6 +237,7 @@ impl Dev<'_> {
 
     /// A raster laid along the ground (or any circle round the body's
     /// middle) at world point `at`: u along it, w up.
+    #[allow(dead_code)]
     fn ras_level(&self, at: (f64, f64)) -> Raster {
         let ang = at.1.atan2(at.0) - PI / 2.0;
         Raster::new(self.scr, (self.to_screen)(at.0, at.1), ang as f32)
@@ -258,7 +259,7 @@ impl Dev<'_> {
     }
 
     /// Seconds since its last foot came down (large if none lately).
-    fn since_footfall(&self) -> f64 {
+    pub fn since_footfall(&self) -> f64 {
         match self.a.stride {
             Some((_, _, _, _, _, _, t0, _)) => self.now - t0,
             None => 1e9,
@@ -378,14 +379,8 @@ pub fn skin(d: &Dev, x: i32, y: i32, m: Metal, g: f32, step: i8) -> Option<[f32;
             None
         }
         2 => {
-            // Slick: lips lit pink, a running light climbing each lip.
-            if bi_lip.is_some() {
-                let run = ((t * 10.0 + y as f64 * 3.7) % 48.0) as i32;
-                if (ax - geo.core_half - 2 - run).abs() <= 1 {
-                    return Some(st(&HALO, 1));
-                }
-                return Some(st(&HALO, 3));
-            }
+            // (No lit lips: the plates rest; its colour shows only where its medium does,
+            // through glass: the director's habit 25, "Tron trim", 17 Dec.)
             None
         }
         3 => {
@@ -404,11 +399,8 @@ pub fn skin(d: &Dev, x: i32, y: i32, m: Metal, g: f32, step: i8) -> Option<[f32;
                     let dy = lip - y;
                     let reach = half - dy * half / depth.max(1);
                     if dy < depth && (ax - bx).abs() <= reach {
-                        return Some(if (ax - bx).abs() == reach || dy == depth - 1 { st(&PLASMA, 2) } else { Metal::Dark.rgb(0.0) });
+                        return Some(if (ax - bx).abs() == reach || dy == depth - 1 { Metal::Dark.rgb(0.25) } else { Metal::Dark.rgb(0.0) });
                     }
-                }
-                if lip == y {
-                    return Some(st(&PLASMA, 3));
                 }
             }
             None

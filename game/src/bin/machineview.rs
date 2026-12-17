@@ -46,6 +46,9 @@ mod energy_art;
 #[path = "../acc_devices.rs"]
 #[allow(dead_code)]
 mod acc_devices;
+#[path = "../acc_parts.rs"]
+#[allow(dead_code)]
+mod acc_parts;
 
 use bevy::math::Vec2;
 use machines::{B, Design, HaulerLook, Metal, Screen};

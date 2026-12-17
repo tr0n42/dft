@@ -1264,54 +1264,26 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         ras.put(lx(x as f32), y as f32, lin(c));
     }
     quads += ras.flush(pos, col);
-    // Its holding cell: a ribbed recess in the belly (seen in the cut, as the
-    // ground is), the heart sitting in it until it is let down.
+    // Its parts (acc_parts.rs, the director's Circuit with each device's token: Benjamin, 17
+    // Dec): the cell window, the flank parts, the face panels, the ladder, and the conduits
+    // between them with the device's medium in their glass. (They replace the cell's black
+    // louvred square, the straight riser and manifold, and the lit plate lips.)
     let (bay_w, bay_h) = ((2.0 * hr + 6.0) as f32, (2.0 * hr + 6.0) as f32);
     if p.boot.t > 0.0 {
-        let mut ras = Raster::new(scr, mid_s, p.angle as f32);
-        let hw = (bay_w / 2.0).round() as i32;
-        for y in 0..bay_h as i32 {
-            for x in -hw..=hw {
-                let wall = x.abs() >= hw - 1 || y >= bay_h as i32 - 2;
-                let rib = y % 5 == 0;
-                let c = if wall { Metal::Dark.lit(0.35, 0) } else if rib { Metal::Bone.lit(0.3, -1) } else { Metal::Dark.rgb(0.07) };
-                ras.put(x as f32, y as f32, lin(c));
-            }
-        }
-        quads += ras.flush(pos, col);
-    }
-    // The riser and manifold, on the chassis's face.
-    if exhausts && p.boot.t > 0.0 && !m.geo.stacks.is_empty() {
-        let geo = &m.geo;
-        let mut ras = Raster::new(scr, mid_s, p.angle as f32);
-        let deck = geo.shoulder.1;
-        let top = (deck - 3).max(bay_h as i32 + 4);
-        let xr = -(geo.core_half + 2);
-        let x_end = geo.stacks.iter().map(|s| s.0).min().unwrap_or(xr) - 2;
-        let pipe_seg = |ras: &mut Raster, pts: &[(i32, i32)], s0: f64| -> f64 {
-            let mut s = s0;
-            for w in pts.windows(2) {
-                let (a0, b0) = (w[0], w[1]);
-                let n = (b0.0 - a0.0).abs().max((b0.1 - a0.1).abs());
-                let (dx, dy) = ((b0.0 - a0.0).signum(), (b0.1 - a0.1).signum());
-                for i in 0..=n {
-                    let (x, y) = (a0.0 + dx * i, a0.1 + dy * i);
-                    // (Across it: two walls and a glowing slot between.)
-                    let (nx, ny) = (-dy, dx);
-                    for o in -2i32..=2 {
-                        let c = if (s as i32) % 5 == 0 && o.abs() == 2 { Metal::Bone.lit(0.4, 0) } else if o.abs() == 2 { Metal::Dark.lit(0.35, 0) } else if o == 0 { pulse(s) } else { Metal::Armour.lit(0.45, -1) };
-                        ras.put(lx((x + nx * o) as f32), (y + ny * o) as f32, lin(c));
-                    }
-                    s += 1.0;
-                }
-            }
-            s
+        let sheet = crate::acc_parts::Sheet { seed: seed ^ (a.id as u64).wrapping_mul(0x9E37_79B9), tier: a.tier, levels: [0; 4] };
+        let lay = crate::acc_parts::layout_for(&m.geo, sheet, ((bay_w / 2.0).round() as i32, bay_h as i32), pp.generation);
+        let ctx = crate::acc_parts::Ctx {
+            t: real_t,
+            beat: beat_v as f64,
+            fill: fill,
+            running: (a.burning || a.tier > 0) && p.boot.mech > 0.5,
+            lc,
+            lamp,
+            since_stamp: dev.since_footfall().max(0.0),
+            fuel_c: [0.5, 0.39, 0.27],
         };
-        // (From the cell's top, where the stalk's duct comes in.)
-        let s1 = pipe_seg(&mut ras, &[(-6, bay_h as i32 - 2), (xr, bay_h as i32 - 2), (xr, top), (x_end, top)], hang);
-        for &(sx, _) in &geo.stacks {
-            pipe_seg(&mut ras, &[(sx, top), (sx, deck - 1)], s1 + (xr - sx).abs() as f64);
-        }
+        let mut ras = Raster::new(scr, mid_s, p.angle as f32);
+        crate::acc_parts::draw(&mut ras, &lay, &ctx);
         quads += ras.flush(pos, col);
     }
     // Its delivery: the package falling, the shield breaking up.

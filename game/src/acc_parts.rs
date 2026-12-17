@@ -1,0 +1,1063 @@
+//! The Accumulator's parts engine (docs/art-direction/2026-12-17-acc-variety/direction.md,
+//! Benjamin's pick in choice.md: "Circuit + token"). Benjamin, 17 Dec: "I want different
+//! technology coursing through each of them ... the external parts need to have both a shared
+//! library and pieces that are unique to each reactor type ... a good procedural generation engine
+//! that we can then take to other units"; "make connected systems that may look more like a rube
+//! Goldberg machine, but are visually compelling and seem at least somewhat plausible".
+//!
+//! Five pieces, as the director set them (choice 1):
+//! - the **anatomy**: the chassis's named mounts (A the cell window, B the rear outer flank, D the
+//!   crown, E the V of sky between the lobes, F the front outer flank, G face panels on the plate
+//!   bands, H the header over the cell, I the pod column);
+//! - the **library**: parts, each `shared` or one device's own, with a size range and ports;
+//! - the **recipe**: per device, which part goes on which mount and which medium runs where;
+//! - the **router**: conduits sunk into the plates between the parts' ports (Murray's widths 7, 5,
+//!   3; a bone clamp at most every 12 m, a knuckle at each turn, sight glass every 10-16 m);
+//! - the **media**: per device, what flows through the glass, its colour and its motion.
+//!
+//! A design is made from a **build sheet** (seed, device, part levels: the game-flow critic's
+//! hook, open for upgrades) once, its still blocks baked in linear colour (the performance critic:
+//! only the moving cells are coloured each frame).
+
+use crate::acc_devices::{CRIT, HALO, SOOT, STEAM};
+use crate::energy_art::{AccGeo, FIRE, ION, PLASMA};
+use crate::machines::{lin, Metal, Raster};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+
+fn h(a: u64, b: u64, s: u64) -> f64 {
+    dft_sim::noise::unit(dft_sim::noise::hash(a, b as i64, 0, s))
+}
+
+fn smooth(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// The build sheet: what a design is made from (the game-flow critic, 17 Dec: levels, unlocked
+/// parts and the planet go in here as the trees arrive; the cache is keyed on all of it).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Sheet {
+    pub seed: u64,
+    pub tier: u8,
+    /// Levels per part family (unused yet: all 0).
+    pub levels: [u8; 4],
+}
+
+/// What flows (choice 7: colour only where a medium shows through glass).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Med {
+    /// Furnace: hot-blast slugs surging on the cough, creeping between.
+    HotBlast,
+    /// Furnace: soot with embers.
+    TopGas,
+    /// Fission: the hot leg's beads, spaced at random like a counter's clicks.
+    Hot,
+    /// Fission: the cold leg, two steps dimmer.
+    Cold,
+    /// Steam flecks rising.
+    Steam,
+    /// Fusion: a pink stream with a bright bead every 16 m.
+    Halo,
+    /// Fusion: frost.
+    Frost,
+    /// Antimatter: violet bottles indexing along.
+    Bottles,
+    /// Antimatter: heat out of the converter, fading.
+    Heat,
+    /// Black hole: matter falling inward, faster and darker toward the hole.
+    Infall,
+    /// Black hole: bright slugs flying out.
+    OutSlug,
+    /// The swarm's lamp colour: charge on its way to the pods.
+    Lamp,
+}
+
+/// One frame's state for drawing.
+pub struct Ctx {
+    /// Real seconds (motion) and game seconds (events).
+    pub t: f64,
+    pub beat: f64,
+    pub fill: f32,
+    pub running: bool,
+    pub lc: [f32; 3],
+    pub lamp: f32,
+    /// Seconds since a foot last landed (the stamp).
+    pub since_stamp: f64,
+    /// The colour of what it eats (its hold's fuel).
+    pub fuel_c: [f32; 3],
+}
+
+/// The parts (the shared library first, then each device's own).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum K {
+    // Shared.
+    PumpBulb,
+    Vat,
+    Globe,
+    Valve,
+    Gauges,
+    Fins,
+    Hatch,
+    Ladder,
+    // Furnace.
+    Firebox,
+    Stoves,
+    Skip,
+    // Fission.
+    Grate,
+    Capsules,
+    Pressurizer,
+    Carousel,
+    // Fusion.
+    Iris,
+    Injector,
+    Coldbox,
+    Beamline,
+    // Antimatter.
+    Bubble,
+    TrapTrain,
+    Calorimeter,
+    Horseshoe,
+    // Black hole.
+    DarkGlass,
+    Sling,
+    Catcher,
+}
+
+/// A part placed on a mount: its box (x0, y0, w, h, in the chassis's blocks: x along its front,
+/// y up from the collar's underside), its own salt, a count (stoves, rings, rungs), and a path for
+/// parts that follow a curve (the skip's rail).
+#[derive(Clone, Debug)]
+pub struct Placed {
+    pub k: K,
+    pub x0: i32,
+    pub y0: i32,
+    pub w: i32,
+    pub h: i32,
+    pub salt: u64,
+    pub n: i32,
+    pub path: Vec<(i32, i32)>,
+    pub med: Med,
+}
+
+/// A conduit: its way (turns at right angles), its width, its medium, and where its glass is
+/// (each glass block with its distance along the way, for the motion).
+pub struct Route {
+    pub med: Med,
+    pub glass: Vec<(i32, i32, f64)>,
+    /// Flowing the other way (toward its start).
+    pub back: bool,
+}
+
+/// A design, made once: the parts, the conduits, and every still block baked.
+pub struct Layout {
+    pub parts: Vec<Placed>,
+    pub routes: Vec<Route>,
+    pub still: Vec<(i32, i32, [f32; 4])>,
+}
+
+struct Bake {
+    cells: Vec<(i32, i32, [f32; 4])>,
+}
+
+impl Bake {
+    fn put(&mut self, x: i32, y: i32, c: [f32; 3]) {
+        self.cells.push((x, y, lin(c)));
+    }
+}
+
+/// A lobe's row at height y: (inner, outer) x (as positive), front or rear.
+fn row(rows: &[(i32, i32, i32)], y: i32) -> Option<(i32, i32)> {
+    let first = rows.first()?.0;
+    let i = y - first;
+    if i < 0 {
+        return None;
+    }
+    rows.get(i as usize).filter(|r| r.0 == y).map(|r| (r.1, r.2))
+}
+
+fn lobe_span(rows: &[(i32, i32, i32)]) -> (i32, i32) {
+    (rows.first().map_or(0, |r| r.0), rows.last().map_or(0, |r| r.0))
+}
+
+/// Make the design for a sheet on this chassis (`bay`: the holding cell's half-width and height).
+pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
+    let seed = sheet.seed;
+    let r = |s: u64| h(seed, s, 0xA9C7);
+    let ri = |s: u64, lo: i32, hi: i32| lo + ((r(s) * (hi - lo + 1) as f64) as i32).min(hi - lo);
+    let tier = sheet.tier;
+    let (bw, bh) = bay;
+    let mut parts: Vec<Placed> = Vec::new();
+    let (f_lo, f_hi) = lobe_span(&geo.front);
+    let (r_lo, r_hi) = lobe_span(&geo.rear);
+    let outer_at = |rows: &[(i32, i32, i32)], y: i32| row(rows, y).map_or(0, |r| r.1);
+    let place = |k: K, x0: i32, y0: i32, w: i32, h: i32, salt: u64, n: i32, med: Med| Placed { k, x0, y0, w, h, salt, n, path: Vec::new(), med };
+    // The media for this device: (trunk front, trunk rear, panels, bridge).
+    let (m_front, m_rear, m_panel, m_bridge) = match tier {
+        0 => (Med::HotBlast, Med::TopGas, Med::HotBlast, Med::TopGas),
+        1 => (Med::Hot, Med::Cold, Med::Steam, Med::Steam),
+        2 => (Med::Halo, Med::Frost, Med::Frost, Med::Halo),
+        3 => (Med::Bottles, Med::Heat, Med::Bottles, Med::Heat),
+        _ => (Med::Infall, Med::OutSlug, Med::Infall, Med::OutSlug),
+    };
+    // ---- A: the cell window (its face is the holding cell's).
+    let a_k = match tier {
+        0 => K::Firebox,
+        1 => K::Grate,
+        2 => K::Iris,
+        3 => K::Bubble,
+        _ => K::DarkGlass,
+    };
+    parts.push(place(a_k, -bw, 0, 2 * bw + 1, bh, seed ^ 0xA, ri(1, 5, 7), m_front));
+    // ---- B: the rear outer flank; F: the front outer flank (outline parts, masses).
+    let b_y = r_lo + 6;
+    let b_x = -outer_at(&geo.rear, b_y + 20);
+    let f_y = f_lo + 6;
+    let f_x = outer_at(&geo.front, f_y + 15);
+    match tier {
+        0 => {
+            let n = ri(2, 2, 3);
+            let w = n * 12 + (n - 1);
+            let hh = ri(3, 38, 50);
+            parts.push(place(K::Stoves, b_x - w + 2, b_y, w, hh, seed ^ 0xB, n, Med::TopGas));
+            // The skip's rail up the front lobe's outer edge to the maw.
+            let mut p = place(K::Skip, f_x, f_y, 8, f_hi - f_y, seed ^ 0xF, 0, Med::HotBlast);
+            for y in (f_y..f_hi - 8).step_by(1) {
+                p.path.push((outer_at(&geo.front, y) + 2, y));
+            }
+            parts.push(p);
+        }
+        1 => {
+            parts.push(place(K::Capsules, b_x - 23, b_y, 22, ri(4, 36, 44), seed ^ 0xB, 2, Med::Steam));
+            parts.push(place(K::Pressurizer, f_x - 1, f_y + ri(5, 4, 12), 7, ri(6, 22, 28), seed ^ 0xF, 0, Med::Hot));
+        }
+        2 => {
+            parts.push(place(K::Injector, b_x - 18, b_y + 20, 18, 28, seed ^ 0xB, 3, Med::Halo));
+            if r(7) < 0.5 {
+                parts.push(place(K::Coldbox, f_x - 1, f_y + 6, 12, 20, seed ^ 0xF, 0, Med::Frost));
+            } else {
+                parts.push(place(K::Injector, f_x - 1, f_y + 20, 18, 28, seed ^ 0xF1, -3, Med::Halo));
+            }
+        }
+        3 => {
+            parts.push(place(K::TrapTrain, b_x - 11, b_y, 10, ri(8, 40, 50), seed ^ 0xB, 0, Med::Bottles));
+            parts.push(place(K::Calorimeter, f_x - 1, f_y + 4, 14, ri(9, 26, 32), seed ^ 0xF, ri(10, 3, 4), Med::Heat));
+        }
+        _ => {
+            parts.push(place(K::Catcher, b_x - 16, b_y + 10, 16, 30, seed ^ 0xB, 0, Med::OutSlug));
+            parts.push(place(K::Sling, f_x - 1, f_y + 8, 12, ri(11, 30, 40), seed ^ 0xF, ri(12, 6, 8), Med::OutSlug));
+        }
+    }
+    // ---- D: the crown (a device part on some seeds).
+    match tier {
+        1 if r(13) < 0.7 => parts.push(place(K::Carousel, geo.crown.0 - 6, geo.crown.1 - 4, 13, 13, seed ^ 0xD, 6, Med::Hot)),
+        3 => parts.push(place(K::Horseshoe, geo.crown.0 - 9, geo.crown.1 - 6, 19, 17, seed ^ 0xD, ri(14, 8, 10), Med::Bottles)),
+        _ => {}
+    }
+    // ---- I: the capacitor ladder beside the pods (every device ends in it: one species).
+    if let (Some(lo), Some(hi)) = (geo.pods.iter().map(|p| p.1).min(), geo.pods.iter().map(|p| p.1).max()) {
+        let px = geo.pods.iter().map(|p| p.0).min().unwrap_or(0);
+        let rungs = ri(15, 5, 8);
+        parts.push(place(K::Ladder, px - 8, lo, 6, (hi - lo).max(20), seed ^ 0x1, rungs, Med::Lamp));
+    }
+    // ---- G: face panels, shared parts on some plate bands (at least 40% of the bands bare).
+    let shared = [K::PumpBulb, K::Vat, K::Globe, K::Valve, K::Gauges, K::Fins, K::Hatch];
+    let mut g_ports: Vec<(i32, i32, bool)> = Vec::new();
+    let n_g = ri(16, 3, 5);
+    let mut used = 0;
+    for (i, &b) in geo.bands.iter().enumerate() {
+        if used >= n_g {
+            break;
+        }
+        if r(100 + i as u64) < 0.45 {
+            continue;
+        }
+        let front = i % 2 == 0;
+        let rows = if front { &geo.front } else { &geo.rear };
+        let y = b + 3;
+        let Some((inn, out)) = row(rows, y) else { continue };
+        let k = shared[(r(200 + i as u64) * shared.len() as f64) as usize % shared.len()];
+        let (w, hh) = match k {
+            K::PumpBulb => (ri(300 + i as u64, 7, 9), ri(300 + i as u64, 7, 9)),
+            K::Vat => (ri(301 + i as u64, 6, 10), ri(302 + i as u64, 10, 16)),
+            K::Globe => (ri(303 + i as u64, 8, 12), ri(303 + i as u64, 8, 12)),
+            K::Valve => (5, 5),
+            K::Gauges => (11, 4),
+            K::Fins => (6, 8),
+            _ => (4, 4),
+        };
+        // (Toward the lobe's outer side, clear of the cleft's trunk.)
+        let cx = (inn + (out - inn) * 3 / 5).max(inn + w / 2 + 6);
+        if cx + w / 2 >= out - 1 {
+            continue;
+        }
+        let x0 = if front { cx - w / 2 } else { -cx - w / 2 };
+        parts.push(place(k, x0, y, w, hh, seed ^ (0x6000 + i as u64), 0, m_panel));
+        g_ports.push((if front { x0 } else { x0 + w }, y + hh / 2, front));
+        used += 1;
+    }
+    // ---- The router.
+    let core = geo.core_half;
+    let top_f = f_hi - 14;
+    let top_r = r_hi - 14;
+    let tf = core + 4;
+    let tr = -(core + 4);
+    let mut bake = Bake { cells: Vec::new() };
+    let mut routes: Vec<Route> = Vec::new();
+    let mut lay = |pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt: u64, proud: bool| {
+        routes.push(conduit(&mut bake, pts, w, med, back, salt, proud));
+    };
+    // H: the header over the cell, joining both trunks.
+    lay(&[(tr, bh + 3), (tf, bh + 3)], 5, m_front, false, seed ^ 0x48, false);
+    // The trunks up the cleft's two edges.
+    lay(&[(tf, bh + 3), (tf, top_f)], 5, m_front, matches!(m_front, Med::Infall), seed ^ 0x70, false);
+    lay(&[(tr, bh + 3), (tr, top_r)], 5, m_rear, matches!(m_rear, Med::Infall), seed ^ 0x71, false);
+    // Branches to the flank parts (5 wide).
+    for p in parts.iter().filter(|p| matches!(p.k, K::Stoves | K::Capsules | K::Injector | K::TrapTrain | K::Catcher | K::Coldbox | K::Pressurizer | K::Calorimeter | K::Sling | K::Skip)) {
+        let port_y = (p.y0 + p.h / 2).min(if p.x0 < 0 { top_r - 4 } else { top_f - 4 });
+        if p.x0 < 0 {
+            lay(&[(tr, port_y), (p.x0 + p.w - 1, port_y)], 5, p.med, false, p.salt, false);
+        } else {
+            lay(&[(tf, port_y), (p.x0, port_y)], 5, p.med, false, p.salt, false);
+        }
+    }
+    // Capillaries to the panels (3 wide).
+    for &(px, py, front) in &g_ports {
+        let tx = if front { tf } else { tr };
+        lay(&[(tx, py), (px, py)], 3, m_panel, false, px as u64 ^ 0x9A, false);
+    }
+    // To the stacks along the shoulder deck (the rear trunk's top), and to the ladder.
+    let deck = geo.shoulder.1;
+    if !geo.stacks.is_empty() {
+        let x_end = geo.stacks.iter().map(|s| s.0).min().unwrap_or(tr) - 2;
+        let y = deck - 3;
+        lay(&[(tr, top_r.min(y)), (tr, y), (x_end, y)], 5, m_rear, false, seed ^ 0x5C, false);
+    }
+    if let Some(l) = parts.iter().find(|p| p.k == K::Ladder) {
+        lay(&[(tf, l.y0 + 2), (l.x0 - 1, l.y0 + 2)], 3, Med::Lamp, false, seed ^ 0x1A, false);
+    }
+    // E: the bridge over the V of sky (proud, crossing air), on some seeds; the fusion's beamline
+    // always.
+    if tier == 2 || r(17) < 0.6 {
+        let y_up = f_hi.max(r_hi) + 6;
+        lay(&[(tf, top_f), (tf, y_up), (tr, y_up), (tr, top_r)], 5, m_bridge, false, seed ^ 0xE, true);
+        if tier == 2 {
+            parts.push(Placed { k: K::Beamline, x0: tr, y0: y_up - 3, w: tf - tr, h: 7, salt: seed ^ 0xE1, n: ri(18, 5, 7), path: Vec::new(), med: Med::Halo });
+        }
+    }
+    // The still blocks of every part.
+    for p in &parts {
+        part_still(&mut bake, p);
+    }
+    Layout { parts, routes, still: bake.cells }
+}
+
+/// Lay a conduit: a Dark border, a Sinew body, bone clamps (swelling a block) at most every 12 m,
+/// a bone knuckle at each turn, and sight glass 3 blocks long every 10-16 m (kept for the motion).
+fn conduit(b: &mut Bake, pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt: u64, proud: bool) -> Route {
+    let half = w / 2;
+    let mut glass = Vec::new();
+    let mut s = 0.0f64;
+    let every = 10 + (h(salt, 1, 0xC0) * 6.0) as i32;
+    let clamp = 9 + (h(salt, 2, 0xC1) * 3.0) as i32;
+    for (si, seg) in pts.windows(2).enumerate() {
+        let (a, z) = (seg[0], seg[1]);
+        let n = (z.0 - a.0).abs().max((z.1 - a.1).abs());
+        let (dx, dy) = ((z.0 - a.0).signum(), (z.1 - a.1).signum());
+        let (nx, ny) = (-dy, dx);
+        for i in 0..=n {
+            if i == n && si + 2 < pts.len() {
+                continue;
+            }
+            let (x, y) = (a.0 + dx * i, a.1 + dy * i);
+            let si_i = s as i32;
+            let at_clamp = si_i % clamp == 0 && si_i > 0;
+            let in_glass = (si_i % every) < 3 && si_i % every >= 0 && si_i > 2;
+            for o in -(half + 1)..=(half + 1) {
+                let (cx, cy) = (x + nx * o, y + ny * o);
+                let edge = o.abs() == half;
+                let outside = o.abs() > half;
+                if outside {
+                    if at_clamp {
+                        b.put(cx, cy, Metal::Bone.lit(0.45, 0));
+                    } else if proud {
+                        b.put(cx, cy, Metal::Dark.rgb(0.1));
+                    }
+                    continue;
+                }
+                if at_clamp {
+                    b.put(cx, cy, Metal::Bone.lit(0.5, if edge { 0 } else { 1 }));
+                } else if edge {
+                    b.put(cx, cy, Metal::Dark.rgb(0.22));
+                } else if in_glass && o.abs() < half {
+                    glass.push((cx, cy, s));
+                } else {
+                    b.put(cx, cy, Metal::Sinew.lit(0.55, if proud { 1 } else { 0 }));
+                }
+            }
+            s += 1.0;
+        }
+        // (A knuckle at each turn: bone, a block wider than the conduit.)
+        if si + 2 < pts.len() || si == 0 {
+            let k = if si == 0 { a } else { z };
+            if si + 2 < pts.len() {
+                for oy in -(half + 1)..=(half + 1) {
+                    for ox in -(half + 1)..=(half + 1) {
+                        let c = if ox.abs() == half + 1 || oy.abs() == half + 1 { Metal::Dark.rgb(0.15) } else { Metal::Bone.lit(0.5, 0) };
+                        b.put(z.0 + ox, z.1 + oy, c);
+                    }
+                }
+            }
+            let _ = k;
+        }
+    }
+    Route { med, glass, back }
+}
+
+/// A medium's colour at distance `s` along its conduit (choices 9-13).
+pub fn med_at(m: Med, s: f64, c: &Ctx, salt: u64) -> [f32; 3] {
+    if !c.running {
+        return Metal::Dark.rgb(0.1);
+    }
+    let t = c.t;
+    match m {
+        Med::HotBlast => {
+            // Surging at 6 m/s for 1.5 s of each 6.5 s cough, creeping at 1 m/s between.
+            let cyc = (t / 6.5).floor();
+            let ph = t - cyc * 6.5;
+            let d = cyc * (6.0 * 1.5 + 1.0 * 5.0) + if ph < 1.5 { 6.0 * ph } else { 9.0 + (ph - 1.5) };
+            let q = (s - d).rem_euclid(13.0);
+            if q < 5.0 {
+                FIRE.0[if q < 2.0 { 2 } else { 3 }]
+            } else {
+                SOOT.0[3]
+            }
+        }
+        Med::TopGas => {
+            let q = (s - 3.0 * t).rem_euclid(9.0);
+            if q < 1.0 { FIRE.0[5] } else { SOOT.0[2] }
+        }
+        Med::Hot | Med::Cold => {
+            // Beads at random spacing (a counter's clicks), 2 blocks long at 12 m/s.
+            let u = s - 12.0 * t;
+            let k = (u / 5.0).floor();
+            let on = h(k as u64 ^ salt, 3, 0xF15) < 0.45 && u.rem_euclid(5.0) < 2.0;
+            let base = if m == Med::Hot { 1 } else { 3 };
+            if on { CRIT.0[base] } else { CRIT.0[base + 2] }
+        }
+        Med::Steam => {
+            let q = (s - 4.0 * t).rem_euclid(7.0);
+            if q < 1.5 { STEAM.0[1] } else { STEAM.0[2].map(|v| v * 0.55) }
+        }
+        Med::Halo => {
+            let q = (s - 30.0 * t).rem_euclid(16.0);
+            if q < 1.5 { HALO.0[1] } else { HALO.0[2] }
+        }
+        Med::Frost => {
+            let g = h((s as i64) as u64 ^ salt, (t * 2.0) as u64, 0xF20);
+            if g < 0.15 { STEAM.0[0] } else { STEAM.0[2].map(|v| v * 0.7) }
+        }
+        Med::Bottles => {
+            // Index 6 m in 0.2 s, hold 1 s.
+            let cyc = (t / 1.2).floor();
+            let d = cyc * 6.0 + 6.0 * smooth(((t - cyc * 1.2) / 0.2).min(1.0));
+            let q = (s - d).rem_euclid(10.0);
+            if q < 2.0 { PLASMA.0[1] } else { PLASMA.0[5] }
+        }
+        Med::Heat => {
+            let k = (s / 8.0).floor();
+            let since = (t + h(k as u64 ^ salt, 1, 0xF22) * 3.0).rem_euclid(3.0);
+            FIRE.0[((3.0 + since) as usize).min(5)]
+        }
+        Med::Infall => {
+            // Toward the hole (s falls), faster nearer it, the glass darker.
+            let q = (s + 8.0 * t).rem_euclid(9.0);
+            let lump = c.fuel_c;
+            if q < 2.0 { lump } else { ION.0[4] }
+        }
+        Med::OutSlug => {
+            let q = (s - 40.0 * t).rem_euclid(30.0);
+            if q < 2.0 { FIRE.0[1] } else { ION.0[4].map(|v| v * 0.6) }
+        }
+        Med::Lamp => {
+            let q = (s - 10.0 * t).rem_euclid(8.0);
+            let k = if q < 1.0 { c.lamp } else { c.lamp * 0.35 };
+            [c.lc[0] * k, c.lc[1] * k, c.lc[2] * k]
+        }
+    }
+}
+
+/// A part's still blocks (its body, frames, rivets; the glass and moving bits are drawn live).
+fn part_still(b: &mut Bake, p: &Placed) {
+    let (x0, y0, w, hh) = (p.x0, p.y0, p.w, p.h);
+    let shell = |b: &mut Bake, x: i32, y: i32, edge: bool, band: bool| {
+        b.put(x, y, if edge { Metal::Dark.lit(0.4, 0) } else if band { Metal::Bone.lit(0.45, 0) } else { Metal::Armour.lit(0.45, -1) });
+    };
+    match p.k {
+        K::PumpBulb | K::Globe => {
+            let (cx, cy, r) = (x0 as f64 + w as f64 / 2.0, y0 as f64 + hh as f64 / 2.0, w as f64 / 2.0);
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
+                    if d <= r && d > r - 1.2 {
+                        b.put(x, y, if p.k == K::Globe { Metal::Light.lit(0.5, 0) } else { Metal::Bone.lit(0.45, 0) });
+                    }
+                }
+            }
+        }
+        K::Vat => {
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let edge = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + hh - 1;
+                    if edge {
+                        shell(b, x, y, true, (y - y0) % 4 == 0);
+                    }
+                }
+            }
+        }
+        K::Valve => {
+            for y in y0..y0 + 5 {
+                for x in x0..x0 + 5 {
+                    let (dx, dy) = (x - x0 - 2, y - y0 - 2);
+                    if dx.abs() == 2 || dy.abs() == 2 {
+                        b.put(x, y, Metal::Bone.lit(0.55, 0));
+                    }
+                }
+            }
+        }
+        K::Gauges => {
+            for i in 0..3 {
+                for y in y0..y0 + 3 {
+                    for x in x0 + i * 4..x0 + i * 4 + 3 {
+                        b.put(x, y, if x == x0 + i * 4 + 1 && y == y0 + 1 { Metal::Dark.rgb(0.05) } else { Metal::Light.lit(0.55, 1) });
+                    }
+                }
+            }
+        }
+        K::Fins => {
+            for y in (y0..y0 + hh).step_by(2) {
+                for x in x0 + 1..x0 + w {
+                    b.put(x, y, Metal::Light.lit(0.45, 0));
+                }
+            }
+        }
+        K::Hatch => {
+            for y in y0..y0 + 4 {
+                for x in x0..x0 + 4 {
+                    if x == x0 || x == x0 + 3 || y == y0 || y == y0 + 3 {
+                        b.put(x, y, Metal::Bone.lit(0.45, 0));
+                    }
+                }
+            }
+        }
+        K::Ladder => {
+            for y in y0..y0 + hh {
+                b.put(x0, y, Metal::Bone.lit(0.5, 0));
+                b.put(x0 + w - 1, y, Metal::Bone.lit(0.5, 0));
+            }
+        }
+        K::Firebox | K::Grate | K::Iris | K::Bubble | K::DarkGlass => {
+            // The window's frame round the cell (its face drawn live).
+            for y in y0..y0 + hh {
+                for x in [x0, x0 + 1, x0 + w - 2, x0 + w - 1] {
+                    b.put(x, y, if (y - y0) % 6 == 0 { Metal::Bone.lit(0.5, 1) } else { Metal::Dark.lit(0.35, 0) });
+                }
+            }
+            for x in x0..x0 + w {
+                for y in [y0 + hh - 2, y0 + hh - 1] {
+                    b.put(x, y, Metal::Dark.lit(0.35, 0));
+                }
+            }
+        }
+        K::Stoves => {
+            // Unequal, with stepped domes.
+            for i in 0..p.n {
+                let sx = x0 + i * 13;
+                let sh = hh - (h(p.salt, i as u64, 0x570) * 10.0) as i32;
+                for y in y0..y0 + sh {
+                    let top = y0 + sh;
+                    let inset = if y > top - 3 { 3 } else if y > top - 6 { 1 } else { 0 };
+                    for x in sx + inset..sx + 12 - inset {
+                        let edge = x == sx + inset || x == sx + 11 - inset || y == top - 1;
+                        shell(b, x, y, edge, (y - y0) % 7 == 0);
+                    }
+                }
+            }
+        }
+        K::Skip => {
+            // The rail: 3 blocks, sleepers every 4.
+            for (i, &(x, y)) in p.path.iter().enumerate() {
+                for o in 0..3 {
+                    b.put(x + o, y, if o == 1 { Metal::Dark.rgb(0.15) } else if i % 4 == 0 { Metal::Bone.lit(0.5, 0) } else { Metal::Strut.lit(0.45, 0) });
+                }
+            }
+        }
+        K::Capsules => {
+            for i in 0..p.n {
+                let sx = x0 + i * 12;
+                for y in y0..y0 + hh {
+                    let cap = (y - y0).min(y0 + hh - 1 - y);
+                    let inset = if cap < 2 { 2 - cap } else { 0 };
+                    for x in sx + inset..sx + 10 - inset {
+                        let edge = x == sx + inset || x == sx + 9 - inset;
+                        let glass = !edge && (x - sx) >= 3 && (x - sx) <= 6 && ((y - y0) > 4 && (y - y0) < 14 || (y - y0) > hh - 14 && (y - y0) < hh - 4);
+                        if !glass {
+                            shell(b, x, y, edge, (y - y0) % 8 == 0);
+                        }
+                    }
+                }
+            }
+        }
+        K::Pressurizer | K::Coldbox | K::Calorimeter | K::TrapTrain => {
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let edge = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + hh - 1;
+                    let window = match p.k {
+                        K::Pressurizer => x > x0 + 1 && x < x0 + w - 2 && y > y0 + 2 && y < y0 + hh - 3,
+                        K::Coldbox => (y - y0) % 4 != 0 && x > x0 + 1 && x < x0 + w - 2 && y > y0 + 1 && y < y0 + hh - 2,
+                        K::Calorimeter => !edge && (x - x0) % ((w / p.n.max(1)).max(2)) != 0,
+                        _ => x > x0 + 2 && x < x0 + w - 3,
+                    };
+                    if !window || edge {
+                        shell(b, x, y, edge, (y - y0) % 6 == 0);
+                    }
+                }
+            }
+        }
+        K::Carousel | K::Horseshoe => {}
+        K::Injector => {
+            // Three knuckled sections, angled down toward the heart.
+            let dir = if p.n < 0 { -1 } else { 1 };
+            for sec in 0..3 {
+                let (sx, sy) = (x0 + if dir > 0 { sec * 6 } else { w - 6 - sec * 6 }, y0 + hh - 8 - sec * 9);
+                for y in sy..sy + 8 {
+                    for x in sx..sx + 6 {
+                        let edge = x == sx || x == sx + 5 || y == sy || y == sy + 7;
+                        shell(b, x, y, edge, false);
+                    }
+                }
+                for k in -1..=1 {
+                    b.put(sx + 2 + k, sy - 1, Metal::Bone.lit(0.5, 0));
+                }
+            }
+        }
+        K::Beamline => {}
+        K::Sling => {
+            // Ring coils along a tube.
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let tube = (x - x0 - w / 2).abs() <= 1;
+                    let ring = (y - y0) % (hh / p.n.max(1)).max(3) == 0 && (x - x0 - w / 2).abs() <= w / 2 - 1;
+                    if ring {
+                        b.put(x, y, Metal::Bone.lit(0.55, 0));
+                    } else if tube {
+                        b.put(x, y, Metal::Dark.lit(0.3, 0));
+                    }
+                }
+            }
+        }
+        K::Catcher => {
+            // A horn: wide at its mouth (top), narrowing down.
+            for y in y0..y0 + hh {
+                let q = (y - y0) as f64 / hh as f64;
+                let half = (2.0 + 6.0 * q) as i32;
+                let cx = x0 + w / 2;
+                for x in cx - half..=cx + half {
+                    let edge = (x - cx).abs() == half;
+                    if edge || y == y0 {
+                        shell(b, x, y, true, false);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A part's moving and lit blocks, each frame.
+fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
+    let (x0, y0, w, hh) = (p.x0, p.y0, p.w, p.h);
+    let t = c.t;
+    let put = |ras: &mut Raster, x: i32, y: i32, col: [f32; 3]| ras.put(x as f32, y as f32, lin(col));
+    let med = |s: f64| med_at(p.med, s, c, p.salt);
+    match p.k {
+        K::PumpBulb => {
+            // Squeezing on the beat; its middle lit by what it pumps.
+            let r = (w as f64 / 2.0 - 1.5) * (1.0 - 0.25 * c.beat);
+            let (cx, cy) = (x0 as f64 + w as f64 / 2.0, y0 as f64 + hh as f64 / 2.0);
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
+                    if d < r {
+                        put(ras, x, y, med(d * 3.0));
+                    }
+                }
+            }
+        }
+        K::Globe => {
+            let (cx, cy, r) = (x0 as f64 + w as f64 / 2.0, y0 as f64 + hh as f64 / 2.0, w as f64 / 2.0 - 1.2);
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
+                    if d < r {
+                        let col = med((y - y0) as f64 * 2.0 + x as f64);
+                        put(ras, x, y, [col[0] * 0.7, col[1] * 0.7, col[2] * 0.7]);
+                    }
+                }
+            }
+        }
+        K::Vat => {
+            // Filled to the charge.
+            let level = y0 + 1 + ((hh - 2) as f32 * c.fill) as i32;
+            for y in y0 + 1..y0 + hh - 1 {
+                for x in x0 + 1..x0 + w - 1 {
+                    put(ras, x, y, if y < level { med((y - y0) as f64 + x as f64 * 0.3) } else { Metal::Dark.rgb(0.08) });
+                }
+            }
+        }
+        K::Valve => {
+            // A quarter turn at each stamp.
+            let turns = (t / 7.0).floor() as i32 + if c.since_stamp < 0.4 { 1 } else { 0 };
+            let (cx, cy) = (x0 + 2, y0 + 2);
+            put(ras, cx, cy, Metal::Bone.lit(0.6, 1));
+            let (dx, dy) = [(1, 0), (0, 1), (-1, 0), (0, -1)][(turns.rem_euclid(4)) as usize];
+            put(ras, cx + dx, cy + dy, Metal::Bone.lit(0.6, 1));
+            put(ras, cx - dx, cy - dy, Metal::Bone.lit(0.6, 1));
+        }
+        K::Gauges => {
+            for i in 0..3 {
+                let up = c.beat > 0.5 || (i == 1 && c.fill > 0.5);
+                let l = c.lamp;
+                put(ras, x0 + i * 4 + if up { 2 } else { 0 }, y0 + 2, [c.lc[0] * l, c.lc[1] * l, c.lc[2] * l]);
+            }
+        }
+        K::Fins => {
+            // Their roots glowing a step under load.
+            for y in (y0..y0 + hh).step_by(2) {
+                put(ras, x0, y, med(y as f64));
+            }
+        }
+        K::Hatch => {
+            put(ras, x0 + 1, y0 + 1, med(0.0));
+            put(ras, x0 + 2, y0 + 1, med(1.0));
+        }
+        K::Ladder => {
+            // Rungs charge from the bottom up with the charge; on each stamp a spark climbs it
+            // in 0.3 s into the pods (a Marx generator erecting).
+            let n = p.n.max(2);
+            let lit = (c.fill * n as f32).round() as i32;
+            let climb = if c.since_stamp < 0.3 { Some((c.since_stamp / 0.3 * hh as f64) as i32) } else { None };
+            for k in 0..n {
+                let y = y0 + 2 + k * (hh - 4) / (n - 1);
+                let on = k < lit;
+                let l = if on { c.lamp } else { 0.15 };
+                for x in x0 + 1..x0 + w - 1 {
+                    put(ras, x, y, [c.lc[0] * l, c.lc[1] * l, c.lc[2] * l]);
+                }
+            }
+            if let Some(cy) = climb {
+                for k in 0..3 {
+                    put(ras, x0 + 1 + (k + cy) % (w - 2), y0 + cy - k, FIRE.0[1]);
+                }
+            }
+        }
+        K::Firebox => {
+            // Behind the tuyere stocks the firebox glows over its lower 40%, darkest at the
+            // top; the stocks unequal, copper, each with a peep.
+            let glow_top = y0 + (hh as f64 * 0.4) as i32;
+            for y in y0 + 2..y0 + hh - 2 {
+                for x in x0 + 2..x0 + w - 2 {
+                    let col = if y < glow_top && c.running {
+                        let f = 1.6 + 1.8 * ((y - y0) as f64 / (glow_top - y0).max(1) as f64) - 0.5 * c.beat + 0.3 * (t * 6.0 + x as f64 * 0.7).sin();
+                        FIRE.0[(f.round() as usize).clamp(1, 5)]
+                    } else {
+                        Metal::Dark.rgb(0.06)
+                    };
+                    put(ras, x, y, col);
+                }
+            }
+            let n = p.n.max(3);
+            let mut x = x0 + 5;
+            for i in 0..n {
+                let len = (hh as f64 * (0.45 + 0.4 * h(p.salt, i as u64, 0xF1B))) as i32;
+                for y in y0 + hh - 2 - len..y0 + hh - 2 {
+                    for o in 0..2 {
+                        put(ras, x + o, y, [0.72 * 0.8, 0.45 * 0.8, 0.27 * 0.8]);
+                    }
+                }
+                let peep = y0 + hh - 2 - len;
+                put(ras, x, peep, if c.running { FIRE.0[1 + (i as usize + (t * 2.0) as usize) % 2] } else { Metal::Dark.rgb(0.1) });
+                x += 3 + (2.0 + 4.0 * h(p.salt, i as u64 + 50, 0xF1C)) as i32;
+                if x > x0 + w - 5 {
+                    break;
+                }
+            }
+        }
+        K::Grate => {
+            for y in y0 + 2..y0 + hh - 2 {
+                for x in x0 + 2..x0 + w - 2 {
+                    let hole = (x - x0) % 4 != 0 && (y - y0) % 4 != 0;
+                    let pump = [(x0 + w / 3, y0 + hh / 3), (x0 + 2 * w / 3, y0 + hh / 3)].iter().any(|&(px, py)| ((x - px).pow(2) + (y - py).pow(2)) < 25);
+                    let col = if !hole { Metal::Dark.lit(0.3, 0) } else if pump { med((x + y) as f64) } else if c.running { CRIT.0[2 + ((y - y0) * 3 / hh.max(1)) as usize % 3] } else { Metal::Dark.rgb(0.08) };
+                    put(ras, x, y, col);
+                }
+            }
+        }
+        K::Iris => {
+            // Bone blades round a porthole onto the torus's pink.
+            let (cx, cy, r) = (x0 as f64 + w as f64 / 2.0, y0 as f64 + hh as f64 / 2.0, (w.min(hh) as f64 / 2.0) - 3.0);
+            let open = 0.6 + 0.25 * c.beat;
+            for y in y0 + 2..y0 + hh - 2 {
+                for x in x0 + 2..x0 + w - 2 {
+                    let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+                    let d = (dx * dx + dy * dy).sqrt();
+                    let a = dy.atan2(dx);
+                    let col = if d < r * open {
+                        if c.running { HALO.0[2 + ((d / r * 3.0) as usize).min(2)] } else { Metal::Dark.rgb(0.08) }
+                    } else if d < r {
+                        if ((a * 4.0 / std::f64::consts::PI + d * 0.15).rem_euclid(1.0)) < 0.2 { Metal::Dark.rgb(0.1) } else { Metal::Bone.lit(0.45, 0) }
+                    } else {
+                        Metal::Dark.rgb(0.07)
+                    };
+                    put(ras, x, y, col);
+                }
+            }
+        }
+        K::Bubble => {
+            // Dark glass; single violet spiral tracks curling and fading over 0.5 s.
+            for y in y0 + 2..y0 + hh - 2 {
+                for x in x0 + 2..x0 + w - 2 {
+                    put(ras, x, y, Metal::Dark.rgb(0.05));
+                }
+            }
+            if c.running {
+                for k in 0..3u64 {
+                    let slot = (t / 0.7 + k as f64 * 0.33).floor();
+                    let age = t - (slot - k as f64 * 0.33) * 0.7;
+                    if age > 0.5 {
+                        continue;
+                    }
+                    let (sx, sy) = (x0 as f64 + 6.0 + h(slot as u64, k, 0xBB1) * (w - 12) as f64, y0 as f64 + 6.0 + h(slot as u64, k + 9, 0xBB2) * (hh - 12) as f64);
+                    let dir = if h(slot as u64, k, 0xBB3) < 0.5 { -1.0 } else { 1.0 };
+                    for i in 0..((age / 0.5) * 30.0) as i32 {
+                        let a = i as f64 * 0.35 * dir;
+                        let rr = 6.0 * (-(i as f64) / 22.0).exp();
+                        let (x, y) = (sx + i as f64 * 0.4 * dir + rr * a.cos(), sy + rr * a.sin());
+                        put(ras, x as i32, y as i32, PLASMA.0[if age < 0.25 { 1 } else { 3 }]);
+                    }
+                }
+            }
+        }
+        K::DarkGlass => {
+            // Dark glass, ION ribs bowing inward toward the hole below.
+            for y in y0 + 2..y0 + hh - 2 {
+                for x in x0 + 2..x0 + w - 2 {
+                    let q = (y - y0) as f64 / hh as f64;
+                    let bow = ((x - x0 - w / 2) as f64).abs() * (0.3 + 0.7 * (1.0 - q));
+                    let rib = ((y as f64 + bow * 0.4 - t * 2.0).rem_euclid(6.0)) < 1.0;
+                    put(ras, x, y, if rib && c.running { ION.0[3] } else { Metal::Dark.rgb(0.04) });
+                }
+            }
+        }
+        K::Stoves => {
+            // One on blast at a time: a checker window lit; they swap every 40-60 s.
+            let period = 40.0 + 20.0 * h(p.salt, 1, 0x571);
+            let on = ((t / period).floor() as i32).rem_euclid(p.n.max(1));
+            for i in 0..p.n {
+                let sx = x0 + i * 13;
+                for y in y0 + 6..y0 + 16 {
+                    for x in sx + 3..sx + 9 {
+                        let chk = (x + y) % 2 == 0;
+                        let col = if i == on && c.running { if chk { FIRE.0[2] } else { FIRE.0[3] } } else if chk { SOOT.0[4] } else { Metal::Dark.rgb(0.1) };
+                        put(ras, x, y, col);
+                    }
+                }
+            }
+        }
+        K::Skip => {
+            // The token: the skip car climbs the rail over 20 s and tips into the maw.
+            if p.path.len() > 4 {
+                let ph = (t / 20.0).fract();
+                let i = ((ph.min(0.85) / 0.85) * (p.path.len() - 1) as f64) as usize;
+                let (x, y) = p.path[i];
+                let tip = ph > 0.85;
+                for dy in 0..4 {
+                    for dx in 0..6 {
+                        let (ax, ay) = if tip { (x + dy, y + 3 - dx / 2) } else { (x + dx - 1, y + dy) };
+                        let lump = dy == 3 && !tip;
+                        put(ras, ax, ay, if lump { c.fuel_c } else if dx == 0 || dx == 5 { Metal::Bone.lit(0.5, 0) } else { Metal::Strut.lit(0.5, 1) });
+                    }
+                }
+            }
+        }
+        K::Capsules => {
+            for i in 0..p.n {
+                let sx = x0 + i * 12;
+                for y in y0..y0 + hh {
+                    for x in sx + 3..sx + 7 {
+                        let low = (y - y0) > 4 && (y - y0) < 14;
+                        let high = (y - y0) > hh - 14 && (y - y0) < hh - 4;
+                        if low {
+                            put(ras, x, y, med_at(Med::Hot, (y - y0) as f64, c, p.salt));
+                        } else if high {
+                            put(ras, x, y, med_at(Med::Steam, (y - y0) as f64, c, p.salt));
+                        }
+                    }
+                }
+            }
+        }
+        K::Pressurizer => {
+            let level = y0 + 3 + ((hh - 6) as f64 * (0.4 + 0.2 * c.beat)) as i32;
+            for y in y0 + 3..y0 + hh - 3 {
+                for x in x0 + 2..x0 + w - 2 {
+                    put(ras, x, y, if y < level { med_at(Med::Hot, y as f64, c, p.salt) } else { STEAM.0[2].map(|v| v * 0.5) });
+                }
+            }
+        }
+        K::Carousel => {
+            // A fuel carousel turning one chamber at each stamp.
+            let (cx, cy) = (x0 + w / 2, y0 + hh / 2);
+            let turn = (t / 9.0).floor() as i32;
+            for k in 0..p.n.max(4) {
+                let a = (k + turn) as f64 / p.n.max(4) as f64 * std::f64::consts::TAU;
+                let (x, y) = (cx + (5.0 * a.cos()) as i32, cy + (5.0 * a.sin()) as i32);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    put(ras, x + dx, y + dy, if k == 0 && c.running { CRIT.0[1] } else { Metal::Bone.lit(0.5, 0) });
+                }
+            }
+            put(ras, cx, cy, Metal::Dark.lit(0.4, 0));
+        }
+        K::Coldbox => {
+            for y in y0 + 2..y0 + hh - 2 {
+                for x in x0 + 2..x0 + w - 2 {
+                    if (y - y0) % 4 != 0 {
+                        put(ras, x, y, med(x as f64 + y as f64 * 3.0));
+                    }
+                }
+            }
+            // (Its vapour sinks: a fleck falling off its foot.)
+            let f = ((t * 2.0).rem_euclid(6.0)) as i32;
+            put(ras, x0 + w / 2, y0 - f, STEAM.0[1]);
+        }
+        K::Injector => {
+            // A 0.5 s pulse down its sections every few seconds.
+            let ph = (t / 4.0 + h(p.salt, 1, 0x1E) ).fract();
+            if ph < 0.125 && c.running {
+                let dir = if p.n < 0 { -1 } else { 1 };
+                for sec in 0..3 {
+                    let (sx, sy) = (x0 + if dir > 0 { sec * 6 } else { w - 6 - sec * 6 }, y0 + hh - 8 - sec * 9);
+                    for y in sy + 2..sy + 6 {
+                        put(ras, sx + 2, y, HALO.0[1]);
+                        put(ras, sx + 3, y, HALO.0[1]);
+                    }
+                }
+            }
+        }
+        K::Beamline => {
+            // Ring magnets along the bridge, gripped by tiny drones (lamp points).
+            let n = p.n.max(3);
+            for k in 0..n {
+                let x = x0 + (k + 1) * w / (n + 1);
+                for dy in 0..7 {
+                    put(ras, x, y0 + dy, Metal::Bone.lit(0.55, 0));
+                    put(ras, x + 1, y0 + dy, Metal::Bone.lit(0.45, 0));
+                }
+                let hover = ((t * 3.0 + k as f64).sin() * 0.5).round() as i32;
+                put(ras, x, y0 + 8 + hover, [c.lc[0] * c.lamp, c.lc[1] * c.lamp, c.lc[2] * c.lamp]);
+            }
+        }
+        K::TrapTrain => {
+            // A bottle conveyor down the flank: bottles index down 6 m every 1.2 s.
+            let cyc = (t / 1.2).floor();
+            let d = (cyc * 6.0 + 6.0 * smooth(((t - cyc * 1.2) / 0.2).min(1.0))) as i32;
+            for y in y0 + 1..y0 + hh - 1 {
+                let q = (y0 + hh - y + d).rem_euclid(10);
+                if q < 3 {
+                    for x in x0 + 3..x0 + w - 3 {
+                        put(ras, x, y, if q == 1 && c.running { PLASMA.0[1] } else { Metal::Light.lit(0.5, 0) });
+                    }
+                }
+            }
+        }
+        K::Calorimeter => {
+            // Slabs glowing FIRE 3 after each flash, fading over 3 s.
+            let since = (t + h(p.salt, 1, 0xCA1) * 3.0).rem_euclid(3.0);
+            let k = (3.0 + since * 0.9) as usize;
+            for y in y0 + 1..y0 + hh - 1 {
+                for x in x0 + 1..x0 + w - 1 {
+                    if (x - x0) % ((w / p.n.max(1)).max(2)) != 0 {
+                        put(ras, x, y, if c.running && y < y0 + hh / 2 { FIRE.0[k.min(5)] } else { FIRE.0[5] });
+                    }
+                }
+            }
+        }
+        K::Horseshoe => {
+            // A 240-degree arc of magnet blocks, open at the bottom, lit in sequence.
+            let (cx, cy, r) = (x0 as f64 + w as f64 / 2.0, y0 as f64 + hh as f64 / 2.0, w.min(hh) as f64 / 2.0 - 2.0);
+            let n = p.n.max(6);
+            let lit = ((t * 6.0) as i32).rem_euclid(n);
+            for k in 0..n {
+                let a = (-30.0f64 + 240.0 * k as f64 / (n - 1) as f64).to_radians() + std::f64::consts::PI;
+                let (x, y) = ((cx + r * a.cos()) as i32, (cy - r * a.sin()) as i32);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    put(ras, x + dx, y + dy, if k == lit && c.running { PLASMA.0[2] } else { Metal::Bone.lit(0.5, 0) });
+                }
+            }
+        }
+        K::Sling => {
+            // A slug fired every 3-6 s up the tube.
+            let period = 3.0 + 3.0 * h(p.salt, 2, 0x51);
+            let ph = (t / period).fract();
+            if ph < 0.15 && c.running {
+                let y = y0 + (ph / 0.15 * hh as f64) as i32;
+                put(ras, x0 + w / 2, y, FIRE.0[1]);
+                put(ras, x0 + w / 2, y + 1, FIRE.0[1]);
+            }
+        }
+        K::Catcher => {
+            // ION field ribs inside the horn.
+            for y in y0 + 1..y0 + hh {
+                let q = (y - y0) as f64 / hh as f64;
+                let half = (2.0 + 6.0 * q) as i32 - 1;
+                let cx = x0 + w / 2;
+                if (y - (t * 8.0) as i32).rem_euclid(5) == 0 && c.running {
+                    for x in cx - half..=cx + half {
+                        put(ras, x, y, ION.0[2]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+static LAYOUTS: LazyLock<Mutex<HashMap<(Sheet, (i32, i32), u64), Arc<Layout>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The design for a sheet (made once; `gen` the machine numbers' generation).
+pub fn layout_for(geo: &AccGeo, sheet: Sheet, bay: (i32, i32), generation: u64) -> Arc<Layout> {
+    let key = (sheet, bay, generation);
+    let mut m = LAYOUTS.lock().unwrap();
+    if let Some(l) = m.get(&key) {
+        return l.clone();
+    }
+    m.retain(|k, _| k.2 == generation);
+    let l = Arc::new(layout(geo, sheet, bay));
+    m.insert(key, l.clone());
+    l
+}
+
+/// Draw a design into the chassis's raster: its still blocks, the media in its glass, and its
+/// parts' moving blocks.
+pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx) {
+    for &(x, y, col) in &lay.still {
+        ras.put(x as f32, y as f32, col);
+    }
+    for (ri, r) in lay.routes.iter().enumerate() {
+        for &(x, y, s) in &r.glass {
+            let s = if r.back { -s } else { s };
+            ras.put(x as f32, y as f32, lin(med_at(r.med, s, c, ri as u64)));
+        }
+    }
+    for p in &lay.parts {
+        part_live(ras, p, c);
+    }
+}
