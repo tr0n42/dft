@@ -61,7 +61,17 @@
       <button id="aplay">Pause</button>
       <span id="astatus"></span>
     </div>
+    <div class="tools" id="recwrap">
+      <label>Record <select id="rsecs"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s (a whole stride)</option><option value="40">40 s</option></select></label>
+      <label><select id="rfps"><option value="20">20 frames a second</option><option value="30" selected>30 frames a second</option></select></label>
+      <button id="rec">Record a GIF</button>
+      <span id="rstatus"></span>
+    </div>
     <canvas id="anim" aria-label="The unit's animation"></canvas>
+    <div id="recout" class="hidden">
+      <p id="recinfo"></p>
+      <img id="recgif" alt="The recording, playing" style="image-rendering:pixelated;max-width:100%;display:block">
+    </div>
   </div>
 </div>
 <div class="panel wide hidden" id="sheetpanel" style="margin-top:16px">
@@ -238,14 +248,15 @@ function liveLoop() {
     $("astatus").textContent = `game time ${t.toFixed(1)} s`;
     requestAnimationFrame(liveLoop);
   };
-  img.onerror = () => { live.busy = false; $("astatus").textContent = "couldn't reach the viewer: is its black window still open?"; setTimeout(liveLoop, 1000); };
-  img.src = `/frame.png?${params()}&mpp=${$("ampp").value}&t=${t.toFixed(3)}`;
+  img.onerror = () => { live.busy = false; $("astatus").textContent = "couldn't reach the viewer: start machine-viewer.bat again"; setTimeout(liveLoop, 1000); };
+  img.src = `/frame.png?${params()}&mpp=${$("ampp").value}&gt=${t.toFixed(3)}`;
 }
 function loadAnim() {
   if (!unit || !unit.views.includes("anim")) return;
   const wasLive = live.on;
   live.on = unit.id === "accumulator";
   $("alivew").style.display = live.on ? "" : "none";
+  $("recwrap").style.display = live.on ? "" : "none";
   $("afps").parentElement.style.display = live.on ? "none" : "";
   live.gen++;
   if (live.on) { anim.img = null; if (!wasLive) { live.base = 0; live.t0 = performance.now(); } liveLoop(); return; }
@@ -281,6 +292,34 @@ $("aplay").onclick = () => {
   anim.playing = !anim.playing; $("aplay").textContent = anim.playing ? "Pause" : "Play";
 };
 $("alive").onchange = () => { live.base = liveT(); live.t0 = performance.now(); };
+// The recorder: the viewer draws the walk from here, each frame an exact
+// step of game time (smooth whatever the drawing costs), and saves the
+// frames and a GIF in out/viewer-recordings.
+$("rec").onclick = async () => {
+  if (!live.on) { $("rstatus").textContent = "the recorder is for the Accumulator"; return; }
+  const secs = Number($("rsecs").value), fps = Number($("rfps").value), speed = Number($("alive").value);
+  const from = liveT();
+  $("rec").disabled = true;
+  const n = Math.round(secs * fps);
+  const began = performance.now();
+  const tick = setInterval(() => { $("rstatus").textContent = `drawing ${n} frames and making the GIF... ${((performance.now() - began) / 1000).toFixed(0)} s`; }, 250);
+  try {
+    const r = await (await fetch(`/record?${params()}&mpp=${$("ampp").value}&gt=${from.toFixed(3)}&secs=${secs}&fps=${fps}&speed=${speed}`)).json();
+    if (r.error) {
+      $("rstatus").textContent = `the frames are saved, but the GIF failed: ${r.error}`;
+    } else {
+      $("rstatus").textContent = `done: ${r.n} frames, ${(r.kb / 1024).toFixed(1)} MB, in ${r.seconds} s`;
+      $("recgif").src = `/recording.gif?name=${r.name}&t=${Date.now()}`;
+      $("recout").classList.remove("hidden");
+    }
+    $("recinfo").textContent = `Saved as ${r.gif} (its frames, full size, in ${r.frames}). Game time ${from.toFixed(1)} s on, at ${speed}x.`;
+    $("recout").classList.remove("hidden");
+  } catch (e) {
+    $("rstatus").textContent = "couldn't reach the viewer: start machine-viewer.bat again";
+  }
+  clearInterval(tick);
+  $("rec").disabled = false;
+};
 
 // ---- Making it ----
 async function regenerate(keepDesign) {
@@ -304,7 +343,7 @@ async function regenerate(keepDesign) {
     loadAnim();
     $("status").textContent = `${unit.name}: ${m.cells.length} blocks`;
   } catch (e) {
-    $("status").textContent = "couldn't reach the viewer: is its black window still open?";
+    $("status").textContent = "couldn't reach the viewer: start machine-viewer.bat again";
   }
 }
 $("unit").onchange = pickUnit;
@@ -313,6 +352,10 @@ $("mpp").onchange = () => regenerate(true);
 loadUnits();
 spinLoop();
 tick();
+// (Telling the viewer this window is open: it stops a few seconds after it
+// closes.)
+setInterval(() => { fetch(`/alive?t=${Date.now()}`).catch(() => {}); }, 2000);
+fetch(`/alive?t=${Date.now()}`).catch(() => {});
 </script>
 </body>
 </html>

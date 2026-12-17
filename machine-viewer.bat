@@ -1,10 +1,11 @@
 @echo off
-rem The machine previewer: a face-on hauler's block model you can turn with the mouse, and under it
-rem the sprite sheet the game draws it with. Opens in your browser. Regenerate there rereads
-rem data\machines.toml (change a number in Notepad, save, press Regenerate); New seed makes new designs.
-rem Close this window to stop. (The old picture sheets: machineview.exe without --serve.)
+rem The machine viewer: every machine's block model you can turn with the mouse, its sprite
+rem sheet, and its animation playing live (the Accumulator walked by the game's own rules), with
+rem a recorder that saves a smooth GIF (out\viewer-recordings). It opens in a window of its own;
+rem close that window and the viewer stops by itself.
+rem Regenerate rereads data\machines.toml (change a number in Notepad, save, press Regenerate).
 cd /d "%~dp0game"
-echo Building the machine previewer (the first time takes a minute)...
+echo Building the machine viewer (the first time takes a minute)...
 cargo build --release --ignore-rust-version --bin machineview
 if errorlevel 1 (
   echo.
@@ -12,6 +13,4 @@ if errorlevel 1 (
   pause
   exit /b
 )
-start "" "http://127.0.0.1:8765/"
-"%~dp0game\target\release\machineview.exe" --serve
-pause
+start "" "%~dp0game\target\release\machineview.exe" --app

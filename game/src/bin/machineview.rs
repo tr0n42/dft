@@ -35,6 +35,8 @@
 //!   legend.txt what each panel is, where, at what zoom, and the numbers used.
 //! The light pass (lamps lighting the hull and ground) is the game's, not
 //! drawn here: lamps show as their own blocks only.
+// (No console window: machine-viewer.bat starts it in a window of its own.)
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #[path = "../machines.rs"]
 #[allow(dead_code)]
 mod machines;
@@ -393,7 +395,19 @@ fn query(q: &str, k: &str) -> Option<String> {
 /// The numbers for a request: data/machines.toml read afresh, the face-on
 /// style, and the page's own `set` over them.
 fn request_numbers(q: &str) {
+    // (Only when the asked numbers or data/machines.toml changed: made
+    // afresh, every machine's model is baked again, and the live view asked
+    // every frame: a model a frame, about 50 ms.)
+    static LAST: std::sync::Mutex<Option<(String, Option<std::time::SystemTime>)>> = std::sync::Mutex::new(None);
     let set = query(q, "set").unwrap_or_default();
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("data").join("machines.toml");
+    let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let key = (set.clone(), stamp);
+    let mut last = LAST.lock().unwrap();
+    if last.as_ref() == Some(&key) {
+        return;
+    }
+    *last = Some(key);
     machines::set_overrides(&format!("hauler.style=3,{set}"));
 }
 
@@ -754,6 +768,60 @@ fn acc_spec() -> dft_sim::economy::AccumulatorSpec {
     spec
 }
 
+/// Where the viewer's recordings go.
+fn recordings_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out").join("viewer-recordings")
+}
+
+/// Record the Accumulator's walk (see "/record"): its frames into a folder of
+/// their own, then tools/film/gif.py makes the GIF. Returns JSON: the name,
+/// the GIF's and frames' paths, how many frames, how long it took.
+#[allow(clippy::too_many_arguments)]
+fn record(seed: u64, k: usize, tier: u8, t0: f64, secs: f64, fps: f64, speed: f64, mpp: f64) -> String {
+    let started = std::time::Instant::now();
+    let names = ["furnace", "fission", "fusion", "antimatter", "black-hole"];
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let name = format!("accumulator-{}-{stamp}", names[tier.min(4) as usize]);
+    let dir = recordings_dir();
+    let frames_dir = dir.join(format!("{name}-frames"));
+    let _ = std::fs::create_dir_all(&frames_dir);
+    let spec = acc_spec();
+    let n = (secs * fps).round().max(1.0) as usize;
+    for i in 0..n {
+        // (Game time: `speed` times real time, each frame an exact step.)
+        let t = t0 + i as f64 / fps * speed;
+        let cv = acc_walk_frame(&spec, seed, k, tier, t, mpp);
+        let p = frames_dir.join(format!("shot-{:09.3}.png", i as f64 / fps));
+        cv.save(&p);
+    }
+    let gif = dir.join(format!("{name}.gif"));
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let width = acc_frame_size(mpp).0;
+    let out = std::process::Command::new("python")
+        .arg(root.join("tools").join("film").join("gif.py"))
+        .arg(&gif)
+        .arg(format!("{fps}"))
+        .arg("")
+        .arg(format!("{width}"))
+        .arg(&frames_dir)
+        .output();
+    let made = match &out {
+        Ok(o) if o.status.success() => String::new(),
+        Ok(o) => String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("").replace('"', "'"),
+        Err(e) => format!("couldn't run python: {e}"),
+    };
+    let size_kb = std::fs::metadata(&gif).map(|m| m.len() / 1024).unwrap_or(0);
+    println!("recorded {name}: {n} frames in {:.1} s, {size_kb} KB", started.elapsed().as_secs_f64());
+    let esc = |p: &std::path::Path| p.display().to_string().replace('\\', "\\\\");
+    format!(
+        "{{\"name\":\"{name}\",\"gif\":\"{}\",\"frames\":\"{}\",\"n\":{n},\"kb\":{size_kb},\"seconds\":{:.1},\"error\":\"{}\"}}",
+        esc(&gif),
+        esc(&frames_dir),
+        started.elapsed().as_secs_f64(),
+        made
+    )
+}
+
 /// A walking frame's size (px) at `mpp`.
 fn acc_frame_size(mpp: f64) -> (usize, usize) {
     (((energy_art::acc_len() + 140.0) / mpp).ceil() as usize, ((energy_art::acc_frame_h() + 80.0) / mpp).ceil() as usize)
@@ -988,8 +1056,57 @@ fn model_for_unit(unit: &str, q: &str, seed: u64, k: usize, fill: f32) -> String
     }
 }
 
+/// When the viewer's window last said it was open (ms since the viewer
+/// started; 0: not yet).
+static ALIVE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The viewer as a program of its own (Benjamin, 17 Dec: "can we just turn the
+/// viewer into a standalone exe? I keep opening the web page and forgetting to
+/// close the window"): the page in a window of its own (Edge or Chrome as an
+/// app: no tabs, no address bar), and the viewer gone a few seconds after that
+/// window closes. Already running: just another window onto it.
+fn app(port: u16) {
+    let url = format!("http://127.0.0.1:{port}/");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port));
+    open_window(&url);
+    let Ok(listener) = listener else { return };
+    let started = std::time::Instant::now();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let now = started.elapsed().as_millis() as u64;
+        let last = ALIVE_MS.load(std::sync::atomic::Ordering::Relaxed);
+        // (Its window closed: no word from it for 8 s; or none ever came.)
+        if (last > 0 && now > last + 8_000) || (last == 0 && now > 120_000) {
+            std::process::exit(0);
+        }
+    });
+    serve_on(listener, Some(started));
+}
+
+/// The page in a window of its own.
+fn open_window(url: &str) {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let profile = root.join("out").join("viewer-window");
+    let _ = std::fs::create_dir_all(&profile);
+    for exe in [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe"] {
+        if std::path::Path::new(exe).exists() {
+            let ok = std::process::Command::new(exe)
+                .arg(format!("--app={url}"))
+                .arg(format!("--user-data-dir={}", profile.display()))
+                .arg("--window-size=1700,1050")
+                .arg("--no-first-run")
+                .arg("--no-default-browser-check")
+                .spawn()
+                .is_ok();
+            if ok {
+                return;
+            }
+        }
+    }
+    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+}
+
 fn serve(port: u16) {
-    use std::io::{Read, Write};
     let listener = match std::net::TcpListener::bind(("127.0.0.1", port)) {
         Ok(l) => l,
         Err(e) => {
@@ -997,6 +1114,12 @@ fn serve(port: u16) {
             return;
         }
     };
+    serve_on(listener, None);
+}
+
+fn serve_on(listener: std::net::TcpListener, started: Option<std::time::Instant>) {
+    use std::io::{Read, Write};
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     println!("The 3D previewer is at http://127.0.0.1:{port}/ (this computer only). Close this window to stop.");
     for stream in listener.incoming() {
         let Ok(mut st) = stream else { continue };
@@ -1043,6 +1166,12 @@ fn serve(port: u16) {
                 }
             }
             "/units" => ("200 OK", "application/json", UNITS.as_bytes().to_vec()),
+            "/alive" => {
+                if let Some(s) = started {
+                    ALIVE_MS.store((s.elapsed().as_millis() as u64).max(1), std::sync::atomic::Ordering::Relaxed);
+                }
+                ("200 OK", "text/plain", b"ok".to_vec())
+            }
             "/anim.png" => {
                 request_numbers(q);
                 let unit = query(q, "unit").unwrap_or_else(|| "accumulator".into());
@@ -1055,10 +1184,35 @@ fn serve(port: u16) {
                 // One frame of its walk at `t` s (the live view: the page
                 // asks for frames as fast as they come, on its own clock).
                 request_numbers(q);
+                // (`gt`, the game time: the page adds its own `t` to every
+                // request, the clock's milliseconds, to keep it uncached.)
                 let tier = query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4);
-                let t: f64 = query(q, "t").and_then(|v| v.parse().ok()).unwrap_or(0.0f64).max(0.0);
+                let t: f64 = query(q, "gt").and_then(|v| v.parse().ok()).unwrap_or(0.0f64).max(0.0);
                 let cv = acc_walk_frame(&acc_spec(), seed, k, tier, t, mpp);
                 ("200 OK", "image/png", cv.png())
+            }
+            "/record" => {
+                // A recording: the walk from `gt` for `secs`, `fps` frames a
+                // second, each an exact step of game time (smooth however
+                // long a frame takes to draw), saved as full-size frames and
+                // an animated GIF in out/viewer-recordings/.
+                request_numbers(q);
+                let tier = query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4);
+                let t0: f64 = query(q, "gt").and_then(|v| v.parse().ok()).unwrap_or(0.0f64).max(0.0);
+                let secs: f64 = query(q, "secs").and_then(|v| v.parse().ok()).unwrap_or(10.0f64).clamp(1.0, 60.0);
+                let fps: f64 = query(q, "fps").and_then(|v| v.parse().ok()).unwrap_or(20.0f64).clamp(5.0, 30.0);
+                let speed: f64 = query(q, "speed").and_then(|v| v.parse().ok()).unwrap_or(1.0f64).clamp(0.25, 10.0);
+                let j = record(seed, k, tier, t0, secs, fps, speed, mpp);
+                ("200 OK", "application/json", j.into_bytes())
+            }
+            "/recording.gif" => {
+                let name = query(q, "name").unwrap_or_default();
+                let ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+                let path = recordings_dir().join(format!("{name}.gif"));
+                match std::fs::read(&path) {
+                    Ok(b) if ok => ("200 OK", "image/gif", b),
+                    _ => ("404 Not Found", "text/plain", b"no such recording".to_vec()),
+                }
             }
             "/sheet.png" => {
                 request_numbers(q);
@@ -1078,6 +1232,10 @@ fn serve(port: u16) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--app") {
+        app(std::env::var("DFT_PREVIEW_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8765));
+        return;
+    }
     if args.iter().any(|a| a == "--serve") {
         serve(std::env::var("DFT_PREVIEW_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8765));
         return;

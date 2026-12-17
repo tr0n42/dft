@@ -1,4 +1,4 @@
-"""Frames (PNG) to an animated GIF: gif.py <out.gif> <fps> <crop x0,y0,x1,y1 or ''> <width> <frames...>.
+"""Frames (PNG) to an animated GIF: gif.py <out.gif> <fps> <crop x0,y0,x1,y1 or ''> <width> <frames... or a folder of them>.
 Keeps the blocks hard (nearest-neighbour scaling, one shared palette, no dithering)."""
 import sys
 from PIL import Image
@@ -6,7 +6,12 @@ from PIL import Image
 out, fps, crop, width = sys.argv[1], float(sys.argv[2]), sys.argv[3], int(sys.argv[4])
 import os
 # (By time, not by name: frames before the blast are named shot--01.50.)
-paths = sorted(sys.argv[5:], key=lambda f: float(os.path.basename(f)[5:-4]))
+args = sys.argv[5:]
+# (A folder: its shot-*.png, for more frames than a command line holds.)
+if len(args) == 1 and os.path.isdir(args[0]):
+    import glob
+    args = glob.glob(os.path.join(args[0], "shot-*.png"))
+paths = sorted(args, key=lambda f: float(os.path.basename(f)[5:-4]))
 if not paths:
     sys.exit("no frames")
 frames = []
