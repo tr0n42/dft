@@ -161,3 +161,13 @@ Benjamin, after the first run of the standalone viewer with the director's colum
 - Verdict on the director's legs: the narrow columns (feet at 72 and 36 m) are overruled. A wide, harvestman stance: long thin legs, knees riding high, feet far out.
 - Rigid limbs moving as one piece through phased steps read as fits and jerks. Each segment moves on its own (trailing, leading, settling), along smooth paths.
 - Motion is judged on the real simulation, not on a mock-up animation.
+
+### 17 Dec 2026: the Accumulator as the early game's centerpiece
+
+Benjamin: "this accumulator drone should be a visual centerpiece in the early game before many of them get created";
+"make connected systems that may look more like a rube Goldberg machine, but are visually compelling and seem at least
+somewhat plausible".
+
+**Lessons.**
+- One Accumulator on screen early carries the show: it must reward a close look (things moving through visible,
+  linked systems), not just a silhouette.

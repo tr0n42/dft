@@ -71,3 +71,23 @@ Benjamin, asked by the art critic whether the snake legs keep 9 m tapering to 2 
 
 **Lessons.**
 - Long harvestman legs, but heavy: thick (15 m at the hip), with little taper (9 m at the foot). Thin hose-like legs read as weak.
+
+### 17 Dec 2026: the Accumulator's five devices side by side (all-tiers.png), against the factories mockup
+
+Benjamin: "I want more variation between the different models and reactors. I think I want different technology
+coursing through each of them to further delineate them from one another. I think the internal piping and mechanisms
+can remain the same between seeds, but I think that the external parts need to have both a shared library and pieces
+that are unique to each reactor type ... this accumulator drone should be a visual centerpiece in the early game ...
+look at how varied and colorful those [factories mockup] are compared to some of the more or less bland look of the
+accumulator chassis". Then: "Don't be afraid to use some science fiction in your parts generation engine. This all
+doesn't have to be truly functional, but it would be nice if there was some kind of linkage between these devices, even
+if they are hidden behind other chassis components. The objective for me is to make connected systems that may look
+more like a rube Goldberg machine, but are visually compelling and seem at least somewhat plausible".
+
+**Lessons.**
+- A grey chassis with only a coloured band per device reads as bland: each device needs its own visible technology
+  (what flows through it, its colour, where it shows) and external parts unique to it, over a shared parts library.
+- The swarm foundry mockup's colour and variety (glowing windows in several colours, many distinct works) is the bar.
+- Connected systems over isolated parts: every device's parts linked (pipes, cables, conduits), even where hidden
+  behind chassis parts; Rube Goldberg is welcome if it is compelling and somewhat plausible. Science fiction is fine.
+- Internal piping and mechanisms may be shared across seeds; the variety lives outside.
