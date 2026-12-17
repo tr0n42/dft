@@ -267,12 +267,40 @@ fn direct(
             // view with its heart and its feet.)
             let p = crate::accumulator::pose(&a, fleet.clock);
             let r = p.mid.0.hypot(p.mid.1).max(1.0);
-            view.x = p.mid.0 + p.mid.0 / r * 10.0;
-            view.y = p.mid.1 + p.mid.1 / r * 10.0;
+            let up = (p.mid.0 / r, p.mid.1 / r);
+            // (DFT_LOOK_ACC a number over 0.05: that zoom, m a pixel.)
+            let want = std::env::var("DFT_LOOK_ACC").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&m| m > 0.05).unwrap_or(0.45);
             if !cam.acc_framed {
                 cam.acc_framed = true;
-                // (DFT_LOOK_ACC a number over 0.05: that zoom, m a pixel.)
-                view.mpp = std::env::var("DFT_LOOK_ACC").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&m| m > 0.05).unwrap_or(0.45);
+                view.mpp = want;
+            }
+            // Shot from the ground (the cinematic critic, 17 Dec: locked on
+            // the package, its fall was a still picture): the landing site
+            // low in the frame, the view pulling in from wide as the package
+            // comes down, so it is seen coming and the ground rushes up.
+            let ground = a.foot_r.iter().sum::<f64>() / 4.0;
+            let gp = (up.0 * ground, up.1 * ground);
+            if fleet.clock < a.landed {
+                let h = (r - ground).max(0.0) + 80.0;
+                let span = (h / 0.7).max(view.h * want);
+                view.mpp = span / view.h.max(1.0);
+                let c = span * 0.35;
+                view.x = gp.0 + up.0 * c;
+                view.y = gp.1 + up.1 * c;
+            } else if fleet.clock < a.landed + a.wake_s {
+                // (Waking: the same framing, at the zoom it ended at.)
+                let c = view.h * view.mpp * 0.35;
+                view.x = gp.0 + up.0 * c;
+                view.y = gp.1 + up.1 * c;
+            } else {
+                // (Walking: easing from that framing onto its body over 3 s.)
+                let k = ((fleet.clock - a.landed - a.wake_s) / 3.0).clamp(0.0, 1.0);
+                let k = k * k * (3.0 - 2.0 * k);
+                let c0 = view.h * view.mpp * 0.35;
+                let (gx, gy) = (gp.0 + up.0 * c0, gp.1 + up.1 * c0);
+                let (bx, by) = (p.mid.0 + up.0 * 10.0, p.mid.1 + up.1 * 10.0);
+                view.x = gx + (bx - gx) * k;
+                view.y = gy + (by - gy) * k;
             }
             cam.status = "on the Accumulator (pan or drag to let go)".into();
             return;

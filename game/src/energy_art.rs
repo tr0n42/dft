@@ -948,17 +948,25 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
             // impact, "making the impact look flacid"), its shield's foot
             // reaching the ground as it hits.
             let s = ((now - a.dropped) / (a.landed - a.dropped).max(1e-3)).clamp(0.0, 1.0);
-            r = ground + under + alt * (1.0 - (0.35 * s + 0.65 * s * s));
+            // (At its own speed the whole way, the speed it hits at: the
+            // accuracy critic, 17 Dec.)
+            let _ = alt;
+            r = ground + under + a.impact_mps.max(1.0) * (a.landed - now).max(0.0);
             boot.fall = s as f32;
         } else {
             let rise = smooth((t - crash1) / (rise1 - crash1));
             // (Rising in heaves, a groan in each.)
-            let heave = if (crash1..rise1).contains(&t) { 0.8 * ((t - crash1) * 5.0).sin().abs() * (1.0 - rise) } else { 0.0 };
-            r = low + (r - low) * rise - heave;
+            // (Sizes the cinematic critic asked, 17 Dec, on the lever: they
+            // were under a pixel.)
+            let big = crate::acc_devices::entry_lever()[1];
+            let heave = if (crash1..rise1).contains(&t) { 4.0 * big * ((t - crash1) * 3.0).sin().abs() * (1.0 - rise) } else { 0.0 };
+            // (The legs slamming down: the body knocked down and bouncing.)
+            let slam = if (crash1..crash1 + 0.8).contains(&t) { let k = t - crash1; 4.0 * big * (-k / 0.25).exp() * (k * 9.0).cos().max(-0.3) } else { 0.0 };
+            r = low + (r - low) * rise - heave - slam;
             let mech = smooth((t - heart1) / (wake1 - heart1));
             // (Its mechanisms grinding into motion: a shudder.)
             if (heart1..wake1).contains(&t) {
-                r += 0.35 * (t * 23.0).sin() * (1.0 - mech);
+                r += 2.5 * big * (t * 11.0).sin() * (1.0 - mech) * smooth((t - heart1) / 0.4);
             }
             boot.mech = mech as f32;
         }
@@ -1187,7 +1195,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     }
     quads += ras.flush(pos, col);
     // Its delivery: the package falling, the shield breaking up.
-    quads += draw_delivery(scr, to_screen, &p, a, now, pos, col, lights, puffs);
+    quads += draw_delivery(scr, to_screen, &p, a, now, pos, col, lights, puffs, ground);
     // The device: its heart, the core's contents, its crown, and what it
     // does to the world round it (once its heart has dropped into view).
     if p.boot.heart > 0.02 {
@@ -1648,9 +1656,9 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
 /// flash, and the shield bursting into glowing plates thrown out and up,
 /// cooling as they fly. Returns the blocks drawn.
 #[allow(clippy::too_many_arguments)]
-fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a: &dft_sim::swarm::AccView, now: f64, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs) -> usize {
+fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a: &dft_sim::swarm::AccView, now: f64, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs, ground: Option<&dyn Fn((f64, f64)) -> (f64, f64)>) -> usize {
     let t = p.boot.t;
-    if t > 8.0 {
+    if t > 300.0 {
         return 0;
     }
     let pp = machines::params();
@@ -1672,9 +1680,13 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
     // (How hot: faster as it falls; in air hotter.)
     // (Coming in hot: Benjamin, 17 Dec. Its own engines' braking burn heats
     // it on airless bodies too.)
-    let airy = if a.air_m > 50.0 { 1.25 } else { 0.9 };
+    // (Heat needs air (the accuracy critic, 17 Dec): in it, white hot; over
+    // it, only what the lever's `acc_entry` gives, today's as Benjamin asked.)
+    let h_air = (p.mid.0.hypot(p.mid.1) - (a.foot_r.iter().sum::<f64>() / 4.0) - bot as f64).max(0.0);
+    let in_air = a.air_m > 50.0 && h_air < a.air_m;
     if t < 0.0 {
-        let heat = (p.boot.fall as f64).powf(1.5) * airy;
+        let pre = crate::acc_devices::entry_lever()[0];
+        let heat = if in_air { 1.25 } else { (p.boot.fall as f64).powf(1.5) * 0.9 * pre };
         let mut ras = Raster::new(scr, to_screen(p.mid.0, p.mid.1), p.angle as f32);
         let mut y = -bot;
         while y <= top {
@@ -1701,11 +1713,14 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
         if heat > 0.15 {
             for x in -(rad as i32 + 4)..=(rad as i32 + 4) {
                 let u = x as f32 / (rad + 4.0);
-                let yy = -bot - 3.0 + 6.0 * u * u * u.abs().sqrt() - 2.0 * unit((now * 30.0) as u64 ^ (x + 99) as u64, 0x5E1E) as f32;
-                ras.put(x as f32, yy.round(), lin(FIRE.at(0.05 + 0.3 * (1.0 - heat.min(1.0)))));
-                // (A second shell of the sheath further out, at its hottest.)
-                if heat > 0.6 && unit((now * 20.0) as u64 ^ (x + 300) as u64, 0x5E25) < heat - 0.4 {
-                    ras.put(x as f32 * 1.08, (yy - 3.0 - 3.0 * heat as f32).round(), lin(FIRE.at(0.1)));
+                // (A cap hugging its foot, 3-6 blocks, its edge churning
+                // slowly; no flicker: the art critic, 17 Dec.)
+                let churn = ((now as f32 * 1.3 + x as f32 * 0.21).sin() + (now as f32 * 0.7 - x as f32 * 0.13).sin()) * 0.75;
+                let thick = (3.0 + 3.0 * heat.min(1.0) as f32 * (1.0 - u * u) + churn).max(1.0) as i32;
+                let foot_y = -bot + 6.0 * u * u * u.abs().sqrt();
+                for k in 1..=thick {
+                    let q = k as f64 / thick as f64;
+                    ras.put(x as f32, (foot_y - k as f32).round(), lin(FIRE.at((0.12 + 0.35 * q + 0.3 * (1.0 - heat.min(1.0))).min(0.6))));
                 }
             }
         }
@@ -1717,7 +1732,7 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
                 let side = if i % 2 == 0 { -1.0f32 } else { 1.0 };
                 let y0 = -bot + 6.0 + 30.0 * unit(i, 0x5E1F) as f32;
                 let x0 = side * (half(y0) + 1.0);
-                let len = (40.0 + 260.0 * heat as f32) * (0.5 + 0.5 * unit(i ^ (now * 8.0) as u64, 0x5E20) as f32);
+                let len = (40.0 + 260.0 * heat.min(1.25) as f32) * (0.5 + 0.5 * unit(i, 0x5E20) as f32) * (0.9 + 0.1 * (now as f32 * 2.0 + i as f32).sin());
                 for k in 0..len as i32 {
                     let q = k as f32 / len;
                     let wob = (q * 9.0 + now as f32 * 7.0 + i as f32).sin() * 2.0 * q;
@@ -1726,7 +1741,7 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
                 }
             }
             quads += ras.flush(pos, col);
-            if a.air_m > 50.0 {
+            if in_air {
                 for s in [-1.0f32, 1.0] {
                     let (wx, wy) = world(s * rad, -bot + 20.0);
                     puffs.smoke.push((wx, wy, 0.0, (0.6 * heat) as f32, 0.6, false));
@@ -1734,44 +1749,98 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
             }
         }
         let foot = world(0.0, -bot);
-        lights.push((foot.0, foot.1, 200.0, [255.0, 180.0, 110.0], (0.6 + 3.0 * heat) as f32));
+        lights.push((foot.0, foot.1, 60.0, light_c(FIRE.at(0.2)), (0.4 + 2.0 * heat) as f32));
         return quads;
     }
     // The hit: a flash; the shield bursting into plates thrown out and up,
     // glowing, cooling, falling at the body's pull, gone by 8 s.
     let foot = world(0.0, -bot);
     if t < 0.6 {
-        lights.push((foot.0, foot.1, 500.0, [255.0, 225.0, 180.0], (5.0 * (1.0 - t / 0.6)) as f32));
+        lights.push((foot.0, foot.1, 160.0, light_c(FIRE.at(0.05)), (5.0 * (1.0 - t / 0.6)) as f32));
     }
     if t < 0.3 {
         for k in [-40.0f64, 0.0, 40.0] {
             puffs.dust.push((foot.0 + up.1 * k, foot.1 - up.0 * k, 40.0));
         }
     }
-    let g = a.g.max(0.05);
-    let mut ras = Raster::new(scr, to_screen(p.mid.0, p.mid.1), 0.0);
-    for i in 0..60u64 {
-        let y0 = -bot + (top + bot) * unit(i, 0x5E21) as f32;
-        let side = if i % 2 == 0 { -1.0f32 } else { 1.0 };
-        let x0 = side * half(y0) * (0.6 + 0.4 * unit(i, 0x5E22) as f32);
-        let o = world(x0, y0);
-        // (Out from its middle and up.)
-        let (ox, oy) = ((o.0 - p.mid.0) as f32, (o.1 - p.mid.1) as f32);
-        let ol = ox.hypot(oy).max(1.0);
-        let sp = 40.0 + 90.0 * unit(i, 0x5E23) as f32;
-        let (vx, vy) = (ox / ol * sp + up.0 as f32 * 20.0, oy / ol * sp + up.1 as f32 * 20.0);
-        let tt = t as f32;
-        let (x, y) = (ox + vx * tt - up.0 as f32 * 0.5 * g as f32 * tt * tt, oy + vy * tt - up.1 as f32 * 0.5 * g as f32 * tt * tt);
-        let size = 1 + (unit(i, 0x5E24) * 3.0) as i32;
-        let c = if tt < 2.5 { FIRE.at((0.1 + tt as f64 / 3.0).min(0.8)) } else { Metal::Dark.rgb(0.3) };
-        for du in 0..size {
-            for dv in 0..size.min(2) {
-                ras.put((x + du as f32).round(), (y + dv as f32).round(), lin(c));
-            }
+    // The shield's plates: 16 slabs of 4-8 m peeled off its real shape,
+    // thrown out and up slower than the body's escape (they land), tumbling,
+    // cooling FIRE 3 to 5 then soot, lying where they land as scorched
+    // wreckage (the art critic, 17 Dec: "the shield is the explosion"). Each
+    // its own small raster, off screen skipped (the performance critic: one
+    // raster over all of them grew with their spread).
+    let g = a.g.max(0.01);
+    let mut mem = PLATES.lock().unwrap();
+    let ps = mem.entry(a.id).or_insert_with(Vec::new);
+    if ps.is_empty() || (ps[0].born - a.landed).abs() > 1e-6 {
+        ps.clear();
+        for i in 0..16u64 {
+            let y0 = -bot + (top + bot) * (0.1 + 0.8 * unit(i, 0x5E21) as f32);
+            let side = if i % 2 == 0 { -1.0f32 } else { 1.0 };
+            let x0 = side * half(y0) * 0.92;
+            let o = world(x0, y0);
+            let (ox, oy) = ((o.0 - p.mid.0) as f64, (o.1 - p.mid.1) as f64);
+            let ol = ox.hypot(oy).max(1.0);
+            let sp = 8.0 + 17.0 * unit(i, 0x5E23);
+            ps.push(Plate { at: o, vel: (ox / ol * sp + up.0 * 6.0, oy / ol * sp + up.1 * 6.0), spin: (unit(i, 0x5E26) - 0.5) * 3.0, ang: 0.0, size: (4.0 + 4.0 * unit(i, 0x5E24)) as f32, landed: None, born: a.landed, last: a.landed });
         }
     }
-    quads += ras.flush(pos, col);
+    for (i, pl) in ps.iter_mut().enumerate() {
+        // (Flown on to now in steps, landing where it meets the ground.)
+        let mut tt = pl.last;
+        while pl.landed.is_none() && tt < now {
+            let dt = (now - tt).min(0.05);
+            let r = pl.at.0.hypot(pl.at.1).max(1.0);
+            pl.vel = (pl.vel.0 - pl.at.0 / r * g * dt, pl.vel.1 - pl.at.1 / r * g * dt);
+            pl.at = (pl.at.0 + pl.vel.0 * dt, pl.at.1 + pl.vel.1 * dt);
+            pl.ang += pl.spin * dt;
+            tt += dt;
+            let gr = ground.map(|f| f(pl.at)).unwrap_or_else(|| { let r = pl.at.0.hypot(pl.at.1); (pl.at.0 / r * (r - 1.0), pl.at.1 / r * (r - 1.0)) });
+            if pl.at.0.hypot(pl.at.1) <= gr.0.hypot(gr.1) + 0.5 && tt - pl.born > 0.3 {
+                pl.at = gr;
+                pl.landed = Some(tt);
+            }
+        }
+        pl.last = now.max(pl.last);
+        let sp = to_screen(pl.at.0, pl.at.1);
+        if sp.x.abs() > 4000.0 || sp.y.abs() > 4000.0 {
+            continue;
+        }
+        let age = (now - pl.born).max(0.0);
+        let ang = if pl.landed.is_some() { (pl.at.1.atan2(pl.at.0) - std::f64::consts::FRAC_PI_2) as f32 } else { pl.ang as f32 };
+        let mut ras = Raster::new(scr, sp, ang);
+        let (w, hgt) = (pl.size.ceil() as i32, (pl.size * 0.4).ceil().max(1.0) as i32);
+        for u in -w / 2..=w / 2 {
+            for v in 0..hgt {
+                let d = unit(((u + 64) as u64) << 8 ^ (v as u64) ^ (i as u64) << 20, 0x5E27);
+                // (Cooling: hot white-orange to FIRE 5 over 6 s, soot by 20.)
+                let c = if age < 6.0 { FIRE.at((0.25 + age / 6.0 * 0.45 + d * 0.08).min(0.72)) } else if age < 20.0 { if d < (age - 6.0) / 14.0 { FIRE.0[6] } else { FIRE.0[5] } } else { FIRE.0[6] };
+                ras.put(u as f32, v as f32, lin(c));
+            }
+        }
+        quads += ras.flush(pos, col);
+    }
     quads
+}
+
+/// The shield's plates in flight and lying where they landed, by
+/// Accumulator (see `draw_delivery`).
+struct Plate {
+    at: (f64, f64),
+    vel: (f64, f64),
+    spin: f64,
+    ang: f64,
+    size: f32,
+    landed: Option<f64>,
+    born: f64,
+    last: f64,
+}
+
+static PLATES: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, Vec<Plate>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// A light's colour (0-255) from a palette step.
+fn light_c(c: [f32; 3]) -> [f32; 3] {
+    [c[0] * 255.0, c[1] * 255.0, c[2] * 255.0]
 }
 
 /// The charge shown, eased toward the simulation's over about 2 s (a cell

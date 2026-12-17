@@ -66,6 +66,8 @@ pub enum Part {
     AccAnnihilation,
     AccSwallow,
     AccStamp,
+    AccEntry,
+    AccWake,
 }
 
 /// A part's anchors.
@@ -192,6 +194,13 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::AccAnnihilation, key: "acc_annihilation", real: 0.5, movie: 3.0, sim: false },
     Anchor { part: Part::AccSwallow, key: "acc_swallow", real: 0.3, movie: 10.0, sim: false },
     Anchor { part: Part::AccStamp, key: "acc_stamp", real: 0.5, movie: 2.5, sim: false },
+    // (Its package glowing before it meets the air: none really (the
+    // accuracy critic, 17 Dec: heating needs air), as Benjamin asked today
+    // ("making the heat shield hot and incandescent"), hotter at the movie
+    // end; read through `unreal`. And how big its waking beats are: the
+    // slam, heaves and shudder, today's 4 m drop and heaves.)
+    Anchor { part: Part::AccEntry, key: "acc_entry", real: 1.0, movie: 1.0, sim: false },
+    Anchor { part: Part::AccWake, key: "acc_wake", real: 0.5, movie: 2.0, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as

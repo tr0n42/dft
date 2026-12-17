@@ -87,6 +87,18 @@ pub fn set_spectacle(f: [f64; 5]) {
     *SPECTACLE.lock().unwrap() = f;
 }
 
+/// The entry's lever parts (see `set_spectacle`): the glow before the air
+/// (0 real .. 1 today .. 2 movie), the waking beats' size (times today's).
+static ENTRY: std::sync::Mutex<[f64; 2]> = std::sync::Mutex::new([1.0, 1.0]);
+
+pub fn set_entry(f: [f64; 2]) {
+    *ENTRY.lock().unwrap() = f;
+}
+
+pub fn entry_lever() -> [f64; 2] {
+    *ENTRY.lock().unwrap()
+}
+
 fn lever() -> [f64; 5] {
     *SPECTACLE.lock().unwrap()
 }

@@ -223,6 +223,8 @@ pub struct AccView {
     pub pit_r: f64,
     pub wake_s: f64,
     pub air_m: f64,
+    /// Its package's speed falling (m/s: as it hits).
+    pub impact_mps: f64,
 }
 
 /// What a kg of element `el` gives in device `d` (E), and the oxygen it
@@ -341,6 +343,33 @@ impl Sim {
 
     /// Solid ground's radius at direction `a`, looked for near `near` (not
     /// plants, not loose rubble): bounded, so it never walks a whole column.
+    /// The top of whatever is under direction `a` near radius `near` (rock,
+    /// rubble, sand; not air or plants): where something set down on it rests.
+    fn acc_top(&self, a: f64, near: f64) -> f64 {
+        let (ux, uy) = (a.cos(), a.sin());
+        let full = |r: f64| {
+            let m = self.world.material((ux * r).floor() as i64, (uy * r).floor() as i64);
+            m != VACUUM && !self.units.is_flora.get(m as usize).copied().unwrap_or(false)
+        };
+        let mut r = near.floor() + 0.5;
+        if full(r) {
+            for _ in 0..400 {
+                if !full(r + 1.0) {
+                    return r + 0.5;
+                }
+                r += 1.0;
+            }
+            return r;
+        }
+        for _ in 0..400 {
+            r -= 1.0;
+            if full(r) {
+                return r + 0.5;
+            }
+        }
+        near
+    }
+
     fn acc_ground(&self, a: f64, near: f64) -> f64 {
         let (ux, uy) = (a.cos(), a.sin());
         let solid = |r: f64| {
@@ -588,18 +617,21 @@ impl Sim {
                 // (None with no package mass: `Economy::load_flown`'s older
                 // tests.)
                 if spec.pod_kg > 0.0 {
-                    self.kinetic_strike(over, crate::swarm::Impactor { mass_kg: spec.pod_kg, speed_mps: spec.impact_mps, aspect: 1.0, density: 3000.0, angle_deg: 90.0, heading });
+                    self.kinetic_strike(over, crate::swarm::Impactor { mass_kg: spec.pod_kg, speed_mps: spec.impact_mps, aspect: spec.impact_aspect, density: spec.impact_density, angle_deg: 90.0, heading });
                 }
             }
             if self.accumulators[k].pit_r == 0.0 && now >= self.accumulators[k].landed + self.ticks(2.0) {
                 let ac = &self.accumulators[k];
                 let g = ac.foot_r.iter().sum::<f64>() / 4.0;
-                let pit = self.acc_ground(ac.a, g);
+                // (The top of whatever is there, rubble too: under the crater's
+                // loose fill was the bedrock, and it was drawn sunk 100 m in
+                // the ground; the accuracy critic, 17 Dec.)
+                let pit = self.acc_top(ac.a, g);
                 self.accumulators[k].pit_r = pit.max(1.0);
                 // (Its feet on the crater's ground, wherever it now is.)
                 for f in 0..4 {
                     let (fa, fr) = (self.accumulators[k].foot_a[f], self.accumulators[k].foot_r[f]);
-                    let gr = self.acc_ground(fa, fr);
+                    let gr = self.acc_top(fa, fr);
                     self.accumulators[k].foot_r[f] = gr;
                 }
             }
@@ -830,6 +862,7 @@ impl Sim {
                 events: a.events.iter().map(|e| (e.kind, e.at.0, e.at.1, e.tick as f64 * ts, e.n)).collect(),
                 g: self.world.planet.real_surface_gravity(),
                 pit_r: a.pit_r,
+                impact_mps: spec.impact_mps,
                 wake_s: spec.wake_s,
                 air_m: self.world.planet.spec.atmosphere_m,
             })
