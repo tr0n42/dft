@@ -146,27 +146,34 @@ export_pods_max = 6
 pod_r = 4
 pods_from = 0.14      # down the rear lobe's flank, from and to these shares of its height
 pods_to = 0.56
-# The legs: heavy but stylised, from the collar: curved segments tapering hip to ankle,
-# plate seams with a lit lip, an angular bone plate at the knee, a pier on a faceted plinth.
-# The outer legs (the simulation's feet 120 m out) long; the inner (40 m out) shorter and
-# slimmer, bowing out round the heart. A value step darker than the lobes, the far ones two.
-thigh_out = 46
-shin_out = 104
-pier_out = 16
-thigh_in = 48
-shin_in = 54
-pier_in = 12
-thigh_w = 14          # widths at the hip, the knee and the ankle
-knee_w = 10
-shin_w = 6
+# The legs (the art director's buttress and column, 17 Dec; the simulation's feet 72 m and
+# 36 m out): the outer legs' thighs rising up and out to a high knee, their shins near-vertical
+# columns, an hourglass with a greave at the ankle; the inner legs bracketing the heart.
+# Every knee bent outward, never straighter than `reach` of the leg's length. Long overlapping
+# plates with a lit lip, a bone bastion on each knee, a faceted plinth with bone toes. A value
+# step darker than the lobes, the far ones two.
+hip_out_x = 24        # the hips, along its length and up from the collar's underside (m)
+hip_out_y = 6
+hip_in_x = 12
+hip_in_y = 0
+thigh_out = 47
+shin_out = 128
+thigh_in = 40
+shin_in = 70
+thigh_w = 15          # widths: at the hip, under the knee, the shin's waist, the greave
+knee_w = 12
+waist_w = 7.5
+greave_w = 13
 in_w = 0.85           # the inner legs' widths, a share of those
-pier_w = 5
-foot_w = 16           # the plinth's width and height
-foot_h = 4
-thigh_bow = 0.06      # how far each segment bows, a share of its length
-shin_bow = 0.07
-plate_every = 11
-knee_plate = 6
+thigh_bow = 0.08      # the thigh bowed up, a share of its length
+reach = 0.92          # the straightest a leg goes, a share of thigh and shin
+plate_min = 14        # the sheath plates' lengths (m), seeded between these
+plate_max = 18
+bastion = 16          # the knee's bone bastion: its length and width (m)
+bastion_w = 15
+foot_w = 18           # the plinth's width and height
+foot_h = 5
+toe = 3               # its bone toes' bite into the ground (m)
 # The heart, hung under the collar on a vertebra stalk and sagging tendons, high off the
 # ground, swinging like a censer, lighting what is under it.
 heart_r = 18          # its radius (36 m across)
@@ -174,8 +181,10 @@ heart_hang = 12       # from the collar's underside to its cradle
 stalk_w = 5
 tendons = 4
 # Its gait (each stride as the simulation walks it): a pause, a lift, a swing, a heavy settle.
-lift = 9              # how high a foot lifts
-hold = 0.15           # the share of a stride the foot waits before lifting
+lift = 12             # how high a foot lifts (at the swing's middle)
+hold = 0.15           # the share of a stride spent shifting its weight before the heel lifts
+hover = 4             # how high the foot hangs over its spot before the stamp
+shift_m = 2           # how far the body leans away from the lifting foot first
 drop = 4.5            # how far the body drops as a foot lands
 settle_s = 0.45       # the drop takes this long, as the foot lands (seconds, whatever the stride)
 rebound = 0.15        # it kicks back up this share of the drop
