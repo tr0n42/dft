@@ -1289,6 +1289,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // between them with the device's medium in their glass. (They replace the cell's black
     // louvred square, the straight riser and manifold, and the lit plate lips.)
     let (bay_w, bay_h) = ((2.0 * hr + 6.0) as f32, (2.0 * hr + 6.0) as f32);
+    let mut payoff = false;
     if p.boot.t > 0.0 {
         let sheet = crate::acc_parts::Sheet { seed: seed ^ (a.id as u64).wrapping_mul(0x9E37_79B9), tier: a.tier, levels: [0; 4] };
         let lay = crate::acc_parts::layout_for(&m.geo, sheet, ((bay_w / 2.0).round() as i32, bay_h as i32), pp.generation);
@@ -1301,7 +1302,15 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             lamp,
             since_stamp: dev.since_footfall().max(0.0),
             fuel_c: [0.5, 0.39, 0.27],
+            // (A foot lands with each stride, the body a quarter stride (15 m: economy.toml's
+            // step_m 60) on with each.)
+            stamp_k: (a.walked / 15.0).floor().max(0.0) as u64,
+            prime: if p.boot.t > 1e8 { 1e9 } else { p.boot.t - ap(&pp, "heart_to") },
+            stage: 0,
+            chain: 0,
+            since_payoff: 1e9,
         };
+        payoff = crate::acc_parts::payoff_now(&lay, ctx.stamp_k, ctx.since_stamp);
         let mut ras = Raster::new(scr, mid_s, p.angle as f32);
         crate::acc_parts::draw(&mut ras, &lay, &ctx);
         quads += ras.flush(pos, col);
@@ -1392,7 +1401,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         }
     }
     if (a.burning || a.tier > 0) && p.boot.mech > 0.5 {
-        let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15;
+        // (A black belch now and then, and at each payoff of its chain: the stacks cough.)
+        let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15 || payoff;
         for &(x, y) in &tops {
             let (wx, wy) = to_world(x as f32, y as f32 + 1.0);
             match a.tier {
