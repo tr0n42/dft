@@ -4347,7 +4347,72 @@ what is owed).
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
-## Last session's report (14 December 2026)
+## Last session's report (17 December 2026)
+
+When Benjamin asks for a "handoff digestion", repeat this section to him
+as it stands.
+
+**The ask** (after a power cut; on the vertical Accumulator): "the legs look
+bad and animate poorly in the viewer. is that true of the game? If so, there
+needs to be animation parity between the two. second, the power production
+methods need to be way more unique and entertaining along with upper level
+internals unique to each", with a word on each device (the furnace "a
+grimy, dripping flaming mess"; fission after the sapper; fusion "slick and
+toroidal ... arches being cintained by tiny drones"; antimatter "a pair of
+mini-stars ... blasting part of the ground as it walks and rarely zapping
+... cutters"; the black hole "naked ... held together by magnetic
+containment fields ... pull[ing] ... cutters and smoke and nearby loose
+material (all of which get converted to energy)").
+
+- **Parity.** The legs looked the same in game and viewer (one drawing); the
+  viewer's walk was 32 pictures through an 80 s walk. Now the walk's rules
+  are functions in the sim (`stride_order`, `stride_s`, `feet_round`,
+  `walk_on_flat`) used by both; the viewer plays the walk live (1x to 10x,
+  `/frame.png`). **Launchers:** `run-game-accumulator-<furnace|fission|fusion|
+  antimatter|black-hole>.bat` (DFT_ACC_TIER, DFT_LOOK_ACC: the camera on it
+  until a pan). Recordings carry the device (`economy acc_tier N`).
+- **The legs** (the director's buttress and column, then raised inner knees):
+  feet at 72 and 36 m (`splay` 0.36, inner feet at half), high knees with
+  bastions, near-vertical shins, never straight, plates, toed plinths; the
+  stride in phases (shift, heel off, swing 12 m, hang 4 m, stamp).
+- **The devices** (game/src/acc_devices.rs, the same in game and viewer;
+  direction and answers in docs/art-direction/2026-12-17-accumulator-devices/):
+  furnace ladle (drips at the body's own pull, pours into a level-seeking
+  pool, soot, leaning chimneys); fission cocoon on its rods and chains
+  (twitch, haze, rattling caps, excursions that slam on a footfall, fallout);
+  fusion torus with drone-held arches (one escapes and is hauled back), a
+  magnetic bottle, a crown arch; antimatter binary in a bone gimbal
+  (annihilations, strikes and zaps drawn); the black hole gripped by
+  talons (cusp field, slip on footfall, a meal with jets, what it eats
+  streaming in, smoke drawn in). Ground marks sit on the real ground (the
+  mirror). Spectacle parts `acc_drips/_arches/_annihilation/_swallow/_stamp`.
+- **In the simulation** (src/units/accumulator.rs `acc_device_acts`,
+  tests/accumulator_devices.rs; save format 26): antimatter strikes (0.01 kt
+  real blasts within 12 m of the heart's plumb line, landing on a footfall,
+  about every 90 s walking, each costing ~15,700 E from the charge), zaps
+  (a cutter within 24 m, 250 E, its load spilled); the black hole eats a
+  cutter within 32 m at most once a minute and loose ground and rubble
+  within 30 m of the ground under it (6 cells, 2 pieces a second), 2 E a kg
+  into its buffer. All 190 sim tests passed before the critics' round; the
+  device tests pass after it.
+- **Five critics and the director reviewed the build**
+  (docs/critiques/2026-12-17-accumulator-devices/, response.md): every
+  blocking finding taken except two left for Benjamin.
+
+**For Benjamin:** his look (the viewer, then the five launchers). Three
+calls of his: (1) the black hole's energy (the accuracy critic: feed what it
+eats through its hopper at the device's own rate; that made it eat a cell
+every 100 s, unseen, so it is 2 E a kg straight to its buffer for now); (2)
+antimatter's mote can't cross air to strike the ground (kept: carried by
+its field; an air burst is the option); (3) whether a malfunction may truly
+strobe (today stepped stutters, never to black).
+
+**Not done:** measured frame costs with each device (the performance
+critic's runs), a taped stride and a filmed strike and swallow in the game,
+the full test suite after the critics' round, the skin baked into the model.
+Still open from before: the dev planet's energy in the game (below).
+
+## Session report (14 to 16 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
@@ -4731,9 +4796,8 @@ Code window's own desktop.
   round a recessed core with a lit mouth, a V of sky with the maw, a stepped crown,
   stacks on the rear shoulder, a faceted collar at 98 m with the legs springing from
   it (curved, plated, piers on plinths), the heart on a stalk with 38 m of air under
-  it (a test). Face on (yaw 0). **Waiting on Benjamin:** his look, and the sim's
-  `splay` 0.6 -> 0.45 for the narrow stance the director recommends (taller than
-  wide overall). The critics haven't reviewed this form yet.
+  it (a test). Face on (yaw 0). Benjamin, 17 Dec: "the accumulator redesign is much
+  better" (the legs and devices then rebuilt: the 17 Dec report; `splay` is 0.36 now).
 - **Found, not fixed: the dev planet's energy in the game.** At 3:45 the
   reserve is 50 of 50,000 in the game (two ships), while the sim alone on the
   same body holds 60-70k of 75k (three ships). Next: record a game run (F8)
