@@ -233,7 +233,6 @@ const FLAME_K: f32 = 2250.0;
 const IGNITE_K: f32 = 500.0;
 const FUEL_STOICH: f32 = 0.08;
 const SOOT_LEAN: f32 = 0.01;
-const FUEL_LIT: f32 = 0.003;
 const FUEL_QUENCH: f32 = 3.0;
 const SOOT_COOL_S: f32 = 0.5;
 const SOOT_COOL_FLOOR: f32 = 250.0;
@@ -422,42 +421,34 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
     // room the burning makes is counted once, by its heat), raising it by
     // q T / (3.5 p) (air at constant pressure holds 3.5 p a cubic metre),
     // never past the flame's own temperature. Nothing burns with no air.
-    var flame_d = -1.0;
     if fuel > 1e-9 && p.cool_s >= 0.0 && !ground {
         let rate_c = ratem / fuel;
         let t_now = t_air / max(1.0 - heat, 0.02);
         if t_now > IGNITE_K && rate_c > 0.0 {
-            let rich = fuel / FUEL_STOICH;
+            // (How rich: against the fuel the air in the cell can burn, which
+            // is less as the gas is hotter (thinner, by T_air / T: the
+            // accuracy critic, 17 Dec); richer, it burns only as fast as air
+            // mixes in, and smokes.)
+            let rich = fuel / (FUEL_STOICH * clamp(t_air / t_now, 0.05, 1.0));
             let burned = fuel * (1.0 - exp(-rate_c * p.dt / (1.0 + rich)));
             fuel -= burned;
             ratem = fuel * rate_c;
-            // (A cell still holding fuel to burn is a flame: at least as hot
-            // as the flame, by how much fuel it has (to FUEL_LIT, past which
-            // it burns at the flame's own temperature). The grid carries the
-            // heat as the gas's lightness, spread by its own expansion: the
-            // heat burning gave a step was spread away as fast as it came,
-            // and its fire never got past 600 K: 17 Dec, filmed.)
-            // (From the air round it, not from itself: from itself, held a
-            // step at a time it climbed to the flame's top however little
-            // fuel was left, and a dying fire grew white: 17 Dec, filmed.)
-            let t_flame = mix(t_air, FLAME_K, clamp(fuel / FUEL_LIT, 0.0, 1.0));
+            // (Its heat paid for by what burnt and nothing else: no floor.
+            // A floor at the flame's temperature, written into the gas, made
+            // heat no fuel paid for (the accuracy critic, 17 Dec); the
+            // flame's look is the drawing's, from the fuel.)
             let t_new = min(t_now + t_now * burned * FUEL_HC / (3.5 * FUEL_P), max(t_now, FLAME_K));
             heat = clamp(1.0 - t_air / t_new, -0.5, 0.98);
-            // (The hold is set after the expansion is worked out: only the
-            // heat burning gives makes room; held every step and counted, it
-            // pumped the gas out step after step over the whole sky.)
-            flame_d = clamp(1.0 - t_air / t_flame, -0.5, 0.98);
             soot += burned * mix(SOOT_LEAN, SOOT_RICH, clamp(rich - 1.0, 0.0, 1.0));
         } else {
             // (Fuel that has cooled under its ignition, mixed out into cold
-            // air, condenses into smoke (unburnt vapour and char, as soot):
-            // carried on as fuel it drifted off and lit again wherever it
-            // met hot gas, flames floating a hundred metres from any fire:
-            // 17 Dec, filmed.)
+            // air, condenses into smoke, its mass kept as soot: carried on as
+            // fuel it drifted off and lit again wherever it met hot gas: 17
+            // Dec, filmed.)
             let gone = fuel * (1.0 - exp(-FUEL_QUENCH * p.dt));
             fuel -= gone;
             ratem = fuel * rate_c;
-            soot += gone * SOOT_RICH;
+            soot += gone;
         }
     }
     // The air round it: colder with height (6.5 K a km to the tropopause at
@@ -573,7 +564,12 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
         // a hot cloud over the machine for seconds.)
         let ex_n = t_air / max(1.0 - heat1, 0.02) - t_air;
         if p.cool_s >= 0.0 && fuel < 1e-4 && soot > 2.0 * (dust + coarse) && ex_n > SOOT_COOL_FLOOR {
-            let ex2 = SOOT_COOL_FLOOR + (ex_n - SOOT_COOL_FLOOR) * exp(-p.dt / SOOT_COOL_S);
+            // (By its soot and heat: optically thin soot radiates as its
+            // load and T³; 0.5 s at 0.0008 kg/m³ and 1,500 K, a thinned wisp
+            // tens of seconds: the accuracy critic, 17 Dec.)
+            let t_n = t_air + ex_n;
+            let tau = clamp(SOOT_COOL_S * (0.0008 / max(soot, 1e-7)) * pow(1500.0 / t_n, 3.0), 0.2, 30.0);
+            let ex2 = SOOT_COOL_FLOOR + (ex_n - SOOT_COOL_FLOOR) * exp(-p.dt / tau);
             heat1 = 1.0 - t_air / (t_air + ex2);
         }
     }
@@ -583,7 +579,6 @@ fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocatio
     // (With no air, `cool_s` under nothing, cooling draws nothing in: there
     // is no air round it to fill the room it leaves.)
     let cooled = select(heat1 - heat, 0.0, p.cool_s < 0.0);
-    heat1 = max(heat1, flame_d);
     let expand = ((heat_src - heat0) + cooled) / (max(1.0 - heat1, 0.02) * max(p.dt, 1e-4)) + entrain_div;
     let _t = t;
     let _hp = heat_pre;

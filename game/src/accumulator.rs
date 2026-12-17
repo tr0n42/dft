@@ -42,7 +42,7 @@ pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::s
     // (Fire into the fluid: the furnace's flames, the entry's wake and its
     // fireball.)
     for (k, fp) in puffs.fire.iter().enumerate() {
-        if on(fp.at.0, fp.at.1) && due((a.id, 200 + k), real_t, fp.per_s) {
+        if on(fp.at.0, fp.at.1) && due((a.id, 200 + k), now, fp.per_s) {
             crate::smoke::fire(fp, now);
         }
     }

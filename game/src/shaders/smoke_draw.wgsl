@@ -345,45 +345,62 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // - hot, not burning: Ember Plates: bright plates parted by dark cracks
     //   that widen as it cools.
     {
-        let t_k = 288.0 / max(1.0 - heat, 0.02);
+        let t_gas = 288.0 / max(1.0 - heat, 0.02);
         let glow_k = clamp(d.h.y, 0.0, 2.0);
+        // (Burning: by how much fuel it holds. The flame's own heat is drawn
+        // here, from the fuel, up to the flame's 2,250 K at FUEL_LIT: the
+        // grid's gas carries only the heat its burning has paid for, which
+        // its own expansion spreads thin (the accuracy critic, 17 Dec).)
+        let burn_k = clamp(fuel / 0.003, 0.0, 1.0);
+        let burning = fuel > 2e-4;
+        let t_k = select(t_gas, max(t_gas, mix(t_gas, 2250.0, burn_k)), burning);
         // (How much of it can glow: its particles' optical depth, steam
         // aside; and how bright at its temperature, from dull red at 750 K.)
         let load = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 3000.0 * fuel) * depth);
         let vis = clamp((t_k - 750.0) / 700.0, 0.0, 1.0);
+        // (In blocks, carried, on a lattice two blocks across, so a fold is
+        // never under two blocks wide (1-px seams read as static: the art
+        // critic, 17 Dec); folds some twelve blocks apart, plates nine
+        // across, whatever the grid's cells.)
+        let pa2 = floor(pqa * 0.5) * 2.0;
+        let pb2 = floor(pqb * 0.5) * 2.0;
+        let seam_n = (wa * grain_at(pa2 / 12.0 + vec2<f32>(5.3, 1.7)) + wb * grain_at(pb2 / 12.0 + vec2<f32>(5.3, 1.7))) * wn;
+        let crack_n = (wa * grain_at(pa2 / 9.0 + vec2<f32>(17.0, 3.0)) + wb * grain_at(pb2 / 9.0 + vec2<f32>(17.0, 3.0))) * wn;
+        let w_seam = mix(0.06, 0.15, clamp((t_k - 900.0) / 1300.0, 0.0, 1.0));
+        // (The burning body darkened smoothly by its fuel, toward SOOT's
+        // darkest, never a flat cut-out (a hard black lens in the grey: the
+        // art critic, 17 Dec); warmed toward FIRE's dark red near its folds.)
+        if burning {
+            let soot_dark = palette(d.pb.x, d.pb.y, 0.0);
+            col = mix(col, soot_dark, 0.7 * clamp(fuel / 0.006, 0.0, 1.0));
+            if abs(seam_n) < 2.5 * w_seam && t_k > 750.0 {
+                col = mix(col, pal[d.pa.x + min(5u, d.pa.y - 1u)].rgb, 0.4 * burn_k);
+            }
+        }
         if t_k > 750.0 && load * glow_k > 0.04 {
-            // (In blocks, carried: folds some seven blocks apart, plates
-            // some nine across, whatever the grid's cells; by the grid's
-            // grain a fold was wider than a chimney's whole flame.)
-            let seam_n = (wa * grain_at(pqa / 12.0 + vec2<f32>(5.3, 1.7)) + wb * grain_at(pqb / 12.0 + vec2<f32>(5.3, 1.7))) * wn;
-            let crack_n = (wa * grain_at(pqa / 9.0 + vec2<f32>(17.0, 3.0)) + wb * grain_at(pqb / 9.0 + vec2<f32>(17.0, 3.0))) * wn;
             let tt = t_k * (1.0 + 0.16 * g);
-            // (White only past 2,900 K: a flame's own top is 2,250, so only
-            // the first instant of a blast's fireball shows it.)
+            // (White only past 2,900 K: only the first instant of a blast's
+            // fireball; never in a burning flame, whose top is 2,250 K.)
             var step = 6u;
             if tt > 2900.0 { step = 0u; } else if tt > 2050.0 { step = 1u; } else if tt > 1650.0 { step = 2u; } else if tt > 1300.0 { step = 3u; } else if tt > 1050.0 { step = 4u; } else if tt > 820.0 { step = 5u; }
-            let burning = fuel > 2e-4;
+            if burning {
+                step = max(step, 1u);
+            }
             var lit = false;
             if burning {
-                // (Seams wider where it is hotter: its hot pocket fills.)
-                let w = mix(0.03, 0.08, clamp((t_k - 900.0) / 1300.0, 0.0, 1.0));
-                lit = abs(seam_n) < w;
+                lit = abs(seam_n) < w_seam;
             } else {
                 // (Cracks widening as it cools.)
                 let w = mix(0.03, 0.28, 1.0 - vis);
                 lit = abs(crack_n) > w;
             }
-            // (Faint where its particles are few or it is barely hot: only
-            // some of its blocks, by their fixed roll.)
             let strength = clamp(load * glow_k * mix(0.35, 1.0, vis) * 1.6, 0.0, 1.0);
             if step < 6u && lit && strength > 0.35 {
-                let fire = pal[d.pa.x + min(step, d.pa.y - 1u)].rgb;
-                col = fire;
+                col = pal[d.pa.x + min(step, d.pa.y - 1u)].rgb;
                 a = max(a, clamp(round(strength * 16.0) / 16.0, 0.5, 1.0));
-            } else if burning || step < 6u {
-                // (Between the seams and in the cracks: dark, its own soot,
-                // a step down from the smoke round it.)
-                col = col * select(0.8, 0.55, burning);
+            } else if !burning && step < 6u {
+                // (In the cracks: its own smoke, a step down.)
+                col = col * 0.8;
             }
         }
     }

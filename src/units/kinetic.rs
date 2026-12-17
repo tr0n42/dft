@@ -224,6 +224,11 @@ pub(super) struct ImpactFlow {
     blast: u64,
     cells: Vec<FlowCell>,
     thrown: usize,
+    /// The source's strength summed over its steps (see `impact_flows_step`).
+    pushed: f64,
+    /// The tick it finished growing on (its last slices then go round once
+    /// more before its walls are loosened).
+    grown_at: Option<u64>,
 }
 
 /// A cell an impact crater moves: where it is exactly (in the crater's
@@ -237,6 +242,10 @@ pub(super) struct FlowCell {
     above: bool,
     gone: bool,
     loose: bool,
+    /// The flow's push-out summed (`ImpactFlow::pushed`) when it was last
+    /// moved: stepped a slice at a time, each cell is moved by all the
+    /// push-out since its last turn.
+    seen: f64,
 }
 
 /// A projectile boring into the ground (see `Sim::kinetic_work`).
@@ -557,12 +566,12 @@ impl Sim {
                 if m != VACUUM {
                     let d = (p.0 - centre.0, p.1 - centre.1);
                     let (h, v) = (d.0 * fwd.0 + d.1 * fwd.1, (d.0 * up.0 + d.1 * up.1) / (depth / r_t).max(0.2));
-                    cells.push(FlowCell { at: (h, v), start: c, now: c, above: v > 0.0, gone: false, loose: false });
+                    cells.push(FlowCell { at: (h, v), start: c, now: c, above: v > 0.0, gone: false, loose: false, seen: 0.0 });
                 }
             }
         }
         let blast = hash(j.t0.to_bits(), cell_of(j.entry).0, cell_of(j.entry).1, 0x1A9C);
-        self.impact_flows.push(ImpactFlow { centre, up, fwd, r_t, rc: 0.0, aspect: depth / r_t, out, t0: self.time(), t_grow, g, lean, g0: len(j.entry), a0: j.entry.1.atan2(j.entry.0), blast, cells, thrown: 0 });
+        self.impact_flows.push(ImpactFlow { centre, up, fwd, r_t, rc: 0.0, aspect: depth / r_t, out, t0: self.time(), t_grow, g, lean, g0: len(j.entry), a0: j.entry.1.atan2(j.entry.0), blast, cells, thrown: 0, pushed: 0.0, grown_at: None });
         self.impact_flows_step();
         // What is left past its crater goes off where it stops.
         (1.0 - (depth / theta.sin()) / j.len.max(1e-6)).clamp(BLAST_LEAST, 1.0)
@@ -599,11 +608,14 @@ impl Sim {
             // real time (17 Dec, measured). It grows over most of a minute;
             // a few steps a second show it the same. By the tick, so the
             // same on every machine.)
+            // (In slices: each tick moves at most about FLOW_CELLS_A_TICK of
+            // its cells, every cell in turn, each by all that has happened
+            // since its last turn. Stepped whole every few ticks instead, a
+            // 280 m crater held the simulation 80 to 160 ms every 0.6 s: the
+            // performance critic, 17 Dec.)
             let stride = (f.cells.len() as u64).div_ceil(FLOW_CELLS_A_TICK).max(1);
-            if self.tick % stride != 0 && now - f.t0 > 0.0 {
-                keep.push(f);
-                continue;
-            }
+            let slice = self.tick % stride;
+            let mine = |i: usize| (i as u64) % stride == slice;
             let q = ((now - f.t0) / f.t_grow).clamp(0.0, 1.0);
             let rc = f.r_t * q.powf(GROW_POW);
             let e = f.aspect.max(0.2);
@@ -618,7 +630,7 @@ impl Sim {
             // The cavity reached this tick: thrown or pushed to its edge.
             let mut thrown_now = 0usize;
             for i in 0..f.cells.len() {
-                if f.cells[i].gone {
+                if f.cells[i].gone || !mine(i) {
                     continue;
                 }
                 let (h, v) = f.cells[i].at;
@@ -666,12 +678,18 @@ impl Sim {
                     std::f64::consts::PI * r * r - (r * r * (s0 / r).acos() - s0 * (r * r - s0 * s0).sqrt())
                 }
             };
-            let grown = (below(rc) - below(f.rc)).max(0.0) - thrown_now as f64 / e;
+            // (What this slice threw stands for the whole: a slice's share.)
+            let grown = (below(rc) - below(f.rc)).max(0.0) - (thrown_now as f64 * stride as f64) / e;
             f.rc = rc;
-            let strength = grown.max(0.0) / (2.0 * std::f64::consts::PI);
-            if strength > 0.0 {
+            f.pushed += grown.max(0.0) / (2.0 * std::f64::consts::PI);
+            {
                 for i in 0..f.cells.len() {
-                    if f.cells[i].gone {
+                    if f.cells[i].gone || !mine(i) {
+                        continue;
+                    }
+                    let strength = f.pushed - f.cells[i].seen;
+                    f.cells[i].seen = f.pushed;
+                    if strength <= 0.0 {
                         continue;
                     }
                     let (h, v) = f.cells[i].at;
@@ -694,7 +712,7 @@ impl Sim {
             // one past it, they jammed and the cavity stayed full).
             let mut movers: Vec<(usize, (i64, i64), f64, MatId)> = Vec::new();
             for i in 0..f.cells.len() {
-                if f.cells[i].gone {
+                if f.cells[i].gone || !mine(i) {
                     continue;
                 }
                 let (h, v) = f.cells[i].at;
@@ -767,7 +785,10 @@ impl Sim {
                 }
             }
             let _ = to_frame;
-            if q >= 1.0 {
+            if q >= 1.0 && f.grown_at.is_none() {
+                f.grown_at = Some(self.tick);
+            }
+            if f.grown_at.is_some_and(|t| self.tick >= t + stride) {
                 // Grown: its walls loose, to slump in (the breccia lens),
                 // and round any gap the flow left in the ground it moved
                 // (cells set down further out than their place).

@@ -118,7 +118,7 @@ pub struct Source {
     /// seconds instead of piling up for a minute.
     pub age0: f32,
     /// Fuel put in (kg/m³): burns where the gas is hot enough (over about
-    /// 650 K) and has air, at `burn` (1/s, its own turnover: about its speed
+    /// 500 K) and has air, at `burn` (1/s, its own turnover: about its speed
     /// over its size), giving heat (up to a flame's 2,250 K) and some soot
     /// (docs/design/fluid-fire.md).
     pub fuel: f32,

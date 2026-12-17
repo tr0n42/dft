@@ -1246,8 +1246,14 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                     // beat; a belch a fat gout of it (a furnace's flue
                     // gas, fuel-rich: it burns where air mixes in).
                     let upv = (wx / wx.hypot(wy).max(1.0), wy / wx.hypot(wy).max(1.0));
-                    let rise = if belch { 14.0 } else { 9.0 };
-                    puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 3.5 } else { 2.0 }, fuel: if belch { 0.06 } else { 0.015 + 0.02 * beat_v }, burn: 4.0, heat: 900.0, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: 0.004, room: 60.0, per_s: 8.0, keep: 20.0 });
+                    // (A tongue from the mouth, puffing at about 0.6 a second
+                    // (pool-fire puffing, the director's choice 11), each
+                    // stack on its own beat; the belch a gout. As a steady
+                    // 2-3.5 m pour it was a 50 m lump that held its shape:
+                    // the critics, 17 Dec.)
+                    let puff = (0.5 + 0.5 * ((now * 0.6 + 0.37 * x as f64) * std::f64::consts::TAU).sin()).powi(2) as f32;
+                    let rise = if belch { 12.0 } else { 16.0 };
+                    puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 3.0 } else { 1.5 }, fuel: if belch { 0.05 } else { 0.004 + 0.02 * puff }, burn: 4.0, heat: 900.0, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: 0.004, room: 60.0, per_s: 8.0, keep: 20.0 });
                 }
                 1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.4 + 0.3 * beat_v, 0.0, true)),
                 3 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.05, 0.0, true)),
@@ -1760,10 +1766,20 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
                 // behind where it passed, the char burning in it.
                 // (Along the way it came this frame, so the wake is one
                 // trail, not a bead a frame.)
-                let step = (a.impact_mps / 60.0) as f32;
-                for k in 0..4 {
-                    let (wx, wy) = world(0.0, -bot + 10.0 + step * k as f32 / 4.0);
-                    puffs.fire.push(FirePuff { at: (wx, wy), r: rad as f64 * 0.35, fuel: 0.006, burn: 2.5, heat: 1900.0, vel: (0.0, 0.0), dust: 0.0, soot: 0.0008, room: 250.0, per_s: 60.0, keep: 6.0 });
+                // (Shed from its shoulders in turn, thrown aside, each its
+                // own size, so it is two uneven ropes and not a pipe (the
+                // cinematic and art critics, 17 Dec); its char's soot dark.
+                // Poured by game time (`per_s` a game second, each frame's
+                // stretch of the way), so the same at any frame rate.)
+                let per_s = 60.0f64;
+                let step = (a.impact_mps / per_s) as f32;
+                let along = (ca as f32, sa as f32);
+                for k in 0..4u64 {
+                    let side = if (k + (now * per_s) as u64) % 2 == 0 { -1.0f32 } else { 1.0 };
+                    let u = unit((now * 240.0) as u64 + k, 0x3A7E) as f32;
+                    let (wx, wy) = world(side * rad * 0.2, -bot + 10.0 + step * k as f32 / 4.0);
+                    let sv = side * (10.0 + 25.0 * u);
+                    puffs.fire.push(FirePuff { at: (wx, wy), r: rad as f64 * (0.18 + 0.22 * u as f64), fuel: 0.006, burn: 2.5, heat: 1900.0, vel: (along.0 * sv, along.1 * sv), dust: 0.0, soot: 0.003, room: if k == 0 { 250.0 } else { 0.0 }, per_s, keep: 6.0 });
                 }
             }
         }
@@ -1782,12 +1798,38 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
             puffs.dust.push((foot.0 + up.1 * k, foot.1 - up.0 * k, 40.0));
         }
     }
-    // The impact's fireball, formed in its first frame (the cinematic and
-    // performance critics): rock vapour and melt-laden air from the strike,
-    // hot (not burning: kinetic heat, drawn as plates), already moving out
-    // and up, as wide as the crater; it hides the package becoming the
-    // machine. The shield's char goes in with it as fuel. Only in air.
-    if t < 0.5 && in_air {
+    // The impact's fireball, formed in its first frame: shock-heated air
+    // (at 2 km/s the strike melts and vaporises no rock: about 1 GPa, and
+    // the air behind its shock is about 2,280 K: the accuracy critic, 17
+    // Dec), dusty, not burning (no fuel: drawn as plates), already moving
+    // out and up, its lobes uneven; about a fifth of the strike's energy
+    // (some 3e11 J: about 1e6 m³ at 2,000 K over the air). Then a low,
+    // cold surge of dust running out along the ground (side to side:
+    // Benjamin, 17 Dec). Its light lasts as it burns down. Only in air.
+    if t < 2.5 && in_air {
+        let hot = foot;
+        let hi = (hot.0 + up.0 * 80.0, hot.1 + up.1 * 80.0);
+        let g = ground.map(|f| f(hi)).unwrap_or(hot);
+        let k = 1.0 - t / 2.5;
+        lights.push((g.0 + up.0 * 25.0, g.1 + up.1 * 25.0, 130.0, light_c(FIRE.at(0.3)), (2.5 * k * k) as f32));
+    }
+    if t < 1.2 && in_air {
+        let pit = 100.0f64;
+        let g = {
+            let hi = (foot.0 + up.0 * 80.0, foot.1 + up.1 * 80.0);
+            ground.map(|f| f(hi)).unwrap_or(foot)
+        };
+        for s in [-1.0f64, 1.0] {
+            let u = unit(a.id as u64 * 7 + (s > 0.0) as u64, 0x5A2C);
+            let sp = 55.0 + 40.0 * u;
+            let at = (g.0 + up.0 * 6.0 + up.1 * s * 0.6 * pit, g.1 + up.1 * 6.0 - up.0 * s * 0.6 * pit);
+            puffs.fire.push(FirePuff { at, r: 22.0, fuel: 0.0, burn: 0.0, heat: 60.0, vel: ((up.1 * s * sp + up.0 * 3.0) as f32, (-up.0 * s * sp + up.1 * 3.0) as f32), dust: 0.03, soot: 0.0, room: 4.0 * pit, per_s: 6.0, keep: 25.0 });
+        }
+    }
+    // (Poured all through its first 0.4 s, its growth: the grid spreads
+    // a hot pour thin by its own expansion within a step or two, where the
+    // real gas keeps its heat as it swells.)
+    if t < 0.4 && in_air {
         // (About the package's own width: it hides it.)
         let pit = 100.0f64;
         // (From the ground's top over its foot: the foot is in the ground by
@@ -1802,7 +1844,8 @@ fn draw_delivery(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, p: &Pose, a
         for (k, (ox, oy)) in [(0.0f64, 0.12f64), (-0.55, 0.08), (0.55, 0.08), (-0.3, 0.3), (0.3, 0.3)].into_iter().enumerate() {
             let at = (foot.0 + up.0 * oy * pit + up.1 * ox * pit, foot.1 + up.1 * oy * pit - up.0 * ox * pit);
             let out = (up.0 * 8.0 + up.1 * ox * 90.0, up.1 * 8.0 - up.0 * ox * 90.0);
-            puffs.fire.push(FirePuff { at, r: pit * 0.5, fuel: 0.015, burn: 1.5, heat: if k == 0 { 3200.0 } else { 2600.0 }, vel: (out.0 as f32, out.1 as f32), dust: 0.01, soot: 0.0006, room: 3.0 * pit, per_s: 5.0, keep: 25.0 });
+            let u = unit(a.id as u64 * 13 + k as u64, 0x5A2B);
+            puffs.fire.push(FirePuff { at, r: pit * (0.22 + 0.16 * u), fuel: 0.0, burn: 0.0, heat: (1500.0 + 500.0 * u) as f32, vel: (out.0 as f32, out.1 as f32), dust: 0.012, soot: 0.0006, room: 3.0 * pit, per_s: 30.0, keep: 25.0 });
         }
     }
     // The shield's plates: 16 slabs of 4-8 m peeled off its real shape,
