@@ -91,3 +91,6 @@ more like a rube Goldberg machine, but are visually compelling and seem at least
 - Connected systems over isolated parts: every device's parts linked (pipes, cables, conduits), even where hidden
   behind chassis parts; Rube Goldberg is welcome if it is compelling and somewhat plausible. Science fiction is fine.
 - Internal piping and mechanisms may be shared across seeds; the variety lives outside.
+- 17 Dec 2026, verdict on the director: of its three directions for the Accumulator's parts engine, Benjamin picked its
+  recommendation, "Circuit + token" (flow-first circuit, a token per device, budding only on the flanks), over the
+  Colony and the Marble Run alone.
