@@ -89,6 +89,13 @@ fn start_view(mut view: ResMut<View>, body: Res<crate::Body>, o: Res<crate::Opti
         }
         None => view.fit(&body.0),
     }
+    // (DFT_VIEW_TOP=<m a pixel>: start over the top of the map, on its
+    // ground, where the test planet's swarm comes in: units stand upright.)
+    if let Some(mpp) = std::env::var("DFT_VIEW_TOP").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&m| m > 0.01) {
+        view.x = 0.0;
+        view.y = body.0.surface_radius(0.0, 1.0) + 60.0;
+        view.mpp = mpp;
+    }
 }
 
 /// --pan: the view swung side to side along the ground round --view's

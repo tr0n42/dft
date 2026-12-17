@@ -180,6 +180,12 @@ bastion_w = 4
 foot_w = 7            # the foot's pad: width and height
 foot_h = 2
 toe = 3               # its bone toes' bite into the ground (m)
+# (Benjamin, 17 Dec: "The legs should be like snakes, not segments": one smooth body of small
+# scale plates, a wave running down it from the hip.)
+wave_m = 1.6          # the wave's height (m) standing; more as it swings and after a stamp
+wave_len = 55         # its length along the leg (m)
+wave_hz = 0.35        # how fast it runs down (waves a second)
+link_m = 3            # each scale plate's length (m)
 # The heart, hung under the collar on a vertebra stalk and sagging tendons, high off the
 # ground, swinging like a censer, lighting what is under it.
 heart_r = 18          # its radius (36 m across)
@@ -191,7 +197,7 @@ tendons = 4
 # body (its foot this far under the collar, this wide each way, its top this far over it);
 # after the hit the thorax resting this far over the crater's floor; then, seconds after the
 # hit: the legs unfurl, crash down, it rises, lights up, its heart drops, its mechanisms wake.
-fall_alt = 2500
+fall_alt = 4000
 shield_bottom = 55
 shield_r = 58
 shield_top = 16

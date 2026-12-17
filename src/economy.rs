@@ -1204,10 +1204,15 @@ impl Economy {
     }
     /// As `load`, with the cutters flown one by one (`units.slot_cutters`
     /// off): for the tests and tools written on that model. The game's
-    /// cutters are statistical (slots) since 14 Dec 2026.
+    /// cutters are statistical (slots) since 14 Dec 2026. Those tests were
+    /// also written before the Accumulator's package hit the ground as a
+    /// kinetic strike (17 Dec): it lands without one (`pod_kg` 0), so their
+    /// counts of blasts, craters and thrown ground are their own. The strike
+    /// is tested with `load` (tests/accumulator_devices.rs).
     pub fn load_flown(path: &str) -> Result<Self, String> {
         let mut e = Self::load(path)?;
         e.units.slot_cutters = false;
+        e.accumulator.pod_kg = 0.0;
         Ok(e)
     }
 

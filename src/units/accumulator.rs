@@ -585,13 +585,23 @@ impl Sim {
                 let g = ac.foot_r.iter().sum::<f64>() / 4.0;
                 let over = (ac.a.cos() * (g + 50.0), ac.a.sin() * (g + 50.0));
                 let heading = if (ac.goal_a - ac.a) >= 0.0 { 1.0 } else { -1.0 };
-                self.kinetic_strike(over, crate::swarm::Impactor { mass_kg: spec.pod_kg, speed_mps: spec.impact_mps, aspect: 1.0, density: 3000.0, angle_deg: 90.0, heading });
+                // (None with no package mass: `Economy::load_flown`'s older
+                // tests.)
+                if spec.pod_kg > 0.0 {
+                    self.kinetic_strike(over, crate::swarm::Impactor { mass_kg: spec.pod_kg, speed_mps: spec.impact_mps, aspect: 1.0, density: 3000.0, angle_deg: 90.0, heading });
+                }
             }
             if self.accumulators[k].pit_r == 0.0 && now >= self.accumulators[k].landed + self.ticks(2.0) {
                 let ac = &self.accumulators[k];
                 let g = ac.foot_r.iter().sum::<f64>() / 4.0;
                 let pit = self.acc_ground(ac.a, g);
                 self.accumulators[k].pit_r = pit.max(1.0);
+                // (Its feet on the crater's ground, wherever it now is.)
+                for f in 0..4 {
+                    let (fa, fr) = (self.accumulators[k].foot_a[f], self.accumulators[k].foot_r[f]);
+                    let gr = self.acc_ground(fa, fr);
+                    self.accumulators[k].foot_r[f] = gr;
+                }
             }
             let dev = self.device_at(self.accumulators[k].tier).cloned();
             let (burn_mul, cell_mul) = dev.as_ref().map_or((1.0, 1.0), |d| (d.burn_mul, d.cell_mul));
