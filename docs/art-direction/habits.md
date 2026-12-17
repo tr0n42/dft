@@ -26,3 +26,9 @@ where it was seen (picture), and what to do instead.
 11. **The heart on the floor.** Anything hung lower than about a third of its carrier's height reads as dragging, not hanging. Instead: at least 38 m of open air under the Accumulator's heart at its deepest drop.
 12. **The egg on spider legs.** One smooth ovoid on thin straight legs. Instead: two lobes with a lit cleft, legs springing from a heavy collar, curved and tapered, hard plates at hip, knee and foot.
 13. **The root flare.** Legs bent low that crawl along the ground drag as badly as a low heart. Instead: knees high, piers standing up from plinths.
+
+## Found 17 Dec 2026, the devices and the legs (2026-12-17-accumulator-devices/direction.md)
+
+14. **The spider on a table.** Feet far wider than the body (a 254 m stance round an 84 m body), knees at hull height, legs straightening at full reach into one bar. Instead: columns under the mass, a stance at most twice the body's width, every knee bent outward at least 20°.
+15. **The chain of tiles.** Leg segments drawn as square tiles with a seam across every few metres: a chain or a centipede. Instead: long sheath plates (14-18 m) overlapping with a lit lip; a greave on the shin.
+16. **The tinted swap.** Tiers that change one organ's colour and a puff of smoke. Instead: each tier owns the heart, the core, the crown, the skin, a rhythm, a ground trace and one rare event, with its own far read that is a shape of light, not a tint.

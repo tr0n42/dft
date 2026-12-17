@@ -659,6 +659,11 @@ pub struct AccumulatorSpec {
     /// The fuel it lands with in its bunker (element symbol -> kg).
     #[serde(default)]
     pub start_fuel: std::collections::BTreeMap<String, f64>,
+    /// Its heart's middle over the ground (m), standing: where the devices
+    /// act from (game/src/energy_art.rs draws it there: the collar's ride,
+    /// less the heart's hang and radius).
+    #[serde(default = "heart_up_m")]
+    pub heart_up_m: f64,
     /// Its devices, in tier order.
     pub device: Vec<AccDevice>,
 }
@@ -690,6 +695,10 @@ fn start_off_m() -> f64 {
 fn land_s() -> f64 {
     15.0
 }
+fn heart_up_m() -> f64 {
+    64.0
+}
+
 fn one_f() -> f64 {
     1.0
 }
@@ -718,11 +727,48 @@ pub struct AccDevice {
     pub burn_mul: f64,
     #[serde(default = "one_f")]
     pub cell_mul: f64,
+    /// Antimatter: a stray annihilation blasts the ground round it, about
+    /// once every `flare_every_s` (s; 0 never) as it walks and every
+    /// `flare_idle_s` standing, of `flare_kt` (kt) at the surface within
+    /// `flare_m` of its heart's plumb line.
+    #[serde(default)]
+    pub flare_every_s: f64,
+    #[serde(default)]
+    pub flare_idle_s: f64,
+    #[serde(default)]
+    pub flare_kt: f64,
+    #[serde(default)]
+    pub flare_m: f64,
+    /// Antimatter: a cutter within `zap_m` of its heart is zapped
+    /// (annihilated, nothing left) about once every `zap_every_s` (s; 0
+    /// never) that cutters are there, never sooner than `zap_gap_s` after
+    /// the last.
+    #[serde(default)]
+    pub zap_every_s: f64,
+    #[serde(default)]
+    pub zap_m: f64,
+    #[serde(default)]
+    pub zap_gap_s: f64,
+    /// The black hole: a cutter within `pull_m` of its heart is swallowed,
+    /// one at most every `eat_gap_s` (s); loose ground and flying rubble
+    /// within `ground_m` of the ground under it rise into it, at most
+    /// `eat_cells_s` cells a second; each kg gives `eat_e_per_kg` (E) into
+    /// its buffer.
+    #[serde(default)]
+    pub pull_m: f64,
+    #[serde(default)]
+    pub eat_gap_s: f64,
+    #[serde(default)]
+    pub ground_m: f64,
+    #[serde(default)]
+    pub eat_cells_s: f64,
+    #[serde(default)]
+    pub eat_e_per_kg: f64,
 }
 
 impl Default for AccumulatorSpec {
     fn default() -> Self {
-        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), device: Vec::new() }
+        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, land_s: 15.0, roam_m: 300.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
     }
 }
 

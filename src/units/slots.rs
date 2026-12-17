@@ -1537,6 +1537,54 @@ impl Sim {
         self.hub_load[h] = self.hub_load[h].saturating_sub(1);
     }
 
+    /// The slots on trips within `r` of `at` now, nearest first, at most
+    /// `most`: (flock, slot, where).
+    pub(super) fn slots_near(&self, at: (f64, f64), r: f64, most: usize) -> Vec<(usize, u32, (f64, f64))> {
+        if !self.slots_on() || most == 0 {
+            return Vec::new();
+        }
+        let now = self.tick;
+        let bx = [(at.0 - r).floor() as i64, (at.1 - r).floor() as i64, (at.0 + r).ceil() as i64, (at.1 + r).ceil() as i64];
+        let mut near: Vec<(f64, usize, u32, (f64, f64))> = Vec::new();
+        for (h, f) in self.slot_flocks.iter().enumerate() {
+            if !f.reach.meets(bx) {
+                continue;
+            }
+            for (&i, trip) in &f.trips {
+                if f.waiting.contains(&i) {
+                    continue;
+                }
+                let p = self.slot_pos(trip, now);
+                let d2 = (p.0 - at.0).powi(2) + (p.1 - at.1).powi(2);
+                if d2 <= r * r {
+                    near.push((d2, h, i, p));
+                }
+            }
+        }
+        // (Nearest first; ties in flock and slot order, the same every run.)
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        near.into_iter().take(most).map(|(_, h, i, p)| (h, i, p)).collect()
+    }
+
+    /// Slot i of flock h taken whole at `at` by an accumulator's device
+    /// (annihilated, swallowed): nothing falls, nothing spills. Returns its
+    /// mass with its load (kg). The game is sent its trip ending there.
+    pub(super) fn slot_take(&mut self, h: usize, i: u32, at: (f64, f64)) -> f64 {
+        let Some(mut trip) = self.slot_flocks[h].trips.remove(&i) else { return 0.0 };
+        self.slot_flocks[h].n -= 1;
+        self.slot_flocks[h].joined.pop_back();
+        self.hub_load[h] = self.hub_load[h].saturating_sub(1);
+        self.deaths += 1;
+        self.happen(Happening::Losses, at);
+        let kg = self.eco.harvester.mass_cost + trip.kg;
+        trip.home = at;
+        trip.home_at = self.tick;
+        let mut v = self.slot_view(h, i, &trip);
+        v.lost = true;
+        self.slot_view_push(v);
+        kg
+    }
+
     /// Slot i of flock h lost on its trip at `at` (melted): its scrap falls
     /// there and its load spills (as `wreck_drone`); the game is sent its
     /// trip ending there.

@@ -58,7 +58,7 @@ mod opener;
 mod heatsink;
 #[path = "units/accumulator.rs"]
 mod accumulator;
-pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccView};
+pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView};
 #[path = "units/forester.rs"]
 mod forester;
 #[path = "units/abductor.rs"]
@@ -842,6 +842,9 @@ pub struct Sim {
     /// exhaust, in all (kg; the exhaust leaves to space as its smoke).
     pub acc_fuel_kg: f64,
     pub acc_exhaust_kg: f64,
+    /// What the black hole has eaten (kg: cutters, loose ground, rubble),
+    /// turned to energy.
+    pub acc_eaten_kg: f64,
     /// Fuel set aside for the accumulators from each delivery (kg, by
     /// element): what their couriers take down.
     pub fuel_bunker: Vec<f64>,
@@ -1555,6 +1558,7 @@ impl Sim {
             accumulators: Vec::new(),
             acc_dropped: false,
             acc_fuel_kg: 0.0,
+            acc_eaten_kg: 0.0,
             acc_exhaust_kg: 0.0,
             fuel_bunker: Vec::new(),
             energy_ships: if eco.accumulator.enabled { eco.energy.start_ships } else { 0 },
@@ -5753,7 +5757,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 25; // 25: accumulators and energy storage ships (15 Dec); 24: the energy grid (15 Dec); 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 26; // 26: the black hole's eaten mass (17 Dec); 25: accumulators and energy storage ships (15 Dec); 24: the energy grid (15 Dec); 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -5871,7 +5875,7 @@ impl Sim {
             }
         }
         if version >= 25 {
-            self.save_accumulators(o);
+            self.save_accumulators(o, version);
         }
         o.f64(self.mass);
         o.u32(self.stock.kg.len() as u32);
@@ -6131,7 +6135,7 @@ impl Sim {
             s.grid = crate::energy::Grid::from_numbers(&g).ok_or_else(|| "corrupt save: the energy grid".to_string())?;
         }
         if version >= 25 {
-            s.load_accumulators(r)?;
+            s.load_accumulators(r, version)?;
         }
         s.mass = r.f64()?;
         let n = r.u32()? as usize;

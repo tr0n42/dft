@@ -517,6 +517,7 @@ fn acc_standing(k: usize, tier: u8) -> dft_sim::swarm::AccView {
         dropped: -100.0,
         landed: -80.0,
         facing: -1.0,
+        events: Vec::new(),
     }
 }
 
@@ -789,6 +790,7 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
         dropped: -100.0,
         landed: -80.0,
         facing: -1.0,
+        events: Vec::new(),
     };
     let p = energy_art::pose(&a, t);
     let to_screen = |x: f64, y: f64| Vec2::new(((x - p.mid.0) / mpp) as f32, ((y - p.mid.1) / mpp) as f32);

@@ -97,7 +97,43 @@ pub struct Accumulator {
     /// When it last worked (it works once a game second).
     pub last: u64,
     pub trips: Vec<AccTrip>,
+    /// What its device did to the world lately, for drawing (not saved:
+    /// the screen's, kept `EVENT_KEEP_S`).
+    pub events: Vec<AccEvent>,
+    /// When its device last took a cutter (a zap, a swallow; tick).
+    pub took_at: u64,
+    /// Antimatter: a ground strike coming, where and when (tick; its
+    /// warning is the second before).
+    pub flare: Option<((f64, f64), u64)>,
 }
+
+/// Something an accumulator's device did to the world: where, when (tick),
+/// what, and how many (cutters, cells) or how big (kg).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AccEvent {
+    pub kind: AccEventKind,
+    pub at: (f64, f64),
+    pub tick: u64,
+    pub n: u32,
+    pub kg: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccEventKind {
+    /// Antimatter: a stray annihilation blasting the ground.
+    Flare,
+    /// Antimatter: cutters near its heart zapped (`n` of them).
+    Zap,
+    /// The black hole: cutters pulled in, from round `at`.
+    EatCutters,
+    /// The black hole: a loose cell of ground pulled in from `at`.
+    EatCell,
+    /// The black hole: flying rubble pulled in from `at`.
+    EatRubble,
+}
+
+/// How long its events are kept for the screen (s).
+const EVENT_KEEP_S: f64 = 12.0;
 
 /// Its feet in the order they step walking toward growing angle (`dir` > 0)
 /// or the other way: diagonal pairs, leading with the foot at the front of
@@ -116,7 +152,7 @@ pub fn stride_s(spec: &crate::economy::AccumulatorSpec) -> f64 {
 /// `g`: wide, past its hips (a strider's splay).
 pub fn feet_round(spec: &crate::economy::AccumulatorSpec, a: f64, g: f64) -> [f64; 4] {
     let half = spec.length_m * spec.splay / g.max(1.0);
-    [a - half, a - half / 3.0, a + half / 3.0, a + half]
+    [a - half, a - half / 2.0, a + half / 2.0, a + half]
 }
 
 /// It walking without a stop on flat ground of radius `r0` from `a0`, toward
@@ -173,6 +209,8 @@ pub struct AccView {
     pub landed: f64,
     /// Which way it faces: +1 toward growing angle, -1 the other.
     pub facing: f32,
+    /// What its device did to the world lately (game seconds).
+    pub events: Vec<(AccEventKind, f64, f64, f64, u32)>,
 }
 
 /// What a kg of element `el` gives in device `d` (E), and the oxygen it
@@ -320,6 +358,128 @@ impl Sim {
         r.max(0.0)
     }
 
+    /// What its device does to the world round it (once a game second, `dt`
+    /// s since the last): antimatter's stray annihilations blasting the
+    /// ground and zapping cutters near its heart; the black hole swallowing
+    /// cutters near it and the loose ground and flying rubble under it,
+    /// their mass turned to charge (Benjamin, 17 Dec; the numbers and their
+    /// rarity the art director's).
+    fn acc_device_acts(&mut self, k: usize, spec: &crate::economy::AccumulatorSpec, dev: &crate::economy::AccDevice, dt: f64) {
+        use crate::noise::{hash, unit};
+        let now = self.tick;
+        let ts = self.eco.tick_s;
+        // (Its events kept for the screen a while.)
+        let keep = (EVENT_KEEP_S / ts) as u64;
+        self.accumulators[k].events.retain(|e| e.tick + keep >= now);
+        let ac = &self.accumulators[k];
+        let id = ac.id as i64;
+        let ground = ac.foot_r.iter().sum::<f64>() / 4.0;
+        let (ca, sa) = (ac.a.cos(), ac.a.sin());
+        let heart = (ca * (ground + spec.heart_up_m), sa * (ground + spec.heart_up_m));
+        let under = (ca * ground, sa * ground);
+        let walking = ac.stride.is_some();
+        let took_at = ac.took_at;
+        let u = |salt: u64| unit(hash(now, id, k as i64, salt));
+        let mut events: Vec<AccEvent> = Vec::new();
+        // ---- Antimatter: the ground strike, a second after its warning ----
+        if let Some((at, t)) = self.accumulators[k].flare {
+            if now >= t {
+                self.accumulators[k].flare = None;
+                self.blast_start(at, dev.flare_kt.max(1e-3), 0.0, crate::charge::Charge::Antimatter, &[], 0.0, Some(0.0));
+            }
+        }
+        let every = if walking { dev.flare_every_s } else { dev.flare_idle_s };
+        if dev.flare_kt > 0.0 && every > 0.0 && self.accumulators[k].flare.is_none() && u(0xF1A) < dt / every {
+            let off = (u(0xF1B) * 2.0 - 1.0) * dev.flare_m / ground.max(1.0);
+            let fa = self.accumulators[k].a + off;
+            let gr = self.acc_ground(fa, ground);
+            let at = (fa.cos() * gr, fa.sin() * gr);
+            let t = now + self.ticks(1.0).max(1);
+            self.accumulators[k].flare = Some((at, t));
+            events.push(AccEvent { kind: AccEventKind::Flare, at, tick: t, n: 0, kg: 0.0 });
+        }
+        // ---- Cutters near its heart: zapped, or swallowed ----
+        let (reach, gap, often) = if dev.zap_m > 0.0 { (dev.zap_m, dev.zap_gap_s, dev.zap_every_s) } else { (dev.pull_m, dev.eat_gap_s, 0.0) };
+        if reach > 0.0 && now >= took_at + self.ticks(gap) && (often <= 0.0 || u(0x2A9) < dt / often) {
+            if let Some(&(h, i, p)) = self.slots_near(heart, reach, 1).first() {
+                let kg = self.slot_take(h, i, p);
+                self.accumulators[k].took_at = now;
+                let kind = if dev.zap_m > 0.0 { AccEventKind::Zap } else { AccEventKind::EatCutters };
+                if kind == AccEventKind::EatCutters {
+                    self.acc_eaten(k, spec, dev, kg);
+                }
+                events.push(AccEvent { kind, at: p, tick: now, n: 1, kg });
+            }
+        }
+        // ---- The black hole: loose ground and rubble under it rise in ----
+        if dev.ground_m > 0.0 && dev.eat_cells_s > 0.0 {
+            let r = dev.ground_m;
+            // (A whole number of cells a second, the fraction by chance.)
+            let want = dev.eat_cells_s * dt;
+            let most = want.floor() as usize + (u(0xEA7) < want.fract()) as usize;
+            let mut cells: Vec<(f64, (i64, i64))> = Vec::new();
+            let (x0, x1) = ((under.0 - r).floor() as i64, (under.0 + r).ceil() as i64);
+            let (y0, y1) = ((under.1 - r).floor() as i64, (under.1 + r).ceil() as i64);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let c = (x, y);
+                    let d2 = (x as f64 + 0.5 - under.0).powi(2) + (y as f64 + 0.5 - under.1).powi(2);
+                    if d2 <= r * r && self.loose.contains(&c) && self.world.material(x, y) != VACUUM {
+                        // (Nearest the heart first: the top of the pile.)
+                        let dh = (x as f64 + 0.5 - heart.0).powi(2) + (y as f64 + 0.5 - heart.1).powi(2);
+                        cells.push((dh, c));
+                    }
+                }
+            }
+            cells.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for &(_, c) in cells.iter().take(most) {
+                let Some(m) = self.world.vent_cell(c.0, c.1) else { continue };
+                let kg = self.world.planet.mats.get(m).density;
+                self.progress.remove(&c);
+                self.reserved.remove(&c);
+                self.undope(c, true);
+                self.open_cell(c);
+                self.cell_mined(c);
+                self.acc_eaten(k, spec, dev, kg);
+                events.push(AccEvent { kind: AccEventKind::EatCell, at: (c.0 as f64 + 0.5, c.1 as f64 + 0.5), tick: now, n: m as u32, kg });
+            }
+            // Flying rubble near the ground under it or near its heart.
+            let adrift = self.bodies.adrift(&self.world);
+            let mut near: Vec<(f64, u64, (f64, f64))> = adrift
+                .iter()
+                .filter_map(|d| {
+                    let dg = (d.at.0 - under.0).hypot(d.at.1 - under.1);
+                    let dh = (d.at.0 - heart.0).hypot(d.at.1 - heart.1);
+                    (dg <= r || dh <= r).then_some((dh, d.id, d.at))
+                })
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for &(_, bid, at) in near.iter().take(2) {
+                let kg = self.bodies.swallow(&mut self.world, bid);
+                if kg > 0.0 {
+                    self.claimed.remove(&bid);
+                    self.acc_eaten(k, spec, dev, kg);
+                    events.push(AccEvent { kind: AccEventKind::EatRubble, at, tick: now, n: 0, kg });
+                }
+            }
+        }
+        let ev = &mut self.accumulators[k].events;
+        ev.extend(events);
+        // (The newest 96 at most.)
+        if ev.len() > 96 {
+            let drop = ev.len() - 96;
+            ev.drain(..drop);
+        }
+    }
+
+    /// Mass eaten by accumulator k's device (kg): its energy into the
+    /// buffer, as far as the buffer has room (the rest lost as heat).
+    fn acc_eaten(&mut self, k: usize, spec: &crate::economy::AccumulatorSpec, dev: &crate::economy::AccDevice, kg: f64) {
+        self.acc_eaten_kg += kg;
+        let ac = &mut self.accumulators[k];
+        ac.charge = (ac.charge + kg * dev.eat_e_per_kg).min(spec.buffer_e.max(ac.charge));
+    }
+
     /// The accumulators' work (once a game second).
     pub(crate) fn accumulators_work(&mut self) {
         let spec = self.eco.accumulator.clone();
@@ -351,7 +511,7 @@ impl Sim {
                     self.fuel_bunker[i] += kg;
                 }
             }
-            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(30.0), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed, next_up: landed, last: now, trips: Vec::new() });
+            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(30.0), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed, next_up: landed, last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None });
         }
         for k in 0..self.accumulators.len() {
             let dt = ((now - self.accumulators[k].last) as f64 * self.eco.tick_s).max(0.0);
@@ -434,6 +594,9 @@ impl Sim {
                     ac.trips.push(AccTrip { up: true, start: now, arrive: now + fall, kg: 0.0, e: cell_e, el: 0 });
                 }
                 self.accumulators[k].next_up = now + every;
+            }
+            if let Some(dev) = &dev {
+                self.acc_device_acts(k, &spec, dev, dt);
             }
             self.acc_walk(k, &spec);
         }
@@ -567,6 +730,7 @@ impl Sim {
                     Some(st) => if st.to >= st.from { 1.0 } else { -1.0 },
                     None => if (a.goal_a - a.a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI >= 0.0 { 1.0 } else { -1.0 },
                 },
+                events: a.events.iter().map(|e| (e.kind, e.at.0, e.at.1, e.tick as f64 * ts, e.n)).collect(),
             })
             .collect()
     }
@@ -577,7 +741,10 @@ impl Sim {
     }
 
     /// For saves.
-    pub(crate) fn save_accumulators(&self, o: &mut crate::save::W) {
+    pub(crate) fn save_accumulators(&self, o: &mut crate::save::W, version: u32) {
+        if version >= 26 {
+            o.f64(self.acc_eaten_kg);
+        }
         o.u32(self.energy_ships);
         o.u64(self.ship_full_since);
         o.u8(self.acc_dropped as u8);
@@ -615,6 +782,18 @@ impl Sim {
                 }
                 None => o.u8(0),
             }
+            if version >= 26 {
+                o.u64(a.took_at);
+                match a.flare {
+                    Some((at, t)) => {
+                        o.u8(1);
+                        o.f64(at.0);
+                        o.f64(at.1);
+                        o.u64(t);
+                    }
+                    None => o.u8(0),
+                }
+            }
             o.u32(a.trips.len() as u32);
             for t in &a.trips {
                 o.u8(t.up as u8);
@@ -627,7 +806,10 @@ impl Sim {
         }
     }
 
-    pub(crate) fn load_accumulators(&mut self, r: &mut crate::save::R) -> Result<(), String> {
+    pub(crate) fn load_accumulators(&mut self, r: &mut crate::save::R, version: u32) -> Result<(), String> {
+        if version >= 26 {
+            self.acc_eaten_kg = r.f64()?;
+        }
         self.energy_ships = r.u32()?;
         self.ship_full_since = r.u64()?;
         self.acc_dropped = r.u8()? == 1;
@@ -653,12 +835,14 @@ impl Sim {
             } else {
                 None
             };
+            let took_at = if version >= 26 { r.u64()? } else { 0 };
+            let flare = if version >= 26 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
             let nt = r.u32()? as usize;
             let mut trips = Vec::with_capacity(nt);
             for _ in 0..nt {
                 trips.push(AccTrip { up: r.u8()? == 1, start: r.u64()?, arrive: r.u64()?, kg: r.f64()?, e: r.f64()?, el: r.u32()? as u16 });
             }
-            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips });
+            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare });
         }
         // (The reserve's cap is the ships'; with no accumulator, as it was.)
         if self.eco.accumulator.enabled {
@@ -672,13 +856,14 @@ impl Sim {
         mix(self.energy_ships as u64);
         mix(self.ship_full_since);
         mix(self.fuel_bunker.iter().sum::<f64>().to_bits());
+        mix(self.acc_eaten_kg.to_bits());
         for a in &self.accumulators {
             for v in [a.a, a.goal_a, a.charge, a.hopper_kg, a.hopper_e, a.foot_r[0], a.foot_r[3]] {
                 mix(v.to_bits());
             }
             mix(a.next_down ^ a.next_up.rotate_left(17) ^ a.pause_until.rotate_left(34));
             mix(a.trips.len() as u64 | (a.next_leg as u64) << 32);
-            mix(a.stride.map_or(0, |s| s.end));
+            mix(a.stride.map_or(0, |s| s.end) ^ a.took_at.rotate_left(29));
         }
     }
 }

@@ -889,6 +889,24 @@ impl Bodies {
         l.cells.into_iter().map(|c| c.1).collect()
     }
 
+    /// Body `id` taken out of the air whole and turned to energy (an
+    /// accumulator's black hole): its cells booked as leaving the body
+    /// (vented), as `grab` books them mined. Its mass (kg), 0 if it's gone.
+    pub fn swallow(&mut self, w: &mut World, id: u64) -> f64 {
+        let Some(i) = self.loose.iter().position(|l| l.id == id) else { return 0.0 };
+        let l = self.loose.remove(i);
+        self.frames.get_mut(&l.frame).unwrap().phys.remove_body(l.handle);
+        let mut kg = 0.0;
+        for &(_, m) in &l.cells {
+            kg += w.planet.mats.get(m).density;
+            // (A wreck in flight was never the body's: see `grab`.)
+            if !l.wreck {
+                w.lose_aloft(m);
+            }
+        }
+        kg
+    }
+
     /// Drops in flight right now.
     pub fn drops(&self) -> usize {
         self.drops.len()

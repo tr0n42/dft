@@ -1,0 +1,110 @@
+//! The Accumulator's devices acting on the world (Benjamin, 17 Dec 2026):
+//! antimatter's stray annihilations blasting the ground and zapping cutters
+//! near its heart; the black hole swallowing cutters and the loose ground
+//! under it, turned to charge. Their rates are raised here so a short run
+//! sees them; the books must balance and the run must repeat exactly.
+
+use dft_sim::economy::Economy;
+use dft_sim::swarm::{AccEventKind, Sim};
+use dft_sim::world::World;
+use std::collections::HashSet;
+use std::path::Path;
+
+fn data() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("data")
+}
+
+fn eco(tier: u8) -> Economy {
+    let mut e = Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap();
+    e.accumulator.tier = tier;
+    let d = &mut e.accumulator.device[tier as usize];
+    if tier == 3 {
+        d.flare_every_s = 20.0;
+        d.flare_idle_s = 20.0;
+        d.zap_m = 400.0;
+        d.zap_every_s = 2.0;
+        d.zap_gap_s = 5.0;
+    } else {
+        d.pull_m = 400.0;
+        d.eat_gap_s = 5.0;
+        d.ground_m = 80.0;
+    }
+    e
+}
+
+fn sim(e: Economy) -> Sim {
+    Sim::new(World::new(dft_sim::load_body(&data(), "tutorial-1-2km").unwrap()), e)
+}
+
+/// Run to `secs`, gathering the kinds of event its device made (each once).
+fn run_seeing(s: &mut Sim, secs: f64) -> Vec<(AccEventKind, u64)> {
+    let mut seen: HashSet<(String, u64)> = HashSet::new();
+    let mut out = Vec::new();
+    let mut t = 5.0;
+    while t <= secs {
+        s.run(t);
+        for a in s.accumulator_views() {
+            for e in &a.events {
+                let key = (format!("{:?}", e.0), (e.3 * 1000.0) as u64 ^ ((e.1 * 7.0) as i64 as u64));
+                if seen.insert(key) {
+                    out.push((e.0, (e.3) as u64));
+                }
+            }
+        }
+        t += 5.0;
+    }
+    out
+}
+
+fn books(s: &Sim, label: &str) {
+    let w = &s.world;
+    let initial: f64 = w.ledger.initial.iter().sum();
+    let imb = w.ledger.imbalance(&w.remaining_kg());
+    println!("[{label}] ledger imbalance {imb:.3e} of {initial:.3e} kg");
+    assert!(imb < 1e-6 * initial, "{label}: the ground's books are out by {imb} kg");
+    let expect = s.delivered_credited + s.recovered_mass - s.spent_mass;
+    assert!((s.mass - expect).abs() < 1e-6 * s.delivered_credited.max(1.0), "{label}: mass books {} vs {expect}", s.mass);
+}
+
+#[test]
+fn antimatter_blasts_the_ground_and_zaps_cutters() {
+    let mut s = sim(eco(3));
+    let blasts0 = s.explosions;
+    let seen = run_seeing(&mut s, 600.0);
+    let n = |k: AccEventKind| seen.iter().filter(|e| e.0 == k).count();
+    println!("antimatter, 10 min: {} strikes, {} zaps, {} explosions, {} drones lost", n(AccEventKind::Flare), n(AccEventKind::Zap), s.explosions - blasts0, s.deaths);
+    assert!(n(AccEventKind::Flare) >= 3, "too few ground strikes");
+    assert!(s.explosions > blasts0, "no strike went off");
+    assert!(n(AccEventKind::Zap) >= 1, "no cutter zapped");
+    books(&s, "antimatter");
+}
+
+#[test]
+fn the_black_hole_eats_cutters_and_loose_ground() {
+    let mut s = sim(eco(4));
+    // (Loose ground under it: a blast beside it once it has landed.)
+    s.run(120.0);
+    let a = s.accumulator_views()[0].clone();
+    let g = a.foot_r.iter().sum::<f64>() / 4.0;
+    s.test_blast_at((a.a.cos() * g, a.a.sin() * g), 1.0, 5.0, true);
+    let charge0 = s.acc_eaten_kg;
+    let seen = run_seeing(&mut s, 900.0);
+    let n = |k: AccEventKind| seen.iter().filter(|e| e.0 == k).count();
+    println!("black hole, to 15 min: {} cutters, {} cells, {} rubble, {:.0} t eaten", n(AccEventKind::EatCutters), n(AccEventKind::EatCell), n(AccEventKind::EatRubble), s.acc_eaten_kg / 1000.0);
+    assert!(s.acc_eaten_kg > charge0, "it ate nothing");
+    assert!(n(AccEventKind::EatCell) + n(AccEventKind::EatRubble) >= 1, "no loose ground eaten");
+    assert!(n(AccEventKind::EatCutters) >= 1, "no cutter swallowed");
+    books(&s, "black hole");
+}
+
+#[test]
+fn the_devices_repeat_exactly() {
+    for tier in [3u8, 4] {
+        let mut a = sim(eco(tier));
+        let mut b = sim(eco(tier));
+        a.run(300.0);
+        b.run(300.0);
+        println!("tier {tier}: {:016x}", a.state_hash());
+        assert_eq!(a.state_hash(), b.state_hash(), "tier {tier} ran differently twice");
+    }
+}
