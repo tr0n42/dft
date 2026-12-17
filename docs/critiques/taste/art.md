@@ -158,3 +158,10 @@ Benjamin, after the first run of the standalone viewer with the director's colum
 - Verdict on the director's legs: the narrow columns (feet at 72 and 36 m) are overruled. A wide, harvestman stance: long thin legs, knees riding high, feet far out.
 - Rigid limbs moving as one piece through phased steps read as fits and jerks. Each segment moves on its own (trailing, leading, settling), along smooth paths.
 - Motion is judged on the real simulation, not on a mock-up animation.
+
+## 17 Dec 2026 (evening): the Accumulator's snake legs, thicker
+
+Benjamin, asked by the art critic whether the snake legs keep 9 m tapering to 2 m or take the director's 11/7.5/13 m: "I think the legs should be thicker and taper less. maybe 15 tapering to 9m".
+
+**Lessons.**
+- Long harvestman legs, but heavy: thick (15 m at the hip), with little taper (9 m at the foot). Thin hose-like legs read as weak.
