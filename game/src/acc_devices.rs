@@ -1117,33 +1117,13 @@ fn fusion(d: &Dev, o: &mut Out) {
             }
         }
     }
-    // The crown: a plasma arch from the rear lobe's shoulder over the V of
-    // sky to the front lobe's crown, its apex 10 m over the crowns, held
-    // there by two drones.
-    let a0 = geo.stacks.first().copied().unwrap_or(geo.shoulder);
-    let a1 = geo.crown;
-    let peak = a0.1.max(a1.1) as f64 + 10.0;
-    let arch = |k: f64| -> (f64, f64) {
-        let x = a0.0 as f64 + (a1.0 - a0.0) as f64 * k;
-        let base = a0.1 as f64 + (a1.1 - a0.1) as f64 * k;
-        // (Its apex half way along, over the V of sky.)
-        let lift = (peak - a0.1.max(a1.1) as f64) + (a0.1.max(a1.1) as f64 - base);
-        (d.lx(x as f32) as f64, base + lift * (PI * k).sin() + 0.6 * (t * 5.0 + k * 20.0).sin())
-    };
-    band(&mut ras, &arch, 2, &|k, _, dd| {
-        let foot = 1.0 - (PI * k).sin();
-        Some(stf(&HALO, 3.0 - 2.0 * foot + 0.5, dd))
-    });
-    let apex_x = (a0.0 + a1.0) as f64 / 2.0;
-    for side in [-3.0, 3.0] {
-        let at = (d.lx((apex_x + side) as f32) as f64, peak + 3.0 + 0.5 * (t * 1.7 + side).sin());
-        drone(&mut ras, at, d.lc, d.lamp, 1.0);
-    }
+    // (The plasma arch over the V of sky is gone: the parts engine's beamline crosses the V
+    // instead, a rising arch in its lower half (the director's answers, 17 Dec: it "replaces
+    // the 1-block pink arch, which goes").)
+    let _ = (PI, geo.crown);
     o.quads += ras.flush(o.pos, o.col);
     let hc = d.heart_c();
     o.lights.push((hc.0, hc.1, 60.0, light_of(st(&HALO, 2)), 0.7 + 0.4 * d.fill));
-    let (ax, ay) = d.chassis(apex_x as f32, peak as f32);
-    o.lights.push((ax, ay, 40.0, light_of(st(&HALO, 2)), 0.6));
 }
 
 // ---- 3: antimatter ----

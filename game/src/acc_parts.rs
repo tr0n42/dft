@@ -25,6 +25,10 @@ use crate::machines::{lin, Metal, Raster};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
+/// Fission's second hue (the director, 17 Dec): yellowcake, the fuel itself, about 48 degrees,
+/// between FIRE 3 and CRIT 1.
+pub const YELLOWCAKE: [[f32; 3]; 5] = [[1.0, 0.95, 0.6], [0.95, 0.82, 0.3], [0.75, 0.62, 0.18], [0.5, 0.4, 0.14], [0.3, 0.25, 0.12]];
+
 fn h(a: u64, b: u64, s: u64) -> f64 {
     dft_sim::noise::unit(dft_sim::noise::hash(a, b as i64, 0, s))
 }
@@ -71,6 +75,8 @@ pub enum Med {
     OutSlug,
     /// The swarm's lamp colour: charge on its way to the pods.
     Lamp,
+    /// Fission's fuel line: yellowcake.
+    Fuel,
 }
 
 /// One frame's state for drawing.
@@ -98,6 +104,12 @@ pub struct Ctx {
     pub stage: i32,
     pub chain: i32,
     pub since_payoff: f64,
+    /// Set by `draw`: whether the lamp's hue is within 40 degrees of the device's.
+    pub lamp_clash: bool,
+    /// Metres a pixel (the far view folds the sight glass, from 3).
+    pub mpp: f64,
+    /// The hull's finish (multiplied into the parts' still blocks, as into the hull's).
+    pub finish: [f32; 3],
 }
 
 /// The parts (the shared library first, then each device's own).
@@ -164,6 +176,12 @@ pub struct Placed {
 pub struct Route {
     pub med: Med,
     pub glass: Vec<(i32, i32, f64)>,
+    /// Every inner block (glass or body), for the far view: there the conduit is drawn as one
+    /// lit trunk (the art critic: sight glass read as specks at 4 m a pixel).
+    pub body: Vec<(i32, i32, f64)>,
+    /// Its middle line and its width (the far view lights the trunks' middles only).
+    pub spine: Vec<(i32, i32, f64)>,
+    pub w: i32,
     /// Flowing the other way (toward its start).
     pub back: bool,
 }
@@ -215,9 +233,9 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     let outer_at = |rows: &[(i32, i32, i32)], y: i32| row(rows, y).map_or(0, |r| r.1);
     let place = |k: K, x0: i32, y0: i32, w: i32, h: i32, salt: u64, n: i32, med: Med| Placed { k, x0, y0, w, h, salt, n, path: Vec::new(), med };
     // The media for this device: (trunk front, trunk rear, panels, bridge).
-    let (m_front, m_rear, m_panel, m_bridge) = match tier {
+    let (m_front, m_rear, m_panel, _m_bridge) = match tier {
         0 => (Med::HotBlast, Med::TopGas, Med::HotBlast, Med::TopGas),
-        1 => (Med::Hot, Med::Cold, Med::Steam, Med::Steam),
+        1 => (Med::Hot, Med::Cold, Med::Fuel, Med::Steam),
         2 => (Med::Halo, Med::Frost, Med::Frost, Med::Halo),
         3 => (Med::Bottles, Med::Heat, Med::Bottles, Med::Heat),
         _ => (Med::Infall, Med::OutSlug, Med::Infall, Med::OutSlug),
@@ -239,7 +257,9 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     let f_y = f_lo + 6;
     let f_x = outer_at(&geo.front, f_y + 15);
     let flank = |k: K, rear: bool, w: i32, hh: i32, dy: i32, n: i32, med: Med, salt: u64| -> Placed {
-        let (x0, y0) = if rear { (b_x - w + 2, b_y + dy) } else { (f_x + 6, f_y + dy) };
+        // (The rear part is the one outline part; the front one hugs the lobe, at most 6 m
+        // outside it (the director's R2), clear of the token's rail.)
+        let (x0, y0) = if rear { (b_x - w + 2, (b_y + dy).min(r_hi - hh - 4)) } else { (f_x + 6 - w, f_y + dy + 4) };
         place(k, x0, y0, w, hh, seed ^ salt, n, med)
     };
     let opts: Vec<(K, i32, i32, i32, i32, Med)> = match tier {
@@ -271,10 +291,11 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     {
         let mut p = place(K::Skip, f_x, f_y, 12, f_hi - f_y, seed ^ 0xF5, chain, m_front);
         let top = f_hi - 10;
+        // (At most 2 blocks proud of the lobe: the director's R2.)
         for y in f_lo + 4..top {
-            p.path.push((outer_at(&geo.front, y) + 3, y));
+            p.path.push((outer_at(&geo.front, y) - 1, y));
         }
-        let x_top = outer_at(&geo.front, top) + 3;
+        let x_top = outer_at(&geo.front, top) - 1;
         for x in (geo.core_half + 10..x_top).rev() {
             p.path.push((x, top));
         }
@@ -292,7 +313,7 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
         for i in 0..n {
             let k = kinds[(r(37 + i as u64) * 3.0) as usize % 3];
             let (w, hh) = match k { K::Vat => (8, ri(38 + i as u64, 10, 14)), K::Globe => (10, 10), _ => (8, 8) };
-            let x0 = if rear { b_x - w - 16 - i * 3 } else { f_x + 14 + i * 3 };
+            let x0 = if rear { b_x + 4 - w } else { f_x - 4 };
             buds.push(parts.len());
             parts.push(place(k, x0, (if rear { b_y } else { f_y }) - 6 + i * 13, w, hh, seed ^ (0xB0D + i as u64), 0, m_panel));
         }
@@ -347,56 +368,100 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
         used += 1;
     }
     // ---- The router.
+    // (The trunks climb the lobes' faces, clear of the cleft, in jogs: a turn and a knuckle at
+    // most every 24 m (the art critic: no 70 m rigid runs; choice 4); the header over the cell
+    // joins them; nothing frames the V of sky between the lobes' tops but, on some seeds, a
+    // sagging cable (Benjamin, 17 Dec: "the bass shape and hole of the unit needs to remain more
+    // or less identifiable").)
     let core = geo.core_half;
-    let top_f = f_hi - 14;
-    let top_r = r_hi - 14;
-    let tf = core + 3 + ri(41, 0, 4);
-    let tr = -(core + 3 + ri(42, 0, 4));
+    let top_f = f_hi - 20 - ri(46, 0, 10);
+    let top_r = r_hi - 20 - ri(47, 0, 10);
+    let tf = core + 8 + ri(41, 0, 6);
+    let tr = -(core + 8 + ri(42, 0, 6));
+    let jog = |x: i32, y0: i32, y1: i32, salt: u64| -> Vec<(i32, i32)> {
+        let mut pts = vec![(x, y0)];
+        let (mut cx, mut cy) = (x, y0);
+        let mut k = 0u64;
+        while y1 - cy > 26 {
+            cy += 16 + (h(seed ^ salt, k, 0x3A) * 8.0) as i32;
+            pts.push((cx, cy));
+            cx += if h(seed ^ salt, k, 0x3B) < 0.5 { -3 } else { 3 };
+            pts.push((cx, cy));
+            k += 1;
+        }
+        pts.push((cx, y1));
+        pts
+    };
     let mut bake = Bake { cells: Vec::new() };
     let mut routes: Vec<Route> = Vec::new();
-    let mut lay = |pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt: u64, proud: bool| {
-        routes.push(conduit(&mut bake, pts, w, med, back, salt, proud));
-    };
-    // H: the header over the cell, joining both trunks.
-    lay(&[(tr, bh + 3), (tf, bh + 3)], 5, m_front, false, seed ^ 0x48, false);
-    // The trunks up the cleft's two edges.
-    lay(&[(tf, bh + 3), (tf, top_f)], 5, m_front, false, seed ^ 0x70, false);
-    lay(&[(tr, bh + 3), (tr, top_r)], 5, m_rear, false, seed ^ 0x71, false);
+    // H: the header over the cell, joining both trunks (Murray: the trunks and header 7, the
+    // branches 5, the capillaries 3).
+    routes.push(conduit(&mut bake, &[(tr, bh + 3), (tf, bh + 3)], 7, m_front, false, seed ^ 0x48, false));
+    let fpath = jog(tf, bh + 3, top_f, 0x70);
+    let rpath = jog(tr, bh + 3, top_r, 0x71);
+    let x_at = |path: &[(i32, i32)], y: i32| -> i32 { path.windows(2).find(|w| w[0].1 <= y && y <= w[1].1).map_or(path[0].0, |w| w[0].0) };
+    routes.push(conduit(&mut bake, &fpath, 7, m_front, false, seed ^ 0x70, false));
+    routes.push(conduit(&mut bake, &rpath, 7, m_rear, false, seed ^ 0x71, false));
+    let (ftop_x, rtop_x) = (fpath.last().unwrap().0, rpath.last().unwrap().0);
     // Branches to the flank parts (5 wide).
-    for (pi, p) in parts.iter().enumerate().filter(|(pi, p)| buds.contains(pi) || matches!(p.k, K::Stoves | K::Capsules | K::Injector | K::TrapTrain | K::Catcher | K::Coldbox | K::Pressurizer | K::Calorimeter | K::Sling | K::Skip | K::Bellows | K::Bin | K::Turbine | K::Gyrotron | K::Penning | K::Pylons)) {
+    for (pi, p) in parts.iter().enumerate().filter(|(pi, p)| buds.contains(pi) || matches!(p.k, K::Stoves | K::Capsules | K::Injector | K::TrapTrain | K::Catcher | K::Coldbox | K::Pressurizer | K::Calorimeter | K::Sling | K::Bellows | K::Bin | K::Turbine | K::Gyrotron | K::Penning | K::Pylons)) {
         let _ = pi;
-        let port_y = (p.y0 + p.h / 2).min(if p.x0 < 0 { top_r - 4 } else { top_f - 4 });
+        let port_y = (p.y0 + p.h / 2).clamp(bh + 6, if p.x0 < 0 { top_r - 4 } else { top_f - 4 });
         if p.x0 < 0 {
-            lay(&[(tr, port_y), (p.x0 + p.w - 1, port_y)], 5, p.med, false, p.salt, false);
+            let x = x_at(&rpath, port_y);
+            routes.push(conduit(&mut bake, &[(x, port_y), (p.x0 + p.w - 1, port_y)], 5, p.med, false, p.salt, false));
         } else {
-            lay(&[(tf, port_y), (p.x0, port_y)], 5, p.med, false, p.salt, false);
+            let x = x_at(&fpath, port_y);
+            routes.push(conduit(&mut bake, &[(x, port_y), (p.x0, port_y)], 5, p.med, false, p.salt, false));
         }
     }
     // Capillaries to the panels (3 wide).
     for &(px, py, front) in &g_ports {
-        let tx = if front { tf } else { tr };
-        lay(&[(tx, py), (px, py)], 3, m_panel, false, px as u64 ^ 0x9A, false);
+        let tx = if front { x_at(&fpath, py) } else { x_at(&rpath, py) };
+        if (px - tx).abs() > 3 {
+            routes.push(conduit(&mut bake, &[(tx, py), (px, py)], 3, m_panel, false, px as u64 ^ 0x9A, false));
+        }
     }
-    // To the stacks along the shoulder deck (the rear trunk's top), and to the ladder.
+    // To the stacks along the shoulder deck (from the rear trunk's top).
     let deck = geo.shoulder.1;
     if !geo.stacks.is_empty() {
         let x_end = geo.stacks.iter().map(|s| s.0).min().unwrap_or(tr) - 2;
         let y = deck - 3;
-        lay(&[(tr, top_r.min(y)), (tr, y), (x_end, y)], 5, m_rear, false, seed ^ 0x5C, false);
+        if y > top_r {
+            routes.push(conduit(&mut bake, &[(rtop_x, top_r), (rtop_x, y), (x_end, y)], 5, m_rear, false, seed ^ 0x5C, false));
+        } else {
+            routes.push(conduit(&mut bake, &[(x_at(&rpath, y), y), (x_end, y)], 5, m_rear, false, seed ^ 0x5C, false));
+        }
     }
+    // Lamp-coloured looms (choice 6: sinew with the swarm's lamp sparks) sagging from the header
+    // to the ladder, and to the crown part.
     if let Some(l) = parts.iter().find(|p| p.k == K::Ladder) {
-        lay(&[(tf, l.y0 + 2), (l.x0 - 1, l.y0 + 2)], 3, Med::Lamp, false, seed ^ 0x1A, false);
+        routes.push(sag(&mut bake, (tf + 4, bh + 5), (l.x0 - 1, l.y0 + 2), 4.0 + h(seed, 48, 0x5A) * 6.0, Med::Lamp, seed ^ 0x1A));
+        routes.push(sag(&mut bake, (ftop_x, top_f), (l.x0 - 1, l.y0 + l.h - 3), 3.0 + h(seed, 49, 0x5A) * 5.0, Med::Lamp, seed ^ 0x1B));
     }
-    // E: the bridge over the V of sky (proud, crossing air), on some seeds; the fusion's beamline
-    // always.
-    if tier == 2 || r(17) < 0.6 {
-        // (Stepped and off-centre, never a doorframe round the V: the cinematic critic.)
-        let y_up = f_hi.max(r_hi) + 4 + ri(43, 0, 6);
-        let y_dn = y_up - 4 - ri(44, 0, 6);
-        let xm = tr / 2 + ri(45, -4, 4);
-        lay(&[(tf, top_f), (tf, y_up), (xm, y_up), (xm, y_dn), (tr, y_dn), (tr, top_r)], 5, m_bridge, false, seed ^ 0xE, true);
-        if tier == 2 {
-            parts.push(Placed { k: K::Beamline, x0: tr, y0: y_up - 3, w: tf - tr, h: 7, salt: seed ^ 0xE1, n: ri(18, 5, 7), path: Vec::new(), med: Med::Halo });
+    if let Some(cp) = parts.iter().find(|p| matches!(p.k, K::Carousel | K::Horseshoe) || (p.k == K::Globe && p.salt == seed ^ 0xD1)) {
+        routes.push(sag(&mut bake, (ftop_x, top_f), (cp.x0 + cp.w / 2, cp.y0), 3.0, m_front, seed ^ 0xD2));
+    }
+    // E: the V of sky stays open (the director's R1): only fusion's beamline crosses it, a
+    // rising arch in its lower half, shoulder to shoulder; and on half the black hole's seeds two
+    // sinew tethers sag low across it toward the hole.
+    let y_v = f_hi.min(r_hi) - 22;
+    if tier == 2 {
+        let (xa, xb) = (core + 3, -(core + 3));
+        let rise = 6.0 + h(seed, 51, 0x5C) * 4.0;
+        routes.push(sag(&mut bake, (xa, y_v), (xb, y_v), -rise, Med::Halo, seed ^ 0xE));
+        let mut bl = Placed { k: K::Beamline, x0: xb, y0: y_v, w: xa - xb, h: rise as i32, salt: seed ^ 0xE1, n: ri(18, 5, 7), path: Vec::new(), med: Med::Halo };
+        let nq = 40;
+        for i in 0..=nq {
+            let q = i as f64 / nq as f64;
+            let x = xa as f64 + (xb - xa) as f64 * q;
+            let y = y_v as f64 + rise * 4.0 * q * (1.0 - q);
+            bl.path.push((x.round() as i32, y.round() as i32));
+        }
+        parts.push(bl);
+    } else if tier >= 4 && r(17) < 0.5 {
+        for (k, dy) in [(0u64, 0), (1, -5)] {
+            routes.push(sag(&mut bake, (core + 4, y_v + dy), (-(core + 4), y_v + dy - 3), 4.0 + h(seed, 52 + k, 0x5D) * 2.0, Med::Infall, seed ^ (0xE5 + k)));
         }
     }
     // The still blocks of every part.
@@ -411,6 +476,8 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
 fn conduit(b: &mut Bake, pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt: u64, proud: bool) -> Route {
     let half = w / 2;
     let mut glass = Vec::new();
+    let mut body = Vec::new();
+    let mut spine = Vec::new();
     let mut s = 0.0f64;
     let every = 10 + (h(salt, 1, 0xC0) * 6.0) as i32;
     let clamp = 9 + (h(salt, 2, 0xC1) * 3.0) as i32;
@@ -446,8 +513,18 @@ fn conduit(b: &mut Bake, pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt:
                     b.put(cx, cy, Metal::Dark.rgb(0.22));
                 } else if in_glass && o.abs() < half {
                     glass.push((cx, cy, s));
+                    body.push((cx, cy, s));
+                    if o == 0 {
+                        spine.push((cx, cy, s));
+                    }
                 } else {
                     b.put(cx, cy, Metal::Sinew.lit(0.55, if proud { 1 } else { 0 }));
+                    if o.abs() < half {
+                        body.push((cx, cy, s));
+                    }
+                    if o == 0 {
+                        spine.push((cx, cy, s));
+                    }
                 }
             }
             s += 1.0;
@@ -466,7 +543,45 @@ fn conduit(b: &mut Bake, pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt:
             let _ = k;
         }
     }
-    Route { med, glass, back }
+    Route { med, glass, body, spine, w, back }
+}
+
+/// A sagging sinew cable (3 wide) from `a` to `b`, `drop` m at its middle: a Dark edge, a Sinew
+/// body, its medium seen in glass every 6 m.
+fn sag(b: &mut Bake, a: (i32, i32), z: (i32, i32), drop: f64, med: Med, salt: u64) -> Route {
+    let (ax, ay, zx, zy) = (a.0 as f64, a.1 as f64, z.0 as f64, z.1 as f64);
+    let len = ((zx - ax).powi(2) + (zy - ay).powi(2)).sqrt().max(1.0);
+    let n = (len * 2.0) as i32;
+    let mut glass = Vec::new();
+    let mut body = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let every = 6.0 + h(salt, 3, 0xC2) * 3.0;
+    for i in 0..=n {
+        let q = i as f64 / n as f64;
+        let x = ax + (zx - ax) * q;
+        let y = ay + (zy - ay) * q - drop * 4.0 * q * (1.0 - q);
+        let s = q * len;
+        let (dx, dy) = ((zx - ax) / len, (zy - ay) / len + drop * 4.0 * (2.0 * q - 1.0) / len);
+        let dl = (dx * dx + dy * dy).sqrt().max(1e-6);
+        let (nx, ny) = (-dy / dl, dx / dl);
+        for o in -1i32..=1 {
+            let (cx, cy) = ((x + nx * o as f64).round() as i32, (y + ny * o as f64).round() as i32);
+            if !seen.insert((cx, cy, o == 0)) {
+                continue;
+            }
+            if o == 0 {
+                body.push((cx, cy, s));
+                if (s % every) < 2.0 {
+                    glass.push((cx, cy, s));
+                } else {
+                    b.put(cx, cy, Metal::Sinew.lit(0.55, 0));
+                }
+            } else {
+                b.put(cx, cy, Metal::Dark.rgb(0.2));
+            }
+        }
+    }
+    Route { med, glass, spine: Vec::new(), body, w: 3, back: false }
 }
 
 /// A medium's colour at distance `s` along its conduit (choices 9-13).
@@ -500,15 +615,16 @@ pub fn med_at(m: Med, s: f64, c: &Ctx, salt: u64) -> [f32; 3] {
         }
         Med::Steam => {
             let q = (s - 4.0 * t).rem_euclid(7.0);
-            if q < 1.5 { STEAM.0[1] } else { STEAM.0[2].map(|v| v * 0.55) }
+            if q < 1.5 { STEAM.0[1] } else { SOOT.0[0] }
         }
         Med::Halo => {
             let q = (s - 30.0 * t).rem_euclid(16.0);
             if q < 1.5 { HALO.0[1] } else { HALO.0[2] }
         }
         Med::Frost => {
-            let g = h((s as i64) as u64 ^ salt, (t * 2.0) as u64, 0xF20);
-            if g < 0.15 { STEAM.0[0] } else { STEAM.0[2].map(|v| v * 0.7) }
+            // (Each block re-rolled every 3 s, at its own offset: never static.)
+            let g = h((s as i64) as u64 ^ salt, ((t + s * 0.37) / 3.0) as u64, 0xF20);
+            if g < 0.2 { STEAM.0[0] } else if g < 0.6 { STEAM.0[2] } else { SOOT.0[0] }
         }
         Med::Bottles => {
             // Index 6 m in 0.2 s, hold 1 s.
@@ -532,9 +648,18 @@ pub fn med_at(m: Med, s: f64, c: &Ctx, salt: u64) -> [f32; 3] {
         }
         Med::OutSlug => {
             let q = (s - 40.0 * t).rem_euclid(30.0);
-            if q < 2.0 { FIRE.0[1] } else { ION.0[4].map(|v| v * 0.6) }
+            if q < 2.0 { FIRE.0[1] } else { ION.0[5] }
+        }
+        Med::Fuel => {
+            let q = (s - 5.0 * t).rem_euclid(8.0);
+            YELLOWCAKE[if q < 2.0 { 1 } else { 3 }]
         }
         Med::Lamp => {
+            // (In STEAM where the lamp's hue is within 40 degrees of the device's own (the
+            // director's rule: the lamp is the player's colour).)
+            if c.lamp_clash {
+                return if (s - 10.0 * t).rem_euclid(8.0) < 1.0 { STEAM.0[0] } else { STEAM.0[2] };
+            }
             let q = (s - 10.0 * t).rem_euclid(8.0);
             let k = if q < 1.0 { c.lamp } else { c.lamp * 0.35 };
             [c.lc[0] * k, c.lc[1] * k, c.lc[2] * k]
@@ -808,8 +933,12 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                 for x in x0..x0 + w {
                     let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
                     if d < r {
-                        let col = med((y - y0) as f64 * 2.0 + x as f64);
-                        put(ras, x, y, [col[0] * 0.7, col[1] * 0.7, col[2] * 0.7]);
+                        // (Half its blocks lit, by a fixed checker: on its palette, never scaled.)
+                        if (x + y) % 2 == 0 {
+                            put(ras, x, y, med((y - y0) as f64 * 2.0 + x as f64));
+                        } else {
+                            put(ras, x, y, Metal::Dark.rgb(0.12));
+                        }
                     }
                 }
             }
@@ -878,7 +1007,10 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             for y in y0 + 2..y0 + hh - 2 {
                 for x in x0 + 2..x0 + w - 2 {
                     let col = if y < glow_top && c.running {
-                        let f = 1.6 + 1.8 * ((y - y0) as f64 / (glow_top - y0).max(1) as f64) - 0.5 * c.beat + 0.3 * (t * 6.0 + x as f64 * 0.7).sin();
+                        // (Each block's own flicker, in slots of irregular length: never a
+                        // travelling wave.)
+                        let slot = ((t + h(x as u64, 7, 0xF1D) * 3.0) / (0.15 + 0.3 * h(x as u64, y as u64, 0xF1E))) as u64;
+                        let f = 1.6 + 1.8 * ((y - y0) as f64 / (glow_top - y0).max(1) as f64) - 0.5 * c.beat + 0.7 * (h(x as u64 ^ slot, y as u64, 0xF1F) - 0.5);
                         FIRE.0[(f.round() as usize).clamp(1, 5)]
                     } else {
                         Metal::Dark.rgb(0.06)
@@ -889,13 +1021,22 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             let n = p.n.max(3);
             let mut x = x0 + 5;
             for i in 0..n {
-                let len = (hh as f64 * (0.45 + 0.4 * h(p.salt, i as u64, 0xF1B))) as i32;
-                for y in y0 + hh - 2 - len..y0 + hh - 2 {
+                // (An elbow: down from the bustle header, then bent in toward the fire, a
+                // peep at its knee; dark copper, FIRE's darkest step.)
+                let len = (hh as f64 * (0.3 + 0.25 * h(p.salt, i as u64, 0xF1B))) as i32;
+                let knee = y0 + hh - 2 - len;
+                for y in knee..y0 + hh - 2 {
                     for o in 0..2 {
-                        put(ras, x + o, y, [0.72 * 0.8, 0.45 * 0.8, 0.27 * 0.8]);
+                        put(ras, x + o, y, FIRE.0[5]);
                     }
                 }
-                let peep = y0 + hh - 2 - len;
+                let dir = if x < x0 + w / 2 { 1 } else { -1 };
+                for k in 0..4 {
+                    for o in 0..2 {
+                        put(ras, x + dir * k, knee - o, FIRE.0[5]);
+                    }
+                }
+                let peep = knee + 1;
                 put(ras, x, peep, if c.running { FIRE.0[1 + (i as usize + (t * 2.0) as usize) % 2] } else { Metal::Dark.rgb(0.1) });
                 x += 3 + (2.0 + 4.0 * h(p.salt, i as u64 + 50, 0xF1C)) as i32;
                 if x > x0 + w - 5 {
@@ -942,24 +1083,49 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                 for x in x0 + 2..x0 + w - 2 {
                     let grid = (x - x0) % 10 == 0 || (y - y0) % 10 == 0;
                     let g = h(x as u64, y as u64, 0xBB0);
-                    let col = if grid { Metal::Bone.lit(0.4, 0) } else if c.running { [PLASMA.0[5][0] * (0.55 + 0.2 * g as f32), PLASMA.0[5][1] * (0.55 + 0.2 * g as f32), PLASMA.0[5][2] * (0.6 + 0.2 * g as f32)] } else { Metal::Dark.rgb(0.05) };
+                    let col = if grid { Metal::Bone.lit(0.4, 0) } else if c.running && g < 0.55 { PLASMA.0[5] } else { Metal::Dark.rgb(0.05) };
                     put(ras, x, y, col);
                 }
             }
             if c.running {
-                for k in 0..(if c.since_payoff < 1.2 { 14u64 } else { 6 }) {
-                    let slot = (t / 0.7 + k as f64 * 0.33).floor();
-                    let age = t - (slot - k as f64 * 0.33) * 0.7;
-                    if age > 0.5 {
+                // (Open hooks, never rings: straight in for 4-8 blocks, then curling
+                // through at most 270 degrees as they tighten (radius 4 to 1), half of them
+                // pairs from one point curling opposite ways; each grows over 0.3 s and steps
+                // down its palette from its oldest end over 0.6 s (the director, 17 Dec).
+                // Salted by the design.)
+                for k in 0..(if c.since_payoff < 1.2 { 10u64 } else { 4 }) {
+                    let period = 1.1;
+                    let slot = ((t + k as f64 * 0.27) / period).floor();
+                    let age = t + k as f64 * 0.27 - slot * period;
+                    if age > 0.9 {
                         continue;
                     }
-                    let (sx, sy) = (x0 as f64 + 6.0 + h(slot as u64, k, 0xBB1) * (w - 12) as f64, y0 as f64 + 6.0 + h(slot as u64, k + 9, 0xBB2) * (hh - 12) as f64);
-                    let dir = if h(slot as u64, k, 0xBB3) < 0.5 { -1.0 } else { 1.0 };
-                    for i in 0..((age / 0.5) * 30.0) as i32 {
-                        let a = i as f64 * 0.35 * dir;
-                        let rr = 6.0 * (-(i as f64) / 22.0).exp();
-                        let (x, y) = (sx + i as f64 * 0.4 * dir + rr * a.cos(), sy + rr * a.sin());
-                        put(ras, x as i32, y as i32, PLASMA.0[if age < 0.25 { 1 } else { 3 }]);
+                    let hs = slot as u64 ^ p.salt;
+                    let (sx, sy) = (x0 as f64 + 8.0 + h(hs, k, 0xBB1) * (w - 16) as f64, y0 as f64 + 8.0 + h(hs, k + 9, 0xBB2) * (hh - 16) as f64);
+                    let pair = h(hs, k, 0xBB4) < 0.5;
+                    let a0 = h(hs, k, 0xBB5) * std::f64::consts::TAU;
+                    for (side, a_off) in if pair { vec![(1.0, 0.35), (-1.0, -0.35)] } else { vec![(if h(hs, k, 0xBB3) < 0.5 { -1.0 } else { 1.0 }, 0.0)] } {
+                        let (mut x, mut y, mut a) = (sx, sy, a0 + a_off);
+                        let straight = 4.0 + h(hs, k + 3, 0xBB6) * 4.0;
+                        let n = 40usize;
+                        let grown = ((age / 0.3).min(1.0) * n as f64) as usize;
+                        for i in 0..grown {
+                            let len = i as f64 * 0.5;
+                            if len > straight {
+                                let turned = (len - straight) / 10.0;
+                                if turned > 1.5 * std::f64::consts::PI {
+                                    break;
+                                }
+                                let r = (4.0 - 3.0 * (turned / (1.5 * std::f64::consts::PI))).max(1.0);
+                                a += side * 0.5 / r;
+                            }
+                            x += a.cos() * 0.5;
+                            y += a.sin() * 0.5;
+                            // (Older ends dimmer.)
+                            let old = (age - 0.3).max(0.0) / 0.6 - (1.0 - i as f64 / n as f64) * 0.5;
+                            let step = if old < 0.2 { 1 } else if old < 0.5 { 2 } else { 3 };
+                            put(ras, x as i32, y as i32, PLASMA.0[step]);
+                        }
                     }
                 }
             }
@@ -1022,7 +1188,8 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                             for dx in 0..8 {
                                 let cap = dy == 0 || dy == 10;
                                 let band = (4..7).contains(&dy) && dx > 0 && dx < 7;
-                                put(ras, x + dx, y + dy, if band { CRIT.0[glow] } else if cap { Metal::Bone.lit(0.55, 0) } else { Metal::Light.lit(0.45, 0) });
+                                // (A fuel cask: bone, its yellowcake band the brightest thing on the rail.)
+                                put(ras, x + dx, y + dy, if band { YELLOWCAKE[glow - 1] } else if cap { Metal::Bone.lit(0.55, 0) } else { Metal::Light.lit(0.45, 0) });
                             }
                         }
                     }
@@ -1077,22 +1244,33 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             let level = y0 + 3 + ((hh - 6) as f64 * (0.4 + 0.2 * c.beat)) as i32;
             for y in y0 + 3..y0 + hh - 3 {
                 for x in x0 + 2..x0 + w - 2 {
-                    put(ras, x, y, if y < level { med_at(Med::Hot, y as f64, c, p.salt) } else { STEAM.0[2].map(|v| v * 0.5) });
+                    // (A yellowcake heater band at its foot: fission's second hue.)
+                    let col = if y < y0 + 6 { YELLOWCAKE[1 + ((t * 2.0) as usize + x as usize) % 2] } else if y < level { med_at(Med::Hot, y as f64, c, p.salt) } else { SOOT.0[0] };
+                    put(ras, x, y, col);
                 }
             }
         }
         K::Carousel => {
-            // A fuel carousel turning one chamber at each stamp.
+            // A fuel carousel: one bone wheel (rim, spokes, hub: one piece), its chambers of
+            // yellowcake turning one a stamp, the loaded one lit.
             let (cx, cy) = (x0 + w / 2, y0 + hh / 2);
-            let turn = c.stamp_k as i32;
-            for k in 0..p.n.max(4) {
-                let a = (k + turn) as f64 / p.n.max(4) as f64 * std::f64::consts::TAU;
-                let (x, y) = (cx + (5.0 * a.cos()) as i32, cy + (5.0 * a.sin()) as i32);
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    put(ras, x + dx, y + dy, if k == 0 && c.running { CRIT.0[1] } else { Metal::Bone.lit(0.5, 0) });
+            let r = (w.min(hh) / 2 - 1) as f64;
+            let turn = c.stamp_k as f64;
+            let nch = p.n.max(4) as f64;
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let (dx, dy) = ((x - cx) as f64, (y - cy) as f64);
+                    let d = (dx * dx + dy * dy).sqrt();
+                    let a = dy.atan2(dx) / std::f64::consts::TAU * nch - turn;
+                    let spoke = (a.rem_euclid(1.0) - 0.5).abs() < 0.12;
+                    if (d - r).abs() < 0.8 || d < 1.5 || (d < r && spoke) {
+                        put(ras, x, y, Metal::Bone.lit(0.55, 0));
+                    } else if d < r - 1.0 && d > 2.0 {
+                        let ch = a.floor().rem_euclid(nch) as i32;
+                        put(ras, x, y, if ch == 0 && c.running { YELLOWCAKE[1] } else { YELLOWCAKE[3] });
+                    }
                 }
             }
-            put(ras, cx, cy, Metal::Dark.lit(0.4, 0));
         }
         K::Coldbox => {
             for y in y0 + 2..y0 + hh - 2 {
@@ -1121,16 +1299,26 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             }
         }
         K::Beamline => {
-            // Ring magnets along the bridge, gripped by tiny drones (lamp points).
-            let n = p.n.max(3);
-            for k in 0..n {
-                let x = x0 + (k + 1) * w / (n + 1);
-                for dy in 0..7 {
-                    put(ras, x, y0 + dy, Metal::Bone.lit(0.55, 0));
-                    put(ras, x + 1, y0 + dy, Metal::Bone.lit(0.45, 0));
+            // Bone ring magnets (5 x 5) along its rising arch, the drones gripping the middle
+            // two (the director, 17 Dec).
+            let n = p.n.max(3) as usize;
+            if p.path.len() > n {
+                for k in 0..n {
+                    let (x, y) = p.path[(k + 1) * (p.path.len() - 1) / (n + 1)];
+                    for dy in -2i32..=2 {
+                        for dx in -2i32..=2 {
+                            if dx.abs() == 2 || dy.abs() == 2 {
+                                put(ras, x + dx, y + dy, Metal::Bone.lit(0.55, if dy > 0 { 1 } else { 0 }));
+                            }
+                        }
+                    }
+                    if k == n / 2 - 1 || k == n / 2 {
+                        let hover = ((t * 3.0 + k as f64).sin() * 0.6).round() as i32;
+                        for (dx, dy) in [(0, 3), (1, 3)] {
+                            put(ras, x + dx, y + dy + hover, [c.lc[0] * c.lamp, c.lc[1] * c.lamp, c.lc[2] * c.lamp]);
+                        }
+                    }
                 }
-                let hover = ((t * 3.0 + k as f64).sin() * 0.5).round() as i32;
-                put(ras, x, y0 + 8 + hover, [c.lc[0] * c.lamp, c.lc[1] * c.lamp, c.lc[2] * c.lamp]);
             }
         }
         K::TrapTrain => {
@@ -1159,15 +1347,25 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             }
         }
         K::Horseshoe => {
-            // A 240-degree arc of magnet blocks, open at the bottom, lit in sequence.
+            // A 240-degree bone yoke, open at its foot, its magnets on it lit in sequence with
+            // the stamps: one piece (the art critic: no floating bits).
             let (cx, cy, r) = (x0 as f64 + w as f64 / 2.0, y0 as f64 + hh as f64 / 2.0, w.min(hh) as f64 / 2.0 - 2.0);
             let n = p.n.max(6);
-            let lit = ((t * 6.0) as i32).rem_euclid(n);
-            for k in 0..n {
-                let a = (-30.0f64 + 240.0 * k as f64 / (n - 1) as f64).to_radians() + std::f64::consts::PI;
-                let (x, y) = ((cx + r * a.cos()) as i32, (cy - r * a.sin()) as i32);
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    put(ras, x + dx, y + dy, if k == lit && c.running { PLASMA.0[2] } else { Metal::Bone.lit(0.5, 0) });
+            let lit = (c.stamp_k as i32).rem_euclid(n);
+            for y in y0..y0 + hh {
+                for x in x0..x0 + w {
+                    let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+                    let d = (dx * dx + dy * dy).sqrt();
+                    let a = dy.atan2(dx).to_degrees();
+                    // (Open at the bottom: from -60 to 240 degrees round the top.)
+                    let open = a < -60.0 && a > -120.0;
+                    if open || (d - r).abs() > 2.0 {
+                        continue;
+                    }
+                    let k = (((a + 60.0).rem_euclid(360.0)) / 300.0 * n as f64) as i32;
+                    let magnet = (d - r).abs() <= 2.0 && ((a + 60.0).rem_euclid(360.0) / 300.0 * n as f64).fract() < 0.55;
+                    let col = if magnet { if k == lit && c.running { PLASMA.0[2] } else { Metal::Light.lit(0.5, 0) } } else { Metal::Bone.lit(0.5, 0) };
+                    put(ras, x, y, col);
                 }
             }
         }
@@ -1307,7 +1505,7 @@ pub fn layout_for(geo: &AccGeo, sheet: Sheet, bay: (i32, i32), generation: u64) 
 
 /// Draw a design into the chassis's raster: its still blocks, the media in its glass, and its
 /// parts' moving blocks.
-pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx) {
+pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32), f64, [f32; 3], f32)>) {
     // The chain: the token's stage this stamp, and the payoff at its last.
     let mut c = c.clone();
     c.chain = lay.chain.max(1);
@@ -1317,10 +1515,37 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx) {
     // its parts start once it has; a start is a sequence, not a switch: the cinematic critic.)
     let reach = c.prime * 25.0;
     let parts_on = c.running && c.prime > 1.5;
+    // (The lamp's hue against the device's own.)
+    let hue = |c3: [f32; 3]| -> f32 {
+        let (r, g, b) = (c3[0], c3[1], c3[2]);
+        let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+        if mx - mn < 1e-4 {
+            return 0.0;
+        }
+        let hh = if mx == r { (g - b) / (mx - mn) } else if mx == g { 2.0 + (b - r) / (mx - mn) } else { 4.0 + (r - g) / (mx - mn) };
+        (hh * 60.0).rem_euclid(360.0)
+    };
+    let dev_hue = match lay.tier { 0 => hue(FIRE.0[3]), 1 => hue(CRIT.0[1]), 2 => hue(HALO.0[2]), 3 => hue(PLASMA.0[1]), _ => hue(ION.0[2]) };
+    let dh = (hue(c.lc) - dev_hue).abs();
+    c.lamp_clash = dh.min(360.0 - dh) < 40.0;
+    // (The parts' still blocks take the hull's finish (linear: its square, near enough).)
+    let fin = [c.finish[0] * c.finish[0], c.finish[1] * c.finish[1], c.finish[2] * c.finish[2]];
     for &(x, y, col) in &lay.still {
-        ras.put(x as f32, y as f32, col);
+        ras.put(x as f32, y as f32, [col[0] * fin[0], col[1] * fin[1], col[2] * fin[2], col[3]]);
     }
+    let far = c.mpp >= 3.0;
     for (ri, r) in lay.routes.iter().enumerate() {
+        if far {
+            // (Far off, each trunk one continuous lit core at its medium's middle step; the
+            // branches and capillaries dark; no specks: the director's answer 4.)
+            if r.w >= 7 && c.running {
+                let col = lin(med_at(r.med, 0.0, &Ctx { t: 0.0, since_stamp: 9.0, stamp_k: 0, ..c.clone() }, 0));
+                for &(x, y, _) in &r.spine {
+                    ras.put(x as f32, y as f32, col);
+                }
+            }
+            continue;
+        }
         for &(x, y, s) in &r.glass {
             let col = if s > reach { Metal::Dark.rgb(0.1) } else { med_at(r.med, if r.back { -s } else { s }, &c, ri as u64) };
             ras.put(x as f32, y as f32, lin(col));
@@ -1329,6 +1554,23 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx) {
     let pc = Ctx { running: parts_on, ..c.clone() };
     for p in &lay.parts {
         part_live(ras, p, &pc);
+    }
+    // Light from its windows and its lit parts, through the light pass (the art critic: the
+    // firebox's 40 x 17 m of fire lit nothing).
+    if parts_on {
+        let flare = if c.since_payoff < 1.2 { 1.6 } else { 1.0 };
+        for p in &lay.parts {
+            let mid = (p.x0 + p.w / 2, p.y0 + p.h / 2);
+            match p.k {
+                K::Firebox => lights.push(((mid.0, p.y0 + p.h / 4), 50.0, FIRE.0[2], (0.9 + 0.3 * c.beat as f32) * flare)),
+                K::Grate => lights.push((mid, 45.0, CRIT.0[2], 0.8 * flare)),
+                K::Iris => lights.push((mid, 45.0, HALO.0[2], 0.8 * flare)),
+                K::Bubble => lights.push((mid, 35.0, PLASMA.0[2], 0.5 * flare)),
+                K::DarkGlass => lights.push((mid, 35.0, ION.0[2], 0.5 * flare)),
+                K::Stoves | K::Calorimeter => lights.push((mid, 25.0, FIRE.0[3], 0.5)),
+                _ => {}
+            }
+        }
     }
     // The black hole's payoff: the sling's slug splits at the hole; half falls in dull red, half
     // flies out to the catcher (the director's Penrose sling).

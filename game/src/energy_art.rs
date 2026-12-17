@@ -1309,10 +1309,18 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             stage: 0,
             chain: 0,
             since_payoff: 1e9,
+            lamp_clash: false,
+            mpp: scr.mpp,
+            finish,
         };
         payoff = crate::acc_parts::payoff_now(&lay, ctx.stamp_k, ctx.since_stamp);
         let mut ras = Raster::new(scr, mid_s, p.angle as f32);
-        crate::acc_parts::draw(&mut ras, &lay, &ctx);
+        let mut pl = Vec::new();
+        crate::acc_parts::draw(&mut ras, &lay, &ctx, &mut pl);
+        for ((x, y), r, c3, k) in pl {
+            let (wx, wy) = to_world(x as f32, y as f32);
+            lights.push((wx, wy, r, light_c(c3), k));
+        }
         quads += ras.flush(pos, col);
     }
     let prof_parts = prof_t0.elapsed().as_secs_f64() * 1000.0;
