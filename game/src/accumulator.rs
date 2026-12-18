@@ -109,7 +109,10 @@ pub fn pour_movers(v: &crate::view::View) {
     }
     for (at, r, vel) in crate::acc_devices::take_movers() {
         if on(at.0, at.1) {
-            crate::smoke::mover(crate::smoke::Mover { at, r, vel, rate: 1.0 });
+            // (Three times a crowd's drag: the black hole's arms and jets kept among the strongest
+            // pushes when the scene is busy, where they were the first dropped (the performance
+            // critic, 18 Dec).)
+            crate::smoke::mover(crate::smoke::Mover { at, r, vel, rate: 3.0 });
         }
     }
 }
