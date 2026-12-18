@@ -4497,8 +4497,16 @@ technologies"; startups for every device; then "spend a couple hours making the 
   at real speed; their drawing close in 21.2 -> 5.8 ms, at 2 m/px 17.0 -> 2.5, at 4 m/px 6.8 -> 1.6 (parallel builds
   on their own pool with pooled buffers, parallel laying, legs at the zoom's cell, the hull baked and thinned, 4-byte
   block grid).
-- **Critics:** design stage (game flow, performance) answered; build stage (art, cinematic, accuracy) running on
-  out/critic-exotic/.
+- **Critics:** design stage answered; build round 1 (art, cinematic, accuracy: all "rework") answered in
+  docs/critiques/2026-12-18-exotic-devices-build/response.md, the director's answers in
+  docs/art-direction/2026-12-18-exotic-devices/answers-build1.md (E27-E44). Fixed: eased keepers, the lash to the
+  ground (sim and drawing), antimatter's stars never crossing, Cherenkov blue, inward collapse, FIRE-knot jets,
+  pops, beats; the sim's buffer (antimatter and black-hole cells could never ship), devices waiting for the wake.
+- **Next (in order):** shared painters (E27: rope, look::Cloud, ion beam); the black hole's dark flash (E40) and the
+  orbital beam into the maw (E41); the simulation spreading fusion's burn evenly, then the star following it (E10r)
+  and the dose field (E33); growth from kg eaten in the sim (E44); loose-cell spikes (E43); the built-in smoke sink;
+  E30's bulge and rim-lit keepers; levers acc_lash, acc_birth, acc_strain; round 2 of the critics.
+- **For Benjamin:** E4r (bristles every 3 blocks: 6 under the cradle, not the approved 9-15) needs his word.
 - **Open:** the black hole's groove and growth and antimatter's glass pocks kept by the simulation; a built-in smoke
   sink; chain zaps; scares as sim events; the hazard-row form; parts into the voxel model; the relay.
 
