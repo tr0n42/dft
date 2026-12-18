@@ -626,12 +626,6 @@ impl Sim {
         if !self.acc_dropped {
             self.acc_dropped = true;
             let r0 = self.mother.radius.max(1.0);
-            let a = self.mother.centre + spec.start_off_m / r0;
-            let g = self.acc_ground(a, self.world.planet.surface_radius(a.cos(), a.sin()));
-            // (Feet planted wide, past its hips: a strider's splay, knees high.)
-            let foot_a = feet_round(&spec, a, g);
-            let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
-            let landed = now + self.ticks(spec.land_s);
             // (It lands with its first fuel, `start_fuel`, as the energy
             // storage ships land charged: brought by the fleet, never credited
             // as delivered, so no mass is spent on it. It carries the swarm
@@ -644,7 +638,19 @@ impl Sim {
                     self.fuel_bunker[i] += kg;
                 }
             }
-            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, impacted: false, pit_r: 0.0 });
+            for h_i in 0..spec.herd.max(1) {
+                // (A herd for the performance bench: side by side 260 m apart, alternately either side
+                // of the first, their devices in turn.)
+                let k_h = h_i as f64;
+                let side = if h_i % 2 == 1 { -1.0 } else { 1.0 };
+                let a = self.mother.centre + (spec.start_off_m + side * ((k_h + 1.0) / 2.0).floor() * 260.0) / r0;
+                let g = self.acc_ground(a, self.world.planet.surface_radius(a.cos(), a.sin()));
+                // (Feet planted wide, past its hips: a strider's splay, knees high.)
+                let foot_a = feet_round(&spec, a, g);
+                let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
+                let landed = now + self.ticks(spec.land_s);
+                self.accumulators.push(Accumulator { id: h_i, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier }, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, impacted: false, pit_r: 0.0 });
+            }
         }
         for k in 0..self.accumulators.len() {
             let dt = ((now - self.accumulators[k].last) as f64 * self.eco.tick_s).max(0.0);

@@ -512,6 +512,11 @@ pub fn economy_changes() -> Vec<(String, String)> {
         Ok("1") => out.push(("slot_cutters".to_string(), "1".to_string())),
         _ => {}
     }
+    // (DFT_ACC_HERD=n: a herd of n Accumulators side by side, devices in turn: the performance
+    // bench.)
+    if let Some(n) = std::env::var("DFT_ACC_HERD").ok().and_then(|v| v.trim().parse::<u32>().ok()) {
+        out.push(("acc_herd".to_string(), n.to_string()));
+    }
     if let Some(t) = std::env::var("DFT_ACC_TIER").ok().and_then(|v| v.trim().parse::<u8>().ok()) {
         out.push(("acc_tier".to_string(), t.to_string()));
     }

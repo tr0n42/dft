@@ -53,6 +53,12 @@ pub fn apply_economy(eco: &mut crate::economy::Economy, changes: &[(String, Stri
             // (The mother swarm over the top of the map, not the highest
             // ground: the machine viewer's films, upright.)
             "top_start" => eco.seed_swarm.highest_start = v.trim() != "1",
+            // (A herd of Accumulators landing side by side: the performance bench.)
+            "acc_herd" => {
+                if let Ok(n) = v.trim().parse::<u32>() {
+                    eco.accumulator.herd = n.clamp(1, 64);
+                }
+            }
             "acc_tier" => {
                 if let Ok(t) = v.trim().parse::<u8>() {
                     eco.accumulator.tier = t.min(eco.accumulator.device.len().saturating_sub(1) as u8);
