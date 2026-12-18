@@ -100,11 +100,12 @@ fn start_view(mut view: ResMut<View>, body: Res<crate::Body>, o: Res<crate::Opti
 
 /// --pan: the view swung side to side along the ground round --view's
 /// point, `amp` m each way, once every `period` s (on the paced clock).
-fn pan(o: Res<crate::Options>, time: Res<Time<Real>>, mut view: ResMut<View>) {
+fn pan(o: Res<crate::Options>, fleet: Res<crate::drones::Fleet>, mut view: ResMut<View>) {
     let (Some((amp, period)), Some((x, y, _))) = (o.pan, o.view) else { return };
     let r = x.hypot(y).max(1.0);
     let side = (-y / r, x / r);
-    let s = amp * (std::f64::consts::TAU * time.elapsed_secs_f64() / period).sin();
+    // (On the game's clock, so a taped run swings the same way every time.)
+    let s = amp * (std::f64::consts::TAU * fleet.clock / period).sin();
     view.x = x + side.0 * s;
     view.y = y + side.1 * s;
 }

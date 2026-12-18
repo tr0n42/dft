@@ -469,7 +469,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             }
             let sol = &v[6 * nn..7 * nn];
             let solid_n = sol.iter().filter(|&&x| x > 0.5).count();
-            let col: String = (0..24).map(|k| { let y = (bi / n + k).saturating_sub(8); if sol[y * n + bi % n] > 0.5 { '#' } else if heat[y * n + bi % n] > 500.0 { 'h' } else { '.' } }).collect();
+            let col: String = (0..24).map(|k| { let y = (bi / n + k).saturating_sub(8).min(n - 1); if sol[y * n + bi % n] > 0.5 { '#' } else if heat[y * n + bi % n] > 500.0 { 'h' } else { '.' } }).collect();
             eprintln!("SMOKEDBG solid cells {solid_n}; column at hottest from 8 below: {col}; wind there ({:.1}, {:.1})", v[bi], v[nn + bi]);
         }
         drop(data);

@@ -152,8 +152,8 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let world = d.c.xy + in.local;
     let blk = floor(world / m);
     let mid = (blk + 0.5) * m - d.c.xy;
-    let fx = mid.x / d.b.x;
-    let fy = mid.y / d.b.x;
+    var fx = mid.x / d.b.x;
+    var fy = mid.y / d.b.x;
     let n = d.b.y;
     if fx < 0.0 || fy < 0.0 || fx >= n || fy >= n {
         discard;
@@ -174,6 +174,30 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let ground = ((word >> (b & 31u)) & 1u) == 1u;
         if ground != (d.f.w < 0.5) {
             discard;
+        }
+    }
+    // The grain the smoke carries (see below), read where the block is.
+    let ga = vec2<f32>(sample(GA, fx, fy), sample(GA + 1u, fx, fy));
+    let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
+    let wb = clamp(d.c.z, 0.0, 1.0);
+    let wa = 1.0 - wb;
+    let wn = 1.0 / sqrt(max(wa * wa + wb * wb, 0.25));
+    // (Where the grid's cells are coarser than the blocks drawn, the field is read a little way
+    // off, by a noise riding with the smoke, up to most of a cell: so a cloud on 4 or 8 m cells
+    // shows ragged edges and lumps at the blocks' size instead of a smooth blur, as one on half
+    // metre cells does (Benjamin, 18 Dec: "smoke also seems to apply different resolutions even
+    // at the same zoom level"). Nothing where cells are as fine as the blocks.)
+    {
+        let wk = clamp(d.b.x / m - 1.0, 0.0, 3.0) / 3.0;
+        if wk > 0.0 {
+            let qa = ga * d.c.w / (1.6 * d.b.x);
+            let qb = gb * d.c.w / (1.6 * d.b.x);
+            let va = vec2<f32>(vnoise(qa) - 0.5 + 0.5 * (vnoise(qa * 2.3 + vec2<f32>(7.0, 3.0)) - 0.5), vnoise(qa + vec2<f32>(17.3, 5.1)) - 0.5 + 0.5 * (vnoise(qa * 2.3 + vec2<f32>(1.0, 11.0)) - 0.5));
+            let vb = vec2<f32>(vnoise(qb) - 0.5 + 0.5 * (vnoise(qb * 2.3 + vec2<f32>(7.0, 3.0)) - 0.5), vnoise(qb + vec2<f32>(17.3, 5.1)) - 0.5 + 0.5 * (vnoise(qb * 2.3 + vec2<f32>(1.0, 11.0)) - 0.5));
+            let w = (wa * va + wb * vb) * wn;
+            let amp = 1.6 * wk * d.h.w;
+            fx = fx + w.x * amp;
+            fy = fy + w.y * amp;
         }
     }
     let dust = max(sample(DUST, fx, fy), 0.0);
@@ -200,11 +224,6 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // squares). (Picked phase A or B patch by patch, patches popped from one
     // texture to the other as the share moved, "pulses where the smoke
     // changes texture": Benjamin, 12 Dec.)
-    let ga = vec2<f32>(sample(GA, fx, fy), sample(GA + 1u, fx, fy));
-    let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
-    let wb = clamp(d.c.z, 0.0, 1.0);
-    let wa = 1.0 - wb;
-    let wn = 1.0 / sqrt(max(wa * wa + wb * wb, 0.25));
     // (Each phase's noises: the fine grain, patches some three blocks across
     // (by whole blocks, so the dither keeps to blocks), and the shade's
     // texture at two sizes.)

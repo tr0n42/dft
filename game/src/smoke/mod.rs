@@ -367,6 +367,9 @@ fn cluster_rooms(claims: &[Claim]) -> Vec<(Room, bool)> {
 /// Grids at most.
 const GRIDS_MOST: usize = 6;
 
+/// How long the room a grid's smoke held stands after its last renewal (s).
+const HOLD_KEEP_S: f64 = 2.0;
+
 /// A claim added to the live ones: refreshes one that already holds it.
 fn add_claim(claims: &mut Vec<Claim>, c: Claim) {
     if let Some(k) = claims.iter_mut().find(|k| c.born.is_none() && k.fine == c.fine && k.lo.0 <= c.lo.0 && k.lo.1 <= c.lo.1 && k.hi.0 >= c.hi.0 && k.hi.1 >= c.hi.1) {
@@ -601,6 +604,9 @@ struct Grid {
     /// source's radius (its cloud's virtual origin).
     last_fed: f64,
     r0: f64,
+    /// When a blast last fed it (game s; -inf never): its smoke's slow clock holds only so long
+    /// after.
+    blast_fed: f64,
     /// Holding only the cutters' wisps: its smoke's clock never runs slow
     /// (the flying cutters always stir its air: on the slow clock a 12 s
     /// wisp lasted a minute and they piled up into a cloud; 15 Dec).
@@ -647,6 +653,10 @@ struct Smoke {
     pending: Vec<Source>,
     /// The room live smoke has asked for.
     claims: Vec<Claim>,
+    /// The room each grid's visible smoke holds (its buffer's id), from its last coarse copy:
+    /// renewed with each, kept `HOLD_KEEP_S` past its grid's end so the grid taking over
+    /// keeps it till its own copy is read.
+    holds: Vec<(AssetId<ShaderBuffer>, Claim)>,
     /// Grids taken over, kept a few frames until their air is copied out:
     /// buffer, material, frames left.
     retiring: Vec<(Handle<ShaderBuffer>, Handle<SmokeMaterial>, u32)>,
@@ -877,8 +887,39 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             if dft_sim::flag!("DFT_SMOKEDBG") && (fleet.clock * 2.0).fract() < 0.02 && !fires.is_empty() {
                 eprintln!("SMOKEDBG fires {} patches, {} cells burning", fires.len(), fires.iter().map(|f| f.2).sum::<f32>());
             }
+            // (And its flames, as the fluid's own fire (docs/design/fluid-fire.md, stage 3,
+            // "burning ground": Benjamin, 18 Dec, "make it work better with fire"): wood's gas
+            // poured as fuel that burns in the air over the patch, rising on its own heat, a
+            // few tongues a patch wandering over it from frame to frame, their room fine and
+            // brief so the flames are drawn on fine cells. Nothing with no air.)
+            let fk = crate::tune::screen("fire_ground_fuel", 0.03) as f32;
+            let tongues = crate::tune::screen("fire_ground_tongues", 3.0).round().clamp(0.0, 8.0) as usize;
+            let rise = crate::tune::screen("fire_ground_rise", 5.0) as f32;
+            let fh = |a: f64, b: f64, c: u64| -> f64 {
+                let h = (a.to_bits() ^ b.to_bits().rotate_left(17) ^ c.wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                ((h >> 11) as f64) / ((1u64 << 53) as f64)
+            };
+            let tick = (fleet.clock * 12.0).floor();
             for &(x, y, n) in fires.iter() {
                 sources.push(Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
+                if fk <= 0.0 || vacuum() {
+                    continue;
+                }
+                let rr = x.hypot(y).max(1.0);
+                let (up, along) = ((x / rr, y / rr), (-y / rr, x / rr));
+                let share = (n as f64).sqrt() / tongues.max(1) as f64;
+                for t in 0..tongues {
+                    let (u, v, w) = (fh(x, y, tick as u64 * 8 + t as u64), fh(y, x, tick as u64 * 8 + t as u64 + 3), fh(x + 1.0, y, tick as u64 * 8 + t as u64 + 5));
+                    let (ox, oy) = (6.0 * (u - 0.5), 2.0 + 3.0 * v);
+                    let at = (x + along.0 * ox + up.0 * oy, y + along.1 * ox + up.1 * oy);
+                    let r = 1.2 + 1.3 * w + 0.15 * (n as f64).sqrt();
+                    let lean = (2.0 * (u - 0.5)) as f32;
+                    sources.push(Source { fuel: fk * share as f32 * dtf as f32, burn: 3.0, age0: -1.0, at, r, dust: 0.0, soot: 0.3 * k * n * dtf as f32 / tongues.max(1) as f32, steam: 0.0, heat: 1100.0, vel: ((up.0 as f32) * rise + (along.0 as f32) * lean, (up.1 as f32) * rise + (along.1 as f32) * lean), take: 0.35, size: 0.0 });
+                }
+                let mut q = CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner());
+                if q.len() < CLAIMS_MOST {
+                    q.push(Claim { lo: (x - 60.0, y - 60.0), hi: (x + 60.0, y + 60.0), t: fleet.clock, born: None, feed_s: 0.0, keep: Some(10.0), fine: true });
+                }
             }
         }
     }
@@ -996,7 +1037,114 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     // both on coarse cells; when two clusters' grids would overlap, one grid
     // holding both takes over, both airs copied into it (12 Dec, the budget
     // pass: the smoke made adaptable for use across the game).
-    let clusters = cluster_rooms(&smoke.claims);
+    // The smoke holds its own room (Benjamin, 18 Dec: "smoke stops at invisible walls" while
+    // scrolling; "smoke also seems to apply different resolutions even at the same zoom level"):
+    // each grid asks again for the box round the visible smoke in it, as its coarse copy last
+    // read back shows it, with `smoke_hold_pad` cells to spare. Rooms were only what blasts,
+    // fires, stacks and wisps asked for when they poured: smoke that drifted or rose out of them
+    // ran into the grid's edge and drained away at a straight line, and when those claims
+    // lapsed a smaller, finer grid took over and everything outside it was lost (grids of 0.5,
+    // 4, 0.5, 2, 0.5, 1 and 2 m a cell in turn over one Accumulator in ten minutes, filmed).
+    // Now a grid is never replaced by one that leaves its visible smoke out, and drifting smoke
+    // takes its grid with it.
+    {
+        let hold = crate::tune::screen("smoke_hold_ext", 2e-4) as f32;
+        let pad_cells = crate::tune::screen("smoke_hold_pad", 24.0);
+        let maps = MAPS.lock().unwrap_or_else(|e| e.into_inner());
+        let n = MAP_N as usize;
+        // (DFT_SMOKEWALLS: once a game second, how many of the coarse copies' cells in view hold
+        // visible smoke in their grid's draining edge (its outer `smoke_edge_cells`): an
+        // invisible wall on screen.)
+        if dft_sim::flag!("DFT_SMOKEWALLS") && (now.fract() < fleet.step().max(1e-3)) {
+            let (l, b, r, t) = view.bounds();
+            let edge_cells = crate::tune::screen("smoke_edge_cells", 16.0);
+            let mut walls = 0;
+            let mut seen = 0;
+            for g in &smoke.grids {
+                let Some((_, corner, h, _, m)) = maps.iter().find(|m| m.0 == g.buffer.id()).filter(|m| m.4.len() >= n * n) else { continue };
+                let cell = h * (N as f64 / n as f64);
+                let band = (edge_cells / (N as f64 / n as f64)).ceil() as usize;
+                for j in 0..n {
+                    for i in 0..n {
+                        let v = m[j * n + i];
+                        let (x, y) = (corner.0 + (i as f64 + 0.5) * cell, corner.1 + (j as f64 + 0.5) * cell);
+                        if !(v > 2e-4 && v < 1e9) || x < l || x > r || y < b || y > t {
+                            continue;
+                        }
+                        seen += 1;
+                        if i < band || j < band || i >= n - band || j >= n - band {
+                            walls += 1;
+                        }
+                    }
+                }
+            }
+            eprintln!("SMOKEWALLS t {now:.0} in view: {seen} smoky patches, {walls} at a grid's draining edge; grids {:?}", smoke.grids.iter().map(|g| g.h()).collect::<Vec<_>>());
+        }
+        let mut asks: Vec<(AssetId<ShaderBuffer>, Claim)> = Vec::new();
+        let on = crate::tune::screen("smoke_hold", 1.0) > 0.5;
+        let near = {
+            let (l, b, r, t) = view.bounds();
+            let k = crate::tune::screen("smoke_hold_view", 0.5);
+            let (mw, mh) = ((r - l) * k, (t - b) * k);
+            ((l - mw, b - mh), (r + mw, t + mh))
+        };
+        for g in smoke.grids.iter().filter(|_| on) {
+            let id = g.buffer.id();
+            let Some((_, corner, h, _, m)) = maps.iter().find(|m| m.0 == id).filter(|m| m.3.elapsed().as_secs_f64() < 1.0 && m.4.len() >= n * n) else {
+                // (No fresh copy yet (a new grid): what it held before stands.)
+                if let Some(old) = smoke.holds.iter().find(|h| h.0 == id) {
+                    asks.push(*old);
+                }
+                continue;
+            };
+            let (mut i0, mut j0, mut i1, mut j1) = (n, n, 0usize, 0usize);
+            for j in 0..n {
+                for i in 0..n {
+                    let v = m[j * n + i];
+                    if v > hold && v < 1e9 {
+                        i0 = i0.min(i);
+                        j0 = j0.min(j);
+                        i1 = i1.max(i);
+                        j1 = j1.max(j);
+                    }
+                }
+            }
+            if i0 > i1 {
+                continue;
+            }
+            let cell = h * (N as f64 / n as f64);
+            let pad = pad_cells * h;
+            let (lo, hi) = ((corner.0 + i0 as f64 * cell - pad, corner.1 + j0 as f64 * cell - pad), (corner.0 + (i1 + 1) as f64 * cell + pad, corner.1 + (j1 + 1) as f64 * cell + pad));
+            // (Only near the view: within `smoke_hold_view` of the view's size round it. Smoke
+            // far off screen may drain at its grid's edge where nobody sees it; held everywhere,
+            // the lava fires' and stacks' smoke spread over kilometres held one grid of 16 to
+            // 32 m cells over all of it, and the furnace's flame was drawn a blob (18 Dec,
+            // filmed).)
+            let (lo, hi) = ((lo.0.max(near.0 .0), lo.1.max(near.0 .1)), (hi.0.min(near.1 .0), hi.1.min(near.1 .1)));
+            if lo.0 >= hi.0 || lo.1 >= hi.1 {
+                continue;
+            }
+            asks.push((id, Claim { lo, hi, t: now, born: None, feed_s: 0.0, keep: Some(HOLD_KEEP_S), fine: g.fine }));
+        }
+        drop(maps);
+        // (Grids gone: what they held stands a little longer, for whatever took over.)
+        for old in &smoke.holds {
+            if now - old.1.t < HOLD_KEEP_S && !smoke.grids.iter().any(|g| g.buffer.id() == old.0) {
+                asks.push(*old);
+            }
+        }
+        if dft_sim::flag!("DFT_SMOKEDBG") && (now * 2.0).fract() < 0.02 {
+            for (_, c) in &asks {
+                eprintln!("SMOKEDBG holds {:.0} x {:.0} m at ({:.0}, {:.0}) fine {}", c.hi.0 - c.lo.0, c.hi.1 - c.lo.1, c.lo.0, c.lo.1, c.fine);
+            }
+        }
+        smoke.holds = asks;
+    }
+    let clusters = {
+        let mut all = smoke.claims.clone();
+        all.extend(smoke.holds.iter().map(|h| h.1));
+        cluster_rooms(&all)
+    };
     // Each cluster's grid: one already holding it, or a new one taking over
     // the air of every grid it overlaps. Grids holding no cluster are let go
     // (their smoke has lived out its life).
@@ -1042,8 +1190,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         if dft_sim::flag!("DFT_SMOKEDBG") {
             eprintln!("SMOKEDBG grid {:.0} m cells at ({:.0}, {:.0}), room {:.0} x {:.0} m, from {:?}", h, corner.0, corner.1, hi.0 - lo.0, hi.1 - lo.1, from.iter().map(|g| g.h()).collect::<Vec<_>>());
         }
+        let blast_fed = from.iter().map(|g| g.blast_fed).fold(f64::NEG_INFINITY, f64::max);
         retire.extend(from);
-        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, over, over_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine });
+        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, over, over_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine, blast_fed });
     }
     retire.extend(old);
     smoke.grids = keep;
@@ -1274,6 +1423,21 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         // `smoke_fed_s` old in it; not fires, which pour steadily and
         // whose smoke ages as it drifts off.)
         let fed = npulse > 0 || claims.iter().any(|c| c.born.is_some_and(|t| now - t < c.feed_s) && g.contains((0.5 * (c.lo.0 + c.hi.0), 0.5 * (c.lo.1 + c.hi.1)), 0.0));
+        if fed {
+            g.blast_fed = now;
+        }
+        // (Smoke's slow clock only while a blast feeds the grid and for `smoke_busy_hold_s`
+        // after, easing to the full clock over as long again: past that, whatever stirs its air
+        // (a walking Accumulator, its stacks, fires, cutters), its smoke ages fully. Against a
+        // blast's peak stirring falling away over minutes, steady stirring soon counted as
+        // busy, the clock ran at a fifth, and a soak's smoke piled up for minutes over the view
+        // (18 Dec, filmed; Benjamin: "check some long haul observation of smoke").)
+        let busy_eff = {
+            let hold = crate::tune::screen("smoke_busy_hold_s", 60.0).max(1.0);
+            let k = ((now - g.blast_fed - hold) / hold).clamp(0.0, 1.0);
+            let k = k * k * (3.0 - 2.0 * k);
+            busy_rate() + (1.0 - busy_rate()) * k
+        };
         // (Bodies merged by place, cells four across, at most BODIES_MOST a
         // grid; every cell's step looks at each, and an ion beam's chunks
         // and a swarm sent thousands: frames of 250 ms.)
@@ -1353,7 +1517,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             let e = merged.entry(key).or_insert([(s.at.0 - g.corner.0) as f32, (s.at.1 - g.corner.1) as f32, s.r.max(0.75 * h) as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             // (Its age when put in: from the latest blast whose room it is in.)
             let born = claims.iter().filter(|c| c.born.is_some() && s.at.0 >= c.lo.0 && s.at.1 >= c.lo.1 && s.at.0 <= c.hi.0 && s.at.1 <= c.hi.1).filter_map(|c| c.born).fold(f64::MIN, f64::max);
-            if born > f64::MIN && s.take != FIRE_TAKE {
+            // (A fire's smoke and its flames (`age0` below 0) come in young, never at the age of a
+            // blast whose room they burn in.)
+            if born > f64::MIN && s.take != FIRE_TAKE && s.age0 >= 0.0 {
                 // (On smoke's clock: busy, early in a blast's life.)
                 e[11] = e[11].max(((now - born).max(0.0) * busy_rate()) as f32);
             }
@@ -1463,7 +1629,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             fines: crate::tune::screen("smoke_fines", 0.35) as f32,
             quiet: {
                 let lo = crate::tune::screen("smoke_quiet", 0.35) as f32;
-                [lo, lo + 0.15, if g.fine { 1.0 } else { busy_rate() as f32 }, if fed && !vacuum() && !g.fine { 1.0 } else { 0.0 }]
+                [lo, lo + 0.15, if g.fine { 1.0 } else { busy_eff as f32 }, if fed && !vacuum() && !g.fine { 1.0 } else { 0.0 }]
             },
             light: {
                 let every = crate::tune::screen("smoke_light_every", 1.0).round().max(1.0) as u32;
@@ -1505,7 +1671,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 },
                 f: Vec4::new(crate::tune::screen("smoke_depth_k", 1.0) as f32, crate::tune::screen("smoke_depth_max", 2000.0) as f32, crate::tune::screen("smoke_dust_k", 800.0) as f32, k as f32),
                 e: Vec4::new(life as f32, fade as f32, g.r0 as f32, body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32),
-                h: Vec4::new(crate::tune::screen("smoke_shade_tau", 80.0) as f32, crate::tune::screen("smoke_heat_glow", 1.0) as f32, crate::tune::screen("smoke_lit", 0.8) as f32, 0.0),
+                h: Vec4::new(crate::tune::screen("smoke_shade_tau", 80.0) as f32, crate::tune::screen("smoke_heat_glow", 1.0) as f32, crate::tune::screen("smoke_lit", 0.8) as f32, crate::tune::screen("smoke_warp", 1.0) as f32),
                 lc: {
                     let c = crate::look::ION.at(0.3);
                     Vec4::new(c[0], c[1], c[2], 1.0)

@@ -50,6 +50,60 @@ min = 5.0
 max = 120.0
 note = "Smoke module: how long smoke lives on its clock, which runs fully once the cloud's air has calmed (smoke_quiet) and at smoke_busy_rate while it is stirred (Benjamin, 12 Dec: begin fading when relatively inactive for a while). Shown fully, then faded over the last smoke_fade_s, then gone. Longest possible: smoke_life_s / smoke_busy_rate."
 
+[smoke_hold]
+value = 1.0
+min = 0.0
+max = 1.0
+note = "Smoke module: 1, each grid holds room for the visible smoke in it (its coarse copy's box, smoke_hold_pad cells to spare), so drifting smoke takes its grid along and a grid is never replaced by one that leaves its smoke out (Benjamin, 18 Dec: \"smoke stops at invisible walls\"); 0, only the room blasts, fires, stacks and wisps ask for, as before."
+
+[smoke_hold_ext]
+value = 2e-4
+min = 1e-6
+max = 1e-3
+note = "Smoke module: the coarse copy's mean extinction (a metre) over which smoke counts as visible and holds room (smoke_hold)."
+
+[smoke_hold_pad]
+value = 24.0
+min = 4.0
+max = 96.0
+note = "Smoke module: cells spared round the smoke a grid holds (smoke_hold): more, fewer new grids as it drifts; the grid's own edge drains over smoke_edge_cells."
+
+[smoke_hold_view]
+value = 0.5
+min = 0.0
+max = 3.0
+note = "Smoke module: smoke holds room (smoke_hold) only within this share of the view's size round the view; farther off screen it may drain at its grid's edge, unseen, so grids stay fine where you look."
+
+[smoke_warp]
+value = 1.0
+min = 0.0
+max = 3.0
+note = "Smoke module's drawing: where the grid's cells are coarser than the blocks drawn, the field is read off by a noise riding with the smoke, up to this many times 1.6 cells (at 4x coarser and more), so coarse smoke shows edges and lumps at block size like fine smoke (Benjamin, 18 Dec: different resolutions at the same zoom). 0: off."
+
+[fire_ground_fuel]
+value = 0.03
+min = 0.0
+max = 0.3
+note = "Burning ground's flames in the smoke's air (fluid fire stage 3): wood's gas poured as fuel over each burning 8 m patch, kg/m3 a second for each tongue's share (the root of its burning cells over the tongues); burns in the air over it at about 1,100 K. 0: soot and heat only, as before (Benjamin, 18 Dec: make smoke work better with fire)."
+
+[fire_ground_tongues]
+value = 3.0
+min = 0.0
+max = 8.0
+note = "Burning ground: flame tongues a patch, each wandering over it from frame to frame."
+
+[fire_ground_rise]
+value = 5.0
+min = 0.0
+max = 20.0
+note = "Burning ground: how fast its flames' gas leaves the patch upward (m/s), before its own heat lifts it."
+
+[smoke_busy_hold_s]
+value = 60.0
+min = 5.0
+max = 600.0
+note = "Smoke module: smoke's slow clock (smoke_busy_rate) holds only while a blast feeds its grid and this long after, then eases to the full clock over as long again, whatever stirs the air (Benjamin, 18 Dec, long haul: steady stirring from a walking Accumulator, stacks and fires kept the clock slow and smoke piled up for minutes)."
+
 [smoke_quiet]
 value = 0.35
 min = 0.05
