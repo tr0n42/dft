@@ -1895,12 +1895,29 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     // open from the point.)
     let drop_k = (d.p.boot.heart as f64).clamp(0.0, 1.0);
     let mech = (d.p.boot.mech as f64).clamp(0.0, 1.0);
-    let form = smooth(((mech - 0.35) / 0.65).clamp(0.0, 1.0));
-    let beam = drop_k >= 1.0 && (0.0..0.35).contains(&mech) && d.p.boot.t < 1e8;
-    if form < 1.0 && d.p.boot.t < 1e8 {
+    // (The birth's dark flash (the cinematic critic's challenge, the director's E40): the beam
+    // swells; a front runs inward from 120 m to the hole, every lit cell it passes dropping to a
+    // third of its light; 0.2 s of nothing, the beam cut; then the disk lights from the hole out
+    // and the light comes back tinted FIRE.)
+    let form = smooth(((mech - 0.4) / 0.6).clamp(0.0, 1.0));
+    let waking = d.p.boot.t < 1e8;
+    let beam = drop_k >= 1.0 && (0.0..0.33).contains(&mech) && waking;
+    if waking && drop_k >= 1.0 && mech < 1.0 {
+        let hc0 = d.heart_c();
+        if (0.2..0.33).contains(&mech) {
+            let front = 120.0 * (1.0 - (mech - 0.2) / 0.13);
+            push_dim(hc0, front, 120.0, 0.33);
+        } else if (0.33..0.4).contains(&mech) {
+            push_dim(hc0, 0.0, 120.0, 0.33);
+        } else if mech >= 0.4 {
+            push_dim(hc0, 0.0, 120.0, (0.33 + 0.67 * form) as f32);
+            o.lights.push((hc0.0, hc0.1, 80.0, light_of(FIRE.0[2]), (0.8 * form * (1.0 - form) * 4.0) as f32));
+        }
+    }
+    if form < 1.0 && waking {
         let hc = d.heart_c();
         let mut ras = d.ras_heart(0.0, (0.0, 0.0));
-        if form <= 0.0 {
+        if mech < 0.33 {
             // The neutron star: 3 blocks, white with an ION rim, two beams sweeping (a pulsar).
             let hot = if beam { (mech / 0.35 * 2.0) as i32 } else { 0 };
             for w in -3..=3 {
@@ -1919,10 +1936,11 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
                     ras.put((sgn * a.cos() * k as f64).round() as f32, (sgn * a.sin() * k as f64).round() as f32, lin(st(&ION, if k < 8 { 1 } else { 2 })));
                 }
             }
+        } else if mech < 0.4 {
+            // (Nothing: the dark moment.)
         } else {
-            // The collapse falls inward, not out (the cinematic critic, 18 Dec): a ring of the
-            // star's light drawn in from 14 m to the point, stepping down ION 1, 2, 3 as it goes,
-            // and the hole opening behind it.
+            // The collapse falls inward, not out (the cinematic critic, 18 Dec), and the hole
+            // opens behind it.
             let fl = (1.0 - form / 0.4).max(0.0);
             if fl > 0.0 {
                 // (The family's cloud in ION, drawn in to the point and cooling as it goes.)
@@ -1942,22 +1960,26 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
         let mut ras = d.ras_heart(0.0, (0.0, d.heart_drop));
         cradle(&mut ras, 9);
         o.quads += ras.flush(o.pos, o.col);
-        // The beam from orbit: straight down out of the sky onto it, 3 blocks, white with ION
-        // edges, 400 m of it.
+        // The beam from orbit (E41): down out of the sky through the V of sky into the maw,
+        // swelling 3 to 5 blocks; inside the body the core's own spine glowing ION down to the
+        // mouth (never a line over the plates); from the mouth a 2-block beam to the star.
         if beam {
-            let mut ras = d.ras_heart(0.0, (0.0, 0.0));
-            let up_w = 400.0;
-            let n = (up_w * 2.0) as i32;
-            // (Up in the world: the heart frame's up is the world's up near enough here.)
-            for s2 in 0..n {
-                let w = 3.0 + s2 as f64 * 0.5;
-                for u in -1..=1 {
-                    let c = if u == 0 { STEAM.0[0] } else { st(&ION, 1) };
-                    ras.put(u as f32, w.round() as f32, lin(c));
+            let geo = d.geo;
+            let maw = d.chassis(0.0, (geo.maw_y + geo.maw_h) as f32);
+            let sky = (maw.0 + d.up.0 * 400.0, maw.1 + d.up.1 * 400.0);
+            let w = 3 + (2.0 * smooth((mech / 0.2).min(1.0))) as i32;
+            wline(d, o, sky, maw, w, STEAM.0[0], st(&ION, 1));
+            let mut cr = d.ras_chassis();
+            for y in geo.y0..geo.maw_y {
+                for dx in -1..=0 {
+                    cr.put(d.lx(dx as f32), y as f32, lin(st(&ION, if (y + (t * 40.0) as i32) % 6 < 2 { 1 } else { 2 })));
                 }
             }
-            o.quads += ras.flush(o.pos, o.col);
-            o.lights.push((hc.0, hc.1, 80.0, light_of(st(&ION, 0)), 2.0));
+            o.quads += cr.flush(o.pos, o.col);
+            let mouth = d.chassis(0.0, geo.y0 as f32);
+            wline(d, o, mouth, hc, 2, st(&ION, 0), st(&ION, 1));
+            o.lights.push((maw.0, maw.1, 60.0, light_of(st(&ION, 1)), 1.4));
+            o.lights.push((hc.0, hc.1, 50.0, light_of(st(&ION, 0)), 1.2));
         } else {
             o.lights.push((hc.0, hc.1, 30.0, light_of(st(&ION, 1)), 0.6));
         }
@@ -1975,7 +1997,9 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     // 180 s of the last; the hole lowers 10 m over 2 s, holds while it eats
     // (3 s at least), rises over 3 s; its jets fire once, 2 s in.
     let recent = d.a.events.iter().filter(eats).filter(|e| t - e.3 < 2.0).count();
-    let start_now = recent >= 4 && m.meal.is_none_or(|(s, _)| t - s > 180.0);
+    // (No meal within 20 s of its birth (E25r): the first jets read as the beam coming back.)
+    let born = t - d.a.landed > d.a.wake_s + 20.0;
+    let start_now = born && recent >= 4 && m.meal.is_none_or(|(s, _)| t - s > 180.0);
     if start_now {
         m.meal = Some((t, t + 3.0));
     }
@@ -2125,6 +2149,12 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     // Its jets (E25), once a meal: one straight, continuous ION 0-1 jet 3 blocks wide up the core
     // and out through the V of sky for 1.5 s; the downward one stops 20 m short of the ground
     // and only its light lands there.
+    // (Each meal a smaller dark dip as it begins: half the birth's depth.)
+    if let Some((ms, _)) = m.meal {
+        if (0.0..0.6).contains(&(t - ms)) {
+            push_dim(hc, 0.0, 120.0, (0.66 + 0.34 * ((t - ms) / 0.6)) as f32);
+        }
+    }
     if let Some((ms, _)) = m.meal.filter(|_| jets) {
         // (In the disk's FIRE colours, in knots running out, so they never echo the white beam
         // from orbit (the cinematic critic, 18 Dec); growing out over 0.3 s and pinching off from
@@ -2312,6 +2342,40 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     // Its light: dim idle, hot as it eats.
     o.lights.push((hc.0, hc.1, 60.0, light_of(FIRE.0[3]), 0.25 + 0.3 * glow as f32));
     o.lights.push((hc.0, hc.1, 40.0, light_of(st(&ION, 2)), if stutter > 0 { 0.2 } else { 0.4 }));
+}
+
+/// Light the devices take away this frame (the black hole's dark flash), taken by the game for
+/// its light pass: (x, y, inner, outer radius, factor). (The viewer never takes them.)
+static DIMS: std::sync::Mutex<Vec<(f64, f64, f64, f64, f32)>> = std::sync::Mutex::new(Vec::new());
+
+fn push_dim(at: (f64, f64), r_in: f64, r_out: f64, f: f32) {
+    let mut v = DIMS.lock().unwrap();
+    if v.len() < 64 {
+        v.push((at.0, at.1, r_in, r_out, f));
+    }
+}
+
+pub fn take_dims() -> Vec<(f64, f64, f64, f64, f32)> {
+    std::mem::take(&mut *DIMS.lock().unwrap())
+}
+
+/// A straight beam in the world from `a` to `b`, `w` blocks wide: `core` down its middle, `edge`
+/// at its sides.
+fn wline(d: &Dev, o: &mut Out, a: (f64, f64), b: (f64, f64), w: i32, core: [f32; 3], edge: [f32; 3]) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let l = dx.hypot(dy).max(1e-6);
+    let (nx, ny) = (-dy / l, dx / l);
+    let mut rr = d.ras_world(a);
+    let n = (l * 2.0) as i32;
+    let half = w / 2;
+    for s in 0..=n {
+        let k = s as f64 / n.max(1) as f64;
+        for j in -half..=half {
+            let (x, y) = (dx * k + nx * j as f64, dy * k + ny * j as f64);
+            rr.put(x.round() as f32, y.round() as f32, lin(if j == 0 { core } else { edge }));
+        }
+    }
+    o.quads += rr.flush(o.pos, o.col);
 }
 
 impl Out<'_> {

@@ -1037,6 +1037,7 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
 /// intensity); what to pour into `puffs`. Returns the blocks drawn.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, seed: u64, yaw: Option<i32>, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, puffs: &mut Puffs, ground: Option<&dyn Fn((f64, f64)) -> (f64, f64)>) -> usize {
+    let col_start = col.len();
     let p = pose(a, now);
     let pp = machines::params();
     let m = if yaw.is_some() { model_for_turns(seed, a.id as usize, a.tier) } else { model_for(seed, a.id as usize, a.tier) };
@@ -1569,6 +1570,26 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         for k in [-30.0f32, -12.0, 12.0, 30.0] {
             let (wx, wy) = to_world(k, 4.0);
             puffs.smoke.push((wx, wy, k.signum() as f64 * 6.0, 0.7, 0.0, true));
+        }
+    }
+    // (The black hole's dark flash on its own body too (the director's E40): as the front passes
+    // the machine its every block drops to under half its light, held through the dark moment,
+    // coming back as the disk lights.)
+    if a.tier == 4 && p.boot.t < 1e8 && p.boot.heart >= 1.0 {
+        let mech = p.boot.mech.clamp(0.0, 1.0) as f64;
+        let f = if (0.265..0.4).contains(&mech) {
+            0.42
+        } else if mech >= 0.4 {
+            0.42 + 0.58 * smooth(((mech - 0.4) / 0.6).min(1.0))
+        } else {
+            1.0
+        } as f32;
+        if f < 1.0 {
+            for c in &mut col[col_start..] {
+                c[0] *= f;
+                c[1] *= f;
+                c[2] *= f;
+            }
         }
     }
     quads

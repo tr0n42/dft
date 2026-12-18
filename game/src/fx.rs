@@ -79,6 +79,8 @@ struct Bit {
 
 struct Queue {
     lights: Vec<Emit>,
+    /// Light taken away (the black hole's dark flash): (x, y, inner, outer radius, factor).
+    dims: Vec<(f64, f64, f64, f64, f32)>,
     glows: Vec<Glow>,
     new: Vec<Bit>,
     rng: u64,
@@ -88,7 +90,7 @@ struct Queue {
     shake_t: f64,
 }
 
-static QUEUE: Mutex<Queue> = Mutex::new(Queue { lights: Vec::new(), glows: Vec::new(), new: Vec::new(), rng: 0x5EED, shake_now: 0.0, shake_t: 0.0 });
+static QUEUE: Mutex<Queue> = Mutex::new(Queue { lights: Vec::new(), dims: Vec::new(), glows: Vec::new(), new: Vec::new(), rng: 0x5EED, shake_now: 0.0, shake_t: 0.0 });
 
 /// The screen shaking (up to `s` pixels), this frame only, at least `s`:
 /// what makes it (a charge going off) sets it every frame as it dies away
@@ -117,6 +119,18 @@ pub fn hidden(c: char) -> bool {
 
 /// A light at (x, y) this frame (world metres): reach `r` m, colour `c`
 /// (sRGB 0-255), strength `i` (the mockup's emit).
+/// Dim the light between `r_in` and `r_out` m of (x, y) to `f` of itself this frame (the black
+/// hole's dark flash: the director's E40: every lit cell drops a band, never painted on sky).
+pub fn dim(x: f64, y: f64, r_in: f64, r_out: f64, f: f32) {
+    if f >= 0.999 || r_out <= r_in {
+        return;
+    }
+    let mut q = QUEUE.lock().unwrap();
+    if q.dims.len() < 64 {
+        q.dims.push((x, y, r_in, r_out, f.max(0.0)));
+    }
+}
+
 pub fn emit(x: f64, y: f64, r: f64, c: [f32; 3], i: f32) {
     if i <= 0.01 || r <= 0.0 || hidden('l') {
         return;
@@ -381,9 +395,9 @@ fn draw(
     // sparks flew on while the game was slowed or paused and a film's shots
     // caught them out of step with the blast; accuracy critic, 11 Dec.)
     let dt = fleet.step().min(0.1) as f32;
-    let (lights, glows, new) = {
+    let (lights, glows, new, dims) = {
         let mut q = QUEUE.lock().unwrap();
-        (std::mem::take(&mut q.lights), std::mem::take(&mut q.glows), std::mem::take(&mut q.new))
+        (std::mem::take(&mut q.lights), std::mem::take(&mut q.glows), std::mem::take(&mut q.new), std::mem::take(&mut q.dims))
     };
     let (l, b, r, t) = view.bounds();
     // A block of `m` metres at world (x, y) (its lower-left corner), on whole
@@ -641,6 +655,24 @@ fn draw(
                     let f = fall(i, j);
                     if f > 0.0 {
                         add(&mut buf, &mut lit, i, j, e.c, f * scale);
+                    }
+                }
+            }
+        }
+        // Light taken away (the dark flash): every lit cell in the ring scaled down.
+        for &(x, y, r_in, r_out, f) in &dims {
+            let i0 = (((x - r_out) / g).floor() as i64 - gx0).max(0);
+            let i1 = (((x + r_out) / g).floor() as i64 - gx0).min(gw as i64 - 1);
+            let j0 = (((y - r_out) / g).floor() as i64 - gy0).max(0);
+            let j1 = (((y + r_out) / g).floor() as i64 - gy0).min(gh as i64 - 1);
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    let dx = ((i + gx0) as f64 + 0.5) * g - x;
+                    let dy = ((j + gy0) as f64 + 0.5) * g - y;
+                    let d = (dx * dx + dy * dy).sqrt();
+                    if d >= r_in && d <= r_out {
+                        let o = j as usize * gw + i as usize;
+                        buf[o] = [buf[o][0] * f, buf[o][1] * f, buf[o][2] * f];
                     }
                 }
             }

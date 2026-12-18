@@ -103,6 +103,10 @@ pub fn pour_movers(v: &crate::view::View) {
         let sp = v.to_screen(x, y);
         sp.x.abs() < v.w as f32 * 0.6 + 200.0 && sp.y.abs() < v.h as f32 * 0.6 + 200.0
     };
+    // (Light the devices take away: the black hole's dark flash.)
+    for (x, y, r_in, r_out, f) in crate::acc_devices::take_dims() {
+        crate::fx::dim(x, y, r_in, r_out, f);
+    }
     for (at, r, vel) in crate::acc_devices::take_movers() {
         if on(at.0, at.1) {
             crate::smoke::mover(crate::smoke::Mover { at, r, vel, rate: 1.0 });
