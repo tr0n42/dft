@@ -54,6 +54,12 @@ pub fn build(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::
     b
 }
 
+/// The Accumulators' own drawing threads (the simulation keeps the shared pool busy).
+pub fn draw_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::LazyLock<rayon::ThreadPool> = std::sync::LazyLock::new(|| rayon::ThreadPoolBuilder::new().num_threads(8).thread_name(|i| format!("acc-draw-{i}")).build().expect("the Accumulators' drawing pool"));
+    &POOL
+}
+
 /// Buffers for building Accumulators, kept from frame to frame.
 #[allow(clippy::type_complexity)]
 static POOL: std::sync::Mutex<Vec<(Vec<[f32; 3]>, Vec<[f32; 4]>)>> = std::sync::Mutex::new(Vec::new());

@@ -1961,18 +1961,54 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             } else {
                 // (On a pool of their own: the simulation keeps the shared one busy.)
                 use rayon::prelude::*;
-                static POOL: std::sync::LazyLock<rayon::ThreadPool> = std::sync::LazyLock::new(|| rayon::ThreadPoolBuilder::new().num_threads(8).thread_name(|i| format!("acc-draw-{i}")).build().expect("the Accumulators' drawing pool"));
-                POOL.install(|| vis.par_iter().map(one).collect())
+                crate::accumulator::draw_pool().install(|| vis.par_iter().map(one).collect())
             };
             let t_lay = std::time::Instant::now();
             let par_ms = t_lay.duration_since(t_acc).as_secs_f64() * 1000.0;
-            // (Room for all of them at once: growing as each was laid copied everything again.)
-            pos.reserve(built.iter().map(|b| b.pos.len()).sum());
-            col.reserve(built.iter().map(|b| b.col.len()).sum());
+            // (Laid in parallel too, each straight into its own stretch of the frame's room: copied
+            // one by one on this thread it was 1.9 ms of 20 MB for five close in.)
+            {
+                let n_p: usize = built.iter().map(|b| b.pos.len()).sum();
+                let n_c: usize = built.iter().map(|b| b.col.len()).sum();
+                let (b_p, b_c) = (pos.len(), col.len());
+                pos.reserve(n_p);
+                col.reserve(n_c);
+                {
+                    let mut sp = &mut pos.spare_capacity_mut()[..n_p];
+                    let mut sc = &mut col.spare_capacity_mut()[..n_c];
+                    let mut jobs = Vec::with_capacity(built.len());
+                    for b in &built {
+                        let (hp, tp) = std::mem::take(&mut sp).split_at_mut(b.pos.len());
+                        let (hc, tc) = std::mem::take(&mut sc).split_at_mut(b.col.len());
+                        jobs.push((hp, hc, b));
+                        sp = tp;
+                        sc = tc;
+                    }
+                    let lay = |(hp, hc, b): (&mut [std::mem::MaybeUninit<[f32; 3]>], &mut [std::mem::MaybeUninit<[f32; 4]>], &crate::accumulator::Built)| {
+                        for (d, v) in hp.iter_mut().zip(&b.pos) {
+                            d.write(*v);
+                        }
+                        for (d, v) in hc.iter_mut().zip(&b.col) {
+                            d.write(*v);
+                        }
+                    };
+                    if dft_sim::flag!("DFT_ACC_SERIAL") {
+                        jobs.into_iter().for_each(lay);
+                    } else {
+                        use rayon::prelude::*;
+                        crate::accumulator::draw_pool().install(|| jobs.into_par_iter().for_each(lay));
+                    }
+                }
+                // SAFETY: every slot in b_p..b_p + n_p (and the colours') was written just above:
+                // the stretches split off the spare room cover it exactly, one per Accumulator,
+                // each filled from a buffer of that very length.
+                unsafe {
+                    pos.set_len(b_p + n_p);
+                    col.set_len(b_c + n_c);
+                }
+            }
             for (a, b) in vis.iter().zip(built) {
                 quads += b.quads;
-                pos.extend_from_slice(&b.pos);
-                col.extend_from_slice(&b.col);
                 al.extend_from_slice(&b.lights);
                 crate::accumulator::pour(&v, a, now, real_t, &b.puffs);
                 crate::accumulator::give_back(b.pos, b.col);

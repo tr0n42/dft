@@ -1851,7 +1851,9 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     // scenery).)
     // (DFT_ACC_LEGLOD=0: every 0.6 m whatever the zoom, to measure against.)
     let gm = if std::env::var("DFT_ACC_LEGLOD").as_deref() == Ok("0") { 1.0 } else { ras.grid().max(1.0) };
-    let steps = (total / (0.6 * gm)).ceil() as i32;
+    // (DFT_ACC_LEGSTEP: the step close in, to compare.)
+    let step0: f32 = std::env::var("DFT_ACC_LEGSTEP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.6);
+    let steps = (total / (step0 * gm)).ceil() as i32;
     for i in 0..=steps {
         let s = i as f32 / steps as f32 * total;
         let (c, tng) = at(s);
