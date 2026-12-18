@@ -134,6 +134,8 @@ pub enum K {
     Fins,
     Hatch,
     Ladder,
+    /// The receiver at the maw (the director's R3): where each device's token is used up.
+    Receiver,
     // Furnace.
     Firebox,
     Bellows,
@@ -207,6 +209,9 @@ pub struct Layout {
     /// The chain's length in stamps (4-6 by the seed), and the device.
     pub chain: i32,
     pub tier: u8,
+    /// The core between the cell window's top and the maw (y from, y to): far off, a lit spine
+    /// of the medium up it (the director's R3: a lantern with a wick).
+    pub spine: (i32, i32),
 }
 
 struct Bake {
@@ -309,19 +314,32 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     // toward the cleft, one stage a stamp; at the last stage it delivers (the payoff).
     let chain = ri(40, 4, 6);
     {
+        // (The director's R3: up the front lobe's outer flank (at most 2 blocks proud: R2),
+        // over its shoulder below the crown, down its cleft-side edge to the receiver at the maw,
+        // where the token is used up.)
         let mut p = place(K::Skip, f_x, f_y, 12, f_hi - f_y, seed ^ 0xF5, chain, m_front);
-        let top = f_hi - 10;
-        // (At most 2 blocks proud of the lobe: the director's R2.)
+        let top = f_hi - 14 - ri(43, 0, 8);
         for y in f_lo + 4..top {
             p.path.push((outer_at(&geo.front, y) - 1, y));
         }
-        let x_top = outer_at(&geo.front, top) - 1;
-        for x in (geo.core_half + 10..x_top).rev() {
+        let (x_top, x_in) = (outer_at(&geo.front, top) - 1, inner_at(&geo.front, top) + 1);
+        for x in (x_in..x_top).rev() {
             p.path.push((x, top));
+        }
+        let rec_top = geo.maw_y + geo.maw_h + 8;
+        for y in (rec_top + 1..top).rev() {
+            p.path.push((inner_at(&geo.front, y) + 1, y));
+        }
+        let x_end = inner_at(&geo.front, rec_top + 1) + 1;
+        for x in (1..x_end).rev() {
+            p.path.push((x, rec_top + 1));
         }
         if p.path.len() > 8 {
             parts.push(p);
         }
+        // The receiver over the maw, at most 12 x 8 (fission's a carousel taking the cask).
+        let k = if tier == 1 { K::Carousel } else { K::Receiver };
+        parts.push(place(k, -6, geo.maw_y + geo.maw_h, 12, 8, seed ^ 0x3EC, 6, m_front));
     }
     // Budding (Direction 2, on the flanks only): a cluster of 1-3 shared modules low on one
     // flank, beside its part, on about half the seeds.
@@ -340,9 +358,9 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     }
     // ---- D: the crown (a device part, or a shared globe, on most seeds).
     match tier {
-        1 if r(13) < 0.7 => parts.push(place(K::Carousel, geo.crown.0 - 6, geo.crown.1 - 4, 13, 13, seed ^ 0xD, 6, Med::Hot)),
         3 if r(13) < 0.8 => parts.push(place(K::Horseshoe, geo.crown.0 - 9, geo.crown.1 - 6, 19, 17, seed ^ 0xD, ri(14, 8, 10), Med::Bottles)),
-        _ if r(13) < 0.5 => parts.push(place(K::Globe, geo.crown.0 - 5, geo.crown.1 - 12, 10, 10, seed ^ 0xD1, 0, m_front)),
+        // (On a bracket beside the mast, never threaded on it: the director, round 2.)
+        _ if r(13) < 0.5 => parts.push(place(K::Globe, geo.crown.0 + 3, geo.crown.1 - 14, 10, 10, seed ^ 0xD1, 0, m_front)),
         _ => {}
     }
     // ---- I: the capacitor ladder beside the pods (every device ends in it: one species).
@@ -474,9 +492,8 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
         // (From lobe to lobe, its feet a block into each.)
         let (xa, xb) = (inner_at(&geo.front, y_v) + 1, -(inner_at(&geo.rear, y_v) + 1));
         let rise = 6.0 + h(seed, 51, 0x5C) * 4.0;
-        routes.push(sag(&mut bake, (xa, y_v), (xb, y_v), -rise, Med::Halo, seed ^ 0xE));
         let mut bl = Placed { k: K::Beamline, x0: xb, y0: y_v, w: xa - xb, h: rise as i32, salt: seed ^ 0xE1, n: ri(18, 5, 7), path: Vec::new(), med: Med::Halo };
-        let nq = 40;
+        let nq = (xa - xb).max(8) * 2;
         for i in 0..=nq {
             let q = i as f64 / nq as f64;
             let x = xa as f64 + (xb - xa) as f64 * q;
@@ -501,7 +518,7 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
             r.base = ((x as f64 - hub.0).powi(2) + (y as f64 - hub.1).powi(2)).sqrt();
         }
     }
-    Layout { parts, routes, still: bake.cells, chain, tier }
+    Layout { parts, routes, still: bake.cells, chain, tier, spine: (bh, geo.maw_y) }
 }
 
 /// Lay a conduit: a Dark border, a Sinew body, bone clamps (swelling a block) at most every 12 m,
@@ -695,7 +712,8 @@ pub fn med_at(m: Med, s: f64, c: &Ctx, salt: u64) -> [f32; 3] {
         }
         Med::OutSlug => {
             let q = (s - 40.0 * t).rem_euclid(30.0);
-            if q < 2.0 { FIRE.0[1] } else { ION.0[5] }
+            // (Field is ION, energy is FIRE: FIRE 3 glass carrying FIRE 1 streaks.)
+            if q < 2.0 { FIRE.0[1] } else { FIRE.0[3] }
         }
         Med::Fuel => {
             let q = (s - 5.0 * t).rem_euclid(8.0);
@@ -852,6 +870,16 @@ fn part_still(b: &mut Bake, p: &Placed) {
             }
         }
         K::Carousel | K::Horseshoe => {}
+        K::Receiver => {
+            // A hopper: bone rim, dark throat narrowing to the maw.
+            for y in y0..y0 + hh {
+                let half = 2 + (y - y0) * (w / 2 - 2) / (hh - 1).max(1);
+                for x in -half..half {
+                    let edge = x == -half || x == half - 1 || y == y0 + hh - 1;
+                    b.put(x0 + w / 2 + x, y, if edge { Metal::Bone.lit(0.55, if y == y0 + hh - 1 { 1 } else { 0 }) } else { Metal::Dark.rgb(0.08) });
+                }
+            }
+        }
         K::Bellows | K::Gyrotron | K::Penning => {
             // Top and bottom plates, and a spine up the back (their moving bodies drawn live).
             for x in x0..x0 + w {
@@ -922,7 +950,26 @@ fn part_still(b: &mut Bake, p: &Placed) {
                 }
             }
         }
-        K::Beamline => {}
+        K::Beamline => {
+            // Bone saddle clamps over the beam (never round it), 3 or 4 long and 2 high, every
+            // 8-10 m (the director's answers, round 2).
+            let mut last_x = i32::MIN;
+            let mut k = 0;
+            let gap = 8 + (h(p.salt, 1, 0xBE1) * 3.0) as i32;
+            for &(x, y) in &p.path {
+                if last_x != i32::MIN && (x - last_x).abs() < gap {
+                    continue;
+                }
+                last_x = x;
+                let len = if k % 2 == 0 { 3 } else { 4 };
+                for dx in 0..len {
+                    for dy in 2..4 {
+                        b.put(x - len / 2 + dx, y + dy, Metal::Bone.lit(0.55, if dy == 3 { 1 } else { 0 }));
+                    }
+                }
+                k += 1;
+            }
+        }
         K::Sling => {
             // Ring coils along a tube.
             for y in y0..y0 + hh {
@@ -1236,7 +1283,7 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                 };
                 // (Never a rewind: after the payoff the token is used up at its rail's end, and a
                 // fresh one starts from the rail's foot at the next stamp.)
-                if c.stage == c.chain && c.since_stamp > 2.0 {
+                if c.stage == c.chain && c.since_stamp > 1.6 {
                     return;
                 }
                 let (from, to) = if c.stage == 0 { (0.0, 0.0) } else { (c.stage as f64 - 1.0, c.stage as f64) };
@@ -1244,8 +1291,13 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                 let i = ((f * (p.path.len() - 1) as f64) as usize).min(p.path.len() - 1);
                 // (Its body over the lobe, the rail at its outer edge: never more than a few
                 // blocks proud (R2).)
-                let (x, y) = (p.path[i].0 - 7, p.path[i].1);
-                let at_top = c.since_payoff < 1.5;
+                // (Up the outer flank its body leans in over the lobe; across the shoulder and
+                // over the receiver it sits centred on the rail; down the cleft-side edge its body
+                // is inside the lobe's edge.)
+                let nx = p.path[(i + 1).min(p.path.len() - 1)];
+                let (px, py) = p.path[i];
+                let (x, y) = if nx.1 > py { (px - 7, py) } else if nx.1 < py { (px + 1, py) } else { (px - 5, py + 1) };
+                let at_top = c.stage == c.chain && c.since_stamp > 1.2;
                 let glow = if at_top { 1 } else { 2 };
                 // (Its size on the spectacle lever, `acc_token`: each of its blocks drawn k by k,
                 // grown from its foot.)
@@ -1392,23 +1444,22 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             }
         }
         K::Beamline => {
-            // Bone ring magnets (5 x 5) along its rising arch, the drones gripping the middle
-            // two (the director, 17 Dec).
-            let n = p.n.max(3) as usize;
-            if p.path.len() > n {
-                for k in 0..n {
-                    let (x, y) = p.path[(k + 1) * (p.path.len() - 1) / (n + 1)];
-                    for dy in -2i32..=2 {
-                        for dx in -2i32..=2 {
-                            if dx.abs() == 2 || dy.abs() == 2 {
-                                put(ras, x + dx, y + dy, Metal::Bone.lit(0.55, if dy > 0 { 1 } else { 0 }));
-                            }
-                        }
-                    }
-                    if k == n / 2 - 1 || k == n / 2 {
-                        let hover = ((t * 3.0 + k as f64).sin() * 0.6).round() as i32;
-                        for (dx, dy) in [(0, 3), (1, 3)] {
-                            put(ras, x + dx, y + dy + hover, [c.lc[0] * c.lamp, c.lc[1] * c.lamp, c.lc[2] * c.lamp]);
+            // One continuous HALO 2 beam, 2 blocks thick, HALO 1 beads running along it (the 9
+            // Dec beam ruling); the drones grip two clamps near its apex.
+            let n = p.path.len();
+            for (i, &(x, y)) in p.path.iter().enumerate() {
+                let bead = c.running && ((i as f64 - t * 40.0).rem_euclid(14.0) < 2.0);
+                let col = if !c.running { Metal::Dark.rgb(0.12) } else if bead { HALO.0[1] } else { HALO.0[2] };
+                put(ras, x, y, col);
+                put(ras, x, y + 1, col);
+            }
+            if n > 8 && c.running {
+                for &f in &[0.42, 0.58] {
+                    let (x, y) = p.path[(f * n as f64) as usize];
+                    let hover = ((t * 3.0 + f * 9.0).sin() * 0.6).round() as i32;
+                    for dx in 0..2 {
+                        for dy in 4..6 {
+                            put(ras, x + dx, y + dy + hover, c.lc);
                         }
                     }
                 }
@@ -1473,6 +1524,27 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                     for dx in -2..2 {
                         put(ras, x0 + w / 2 + dx, y + dy, if dx.abs() < 2 && (1..3).contains(&dy) { FIRE.0[1] } else { c.fuel_c });
                     }
+                }
+            }
+        }
+        K::Receiver => {
+            // Its mouth lit as the token arrives and tips (in over 0.15 s, out over 2 s), in the
+            // device's own colour; the furnace's bell drops 2 blocks.
+            let arrive = if c.stage == c.chain { c.since_stamp - 1.3 } else { -1.0 };
+            let env = if (0.0..0.15).contains(&arrive) { arrive / 0.15 } else if (0.15..2.15).contains(&arrive) { 1.0 - smooth((arrive - 0.15) / 2.0) } else { 0.0 };
+            let lit = match p.med { Med::HotBlast => FIRE.0[if env > 0.5 { 1 } else { 4 }], Med::Halo => HALO.0[if env > 0.5 { 1 } else { 3 }], Med::Bottles => PLASMA.0[if env > 0.5 { 1 } else { 3 }], _ => FIRE.0[if env > 0.5 { 1 } else { 3 }] };
+            if c.running && env > 0.05 {
+                for x in x0 + 3..x0 + w - 3 {
+                    for y in y0 + hh - 3..y0 + hh - 1 {
+                        put(ras, x, y, lit);
+                    }
+                }
+            }
+            if p.med == Med::HotBlast {
+                let drop = if env > 0.3 { 2 } else { 0 };
+                for x in x0 + 4..x0 + w - 4 {
+                    put(ras, x, y0 + hh - 2 - drop, Metal::Dark.lit(0.4, 0));
+                    put(ras, x, y0 + hh - 1 - drop, Metal::Light.lit(0.45, 0));
                 }
             }
         }
@@ -1607,7 +1679,9 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
     let mut c = c.clone();
     c.chain = lay.chain.max(1);
     c.stage = (c.stamp_k % (c.chain as u64 + 1)) as i32;
-    c.since_payoff = if c.stage == c.chain { c.since_stamp / c.cascade_k.max(0.1) } else { 1e9 };
+    // (R3: the token reaches the receiver in about 1.5 s; its delivery falls down the core to
+    // the window by 2.2 s; the window's flare and the wave start there.)
+    c.since_payoff = if c.stage == c.chain { (c.since_stamp - DELIVER_S) / c.cascade_k.max(0.1) } else { 1e9 };
     // (Priming at its wake: the media fill the conduits from the heart outward at 25 m/s, and
     // its parts start once it has; a start is a sequence, not a switch: the cinematic critic.)
     let reach = (c.prime * 25.0).min(if c.heat < 1.0 { c.heat * 180.0 } else { 1e9 });
@@ -1632,15 +1706,26 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
     }
     let far = c.mpp >= 3.0;
     let flow_c = Ctx { t: c.t * c.flow_k, ..c.clone() };
+    // Far off: the window and a 1-block spine of the medium up the core to the maw, at its step 3,
+    // dimmer than the window; the black hole none (its core dark over the disk).
+    if far && c.running && lay.tier < 4 {
+        let col = lin(match lay.tier { 0 => FIRE.0[3], 1 => CRIT.0[3], 2 => HALO.0[3], _ => PLASMA.0[3] });
+        let (a, b) = lay.spine;
+        for y in a..b {
+            if y as f64 - a as f64 > reach {
+                break;
+            }
+            ras.put(0.0, y as f32, col);
+        }
+    }
     for (ri, r) in lay.routes.iter().enumerate() {
         if far {
-            // (Far off, each trunk one continuous lit core at its medium's middle step; the
-            // branches and capillaries dark; no specks: the director's answer 4.)
-            if r.w >= 7 && c.running {
-                let col = lin(med_at(r.med, 0.0, &Ctx { t: 0.0, since_stamp: 9.0, stamp_k: 0, ..c.clone() }, 0));
-                for &(x, y, _) in &r.spine {
-                    ras.put(x as f32, y as f32, col);
-                }
+            // (Far off the circuit goes quiet: its glass drawn as the conduit's own sinew, a step
+            // lighter where it would be lit; no lit U round the cell (the director's answers,
+            // round 2).)
+            let col = lin(Metal::Sinew.lit(0.62, 0));
+            for &(x, y, _) in &r.glass {
+                ras.put(x as f32, y as f32, col);
             }
             continue;
         }
@@ -1692,6 +1777,23 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
             }
         }
     }
+    // The delivery down the core (R3): from the receiver at the maw to the window, 2 x 2 blocks
+    // in the device's medium, at 6-20 m/s by the device.
+    if parts_on && c.stage == c.chain && lay.tier < 4 {
+        let k = c.since_stamp - 1.45;
+        let (top, bot) = (lay.spine.1, lay.spine.0);
+        let len = (top - bot).max(1) as f64;
+        if (0.0..DELIVER_S - 1.45).contains(&k) {
+            let q = k / (DELIVER_S - 1.45);
+            let y = top as f64 - len * q * q;
+            let col = lin(match lay.tier { 0 => FIRE.0[2], 1 => YELLOWCAKE[1], 2 => HALO.0[1], _ => PLASMA.0[1] });
+            for dy in 0..3 {
+                for dx in -1..1 {
+                    ras.put(dx as f32, (y + dy as f64) as f32, col);
+                }
+            }
+        }
+    }
     // The black hole's payoff: the sling's slug splits at the hole; half falls in dull red, half
     // flies out to the catcher (the director's Penrose sling).
     if lay.tier == 4 && parts_on {
@@ -1727,8 +1829,11 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
 
 /// Whether the chain pays off now (its last stage, in the 1.5 s after the stamp that brought
 /// it there): for what the caller draws (the stacks' cough).
+/// When the delivery reaches the window after the stamp that brings the token to the receiver.
+pub const DELIVER_S: f64 = 2.2;
+
 pub fn payoff_now(lay: &Layout, stamp_k: u64, since_stamp: f64) -> bool {
     let n = lay.chain.max(1) as u64;
     // (The stacks cough last, as the wave reaches them: 0.8 s after the window flares.)
-    stamp_k % (n + 1) == n && (0.8..2.3).contains(&since_stamp)
+    stamp_k % (n + 1) == n && (DELIVER_S + 0.8..DELIVER_S + 2.3).contains(&since_stamp)
 }
