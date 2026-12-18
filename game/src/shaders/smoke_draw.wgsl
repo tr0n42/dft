@@ -42,6 +42,8 @@ struct D {
     h: vec4<f32>,
     // The lights' colour (the ion beam's).
     lc: vec4<f32>,
+    // x: how strongly fire's light up through the smoke tints it.
+    k: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: ViewHead;
@@ -59,6 +61,7 @@ const NEAR: u32 = 36u;
 const FINE: u32 = 39u;
 const COARSE: u32 = 37u;
 const FUEL: u32 = 47u;
+const FIRELIT: u32 = 51u;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -416,6 +419,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             let lum = dot(col, vec3<f32>(0.299, 0.587, 0.114));
             let want = 0.105 + 0.11 * clamp((tone - 0.2) / 0.7, 0.0, 1.0);
             col = mix(col, col * min(want / max(lum, 1e-3), 1.0), night);
+        }
+    }
+    // Fire's light from below, in the smoke's own shape (the light pass's sweep): FIRE 4 near
+    // the flames, FIRE 5 farther up, at most half (the art director, 18 Dec); the flames
+    // themselves are laid on after.
+    {
+        let fl = clamp(samp(bw, FIRELIT) * d.k.x, 0.0, 1.0);
+        if fl > 0.02 {
+            let f4 = pal[d.pa.x + min(4u, d.pa.y - 1u)].rgb;
+            let f5 = pal[d.pa.x + min(5u, d.pa.y - 1u)].rgb;
+            col = mix(col, mix(f5, f4, smoothstep(0.5, 1.0, fl)), 0.5 * fl);
         }
     }
     {

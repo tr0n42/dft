@@ -87,7 +87,7 @@ const Z_FRONT: f32 = 4.0;
 const Z_OVER: f32 = 16.0;
 /// Field slots in a grid's buffer (shaders/smoke.wgsl), and the multigrid's
 /// levels after them.
-pub const SLOTS: u32 = 51;
+pub const SLOTS: u32 = 52;
 /// The ground within each cell, 16 x 16 sub-blocks, a bit each (slots 39 to
 /// 46, two rows a slot, as the float's bits; at 8 x 8 a big blast's 64 m
 /// cells left lavender notches 8 m wide along the ground): for the drawing, so smoke is
@@ -801,6 +801,8 @@ pub struct DrawParams {
     h: Vec4,
     /// The colour lights in the smoke tint it toward (the ion beam's).
     lc: Vec4,
+    /// x: how strongly fire's light up through the smoke tints it (`fire_sweep`).
+    k: Vec4,
 }
 
 /// Lights in the smoke a frame, at most.
@@ -948,7 +950,10 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                         let up = (x / rr, y / rr);
                         let c = crate::look::FIRE.at(0.4);
                         let at = (x + up.0 * 3.0, y + up.1 * 3.0);
+                        // (Into the smoke only without the sweep from the burning gas, `fire_sweep`.)
+                    if crate::tune::screen("fire_sweep", 0.0) <= 0.0 {
                         light_col(at, at, k, 30.0 + 4.0 * (n as f64).sqrt(), c);
+                    }
                         crate::fx::emit(at.0, at.1, 10.0 + 2.0 * (n as f64).sqrt(), [c[0] * 255.0, c[1] * 255.0, c[2] * 255.0], 0.9 * k);
                     }
                 }
@@ -1005,7 +1010,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                             let rr = x.hypot(y).max(1.0);
                             let at = (x + x / rr * 3.0, y + y / rr * 3.0);
                             let c = crate::look::FIRE.at(0.4);
-                            light_col(at, at, e.0, 30.0, c);
+                            if crate::tune::screen("fire_sweep", 0.0) <= 0.0 {
+                                light_col(at, at, e.0, 30.0, c);
+                            }
                             crate::fx::emit(at.0, at.1, 10.0, [c[0] * 255.0, c[1] * 255.0, c[2] * 255.0], 0.9 * e.0);
                         }
                     }
@@ -1930,6 +1937,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                     // (w: night values' share, `smoke_night`.)
                     Vec4::new(c[0], c[1], c[2], crate::tune::screen("smoke_night", 0.0).clamp(0.0, 1.0) as f32)
                 },
+                k: Vec4::new(crate::tune::screen("fire_sweep", 0.0) as f32, 0.0, 0.0, 0.0),
             };
         }
         }

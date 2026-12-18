@@ -116,6 +116,12 @@ min = 0.0
 max = 0.98
 note = "How freely a fire's light passes through the smoke it lights (1 - the share of the smoke's optical depth that stops it): its glow scatters on, so smoke over a fire glows warm well up from its underside. The ion beam's light: 0."
 
+[fire_sweep]
+value = 0.0
+min = 0.0
+max = 2.0
+note = "Fire's light up through the smoke from the burning gas itself (the art director, 18 Dec: follow the gas, never a disc): the smoke over a fire tinted toward FIRE 4 near the flames, FIRE 5 farther up, at most half at 1; 40 m reach, dimmed by the smoke between. 0: the old point light a burning patch. Off for now (18 Dec, filmed): from the fuel and hot gas it gave dull red smudges near the flames and little glow up the smoke; the eased point lights read better. To tune with the director."
+
 [fire_ground_rise]
 value = 5.0
 min = 0.0

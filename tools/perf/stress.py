@@ -89,7 +89,12 @@ def run(args, tune, last):
     exe = os.environ.get("DFT_EXE") or os.path.join(GAME, "target", "release", "dark-forest.exe")
     # (The game writes its log beside its own data: another tree's build,
     # in that tree's logs.)
-    logs = os.path.normpath(os.path.join(os.path.dirname(exe), "..", "..", "..", "logs"))
+    # (Found going up from the build: the first folder holding data/ (a build in
+    # target/claude/release sits a level deeper than target/release).)
+    d = os.path.dirname(os.path.abspath(exe))
+    while not os.path.isdir(os.path.join(d, "data")) and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+    logs = os.path.join(d, "logs")
     before = set(glob.glob(os.path.join(logs, "game-*.jsonl")))
     env = dict(os.environ, DFT_SHOTS_REALTIME="1", DFT_FAST_LEADIN="1", DFT_NOVSYNC="1", DFT_GPUTIME="1", DFT_TUNE=",".join(x for x in (tune, os.environ.get("DFT_TUNE_EXTRA", "")) if x))
     # ("--fog": this scene with the fog of war on.)

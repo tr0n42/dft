@@ -241,6 +241,8 @@ const TINT: u32 = 28u;
 const TINT1: u32 = 32u;
 // How far to the nearest ground cell (cells, at most 4), for the drawing.
 const NEAR: u32 = 36u;
+// Fire's light up through the smoke (the light pass), for the drawing.
+const FIRELIT: u32 = 51u;
 // Coarse dust (grit, tens of µm and up: falls at `settle`, stops little
 // light), and the step's new value. The DUST slot is the fines (a few µm:
 // stay up, stop the light). One size for both, the dust stopped light as
@@ -1536,6 +1538,39 @@ fn light(@builtin(global_invocation_id) gid: vec3<u32>) {
     // over the whole cloud, not only its first skin: 12 Dec, a big cloud's
     // inside drawn one flat grey.)
     f[idx(LIGHT, id.x, id.y)] = p.light_k * over;
+    // Fire's light up through the smoke (the art director, 18 Dec: "follow the gas ... never a
+    // disc"): looking down from this cell, every metre for 40 m, the brightest burning gas below,
+    // dimmed by the smoke between (half the sky light's) and by its distance, stopped by rock. So
+    // the smoke over a fire glows warm in its own shape, its lobes shadowing the ones above, from
+    // whatever burns: the ground's flames, the furnace's.
+    {
+        var fl = 0.0;
+        let stride = max(1.0, 1.0 / p.h);
+        let reach = 40.0;
+        let steps = min(48, i32(ceil(reach / (stride * p.h))));
+        var gx = f32(id.x) + 0.5;
+        var gy = f32(id.y) + 0.5;
+        var tau = 0.0;
+        for (var k = 0; k <= steps; k++) {
+            if gx < 0.0 || gy < 0.0 || gx >= f32(p.n) || gy >= f32(p.n) || solid(i32(gx), i32(gy)) {
+                break;
+            }
+            // (What gives light: burning gas, by its fuel, and gas hot enough to glow, from about
+            // 650 K: the ground's tongues burn their fuel almost at once, so the fuel alone left
+            // the smoke over them nearly unlit.)
+            let fu = sample(FUEL, gx, gy);
+            let t_g = 288.0 / max(1.0 - clamp(sample(DUST + 3u, gx, gy), 0.0, 0.98), 0.02);
+            let e = max(clamp(fu / 0.0006, 0.0, 1.0), clamp((t_g - 650.0) / 600.0, 0.0, 1.0));
+            if e > 0.02 {
+                let d = f32(k) * stride * p.h;
+                fl = max(fl, e * exp(-0.5 * p.light_k * tau) * (1.0 - d / reach));
+            }
+            tau += shade_ext(gx, gy) * stride * p.h;
+            gx -= stride * up.x;
+            gy -= stride * up.y;
+        }
+        f[idx(FIRELIT, id.x, id.y)] = fl;
+    }
     // Lights in the smoke (kind 3: a bolt of lightning, an ion beam's
     // shaft; smoke::light): each lights this cell by how near it is and
     // how much smoke lies between, looked at 12 times along the way, so
