@@ -984,6 +984,34 @@ fn run(shared: &Shared) {
                     }
                 }
             }
+            // (DFT_TEST_BURN=x,y,r,t: at game second t every burnable cell within r m of (x, y)
+            // is set at 900 K, so it catches where it has air: a fire to film the smoke and its
+            // flames by. A test switch, outside the recording: run it with DFT_NO_RECORD=1.)
+            {
+                static BURNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if let Some(v) = std::env::var("DFT_TEST_BURN").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).collect::<Vec<f64>>()).filter(|v| v.len() == 4) {
+                    if s.time() >= v[3] && !BURNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        let (cx, cy, r) = (v[0], v[1], v[2]);
+                        let n = r.ceil() as i64;
+                        let mut lit = 0;
+                        for dy in -n..=n {
+                            for dx in -n..=n {
+                                if ((dx * dx + dy * dy) as f64) > r * r {
+                                    continue;
+                                }
+                                let c = (cx.floor() as i64 + dx, cy.floor() as i64 + dy);
+                                let m = s.world.material(c.0, c.1);
+                                if s.world.planet.mats.burns.get(m as usize).copied().flatten().is_some() {
+                                    let sm = &mut *s;
+                                    sm.sandbox.heat_cell(&sm.world, c, 900.0);
+                                    lit += 1;
+                                }
+                            }
+                        }
+                        eprintln!("test burn: {lit} burnable cells set at 900 K round ({cx:.0}, {cy:.0})");
+                    }
+                }
+            }
             let collapse = {
                 let mut c = shared.control.lock();
                 c.collapse.take().map(|k| (k, c.attention))

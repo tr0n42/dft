@@ -790,7 +790,10 @@ pub const LIGHTS_MOST: usize = 16;
 
 /// The lights asked for this frame (taken by the next step): from, to,
 /// strength, reach.
-static LIGHTS: Mutex<Vec<((f64, f64), (f64, f64), f32, f64)>> = Mutex::new(Vec::new());
+static LIGHTS: Mutex<Vec<Light>> = Mutex::new(Vec::new());
+
+/// A light in the smoke: from, to, strength, reach, colour (0..1).
+type Light = ((f64, f64), (f64, f64), f32, f64, [f32; 3]);
 
 /// A light inside the smoke this frame: a stretch from `a` to `b` (m; a
 /// point when the same), its strength (1 lights smoke next to it to the
@@ -799,9 +802,15 @@ static LIGHTS: Mutex<Vec<((f64, f64), (f64, f64), f32, f64)>> = Mutex::new(Vec::
 /// and its associated lighting"). The smoke between stops it, so only the
 /// faces of the smoke that see it are lit (the step's `light` pass).
 pub fn light(a: (f64, f64), b: (f64, f64), strength: f32, reach: f64) {
+    light_col(a, b, strength, reach, crate::look::ION.at(0.3));
+}
+
+/// As `light`, in a colour of its own (0..1): a fire's, lighting the smoke over it from below.
+/// Each grid's lit smoke takes the colour of the lights in it, by their strength.
+pub fn light_col(a: (f64, f64), b: (f64, f64), strength: f32, reach: f64, rgb: [f32; 3]) {
     let mut l = LIGHTS.lock().unwrap_or_else(|e| e.into_inner());
     if l.len() < LIGHTS_MOST && strength > 0.0 {
-        l.push((a, b, strength, reach.max(1.0)));
+        l.push((a, b, strength, reach.max(1.0), rgb));
     }
 }
 
@@ -892,7 +901,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             // poured as fuel that burns in the air over the patch, rising on its own heat, a
             // few tongues a patch wandering over it from frame to frame, their room fine and
             // brief so the flames are drawn on fine cells. Nothing with no air.)
-            let fk = crate::tune::screen("fire_ground_fuel", 0.03) as f32;
+            let fk = crate::tune::screen("fire_ground_fuel", 0.01) as f32;
             let tongues = crate::tune::screen("fire_ground_tongues", 3.0).round().clamp(0.0, 8.0) as usize;
             let rise = crate::tune::screen("fire_ground_rise", 5.0) as f32;
             let fh = |a: f64, b: f64, c: u64| -> f64 {
@@ -900,9 +909,20 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 ((h >> 11) as f64) / ((1u64 << 53) as f64)
             };
             let tick = (fleet.clock * 12.0).floor();
-            for &(x, y, n) in fires.iter() {
+            let most = crate::tune::screen("fire_ground_most", 24.0).max(0.0) as usize;
+            for (fi, &(x, y, n)) in fires.iter().enumerate() {
                 sources.push(Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
-                if fk <= 0.0 || vacuum() {
+                // (The biggest patches light the smoke over them from below, in the fire's colour:
+                // smoke over a fire glows warm, its underside most.)
+                let lk = crate::tune::screen("fire_smoke_light", 1.0) as f32;
+                if fi < 8 && lk > 0.0 {
+                    let rr = x.hypot(y).max(1.0);
+                    let up = (x / rr, y / rr);
+                    let c = crate::energy_art::FIRE.at(0.4);
+                    light_col((x + up.0 * 3.0, y + up.1 * 3.0), (x + up.0 * 3.0, y + up.1 * 3.0), lk * (0.25 * (n as f32).sqrt()).min(1.0), 30.0 + 4.0 * (n as f64).sqrt(), c);
+                }
+                // (Flames over the biggest patches only (the list runs biggest first).)
+                if fk <= 0.0 || vacuum() || fi >= most {
                     continue;
                 }
                 let rr = x.hypot(y).max(1.0);
@@ -914,7 +934,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                     let at = (x + along.0 * ox + up.0 * oy, y + along.1 * ox + up.1 * oy);
                     let r = 1.2 + 1.3 * w + 0.15 * (n as f64).sqrt();
                     let lean = (2.0 * (u - 0.5)) as f32;
-                    sources.push(Source { fuel: fk * share as f32 * dtf as f32, burn: 3.0, age0: -1.0, at, r, dust: 0.0, soot: 0.3 * k * n * dtf as f32 / tongues.max(1) as f32, steam: 0.0, heat: 1100.0, vel: ((up.0 as f32) * rise + (along.0 as f32) * lean, (up.1 as f32) * rise + (along.1 as f32) * lean), take: 0.35, size: 0.0 });
+                    sources.push(Source { fuel: fk * share as f32 * dtf as f32, burn: 4.0, age0: -1.0, at, r, dust: 0.0, soot: 0.0, steam: 0.0, heat: crate::tune::screen("fire_ground_heat", 700.0) as f32, vel: ((up.0 as f32) * rise + (along.0 as f32) * lean, (up.1 as f32) * rise + (along.1 as f32) * lean), take: 0.35, size: 0.0 });
                 }
                 let mut q = CLAIMS_IN.lock().unwrap_or_else(|e| e.into_inner());
                 if q.len() < CLAIMS_MOST {
@@ -1318,7 +1338,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
     }
     // (The lights asked for since the last drawing: smoke::light.)
-    let lights: Vec<((f64, f64), (f64, f64), f32, f64)> = std::mem::take(&mut *LIGHTS.lock().unwrap_or_else(|e| e.into_inner()));
+    let lights: Vec<Light> = std::mem::take(&mut *LIGHTS.lock().unwrap_or_else(|e| e.into_inner()));
     for g in grids.iter_mut() {
         let h = g.h();
         let span = N as f64 * h;
@@ -1580,8 +1600,14 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
         mine.extend(merged);
         // (The lights in the smoke, last: kind 3, for the light pass only.)
-        for &(a, b, k, r) in &lights {
-            mine.push([(a.0 - g.corner.0) as f32, (a.1 - g.corner.1) as f32, r as f32, k, 0.0, 0.0, 0.0, 0.0, (b.0 - g.corner.0) as f32, (b.1 - g.corner.1) as f32, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        // (A light not the ion's own colour (a fire's) passes through smoke more freely
+        // (`fire_smoke_soft`): its glow scatters on through the smoke it lights, so a fire's
+        // smoke glows warm well up from its underside, not in a skin a few metres thick.)
+        let ion_c = crate::look::ION.at(0.3);
+        let soft = crate::tune::screen("fire_smoke_soft", 0.85) as f32;
+        for &(a, b, k, r, rgb) in &lights {
+            let sf = if rgb == ion_c { 0.0 } else { soft };
+            mine.push([(a.0 - g.corner.0) as f32, (a.1 - g.corner.1) as f32, r as f32, k, 0.0, sf, 0.0, 0.0, (b.0 - g.corner.0) as f32, (b.1 - g.corner.1) as f32, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         }
         // The grain's two phases started afresh in turn, each while it is
         // hidden: B at a cycle's start (none of it shown), A half a cycle on
@@ -1673,7 +1699,19 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 e: Vec4::new(life as f32, fade as f32, g.r0 as f32, body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32),
                 h: Vec4::new(crate::tune::screen("smoke_shade_tau", 80.0) as f32, crate::tune::screen("smoke_heat_glow", 1.0) as f32, crate::tune::screen("smoke_lit", 0.8) as f32, crate::tune::screen("smoke_warp", 1.0) as f32),
                 lc: {
-                    let c = crate::look::ION.at(0.3);
+                    // (The lights in this grid's colour, by their strength; the ion beam's when
+                    // none.)
+                    let mut c = [0.0f32; 3];
+                    let mut w = 0.0f32;
+                    for &(a, _, k, _, rgb) in &lights {
+                        if g.contains(a, 0.0) {
+                            for i in 0..3 {
+                                c[i] += rgb[i] * k;
+                            }
+                            w += k;
+                        }
+                    }
+                    let c = if w > 0.0 { [c[0] / w, c[1] / w, c[2] / w] } else { crate::look::ION.at(0.3) };
                     Vec4::new(c[0], c[1], c[2], 1.0)
                 },
             };

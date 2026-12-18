@@ -1399,7 +1399,9 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
             let w = mix(here, near, f32(k) / 12.0) / p.h;
             tau += shade_ext(w.x, w.y) * d / 12.0;
         }
-        lit += s.dust * exp(-d / s.r) * exp(-p.light_k * tau);
+        // (`steam` holds how freely it passes through smoke: 0 the ion beam's, near 1 a
+        // fire's glow scattering on through the smoke over it.)
+        lit += s.dust * exp(-d / s.r) * exp(-p.light_k * tau * (1.0 - clamp(s.steam, 0.0, 0.98)));
     }
     f[idx(NEAR, id.x, id.y)] = lit;
 }

@@ -81,7 +81,7 @@ max = 3.0
 note = "Smoke module's drawing: where the grid's cells are coarser than the blocks drawn, the field is read off by a noise riding with the smoke, up to this many times 1.6 cells (at 4x coarser and more), so coarse smoke shows edges and lumps at block size like fine smoke (Benjamin, 18 Dec: different resolutions at the same zoom). 0: off."
 
 [fire_ground_fuel]
-value = 0.03
+value = 0.01
 min = 0.0
 max = 0.3
 note = "Burning ground's flames in the smoke's air (fluid fire stage 3): wood's gas poured as fuel over each burning 8 m patch, kg/m3 a second for each tongue's share (the root of its burning cells over the tongues); burns in the air over it at about 1,100 K. 0: soot and heat only, as before (Benjamin, 18 Dec: make smoke work better with fire)."
@@ -91,6 +91,30 @@ value = 3.0
 min = 0.0
 max = 8.0
 note = "Burning ground: flame tongues a patch, each wandering over it from frame to frame."
+
+[fire_ground_heat]
+value = 700.0
+min = 100.0
+max = 1500.0
+note = "Burning ground: how hot its flames' gas is put in (K over the air); the fuel's burning adds its own. Too hot over many patches and the gas swells out as one dome instead of rising."
+
+[fire_ground_most]
+value = 24.0
+min = 0.0
+max = 128.0
+note = "Burning ground: flames over this many of the biggest burning patches in sight at most."
+
+[fire_smoke_light]
+value = 1.0
+min = 0.0
+max = 2.0
+note = "Burning ground lights the smoke over it from below, in the fire's colour (the eight biggest patches in sight; strength by the root of the cells burning, at most this). 0: no light."
+
+[fire_smoke_soft]
+value = 0.85
+min = 0.0
+max = 0.98
+note = "How freely a fire's light passes through the smoke it lights (1 - the share of the smoke's optical depth that stops it): its glow scatters on, so smoke over a fire glows warm well up from its underside. The ion beam's light: 0."
 
 [fire_ground_rise]
 value = 5.0
