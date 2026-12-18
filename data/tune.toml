@@ -75,10 +75,10 @@ max = 3.0
 note = "Smoke module: smoke holds room (smoke_hold) only within this share of the view's size round the view; farther off screen it may drain at its grid's edge, unseen, so grids stay fine where you look."
 
 [smoke_warp]
-value = 1.0
+value = 0.0
 min = 0.0
-max = 3.0
-note = "Smoke module's drawing: where the grid's cells are coarser than the blocks drawn, the field is read off by a noise riding with the smoke, up to this many times 1.6 cells (at 4x coarser and more), so coarse smoke shows edges and lumps at block size like fine smoke (Benjamin, 18 Dec: different resolutions at the same zoom). 0: off."
+max = 1.0
+note = "Smoke module's drawing: where the grid's cells are coarser than 1 m, the field is read up to 0.45 cells off (times this, at 4 m cells and more) by a noise riding with the smoke. Off: the art and cinematic critics (18 Dec) found it read as torn paper over a flat inside, a layer over the fluid; set by the zoom it popped. The real cure for different detail at one zoom is a detail field over the view (their challenge, to do)."
 
 [fire_ground_fuel]
 value = 0.01
@@ -141,7 +141,7 @@ max = 128.0
 note = "Smoke module: cells spared round the smoke and its sources in the step's box (smoke_box)."
 
 [smoke_off_every]
-value = 3.0
+value = 1.0
 min = 1.0
 max = 6.0
 note = "Smoke module: a grid out of sight (half a view round it) with nothing put in it this frame and no blast front crossing it is stepped every this many frames, its time owed in steps of at most 1/18 s; one with no smoke at all not at all till something is put in it. 1: every grid every frame, as before."
@@ -163,6 +163,18 @@ value = 64.0
 min = 0.0
 max = 128.0
 note = "Smoke module's pressure solve: the level (cells across) from which every coarser one is solved in one workgroup, one dispatch; 0, every level its own dispatches. Measured equal on 18 Dec, within noise."
+
+[smoke_wind_mps]
+value = 4.0
+min = 0.0
+max = 20.0
+note = "Smoke module: the body's wind along the ground 100 m up (m/s; none at the ground, a log profile), times the lever's smoke_wind (0.7 real, 3 movie); the air is eased toward it over some 8 s, gusting slowly. Old smoke drifts off in banners instead of standing over the view (the cinematic critic, 18 Dec). None with no air."
+
+[smoke_stir_mps]
+value = 3.0
+min = 0.0
+max = 20.0
+note = "Smoke module: the wind's slow eddies, some 240 m across (m/s), times the lever's smoke_stir (0.25 real, 2.5 movie): they tear old smoke open."
 
 [smoke_busy_hold_s]
 value = 60.0

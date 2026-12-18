@@ -207,3 +207,11 @@ with it's landing animation so it doesn't shift before waking up."
 - A giant walker's weight is shown by the step: high lift, a pause to find footing, a hard stamp that moves ground.
 - Small repeated actions throw material, not blasts: shock fronts are for real explosions.
 - No body jumps between frames: a correction from the simulation is played as motion (a fall, a settle).
+
+### 18 Dec 2026: smoke as the constant show
+Benjamin: "Smoke is going to be a constant aspect of ever changing entertainment for us so it's important it works
+well"; "make it work better with fire"; "check some long haul observation of smoke".
+
+**Lessons.**
+- Judge smoke over minutes of ordinary play, not only the seconds after a blast: piling up, thinning, drifting.
+- Fire and smoke are one show: smoke over a fire should show the fire (its glow, its flames feeding it).

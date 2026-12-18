@@ -219,14 +219,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // metre cells does (Benjamin, 18 Dec: "smoke also seems to apply different resolutions even
     // at the same zoom level"). Nothing where cells are as fine as the blocks.)
     {
-        let wk = clamp(d.b.x / m - 1.0, 0.0, 3.0) / 3.0;
+        // (By the cells' size in metres, never the zoom: set by the zoom, the push jumped as
+        // the blocks crossed a whole metre and the outline popped; and under half a cell, so the
+        // read never folds back over itself into slivers and slits (the art critic, 18 Dec).)
+        let wk = clamp((d.b.x - 1.0) / 3.0, 0.0, 1.0);
         if wk > 0.0 {
             let qa = ga * d.c.w / (1.6 * d.b.x);
             let qb = gb * d.c.w / (1.6 * d.b.x);
             let va = vec2<f32>(vnoise(qa) - 0.5 + 0.5 * (vnoise(qa * 2.3 + vec2<f32>(7.0, 3.0)) - 0.5), vnoise(qa + vec2<f32>(17.3, 5.1)) - 0.5 + 0.5 * (vnoise(qa * 2.3 + vec2<f32>(1.0, 11.0)) - 0.5));
             let vb = vec2<f32>(vnoise(qb) - 0.5 + 0.5 * (vnoise(qb * 2.3 + vec2<f32>(7.0, 3.0)) - 0.5), vnoise(qb + vec2<f32>(17.3, 5.1)) - 0.5 + 0.5 * (vnoise(qb * 2.3 + vec2<f32>(1.0, 11.0)) - 0.5));
             let w = (wa * va + wb * vb) * wn;
-            let amp = 1.6 * wk * d.h.w;
+            let amp = 0.45 * wk * min(d.h.w, 1.0);
             fx = fx + w.x * amp;
             fy = fy + w.y * amp;
         }

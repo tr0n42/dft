@@ -989,7 +989,9 @@ fn run(shared: &Shared) {
             // flames by. A test switch, outside the recording: run it with DFT_NO_RECORD=1.)
             {
                 static BURNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-                if let Some(v) = std::env::var("DFT_TEST_BURN").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).collect::<Vec<f64>>()).filter(|v| v.len() == 4) {
+                static SPEC: std::sync::OnceLock<Option<Vec<f64>>> = std::sync::OnceLock::new();
+                let spec = SPEC.get_or_init(|| std::env::var("DFT_TEST_BURN").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).collect::<Vec<f64>>()).filter(|v| v.len() == 4));
+                if let Some(v) = spec {
                     if s.time() >= v[3] && !BURNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                         let (cx, cy, r) = (v[0], v[1], v[2]);
                         let n = r.ceil() as i64;

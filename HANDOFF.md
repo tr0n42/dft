@@ -4347,10 +4347,50 @@ what is owed).
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
-## Last session's report (17 December 2026)
+## Last session's report (18 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The day's asks**, in order: the exotic devices (fusion a contained star kept by drones, antimatter and the black
+hole "more futuristic and dramatic", startups for all five, the black hole's jets as its power and a drill), a
+performance pass for many Accumulators as scenery, then the Accumulator's body: reactors hanging plumb, legs stored
+inside and unfurling like hoses ("they end up looking like a bracket" fixed: one smooth curl), the gait ("rise
+higher, seek their foothold, and stomp down onto the ground, blasting material away"; "we don't need shock fronts
+per footfall. just ejected material"), the landing's jump. Then the smoke: "Optimize it, make it work better with
+fire, and also check some long haul observation of smoke. I'm seeing more of that "smoke stops at invisible walls"
+thing while scrolling around. Smoke also seems to apply different resolutions even at the same zoom level."
+
+- **The Accumulator** (the exotic devices are in the sections above and the dev log): the gait lifts 38 m, hangs 8
+  m feeling for its footing, stamps; lifted, the lower leg follows the shin's line (no trunk hook). Each footfall
+  throws the exposed ground under the foot aside as rubble in the simulation (`stomp_cells` 90 within 8 m at 16
+  m/s, no blast). The landing's 21 m one-frame drop (the crater's floor found 2 s after the hit) is now a fall
+  over 0.6 s and a settle. The save test allows 1% of the dig face to be moving rubble.
+- **Smoke walls**: grids now hold room for their own visible smoke near the view (`smoke_hold`). The cause: rooms
+  were only what pours asked for, smoke drained at grid edges along straight lines, and grids were rebuilt at 0.5,
+  4, 0.5, 2, 0.5, 1, 2 m over one area as claims lapsed, dropping what lay outside. DFT_SMOKEWALLS counts visible
+  smoke at a draining edge in view: 51 of 325 seconds before, none after (default game, zoomed, panning).
+- **Smoke's clock**: the slow clock only while a blast feeds a grid and 60 s after (`smoke_busy_hold_s`); steady
+  stirring had kept smoke young for minutes.
+- **Resolution**: the flip-flopping grids were most of it; coarse cells are now read a little way off by a noise
+  riding with the smoke (`smoke_warp`), visible at 3x, subtle at the default 1.
+- **Fire**: burning ground pours tongues of fluid flame (`fire_ground_*`) and lights its smoke from below in the
+  fire's colour (`fire_smoke_light`, `fire_smoke_soft`); lights in smoke carry their own colours. DFT_TEST_BURN
+  sets ground alight for tests.
+- **Smoke's speed**: each grid steps only in a box round its smoke (`smoke_box`; the `calm` pass stills the outside
+  when it changes; boxing `coarsen` too broke the smoke into blocks and is not done). In-run A/B (DFT_SMOKEAB, so
+  the card's clocks match; separate runs differed by a quarter): soak 2.94 to 2.30 ms a frame, default game 3.05 to
+  2.17. The pressure solve hands corrections back bilinearly at 0.8 (2.8x less divergence left, same cost).
+  Measuring aids: DFT_SMOKETIME=total, DFT_SMOKEAB, DFT_SMOKEBOX, smoke_bottom.
+- Critics on the smoke pass: docs/critiques/2026-12-18-smoke-pass/.
+
+**Queued, in order**: the Accumulator anchoring its feet under loose ground (its chassis sometimes underground:
+`acc_ground` skips loose cells and plants, so feet stand on bedrock under rubble; Benjamin, 18 Dec, "after the
+smoke pass"); the exotic devices' critics round 2 (brief written, docs/critiques/2026-12-18-exotic-devices-build2/);
+phone pages only when he asks.
+
+## Session report (17 December 2026)
+
 
 **The ask** (after a power cut; on the vertical Accumulator): "the legs look
 bad and animate poorly in the viewer. is that true of the game? If so, there

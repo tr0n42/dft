@@ -240,3 +240,11 @@ legs by adding segments dynamically (like an extendable hose)".
 **Lessons.**
 - A leg is one smooth curve with no sharp turn near its end; a lifted lower leg follows its shin's line.
 - Folding and unfolding bends the whole leg evenly like a hose, never joint by joint.
+
+### 18 Dec 2026: smoke over the long haul
+Benjamin, scrolling the game: "I'm seeing more of that "smoke stops at invisible walls" thing while scrolling around.
+Smoke also seems to apply different resolutions even at the same zoom level."
+
+**Lessons.**
+- Smoke never ends at a straight line the eye can find: a grid's edge, a box, a seam must not show where anyone looks.
+- At one zoom, all smoke reads at one grain: a cloud's detail must not jump between places or over time.

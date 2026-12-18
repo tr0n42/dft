@@ -53,7 +53,19 @@ struct P {
     ry: u32,
     rw: u32,
     rh: u32,
+    wind: f32,     // the body's wind along the ground at 100 m up (m/s; 0 none)
+    stir: f32,     // its slow eddies' speed (m/s)
 };
+
+// A smooth value noise, 0..1.
+fn vn2(s: vec2<f32>) -> f32 {
+    let i = vec2<i32>(floor(s));
+    let t = s - floor(s);
+    let u = t * t * (3.0 - 2.0 * t);
+    let a = mix(hash01(i), hash01(i + vec2<i32>(1, 0)), u.x);
+    let b = mix(hash01(i + vec2<i32>(0, 1)), hash01(i + vec2<i32>(1, 1)), u.x);
+    return mix(a, b, u.y);
+}
 
 // Whether level cell (x, y) is in this pass's box.
 fn in_box(x: i32, y: i32) -> bool {
@@ -652,6 +664,27 @@ fn forces(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocati
     // screen (Benjamin, 14 Dec, watching a tape of it). A blast's grid is
     // coarse (its room picks it), so its winds of hundreds of m/s fit.
     {
+        // The body's wind (docs/design/smoke-module.md: "the body's wind, growing with height,
+        // always"; the lever's smoke_wind and smoke_stir, never wired till 18 Dec): the air eased
+        // over some 8 s toward a wind along the ground, on a log profile (none at the ground, the
+        // full speed 100 m up), gusting slowly, with slow eddies some 240 m across. Old smoke
+        // drifts off in banners and is torn open, instead of standing over the view as one grey
+        // sheet (the cinematic critic, 18 Dec).
+        if p.wind != 0.0 || p.stir > 0.0 {
+            let z = max(length(q) - p.surf_r, 0.0);
+            let along = vec2<f32>(-up.y, up.x);
+            let prof = log(1.0 + z / 2.0) / log(51.0);
+            let gust = 1.0 + 0.3 * sin(p.time / 23.0) + 0.15 * sin(p.time / 7.3);
+            var wtarget = along * p.wind * prof * gust;
+            if p.stir > 0.0 {
+                let s = q / 240.0 + vec2<f32>(p.time / 90.0, p.time / 130.0);
+                let e = 0.05;
+                let dy = vn2(s + vec2<f32>(0.0, e)) - vn2(s - vec2<f32>(0.0, e));
+                let dx = vn2(s + vec2<f32>(e, 0.0)) - vn2(s - vec2<f32>(e, 0.0));
+                wtarget += p.stir * vec2<f32>(dy, -dx) / (2.0 * e) * min(prof, 1.0);
+            }
+            v = mix(v, wtarget, 1.0 - exp(-p.dt / 8.0));
+        }
         let vmax = 0.9 * p.h / max(p.dt, 1e-4);
         let sp = length(v);
         if !(sp < 1e9) {

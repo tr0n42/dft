@@ -109,6 +109,8 @@ struct Params {
     ry: u32,
     rw: u32,
     rh: u32,
+    wind: f32,
+    stir: f32,
 }
 
 impl Params {
@@ -164,6 +166,8 @@ impl Params {
         for v in [self.rx, self.ry, self.rw, self.rh] {
             out.extend_from_slice(&v.to_le_bytes());
         }
+        out.extend_from_slice(&self.wind.to_le_bytes());
+        out.extend_from_slice(&self.stir.to_le_bytes());
         out.resize(start + BLOCK as usize, 0);
     }
 }
@@ -571,6 +575,8 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
         quiet: fr.quiet,
         mg_damp: crate::tune::screen("smoke_mg_damp", 0.8) as f32,
         mg_mode: crate::tune::screen("smoke_prolong", 1.0) as f32,
+        wind: fr.wind,
+        stir: fr.stir,
         ..default()
     }
     .boxed(fr.region, 0);

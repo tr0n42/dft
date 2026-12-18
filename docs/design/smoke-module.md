@@ -107,3 +107,27 @@ smoke mass over 10 minutes.
    dust; then the ion.
 6. Critics on the films; `smoke_v2` on by default; the old fluids removed.
    (Done 12 Dec: the switch is gone, the module is the only smoke.)
+
+## The long-haul pass (18 Dec 2026)
+
+Benjamin: "I'm seeing more of that "smoke stops at invisible walls" thing while scrolling around. Smoke also seems to
+apply different resolutions even at the same zoom level ... Optimize it, make it work better with fire, and also check
+some long haul observation of smoke." What was found and changed (critiques in docs/critiques/2026-12-18-smoke-pass/):
+
+- **Walls.** Rooms were only what pours asked for. Smoke that drifted or rose out of them drained at the grid's edge
+  along a straight line, and when those claims lapsed a smaller, finer grid took over and dropped everything outside
+  it: one Accumulator's area went through grids of 0.5, 4, 0.5, 2, 0.5, 1 and 2 m in ten minutes. Now each grid
+  holds room for its own visible smoke near the view (`smoke_hold`, its coarse copy's box). Counted with
+  DFT_SMOKEWALLS: visible smoke at a draining edge in view in 51 of 325 seconds before, none after.
+- **Smoke's clock.** Without the drain as a sink, smoke piled up: steady stirring (a walking machine, stacks, fires)
+  against a blast's fading peak kept the clock at a fifth. The slow clock now holds only while a blast feeds the
+  grid and `smoke_busy_hold_s` after.
+- **Resolution.** The flip-flopping grids were most of it. Where cells are coarser than the blocks drawn, the
+  drawing reads the field a little way off by a noise riding with the smoke (`smoke_warp`), for edges at block size.
+- **Fire.** Burning ground pours fuel as tongues of flame (`fire_ground_*`) and lights its smoke from below in the
+  fire's colour (`fire_smoke_light`, `fire_smoke_soft`); lights in the smoke carry their own colours.
+- **Speed.** Each grid steps only in a box round its smoke and its sources (`smoke_box`, outside stilled by `calm`
+  when the box changes; `coarsen` stays over whole levels: boxed, the smoke broke into blocks). The coarse correction
+  is handed back bilinearly at 0.8 (`smoke_prolong`, `smoke_mg_damp`): 2.8 times less divergence left at the same
+  cost. Timing aids: DFT_SMOKETIME=total, DFT_SMOKEAB=key=a|b (two setups in turn in one run, so the card's clock
+  speeds match: separate runs differed by a quarter).

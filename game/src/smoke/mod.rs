@@ -134,6 +134,9 @@ static QUEUE: Mutex<Vec<Source>> = Mutex::new(Vec::new());
 /// frame.
 static FIRES: Mutex<Vec<(f64, f64, f32)>> = Mutex::new(Vec::new());
 
+/// Each burning patch's light (its 8 m square), eased: strength and when last seen (game s).
+static FIRE_LIGHTS: Mutex<std::collections::BTreeMap<(i64, i64), (f32, f64)>> = Mutex::new(std::collections::BTreeMap::new());
+
 pub fn set_fires(f: &[(f64, f64, f32)]) {
     let mut v = FIRES.lock().unwrap_or_else(|e| e.into_inner());
     v.clear();
@@ -716,6 +719,9 @@ pub(crate) struct GridFrame {
     /// whether the air outside it is stilled first (the box changed).
     pub region: [u32; 4],
     pub calm: bool,
+    /// The body's wind at 100 m (m/s) and its eddies' speed (m/s); 0 with no air.
+    pub wind: f32,
+    pub stir: f32,
 }
 
 pub(crate) static FRAMES: Mutex<Vec<GridFrame>> = Mutex::new(Vec::new());
@@ -920,18 +926,31 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 let h = (a.to_bits() ^ b.to_bits().rotate_left(17) ^ c.wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
                 ((h >> 11) as f64) / ((1u64 << 53) as f64)
             };
-            let tick = (fleet.clock * 12.0).floor();
             let most = crate::tune::screen("fire_ground_most", 24.0).max(0.0) as usize;
             for (fi, &(x, y, n)) in fires.iter().enumerate() {
                 sources.push(Source { fuel: 0.0, burn: 0.0, age0: 0.0, at: (x, y), r: 5.0, dust: 0.0, soot: k * n * dtf as f32, steam: 0.0, heat: 900.0, vel: (0.0, 0.0), take: FIRE_TAKE, size: 300.0 });
-                // (The biggest patches light the smoke over them from below, in the fire's colour:
-                // smoke over a fire glows warm, its underside most.)
+                // (The biggest patches light the smoke over them from below, and the ground round
+                // them (fx::emit, the one lighting engine), in the fire's colour, each light eased
+                // in and out over 0.3 s as patches come and go from the eight (the art critic, 18
+                // Dec: they went on and off in one frame; the ground beside a flame stayed black).)
                 let lk = crate::tune::screen("fire_smoke_light", 1.0) as f32;
-                if fi < 8 && lk > 0.0 {
-                    let rr = x.hypot(y).max(1.0);
-                    let up = (x / rr, y / rr);
-                    let c = crate::energy_art::FIRE.at(0.4);
-                    light_col((x + up.0 * 3.0, y + up.1 * 3.0), (x + up.0 * 3.0, y + up.1 * 3.0), lk * (0.25 * (n as f32).sqrt()).min(1.0), 30.0 + 4.0 * (n as f64).sqrt(), c);
+                {
+                    let target = if fi < 8 { lk * (0.25 * (n as f32).sqrt()).min(1.0) } else { 0.0 };
+                    let key = ((x / 8.0).round() as i64, (y / 8.0).round() as i64);
+                    let mut eased = FIRE_LIGHTS.lock().unwrap_or_else(|e| e.into_inner());
+                    let e = eased.entry(key).or_insert((0.0, fleet.clock));
+                    e.0 += (target - e.0) * (dtf as f32 / 0.3).min(1.0);
+                    e.1 = fleet.clock;
+                    let k = e.0;
+                    drop(eased);
+                    if k > 0.01 {
+                        let rr = x.hypot(y).max(1.0);
+                        let up = (x / rr, y / rr);
+                        let c = crate::look::FIRE.at(0.4);
+                        let at = (x + up.0 * 3.0, y + up.1 * 3.0);
+                        light_col(at, at, k, 30.0 + 4.0 * (n as f64).sqrt(), c);
+                        crate::fx::emit(at.0, at.1, 10.0 + 2.0 * (n as f64).sqrt(), [c[0] * 255.0, c[1] * 255.0, c[2] * 255.0], 0.9 * k);
+                    }
                 }
                 // (Flames over the biggest patches only (the list runs biggest first).)
                 if fk <= 0.0 || vacuum() || fi >= most {
@@ -940,10 +959,30 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 let rr = x.hypot(y).max(1.0);
                 let (up, along) = ((x / rr, y / rr), (-y / rr, x / rr));
                 let share = (n as f64).sqrt() / tongues.max(1) as f64;
+                // (Each tongue wanders over the patch smoothly, at about 0.6 Hz, never re-rolled
+                // each twelfth of a second (the art critic, 18 Dec: habit 23); only where the air is
+                // open, never in the rock (fluid-fire choice 16).)
+                let sn = |seed: u64, t: f64| -> f64 {
+                    let (i, f) = (t.floor(), t - t.floor());
+                    let f = f * f * (3.0 - 2.0 * f);
+                    let a = fh(seed as f64, i, 7);
+                    let b = fh(seed as f64, i + 1.0, 7);
+                    a + (b - a) * f
+                };
+                let mirror = run.as_ref().map(|r| r.0.mirror.read_recursive());
                 for t in 0..tongues {
-                    let (u, v, w) = (fh(x, y, tick as u64 * 8 + t as u64), fh(y, x, tick as u64 * 8 + t as u64 + 3), fh(x + 1.0, y, tick as u64 * 8 + t as u64 + 5));
+                    let seed = (fh(x, y, t as u64) * 1e6) as u64;
+                    let (u, v, w) = (sn(seed, fleet.clock * 0.6), sn(seed + 1, fleet.clock * 0.6 + 0.3), sn(seed + 2, fleet.clock * 0.9));
                     let (ox, oy) = (6.0 * (u - 0.5), 2.0 + 3.0 * v);
                     let at = (x + along.0 * ox + up.0 * oy, y + along.1 * ox + up.1 * oy);
+                    if let Some(m) = mirror.as_ref() {
+                        let c = (at.0.floor() as i64, at.1.floor() as i64);
+                        let mat = m.get(c.0, c.1).unwrap_or_else(|| body.0.base_material(c.0, c.1));
+                        let mats = &body.0.mats;
+                        if mat != dft_sim::materials::VACUUM && mats.get(mat).state != dft_sim::materials::State::Gas && !mats.get(mat).name.starts_with("flora ") {
+                            continue;
+                        }
+                    }
                     let r = 1.2 + 1.3 * w + 0.15 * (n as f64).sqrt();
                     let lean = (2.0 * (u - 0.5)) as f32;
                     sources.push(Source { fuel: fk * share as f32 * dtf as f32, burn: 4.0, age0: -1.0, at, r, dust: 0.0, soot: 0.0, steam: 0.0, heat: crate::tune::screen("fire_ground_heat", 700.0) as f32, vel: ((up.0 as f32) * rise + (along.0 as f32) * lean, (up.1 as f32) * rise + (along.1 as f32) * lean), take: 0.35, size: 0.0 });
@@ -952,6 +991,26 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 if q.len() < CLAIMS_MOST {
                     q.push(Claim { lo: (x - 60.0, y - 60.0), hi: (x + 60.0, y + 60.0), t: fleet.clock, born: None, feed_s: 0.0, keep: Some(10.0), fine: true });
                 }
+            }
+            // (Patches gone out: their light eased away, never cut.)
+            {
+                let mut eased = FIRE_LIGHTS.lock().unwrap_or_else(|e| e.into_inner());
+                let clock = fleet.clock;
+                eased.retain(|&(i, j), e| {
+                    if e.1 < clock {
+                        e.0 -= e.0 * (dtf as f32 / 0.3).min(1.0);
+                        e.1 = clock;
+                        if e.0 > 0.01 {
+                            let (x, y) = (i as f64 * 8.0, j as f64 * 8.0);
+                            let rr = x.hypot(y).max(1.0);
+                            let at = (x + x / rr * 3.0, y + y / rr * 3.0);
+                            let c = crate::look::FIRE.at(0.4);
+                            light_col(at, at, e.0, 30.0, c);
+                            crate::fx::emit(at.0, at.1, 10.0, [c[0] * 255.0, c[1] * 255.0, c[2] * 255.0], 0.9 * e.0);
+                        }
+                    }
+                    e.0 > 0.01
+                });
             }
         }
     }
@@ -1370,7 +1429,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 let maps = MAPS.lock().unwrap_or_else(|e| e.into_inner());
                 maps.iter().find(|m| m.0 == g.buffer.id() && m.3.elapsed().as_secs_f64() < 3.0).is_some_and(|m| m.4.iter().take((MAP_N * MAP_N) as usize).all(|&v| !(v > 1e-9)))
             };
-            let every = crate::tune::screen("smoke_off_every", 3.0).round().max(1.0);
+            let every = crate::tune::screen("smoke_off_every", 1.0).round().max(1.0);
             if dft_sim::flag!("DFT_SMOKEBOX") && (now.fract() < fleet.step().max(1e-3)) {
                 eprintln!("SMOKESTEP t {now:.0} grid {:.1} m: fed {fed_now} front {pulsing} near {near} empty {empty}", h);
             }
@@ -1385,10 +1444,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 }
                 v.extend_from_slice(&steps);
                 v
-            } else if empty {
-                g.owed_off = 0.0;
-                Vec::new()
             } else if near {
+                // (In or near the view, always stepped: tested before `empty`, so a puff in a
+                // grid read empty a moment ago never stands still (the performance critic).)
                 let mut v = Vec::new();
                 if g.owed_off > 1e-6 {
                     let k = (g.owed_off / STEP_LONGEST).ceil().max(1.0);
@@ -1397,6 +1455,9 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 }
                 v.extend_from_slice(&steps);
                 v
+            } else if empty && now - g.last_fed > 2.0 {
+                g.owed_off = 0.0;
+                Vec::new()
             } else {
                 g.owed_off += owed_now;
                 if g.owed_off + 1e-9 >= every * STEP_S {
@@ -1791,6 +1852,8 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         frames.push(GridFrame {
             region,
             calm,
+            wind: if vacuum() { 0.0 } else { (crate::tune::screen("smoke_wind_mps", 4.0) * crate::tune::spectacle(dft_sim::spectacle::Part::SmokeWind)) as f32 },
+            stir: if vacuum() { 0.0 } else { (crate::tune::screen("smoke_stir_mps", 3.0) * crate::tune::spectacle(dft_sim::spectacle::Part::SmokeStir)) as f32 },
             buffer: g.buffer.id(),
             n: N,
             h: h as f32,
@@ -1857,21 +1920,13 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                 },
                 f: Vec4::new(crate::tune::screen("smoke_depth_k", 1.0) as f32, crate::tune::screen("smoke_depth_max", 2000.0) as f32, crate::tune::screen("smoke_dust_k", 800.0) as f32, k as f32),
                 e: Vec4::new(life as f32, fade as f32, g.r0 as f32, body.0.surface_radius(cm.0 / cm.0.hypot(cm.1).max(1.0), cm.1 / cm.0.hypot(cm.1).max(1.0)) as f32),
-                h: Vec4::new(crate::tune::screen("smoke_shade_tau", 80.0) as f32, crate::tune::screen("smoke_heat_glow", 1.0) as f32, crate::tune::screen("smoke_lit", 0.8) as f32, crate::tune::screen("smoke_warp", 1.0) as f32),
+                h: Vec4::new(crate::tune::screen("smoke_shade_tau", 80.0) as f32, crate::tune::screen("smoke_heat_glow", 1.0) as f32, crate::tune::screen("smoke_lit", 0.8) as f32, crate::tune::screen("smoke_warp", 0.0) as f32),
                 lc: {
                     // (The lights in this grid's colour, by their strength; the ion beam's when
                     // none.)
-                    let mut c = [0.0f32; 3];
-                    let mut w = 0.0f32;
-                    for &(a, _, k, _, rgb) in &lights {
-                        if g.contains(a, 0.0) {
-                            for i in 0..3 {
-                                c[i] += rgb[i] * k;
-                            }
-                            w += k;
-                        }
-                    }
-                    let c = if w > 0.0 { [c[0] / w, c[1] / w, c[2] / w] } else { crate::look::ION.at(0.3) };
+                    // (The strongest light's own colour, never a mean: fire's and the ion's light
+                    // averaged to a beige in no palette (the art critic, 18 Dec).)
+                    let c = lights.iter().filter(|l| g.contains(l.0, 0.0)).max_by(|a, b| a.2.total_cmp(&b.2)).map(|l| l.4).unwrap_or_else(|| crate::look::ION.at(0.3));
                     Vec4::new(c[0], c[1], c[2], 1.0)
                 },
             };
