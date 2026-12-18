@@ -416,6 +416,11 @@ impl Sim {
         // (Its events kept for the screen a while.)
         let keep = (EVENT_KEEP_S / ts) as u64;
         self.accumulators[k].events.retain(|e| e.tick + keep >= now);
+        // (Nothing until it has woken: its device isn't there to act before (the accuracy critic,
+        // 18 Dec).)
+        if now < self.accumulators[k].landed + self.ticks(spec.wake_s) {
+            return;
+        }
         let ac = &self.accumulators[k];
         let id = ac.id as i64;
         let ground = ac.foot_r.iter().sum::<f64>() / 4.0;
@@ -471,7 +476,17 @@ impl Sim {
                 self.accumulators[k].lash = None;
                 let mut burned = 0u32;
                 let mut kg = 0.0;
-                for q in [0.35, 0.65, 1.0] {
+                // (Paid from the charge, as a zap is: none without it (the accuracy critic, 18 Dec).)
+                let paid = self.accumulators[k].charge >= dev.lash_e;
+                if paid {
+                    self.accumulators[k].charge -= dev.lash_e;
+                }
+                // (Along its whole line, a disc every `lash_w` from the star to the ground: three
+                // discs left gaps a cutter lived in.)
+                let len = (at.0 - heart.0).hypot(at.1 - heart.1);
+                let n = if paid { (len / dev.lash_w.max(1.0)).ceil().max(1.0) as usize } else { 0 };
+                for qi in 1..=n {
+                    let q = qi as f64 / n as f64;
                     if burned as f64 >= dev.lash_kill {
                         break;
                     }
@@ -487,17 +502,18 @@ impl Sim {
                 events.push(AccEvent { kind: AccEventKind::Lash, at, tick: now, n: burned, kg });
             }
         }
-        if dev.lash_m > 0.0 && self.accumulators[k].lash.is_none() {
+        if dev.lash_m > 0.0 && self.accumulators[k].lash.is_none() && self.accumulators[k].charge >= dev.lash_e {
             let (chance, when) = match (walking, stamp) {
                 (true, Some(e)) => (if dev.lash_every_s > 0.0 { stride_s(spec) / dev.lash_every_s } else { 0.0 }, e),
                 (true, None) => (0.0, now),
                 (false, _) => (if dev.lash_idle_s > 0.0 { dt / dev.lash_idle_s } else { 0.0 }, now + self.ticks(1.0).max(1)),
             };
             if u(0x1A5) < chance {
-                // (Down and off to one side: toward a point on the ground within its reach.)
-                let side = (u(0x1A6) * 2.0 - 1.0) * 0.8;
-                let r = (ground + spec.heart_up_m - dev.lash_m * side.cos().abs()).max(ground);
-                let ang = self.accumulators[k].a + side * dev.lash_m / (ground + spec.heart_up_m).max(1.0);
+                // (Down to the ground, off to one side by up to `lash_m`: it strikes the ground
+                // there (the cinematic critic, 18 Dec: aimed in the air it hit nothing).)
+                let side = (u(0x1A6) * 2.0 - 1.0) * dev.lash_m;
+                let ang = self.accumulators[k].a + side / ground.max(1.0);
+                let r = self.acc_ground(ang, ground);
                 let at = (ang.cos() * r, ang.sin() * r);
                 self.accumulators[k].lash = Some((at, when));
                 events.push(AccEvent { kind: AccEventKind::Lash, at, tick: when, n: 0, kg: 0.0 });
@@ -604,7 +620,7 @@ impl Sim {
         // Benjamin, 17 Dec.)
         self.acc_eaten_kg += kg;
         let ac = &mut self.accumulators[k];
-        ac.charge = (ac.charge + kg * dev.eat_e_per_kg).min(spec.buffer_e.max(ac.charge));
+        ac.charge = (ac.charge + kg * dev.eat_e_per_kg).min((spec.buffer_e * dev.cell_mul).max(ac.charge));
     }
 
     /// Room for what the device takes in (kg): always, for now (see
@@ -731,7 +747,10 @@ impl Sim {
             // Burning, while its buffer has room: the hopper's mass leaves as
             // exhaust, its energy goes into the buffer.
             let ac = &mut self.accumulators[k];
-            let room = (spec.buffer_e - ac.charge).max(0.0);
+            // (Its buffer holds as many cells as the furnace's does: a device whose cells are 20
+            // times bigger never filled one in a buffer of the furnace's size, so it never sent
+            // one up (the accuracy critic, 18 Dec).)
+            let room = (spec.buffer_e * cell_mul - ac.charge).max(0.0);
             let per_kg = if ac.hopper_kg > 1e-9 { ac.hopper_e / ac.hopper_kg } else { 0.0 };
             let kg = (spec.burn_kg_per_s * burn_mul * dt).min(ac.hopper_kg).min(if per_kg > 0.0 { room / per_kg } else { 0.0 });
             ac.burning = kg > 1e-9;

@@ -826,6 +826,9 @@ pub struct AccDevice {
     pub lash_kill: f64,
     #[serde(default)]
     pub lash_w: f64,
+    /// The energy a lash takes from the charge (E).
+    #[serde(default)]
+    pub lash_e: f64,
     /// Antimatter: a cutter within `zap_m` of its heart is zapped
     /// (annihilated, nothing left) about once every `zap_every_s` (s; 0
     /// never) that cutters are there, never sooner than `zap_gap_s` after
