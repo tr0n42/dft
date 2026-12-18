@@ -232,7 +232,7 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
     let layout = cache.get_bind_group_layout(&pipes.layout);
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("smoke") });
     let mut timing = (dft_sim::flag!("DFT_SMOKETIME") && device.features().contains(Features::TIMESTAMP_QUERY)).then(|| Timing::new(&device, 512));
-    let vcycles = crate::tune::screen("smoke_vcycles", 2.0).round().max(1.0) as usize;
+    let vcycles = crate::tune::screen("smoke_vcycles", 1.0).round().max(1.0) as usize;
     let mut last_buffer: Option<Buffer> = None;
     // The coarse copies read back (smoke::MAPS): finished ones taken in, a
     // new one asked for of each grid with none on its way, every few

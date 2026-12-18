@@ -298,8 +298,16 @@ type Room = ((f64, f64), (f64, f64));
 /// a fifth wider, with two cells to spare either side.
 fn rung_for(w: f64, fine: bool) -> usize {
     let r = LADDER.iter().position(|&h| N as f64 * h >= 1.2 * w + 4.0 * h).unwrap_or(LADDER.len() - 1);
-    if fine { r } else { r.max(RUNG_COARSE_MOST) }
+    if fine { r.max(FINE_FLOOR.load(std::sync::atomic::Ordering::Relaxed) as usize) } else { r.max(RUNG_COARSE_MOST) }
 }
+
+/// The finest rung a new fine grid gets: cells no finer than the screen's pixel (`smoke_cell_px`
+/// pixels a cell), at most RUNG_COARSE_MOST (Benjamin, 18 Dec, on trading a little fidelity for
+/// speed: "The smoke pressure and smoke grid sacrifices seem worth it. Remember, this isn't a
+/// computer assessing realistic smoke, it's a player looking for a pretty design"). Half-metre
+/// cells at a metre a pixel were four cells a pixel nobody sees; a grid already made keeps its
+/// cells as the zoom changes, so zooming builds no grids.
+static FINE_FLOOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// How wide (m) the grid for room `w` m across is.
 fn span_for(w: f64, fine: bool) -> f64 {
@@ -1237,6 +1245,11 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
             }
         }
         smoke.holds = asks;
+    }
+    {
+        let want = view.mpp * crate::tune::screen("smoke_cell_px", 1.0);
+        let r = LADDER.iter().position(|&h| h >= want - 1e-6).unwrap_or(RUNG_COARSE_MOST).min(RUNG_COARSE_MOST);
+        FINE_FLOOR.store(r as u32, std::sync::atomic::Ordering::Relaxed);
     }
     let clusters = {
         let mut all = smoke.claims.clone();

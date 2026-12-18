@@ -200,6 +200,18 @@ min = 0.0
 max = 120.0
 note = "Smoke module: over how long old smoke's rise is eased away (s; 0: never, as before 18 Dec)."
 
+[smoke_vcycles]
+value = 1.0
+min = 1.0
+max = 3.0
+note = "Smoke module's pressure solve: V-cycles a step. 1 since 18 Dec (Benjamin took the trade: about 20% off the smoke step for air about 4x less exact, docs/perf/tradeoffs.md); 2 before."
+
+[smoke_cell_px]
+value = 1.0
+min = 0.25
+max = 4.0
+note = "Smoke module: a new fine grid's (cutters' dust, stacks, small fires) cells are no finer than this many screen pixels, at most 2 m (Benjamin took the trade, 18 Dec). 0.25: half-metre cells at any zoom, as before."
+
 [smoke_busy_hold_s]
 value = 60.0
 min = 5.0
