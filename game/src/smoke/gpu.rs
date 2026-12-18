@@ -15,12 +15,12 @@ use std::num::NonZeroU64;
 use wgpu::{ComputePassTimestampWrites, Features, QuerySet, QuerySetDescriptor, QueryType};
 
 /// The passes, by their entry points in shaders/smoke.wgsl.
-const ENTRIES: [&str; 21] = ["forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light", "bottom", "facediv", "activity", "coarse_map"];
+const ENTRIES: [&str; 22] = ["calm", "forces", "adv_fwd", "adv_back", "adv_fix", "curl", "confine", "divergence", "relax", "residual", "coarsen", "prolong", "project", "carry", "carry_done", "grain", "grain_done", "light", "bottom", "facediv", "activity", "coarse_map"];
 /// Levels this size and under are solved by `bottom` in one dispatch.
 const BOTTOM_FROM: u32 = 64;
 /// A pass's parameters (shaders/smoke.wgsl's `P`): 36 words, each block
 /// at a 256-byte step for the dynamic offset.
-const PARAM_BYTES: u64 = 160;
+const PARAM_BYTES: u64 = 192;
 const BLOCK: u64 = 256;
 
 pub(super) fn build(app: &mut App) {
@@ -100,6 +100,39 @@ struct Params {
     edge: f32,
     fines: f32,
     quiet: [f32; 4],
+    /// The multigrid's coarse correction's share, and how it is handed back (0 each cell's
+    /// coarse cell's, 1 bilinear).
+    mg_damp: f32,
+    mg_mode: f32,
+    /// The box this pass works in, in its level's cells (corner, size; size 0 the whole level).
+    rx: u32,
+    ry: u32,
+    rw: u32,
+    rh: u32,
+}
+
+impl Params {
+    /// Its box at multigrid level `k` (the level 0 box `b`, halved k times).
+    fn boxed(mut self, b: [u32; 4], k: u32) -> Self {
+        self.rx = b[0] >> k;
+        self.ry = b[1] >> k;
+        self.rw = b[2] >> k;
+        self.rh = b[3] >> k;
+        self
+    }
+}
+
+/// The workgroups a pass is dispatched over: its box's, or the whole of its `cells`. (`coarsen`
+/// and `calm` always the whole level: they clear what lies outside the box.)
+fn groups_for(name: &str, p: &Params, cells: u32) -> (u32, u32) {
+    // (`coarsen` always over the whole level, clearing what lies outside the box: boxed between
+    // the box's changes, it saved next to nothing and the smoke broke into blocks (18 Dec).)
+    if p.rw > 0 && name != "calm" && name != "coarsen" {
+        (p.rw.div_ceil(8), p.rh.div_ceil(8))
+    } else {
+        let g = cells.div_ceil(8);
+        (g, g)
+    }
 }
 
 impl Params {
@@ -115,7 +148,7 @@ impl Params {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out.extend_from_slice(&self.expand_k.to_le_bytes());
-        out.extend_from_slice(&0.6f32.to_le_bytes());
+        out.extend_from_slice(&self.mg_damp.to_le_bytes());
         out.extend_from_slice(&self.surf_r.to_le_bytes());
         out.extend_from_slice(&self.entrain.to_le_bytes());
         out.extend_from_slice(&self.npulse.to_le_bytes());
@@ -125,6 +158,10 @@ impl Params {
         out.extend_from_slice(&self.edge.to_le_bytes());
         out.extend_from_slice(&self.fines.to_le_bytes());
         for v in self.quiet {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&self.mg_mode.to_le_bytes());
+        for v in [self.rx, self.ry, self.rw, self.rh] {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out.resize(start + BLOCK as usize, 0);
@@ -318,11 +355,11 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
                 t.used += 2;
                 t.labels.push(g);
                 let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("smoke timed"), timestamp_writes: Some(ComputePassTimestampWrites { query_set: &t.set, beginning_of_pass_write_index: Some(at), end_of_pass_write_index: Some(at + 1) }) });
-                for (i, (name, _, cells)) in plan.iter().enumerate().take(e).skip(k) {
+                for (i, (name, p, cells)) in plan.iter().enumerate().take(e).skip(k) {
                     pass.set_pipeline(pipe[name]);
                     pass.set_bind_group(0, &bg, &[(i as u64 * BLOCK) as u32]);
-                    let groups = cells.div_ceil(8);
-                    pass.dispatch_workgroups(groups, groups, 1);
+                    let (gx, gy) = groups_for(name, p, *cells);
+                    pass.dispatch_workgroups(gx, gy, 1);
                 }
                 drop(pass);
                 k = e;
@@ -333,14 +370,9 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
         for (k, (name, p, cells)) in plan.iter().enumerate() {
             pass.set_pipeline(pipe[name]);
             pass.set_bind_group(0, &bg, &[(k as u64 * BLOCK) as u32]);
-            let groups = cells.div_ceil(8);
-            pass.dispatch_workgroups(groups, groups, 1);
-            let _ = p;
+            let (gx, gy) = groups_for(name, p, *cells);
+            pass.dispatch_workgroups(gx, gy, 1);
         }
-    }
-    if let Some(t) = timing.take() {
-        t.finish(&device, &queue, encoder);
-        return;
     }
     // (DFT_SMOKEDBG: every 60th frame, the first grid's soot, heat and
     // wind read back and summed; a debugging aid, it waits for the card.)
@@ -375,7 +407,13 @@ fn run(device: Res<RenderDevice>, queue: Res<RenderQueue>, cache: Res<PipelineCa
             new_reads.push(Read { id, corner, h, buf, done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)) });
         }
     }
-    queue.submit([encoder.finish()]);
+    // (Timed (DFT_SMOKETIME), its timers are read as it is sent; the coarse copies still asked
+    // for, as the step's box and the held room need them.)
+    if let Some(t) = timing.take() {
+        t.finish(&device, &queue, encoder);
+    } else {
+        queue.submit([encoder.finish()]);
+    }
     for r in new_reads {
         let done = r.done.clone();
         // (Done either way: a failed read let go, not left blocking that
@@ -531,15 +569,24 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
         edge: fr.edge,
         fines: fr.fines,
         quiet: fr.quiet,
+        mg_damp: crate::tune::screen("smoke_mg_damp", 0.6) as f32,
+        mg_mode: crate::tune::screen("smoke_prolong", 0.0) as f32,
         ..default()
-    };
+    }
+    .boxed(fr.region, 0);
     let mut out = Vec::new();
+    // (Outside the box stilled, on a frame the box changed.)
+    if fr.calm && fr.region[2] > 0 {
+        out.push(("calm", base, fr.n));
+    }
+
     let mut t = fr.time;
     for (i, &dt) in fr.steps.iter().enumerate() {
         let mut p = base;
         p.dt = dt;
         p.time = t;
         t += dt;
+
         // (Bodies and blast fronts act on every step; sources once.)
         p.nsrc = if i == 0 { fr.sources.len() as u32 } else { fr.sources_lasting as u32 };
         p.flags = if i == 0 { fr.flags } else { 0 };
@@ -562,9 +609,11 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
     }
     {
         // (The grid's activity, for smoke's clock: one workgroup.)
+        // (Over the box: the smoke is all in it.)
         let mut p = base;
         p.dt = fr.steps.iter().sum();
         out.push(("activity", p, 8));
+        let mut p = base.boxed([0; 4], 0);
         // (Only on the frames a copy is read back: performance critic.)
         if read_map {
             out.push(("coarse_map", p, 64));
@@ -585,10 +634,17 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
     out
 }
 
+/// The step's params `p` (its box level 0's) for a pass on the level `ln` cells across: its box
+/// that level's.
+fn at_level(p: &Params, ln: u32) -> Params {
+    let k = (p.n / ln.max(1)).trailing_zeros();
+    p.boxed([p.rx, p.ry, p.rw, p.rh], k)
+}
+
 fn relax(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, l: (u32, u32, u32, u32, u32), h: f32, sweeps: usize) {
     for _ in 0..sweeps {
         for color in 0..2 {
-            let mut q = *p;
+            let mut q = at_level(p, l.0);
             q.ln = l.0;
             q.lh = h;
             q.off_p = l.1;
@@ -607,11 +663,13 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
     let h = |k: usize| p.h * (1u32 << k) as f32;
     let last = lv.len() - 1;
     // (Levels from BOTTOM_FROM down in one dispatch, unless DFT_SMOKEBOTTOM=0.)
-    let bottom = dft_sim::flag_text!("DFT_SMOKEBOTTOM").map(|v| v != "0").unwrap_or(true);
-    if let Some(b) = lv.iter().position(|l| l.0 == BOTTOM_FROM).filter(|&b| bottom && b < last) {
+    let bottom = dft_sim::flag_text!("DFT_SMOKEBOTTOM").map(|v| v != "0").unwrap_or(true) && crate::tune::screen("smoke_bottom", BOTTOM_FROM as f64) >= 8.0;
+    // (DFT_SMOKEBOTTOM=<cells>: the level the bottom starts at, to compare.)
+    let from = crate::tune::screen("smoke_bottom", BOTTOM_FROM as f64) as u32;
+    if let Some(b) = lv.iter().position(|l| l.0 == from).filter(|&b| bottom && b < last) {
         for k in 0..b {
             relax(out, p, lv[k], h(k), 3);
-            let mut q = *p;
+            let mut q = at_level(p, lv[k].0);
             q.ln = lv[k].0;
             q.lh = h(k);
             q.off_p = lv[k].1;
@@ -620,25 +678,28 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
             q.off_sol = lv[k].4;
             out.push(("residual", q, lv[k].0));
             let mut c = q;
+            let cb = at_level(p, lv[k + 1].0);
+            (c.rx, c.ry, c.rw, c.rh) = (cb.rx, cb.ry, cb.rw, cb.rh);
             c.ln = lv[k + 1].0;
             c.off_pc = lv[k + 1].1;
             c.off_rhsc = lv[k + 1].2;
             c.off_solc = lv[k + 1].4;
             out.push(("coarsen", c, lv[k + 1].0));
         }
-        let mut q = *p;
+        let mut q = at_level(p, lv[b].0);
         q.ln = lv[b].0;
         q.lh = h(b);
         q.off_p = lv[b].1;
         // (One workgroup: `cells` 8 makes one group.)
         out.push(("bottom", q, 8));
         for k in (0..b).rev() {
-            let mut q = *p;
+            let mut q = at_level(p, lv[k].0);
             q.ln = lv[k].0;
             q.lh = h(k);
             q.off_p = lv[k].1;
             q.off_pc = lv[k + 1].1;
             q.off_sol = lv[k].4;
+            q.off_solc = lv[k + 1].4;
             out.push(("prolong", q, lv[k].0));
             relax(out, p, lv[k], h(k), 3);
         }
@@ -646,7 +707,7 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
     }
     for k in 0..last {
         relax(out, p, lv[k], h(k), 3);
-        let mut q = *p;
+        let mut q = at_level(p, lv[k].0);
         q.ln = lv[k].0;
         q.lh = h(k);
         q.off_p = lv[k].1;
@@ -655,6 +716,8 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
         q.off_sol = lv[k].4;
         out.push(("residual", q, lv[k].0));
         let mut c = q;
+        let cb = at_level(p, lv[k + 1].0);
+        (c.rx, c.ry, c.rw, c.rh) = (cb.rx, cb.ry, cb.rw, cb.rh);
         c.ln = lv[k + 1].0;
         c.off_pc = lv[k + 1].1;
         c.off_rhsc = lv[k + 1].2;
@@ -663,12 +726,13 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
     }
     relax(out, p, lv[last], h(last), 16);
     for k in (0..last).rev() {
-        let mut q = *p;
+        let mut q = at_level(p, lv[k].0);
         q.ln = lv[k].0;
         q.lh = h(k);
         q.off_p = lv[k].1;
         q.off_pc = lv[k + 1].1;
         q.off_sol = lv[k].4;
+        q.off_solc = lv[k + 1].4;
         out.push(("prolong", q, lv[k].0));
         relax(out, p, lv[k], h(k), 3);
     }
@@ -676,6 +740,11 @@ fn vcycle(out: &mut Vec<(&'static str, Params, u32)>, p: &Params, lv: &[(u32, u3
 
 /// Which group a pass is timed under (DFT_SMOKETIME).
 fn group_of(name: &str, ln: u32) -> &'static str {
+    // (DFT_SMOKETIME=total: the whole step in one pass, one pair of timers: nothing split, so
+    // nothing added by the timing itself, to compare whole setups.)
+    if dft_sim::flag_text!("DFT_SMOKETIME").is_some_and(|v| v == "total") {
+        return "all";
+    }
     if matches!(name, "relax" | "residual" | "coarsen" | "prolong") {
         return match ln {
             512 => "p512",
@@ -751,7 +820,8 @@ impl Timing {
             let n = sums.0 as f64;
             let total: f64 = sums.1.iter().map(|e| e.1).sum::<f64>() / n;
             let parts: Vec<String> = sums.1.iter().map(|e| format!("{} {:.2}", e.0, e.1 / n)).collect();
-            eprintln!("SMOKETIME ms a frame: total {total:.2} | {}", parts.join(", "));
+            let ph = crate::tune::AB_PHASE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            eprintln!("SMOKETIME ms a frame: total {total:.2} | {} | ab {}{}", parts.join(", "), (ph / 3) % 2, if ph % 3 == 0 { " settling" } else { "" });
             sums.0 = 0;
             sums.1.clear();
         }

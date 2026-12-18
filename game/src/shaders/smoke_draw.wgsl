@@ -102,6 +102,36 @@ fn sample(slot: u32, fx: f32, fy: f32) -> f32 {
     return (w00 * at(slot, x0, y0) + w10 * at(slot, x0 + 1, y0) + w01 * at(slot, x0, y0 + 1) + w11 * at(slot, x0 + 1, y0 + 1)) / sum;
 }
 
+// The same reading as `sample`, its cell and four weights worked out once for a pixel and
+// used for every field read there (the code review of 14 Dec: of 137 reads a smoke pixel made,
+// 68 were the same four ground flags again). The picture is the same.
+struct Bil {
+    x0: i32,
+    y0: i32,
+    w: vec4<f32>,
+}
+
+fn bil(fx: f32, fy: f32) -> Bil {
+    let gx = fx - 0.5;
+    let gy = fy - 0.5;
+    let x0 = i32(floor(gx));
+    let y0 = i32(floor(gy));
+    let tx = gx - f32(x0);
+    let ty = gy - f32(y0);
+    var w = vec4<f32>((1.0 - tx) * (1.0 - ty) * (1.0 - at(SOLID, x0, y0)), tx * (1.0 - ty) * (1.0 - at(SOLID, x0 + 1, y0)), (1.0 - tx) * ty * (1.0 - at(SOLID, x0, y0 + 1)), tx * ty * (1.0 - at(SOLID, x0 + 1, y0 + 1)));
+    let sum = w.x + w.y + w.z + w.w;
+    w = select(vec4<f32>(0.0), w / max(sum, 1e-6), sum >= 1e-6);
+    var b: Bil;
+    b.x0 = x0;
+    b.y0 = y0;
+    b.w = w;
+    return b;
+}
+
+fn samp(b: Bil, slot: u32) -> f32 {
+    return b.w.x * at(slot, b.x0, b.y0) + b.w.y * at(slot, b.x0 + 1, b.y0) + b.w.z * at(slot, b.x0, b.y0 + 1) + b.w.w * at(slot, b.x0 + 1, b.y0 + 1);
+}
+
 fn hash(q: vec2<i32>) -> f32 {
     var h = u32(q.x) * 73856093u ^ u32(q.y) * 19349663u;
     h = (h ^ (h >> 16u)) * 0x7feb352du;
@@ -177,8 +207,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         }
     }
     // The grain the smoke carries (see below), read where the block is.
-    let ga = vec2<f32>(sample(GA, fx, fy), sample(GA + 1u, fx, fy));
-    let gb = vec2<f32>(sample(GA + 2u, fx, fy), sample(GA + 3u, fx, fy));
+    let b0 = bil(fx, fy);
+    let ga = vec2<f32>(samp(b0, GA), samp(b0, GA + 1u));
+    let gb = vec2<f32>(samp(b0, GA + 2u), samp(b0, GA + 3u));
     let wb = clamp(d.c.z, 0.0, 1.0);
     let wa = 1.0 - wb;
     let wn = 1.0 / sqrt(max(wa * wa + wb * wb, 0.25));
@@ -200,14 +231,19 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             fy = fy + w.y * amp;
         }
     }
-    let dust = max(sample(DUST, fx, fy), 0.0);
-    let soot = max(sample(DUST + 1u, fx, fy), 0.0);
-    let steam = max(sample(DUST + 2u, fx, fy), 0.0);
-    let heat = max(sample(DUST + 3u, fx, fy), 0.0);
+    // (Read once more where the warp moved it; else the same cell and weights.)
+    var bw = b0;
+    if d.b.x > m {
+        bw = bil(fx, fy);
+    }
+    let dust = max(samp(bw, DUST), 0.0);
+    let soot = max(samp(bw, DUST + 1u), 0.0);
+    let steam = max(samp(bw, DUST + 2u), 0.0);
+    let heat = max(samp(bw, DUST + 3u), 0.0);
     // (Coarse dust: grit that stops little light, 20 m² a kg.)
-    let coarse = max(sample(COARSE, fx, fy), 0.0);
+    let coarse = max(samp(bw, COARSE), 0.0);
     // (Fire's fuel: unburnt vapour and char, dark and smoky, 3,000 m² a kg.)
-    let fuel = max(sample(FUEL, fx, fy), 0.0);
+    let fuel = max(samp(bw, FUEL), 0.0);
     // (The layer over the machines draws only what burns.)
     if d.f.w > 1.5 && !(fuel > 2e-4) {
         discard;
@@ -246,7 +282,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // going from solid to sky in one block: the art critic, 12 Dec.)
     let depth = clamp(2.0 * (d.e.z + 0.25 * z) * d.f.x, d.b.w, d.f.y) * clamp(c / max(d.g.y, 1e-9), 0.05, 1.0);
     // Dust's light stopped a kilogram from the ground it came off.
-    let kd = select(d.f.z, sample(TINT + 3u, fx, fy) / max(dust, 1e-12), sample(TINT + 3u, fx, fy) > 1e-9 * dust && dust > 1e-9);
+    let kd = select(d.f.z, samp(bw, TINT + 3u) / max(dust, 1e-12), samp(bw, TINT + 3u) > 1e-9 * dust && dust > 1e-9);
     let alpha = 1.0 - exp(-(8700.0 * soot + kd * dust + 20.0 * coarse + 1500.0 * steam + 3000.0 * fuel) * depth);
     // (In sixteenths, dithered lightly by the grain: in quarters a cloud's
     // thickness showed as contour bands across it: Benjamin, 12 Dec.)
@@ -261,7 +297,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // block's own fixed roll, so the cloud thins block by block everywhere
     // at once, never by its thin edges first (Benjamin, 12 Dec: "visible
     // fully then fades off evenly and rapidly").
-    let age = max(sample(AGE, fx, fy), 0.0) / max(c, 1e-9);
+    let age = max(samp(bw, AGE), 0.0) / max(c, 1e-9);
     let x = clamp((age - (d.e.x - d.e.y)) / max(d.e.y, 0.01), 0.0, 1.0);
     if x > 0.0 {
         let k = 3.0;
@@ -281,7 +317,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // logarithm (lit top to darkest underside), not only its first skin:
     // inside a thick cloud the light was nothing everywhere and a 3 Mt cap
     // drew one flat grey: the cinematic and art critics, 12 Dec.)
-    let shade = clamp(log(1.0 + max(sample(LIGHT, fx, fy), 0.0)) / log(1.0 + max(d.h.x, 1.0)), 0.0, 1.0);
+    let shade = clamp(log(1.0 + max(samp(bw, LIGHT), 0.0)) / log(1.0 + max(d.h.x, 1.0)), 0.0, 1.0);
     // (The light's fall from the lit skin into the cloud stretched (its
     // 0.35th power) and over most of the palette: light only a thin skin
     // deep on a big cloud, and over two of its six steps, a 3 Mt cloud was
@@ -307,10 +343,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // palette's step for light and shade.
     var col_d = palette(d.pa.z, d.pa.w, tone);
     {
-        let tw = sample(TINT, fx, fy);
+        let tw = samp(bw, TINT);
         let nt = u32(d.g.z);
         if tw > 1e-9 * dust && dust > 1e-9 && nt > 0u {
-            let mixed = vec3<f32>(tw, sample(TINT + 1u, fx, fy), sample(TINT + 2u, fx, fy)) / dust;
+            let mixed = vec3<f32>(tw, samp(bw, TINT + 1u), samp(bw, TINT + 2u)) / dust;
             var i1 = 0u;
             var i2 = 0u;
             var d1 = 1e9;
@@ -443,7 +479,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // pass, through the smoke between), tinted toward the light's colour,
     // never past it (the art critic, 12 Dec: clipped to white, it outshone
     // the beam).
-    let lit = clamp(sample(NEAR, fx, fy) * d.h.z, 0.0, 0.85);
+    let lit = clamp(samp(bw, NEAR) * d.h.z, 0.0, 0.85);
     col = mix(col, d.lc.rgb, lit);
     return vec4<f32>(to_linear(col.r), to_linear(col.g), to_linear(col.b), a);
 }

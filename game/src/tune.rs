@@ -37,10 +37,31 @@ static SCREEN: RwLock<BTreeMap<String, f64>> = RwLock::new(BTreeMap::new());
 /// The screen's number named `key`, or `default` (its value in the code) if
 /// data/tune.toml doesn't set it.
 pub fn screen(key: &str, default: f64) -> f64 {
+    if let Some(v) = ab(key) {
+        return v;
+    }
     if let Some(v) = forced().get(key) {
         return *v;
     }
     SCREEN.read().ok().and_then(|m| m.get(key).copied()).unwrap_or(default)
+}
+
+/// The A/B phase (`DFT_SMOKEAB=key=a|b`, a measuring aid): which of two values `key` takes,
+/// flipped by the smoke's timing (smoke/gpu.rs) each time it prints, so two setups are timed in
+/// turn in one run, under the same clock speeds on the card (runs apart differed by a quarter).
+pub static AB_PHASE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn ab(key: &str) -> Option<f64> {
+    static AB: std::sync::OnceLock<Option<(String, f64, f64)>> = std::sync::OnceLock::new();
+    let ab = AB.get_or_init(|| {
+        let v = std::env::var("DFT_SMOKEAB").ok()?;
+        let (k, vals) = v.split_once('=')?;
+        let (a, b) = vals.split_once('|')?;
+        Some((k.trim().to_string(), a.trim().parse().ok()?, b.trim().parse().ok()?))
+    });
+    let (k, a, b) = ab.as_ref()?;
+    // (Three prints a phase: the first, while the change settles, left out by the reader.)
+    (k == key).then(|| if (AB_PHASE.load(std::sync::atomic::Ordering::Relaxed) / 3) % 2 == 0 { *a } else { *b })
 }
 
 /// Numbers set at launch, over data/tune.toml and its sliders:

@@ -607,6 +607,12 @@ struct Grid {
     /// When a blast last fed it (game s; -inf never): its smoke's slow clock holds only so long
     /// after.
     blast_fed: f64,
+    /// The box its step works in (level 0 cells: corner, size; size 0 the whole grid), since
+    /// when a smaller one has been asked for (it shrinks a second later), and the box last sent
+    /// (the air outside is stilled when it changes).
+    step_box: [u32; 4],
+    box_since: Option<f64>,
+    sent_box: [u32; 4],
     /// Holding only the cutters' wisps: its smoke's clock never runs slow
     /// (the flying cutters always stir its air: on the slow clock a 12 s
     /// wisp lasted a minute and they piled up into a cloud; 15 Dec).
@@ -704,6 +710,10 @@ pub(crate) struct GridFrame {
     /// (every `smoke_light_every` frames: it changes slowly, and marching 64
     /// cells up from every cell every frame was a large share of the cost).
     pub light: bool,
+    /// The box the step works in (level 0 cells: corner, size; size 0 the whole grid), and
+    /// whether the air outside it is stilled first (the box changed).
+    pub region: [u32; 4],
+    pub calm: bool,
 }
 
 pub(crate) static FRAMES: Mutex<Vec<GridFrame>> = Mutex::new(Vec::new());
@@ -1212,7 +1222,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
         let blast_fed = from.iter().map(|g| g.blast_fed).fold(f64::NEG_INFINITY, f64::max);
         retire.extend(from);
-        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, over, over_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine, blast_fed });
+        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, over, over_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine, blast_fed, step_box: [0; 4], box_since: None, sent_box: [0; 4] });
     }
     retire.extend(old);
     smoke.grids = keep;
@@ -1628,9 +1638,102 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
         let ph = (g.age / grain_cycle).fract();
         let share_b = 1.0 - (2.0 * ph - 1.0).abs();
+        // The box its step works in (Benjamin, 18 Dec: "Optimize it"): the cells round its smoke
+        // (its coarse copy's, anything at all) and round what is put in this frame, with
+        // `smoke_box_pad` cells to spare, in squares of 64 so every level of the pressure solve
+        // lines up; the whole grid while a blast front crosses it, before its first copy is
+        // read, or when the box would cover most of it. Grown at once, shrunk a second after
+        // it could be. A grid's step cost the same for one wisp as for a sky full of smoke: 4 to
+        // 5 ms of the card's time a frame.
+        let (region, calm) = {
+            let want: [u32; 4] = 'want: {
+                if crate::tune::screen("smoke_box", 1.0) < 0.5 || npulse > 0 || !g.remap_from.is_empty() {
+                    break 'want [0; 4];
+                }
+                let maps = MAPS.lock().unwrap_or_else(|e| e.into_inner());
+                let n = MAP_N as usize;
+                let Some(m) = maps.iter().find(|m| m.0 == g.buffer.id() && m.3.elapsed().as_secs_f64() < 1.0 && m.4.len() >= n * n).map(|m| &m.4) else {
+                    if dft_sim::flag!("DFT_SMOKEBOX") && (now.fract() < fleet.step().max(1e-3)) {
+                        eprintln!("SMOKEBOX no fresh copy ({} maps)", maps.len());
+                    }
+                    break 'want [0; 4];
+                };
+                let thr = crate::tune::screen("smoke_box_ext", 1e-8) as f32;
+                let per = (N as usize / n) as f64;
+                let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+                for j in 0..n {
+                    for i in 0..n {
+                        let v = m[j * n + i];
+                        if v > thr && v < 1e9 {
+                            lo = (lo.0.min(i as f64 * per), lo.1.min(j as f64 * per));
+                            hi = (hi.0.max((i + 1) as f64 * per), hi.1.max((j + 1) as f64 * per));
+                        }
+                    }
+                }
+                drop(maps);
+                for e in &mine[lasting..] {
+                    if e[10] > 2.5 {
+                        continue;
+                    }
+                    let (x, y, r) = (e[0] as f64 / h, e[1] as f64 / h, 2.0 * e[2] as f64 / h);
+                    lo = (lo.0.min(x - r), lo.1.min(y - r));
+                    hi = (hi.0.max(x + r), hi.1.max(y + r));
+                }
+                if lo.0 > hi.0 {
+                    // (Nothing in it at all: the least box, in its middle.)
+                    break 'want [N / 2 - 32, N / 2 - 32, 64, 64];
+                }
+                let pad = crate::tune::screen("smoke_box_pad", 24.0);
+                let al = |v: f64, up: bool| -> u32 {
+                    let c = if up { (v / 64.0).ceil() } else { (v / 64.0).floor() } * 64.0;
+                    c.clamp(0.0, N as f64) as u32
+                };
+                let (x0, y0, x1, y1) = (al(lo.0 - pad, false), al(lo.1 - pad, false), al(hi.0 + pad, true), al(hi.1 + pad, true));
+                if dft_sim::flag!("DFT_SMOKEBOX") && (now.fract() < fleet.step().max(1e-3)) {
+                    eprintln!("SMOKEBOX found cells ({:.0}, {:.0})..({:.0}, {:.0}) -> {x0} {y0} {x1} {y1}", lo.0, lo.1, hi.0, hi.1);
+                }
+                if x1 <= x0 || y1 <= y0 || ((x1 - x0) * (y1 - y0)) as f64 >= 0.85 * (N * N) as f64 {
+                    break 'want [0; 4];
+                }
+                [x0, y0, x1 - x0, y1 - y0]
+            };
+            if dft_sim::flag!("DFT_SMOKEBOX") && (now.fract() < fleet.step().max(1e-3)) {
+                eprintln!("SMOKEBOX t {now:.1} grid {:.1} m wants {:?}; npulse {npulse}, remap {}", h, want, g.remap_from.len());
+            }
+            let old = g.step_box;
+            let within = |a: [u32; 4], b: [u32; 4]| b[2] == 0 || (a[2] > 0 && a[0] >= b[0] && a[1] >= b[1] && a[0] + a[2] <= b[0] + b[2] && a[1] + a[3] <= b[1] + b[3]);
+            if want == old {
+                g.box_since = None;
+            } else if within(want, old) {
+                // (Smaller: a second later.)
+                let since = *g.box_since.get_or_insert(now);
+                if now - since >= 1.0 {
+                    g.step_box = want;
+                    g.box_since = None;
+                }
+            } else {
+                // (Larger or elsewhere: at once, keeping what it held.)
+                g.step_box = if want[2] == 0 || old[2] == 0 {
+                    want
+                } else {
+                    let (x0, y0) = (want[0].min(old[0]), want[1].min(old[1]));
+                    let (x1, y1) = ((want[0] + want[2]).max(old[0] + old[2]), (want[1] + want[3]).max(old[1] + old[3]));
+                    [x0, y0, x1 - x0, y1 - y0]
+                };
+                g.box_since = None;
+            }
+            let calm = g.step_box != g.sent_box || (g.step_box[2] > 0 && g.frames % 120 == 0);
+            g.sent_box = g.step_box;
+            if dft_sim::flag!("DFT_SMOKEBOX") && calm {
+                eprintln!("SMOKEBOX t {now:.1} grid {:.1} m: box {:?} ({:.0}% of the grid)", h, g.step_box, if g.step_box[2] == 0 { 100.0 } else { 100.0 * (g.step_box[2] * g.step_box[3]) as f64 / (N * N) as f64 });
+            }
+            (g.step_box, calm)
+        };
         let cm = (g.corner.0 + 0.5 * span, g.corner.1 + 0.5 * span);
         let pull = dft_sim::bodies::pull(&body.0, cm.0, cm.1);
         frames.push(GridFrame {
+            region,
+            calm,
             buffer: g.buffer.id(),
             n: N,
             h: h as f32,

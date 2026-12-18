@@ -122,6 +122,24 @@ min = 0.0
 max = 20.0
 note = "Burning ground: how fast its flames' gas leaves the patch upward (m/s), before its own heat lifts it."
 
+[smoke_box]
+value = 1.0
+min = 0.0
+max = 1.0
+note = "Smoke module: 1, each grid's step works only in the box round its smoke and what is put in it (smoke_box_pad cells to spare, in squares of 64), so a grid costs what its smoke covers; 0, the whole 512 x 512 every step, as before (Benjamin, 18 Dec: \"Optimize it\")."
+
+[smoke_box_ext]
+value = 1e-8
+min = 0.0
+max = 1e-4
+note = "Smoke module: the coarse copy's mean extinction (a metre) over which a patch counts as holding smoke for the step's box (smoke_box): anything at all."
+
+[smoke_box_pad]
+value = 24.0
+min = 8.0
+max = 128.0
+note = "Smoke module: cells spared round the smoke and its sources in the step's box (smoke_box)."
+
 [smoke_busy_hold_s]
 value = 60.0
 min = 5.0

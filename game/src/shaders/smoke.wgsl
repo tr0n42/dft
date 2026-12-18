@@ -45,7 +45,23 @@ struct P {
     quiet_hi: f32, // and over which it is stirred
     busy: f32,     // how fast smoke's clock runs while busy (1 while quiet)
     fed: f32,      // 1 while a blast feeds the grid (its fronts, its sources)
+    mg_mode: f32,  // how a coarser level's correction is handed back: 0 its cell's, 1 bilinear
+    // The box this pass works in, in this pass's level's cells (corner, size; size 0: the whole
+    // level): the cells round the smoke and what feeds it, so a grid's step costs what its smoke
+    // covers, not its whole 512 x 512 (Benjamin, 18 Dec: "Optimize it").
+    rx: u32,
+    ry: u32,
+    rw: u32,
+    rh: u32,
 };
+
+// Whether level cell (x, y) is in this pass's box.
+fn in_box(x: i32, y: i32) -> bool {
+    if p.rw == 0u {
+        return true;
+    }
+    return x >= i32(p.rx) && y >= i32(p.ry) && x < i32(p.rx + p.rw) && y < i32(p.ry + p.rh);
+}
 
 // The grid's activity, in the buffer's last floats (written by `activity`
 // once a frame): its smoke's mean speed by mass (m/s), and the most that
@@ -111,10 +127,16 @@ var<workgroup> act_v: array<f32, 256>;
 fn activity(@builtin(local_invocation_index) li: u32) {
     var sc = 0.0;
     var sv = 0.0;
-    let half = p.n / 2u;
-    for (var i = li; i < half * half; i += 256u) {
-        let x = (i % half) * 2u;
-        let y = (i / half) * 2u;
+    // (Over the step's box, every other cell: the smoke is all in it.)
+    var bx = vec4<u32>(0u, 0u, p.n, p.n);
+    if p.rw > 0u {
+        bx = vec4<u32>(p.rx, p.ry, p.rw, p.rh);
+    }
+    let hw = bx.z / 2u;
+    let hh = bx.w / 2u;
+    for (var i = li; i < hw * hh; i += 256u) {
+        let x = bx.x + (i % hw) * 2u;
+        let y = bx.y + (i / hw) * 2u;
         let c = f[idx(DUST, x, y)] + f[idx(COARSE, x, y)] + f[idx(DUST + 1u, x, y)] + f[idx(DUST + 2u, x, y)];
         sc += c;
         sv += c * length(vec2<f32>(f[idx(VX0, x, y)], f[idx(VY0, x, y)]));
@@ -301,7 +323,9 @@ var<workgroup> near_n: atomic<u32>;
 // ---- 1. Forces: sources, buoyancy, dust's weight, cooling; the air's
 // expansion from heat put in (a divergence the pressure solve keeps).
 @compute @workgroup_size(8, 8, 1)
-fn forces(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wg: vec3<u32>) {
+fn forces(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wg0: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
+    let wg = wg0 + vec3<u32>(p.rx / 8u, p.ry / 8u, 0u);
     // The sources and bodies near this workgroup's 8 x 8 cells, listed once
     // by the workgroup: every cell looked at every one, some 270 a step on
     // a busy frame (12 Dec, the budget pass).
@@ -662,7 +686,8 @@ fn back_trace(slotx: u32, sloty: u32, x: u32, y: u32, sign: f32) -> vec2<f32> {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn adv_fwd(@builtin(global_invocation_id) id: vec3<u32>) {
+fn adv_fwd(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -672,7 +697,8 @@ fn adv_fwd(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn adv_back(@builtin(global_invocation_id) id: vec3<u32>) {
+fn adv_back(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -682,7 +708,8 @@ fn adv_back(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn adv_fix(@builtin(global_invocation_id) id: vec3<u32>) {
+fn adv_fix(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -706,7 +733,8 @@ fn adv_fix(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // ---- 3. Vorticity confinement (keeps the eddies the grid would smear).
 @compute @workgroup_size(8, 8, 1)
-fn curl(@builtin(global_invocation_id) id: vec3<u32>) {
+fn curl(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -717,7 +745,8 @@ fn curl(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn confine(@builtin(global_invocation_id) id: vec3<u32>) {
+fn confine(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -746,7 +775,8 @@ fn vel_face(slot: u32, x: i32, y: i32) -> f32 {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn divergence(@builtin(global_invocation_id) id: vec3<u32>) {
+fn divergence(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -801,7 +831,8 @@ fn face_proj(axis: u32, x: i32, y: i32) -> f32 {
 // (DFT_SMOKERESID: the divergence the smoke's face speeds leave after the
 // solve, into the finest level's right side, for the readback.)
 @compute @workgroup_size(8, 8, 1)
-fn facediv(@builtin(global_invocation_id) id: vec3<u32>) {
+fn facediv(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -813,9 +844,9 @@ fn facediv(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 fn lp(x: i32, y: i32) -> f32 {
-    // (Outside the grid: open air, no pressure over the ambient.)
+    // (Outside the grid: open air, no pressure over the ambient; so too outside the box.)
     let n = i32(p.ln);
-    if x < 0 || y < 0 || x >= n || y >= n {
+    if x < 0 || y < 0 || x >= n || y >= n || !in_box(x, y) {
         return 0.0;
     }
     return f[p.off_p + u32(y * n + x)];
@@ -836,7 +867,8 @@ fn lsolid(x: i32, y: i32) -> bool {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn relax(@builtin(global_invocation_id) id: vec3<u32>) {
+fn relax(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if id.x >= p.ln || id.y >= p.ln || ((id.x + id.y) & 1u) != p.color {
         return;
     }
@@ -865,7 +897,8 @@ fn relax(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn residual(@builtin(global_invocation_id) id: vec3<u32>) {
+fn residual(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if id.x >= p.ln || id.y >= p.ln {
         return;
     }
@@ -915,14 +948,50 @@ fn coarsen(@builtin(global_invocation_id) id: vec3<u32>) {
         all = all && g;
     }
     f[p.off_solc + i] = select(0.0, 1.0, all);
-    f[p.off_rhsc + i] = select(0.25 * r, 0.0, all);
+    // (Run over the whole coarser level: outside the box (`rx`.. in its cells) nothing drives
+    // it, so the coarse levels never see a residual left from before.)
+    f[p.off_rhsc + i] = select(select(0.25 * r, 0.0, all), 0.0, !in_box(i32(id.x), i32(id.y)));
     f[p.off_pc + i] = 0.0;
+}
+
+// ---- Outside the box (`calm`, on the frames the box changes): the air stilled and the smoke
+// there (too thin to see: the box holds all that shows) taken out, and level 0's pressure
+// cleared, so when the box grows again it meets calm air, never a wind left from before.
+@compute @workgroup_size(8, 8, 1)
+fn calm(@builtin(global_invocation_id) id: vec3<u32>) {
+    if !inside(id) || in_box(i32(id.x), i32(id.y)) {
+        return;
+    }
+    let x = id.x;
+    let y = id.y;
+    for (var k = 0u; k < 6u; k++) {
+        f[idx(VX0 + k, x, y)] = 0.0;
+    }
+    for (var k = 0u; k < 8u; k++) {
+        f[idx(DUST + k, x, y)] = 0.0;
+    }
+    f[idx(CURL, x, y)] = 0.0;
+    f[idx(EXPAND, x, y)] = 0.0;
+    f[idx(AGE, x, y)] = 0.0;
+    f[idx(AGE1, x, y)] = 0.0;
+    for (var k = 0u; k < 8u; k++) {
+        f[idx(TINT + k, x, y)] = 0.0;
+    }
+    f[idx(COARSE, x, y)] = 0.0;
+    f[idx(COARSE1, x, y)] = 0.0;
+    for (var k = 0u; k < 4u; k++) {
+        f[idx(FUEL + k, x, y)] = 0.0;
+    }
+    let i = y * p.n + x;
+    f[p.off_p + i] = 0.0;
+    f[p.off_rhs + i] = 0.0;
 }
 
 // The coarser level's correction added to this level's pressure (`ln`
 // this level's size).
 @compute @workgroup_size(8, 8, 1)
-fn prolong(@builtin(global_invocation_id) id: vec3<u32>) {
+fn prolong(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if id.x >= p.ln || id.y >= p.ln {
         return;
     }
@@ -932,7 +1001,39 @@ fn prolong(@builtin(global_invocation_id) id: vec3<u32>) {
     // (Damped: undamped, the coarse levels' rougher picture of the ground
     // made the solve diverge on a 512 grid; 0.6 with three sweeps either
     // side converges, tested on the processor first, 11 Dec.)
-    f[p.off_p + id.y * p.ln + id.x] += p.mg_damp * f[p.off_pc + cy * cn + cx];
+    f[p.off_p + id.y * p.ln + id.x] += p.mg_damp * prolong_at(p.off_pc, p.off_solc, cn, id.x, id.y);
+}
+
+// A coarser level's correction at this level's cell (x, y): its own coarse cell's (`mg_mode`
+// 0), or bilinear from the four nearest coarse cells that aren't ground (1), as a cell-centred
+// multigrid hands back (the code review of 14 Dec: the piecewise one made the solve weak, so
+// a second V-cycle bought almost nothing).
+fn prolong_at(offc: u32, solc: u32, C: u32, x: u32, y: u32) -> f32 {
+    if p.mg_mode < 0.5 {
+        let cx = min(x / 2u, C - 1u);
+        let cy = min(y / 2u, C - 1u);
+        return f[offc + cy * C + cx];
+    }
+    let u = f32(x) * 0.5 - 0.25;
+    let v = f32(y) * 0.5 - 0.25;
+    let x0 = i32(floor(u));
+    let y0 = i32(floor(v));
+    let tx = u - f32(x0);
+    let ty = v - f32(y0);
+    var sum = 0.0;
+    var ws = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let cx = clamp(x0 + (k & 1), 0, i32(C) - 1);
+        let cy = clamp(y0 + (k >> 1), 0, i32(C) - 1);
+        let ci = u32(cy) * C + u32(cx);
+        if f[solc + ci] > 0.5 {
+            continue;
+        }
+        let w = select(1.0 - tx, tx, (k & 1) == 1) * select(1.0 - ty, ty, (k >> 1) == 1);
+        sum += w * f[offc + ci];
+        ws += w;
+    }
+    return select(0.0, sum / ws, ws > 1e-6);
 }
 
 // ---- 4b. The multigrid's bottom: every level from `ln` (64 cells) down to
@@ -961,20 +1062,32 @@ fn b_p(L: u32, off: u32, x: i32, y: i32) -> f32 {
     return f[off + u32(y * n + x)];
 }
 
-fn b_relax(L: u32, off: u32, h: f32, sweeps: u32, li: u32) {
+// The bottom's box at a level `d` halvings under its first (`rx`.. in its first level's cells;
+// the whole level when `rw` is 0): corner and size.
+fn b_box(L: u32, d: u32) -> vec4<u32> {
+    if p.rw == 0u {
+        return vec4<u32>(0u, 0u, L, L);
+    }
+    let w = max(p.rw >> d, 1u);
+    let h = max(p.rh >> d, 1u);
+    return vec4<u32>(min(p.rx >> d, L - w), min(p.ry >> d, L - h), w, h);
+}
+
+fn b_relax(L: u32, off: u32, h: f32, sweeps: u32, li: u32, bx: vec4<u32>) {
     for (var s = 0u; s < sweeps; s++) {
         for (var color = 0u; color < 2u; color++) {
-            for (var i = li; i < L * L; i += BOTTOM_T) {
-                let x = i32(i % L);
-                let y = i32(i / L);
+            for (var j = li; j < bx.z * bx.w; j += BOTTOM_T) {
+                let x = i32(bx.x + j % bx.z);
+                let y = i32(bx.y + j / bx.z);
+                let i = u32(y) * L + u32(x);
                 if ((u32(x) + u32(y)) & 1u) != color || b_solid(L, off, x, y) {
                     continue;
                 }
                 var sum = 0.0;
                 var k = 0.0;
-                for (var j = 0; j < 4; j++) {
-                    let dx = select(select(0, 1, j == 0), -1, j == 1);
-                    let dy = select(select(0, 1, j == 2), -1, j == 3);
+                for (var q4 = 0; q4 < 4; q4++) {
+                    let dx = select(select(0, 1, q4 == 0), -1, q4 == 1);
+                    let dy = select(select(0, 1, q4 == 2), -1, q4 == 3);
                     if b_solid(L, off, x + dx, y + dy) {
                         continue;
                     }
@@ -1003,19 +1116,30 @@ fn bottom(@builtin(local_invocation_index) li: u32) {
         if L <= 8u || depth >= 7u {
             break;
         }
-        b_relax(L, off, h, 3u, li);
-        for (var i = li; i < L * L; i += BOTTOM_T) {
-            let x = i32(i % L);
-            let y = i32(i / L);
+        let bx = b_box(L, depth);
+        b_relax(L, off, h, 3u, li, bx);
+        // (The residual over the box; outside it nothing drives the solve and it stays 0.)
+        for (var j = li; j < L * L; j += BOTTOM_T) {
+            let x = i32(j % L);
+            let y = i32(j / L);
+            if u32(x) >= bx.x && u32(y) >= bx.y && u32(x) < bx.x + bx.z && u32(y) < bx.y + bx.w {
+                continue;
+            }
+            f[off + 2u * L * L + j] = 0.0;
+        }
+        for (var j = li; j < bx.z * bx.w; j += BOTTOM_T) {
+            let x = i32(bx.x + j % bx.z);
+            let y = i32(bx.y + j / bx.z);
+            let i = u32(y) * L + u32(x);
             if b_solid(L, off, x, y) {
                 f[off + 2u * L * L + i] = 0.0;
                 continue;
             }
             let c = b_p(L, off, x, y);
             var lap = 0.0;
-            for (var j = 0; j < 4; j++) {
-                let dx = select(select(0, 1, j == 0), -1, j == 1);
-                let dy = select(select(0, 1, j == 2), -1, j == 3);
+            for (var q4 = 0; q4 < 4; q4++) {
+                let dx = select(select(0, 1, q4 == 0), -1, q4 == 1);
+                let dy = select(select(0, 1, q4 == 2), -1, q4 == 3);
                 if b_solid(L, off, x + dx, y + dy) {
                     continue;
                 }
@@ -1046,7 +1170,7 @@ fn bottom(@builtin(local_invocation_index) li: u32) {
         h = 2.0 * h;
         depth++;
     }
-    b_relax(L, off, h, 16u, li);
+    b_relax(L, off, h, 16u, li, b_box(L, depth));
     // Up: each finer level takes the coarser one's correction, then relaxes.
     loop {
         if depth == 0u {
@@ -1058,19 +1182,21 @@ fn bottom(@builtin(local_invocation_index) li: u32) {
         L = 2u * C;
         h = 0.5 * h;
         off = offs[depth];
-        for (var i = li; i < L * L; i += BOTTOM_T) {
-            let cx = min((i % L) / 2u, C - 1u);
-            let cy = min((i / L) / 2u, C - 1u);
-            f[off + i] += p.mg_damp * f[coff + cy * C + cx];
+        let bx = b_box(L, depth);
+        for (var j = li; j < bx.z * bx.w; j += BOTTOM_T) {
+            let x = bx.x + j % bx.z;
+            let y = bx.y + j / bx.z;
+            f[off + y * L + x] += p.mg_damp * prolong_at(coff, coff + 3u * C * C, C, x, y);
         }
         storageBarrier();
-        b_relax(L, off, h, 3u, li);
+        b_relax(L, off, h, 3u, li, bx);
     }
 }
 
 // ---- 5. The wind made to obey it: u = u* − dt ∇p.
 @compute @workgroup_size(8, 8, 1)
-fn project(@builtin(global_invocation_id) id: vec3<u32>) {
+fn project(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -1161,7 +1287,8 @@ fn face_flux(slot: u32, xl: i32, yl: i32, dx: i32, dy: i32, u_in: f32) -> f32 {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
+fn carry(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -1283,7 +1410,8 @@ fn age_of(x: i32, y: i32) -> f32 {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn carry_done(@builtin(global_invocation_id) id: vec3<u32>) {
+fn carry_done(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -1303,7 +1431,8 @@ fn carry_done(@builtin(global_invocation_id) id: vec3<u32>) {
 // the wind, each started afresh on its own cycle (`flags`), so the grain
 // rides the smoke without stretching for ever.
 @compute @workgroup_size(8, 8, 1)
-fn grain(@builtin(global_invocation_id) id: vec3<u32>) {
+fn grain(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -1325,7 +1454,8 @@ fn grain(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn grain_done(@builtin(global_invocation_id) id: vec3<u32>) {
+fn grain_done(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
@@ -1337,7 +1467,8 @@ fn grain_done(@builtin(global_invocation_id) id: vec3<u32>) {
 // ---- 8. Light from the sky, down along each place's own up, dimmed by
 // the smoke over it, stopped by rock.
 @compute @workgroup_size(8, 8, 1)
-fn light(@builtin(global_invocation_id) id: vec3<u32>) {
+fn light(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let id = gid + vec3<u32>(p.rx, p.ry, 0u);
     if !inside(id) {
         return;
     }
