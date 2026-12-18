@@ -42,13 +42,30 @@ pub struct Built {
 
 #[allow(clippy::too_many_arguments)]
 pub fn build(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, ground: &(dyn Fn((f64, f64)) -> (f64, f64) + Sync)) -> Built {
-    let mut b = Built { pos: Vec::with_capacity(60_000 * 6), col: Vec::with_capacity(60_000 * 6), lights: Vec::new(), puffs: crate::energy_art::Puffs::default(), quads: 0 };
+    // (Its buffers taken from a pool and given back once laid: fresh ones each frame were 10 MB
+    // of new memory an Accumulator, and the system's page faults ran them one at a time.)
+    let (pos, col) = POOL.lock().unwrap().pop().unwrap_or_default();
+    let mut b = Built { pos, col, lights: Vec::new(), puffs: crate::energy_art::Puffs::default(), quads: 0 };
     let t0 = std::time::Instant::now();
     b.quads = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, &mut b.pos, &mut b.col, &mut b.lights, &mut b.puffs, Some(ground));
     if dft_sim::flag!("DFT_DRAWPROF") {
         eprintln!("accone: {:.2} ms, {} quads", t0.elapsed().as_secs_f64() * 1000.0, b.quads);
     }
     b
+}
+
+/// Buffers for building Accumulators, kept from frame to frame.
+#[allow(clippy::type_complexity)]
+static POOL: std::sync::Mutex<Vec<(Vec<[f32; 3]>, Vec<[f32; 4]>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Give a built Accumulator's buffers back once its blocks are laid.
+pub fn give_back(mut pos: Vec<[f32; 3]>, mut col: Vec<[f32; 4]>) {
+    pos.clear();
+    col.clear();
+    let mut p = POOL.lock().unwrap();
+    if p.len() < 64 {
+        p.push((pos, col));
+    }
 }
 
 /// Pour what one Accumulator gave off into the fluid smoke (on the main thread, in order).

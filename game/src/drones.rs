@@ -1959,19 +1959,27 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             let built: Vec<_> = if dft_sim::flag!("DFT_ACC_SERIAL") {
                 vis.iter().map(one).collect()
             } else {
+                // (On a pool of their own: the simulation keeps the shared one busy.)
                 use rayon::prelude::*;
-                vis.par_iter().map(one).collect()
+                static POOL: std::sync::LazyLock<rayon::ThreadPool> = std::sync::LazyLock::new(|| rayon::ThreadPoolBuilder::new().num_threads(8).thread_name(|i| format!("acc-draw-{i}")).build().expect("the Accumulators' drawing pool"));
+                POOL.install(|| vis.par_iter().map(one).collect())
             };
+            let t_lay = std::time::Instant::now();
+            let par_ms = t_lay.duration_since(t_acc).as_secs_f64() * 1000.0;
+            // (Room for all of them at once: growing as each was laid copied everything again.)
+            pos.reserve(built.iter().map(|b| b.pos.len()).sum());
+            col.reserve(built.iter().map(|b| b.col.len()).sum());
             for (a, b) in vis.iter().zip(built) {
                 quads += b.quads;
                 pos.extend_from_slice(&b.pos);
                 col.extend_from_slice(&b.col);
                 al.extend_from_slice(&b.lights);
                 crate::accumulator::pour(&v, a, now, real_t, &b.puffs);
+                crate::accumulator::give_back(b.pos, b.col);
             }
             crate::accumulator::pour_movers(&v);
             if dft_sim::flag!("DFT_DRAWPROF") && !vis.is_empty() {
-                eprintln!("accprof: {:.2} ms for {} in view, {} quads so far", t_acc.elapsed().as_secs_f64() * 1000.0, vis.len(), quads);
+                eprintln!("accprof: {:.2} ms for {} in view, {} quads so far (built {:.2}, laid and poured {:.2})", t_acc.elapsed().as_secs_f64() * 1000.0, vis.len(), quads, par_ms, t_lay.elapsed().as_secs_f64() * 1000.0);
             }
             for (x, y, reach, c, i) in al {
                 crate::fx::emit(x, y, reach, c, i);

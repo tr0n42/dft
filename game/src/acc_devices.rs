@@ -1159,8 +1159,15 @@ fn fusion(d: &Dev, o: &mut Out) {
                 (-r_star + 2.0 * r_star * f, y)
             })
             .collect();
-        for w in -nr..=nr {
-            for u in -nr..=nr {
+        // (The granules' points worked out once a frame, not nine times a block; zoomed out, a
+        // block a drawn cell (the performance pass, 18 Dec).)
+        let gn = (nr / 4 + 2) as i64;
+        let side = (2 * gn + 1) as usize;
+        let pts: Vec<(f64, f64)> = (0..side * side).map(|i| gcell((i % side) as i64 - gn, (i / side) as i64 - gn)).collect();
+        let pt_at = |gx: i64, gy: i64| pts[((gy + gn) as usize).min(side - 1) * side + ((gx + gn) as usize).min(side - 1)];
+        let stepc = ras.grid().max(1.0) as usize;
+        for w in (-nr..=nr).step_by(stepc) {
+            for u in (-nr..=nr).step_by(stepc) {
                 let (fu, fw) = (u as f64, w as f64);
                 let dd = fu.hypot(fw);
                 if dd > r_star + 0.5 {
@@ -1170,7 +1177,7 @@ fn fusion(d: &Dev, o: &mut Out) {
                 let (mut d1, mut d2, mut best) = (1e9f64, 1e9f64, (0i64, 0i64));
                 for oy in -1..=1 {
                     for ox in -1..=1 {
-                        let pt = gcell(gx + ox, gy + oy);
+                        let pt = pt_at(gx + ox, gy + oy);
                         let dq = (pt.0 - fu).hypot(pt.1 - fw);
                         if dq < d1 {
                             d2 = d1;
@@ -1982,24 +1989,28 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     }
     // The ground's hedgehog (E22): loose ground within 30 m of its plumb line standing up in
     // spikes 1-3 blocks, every 3-5 m, leaning toward the plumb line, taller as it eats.
-    {
+    // (One batch of blocks for all of them, laid along the ground at the plumb point; none far
+    // off, where a spike is under a pixel (the performance pass, 18 Dec).)
+    if d.scr.mpp < 2.5 {
         let g0 = d.ground_under(hc);
         let r0 = g0.0.hypot(g0.1).max(1.0);
         let (tx, ty) = (-g0.1 / r0, g0.0 / r0);
+        let mut ras = d.ras_level(g0);
         let mut x = -30.0;
         let mut k = 0u64;
         while x <= 30.0 {
             let gp = d.ground_under((g0.0 + tx * x, g0.1 + ty * x));
-            let mut ras = d.ras_level(gp);
+            // (Its height over the plumb point's ground, along the up there.)
+            let up = (gp.0 - g0.0) * g0.0 / r0 + (gp.1 - g0.1) * g0.1 / r0;
             let len = 1 + ((h(k, (t / 0.7) as u64, 0x4E6) * 1.5 + appetite * 1.5) as i32).min(2);
             let lean = if x < 0.0 { 1.0 } else { -1.0 };
             for s2 in 1..=len {
-                ras.put((lean * (s2 - 1) as f64 * 0.5).round() as f32, s2 as f32, lin(st(&DUST, 2 + s2 as usize)));
+                ras.put((x + lean * (s2 - 1) as f64 * 0.5).round() as f32, (up + s2 as f64).round() as f32, lin(st(&DUST, 2 + s2 as usize)));
             }
-            o.quads += ras.flush(o.pos, o.col);
             x += 3.0 + 2.0 * h(k, 1, 0x4E7) + (h(k, 2, 0x4E8) - 0.5) * 2.0;
             k += 1;
         }
+        o.quads += ras.flush(o.pos, o.col);
     }
     // What it eats: each cell of ground sends some 20 specks of dust up a
     // twisting column into it (more on the lever), turning to fire near the
