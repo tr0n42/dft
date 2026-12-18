@@ -195,3 +195,15 @@ into it recently." Then: "the jets need to be more than just a graphic"; "it nee
 **Lessons.**
 - A device's spectacle should be its working: what it does (feeds the generators, works the ground) is the show, and
   its strength should follow what the simulation is doing.
+
+### 18 Dec 2026: the Accumulator's walk and its landing
+Benjamin, watching it walk: "the feet work like an elephant trunk and turns at steep angles. I'd prefer the legs rise
+higher, seek their foothold, and stomp down onto the ground, blasting material away and showing the weight of the bot."
+On the first stamp (a small blast at each foot): "we don't need shock fronts per footfall. just ejected material."
+On its landing: "on deployment the accumulator seems to teleport down a bit into it's deplyment position. rectify that
+with it's landing animation so it doesn't shift before waking up."
+
+**Lessons.**
+- A giant walker's weight is shown by the step: high lift, a pause to find footing, a hard stamp that moves ground.
+- Small repeated actions throw material, not blasts: shock fronts are for real explosions.
+- No body jumps between frames: a correction from the simulation is played as motion (a fall, a settle).

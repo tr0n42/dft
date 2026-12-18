@@ -230,3 +230,13 @@ beneath." Then: "fix the furnace. it looks like a face and it's terrifying."
 - Containment must not read as a simple grabbing machine (claw, tongs): organic, uneven, more than one kind of part.
 - An effect that strikes something must look caused and physical: beams leave along their source's axis, reach what
   they hit, and act on the world (fluid, ground), never a picture anchored to a convenient point.
+
+### 18 Dec 2026: the Accumulator's legs
+Benjamin: "the feet work like an elephant trunk and turns at steep angles"; deploying, turned one segment at a time,
+"they don't curve smoothly annd they end up looking like a bracket"; "they can even be stored inside the body and
+extend outward almost straight up so they dont' intersect the ground, then curl downward"; "Feel free to "extend" the
+legs by adding segments dynamically (like an extendable hose)".
+
+**Lessons.**
+- A leg is one smooth curve with no sharp turn near its end; a lifted lower leg follows its shin's line.
+- Folding and unfolding bends the whole leg evenly like a hose, never joint by joint.
