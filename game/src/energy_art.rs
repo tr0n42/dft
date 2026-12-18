@@ -1716,7 +1716,12 @@ impl LegBoot {
         let len = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0).hypot(b.1 - a.1);
         let stand = [ang(p[0], p[1]), ang(p[1], p[2]), ang(p[2], p[3])];
         let lens = [len(p[0], p[1]), len(p[1], p[2]), len(p[2], p[3])];
-        let folded = [-110f32.to_radians(), 72f32.to_radians(), -100f32.to_radians()];
+        // (Benjamin, 18 Dec: "fix the leg deployment. they can even be stored inside the body and
+        // extend outward almost straight up so they dont' intersect the ground, then curl downward
+        // and lifts itsefl up": stored (a stub at the hip, inside the body), then run out almost
+        // straight up like a hose, then curling down from the tip, the foot first.)
+        let folded = [84f32.to_radians(), 86f32.to_radians(), 88f32.to_radians()];
+        let upright = [80f32.to_radians(), 85f32.to_radians(), 88f32.to_radians()];
         let raised = [68f32.to_radians(), 18f32.to_radians(), -62f32.to_radians()];
         let lerp_a = |a: f32, b: f32, t: f32| {
             let d = (b - a + PI).rem_euclid(2.0 * PI) - PI;
@@ -1727,10 +1732,13 @@ impl LegBoot {
             t * t * (3.0 - 2.0 * t)
         };
         let (angs, scale): ([f32; 3], [f32; 3]) = match *self {
-            LegBoot::Folded => (folded, [0.35; 3]),
+            LegBoot::Folded => (folded, [0.05; 3]),
             LegBoot::Unfurl(u) => {
-                let w = [smooth(u / 0.5), smooth((u - 0.25) / 0.5), smooth((u - 0.5) / 0.5)];
-                ([lerp_a(folded[0], raised[0], w[0]), lerp_a(folded[1], raised[1], w[1]), lerp_a(folded[2], raised[2], w[2])], [0.35 + 0.65 * w[0], 0.35 + 0.65 * w[1], 0.35 + 0.65 * w[2]])
+                // (Out of the body straight up, growing like a hose over the first 60%...)
+                let grow = 0.05 + 0.95 * smooth(u / 0.6);
+                // (...then curling down from its tip: the foot, then the shin, then the thigh.)
+                let w = [smooth((u - 0.8) / 0.2), smooth((u - 0.7) / 0.25), smooth((u - 0.6) / 0.25)];
+                ([lerp_a(upright[0], raised[0], w[0]), lerp_a(upright[1], raised[1], w[1]), lerp_a(upright[2], raised[2], w[2])], [grow; 3])
             }
             LegBoot::Crash(c) => {
                 let k = c * c;
