@@ -116,3 +116,9 @@ use them to the detriment of surroundings and cutters around the reactors ... we
 Benjamin: "the bellies that get dropped down need a startup sequence for each type. It's kind of strange seeing a prebuilt black hole lowering from the machine ... The fission reactor should have a startup complete with chernokov radiation. The artificial star should be made with lasers and plasma. The antimatter motes should be split apart from one seed mote. And the black hole should be a mini neutron star taken over the edge by a pure energy beam from orbit."
 
 **Lesson.** A power source is never shown arriving finished: it is made or lit on the spot, in a sequence that shows how it works.
+
+### 18 Dec, the bristles and keepers
+Benjamin, asked to approve fewer, bolder bristles (E4r): "I can't even see the bristles so just go with whatever you
+think. If you are talking about the helper drones, I don't think it matters all that much".
+
+**Lesson.** He does not weigh details he cannot see at play zoom (the bristles, the keeper drones): decide them yourself; put the drama in what reads at game size.

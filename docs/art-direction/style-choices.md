@@ -23,9 +23,10 @@ direction.md and choice.md):
   every 5-10 s), at least 3 m apart, crowding toward the side that last flared. No ring, no even spacing, no mirror
   pairs.
 - E3 Pushes: a 1-block ION line 2-4 long from keeper to energy, an ION 1 contact on the rim; at most 40% at once.
-- E4 Iron bristles: 9-15 Dark bristles under the cradle, 1 wide, 2-6 long, every 2-3 blocks, neighbours differing by
-  1+, a tip lit at the energy's step 3, leaning to the energy; 2-3 calm, 4-6 under strain, changing at most 1 block
-  every 0.2 s.
+- E4 Iron bristles (revised E4r, 18 Dec): Dark bristles under the cradle every 3 blocks (about 6), 1 wide, 2-6 long,
+  neighbours differing by 1+, a tip lit at the energy's step 3, leaning to the energy; 2-3 calm, 4-6 under strain,
+  changing at most 1 block every 0.2 s. (Benjamin: "I can't even see the bristles so just go with whatever you
+  think.")
 - E5 Burnout: the lamp steps FIRE 3, 4, 5 over 0.3 s; the keeper falls at the body's gravity turning in 90-degree
   steps with a SOOT wisp, lands as a FIRE 5 speck that goes dark and stays 60 s; a rope of 2-4 replacements leaves a
   hatch in the cradle within 2-4 s.

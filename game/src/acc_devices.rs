@@ -1076,8 +1076,9 @@ fn keeper_at(t: f64, i: usize, c: (f64, f64), r_lo: f64, r_hi: f64, pulls: &[(f6
 /// toward the energy's middle `c`; `strain` 0-1 stretches them (2-3 blocks calm, 4-6 strained),
 /// stepped every 0.2 s; tips lit at `tip`. 9-15 of them by `salt`, every 2-3 blocks.
 fn bristles(ras: &mut Raster, t: f64, top: f64, half: i32, c: (f64, f64), strain: f64, tip: [f32; 3], salt: u64) {
-    // (2-3 blocks apart (E4): as many as fit.)
-    let n = ((2 * half) as f64 / 2.5).round().max(3.0) as i32;
+    // (Every 3 blocks (the director's E4r, Benjamin 18 Dec: "just go with whatever you think"):
+    // about 6 under a 16-18 m cradle.)
+    let n = ((2 * half) as f64 / 3.0).round().max(3.0) as i32;
     let step = (2 * half) as f64 / n as f64;
     let q = (t / 0.2).floor();
     for k in 0..n {
