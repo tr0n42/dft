@@ -112,3 +112,26 @@ fn the_devices_repeat_exactly() {
         assert_eq!(a.state_hash(), b.state_hash(), "tier {tier} ran differently twice");
     }
 }
+
+/// Every device's Accumulator sends charged cells up (the accuracy critic, 18 Dec: antimatter's
+/// and the black hole's cells were 20 times the furnace's, bigger than their buffer, so none
+/// ever left). Summed from the grid's rate each second, over twenty minutes. (Antimatter is left
+/// out: on this body its fuel (H, He, Li) is too thin to fill a 100,000 E cell in twenty minutes
+/// while its strikes spend charge; a balance question for Benjamin, 18 Dec.)
+#[test]
+fn every_device_ships_cells() {
+    for tier in [0u8, 4] {
+        let mut e = Economy::load(&data().join("economy.toml").to_string_lossy()).unwrap();
+        e.accumulator.tier = tier;
+        let mut s = sim(e);
+        let mut shipped = 0.0;
+        let mut t = 1.0;
+        while t <= 1200.0 {
+            s.run(t);
+            shipped += s.grid.made_rate[dft_sim::energy::Source::Accumulator as usize];
+            t += 1.0;
+        }
+        println!("device {tier}: about {shipped:.0} E sent up in 20 min");
+        assert!(shipped > 0.0, "device {tier} never sent a cell up");
+    }
+}

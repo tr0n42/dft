@@ -205,8 +205,6 @@ struct Mem {
     pools: Vec<(f64, f64, f64, f32)>,
     glints: Vec<(f64, f64, f64)>,
     meal: Option<(f64, f64)>,
-    /// What the black hole has eaten while drawn (cells and rubble 1, a cutter 5): its growth.
-    grown: f64,
 }
 
 static MEM: std::sync::LazyLock<std::sync::Mutex<HashMap<(u32, u8), Mem>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
@@ -1117,7 +1115,9 @@ fn fusion(d: &Dev, o: &mut Out) {
     let mech = (d.p.boot.mech as f64).clamp(0.0, 1.0);
     let lasing = mech < 0.35 && drop_k >= 1.0;
     let grow = smooth(((mech - 0.35) / 0.65).clamp(0.0, 1.0));
-    let r_star = 14.0 * grow;
+    // (Banked, 70% of its size and dimmer; burning, eased to full over 2 s (the director's E10r).)
+    let burn_k = d.heat.clamp(0.0, 1.0);
+    let r_star = 14.0 * grow * (0.7 + 0.3 * burn_k);
     let hatch = (0.0, d.heart_drop - 2.0);
     // The lash (E12): every 60-120 s walking, on a stamp; a 1 s warning before it.
     // (The simulation decides it (its Lash event: where it reaches, when, the cutters it burns);
@@ -1210,6 +1210,10 @@ fn fusion(d: &Dev, o: &mut Out) {
                 if dd > r_star - 2.0 {
                     k += 1;
                 }
+                // (Banked: no white.)
+                if burn_k < 0.5 && k == 0 {
+                    k = 1;
+                }
                 for sp in &spots {
                     let ds = (fu - sp.0).hypot(fw - sp.1);
                     if ds < 1.6 {
@@ -1242,7 +1246,7 @@ fn fusion(d: &Dev, o: &mut Out) {
         }
         // A small flare's loop: 2 thick, rising 6-16 m in 0.8 s, held, draining back in 1.5 s;
         // HALO 1 at its feet, HALO 3 at its top.
-        if fk < f_life && grow >= 1.0 {
+        if fk < f_life && grow >= 1.0 && burn_k > 0.5 {
             // (An open hook, never a closed handle: its far end lifts off the limb (the art
             // critic, 18 Dec); its height in step with the star's size.)
             let tall_max = (6.0 + 10.0 * h(fi, 4, 0xF1E)) * r_star / 14.0;
@@ -1566,7 +1570,10 @@ fn antimatter(d: &Dev, o: &mut Out) {
     };
     let pull_in = (0.12 * wander).max(0.5 * warn_k).max(0.75 * scare_k);
     let sep = (23.0 - 11.0 * pull_in) * split;
-    let (ra_, rb) = (1.0 + 4.0 * swell, 1.5 + 5.5 * swell);
+    // (Their size from the antimatter stored (its charge's cube root), from the seed's up (the
+    // director's E36; the accuracy critic, 18 Dec: they swelled on the clock while it held none).)
+    let held = 0.45 + 0.55 * (d.a.charge as f64).clamp(0.0, 1.0).cbrt();
+    let (ra_, rb) = (1.0 + 4.0 * swell * held, 1.5 + 5.5 * swell * held);
     // (A slow bob each, its own: the pair tilting a little, never crossing.)
     let (ya, yb) = (1.5 * (t * 0.23 + 1.0).sin() * swell, 1.5 * (t * 0.17 + 4.0).sin() * swell);
     let (xa, xb) = (sep * 0.58, -sep * 0.42);
@@ -1830,14 +1837,9 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     let t = d.now;
     let lev = lever();
     // It grows as it eats (E24): the hole 12 to 16 m, the disk 34 to 44 m, eased.
-    for e in d.a.events.iter().filter(|e| e.3 > m.last_t && e.3 <= t) {
-        m.grown += match e.0 {
-            AccEventKind::EatCutters => 5.0,
-            AccEventKind::EatCell | AccEventKind::EatRubble => 1.0,
-            _ => 0.0,
-        };
-    }
-    let g = 1.0 + 0.33 * (m.grown / 600.0).min(1.0);
+    // (From the mass the simulation booked it eating, whoever was watching (the critics, 18 Dec):
+    // full grown at 10,000 t.)
+    let g = 1.0 + 0.33 * (d.a.eaten_kg / 1.0e7).min(1.0);
     // (Startup (Benjamin, 18 Dec: "the black hole should be a mini neutron star taken over the
     // edge by a pure energy beam from orbit"): a neutron star let down with the drop, its beams
     // sweeping; a beam from orbit falls on it, it flares and collapses, and the hole and its disk

@@ -1132,7 +1132,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // (The heart itself is the device's: acc_devices.rs draws it after the
     // chassis, with the core's contents and the crown.)
     let hr = ap(&pp, "heart_r");
-    let (heat, since_out) = if a.tier > 0 { (1.0, -1.0) } else { eased_heat(a.id, a.burning, real_t) };
+    // (The furnace, fission and fusion drawn at their real burn, eased (the accuracy critic, 18
+    // Dec: fusion blazed while it burned 1% of the time); antimatter and the black hole hold
+    // what they hold.)
+    let (heat, since_out) = if a.tier > 2 { (1.0, -1.0) } else { eased_heat(a.id, a.burning, real_t) };
     // (The furnace ignites as it wakes (Benjamin, 18 Dec: "The furnace is easy and just ignites
     // and begins working"): its fire comes up with the machine.)
     let heat = if a.tier == 0 { heat * smooth(p.boot.mech.clamp(0.0, 1.0) as f64) } else { heat };

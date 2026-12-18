@@ -107,6 +107,9 @@ pub struct Accumulator {
     pub flare: Option<((f64, f64), u64)>,
     /// Fusion: its star's lash coming, the point it reaches toward and when (tick).
     pub lash: Option<((f64, f64), u64)>,
+    /// The mass its device has eaten this run (kg: the black hole's growth; the critics, 18 Dec:
+    /// kept by the drawing it depended on the camera).
+    pub eaten_kg: f64,
     /// Its delivery: whether its package has hit, and the crater's floor
     /// under its middle (radius, m; 0 until it is known).
     pub impacted: bool,
@@ -206,6 +209,8 @@ pub struct AccView {
     /// Hopper and buffer fill (0 to 1), and the element burning.
     pub hopper: f32,
     pub charge: f32,
+    /// What its device has eaten this run (kg).
+    pub eaten_kg: f64,
     pub el: u16,
     /// Trips under way: (up?, start, arrive) in game seconds, and the
     /// element carried down.
@@ -620,6 +625,7 @@ impl Sim {
         // Benjamin, 17 Dec.)
         self.acc_eaten_kg += kg;
         let ac = &mut self.accumulators[k];
+        ac.eaten_kg += kg;
         ac.charge = (ac.charge + kg * dev.eat_e_per_kg).min((spec.buffer_e * dev.cell_mul).max(ac.charge));
     }
 
@@ -665,7 +671,7 @@ impl Sim {
                 let foot_a = feet_round(&spec, a, g);
                 let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
                 let landed = now + self.ticks(spec.land_s);
-                self.accumulators.push(Accumulator { id: h_i, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier }, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, impacted: false, pit_r: 0.0 });
+                self.accumulators.push(Accumulator { id: h_i, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier }, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, impacted: false, pit_r: 0.0 });
             }
         }
         for k in 0..self.accumulators.len() {
@@ -752,7 +758,11 @@ impl Sim {
             // one up (the accuracy critic, 18 Dec).)
             let room = (spec.buffer_e * cell_mul - ac.charge).max(0.0);
             let per_kg = if ac.hopper_kg > 1e-9 { ac.hopper_e / ac.hopper_kg } else { 0.0 };
-            let kg = (spec.burn_kg_per_s * burn_mul * dt).min(ac.hopper_kg).min(if per_kg > 0.0 { room / per_kg } else { 0.0 });
+            // (At most the pace its cells can leave at (a quarter over): burning in bursts at full
+            // rate it burned about 1% of the time and sat banked between (the accuracy critic, 18
+            // Dec); now it burns steadily while its cells go up, and banks only when they can't.)
+            let pace_e = cell_e / spec.courier_every_s.max(0.1) * 1.25 * dt;
+            let kg = (spec.burn_kg_per_s * burn_mul * dt).min(ac.hopper_kg).min(if per_kg > 0.0 { room.min(pace_e) / per_kg } else { 0.0 });
             ac.burning = kg > 1e-9;
             if ac.burning {
                 let e = kg * per_kg;
@@ -940,7 +950,8 @@ impl Sim {
                 tier: a.tier,
                 burning: a.burning,
                 hopper: (a.hopper_kg / spec.hopper_kg.max(1.0)).clamp(0.0, 1.0) as f32,
-                charge: (a.charge / spec.buffer_e.max(1.0)).clamp(0.0, 1.0) as f32,
+                charge: (a.charge / (spec.buffer_e * self.device_at(a.tier).map_or(1.0, |d| d.cell_mul)).max(1.0)).clamp(0.0, 1.0) as f32,
+                eaten_kg: a.eaten_kg,
                 el: a.hopper_el,
                 trips: a.trips.iter().map(|t| (t.up, t.start as f64 * ts, t.arrive as f64 * ts, t.el)).collect(),
                 mother_r: self.mother.radius,
@@ -1035,6 +1046,9 @@ impl Sim {
                     None => o.u8(0),
                 }
             }
+            if version >= 29 {
+                o.f64(a.eaten_kg);
+            }
             o.u32(a.trips.len() as u32);
             for t in &a.trips {
                 o.u8(t.up as u8);
@@ -1081,12 +1095,13 @@ impl Sim {
             let took_at = if version >= 26 { r.u64()? } else { 0 };
             let flare = if version >= 26 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
             let lash = if version >= 28 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
+            let eaten_kg = if version >= 29 { r.f64()? } else { 0.0 };
             let nt = r.u32()? as usize;
             let mut trips = Vec::with_capacity(nt);
             for _ in 0..nt {
                 trips.push(AccTrip { up: r.u8()? == 1, start: r.u64()?, arrive: r.u64()?, kg: r.f64()?, e: r.f64()?, el: r.u32()? as u16 });
             }
-            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, impacted, pit_r });
+            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, eaten_kg, impacted, pit_r });
         }
         // (The reserve's cap is the ships'; with no accumulator, as it was.)
         if self.eco.accumulator.enabled {
@@ -1114,6 +1129,7 @@ impl Sim {
             if let Some((at, t)) = a.lash {
                 mix(at.0.to_bits().rotate_left(7) ^ at.1.to_bits().rotate_left(23) ^ t.rotate_left(47));
             }
+            mix(a.eaten_kg.to_bits().rotate_left(11));
             mix(a.pit_r.to_bits() ^ a.impacted as u64);
         }
     }
