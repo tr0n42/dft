@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accumulator test planet</title>
+<meta name="claude:search" content="A footage player for the Accumulator, a four-legged walking reactor from the game The Dark Forest Theory, filmed on the game's test planet. Pick one of five power devices, play, pause, scrub and change speed through its landing, waking and walking. Dark game-style page with a large pixel-art viewer and coloured device tabs; like a replay viewer or a video scrubber.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--void:#05070c;--panel:#0b1117;--edge:#1f2d2c;--ink:#d5dfdb;--dim:#93a19d;--lamp:#2ed66e;--acc:#ff9a3c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--void);color:var(--ink);font:16px/1.55 "IBM Plex Sans","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+header{padding:14px 16px 6px;max-width:900px;margin:0 auto}
+h1{font:700 clamp(26px,6vw,40px)/1.05 "Chakra Petch","Bahnschrift",sans-serif;margin:0 0 4px}
+header p{margin:0;color:var(--dim);font-size:14px}
+main{max-width:900px;margin:0 auto;padding:0 16px 32px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+nav button{flex:1 1 0;min-height:44px;border:1px solid var(--edge);background:var(--panel);color:var(--ink);font:600 14px "Chakra Petch",sans-serif;border-radius:6px;cursor:pointer;border-bottom:3px solid var(--c)}
+nav button[aria-pressed=true]{background:color-mix(in srgb,var(--c) 22%,var(--panel));border-color:var(--c)}
+.stage{position:relative;background:#000;border:1px solid var(--edge);border-radius:6px;overflow:auto;max-height:78vh}
+canvas{display:block;width:100%;image-rendering:pixelated}
+.stage.zoom canvas{width:220%}
+.tag{position:absolute;left:8px;top:6px;font:600 13px "Chakra Petch",sans-serif;background:#000a;padding:2px 6px;border-radius:4px;pointer-events:none}
+.wait{position:absolute;right:8px;top:6px;font-size:13px;color:var(--dim);background:#000a;padding:2px 6px;border-radius:4px}
+.ctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.ctl button,.ctl select{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--edge);background:var(--panel);color:var(--ink);font:600 15px "IBM Plex Sans",sans-serif;border-radius:6px;cursor:pointer}
+.ctl button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.segs{display:flex;gap:6px;flex-wrap:wrap}
+.note{border-left:3px solid var(--acc);padding:4px 12px;margin:12px 0;color:var(--ink)}
+.note b{font-family:"Chakra Petch",sans-serif}
+small{color:var(--dim);font-size:13px;display:block;margin-top:14px}
+</style>
+</head>
+<body>
+<header>
+<h1>Accumulator test planet</h1>
+<p>Real footage from the game on the 25 km dev planet, tonight's build. Pick a device, then play or scrub.</p>
+</header>
+<main>
+<nav id="devs"></nav>
+<div class="stage" id="stage"><canvas id="cv" width="360" height="400"></canvas><span class="tag" id="tag"></span><span class="wait" id="wait" hidden></span></div>
+<input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time">
+<div class="ctl">
+<button id="play" aria-label="Play">▶</button>
+<select id="speed" aria-label="Speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+<button id="zoom" aria-pressed="false">Zoom</button>
+<div class="segs" id="segs"></div>
+</div>
+<div class="note" id="note"></div>
+<small>Each clip is the game itself, recorded frame by frame on its own clock (one frame every 0.1 game seconds), cropped to the machine. The game can't run on a phone; this is the closest thing.</small>
+</main>
+<script>
+{
+const DEV=[
+ {name:'Furnace',c:'#ff9a3c',note:'<b>Furnace.</b> A skip car of fuel climbs the rail up the right lobe, over its shoulder and down to the hopper at the foot of the V. When it delivers, a lump falls down the core to the firebox, the glass flares outward and the smokestacks cough. When its hopper runs dry it banks down over about 3 s and leaves embers.'},
+ {name:'Fission',c:'#7be05a',note:'<b>Fission.</b> A bone fuel cask with a gold band rides the rail to the carousel at the maw. Green neutron beads run through the glass; the cooling tower steams.'},
+ {name:'Fusion',c:'#ff7ac8',note:'<b>Fusion.</b> A frost-white canister rides the rail to the maw; at delivery a bead falls down the core into the iris. The pink beam arches across the V, held by two drones.'},
+ {name:'Antimatter',c:'#b48cff',note:'<b>Antimatter.</b> A trap bottle indexes up the rail. The horseshoe of magnets is its crown; the bubble chamber window shows hooked particle tracks.'},
+ {name:'Black hole',c:'#5aa0ff',note:'<b>Black hole.</b> Matter flows toward the hole, faster as it nears it. At delivery the sling fires a slug that splits at the hole: half falls in dull red, half streaks out to the catcher.'}
+];
+const $=i=>document.getElementById(i);
+const cv=$('cv'),cx=cv.getContext('2d');
+let M=null,dev=0,i=0,playing=false,last=0,acc=0;
+const sheets=new Map();
+const frames=()=>M.devices[dev];
+const total=()=>frames().reduce((a,s)=>a+s.n,0);
+function locate(k){let a=0;for(let si=0;si<frames().length;si++){const s=frames()[si];if(k<a+s.n)return[si,k-a];a+=s.n}return[frames().length-1,frames().at(-1).n-1]}
+function sheet(si,k){const key=`t${dev}/s${si}_${k}.jpg`;let im=sheets.get(key);if(!im){im=new Image();im.decoding='async';im.src=key;sheets.set(key,im)}return im}
+function draw(){
+ const[si,j]=locate(i),s=frames()[si],per=M.per,k=Math.floor(j/per),q=j%per;
+ const im=sheet(si,k);
+ if(q>per*0.6&&(k+1)*per<s.n)sheet(si,k+1);
+ if(im.complete&&im.naturalWidth){
+  cx.drawImage(im,(q%M.cols)*M.fw,Math.floor(q/M.cols)*M.fh,M.fw,M.fh,0,0,M.fw,M.fh);$('wait').hidden=true;
+ }else{$('wait').hidden=false;$('wait').textContent='loading…';im.onload=()=>draw()}
+ $('tag').textContent=`${s.label} · ${(s.t0+j*s.dt).toFixed(1)} s`;
+ $('scrub').value=i;
+}
+function tick(ts){
+ if(!playing)return;
+ if(last){acc+=(ts-last)/1000*+$('speed').value;const[si]=locate(i);const dt=frames()[si].dt;while(acc>=dt){acc-=dt;i=(i+1)%total()}draw()}
+ last=ts;requestAnimationFrame(tick);
+}
+function setPlay(p){playing=p;$('play').textContent=p?'❚❚':'▶';$('play').setAttribute('aria-label',p?'Pause':'Play');last=0;acc=0;if(p)requestAnimationFrame(tick)}
+function pick(d){
+ dev=d;i=0;
+ document.documentElement.style.setProperty('--acc',DEV[d].c);
+ $('devs').querySelectorAll('button').forEach((b,n)=>b.setAttribute('aria-pressed',n===d));
+ if(!frames().length){setPlay(false);$('segs').innerHTML='';$('scrub').max=0;cx.fillStyle='#000';cx.fillRect(0,0,cv.width,cv.height);$('tag').textContent='';$('wait').hidden=false;$('wait').textContent='still being filmed: check back shortly';$('note').innerHTML=DEV[d].note;return}
+ $('scrub').max=total()-1;
+ let a=0;$('segs').innerHTML=frames().map((s,n)=>{const b=`<button data-at="${a}">${s.label}</button>`;a+=s.n;return b}).join('');
+ $('note').innerHTML=DEV[d].note;
+ try{localStorage.setItem('acc-dev',d)}catch(e){}
+ draw();
+}
+$('devs').innerHTML=DEV.map((d,n)=>`<button style="--c:${d.c}" aria-pressed="false" data-d="${n}">${d.name}</button>`).join('');
+$('devs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.d)});
+$('segs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){i=+b.dataset.at;draw()}});
+$('play').addEventListener('click',()=>setPlay(!playing));
+$('scrub').addEventListener('input',e=>{i=+e.target.value;draw()});
+$('zoom').addEventListener('click',()=>{const z=$('stage').classList.toggle('zoom');$('zoom').setAttribute('aria-pressed',z)});
+addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();setPlay(!playing)}else if(e.key==='ArrowRight'){i=Math.min(total()-1,i+1);draw()}else if(e.key==='ArrowLeft'){i=Math.max(0,i-1);draw()}});
+fetch('manifest.json').then(r=>r.json()).then(m=>{M=m;cv.width=m.fw;cv.height=m.fh;let d=0;try{d=+(localStorage.getItem('acc-dev')||0)}catch(e){}pick(d>=0&&d<5?d:0)});
+}
+</script>
+</body>
+</html>
