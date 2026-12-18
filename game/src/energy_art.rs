@@ -1366,6 +1366,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             wave_k: crate::acc_devices::parts_lever()[3],
             jet: a.jet as f64,
             spin: rotor_angle(a.id, real_t, 0.3 + 2.7 * a.jet as f64),
+            stops: Vec::new(),
+            relay_at: 0,
         };
         payoff = crate::acc_parts::payoff_now(&lay, ctx.stamp_k, ctx.since_stamp);
         let mut ras = Raster::new(scr, mid_s, p.angle as f32);

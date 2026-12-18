@@ -119,6 +119,9 @@ pub struct Ctx {
     pub jet: f64,
     /// The rotor's angle (radians), turned on by the caller at the jets' pace.
     pub spin: f64,
+    /// Set by `draw`: the token's stops, and the part it is reaching this stage (its salt, 0 none).
+    pub stops: Vec<f64>,
+    pub relay_at: u64,
     /// `acc_wave`: how much of the glass the payoff's wave lights (0 none, 1 every pane).
     pub wave_k: f64,
     /// Its fire's level (0 to 1): banking down, the media drain from their far ends back to the
@@ -216,6 +219,11 @@ pub struct Layout {
     /// The core between the cell window's top and the maw (y from, y to): far off, a lit spine
     /// of the medium up it (the director's R3: a lantern with a wick).
     pub spine: (i32, i32),
+    /// The token's stops along its rail (a share of the way, 0 to 1, one a stage), and the part
+    /// it reaches at each stop between (by its salt): the relay (the cinematic critic's
+    /// challenge, adopted by the director, 18 Dec): each footfall a visible cause and effect.
+    pub stops: Vec<f64>,
+    pub relay: Vec<u64>,
 }
 
 struct Bake {
@@ -523,7 +531,48 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
             r.base = ((x as f64 - hub.0).powi(2) + (y as f64 - hub.1).powi(2)).sqrt();
         }
     }
-    Layout { parts, routes, still: bake.cells, chain, tier, spine: (bh, geo.maw_y) }
+    // The relay: the parts nearest the token's rail (within 25 m of it), in order along it and
+    // spread out, become its stops between its foot and the receiver; any stops left over are
+    // spaced evenly between.
+    let (stops, relay) = {
+        let mut stops = vec![0.0f64];
+        let mut relay = Vec::new();
+        if let Some(rail) = parts.iter().find(|p| p.k == K::Skip).map(|p| p.path.clone()) {
+            let nl = rail.len().max(2) as f64 - 1.0;
+            let mut near: Vec<(f64, u64)> = parts
+                .iter()
+                .filter(|p| !matches!(p.k, K::Skip | K::Receiver | K::Ladder | K::Beamline | K::Firebox | K::Grate | K::Iris | K::Bubble | K::DarkGlass))
+                .filter_map(|p| {
+                    let (cx, cy) = (p.x0 + p.w / 2, p.y0 + p.h / 2);
+                    let (bi, bd) = rail.iter().enumerate().map(|(i, &(x, y))| (i, (((x - cx).pow(2) + (y - cy).pow(2)) as f64).sqrt())).fold((0, f64::MAX), |a, b| if b.1 < a.1 { b } else { a });
+                    (bd < 25.0).then_some((bi as f64 / nl, p.salt))
+                })
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let want = (chain - 1).max(0) as usize;
+            for (f, salt) in near {
+                if relay.len() >= want {
+                    break;
+                }
+                if f > 0.06 && f < 0.94 && f - stops.last().copied().unwrap_or(0.0) > 0.08 {
+                    stops.push(f);
+                    relay.push(salt);
+                }
+            }
+            while relay.len() < want {
+                // (Even stops in the widest gap left.)
+                let mut gaps: Vec<(f64, usize)> = stops.windows(2).enumerate().map(|(i, w)| (w[1] - w[0], i)).collect();
+                gaps.push((1.0 - stops.last().copied().unwrap_or(0.0), stops.len() - 1));
+                let (_, gi) = gaps.iter().copied().fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+                let (a, b) = (stops[gi], if gi + 1 < stops.len() { stops[gi + 1] } else { 1.0 });
+                stops.insert(gi + 1, (a + b) / 2.0);
+                relay.insert(gi, 0);
+            }
+        }
+        stops.push(1.0);
+        (stops, relay)
+    };
+    Layout { parts, routes, still: bake.cells, chain, tier, spine: (bh, geo.maw_y), stops, relay }
 }
 
 /// Lay a conduit: a Dark border, a Sinew body, bone clamps (swelling a block) at most every 12 m,
@@ -1320,8 +1369,9 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                 if c.stage == c.chain && c.since_stamp > 1.6 {
                     return;
                 }
-                let (from, to) = if c.stage == 0 { (0.0, 0.0) } else { (c.stage as f64 - 1.0, c.stage as f64) };
-                let f = (from + (to - from) * e) / n;
+                let (from, to) = if c.stage == 0 { (0usize, 0usize) } else { (c.stage as usize - 1, c.stage as usize) };
+                let stop = |k: usize| c.stops.get(k).copied().unwrap_or(k as f64 / n);
+                let f = stop(from) + (stop(to) - stop(from)) * e;
                 let i = ((f * (p.path.len() - 1) as f64) as usize).min(p.path.len() - 1);
                 // (Its body over the lobe, the rail at its outer edge: never more than a few
                 // blocks proud (R2).)
@@ -1717,6 +1767,8 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
     // (R3: the token reaches the receiver in about 1.5 s; its delivery falls down the core to
     // the window by 2.2 s; the window's flare and the wave start there.)
     c.since_payoff = if c.stage == c.chain { (c.since_stamp - DELIVER_S) / c.cascade_k.max(0.1) } else { 1e9 };
+    c.stops = lay.stops.clone();
+    c.relay_at = if c.stage >= 1 && c.stage < c.chain { lay.relay.get(c.stage as usize - 1).copied().unwrap_or(0) } else { 0 };
     // (Priming at its wake: the media fill the conduits from the heart outward at 25 m/s, and
     // its parts start once it has; a start is a sequence, not a switch: the cinematic critic.)
     let reach = (c.prime * 25.0).min(if c.heat < 1.0 { c.heat * 180.0 } else { 1e9 });
@@ -1794,6 +1846,35 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
     let pc = Ctx { running: parts_on, ..c.clone() };
     for p in &lay.parts {
         part_live(ras, p, &pc);
+        // (The relay: the part the token reaches this stage acts as it arrives, about 1.3 s after
+        // the stamp: its frame flashes in its medium's brightest step, in over 0.15 s, out over
+        // 1.5 s, and it lights what is round it.)
+        if parts_on && pc.relay_at != 0 && p.salt == pc.relay_at {
+            let k = pc.since_stamp - 1.3;
+            let env = if (0.0..0.15).contains(&k) { k / 0.15 } else if (0.15..1.65).contains(&k) { 1.0 - smooth((k - 0.15) / 1.5) } else { 0.0 };
+            if env > 0.05 {
+                let col = lin(match p.med {
+                    Med::HotBlast | Med::TopGas | Med::Heat | Med::OutSlug => FIRE.0[if env > 0.5 { 1 } else { 3 }],
+                    Med::Hot | Med::Cold | Med::Steam | Med::Fuel => CRIT.0[if env > 0.5 { 0 } else { 2 }],
+                    Med::Halo | Med::Frost => HALO.0[if env > 0.5 { 1 } else { 3 }],
+                    Med::Bottles => PLASMA.0[if env > 0.5 { 1 } else { 3 }],
+                    _ => ION.0[if env > 0.5 { 1 } else { 3 }],
+                });
+                for x in p.x0..p.x0 + p.w {
+                    if h(x as u64, p.salt, 0xE1A) < 0.8 {
+                        ras.put(x as f32, p.y0 as f32, col);
+                        ras.put(x as f32, (p.y0 + p.h - 1) as f32, col);
+                    }
+                }
+                for y in p.y0..p.y0 + p.h {
+                    if h(y as u64, p.salt, 0xE1B) < 0.8 {
+                        ras.put(p.x0 as f32, y as f32, col);
+                        ras.put((p.x0 + p.w - 1) as f32, y as f32, col);
+                    }
+                }
+                lights.push(((p.x0 + p.w / 2, p.y0 + p.h / 2), 30.0, FIRE.0[2], (0.8 * env) as f32));
+            }
+        }
     }
     // Light from its windows and its lit parts, through the light pass (the art critic: the
     // firebox's 40 x 17 m of fire lit nothing).
