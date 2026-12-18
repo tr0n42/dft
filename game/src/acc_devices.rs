@@ -165,6 +165,8 @@ pub struct Dev<'a> {
     pub lamp: f32,
     /// Its fire's level (0 to 1, banked down over 3 s when it goes out).
     pub heat: f64,
+    /// Seconds since it was drawn going out (negative while it burns).
+    pub since_out: f64,
     /// Its charge shown (0 to 1) and its heartbeat (0 to 1).
     pub fill: f32,
     pub beat: f32,
@@ -569,6 +571,15 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
                 Metal::Light.lit(0.5, 0)
             } else if bar {
                 Metal::Dark.rgb(0.15)
+            } else if !burning && (0.0..40.0).contains(&d.since_out) && {
+                // (8-15 embers stay in the grate for 20-40 s, each stepping FIRE 4, 5, then soot,
+                // one at a time: the director, round 2.)
+                let e = dith(u as f64, w as f64, 0xE3B);
+                e < 0.12 && w - dy < 3
+            } {
+                let life = 20.0 + 20.0 * dith(w as f64, u as f64, 0xE3C);
+                let k = d.since_out / life;
+                if k < 0.6 { FIRE.0[4] } else if k < 1.0 { FIRE.0[5] } else { SOOT.0[1] }
             } else if burning {
                 let f = 1.4 + 1.6 * ((w - dy) as f64 / dh as f64) - 0.5 * beat + 0.3 * (t * 7.0 + u as f64).sin() + dim;
                 if (w - dy) as f64 > dh as f64 * d.heat.sqrt() + 1.0 { Metal::Dark.rgb(0.1) } else { stf(&FIRE, f, dith(u as f64, w as f64, 0x40C)) }

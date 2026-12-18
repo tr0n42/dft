@@ -1128,9 +1128,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // (The heart itself is the device's: acc_devices.rs draws it after the
     // chassis, with the core's contents and the crown.)
     let hr = ap(&pp, "heart_r");
-    let heat = if a.tier > 0 { 1.0 } else { eased_heat(a.id, a.burning, real_t) };
+    let (heat, since_out) = if a.tier > 0 { (1.0, -1.0) } else { eased_heat(a.id, a.burning, real_t) };
     let dev = crate::acc_devices::Dev {
         heat,
+        since_out,
         scr,
         to_screen,
         a,
@@ -1416,7 +1417,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         }
     }
     // (A last soot cough as it banks down: its first second going out.)
-    let cough = !a.burning && heat > 0.66 && heat < 1.0;
+    // (At 2.5 s.)
+    let cough = (2.3..3.0).contains(&since_out);
     if (heat > 0.3 || a.tier > 0) && p.boot.mech > 0.5 {
         // (A black belch now and then, and at each payoff of its chain: the stacks cough.)
         let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15 || payoff || cough;
@@ -2156,14 +2158,24 @@ fn light_c(c: [f32; 3]) -> [f32; 3] {
 /// Its fire's level shown (0 to 1): up over about a second when it lights, banked down over 3 s
 /// when it goes out (the cinematic critic, round 2: "goes out like a light switch"; an end is a
 /// sequence, not a switch, 26 Nov).
-pub fn eased_heat(id: u32, on: bool, t: f64) -> f64 {
-    static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, (f64, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+/// (The drawn state holds at least 10 s on or off before it changes, so a hopper that runs dry
+/// and refills doesn't flicker: the director, round 2. How it is drawn only; the sim's `burning`
+/// is unchanged.) Returns the level and the seconds since it was last drawn going out.
+pub fn eased_heat(id: u32, on: bool, t: f64) -> (f64, f64) {
+    // (level, last t, drawn on, when the drawn state last changed)
+    static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, (f64, f64, bool, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
     let mut m = SHOWN.lock().unwrap();
-    let e = m.entry(id).or_insert((if on { 1.0 } else { 0.0 }, t));
+    let e = m.entry(id).or_insert((if on { 1.0 } else { 0.0 }, t, on, t - 1e3));
+    if on != e.2 && t - e.3 >= 10.0 {
+        e.2 = on;
+        e.3 = t;
+    }
     let dt = (t - e.1).clamp(0.0, 1.0);
-    e.0 = if on { (e.0 + dt).min(1.0) } else { (e.0 - dt / 3.0).max(0.0) };
+    // (Relighting over 2 s with one stall; going out over 3 s.)
+    let stall = e.2 && (0.8..1.2).contains(&(t - e.3));
+    e.0 = if e.2 { if stall { e.0 } else { (e.0 + dt / 1.6).min(1.0) } } else { (e.0 - dt / 3.0).max(0.0) };
     e.1 = t;
-    e.0
+    (e.0, if e.2 { -1.0 } else { t - e.3 })
 }
 
 fn eased_charge(id: u32, target: f32, t: f64) -> f32 {
