@@ -221,11 +221,11 @@ light_to = 15.0
 heart_to = 18.0
 wake_to = 21.0
 # Its gait (each stride as the simulation walks it): a pause, a lift, a swing, a heavy settle.
-lift = 22             # how high a foot lifts (at the swing's middle) (Benjamin, 17 Dec: it slid its feet, "it needs to slowly stride in a lumbering fashion"; was 12)
+lift = 38             # how high a foot lifts (at the swing's middle) (Benjamin, 17 Dec: it slid its feet, "it needs to slowly stride in a lumbering fashion"; was 12)
 hold = 0.45           # the share of a stride spent shifting its weight before the heel lifts (the foot planted, the body still: a lumbering pause, then a quick high swing; was 0.15)
-hover = 4             # how high the foot hangs over its spot before the stamp
+hover = 8             # how high the foot hangs over its spot before the stamp
 shift_m = 2           # how far the body leans away from the lifting foot first
-drop = 4.5            # how far the body drops as a foot lands
+drop = 6.5            # how far the body drops as a foot lands
 settle_s = 0.45       # the drop takes this long, as the foot lands (seconds, whatever the stride)
 rebound = 0.15        # it kicks back up this share of the drop
 recover_s = 2.5       # and rises again over this long

@@ -880,6 +880,71 @@ impl Sim {
     /// Its walk: a stride at a time toward its goal (one foot, the body a
     /// quarter stride), the foot's ground sampled where it lands; grazing at
     /// each goal; a step too steep turns it back.
+    /// A foot's stamp: up to `stomp_cells` exposed cells within `stomp_r_m` of where it landed
+    /// lifted out and thrown up and away from the foot at about `stomp_mps`, as rubble. No blast.
+    fn acc_stomp(&mut self, k: usize, leg: usize, a: f64, r: f64, spec: &crate::economy::AccumulatorSpec) {
+        let open = |w: &crate::world::World, m: MatId| m == VACUUM || w.planet.mats.get(m).state == crate::materials::State::Gas || self.units.is_flora.get(m as usize).copied().unwrap_or(false);
+        let (up, side) = ((a.cos(), a.sin()), (-a.sin(), a.cos()));
+        // (From the top of whatever lies there, loose rubble too: the ground the foot stands on
+        // is under it.)
+        let mut g = self.acc_ground(a, r);
+        for _ in 0..60 {
+            let c = ((up.0 * (g + 0.5)).floor() as i64, (up.1 * (g + 0.5)).floor() as i64);
+            if open(&self.world, self.world.material(c.0, c.1)) {
+                break;
+            }
+            g += 1.0;
+        }
+        let at = (up.0 * g, up.1 * g);
+        let rr = spec.stomp_r_m.max(1.0);
+        let n = rr.ceil() as i64;
+        let (cx, cy) = (at.0.floor() as i64, at.1.floor() as i64);
+        let mut cells: Vec<(i64, i64)> = Vec::new();
+        for dy in -n..=n {
+            for dx in -n..=n {
+                let (x, y) = (cx + dx, cy + dy);
+                let (px, py) = (x as f64 + 0.5 - at.0, y as f64 + 0.5 - at.1);
+                if px.hypot(py) > rr {
+                    continue;
+                }
+                let m = self.world.material(x, y);
+                if open(&self.world, m) || self.world.planet.mats.get(m).state == crate::materials::State::Liquid {
+                    continue;
+                }
+                // (Exposed: open to the sky (or the air) on some side.)
+                if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| open(&self.world, self.world.material(x + d.0, y + d.1))) {
+                    cells.push((x, y));
+                }
+            }
+        }
+        let (now, id) = (self.tick, self.accumulators[k].id as i64);
+        let u = |i: u64, salt: u64| crate::noise::unit(crate::noise::hash(now, id, leg as i64 * 1000 + i as i64, salt));
+        // (The ones nearest the foot first.)
+        cells.sort_by(|p, q| {
+            let d = |c: &(i64, i64)| (c.0 as f64 + 0.5 - at.0).hypot(c.1 as f64 + 0.5 - at.1);
+            d(p).partial_cmp(&d(q)).unwrap_or(std::cmp::Ordering::Equal).then(p.cmp(q))
+        });
+        if std::env::var_os("DFT_STOMP_LOG").is_some() {
+            eprintln!("stomp: {:.2} s leg {} at ({:.0}, {:.0}): {} exposed cells, throwing {}", self.time(), leg, at.0, at.1, cells.len(), cells.len().min(spec.stomp_cells as usize));
+        }
+        for (i, &(x, y)) in cells.iter().take(spec.stomp_cells as usize).enumerate() {
+            let Some(m) = self.world.lift_cell(x, y) else { continue };
+            let from = (x as f64 + 0.5, y as f64 + 0.5);
+            // (Out from the foot to its side, and up: a splash, the nearer ones the higher.)
+            let off = (from.0 - at.0) * side.0 + (from.1 - at.1) * side.1;
+            let way = if off.abs() < 0.3 { if u(i as u64, 1) < 0.5 { -1.0 } else { 1.0 } } else { off.signum() };
+            let v = spec.stomp_mps * (0.6 + 0.8 * u(i as u64, 2));
+            let tilt = 0.35 + 0.5 * u(i as u64, 3);
+            let vel = (up.0 * v * (1.0 - tilt * 0.5) + side.0 * way * v * tilt, up.1 * v * (1.0 - tilt * 0.5) + side.1 * way * v * tilt);
+            if let Some(t) = self.bodies.throw(&mut self.world, from, m, vel) {
+                self.loose.insert(t);
+                self.world.set_look(t.0, t.1, crate::world::Look::RUBBLE);
+                self.settling.insert(t);
+                self.scrap_landed(t);
+            }
+        }
+    }
+
     fn acc_walk(&mut self, k: usize, spec: &crate::economy::AccumulatorSpec) {
         let now = self.tick;
         if let Some(st) = self.accumulators[k].stride {
@@ -892,6 +957,13 @@ impl Sim {
             ac.a = st.body_to;
             ac.walked += (st.body_to - st.body_from).abs() * ac.foot_r.iter().sum::<f64>() / 4.0;
             ac.stride = None;
+            // (The foot stamps down hard enough to throw the ground aside: the exposed ground under
+            // it thrown up and out as rubble (Benjamin, 18 Dec: "stomp down onto the ground,
+            // blasting material away and showing the weight of the bot"; "we don't need shock
+            // fronts per footfall. just ejected material").)
+            if spec.stomp_cells > 0 {
+                self.acc_stomp(k, st.leg as usize, st.to, st.to_r, spec);
+            }
             // (The ground under its planted feet again: dug away, it settles.)
             for f in 0..4 {
                 let (fa, fr) = (self.accumulators[k].foot_a[f], self.accumulators[k].foot_r[f]);

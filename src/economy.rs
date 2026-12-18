@@ -631,6 +631,14 @@ pub struct AccumulatorSpec {
     /// long after it is let go at landfall (s).
     #[serde(default = "start_off_m")]
     pub start_off_m: f64,
+    /// Each footfall's stamp: up to this many exposed cells within `stomp_r_m` of the foot thrown
+    /// up and aside at about `stomp_mps` (0: none). No blast.
+    #[serde(default)]
+    pub stomp_cells: u32,
+    #[serde(default)]
+    pub stomp_r_m: f64,
+    #[serde(default)]
+    pub stomp_mps: f64,
     /// How many land at the start (1; more for the performance bench: a herd side by side, their
     /// devices in turn).
     #[serde(default = "one_u")]
@@ -882,7 +890,7 @@ pub struct AccDevice {
 
 impl Default for AccumulatorSpec {
     fn default() -> Self {
-        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, herd: 1, land_s: 15.0, pod_kg: 4.0e6, impact_mps: 2000.0, impact_density: 300.0, crater_m: 280.0, impact_aspect: 0.6, wake_s: 22.0, climb_s: 150.0, climb_deg: 65.0, roam_m: 300.0, roam_out_m: 100.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
+        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, herd: 1, stomp_cells: 0, stomp_r_m: 0.0, stomp_mps: 0.0, land_s: 15.0, pod_kg: 4.0e6, impact_mps: 2000.0, impact_density: 300.0, crater_m: 280.0, impact_aspect: 0.6, wake_s: 22.0, climb_s: 150.0, climb_deg: 65.0, roam_m: 300.0, roam_out_m: 100.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
     }
 }
 

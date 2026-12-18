@@ -51,7 +51,10 @@ fn round_trip_with(body: &str, minutes: f64, free: Option<u64>, eco: Economy) {
     assert_eq!(l.energy, s.energy);
     assert_eq!(l.mass, s.mass);
     // The dig face comes back whole (cells that moved since are dropped).
-    assert!(l.frontier_len() + 50 >= s.frontier_len(), "frontier {} vs {}", l.frontier_len(), s.frontier_len());
+    // (1% of it, or 50 cells: an Accumulator's footfalls throw the ground under its feet aside
+    // as rubble, and those cells are moving when it is saved (18 Dec).)
+    let slack = (s.frontier_len() / 100).max(50);
+    assert!(l.frontier_len() + slack >= s.frontier_len(), "frontier {} vs {}", l.frontier_len(), s.frontier_len());
     if s.bodies.count() == 0 {
         assert_eq!(l.world.state_hash(), s.world.state_hash());
     }

@@ -252,6 +252,9 @@ fab_e_per_kg = 0.01          # making parts draws this much energy per kg as the
 
 [accumulator]                # the swarm's energy converter (src/units/accumulator.rs; Benjamin, 15 Dec): a giant four-legged walker; couriers bring fuel down, carry charged cells up
 length_m = 220               # its length (m): the giant on the ground (200 until 17 Dec, its lobes made bigger) (the cinematic critic: 2-4 pixels from orbit, honestly)
+stomp_cells = 90              # each footfall throws the ground aside: up to this many exposed cells under the foot (Benjamin, 18 Dec: "stomp down onto the ground, blasting material away and showing the weight of the bot"; "we don't need shock fronts per footfall. just ejected material")
+stomp_r_m = 8.0
+stomp_mps = 16.0
 walk_mps = 1.2              # it walks this fast (on average)... (Benjamin, 17 Dec: "the whole unit isn't roaming, it's just gently tapping it's legs around": was 0.45, 9 m a 20 s stride)
 step_m = 60                  # ...a foot's stride (m), one foot at a time, the body a quarter stride with each (the cinematic critic: a giant's 40-50 m stride, not a bug's)... (was 36: a giant's long, slow stride, about 12 s a foot)
 slope_deg = 30               # ...never a step up steeper than this (loose rock's angle of repose)...

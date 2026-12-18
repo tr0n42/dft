@@ -919,9 +919,32 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
         // dragged (Benjamin, 17 Dec: "gingerly sliding it's foot as it
         // scrapes across the ground"). Along it in the middle three
         // quarters of the swing; up by a sine.)
-        let ua = ((u - 0.14) / 0.72).clamp(0.0, 1.0);
-        let along = ua * ua * ua * (ua * (ua * 6.0 - 15.0) + 10.0);
-        let up_m = lift_m * (std::f64::consts::PI * u).sin().max(0.0).powf(0.6);
+        // (Benjamin, 18 Dec: "I'd prefer the legs rise higher, seek their foothold, and stomp down
+        // onto the ground, blasting material away and showing the weight of the bot": straight up
+        // to full height over the first 30% of the swing; across at that height to 70%; then
+        // hanging over its spot, lowering to `hover` and feeling for its footing (a small search
+        // to and fro, settling); then the stamp, falling hard and faster all the way down in the
+        // last 12%.)
+        let hover_m = ap(&pp, "hover");
+        let ua = ((u - 0.25) / 0.45).clamp(0.0, 1.0);
+        let mut along = ua * ua * ua * (ua * (ua * 6.0 - 15.0) + 10.0);
+        let up_m = if u < 0.3 {
+            lift_m * (std::f64::consts::FRAC_PI_2 * u / 0.3).sin()
+        } else if u < 0.7 {
+            lift_m * (1.0 - 0.04 * ((u - 0.3) / 0.4 * std::f64::consts::PI).sin())
+        } else if u < 0.88 {
+            let q = smooth((u - 0.7) / 0.18);
+            lift_m + (hover_m - lift_m) * q
+        } else {
+            let q = (u - 0.88) / 0.12;
+            hover_m * (1.0 - q * q)
+        };
+        if (0.7..0.88).contains(&u) {
+            // (Feeling for its footing: a step's width to and fro, dying away.)
+            let q = (u - 0.7) / 0.18;
+            let fr_l = a.foot_r[leg as usize].max(1.0);
+            along += (1.5 / fr_l) / (to - from).abs().max(1e-6) * (q * std::f64::consts::TAU * 2.0).sin() * (1.0 - q);
+        }
         let l = leg as usize;
         fa[l] = from + (to - from) * along;
         fr[l] = a.foot_r[l] + (to_r - a.foot_r[l]) * along;
@@ -974,6 +997,21 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
         let (alt, under, crouch) = (g("fall_alt"), g("shield_bottom"), g("crouch"));
         let (unf0, unf1, crash1, rise1, light1, heart1, wake1) = (g("unfurl_from"), g("unfurl_to"), g("crash_to"), g("rise_to"), g("light_to"), g("heart_to"), g("wake_to"));
         let pit = if a.pit_r > 0.0 { a.pit_r } else { ground - 4.0 };
+        // (The crater's floor is found 2 s after the hit (the simulation looks then); till then it
+        // rests where its shield struck. It drops onto the floor from there as a weight falls,
+        // over 0.6 s, and settles with a small bounce, instead of in one frame (Benjamin, 18 Dec:
+        // "on deployment the accumulator seems to teleport down a bit into it's deplyment
+        // position").)
+        let pit = if a.pit_r > 0.0 && t >= 0.0 {
+            let before = ground - 4.0;
+            let q = ((t - 2.0) / 0.6).clamp(0.0, 1.0);
+            let fall = q * q;
+            let k = (t - 2.6).max(0.0);
+            let settle = if q >= 1.0 { 0.06 * (a.pit_r - before).abs().min(30.0) * (-k / 0.25).exp() * (k * 12.0).sin() } else { 0.0 };
+            before + (a.pit_r - before) * fall + settle
+        } else {
+            pit
+        };
         let low = pit + crouch;
         if t < 0.0 {
             // Falling from beyond orbit, faster and faster to the very end
@@ -1026,6 +1064,10 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
             swing = 0.0;
         }
     }
+    // (From its hit until a few seconds after it wakes, its height eased toward where it should be
+    // over about 0.8 s: the crater's floor is known only 2 s after the hit and its feet are set on
+    // it then, and it dropped there in one frame (Benjamin, 18 Dec: "on deployment the
+    // accumulator seems to teleport down a bit into it's deplyment position").)
     // (Never mirrored, whichever way it walks: Benjamin, 17 Dec, "the chassis
     // graphics mirror in one frame just after deployment of the reactor.
     // let's hardcode the bot to never flip it's sprite".)
@@ -1800,13 +1842,41 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     // The metatarsus: up from the foot and a little in, leaning back from
     // the foot's way as it swings (dragged through the air), easing upright
     // as it plants.
-    let back = 0.05f32;
-    let (mx, my) = (up.0 * 0.96 - out.0 * 0.28 - mo.vel.0 * back, up.1 * 0.96 - out.1 * 0.28 - mo.vel.1 * back);
+    // (A near-vertical column, lifted or planted: no lean dragged by its swing, which curled the
+    // foot up like an elephant's trunk (Benjamin, 18 Dec).)
+    let back = 0.0f32;
+    let (mx, my) = (up.0 * 0.99 - out.0 * 0.12 - mo.vel.0 * back, up.1 * 0.99 - out.1 * 0.12 - mo.vel.1 * back);
     let ml = mx.hypot(my).max(1e-3);
-    let ankle = (sole.0 + mx / ml * meta, sole.1 + my / ml * meta);
+    let ankle_col = (sole.0 + mx / ml * meta, sole.1 + my / ml * meta);
+    // (Lifted, the lower leg continues the shin's line, knee high, instead of hanging plumb under
+    // a leg reaching out flat, which hooked its end like a trunk (Benjamin, 18 Dec: "the feet work
+    // like an elephant trunk and turns at steep angles"); it turns upright as it lowers to stamp.)
+    let line_w = {
+        let q = ((mo.lifted - 0.25) / 0.45).clamp(0.0, 1.0);
+        q * q * (3.0 - 2.0 * q)
+    };
+    let ankle = if line_w > 0.0 {
+        let (th, lo) = (thigh0, shin0 + meta);
+        let (ddx, ddy) = (sole.0 - hip.0, sole.1 - hip.1);
+        let dd = ddx.hypot(ddy).max(1e-3);
+        let d2 = dd.min(th + lo - 0.5).max((lo - th).abs() + 0.5);
+        let a = (th * th + d2 * d2 - lo * lo) / (2.0 * d2);
+        let h = (th * th - a * a).max(0.0).sqrt();
+        let (vx, vy) = (ddx / dd, ddy / dd);
+        let kside = if out.0 * up.1 - out.1 * up.0 >= 0.0 { 1.0f32 } else { -1.0 };
+        let kn = (hip.0 + vx * a - vy * h * kside, hip.1 + vy * a + vx * h * kside);
+        let f = shin0 / lo;
+        let al = (kn.0 + (sole.0 - kn.0) * f, kn.1 + (sole.1 - kn.1) * f);
+        (ankle_col.0 + (al.0 - ankle_col.0) * line_w, ankle_col.1 + (al.1 - ankle_col.1) * line_w)
+    } else {
+        ankle_col
+    };
     let (dx, dy) = (ankle.0 - hip.0, ankle.1 - hip.1);
     let dist = dx.hypot(dy).max(1e-3);
-    let st = (dist / (n.reach * (thigh0 + shin0))).max(1.0);
+    // (Stretched when the foot is far, and drawn in like a hose when it is near (the foot lifted
+    // high), down to 60%, instead of folding at a steep knee (Benjamin, 18 Dec: "turns at steep
+    // angles"; "extend the legs ... like an extendable hose").)
+    let st = (dist / (n.reach * (thigh0 + shin0))).max(1.0 - 0.4 * mo.lifted.clamp(0.0, 1.0));
     let (thigh, shin) = (thigh0 * st, shin0 * st);
     let d = dist.max((shin - thigh).abs() + 0.5);
     let a1 = (thigh * thigh + d * d - shin * shin) / (2.0 * d);
@@ -1828,7 +1898,7 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     let mut knee = (hip.0 + ux * a1 + nx * hgt * ks, hip.1 + uy * a1 + ny * hgt * ks);
     // (The knee's own motion: up ahead of the lift; a damped bounce after a
     // stamp, each leg at its own phase, the leg that landed the most.)
-    let lead = 3.0 * mo.lifted;
+    let lead = 8.0 * mo.lifted;
     // (From rest at the footfall, each leg a beat after the last, so nothing
     // jumps.)
     let since = (mo.since_fall - leg as f32 * 0.06).max(0.0);
