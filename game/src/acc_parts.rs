@@ -358,7 +358,8 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     }
     // ---- D: the crown (a device part, or a shared globe, on most seeds).
     match tier {
-        3 if r(13) < 0.8 => parts.push(place(K::Horseshoe, geo.crown.0 - 9, geo.crown.1 - 6, 19, 17, seed ^ 0xD, ri(14, 8, 10), Med::Bottles)),
+        // (Antimatter's crown on every seed, standing on the cap, its mouth toward the V.)
+        3 => parts.push(place(K::Horseshoe, geo.crown.0 - 9, geo.crown.1, 19, 17, seed ^ 0xD, ri(14, 8, 10), Med::Bottles)),
         // (On a bracket beside the mast, never threaded on it: the director, round 2.)
         _ if r(13) < 0.5 => parts.push(place(K::Globe, geo.crown.0 + 3, geo.crown.1 - 14, 10, 10, seed ^ 0xD1, 0, m_front)),
         _ => {}
@@ -1501,13 +1502,14 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                     let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
                     let d = (dx * dx + dy * dy).sqrt();
                     let a = dy.atan2(dx).to_degrees();
-                    // (Open at the bottom: from -60 to 240 degrees round the top.)
-                    let open = a < -60.0 && a > -120.0;
+                    // (On its side, its mouth toward the V (the -x side): open from 150 to 210
+                    // degrees.)
+                    let open = a.abs() > 150.0;
                     if open || (d - r).abs() > 2.0 {
                         continue;
                     }
-                    let k = (((a + 60.0).rem_euclid(360.0)) / 300.0 * n as f64) as i32;
-                    let magnet = (d - r).abs() <= 2.0 && ((a + 60.0).rem_euclid(360.0) / 300.0 * n as f64).fract() < 0.55;
+                    let k = (((a + 150.0).rem_euclid(360.0)) / 300.0 * n as f64) as i32;
+                    let magnet = (d - r).abs() <= 2.0 && ((a + 150.0).rem_euclid(360.0) / 300.0 * n as f64).fract() < 0.55;
                     let col = if magnet { if k == lit && c.running { PLASMA.0[2] } else { Metal::Light.lit(0.5, 0) } } else { Metal::Bone.lit(0.5, 0) };
                     put(ras, x, y, col);
                 }

@@ -425,11 +425,15 @@ fn acc_vox_geo(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox, AccGeo) {
         y += step_h;
     }
     let mx = (inner + outer) / 2;
-    let mast = rng(31, "mast");
-    for yy in y..y + mast {
-        v.put(mx, yy, 0, a(if (yy / 3) % 2 == 0 { Metal::Armour } else { Metal::Dark }));
+    // (No mast on antimatter: its horseshoe is the crown, and nothing passes through it (the
+    // director, round 2).)
+    if tier != 3 {
+        let mast = rng(31, "mast");
+        for yy in y..y + mast {
+            v.put(mx, yy, 0, a(if (yy / 3) % 2 == 0 { Metal::Armour } else { Metal::Dark }));
+        }
+        v.put(mx, y + mast, 0, B::Eye);
     }
-    v.put(mx, y + mast, 0, B::Eye);
     geo.crown = (mx, y);
     // A cluster of eyes low on the front lobe's outer face, under a bone brow.
     let ex = core_half + (width_at(0.1) * 0.7) as i32;
