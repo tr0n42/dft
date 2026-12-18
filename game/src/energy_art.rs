@@ -1736,9 +1736,17 @@ impl LegBoot {
             LegBoot::Unfurl(u) => {
                 // (Out of the body straight up, growing like a hose over the first 60%...)
                 let grow = 0.05 + 0.95 * smooth(u / 0.6);
-                // (...then curling down from its tip: the foot, then the shin, then the thigh.)
-                let w = [smooth((u - 0.8) / 0.2), smooth((u - 0.7) / 0.25), smooth((u - 0.6) / 0.25)];
-                ([lerp_a(upright[0], raised[0], w[0]), lerp_a(upright[1], raised[1], w[1]), lerp_a(upright[2], raised[2], w[2])], [grow; 3])
+                // (...then curling over as one smooth curve, the bend growing toward the tip like a
+                // hose's, never segment by segment (Benjamin, 18 Dec: turned one at a time "they
+                // end up looking like a bracket").)
+                let c = smooth((u - 0.6) / 0.4);
+                let curl = |i: usize| -> f32 {
+                    // (Each segment's bend a share of the whole: 1, 3, 5 of 9, so the curve tightens
+                    // evenly toward the foot.)
+                    let share = [1.0f32, 4.0, 9.0][i] / 9.0;
+                    upright[i] - c * share * (upright[2] - raised[2])
+                };
+                ([curl(0), curl(1), curl(2)], [grow; 3])
             }
             LegBoot::Crash(c) => {
                 let k = c * c;
