@@ -795,7 +795,10 @@ fn fission(d: &Dev, o: &mut Out, m: &mut Mem) {
     let mech = (d.p.boot.mech as f64).clamp(0.0, 1.0);
     let waking = d.p.boot.t < 1e8 && mech < 1.0;
     let rod_step = (mech / 0.22).floor().min(3.0);
-    let blue_k = if !waking { 0.0 } else if mech < 0.66 { 0.35 + 0.65 * rod_step / 3.0 * (1.0 - ((mech / 0.22).fract() * 4.0).min(1.0) * 0.3) } else { 1.0 - (mech - 0.66) / 0.34 };
+    // (Each rod step a jump and then a further rise, never a dip (the accuracy critic, 18 Dec).)
+    let in_step = (mech / 0.22).fract();
+    let blue_k = if !waking { 0.0 } else if mech < 0.66 { (0.35 + 0.65 * (rod_step + in_step.min(1.0) * 0.5) / 3.5).min(1.0) } else { 1.0 - (mech - 0.66) / 0.34 };
+    let step_flash = waking && mech < 0.66 && in_step < 0.12;
     let open = if waking { 0.2 + 0.8 * rod_step / 3.0 } else { open };
     let (rx, ry) = (hr * 0.83, hr);
     let jig = twitch + shake;
@@ -861,8 +864,10 @@ fn fission(d: &Dev, o: &mut Out, m: &mut Mem) {
             };
             // (Cherenkov blue over the lit blocks while it wakes: each CRIT step its ION step.)
             let c = if blue_k > 0.0 && dd < blue_k {
+                // (Truly blue: ION 2-3 for its body; white only in each rod step's flash (the
+                // cinematic critic, 18 Dec: ION 0-1 read pale mint-white).)
                 match CRIT.0.iter().position(|x| *x == c) {
-                    Some(k) => st(&ION, k),
+                    Some(k) => st(&ION, if step_flash && k <= 1 { 0 } else { (k + 2).min(3) }),
                     None => c,
                 }
             } else {
@@ -873,7 +878,7 @@ fn fission(d: &Dev, o: &mut Out, m: &mut Mem) {
     }
     if blue_k > 0.0 {
         let hc = d.heart_c();
-        o.lights.push((hc.0, hc.1, 50.0, light_of(st(&ION, 1)), (1.2 * blue_k) as f32));
+        o.lights.push((hc.0, hc.1, 50.0, light_of(st(&ION, 2)), (1.2 * blue_k) as f32));
     }
     // Its grommets where the rods enter its top.
     let rods = 5;
@@ -1049,7 +1054,7 @@ fn keeper(ras: &mut Raster, at: (f64, f64), lc: [f32; 3], lamp: f32, pressed: bo
 /// Where keeper `i` of `n` is (heart frame, round the energy's middle `c`): its own orbit (radius
 /// re-drawn every 5-10 s, eased), its own speed and way round, crowding toward `side` (radians;
 /// `pull` 0-1) after a flare.
-fn keeper_at(t: f64, i: usize, c: (f64, f64), r_lo: f64, r_hi: f64, side: f64, pull: f64, salt: u64) -> (f64, f64) {
+fn keeper_at(t: f64, i: usize, c: (f64, f64), r_lo: f64, r_hi: f64, pulls: &[(f64, f64)], salt: u64) -> (f64, f64) {
     let k = i as u64;
     let w = (0.2 + 0.3 * h(k, salt, 0xC01)) * if h(k, salt, 0xC02) < 0.5 { -1.0 } else { 1.0 };
     let mut a = TAU * h(k, salt, 0xC03) + w * t;
@@ -1057,9 +1062,13 @@ fn keeper_at(t: f64, i: usize, c: (f64, f64), r_lo: f64, r_hi: f64, side: f64, p
     let r_now = r_lo + (r_hi - r_lo) * h(ei, k ^ salt, 0xC05);
     let r_was = r_lo + (r_hi - r_lo) * h(ei.saturating_sub(1), k ^ salt, 0xC05);
     let r = r_was + (r_now - r_was) * smooth(((t + i as f64 * 2.3 - e0) / 2.0).clamp(0.0, 1.0));
-    // (Crowding toward the flare's side: drawn round toward it, the nearest most.)
-    let da = (side - a + PI).rem_euclid(TAU) - PI;
-    a += da * pull * 0.6;
+    // (Crowding toward a flare's side: drawn round toward it, the nearest most; each pull eased
+    // in and out by its caller, so none jumps (the art critic, 18 Dec: keepers teleported).)
+    let a0 = a;
+    for &(side, pull) in pulls {
+        let da = (side - a0 + PI).rem_euclid(TAU) - PI;
+        a += da * pull * 0.6;
+    }
     (c.0 + r * a.cos(), c.1 + r * a.sin())
 }
 
@@ -1067,12 +1076,14 @@ fn keeper_at(t: f64, i: usize, c: (f64, f64), r_lo: f64, r_hi: f64, side: f64, p
 /// toward the energy's middle `c`; `strain` 0-1 stretches them (2-3 blocks calm, 4-6 strained),
 /// stepped every 0.2 s; tips lit at `tip`. 9-15 of them by `salt`, every 2-3 blocks.
 fn bristles(ras: &mut Raster, t: f64, top: f64, half: i32, c: (f64, f64), strain: f64, tip: [f32; 3], salt: u64) {
-    let n = 9 + (h(salt, 1, 0xB71) * 7.0) as i32;
+    // (2-3 blocks apart (E4): as many as fit.)
+    let n = ((2 * half) as f64 / 2.5).round().max(3.0) as i32;
     let step = (2 * half) as f64 / n as f64;
     let q = (t / 0.2).floor();
     for k in 0..n {
         let x = -half as f64 + step * (k as f64 + 0.5) + (h(k as u64, salt, 0xB72) - 0.5);
-        let base = 2.0 + (k % 2) as f64 + (h(k as u64, salt, 0xB73) < 0.3) as i32 as f64 * 0.0;
+        // (Irregular, neighbours differing: no comb.)
+        let base = 2.0 + ((h(k as u64, salt, 0xB73) * 2.0).floor() + (k % 2) as f64) % 2.0;
         let st_k = (strain * 3.0 + 0.4 * (h(k as u64, q as u64, 0xB74) - 0.5)).round().clamp(0.0, 3.0);
         let len = (base + st_k).min(6.0) as i32;
         let (dx, dy) = (c.0 - x, c.1 - top);
@@ -1080,7 +1091,7 @@ fn bristles(ras: &mut Raster, t: f64, top: f64, half: i32, c: (f64, f64), strain
         let (ux, uy) = (dx / l, dy / l);
         for s in 0..len {
             let (px, py) = (x + ux * s as f64, top - 1.0 + uy * s as f64);
-            let col = if s == len - 1 { tip } else { Metal::Dark.lit(0.35, 0) };
+            let col = if s == len - 1 { tip } else { Metal::Dark.lit(0.5, if s == 0 { 1 } else { 0 }) };
             ras.put(px.round() as f32, py.round() as f32, lin(col));
         }
     }
@@ -1111,19 +1122,20 @@ fn fusion(d: &Dev, o: &mut Out) {
     // (The simulation decides it (its Lash event: where it reaches, when, the cutters it burns);
     // the drawing follows: aimed at that point, a 1 s warning before.)
     let ev = d.a.events.iter().filter(|e| e.0 == AccEventKind::Lash && e.3 <= t + 1.0).max_by(|a, b| a.3.total_cmp(&b.3)).copied();
-    let (lt, li, lash_v) = match ev {
+    let (lt, li, lash_v, lash_n) = match ev {
         Some(e) => {
             let hc0 = d.heart_c();
             let (vx, vy) = (e.1 - hc0.0, e.2 - hc0.1);
             let (ca, sa) = (d.heart_ang.cos(), d.heart_ang.sin());
-            (e.3, e.3.to_bits() >> 8, (vx * ca + vy * sa, -vx * sa + vy * ca))
+            (e.3, e.3.to_bits() >> 8, (vx * ca + vy * sa, -vx * sa + vy * ca), e.4)
         }
-        None => (-1e9, 0, (0.0, -40.0)),
+        None => (-1e9, 0, (0.0, -40.0), 0),
     };
     let lk = t - lt;
     let warn = if lk < 0.0 && lk > -1.0 { 1.0 + lk } else { 0.0 };
     let lash_on = (0.0..3.0).contains(&lk) && grow >= 1.0;
     let lash_a = lash_v.1.atan2(lash_v.0);
+    // (From the star's limb to the ground point the simulation aimed at: exactly its kill line.)
     let lash_reach = (lash_v.0.hypot(lash_v.1) - 14.0).max(10.0);
     // The small flares (E11): one every 3-6 s, clustered on one side (the side by the minute).
     let side = -PI / 2.0 + (h((t / 40.0).floor() as u64, 3, 0xF1A) - 0.5) * 3.0;
@@ -1132,8 +1144,12 @@ fn fusion(d: &Dev, o: &mut Out) {
     let f_hold = 1.0 + h(fi, 1, 0xF1C);
     let f_life = 0.8 + f_hold + 1.5;
     let flare_a = side + (h(fi, 2, 0xF1D) - 0.5) * 1.2;
-    let crowd = if warn > 0.0 || lash_on { 1.0 } else if fk < f_life { 0.5 } else { 0.0 };
-    let crowd_side = if warn > 0.0 || lash_on { lash_a } else { flare_a };
+    // (Eased: toward a flare's side over its first 0.5 s and back over its last 0.7; toward the
+    // lash's through its warning, back over its last second.)
+    let flare_pull = if fk < f_life && grow >= 1.0 { 0.5 * smooth((fk / 0.5).min(1.0)) * smooth(((f_life - fk) / 0.7).min(1.0)) } else { 0.0 };
+    let lash_pull = if warn > 0.0 { smooth(warn) } else if (0.0..3.0).contains(&lk) { smooth(((3.0 - lk) / 1.0).min(1.0)) } else { 0.0 };
+    let crowd = flare_pull.max(lash_pull);
+    let pulls = [(flare_a, flare_pull), (lash_a, lash_pull)];
     let mut ras = d.ras_heart(0.0, (0.0, 0.0));
     // The star (E10): 28 m across, irregular granules 3-5 blocks with HALO 2 lanes, re-forming
     // block by block over 6-10 s; its outer 2 blocks a step down; 1-2 spot groups drifting
@@ -1225,8 +1241,10 @@ fn fusion(d: &Dev, o: &mut Out) {
         }
         // A small flare's loop: 2 thick, rising 6-16 m in 0.8 s, held, draining back in 1.5 s;
         // HALO 1 at its feet, HALO 3 at its top.
-        if fk < f_life {
-            let tall_max = 6.0 + 10.0 * h(fi, 4, 0xF1E);
+        if fk < f_life && grow >= 1.0 {
+            // (An open hook, never a closed handle: its far end lifts off the limb (the art
+            // critic, 18 Dec); its height in step with the star's size.)
+            let tall_max = (6.0 + 10.0 * h(fi, 4, 0xF1E)) * r_star / 14.0;
             let k_h = if fk < 0.8 { smooth(fk / 0.8) } else if fk < 0.8 + f_hold { 1.0 } else { 1.0 - smooth((fk - 0.8 - f_hold) / 1.5) };
             let tall = tall_max * k_h;
             let span = 0.18 + 0.15 * h(fi, 5, 0xF1F);
@@ -1234,7 +1252,7 @@ fn fusion(d: &Dev, o: &mut Out) {
                 &mut ras,
                 &|k: f64| {
                     let a = flare_a - span + 2.0 * span * k;
-                    let r = r_star + tall * (PI * k).sin();
+                    let r = r_star + tall * (PI * k * 0.8).sin();
                     (a.cos() * r, a.sin() * r)
                 },
                 2,
@@ -1247,8 +1265,10 @@ fn fusion(d: &Dev, o: &mut Out) {
     // fading over 2 s, its root draining back.
     let mut lash_tip = None;
     if lash_on {
-        // (To the point the simulation aimed at; longer on the lever.)
-        let reach = (lash_reach * lev[1].max(0.5)).min(90.0);
+        // (To the point the simulation aimed at, never short of it (the accuracy critic, 18 Dec:
+        // cutters died past its drawn tip); the lever thickens it.)
+        let reach = lash_reach;
+        let thick = (2.0 * lev[1].max(0.5)).round().clamp(2.0, 4.0) as i32;
         let out = reach * smooth((lk / 0.4).min(1.0));
         let pinch = if lk > 0.6 { ((lk - 0.6) / 2.0).min(1.0) } else { 0.0 };
         let root_end = out * 0.55 * (1.0 - pinch);
@@ -1272,7 +1292,7 @@ fn fusion(d: &Dev, o: &mut Out) {
                 let head = out - r < 5.0 && pinch == 0.0;
                 let k = if head { 0.0 } else if strand == 0 { 1.0 } else { 3.0 };
                 let c = st(&HALO, (k + fade) as usize);
-                for dw in 0..2 {
+                for dw in 0..thick {
                     ras.put((px + nx * dw as f64).round() as f32, (py + ny * dw as f64).round() as f32, lin(c));
                 }
             }
@@ -1284,24 +1304,28 @@ fn fusion(d: &Dev, o: &mut Out) {
     // The keepers (E2): 12, each its own orbit 4-10 m off the star; up to 40% pushing (E3); the
     // two nearest the lash burning out and falling (E5), replaced from the cradle's hatch.
     let n_keep = 12usize;
-    let burn_set: Vec<usize> = if (0.0..6.0).contains(&lk) {
+    let burn_set: Vec<usize> = if (0.0..60.0).contains(&lk) {
         let mut v: Vec<(f64, usize)> = (0..n_keep)
             .map(|i| {
-                let p = keeper_at(lt, i, (0.0, 0.0), 18.0, 24.0, lash_a, 1.0, 0x6E7);
+                let p = keeper_at(lt, i, (0.0, 0.0), 18.0, 24.0, &[(lash_a, 1.0)], 0x6E7);
                 let a = p.1.atan2(p.0);
                 (((a - lash_a + PI).rem_euclid(TAU) - PI).abs(), i)
             })
             .collect();
         v.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-        v.iter().take(1 + (h(li, 9, 0x1A7) < 0.5) as usize).map(|x| x.1).collect()
+        v.iter().take(2 + (h(li, 9, 0x1A7) < 0.5) as usize + (lev[1] > 1.2) as usize).map(|x| x.1).collect()
     } else {
         Vec::new()
     };
-    let push_slot = (t / 1.3).floor() as u64;
+    let mut wrecks: Vec<(f64, f64)> = Vec::new();
     for i in 0..n_keep {
-        let orbit = keeper_at(t, i, (0.0, 0.0), (r_star + 4.0).max(8.0), (r_star + 10.0).max(12.0), crowd_side, crowd, 0x6E7);
-        // (In the startup: down out of the hatch with the drop, then round the point.)
-        let mut at = if drop_k < 1.0 { (hatch.0 + (orbit.0 - hatch.0) * drop_k * 0.5, hatch.1 + (orbit.1 - hatch.1) * drop_k * 0.5) } else { orbit };
+        // (Each keeper's push on its own clock: never all at once.)
+        let push_slot = ((t + i as f64 * 0.37) / 1.3).floor() as u64;
+        let orbit = keeper_at(t, i, (0.0, 0.0), (r_star + 4.0).max(8.0), (r_star + 10.0).max(12.0), &pulls, 0x6E7);
+        // (In the startup: down out of the hatch with the drop, then on round the point as it
+        // wakes, eased all the way: no last jump.)
+        let f_out = 0.5 * drop_k + 0.5 * smooth((mech / 0.3).clamp(0.0, 1.0));
+        let mut at = (hatch.0 + (orbit.0 - hatch.0) * f_out, hatch.1 + (orbit.1 - hatch.1) * f_out);
         let pressed = i % 3 == 2;
         if burn_set.contains(&i) && lk >= 0.0 && grow >= 1.0 {
             let fall = lk - 0.2;
@@ -1309,19 +1333,25 @@ fn fusion(d: &Dev, o: &mut Out) {
                 keeper(&mut ras, at, d.lc, d.lamp, pressed, 0.01, 0);
                 continue;
             }
-            if fall < 4.0 {
-                // (Falling at about the body's pull, turning a quarter every 0.25 s, its lamp
-                // stepping FIRE 3, 4, 5 over 0.3 s, a soot wisp behind it.)
-                let drop = 0.5 * 9.0 * fall * fall;
-                let (gx, gy) = ((d.heart_ang).sin(), -(d.heart_ang).cos());
-                let _ = (gx, gy);
-                at.1 -= drop;
+            // (Falling, turning a quarter every 0.25 s, its lamp stepping FIRE 3, 4, 5 over 0.3 s,
+            // a soot wisp behind it, until it lands on the ground under it: never into the rock
+            // (the accuracy critic, 18 Dec); its wreck lies there, FIRE 5, dark after 2 s, a
+            // minute. (A visible fall, not the body's real pull, which is a few mm/s^2 here.))
+            let from = keeper_at(lt, i, (0.0, 0.0), (r_star + 4.0).max(8.0), (r_star + 10.0).max(12.0), &[(lash_a, 1.0)], 0x6E7);
+            let wpt = d.heart_pt(from.0, from.1);
+            let gp = d.ground_under(wpt);
+            let gap = ((wpt.0 - gp.0).hypot(wpt.1 - gp.1) - 1.5).max(0.0);
+            let drop = (0.5 * 6.0 * fall * fall).min(gap);
+            if drop < gap {
+                at = (from.0, from.1 - drop);
                 keeper(&mut ras, at, d.lc, d.lamp, pressed, (fall / 0.3).min(0.99), (fall / 0.25) as i32);
                 ras.put(at.0.round() as f32, (at.1 + 3.0).round() as f32, lin(st(&SOOT, 2)));
+            } else {
+                wrecks.push(gp);
             }
-            // (A replacement rising from the hatch over 2-4 s.)
-            if (2.0..4.5).contains(&fall) {
-                let q = smooth(((fall - 2.0) / 2.5).min(1.0));
+            // (A replacement rising from the hatch from 2 s on, eased to its orbit and staying.)
+            if fall >= 2.0 {
+                let q = smooth(((fall - 2.0) / 2.5).clamp(0.0, 1.0));
                 let rep = (hatch.0 + (orbit.0 - hatch.0) * q, hatch.1 + (orbit.1 - hatch.1) * q);
                 keeper(&mut ras, rep, d.lc, d.lamp, pressed, 0.0, 0);
             }
@@ -1329,7 +1359,7 @@ fn fusion(d: &Dev, o: &mut Out) {
         }
         keeper(&mut ras, at, d.lc, d.lamp, pressed, 0.0, 0);
         if r_star > 1.0 {
-            let pushing = h(i as u64, push_slot, 0x9A5) < if crowd > 0.0 { 0.4 } else { 0.25 };
+            let pushing = h(i as u64, push_slot, 0x9A5) < 0.25 + 0.15 * crowd;
             if pushing {
                 let l = at.0.hypot(at.1).max(1.0);
                 let (ux, uy) = (-at.0 / l, -at.1 / l);
@@ -1356,22 +1386,62 @@ fn fusion(d: &Dev, o: &mut Out) {
         }
     }
     // The bristles under the cradle (E4), straining toward the lash's warning.
-    let strain = if warn > 0.0 { warn } else if lash_on { 1.0 - (lk / 3.0) } else { 0.15 * (crowd > 0.0) as i32 as f64 };
+    let strain = if warn > 0.0 { warn } else if lash_on { 1.0 - (lk / 3.0) } else { 0.3 * crowd };
     bristles(&mut ras, t, d.heart_drop - 1.0, 8, (0.0, 0.0), strain, st(&HALO, 3), 0xB70);
     o.quads += ras.flush(o.pos, o.col);
     // The cradle, no stalk: the star floats under its bristles (E1).
     let mut ras = d.ras_heart(0.0, (0.0, d.heart_drop));
     cradle(&mut ras, 8);
     o.quads += ras.flush(o.pos, o.col);
-    // Fallen keepers: a FIRE 5 speck where each landed, dark after 2 s, kept 60 s.
-    if (0.0..60.0).contains(&lk) && !burn_set.is_empty() {
-        let g = d.ground_under(d.heart_pt(lash_a.cos() * 20.0, lash_a.sin() * 20.0));
-        let mut ras = d.ras_world(g);
-        for (n, _) in burn_set.iter().enumerate() {
-            let c = if lk < 6.0 { st(&FIRE, 5) } else { Metal::Dark.rgb(0.15) };
-            ras.put(n as f32 * 3.0, 0.0, lin(c));
+    // Fallen keepers: their wrecks where each landed, FIRE 5, dark after 2 s more, a minute.
+    for g in wrecks {
+        let mut ras = d.ras_level(g);
+        let c = if lk < 5.0 { st(&FIRE, 5) } else { Metal::Dark.rgb(0.18) };
+        for u in -1..=1 {
+            ras.put(u as f32, 1.0, lin(if u == 0 { c } else { Metal::Bone.lit(0.3, -1) }));
         }
         o.quads += ras.flush(o.pos, o.col);
+    }
+    // Where the lash strikes the ground (the cinematic critic, 18 Dec: it landed on nothing): the
+    // ground's top cells thrown out sideways and up, glowing, then scorched FIRE 3, 5, soot
+    // while its event is kept; the cutters it burned flicking FIRE and falling near its line.
+    if (0.3..12.0).contains(&lk) && grow >= 1.0 {
+        let tip_w = d.heart_pt(lash_a.cos() * (r_star + lash_reach), lash_a.sin() * (r_star + lash_reach));
+        let gp = d.ground_under(tip_w);
+        let mut ras = d.ras_level(gp);
+        let sc = if lk < 2.0 { st(&FIRE, 3) } else if lk < 6.0 { st(&FIRE, 5) } else { st(&SOOT, 4) };
+        for u in -3i32..=3 {
+            if (u.abs() < 3 || h(li, u as u64 + 9, 0x5C0) < 0.6) && h(li, u as u64 + 20, 0x5C1) < 0.9 {
+                ras.put(u as f32, 0.0, lin(sc));
+            }
+        }
+        let tau = lk - 0.35;
+        if (0.0..2.0).contains(&tau) {
+            let n = 10 + (6.0 * lev[1].max(0.5)) as u64;
+            for k in 0..n {
+                let vx = (h(li, k, 0x5C2) - 0.5) * 24.0;
+                let vy = 6.0 + h(li, k, 0x5C3) * 12.0;
+                let (x, y) = (vx * tau, vy * tau - 0.5 * 9.0 * tau * tau);
+                if y < -1.0 {
+                    continue;
+                }
+                let c = if tau < 0.6 { st(&FIRE, 2) } else { st(&DUST, 2 + (k % 3) as usize) };
+                ras.put(x.round() as f32, y.round() as f32 + 1.0, lin(c));
+            }
+        }
+        o.quads += ras.flush(o.pos, o.col);
+        if (0.0..1.5).contains(&lk) && lash_n > 0 {
+            let mut ras = d.ras_heart(0.0, (0.0, 0.0));
+            let (ca, sa) = (lash_a.cos(), lash_a.sin());
+            for j in 0..lash_n as u64 {
+                let q = 0.4 + 0.6 * h(li, j, 0x5C4);
+                let r = r_star + lash_reach * q;
+                let side = (h(li, j, 0x5C5) - 0.5) * 6.0;
+                let (x, y) = (ca * r - sa * side, sa * r + ca * side - 4.0 * lk * lk);
+                ras.put(x.round() as f32, y.round() as f32, lin(st(&FIRE, if lk < 0.5 { 1 } else if lk < 1.0 { 3 } else { 5 })));
+            }
+            o.quads += ras.flush(o.pos, o.col);
+        }
     }
     // Light: the star's, and the lash's tip on what it touches (one light a group).
     let hc = d.heart_c();
@@ -1396,7 +1466,7 @@ fn fusion(d: &Dev, o: &mut Out) {
     for y in bot..top {
         for dx in -1..=0 {
             let near = (y as f64 - bead_y).abs() < 2.5;
-            ras.put(d.lx(dx as f32), y as f32, lin(if near { st(&HALO, 0) } else { st(&HALO, 2) }));
+            ras.put(d.lx(dx as f32), y as f32, lin(if near { st(&HALO, 1) } else { st(&HALO, 3) }));
             if near {
                 for kk in [-2i32, -1, 1, 2] {
                     ras.put(d.lx((dx + kk) as f32), y as f32, lin(st(&HALO, 1)));
@@ -1456,10 +1526,8 @@ fn antimatter(d: &Dev, o: &mut Out) {
     // A strike coming (the simulation's ground strike: decided as the foot
     // starts to hang, landing on the stamp).
     let warn = d.a.events.iter().filter(|e| e.0 == AccEventKind::Flare && t >= e.3 - 1.0 && t < e.3 + 12.0).map(|e| (e.1, e.2, e.3)).next();
-    let warning = warn.is_some_and(|w| t < w.2 && t >= w.2 - 0.8);
     // The scare (E19): every 150-300 s on a stamp, 3 s, no effect on the simulation.
     let (sc_t, _) = d.drum_event(150.0, 300.0, 0x5CA);
-    let scare = (0.0..3.0).contains(&(t - sc_t));
     // (Startup (Benjamin, 18 Dec: "The antimatter motes should be split apart from one seed
     // mote"): one seed carried down by the keepers; it stretches, splits, and the two halves are
     // hauled apart and swell to their sizes.)
@@ -1467,35 +1535,50 @@ fn antimatter(d: &Dev, o: &mut Out) {
     let mech = (d.p.boot.mech as f64).clamp(0.0, 1.0);
     let split = smooth(((mech - 0.25) / 0.45).clamp(0.0, 1.0));
     let swell = smooth(((mech - 0.55) / 0.45).clamp(0.0, 1.0));
-    // Two stars (E16): 10 m and 14 m across, 23 m apart, orbiting every 6 s seen edge on; the
-    // keepers hold them apart, and they drift toward each other in a warning or a scare.
-    let pull_in = if warning { 0.5 } else if scare { 0.75 * (1.0 - ((t - sc_t) / 3.0 - 0.5).abs() * 2.0).max(0.0) } else { 0.12 * (0.5 + 0.5 * (t * 0.7).sin()) };
+    // Two stars (E16): 10 m and 14 m across, side by side 23 m apart, never passing through each
+    // other (the critics, 18 Dec: seen edge on they overlapped every 3 s): the gap wanders as the
+    // keepers push (eased random targets, none periodic), and closes only in a strike's warning
+    // or a scare.
+    let warn_k = match warn {
+        Some(w) if t < w.2 => smooth(((t - (w.2 - 0.8)) / 0.8).clamp(0.0, 1.0)),
+        Some(w) => 1.0 - smooth(((t - w.2) / 0.8).clamp(0.0, 1.0)),
+        None => 0.0,
+    };
+    let sk = t - sc_t;
+    let scare_k = if (0.0..3.0).contains(&sk) { smooth((sk / 0.6).min(1.0)) * smooth(((3.0 - sk) / 0.8).min(1.0)) } else { 0.0 };
+    let wander = {
+        let (e0, ei) = last_event(t, 2.0, 5.0, 0xA51);
+        let q = smooth(((t - e0) / 1.5).clamp(0.0, 1.0));
+        let a = h(ei.saturating_sub(1), 1, 0xA52);
+        let b = h(ei, 1, 0xA52);
+        a + (b - a) * q
+    };
+    let pull_in = (0.12 * wander).max(0.5 * warn_k).max(0.75 * scare_k);
     let sep = (23.0 - 11.0 * pull_in) * split;
-    let th = TAU * t / 6.0;
     let (ra_, rb) = (1.0 + 4.0 * swell, 1.5 + 5.5 * swell);
-    let (xa, za) = (th.cos() * sep * 0.58, th.sin());
-    let (xb, zb) = (-th.cos() * sep * 0.42, -th.sin());
-    let mut stars = [(xa, za, ra_, 0usize), (xb, zb, rb, 1usize)];
-    stars.sort_by(|a, b| a.1.total_cmp(&b.1));
+    // (A slow bob each, its own: the pair tilting a little, never crossing.)
+    let (ya, yb) = (1.5 * (t * 0.23 + 1.0).sin() * swell, 1.5 * (t * 0.17 + 4.0).sin() * swell);
+    let (xa, xb) = (sep * 0.58, -sep * 0.42);
+    let stars = [(xa, ya, ra_, 0usize), (xb, yb, rb, 1usize)];
     let mut ras = d.ras_heart(0.0, (0.0, 0.0));
     // The bridge: a sparking stream B to A, PLASMA 0/2, brighter as they drift within 18 m.
     if split > 0.05 {
-        let close = (xa - xb).abs() < 18.0 || scare;
+        let close = (xa - xb) < 18.0;
         let n = (xa - xb).abs().ceil() as i32;
         for s in 0..=n {
             let k = s as f64 / n.max(1) as f64;
-            let y = (PI * k).sin() * 2.0 * th.sin().signum() + (h(s as u64, (t * 12.0) as u64, 0xB21) - 0.5) * if close { 2.0 } else { 0.8 };
-            let c = if close && h(s as u64, (t * 20.0) as u64, 0xB22) < 0.5 { st(&PLASMA, 0) } else { st(&PLASMA, 2) };
+            let slot = ((t + s as f64 * 0.11) / 0.12) as u64;
+            let y = yb + (ya - yb) * k + (PI * k).sin() * 1.5 + (h(s as u64, slot, 0xB21) - 0.5) * if close { 2.0 } else { 0.8 };
+            let c = if close && h(s as u64, slot, 0xB22) < 0.5 { st(&PLASMA, 0) } else { st(&PLASMA, 2) };
             ras.put((xb + (xa - xb) * k).round() as f32, y.round() as f32, lin(c));
             if close {
                 ras.put((xb + (xa - xb) * k).round() as f32, (y + 1.0).round() as f32, lin(st(&PLASMA, 2)));
             }
         }
     }
-    // (Whichever is behind hidden where they overlap.) Bodies PLASMA 1, rims PLASMA 2, sparks of
-    // PLASMA 0 flicking on their rims.
-    let spark_slot = (t / 0.15).floor() as u64;
-    for &(x, _z, r, which) in &stars {
+    // Bodies churning in patches of PLASMA 1 and 2 re-forming block by block (never a flat coin:
+    // the art critic, 18 Dec), a PLASMA 0 heart, sparks of PLASMA 0 flicking on their rims.
+    for &(x, y, r, which) in &stars {
         let n = r.ceil() as i32 + 1;
         for w in -n..=n {
             for u in -n..=n {
@@ -1503,40 +1586,52 @@ fn antimatter(d: &Dev, o: &mut Out) {
                 if dq > r + 0.3 {
                     continue;
                 }
+                let key = ((u + 64) as u64) * 131 + (w + 64) as u64 + which as u64 * 9973;
+                let per = 0.4 + 0.6 * h(key, 1, 0x5A8);
+                let slot = ((t + h(key, 2, 0x5A9) * per) / per) as u64;
                 let rim = dq > r - 1.2;
-                let c = if rim && h((u + 64) as u64 * 131 + (w + 64) as u64, spark_slot ^ which as u64, 0x5A7) < 0.12 { st(&PLASMA, 0) } else if rim { st(&PLASMA, 2) } else { st(&PLASMA, 1) };
-                ras.put((x + u as f64).round() as f32, w as f32, lin(c));
+                let c = if rim && h(key, slot, 0x5A7) < 0.12 {
+                    st(&PLASMA, 0)
+                } else if dq < r * 0.35 {
+                    st(&PLASMA, if h(key, slot, 0x5AA) < 0.5 { 0 } else { 1 })
+                } else if rim {
+                    st(&PLASMA, 2)
+                } else {
+                    st(&PLASMA, if h((u / 2 + 64) as u64 * 131 + (w / 2 + 64) as u64, slot / 3, 0x5AB) < 0.6 { 1 } else { 2 })
+                };
+                ras.put((x + u as f64).round() as f32, (y + w as f64).round() as f32, lin(c));
             }
         }
     }
     // The keepers (E2): two teams of 5, each round its star, pushing it away from the other (E3);
-    // in a strike's warning one team loses its grip (its lamps dark, drifting out).
-    let slack_team = if warning { Some((warn.map_or(0.0, |w| w.2) as u64 % 2) as usize) } else { None };
-    let push_slot = (t / 1.1).floor() as u64;
+    // in a strike's warning one team loses its grip (its lamps dark, drifting out), eased.
+    let slack_team = (warn.map_or(0.0, |w| w.2) as u64 % 2) as usize;
     for team in 0..2usize {
-        let (cx, r) = if team == 0 { (xa, ra_) } else { (xb, rb) };
-        let away = if (cx >= 0.0) == (team == 0) { 0.0 } else { PI };
-        let away = if cx >= (if team == 0 { xb } else { xa }) { away.min(0.0) } else { PI };
+        let (cx, cy, r) = if team == 0 { (xa, ya, ra_) } else { (xb, yb, rb) };
+        // (Each team on its star's outer side, fixed: A's to +x, B's to -x.)
+        let away = if team == 0 { 0.0 } else { PI };
+        let slack_k = if team == slack_team { warn_k } else { 0.0 };
         for k in 0..5usize {
             let i = team * 5 + k;
-            let slack = slack_team == Some(team);
-            let mut at = keeper_at(t, i, (cx, 0.0), r + 4.0 + if slack { 4.0 } else { 0.0 }, r + 8.0 + if slack { 6.0 } else { 0.0 }, away, if scare { 1.0 } else { 0.4 }, 0xA9E);
-            if drop_k < 1.0 {
-                let hatch = (0.0, d.heart_drop - 2.0);
-                at = (hatch.0 + (at.0 - hatch.0) * drop_k * 0.6, hatch.1 + (at.1 - hatch.1) * drop_k * 0.6);
-            }
-            keeper(&mut ras, at, d.lc, if slack { 0.0 } else { d.lamp }, k == 2, 0.0, 0);
-            let pushing = !slack && split > 0.5 && h(i as u64, push_slot, 0x9A7) < if scare { 0.4 } else { 0.3 };
+            let push_slot = ((t + i as f64 * 0.41) / 1.1).floor() as u64;
+            let mut at = keeper_at(t, i, (cx, cy), r + 4.0 + 4.0 * slack_k, r + 8.0 + 6.0 * slack_k, &[(away, 0.4 + 0.6 * scare_k)], 0xA9E);
+            let hatch = (0.0, d.heart_drop - 2.0);
+            let f_out = 0.6 * drop_k + 0.4 * smooth((mech / 0.3).clamp(0.0, 1.0));
+            at = (hatch.0 + (at.0 - hatch.0) * f_out, hatch.1 + (at.1 - hatch.1) * f_out);
+            keeper(&mut ras, at, d.lc, d.lamp * (1.0 - slack_k as f32), k == 2, 0.0, 0);
+            let pushing = slack_k < 0.5 && split > 0.5 && h(i as u64, push_slot, 0x9A7) < 0.3 + 0.1 * scare_k;
             if pushing {
-                let (dx, dy) = (cx - at.0, -at.1);
+                let (dx, dy) = (cx - at.0, cy - at.1);
                 let l = dx.hypot(dy).max(1.0);
                 let (ux, uy) = (dx / l, dy / l);
-                let rim = (cx - ux * r, -uy * r);
-                line(&mut ras, (rim.0 - ux * 3.0, rim.1 - uy * 3.0), rim, st(&ION, 2));
+                let rim = (cx - ux * r, cy - uy * r);
+                line(&mut ras, at, rim, st(&ION, 2));
                 ras.put(rim.0.round() as f32, rim.1.round() as f32, lin(st(&ION, 1)));
             }
         }
     }
+    let scare = scare_k > 0.5;
+    let warning = warn_k > 0.5;
     let strain = if warning || scare { 1.0 } else { 0.1 };
     bristles(&mut ras, t, d.heart_drop - 1.0, 9, (0.0, 0.0), strain, st(&PLASMA, 3), 0xB7A);
     o.quads += ras.flush(o.pos, o.col);
@@ -1544,9 +1639,8 @@ fn antimatter(d: &Dev, o: &mut Out) {
     let mut ras = d.ras_heart(0.0, (0.0, d.heart_drop));
     cradle(&mut ras, 9);
     o.quads += ras.flush(o.pos, o.col);
-    // The double blink: dimmer as one star passes behind the other (the hull's light pulsing).
-    let overlap = ((ra_ + rb - (xa - xb).abs()) / (ra_ + rb)).clamp(0.0, 1.0);
-    let blink = 1.0 - overlap * if za < zb { 0.45 } else { 0.2 };
+    // (Its light dipping as the pair closes in.)
+    let blink = 1.0 - 0.35 * pull_in;
     let hc = d.heart_c();
     if swell > 0.0 {
         o.lights.push((hc.0, hc.1, 60.0, light_of(st(&PLASMA, 2)), (0.9 + 0.4 * d.fill) * blink as f32 * swell as f32));
@@ -1614,7 +1708,8 @@ fn antimatter(d: &Dev, o: &mut Out) {
         if !(0.0..1.15).contains(&age) {
             continue;
         }
-        let star = if za > zb { d.heart_pt(xa, 0.0) } else { d.heart_pt(xb, 0.0) };
+        // (From the nearer star to the cutter.)
+        let star = { let (pa, pb) = (d.heart_pt(xa, ya), d.heart_pt(xb, yb)); if (pa.0 - e.1).hypot(pa.1 - e.2) < (pb.0 - e.1).hypot(pb.1 - e.2) { pa } else { pb } };
         if age < 0.1 {
             let mut rr = d.ras_world(star);
             let (dx, dy) = (e.1 - star.0, e.2 - star.1);
@@ -1754,29 +1849,33 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
                     }
                 }
             }
-            let a = t * TAU * 2.0;
+            // (Sweeping slowly: a slow churn, never a spin (the art critic, 18 Dec).)
+            let a = t * TAU * 0.15;
             for sgn in [-1.0, 1.0] {
                 for k in 4..14 {
                     ras.put((sgn * a.cos() * k as f64).round() as f32, (sgn * a.sin() * k as f64).round() as f32, lin(st(&ION, if k < 8 { 1 } else { 2 })));
                 }
             }
         } else {
-            // The collapse's flash, fading as the hole opens.
+            // The collapse falls inward, not out (the cinematic critic, 18 Dec): a ring of the
+            // star's light drawn in from 14 m to the point, stepping down ION 1, 2, 3 as it goes,
+            // and the hole opening behind it.
             let fl = (1.0 - form / 0.4).max(0.0);
             if fl > 0.0 {
-                let n = (12.0 * (1.0 - fl) + 2.0) as i32;
-                for w in -n..=n {
-                    for u in -n..=n {
-                        if u * u + w * w <= n * n {
-                            ras.put(u as f32, w as f32, lin(if fl > 0.6 { STEAM.0[0] } else { st(&ION, 1) }));
-                        }
+                let rr = 2.0 + 12.0 * fl;
+                let k = if fl > 0.66 { 1 } else if fl > 0.33 { 2 } else { 3 };
+                let n = (rr * 6.0) as i32;
+                for a in 0..n {
+                    let th = TAU * a as f64 / n as f64;
+                    if h(a as u64, (t * 8.0) as u64, 0xC0B) < 0.7 {
+                        ras.put((th.cos() * rr).round() as f32, (th.sin() * rr).round() as f32, lin(st(&ION, k)));
                     }
                 }
             }
         }
         // The keepers holding it, down with the drop.
         for i in 0..6usize {
-            let mut at = keeper_at(t, i, (0.0, 0.0), 10.0, 16.0, 0.0, 0.0, 0xB0E);
+            let mut at = keeper_at(t, i, (0.0, 0.0), 10.0, 16.0, &[], 0xB0E);
             if drop_k < 1.0 {
                 let hatch = (0.0, d.heart_drop - 2.0);
                 at = (hatch.0 + (at.0 - hatch.0) * drop_k * 0.6, hatch.1 + (at.1 - hatch.1) * drop_k * 0.6);
@@ -1960,7 +2059,7 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     let mut ras = d.ras_heart(0.0, (0.0, 0.0));
     for i in 0..6usize {
         let far = i == 5;
-        let at = keeper_at(t, i, (slip, -lower), if far { 35.0 } else { 20.0 * g }, if far { 45.0 } else { 28.0 * g }, -PI / 2.0, 0.2 * appetite, 0xB0E);
+        let at = keeper_at(t, i, (slip, -lower), if far { 35.0 } else { 20.0 * g }, if far { 45.0 } else { 28.0 * g }, &[(-PI / 2.0, 0.2 * appetite)], 0xB0E);
         keeper(&mut ras, at, d.lc, d.lamp, i % 3 == 2, 0.0, 0);
     }
     bristles(&mut ras, t, d.heart_drop - 1.0, 9, (slip, -lower), (appetite * 1.5).min(1.0), st(&ION, 3), 0xB7B);
@@ -1969,23 +2068,42 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     // Its jets (E25), once a meal: one straight, continuous ION 0-1 jet 3 blocks wide up the core
     // and out through the V of sky for 1.5 s; the downward one stops 20 m short of the ground
     // and only its light lands there.
-    if jets {
+    if let Some((ms, _)) = m.meal.filter(|_| jets) {
+        // (In the disk's FIRE colours, in knots running out, so they never echo the white beam
+        // from orbit (the cinematic critic, 18 Dec); growing out over 0.3 s and pinching off from
+        // the hole over its last 0.5 s; the downward one reaching the ground and marking it.)
+        let jk = t - ms - 2.0;
         let up_len = (d.heart_drop + d.geo.front.last().map_or(120, |r| r.0 - d.geo.y0) as f64 + 60.0) * lev[3].sqrt().clamp(0.7, 1.5);
         let gnd = d.ground_under(hc);
-        let down_len = ((gnd.0 - hc.0).hypot(gnd.1 - hc.1) - 20.0 - rh).max(0.0);
+        let down_len = ((gnd.0 - hc.0).hypot(gnd.1 - hc.1) - rh - 1.0).max(0.0);
+        let grow_k = smooth((jk / 0.3).clamp(0.0, 1.0));
+        let cut = smooth(((jk - 1.0) / 0.5).clamp(0.0, 1.0));
         let mut ras = d.ras_heart(0.0, (slip, -lower));
         for (sgn, len) in [(1.0f64, up_len), (-1.0, down_len)] {
             let n = (len * 2.0) as i32;
             for k in 0..n {
-                let w = sgn * (rh + 1.0 + k as f64 * 0.5);
+                let r = k as f64 * 0.5;
+                if r > len * grow_k || r < len * cut {
+                    continue;
+                }
+                let knot = ((r - jk * 60.0).rem_euclid(9.0)) < 3.0;
+                let w = sgn * (rh + 1.0 + r);
                 for j in -1..=1 {
-                    ras.put(j as f32, w.round() as f32, lin(st(&ION, if j == 0 { 0 } else { 1 })));
+                    let c = if knot { st(&FIRE, if j == 0 { 0 } else { 1 }) } else { st(&FIRE, if j == 0 { 2 } else { 3 }) };
+                    ras.put(j as f32, w.round() as f32, lin(c));
                 }
             }
         }
         o.quads += ras.flush(o.pos, o.col);
-        o.lights.push((hc.0, hc.1, 60.0, light_of(st(&ION, 1)), 1.6));
-        o.lights.push((gnd.0, gnd.1, 40.0, light_of(st(&ION, 1)), 1.0));
+        o.lights.push((hc.0, hc.1, 60.0, light_of(FIRE.0[1]), 1.2));
+        if grow_k > 0.9 {
+            o.lights.push((gnd.0, gnd.1, 40.0, light_of(FIRE.0[2]), 1.0 * (1.0 - cut) as f32));
+            let mut gr = d.ras_level(gnd);
+            for u in -2i32..=2 {
+                gr.put(u as f32, 0.0, lin(st(&FIRE, if u.abs() < 2 { 3 } else { 5 })));
+            }
+            o.quads += gr.flush(o.pos, o.col);
+        }
     }
     // The ground's hedgehog (E22): loose ground within 30 m of its plumb line standing up in
     // spikes 1-3 blocks, every 3-5 m, leaning toward the plumb line, taller as it eats.
@@ -2002,10 +2120,15 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
             let gp = d.ground_under((g0.0 + tx * x, g0.1 + ty * x));
             // (Its height over the plumb point's ground, along the up there.)
             let up = (gp.0 - g0.0) * g0.0 / r0 + (gp.1 - g0.1) * g0.1 / r0;
-            let len = 1 + ((h(k, (t / 0.7) as u64, 0x4E6) * 1.5 + appetite * 1.5) as i32).min(2);
+            // (Loose dust lifting off the ground toward it, a mote or two each, every one on its
+            // own clock: no columns of rock drawn in the air (the accuracy critic, 18 Dec), no
+            // shared beat (the art critic).)
+            let per = 0.5 + 0.6 * h(k, 3, 0x4E9);
+            let ph = ((t + h(k, 4, 0x4EA) * per) / per).fract();
+            let rise = ph * (1.0 + 2.0 * appetite);
             let lean = if x < 0.0 { 1.0 } else { -1.0 };
-            for s2 in 1..=len {
-                ras.put((x + lean * (s2 - 1) as f64 * 0.5).round() as f32, (up + s2 as f64).round() as f32, lin(st(&DUST, 2 + s2 as usize)));
+            if h(k, ((t + h(k, 4, 0x4EA) * per) / per) as u64, 0x4E6) < 0.5 + 0.5 * appetite {
+                ras.put((x + lean * rise * 0.5).round() as f32, (up + 1.0 + rise).round() as f32, lin(st(&DUST, 2 + (ph * 3.0) as usize)));
             }
             x += 3.0 + 2.0 * h(k, 1, 0x4E7) + (h(k, 2, 0x4E8) - 0.5) * 2.0;
             k += 1;
@@ -2030,7 +2153,8 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
             AccEventKind::EatCell | AccEventKind::EatRubble => {
                 for sp in 0..per {
                     let delay = h(ek, sp, 0xD56) * 0.8;
-                    let dur = 2.2;
+                    // (Each its own time to fall in, 1.6-2.8 s: they spread, never a ring.)
+                    let dur = 1.6 + 1.2 * h(ek, sp, 0xD59);
                     let q = (age - delay) / dur;
                     if !(0.0..1.0).contains(&q) {
                         continue;
@@ -2121,7 +2245,8 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
         let re = 14.0 * g;
         for k in 0..14u64 {
             let a = PI * 0.15 + PI * 0.7 * k as f64 / 13.0;
-            if h(k, (t / 0.3) as u64, 0xE15) < 0.55 {
+            let per = 0.25 + 0.3 * h(k, 1, 0xE16);
+            if h(k, ((t + h(k, 2, 0xE17) * per) / per) as u64, 0xE15) < 0.55 {
                 ras.put((a.cos() * re).round() as f32, (a.sin() * re).round() as f32, lin(STEAM.0[1]));
             }
         }
