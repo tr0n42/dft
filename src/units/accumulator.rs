@@ -110,6 +110,12 @@ pub struct Accumulator {
     /// The mass its device has eaten this run (kg: the black hole's growth; the critics, 18 Dec:
     /// kept by the drawing it depended on the camera).
     pub eaten_kg: f64,
+    /// The black hole: what it has pulled in lately (kg, fading over about 6 s): its jets'
+    /// strength (Benjamin, 18 Dec: "vary the intensity of the jets as a function of how much
+    /// matter was pulled into it recently").
+    pub intake: f64,
+    /// When its lower jet last knocked ground loose, and last drilled (ticks).
+    pub jet_at: (u64, u64),
     /// Its delivery: whether its package has hit, and the crater's floor
     /// under its middle (radius, m; 0 until it is known).
     pub impacted: bool,
@@ -141,6 +147,10 @@ pub enum AccEventKind {
     EatRubble,
     /// Fusion: its star's lash toward `at`, burning `n` cutters in its path.
     Lash,
+    /// The black hole: its lower jet knocking the ground under it loose.
+    JetLoosen,
+    /// The black hole: its lower jet drilling the ground under it.
+    JetDrill,
 }
 
 /// How long its events are kept for the screen (s).
@@ -211,6 +221,8 @@ pub struct AccView {
     pub charge: f32,
     /// What its device has eaten this run (kg).
     pub eaten_kg: f64,
+    /// The black hole's jets' strength (0-1): what it pulled in lately.
+    pub jet: f32,
     pub el: u16,
     /// Trips under way: (up?, start, arrive) in game seconds, and the
     /// element carried down.
@@ -524,6 +536,33 @@ impl Sim {
                 events.push(AccEvent { kind: AccEventKind::Lash, at, tick: when, n: 0, kg: 0.0 });
             }
         }
+        // ---- The black hole's jets (Benjamin, 18 Dec: "let the bay catch the upper jet and be the
+        // stream of particles that runs the generators. Then the bottom jet should scorch the
+        // ground beneath, sometime dislodging and sometimes drilling holes"): their strength
+        // what it pulled in lately; strong, the lower jet now and then knocks the ground under it
+        // loose (a small fissure charge's work), and at its strongest drills (a small shaped
+        // charge's shaft). ----
+        if dev.jet_full_kg > 0.0 {
+            self.accumulators[k].intake *= (-dt / 6.0).exp();
+            let j = (self.accumulators[k].intake / dev.jet_full_kg).min(1.0);
+            let at = (ca * ground, sa * ground);
+            let (dis_at, drill_at) = self.accumulators[k].jet_at;
+            if j >= 0.75 && now >= drill_at + self.ticks(dev.jet_drill_every_s) && u(0xD811) < dt / 8.0 {
+                let off = (u(0xD812) - 0.5) * 6.0 / ground.max(1.0);
+                let a2 = self.accumulators[k].a + off;
+                let gr = self.acc_ground(a2, ground);
+                self.blast_start((a2.cos() * gr, a2.sin() * gr), dev.jet_kt * j, 0.0, crate::charge::Charge::Shaped, &[], 0.0, Some(0.0));
+                self.accumulators[k].jet_at.1 = now;
+                events.push(AccEvent { kind: AccEventKind::JetDrill, at, tick: now, n: 0, kg: 0.0 });
+            } else if j >= 0.35 && now >= dis_at + self.ticks(dev.jet_dislodge_every_s) && u(0xD813) < dt / 6.0 {
+                let off = (u(0xD814) - 0.5) * 10.0 / ground.max(1.0);
+                let a2 = self.accumulators[k].a + off;
+                let gr = self.acc_ground(a2, ground);
+                self.blast_start((a2.cos() * gr, a2.sin() * gr), dev.jet_kt * j, 0.0, crate::charge::Charge::Fissure, &[], 0.0, Some(0.0));
+                self.accumulators[k].jet_at.0 = now;
+                events.push(AccEvent { kind: AccEventKind::JetLoosen, at, tick: now, n: 0, kg: 0.0 });
+            }
+        }
         // ---- Cutters near its heart: zapped, or swallowed ----
         let (reach, gap, often) = if dev.zap_m > 0.0 { (dev.zap_m, dev.zap_gap_s, dev.zap_every_s) } else { (dev.pull_m, dev.eat_gap_s, 0.0) };
         let zap = dev.zap_m > 0.0;
@@ -626,6 +665,7 @@ impl Sim {
         self.acc_eaten_kg += kg;
         let ac = &mut self.accumulators[k];
         ac.eaten_kg += kg;
+        ac.intake += kg;
         ac.charge = (ac.charge + kg * dev.eat_e_per_kg).min((spec.buffer_e * dev.cell_mul).max(ac.charge));
     }
 
@@ -671,7 +711,7 @@ impl Sim {
                 let foot_a = feet_round(&spec, a, g);
                 let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
                 let landed = now + self.ticks(spec.land_s);
-                self.accumulators.push(Accumulator { id: h_i, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier }, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, impacted: false, pit_r: 0.0 });
+                self.accumulators.push(Accumulator { id: h_i, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier }, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, intake: 0.0, jet_at: (0, 0), impacted: false, pit_r: 0.0 });
             }
         }
         for k in 0..self.accumulators.len() {
@@ -952,6 +992,7 @@ impl Sim {
                 hopper: (a.hopper_kg / spec.hopper_kg.max(1.0)).clamp(0.0, 1.0) as f32,
                 charge: (a.charge / (spec.buffer_e * self.device_at(a.tier).map_or(1.0, |d| d.cell_mul)).max(1.0)).clamp(0.0, 1.0) as f32,
                 eaten_kg: a.eaten_kg,
+                jet: self.device_at(a.tier).filter(|d| d.jet_full_kg > 0.0).map_or(0.0, |d| (a.intake / d.jet_full_kg).min(1.0)) as f32,
                 el: a.hopper_el,
                 trips: a.trips.iter().map(|t| (t.up, t.start as f64 * ts, t.arrive as f64 * ts, t.el)).collect(),
                 mother_r: self.mother.radius,
@@ -1049,6 +1090,11 @@ impl Sim {
             if version >= 29 {
                 o.f64(a.eaten_kg);
             }
+            if version >= 30 {
+                o.f64(a.intake);
+                o.u64(a.jet_at.0);
+                o.u64(a.jet_at.1);
+            }
             o.u32(a.trips.len() as u32);
             for t in &a.trips {
                 o.u8(t.up as u8);
@@ -1096,12 +1142,13 @@ impl Sim {
             let flare = if version >= 26 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
             let lash = if version >= 28 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
             let eaten_kg = if version >= 29 { r.f64()? } else { 0.0 };
+            let (intake, jet_at) = if version >= 30 { (r.f64()?, (r.u64()?, r.u64()?)) } else { (0.0, (0, 0)) };
             let nt = r.u32()? as usize;
             let mut trips = Vec::with_capacity(nt);
             for _ in 0..nt {
                 trips.push(AccTrip { up: r.u8()? == 1, start: r.u64()?, arrive: r.u64()?, kg: r.f64()?, e: r.f64()?, el: r.u32()? as u16 });
             }
-            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, eaten_kg, impacted, pit_r });
+            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, eaten_kg, intake, jet_at, impacted, pit_r });
         }
         // (The reserve's cap is the ships'; with no accumulator, as it was.)
         if self.eco.accumulator.enabled {
@@ -1130,6 +1177,7 @@ impl Sim {
                 mix(at.0.to_bits().rotate_left(7) ^ at.1.to_bits().rotate_left(23) ^ t.rotate_left(47));
             }
             mix(a.eaten_kg.to_bits().rotate_left(11));
+            mix(a.intake.to_bits().rotate_left(29) ^ a.jet_at.0.rotate_left(3) ^ a.jet_at.1.rotate_left(37));
             mix(a.pit_r.to_bits() ^ a.impacted as u64);
         }
     }

@@ -829,6 +829,18 @@ pub struct AccDevice {
     /// The energy a lash takes from the charge (E).
     #[serde(default)]
     pub lash_e: f64,
+    /// The black hole's jets: full strength once it has pulled in `jet_full_kg` lately (fading
+    /// over about 6 s); its lower jet loosening the ground (a fissure charge of `jet_kt` x its
+    /// strength) at most every `jet_dislodge_every_s` once over a third strong, and drilling (a
+    /// shaped charge) at most every `jet_drill_every_s` once over three quarters.
+    #[serde(default)]
+    pub jet_full_kg: f64,
+    #[serde(default)]
+    pub jet_kt: f64,
+    #[serde(default)]
+    pub jet_dislodge_every_s: f64,
+    #[serde(default)]
+    pub jet_drill_every_s: f64,
     /// Antimatter: a cutter within `zap_m` of its heart is zapped
     /// (annihilated, nothing left) about once every `zap_every_s` (s; 0
     /// never) that cutters are there, never sooner than `zap_gap_s` after

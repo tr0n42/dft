@@ -94,7 +94,9 @@ fn the_black_hole_eats_cutters_and_loose_ground() {
     let charge0 = s.acc_eaten_kg;
     let seen = run_seeing(&mut s, 900.0);
     let n = |k: AccEventKind| seen.iter().filter(|e| e.0 == k).count();
-    println!("black hole, to 15 min: {} cutters, {} cells, {} rubble, {:.0} t eaten", n(AccEventKind::EatCutters), n(AccEventKind::EatCell), n(AccEventKind::EatRubble), s.acc_eaten_kg / 1000.0);
+    println!("black hole, to 15 min: {} cutters, {} cells, {} rubble, {:.0} t eaten; its lower jet loosened the ground {} times, drilled {}", n(AccEventKind::EatCutters), n(AccEventKind::EatCell), n(AccEventKind::EatRubble), s.acc_eaten_kg / 1000.0, n(AccEventKind::JetLoosen), n(AccEventKind::JetDrill));
+    // (Its jets work the ground under it as it feeds: Benjamin, 18 Dec.)
+    assert!(n(AccEventKind::JetLoosen) + n(AccEventKind::JetDrill) >= 1, "its lower jet never touched the ground");
     assert!(s.acc_eaten_kg > charge0, "it ate nothing");
     assert!(n(AccEventKind::EatCell) + n(AccEventKind::EatRubble) >= 1, "no loose ground eaten");
     assert!(n(AccEventKind::EatCutters) >= 1, "no cutter swallowed");

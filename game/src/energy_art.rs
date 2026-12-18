@@ -1363,6 +1363,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             cascade_k: crate::acc_devices::parts_lever()[1],
             token_k: crate::acc_devices::parts_lever()[2],
             wave_k: crate::acc_devices::parts_lever()[3],
+            jet: a.jet as f64,
+            spin: rotor_angle(a.id, real_t, 0.3 + 2.7 * a.jet as f64),
         };
         payoff = crate::acc_parts::payoff_now(&lay, ctx.stamp_k, ctx.since_stamp);
         let mut ras = Raster::new(scr, mid_s, p.angle as f32);
@@ -1381,7 +1383,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // does to the world round it (once its heart has dropped into view).
     // (Drawn from the moment its legs are down, sitting in its cell.)
     if p.boot.heart > 0.02 || matches!(p.boot.legs, LegBoot::Stand) && p.boot.t > 0.0 {
-        let mut o = crate::acc_devices::Out { pos: &mut *pos, col: &mut *col, lights: &mut *lights, smoke: &mut puffs.smoke, dust: &mut puffs.dust, quads: 0 };
+        let mut o = crate::acc_devices::Out { pos: &mut *pos, col: &mut *col, lights: &mut *lights, smoke: &mut puffs.smoke, dust: &mut puffs.dust, fire: &mut puffs.fire, quads: 0 };
         crate::acc_devices::draw(&dev, &mut o);
         quads += o.quads;
     }
@@ -2285,6 +2287,18 @@ fn thinned(pic: &Pic, key: (usize, usize, u64), g: i32) -> std::sync::Arc<Vec<us
     }
     m.insert((key, g), v.clone());
     v
+}
+
+/// The black hole's rotor's angle, turned on at `w` rad/s (its jets' pace) since the last frame,
+/// kept by its id: it speeds up and slows without a jump.
+fn rotor_angle(id: u32, t: f64, w: f64) -> f64 {
+    static ANG: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, (f64, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+    let mut m = ANG.lock().unwrap();
+    let e = m.entry(id).or_insert((0.0, t));
+    let dt = (t - e.1).clamp(0.0, 0.5);
+    e.0 = (e.0 + w * dt).rem_euclid(std::f64::consts::TAU * 1000.0);
+    e.1 = t;
+    e.0
 }
 
 /// The hull's baked still blocks for a model's cells (by their address), device and finish.

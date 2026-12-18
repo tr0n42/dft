@@ -192,6 +192,8 @@ pub struct Out<'a> {
     pub lights: &'a mut Vec<(f64, f64, f64, [f32; 3], f32)>,
     pub smoke: &'a mut Vec<(f64, f64, f64, f32, f32, bool)>,
     pub dust: &'a mut Vec<(f64, f64, f32)>,
+    /// Fire and hot gas for the fluid (the black hole's lower jet where it strikes).
+    pub fire: &'a mut Vec<crate::energy_art::FirePuff>,
     pub quads: usize,
 }
 
@@ -1148,6 +1150,50 @@ fn ex_cloud(ras: &mut Raster, c: (f64, f64), r: f64, lean: f64, toward: (f64, f6
     }
 }
 
+/// A plasma jet's body along its axis (the black hole's; Benjamin, 18 Dec: "getting the jets
+/// looking like plasma"): `put(r, across, colour)` for each block, r from 0 to `len` out from its
+/// root. A white-hot core 1-2 blocks wide; round it a sheath of FIRE 1-3 whose edge boils and
+/// flickers, block by block, as turbulence runs out along it; knots of brightness travelling out;
+/// now and then a blue spark of its field at the sheath's edge; widening a little with distance.
+/// All of it in step with `jv`, its strength.
+fn jet_body(put: &mut dyn FnMut(f64, f64, [f32; 3]), len: f64, jv: f64, t: f64, seed: u64) {
+    let speed = 30.0 + 60.0 * jv;
+    let n = (len * 2.0) as i32;
+    for k in 0..=n {
+        let r = k as f64 * 0.5;
+        let flow = r - t * speed;
+        let knot = (flow.rem_euclid(11.0 - 5.0 * jv)) < 2.0 + 1.5 * jv;
+        let turb = vnoise(seed, flow * 0.18, t * 0.7);
+        let core = if jv > 0.5 { 1.0 } else { 0.0 };
+        let sheath = core + 0.5 + (1.0 + 2.5 * jv) * (0.4 + 0.6 * turb) + r * 0.03 * jv;
+        let m = sheath.ceil() as i32;
+        for jj in -m..=m {
+            let a = (jj as f64).abs();
+            if a > sheath {
+                continue;
+            }
+            let edge_n = vnoise(seed ^ 0x7E7, flow * 0.5 + jj as f64 * 3.1, t * 3.0);
+            let c = if a <= core {
+                if knot { st(&FIRE, 0) } else { st(&FIRE, 1) }
+            } else if a > sheath - 1.0 {
+                // (The boiling edge: on and off block by block, a field spark now and then.)
+                if edge_n < 0.35 {
+                    continue;
+                } else if edge_n > 0.93 {
+                    st(&ION, 1)
+                } else {
+                    st(&FIRE, if jv > 0.5 { 3 } else { 4 })
+                }
+            } else if knot {
+                st(&FIRE, 1)
+            } else {
+                st(&FIRE, if edge_n > 0.5 { 2 } else { 3 })
+            };
+            put(r, jj as f64, c);
+        }
+    }
+}
+
 /// A straight run of blocks from `a` to `b` in `col` (a push, a laser).
 fn line(ras: &mut Raster, a: (f64, f64), b: (f64, f64), col: [f32; 3]) {
     let n = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().max(1.0) as i32;
@@ -2065,50 +2111,60 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
         }
     }
     o.quads += ras.flush(o.pos, o.col);
-    // The grip: four bone talons from the cradle curving down round the hole
-    // like a bird's foot round a ball, not mirrored (the front pair past the
-    // equator, the left 4 m lower; the rear pair a step darker, above it);
-    // the field only at their tips and in three cusp arcs between them,
-    // bowing in toward the hole, a pulse running tip to tip every 1.5 s.
-    // (Tips: x out, y; the front pair under the disk, the left lower.)
-    let talons: [(f64, f64, bool); 4] = [(-1.0, -12.0, true), (1.0, -9.0, true), (-1.0, 6.0, false), (1.0, 5.0, false)];
+    // The grip (Benjamin, 18 Dec: "the containment vessel for the black hole is strange. it looks
+    // like a claw game. make it look a little less like a simple machine"): three tendrils, not
+    // talons, each its own length and reach, out of the cradle's underside and curling down round
+    // the hole, a spine of bone vertebrae every 3 blocks held in sinew, tapering, writhing slowly
+    // each at its own pace; their tips coiled emitters, the field glinting there and in arcs
+    // between them. (No two alike, never mirrored.)
     let catch = if (0.6..1.2).contains(&ff) { 1.0 } else { 0.0 };
     let mut tips = Vec::new();
     let mut ras = d.ras_heart(0.0, (0.0, 0.0));
     let cr = d.heart_drop - 2.0;
-    for &(s, tip_w, front) in &talons {
-        let root = (s * 6.0, cr);
-        let mid = (s * 20.0, if front { 4.0 } else { 12.0 });
-        let tip = (s * (if front { 10.0 } else { 18.0 } - catch * if s < 0.0 && front { 1.0 } else { 0.0 }), tip_w);
-        tips.push((tip, front));
+    // (root x, reach out, end angle round the hole (rad, from straight down), length scale, phase)
+    let tendrils: [(f64, f64, f64, f64, f64); 3] = [(-7.0, 21.0 * g, -2.1, 1.0, 0.0), (2.0, 15.0 * g, 2.5, 0.85, 2.1), (8.0, 24.0 * g, 1.2, 1.1, 4.3)];
+    for (ti, &(rx, reach, end_a, lk, ph)) in tendrils.iter().enumerate() {
+        let root = (rx, cr);
+        // (Its end on a circle round the hole, held off it by `reach`, a little in on a footfall.)
+        let rr = reach - 2.0 * catch;
+        let tip = (end_a.sin() * rr * lk.min(1.0), -end_a.cos() * rr * lk.min(1.0) * 0.8);
+        tips.push((tip, ti != 1));
+        let bend = if rx < 0.0 { -1.0 } else { 1.0 };
+        let pt = |k: f64| -> (f64, f64) {
+            // (Out from the root, round and in toward its tip: a quadratic curve bowed outward,
+            // writhing a block or two across.)
+            let ctrl = (rx + bend * reach * 0.9, cr * 0.2);
+            let a = (1.0 - k) * (1.0 - k);
+            let b = 2.0 * k * (1.0 - k);
+            let c2 = k * k;
+            let (x, y) = (a * root.0 + b * ctrl.0 + c2 * tip.0, a * root.1 + b * ctrl.1 + c2 * tip.1);
+            let wr = (k * PI * 3.0 + t * (0.5 + 0.2 * ti as f64) + ph).sin() * 1.5 * (k * (1.0 - k) * 4.0);
+            (x + wr, y + wr * 0.5)
+        };
         band(
             &mut ras,
-            &|k| {
-                if k < 0.5 {
-                    let q = k / 0.5;
-                    (root.0 + (mid.0 - root.0) * q, root.1 + (mid.1 - root.1) * q)
-                } else {
-                    let q = (k - 0.5) / 0.5;
-                    (mid.0 + (tip.0 - mid.0) * q, mid.1 + (tip.1 - mid.1) * q)
-                }
-            },
+            &pt,
             4,
             &|k, j, _| {
-                let w = (4.0 * (1.0 - k * 0.75)).ceil() as i32;
+                let w = (4.0 * (1.0 - k * 0.7)).ceil() as i32;
                 if j >= w {
                     return None;
                 }
-                Some(Metal::Bone.lit(0.5, if !front { -1 } else if j == 0 { 1 } else { 0 }))
+                // (Vertebrae every 3 blocks along it, sinew between.)
+                let seg = ((k * 90.0 * lk) as i64) % 3 == 0;
+                Some(if seg { Metal::Bone.lit(0.55, if j == 0 { 1 } else { 0 }) } else { Metal::Sinew.lit(0.4, if ti == 1 { -1 } else { 0 }) })
             },
         );
-        for (du, dw) in [(0.0, 0.0), (1.0, 0.0), (0.0, -1.0), (1.0, -1.0)] {
-            ras.put((tip.0 + du).round() as f32, (tip.1 + dw).round() as f32, lin(st(&ION, if stutter > 0 { stutter } else { 1 })));
+        // (The emitter: a coil of 3 rings of bone round an ION point.)
+        for (du, dw) in [(-1.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            ras.put((tip.0 + du).round() as f32, (tip.1 + dw).round() as f32, lin(Metal::Bone.lit(0.6, 0)));
         }
+        ras.put(tip.0.round() as f32, tip.1.round() as f32, lin(st(&ION, if stutter > 0 { stutter } else { 1 })));
     }
     // The cusp arcs: front-left to rear-left, front-left to front-right
     // (under it), front-right to rear-right.
     let pulse = (t / 1.5) % 1.0 * 3.0;
-    for (ai, &(a, b)) in [(2usize, 0usize), (0, 1), (1, 3)].iter().enumerate() {
+    for (ai, &(a, b)) in [(0usize, 1usize), (1, 2)].iter().enumerate() {
         let (pa, pb) = (tips[a].0, tips[b].0);
         band(
             &mut ras,
@@ -2155,41 +2211,101 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
             push_dim(hc, 0.0, 120.0, (0.66 + 0.34 * ((t - ms) / 0.6)) as f32);
         }
     }
-    if let Some((ms, _)) = m.meal.filter(|_| jets) {
-        // (In the disk's FIRE colours, in knots running out, so they never echo the white beam
-        // from orbit (the cinematic critic, 18 Dec); growing out over 0.3 s and pinching off from
-        // the hole over its last 0.5 s; the downward one reaching the ground and marking it.)
-        let jk = t - ms - 2.0;
-        let up_len = (d.heart_drop + d.geo.front.last().map_or(120, |r| r.0 - d.geo.y0) as f64 + 60.0) * lev[3].sqrt().clamp(0.7, 1.5);
-        let gnd = d.ground_under(hc);
-        let down_len = ((gnd.0 - hc.0).hypot(gnd.1 - hc.1) - rh - 1.0).max(0.0);
-        let grow_k = smooth((jk / 0.3).clamp(0.0, 1.0));
-        let cut = smooth(((jk - 1.0) / 0.5).clamp(0.0, 1.0));
+    // Its jets (Benjamin, 18 Dec: "let the bay catch the upper jet and be the stream of particles
+    // that runs the generators. Then the bottom jet should scorch the ground beneath, sometime
+    // dislodging and sometimes drilling holes. vary the intensity of the jets as a function of
+    // how much matter was pulled into it recently"): their strength the simulation's (what it
+    // pulled in lately); the disk's FIRE, in knots running out (never the beam's white).
+    let _ = jets;
+    let jv = (d.a.jet as f64).clamp(0.0, 1.0) * form;
+    if jv > 0.04 {
+        let wide = if jv > 0.45 { 1 } else { 0 };
+        let speed = 30.0 + 50.0 * jv;
+        let gap = 14.0 - 8.0 * jv;
         let mut ras = d.ras_heart(0.0, (slip, -lower));
-        for (sgn, len) in [(1.0f64, up_len), (-1.0, down_len)] {
-            let n = (len * 2.0) as i32;
-            for k in 0..n {
-                let r = k as f64 * 0.5;
-                if r > len * grow_k || r < len * cut {
-                    continue;
-                }
-                let knot = ((r - jk * 60.0).rem_euclid(9.0)) < 3.0;
-                let w = sgn * (rh + 1.0 + r);
-                for j in -1..=1 {
-                    let c = if knot { st(&FIRE, if j == 0 { 0 } else { 1 }) } else { st(&FIRE, if j == 0 { 2 } else { 3 }) };
-                    ras.put(j as f32, w.round() as f32, lin(c));
-                }
+        // Up: from the hole into the bay under the cradle, where it is caught.
+        let up_len = (d.heart_drop + lower - 2.0 - rh - 1.0).max(0.0);
+        jet_body(&mut |r, j, c| ras.put(j as f32, (rh + 1.0 + r).round() as f32, lin(c)), up_len, jv, t, 0x7E1);
+        o.quads += ras.flush(o.pos, o.col);
+        let _ = (wide, gap);
+        // Down: from the hole's foot straight to the ground under it, always reaching it, however
+        // the hole swings (Benjamin, 18 Dec: "the jet on the bottom needs to always hit the
+        // ground").
+        // (Straight out along its pole, never bent toward the ground under it (Benjamin, 18 Dec:
+        // "the jets need to be a straight line at the poles of the black hole"): run down the
+        // pole until it meets the ground, so it always strikes it.)
+        let foot = d.heart_pt(slip, -lower - rh - 1.0);
+        let (ux, uy) = (d.heart_ang.sin(), -d.heart_ang.cos());
+        let mut dl = 0.0f64;
+        let mut gnd = d.ground_under(foot);
+        while dl < 400.0 {
+            let q = (foot.0 + ux * dl, foot.1 + uy * dl);
+            let g = d.ground_under(q);
+            if q.0.hypot(q.1) <= g.0.hypot(g.1) + 0.5 {
+                gnd = (q.0, q.1);
+                break;
+            }
+            dl += 1.0;
+        }
+        let (dx, dy) = (ux * dl, uy * dl);
+        let dl = dl.max(1e-6);
+        let (nx, ny) = (-uy, ux);
+        let mut wr = d.ras_world(foot);
+        jet_body(&mut |r, j, c| wr.put((ux * r + nx * j).round() as f32, (uy * r + ny * j).round() as f32, lin(c)), dl, jv, t, 0x7E2);
+        o.quads += wr.flush(o.pos, o.col);
+        // (More than a picture (Benjamin, 18 Dec): the jet drives the air along it, and where it
+        // strikes it throws hot gas, rock dust and the smoke of scorched rock into the fluid.)
+        for q in [0.3, 0.6, 0.9] {
+            let at = (foot.0 + dx * q, foot.1 + dy * q);
+            let sp = (20.0 + 40.0 * jv) as f32;
+            o.smoke_movers_push(at, 3.0 + 3.0 * jv, (ux as f32 * sp, uy as f32 * sp));
+        }
+        let up_g = (-ux, -uy);
+        o.fire.push(crate::energy_art::FirePuff { at: (gnd.0 + up_g.0 * 2.0, gnd.1 + up_g.1 * 2.0), r: 2.0 + 4.0 * jv, fuel: 0.0, burn: 0.0, heat: (700.0 + 1300.0 * jv) as f32, vel: ((up_g.0 * (8.0 + 20.0 * jv)) as f32, (up_g.1 * (8.0 + 20.0 * jv)) as f32), dust: (0.01 + 0.03 * jv) as f32, soot: 0.004, room: 60.0, per_s: 6.0, keep: 15.0 });
+        o.smoke.push((gnd.0 + up_g.0 * 3.0, gnd.1 + up_g.1 * 3.0, 0.0, (0.15 + 0.45 * jv) as f32, 0.9, false));
+        if jv > 0.3 {
+            o.dust.push((gnd.0, gnd.1, (6.0 + 12.0 * jv) as f32));
+        }
+        // Caught by the bay, the stream of particles running up the core to the generators.
+        let geo = d.geo;
+        let mut cr = d.ras_chassis();
+        let span = (geo.maw_y - geo.y0).max(1) as f64;
+        let n_p = (4.0 + 14.0 * jv) as i32;
+        for k in 0..n_p {
+            let y = geo.y0 as f64 + ((t * speed * 0.6 + k as f64 * span / n_p as f64).rem_euclid(span));
+            cr.put(d.lx(if k % 2 == 0 { -1.0 } else { 0.0 }), y.floor() as f32, lin(st(&FIRE, if jv > 0.6 { 1 } else { 2 })));
+        }
+        o.quads += cr.flush(o.pos, o.col);
+        // Where the lower jet meets the ground: the ground's own top scorched, wider and hotter
+        // with its strength, dust thrown sideways when it is strong.
+        let mut gr = d.ras_level(gnd);
+        let half = (2.0 + 2.0 * jv).round() as i32;
+        for u in -half..=half {
+            let c = if u.abs() <= half / 2 && jv > 0.5 { st(&FIRE, 3) } else if u.abs() < half { st(&FIRE, 5) } else { st(&SOOT, 3) };
+            gr.put(u as f32, 0.0, lin(c));
+        }
+        if jv > 0.4 {
+            for k in 0..(6.0 * jv) as u64 {
+                let per = 0.6 + 0.5 * h(k, 1, 0xD0A);
+                let ph = ((t + h(k, 2, 0xD0B) * per) / per).fract();
+                let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                let x = side * (half as f64 + ph * (6.0 + 8.0 * jv));
+                let y = 1.0 + ph * 4.0 * (1.0 - ph) * 3.0;
+                gr.put(x.round() as f32, y.round() as f32, lin(st(&DUST, 2 + (ph * 3.0) as usize)));
             }
         }
-        o.quads += ras.flush(o.pos, o.col);
-        o.lights.push((hc.0, hc.1, 60.0, light_of(FIRE.0[1]), 1.2));
-        if grow_k > 0.9 {
-            o.lights.push((gnd.0, gnd.1, 40.0, light_of(FIRE.0[2]), 1.0 * (1.0 - cut) as f32));
-            let mut gr = d.ras_level(gnd);
-            for u in -2i32..=2 {
-                gr.put(u as f32, 0.0, lin(st(&FIRE, if u.abs() < 2 { 3 } else { 5 })));
-            }
-            o.quads += gr.flush(o.pos, o.col);
+        o.quads += gr.flush(o.pos, o.col);
+        o.lights.push((hc.0, hc.1, 50.0, light_of(FIRE.0[1]), (0.4 + 0.9 * jv) as f32));
+        o.lights.push((gnd.0, gnd.1, 30.0 + 20.0 * jv, light_of(FIRE.0[2]), (0.3 + 0.9 * jv) as f32));
+    }
+    // The ground under it loosened or drilled by the lower jet (the simulation's work): a burst
+    // of light and dust at the moment.
+    for e in d.a.events.iter().filter(|e| matches!(e.0, AccEventKind::JetLoosen | AccEventKind::JetDrill)) {
+        let age = t - e.3;
+        if (0.0..0.8).contains(&age) {
+            let gnd = d.ground_under(hc);
+            let k = if e.0 == AccEventKind::JetDrill { 1.6 } else { 1.0 };
+            o.lights.push((gnd.0, gnd.1, 40.0 * k, light_of(FIRE.0[1]), (1.5 * k * (1.0 - age / 0.8)) as f32));
         }
     }
     // The ground's hedgehog (E22): loose ground within 30 m of its plumb line standing up in

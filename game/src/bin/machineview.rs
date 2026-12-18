@@ -531,8 +531,9 @@ fn acc_standing(k: usize, tier: u8) -> dft_sim::swarm::AccView {
         burning: true,
         hopper: 0.5,
         charge: 0.6,
-        // (The viewer's black hole fed for its growth.)
+        // (The viewer's black hole fed for its growth, its jets half strong.)
         eaten_kg: 4.0e6,
+        jet: 0.5,
         el: 0,
         trips: Vec::new(),
         mother_r: R0 + 160.0,
@@ -1132,6 +1133,8 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
         hopper: 0.5,
         charge: (0.55 + 0.35 * (t / cycle * std::f64::consts::TAU).sin()) as f32,
         eaten_kg: 4.0e6,
+        // (Its jets rising and falling as it feeds.)
+        jet: (0.5 + 0.45 * (t / 7.0).sin()) as f32,
         el: 0,
         trips,
         mother_r: r0 + 160.0,

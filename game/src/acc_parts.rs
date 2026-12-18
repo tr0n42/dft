@@ -115,6 +115,10 @@ pub struct Ctx {
     pub flow_k: f64,
     pub cascade_k: f64,
     pub token_k: f64,
+    /// The black hole's jets' strength (0-1): its rotor's speed.
+    pub jet: f64,
+    /// The rotor's angle (radians), turned on by the caller at the jets' pace.
+    pub spin: f64,
     /// `acc_wave`: how much of the glass the payoff's wave lights (0 none, 1 every pane).
     pub wave_k: f64,
     /// Its fire's level (0 to 1): banking down, the media drain from their far ends back to the
@@ -1235,16 +1239,53 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             }
         }
         K::DarkGlass => {
-            // Dark glass, ION ribs bowing inward toward the hole below.
+            // The hole's spin harvested (Benjamin, 18 Dec: "the blue art inside needs to map to us
+            // harvesting the angular momentum of the spinning black hole"): behind the dark glass
+            // a rotor, its hub fed by the particle stream the bay catches from the upper jet,
+            // turning at the jets' pace; curved blades swept back like a spiral galaxy's arms,
+            // their tips trailing frame-dragged streaks; round it a broken stator of coils, each
+            // flashing ION as a blade tip passes (the energy taken off).
+            let (cx, cy) = (x0 as f64 + w as f64 / 2.0, y0 as f64 + hh as f64 / 2.0);
+            let rr = (w.min(hh) as f64 / 2.0) - 3.0;
+            let blades = 5.0;
+            let ang = c.spin;
             for y in y0 + 2..y0 + hh - 2 {
                 for x in x0 + 2..x0 + w - 2 {
-                    let q = (y - y0) as f64 / hh as f64;
-                    let bow = ((x - x0 - w / 2) as f64).abs() * (0.3 + 0.7 * (1.0 - q));
-                    // (Bows with their middles lowest, falling toward the hole, faster lower down:
-                    // it eats; the cinematic critic, 17 Dec.)
-                    let yy = (y - y0) as f64;
-                    let rib = ((yy.max(0.0).sqrt() * 4.0 - bow * 0.4 + t * 3.0).rem_euclid(5.0)) < 1.0;
-                    put(ras, x, y, if rib && c.running { ION.0[3 - (2.0 * pay_env(c)).round() as usize] } else { Metal::Dark.rgb(0.04) });
+                    let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+                    let d = dx.hypot(dy);
+                    let a = dy.atan2(dx);
+                    let col = if !c.running {
+                        Metal::Dark.rgb(0.04)
+                    } else if d < 2.5 {
+                        // (The hub: the caught stream arriving, FIRE.)
+                        FIRE.0[if c.jet > 0.5 { 1 } else { 2 }]
+                    } else if d < rr {
+                        // (A blade where the swept angle comes round: a log spiral.)
+                        let sweep = a - ang + (d / rr) * 1.6;
+                        let ph = (sweep * blades / std::f64::consts::TAU).rem_euclid(1.0);
+                        if ph < 0.13 {
+                            ION.0[if d > rr * 0.7 { 1 } else { 2 }]
+                        } else if ph < 0.3 && d > rr * 0.55 {
+                            // (Frame-dragged streaks behind the tips, fading.)
+                            if ((ph - 0.13) * 30.0 + d) as i64 % 3 == 0 { ION.0[4] } else { Metal::Dark.rgb(0.04) }
+                        } else {
+                            Metal::Dark.rgb(0.04)
+                        }
+                    } else if d < rr + 2.0 {
+                        // (The stator: 12 coils, a gap between each; a coil flashes as a blade
+                        // tip passes it.)
+                        let seg = (a / std::f64::consts::TAU * 12.0).rem_euclid(12.0);
+                        if seg.fract() > 0.75 {
+                            Metal::Dark.rgb(0.04)
+                        } else {
+                            let ca = (seg.floor() + 0.375) / 12.0 * std::f64::consts::TAU;
+                            let tip = ((ca - ang + 1.6) * blades / std::f64::consts::TAU).rem_euclid(1.0);
+                            if tip < 0.12 { ION.0[1] } else { ION.0[4] }
+                        }
+                    } else {
+                        Metal::Dark.rgb(0.04)
+                    };
+                    put(ras, x, y, col);
                 }
             }
         }
