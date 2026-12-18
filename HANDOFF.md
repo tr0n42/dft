@@ -4382,7 +4382,17 @@ thing while scrolling around. Smoke also seems to apply different resolutions ev
   the card's clocks match; separate runs differed by a quarter): soak 2.94 to 2.30 ms a frame, default game 3.05 to
   2.17. The pressure solve hands corrections back bilinearly at 0.8 (2.8x less divergence left, same cost).
   Measuring aids: DFT_SMOKETIME=total, DFT_SMOKEAB, DFT_SMOKEBOX, smoke_bottom.
-- Critics on the smoke pass: docs/critiques/2026-12-18-smoke-pass/.
+- Critics on the smoke pass: docs/critiques/2026-12-18-smoke-pass/ (art, cinematic, performance, the director's
+  answers, response). After them: the body's wind (`smoke_wind_mps`, `smoke_stir_mps`; the grey ceiling gone: smoke
+  cover late in a 400 s soak 19-22% against 46-49%), the fire's light eased and on the ground too, smooth tongues
+  in open air only, the warp and idle-grid stepping off by default.
+- **Benjamin to pick: `smoke_night`** (the director's "Wright's Night": smoke a dark body over the night sky with a
+  lit top, fire and lights making it bright). Off by default; stills off/on in
+  docs/critiques/2026-12-18-smoke-pass/night-off-on.png.
+- **The director's build order for smoke next** (answers.md): night values (his pick), an upward light sweep from
+  burning cells instead of point lights (lava and the furnace too), quiet smoke settling into banners, the rule for
+  buried fires, then a detail field at block size over the view (the real cure for "different resolutions"; both
+  critics' challenge). The performance critic's: a card-time budget for many grids.
 
 **Queued, in order**: the Accumulator anchoring its feet under loose ground (its chassis sometimes underground:
 `acc_ground` skips loose cells and plants, so feet stand on bedrock under rubble; Benjamin, 18 Dec, "after the

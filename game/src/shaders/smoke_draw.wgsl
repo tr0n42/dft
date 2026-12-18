@@ -406,6 +406,18 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     //   hotter (its hot pocket);
     // - hot, not burning: Ember Plates: bright plates parted by dark cracks
     //   that widen as it cools.
+    // Night values (`smoke_night`, lc.w; the director's "Wright's Night", 18 Dec, for Benjamin
+    // to pick): smoke a dark body just over the night sky (about 8 to 25 over it), its sky-lit
+    // top lighter, so the machines stand a clear step above it and fire, blasts and lights are
+    // what make smoke bright (they are laid on after this). Hue and opacity kept.
+    {
+        let night = clamp(d.lc.w, 0.0, 1.0);
+        if night > 0.0 {
+            let lum = dot(col, vec3<f32>(0.299, 0.587, 0.114));
+            let want = 0.105 + 0.11 * clamp((tone - 0.2) / 0.7, 0.0, 1.0);
+            col = mix(col, col * min(want / max(lum, 1e-3), 1.0), night);
+        }
+    }
     {
         let t_gas = 288.0 / max(1.0 - heat, 0.02);
         let glow_k = clamp(d.h.y, 0.0, 2.0);

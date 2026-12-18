@@ -45,3 +45,9 @@ where it was seen (picture), and what to do instead.
 21. **Leopard mottle.** Evenly spread dark holes in a lit body (m7-nuc-air.jpg at 5 s; the cap's red flecks in m7-mushroom.jpg at 20 s). Instead: darks as connected cracks or a roof, at least 3 blocks long.
 22. **The comb.** Flame tongues of even spacing and height (the furnace's grate, furnace-close-t13.png; the entry sheath). Instead: neighbours differ by 25% or more, one tongue dominant.
 23. **Fire as a frame-rate flicker.** Lengths and shells re-rolled at 8-30 Hz (the entry's sheath and streaks). Instead: change only as the gas moves; puff at about 1.5/sqrt(D) Hz.
+
+## Found 18 Dec 2026, smoke over the long haul (answers to the critics, docs/critiques/2026-12-18-smoke-pass/)
+
+24. **Smoke at the machine's value.** The cloud's body sits in the same value band as the unit in front of it (out/tape/soak6 at 175 s: the Accumulator's legs median 60, its smoke 56-65; cut to three colours, 93% of the legs fall into the smoke's colour), so the early game's centrepiece dissolves into its own smoke. Instead: the smoke body at least 15 off the machines' main metal value (at night, darker).
+25. **Daylit cotton at night.** Smoke lit from above at full daylight values under a night sky (out/tape/burn_g at 15 s: smoke 60-92 on a sky of 9-20; cut to three colours, the flames fall into the cloud's colour and vanish). Instead: smoke's value set by the sky it is under, with fire and blasts the only bright light in it.
+26. **The ghost fade.** Old smoke leaving as one whole blob turning translucent (soak6, 312-318 s). Instead: quiet smoke settles into a layer, is drawn out into banners by the wind's shear and torn open by its eddies; the even fade only takes what is left.

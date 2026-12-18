@@ -1927,7 +1927,8 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                     // (The strongest light's own colour, never a mean: fire's and the ion's light
                     // averaged to a beige in no palette (the art critic, 18 Dec).)
                     let c = lights.iter().filter(|l| g.contains(l.0, 0.0)).max_by(|a, b| a.2.total_cmp(&b.2)).map(|l| l.4).unwrap_or_else(|| crate::look::ION.at(0.3));
-                    Vec4::new(c[0], c[1], c[2], 1.0)
+                    // (w: night values' share, `smoke_night`.)
+                    Vec4::new(c[0], c[1], c[2], crate::tune::screen("smoke_night", 0.0).clamp(0.0, 1.0) as f32)
                 },
             };
         }
