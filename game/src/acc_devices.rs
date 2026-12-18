@@ -1108,15 +1108,23 @@ fn fusion(d: &Dev, o: &mut Out) {
     let r_star = 14.0 * grow;
     let hatch = (0.0, d.heart_drop - 2.0);
     // The lash (E12): every 60-120 s walking, on a stamp; a 1 s warning before it.
-    let (lt, li) = d.drum_event(60.0, 120.0, 0x1A5);
+    // (The simulation decides it (its Lash event: where it reaches, when, the cutters it burns);
+    // the drawing follows: aimed at that point, a 1 s warning before.)
+    let ev = d.a.events.iter().filter(|e| e.0 == AccEventKind::Lash && e.3 <= t + 1.0).max_by(|a, b| a.3.total_cmp(&b.3)).copied();
+    let (lt, li, lash_v) = match ev {
+        Some(e) => {
+            let hc0 = d.heart_c();
+            let (vx, vy) = (e.1 - hc0.0, e.2 - hc0.1);
+            let (ca, sa) = (d.heart_ang.cos(), d.heart_ang.sin());
+            (e.3, e.3.to_bits() >> 8, (vx * ca + vy * sa, -vx * sa + vy * ca))
+        }
+        None => (-1e9, 0, (0.0, -40.0)),
+    };
     let lk = t - lt;
-    let (nt, ni) = last_event(t + 1.2, 60.0, 120.0, 0x1A5);
-    let next = d.on_stamp(nt);
-    let warn = if ni != li && next > t && next - t < 1.0 { 1.0 - (next - t) } else { 0.0 };
+    let warn = if lk < 0.0 && lk > -1.0 { 1.0 + lk } else { 0.0 };
     let lash_on = (0.0..3.0).contains(&lk) && grow >= 1.0;
-    let lash_i = if warn > 0.0 { ni } else { li };
-    // (Its direction: downward, off to one side by the event.)
-    let lash_a = -PI / 2.0 + (h(lash_i, 7, 0x1A6) - 0.5) * 1.6;
+    let lash_a = lash_v.1.atan2(lash_v.0);
+    let lash_reach = (lash_v.0.hypot(lash_v.1) - 14.0).max(10.0);
     // The small flares (E11): one every 3-6 s, clustered on one side (the side by the minute).
     let side = -PI / 2.0 + (h((t / 40.0).floor() as u64, 3, 0xF1A) - 0.5) * 3.0;
     let (ft, fi) = last_event(t, 3.0, 6.0, 0xF1B);
@@ -1232,7 +1240,8 @@ fn fusion(d: &Dev, o: &mut Out) {
     // fading over 2 s, its root draining back.
     let mut lash_tip = None;
     if lash_on {
-        let reach = (40.0 * lev[1].max(0.5)).min(80.0);
+        // (To the point the simulation aimed at; longer on the lever.)
+        let reach = (lash_reach * lev[1].max(0.5)).min(90.0);
         let out = reach * smooth((lk / 0.4).min(1.0));
         let pinch = if lk > 0.6 { ((lk - 0.6) / 2.0).min(1.0) } else { 0.0 };
         let root_end = out * 0.55 * (1.0 - pinch);

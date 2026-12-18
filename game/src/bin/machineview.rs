@@ -1097,6 +1097,9 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
     for c in [cyc - 1.0, cyc] {
         let base = c * 20.0;
         match tier {
+            2 => {
+                events.push((dft_sim::swarm::AccEventKind::Lash, ground.0 - tan.0 * 25.0, ground.1 - tan.1 * 25.0, base + 8.0, 1));
+            }
             3 => {
                 let off = 12.0 * ((c * 1.7).sin());
                 events.push((dft_sim::swarm::AccEventKind::Flare, ground.0 + tan.0 * off, ground.1 + tan.1 * off, base + 12.0, 0));
@@ -1114,7 +1117,7 @@ fn acc_walk_frame(spec: &dft_sim::economy::AccumulatorSpec, seed: u64, k: usize,
     }
     events.retain(|e| e.3 <= t + 1.0 && t - e.3 < 12.0);
     // (A strike's event is known a second before it goes off.)
-    events.retain(|e| e.0 == dft_sim::swarm::AccEventKind::Flare || e.3 <= t);
+    events.retain(|e| matches!(e.0, dft_sim::swarm::AccEventKind::Flare | dft_sim::swarm::AccEventKind::Lash) || e.3 <= t);
     let a = dft_sim::swarm::AccView {
         id: k as u32,
         a: body,

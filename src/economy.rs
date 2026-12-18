@@ -805,6 +805,19 @@ pub struct AccDevice {
     pub flare_kt: f64,
     #[serde(default)]
     pub flare_m: f64,
+    /// Fusion: its star's lash, about once every `lash_every_s` walking (on a stamp) and every
+    /// `lash_idle_s` standing, reaching `lash_m` toward the ground, burning up to `lash_kill`
+    /// cutters within `lash_w` of its line.
+    #[serde(default)]
+    pub lash_every_s: f64,
+    #[serde(default)]
+    pub lash_idle_s: f64,
+    #[serde(default)]
+    pub lash_m: f64,
+    #[serde(default)]
+    pub lash_kill: f64,
+    #[serde(default)]
+    pub lash_w: f64,
     /// Antimatter: a cutter within `zap_m` of its heart is zapped
     /// (annihilated, nothing left) about once every `zap_every_s` (s; 0
     /// never) that cutters are there, never sooner than `zap_gap_s` after

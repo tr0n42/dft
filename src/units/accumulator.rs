@@ -105,6 +105,8 @@ pub struct Accumulator {
     /// Antimatter: a ground strike coming, where and when (tick; its
     /// warning is the second before).
     pub flare: Option<((f64, f64), u64)>,
+    /// Fusion: its star's lash coming, the point it reaches toward and when (tick).
+    pub lash: Option<((f64, f64), u64)>,
     /// Its delivery: whether its package has hit, and the crater's floor
     /// under its middle (radius, m; 0 until it is known).
     pub impacted: bool,
@@ -134,6 +136,8 @@ pub enum AccEventKind {
     EatCell,
     /// The black hole: flying rubble pulled in from `at`.
     EatRubble,
+    /// Fusion: its star's lash toward `at`, burning `n` cutters in its path.
+    Lash,
 }
 
 /// How long its events are kept for the screen (s).
@@ -457,6 +461,48 @@ impl Sim {
             self.accumulators[k].flare = Some((at, t));
             events.push(AccEvent { kind: AccEventKind::Flare, at, tick: t, n: 0, kg: 0.0 });
         }
+        // ---- Fusion: the star's lash (Benjamin, 18 Dec: the swarm "didn't take the time to
+        // master these exotic technologies but can use them to the detriment of surroundings and
+        // cutters around the reactors"; the art director's E12-E13): on a stamp about every
+        // `lash_every_s` walking, a flare lashing `lash_m` out from the star toward the ground
+        // beside it, burning up to `lash_kill` cutters within `lash_w` of its line. ----
+        if let Some((at, t)) = self.accumulators[k].lash {
+            if now >= t {
+                self.accumulators[k].lash = None;
+                let mut burned = 0u32;
+                let mut kg = 0.0;
+                for q in [0.35, 0.65, 1.0] {
+                    if burned as f64 >= dev.lash_kill {
+                        break;
+                    }
+                    let p = (heart.0 + (at.0 - heart.0) * q, heart.1 + (at.1 - heart.1) * q);
+                    let want = (dev.lash_kill as usize).saturating_sub(burned as usize);
+                    for (h, i, cp) in self.slots_near(p, dev.lash_w, want) {
+                        let (body_kg, load_kg) = self.slot_take(h, i, cp, true);
+                        self.acc_zapped_kg += body_kg;
+                        kg += body_kg + load_kg;
+                        burned += 1;
+                    }
+                }
+                events.push(AccEvent { kind: AccEventKind::Lash, at, tick: now, n: burned, kg });
+            }
+        }
+        if dev.lash_m > 0.0 && self.accumulators[k].lash.is_none() {
+            let (chance, when) = match (walking, stamp) {
+                (true, Some(e)) => (if dev.lash_every_s > 0.0 { stride_s(spec) / dev.lash_every_s } else { 0.0 }, e),
+                (true, None) => (0.0, now),
+                (false, _) => (if dev.lash_idle_s > 0.0 { dt / dev.lash_idle_s } else { 0.0 }, now + self.ticks(1.0).max(1)),
+            };
+            if u(0x1A5) < chance {
+                // (Down and off to one side: toward a point on the ground within its reach.)
+                let side = (u(0x1A6) * 2.0 - 1.0) * 0.8;
+                let r = (ground + spec.heart_up_m - dev.lash_m * side.cos().abs()).max(ground);
+                let ang = self.accumulators[k].a + side * dev.lash_m / (ground + spec.heart_up_m).max(1.0);
+                let at = (ang.cos() * r, ang.sin() * r);
+                self.accumulators[k].lash = Some((at, when));
+                events.push(AccEvent { kind: AccEventKind::Lash, at, tick: when, n: 0, kg: 0.0 });
+            }
+        }
         // ---- Cutters near its heart: zapped, or swallowed ----
         let (reach, gap, often) = if dev.zap_m > 0.0 { (dev.zap_m, dev.zap_gap_s, dev.zap_every_s) } else { (dev.pull_m, dev.eat_gap_s, 0.0) };
         let zap = dev.zap_m > 0.0;
@@ -598,7 +644,7 @@ impl Sim {
                     self.fuel_bunker[i] += kg;
                 }
             }
-            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, impacted: false, pit_r: 0.0 });
+            self.accumulators.push(Accumulator { id: 0, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: spec.tier, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, impacted: false, pit_r: 0.0 });
         }
         for k in 0..self.accumulators.len() {
             let dt = ((now - self.accumulators[k].last) as f64 * self.eco.tick_s).max(0.0);
@@ -953,6 +999,17 @@ impl Sim {
                     None => o.u8(0),
                 }
             }
+            if version >= 28 {
+                match a.lash {
+                    Some((at, t)) => {
+                        o.u8(1);
+                        o.f64(at.0);
+                        o.f64(at.1);
+                        o.u64(t);
+                    }
+                    None => o.u8(0),
+                }
+            }
             o.u32(a.trips.len() as u32);
             for t in &a.trips {
                 o.u8(t.up as u8);
@@ -998,12 +1055,13 @@ impl Sim {
             let (impacted, pit_r) = if version >= 27 { (r.u8()? == 1, r.f64()?) } else { (true, 0.0) };
             let took_at = if version >= 26 { r.u64()? } else { 0 };
             let flare = if version >= 26 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
+            let lash = if version >= 28 && r.u8()? == 1 { Some(((r.f64()?, r.f64()?), r.u64()?)) } else { None };
             let nt = r.u32()? as usize;
             let mut trips = Vec::with_capacity(nt);
             for _ in 0..nt {
                 trips.push(AccTrip { up: r.u8()? == 1, start: r.u64()?, arrive: r.u64()?, kg: r.f64()?, e: r.f64()?, el: r.u32()? as u16 });
             }
-            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, impacted, pit_r });
+            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, impacted, pit_r });
         }
         // (The reserve's cap is the ships'; with no accumulator, as it was.)
         if self.eco.accumulator.enabled {
@@ -1027,6 +1085,9 @@ impl Sim {
             mix(a.stride.map_or(0, |s| s.end) ^ a.took_at.rotate_left(29));
             if let Some((at, t)) = a.flare {
                 mix(at.0.to_bits() ^ at.1.to_bits().rotate_left(13) ^ t.rotate_left(41));
+            }
+            if let Some((at, t)) = a.lash {
+                mix(at.0.to_bits().rotate_left(7) ^ at.1.to_bits().rotate_left(23) ^ t.rotate_left(47));
             }
             mix(a.pit_r.to_bits() ^ a.impacted as u64);
         }
