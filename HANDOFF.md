@@ -4506,7 +4506,20 @@ technologies"; startups for every device; then "spend a couple hours making the 
   orbital beam into the maw (E41); the simulation spreading fusion's burn evenly, then the star following it (E10r)
   and the dose field (E33); growth from kg eaten in the sim (E44); loose-cell spikes (E43); the built-in smoke sink;
   E30's bulge and rim-lit keepers; levers acc_lash, acc_birth, acc_strain; round 2 of the critics.
-- **For Benjamin:** E4r (bristles every 3 blocks: 6 under the cradle, not the approved 9-15) needs his word.
+- **E4r** adopted (Benjamin: "just go with whatever you think").
+- **Later on 18 Dec (built and filmed):** fusion's burn steady at the pace its cells leave, the star following it, its
+  dose wearing nearby cutters (sim); each Accumulator's eaten mass in the sim (the black hole grows from it); the
+  buffer fix (antimatter and black-hole cells could never ship; test added; antimatter still starves on thin H/He/Li:
+  a balance question); the family's cloud painter (antimatter's teardrop stars, strikes, the collapse); the black
+  hole's birth (beam through the V into the maw, the dark flash via fx::dim) and its jets as Benjamin asked: its power,
+  strength from what it ate lately (sim), the upper caught by the bay and run up the core to a rotor in the window
+  (harvesting its spin), the lower straight down its pole to the ground, driving the fluid and throwing hot gas, dust
+  and smoke, loosening (fissure) and drilling (shaped charge) the ground in the sim; plasma jets; tendrils instead of
+  a claw; levers acc_lash, acc_birth, acc_strain; the star's bulge, rim-lit keepers; the furnace's ignition whoomph;
+  antimatter's rocking axis; the furnace no longer a face.
+- **Still open:** fuel colours from the ground (needs an element colour table); loose-cell spikes (E43); a built-in
+  smoke sink; the rope painter for flares and pushes; the parts in the voxel model; the token relay; the stoves'
+  domes; antimatter's fuel balance; round 2 of the critics on the exotic devices.
 - **Open:** the black hole's groove and growth and antimatter's glass pocks kept by the simulation; a built-in smoke
   sink; chain zaps; scares as sim events; the hazard-row form; parts into the voxel model; the relay.
 
