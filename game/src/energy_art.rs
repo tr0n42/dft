@@ -1269,7 +1269,12 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             })
             .collect()
     });
-    for (ci, &(x, y, b, hi, step, g)) in pic.cells.iter().enumerate() {
+    // (Zoomed out, where a drawn cell is g metres, one cell of each g x g in the model (the last
+    // laid there, as the drawing would keep): 1/g^2 of the work (the performance pass, 18 Dec).)
+    let gm = grid_cells_m(scr.mpp);
+    let picks = thinned(pic, (pic.cells.as_ptr() as usize, pic.cells.len(), pp.generation), gm);
+    for &ci in picks.iter() {
+        let (x, y, b, hi, step, g) = pic.cells[ci];
         if let Some(c) = baked.get(ci).copied().flatten() {
             ras.put(lx(x as f32), y as f32, c);
             continue;
@@ -2217,6 +2222,44 @@ pub fn eased_heat(id: u32, on: bool, t: f64) -> (f64, f64) {
     e.0 = if e.2 { if stall { e.0 } else { (e.0 + dt / 1.6).min(1.0) } } else { (e.0 - dt / 3.0).max(0.0) };
     e.1 = t;
     (e.0, if e.2 { -1.0 } else { t - e.3 })
+}
+
+/// A drawn cell's size in whole metres at `mpp` (as `Raster` folds them).
+fn grid_cells_m(mpp: f64) -> i32 {
+    mpp.ceil().max(1.0) as i32
+}
+
+/// The model's cells to draw at a drawn cell of `g` metres: all of them at 1; zoomed out, the
+/// last of each g x g (a live one first, so lamps and eyes stay), by the model's identity.
+fn thinned(pic: &Pic, key: (usize, usize, u64), g: i32) -> std::sync::Arc<Vec<usize>> {
+    type Key = ((usize, usize, u64), i32);
+    static THIN: std::sync::LazyLock<std::sync::Mutex<HashMap<Key, std::sync::Arc<Vec<usize>>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+    if let Some(v) = THIN.lock().unwrap().get(&(key, g)) {
+        return v.clone();
+    }
+    let v: Vec<usize> = if g <= 1 {
+        (0..pic.cells.len()).collect()
+    } else {
+        let mut best: HashMap<(i32, i32), (usize, bool)> = HashMap::new();
+        for (i, c) in pic.cells.iter().enumerate() {
+            let k = (c.0.div_euclid(g), c.1.div_euclid(g));
+            let live = matches!(c.2, B::Lamp | B::Eye | B::Vent);
+            let e = best.entry(k).or_insert((i, live));
+            if live || !e.1 {
+                *e = (i, live);
+            }
+        }
+        let mut v: Vec<usize> = best.into_values().map(|x| x.0).collect();
+        v.sort_unstable();
+        v
+    };
+    let v = std::sync::Arc::new(v);
+    let mut m = THIN.lock().unwrap();
+    if m.len() > 256 {
+        m.clear();
+    }
+    m.insert((key, g), v.clone());
+    v
 }
 
 /// The hull's baked still blocks for a model's cells (by their address), device and finish.
