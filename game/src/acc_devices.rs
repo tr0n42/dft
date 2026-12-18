@@ -1574,12 +1574,16 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
     for (kk, e) in d.a.events.iter().enumerate() {
         let age = t - e.3;
         let (dx, dy) = (e.1 - hc.0, e.2 - hc.1);
+        // (Each event's own seed, from its time and place, never its place in the list: old
+        // events drop off the front each second (the performance critic, 18 Dec).)
+        let ek = (e.3 * 64.0) as i64 as u64 ^ ((e.1.round() as i64 as u64) << 21) ^ ((e.2.round() as i64 as u64) << 42);
+        let _ = kk;
         let r0 = dx.hypot(dy).max(1.0);
         let a0 = dy.atan2(dx);
         match e.0 {
             AccEventKind::EatCell | AccEventKind::EatRubble => {
                 for sp in 0..per {
-                    let delay = h(kk as u64, sp, 0xD56) * 0.8;
+                    let delay = h(ek, sp, 0xD56) * 0.8;
                     let dur = 2.2;
                     let q = (age - delay) / dur;
                     if !(0.0..1.0).contains(&q) {
@@ -1587,9 +1591,9 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
                     }
                     let r = r0 * (1.0 - q * q);
                     let width = 3.0 + 3.0 * (1.0 - q);
-                    let a = a0 + (r0 - r) / 15.0 * TAU * 0.25 + (h(kk as u64, sp, 0xD58) - 0.5) * width / r.max(4.0);
+                    let a = a0 + (r0 - r) / 15.0 * TAU * 0.25 + (h(ek, sp, 0xD58) - 0.5) * width / r.max(4.0);
                     let near = r < 10.0;
-                    let c = if near { if r < 5.0 { FIRE.0[1] } else { FIRE.0[3] } } else { st(&DUST, 1 + (h(kk as u64, sp, 0xD57) * 4.0) as usize) };
+                    let c = if near { if r < 5.0 { FIRE.0[1] } else { FIRE.0[3] } } else { st(&DUST, 1 + (h(ek, sp, 0xD57) * 4.0) as usize) };
                     let sz = if e.0 == AccEventKind::EatRubble && sp % 4 == 0 { 1 } else { 0 };
                     for du in 0..=sz {
                         for dw in 0..=sz {
