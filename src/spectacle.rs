@@ -71,6 +71,7 @@ pub enum Part {
     AccFlow,
     AccCascade,
     AccToken,
+    AccWave,
 }
 
 /// A part's anchors.
@@ -210,6 +211,8 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::AccFlow, key: "acc_flow", real: 0.8, movie: 1.5, sim: false },
     Anchor { part: Part::AccCascade, key: "acc_cascade", real: 0.7, movie: 2.0, sim: false },
     Anchor { part: Part::AccToken, key: "acc_token", real: 1.0, movie: 1.6, sim: false },
+    // (The payoff's wave through the glass: none at the real end, every pane at the movie's.)
+    Anchor { part: Part::AccWave, key: "acc_wave", real: 0.0, movie: 1.0, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as

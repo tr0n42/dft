@@ -28,7 +28,7 @@ pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::s
     let sp = |p: Part| crate::tune::spectacle(p);
     crate::acc_devices::set_spectacle([sp(Part::AccDrips), sp(Part::AccArches), sp(Part::AccAnnihilation), sp(Part::AccSwallow), sp(Part::AccStamp)]);
     crate::acc_devices::set_entry([crate::tune::unreal(Part::AccEntry), sp(Part::AccWake)]);
-    crate::acc_devices::set_parts_lever([sp(Part::AccFlow), sp(Part::AccCascade), sp(Part::AccToken)]);
+    crate::acc_devices::set_parts_lever([sp(Part::AccFlow), sp(Part::AccCascade), sp(Part::AccToken), sp(Part::AccWave)]);
     let mut puffs = crate::energy_art::Puffs::default();
     let q = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, pos, col, lights, &mut puffs, Some(ground));
     let on = |x: f64, y: f64| {

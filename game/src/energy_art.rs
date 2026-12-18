@@ -1128,7 +1128,9 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // (The heart itself is the device's: acc_devices.rs draws it after the
     // chassis, with the core's contents and the crown.)
     let hr = ap(&pp, "heart_r");
+    let heat = if a.tier > 0 { 1.0 } else { eased_heat(a.id, a.burning, real_t) };
     let dev = crate::acc_devices::Dev {
+        heat,
         scr,
         to_screen,
         a,
@@ -1160,7 +1162,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // it shown as pulses of the device's glow running up it with the beat;
     // dark while it is cold. (Only for the devices with stacks to feed.)
     let exhausts = a.tier <= 1;
-    let running = (a.burning || a.tier > 0) && p.boot.mech > 0.5;
+    let running = heat > 0.02 && p.boot.mech > 0.5;
     let pulse = |s: f64| -> [f32; 3] {
         if !running {
             return Metal::Dark.rgb(0.22);
@@ -1297,7 +1299,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             t: real_t,
             beat: beat_v as f64,
             fill: fill,
-            running: (a.burning || a.tier > 0) && p.boot.mech > 0.5,
+            running: heat > 0.02 && p.boot.mech > 0.5,
+            heat,
             lc,
             lamp,
             since_stamp: dev.since_footfall().max(0.0),
@@ -1315,6 +1318,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             flow_k: crate::acc_devices::parts_lever()[0],
             cascade_k: crate::acc_devices::parts_lever()[1],
             token_k: crate::acc_devices::parts_lever()[2],
+            wave_k: crate::acc_devices::parts_lever()[3],
         };
         payoff = crate::acc_parts::payoff_now(&lay, ctx.stamp_k, ctx.since_stamp);
         let mut ras = Raster::new(scr, mid_s, p.angle as f32);
@@ -1411,9 +1415,11 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             None => tops.push((x, y)),
         }
     }
-    if (a.burning || a.tier > 0) && p.boot.mech > 0.5 {
+    // (A last soot cough as it banks down: its first second going out.)
+    let cough = !a.burning && heat > 0.66 && heat < 1.0;
+    if (heat > 0.3 || a.tier > 0) && p.boot.mech > 0.5 {
         // (A black belch now and then, and at each payoff of its chain: the stacks cough.)
-        let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15 || payoff;
+        let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15 || payoff || cough;
         for &(x, y) in &tops {
             let (wx, wy) = to_world(x as f32, y as f32 + 1.0);
             match a.tier {
@@ -2147,6 +2153,19 @@ fn light_c(c: [f32; 3]) -> [f32; 3] {
 
 /// The charge shown, eased toward the simulation's over about 2 s (a cell
 /// leaving never drops the glow in one frame: the art critic).
+/// Its fire's level shown (0 to 1): up over about a second when it lights, banked down over 3 s
+/// when it goes out (the cinematic critic, round 2: "goes out like a light switch"; an end is a
+/// sequence, not a switch, 26 Nov).
+pub fn eased_heat(id: u32, on: bool, t: f64) -> f64 {
+    static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, (f64, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+    let mut m = SHOWN.lock().unwrap();
+    let e = m.entry(id).or_insert((if on { 1.0 } else { 0.0 }, t));
+    let dt = (t - e.1).clamp(0.0, 1.0);
+    e.0 = if on { (e.0 + dt).min(1.0) } else { (e.0 - dt / 3.0).max(0.0) };
+    e.1 = t;
+    e.0
+}
+
 fn eased_charge(id: u32, target: f32, t: f64) -> f32 {
     static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, (f32, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
     let mut m = SHOWN.lock().unwrap();

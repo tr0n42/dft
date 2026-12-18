@@ -115,6 +115,11 @@ pub struct Ctx {
     pub flow_k: f64,
     pub cascade_k: f64,
     pub token_k: f64,
+    /// `acc_wave`: how much of the glass the payoff's wave lights (0 none, 1 every pane).
+    pub wave_k: f64,
+    /// Its fire's level (0 to 1): banking down, the media drain from their far ends back to the
+    /// heart and the windows sink.
+    pub heat: f64,
 }
 
 /// The parts (the shared library first, then each device's own).
@@ -187,6 +192,9 @@ pub struct Route {
     /// Its middle line and its width (the far view lights the trunks' middles only).
     pub spine: Vec<(i32, i32, f64)>,
     pub w: i32,
+    /// How far its start is from the cell window (m): the payoff's wave reaches its glass at
+    /// this plus the glass's own distance along it.
+    pub base: f64,
     /// Flowing the other way (toward its start).
     pub back: bool,
 }
@@ -279,10 +287,16 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
         3 => vec![(K::TrapTrain, 10, ri(8, 40, 50), 0, 0, Med::Bottles), (K::Calorimeter, 14, ri(9, 26, 32), 4, ri(10, 3, 4), Med::Heat), (K::Penning, 10, ri(26, 26, 34), 6, ri(27, 3, 4), Med::Bottles)],
         _ => vec![(K::Catcher, 16, 30, 10, 0, Med::OutSlug), (K::Sling, 12, ri(11, 30, 40), 8, ri(12, 6, 8), Med::OutSlug), (K::Pylons, 12, ri(28, 26, 36), 6, ri(29, 2, 3), Med::Infall)],
     };
-    let pick_b = (r(30) * opts.len() as f64) as usize % opts.len();
+    let mut pick_b = (r(30) * opts.len() as f64) as usize % opts.len();
     let mut pick_f = (r(31) * opts.len() as f64) as usize % opts.len();
     if pick_f == pick_b && opts.len() > 1 && r(32) < 0.7 {
         pick_f = (pick_f + 1) % opts.len();
+    }
+    if tier == 4 {
+        // (Every black hole has its sling and its catcher: the money shot on every seed (the
+        // cinematic critic, round 2); which side each is on by the seed.)
+        pick_b = if r(30) < 0.5 { 0 } else { 1 };
+        pick_f = 1 - pick_b;
     }
     for (rear, pk, salt) in [(true, pick_b, 0xBu64), (false, pick_f, 0xFu64)] {
         let (k, w, hh, dy, n, med) = opts[pk];
@@ -480,6 +494,13 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
     for p in &parts {
         part_still(&mut bake, p);
     }
+    // (Each route's distance from the cell window, for the payoff's wave.)
+    let hub = (0.0f64, bh as f64 / 2.0);
+    for r in routes.iter_mut() {
+        if let Some(&(x, y, _)) = r.body.first() {
+            r.base = ((x as f64 - hub.0).powi(2) + (y as f64 - hub.1).powi(2)).sqrt();
+        }
+    }
     Layout { parts, routes, still: bake.cells, chain, tier }
 }
 
@@ -555,7 +576,7 @@ fn conduit(b: &mut Bake, pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt:
             let _ = k;
         }
     }
-    Route { med, glass, body, spine, w, back }
+    Route { med, glass, body, spine, w, back, base: 0.0 }
 }
 
 /// A sagging sinew cable (3 wide) from `a` to `b`, `drop` m at its middle: a Dark edge, a Sinew
@@ -593,7 +614,7 @@ fn sag(b: &mut Bake, a: (i32, i32), z: (i32, i32), drop: f64, med: Med, salt: u6
             }
         }
     }
-    Route { med, glass, spine: Vec::new(), body, w: 3, back: false }
+    Route { med, glass, spine: Vec::new(), body, w: 3, back: false, base: 0.0 }
 }
 
 /// A medium's colour at distance `s` along its conduit (choices 9-13).
@@ -1016,14 +1037,14 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
         K::Firebox => {
             // Behind the tuyere stocks the firebox glows over its lower 40%, darkest at the
             // top; the stocks unequal, copper, each with a peep.
-            let glow_top = y0 + (hh as f64 * if c.since_payoff < 1.2 { 0.75 } else { 0.4 }) as i32;
+            let glow_top = y0 + (hh as f64 * if c.since_payoff < 1.2 { 0.75 } else { 0.4 } * c.heat.sqrt()) as i32;
             for y in y0 + 2..y0 + hh - 2 {
                 for x in x0 + 2..x0 + w - 2 {
                     let col = if y < glow_top && c.running {
                         // (Each block's own flicker, in slots of irregular length: never a
                         // travelling wave.)
                         let slot = ((t + h(x as u64, 7, 0xF1D) * 3.0) / (0.15 + 0.3 * h(x as u64, y as u64, 0xF1E))) as u64;
-                        let f = 1.6 + 1.8 * ((y - y0) as f64 / (glow_top - y0).max(1) as f64) - 0.5 * c.beat + 0.7 * (h(x as u64 ^ slot, y as u64, 0xF1F) - 0.5);
+                        let f = 1.6 + 1.8 * ((y - y0) as f64 / (glow_top - y0).max(1) as f64) - 0.5 * c.beat + 0.7 * (h(x as u64 ^ slot, y as u64, 0xF1F) - 0.5) + 2.0 * (1.0 - c.heat);
                         FIRE.0[(f.round() as usize).clamp(1, 5)]
                     } else {
                         Metal::Dark.rgb(0.06)
@@ -1406,9 +1427,13 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
             // (It fires at the payoff: up its tube, then (drawn in `draw`) split at the hole.)
             let ph = c.since_payoff / 0.6 * 0.15;
             if (0.0..0.15).contains(&ph) && c.running {
+                // (A 4 x 4 slug of ground matter, lit: the cinematic critic, round 2.)
                 let y = y0 + (ph / 0.15 * hh as f64) as i32;
-                put(ras, x0 + w / 2, y, FIRE.0[1]);
-                put(ras, x0 + w / 2, y + 1, FIRE.0[1]);
+                for dy in 0..4 {
+                    for dx in -2..2 {
+                        put(ras, x0 + w / 2 + dx, y + dy, if dx.abs() < 2 && (1..3).contains(&dy) { FIRE.0[1] } else { c.fuel_c });
+                    }
+                }
             }
         }
         K::Bellows => {
@@ -1545,7 +1570,7 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
     c.since_payoff = if c.stage == c.chain { c.since_stamp / c.cascade_k.max(0.1) } else { 1e9 };
     // (Priming at its wake: the media fill the conduits from the heart outward at 25 m/s, and
     // its parts start once it has; a start is a sequence, not a switch: the cinematic critic.)
-    let reach = c.prime * 25.0;
+    let reach = (c.prime * 25.0).min(if c.heat < 1.0 { c.heat * 180.0 } else { 1e9 });
     let parts_on = c.running && c.prime > 1.5;
     // (The lamp's hue against the device's own.)
     let hue = |c3: [f32; 3]| -> f32 {
@@ -1579,8 +1604,30 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
             }
             continue;
         }
+        // (The payoff runs out from the cell window through every sight glass in order of
+        // distance, at 45 m/s, over about 2.5 s: a cascade, not one flash (the cinematic critic,
+        // round 2); how much of the glass it lights is `acc_wave`.)
+        let front = if c.since_payoff < 4.0 { c.since_payoff * 45.0 } else { -1e9 };
+        let bright = match r.med {
+            Med::HotBlast | Med::Heat | Med::OutSlug => FIRE.0[1],
+            Med::TopGas => FIRE.0[2],
+            Med::Hot | Med::Cold => CRIT.0[0],
+            Med::Steam | Med::Frost => STEAM.0[0],
+            Med::Halo => HALO.0[0],
+            Med::Bottles => PLASMA.0[0],
+            Med::Infall => ION.0[0],
+            Med::Fuel => YELLOWCAKE[0],
+            Med::Lamp => c.lc,
+        };
         for &(x, y, s) in &r.glass {
-            let col = if s > reach { Metal::Dark.rgb(0.1) } else { med_at(r.med, if r.back { -s } else { s }, &flow_c, ri as u64) };
+            let d = r.base + s;
+            let col = if s > reach {
+                Metal::Dark.rgb(0.1)
+            } else if (d - front).abs() < 5.0 && h(x as u64, y as u64, 0xAA7) < c.wave_k {
+                bright
+            } else {
+                med_at(r.med, if r.back { -s } else { s }, &flow_c, ri as u64)
+            };
             ras.put(x as f32, y as f32, lin(col));
         }
     }
@@ -1611,15 +1658,28 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
         let k = c.since_payoff - 0.6;
         if (0.0..1.4).contains(&k) {
             let q = k / 1.4;
-            let fall = (q * 30.0) as i32;
-            for d in 0..2 {
-                ras.put(d as f32, -(fall as f32), lin(FIRE.0[5]));
+            // (The falling half, 4 wide, stretching from 1 to 6 blocks as it nears the hole,
+            // dull red stepping darker; the escaping half a 4 x 4 FIRE 1 streak with a trail
+            // stepping down its palette: the cinematic critic, round 2.)
+            let fall = q * q * 30.0;
+            let len = 1 + (q * 5.0) as i32;
+            for d in 0..len {
+                for dx in -2..2 {
+                    ras.put(dx as f32, -(fall as f32) - d as f32, lin(FIRE.0[(3 + (d * 2 / len.max(1)) as usize).min(5)]));
+                }
             }
             if let Some(cat) = lay.parts.iter().find(|p| p.k == K::Catcher) {
                 let (tx, ty) = (cat.x0 + cat.w / 2, cat.y0 + cat.h);
-                let (x, y) = ((tx as f64 * q) as i32, (ty as f64 * q) as i32);
-                ras.put(x as f32, y as f32, lin(FIRE.0[1]));
-                ras.put(x as f32 + 1.0, y as f32, lin(FIRE.0[1]));
+                for (tr, step) in [(0.0, 1usize), (0.05, 2), (0.1, 3), (0.16, 4)] {
+                    let qq = (q - tr).max(0.0);
+                    let (x, y) = ((tx as f64 * qq) as i32, (ty as f64 * qq) as i32);
+                    let size = if step == 1 { 4 } else { 3 };
+                    for dy in 0..size {
+                        for dx in 0..size {
+                            ras.put((x + dx) as f32, (y + dy) as f32, lin(FIRE.0[step]));
+                        }
+                    }
+                }
             }
         }
     }
@@ -1629,5 +1689,6 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
 /// it there): for what the caller draws (the stacks' cough).
 pub fn payoff_now(lay: &Layout, stamp_k: u64, since_stamp: f64) -> bool {
     let n = lay.chain.max(1) as u64;
-    stamp_k % (n + 1) == n && since_stamp < 1.5
+    // (The stacks cough last, as the wave reaches them: 0.8 s after the window flares.)
+    stamp_k % (n + 1) == n && (0.8..2.3).contains(&since_stamp)
 }

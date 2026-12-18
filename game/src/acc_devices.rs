@@ -101,13 +101,13 @@ pub fn entry_lever() -> [f64; 2] {
 
 /// The parts engine's lever factors: flow, cascade, token (1 where nobody set them: the
 /// machine viewer).
-static PARTS_LEVER: std::sync::Mutex<[f64; 3]> = std::sync::Mutex::new([1.0, 1.0, 1.0]);
+static PARTS_LEVER: std::sync::Mutex<[f64; 4]> = std::sync::Mutex::new([1.0, 1.0, 1.0, 0.5]);
 
-pub fn set_parts_lever(f: [f64; 3]) {
+pub fn set_parts_lever(f: [f64; 4]) {
     *PARTS_LEVER.lock().unwrap() = f;
 }
 
-pub fn parts_lever() -> [f64; 3] {
+pub fn parts_lever() -> [f64; 4] {
     *PARTS_LEVER.lock().unwrap()
 }
 
@@ -163,6 +163,8 @@ pub struct Dev<'a> {
     pub real_t: f64,
     pub lc: [f32; 3],
     pub lamp: f32,
+    /// Its fire's level (0 to 1, banked down over 3 s when it goes out).
+    pub heat: f64,
     /// Its charge shown (0 to 1) and its heartbeat (0 to 1).
     pub fill: f32,
     pub beat: f32,
@@ -513,7 +515,9 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
     // down its flanks, two gauges, inspection ports pulsing with the beat,
     // an ash hopper under it with a grate (sparks fall from it now and
     // then), a hood over it gathering its fumes into the duct up the stalk.
-    let burning = d.a.burning;
+    // (Banked down over 3 s as it goes out: the fire line sinks, the glow steps darker.)
+    let burning = d.heat > 0.02;
+    let dim = 2.5 * (1.0 - d.heat);
     let beat = d.beat as f64;
     let (half_w, half_h) = ((hr * 0.78) as i32, (hr * 0.82) as i32);
     let hood_h = 6;
@@ -566,8 +570,8 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
             } else if bar {
                 Metal::Dark.rgb(0.15)
             } else if burning {
-                let f = 1.4 + 1.6 * ((w - dy) as f64 / dh as f64) - 0.5 * beat + 0.3 * (t * 7.0 + u as f64).sin();
-                stf(&FIRE, f, dith(u as f64, w as f64, 0x40C))
+                let f = 1.4 + 1.6 * ((w - dy) as f64 / dh as f64) - 0.5 * beat + 0.3 * (t * 7.0 + u as f64).sin() + dim;
+                if (w - dy) as f64 > dh as f64 * d.heat.sqrt() + 1.0 { Metal::Dark.rgb(0.1) } else { stf(&FIRE, f, dith(u as f64, w as f64, 0x40C)) }
             } else {
                 Metal::Dark.rgb(0.1)
             };
@@ -578,7 +582,7 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
     for (k, w) in [dy + dh + 6, dy + dh + 13].into_iter().enumerate() {
         for u in [-half_w / 2, half_w / 2] {
             for (du, dv) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let c = if burning { stf(&FIRE, 2.6 - 1.2 * beat + 0.3 * k as f64, 0.5) } else { Metal::Dark.rgb(0.1) };
+                let c = if burning { stf(&FIRE, 2.6 - 1.2 * beat + 0.3 * k as f64 + dim, 0.5) } else { Metal::Dark.rgb(0.1) };
                 ras.put((u + du) as f32, (w + dv) as f32, lin(c));
             }
         }
@@ -699,7 +703,7 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
     // Its fire's light through the door, on the ground under it.
     if burning {
         let door = d.heart_pt(0.0, dy as f64);
-        o.lights.push((door.0, door.1, 40.0, light_of(FIRE.0[2]), (0.8 + 0.5 * beat) as f32));
+        o.lights.push((door.0, door.1, 40.0, light_of(FIRE.0[2]), ((0.8 + 0.5 * beat) * d.heat) as f32));
     }
     // The core: a choked flue, lumps falling from the maw to the mouth,
     // grey above, glowing below; the mouth a grate with flame tongues.
