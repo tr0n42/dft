@@ -55,6 +55,8 @@ struct P {
     rh: u32,
     wind: f32,     // the body's wind along the ground at 100 m up (m/s; 0 none)
     stir: f32,     // its slow eddies' speed (m/s)
+    settle_from: f32, // smoke's age (s, its clock) from which it stops rising
+    settle_s: f32,    // over how long (s; 0 never)
 };
 
 // A smooth value noise, 0..1.
@@ -686,6 +688,21 @@ fn forces(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocati
                 wtarget += p.stir * vec2<f32>(dy, -dx) / (2.0 * e) * min(prof, 1.0);
             }
             v = mix(v, wtarget, 1.0 - exp(-p.dt / 8.0));
+        }
+        // Old quiet smoke stops rising and lies in layers at its height, so the wind's shear draws
+        // it out into banners that tear, instead of standing as a blob that fades (the art
+        // director, 18 Dec, "Fanning Banners": a stack's plume in stable night air): the up
+        // part of its air's motion eased away as its age passes `settle_from` over `settle_s`.
+        if p.settle_s > 0.0 {
+            let cn0 = dust + soot + steam + coarse;
+            if cn0 > 1e-7 {
+                let age = agem / cn0;
+                let k = smoothstep(p.settle_from, p.settle_from + p.settle_s, age);
+                if k > 0.0 {
+                    let vz = dot(v, up);
+                    v -= up * vz * (1.0 - exp(-p.dt * k / 4.0));
+                }
+            }
         }
         let vmax = 0.9 * p.h / max(p.dt, 1e-4);
         let sp = length(v);

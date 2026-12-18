@@ -20,7 +20,7 @@ const ENTRIES: [&str; 22] = ["calm", "forces", "adv_fwd", "adv_back", "adv_fix",
 const BOTTOM_FROM: u32 = 64;
 /// A pass's parameters (shaders/smoke.wgsl's `P`): 36 words, each block
 /// at a 256-byte step for the dynamic offset.
-const PARAM_BYTES: u64 = 192;
+const PARAM_BYTES: u64 = 256;
 const BLOCK: u64 = 256;
 
 pub(super) fn build(app: &mut App) {
@@ -111,6 +111,8 @@ struct Params {
     rh: u32,
     wind: f32,
     stir: f32,
+    settle_from: f32,
+    settle_s: f32,
 }
 
 impl Params {
@@ -168,6 +170,8 @@ impl Params {
         }
         out.extend_from_slice(&self.wind.to_le_bytes());
         out.extend_from_slice(&self.stir.to_le_bytes());
+        out.extend_from_slice(&self.settle_from.to_le_bytes());
+        out.extend_from_slice(&self.settle_s.to_le_bytes());
         out.resize(start + BLOCK as usize, 0);
     }
 }
@@ -577,6 +581,8 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
         mg_mode: crate::tune::screen("smoke_prolong", 1.0) as f32,
         wind: fr.wind,
         stir: fr.stir,
+        settle_from: crate::tune::screen("smoke_settle_from", 15.0) as f32,
+        settle_s: if super::vacuum() { 0.0 } else { crate::tune::screen("smoke_settle_s", 20.0) as f32 },
         ..default()
     }
     .boxed(fr.region, 0);

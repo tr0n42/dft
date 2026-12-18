@@ -51,3 +51,22 @@ step in HANDOFF, with the cinematic critic's view grid.
    DFT_NO_RECORD.
 7. The drawing's cost of the warp: moot with the warp off.
 Challenge (a card-time budget for the smoke): **deferred**, written into HANDOFF.
+
+## Whole frames at real speed (tools/perf/stress.py, no smoke timers, two runs a side, 1280x720)
+
+| Scene | Build | fps low | frame max (ms) | frames over 20 ms | over 33 ms | whole-frame p95 |
+|---|---|---|---|---|---|---|
+| 1kt | morning (base) | 59.9, 59.9 | 17.4, 17.5 | 0, 0 | 0, 0 | 17.1, 17.2 |
+| 1kt | today | 59.9, 59.9 | 22.1, 17.5 | 3, 0 | 0, 0 | 17.2, 17.2 |
+| salvo 8x1kt | morning | 59.9, 59.9 | 17.5, 18.0 | 0, 0 | 0, 0 | 17.2, 17.2 |
+| salvo 8x1kt | today | 58.8, 59.9 | 30.3, 17.5 | 3, 0 | 0, 0 | 17.2, 17.2 |
+| 10x100kt in 1s | morning | 59.9, 59.9 | 17.5, 17.5 | 0, 0 | 0, 0 | 17.2, 17.2 |
+| 10x100kt in 1s | today | 59.9, 59.9 | 17.6, 17.5 | 0, 0 | 0, 0 | 17.3, 17.2 |
+
+Both builds hold 60 fps here; the smoke's saving does not show in whole frames on this PC (the frame is held by the
+display). Today's build had 3 frames over 20 ms in one of its two runs of 1kt and of the salvo (none over 33 ms); its
+other runs were clean. Found, not explained (noise, or a grid rebuilt as the holds grow it): to watch.
+Likely cause, from the game's own logs: the long frames fall at 32-33 s, where every run (the morning's too) builds a
+second grid and merges it; today's long frames came only in its first run of each scene, the second runs clean, which
+fits the new passes' shaders being compiled on first use (a cold cache after a changed build), not the smoke's work.
+Not proven.

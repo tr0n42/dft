@@ -188,6 +188,18 @@ min = 0.0
 max = 1.0
 note = "Smoke module's drawing: night values (the art director's Wright's Night, 18 Dec): 1, smoke a dark body just over the night sky with a lighter sky-lit top, so machines stand out from it and fire, blasts and lights make it bright; 0, today's daylit grey. For Benjamin to pick."
 
+[smoke_settle_from]
+value = 15.0
+min = 0.0
+max = 120.0
+note = "Smoke module: smoke's age (s, on its clock) from which it stops rising and lies in layers, drawn out by the wind into banners (the art director's Fanning Banners, 18 Dec)."
+
+[smoke_settle_s]
+value = 20.0
+min = 0.0
+max = 120.0
+note = "Smoke module: over how long old smoke's rise is eased away (s; 0: never, as before 18 Dec)."
+
 [smoke_busy_hold_s]
 value = 60.0
 min = 5.0
