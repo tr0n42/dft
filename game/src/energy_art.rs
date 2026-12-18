@@ -1129,7 +1129,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // it".)
     let deploy = (p.boot.heart as f64).clamp(0.0, 1.0);
     let rtop = (p.mid.0 - up.0 * hang * deploy, p.mid.1 - up.1 * hang * deploy);
-    let ra = p.angle + p.swing;
+    // (Hanging plumb, straight down toward the body's middle whatever the chassis's tilt, with only
+    // its pendulum's swing (Benjamin, 18 Dec: "I'd like the reactors to dangle like a plumb
+    // line"); its jets and everything round it follow.)
+    let ra = up.1.atan2(up.0) - std::f64::consts::FRAC_PI_2 + p.swing;
     // (The heart itself is the device's: acc_devices.rs draws it after the
     // chassis, with the core's contents and the crown.)
     let hr = ap(&pp, "heart_r");
