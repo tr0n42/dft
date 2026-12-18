@@ -1122,30 +1122,22 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                     put(ras, x, y, col);
                 }
             }
+            // (Tuyeres coming in from the window's sides at uneven heights, each slanting down
+            // toward the fire, a peep at its tip: never a row of upright elbows, which stood
+            // like teeth in a grin (Benjamin, 18 Dec: "it looks like a face").)
             let n = p.n.max(3);
-            let mut x = x0 + 5;
             for i in 0..n {
-                // (An elbow: down from the bustle header, then bent in toward the fire, a
-                // peep at its knee; dark copper, FIRE's darkest step.)
-                let len = (hh as f64 * (0.3 + 0.25 * h(p.salt, i as u64, 0xF1B))) as i32;
-                let knee = y0 + hh - 2 - len;
-                for y in knee..y0 + hh - 2 {
+                let left = (h(p.salt, i as u64, 0xF1D) < 0.5) ^ (i % 2 == 0);
+                let y = y0 + hh / 2 + (h(p.salt, i as u64, 0xF1B) * (hh as f64 * 0.4)) as i32;
+                let len = 4 + (h(p.salt, i as u64 + 50, 0xF1C) * 5.0) as i32;
+                let (sx, dx) = if left { (x0 + 2, 1) } else { (x0 + w - 3, -1) };
+                for k in 0..len {
                     for o in 0..2 {
-                        put(ras, x + o, y, FIRE.0[5]);
+                        put(ras, sx + dx * k, y - k / 2 - o, FIRE.0[5]);
                     }
                 }
-                let dir = if x < x0 + w / 2 { 1 } else { -1 };
-                for k in 0..4 {
-                    for o in 0..2 {
-                        put(ras, x + dir * k, knee - o, FIRE.0[5]);
-                    }
-                }
-                let peep = knee + 1;
-                put(ras, x, peep, if c.running { FIRE.0[if c.beat > 0.6 { 1 } else { 2 }] } else { Metal::Dark.rgb(0.1) });
-                x += 3 + (2.0 + 4.0 * h(p.salt, i as u64 + 50, 0xF1C)) as i32;
-                if x > x0 + w - 5 {
-                    break;
-                }
+                let tip = (sx + dx * len, y - len / 2);
+                put(ras, tip.0, tip.1, if c.running { FIRE.0[if c.beat > 0.6 { 1 } else { 2 }] } else { Metal::Dark.rgb(0.1) });
             }
         }
         K::Grate => {

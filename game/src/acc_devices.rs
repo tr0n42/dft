@@ -532,7 +532,9 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
         let w = -half_h - 1 - k;
         let hw = half_w - 2 - k * (half_w - 4) / hop_h;
         for u in -hw..=hw {
-            let c = if u.abs() == hw { Metal::Dark.lit(0.35, 0) } else if k == hop_h - 1 { if burning && (u + (t * 4.0) as i32) % 3 == 0 { FIRE.0[4] } else { Metal::Dark.rgb(0.12) } } else { Metal::Armour.lit(0.4, -1) };
+            // (The grate's glow in a few uneven blocks, each on its own clock: never a row of teeth.)
+            let glint = burning && h((u + 64) as u64, ((t + h((u + 64) as u64, 1, 0x6A7) * 2.0) / 1.3) as u64, 0x6A8) < 0.25;
+            let c = if u.abs() == hw { Metal::Dark.lit(0.35, 0) } else if k == hop_h - 1 { if glint { FIRE.0[4] } else { Metal::Dark.rgb(0.12) } } else { Metal::Armour.lit(0.4, -1) };
             ras.put(u as f32, w as f32, lin(c));
         }
     }
@@ -563,12 +565,16 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
             }
         }
     }
-    // The firebox door, low on its face: a frame, a grate, the fire behind.
-    let (dw, dh, dy) = (half_w / 2, half_h / 3, -half_h + 4);
+    // The firebox door, low on its face and off to one side: a frame, horizontal slats, the fire
+    // behind. (Benjamin, 18 Dec: "it looks like a face and it's terrifying": the centred barred
+    // door was a grin and the paired ports above it eyes; now nothing on it pairs or centres.)
+    let (dw, dh, dy) = (half_w / 3, half_h / 3, -half_h + 4);
+    let du0 = half_w / 3;
     for w in dy..=dy + dh {
-        for u in -dw..=dw {
-            let frame = u.abs() == dw || w == dy || w == dy + dh;
-            let bar = u % 3 == 0;
+        for uu in -dw..=dw {
+            let u = uu + du0;
+            let frame = uu.abs() == dw || w == dy || w == dy + dh;
+            let bar = (w - dy) % 3 == 0;
             let c = if frame {
                 Metal::Light.lit(0.5, 0)
             } else if bar {
@@ -591,16 +597,13 @@ fn furnace(d: &Dev, o: &mut Out, m: &mut Mem) {
             ras.put(u as f32, w as f32, lin(c));
         }
     }
-    // Inspection ports up its face, pulsing with the beat; two gauges.
-    for (k, w) in [dy + dh + 6, dy + dh + 13].into_iter().enumerate() {
-        for u in [-half_w / 2, half_w / 2] {
-            for (du, dv) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let c = if burning { stf(&FIRE, 2.6 - 1.2 * beat + 0.3 * k as f64 + dim, 0.5) } else { Metal::Dark.rgb(0.1) };
-                ras.put((u + du) as f32, (w + dv) as f32, lin(c));
-            }
-        }
+    // One inspection slot, a block wide and three tall, on the door's far side, pulsing with the
+    // beat; two gauges at different heights (never a pair of eyes).
+    for dv in 0..3 {
+        let c = if burning { stf(&FIRE, 2.6 - 1.2 * beat + dim, 0.5) } else { Metal::Dark.rgb(0.1) };
+        ras.put((-half_w / 2) as f32, (dy + dv) as f32, lin(c));
     }
-    for (gu, gw) in [(-half_w + 4, half_h - 7), (half_w - 6, half_h - 7)] {
+    for (gu, gw) in [(-half_w + 5, half_h - 6), (half_w - 7, half_h - 13)] {
         for du in -1..=1 {
             for dv in -1..=1 {
                 let c = if du == 0 && dv == 0 { Metal::Dark.rgb(0.05) } else { Metal::Light.lit(0.55, 1) };
