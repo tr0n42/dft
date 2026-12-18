@@ -223,6 +223,9 @@ pub struct AccView {
     pub eaten_kg: f64,
     /// The black hole's jets' strength (0-1): what it pulled in lately.
     pub jet: f32,
+    /// The colour of the ground it stands on (its surface colour, 0-255): the fuel and the matter
+    /// it eats drawn in the ground's own colours (the director's choices 9 and 13).
+    pub ground_rgb: [u8; 3],
     pub el: u16,
     /// Trips under way: (up?, start, arrive) in game seconds, and the
     /// element carried down.
@@ -1007,6 +1010,11 @@ impl Sim {
                 charge: (a.charge / (spec.buffer_e * self.device_at(a.tier).map_or(1.0, |d| d.cell_mul)).max(1.0)).clamp(0.0, 1.0) as f32,
                 eaten_kg: a.eaten_kg,
                 jet: self.device_at(a.tier).filter(|d| d.jet_full_kg > 0.0).map_or(0.0, |d| (a.intake / d.jet_full_kg).min(1.0)) as f32,
+                ground_rgb: {
+                    let g = a.foot_r.iter().sum::<f64>() / 4.0 - 1.0;
+                    let m = self.world.material((a.a.cos() * g).floor() as i64, (a.a.sin() * g).floor() as i64);
+                    if m == VACUUM { [128, 100, 70] } else { self.world.planet.mats.get(m).colour }
+                },
                 el: a.hopper_el,
                 trips: a.trips.iter().map(|t| (t.up, t.start as f64 * ts, t.arrive as f64 * ts, t.el)).collect(),
                 mother_r: self.mother.radius,

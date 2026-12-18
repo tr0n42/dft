@@ -2425,7 +2425,8 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
                     let width = 3.0 + 3.0 * (1.0 - q);
                     let a = a0 + (r0 - r) / 15.0 * TAU * 0.25 + (h(ek, sp, 0xD58) - 0.5) * width / r.max(4.0);
                     let near = r < 10.0;
-                    let c = if near { if r < 5.0 { FIRE.0[1] } else { FIRE.0[3] } } else { st(&DUST, 1 + (h(ek, sp, 0xD57) * 4.0) as usize) };
+                    // (In the ground's own colours until it heats near the hole.)
+                    let c = if near { if r < 5.0 { FIRE.0[1] } else { FIRE.0[3] } } else { crate::energy_art::ground_c(d.a, 0.75 + 0.35 * h(ek, sp, 0xD57) as f32) };
                     let sz = if e.0 == AccEventKind::EatRubble && sp % 4 == 0 { 1 } else { 0 };
                     for du in 0..=sz {
                         for dw in 0..=sz {

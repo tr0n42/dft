@@ -1288,7 +1288,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             B::Hold => {
                 if hi >= 0 && (hi as f32) < a.hopper * n_hold as f32 {
                     let gg = unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, 0x0E) as f32;
-                    [0.5 + 0.1 * gg, 0.39 + 0.08 * gg, 0.27 + 0.05 * gg]
+                    ground_c(a, 0.8 + 0.25 * gg)
                 } else {
                     Metal::Dark.rgb(0.05)
                 }
@@ -1348,7 +1348,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             lc,
             lamp,
             since_stamp: dev.since_footfall().max(0.0),
-            fuel_c: [0.5, 0.39, 0.27],
+            // (The ground's own colour, a step darker as a heap (the director's choices 9, 13).)
+            fuel_c: ground_c(a, 0.85),
             // (A foot lands with each stride, the body a quarter stride (15 m: economy.toml's
             // step_m 60) on with each.)
             stamp_k: (a.walked / 15.0).floor().max(0.0) as u64,
@@ -2299,6 +2300,12 @@ fn thinned(pic: &Pic, key: (usize, usize, u64), g: i32) -> std::sync::Arc<Vec<us
     }
     m.insert((key, g), v.clone());
     v
+}
+
+/// The ground's colour under an Accumulator (sRGB 0-1), times `k`.
+pub fn ground_c(a: &dft_sim::swarm::AccView, k: f32) -> [f32; 3] {
+    let g = a.ground_rgb;
+    [(g[0] as f32 / 255.0 * k).min(1.0), (g[1] as f32 / 255.0 * k).min(1.0), (g[2] as f32 / 255.0 * k).min(1.0)]
 }
 
 /// The black hole's rotor's angle, turned on at `w` rad/s (its jets' pace) since the last frame,
