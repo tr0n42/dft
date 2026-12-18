@@ -42,6 +42,10 @@ from each review here, and never marks them liked on its own.
 - **Slag recovery** (furnace). Its drips and pours become a crust the cutters mine back, a share of the burnt mass. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
 - **The Accumulator's parts as tier ladders** (Accumulator branch). Export pods 4 / 6 / 8 / 10 (Cells: buffer and cell size, lit from the bottom as it charges); chimneys 2 / 3 / 4 and a wider maw (Throat: burn rate, more smoke); a per-device crown ladder (spikes, horns, tower, ring); plate bands (durability: thicker plates); "fewer parts" (cheaper: a leaner outline, traded against the bands). Each tier lands as a part fitted by couriers, so the machine visibly grows. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **What runs through the veins** (Accumulator > Omnivory). The colour in the conduits' sight glass is the fuel being burned (`AccView.el`); each Omnivory tier adds a fuel that shows. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
+- **Containment** (Accumulator > each exotic device). Keeper drones 3/5/7/9 (fusion), talons 4/6/8 (black hole), the field pulled in (antimatter); each tier first lowers harm, then aims it (flares onto bare rock, then onto signals and defenders): destruction to consumption to silence. Pairs with Throat: a priority pick buys power or safety. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Flare pressure** (fusion). Flare odds rise with burn rate over containment; the star swells and flares more when overfed. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Accretion and Bite** (black hole). Held mass grows its reach (pull and ground radius as mass^1/3); Bite eats loose, then soft solid, then rock, the groove 4/8/16 m wide. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Showers into scree** (antimatter). Each strike's tracks shatter glassed cells to loose ground for the cutters. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
@@ -62,6 +66,7 @@ from each review here, and never marks them liked on its own.
 - **Hybrid hearts.** A higher device keeps a lower one's effects (the black hole with antimatter's strikes): the effects are separate data rows. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
 - **Feeding the hole on purpose.** Cutters near the end of their life fly into the hole as their last trip. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
 - **The parts library is the meta tree** (meta). Each unlock adds a family of parts (shared or device-only) that later runs' generators draw from, so the machine you land with shows how far the meta has come. **Adaptation** turns on planet-weighted picking: parts that fit the world pay (a gas-class lung burns volatiles better on an ice moon). from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
+- **Recapture** (meta). A hole Accumulator drinks the furnace's real exhaust (10/25/50%). **Lens survey**: the hole's lens shows the next body's make-up at launch. **Wardens**: old cutters retire as keepers. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -88,6 +93,7 @@ from each review here, and never marks them liked on its own.
 - **Matter-class parts** (small). +5% energy from one matter class for each part of that class fitted. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **Trophies** (new behaviour). A silenced civilisation or caught fauna leaves a piece grafted onto the Accumulator for good (a dish antenna, a skull), with a small bonus: the menagerie worn on its back. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **Heredity** (game changer). Each run's Accumulator is bred from the last run's best: its build sheet carried over and mutated, parts that paid kept. The machine evolves across runs. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
+- **Solar wind** (new behaviour): fusion's flares strip the air above into its hopper. **Heirloom singularity** (game changer): the hole keeps its mass from run to run. **Unmastered** (game changer): every cutter a device kills is rebuilt from its own mass. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 
 ## Hooks to keep open
 
@@ -115,3 +121,6 @@ stays possible later.
 - **Library entries tagged with their device**, not one match on `tier`, so hybrid hearts and chimeras draw without new code. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **The heart seeded** (it ignores the design seed today). from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **Device stacks as ranges** (`tower_h`, `ring_r`, `horn_h`, `crown_spikes` single numbers today). from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
+- **Hazard rows per emitter** (kind, reach, cadence, yield, charge cost, targets), any unit an emitter. Partly: fusion's Lash is a third kind beside zap and swallow (src/units/accumulator.rs). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Eaten mass held per Accumulator in the sim** (for growth, Heirloom, the seed mass). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Scares and escapes as sim events with a rate** (so containment can lower it). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
