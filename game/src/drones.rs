@@ -1923,6 +1923,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 }
                 (ux * (r - 60.0), uy * (r - 60.0))
             };
+            let mut vis: Vec<&dft_sim::swarm::AccView> = Vec::new();
             for a in &accs {
                 // (Only in view: a box round it of its size and the black
                 // hole's reach; the performance critic, 17 Dec. Its devices'
@@ -1942,12 +1943,35 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 if sp.x.abs() > v.w as f32 * 0.5 + reach || sp.y.abs() > v.h as f32 * 0.5 + reach {
                     continue;
                 }
+                vis.push(a);
+            }
+            // (Each in view built on its own thread into its own blocks, then laid in order and its
+            // smoke poured here: a herd of them is scenery (Benjamin, 18 Dec: "We will have a
+            // number of these walking around so we have to make them cheap to maintain per
+            // frame").)
+            let t_acc = std::time::Instant::now();
+            crate::accumulator::set_levers();
+            let one = |a: &&dft_sim::swarm::AccView| {
                 let lamp = crate::lights::Lights::pulse(real_t, a.a);
-                let t_acc = std::time::Instant::now();
-                quads += crate::accumulator::draw(&scr, &v, a, now, real_t, lc, lamp, &mut pos, &mut col, &mut al, &ground);
-                if dft_sim::flag!("DFT_DRAWPROF") {
-                    eprintln!("accprof: {:.2} ms, {} quads so far", t_acc.elapsed().as_secs_f64() * 1000.0, quads);
-                }
+                crate::accumulator::build(&scr, &v, a, now, real_t, lc, lamp, &ground)
+            };
+            // (DFT_ACC_SERIAL=1 builds them one by one: to measure against.)
+            let built: Vec<_> = if dft_sim::flag!("DFT_ACC_SERIAL") {
+                vis.iter().map(one).collect()
+            } else {
+                use rayon::prelude::*;
+                vis.par_iter().map(one).collect()
+            };
+            for (a, b) in vis.iter().zip(built) {
+                quads += b.quads;
+                pos.extend_from_slice(&b.pos);
+                col.extend_from_slice(&b.col);
+                al.extend_from_slice(&b.lights);
+                crate::accumulator::pour(&v, a, now, real_t, &b.puffs);
+            }
+            crate::accumulator::pour_movers(&v);
+            if dft_sim::flag!("DFT_DRAWPROF") && !vis.is_empty() {
+                eprintln!("accprof: {:.2} ms for {} in view, {} quads so far", t_acc.elapsed().as_secs_f64() * 1000.0, vis.len(), quads);
             }
             for (x, y, reach, c, i) in al {
                 crate::fx::emit(x, y, reach, c, i);

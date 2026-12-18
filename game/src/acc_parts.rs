@@ -1165,7 +1165,7 @@ fn part_live(ras: &mut Raster, p: &Placed, c: &Ctx) {
                     let d = (dx * dx + dy * dy).sqrt();
                     let a = dy.atan2(dx);
                     let col = if d < r * open {
-                        if c.running { HALO.0[2 + ((d / r * 3.0) as usize).min(2)] } else { Metal::Dark.rgb(0.08) }
+                        if c.running { HALO.0[3 + ((d / r * 2.0) as usize).min(1)] } else { Metal::Dark.rgb(0.08) }
                     } else if d < r {
                         if ((a * 4.0 / std::f64::consts::PI + d * 0.15).rem_euclid(1.0)) < 0.2 { Metal::Dark.rgb(0.1) } else { Metal::Bone.lit(0.45, 0) }
                     } else {
@@ -1771,7 +1771,9 @@ pub fn draw(ras: &mut Raster, lay: &Layout, c: &Ctx, lights: &mut Vec<((i32, i32
             match p.k {
                 K::Firebox => lights.push(((mid.0, p.y0 + p.h / 4), 50.0, FIRE.0[2], (0.9 + 0.3 * c.beat as f32) * flare)),
                 K::Grate => lights.push((mid, 45.0, CRIT.0[2], 0.8 * flare)),
-                K::Iris => lights.push((mid, 45.0, HALO.0[2], 0.8 * flare)),
+                // (A step under the star it serves (the director's E6, one focus): dimmer since the
+                // star hangs below.)
+                K::Iris => lights.push((mid, 35.0, HALO.0[3], 0.35 * flare)),
                 K::Bubble => lights.push((mid, 35.0, PLASMA.0[2], 0.5 * flare)),
                 K::DarkGlass => lights.push((mid, 35.0, ION.0[2], 0.5 * flare)),
                 K::Stoves | K::Calorimeter => lights.push((mid, 25.0, FIRE.0[3], 0.5)),

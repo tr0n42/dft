@@ -21,16 +21,38 @@ fn due(key: (u32, usize), real_t: f64, per_s: f64) -> bool {
     }
 }
 
-/// Draw an accumulator into the drones' blocks and pour what it gives off.
-#[allow(clippy::too_many_arguments)]
-pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, lights: &mut Vec<(f64, f64, f64, [f32; 3], f32)>, ground: &dyn Fn((f64, f64)) -> (f64, f64)) -> usize {
+/// The spectacle lever's factors for the devices and the parts engine (once a frame, before
+/// the Accumulators are built).
+pub fn set_levers() {
     use dft_sim::spectacle::Part;
     let sp = |p: Part| crate::tune::spectacle(p);
     crate::acc_devices::set_spectacle([sp(Part::AccDrips), sp(Part::AccArches), sp(Part::AccAnnihilation), sp(Part::AccSwallow), sp(Part::AccStamp)]);
     crate::acc_devices::set_entry([crate::tune::unreal(Part::AccEntry), sp(Part::AccWake)]);
     crate::acc_devices::set_parts_lever([sp(Part::AccFlow), sp(Part::AccCascade), sp(Part::AccToken), sp(Part::AccWave)]);
-    let mut puffs = crate::energy_art::Puffs::default();
-    let q = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, pos, col, lights, &mut puffs, Some(ground));
+}
+
+/// One Accumulator's blocks, lights and what it gives off, built apart (on any thread).
+pub struct Built {
+    pub pos: Vec<[f32; 3]>,
+    pub col: Vec<[f32; 4]>,
+    pub lights: Vec<(f64, f64, f64, [f32; 3], f32)>,
+    pub puffs: crate::energy_art::Puffs,
+    pub quads: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, ground: &(dyn Fn((f64, f64)) -> (f64, f64) + Sync)) -> Built {
+    let mut b = Built { pos: Vec::with_capacity(60_000 * 6), col: Vec::with_capacity(60_000 * 6), lights: Vec::new(), puffs: crate::energy_art::Puffs::default(), quads: 0 };
+    let t0 = std::time::Instant::now();
+    b.quads = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, &mut b.pos, &mut b.col, &mut b.lights, &mut b.puffs, Some(ground));
+    if dft_sim::flag!("DFT_DRAWPROF") {
+        eprintln!("accone: {:.2} ms, {} quads", t0.elapsed().as_secs_f64() * 1000.0, b.quads);
+    }
+    b
+}
+
+/// Pour what one Accumulator gave off into the fluid smoke (on the main thread, in order).
+pub fn pour(v: &crate::view::View, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, puffs: &crate::energy_art::Puffs) {
     let on = |x: f64, y: f64| {
         let sp = v.to_screen(x, y);
         sp.x.abs() < v.w as f32 * 0.6 + 200.0 && sp.y.abs() < v.h as f32 * 0.6 + 200.0
@@ -40,8 +62,6 @@ pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::s
             crate::smoke::stack_full(x, y, now, amount, side, soot, steam);
         }
     }
-    // (Fire into the fluid: the furnace's flames, the entry's wake and its
-    // fireball.)
     for (k, fp) in puffs.fire.iter().enumerate() {
         if on(fp.at.0, fp.at.1) && due((a.id, 200 + k), now, fp.per_s) {
             crate::smoke::fire(fp, now);
@@ -52,11 +72,17 @@ pub fn draw(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::s
             crate::smoke::foot_dust(x, y, now, size);
         }
     }
-    // (Air its device pushes: the black hole drawing smoke in.)
+}
+
+/// Air the devices push (the black hole drawing smoke in), once a frame after all are built.
+pub fn pour_movers(v: &crate::view::View) {
+    let on = |x: f64, y: f64| {
+        let sp = v.to_screen(x, y);
+        sp.x.abs() < v.w as f32 * 0.6 + 200.0 && sp.y.abs() < v.h as f32 * 0.6 + 200.0
+    };
     for (at, r, vel) in crate::acc_devices::take_movers() {
         if on(at.0, at.1) {
             crate::smoke::mover(crate::smoke::Mover { at, r, vel, rate: 1.0 });
         }
     }
-    q
 }

@@ -533,6 +533,11 @@ impl Raster {
 
     /// The block whose lower-left corner is (u, w) in the machine's frame
     /// (metres from its middle), in colour `c` (linear, for the mesh).
+    /// How many metres a drawn cell is (1 close in; a pixel's worth of whole metres zoomed out).
+    pub fn grid(&self) -> f32 {
+        self.g
+    }
+
     pub fn put(&mut self, u: f32, w: f32, c: [f32; 4]) {
         let (cu, cw) = (u + 0.5, w + 0.5);
         let x = cu * self.cos - cw * self.sin;
@@ -565,35 +570,51 @@ impl Raster {
         if w * h > 1 << 20 {
             return 0;
         }
-        let mut grid: Vec<Option<[f32; 4]>> = vec![None; w * h];
-        for &(x, y, c) in &self.puts {
-            grid[(y - y0) as usize * w + (x - x0) as usize] = Some(c);
+        // (Each cell the number of the last block laid on it, 0 for none: 4 bytes a cell, not a
+        // colour's 20, over the machine's whole box (the performance pass, 18 Dec: an
+        // Accumulator's legs were 1.7 MB of grid a frame).)
+        let mut grid: Vec<u32> = vec![0; w * h];
+        for (k, &(x, y, _)) in self.puts.iter().enumerate() {
+            grid[(y - y0) as usize * w + (x - x0) as usize] = k as u32 + 1;
         }
         // Single-cell holes the turn left (three or four sides filled).
         let mut add = Vec::new();
         for y in 0..h {
+            let row = y * w;
             for x in 0..w {
-                if grid[y * w + x].is_some() {
+                if grid[row + x] != 0 {
                     continue;
                 }
                 let mut n = 0;
-                let mut first = None;
-                for (dx, dy) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
-                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
-                    if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
-                        if let Some(c) = grid[ny as usize * w + nx as usize] {
-                            n += 1;
-                            first.get_or_insert(c);
+                let mut first = 0u32;
+                let mut look = |i: usize| {
+                    let v = grid[i];
+                    if v != 0 {
+                        n += 1;
+                        if first == 0 {
+                            first = v;
                         }
                     }
+                };
+                if x + 1 < w {
+                    look(row + x + 1);
+                }
+                if x > 0 {
+                    look(row + x - 1);
+                }
+                if y + 1 < h {
+                    look(row + w + x);
+                }
+                if y > 0 {
+                    look(row - w + x);
                 }
                 if n >= 3 {
-                    add.push((y * w + x, first.unwrap()));
+                    add.push((row + x, first));
                 }
             }
         }
-        for (i, c) in add {
-            grid[i] = Some(c);
+        for (i, v) in add {
+            grid[i] = v;
         }
         let mut n = 0;
         for y in 0..h {
@@ -604,7 +625,11 @@ impl Raster {
                 continue;
             }
             for x in 0..w {
-                let Some(c) = grid[y * w + x] else { continue };
+                let v = grid[y * w + x];
+                if v == 0 {
+                    continue;
+                }
+                let c = self.puts[v as usize - 1].2;
                 let gx = x0 + x as i32;
                 let ax = (self.ox + gx as f32 * self.cell).round_ties_even_px(self.ox);
                 let bx = (self.ox + (gx + 1) as f32 * self.cell).round_ties_even_px(self.ox);

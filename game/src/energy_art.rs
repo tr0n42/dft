@@ -1246,7 +1246,34 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         3 => [1.06, 1.04, 0.96],
         _ => [0.86, 0.85, 0.84],
     };
-    for &(x, y, b, hi, step, g) in &pic.cells {
+    // (The hull's still blocks baked once a design: their skin, finish and linear colour; each
+    // frame only the live ones are worked out (the performance pass, 18 Dec: many Accumulators
+    // as scenery). A block is still if its skin is the same at four moments: the skin reads only
+    // the design, the device and the clock.)
+    let baked = baked_hull((pic.cells.as_ptr() as usize, pic.cells.len(), pp.generation), a.tier, finish, || {
+        let at = |dt: f64| crate::acc_devices::Dev { real_t: dev.real_t + dt, ..dev };
+        let ds = [at(0.0), at(1.37), at(5.91), at(13.3)];
+        pic.cells
+            .iter()
+            .map(|&(x, y, b, _, step, g)| match b {
+                B::M(mm) => {
+                    let cs: Vec<[f32; 3]> = ds.iter().map(|d| crate::acc_devices::skin(d, x, y, mm, g, step).unwrap_or_else(|| mm.lit(g, step as i32))).collect();
+                    if cs.iter().all(|c| *c == cs[0]) {
+                        let c = cs[0];
+                        Some(lin([c[0] * finish[0], c[1] * finish[1], c[2] * finish[2]]))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            })
+            .collect()
+    });
+    for (ci, &(x, y, b, hi, step, g)) in pic.cells.iter().enumerate() {
+        if let Some(c) = baked.get(ci).copied().flatten() {
+            ras.put(lx(x as f32), y as f32, c);
+            continue;
+        }
         let c = match b {
             B::M(mm) => crate::acc_devices::skin(&dev, x, y, mm, g, step).unwrap_or_else(|| mm.lit(g, step as i32)),
             B::Hold => {
@@ -1818,8 +1845,13 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
             })
         })
         .collect();
-    // (A sample every 0.6 m along it: at 0.35 every block was laid about three times.)
-    let steps = (total / 0.6).ceil() as i32;
+    // (A sample every 0.6 m along it: at 0.35 every block was laid about three times. Zoomed out,
+    // where a drawn cell is several metres, a sample and a column every 0.6 cells: the same
+    // picture for a fraction of the blocks (the performance pass, 18 Dec: many Accumulators as
+    // scenery).)
+    // (DFT_ACC_LEGLOD=0: every 0.6 m whatever the zoom, to measure against.)
+    let gm = if std::env::var("DFT_ACC_LEGLOD").as_deref() == Ok("0") { 1.0 } else { ras.grid().max(1.0) };
+    let steps = (total / (0.6 * gm)).ceil() as i32;
     for i in 0..=steps {
         let s = i as f32 / steps as f32 * total;
         let (c, tng) = at(s);
@@ -1831,7 +1863,7 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
         let q = s / total;
         let in_link = (s % link) / link;
         let wdt = ((n.thigh_w * (1.0 - q).powf(0.8) + n.waist_w * q) * (0.9 + 0.2 * (std::f32::consts::PI * in_link).sin())) * wk;
-        let kw = (wdt / 2.0).ceil() as i32;
+        let kw = (wdt / (2.0 * gm)).ceil().max(1.0) as i32;
         // (Its lit face on the leg's own top side, fixed to the leg: by
         // which side faced up it swapped as the leg passed upright.)
         let lit_side = ks;
@@ -2183,6 +2215,26 @@ pub fn eased_heat(id: u32, on: bool, t: f64) -> (f64, f64) {
     e.0 = if e.2 { if stall { e.0 } else { (e.0 + dt / 1.6).min(1.0) } } else { (e.0 - dt / 3.0).max(0.0) };
     e.1 = t;
     (e.0, if e.2 { -1.0 } else { t - e.3 })
+}
+
+/// The hull's baked still blocks for a model's cells (by their address), device and finish.
+/// (The model by its cells' address and count and the numbers' generation: a model rebuilt after
+/// a change of numbers never takes an old one's bake.)
+fn baked_hull(cells: (usize, usize, u64), tier: u8, finish: [f32; 3], make: impl FnOnce() -> Vec<Option<[f32; 4]>>) -> std::sync::Arc<Vec<Option<[f32; 4]>>> {
+    type Key = ((usize, usize, u64), u8, [u32; 3]);
+    static BAKED: std::sync::LazyLock<std::sync::Mutex<HashMap<Key, std::sync::Arc<Vec<Option<[f32; 4]>>>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+    let key = (cells, tier, finish.map(f32::to_bits));
+    if let Some(v) = BAKED.lock().unwrap().get(&key) {
+        return v.clone();
+    }
+    let v = std::sync::Arc::new(make());
+    let mut m = BAKED.lock().unwrap();
+    // (Models are rebuilt when the data changes: never more than a few dozen kept.)
+    if m.len() > 64 {
+        m.clear();
+    }
+    m.insert(key, v.clone());
+    v
 }
 
 fn eased_charge(id: u32, target: f32, t: f64) -> f32 {
