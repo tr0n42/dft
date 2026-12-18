@@ -4463,7 +4463,19 @@ identifiable", and "You can make the lobes bigger if you are hurting for physica
   trunks; parts take the hull finish and cast light. Lever parts `acc_flow`, `acc_cascade`, `acc_token`.
 - **Bigger lobes** (40-48 m wide, 96-118 high), the stance 220 m, and the V opened (from 0.45 of the height, 34 m more
   a side) so the two lobes and the V read in a black silhouette at 4 m a pixel. Accumulator tests pass (3 + 1).
-- **Round 2** of the art and cinematic critics running on out/critic-r2/ (designs sheets, five 30 s films, GIFs).
+- **Round 2** (docs/critiques/2026-12-17-acc-parts-r2/, response.md; the director's answers-r2.md): both "rework".
+  Built from it: **R3, the maw receives the token** (the rail climbs the front lobe's flank, over its shoulder, down
+  its cleft-side edge to a hopper over the maw; fission's is the carousel); the delivery falls down the core, the
+  window flares, a wave runs out through the glass (`acc_wave`), the ladder, the stacks (2.2 s after the stamp);
+  tokens never rewind and move in their device's rhythm; the far view quiet but for the window and a spine up the
+  core; fusion's beamline one continuous beam with clamps above; antimatter's horseshoe its crown (no mast); the
+  black hole's slug 4x4 with sling and catcher on every seed; patches for checkers, slower blinks, flares fast in and
+  slow out. **The furnace banks down** over 3 s (filmed: out/critic-r2/bank-down.gif), holds 10 s, relights with a
+  stall, embers 20-40 s.
+- **Next, in order** (adopted by the director): the static parts into the voxel model with ports, media on the
+  ports (so they take the hull's grain and turn with it); the relay (the rail past 2-4 parts that act per stage);
+  the stoves as one in front with domes behind; fuel colours from the ground; world effects at the payoff
+  (`acc_vent`, `acc_recoil`); a round-3 critic check.
 - **Open:** the parts in the voxel model (so they turn with the yaw; the art critic's challenge, a big step); fuel colour
   from the ground; seeding the heart; `acc_drips` rename; leg gaps at 0.25 m a pixel; the game-flow critic's ideas to
   docs/design/upgrade-ideas.md.
