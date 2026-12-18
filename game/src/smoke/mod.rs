@@ -607,6 +607,8 @@ struct Grid {
     /// When a blast last fed it (game s; -inf never): its smoke's slow clock holds only so long
     /// after.
     blast_fed: f64,
+    /// Game time owed it while out of sight and stepped less often (s).
+    owed_off: f64,
     /// The box its step works in (level 0 cells: corner, size; size 0 the whole grid), since
     /// when a smaller one has been asked for (it shrinks a second later), and the box last sent
     /// (the air outside is stilled when it changes).
@@ -1222,7 +1224,7 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
         }
         let blast_fed = from.iter().map(|g| g.blast_fed).fold(f64::NEG_INFINITY, f64::max);
         retire.extend(from);
-        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, over, over_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine, blast_fed, step_box: [0; 4], box_since: None, sent_box: [0; 4] });
+        keep.push(Grid { rung, corner, buffer, material, entity, front, front_entity, over, over_entity, walls_job: None, walls_t: f64::NEG_INFINITY, age: 0.0, frames: 0, last_fed: now, r0, remap_from, fine, blast_fed, owed_off: 0.0, step_box: [0; 4], box_since: None, sent_box: [0; 4] });
     }
     retire.extend(old);
     smoke.grids = keep;
@@ -1352,6 +1354,61 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
     for g in grids.iter_mut() {
         let h = g.h();
         let span = N as f64 * h;
+        // Its own steps (Benjamin, 18 Dec: "Optimize it"): a grid out of sight with nothing put
+        // in it this frame and no blast front crossing it is stepped every `smoke_off_every`
+        // frames, its time owed taken in steps no longer than STEP_LONGEST; one with no smoke
+        // at all, not at all till something is put in it. Each step of a grid costs the card
+        // its fixed overhead for some 140 passes, near 2 ms, smoke or not.
+        let steps: Vec<f32> = {
+            let fed_now = owner.values().any(|&o| o == g.corner_key());
+            let pulsing = fronts.iter().any(|(p, r)| (p.at.0 - (g.corner.0 + 0.5 * span)).hypot(p.at.1 - (g.corner.1 + 0.5 * span)) - r <= 0.75 * span);
+            let near = {
+                let (mw, mh) = (0.5 * (r - l), 0.5 * (t - b));
+                g.corner.0 < r + mw && g.corner.0 + span > l - mw && g.corner.1 < t + mh && g.corner.1 + span > b - mh
+            };
+            let empty = {
+                let maps = MAPS.lock().unwrap_or_else(|e| e.into_inner());
+                maps.iter().find(|m| m.0 == g.buffer.id() && m.3.elapsed().as_secs_f64() < 3.0).is_some_and(|m| m.4.iter().take((MAP_N * MAP_N) as usize).all(|&v| !(v > 1e-9)))
+            };
+            let every = crate::tune::screen("smoke_off_every", 3.0).round().max(1.0);
+            if dft_sim::flag!("DFT_SMOKEBOX") && (now.fract() < fleet.step().max(1e-3)) {
+                eprintln!("SMOKESTEP t {now:.0} grid {:.1} m: fed {fed_now} front {pulsing} near {near} empty {empty}", h);
+            }
+            let owed_now: f64 = steps.iter().map(|&d| d as f64).sum();
+            if every <= 1.0 || fed_now || pulsing || !g.remap_from.is_empty() {
+                // (Stepped now, with any time owed first.)
+                let mut v = Vec::new();
+                if g.owed_off > 1e-6 {
+                    let k = (g.owed_off / STEP_LONGEST).ceil().max(1.0);
+                    v.extend(std::iter::repeat_n((g.owed_off / k) as f32, k as usize));
+                    g.owed_off = 0.0;
+                }
+                v.extend_from_slice(&steps);
+                v
+            } else if empty {
+                g.owed_off = 0.0;
+                Vec::new()
+            } else if near {
+                let mut v = Vec::new();
+                if g.owed_off > 1e-6 {
+                    let k = (g.owed_off / STEP_LONGEST).ceil().max(1.0);
+                    v.extend(std::iter::repeat_n((g.owed_off / k) as f32, k as usize));
+                    g.owed_off = 0.0;
+                }
+                v.extend_from_slice(&steps);
+                v
+            } else {
+                g.owed_off += owed_now;
+                if g.owed_off + 1e-9 >= every * STEP_S {
+                    let k = (g.owed_off / STEP_LONGEST).ceil().max(1.0);
+                    let v = vec![(g.owed_off / k) as f32; k as usize];
+                    g.owed_off = 0.0;
+                    v
+                } else {
+                    Vec::new()
+                }
+            }
+        };
         // The ground as walls: worked out off the frame, again every two
         // seconds (a blast's ground changes).
         let mut walls = None;

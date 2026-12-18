@@ -140,6 +140,30 @@ min = 8.0
 max = 128.0
 note = "Smoke module: cells spared round the smoke and its sources in the step's box (smoke_box)."
 
+[smoke_off_every]
+value = 3.0
+min = 1.0
+max = 6.0
+note = "Smoke module: a grid out of sight (half a view round it) with nothing put in it this frame and no blast front crossing it is stepped every this many frames, its time owed in steps of at most 1/18 s; one with no smoke at all not at all till something is put in it. 1: every grid every frame, as before."
+
+[smoke_prolong]
+value = 1.0
+min = 0.0
+max = 1.0
+note = "Smoke module's pressure solve: 1, a coarser level's correction handed back bilinearly from the four nearest coarse cells that aren't ground; 0, each fine cell takes its own coarse cell's, as before 18 Dec. At 1 with smoke_mg_damp 0.8, 2.8 times less divergence left on the 1 kt bench and 4 times less late in a five-minute soak, at the same cost."
+
+[smoke_mg_damp]
+value = 0.8
+min = 0.3
+max = 1.0
+note = "Smoke module's pressure solve: the share of a coarser level's correction taken (0.6 before 18 Dec). 1 diverged with one V-cycle on the 1 kt bench: keep it under."
+
+[smoke_bottom]
+value = 64.0
+min = 0.0
+max = 128.0
+note = "Smoke module's pressure solve: the level (cells across) from which every coarser one is solved in one workgroup, one dispatch; 0, every level its own dispatches. Measured equal on 18 Dec, within noise."
+
 [smoke_busy_hold_s]
 value = 60.0
 min = 5.0

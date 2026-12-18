@@ -569,8 +569,8 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
         edge: fr.edge,
         fines: fr.fines,
         quiet: fr.quiet,
-        mg_damp: crate::tune::screen("smoke_mg_damp", 0.6) as f32,
-        mg_mode: crate::tune::screen("smoke_prolong", 0.0) as f32,
+        mg_damp: crate::tune::screen("smoke_mg_damp", 0.8) as f32,
+        mg_mode: crate::tune::screen("smoke_prolong", 1.0) as f32,
         ..default()
     }
     .boxed(fr.region, 0);
