@@ -196,3 +196,12 @@ physical space. I'm okay making that part even more pronounced even if you have 
   frame the V, and must not blur the two lobes into one mass.
 - Where parts crowd the chassis, the answer is a bigger, more pronounced chassis (wider stance if needed), not smaller or
   fewer parts.
+
+### 18 Dec, the Accumulator's exotic devices
+Benjamin, after watching the five devices on his phone: "I think the black hole and antimatter mechanisms needs to be
+more futuristic and dramatic ... I love the idea of the black hole sucking up mass as a side effect." Then: "my vision
+for fusion was more of a star in containment with flares popping up randomly and tiny drone using magnetic containment
+emitters to keep it in check. Kind of like the swarm didn't take the time to master these exotic technologies but can
+use them to the detriment of surroundings and cutters around the reactors ... we will be using these themes again".
+
+**Lesson.** The exotic devices (fusion, antimatter, black hole) are a family reused on later units: barely tamed, held by visible crude effort (drones, emitters), leaking harm to nearby cutters and ground. Fusion is a contained star with random flares and drones with magnetic emitters, not a polished torus.

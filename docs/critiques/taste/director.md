@@ -102,3 +102,12 @@ more or less identifiable in the bilo construction").
 
 **Lesson.** The chassis's defining shapes may grow to make room for detail; the silhouette's identity (two lobes, the V)
 is fixed, its size is not.
+
+### 18 Dec, the Accumulator's exotic devices
+Benjamin, after watching the five devices on his phone: "I think the black hole and antimatter mechanisms needs to be
+more futuristic and dramatic ... I love the idea of the black hole sucking up mass as a side effect." Then: "my vision
+for fusion was more of a star in containment with flares popping up randomly and tiny drone using magnetic containment
+emitters to keep it in check. Kind of like the swarm didn't take the time to master these exotic technologies but can
+use them to the detriment of surroundings and cutters around the reactors ... we will be using these themes again".
+
+**Lesson.** The swarm uses exotic technologies it never mastered; their look (containment straining, collateral harm) is a recurring theme for later units.

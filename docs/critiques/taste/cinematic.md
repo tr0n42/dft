@@ -171,3 +171,12 @@ somewhat plausible".
 **Lessons.**
 - One Accumulator on screen early carries the show: it must reward a close look (things moving through visible,
   linked systems), not just a silhouette.
+
+### 18 Dec, the Accumulator's exotic devices
+Benjamin, after watching the five devices on his phone: "I think the black hole and antimatter mechanisms needs to be
+more futuristic and dramatic ... I love the idea of the black hole sucking up mass as a side effect." Then: "my vision
+for fusion was more of a star in containment with flares popping up randomly and tiny drone using magnetic containment
+emitters to keep it in check. Kind of like the swarm didn't take the time to master these exotic technologies but can
+use them to the detriment of surroundings and cutters around the reactors ... we will be using these themes again".
+
+**Lesson.** Exotic power is dramatic because it is barely under control: random flares, the black hole visibly sucking up mass round it, harm to cutters near the reactor. He asked for "more futuristic and dramatic" black hole and antimatter.
