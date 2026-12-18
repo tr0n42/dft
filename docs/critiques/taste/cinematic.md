@@ -180,3 +180,8 @@ emitters to keep it in check. Kind of like the swarm didn't take the time to mas
 use them to the detriment of surroundings and cutters around the reactors ... we will be using these themes again".
 
 **Lesson.** Exotic power is dramatic because it is barely under control: random flares, the black hole visibly sucking up mass round it, harm to cutters near the reactor. He asked for "more futuristic and dramatic" black hole and antimatter.
+
+### 18 Dec, the devices' startups
+Benjamin: "the bellies that get dropped down need a startup sequence for each type. It's kind of strange seeing a prebuilt black hole lowering from the machine ... The fission reactor should have a startup complete with chernokov radiation. The artificial star should be made with lasers and plasma. The antimatter motes should be split apart from one seed mote. And the black hole should be a mini neutron star taken over the edge by a pure energy beam from orbit."
+
+**Lesson.** A power source is never shown arriving finished: it is made or lit on the spot, in a sequence that shows how it works.
