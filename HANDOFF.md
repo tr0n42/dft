@@ -4394,9 +4394,16 @@ thing while scrolling around. Smoke also seems to apply different resolutions ev
   buried fires, then a detail field at block size over the view (the real cure for "different resolutions"; both
   critics' challenge). The performance critic's: a card-time budget for many grids.
 
-**Queued, in order**: the Accumulator anchoring its feet under loose ground (its chassis sometimes underground:
-`acc_ground` skips loose cells and plants, so feet stand on bedrock under rubble; Benjamin, 18 Dec, "after the
-smoke pass"); the exotic devices' critics round 2 (brief written, docs/critiques/2026-12-18-exotic-devices-build2/);
+- **Feet on rubble (done, 6a566ae)**: strides now stand the feet on rubble and sand at rest (`acc_foothold`); they
+  had gone down through crater fill to bedrock, sinking the chassis (a foot on 17 m of rubble logged four times in ten
+  minutes, DFT_FOOT_LOG).
+- Also built, off or subtle: `fire_sweep` (fire's light up through the smoke from the burning gas; off, it read as
+  dull red smudges), `smoke_settle_*` (old smoke stops rising; no visible change in the soak yet).
+- Whole frames at real speed (stress bench, two runs each): both the morning's and today's build hold 60 fps on 1kt,
+  salvo 8x1kt, 10x100kt; today's first runs of two scenes had 3 frames over 20 ms (likely shaders compiled on first
+  use; response.md).
+
+**Queued, in order**: the exotic devices' critics round 2 (brief written, docs/critiques/2026-12-18-exotic-devices-build2/);
 phone pages only when he asks.
 
 ## Session report (17 December 2026)
