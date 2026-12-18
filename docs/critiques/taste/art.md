@@ -216,3 +216,17 @@ Benjamin, asked to approve fewer, bolder bristles (E4r): "I can't even see the b
 think. If you are talking about the helper drones, I don't think it matters all that much".
 
 **Lesson.** Small details under the machine (bristles, the keeper drones) are not seen at play zoom and he does not weigh them: do not hold work up for them or ask him about them; spend the effort where the player looks (the energy itself, what it does to the world).
+
+### 18 Dec, the black hole's containment, its jets, and the furnace's face
+Benjamin, looking at the films: "the containment vessel for the black hole is strange. it looks like a claw game. make it
+look a little less like a simple machine." Then: "the jet on the bottom needs to always hit the ground and I think the
+jets need to be more than just a graphic"; "it needs some fx much like fluid smoke"; "the jets need to be a straight line
+at the poles of the black hole. I know we break phsycis a lot but we can't just anchor the jet to the ground directly
+beneath." Then: "fix the furnace. it looks like a face and it's terrifying."
+
+**Lessons.**
+- No machine part may read as a face: no two lit ports side by side over a centred barred opening; break symmetry,
+  offset doors, stagger gauges, no rows of upright bars (teeth).
+- Containment must not read as a simple grabbing machine (claw, tongs): organic, uneven, more than one kind of part.
+- An effect that strikes something must look caused and physical: beams leave along their source's axis, reach what
+  they hit, and act on the world (fluid, ground), never a picture anchored to a convenient point.

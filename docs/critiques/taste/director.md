@@ -122,3 +122,11 @@ Benjamin, asked to approve fewer, bolder bristles (E4r): "I can't even see the b
 think. If you are talking about the helper drones, I don't think it matters all that much".
 
 **Lesson.** He does not weigh details he cannot see at play zoom (the bristles, the keeper drones): decide them yourself; put the drama in what reads at game size.
+
+### 18 Dec, the bay's art
+Benjamin: "in the bay, the blue chevrons are kind of meaningless. the particle stream is great but the blue art inside
+needs to map to us harvesting the angular momentum of the spinning black hole."
+
+**Lessons.**
+- Every window's art must show a mechanism for what the device does (here: a rotor spun by the caught stream), never
+  a decorative pattern.

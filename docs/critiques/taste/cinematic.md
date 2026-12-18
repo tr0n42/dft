@@ -185,3 +185,13 @@ use them to the detriment of surroundings and cutters around the reactors ... we
 Benjamin: "the bellies that get dropped down need a startup sequence for each type. It's kind of strange seeing a prebuilt black hole lowering from the machine ... The fission reactor should have a startup complete with chernokov radiation. The artificial star should be made with lasers and plasma. The antimatter motes should be split apart from one seed mote. And the black hole should be a mini neutron star taken over the edge by a pure energy beam from orbit."
 
 **Lesson.** A power source is never shown arriving finished: it is made or lit on the spot, in a sequence that shows how it works.
+
+### 18 Dec, the black hole's jets
+Benjamin: "I like the idea of the jets being the source of power for the black hole. let the bay catch the upper jet
+and be the stream of particles that runs the generators. Then the bottom jet should scorch the ground beneath, sometime
+dislodging and sometimes drilling holes. vary the intensity of the jets as a function of how much matter was pulled
+into it recently." Then: "the jets need to be more than just a graphic"; "it needs some fx much like fluid smoke".
+
+**Lessons.**
+- A device's spectacle should be its working: what it does (feeds the generators, works the ground) is the show, and
+  its strength should follow what the simulation is doing.
