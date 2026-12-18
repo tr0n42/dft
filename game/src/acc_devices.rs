@@ -1096,6 +1096,58 @@ fn bristles(ras: &mut Raster, t: f64, top: f64, half: i32, c: (f64, f64), strain
     }
 }
 
+/// Smooth value noise on a lattice (0-1), for the family's cloud painter.
+fn vnoise(seed: u64, x: f64, y: f64) -> f64 {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (smooth(x - x0), smooth(y - y0));
+    let g = |i: f64, j: f64| h(((i as i64) + 65536) as u64 ^ seed.rotate_left(7), ((j as i64) + 65536) as u64, 0x5E11);
+    let (a, b, c, d2) = (g(x0, y0), g(x0 + 1.0, y0), g(x0, y0 + 1.0), g(x0 + 1.0, y0 + 1.0));
+    a + (b - a) * fx + (c - a) * fy + (a - b - c + d2) * fx * fy
+}
+
+/// The exotic family's one cloud painter (the director's E27, after look::Cloud's rules, here so
+/// the machine viewer draws it too): a body of `r` blocks round `c` (the raster's frame, up its
+/// +w), leaning `lean` blocks toward `toward` (a teardrop), churning slowly in lumps a few blocks
+/// across, its edge ragged with no outline, hottest at its heart (`heat` 0 white-hot through, 1
+/// its palette's end), lit from above in steps, breaking into holes from its edge as `holes` goes
+/// 0 to 1. Never a flat disc (the art critic, 18 Dec).
+#[allow(clippy::too_many_arguments)]
+fn ex_cloud(ras: &mut Raster, c: (f64, f64), r: f64, lean: f64, toward: (f64, f64), pal: &Steps, heat: f64, holes: f64, seed: u64, t: f64) {
+    if r < 0.5 {
+        return;
+    }
+    let tl = toward.0.hypot(toward.1).max(1e-6);
+    let (tx, ty) = (toward.0 / tl, toward.1 / tl);
+    let reach = (r + lean) * 1.35;
+    let n = reach.ceil() as i32;
+    let sc = 1.0 / (r * 0.3).clamp(1.6, 6.0);
+    let drift = t * 0.35;
+    let steps = (pal.0.len() - 1) as f64;
+    for w in -n..=n {
+        for u in -n..=n {
+            let (du, dw) = (u as f64, w as f64);
+            let along = du * tx + dw * ty;
+            let rr = if along > 0.0 { r + lean * (along / (r + lean)).clamp(0.0, 1.0) } else { r };
+            let d = du.hypot(dw) / rr.max(1e-6);
+            if d > 1.4 {
+                continue;
+            }
+            let nn = vnoise(seed, du * sc, dw * sc - drift);
+            let n2 = vnoise(seed ^ 0x51DE, du * sc * 2.3 + 7.0, dw * sc * 2.3 - drift * 1.7);
+            let edge = 1.0 + 0.35 * (nn - 0.5) + 0.2 * (n2 - 0.5);
+            if d > edge || (holes > 0.0 && n2 < holes * (0.35 + 0.9 * d)) {
+                continue;
+            }
+            let q = (heat * 0.7 + d * 0.45 + (nn - 0.5) * 0.5 + (n2 - 0.5) * 0.3).clamp(0.0, 1.0);
+            // (Lit from above: its top a step up, its underside a step or two down.)
+            let hs = dw / rr + (n2 - 0.5) * 0.3;
+            let lit = if hs > 0.45 { -1.0 } else if hs < -0.45 { 1.5 } else if hs < -0.1 { 0.7 } else { 0.0 };
+            let k = (q * steps * 0.8 + lit).clamp(0.0, steps);
+            ras.put(c.0 as f32 + u as f32, c.1 as f32 + w as f32, lin(stf(pal, k, dith(c.0 + du, c.1 + dw, seed ^ 0xC1D))));
+        }
+    }
+}
+
 /// A straight run of blocks from `a` to `b` in `col` (a push, a laser).
 fn line(ras: &mut Raster, a: (f64, f64), b: (f64, f64), col: [f32; 3]) {
     let n = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().max(1.0) as i32;
@@ -1580,45 +1632,36 @@ fn antimatter(d: &Dev, o: &mut Out) {
     let stars = [(xa, ya, ra_, 0usize), (xb, yb, rb, 1usize)];
     let mut ras = d.ras_heart(0.0, (0.0, 0.0));
     // The bridge: a sparking stream B to A, PLASMA 0/2, brighter as they drift within 18 m.
-    if split > 0.05 {
-        let close = (xa - xb) < 18.0;
-        let n = (xa - xb).abs().ceil() as i32;
-        for s in 0..=n {
-            let k = s as f64 / n.max(1) as f64;
-            let slot = ((t + s as f64 * 0.11) / 0.12) as u64;
-            let y = yb + (ya - yb) * k + (PI * k).sin() * 1.5 + (h(s as u64, slot, 0xB21) - 0.5) * if close { 2.0 } else { 0.8 };
-            let c = if close && h(s as u64, slot, 0xB22) < 0.5 { st(&PLASMA, 0) } else { st(&PLASMA, 2) };
-            ras.put((xb + (xa - xb) * k).round() as f32, y.round() as f32, lin(c));
-            if close {
-                ras.put((xb + (xa - xb) * k).round() as f32, (y + 1.0).round() as f32, lin(st(&PLASMA, 2)));
+    // (No bar between them (habit 27): sparks across the gap between their tips, only while it is
+    // under 20 m.)
+    let gap_m = (xa - ra_) - (xb + rb);
+    if split > 0.05 && xa - xb < 20.0 {
+        let n = gap_m.max(1.0).ceil() as i32;
+        for s2 in 0..=n {
+            let k = s2 as f64 / n.max(1) as f64;
+            let slot = ((t + s2 as f64 * 0.11) / 0.12) as u64;
+            if h(s2 as u64, slot, 0xB23) > 0.55 {
+                continue;
             }
+            let x = xb + rb + gap_m * k;
+            let y = yb + (ya - yb) * k + (h(s2 as u64, slot, 0xB21) - 0.5) * 2.5;
+            let c = if h(s2 as u64, slot, 0xB22) < 0.5 { st(&PLASMA, 0) } else { st(&PLASMA, 2) };
+            ras.put(x.round() as f32, y.round() as f32, lin(c));
         }
     }
-    // Bodies churning in patches of PLASMA 1 and 2 re-forming block by block (never a flat coin:
-    // the art critic, 18 Dec), a PLASMA 0 heart, sparks of PLASMA 0 flicking on their rims.
+    // Each star the family's cloud in PLASMA (E36): a churning body lit from above, no outline,
+    // leaning toward its partner (a teardrop, more as the gap closes), PLASMA 0 sparks only on
+    // the facing side.
+    let lean = 1.0 + 2.0 * pull_in;
     for &(x, y, r, which) in &stars {
-        let n = r.ceil() as i32 + 1;
-        for w in -n..=n {
-            for u in -n..=n {
-                let dq = ((u * u + w * w) as f64).sqrt();
-                if dq > r + 0.3 {
-                    continue;
-                }
-                let key = ((u + 64) as u64) * 131 + (w + 64) as u64 + which as u64 * 9973;
-                let per = 0.4 + 0.6 * h(key, 1, 0x5A8);
-                let slot = ((t + h(key, 2, 0x5A9) * per) / per) as u64;
-                let rim = dq > r - 1.2;
-                let c = if rim && h(key, slot, 0x5A7) < 0.12 {
-                    st(&PLASMA, 0)
-                } else if dq < r * 0.35 {
-                    st(&PLASMA, if h(key, slot, 0x5AA) < 0.5 { 0 } else { 1 })
-                } else if rim {
-                    st(&PLASMA, 2)
-                } else {
-                    st(&PLASMA, if h((u / 2 + 64) as u64 * 131 + (w / 2 + 64) as u64, slot / 3, 0x5AB) < 0.6 { 1 } else { 2 })
-                };
-                ras.put((x + u as f64).round() as f32, (y + w as f64).round() as f32, lin(c));
-            }
+        let (ox, oy) = if which == 0 { (xb, yb) } else { (xa, ya) };
+        ex_cloud(&mut ras, (x, y), r, lean, (ox - x, oy - y), &PLASMA, 0.2 - 0.15 * pull_in, 0.0, 0xA5 + which as u64, t);
+        let facing = if which == 0 { -1.0 } else { 1.0 };
+        let slot = (t / 0.15).floor() as u64;
+        for k in 0..((4.0 + 10.0 * pull_in) as u64) {
+            let a = (h(k, slot ^ which as u64, 0x5A7) - 0.5) * 1.6 + if facing < 0.0 { PI } else { 0.0 };
+            let rr = r + lean * 0.5;
+            ras.put((x + a.cos() * rr).round() as f32, (y + a.sin() * rr).round() as f32, lin(st(&PLASMA, 0)));
         }
     }
     // The keepers (E2): two teams of 5, each round its star, pushing it away from the other (E3);
@@ -1704,7 +1747,12 @@ fn antimatter(d: &Dev, o: &mut Out) {
             }
             if age < 0.75 {
                 let k = if age < 0.15 { age / 0.15 } else { 1.0 + (age - 0.15) / 0.6 };
-                flash_sphere(d, o, (x, y), k, size);
+                // (The family's cloud in PLASMA, white at its first frames, cooling and breaking
+                // up: no bullseye (the director's E38).)
+                let mut rr = d.ras_world((x, y));
+                let heat = if k < 0.35 { 0.0 } else { (k - 0.35) * 0.5 };
+                ex_cloud(&mut rr, (0.0, 0.0), size / 2.0 * k.clamp(0.2, 1.0), 0.0, (0.0, 1.0), &PLASMA, heat, ((k - 1.0) * 1.2).max(0.0), t0.to_bits() >> 12, t);
+                o.quads += rr.flush(o.pos, o.col);
                 o.lights.push((x, y, 90.0, light_of(st(&PLASMA, 0)), 2.5 * (1.0 - (age / 0.75) as f32)));
             } else {
                 let mut rr = Raster::new(d.scr, (d.to_screen)(d.p.mid.0, d.p.mid.1), 0.0);
@@ -1810,6 +1858,7 @@ fn flash_ball(d: &Dev, o: &mut Out, at: (f64, f64), k: f64, r: f64) {
 /// The strike's flash: a filled sphere `size` m across, white at its first
 /// frames, then rings of PLASMA 1, 2, 3 from the middle out, dithered;
 /// growing over `k` 0 to 1, fading 1 to 2.
+#[allow(dead_code)]
 fn flash_sphere(d: &Dev, o: &mut Out, at: (f64, f64), k: f64, size: f64) {
     let mut rr = d.ras_world(at);
     let rad = size / 2.0 * k.min(1.0).max(0.2);
@@ -1862,8 +1911,9 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
                     }
                 }
             }
-            // (Sweeping slowly: a slow churn, never a spin (the art critic, 18 Dec).)
-            let a = t * TAU * 0.15;
+            // (Its two polar beams wobbling ±15 degrees over 4 s, eased: never a spin (the
+            // director's E42).)
+            let a = PI / 2.0 + 0.26 * (t * TAU / 4.0).sin();
             for sgn in [-1.0, 1.0] {
                 for k in 4..14 {
                     ras.put((sgn * a.cos() * k as f64).round() as f32, (sgn * a.sin() * k as f64).round() as f32, lin(st(&ION, if k < 8 { 1 } else { 2 })));
@@ -1875,15 +1925,8 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
             // and the hole opening behind it.
             let fl = (1.0 - form / 0.4).max(0.0);
             if fl > 0.0 {
-                let rr = 2.0 + 12.0 * fl;
-                let k = if fl > 0.66 { 1 } else if fl > 0.33 { 2 } else { 3 };
-                let n = (rr * 6.0) as i32;
-                for a in 0..n {
-                    let th = TAU * a as f64 / n as f64;
-                    if h(a as u64, (t * 8.0) as u64, 0xC0B) < 0.7 {
-                        ras.put((th.cos() * rr).round() as f32, (th.sin() * rr).round() as f32, lin(st(&ION, k)));
-                    }
-                }
+                // (The family's cloud in ION, drawn in to the point and cooling as it goes.)
+                ex_cloud(&mut ras, (0.0, 0.0), 2.0 + 12.0 * fl, 0.0, (0.0, 1.0), &ION, 0.6 * (1.0 - fl), (0.6 - fl).max(0.0), 0xC0B, t);
             }
         }
         // The keepers holding it, down with the drop.
@@ -2060,7 +2103,8 @@ fn black_hole(d: &Dev, o: &mut Out, m: &mut Mem) {
                     return None;
                 }
                 let hot = (ai as f64 + k - pulse).abs() < 0.12;
-                Some(st(&ION, if stutter > 0 { stutter } else if hot { 0 } else { 3 }))
+                // (A step down, ION 4 with a pulse of ION 2, so the disk's crescent leads (E44).)
+                Some(st(&ION, if stutter > 0 { stutter.max(2) } else if hot { 2 } else { 4 }))
             },
         );
     }
