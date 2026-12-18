@@ -26,7 +26,7 @@ fn due(key: (u32, usize), real_t: f64, per_s: f64) -> bool {
 pub fn set_levers() {
     use dft_sim::spectacle::Part;
     let sp = |p: Part| crate::tune::spectacle(p);
-    crate::acc_devices::set_spectacle([sp(Part::AccDrips), sp(Part::AccArches), sp(Part::AccAnnihilation), sp(Part::AccSwallow), sp(Part::AccStamp)]);
+    crate::acc_devices::set_spectacle([sp(Part::AccDrips), sp(Part::AccArches), sp(Part::AccAnnihilation), sp(Part::AccSwallow), sp(Part::AccStamp), sp(Part::AccLash), sp(Part::AccBirth), sp(Part::AccStrain)]);
     crate::acc_devices::set_entry([crate::tune::unreal(Part::AccEntry), sp(Part::AccWake)]);
     crate::acc_devices::set_parts_lever([sp(Part::AccFlow), sp(Part::AccCascade), sp(Part::AccToken), sp(Part::AccWave)]);
 }

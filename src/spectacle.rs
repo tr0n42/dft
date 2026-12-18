@@ -72,6 +72,9 @@ pub enum Part {
     AccCascade,
     AccToken,
     AccWave,
+    AccLash,
+    AccBirth,
+    AccStrain,
 }
 
 /// A part's anchors.
@@ -213,6 +216,13 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::AccToken, key: "acc_token", real: 1.0, movie: 1.6, sim: false },
     // (The payoff's wave through the glass: none at the real end, every pane at the movie's.)
     Anchor { part: Part::AccWave, key: "acc_wave", real: 0.0, movie: 1.0, sim: false },
+    // (The exotic devices (the cinematic critic, 18 Dec): fusion's lash (its rope's width, its
+    // head, its splash, the keepers it burns; never its length, the simulation's), the births
+    // (the black hole's beam's width, fusion's spark, the Cherenkov light's reach), and how hard
+    // containment visibly fights (the star's bulge, the bristles, how often the scare comes).)
+    Anchor { part: Part::AccLash, key: "acc_lash", real: 0.6, movie: 2.5, sim: false },
+    Anchor { part: Part::AccBirth, key: "acc_birth", real: 0.5, movie: 2.5, sim: false },
+    Anchor { part: Part::AccStrain, key: "acc_strain", real: 0.5, movie: 2.0, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as

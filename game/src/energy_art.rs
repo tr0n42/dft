@@ -1136,7 +1136,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // (The furnace, fission and fusion drawn at their real burn, eased (the accuracy critic, 18
     // Dec: fusion blazed while it burned 1% of the time); antimatter and the black hole hold
     // what they hold.)
-    let (heat, since_out) = if a.tier > 2 { (1.0, -1.0) } else { eased_heat(a.id, a.burning, real_t) };
+    let (heat, since_out, since_on) = if a.tier > 2 { (1.0, -1.0, -1.0) } else { eased_heat(a.id, a.burning, real_t) };
     // (The furnace ignites as it wakes (Benjamin, 18 Dec: "The furnace is easy and just ignites
     // and begins working"): its fire comes up with the machine.)
     let heat = if a.tier == 0 { heat * smooth(p.boot.mech.clamp(0.0, 1.0) as f64) } else { heat };
@@ -1464,6 +1464,18 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     // (A last soot cough as it banks down: its first second going out.)
     // (At 2.5 s.)
     let cough = (2.3..3.0).contains(&since_out);
+    // (The furnace lighting, at its wake and each time it relights (the director, 18 Dec: "a
+    // whoomph of FIRE 2-3 out of the mouth on a stamp, then a SOOT puff from every stack 0.5 s
+    // later").)
+    let mech_now = p.boot.mech.clamp(0.0, 1.0) as f64;
+    let lighting = if a.tier != 0 { -1.0 } else if p.boot.t < 1e8 { (mech_now - 0.45) / 0.2 * 0.6 } else { since_on };
+    if (0.0..0.6).contains(&lighting) {
+        let at = to_world(0.0, (m.geo.y0 + 2) as f32);
+        let down = (-up.0 as f32, -up.1 as f32);
+        puffs.fire.push(FirePuff { at, r: 4.0, fuel: 0.06, burn: 5.0, heat: 1300.0, vel: (down.0 * 14.0, down.1 * 14.0), dust: 0.0, soot: 0.01, room: 50.0, per_s: 12.0, keep: 8.0 });
+        lights.push((at.0, at.1, 50.0, light_c(FIRE.0[2]), (1.6 * (1.0 - lighting / 0.6)) as f32));
+    }
+    let cough = cough || (0.5..1.0).contains(&lighting);
     if (heat > 0.3 || a.tier > 0) && p.boot.mech > 0.5 {
         // (A black belch now and then, and at each payoff of its chain: the stacks cough.)
         let belch = unit((now / 20.0).floor() as u64, a.id as u64) > 0.8 && (now / 20.0).fract() < 0.15 || payoff || cough;
@@ -2234,7 +2246,7 @@ fn light_c(c: [f32; 3]) -> [f32; 3] {
 /// (The drawn state holds at least 10 s on or off before it changes, so a hopper that runs dry
 /// and refills doesn't flicker: the director, round 2. How it is drawn only; the sim's `burning`
 /// is unchanged.) Returns the level and the seconds since it was last drawn going out.
-pub fn eased_heat(id: u32, on: bool, t: f64) -> (f64, f64) {
+pub fn eased_heat(id: u32, on: bool, t: f64) -> (f64, f64, f64) {
     // (level, last t, drawn on, when the drawn state last changed)
     static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, (f64, f64, bool, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
     let mut m = SHOWN.lock().unwrap();
@@ -2248,7 +2260,7 @@ pub fn eased_heat(id: u32, on: bool, t: f64) -> (f64, f64) {
     let stall = e.2 && (0.8..1.2).contains(&(t - e.3));
     e.0 = if e.2 { if stall { e.0 } else { (e.0 + dt / 1.6).min(1.0) } } else { (e.0 - dt / 3.0).max(0.0) };
     e.1 = t;
-    (e.0, if e.2 { -1.0 } else { t - e.3 })
+    (e.0, if e.2 { -1.0 } else { t - e.3 }, if e.2 { t - e.3 } else { -1.0 })
 }
 
 /// A drawn cell's size in whole metres at `mpp` (as `Raster` folds them).
