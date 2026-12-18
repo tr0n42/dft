@@ -829,6 +829,12 @@ pub struct AccDevice {
     /// The energy a lash takes from the charge (E).
     #[serde(default)]
     pub lash_e: f64,
+    /// Fusion's dose: while it burns, a cutter within `dose_m` of its heart wears `dose_s`
+    /// seconds of life a second at 10 m, falling as the square of its distance.
+    #[serde(default)]
+    pub dose_s: f64,
+    #[serde(default)]
+    pub dose_m: f64,
     /// The black hole's jets: full strength once it has pulled in `jet_full_kg` lately (fading
     /// over about 6 s); its lower jet loosening the ground (a fissure charge of `jet_kt` x its
     /// strength) at most every `jet_dislodge_every_s` once over a third strong, and drilling (a

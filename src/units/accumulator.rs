@@ -536,6 +536,20 @@ impl Sim {
                 events.push(AccEvent { kind: AccEventKind::Lash, at, tick: when, n: 0, kg: 0.0 });
             }
         }
+        // ---- Fusion's dose (the accuracy critic's challenge, the director's E33): while it burns,
+        // cutters near its star wear out faster, by its burn over the square of their distance
+        // (seconds of life, added to their flock's pooled wear: they retire sooner at their
+        // hauler). Harm that follows the energy actually made. ----
+        if dev.dose_s > 0.0 && self.accumulators[k].burning {
+            let near = self.slots_near(heart, dev.dose_m, 256);
+            for (h, _i, p) in near {
+                let r = (p.0 - heart.0).hypot(p.1 - heart.1).max(10.0);
+                let wear = dev.dose_s * (10.0 / r).powi(2) * dt;
+                if let Some(f) = self.slot_flocks.get_mut(h) {
+                    f.wear_s += wear;
+                }
+            }
+        }
         // ---- The black hole's jets (Benjamin, 18 Dec: "let the bay catch the upper jet and be the
         // stream of particles that runs the generators. Then the bottom jet should scorch the
         // ground beneath, sometime dislodging and sometimes drilling holes"): their strength

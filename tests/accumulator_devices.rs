@@ -24,6 +24,9 @@ fn eco(tier: u8) -> Economy {
         d.zap_m = 400.0;
         d.zap_every_s = 2.0;
         d.zap_gap_s = 5.0;
+    } else if tier == 2 {
+        d.lash_every_s = 20.0;
+        d.dose_s = 40.0;
     } else {
         d.pull_m = 400.0;
         d.eat_gap_s = 5.0;
@@ -105,7 +108,8 @@ fn the_black_hole_eats_cutters_and_loose_ground() {
 
 #[test]
 fn the_devices_repeat_exactly() {
-    for tier in [3u8, 4] {
+    // (Fusion too: its lash and its dose, 18 Dec.)
+    for tier in [2u8, 3, 4] {
         let mut a = sim(eco(tier));
         let mut b = sim(eco(tier));
         a.run(300.0);
