@@ -1219,6 +1219,37 @@ fn jet_body(put: &mut dyn FnMut(f64, f64, [f32; 3]), len: f64, jv: f64, t: f64, 
     }
 }
 
+/// The family's rope painter (the director's E27): two strands twisted round a curve `pt(k)` (k 0
+/// to 1), each `w` blocks thick, a twist every `twist` m, coloured by `col(k, strand)`: a
+/// continuous body with steady edges, never a chain of puffs (the 9 Dec beam ruling).
+fn rope(ras: &mut Raster, pt: &dyn Fn(f64) -> (f64, f64), w: i32, twist: f64, col: &dyn Fn(f64, usize) -> [f32; 3]) {
+    let mut len = 0.0;
+    let mut prev = pt(0.0);
+    for s in 1..=48 {
+        let p = pt(s as f64 / 48.0);
+        len += (p.0 - prev.0).hypot(p.1 - prev.1);
+        prev = p;
+    }
+    let n = (len * 2.0).ceil().max(2.0) as i32;
+    for s in 0..=n {
+        let k = s as f64 / n as f64;
+        let p = pt(k);
+        let q = pt((k + 1.0 / n as f64).min(1.0));
+        let q0 = pt((k - 1.0 / n as f64).max(0.0));
+        let (dx, dy) = (q.0 - q0.0, q.1 - q0.1);
+        let l = dx.hypot(dy).max(1e-6);
+        let (nx, ny) = (-dy / l, dx / l);
+        let along = k * len;
+        for strand in 0..2usize {
+            let off = 0.9 * (TAU * along / twist + strand as f64 * PI).sin();
+            for j in 0..w {
+                let o = off + j as f64 - (w - 1) as f64 / 2.0;
+                ras.put((p.0 + nx * o).round() as f32, (p.1 + ny * o).round() as f32, lin(col(k, strand)));
+            }
+        }
+    }
+}
+
 /// A straight run of blocks from `a` to `b` in `col` (a push, a laser).
 fn line(ras: &mut Raster, a: (f64, f64), b: (f64, f64), col: [f32; 3]) {
     let n = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().max(1.0) as i32;
@@ -1397,15 +1428,19 @@ fn fusion(d: &Dev, o: &mut Out) {
             let k_h = if fk < 0.8 { smooth(fk / 0.8) } else if fk < 0.8 + f_hold { 1.0 } else { 1.0 - smooth((fk - 0.8 - f_hold) / 1.5) };
             let tall = tall_max * k_h;
             let span = 0.18 + 0.15 * h(fi, 5, 0xF1F);
-            band(
+            // (The family's rope (E27, E31): two twisted strands of a block each, as the lash is,
+            // smaller; HALO 1 braided with HALO 3, dimming as it drains.)
+            let drain = if k_h < 1.0 && fk > 1.0 { 1.0 - k_h } else { 0.0 };
+            rope(
                 &mut ras,
                 &|k: f64| {
                     let a = flare_a - span + 2.0 * span * k;
                     let r = r_star + tall * (PI * k * 0.8).sin();
                     (a.cos() * r, a.sin() * r)
                 },
-                2,
-                &|k, _, dd| Some(stf(&HALO, 1.0 + 2.0 * (PI * k).sin() + if k_h < 1.0 && fk > 1.0 { 1.0 - k_h } else { 0.0 }, dd)),
+                1,
+                4.0,
+                &|_k, strand| st(&HALO, ((if strand == 0 { 1.0 } else { 3.0 }) + drain * 2.0) as usize),
             );
             // (Its far end frays into a spray of 3-6 single blocks (the director's E31).)
             let a_end = flare_a + span;
