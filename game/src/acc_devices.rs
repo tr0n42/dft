@@ -1258,6 +1258,15 @@ fn fusion(d: &Dev, o: &mut Out) {
                 2,
                 &|k, _, dd| Some(stf(&HALO, 1.0 + 2.0 * (PI * k).sin() + if k_h < 1.0 && fk > 1.0 { 1.0 - k_h } else { 0.0 }, dd)),
             );
+            // (Its far end frays into a spray of 3-6 single blocks (the director's E31).)
+            let a_end = flare_a + span;
+            let r_end = r_star + tall * (PI * 0.8).sin();
+            for j in 0..3 + (h(fi, 6, 0xF20) * 4.0) as u64 {
+                let da = (h(fi, 10 + j, 0xF21) - 0.3) * 0.25;
+                let dr = 1.0 + h(fi, 20 + j, 0xF22) * 3.0 * k_h;
+                let (x, y) = ((a_end + da).cos() * (r_end + dr), (a_end + da).sin() * (r_end + dr));
+                ras.put(x.round() as f32, y.round() as f32, lin(st(&HALO, 2 + (j % 2) as usize)));
+            }
         }
     }
     // The lash (E12): a twisted rope of 2 strands, HALO 1 braided with HALO 3, a twist every 6 m,
@@ -1466,7 +1475,8 @@ fn fusion(d: &Dev, o: &mut Out) {
     for y in bot..top {
         for dx in -1..=0 {
             let near = (y as f64 - bead_y).abs() < 2.5;
-            ras.put(d.lx(dx as f32), y as f32, lin(if near { st(&HALO, 1) } else { st(&HALO, 3) }));
+            // (Topping out at HALO 2: the star is the one focus (the director's E34).)
+            ras.put(d.lx(dx as f32), y as f32, lin(if near { st(&HALO, 2) } else { st(&HALO, 3) }));
             if near {
                 for kk in [-2i32, -1, 1, 2] {
                     ras.put(d.lx((dx + kk) as f32), y as f32, lin(st(&HALO, 1)));

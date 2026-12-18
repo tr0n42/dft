@@ -1485,9 +1485,8 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                     puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 3.0 } else { 1.5 }, fuel: if belch { 0.05 } else { 0.004 + 0.02 * puff }, burn: 4.0, heat: 900.0, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: 0.004, room: 60.0, per_s: 8.0, keep: 20.0 });
                 }
                 1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.4 + 0.3 * beat_v, 0.0, true)),
-                // (Antimatter's horns: a thin near-grey wisp, never a white mass outshining its
-                // stars (the director's E6; the art critic, 18 Dec).)
-                3 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.03, 0.35, false)),
+                // (Antimatter's horns: no plume at all: it burns nothing (the director's E39).)
+                3 => {}
                 _ => {}
             }
         }
