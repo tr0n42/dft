@@ -4480,6 +4480,28 @@ identifiable", and "You can make the lobes bigger if you are hurting for physica
   from the ground; seeding the heart; `acc_drips` rename; leg gaps at 0.25 m a pixel; the game-flow critic's ideas to
   docs/design/upgrade-ideas.md.
 
+**18 Dec (small hours): the exotic devices, the startups, and the Accumulator as scenery** (Benjamin: black hole and
+antimatter "more futuristic and dramatic"; fusion "a star in containment with flares popping up randomly and tiny drone
+using magnetic containment emitters to keep it in check ... the swarm didn't take the time to master these exotic
+technologies"; startups for every device; then "spend a couple hours making the accumulator perform well"):
+- **Design:** director's three directions (docs/art-direction/2026-12-18-exotic-devices/); Benjamin picked "Leash +
+  trails" and approved the family rules E1-E9 (now in docs/art-direction/style-choices.md, "Exotic devices").
+- **Built** (game/src/acc_devices.rs): shared keeper drones and iron bristles; fusion a naked granulated star with
+  flares and a lash (the lash in the simulation: a Lash event burning up to 3 cutters, save format 28); antimatter two
+  stars held apart by two keeper teams, ram's-horn tracks, the strike tearing a mote off; the black hole growing as it
+  eats, ground spikes, smoke in three arms, horizon smears, jets up through the V, an Einstein arc. **Startups:**
+  furnace ignites; fission Cherenkov blue in three rod steps; fusion's star lit by the keepers' lasers; antimatter's
+  seed mote splitting; the black hole a neutron star pushed over the edge by a beam from orbit. Filmed (phone page
+  updated).
+- **Performance** (docs/perf/2026-12-18-accumulator-herd.md, `sh tools/perf/herd.sh`, DFT_ACC_HERD=n): 8 Accumulators
+  at real speed; their drawing close in 21.2 -> 5.8 ms, at 2 m/px 17.0 -> 2.5, at 4 m/px 6.8 -> 1.6 (parallel builds
+  on their own pool with pooled buffers, parallel laying, legs at the zoom's cell, the hull baked and thinned, 4-byte
+  block grid).
+- **Critics:** design stage (game flow, performance) answered; build stage (art, cinematic, accuracy) running on
+  out/critic-exotic/.
+- **Open:** the black hole's groove and growth and antimatter's glass pocks kept by the simulation; a built-in smoke
+  sink; chain zaps; scares as sim events; the hazard-row form; parts into the voxel model; the relay.
+
 **Open from the fire review:** Ember Plates not yet seen in a film (the stage-1 bench: 0.5/2/8 m a pixel, air
 and vacuum); seams from the fluid's own burn instead of noise; a products (oxygen) field; the fluid drawn in
 front of the machine at the hit; the 240 ms frame at the hit (crater setup); about 21 ms median frames after
