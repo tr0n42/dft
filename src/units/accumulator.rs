@@ -394,6 +394,41 @@ impl Sim {
         near
     }
 
+    /// Where a foot stands at direction `a`, near radius `near`: the top of rock, rubble and sand
+    /// at rest (not plants, not cells still moving). With rubble skipped (`acc_ground`) its feet
+    /// went down through a crater's loose fill or a rubble pile to the bedrock under it, and its
+    /// body, set by its feet, sank into the fill (Benjamin, 18 Dec: "The accumulator seems to be
+    /// anchoring itself underneath loose ground and not stepping onto it. this will
+    /// occasionally place the chassis of the accumulator underground").
+    fn acc_foothold(&self, a: f64, near: f64) -> f64 {
+        let (ux, uy) = (a.cos(), a.sin());
+        let solid = |r: f64| {
+            let c = ((ux * r).floor() as i64, (uy * r).floor() as i64);
+            let m = self.world.material(c.0, c.1);
+            m != VACUUM && !self.units.is_flora.get(m as usize).copied().unwrap_or(false) && !self.loose.contains(&c)
+        };
+        let mut r = near.floor() + 0.5;
+        if solid(r) {
+            for _ in 0..200 {
+                if !solid(r + 1.0) {
+                    return r + 0.5;
+                }
+                r += 1.0;
+            }
+            return r;
+        }
+        for _ in 0..400 {
+            if r <= 1.0 {
+                break;
+            }
+            r -= 1.0;
+            if solid(r) {
+                return r + 0.5;
+            }
+        }
+        r.max(0.0)
+    }
+
     fn acc_ground(&self, a: f64, near: f64) -> f64 {
         let (ux, uy) = (a.cos(), a.sin());
         let solid = |r: f64| {
@@ -964,10 +999,17 @@ impl Sim {
             if spec.stomp_cells > 0 {
                 self.acc_stomp(k, st.leg as usize, st.to, st.to_r, spec);
             }
-            // (The ground under its planted feet again: dug away, it settles.)
+            // (The ground under its planted feet again: dug away, it settles; on rubble, it stands
+            // on the rubble.)
             for f in 0..4 {
                 let (fa, fr) = (self.accumulators[k].foot_a[f], self.accumulators[k].foot_r[f]);
-                let g = self.acc_ground(fa, fr);
+                let g = self.acc_foothold(fa, fr);
+                if std::env::var_os("DFT_FOOT_LOG").is_some() {
+                    let old = self.acc_ground(fa, fr);
+                    if g - old > 1.5 {
+                        eprintln!("foot: {:.0} s foot {f}: on rubble {:.1} m over the bedrock under it", self.time(), g - old);
+                    }
+                }
                 self.accumulators[k].foot_r[f] = g;
             }
         }
@@ -1015,7 +1057,7 @@ impl Sim {
         let leg = order[(ac.next_leg % 4) as usize];
         let step = dir * spec.step_m / r;
         let to = ac.foot_a[leg as usize] + step;
-        let to_r = self.acc_ground(to, ac.foot_r[leg as usize]);
+        let to_r = self.acc_foothold(to, ac.foot_r[leg as usize]);
         let ac = &self.accumulators[k];
         // (Up no steeper than `slope_deg`; down as far as its legs reach.)
         let rise = to_r - ac.foot_r[leg as usize];
