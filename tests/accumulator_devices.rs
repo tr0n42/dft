@@ -163,3 +163,43 @@ fn an_accumulator_dropped_mid_game_lands_and_works() {
     assert!((b.a - a).abs() * r < 200.0, "it walked or landed far from where it was dropped");
     books(&s, "dropped");
 }
+/// Its feet stand on top of what is under them, rubble too (Benjamin, 20 Dec: "the feet of the
+/// accumulator are still sinking into loose rubble. they should sit atop loose rubble"): over ten
+/// walking minutes, checked every 5 s, a planted foot with ground over it at most now and then
+/// (rubble can land on a foot within the second before it is lifted onto it).
+#[test]
+fn its_feet_stand_on_top_of_rubble() {
+    let mut s = sim(eco(0));
+    let (mut checks, mut buried, mut deepest) = (0, 0, 0.0f64);
+    let mut t = 60.0;
+    while t <= 660.0 {
+        s.run(t);
+        for a in s.accumulator_views() {
+            let swinging = a.stride.map(|st| st.0 as usize);
+            for f in 0..4 {
+                if Some(f) == swinging {
+                    continue;
+                }
+                checks += 1;
+                let (ux, uy) = (a.foot_a[f].cos(), a.foot_a[f].sin());
+                // (Ground right over the foot, and how deep it goes.)
+                let mut d = 0.0;
+                while d < 40.0 {
+                    let r = a.foot_r[f] + 0.5 + d;
+                    if s.world.material((ux * r).floor() as i64, (uy * r).floor() as i64) == dft_sim::materials::VACUUM {
+                        break;
+                    }
+                    d += 1.0;
+                }
+                if d > 0.0 {
+                    buried += 1;
+                    deepest = deepest.max(d);
+                }
+            }
+        }
+        t += 5.0;
+    }
+    println!("planted feet checked {checks}, with ground over them {buried}, the deepest {deepest:.0} m");
+    assert!(buried * 20 <= checks, "{buried} of {checks} planted feet were under ground");
+    assert!(deepest <= 3.0, "a foot was {deepest} m under");
+}

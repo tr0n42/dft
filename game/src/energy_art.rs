@@ -1983,7 +1983,8 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
         let l = dx.hypot(dy).max(1e-4);
         (p, (dx / l, dy / l))
     };
-    let swing_amp = n.wave_m * (0.35 + 0.8 * mo.lifted + 0.6 * (-mo.since_fall / 1.2).exp());
+    // (Only the lifted leg ripples: planted legs flex (the knee's bounce after a stamp) but never slither (Benjamin, 20 Dec).)
+    let swing_amp = n.wave_m * 1.15 * mo.lifted.clamp(0.0, 1.0);
     let lambda = n.wave_len.max(5.0);
     let phase = leg as f32 * 1.9;
     let link = n.link_m.max(1.0);
@@ -2170,10 +2171,17 @@ fn bend_leg(path: &mut [(f32, f32)], leg: usize, ks: f32, mo: &LegMotion) {
     let seek = mo.lifted.clamp(0.0, 1.0);
     let ph = leg as f32 * 2.3;
     let t = mo.t;
-    let a2 = total * k * (0.05 + 0.04 * seek) * (0.6 * (t * 0.71 + ph).sin() + 0.4 * (t * 1.13 + ph * 1.7).sin() + 0.35);
-    // (Its quicker feeling about faded in by the lift, never by quickening its clock: a clock
-    // sped up by how high the foot is jumped as the foot rose.)
-    let a3 = total * k * ((0.03 + 0.02 * seek) * (0.6 * (t * 0.93 + ph * 0.6 + 1.0).sin() + 0.4 * (t * 1.57 + ph * 2.1).sin()) + 0.04 * seek * (t * 3.1 + ph * 1.3).sin());
+    // (Planted, its bends are its own and still: flexed, never slithering (Benjamin, 20 Dec: "the
+    // legs should not undulate if anchored to the ground, only the leg seeking a new foothold.
+    // other legs can flex and tilt, but not slither about"). Lifted, they come alive, faded in by
+    // the lift, never by quickening a clock (a clock sped up by how high the foot is jumped as it
+    // rose).)
+    let still2 = 0.6 * ph.sin() + 0.4 * (ph * 1.7).sin() + 0.35;
+    let still3 = 0.6 * (ph * 0.6 + 1.0).sin() + 0.4 * (ph * 2.1).sin();
+    let live2 = 0.6 * (t * 0.71 + ph).sin() + 0.4 * (t * 1.13 + ph * 1.7).sin() + 0.35;
+    let live3 = 0.6 * (t * 0.93 + ph * 0.6 + 1.0).sin() + 0.4 * (t * 1.57 + ph * 2.1).sin();
+    let a2 = total * k * (0.05 + 0.04 * seek) * (still2 + (live2 - still2) * seek);
+    let a3 = total * k * ((0.03 + 0.02 * seek) * (still3 + (live3 - still3) * seek) + 0.04 * seek * (t * 3.1 + ph * 1.3).sin());
     let base = path.to_vec();
     use std::f32::consts::PI;
     for i in 1..n - 1 {

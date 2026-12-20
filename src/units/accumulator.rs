@@ -394,39 +394,26 @@ impl Sim {
         near
     }
 
-    /// Where a foot stands at direction `a`, near radius `near`: the top of rock, rubble and sand
-    /// at rest (not plants, not cells still moving). With rubble skipped (`acc_ground`) its feet
-    /// went down through a crater's loose fill or a rubble pile to the bedrock under it, and its
-    /// body, set by its feet, sank into the fill (Benjamin, 18 Dec: "The accumulator seems to be
-    /// anchoring itself underneath loose ground and not stepping onto it. this will
-    /// occasionally place the chassis of the accumulator underground").
-    fn acc_foothold(&self, a: f64, near: f64) -> f64 {
-        let (ux, uy) = (a.cos(), a.sin());
-        let solid = |r: f64| {
-            let c = ((ux * r).floor() as i64, (uy * r).floor() as i64);
+    /// Where a foot steps near direction `a` (Benjamin, 20 Dec: "they should sit atop loose rubble
+    /// and try not to attach to it if there's a chance of it moving"): of a few places about it
+    /// (within `spread` radians), the nearest whose top is rock that can't move (not a loose
+    /// material, not a cell in motion); if there is none, `a` itself. The foot stands on top of
+    /// whatever is there (`acc_top`), rubble too, never under it.
+    fn acc_secure(&self, a: f64, near: f64, spread: f64) -> (f64, f64) {
+        let firm = |a: f64| -> Option<f64> {
+            let r = self.acc_top(a, near);
+            let c = ((a.cos() * (r - 0.5)).floor() as i64, (a.sin() * (r - 0.5)).floor() as i64);
             let m = self.world.material(c.0, c.1);
-            m != VACUUM && !self.units.is_flora.get(m as usize).copied().unwrap_or(false) && !self.loose.contains(&c)
+            let moves = self.loose_mat.get(m as usize).copied().unwrap_or(false) || self.loose.contains(&c);
+            (!moves && m != VACUUM).then_some(r)
         };
-        let mut r = near.floor() + 0.5;
-        if solid(r) {
-            for _ in 0..200 {
-                if !solid(r + 1.0) {
-                    return r + 0.5;
-                }
-                r += 1.0;
-            }
-            return r;
-        }
-        for _ in 0..400 {
-            if r <= 1.0 {
-                break;
-            }
-            r -= 1.0;
-            if solid(r) {
-                return r + 0.5;
+        for k in [0.0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0] {
+            let b = a + k * spread;
+            if let Some(r) = firm(b) {
+                return (b, r);
             }
         }
-        r.max(0.0)
+        (a, self.acc_top(a, near))
     }
 
     fn acc_ground(&self, a: f64, near: f64) -> f64 {
@@ -1020,6 +1007,23 @@ impl Sim {
 
     fn acc_walk(&mut self, k: usize, spec: &crate::economy::AccumulatorSpec) {
         let now = self.tick;
+        // (Its planted feet on top of whatever is under them now, every second, mid-stride too:
+        // rubble thrown or slid over a foot lifts it, ground dug away from under it lets it
+        // settle. Set only when a stride ended, rubble a stamp threw over the other feet buried
+        // them until their next step (Benjamin, 20 Dec: "the feet of the accumulator are still
+        // sinking into loose rubble").)
+        let swinging = self.accumulators[k].stride.filter(|s| now < s.end).map(|s| s.leg as usize);
+        for f in 0..4 {
+            if Some(f) == swinging {
+                continue;
+            }
+            let (fa, fr) = (self.accumulators[k].foot_a[f], self.accumulators[k].foot_r[f]);
+            let g = self.acc_top(fa, fr);
+            if std::env::var_os("DFT_FOOT_LOG").is_some() && (g - fr).abs() > 1.5 {
+                eprintln!("foot: {:.0} s foot {f}: {:+.1} m to the top of what is under it", self.time(), g - fr);
+            }
+            self.accumulators[k].foot_r[f] = g;
+        }
         if let Some(st) = self.accumulators[k].stride {
             if now < st.end {
                 return;
@@ -1036,19 +1040,6 @@ impl Sim {
             // fronts per footfall. just ejected material").)
             if spec.stomp_cells > 0 {
                 self.acc_stomp(k, st.leg as usize, st.to, st.to_r, spec);
-            }
-            // (The ground under its planted feet again: dug away, it settles; on rubble, it stands
-            // on the rubble.)
-            for f in 0..4 {
-                let (fa, fr) = (self.accumulators[k].foot_a[f], self.accumulators[k].foot_r[f]);
-                let g = self.acc_foothold(fa, fr);
-                if std::env::var_os("DFT_FOOT_LOG").is_some() {
-                    let old = self.acc_ground(fa, fr);
-                    if g - old > 1.5 {
-                        eprintln!("foot: {:.0} s foot {f}: on rubble {:.1} m over the bedrock under it", self.time(), g - old);
-                    }
-                }
-                self.accumulators[k].foot_r[f] = g;
             }
         }
         let ac = &self.accumulators[k];
@@ -1094,8 +1085,9 @@ impl Sim {
         let order = stride_order(dir);
         let leg = order[(ac.next_leg % 4) as usize];
         let step = dir * spec.step_m / r;
-        let to = ac.foot_a[leg as usize] + step;
-        let to_r = self.acc_foothold(to, ac.foot_r[leg as usize]);
+        // (Firm rock within a fifth of a stride of where it would step, if there is any; on top of
+        // the rubble if not.)
+        let (to, to_r) = self.acc_secure(ac.foot_a[leg as usize] + step, ac.foot_r[leg as usize], (step * 0.2).abs());
         let ac = &self.accumulators[k];
         // (Up no steeper than `slope_deg`; down as far as its legs reach.)
         let rise = to_r - ac.foot_r[leg as usize];
@@ -1127,8 +1119,9 @@ impl Sim {
     fn energy_ships_work(&mut self) {
         let es = self.eco.energy.clone();
         let cell = self.eco.accumulator.cell_e * self.device_at(self.accumulators.first().map_or(0, |a| a.tier)).map_or(1.0, |d| d.cell_mul);
-        let going: f64 = self.accumulators.iter().flat_map(|a| a.trips.iter()).filter(|t| t.up).map(|t| t.e).sum();
-        let full = self.energy + going + cell > self.grid.cap && self.accumulators.iter().any(|a| a.charge >= 0.9 * self.eco.accumulator.buffer_e);
+        // (Full: the reserve has no room for another cell while an Accumulator has fuel waiting
+        // to burn (the power economy, 20 Dec: its buffer is only its picture now).)
+        let full = self.energy + cell > self.grid.cap && self.accumulators.iter().any(|a| self.tick >= a.landed && self.best_fuel(a.tier, 1.0).is_some());
         if !full {
             self.ship_full_since = self.tick;
             return;
