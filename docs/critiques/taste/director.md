@@ -130,3 +130,14 @@ needs to map to us harvesting the angular momentum of the spinning black hole."
 **Lessons.**
 - Every window's art must show a mechanism for what the device does (here: a rotor spun by the caught stream), never
   a decorative pattern.
+
+### 20 Dec, energy storage: he picked the strange one
+Benjamin, shown the director's three directions for procedural energy storage ships (Replete Comb recommended, Volta's
+Pile, the Siphonophore): "i like 3 actually. why don't we make an exppandable creature that acts as the status for our
+current power situation, engorged when storage is full and anemic when empty. all power-based couriers emanate from
+it's hatcheries. give power several types of density, which will also be an upgrade path. each is a color and
+lighting based on it's origin following each tech level of the accumulator. I'd imagine it floating above the swarm."
+
+**Lessons.**
+- He picked the strange direction over the recommendation: keep offering a real strange one, drawn well enough to win.
+- A store is a creature whose body is the gauge (engorged full, anemic empty), not a row of containers.

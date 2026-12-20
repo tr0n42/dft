@@ -225,3 +225,12 @@ On the Furnace's stack flame: "it obscures the smokestacks, looks like a firebal
 **Lessons.**
 - A walker sells weight by what holds still: planted limbs are anchored, the searching limb is the one alive.
 - A machine's exhaust flame reads as its own working fire, not as an explosion.
+
+### 20 Dec, energy storage as one creature
+Benjamin, shown the director's three directions for procedural energy storage ships (Replete Comb recommended, Volta's
+Pile, the Siphonophore): "i like 3 actually. why don't we make an exppandable creature that acts as the status for our
+current power situation, engorged when storage is full and anemic when empty. all power-based couriers emanate from
+it's hatcheries. give power several types of density, which will also be an upgrade path. each is a color and
+lighting based on it's origin following each tech level of the accumulator. I'd imagine it floating above the swarm."
+
+**Lesson.** The power situation should be readable as a creature's condition from far off: fat and glowing, or starved.

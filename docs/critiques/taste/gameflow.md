@@ -124,3 +124,14 @@ build ships of varying capacity, kind of like we did with the mass storage ships
 **Lessons.**
 - Capacity caps are upgrade levers, not fixed rules.
 - Storage machines come in procedurally varied sizes, as the haulers do.
+
+### 20 Dec, energy storage as one creature
+Benjamin, shown the director's three directions for procedural energy storage ships (Replete Comb recommended, Volta's
+Pile, the Siphonophore): "i like 3 actually. why don't we make an exppandable creature that acts as the status for our
+current power situation, engorged when storage is full and anemic when empty. all power-based couriers emanate from
+it's hatcheries. give power several types of density, which will also be an upgrade path. each is a color and
+lighting based on it's origin following each tech level of the accumulator. I'd imagine it floating above the swarm."
+
+**Lessons.**
+- Power density (one per Accumulator tech level, each its own colour) is an upgrade path.
+- Distribution over large planets is a growth he wants to see: children and orbital umbilicals growing with the swarm.

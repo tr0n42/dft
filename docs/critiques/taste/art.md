@@ -264,3 +264,14 @@ the Furnace's stack flame: "it obscures the smokestacks, looks like a fireball, 
   limb that is searching moves along its length.
 - Feet grip: claws, their toes on the ground where it is level and firm.
 - A flame at a vent stays small and tied to its vent, never hides the part it comes from, and turns into its smoke.
+
+### 20 Dec, energy storage as one creature
+Benjamin, shown the director's three directions for procedural energy storage ships (Replete Comb recommended, Volta's
+Pile, the Siphonophore): "i like 3 actually. why don't we make an exppandable creature that acts as the status for our
+current power situation, engorged when storage is full and anemic when empty. all power-based couriers emanate from
+it's hatcheries. give power several types of density, which will also be an upgrade path. each is a color and
+lighting based on it's origin following each tech level of the accumulator. I'd imagine it floating above the swarm."
+
+**Lessons.**
+- Energy's colour and light come from its source: each Accumulator tier has its own, and stored power shows which.
+- The store's body shows how full it is by its whole shape (engorged against anemic), not by a lamp level.
