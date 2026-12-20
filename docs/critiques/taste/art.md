@@ -285,3 +285,15 @@ so much of it (gaps are acceptable here, too), we chould design a system much li
 generation of all connective objects."
 
 **Lesson.** Biomechanical units are about 75% machine and 25% living tissue. Long connective structures (umbilicals, tethers) are generated procedurally like ships, and may have gaps; a ring is fine when it grows with the swarm and closes only when the swarm does.
+
+Benjamin, the same day: "the bio/bot split is a loose guideline."
+
+**Lesson.** The 75/25 machine-to-flesh split is a feel to aim for, not a number to measure work against.
+
+### 20 Dec, the colony prototype
+Benjamin, watching the first colony prototype (rigid housings in a line, sacs under them, armoured tube umbilicals):
+"I'm watching you prototype and I think you need to reconsider the connective segments. they're pretty rigid and I
+believe you need to have sacs with distribution nodes on the end with procgen filaments between the sacs and other
+functional equipment like nests and distribution centers."
+
+**Lesson.** Connective structure is flexible: procedurally generated filaments that sag and flex between parts, never rigid girders or straight armoured tubes. The colony is a network: sacs with distribution nodes at their ends, nests, distribution centres.

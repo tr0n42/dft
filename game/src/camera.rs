@@ -271,6 +271,21 @@ fn direct(
     }
     cam.happened.retain(|h| now - h.3 < HAPPENED_S);
     let _ = cam.hubs_seen;
+    // (DFT_LOOK_COLONY=<m a pixel>: held over the mother swarm's middle, a little above it, where
+    // the energy colony floats; for filming it.)
+    if let Some(m) = std::env::var("DFT_LOOK_COLONY").ok().and_then(|v| v.parse::<f64>().ok()) {
+        let (c, _, alt) = run.0.out.lock().mother;
+        if alt > 0.0 {
+            let up = std::env::var("DFT_LOOK_COLONY_UP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(250.0);
+            let off = std::env::var("DFT_LOOK_COLONY_A").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            let a = c + off / alt;
+            view.mpp = m;
+            view.x = a.cos() * (alt + up);
+            view.y = a.sin() * (alt + up);
+            cam.status = "on the energy colony".into();
+            return;
+        }
+    }
     if cam.on_acc {
         let first = { let out = run.0.out.lock(); cam.acc_id.and_then(|id| out.stats.accs.iter().find(|a| a.id == id)).or(out.stats.accs.first()).cloned() };
         if let Some(a) = first {

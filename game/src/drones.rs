@@ -2020,14 +2020,22 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             for (x, y, reach, c, i) in al {
                 crate::fx::emit(x, y, reach, c, i);
             }
-            // The energy storage ships, in the mother swarm (energy_art.rs).
+            // The energy colony over the mother swarm (colony.rs: the power store as one creature,
+            // Benjamin, 20 Dec); the old honeypot ships with DFT_ENERGY_SHIPS=1.
             if shape.exists() {
-                let (n, built, reserve, ship_e) = {
+                let (n, built, reserve, ship_e, cap, made, spent, accs) = {
                     let out = run.0.out.lock();
-                    (out.stats.energy_ships as usize, out.stats.ships_built.clone(), out.stats.energy, out.stats.ship_e)
+                    let st = &out.stats;
+                    let (cap, made, spent) = st.grid.as_ref().map_or((st.energy_ships as f64 * st.ship_e, 0.0, 0.0), |g| (g.cap, g.made_rate.iter().sum::<f64>(), g.spent_rate.iter().sum::<f64>()));
+                    (st.energy_ships as usize, st.ships_built.clone(), st.energy, st.ship_e, cap, made, spent, st.accs.iter().filter(|a| now >= a.landed).map(|a| (a.a, a.tier, a.burn_frac)).collect::<Vec<_>>())
                 };
                 let lamp = crate::lights::Lights::pulse(real_t, shape.centre);
-                quads += crate::energy_art::draw_ships(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.alt, n, &built, reserve, ship_e, now, real_t, lc, lamp, &mut pos, &mut col);
+                if dft_sim::flag!("DFT_ENERGY_SHIPS") {
+                    quads += crate::energy_art::draw_ships(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.alt, n, &built, reserve, ship_e, now, real_t, lc, lamp, &mut pos, &mut col);
+                } else {
+                    let inp = crate::colony::Inputs { reserve, cap, segments: n, built: &built, made, spent, accs, now, lc, lamp };
+                    quads += crate::colony::draw(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.half, shape.alt, shape.h, shape.whole, &inp, &mut pos, &mut col);
+                }
             }
         }
         dp.mark(2);

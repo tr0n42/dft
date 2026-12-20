@@ -151,3 +151,11 @@ so much of it (gaps are acceptable here, too), we chould design a system much li
 generation of all connective objects."
 
 **Lesson.** He picked the literal take (The Colony) over the recommended blend: offer the blend, but make each pure direction strong on its own. Biomechanical means mostly machine: about 75% mechanical, 25% biological.
+
+### 20 Dec, the colony prototype
+Benjamin, watching the first colony prototype (rigid housings in a line, sacs under them, armoured tube umbilicals):
+"I'm watching you prototype and I think you need to reconsider the connective segments. they're pretty rigid and I
+believe you need to have sacs with distribution nodes on the end with procgen filaments between the sacs and other
+functional equipment like nests and distribution centers."
+
+**Lesson.** A colony is a hanging network of separate functional parts joined by flexible filaments, not a rigid stem with organs on it.

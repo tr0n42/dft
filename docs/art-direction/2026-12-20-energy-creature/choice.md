@@ -18,3 +18,7 @@ So:
 - Two rings, one per side of the economy: mass and energy, each shown when complete.
 - **Connective objects generated procedurally**, like the storage ships: one generator for every umbilical, tether and
   link, from its span, its flow and a seed, gaps allowed.
+
+On the first prototype (rigid housings in a line, tube umbilicals), 20 Dec: "I'm watching you prototype and I think you need to reconsider the connective segments. they're pretty rigid and I
+believe you need to have sacs with distribution nodes on the end with procgen filaments between the sacs and other
+functional equipment like nests and distribution centers."

@@ -122,6 +122,7 @@ mod swarmview;
 mod sway;
 mod lights;
 mod cargo;
+mod colony;
 mod rnd;
 mod rig;
 mod tiles;
@@ -567,6 +568,39 @@ pub fn make(r: &Recipe) -> Result<Start, String> {
     Ok(Start { planet, sim, source, restore: None })
 }
 
+/// The window title's meter (Benjamin, 20 Dec: "an FPS tracker and a 60s 1% highest frame
+/// time"): frames in the last second, and the slowest 1% of the last 60 s's frames (the 99th
+/// percentile frame time, ms), refreshed twice a second after whatever title the game set.
+fn fps_title(time: Res<Time<Real>>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut st: Local<(std::collections::VecDeque<(f64, f32)>, f64)>) {
+    const SEP: &str = "   |   ";
+    let now = time.elapsed_secs_f64();
+    let dt = time.delta_secs() * 1000.0;
+    if dt > 0.0 {
+        st.0.push_back((now, dt));
+    }
+    while st.0.front().is_some_and(|f| now - f.0 > 60.0) {
+        st.0.pop_front();
+    }
+    if now - st.1 < 0.5 {
+        return;
+    }
+    st.1 = now;
+    let Ok(mut w) = windows.single_mut() else { return };
+    let fps = st.0.iter().filter(|f| now - f.0 <= 1.0).count();
+    let mut v: Vec<f32> = st.0.iter().map(|f| f.1).collect();
+    let p99 = if v.is_empty() {
+        0.0
+    } else {
+        let k = ((v.len() as f64 * 0.99) as usize).min(v.len() - 1);
+        *v.select_nth_unstable_by(k, |a, b| a.partial_cmp(b).unwrap()).1
+    };
+    let base = w.title.split(SEP).next().unwrap_or("").to_string();
+    let t = format!("{base}{SEP}{fps} fps  ·  1% high {p99:.1} ms (60 s)");
+    if w.title != t {
+        w.title = t;
+    }
+}
+
 pub fn title(p: &dft_sim::planet::Planet) -> String {
     format!("The Dark Forest Theory · {} · {:.0} km · seed {}", p.spec.name, p.radius / 1000.0, p.spec.seed)
 }
@@ -686,7 +720,7 @@ fn main() {
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
         })
-        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit, to_corner, shots))
+        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit, to_corner, shots, fps_title))
         .run();
 }
 
