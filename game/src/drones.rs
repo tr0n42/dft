@@ -2027,13 +2027,13 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     let out = run.0.out.lock();
                     let st = &out.stats;
                     let (cap, made, spent) = st.grid.as_ref().map_or((st.energy_ships as f64 * st.ship_e, 0.0, 0.0), |g| (g.cap, g.made_rate.iter().sum::<f64>(), g.spent_rate.iter().sum::<f64>()));
-                    (st.energy_ships as usize, st.ships_built.clone(), st.energy, st.ship_e, cap, made, spent, st.accs.iter().filter(|a| now >= a.landed).map(|a| (a.a, a.tier, a.burn_frac)).collect::<Vec<_>>())
+                    (st.energy_ships as usize, st.ships_built.clone(), st.energy, st.ship_e, cap, made, spent, st.accs.iter().filter(|a| now >= a.landed).map(|a| (a.id, a.a, a.tier, a.burn_frac)).collect::<Vec<_>>())
                 };
                 let lamp = crate::lights::Lights::pulse(real_t, shape.centre);
                 if dft_sim::flag!("DFT_ENERGY_SHIPS") {
                     quads += crate::energy_art::draw_ships(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.alt, n, &built, reserve, ship_e, now, real_t, lc, lamp, &mut pos, &mut col);
                 } else {
-                    let inp = crate::colony::Inputs { reserve, cap, segments: n, built: &built, made, spent, accs, now, lc, lamp };
+                    let inp = crate::colony::Inputs { reserve, cap, segments: n, built: &built, made, spent, accs, now, lc, lamp, view: (v.x, v.y) };
                     quads += crate::colony::draw(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.half, shape.alt, shape.h, shape.whole, &inp, &mut pos, &mut col);
                 }
             }
