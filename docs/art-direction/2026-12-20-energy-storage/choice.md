@@ -21,3 +21,9 @@ So: Direction 3, the Siphonophore, over the director's recommendation (Replete C
 The director's caution stands as a question for the design round: the swarm is ruled cellular (13 Dec), and a
 continuous stem must not read as a limb of it. Style choices from direction.md that still apply (the REPLETE value plan,
 no per-block dither, no head or eyes, seen against black sky) carry over until the new direction says otherwise.
+
+Benjamin, the same day, on how far the creature has to carry power: "remember there will be a number of accumulators later on."
+
+And: "also the general rule for power is that it's a delta and storage so we don't need to track every power cell movement. you're right that it's picture only."
+
+So distribution (relays, umbilicals, runners, couriers) is picture only: the sim keeps power as one delta and one store.

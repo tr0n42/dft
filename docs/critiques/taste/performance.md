@@ -42,3 +42,10 @@ See README.md for what goes here. The performance critic was added on
 - **11 Dec 2026.** On hearing the performance critic sits beside the other three: "love the addition of a performance critic. I was literally going to suggest that." Its build-round findings (whole frames not counted, the two-second stall) were all taken up.
 
 (None yet.)
+
+### 20 Dec, power is a delta and a store
+Benjamin, on whether distance should matter for power on large planets (relays, umbilicals, runners): "also the general
+rule for power is that it's a delta and storage so we don't need to track every power cell movement. you're right that
+it's picture only."
+
+**Lesson.** Power distribution costs nothing in the sim: only its picture (relays, umbilicals, couriers) has a cost.

@@ -135,3 +135,10 @@ lighting based on it's origin following each tech level of the accumulator. I'd 
 **Lessons.**
 - Power density (one per Accumulator tech level, each its own colour) is an upgrade path.
 - Distribution over large planets is a growth he wants to see: children and orbital umbilicals growing with the swarm.
+
+### 20 Dec, power is a delta and a store
+Benjamin, on whether distance should matter for power on large planets (relays, umbilicals, runners): "also the general
+rule for power is that it's a delta and storage so we don't need to track every power cell movement. you're right that
+it's picture only."
+
+**Lesson.** Power levers act on the delta and the store (rates, cap, density), never on per-place delivery or logistics.

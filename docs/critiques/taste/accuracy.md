@@ -74,3 +74,10 @@ chance of it moving."
 **Lessons.**
 - Economy numbers are booked at the economy's level; a unit's animation shows them and never gates them.
 - Feet rest on what is there, rubble included, and prefer ground that won't move.
+
+### 20 Dec, power is a delta and a store
+Benjamin, on whether distance should matter for power on large planets (relays, umbilicals, runners): "also the general
+rule for power is that it's a delta and storage so we don't need to track every power cell movement. you're right that
+it's picture only."
+
+**Lesson.** Power in the sim is one delta (made minus spent) and one store. Never ask for power to be tracked per cell, courier or place: its carriers are a picture drawn from those numbers.
