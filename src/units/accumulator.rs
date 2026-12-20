@@ -715,6 +715,12 @@ impl Sim {
         // never to be seen: the accuracy critic's one-rate story is left to
         // Benjamin, 17 Dec.)
         self.acc_eaten_kg += kg;
+        // (Onto the grid at once, as far as the reserve has room (the power economy, Benjamin,
+        // 20 Dec); its buffer below only shows it.)
+        let e = (kg * dev.eat_e_per_kg).min((self.grid.cap - self.energy).max(0.0));
+        if e > 0.0 {
+            self.make_energy(crate::energy::Source::Accumulator, e);
+        }
         let ac = &mut self.accumulators[k];
         ac.eaten_kg += kg;
         ac.intake += kg;
@@ -861,36 +867,51 @@ impl Sim {
                     continue;
                 }
                 self.accumulators[k].trips.swap_remove(i);
-                if t.up {
-                    self.make_energy(crate::energy::Source::Accumulator, t.e);
-                } else {
+                // (Couriers are its picture only: the energy was booked as it burnt, below.)
+                if !t.up {
                     let ac = &mut self.accumulators[k];
                     ac.hopper_kg += t.kg;
-                    ac.hopper_e += t.e;
                     ac.hopper_el = t.el;
                 }
             }
-            // Burning, while its buffer has room: the hopper's mass leaves as
-            // exhaust, its energy goes into the buffer.
+            // The power economy (Benjamin, 20 Dec: "the accumulator is just a visual representation
+            // of what's happening in the overall power economy. numbers shouldn't rely on whether a
+            // specific reactor is considered running or not"): each landed Accumulator adds its
+            // device's burn rate; that much fuel leaves the bunker for the best fuel its device
+            // takes, and its energy goes onto the grid at once, as far as the reserve has room (so
+            // fuel isn't burnt into a full reserve). Its hopper, buffer and couriers only show it.
+            let reserve_room = (self.grid.cap - self.energy).max(0.0);
+            let want_kg = spec.burn_kg_per_s * burn_mul * dt;
+            let mut burnt = (0.0, 0.0);
+            if want_kg > 0.0 && reserve_room > 0.0 {
+                if let Some((el, fuel, oxy, e)) = self.best_fuel(self.accumulators[k].tier, want_kg) {
+                    let per_kg = e / (fuel + oxy).max(1e-9);
+                    let share = if per_kg > 0.0 { (reserve_room / (per_kg * (fuel + oxy))).min(1.0) } else { 0.0 };
+                    let oi = self.world.planet.mats.elements.index("O");
+                    let mut got = 0.0;
+                    for (i, kg) in [(Some(el), fuel * share), (oi, oxy * share)] {
+                        if let Some(i) = i {
+                            let t = kg.min(self.fuel_bunker[i]);
+                            self.fuel_bunker[i] -= t;
+                            got += t;
+                        }
+                    }
+                    if got > 0.0 {
+                        self.make_energy(crate::energy::Source::Accumulator, got * per_kg);
+                        self.acc_exhaust_kg += got;
+                        burnt = (got, got * per_kg);
+                    }
+                }
+            }
+            // (Its picture: burning while the economy burns its share; the hopper drawn down by
+            // it, its buffer filled by it for its cells to carry up.)
             let ac = &mut self.accumulators[k];
             // (Its buffer holds as many cells as the furnace's does: a device whose cells are 20
             // times bigger never filled one in a buffer of the furnace's size, so it never sent
             // one up (the accuracy critic, 18 Dec).)
-            let room = (spec.buffer_e * cell_mul - ac.charge).max(0.0);
-            let per_kg = if ac.hopper_kg > 1e-9 { ac.hopper_e / ac.hopper_kg } else { 0.0 };
-            // (At most the pace its cells can leave at (a quarter over): burning in bursts at full
-            // rate it burned about 1% of the time and sat banked between (the accuracy critic, 18
-            // Dec); now it burns steadily while its cells go up, and banks only when they can't.)
-            let pace_e = cell_e / spec.courier_every_s.max(0.1) * 1.25 * dt;
-            let kg = (spec.burn_kg_per_s * burn_mul * dt).min(ac.hopper_kg).min(if per_kg > 0.0 { room.min(pace_e) / per_kg } else { 0.0 });
-            ac.burning = kg > 1e-9;
-            if ac.burning {
-                let e = kg * per_kg;
-                ac.hopper_kg -= kg;
-                ac.hopper_e = (ac.hopper_e - e).max(0.0);
-                ac.charge += e;
-                self.acc_exhaust_kg += kg;
-            }
+            ac.burning = burnt.0 > 1e-9;
+            ac.hopper_kg = (ac.hopper_kg - burnt.0).max(0.0);
+            ac.charge = (ac.charge + burnt.1).min(spec.buffer_e * cell_mul);
             // Couriers leaving: a load of fuel down while the hopper has room,
             // a charged cell up while the ships have room.
             let ac = &self.accumulators[k];
@@ -905,27 +926,16 @@ impl Sim {
                     eprintln!("acc fuel at {:.0} s: hopper {:.0} coming {coming:.0} bunker {:.0} best {:?}", now as f64 * self.eco.tick_s, ac.hopper_kg, self.fuel_bunker.iter().sum::<f64>(), best.map(|b| (self.world.planet.mats.elements.list[b.0].symbol.clone(), b.3.round())));
                 }
                 if ac.hopper_kg + coming + spec.courier_kg <= spec.hopper_kg {
-                    if let Some((el, fuel, oxy, e)) = self.best_fuel(tier, spec.courier_kg) {
-                        // (Out of the bunker: paid for in mass when it was set
-                        // aside.)
-                        let mut got = 0.0;
-                        let oi = self.world.planet.mats.elements.index("O");
-                        for (i, kg) in [(Some(el), fuel), (oi, oxy)] {
-                            if let Some(i) = i {
-                                let t = kg.min(self.fuel_bunker[i]);
-                                self.fuel_bunker[i] -= t;
-                                got += t;
-                            }
-                        }
-                        self.accumulators[k].trips.push(AccTrip { up: false, start: now, arrive: now + fall, kg: got, e: e * got / (fuel + oxy).max(1e-9), el: el as u16 });
+                    // (A load of the fuel it would take, flown down for the picture: the bunker
+                    // pays only as the economy burns, above.)
+                    if let Some((el, fuel, oxy, _)) = self.best_fuel(tier, spec.courier_kg) {
+                        self.accumulators[k].trips.push(AccTrip { up: false, start: now, arrive: now + fall, kg: fuel + oxy, e: 0.0, el: el as u16 });
                     }
                 }
                 self.accumulators[k].next_down = now + every;
             }
             if now >= self.accumulators[k].next_up {
-                let going: f64 = self.accumulators.iter().flat_map(|a| a.trips.iter()).filter(|t| t.up).map(|t| t.e).sum();
-                let ac = &self.accumulators[k];
-                if ac.charge >= cell_e && self.energy + going + cell_e <= self.grid.cap {
+                if self.accumulators[k].charge >= cell_e {
                     let ac = &mut self.accumulators[k];
                     ac.charge -= cell_e;
                     ac.trips.push(AccTrip { up: true, start: now, arrive: now + fall, kg: 0.0, e: cell_e, el: 0 });

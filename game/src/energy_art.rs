@@ -1145,7 +1145,21 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         if p.boot.t < 0.0 {
             return;
         }
-        draw_one_leg(ras, &leg_n, leg, outer, leg % 2 == 1, hip, (fx, fy), (up.0 as f32, up.1 as f32), out, p.folded, &mo, &p.boot.legs);
+        // (The ground under a point, in the same metres from its middle: for the toes.)
+        let gl = |q: (f32, f32)| -> (f32, f32) {
+            match ground {
+                Some(g) => {
+                    let w = g((p.mid.0 + q.0 as f64, p.mid.1 + q.1 as f64));
+                    ((w.0 - p.mid.0) as f32, (w.1 - p.mid.1) as f32)
+                }
+                // (No ground given (the viewer): level with the foot.)
+                None => {
+                    let d = (q.0 - fx) * up.0 as f32 + (q.1 - fy) * up.1 as f32;
+                    (q.0 - up.0 as f32 * d, q.1 - up.1 as f32 * d)
+                }
+            }
+        };
+        draw_one_leg(ras, &leg_n, leg, outer, leg % 2 == 1, hip, (fx, fy), (up.0 as f32, up.1 as f32), out, p.folded, &mo, &p.boot.legs, Some(&gl));
     };
     // (All four behind the hull, the far pair first: the legs rise over the
     // roof and stand clear below the belly, never across its face.)
@@ -1546,9 +1560,16 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                     let puff = (0.5 + 0.5 * ((now * 0.6 + 0.37 * x as f64) * std::f64::consts::TAU).sin()).powi(2) as f32;
                     // (From just over the mouth, rising fast: from the mouth
                     // itself its fire ran down the chimney and the hull.)
-                    let rise = if belch { 18.0 } else { 24.0 };
-                    let (wx, wy) = (wx + upv.0 * 3.0, wy + upv.1 * 3.0);
-                    puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 3.0 } else { 1.5 }, fuel: if belch { 0.05 } else { 0.004 + 0.02 * puff }, burn: 4.0, heat: 900.0, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: 0.004, room: 60.0, per_s: 8.0, keep: 20.0 });
+                    // (On sliders (Benjamin, 20 Dec: the flame "obscures the smokestacks,
+                    // looks like a fireball, and blends poorly with the smoke"): `stack_fire_fuel`
+                    // scales the fuel, `stack_fire_heat` its heat, `stack_fire_soot` the soot it
+                    // leaves, `stack_fire_lift` how far over the mouth it starts (m),
+                    // `stack_fire_rise` its speed up (m/s), `stack_fire_burn` how fast it burns.)
+                    let rise = crate::tune::screen("stack_fire_rise", 32.0) * if belch { 0.75 } else { 1.0 };
+                    let lift = crate::tune::screen("stack_fire_lift", 6.0);
+                    let fuel_k = crate::tune::screen("stack_fire_fuel", 0.3) as f32;
+                    let (wx, wy) = (wx + upv.0 * lift, wy + upv.1 * lift);
+                    puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 3.0 } else { 1.5 }, fuel: fuel_k * if belch { 0.05 } else { 0.004 + 0.02 * puff }, burn: crate::tune::screen("stack_fire_burn", 4.0) as f32, heat: crate::tune::screen("stack_fire_heat", 900.0) as f32, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: crate::tune::screen("stack_fire_soot", 0.03) as f32, room: 60.0, per_s: 8.0, keep: 20.0 });
                 }
                 1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.4 + 0.3 * beat_v, 0.0, true)),
                 // (Antimatter's horns: no plume at all: it burns nothing (the director's E39).)
@@ -1831,7 +1852,8 @@ pub struct LegMotion {
 /// never straight (asked for more reach, the segments stretch). Plates with a
 /// lit lip, bone knobs at the joints, a small pad and bone toes.
 #[allow(clippy::too_many_arguments)]
-fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: bool, hip: (f32, f32), foot: (f32, f32), up: (f32, f32), out: (f32, f32), folded: f32, mo: &LegMotion, boot: &LegBoot) {
+fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: bool, hip: (f32, f32), foot: (f32, f32), up: (f32, f32), out: (f32, f32), folded: f32, mo: &LegMotion, boot: &LegBoot, gl: Option<&dyn Fn((f32, f32)) -> (f32, f32)>) {
+    let world_up = up;
     let shade = if far { -1 } else { 0 };
     let dim = if far { 0.72 } else { 0.86 };
     let lin_d = |c: [f32; 3]| lin([c[0] * dim, c[1] * dim, c[2] * dim]);
@@ -1946,6 +1968,7 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
         }
     }
     path.push(sole);
+    bend_leg(&mut path, leg, ks, mo);
     let mut acc = vec![0.0f32; path.len()];
     for i in 1..path.len() {
         acc[i] = acc[i - 1] + (path[i].0 - path[i - 1].0).hypot(path[i].1 - path[i - 1].1);
@@ -1989,9 +2012,17 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
     let gm = if std::env::var("DFT_ACC_LEGLOD").as_deref() == Ok("0") { 1.0 } else { ras.grid().max(1.0) };
     // (DFT_ACC_LEGSTEP: the step close in, to compare.)
     let step0: f32 = std::env::var("DFT_ACC_LEGSTEP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.6);
-    let steps = (total / (step0 * gm)).ceil() as i32;
+    // (Samples at fixed places along the leg from the hip, the last at the foot: spread evenly over
+    // its length, every one slid as the leg stretched, and the cells they fell in changed colour
+    // frame by frame (Benjamin, 20 Dec: the legs "flash and shimmer").)
+    // (DFT_ACC_LEGNEAR=0: the old way, samples spread evenly and the later winning, to compare.)
+    let near = std::env::var("DFT_ACC_LEGNEAR").as_deref() != Ok("0");
+    let step = if near { step0 * gm } else { total / (total / (step0 * gm)).ceil() };
+    let steps = if near { (total / step).floor() as i32 + 1 } else { (total / step).round() as i32 };
+    // (Each leg over the ones before it; within it, each cell from the sample nearest its middle.)
+    ras.next_layer();
     for i in 0..=steps {
-        let s = i as f32 / steps as f32 * total;
+        let s = (i as f32 * step).min(total);
         let (c, tng) = at(s);
         let nrm = (-tng.1, tng.0);
         let env = (std::f32::consts::PI * s / total).sin();
@@ -2031,11 +2062,16 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
             } else {
                 5
             };
-            ras.put((c.0 + nrm.0 * o).floor(), (c.1 + nrm.1 * o).floor(), lut[kind * 8 + gi]);
+            if near {
+                ras.put_at(c.0 + nrm.0 * o, c.1 + nrm.1 * o, lut[kind * 8 + gi]);
+            } else {
+                ras.put((c.0 + nrm.0 * o).floor(), (c.1 + nrm.1 * o).floor(), lut[kind * 8 + gi]);
+            }
         }
     }
     // The pad: small, faceted, bone toes biting into the ground (curled in,
     // in the air).
+    ras.next_layer();
     let up = pad_up;
     let side = (up.1, -up.0);
     let fw = n.foot_w * wk;
@@ -2049,15 +2085,105 @@ fn draw_one_leg(ras: &mut Raster, n: &LegNumbers, leg: usize, outer: bool, far: 
             ras.put(x.floor(), y.floor(), lin_d(if edge { Metal::Bone.lit(0.5, shade) } else { Metal::Armour.lit(0.4, shade) }));
         }
     }
+    // The claw (Benjamin, 20 Dec: "the feet themselves should be larger claws whose toes also rest
+    // evenly on the surface in wherever would be most secure"): talons arching out from the pad,
+    // each tip set on the ground where it is most level with the pad (of a few places along its
+    // reach, the one nearest the pad's own height), biting in a little; in the air, curled in under
+    // the foot. `acc_toes` talons, `acc_toe_len` m long.
     if n.toe > 0.0 {
-        let toe = (n.toe * (0.4 + 0.6 * grounded)).ceil().max(1.0);
-        for tx in [-fw / 2.0, 0.0, fw / 2.0] {
-            for kk in 0..toe as i32 {
-                let x = tx + tx.signum() * kk as f32 * 0.6 * (2.0 * grounded - 1.0);
-                let (wx, wy) = (foot.0 + side.0 * x - up.0 * (kk + 1) as f32, foot.1 + side.1 * x - up.1 * (kk + 1) as f32);
-                ras.put(wx.floor(), wy.floor(), lin_d(Metal::Bone.lit(0.5, shade)));
+        ras.next_layer();
+        let toes = (crate::tune::screen("acc_toes", 4.0).round() as i32).clamp(2, 6);
+        let tl = crate::tune::screen("acc_toe_len", 9.0) as f32 * wk;
+        let gm = ras.grid().max(1.0);
+        let wu = world_up;
+        let ws = (wu.1, -wu.0);
+        for ti in 0..toes {
+            let u = ti as f32 / (toes - 1) as f32 * 2.0 - 1.0;
+            let sg = if u >= 0.0 { 1.0 } else { -1.0 };
+            let root = (foot.0 + side.0 * u * fw * 0.42 + up.0 * 0.8, foot.1 + side.1 * u * fw * 0.42 + up.1 * 0.8);
+            // (On the ground: out along the ground's level, the spot of three most level with
+            // the pad.)
+            let reach = fw * 0.5 * u.abs() + tl * (0.55 + 0.35 * u.abs());
+            let mut best = (f32::MAX, root);
+            for k in [0.8f32, 1.0, 1.2] {
+                let along = sg * reach * k;
+                let over = (foot.0 + ws.0 * along + wu.0 * 12.0, foot.1 + ws.1 * along + wu.1 * 12.0);
+                let g = gl.map_or((foot.0 + ws.0 * along, foot.1 + ws.1 * along), |f| f(over));
+                let dh = ((g.0 - foot.0) * wu.0 + (g.1 - foot.1) * wu.1).abs() + 0.15 * (k - 1.0).abs() * tl;
+                if dh < best.0 {
+                    best = (dh, g);
+                }
+            }
+            let bite = (best.1 .0 - wu.0 * 0.6, best.1 .1 - wu.1 * 0.6);
+            // (In the air: hooked in under the foot.)
+            let hook = (foot.0 + side.0 * u * fw * 0.2 - up.0 * tl * 0.55, foot.1 + side.1 * u * fw * 0.2 - up.1 * tl * 0.55);
+            let g = grounded.clamp(0.0, 1.0);
+            let tip = (hook.0 + (bite.0 - hook.0) * g, hook.1 + (bite.1 - hook.1) * g);
+            // (Its knuckle arched up over the line, a talon's curve.)
+            let kn = (root.0 + (tip.0 - root.0) * 0.4 + up.0 * tl * 0.3, root.1 + (tip.1 - root.1) * 0.4 + up.1 * tl * 0.3);
+            let len = (kn.0 - root.0).hypot(kn.1 - root.1) + (tip.0 - kn.0).hypot(tip.1 - kn.1);
+            let steps = (len / (0.5 * gm)).ceil().max(2.0) as i32;
+            for i in 0..=steps {
+                let t = i as f32 / steps as f32;
+                let b = |a: f32, m: f32, c: f32| (1.0 - t) * (1.0 - t) * a + 2.0 * (1.0 - t) * t * m + t * t * c;
+                let c = (b(root.0, kn.0, tip.0), b(root.1, kn.1, tip.1));
+                let d = (2.0 * (1.0 - t) * (kn.0 - root.0) + 2.0 * t * (tip.0 - kn.0), 2.0 * (1.0 - t) * (kn.1 - root.1) + 2.0 * t * (tip.1 - kn.1));
+                let dl = d.0.hypot(d.1).max(1e-3);
+                let nr = (-d.1 / dl, d.0 / dl);
+                let w = 2.4 * (1.0 - t) + 0.5 * t;
+                let kw = (w / (2.0 * gm)).ceil().max(1.0) as i32;
+                for j in -kw..=kw {
+                    let o = j as f32 * (w / (2.0 * kw as f32));
+                    let tone = if t > 0.8 {
+                        Metal::Bone.lit(0.75, shade)
+                    } else if j == kw {
+                        Metal::Bone.lit(0.5, shade)
+                    } else if j == -kw {
+                        Metal::Dark.rgb(0.35)
+                    } else {
+                        Metal::Armour.lit(0.45, shade)
+                    };
+                    ras.put_at(c.0 + nr.0 * o, c.1 + nr.1 * o, lin_d(tone));
+                }
             }
         }
+    }
+}
+
+/// Bends along a leg (Benjamin, 20 Dec: "add more bend to them in general. they seem to only
+/// really have one joint and over 70 percent of the leg looks straight. The legs should work like
+/// independent snakelike appendages but attempting to maintain the current stance while trying to
+/// seek out a new foothold"): two and three half-waves laid over its line, slow and each leg on its
+/// own clock, pinned at the hip and easing out before the foot so a planted foot stays planted;
+/// lifted, more of them and quicker, its end feeling about. `acc_leg_bend` scales them.
+fn bend_leg(path: &mut [(f32, f32)], leg: usize, ks: f32, mo: &LegMotion) {
+    let k = crate::tune::screen("acc_leg_bend", 1.0) as f32;
+    let n = path.len();
+    if k <= 0.0 || n < 3 {
+        return;
+    }
+    let mut acc = vec![0.0f32; n];
+    for i in 1..n {
+        acc[i] = acc[i - 1] + (path[i].0 - path[i - 1].0).hypot(path[i].1 - path[i - 1].1);
+    }
+    let total = acc[n - 1].max(1.0);
+    let seek = mo.lifted.clamp(0.0, 1.0);
+    let ph = leg as f32 * 2.3;
+    let t = mo.t;
+    let a2 = total * k * (0.05 + 0.04 * seek) * (0.6 * (t * 0.71 + ph).sin() + 0.4 * (t * 1.13 + ph * 1.7).sin() + 0.35);
+    // (Its quicker feeling about faded in by the lift, never by quickening its clock: a clock
+    // sped up by how high the foot is jumped as the foot rose.)
+    let a3 = total * k * ((0.03 + 0.02 * seek) * (0.6 * (t * 0.93 + ph * 0.6 + 1.0).sin() + 0.4 * (t * 1.57 + ph * 2.1).sin()) + 0.04 * seek * (t * 3.1 + ph * 1.3).sin());
+    let base = path.to_vec();
+    use std::f32::consts::PI;
+    for i in 1..n - 1 {
+        let q = acc[i] / total;
+        let pin = ((1.0 - q) / 0.18).clamp(0.0, 1.0);
+        let pin = pin * pin * (3.0 - 2.0 * pin);
+        let off = ks * (a2 * (2.0 * PI * q).sin() + a3 * (3.0 * PI * q).sin()) * pin;
+        let (dx, dy) = (base[i + 1].0 - base[i - 1].0, base[i + 1].1 - base[i - 1].1);
+        let l = dx.hypot(dy).max(1e-4);
+        path[i] = (base[i].0 - dy / l * off, base[i].1 + dx / l * off);
     }
 }
 

@@ -494,6 +494,11 @@ pub struct Raster {
     /// a plain list, laid onto a grid the machine's size when drawn (a hash
     /// map per machine was most of the haulers' cost; 13 Dec).
     puts: Vec<(i32, i32, [f32; 4])>,
+    /// Each block's rank over the cell it lands on, beside puts: a higher layer wins; in one
+    /// layer, the block laid nearer the cell's middle (put_at), else the later.
+    rank: Vec<(u32, f32)>,
+    /// The layer blocks are laid in now (`next_layer`).
+    layer: u32,
     /// The machine's middle on screen, snapped to whole pixels.
     ox: f32,
     oy: f32,
@@ -515,7 +520,7 @@ impl Raster {
         let (fx, fy) = ((v.w * 0.5).fract(), (v.h * 0.5).fract());
         let ox = (p.x - fx).round() + fx;
         let oy = (p.y - fy).round() + fy;
-        Raster { puts: Vec::with_capacity(256), ox, oy, cell, g, cos: angle.cos(), sin: angle.sin() }
+        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: angle.cos(), sin: angle.sin() }
     }
 
     /// As `new`, from a cell's size on screen (`cell_px`, a metre's) rather
@@ -528,7 +533,7 @@ impl Raster {
         let oy = (p.y - fy).round() + fy;
         let step = std::f32::consts::TAU / TURN_STEPS as f32;
         let a = (angle / step).round() * step;
-        Raster { puts: Vec::with_capacity(256), ox, oy, cell, g, cos: a.cos(), sin: a.sin() }
+        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: a.cos(), sin: a.sin() }
     }
 
     /// The block whose lower-left corner is (u, w) in the machine's frame
@@ -543,12 +548,33 @@ impl Raster {
         let x = cu * self.cos - cw * self.sin;
         let y = cu * self.sin + cw * self.cos;
         self.puts.push(((x / self.g).floor() as i32, (y / self.g).floor() as i32, c));
+        self.rank.push((self.layer, 0.0));
+    }
+
+    /// From here on, blocks lie over everything laid before, whatever their place.
+    pub fn next_layer(&mut self) {
+        self.layer += 1;
+    }
+
+    /// A block for the exact point (u, w) (metres from the middle, the machine's frame): of the
+    /// blocks laid this way in one layer, the cell takes the one whose point is nearest its
+    /// middle, whatever the order. A shape sampled densely and moving a little then keeps its
+    /// colours cell by cell, where put's later-wins flipped them as the samples slid
+    /// (Benjamin, 20 Dec: the Accumulator's legs "flash and shimmer").
+    pub fn put_at(&mut self, u: f32, w: f32, c: [f32; 4]) {
+        let x = (u * self.cos - w * self.sin) / self.g;
+        let y = (u * self.sin + w * self.cos) / self.g;
+        let (cx, cy) = (x.floor(), y.floor());
+        let (dx, dy) = (x - cx - 0.5, y - cy - 0.5);
+        self.puts.push((cx as i32, cy as i32, c));
+        self.rank.push((self.layer, dx * dx + dy * dy));
     }
 
     /// A cell already turned onto the grid (metres from the middle, the
     /// world's axes), folded as `put`'s are zoomed out.
     pub fn put_cell(&mut self, x: i32, y: i32, c: [f32; 4]) {
         self.puts.push(((x as f32 / self.g).floor() as i32, (y as f32 / self.g).floor() as i32, c));
+        self.rank.push((self.layer, 0.0));
     }
 
     /// Fill single-cell holes the turn left (a cell with three or four of
@@ -575,7 +601,15 @@ impl Raster {
         // Accumulator's legs were 1.7 MB of grid a frame).)
         let mut grid: Vec<u32> = vec![0; w * h];
         for (k, &(x, y, _)) in self.puts.iter().enumerate() {
-            grid[(y - y0) as usize * w + (x - x0) as usize] = k as u32 + 1;
+            let i = (y - y0) as usize * w + (x - x0) as usize;
+            let cur = grid[i];
+            if cur != 0 {
+                let (a, b) = (self.rank[cur as usize - 1], self.rank[k]);
+                if b.0 < a.0 || (b.0 == a.0 && b.1 > a.1) {
+                    continue;
+                }
+            }
+            grid[i] = k as u32 + 1;
         }
         // Single-cell holes the turn left (three or four sides filled).
         let mut add = Vec::new();

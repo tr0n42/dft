@@ -435,3 +435,57 @@ value = 0.8
 min = 0.0
 max = 2.0
 note = "Smoke module: how strongly lights in the smoke (lightning, an ion beam's shaft) tint it toward their colour."
+
+[acc_leg_bend]
+value = 1.0
+min = 0.0
+max = 3.0
+note = "How much the Accumulator's legs bend along their length (0: the old single bend)."
+
+[acc_toes]
+value = 4.0
+min = 2.0
+max = 6.0
+note = "Talons on each Accumulator foot."
+
+[acc_toe_len]
+value = 9.0
+min = 2.0
+max = 20.0
+note = "How long the Accumulator's talons are (m)."
+
+[stack_fire_fuel]
+value = 0.3
+min = 0.0
+max = 2.0
+note = "The Furnace's stack flame: how much fuel it pours (1 was the old fireball)."
+
+[stack_fire_soot]
+value = 0.03
+min = 0.0
+max = 0.2
+note = "The Furnace's stack flame: soot it leaves, which becomes its smoke."
+
+[stack_fire_lift]
+value = 6.0
+min = 0.0
+max = 20.0
+note = "The Furnace's stack flame: how far above the stack's mouth it starts (m)."
+
+[stack_fire_rise]
+value = 32.0
+min = 5.0
+max = 60.0
+note = "The Furnace's stack flame: how fast it rises (m/s)."
+
+[stack_fire_heat]
+value = 900.0
+min = 300.0
+max = 2000.0
+note = "The Furnace's stack flame: its heat (lower: redder, duller)."
+
+[stack_fire_burn]
+value = 4.0
+min = 0.5
+max = 12.0
+note = "The Furnace's stack flame: how fast its fuel burns (higher: shorter flames)."

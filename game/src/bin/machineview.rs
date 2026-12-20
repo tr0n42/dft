@@ -49,6 +49,13 @@ mod acc_devices;
 #[path = "../acc_parts.rs"]
 #[allow(dead_code)]
 mod acc_parts;
+/// (The game's live tuning, here always the code's own values.)
+#[allow(dead_code)]
+mod tune {
+    pub fn screen(_name: &str, default: f64) -> f64 {
+        default
+    }
+}
 
 use bevy::math::Vec2;
 use machines::{B, Design, HaulerLook, Metal, Screen};
