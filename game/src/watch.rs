@@ -27,13 +27,17 @@ struct Watch {
     sapper_kt: f64,
     /// Asked for and not answered yet.
     asked: Option<Unit>,
+    /// The next Accumulator's device (0 the furnace .. 4 the black hole).
+    acc_tier: u8,
+    /// An Accumulator asked for and not answered yet.
+    acc_asked: bool,
     /// The last answer that wasn't a unit to follow, and when (real s).
     note: Option<(String, f64)>,
 }
 
 impl Default for Watch {
     fn default() -> Watch {
-        Watch { sapper_kt: 10.0, asked: None, note: None }
+        Watch { sapper_kt: 10.0, asked: None, acc_tier: 0, acc_asked: false, note: None }
     }
 }
 
@@ -61,6 +65,9 @@ fn kt_parse(t: &str) -> Option<f64> {
 
 /// The buttons, in the order the units go into the ground.
 const KINDS: [(Unit, &str); 5] = [(Unit::Sapper, "Sapper"), (Unit::Tunneler, "Tunneler"), (Unit::HeatSink, "Heat sink"), (Unit::Forester, "Forester"), (Unit::Abductor, "Abductor")];
+
+/// The Accumulator's devices, in economy.toml's order ([[accumulator.device]]).
+const DEVICES: [&str; 5] = ["Furnace", "Fission", "Fusion", "Antimatter", "Black hole"];
 
 /// How long a note stays up (s).
 const NOTE_S: f64 = 8.0;
@@ -126,6 +133,23 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
                     }
                 }
             });
+            // The Accumulator, its device picked first (Benjamin, 20 Dec: "let me choose an
+            // accumulator and then its type"): dropped from the mother swarm over the middle
+            // of the screen, the camera on it as it comes down.
+            ui.horizontal(|ui| {
+                ui.label("Accumulator");
+                egui::ComboBox::from_id_salt("acc-device").selected_text(DEVICES[watch.acc_tier as usize]).show_ui(ui, |ui| {
+                    for (i, d) in DEVICES.iter().enumerate() {
+                        ui.selectable_value(&mut watch.acc_tier, i as u8, *d);
+                    }
+                });
+                let busy = watch.acc_asked || watch.asked.is_some();
+                if ui.add_enabled(!busy, egui::Button::new("Drop")).on_hover_text("Drop an Accumulator with this device from the mother swarm over the middle of the screen, and watch it land. Pan or drag to let go of it").clicked() {
+                    run.0.control.lock().drop_acc = Some((watch.acc_tier, (view.x, view.y)));
+                    watch.acc_asked = true;
+                    watch.note = None;
+                }
+            });
             ui.horizontal(|ui| {
                 ui.label("Sapper yield");
                 let s = egui::Slider::new(&mut watch.sapper_kt, SAPPER_KT).logarithmic(true).custom_formatter(|v, _| kt_label(v)).custom_parser(kt_parse);
@@ -140,6 +164,16 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
                         cam.manual(now);
                     }
                 });
+            } else if cam.on_acc {
+                ui.horizontal(|ui| {
+                    ui.label("Watching the Accumulator. Drag or pan to let go.");
+                    if ui.small_button("let go").clicked() {
+                        cam.on_acc = false;
+                        cam.manual(now);
+                    }
+                });
+            } else if watch.acc_asked {
+                ui.label("Dropping an Accumulator...");
             } else if let Some(u) = watch.asked {
                 ui.label(format!("Making a {}...", u.name()));
             }
@@ -260,12 +294,24 @@ fn press_blast(o: Res<crate::Options>, run: Option<Res<Run>>, view: Res<crate::v
 /// The simulation's answer: follow the new unit, or say why there is none.
 fn answer(o: Res<crate::Options>, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>) {
     let Some(run) = run else { return };
+    let dropped = run.0.out.lock().acc_dropped.take();
+    if let Some(r) = dropped {
+        watch.acc_asked = false;
+        match r {
+            Ok(id) => {
+                cam.look_at_acc(id);
+                watch.note = None;
+            }
+            Err(why) => watch.note = Some((format!("{why}."), time.elapsed_secs_f64())),
+        }
+    }
     let Some((u, r)) = run.0.out.lock().summoned.take() else { return };
     watch.asked = None;
     let now = time.elapsed_secs_f64();
     match r {
         Ok(_) if o.test_sapper.is_some() => watch.note = None,
         Ok(id) => {
+            cam.on_acc = false;
             cam.follow = Some(crate::camera::Follow::new(id, u, now, &view));
             watch.note = None;
         }

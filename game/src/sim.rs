@@ -66,6 +66,9 @@ pub struct Control {
     /// this point (the Watch panel's yield box); answered in
     /// `Out::summoned` too.
     pub sapper: Option<(f64, (f64, f64))>,
+    /// An Accumulator with this device (0 the furnace .. 4 the black hole)
+    /// dropped over this point (the Watch panel); answered in Out::acc_dropped.
+    pub drop_acc: Option<(u8, (f64, f64))>,
     /// A test blast under the middle of the view (--test-blast).
     pub blast: Option<TestBlast>,
     /// A test blast that `blast` will be in a few seconds (the panel's
@@ -390,6 +393,8 @@ pub struct Out {
     pub at: Option<Instant>,
     /// The answer to `Control::summon`: the new unit's id, or why none.
     pub summoned: Option<(dft_sim::production::Unit, Result<u32, String>)>,
+    /// The answer to Control::drop_acc: the new Accumulator's id, or why none.
+    pub acc_dropped: Option<Result<u32, String>>,
     /// How hot the molten rock on screen is (see `HeatGrid`), when new.
     pub heat: Option<HeatGrid>,
     /// Changed places since the screen last took them.
@@ -941,6 +946,11 @@ fn run(shared: &Shared) {
             if let Some((kt, over)) = sapper {
                 let r = s.apply(Input::SendSapper { over, kt }).unwrap_or_else(|| Err("no answer".into()));
                 shared.out.lock().summoned = Some((dft_sim::production::Unit::Sapper, r));
+            }
+            let drop_acc = shared.control.lock().drop_acc.take();
+            if let Some((tier, over)) = drop_acc {
+                let r = s.apply(Input::DropAccumulator { over, tier }).unwrap_or_else(|| Err("no answer".into()));
+                shared.out.lock().acc_dropped = Some(r);
             }
             let blast = {
                 let mut c = shared.control.lock();

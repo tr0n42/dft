@@ -140,6 +140,8 @@ pub struct Camera {
     /// has been framed yet.
     pub on_acc: bool,
     acc_framed: bool,
+    /// Which Accumulator (its id; none: the first).
+    acc_id: Option<u32>,
 }
 
 /// The camera on one unit: it glides there and zooms in, then stays on it.
@@ -175,6 +177,14 @@ impl Camera {
         self.moving = None;
     }
 
+    /// On Accumulator id (the Watch panel), framed afresh.
+    pub fn look_at_acc(&mut self, id: u32) {
+        self.follow = None;
+        self.on_acc = true;
+        self.acc_framed = false;
+        self.acc_id = Some(id);
+    }
+
     /// Hand the camera back to the director now.
     pub fn resume(&mut self) {
         self.manual_at = None;
@@ -200,6 +210,7 @@ fn setup(mut commands: Commands, o: Res<crate::Options>) {
         follow: None,
         on_acc: std::env::var_os("DFT_LOOK_ACC").is_some(),
         acc_framed: false,
+        acc_id: None,
     });
 }
 
@@ -261,7 +272,7 @@ fn direct(
     cam.happened.retain(|h| now - h.3 < HAPPENED_S);
     let _ = cam.hubs_seen;
     if cam.on_acc {
-        let first = run.0.out.lock().stats.accs.first().cloned();
+        let first = { let out = run.0.out.lock(); cam.acc_id.and_then(|id| out.stats.accs.iter().find(|a| a.id == id)).or(out.stats.accs.first()).cloned() };
         if let Some(a) = first {
             // (Its collar's middle, a little above, so it stands whole in
             // view with its heart and its feet.)

@@ -727,6 +727,38 @@ impl Sim {
         f64::INFINITY
     }
 
+    /// One Accumulator let go from the mother swarm now over angle `a`,
+    /// landing `land_s` later.
+    fn acc_let_go(&mut self, spec: &crate::economy::AccumulatorSpec, id: u32, a: f64, tier: u8) {
+        let now = self.tick;
+        let g = self.acc_ground(a, self.world.planet.surface_radius(a.cos(), a.sin()));
+        // (Feet planted wide, past its hips: a strider's splay, knees high.)
+        let foot_a = feet_round(spec, a, g);
+        let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
+        let landed = now + self.ticks(spec.land_s);
+        self.accumulators.push(Accumulator { id, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, intake: 0.0, jet_at: (0, 0), impacted: false, pit_r: 0.0 });
+    }
+
+    /// An Accumulator dropped over a point with the device asked for (0 the
+    /// furnace .. 4 the black hole): the Watch panel's testbed. Its id, or
+    /// why none.
+    pub(crate) fn drop_accumulator(&mut self, over: (f64, f64), tier: u8) -> Result<u32, String> {
+        let spec = self.eco.accumulator.clone();
+        if !spec.enabled {
+            return Err("the Accumulator is switched off in economy.toml".into());
+        }
+        if !self.acc_dropped {
+            return Err("the swarm hasn't let go of its own Accumulator yet: try again in a moment".into());
+        }
+        if self.accumulators.len() >= 16 {
+            return Err("there are 16 Accumulators already".into());
+        }
+        let tier = tier.min(spec.device.len().saturating_sub(1) as u8);
+        let id = self.accumulators.iter().map(|a| a.id + 1).max().unwrap_or(0);
+        self.acc_let_go(&spec, id, over.1.atan2(over.0), tier);
+        Ok(id)
+    }
+
     /// The accumulators' work (once a game second).
     pub(crate) fn accumulators_work(&mut self) {
         let spec = self.eco.accumulator.clone();
@@ -758,12 +790,8 @@ impl Sim {
                 let k_h = h_i as f64;
                 let side = if h_i % 2 == 1 { -1.0 } else { 1.0 };
                 let a = self.mother.centre + (spec.start_off_m + side * ((k_h + 1.0) / 2.0).floor() * 260.0) / r0;
-                let g = self.acc_ground(a, self.world.planet.surface_radius(a.cos(), a.sin()));
-                // (Feet planted wide, past its hips: a strider's splay, knees high.)
-                let foot_a = feet_round(&spec, a, g);
-                let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
-                let landed = now + self.ticks(spec.land_s);
-                self.accumulators.push(Accumulator { id: h_i, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier: if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier }, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, intake: 0.0, jet_at: (0, 0), impacted: false, pit_r: 0.0 });
+                let tier = if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier };
+                self.acc_let_go(&spec, h_i, a, tier);
             }
         }
         for k in 0..self.accumulators.len() {

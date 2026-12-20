@@ -101,6 +101,9 @@ pub enum Input {
     FrontTime(Option<f64>),
     Summon(Unit),
     SendSapper { over: (f64, f64), kt: f64 },
+    /// An Accumulator dropped from the mother swarm over a point, with its device (0 the furnace ..
+    /// 4 the black hole): the Watch panel's testbed (Benjamin, 20 Dec).
+    DropAccumulator { over: (f64, f64), tier: u8 },
     SalvoCall { over: (f64, f64), charge: Charge, kt: f64, depth_m: Option<f64>, imp: Option<Impactor>, salvo: Salvo, lead_s: f64, mpp: f64, prime: bool },
     KineticCall { over: (f64, f64), imp: Impactor, lead_s: f64, mpp: f64, prime: bool },
     /// An ion cannon's beam called in (see `Sim::ion_call`).
@@ -287,6 +290,7 @@ impl Sim {
             Input::FrontTime(t) => self.front_time_s = t,
             Input::Summon(u) => return Some(self.summon(u)),
             Input::SendSapper { over, kt } => return Some(self.send_sapper(over, kt)),
+            Input::DropAccumulator { over, tier } => return Some(self.drop_accumulator(over, tier)),
             Input::SalvoCall { over, charge, kt, depth_m, imp, salvo, lead_s, mpp, prime } => self.salvo_call(over, charge, kt, depth_m, imp, &salvo, lead_s, mpp, prime),
             Input::KineticCall { over, imp, lead_s, mpp, prime } => self.kinetic_call(over, imp, lead_s, mpp, prime),
             Input::IonCall { over, beam, lead_s } => self.ion_call(over, beam, lead_s),
@@ -556,6 +560,7 @@ fn write_input(i: &Input) -> String {
         Input::FrontTime(t) => format!("fronttime {}", opt(*t)),
         Input::Summon(u) => format!("summon {}", unit_word(*u)),
         Input::SendSapper { over, kt } => format!("sapper {} {} {}", f(over.0), f(over.1), f(*kt)),
+        Input::DropAccumulator { over, tier } => format!("acc {} {} {tier}", f(over.0), f(over.1)),
         Input::SalvoCall { over, charge, kt, depth_m, imp, salvo: s, lead_s, mpp, prime } => format!(
             "salvo {} {} {} {} {} {} {} {} {} | {} {} {} {} {} {} {} {} | {}",
             f(over.0),
@@ -635,6 +640,7 @@ fn read_input(s: &str) -> Result<Input, String> {
         "fronttime" => Input::FrontTime(opt_num(1)?),
         "summon" => Input::Summon(unit(word(1)?)?),
         "sapper" => Input::SendSapper { over: (num(1)?, num(2)?), kt: num(3)? },
+        "acc" => Input::DropAccumulator { over: (num(1)?, num(2)?), tier: int(3)? as u8 },
         "salvo" => {
             // over.x over.y charge kt depth lead mpp prime count | spread
             // pattern hmin hmax stagger waves interval 0 | impactor or -
@@ -687,6 +693,7 @@ mod tests {
             Input::FrontTime(None),
             Input::Summon(Unit::HeatSink),
             Input::SendSapper { over: (1.5, -2.25), kt: 10.0 },
+            Input::DropAccumulator { over: (1.5, -2.25), tier: 4 },
             Input::SalvoCall { over: (0.1, 0.2), charge: Charge::Kinetic, kt: 100.0, depth_m: None, imp: Some(imp), salvo, lead_s: 3.0, mpp: 0.4, prime: true },
             Input::SalvoCall { over: (0.1, 0.2), charge: Charge::Nuclear, kt: 100.0, depth_m: Some(-20.0), imp: None, salvo, lead_s: 3.0, mpp: 0.4, prime: false },
             Input::KineticCall { over: (-2500.0, 30330.0), imp, lead_s: 0.0, mpp: 1.5, prime: true },

@@ -141,3 +141,25 @@ fn every_device_ships_cells() {
         assert!(shipped > 0.0, "device {tier} never sent a cell up");
     }
 }
+
+/// The Watch panel's testbed (Benjamin, 20 Dec): an Accumulator of any device dropped over a
+/// point mid-game lands there, works, and goes through the recording as an input.
+#[test]
+fn an_accumulator_dropped_mid_game_lands_and_works() {
+    use dft_sim::replay::Input;
+    let mut s = sim(eco(0));
+    s.run(60.0);
+    let first = s.accumulator_views()[0].clone();
+    // (Over ground 400 m along from the first.)
+    let r = first.foot_r[0] + 50.0;
+    let a = first.a + 400.0 / r;
+    let id = s.apply(Input::DropAccumulator { over: (a.cos() * r, a.sin() * r), tier: 4 }).unwrap().expect("dropped");
+    s.run(240.0);
+    let v = s.accumulator_views();
+    assert_eq!(v.len(), 2);
+    let b = v.iter().find(|x| x.id == id).unwrap();
+    println!("dropped id {id} tier {} at {:.5} (asked {a:.5}), landed {:.1} s, eaten {:.0} kg, charge {:.3}", b.tier, b.a, b.landed, b.eaten_kg, b.charge);
+    assert_eq!(b.tier, 4);
+    assert!((b.a - a).abs() * r < 200.0, "it walked or landed far from where it was dropped");
+    books(&s, "dropped");
+}
