@@ -90,8 +90,9 @@ pub struct Accumulator {
     pub charge: f64,
     /// Its device tier (0 the furnace).
     pub tier: u8,
-    /// Burning now (for drawing).
+    /// Burning now (for drawing), and how hard (the share of its burn rate, 0 to 1).
     pub burning: bool,
+    pub burn_frac: f32,
     pub next_down: u64,
     pub next_up: u64,
     /// When it last worked (it works once a game second).
@@ -216,6 +217,9 @@ pub struct AccView {
     pub walked: f64,
     pub tier: u8,
     pub burning: bool,
+    /// How hard it burns: the share of its device's burn rate burnt this second (0 to 1), so
+    /// its fire shows the number (the accuracy critic, 20 Dec).
+    pub burn_frac: f32,
     /// Hopper and buffer fill (0 to 1), and the element burning.
     pub hopper: f32,
     pub charge: f32,
@@ -348,15 +352,20 @@ impl Sim {
             if e <= 0.0 {
                 continue;
             }
-            let fuel = load / (1.0 + o_per);
-            let oxy = fuel * o_per;
-            if free(i) < fuel {
+            // (What there is, when less than the load: the last few hundred kg of an element
+            // were stuck in the bunker; the accuracy critic, 20 Dec.)
+            let mut fuel = load / (1.0 + o_per);
+            let mut oxy = fuel * o_per;
+            let mut part = (free(i) / fuel).min(1.0);
+            if oxy > 0.0 {
+                part = part.min(o.map_or(0.0, |oi| free(oi) / oxy));
+            }
+            if part * load < 1e-3 {
                 continue;
             }
-            if oxy > 0.0 && o.is_none_or(|oi| free(oi) < oxy) {
-                continue;
-            }
-            let per_load = e * fuel / load;
+            fuel *= part;
+            oxy *= part;
+            let per_load = e / (1.0 + o_per);
             let score = per_load * free(i).max(1.0).powf(spec.abundance_exp);
             if best.is_none_or(|b| score > b.4) {
                 best = Some((i, fuel, oxy, e * fuel, score));
@@ -729,7 +738,7 @@ impl Sim {
         let foot_a = feet_round(spec, a, g);
         let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
         let landed = now + self.ticks(spec.land_s);
-        self.accumulators.push(Accumulator { id, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier, burning: false, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, intake: 0.0, jet_at: (0, 0), impacted: false, pit_r: 0.0 });
+        self.accumulators.push(Accumulator { id, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier, burning: false, burn_frac: 0.0, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, intake: 0.0, jet_at: (0, 0), impacted: false, pit_r: 0.0 });
     }
 
     /// An Accumulator dropped over a point with the device asked for (0 the
@@ -870,7 +879,10 @@ impl Sim {
             let reserve_room = (self.grid.cap - self.energy).max(0.0);
             let want_kg = spec.burn_kg_per_s * burn_mul * dt;
             let mut burnt = (0.0, 0.0);
-            if want_kg > 0.0 && reserve_room > 0.0 {
+            // (Not before it wakes: it booked a ship's worth while drawn folded and dark in its
+            // crater; the accuracy critic, 20 Dec.)
+            let awake = now >= self.accumulators[k].landed + self.ticks(spec.wake_s);
+            if awake && want_kg > 0.0 && reserve_room > 0.0 {
                 if let Some((el, fuel, oxy, e)) = self.best_fuel(self.accumulators[k].tier, want_kg) {
                     let per_kg = e / (fuel + oxy).max(1e-9);
                     let share = if per_kg > 0.0 { (reserve_room / (per_kg * (fuel + oxy))).min(1.0) } else { 0.0 };
@@ -897,6 +909,7 @@ impl Sim {
             // times bigger never filled one in a buffer of the furnace's size, so it never sent
             // one up (the accuracy critic, 18 Dec).)
             ac.burning = burnt.0 > 1e-9;
+            ac.burn_frac = if want_kg > 0.0 { (burnt.0 / want_kg).clamp(0.0, 1.0) as f32 } else { 0.0 };
             ac.hopper_kg = (ac.hopper_kg - burnt.0).max(0.0);
             ac.charge = (ac.charge + burnt.1).min(spec.buffer_e * cell_mul);
             // Couriers leaving: a load of fuel down while the hopper has room,
@@ -1118,10 +1131,17 @@ impl Sim {
     /// `max_ships`.
     fn energy_ships_work(&mut self) {
         let es = self.eco.energy.clone();
-        let cell = self.eco.accumulator.cell_e * self.device_at(self.accumulators.first().map_or(0, |a| a.tier)).map_or(1.0, |d| d.cell_mul);
-        // (Full: the reserve has no room for another cell while an Accumulator has fuel waiting
-        // to burn (the power economy, 20 Dec: its buffer is only its picture now).)
-        let full = self.energy + cell > self.grid.cap && self.accumulators.iter().any(|a| self.tick >= a.landed && self.best_fuel(a.tier, 1.0).is_some());
+        // (Full: an awake Accumulator's burning is held back for want of room in the reserve
+        // (one second of its burn would overflow it) with fuel there to burn. Not the size of a
+        // cell: cells are only its picture now, and an antimatter or black-hole cell (100,000 E)
+        // was bigger than the starting reserve, so ships were built at an empty one; the
+        // accuracy critic, 20 Dec.)
+        let spec = &self.eco.accumulator;
+        let room = (self.grid.cap - self.energy).max(0.0);
+        let full = self.accumulators.iter().any(|a| {
+            self.tick >= a.landed + self.ticks(spec.wake_s)
+                && self.best_fuel(a.tier, spec.burn_kg_per_s * self.device_at(a.tier).map_or(1.0, |d| d.burn_mul)).is_some_and(|(_, _, _, e)| e > room)
+        });
         if !full {
             self.ship_full_since = self.tick;
             return;
@@ -1151,6 +1171,7 @@ impl Sim {
                 walked: a.walked,
                 tier: a.tier,
                 burning: a.burning,
+                burn_frac: a.burn_frac,
                 hopper: (a.hopper_kg / spec.hopper_kg.max(1.0)).clamp(0.0, 1.0) as f32,
                 charge: (a.charge / (spec.buffer_e * self.device_at(a.tier).map_or(1.0, |d| d.cell_mul)).max(1.0)).clamp(0.0, 1.0) as f32,
                 eaten_kg: a.eaten_kg,
@@ -1315,7 +1336,7 @@ impl Sim {
             for _ in 0..nt {
                 trips.push(AccTrip { up: r.u8()? == 1, start: r.u64()?, arrive: r.u64()?, kg: r.f64()?, e: r.f64()?, el: r.u32()? as u16 });
             }
-            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, eaten_kg, intake, jet_at, impacted, pit_r });
+            self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, burn_frac: 0.0, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, eaten_kg, intake, jet_at, impacted, pit_r });
         }
         // (The reserve's cap is the ships'; with no accumulator, as it was.)
         if self.eco.accumulator.enabled {

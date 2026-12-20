@@ -46,6 +46,10 @@ from each review here, and never marks them liked on its own.
 - **Flare pressure** (fusion). Flare odds rise with burn rate over containment; the star swells and flares more when overfed. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 - **Accretion and Bite** (black hole). Held mass grows its reach (pull and ground radius as mass^1/3); Bite eats loose, then soft solid, then rock, the groove 4/8/16 m wide. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 - **Showers into scree** (antimatter). Each strike's tracks shatter glassed cells to loose ground for the cutters. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Grid: Gestation and Lean Hulls** (Swarm > grid, beside Capacitors). Gestation raises the largest energy ship the swarm may design (25k → 100k → 400k E a ship): the line turns from many small honeypots into a few swollen ones. Lean Hulls lowers `ship_mass` per E stored (16 → 10 → 6 kg a E): thinner membrane, fewer back plates, mass freed for cutters. The cap pulls against the Accumulator's Throat: burning stops at the cap, so Throat without Capacitors stalls. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Burn efficiency** (Accumulator > Refinement; meta tiers too). A factor on E per kg: the stack flame shrinks, soot 0.03 → 0.01 → 0, the plume goes dark (Benjamin, 15 Dec: "churning and burning but eventually more efficient"). A stealth lever if waste is ever a signal. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Footing** (Accumulator > Legs). Widens `acc_secure`'s search (a fifth of a stride today) and adds a talon: the machine walks onto rubble fields it now avoids. Where the Scavenger gait goes. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
@@ -67,6 +71,10 @@ from each review here, and never marks them liked on its own.
 - **Feeding the hole on purpose.** Cutters near the end of their life fly into the hole as their last trip. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
 - **The parts library is the meta tree** (meta). Each unlock adds a family of parts (shared or device-only) that later runs' generators draw from, so the machine you land with shows how far the meta has come. **Adaptation** turns on planet-weighted picking: parts that fit the world pay (a gas-class lung burns volatiles better on an ice moon). from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **Recapture** (meta). A hole Accumulator drinks the furnace's real exhaust (10/25/50%). **Lens survey**: the hole's lens shows the next body's make-up at launch. **Wardens**: old cutters retire as keepers. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Brood chambers.** An energy ship full for N minutes splits and spends its charge building cutters at a discount: storage becomes replication. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Mid-run reinforcement.** At a share of the body eaten, a second Accumulator falls from orbit as a kinetic strike (the testbed's `drop_accumulator`); meta upgrades choose its device and where it lands. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Build trigger.** The rule for building energy ships as data: from "full with fuel waiting" to "bought before a deficit". from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -94,6 +102,11 @@ from each review here, and never marks them liked on its own.
 - **Trophies** (new behaviour). A silenced civilisation or caught fauna leaves a piece grafted onto the Accumulator for good (a dish antenna, a skull), with a small bonus: the menagerie worn on its back. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **Heredity** (game changer). Each run's Accumulator is bred from the last run's best: its build sheet carried over and mutated, parts that paid kept. The machine evolves across runs. from: docs/critiques/2026-12-17-acc-variety/gameflow.md. Status: idea.
 - **Solar wind** (new behaviour): fusion's flares strip the air above into its hopper. **Heirloom singularity** (game changer): the hole keeps its mass from run to run. **Unmastered** (game changer): every cutter a device kills is rebuilt from its own mass. from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **+10% ship capacity** (small). from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Hunting drop** (new behaviour). The reinforcement's strike aims at the loudest signal on the surface; the crater silences a civilisation and the machine eats what is left. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Clean burn** (new behaviour). The furnace runs at efficiency tier 3 from the start: no flame, only heat shimmer. The loudest machine goes quiet. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Swollen queen** (game changer). One energy ship has no cap and grows all run, its membrane spreading over the mother swarm; at launch its charge becomes the next run's starting pool and seeds a second mother swarm. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+
 
 ## Hooks to keep open
 
@@ -124,3 +137,9 @@ stays possible later.
 - **Hazard rows per emitter** (kind, reach, cadence, yield, charge cost, targets), any unit an emitter. Partly: fusion's Lash is a third kind beside zap and swallow (src/units/accumulator.rs). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 - **Eaten mass held per Accumulator in the sim** (for growth, Heirloom, the seed mass). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 - **Scares and escapes as sim events with a rate** (so containment can lower it). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
+- **Energy ships as records, not a count.** `energy_ships: u32` and the cap `count × ship_e` can't carry ships of varying size, lost ships or brood: each ship needs a record (capacity, seed, mass, built at, fill) in the sim and the save. Cheap now, a save migration later. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **The cap in E, not ships.** `max_ships = 48` can't be the upgradeable cap once ships vary: make it `cap_max_e`, the ship count a result. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Storage from need, not surplus.** The build trigger as data (surplus, deficit, target), so the meta tree can change it; Research bursts need a reserve sized for them. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **An efficiency factor on E per kg**, passed through `AccView` so the flame follows it. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **The cell size read from the first Accumulator** (mixed herds and drops make it wrong). from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+

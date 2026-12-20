@@ -467,16 +467,22 @@ max = 0.2
 note = "The Furnace's stack flame: soot it leaves, which becomes its smoke."
 
 [stack_fire_lift]
-value = 6.0
+value = 1.0
 min = 0.0
 max = 20.0
 note = "The Furnace's stack flame: how far above the stack's mouth it starts (m)."
 
 [stack_fire_rise]
-value = 32.0
+value = 14.0
 min = 5.0
 max = 60.0
-note = "The Furnace's stack flame: how fast it rises (m/s)."
+note = "The Furnace's stack flame: how fast it rises at full burn (m/s); half that at a low burn."
+
+[stack_fire_r]
+value = 1.0
+min = 0.5
+max = 4.0
+note = "The Furnace's stack flame: how wide its jet is at the stack's lip (m)."
 
 [stack_fire_heat]
 value = 900.0

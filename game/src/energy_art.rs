@@ -1565,11 +1565,21 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
                     // scales the fuel, `stack_fire_heat` its heat, `stack_fire_soot` the soot it
                     // leaves, `stack_fire_lift` how far over the mouth it starts (m),
                     // `stack_fire_rise` its speed up (m/s), `stack_fire_burn` how fast it burns.)
-                    let rise = crate::tune::screen("stack_fire_rise", 32.0) * if belch { 0.75 } else { 1.0 };
-                    let lift = crate::tune::screen("stack_fire_lift", 6.0);
-                    let fuel_k = crate::tune::screen("stack_fire_fuel", 0.3) as f32;
+                    // (It shows how hard the economy burns (`burn_frac`, the share of its
+                    // device's rate burnt this second): out under 1%, a full jet at full burn;
+                    // flue gas leaves stacks this size at about 12-14 m/s at full burn (the
+                    // accuracy critic, 20 Dec). From the lip, a narrow jet, not a ball floating
+                    // over it (the art critic, 20 Dec: "set the lift to 0... a narrow fast jet").)
+                    let hard = a.burn_frac.clamp(0.0, 1.0);
+                    if hard < 0.01 && !belch {
+                        continue;
+                    }
+                    let hard = hard.max(0.3);
+                    let rise = crate::tune::screen("stack_fire_rise", 14.0) * (0.5 + 0.5 * hard as f64) * if belch { 0.75 } else { 1.0 };
+                    let lift = crate::tune::screen("stack_fire_lift", 1.0);
+                    let fuel_k = crate::tune::screen("stack_fire_fuel", 0.3) as f32 * hard;
                     let (wx, wy) = (wx + upv.0 * lift, wy + upv.1 * lift);
-                    puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 3.0 } else { 1.5 }, fuel: fuel_k * if belch { 0.05 } else { 0.004 + 0.02 * puff }, burn: crate::tune::screen("stack_fire_burn", 4.0) as f32, heat: crate::tune::screen("stack_fire_heat", 900.0) as f32, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: crate::tune::screen("stack_fire_soot", 0.03) as f32, room: 60.0, per_s: 8.0, keep: 20.0 });
+                    puffs.fire.push(FirePuff { at: (wx, wy), r: if belch { 2.0 } else { crate::tune::screen("stack_fire_r", 1.0) }, fuel: fuel_k * if belch { 0.05 } else { 0.004 + 0.02 * puff }, burn: crate::tune::screen("stack_fire_burn", 4.0) as f32, heat: crate::tune::screen("stack_fire_heat", 900.0) as f32, vel: ((upv.0 * rise) as f32, (upv.1 * rise) as f32), dust: 0.0, soot: crate::tune::screen("stack_fire_soot", 0.03) as f32, room: 60.0, per_s: 8.0, keep: 20.0 });
                 }
                 1 => puffs.smoke.push((wx, wy, -(f as f64) * 1.0, 0.4 + 0.3 * beat_v, 0.0, true)),
                 // (Antimatter's horns: no plume at all: it burns nothing (the director's E39).)
