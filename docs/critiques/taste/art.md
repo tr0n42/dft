@@ -275,3 +275,13 @@ lighting based on it's origin following each tech level of the accumulator. I'd 
 **Lessons.**
 - Energy's colour and light come from its source: each Accumulator tier has its own, and stored power shows which.
 - The store's body shows how full it is by its whole shape (engorged against anemic), not by a lamp level.
+
+### 20 Dec, the energy creature picked
+Benjamin, picking among the director's takes on the energy creature: "I like the colony. let's make it about 75 percent
+mechanical and 25 percent bio. correct on the ring following the swarm's growth. accumulators shouldn't be traversing
+the whole planet earlier than the swarm arrives on the other pole. if we complete these two rings, then the mass side
+and energy sides of the economy get a visual representation. Right respect to the umbilicals, since we're going to have
+so much of it (gaps are acceptable here, too), we chould design a system much like normal ships to allow us procedural
+generation of all connective objects."
+
+**Lesson.** Biomechanical units are about 75% machine and 25% living tissue. Long connective structures (umbilicals, tethers) are generated procedurally like ships, and may have gaps; a ring is fine when it grows with the swarm and closes only when the swarm does.

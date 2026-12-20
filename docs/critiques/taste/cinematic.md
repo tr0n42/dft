@@ -234,3 +234,13 @@ it's hatcheries. give power several types of density, which will also be an upgr
 lighting based on it's origin following each tech level of the accumulator. I'd imagine it floating above the swarm."
 
 **Lesson.** The power situation should be readable as a creature's condition from far off: fat and glowing, or starved.
+
+### 20 Dec, the energy creature picked
+Benjamin, picking among the director's takes on the energy creature: "I like the colony. let's make it about 75 percent
+mechanical and 25 percent bio. correct on the ring following the swarm's growth. accumulators shouldn't be traversing
+the whole planet earlier than the swarm arrives on the other pole. if we complete these two rings, then the mass side
+and energy sides of the economy get a visual representation. Right respect to the umbilicals, since we're going to have
+so much of it (gaps are acceptable here, too), we chould design a system much like normal ships to allow us procedural
+generation of all connective objects."
+
+**Lesson.** The two economies each get a ring that grows with the swarm: completing one is a visible milestone (mass and energy).

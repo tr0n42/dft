@@ -142,3 +142,13 @@ rule for power is that it's a delta and storage so we don't need to track every 
 it's picture only."
 
 **Lesson.** Power levers act on the delta and the store (rates, cap, density), never on per-place delivery or logistics.
+
+### 20 Dec, the energy creature picked
+Benjamin, picking among the director's takes on the energy creature: "I like the colony. let's make it about 75 percent
+mechanical and 25 percent bio. correct on the ring following the swarm's growth. accumulators shouldn't be traversing
+the whole planet earlier than the swarm arrives on the other pole. if we complete these two rings, then the mass side
+and energy sides of the economy get a visual representation. Right respect to the umbilicals, since we're going to have
+so much of it (gaps are acceptable here, too), we chould design a system much like normal ships to allow us procedural
+generation of all connective objects."
+
+**Lesson.** Nothing runs ahead of the swarm: Accumulators and the energy colony spread only as far as the swarm has. The mass ring and the energy ring are milestones of a run.

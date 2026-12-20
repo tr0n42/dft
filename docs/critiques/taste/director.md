@@ -141,3 +141,13 @@ lighting based on it's origin following each tech level of the accumulator. I'd 
 **Lessons.**
 - He picked the strange direction over the recommendation: keep offering a real strange one, drawn well enough to win.
 - A store is a creature whose body is the gauge (engorged full, anemic empty), not a row of containers.
+
+### 20 Dec, the energy creature picked
+Benjamin, picking among the director's takes on the energy creature: "I like the colony. let's make it about 75 percent
+mechanical and 25 percent bio. correct on the ring following the swarm's growth. accumulators shouldn't be traversing
+the whole planet earlier than the swarm arrives on the other pole. if we complete these two rings, then the mass side
+and energy sides of the economy get a visual representation. Right respect to the umbilicals, since we're going to have
+so much of it (gaps are acceptable here, too), we chould design a system much like normal ships to allow us procedural
+generation of all connective objects."
+
+**Lesson.** He picked the literal take (The Colony) over the recommended blend: offer the blend, but make each pure direction strong on its own. Biomechanical means mostly machine: about 75% mechanical, 25% biological.
