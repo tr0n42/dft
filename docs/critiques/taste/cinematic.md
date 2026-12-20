@@ -215,3 +215,13 @@ well"; "make it work better with fire"; "check some long haul observation of smo
 **Lessons.**
 - Judge smoke over minutes of ordinary play, not only the seconds after a blast: piling up, thinning, drifting.
 - Fire and smoke are one show: smoke over a fire should show the fire (its glow, its flames feeding it).
+
+### 20 Dec 2026: the Accumulator's legs, feet and flame
+Benjamin: the legs "should work like independent snakelike appendages but attempting to maintain the current stnce
+while trying to seek out a new foothold"; "the legs should not unulate if anchored to the ground, only the leg seeking
+a new foothold"; the feet "should sit atop loose rubble and try not to attach to it if there's a chance of it moving."
+On the Furnace's stack flame: "it obscures the smokestacks, looks like a fireball, and blends poorly with the smoke."
+
+**Lessons.**
+- A walker sells weight by what holds still: planted limbs are anchored, the searching limb is the one alive.
+- A machine's exhaust flame reads as its own working fire, not as an explosion.

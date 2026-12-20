@@ -248,3 +248,19 @@ Smoke also seems to apply different resolutions even at the same zoom level."
 **Lessons.**
 - Smoke never ends at a straight line the eye can find: a grid's edge, a box, a seam must not show where anyone looks.
 - At one zoom, all smoke reads at one grain: a cloud's detail must not jump between places or over time.
+
+### 20 Dec 2026: the Accumulator's legs and feet, and the Furnace's flame
+Benjamin, watching the Accumulator walk: "as they move slightly, they appear to flash and shimmer as the textures seem
+to change several times a frame." Then: "add more bend to thm in general. they seem to only really have one joint and
+over 70 percent of the leg looks straight. The legs should work like independent snakelike appendages but attempting to
+maintain the current stnce while trying to seek out a new foothold. the feet themselves should be larger claws whose
+toes also rest evenly on the surface in wherever would be most secure." Then: "the legs should not unulate if anchored
+to the ground, only the leg seeking a new foothold. other legs can flex and tilt, but not slither about." On a clip of
+the Furnace's stack flame: "it obscures the smokestacks, looks like a fireball, and blends poorly with the smoke."
+
+**Lessons.**
+- A moving shape keeps its blocks' colours: a small move must not reshuffle which colour a cell shows.
+- Long limbs curve along their whole length, not at one joint; a limb that holds weight is still (it flexes), only a
+  limb that is searching moves along its length.
+- Feet grip: claws, their toes on the ground where it is level and firm.
+- A flame at a vent stays small and tied to its vent, never hides the part it comes from, and turns into its smoke.

@@ -64,3 +64,13 @@ Benjamin, asked whether refining should cost energy (physically, burning refined
 **Lessons.**
 - Until the refiner machines come, refining is a fixed rate that grows with time and costs no energy. Don't flag the furnace's net gain from refined elements as a fault.
 - Prefer raw, complex material as fuel; burning refined material too is accepted.
+
+### 20 Dec 2026: the power economy
+Benjamin: "alter the math around power generation. the accumulator is just a visual representation of what's happening
+in the overall power economy. numbers shouldn't rely on whether a specific reactor is considered running or not. we
+won't need to sim that deep." On feet: "they should sit atop loose rubble and try not to attach to it if there's a
+chance of it moving."
+
+**Lessons.**
+- Economy numbers are booked at the economy's level; a unit's animation shows them and never gates them.
+- Feet rest on what is there, rubble included, and prefer ground that won't move.

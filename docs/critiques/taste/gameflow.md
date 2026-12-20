@@ -115,3 +115,12 @@ Benjamin:
 - Energy production lives in units in the world, and the swarm only consumes.
 - A converter's efficiency is an upgrade ladder that starts crude.
 - Energy moves as cargo (cells) between the producers and the storage ships, as mass does.
+
+### 20 Dec 2026: energy storage
+Benjamin, told the swarm built 28 storage ships in 20 minutes once power was booked by the economy: "I think we should
+have a storage cap that is upgradeable via the tech tree. I also think we need a procgen system that allows us to
+build ships of varying capacity, kind of like we did with the mass storage ships."
+
+**Lessons.**
+- Capacity caps are upgrade levers, not fixed rules.
+- Storage machines come in procedurally varied sizes, as the haulers do.
