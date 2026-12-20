@@ -49,6 +49,11 @@ from each review here, and never marks them liked on its own.
 - **Grid: Gestation and Lean Hulls** (Swarm > grid, beside Capacitors). Gestation raises the largest energy ship the swarm may design (25k → 100k → 400k E a ship): the line turns from many small honeypots into a few swollen ones. Lean Hulls lowers `ship_mass` per E stored (16 → 10 → 6 kg a E): thinner membrane, fewer back plates, mass freed for cutters. The cap pulls against the Accumulator's Throat: burning stops at the cap, so Throat without Capacitors stalls. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **Burn efficiency** (Accumulator > Refinement; meta tiers too). A factor on E per kg: the stack flame shrinks, soot 0.03 → 0.01 → 0, the plume goes dark (Benjamin, 15 Dec: "churning and burning but eventually more efficient"). A stealth lever if waste is ever a signal. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **Footing** (Accumulator > Legs). Widens `acc_secure`'s search (a fifth of a stride today) and adds a talon: the machine walks onto rubble fields it now avoids. Where the Scavenger gait goes. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Creature size** (Swarm > Grid > Growth). Continuous size: E per kg of creature (×0.8/0.6/0.4 mass per E) and a size limit in E (×1.5 a tier). from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
+- **Density refinement** (Accumulator > Containment). "Compression" ×1.25/1.5/2 within a tier; tiers roughly ×1/3/10/30/100. Split from size so the two picks compete. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
+- **Metabolism** (energy reduction). The creature leaks a small share of its store a second (0.1% → 0.05% → 0.02% → 0): something real for energy reduction to cut. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
+- **Glow** (silence). How bright the creature is at a given fill, for when light becomes a signal. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
+- **Engorged surge.** Above 95% full, builds and research run faster. **Peristalsis:** growth as a steady kg/s while full, not lumps. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 
 
 ## Meta (between runs; swarm and game progression, unlocks)
@@ -74,6 +79,8 @@ from each review here, and never marks them liked on its own.
 - **Brood chambers.** An energy ship full for N minutes splits and spends its charge building cutters at a discount: storage becomes replication. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **Mid-run reinforcement.** At a share of the body eaten, a second Accumulator falls from orbit as a kinetic strike (the testbed's `drop_accumulator`); meta upgrades choose its device and where it lands. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **Build trigger.** The rule for building energy ships as data: from "full with fuel waiting" to "bought before a deficit". from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Density tiers** unlocked with each Accumulator device; **arrival size and fill**; **durability** (membrane and armour plates). from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
+- **The creature comes home.** It keeps 10/25/50% of its size into the next run. **Reflexes:** its fill moves the priority shares. **Ring closure** as a milestone. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
@@ -106,6 +113,7 @@ from each review here, and never marks them liked on its own.
 - **Hunting drop** (new behaviour). The reinforcement's strike aims at the loudest signal on the surface; the crater silences a civilisation and the machine eats what is left. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **Clean burn** (new behaviour). The furnace runs at efficiency tier 3 from the start: no flame, only heat shimmer. The loudest machine goes quiet. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **Swollen queen** (game changer). One energy ship has no cap and grows all run, its membrane spreading over the mother swarm; at launch its charge becomes the next run's starting pool and seeds a second mother swarm. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **+15% density** for one tier (small). **Anemic frenzy:** below 10% full, cutters cut faster and wear out faster. **Grid drinker:** runners drain civilisations' power plants. **Tapped worlds** (game changer): each finished world keeps a relay in its core, a permanent trickle into later runs. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 
 
 ## Hooks to keep open
@@ -142,4 +150,7 @@ stays possible later.
 - **Storage from need, not surplus.** The build trigger as data (surplus, deficit, target), so the meta tree can change it; Research bursts need a reserve sized for them. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **An efficiency factor on E per kg**, passed through `AccView` so the flame follows it. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **The cell size read from the first Accumulator** (mixed herds and drops make it wrong). from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **One `reserve_cap()`** (size × E per kg × density × bonuses) for building, loading and hashing; save size and density (today the load recomputes the cap from the ship count). from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
+- **Density never falls** (best medium unlocked); the colour mix is picture only. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
+- **Size can fall** (harm, hunger, carried home). from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 
