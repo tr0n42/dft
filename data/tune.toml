@@ -183,10 +183,22 @@ max = 20.0
 note = "Smoke module: the wind's slow eddies, some 240 m across (m/s), times the lever's smoke_stir (0.25 real, 2.5 movie): they tear old smoke open."
 
 [smoke_night]
-value = 0.0
+value = 1.0
 min = 0.0
 max = 1.0
-note = "Smoke module's drawing: night values (the art director's Wright's Night, 18 Dec): 1, smoke a dark body just over the night sky with a lighter sky-lit top, so machines stand out from it and fire, blasts and lights make it bright; 0, today's daylit grey. For Benjamin to pick."
+note = "Smoke module's drawing: night values (the art director's Wright's Night): smoke a dark body over the night sky with a lighter sky-lit top, fire, blasts and lights making it bright. On since 21 Dec (Benjamin: \"I really like the night smoke\") wherever the body's air is drawn faint enough that the sky behind is dark (smoke_night_air_lo/hi); 0: today's daylit grey everywhere."
+
+[smoke_night_air_lo]
+value = 0.15
+min = 0.0
+max = 1.0
+note = "Smoke's night values in full while the body's air is drawn under this strength (0 clear sky; the air hasn't been drawn since 15 Dec, so every body is dark sky for now)."
+
+[smoke_night_air_hi]
+value = 0.35
+min = 0.0
+max = 1.0
+note = "Smoke's night values gone (today's grey) once the body's air is drawn at this strength or more (thick bright air)."
 
 [smoke_settle_from]
 value = 15.0

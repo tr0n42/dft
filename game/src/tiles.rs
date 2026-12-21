@@ -620,6 +620,17 @@ fn lava_of(px: &[u8]) -> Option<Lava> {
 /// 26 Nov: the sky a bit darker and more varied).
 const AIR_ALPHA: f64 = 0.42;
 
+/// How strongly the body's air is drawn over the open sky (0 clear, up to about 0.5 for thick air),
+/// as the tiles draw it (the body whole): what the smoke's night values follow (smoke/mod.rs).
+/// 0 while the air isn't drawn (since 15 Dec).
+pub fn air_alpha(p: &dft_sim::planet::Planet) -> f64 {
+    if !AIR_DRAWN || p.spec.atmosphere_m <= 0.0 {
+        return 0.0;
+    }
+    let density = (1.0 + 0.25 * (p.spec.atmosphere_m.max(1.0) / 600.0).log10()).clamp(0.75, 1.3);
+    AIR_ALPHA * density
+}
+
 /// One texel of air at (x, y), `r` from the centre and a share `t` of the
 /// way up the atmosphere: denser near the ground and thinning faster with
 /// height (the sky above goes toward space), in haze layers lying along the

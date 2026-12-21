@@ -1947,8 +1947,18 @@ fn step(mut commands: Commands, mut smoke: ResMut<Smoke>, fleet: Res<crate::dron
                     // (The strongest light's own colour, never a mean: fire's and the ion's light
                     // averaged to a beige in no palette (the art critic, 18 Dec).)
                     let c = lights.iter().filter(|l| g.contains(l.0, 0.0)).max_by(|a, b| a.2.total_cmp(&b.2)).map(|l| l.4).unwrap_or_else(|| crate::look::ION.at(0.3));
-                    // (w: night values' share, `smoke_night`.)
-                    Vec4::new(c[0], c[1], c[2], crate::tune::screen("smoke_night", 0.0).clamp(0.0, 1.0) as f32)
+                    // (w: night values' share: `smoke_night` (Benjamin, 21 Dec: "I really like the
+                    // night smoke. let's use it if the atmosphere meets a certain alpha threshold
+                    // to where it would be more pleasing to watch"), full while the body's air is
+                    // drawn clear or faint (the sky dark behind the smoke), easing to today's grey
+                    // as it is drawn thicker, from `smoke_night_air_lo` to `smoke_night_air_hi`.)
+                    let night = {
+                        let air = crate::tiles::air_alpha(&body.0);
+                        let (lo, hi) = (crate::tune::screen("smoke_night_air_lo", 0.15), crate::tune::screen("smoke_night_air_hi", 0.35));
+                        let k = ((air - lo) / (hi - lo).max(1e-3)).clamp(0.0, 1.0);
+                        crate::tune::screen("smoke_night", 1.0).clamp(0.0, 1.0) * (1.0 - k * k * (3.0 - 2.0 * k))
+                    };
+                    Vec4::new(c[0], c[1], c[2], night as f32)
                 },
                 k: Vec4::new(crate::tune::screen("fire_sweep", 0.0) as f32, 0.0, 0.0, 0.0),
             };
