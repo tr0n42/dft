@@ -59,8 +59,11 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
 
 ## A new PC
 
-If Claude's memory folder for this project is empty, restore it from `docs/claude-memory/`
-(its README says how), then build the sim and the game and run the tests.
+Benjamin works on more than one PC. At the start of a session on a PC, pull first (keeping any
+unpushed local work), then merge `docs/claude-memory/` into this PC's memory folder: add what is
+missing, and where both hold a note on the same thing keep the newer decision. Copy anything this
+PC's memory has that the folder lacks back into `docs/claude-memory/` and commit it, so every PC
+ends up with the same notes.
 
 ## Git
 
