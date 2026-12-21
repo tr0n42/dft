@@ -71,6 +71,14 @@ pub struct Shape {
     pub whole: bool,
 }
 
+/// `f` applied to a place along and across the band.
+fn fray_at(p: (f64, f64), f: &dyn Fn(f64, f64) -> (f64, f64)) -> (f64, f64) {
+    f(p.0, p.1)
+}
+
+/// How far past its ends (in its mean half thicknesses) stray drones buzz.
+pub const STRAY_H: f64 = 3.0;
+
 /// Smooth wandering in [-1, 1]: a few sines at unrelated frequencies.
 fn wave(x: f64, p: f64) -> f64 {
     ((x + p).sin() + 0.6 * (2.13 * x + 1.7 * p + 0.4).sin() + 0.35 * (4.71 * x - 0.9 * p + 2.1).sin()) / 1.95
@@ -130,12 +138,16 @@ impl Shape {
         let knots = 0.5 + 0.5 * wave(wx * 6.3 - wy * 3.9 + 7.0, -tt * 0.11);
         let mut half = self.h * (0.3 + 0.8 * swell + 0.4 * lumps + 0.25 * knots);
         if !self.whole {
-            // The ends: thinning out raggedly over a few thicknesses (no cap).
+            // The ends: a little narrower over the last few thicknesses, never pinched (Benjamin,
+            // 21 Dec: "the swarm looks like a banana with as strongly as it pinches off. make the
+            // ends more of a fuzzy taper with random drones buzzing around instead of a definitive
+            // squeeze to high density"): it went to nothing, and every rope turning there was
+            // squeezed into the tip. Its drones thin out there instead (`crowd`).
             let to_end = (self.half - d.abs()) * self.alt;
             let fade = self.h * (2.5 + 1.5 * (0.5 + 0.5 * wave(d.signum() * 7.0, tt * 0.06)));
             if to_end < fade {
                 let q = (to_end / fade).max(0.0);
-                half *= q * q * (3.0 - 2.0 * q);
+                half *= 0.6 + 0.4 * q * q * (3.0 - 2.0 * q);
             }
         }
         (mid, half.max(0.0))
@@ -168,7 +180,20 @@ impl Shape {
         let x = d * self.alt / scale;
         let (wx, wy) = if self.whole { let k = (TAU * self.alt / scale / 6.0).round().max(1.0); ((d * k).cos(), (d * k).sin()) } else { (x, 0.0) };
         let c = 0.5 + 0.5 * (0.65 * wave(wx * 1.7 + wy * 1.1 + 9.0, self.t * 0.05) + 0.35 * wave(wx * 4.3 - wy * 2.3 + 2.0, -self.t * 0.08));
-        0.25 + 0.75 * c.clamp(0.0, 1.0)
+        let c = 0.25 + 0.75 * c.clamp(0.0, 1.0);
+        if self.whole {
+            return c;
+        }
+        // The ends: its drones thinning out over the last several thicknesses to a few strays
+        // buzzing a little past it (`STRAY_H` thicknesses), a fuzzy taper, not a squeeze.
+        let to_end = (self.half - d.abs()) * self.alt;
+        let fade = 7.0 * self.h;
+        let past = STRAY_H * self.h;
+        if to_end < -past {
+            return 0.0;
+        }
+        let q = ((to_end + past) / (fade + past)).clamp(0.0, 1.0);
+        c * (0.04 + 0.96 * q * q * (3.0 - 2.0 * q))
     }
 
     /// Whether world point (x, y) is inside the swarm (with a margin, m).
@@ -374,7 +399,8 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
         // thickness across) in the world, and the band's half thickness there.
         let place = |s: f64, wl: f64| -> ((f64, f64), f64, f64) {
             let a = sh.centre + s / sh.alt;
-            let (mid, half) = sh.at(a);
+            // (A stray past its end: about the end's own height and thickness.)
+            let (mid, half) = sh.at(if sh.whole { a } else { a.clamp(sh.centre - sh.half, sh.centre + sh.half) });
             let half_d = half.max(min_half);
             // (Not held at its edge: clamped there, every drone straying out
             // piled up on it, an outline, "a giant paramecium"; Benjamin, 15
@@ -546,7 +572,9 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                 // turnings laid on one another, as a waiting cutter's).
                 let sp = (9.0 / n_ropes as f64).max(0.4);
                 for &(s0, s1) in &spans {
-                    let (j0, j1) = (((s0 - 60.0) / sp).floor() as i64, ((s1 + 60.0) / sp).ceil() as i64);
+                    // (A little past its ends too: the strays, `crowd`.)
+                    let reach = 60.0f64.max((STRAY_H + 1.0) * sh.h);
+                    let (j0, j1) = (((s0 - reach) / sp).floor() as i64, ((s1 + reach) / sp).ceil() as i64);
                     // (Every `stride`th when only a share is drawn: looked at
                     // one by one, an Earth-size swarm's hundred million
                     // places took 30 ms a frame to pass over.)
@@ -564,7 +592,7 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                         let kind = if unit(h, 4) < 0.08 { 3 } else if unit(h, 4) < 0.35 { 1 } else { 0 };
                         let lazy = if kind == 3 { 0.45 } else { 1.0 };
                         let sj = j as f64 * sp + 40.0 * (real * 0.03 * slow + unit(h, 5) * TAU).sin();
-                        if !sh.whole && sj.abs() > len * 0.5 {
+                        if !sh.whole && sj.abs() > len * 0.5 + STRAY_H * sh.h {
                             continue;
                         }
                         let at = |tt: f64| {
@@ -672,12 +700,23 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                     let own = (unit(h, 4) - 0.5) * 0.8 * spacing + if kind == 2 { real * pace } else { 0.0 };
                     let p = sense * (k as f64 * spacing + run + own);
                     let twist = thick * (TAU * (p / pitch) + unit(h, 5) * TAU).sin() + (unit(h, 6) - 0.5) * thick;
-                    let (s, wl) = on_rope(p);
+                    // (Frayed toward the band's ends: each drone of a rope turning there scattered
+                    // along and across, out past the end too, so the turn is a loose cloud, not a
+                    // crisp arc: Benjamin, 21 Dec, "a fuzzy taper with random drones buzzing around".)
+                    let fray = |s: f64, wl: f64| -> (f64, f64) {
+                        if sh.whole {
+                            return (s, wl);
+                        }
+                        let e = ((s.abs() - (straight * 0.5 - cap)) / (2.0 * cap)).clamp(0.0, 1.0);
+                        let buzz = (real * (0.7 + 0.6 * unit(h, 11)) + unit(h, 12) * TAU).sin();
+                        (s + s.signum() * e * (unit(h, 9) * (STRAY_H + 1.0) * sh.h + 0.3 * cap * buzz), wl + e * ((unit(h, 10) - 0.5) * 1.6 + 0.2 * buzz))
+                    };
+                    let (s, wl) = fray_at(on_rope(p), &fray);
                     let (q, half_d, a) = place(s, wl + twist);
                     if unit(h, 8) > sh.crowd(a) {
                         continue;
                     }
-                    let (s2, wl2) = on_rope(p + sense * 1.5);
+                    let (s2, wl2) = fray_at(on_rope(p + sense * 1.5), &fray);
                     let (q2, ..) = place(s2, wl2 + twist);
                     let (x, y, gone) = scatter(q.0, q.1, s, (wl + twist) * half_d);
                     if unit(h, 7) < gone {
