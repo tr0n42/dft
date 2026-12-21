@@ -1236,7 +1236,9 @@ static PICS: LazyLock<Mutex<(u64, HashMap<(u64, u32, Kit, u8, u8), (Arc<Pic>, u6
 static DESIGN_BUDGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 
 fn pic(seed: u64, segs: u32, max_segs: u32, kit: Kit, fill: f32) -> Arc<Pic> {
-    pic_now(seed, segs, max_segs, kit, fill, [3, 3]).expect("a design")
+    // (DFT_SHIP_AGE=0-3: the stills' age, for the viewer; weathered unless set.)
+    let a = std::env::var("DFT_SHIP_AGE").ok().and_then(|v| v.parse::<u8>().ok()).unwrap_or(3).min(3);
+    pic_now(seed, segs, max_segs, kit, fill, [a, a]).expect("a design")
 }
 
 /// As `pic`, or none when this frame's new designs are spent and the ship has none to show
@@ -2026,7 +2028,7 @@ impl Geom {
             let xl = (p.lens_u + 0.5) * e.0 + (p.win_lo + p.win_h * 0.5) * e.1;
             let lv = up.1.abs().clamp(0.0, 1.0);
             lens_x = (xmin + xmax) * 0.5 + (xl - (xmin + xmax) * 0.5) * lv;
-            let mut w = p.lens_w.clamp((8.0f32).max(4.0 * g), extent);
+            let mut w = p.lens_w.clamp((8.0f32).max(4.0 * g).min(extent), extent);
             // (A low dome, about four times as wide as deep: 40 by 10 blocks at a 0.08 share in
             // the director's mock.)
             let mut d = 1.5 * area / w;
