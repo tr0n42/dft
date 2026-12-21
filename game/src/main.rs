@@ -123,6 +123,7 @@ mod sway;
 mod lights;
 mod cargo;
 mod eships;
+mod parts;
 mod rnd;
 mod rig;
 mod tiles;

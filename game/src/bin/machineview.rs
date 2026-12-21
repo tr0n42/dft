@@ -49,6 +49,9 @@ mod acc_devices;
 #[path = "../acc_parts.rs"]
 #[allow(dead_code)]
 mod acc_parts;
+#[path = "../parts.rs"]
+#[allow(dead_code)]
+mod parts;
 #[path = "../eships.rs"]
 #[allow(dead_code)]
 mod eships;

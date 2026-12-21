@@ -228,12 +228,25 @@ pub struct Layout {
 
 struct Bake {
     cells: Vec<(i32, i32, [f32; 4])>,
+    /// The same blocks in their own colours, unlinearised (for `still_blocks`).
+    raw: Vec<(i32, i32, [f32; 3])>,
 }
 
 impl Bake {
     fn put(&mut self, x: i32, y: i32, c: [f32; 3]) {
         self.cells.push((x, y, lin(c)));
+        self.raw.push((x, y, c));
     }
+}
+
+/// One shared part's still blocks, `w` by `h` from (0, 0), for other machines (parts.rs: the
+/// shared library's door; the energy storage ships, 20 Dec). Colours as the Accumulator draws
+/// them: the caller repaints them in its own materials.
+pub(crate) fn still_blocks(k: K, w: i32, h: i32, salt: u64, n: i32) -> Vec<(i32, i32, [f32; 3])> {
+    let p = Placed { k, x0: 0, y0: 0, w, h, salt, n, path: Vec::new(), med: Med::Lamp };
+    let mut b = Bake { cells: Vec::new(), raw: Vec::new() };
+    part_still(&mut b, &p);
+    b.raw
 }
 
 /// A lobe's row at height y: (inner, outer) x (as positive), front or rear.
@@ -443,7 +456,7 @@ pub fn layout(geo: &AccGeo, sheet: Sheet, bay: (i32, i32)) -> Layout {
         pts.push((cx, y1));
         pts
     };
-    let mut bake = Bake { cells: Vec::new() };
+    let mut bake = Bake { cells: Vec::new(), raw: Vec::new() };
     let mut routes: Vec<Route> = Vec::new();
     // H: the header over the cell, joining both trunks (Murray: the trunks and header 7, the
     // branches 5, the capillaries 3).
