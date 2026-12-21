@@ -539,6 +539,69 @@ impl Default for RefitSpec {
     }
 }
 
+/// The arrival on a body (src/units/arrival.rs; Benjamin, 21 Dec: "An arrival, as we'll call it,
+/// goes in this order"): the Accumulator lands first, prefilled with fuel, and starts making
+/// power; the swarm streams in; it builds its first cargo ship and loads it with the seed
+/// material it brought; it builds its first energy storage ship (empty: the swarm holds
+/// `cache_e` itself, full) while it builds its first hauler and sends its first flock of cutters
+/// down. Off unless switched on: the game switches it on (an economy change, recorded with each
+/// game for replays), the simulation's tests keep the old instant start.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ArrivalSpec {
+    #[serde(default)]
+    pub enabled: bool,
+    /// The seed material the swarm brings from the master swarm (kg), as the refined elements
+    /// in `production.start_refined`'s proportions ("just assume 100kt of material necessary to
+    /// build cutters, haulers, and cargo ships").
+    #[serde(default = "arrival_seed_kg")]
+    pub seed_kg: f64,
+    /// The energy the swarm holds itself, arriving full (E): energy storage ships add to it.
+    #[serde(default = "arrival_cache_e")]
+    pub cache_e: f64,
+    /// How long the swarm takes to stream in, its first cargo ship to be built and then loaded,
+    /// and its first energy storage ship to be built (s).
+    #[serde(default = "arrival_swarm_in_s")]
+    pub swarm_in_s: f64,
+    #[serde(default = "arrival_cargo_build_s")]
+    pub cargo_build_s: f64,
+    #[serde(default = "arrival_cargo_load_s")]
+    pub cargo_load_s: f64,
+    #[serde(default = "arrival_eship_build_s")]
+    pub eship_build_s: f64,
+    /// What the first cargo ship's hull costs (kg of the seed material).
+    #[serde(default = "arrival_cargo_kg")]
+    pub cargo_kg: f64,
+}
+
+fn arrival_seed_kg() -> f64 {
+    100_000_000.0
+}
+fn arrival_cache_e() -> f64 {
+    50_000.0
+}
+fn arrival_swarm_in_s() -> f64 {
+    20.0
+}
+fn arrival_cargo_build_s() -> f64 {
+    20.0
+}
+fn arrival_cargo_load_s() -> f64 {
+    25.0
+}
+fn arrival_eship_build_s() -> f64 {
+    // (The game's own build of a new ship lasts this long: game/src/eships.rs BIRTH_S.)
+    40.0
+}
+fn arrival_cargo_kg() -> f64 {
+    1_000_000.0
+}
+
+impl Default for ArrivalSpec {
+    fn default() -> Self {
+        ArrivalSpec { enabled: false, seed_kg: arrival_seed_kg(), cache_e: arrival_cache_e(), swarm_in_s: arrival_swarm_in_s(), cargo_build_s: arrival_cargo_build_s(), cargo_load_s: arrival_cargo_load_s(), eship_build_s: arrival_eship_build_s(), cargo_kg: arrival_cargo_kg() }
+    }
+}
+
 /// The energy grid (src/energy.rs; Benjamin, 15 Dec: "an economy of deltas
 /// with a usable reserve pool").
 #[derive(Debug, Clone, Deserialize)]
@@ -1015,6 +1078,8 @@ pub struct Economy {
     pub energy: EnergySpec,
     #[serde(default)]
     pub accumulator: AccumulatorSpec,
+    #[serde(default)]
+    pub arrival: ArrivalSpec,
     #[serde(default)]
     pub perk: Vec<Perk>,
     pub intelligence: Intelligence,

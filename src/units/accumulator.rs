@@ -752,7 +752,7 @@ impl Sim {
         let foot_a = feet_round(spec, a, g);
         let foot_r = foot_a.map(|fa| self.acc_ground(fa, g));
         let landed = now + self.ticks(spec.land_s);
-        self.accumulators.push(Accumulator { id, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: 0.0, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier, burning: false, burn_frac: 0.0, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, intake: 0.0, jet_at: (0, 0), impacted: false, pit_r: 0.0 });
+        self.accumulators.push(Accumulator { id, a, foot_a, foot_r, stride: None, next_leg: 0, goal_a: a, walked: 0.0, pause_until: landed + self.ticks(spec.wake_s), dropped: now, landed, hopper_kg: if self.arrival.active { spec.hopper_kg } else { 0.0 }, hopper_e: 0.0, hopper_el: 0, charge: 0.0, tier, burning: false, burn_frac: 0.0, next_down: landed + self.ticks(spec.wake_s), next_up: landed + self.ticks(spec.wake_s), last: now, trips: Vec::new(), events: Vec::new(), took_at: 0, flare: None, lash: None, eaten_kg: 0.0, intake: 0.0, jet_at: (0, 0), impacted: false, pit_r: 0.0 });
     }
 
     /// An Accumulator dropped over a point with the device asked for (0 the
@@ -933,7 +933,8 @@ impl Sim {
             let fall = self.ticks(((self.mother.radius - ground).max(10.0)) / spec.courier_mps.max(0.1)).max(1);
             let every = self.ticks(spec.courier_every_s).max(1);
             let tier = ac.tier;
-            if now >= ac.next_down {
+            // (No fuel down till the arrival's cargo ship is loaded: it lands with a full hopper.)
+            if now >= ac.next_down && !self.arrival_holds() {
                 let coming: f64 = ac.trips.iter().filter(|t| !t.up).map(|t| t.kg).sum();
                 if crate::flag!("DFT_ACCDBG") {
                     let best = self.best_fuel(tier, spec.courier_kg);
@@ -1145,6 +1146,10 @@ impl Sim {
     /// newest ship that can grows a tank segment (paid in mass); when every
     /// one is at its most, a new ship is started, up to `max_ships`.
     fn energy_ships_work(&mut self) {
+        // (The arrival builds the first itself: units/arrival.rs.)
+        if self.arrival_building() {
+            return;
+        }
         let es = self.eco.energy.clone();
         // (Full: an awake Accumulator's burning is held back for want of room in the reserve
         // (one second of its burn would overflow it) with fuel there to burn. Not the size of a
@@ -1183,7 +1188,7 @@ impl Sim {
             None => self.store.start_ship(es.new_segs, es.segs, self.tick),
         }
         self.store.full_since = self.tick;
-        self.grid.cap = self.store.cap(es.seg_e, self.cell_mult(), self.cell_level());
+        self.grid.cap = self.swarm_cache() + self.store.cap(es.seg_e, self.cell_mult(), self.cell_level());
     }
 
     /// The accumulators, for drawing.

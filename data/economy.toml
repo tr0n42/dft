@@ -271,6 +271,16 @@ max_ships = 48               # ...up to this many ships
 digest_s = 120               # delivered mass is digested into energy over about this long (a flow, not a lump at each unloading; the game-flow critic, 15 Dec)
 fab_e_per_kg = 0.01          # making parts draws this much energy per kg as the fabricator works (parts creation is a consumer: Benjamin, 15 Dec); short of it, it slows
 
+[arrival]                    # the arrival on a body (src/units/arrival.rs; Benjamin, 21 Dec): the Accumulator lands first and starts making power, the swarm streams in, builds and loads its first cargo ship, then builds its first energy storage ship while its first hauler and flock go down
+enabled = false              # the game switches it on for every new game (DFT_ARRIVAL=0: the old instant start); the simulation's tests keep the old start
+seed_kg = 100000000          # the seed material the swarm brings from the master swarm: 100 kt, as the refined elements in [production.start_refined]'s proportions
+cache_e = 50000              # the energy the swarm holds itself, arriving full; energy storage ships add their tanks to it (Benjamin: "I don't yet know what that cap should be per ship")
+swarm_in_s = 20              # the swarm streaming in once the Accumulator is awake
+cargo_build_s = 20           # its first cargo ship being built...
+cargo_load_s = 25            # ...and loaded with the seed material: the material economy starts when it is in
+eship_build_s = 40           # its first energy storage ship being built, empty (its first hauler and flock go down meanwhile)
+cargo_kg = 1000000           # the first cargo ship's hull, from the seed material (kg)
+
 [accumulator]                # the swarm's energy converter (src/units/accumulator.rs; Benjamin, 15 Dec): a giant four-legged walker; couriers bring fuel down, carry charged cells up
 length_m = 220               # its length (m): the giant on the ground (200 until 17 Dec, its lobes made bigger) (the cinematic critic: 2-4 pixels from orbit, honestly)
 stomp_cells = 90              # each footfall throws the ground aside: up to this many exposed cells under the foot (Benjamin, 18 Dec: "stomp down onto the ground, blasting material away and showing the weight of the bot"; "we don't need shock fronts per footfall. just ejected material")

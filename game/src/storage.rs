@@ -48,6 +48,10 @@ pub const MAX_CAP: f64 = 64.0 * BASE_CAP;
 const MAX_SHOWN: usize = 240;
 /// The gap between storage drones' lanes (m).
 const LANE_GAP_M: f64 = 8.0;
+/// The most sleeve drones drawn in the cutters' own designs (the rest as marks).
+const SLEEVE_SHAPES_MOST: u64 = 700;
+/// Couriers a second loading the founding cargo ship (the arrival).
+const LOAD_COURIERS_PER_S: f64 = 18.0;
 /// Each courier carries this much from storage (kg).
 const COURIER_KG: f64 = 20_000.0;
 /// At most this many being built at once.
@@ -312,6 +316,9 @@ struct Flight {
     /// The fuels it carries for the Accumulators (by element): those in the fuel bunker when it
     /// was built; none listed, every fuel (the swarm's founding ship).
     fuels: Option<Vec<u16>>,
+    /// Built by the arrival (the founding ship): its build kept in step with the arrival's own
+    /// phase, by game time.
+    arrival: bool,
 }
 
 /// An empty storage drone falling out of the swarm.
@@ -364,6 +371,8 @@ struct Storage {
     prev_held: f64,
     prev_spent: f64,
     courier_debt: f64,
+    /// Loading couriers owed (the arrival), not launched yet.
+    load_owed: f64,
     flights: Vec<Flight>,
     made: u64,
     /// The sleeves of drones new ones are built in: the near side (over
@@ -386,13 +395,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // sixteenth.)
     let cloud = crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, crate::swarmview::Z_INSIDE + 0.01, 1.0 / 16.0);
     let cloud_back = crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, crate::swarmview::Z_INSIDE - 0.01, 1.0 / 16.0);
-    commands.insert_resource(Storage { falling: Vec::new(), couriers: Vec::new(), prev_held: 0.0, prev_spent: 0.0, courier_debt: 0.0, flights: Vec::new(), made: 0, cloud, cloud_back, centre: f64::NAN, last: 0.0 });
-}
-
-fn quad(pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, p: Vec2, hh: f32, c: Color) {
-    let c = c.to_linear();
-    pos.extend_from_slice(&[[p.x - hh, p.y - hh, 0.0], [p.x + hh, p.y - hh, 0.0], [p.x + hh, p.y + hh, 0.0], [p.x - hh, p.y - hh, 0.0], [p.x + hh, p.y + hh, 0.0], [p.x - hh, p.y + hh, 0.0]]);
-    col.extend_from_slice(&[[c.red, c.green, c.blue, c.alpha]; 6]);
+    commands.insert_resource(Storage { falling: Vec::new(), couriers: Vec::new(), prev_held: 0.0, prev_spent: 0.0, courier_debt: 0.0, load_owed: 0.0, flights: Vec::new(), made: 0, cloud, cloud_back, centre: f64::NAN, last: 0.0 });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -407,6 +410,8 @@ fn place(
     mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
     lights: Res<crate::lights::Lights>,
     swarm: Res<crate::swarmview::SwarmNow>,
+    fleet: Res<crate::drones::Fleet>,
+    body: Res<crate::Body>,
     time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut q: Query<(&mut Transform, &mut Sprite, &mut Visibility), With<StorageDrone>>,
@@ -446,9 +451,13 @@ fn place(
     }
     st.centre = sh.centre;
     let mix: crate::cargo::Mix = mix;
-    if sh.exists() {
-        // (Those there when the game starts were built long ago.)
-        let first = st.flights.is_empty();
+    // The arrival (dft-sim units/arrival.rs): no cargo ship till the swarm has come; the founding
+    // one built while the arrival builds it, by its clock, sized for the seed material it brings.
+    let arr = swarm.1;
+    let arriving = arr.active && arr.phase <= 2;
+    if sh.exists() && !(arr.active && arr.phase < 2) {
+        // (Those there when the game starts were built long ago; not the arrival's.)
+        let first = st.flights.is_empty() && !arr.active;
         loop {
             let holding: f64 = st.flights.iter().map(|f| f.cap).sum();
             let overflow = held - holding;
@@ -461,8 +470,9 @@ fn place(
             if (overflow < BASE_CAP * 0.5 && !founding) || st.flights.len() >= MAX_SHOWN || (!first && building >= MAX_BUILDING) {
                 break;
             }
-            // Built for the overflow (at least a base one's worth).
-            let cap = overflow.clamp(BASE_CAP, MAX_CAP);
+            // Built for the overflow (at least a base one's worth); the founding ship of an
+            // arrival for all the seed material.
+            let cap = if founding && arr.active { arr.seed.max(overflow) } else { overflow }.clamp(BASE_CAP, MAX_CAP);
             let k = st.made;
             st.made += 1;
             let seed = dft_sim::noise::hash(k, 7, 0, 0x5707);
@@ -540,7 +550,7 @@ fn place(
                 lamps,
                 seed,
                 born: if first { real - 1000.0 } else { real },
-                build_s: (6.0 * scale.powf(0.6)).min(30.0),
+                build_s: if founding && arriving { (arr.dur - 1.0).max(1.0) } else { (6.0 * scale.powf(0.6)).min(30.0) },
                 built: if first { n } else { 0 },
                 full: if first { None } else { Some(full) },
                 order,
@@ -548,7 +558,37 @@ fn place(
                 ore_cells,
                 shown_fill: 1.0,
                 fuels: if founding { None } else { Some(fuel_els.clone()) },
+                arrival: founding && arriving,
             });
+        }
+        // (The founding ship's build in step with the arrival's: its start put where the arrival's
+        // game time says, so it is done as the phase ends at any game speed.)
+        if arr.active && arr.phase == 2 {
+            for f in st.flights.iter_mut().filter(|f| f.arrival) {
+                f.born = real - (fleet.clock - arr.since).max(0.0);
+                f.build_s = (arr.dur - f.gather_s()).max(1.0);
+            }
+        }
+        // Loading it (the arrival): couriers stream from the swarm into its hatch, carrying the
+        // seed material, while the arrival moves it into the stockpile.
+        if arr.active && arr.phase == 3 {
+            if let Some((fa, fro, fh)) = st.flights.iter().find(|f| f.arrival && !f.ro.is_nan()).map(|f| (f.a, f.ro, f.h)) {
+                let rr = sh.at(fa).0 + fro - fh as f64 * 0.5;
+                let hatch = (fa.cos() * rr, fa.sin() * rr);
+                st.load_owed += dt * LOAD_COURIERS_PER_S;
+                let due = st.load_owed.floor() as usize;
+                st.load_owed -= due as f64;
+                for i in 0..due.min(24) {
+                    let k = st.made.wrapping_mul(977) ^ ((real * 1000.0) as u64) ^ (i as u64) << 40 ^ 0x10AD;
+                    let a = sh.thick_a(fa + (crate::rnd::unit(k, 1) - 0.5) * 2.0 * 250.0 / sh.alt.max(1.0));
+                    let (m2, h2) = sh.at(a);
+                    let r2 = m2 + (crate::rnd::unit(k, 2) - 0.5) * h2;
+                    let from = (a.cos() * r2, a.sin() * r2);
+                    let dist = (hatch.0 - from.0).hypot(hatch.1 - from.1);
+                    let g = 0.45 + 0.15 * crate::rnd::unit(k, 3) as f32;
+                    st.couriers.push(Courier { from, to: hatch, t0: real + i as f64 * 0.05, dur: (dist / 28.0).max(1.5), cargo: [g, g * 0.97, g * 0.92], seed: k });
+                }
+            }
         }
         // Stock taken out (for building): couriers carry it from the
         // newest storage drone to where it is wanted in the swarm.
@@ -581,9 +621,13 @@ fn place(
         // it drops out of the swarm (and will hit the ground hard).
         loop {
             let holding: f64 = st.flights.iter().map(|f| f.cap).sum();
+            let last = st.flights.len() <= 1;
             let Some(f) = st.flights.last_mut() else { break };
             let left = held - (holding - f.cap);
-            if left > 0.0 || f.full.is_some() {
+            // (The last one stays, empty or not: every swarm has its cargo ship (Benjamin, 21 Dec).
+            // The arrival's founding ship, built empty before it is loaded, dropped out the moment
+            // it was done, and another was built and dropped, again and again.)
+            if left > 0.0 || f.full.is_some() || last {
                 let fill = (left / f.cap).clamp(0.0, 1.0);
                 if (fill - f.shown_fill).abs() > 0.01 && f.full.is_none() {
                     f.shown_fill = fill;
@@ -844,10 +888,25 @@ fn place(
     // True to scale at every zoom (never under two pixels across).
     let px_per_m = (1.0 / v.mpp) as f32;
     let sized = |w: usize, h: usize| Vec2::new((w as f32 * px_per_m).max(2.0), (h as f32 * px_per_m).max(2.0 * h as f32 / w as f32));
-    let knot_c = [0.36 * 0.72 + lc[0] * 0.55 * 0.28, 0.42 * 0.72 + lc[1] * 0.55 * 0.28, 0.39 * 0.72 + lc[2] * 0.55 * 0.28];
     let (mut kp, mut kc): (Vec<[f32; 3]>, Vec<[f32; 4]>) = (Vec::new(), Vec::new());
     let (mut bp, mut bc): (Vec<[f32; 3]>, Vec<[f32; 4]>) = (Vec::new(), Vec::new());
     let hh0 = ((2.0 / v.mpp) as f32).max(1.5) * 0.5;
+    // (The builders and couriers in the swarm's own looks since 21 Dec (Benjamin: "revamp the
+    // in-swarm production animations to reflect our newer generation of the swarm's graphics"):
+    // drones in the machines' metal with an eye in the swarm's light, the cutters' own designs
+    // close in; the carriers and couriers the shared biomechanical courier. They were plain grey
+    // squares fading out with transparency.)
+    let scr = crate::machines::Screen::from(&v);
+    let designs = (v.mpp <= 0.6).then(|| crate::machines::cutters(body.0.spec.seed));
+    let lcv = lights.rgb();
+    let metal = |m: crate::look::Metal, g: f32, k: f32| {
+        let c = m.rgb(g);
+        crate::machines::lin([c[0] * k, c[1] * k, c[2] * k])
+    };
+    let mark = |pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, p: Vec2, hh: f32, c: [f32; 4]| {
+        pos.extend_from_slice(&[[p.x - hh, p.y - hh, 0.0], [p.x + hh, p.y - hh, 0.0], [p.x + hh, p.y + hh, 0.0], [p.x - hh, p.y - hh, 0.0], [p.x + hh, p.y + hh, 0.0], [p.x - hh, p.y + hh, 0.0]]);
+        col.extend_from_slice(&[c; 6]);
+    };
     for f in st.flights.iter() {
         let lamp = lights.at(real, f.a);
         let age = real - f.born;
@@ -886,14 +945,18 @@ fn place(
         let (ca, sa) = (turn.cos(), turn.sin());
         let to_world = |lx: f64, ly: f64| (x + lx * ca - ly * sa, y + lx * sa + ly * ca);
         let (fw, fh) = (f.w as f64, f.h as f64);
-        // The sleeve: drones wheeling round it as round a cylinder lying
-        // along it, the near side passing over it, the far side behind; thin
-        // enough to see the build through. After, it loosens and thins away.
+        // The sleeve: drones wheeling round it as round a cylinder lying along it, the near side
+        // passing over it, the far side behind; thin enough to see the build through. After, it
+        // loosens and thins away (fewer, never faded).
         let gather = (age / f.gather_s()).clamp(0.0, 1.0);
         let after = ((age - f.formed_s()) / (f.gone_s() - f.formed_s())).clamp(0.0, 1.0);
-        let count = ((850.0 * f.scale) * gather * (1.0 - after)).min(5000.0) as u64;
+        // (Thin enough to see the blocks go on through it, for a big ship too: it grew with the
+        // ship's length, and round the arrival's founding ship it was a solid wall.)
+        let count = ((700.0 * f.scale.sqrt()) * gather * (1.0 - after)).min(2500.0) as u64;
         let swell = 1.0 + 1.8 * after + 0.6 * (1.0 - gather);
         let dir = if flip { -1.0 } else { 1.0 };
+        let fa = f.a;
+        let lamp_k = crate::lights::Lights::pulse(real, fa);
         for i in 0..count {
             let (u1, u2, u3) = (crate::rnd::unit(f.seed, 3 * i + 1000), crate::rnd::unit(f.seed, 3 * i + 1001), crate::rnd::unit(f.seed, 3 * i + 1002));
             let lx = dir * ((u1 - 0.5) * fw * 1.15 + (real * (0.3 + 0.4 * u3) + u2 * 6.28).sin() * 1.2);
@@ -904,18 +967,27 @@ fn place(
             let near = th.cos() >= 0.0;
             let (wx, wy) = to_world(lx, ly);
             let p = v.to_screen(wx, wy);
-            let shade = (if near { 0.6 + 0.3 * th.cos() } else { 0.45 }) as f32 * (0.85 + 0.3 * u1 as f32);
-            let c = Color::srgba(knot_c[0] * shade, knot_c[1] * shade, knot_c[2] * shade, 1.0 - after as f32);
-            let hh = hh0 * (0.9 + 0.4 * u3 as f32);
-            if near {
-                quad(&mut kp, &mut kc, p, hh, c);
-            } else {
-                quad(&mut bp, &mut bc, p, hh, c);
+            // (Heading round the sleeve: its turn's way in the ship's frame, into the world's.)
+            let (dl0, dl1) = (0.15 * dir, th.cos() * rad.signum());
+            let dn = (dl0 * dl0 + dl1 * dl1).sqrt().max(1e-6);
+            let (dx, dy) = ((ca * dl0 - sa * dl1) / dn, (sa * dl0 + ca * dl1) / dn);
+            let id = f.seed ^ (i << 8);
+            let (pos, col) = if near { (&mut kp, &mut kc) } else { (&mut bp, &mut bc) };
+            let shade = (if near { 0.85 + 0.15 * th.cos() } else { 0.55 }) as f32;
+            match (&designs, i < SLEEVE_SHAPES_MOST) {
+                (Some(ds), true) => crate::machines::draw_cutter(ds, &scr, p, id, (dx as f32, dy as f32), 0, lcv, lamp_k * shade, None, pos, col),
+                _ => {
+                    let g = u1 as f32;
+                    mark(pos, col, p, hh0 * (0.9 + 0.4 * u3 as f32), metal(if near { crate::look::Metal::Armour } else { crate::look::Metal::Strut }, g, shade));
+                    if i % 3 == 0 && near {
+                        mark(pos, col, p, (hh0 * 0.5).max(0.5), crate::machines::lin([lcv[0] * lamp_k, lcv[1] * lamp_k, lcv[2] * lamp_k]));
+                    }
+                }
             }
         }
-        // The carriers: drones bringing the next blocks in from the sleeve,
-        // each flying to where its block goes on.
-        if f.full.is_some() {
+        // The carriers: couriers bringing the next blocks in from the sleeve, each carrying its
+        // block (in its own colour) to where it goes on.
+        if let Some(full) = &f.full {
             let q = ((age - f.gather_s()) / f.build_s).clamp(0.0, 1.0);
             let n = f.order.len() as f64;
             let due_f = (q * q * (3.0 - 2.0 * q)) * n;
@@ -935,8 +1007,12 @@ fn place(
                 let (lx, ly) = (sx + (cx - sx) * e, sy + (cy - sy) * e);
                 let (wx, wy) = to_world(lx, ly);
                 let p = v.to_screen(wx, wy);
-                let c = Color::srgb(0.5 + lc[0] * 0.5, 0.5 + lc[1] * 0.5, 0.5 + lc[2] * 0.5);
-                quad(&mut kp, &mut kc, p, hh0 * 0.8, c);
+                let (dlx, dly) = (cx - sx, cy - sy);
+                let dn = dlx.hypot(dly).max(1e-6);
+                let d = (((ca * dlx - sa * dly) / dn) as f32, ((sa * dlx + ca * dly) / dn) as f32);
+                let block = full.get(cell * 4..cell * 4 + 3).map_or([0.5, 0.5, 0.5], |b| [b[0] as f32 / 255.0, b[1] as f32 / 255.0, b[2] as f32 / 255.0]);
+                mark(&mut kp, &mut kc, Vec2::new(p.x - d.0 * px_per_m, p.y - d.1 * px_per_m), (0.5 * px_per_m).max(0.5), crate::machines::lin(block));
+                crate::machines::draw_courier(&scr, p, (f.seed ^ k as u64) as u32, d, lcv, lamp_k, &mut kp, &mut kc);
             }
         }
     }
@@ -972,11 +1048,11 @@ fn place(
             continue;
         }
         let p = v.to_screen(x, y);
-        let hull = Color::srgb(0.42, 0.45, 0.44);
-        let lamp = lights.at(real, x.atan2(y));
-        for (ox, oy, k) in [(-0.5f32, 0.5f32, hull), (0.5, 0.5, lamp), (-0.5, -0.5, Color::srgb(c.cargo[0], c.cargo[1], c.cargo[2])), (0.5, -0.5, hull)] {
-            quad(&mut kp, &mut kc, Vec2::new(p.x + ox * cell, p.y + oy * cell), cell * 0.5, k);
-        }
+        // (The shared biomechanical courier, its cargo under it.)
+        let d = ((dx / d) as f32, (dy / d) as f32);
+        let lamp_k = crate::lights::Lights::pulse(real, y.atan2(x));
+        mark(&mut kp, &mut kc, Vec2::new(p.x - d.0 * cell, p.y - d.1 * cell), cell * 0.5, crate::machines::lin(c.cargo));
+        crate::machines::draw_courier(&scr, p, c.seed as u32, d, lcv, lamp_k, &mut kp, &mut kc);
     }
     let (front, back) = (crate::rects::blocks(&kp, &kc, 1.0, 1.0 / 16.0), crate::rects::blocks(&bp, &bc, 1.0, 1.0 / 16.0));
     st.cloud.send(front, &mut meshes, &mut materials, &mut buffers);

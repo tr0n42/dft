@@ -419,6 +419,10 @@ impl Sim {
     /// A hauler for flock h: ordered from the factory (it comes when built),
     /// or straight away with no factory.
     pub(super) fn send_hauler(&mut self, h: usize) {
+        // (Kept till the arrival's cargo ship is loaded: units/arrival.rs.)
+        if self.arrival_keep_hauler(h) {
+            return;
+        }
         if self.factory() {
             self.prod.orders.push_back(crate::production::Order::Hauler(h));
         } else {

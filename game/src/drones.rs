@@ -374,7 +374,8 @@ const GHOST_MPS: f64 = 24.0;
 /// out of (the nearest cargo ship's hatch).
 #[derive(Default)]
 struct Births {
-    max: Option<u32>,
+    /// The highest number seen (-1: none yet), once the first frame has been seen.
+    max: Option<i64>,
     prev: f64,
     born: std::collections::HashMap<u32, (f64, (f64, f64))>,
 }
@@ -394,11 +395,12 @@ fn note_hauler_births(haulers: &[dft_sim::swarm::HaulerView], now: f64) {
         *b = Births::default();
     }
     b.prev = now;
-    let top = haulers.iter().map(|h| h.id).max();
+    let top = haulers.iter().map(|h| h.id as i64).max().unwrap_or(-1);
     match b.max {
-        None => b.max = top,
+        // (The first frame: those there now were there before; with none, the first comes out.)
+        None => b.max = Some(top),
         Some(m) => {
-            for hl in haulers.iter().filter(|h| h.id > m) {
+            for hl in haulers.iter().filter(|h| h.id as i64 > m) {
                 let p = hl.at(now);
                 let from = crate::energy_art::cargo_nearest(p).unwrap_or(p);
                 b.born.insert(hl.id, (now, from));
@@ -406,7 +408,7 @@ fn note_hauler_births(haulers: &[dft_sim::swarm::HaulerView], now: f64) {
                     eprintln!("haulerdbg: hauler {} born at {now:.1} s at ({:.0},{:.0}), out of ({:.0},{:.0})", hl.id, p.0, p.1, from.0, from.1);
                 }
             }
-            b.max = top.max(Some(m));
+            b.max = Some(top.max(m));
         }
     }
     b.born.retain(|_, v| now - v.0 < HAULER_BIRTH_S);

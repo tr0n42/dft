@@ -26,6 +26,9 @@ use std::hash::{BuildHasherDefault, Hasher};
 // (units/platform.rs and this file).
 #[path = "units/platform.rs"]
 mod platform;
+#[path = "units/arrival.rs"]
+mod arrival;
+pub use arrival::ArrivalView;
 #[path = "units/cutter.rs"]
 mod cutter;
 #[path = "units/hauler.rs"]
@@ -838,6 +841,8 @@ pub struct Sim {
     /// converters; the first comes free with the swarm (`acc_dropped`).
     pub(crate) accumulators: Vec<accumulator::Accumulator>,
     pub(crate) acc_dropped: bool,
+    /// The arrival on this body (units/arrival.rs): inactive for the old instant start.
+    pub(crate) arrival: arrival::State,
     /// Fuel (with its oxygen) taken down to the accumulators, and burnt to
     /// exhaust, in all (kg; the exhaust leaves to space as its smoke).
     pub acc_fuel_kg: f64,
@@ -1447,8 +1452,11 @@ impl Sim {
     pub fn with_perks(world: World, eco: Economy, perks: &[String]) -> Self {
         let mut sim = Self::blank(world, eco);
         sim.spawn_fauna();
+        // (An arrival brings its seed material in the swarm, loaded into the stockpile later:
+        // units/arrival.rs.)
+        let arriving = sim.eco.arrival.enabled;
         // The fleet's storage ship brings refined elements to build from.
-        if sim.prod.on() {
+        if sim.prod.on() && !arriving {
             for (s, kg) in &sim.eco.production.start_refined {
                 if let Some(i) = sim.world.planet.mats.elements.index(s) {
                     sim.stock.kg[i] += kg;
@@ -1467,6 +1475,9 @@ impl Sim {
         if sim.eco.seed_swarm.highest_start {
             sim.mother.centre = sim.highest_dir();
         }
+        // (Begun before the first flock opens, which sends its hauler: kept till the cargo ship is
+        // loaded.)
+        sim.arrival_begin(0);
         sim.build_ring();
         sim.mother_work();
         sim.seed_frontier();
@@ -1479,8 +1490,13 @@ impl Sim {
         sim.apply_perks();
         sim.up_cached_cargo = sim.perk_cargo;
         sim.update_sense();
-        for _ in 0..sim.eco.seed_swarm.start_harvesters + extra {
-            sim.spawn_harvester();
+        // (With an arrival the first cutters come down once the cargo ship is loaded.)
+        if sim.arrival.active {
+            sim.arrival.cutters = sim.eco.seed_swarm.start_harvesters + extra;
+        } else {
+            for _ in 0..sim.eco.seed_swarm.start_harvesters + extra {
+                sim.spawn_harvester();
+            }
         }
         sim.next_free_build = sim.ticks(sim.eco.seed_swarm.free_build_every_s);
         sim
@@ -1556,6 +1572,7 @@ impl Sim {
             grid: crate::energy::Grid::new(if eco.accumulator.enabled { eco.energy.start().0 } else { eco.energy.reserve_e.max(50_000.0) }),
             accumulators: Vec::new(),
             acc_dropped: false,
+            arrival: arrival::State::default(),
             acc_fuel_kg: 0.0,
             acc_eaten_kg: 0.0,
             acc_zapped_kg: 0.0,
@@ -4001,6 +4018,10 @@ impl Sim {
             self.energy = self.energy.max(1e12);
             return;
         }
+        // (Nothing built till the arrival's cargo ship is loaded: units/arrival.rs.)
+        if self.arrival_holds() {
+            return;
+        }
         // With a factory: cutters are ordered, as many as there is work
         // for less those on order, and built in its bays.
         let factory = self.factory();
@@ -4857,13 +4878,15 @@ impl Sim {
         // (What the reserve is made of: new energy packed as the best cell, spending skimming
         // the lightest; the cap the tanks' room at the best cell. src/cells.rs.)
         if self.free_drones.is_none() && self.eco.accumulator.enabled {
+            // (Over the swarm's own store, with an arrival: the ships' tanks hold what is above it.)
             let (seg_e, mult, level) = (self.eco.energy.seg_e, self.cell_mult(), self.cell_level());
-            let lost = self.store.settle(self.energy, seg_e, mult, level);
+            let cache = self.swarm_cache();
+            let lost = self.store.settle(self.energy - cache, seg_e, mult, level);
             if lost > 0.0 {
                 self.grid.waste(lost);
                 self.energy -= lost;
             }
-            self.grid.cap = self.store.cap(seg_e, mult, level);
+            self.grid.cap = cache + self.store.cap(seg_e, mult, level);
         }
         if self.tick % self.ticks(1.0) == 0 {
             self.grid.close_second(1.0);
@@ -5069,6 +5092,7 @@ impl Sim {
             mix(v);
         }
         self.accumulators_hash(&mut mix);
+        self.arrival_hash(&mut mix);
         mix(self.mass.to_bits());
         mix(self.harvesters_built);
         mix(self.packet);
@@ -6008,6 +6032,7 @@ impl Sim {
         o.u64(self.explosions);
         // The economy's books.
         o.u64(self.next_free_build);
+        self.arrival_save(o);
         o.f64(self.avg_haul);
         put_opt_cell(o, self.last_far_cell);
         o.u64(self.brownout_ticks);
@@ -6214,8 +6239,9 @@ impl Sim {
         // now; with no accumulator, as it was.)
         if s.eco.accumulator.enabled {
             let (seg_e, mult, level) = (s.eco.energy.seg_e, s.cell_mult(), s.cell_level());
-            s.store.settle(s.energy, seg_e, mult, level);
-            s.grid.cap = s.store.cap(seg_e, mult, level);
+            let cache = s.swarm_cache();
+            s.store.settle(s.energy - cache, seg_e, mult, level);
+            s.grid.cap = cache + s.store.cap(seg_e, mult, level);
         }
         s.scout_unlocked = r.u8()? != 0;
         s.refiner_unlocked = r.u8()? != 0;
@@ -6302,6 +6328,7 @@ impl Sim {
         s.mother = Mother { centre: r.f64()?, half: r.f64()?, grown_kg: r.f64()?, radius: r.f64()?, returned_kg: r.f64()?, lost_kg: 0.0 };
         s.explosions = r.u64()?;
         s.next_free_build = r.u64()?;
+        s.arrival_load(r)?;
         s.avg_haul = r.f64()?;
         s.last_far_cell = get_opt_cell(r)?;
         s.brownout_ticks = r.u64()?;

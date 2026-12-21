@@ -185,6 +185,8 @@ pub struct Stats {
     /// src/cells.rs), and fuel taken down to the accumulators (kg: not the
     /// factory's spending).
     pub accs: Vec<dft_sim::swarm::AccView>,
+    /// The arrival on this body (dft-sim units/arrival.rs): what is there yet, for drawing.
+    pub arrival: dft_sim::swarm::ArrivalView,
     pub store: dft_sim::swarm::StoreView,
     pub acc_fuel_kg: f64,
     pub mass: f64,
@@ -1179,6 +1181,7 @@ fn run(shared: &Shared) {
                 stats.energy = s.energy;
                 stats.grid = Some(s.grid.clone());
                 stats.accs = s.accumulator_views();
+                stats.arrival = s.arrival_view();
                 stats.store = s.store_view();
                 stats.acc_fuel_kg = s.acc_fuel_kg;
                 stats.mass = s.mass;

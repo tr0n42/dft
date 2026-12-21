@@ -71,6 +71,48 @@ pub struct Shape {
     pub whole: bool,
 }
 
+/// A drone of the swarm streaming in (the arrival), `stream` (0-1) of the way through: where it is
+/// and which way it heads, on its way to (x, y) heading `dir`, or none if it hasn't come yet. In
+/// seven streams, each swooping down from space on a curve of its own, from one side and across
+/// and down into place, like the waves coming on in Galaga, top down; a stream's drones one after
+/// another along it, each to its own place. Every one is in place as the stream-in ends.
+fn stream_in(key: u64, x: f64, y: f64, dir: (f64, f64), stream: f64, h: f64) -> Option<(f64, f64, (f64, f64))> {
+    if stream >= 1.0 {
+        return Some((x, y, dir));
+    }
+    let unit = |k: u64| crate::rnd::unit(key, k);
+    let st = key % 7;
+    let start = 0.55 * (0.6 * st as f64 / 6.0 + 0.4 * unit(31));
+    let g = ((stream - start) / 0.45).clamp(0.0, 1.0);
+    if g <= 0.0 {
+        return None;
+    }
+    let e = g * g * (3.0 - 2.0 * g);
+    let r = x.hypot(y).max(1.0);
+    let up = (x / r, y / r);
+    let side = (-up.1, up.0);
+    let sgn = if st % 2 == 0 { 1.0 } else { -1.0 };
+    let (hgt, a) = (900.0 + 150.0 * st as f64, (250.0 + 40.0 * st as f64) * sgn);
+    let pts = [
+        (x + up.0 * hgt + side.0 * a, y + up.1 * hgt + side.1 * a),
+        (x + up.0 * hgt * 0.4 - side.0 * a * 1.2, y + up.1 * hgt * 0.4 - side.1 * a * 1.2),
+        (x + up.0 * h * 3.0 + side.0 * a * 0.5, y + up.1 * h * 3.0 + side.1 * a * 0.5),
+        (x, y),
+    ];
+    let bez = |t: f64| {
+        let u = 1.0 - t;
+        let (b0, b1, b2, b3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+        (b0 * pts[0].0 + b1 * pts[1].0 + b2 * pts[2].0 + b3 * pts[3].0, b0 * pts[0].1 + b1 * pts[1].1 + b2 * pts[2].1 + b3 * pts[3].1)
+    };
+    let p = bez(e);
+    let q = bez((e + 0.01).min(1.0));
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    let dl = dx.hypot(dy);
+    // (Its own heading back as it settles in.)
+    let dir = if dl > 1e-6 && e < 0.99 { (dx / dl, dy / dl) } else { dir };
+    Some((p.0, p.1, dir))
+}
+
 /// The share of each rope's drones drawn (about what the crowds drew on average).
 const ROPE_KEEP: f64 = 0.62;
 
@@ -289,11 +331,11 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
 /// the simulation's swarm slowly: grown longer, thicker or higher, it takes
 /// its time getting there rather than jumping.
 #[derive(Resource)]
-pub struct SwarmNow(pub Shape);
+pub struct SwarmNow(pub Shape, pub dft_sim::swarm::ArrivalView);
 
 impl Default for SwarmNow {
     fn default() -> Self {
-        SwarmNow(Shape { centre: 0.0, half: 0.0, alt: 0.0, h: 0.0, t: 0.0, whole: false })
+        SwarmNow(Shape { centre: 0.0, half: 0.0, alt: 0.0, h: 0.0, t: 0.0, whole: false }, dft_sim::swarm::ArrivalView::default())
     }
 }
 
@@ -308,10 +350,18 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     let real = time.elapsed_secs_f64();
     let dt = (real - *last).clamp(0.0, 0.5);
     *last = real;
-    let (mother, held) = {
+    let (mother, held, arrival) = {
         let out = run.0.out.lock();
-        (out.mother, out.stats.matter[0] + out.stats.matter[2])
+        (out.mother, out.stats.matter[0] + out.stats.matter[2], out.stats.arrival)
     };
+    // (DFT_ARRIVALDBG=1: each phase of the arrival said as it comes.)
+    if dft_sim::flag!("DFT_ARRIVALDBG") {
+        static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
+        if LAST.swap(arrival.phase, std::sync::atomic::Ordering::Relaxed) != arrival.phase {
+            eprintln!("arrivaldbg: phase {} from {:.1} s for {:.0} s (active {}, loaded {:.2})", arrival.phase, arrival.since, arrival.dur, arrival.active, arrival.loaded);
+        }
+    }
+    now.1 = arrival;
     let target = Shape::new(mother, held, body.0.max_radius, real);
     let cur = &mut now.0;
     if std::env::var("DFT_BANDDBG").as_deref() == Ok("every") {
@@ -363,7 +413,13 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
     if dft_sim::flag!("DFT_BANDDBG") && (real * 1.0).fract() < 0.02 {
         eprintln!("banddbg push max {}", PUSH_MAX.swap(0, std::sync::atomic::Ordering::Relaxed));
     }
-    if sh.exists() {
+    // The arrival (dft-sim units/arrival.rs): no swarm while the Accumulator comes down; then it
+    // streams in from space (Benjamin, 21 Dec: "The main swarm then streams in from space kind of
+    // like in Galaga, but from the top down"): `stream` the share of the way in (1: there).
+    let arr = swarm.1;
+    crate::energy_art::set_swarm(sh.exists().then_some((sh.centre, sh.half, sh.alt, sh.h, sh.whole)));
+    let stream = if !arr.active || arr.phase >= 2 { 1.0 } else if arr.phase == 1 { ((fleet.clock - arr.since) / arr.dur.max(1.0)).clamp(0.0, 1.0) } else { 0.0 };
+    if sh.exists() && stream > 0.0 {
         // The grain: the ground's cells as drawn, coarser if the band in view
         // would take more than BAND_MOST blocks (performance critic, 13 Dec).
         let grid = crate::look::grid_m(&v);
@@ -534,6 +590,8 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
         // One drone, drawn: its kind (0 cutter, 1 weaver, 2 dart, 3 lantern),
         // its depth, where, its heading.
         let paint = |o: &mut [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3], members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64), _a: f64| {
+            // (Streaming in: `stream_in`.)
+            let Some((x, y, dir)) = stream_in(key, x, y, dir, stream, sh.h) else { return };
             // (A drone's reach, 4 m, and the shared margin at this zoom: cull.rs.)
             let m = 4.0 + crate::cull::EDGE_PX * v.mpp;
             if x < l - m || x > r + m || y < b - m || y > t + m {

@@ -1685,6 +1685,29 @@ fn cargo_near(p: (f64, f64), el: u16) -> Option<u64> {
     c.iter().filter(carries).min_by(|a, b| d(a).total_cmp(&d(b))).or_else(|| c.iter().min_by(|a, b| d(a).total_cmp(&d(b)))).map(|s| s.id)
 }
 
+/// The mother swarm as drawn this frame (its middle angle, half its arc, its height, half its
+/// thickness, whether a whole ring), set by swarmview.rs; none in the machine viewer.
+static SWARM: std::sync::Mutex<Option<(f64, f64, f64, f64, bool)>> = std::sync::Mutex::new(None);
+
+#[allow(dead_code)] // (The machine viewer never sets it.)
+pub fn set_swarm(s: Option<(f64, f64, f64, f64, bool)>) {
+    *SWARM.lock().unwrap() = s;
+}
+
+/// A point inside the mother swarm over angle `a`, in the stretch of it drawn thick (clear of its
+/// ragged ends, as swarmview's `thick_a`): where a courier with no ship to go to goes in.
+fn swarm_point(a: f64) -> Option<(f64, f64)> {
+    let (centre, half, alt, h, whole) = (*SWARM.lock().unwrap())?;
+    let a0 = if whole {
+        a
+    } else {
+        let keep = (half - 5.0 * h / alt.max(1.0)).max(0.15 * half);
+        let d = (a - centre + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        centre + d.clamp(-keep, keep)
+    };
+    Some((a0.cos() * alt, a0.sin() * alt))
+}
+
 /// The hatch of the cargo ship nearest `p` (none if there is none).
 pub fn cargo_nearest(p: (f64, f64)) -> Option<(f64, f64)> {
     let c = CARGO.lock().unwrap();
@@ -1829,9 +1852,14 @@ fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::
         // down, its cargo ship's hatch; with neither ever known (no ships yet, the machine viewer),
         // the mother swarm over it.)
         let ship = bt.ship.and_then(|(_, kind)| bt.far.map(|d| (d, kind)));
+        // (With neither ship, into the mother swarm where it is drawn thick: Benjamin's rule, 21
+        // Dec, nothing goes nowhere; straight up past its ends was open sky.)
         let high = match bt.far {
             Some(d) => d,
-            None => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
+            None => match swarm_point(up.1.atan2(up.0)) {
+                Some((x, y)) => (x + side_dir.0 * lane, y + side_dir.1 * lane),
+                None => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
+            },
         };
         // (The first of a trip's six reaching the belly valve opens it and blooms the ship's
         // floor: the cinematic critic, 20 Dec.)

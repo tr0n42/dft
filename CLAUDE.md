@@ -56,6 +56,12 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   craft or effect that draws away from its middle gives its honest box. `tools/film/vanish.py`
   finds anything vanishing in a panned tape (`--view x,y,mpp --pan amp,period`, KEEP_PNG=1).
 - Claude's test windows stay off screen (`--corner`); DFT_TEST_ON_SCREEN=1 only with his OK.
+- The arrival (src/units/arrival.rs, `[arrival]` in data/economy.toml, 21 Dec): every new game
+  starts with the Accumulator landing, the swarm streaming in, the first cargo ship built and
+  loaded with the 100 kt seed material, then the first energy ship (empty; the swarm holds 50k
+  itself), first hauler and flock. Off in economy.toml so the sim's tests keep the instant start;
+  the game switches it on (an economy change, recorded for replays); DFT_ARRIVAL=0 the old start.
+  DFT_ARRIVALDBG=1 logs its phases. Nothing comes from nowhere: see docs/claude-memory.
 - The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):
   0 a real blast, 1 a movie's, 0.35 today's look. When Benjamin asks for "more spectacular",
   move it (or one `spectacle_<part>`) and say the numbers. New weapons name their parts on it.

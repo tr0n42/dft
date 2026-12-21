@@ -527,6 +527,12 @@ pub fn economy_changes() -> Vec<(String, String)> {
     if std::env::var("DFT_TOP_START").as_deref() == Ok("1") {
         out.push(("top_start".to_string(), "1".to_string()));
     }
+    // (The arrival, the Accumulator first, the swarm streaming in, its first cargo and energy
+    // storage ships built before anything else (dft-sim units/arrival.rs; Benjamin, 21 Dec): every
+    // new game's start; DFT_ARRIVAL=0 the old instant start.)
+    // (Not for the performance bench, `--bench-drones`: its runs measured from the old start.)
+    let bench = std::env::args().any(|a| a == "--bench-drones");
+    out.push(("arrival".to_string(), if bench || std::env::var("DFT_ARRIVAL").as_deref() == Ok("0") { "0" } else { "1" }.to_string()));
     out
 }
 
