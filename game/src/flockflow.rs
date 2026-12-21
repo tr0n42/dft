@@ -89,14 +89,7 @@ struct Trip {
 /// outside the swarm). None for a whole ring's swarm or none at all.
 fn drop_launch(from: (f64, f64), shape: Option<&crate::swarmview::Shape>) -> Option<(f64, f64)> {
     let sh = shape?;
-    let a = from.1.atan2(from.0);
-    let a0 = if sh.whole {
-        a
-    } else {
-        let keep = (sh.half - 5.0 * sh.h / sh.alt.max(1.0)).max(0.15 * sh.half);
-        let d = (a - sh.centre + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
-        sh.centre + d.clamp(-keep, keep)
-    };
+    let a0 = sh.thick_a(from.1.atan2(from.0));
     let (_, half) = sh.at(a0);
     Some((a0, (0.8 * half).max(6.0)))
 }

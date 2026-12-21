@@ -565,7 +565,8 @@ fn place(
             for i in 0..n {
                 let k = st.made.wrapping_mul(977) ^ ((real * 1000.0) as u64) ^ i as u64;
                 let (u1, u2, u3) = (crate::rnd::unit(k, 1), crate::rnd::unit(k, 2), crate::rnd::unit(k, 3));
-                let a = src_a + (u1 - 0.5) * 2.0 * 300.0 / sh.alt.max(1.0);
+                // (Into the swarm where it is drawn thick, never past its ends: Benjamin's rule, 21 Dec.)
+                let a = sh.thick_a(src_a + (u1 - 0.5) * 2.0 * 300.0 / sh.alt.max(1.0));
                 let (m2, h2) = sh.at(a);
                 let r2 = m2 + (u2 - 0.5) * h2;
                 let to = (a.cos() * r2, a.sin() * r2);

@@ -141,6 +141,25 @@ impl Shape {
         (mid, half.max(0.0))
     }
 
+    /// The angle nearest `a` where the swarm is drawn thick: clear of its ragged ends, which thin
+    /// out over the last few thicknesses to open sky. Things come out of and go into the swarm
+    /// there, never past its ends (Benjamin, 21 Dec: "nothing should come from nowhere and have no
+    /// destination ... spawn ... from an otherwise opaque point in the swarm").
+    pub fn thick_a(&self, a: f64) -> f64 {
+        if self.whole {
+            return a;
+        }
+        let keep = (self.half - 5.0 * self.h / self.alt.max(1.0)).max(0.15 * self.half);
+        self.centre + self.local(a).clamp(-keep, keep)
+    }
+
+    /// The point on the swarm's middle line at `thick_a(a)`.
+    pub fn thick_point(&self, a: f64) -> (f64, f64) {
+        let a0 = self.thick_a(a);
+        let (mid, _) = self.at(a0);
+        (a0.cos() * mid, a0.sin() * mid)
+    }
+
     /// How crowded the swarm is at angle `a` (0.25 to 1): stretches of it
     /// loose, others thick with drones, drifting along it.
     pub fn crowd(&self, a: f64) -> f64 {

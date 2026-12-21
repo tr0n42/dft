@@ -387,15 +387,15 @@ const CUTTER_REACH_M: f64 = 3.0;
 static CUTTER_SHAPES: std::sync::Mutex<crate::cull::Band> = std::sync::Mutex::new(crate::cull::Band::new(0.6, 0.06));
 
 /// Everything a hauler at `p` draws (cull.rs): its hull and arms, `reach` m round it, and while
-/// it is refitted the strand of couriers coming down to it from the mother swarm (at `alt` m from
-/// the body's middle). (Until 21 Dec the strand went with the hauler as it left the window.)
-fn hauler_box(hl: &dft_sim::swarm::HaulerView, p: (f64, f64), reach: f64, alt: f64) -> crate::cull::Aabb {
+/// it is refitted the strand of couriers coming down to it from inside the mother swarm (`shape`).
+/// (Until 21 Dec the strand went with the hauler as it left the window.)
+fn hauler_box(hl: &dft_sim::swarm::HaulerView, p: (f64, f64), reach: f64, shape: &crate::swarmview::Shape) -> crate::cull::Aabb {
     let mut bb = crate::cull::Aabb::around(p, reach);
     if hl.refit.is_some() {
         let r = p.0.hypot(p.1).max(1.0);
-        let up = alt.max(r + 60.0);
+        let from = if shape.exists() { shape.thick_point(p.1.atan2(p.0)) } else { let up = shape.alt.max(r + 60.0); (p.0 / r * up, p.1 / r * up) };
         // (Winding up to 14 m off its way.)
-        bb.add_r((p.0 / r * up, p.1 / r * up), 20.0);
+        bb.add_r(from, 20.0);
         bb = bb.pad(16.0);
     }
     bb
@@ -1605,7 +1605,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 }
                 None => (x, y),
             };
-            if !cull.sees(&hauler_box(hl, (x, y), near, shape.alt)) {
+            if !cull.sees(&hauler_box(hl, (x, y), near, shape)) {
                 continue;
             }
             // A hauler moves the smoke it is in (Benjamin, 14 Dec: "haulers
@@ -1786,7 +1786,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         let arriving: Vec<(f64, f64, f64)> = fleet.flow.arriving.iter().copied().filter(|&(x, y, _)| x > l - 60.0 && x < r + 60.0 && y > b - 60.0 && y < t + 60.0).collect();
         for &(k, x, y, ext) in &placed {
             let hl = &haulers[k];
-            if !cull.sees(&hauler_box(hl, (x, y), reach, shape.alt)) {
+            if !cull.sees(&hauler_box(hl, (x, y), reach, shape)) {
                 continue;
             }
             let p = v.to_screen(x, y);
@@ -1919,7 +1919,10 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 let booked = book.couriers.clone();
                 drop(books);
                 let n = booked.len();
-                let mother = (a.cos() * shape.alt.max(x.hypot(y) + 60.0), a.sin() * shape.alt.max(x.hypot(y) + 60.0));
+                // (From inside the mother swarm as drawn, over the hauler or at its nearer thick
+                // stretch; from its height straight up, they came out of open sky where the swarm
+                // was not overhead. Benjamin's rule, 21 Dec.)
+                let mother = if shape.exists() { shape.thick_point(a) } else { (a.cos() * shape.alt.max(x.hypot(y) + 60.0), a.sin() * shape.alt.max(x.hypot(y) + 60.0)) };
                 let prog = look.refit.map_or(1.0, |r| r.1);
                 if dft_sim::flag!("DFT_REFITDBG") && (real_t * 2.0).fract() < 0.02 {
                     eprintln!("refit drawn: hauler {} at {now:.1} s, work {prog:.2}, {} blocks changing, {n} couriers", hl.id, cells.len());
