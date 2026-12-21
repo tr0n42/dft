@@ -297,3 +297,12 @@ believe you need to have sacs with distribution nodes on the end with procgen fi
 functional equipment like nests and distribution centers."
 
 **Lesson.** Connective structure is flexible: procedurally generated filaments that sag and flex between parts, never rigid girders or straight armoured tubes. The colony is a network: sacs with distribution nodes at their ends, nests, distribution centres.
+
+### 20 Dec, energy storage as ships over the swarm
+Benjamin, on the energy colony: "I'm not sure about the colony concept. let's go back to energy storage ships but
+instead of being in the swarm they cruise above it." On their fluid: "make them look increasingly energetic up the
+density scale ... it can just casually slosh back and forth as necessary to be pretty. density layers stack on one
+another logically like oil and water."
+
+**Lesson.** Storage reads as ships above the swarm; the cell kinds must step up in energy visibly, densest at the
+bottom; slosh is for beauty, not exactness.

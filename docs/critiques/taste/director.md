@@ -159,3 +159,13 @@ believe you need to have sacs with distribution nodes on the end with procgen fi
 functional equipment like nests and distribution centers."
 
 **Lesson.** A colony is a hanging network of separate functional parts joined by flexible filaments, not a rigid stem with organs on it.
+
+### 20 Dec, the colony dropped: ships over the swarm, mechanical bugs
+Benjamin, after watching the rebuilt colony (tendon sacs, yokes, combs): "I'm not sure about the colony concept. let's
+go back to energy storage ships but instead of being in the swarm they cruise above it ... I'm thinking they're
+something like large mechanical bugs. do some web research to find example of beetles and other insects that we can
+base our builds off of."
+
+**Lesson.** For storage, separate ships beat one sprawling creature. Real insects researched from the web, as
+mechanical bugs, are welcome as cosmetics; the fluid only needs to "casually slosh back and forth as necessary to be
+pretty".

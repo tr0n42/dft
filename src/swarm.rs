@@ -58,7 +58,7 @@ mod opener;
 mod heatsink;
 #[path = "units/accumulator.rs"]
 mod accumulator;
-pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView};
+pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView, StoreView};
 #[path = "units/forester.rs"]
 mod forester;
 #[path = "units/abductor.rs"]
@@ -849,11 +849,9 @@ pub struct Sim {
     /// Fuel set aside for the accumulators from each delivery (kg, by
     /// element): what their couriers take down.
     pub fuel_bunker: Vec<f64>,
-    /// The energy storage ships: how many (the reserve's cap is theirs),
-    /// since when the reserve has been full, and when each was built (ticks).
-    pub energy_ships: u32,
-    pub(crate) ship_full_since: u64,
-    pub(crate) ship_built_at: Vec<u64>,
+    /// The energy storage ships and what their tanks hold, by cell kind (the
+    /// reserve's cap is theirs; src/cells.rs).
+    pub store: crate::cells::Store,
     /// Mass delivered and credited, minus everything spent.
     pub mass: f64,
     /// Elements delivered to the mother swarm, kept to build cutters and
@@ -1563,9 +1561,7 @@ impl Sim {
             acc_zapped_kg: 0.0,
             acc_exhaust_kg: 0.0,
             fuel_bunker: Vec::new(),
-            energy_ships: if eco.accumulator.enabled { eco.energy.start_ships } else { 0 },
-            ship_full_since: 0,
-            ship_built_at: Vec::new(),
+            store: if eco.accumulator.enabled { crate::cells::Store::arrive(eco.energy.start_ships, eco.energy.start_segs, eco.energy.segs) } else { crate::cells::Store::default() },
             eco,
             tick: 0,
             mass: 0.0,
@@ -1800,7 +1796,22 @@ impl Sim {
         self.tick as f64 * self.eco.tick_s
     }
 
-    fn up(&self, name: &str) -> f64 {
+    /// An upgrade's level (0 if there is no such upgrade).
+    pub(crate) fn level_of(&self, name: &str) -> u32 {
+        self.eco.upgrade.iter().position(|u| u.name == name).map_or(0, |i| self.levels[i])
+    }
+
+    /// The cells the swarm packs energy into now (0 combustible .. 4 the
+    /// singularity jet: the "cell density" level), and how much more each
+    /// kind holds than the last (src/cells.rs).
+    pub fn cell_level(&self) -> usize {
+        (self.level_of("cell density") as usize).min(crate::cells::KINDS - 1)
+    }
+    pub fn cell_mult(&self) -> f64 {
+        self.eco.energy.density_mult * self.up("density multiplier")
+    }
+
+    pub(crate) fn up(&self, name: &str) -> f64 {
         match self.eco.upgrade.iter().position(|u| u.name == name) {
             Some(i) => crate::noise::powi(self.eco.upgrade[i].effect, self.levels[i] as i32),
             None => 1.0,
@@ -4619,6 +4630,9 @@ impl Sim {
                         continue;
                     }
                 }
+                if u.max_level.is_some_and(|m| self.levels[i] >= m) {
+                    continue;
+                }
                 options.push((u.base_cost * crate::noise::powi(u.cost_growth, self.levels[i] as i32), i));
             }
             if LEGACY_UNITS && !self.scout_unlocked {
@@ -4836,6 +4850,17 @@ impl Sim {
         if self.free_drones.is_none() && self.energy > self.grid.cap {
             self.grid.waste(self.energy - self.grid.cap);
             self.energy = self.grid.cap;
+        }
+        // (What the reserve is made of: new energy packed as the best cell, spending skimming
+        // the lightest; the cap the tanks' room at the best cell. src/cells.rs.)
+        if self.free_drones.is_none() && self.eco.accumulator.enabled {
+            let (seg_e, mult, level) = (self.eco.energy.seg_e, self.cell_mult(), self.cell_level());
+            let lost = self.store.settle(self.energy, seg_e, mult, level);
+            if lost > 0.0 {
+                self.grid.waste(lost);
+                self.energy -= lost;
+            }
+            self.grid.cap = self.store.cap(seg_e, mult, level);
         }
         if self.tick % self.ticks(1.0) == 0 {
             self.grid.close_second(1.0);
@@ -5759,7 +5784,7 @@ pub const COUNT_NAMES: [&str; 6] = ["drone events", "work searches", "searches f
 // ---- Saving and loading ----
 
 /// Version of the swarm's part of a save (after the world's part).
-const SIM_VERSION: u32 = 30; // 30: the black hole's jets (18 Dec); 29: each Accumulator's eaten mass (18 Dec); 28: fusion's lash (18 Dec); 27: the Accumulator's delivery (17 Dec); 26: the black hole's eaten mass (17 Dec); 25: accumulators and energy storage ships (15 Dec); 24: the energy grid (15 Dec); 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
+const SIM_VERSION: u32 = 31; // 31: the energy store's ships and cell kinds (20 Dec); 30: the black hole's jets (18 Dec); 29: each Accumulator's eaten mass (18 Dec); 28: fusion's lash (18 Dec); 27: the Accumulator's delivery (17 Dec); 26: the black hole's eaten mass (17 Dec); 25: accumulators and energy storage ships (15 Dec); 24: the energy grid (15 Dec); 23: haulers' six levers (15 Dec); 22: haulers' lever tiers and refits (15 Dec); 21: strikes' falls still to work out (15 Dec); 20: swarm matter falling (13 Dec); 19: cutters as slots (13 Dec); 18: the loose and cracked cells as bit tiles (27 Nov); 17: drops in flight (a blast's crater; 27 Nov); 16: ground units v2 (25 Nov); 15: the far field; 14: placeholder animals; 13: the fuser, conventional charges, uranium in rubble; 12: the life cycle and the ledger's grown column; 6: life.toml added materials; 7: the element stockpile; 8: 75 elements, raw and refined; 9: the parts stock; 10: production; 11: specialists
 
 fn put_cell(o: &mut crate::save::W, c: (i64, i64)) {
     o.i64(c.0);
@@ -6181,6 +6206,13 @@ impl Sim {
             if i < s.levels.len() {
                 s.levels[i] = l;
             }
+        }
+        // (The reserve's cap is the energy storage ships' tanks', at the cell the swarm packs
+        // now; with no accumulator, as it was.)
+        if s.eco.accumulator.enabled {
+            let (seg_e, mult, level) = (s.eco.energy.seg_e, s.cell_mult(), s.cell_level());
+            s.store.settle(s.energy, seg_e, mult, level);
+            s.grid.cap = s.store.cap(seg_e, mult, level);
         }
         s.scout_unlocked = r.u8()? != 0;
         s.refiner_unlocked = r.u8()? != 0;

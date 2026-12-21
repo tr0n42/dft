@@ -485,6 +485,9 @@ pub struct Upgrade {
     /// refit them (`[refit]`).
     #[serde(default)]
     pub lever: Option<String>,
+    /// The most levels it has (none: no most).
+    #[serde(default)]
+    pub max_level: Option<u32>,
 }
 
 /// A machine lever (data/levers.toml): what an upgrade can change about a
@@ -539,23 +542,35 @@ pub struct EnergySpec {
     /// (Unused since the energy storage ships: the reserve is theirs.)
     #[serde(default)]
     pub reserve_e: f64,
-    /// Each energy storage ship holds this much (E): the reserve's cap is
-    /// the ships' total.
-    #[serde(default = "ship_e")]
-    pub ship_e: f64,
-    /// Ships the swarm arrives with, and how full (their charge is the
-    /// starting pool: Benjamin, 15 Dec, "a starting pool included in said
-    /// ships to bring to the planet at landfall").
+    /// The energy storage ships (src/cells.rs; Benjamin, 20 Dec): a tank
+    /// segment holds `seg_e` of combustible fluid (E), each kind up
+    /// `density_mult` times the last (the "density multiplier" upgrade raises
+    /// it). The swarm arrives with `start_ships` ships of `start_segs`
+    /// segments, `start_fill` full (their charge is the starting pool:
+    /// Benjamin, 15 Dec, "a starting pool included in said ships to bring to
+    /// the planet at landfall").
+    #[serde(default = "seg_e")]
+    pub seg_e: f64,
+    #[serde(default = "density_mult")]
+    pub density_mult: f64,
     #[serde(default = "start_ships")]
     pub start_ships: u32,
+    #[serde(default = "start_segs")]
+    pub start_segs: u32,
     #[serde(default = "start_fill")]
     pub start_fill: f64,
-    /// A ship more when the reserve has been full this long with charge
-    /// waiting below (s), at this mass, up to this many.
+    /// When the store has been full this long with power waiting below (s),
+    /// a ship grows a segment (at `seg_mass` kg); one at its most, a new ship
+    /// of `new_segs` is started, up to `max_ships`. Each grows to a most of
+    /// its own in `segs`.
     #[serde(default = "build_when_full_s")]
     pub build_when_full_s: f64,
-    #[serde(default = "ship_mass")]
-    pub ship_mass: f64,
+    #[serde(default = "seg_mass")]
+    pub seg_mass: f64,
+    #[serde(default = "new_segs")]
+    pub new_segs: u32,
+    #[serde(default = "segs")]
+    pub segs: [u32; 2],
     #[serde(default = "max_ships")]
     pub max_ships: u32,
     /// Delivered mass is digested into energy over about this long (s).
@@ -569,8 +584,20 @@ pub struct EnergySpec {
 fn digest_s() -> f64 {
     120.0
 }
-fn ship_e() -> f64 {
-    25_000.0
+fn seg_e() -> f64 {
+    5_000.0
+}
+fn density_mult() -> f64 {
+    2.0
+}
+fn start_segs() -> u32 {
+    5
+}
+fn new_segs() -> u32 {
+    2
+}
+fn segs() -> [u32; 2] {
+    [4, 9]
 }
 fn start_ships() -> u32 {
     2
@@ -581,8 +608,8 @@ fn start_fill() -> f64 {
 fn build_when_full_s() -> f64 {
     30.0
 }
-fn ship_mass() -> f64 {
-    400_000.0
+fn seg_mass() -> f64 {
+    80_000.0
 }
 fn max_ships() -> u32 {
     48
@@ -590,14 +617,14 @@ fn max_ships() -> u32 {
 
 impl Default for EnergySpec {
     fn default() -> Self {
-        EnergySpec { reserve_e: 0.0, ship_e: ship_e(), start_ships: start_ships(), start_fill: start_fill(), build_when_full_s: build_when_full_s(), ship_mass: ship_mass(), max_ships: max_ships(), digest_s: 120.0, fab_e_per_kg: 0.0 }
+        EnergySpec { reserve_e: 0.0, seg_e: seg_e(), density_mult: density_mult(), start_ships: start_ships(), start_segs: start_segs(), start_fill: start_fill(), build_when_full_s: build_when_full_s(), seg_mass: seg_mass(), new_segs: new_segs(), segs: segs(), max_ships: max_ships(), digest_s: 120.0, fab_e_per_kg: 0.0 }
     }
 }
 
 impl EnergySpec {
     /// The reserve's cap and its charge at landfall.
     pub fn start(&self) -> (f64, f64) {
-        let cap = self.start_ships as f64 * self.ship_e;
+        let cap = (self.start_ships * self.start_segs) as f64 * self.seg_e;
         (cap, cap * self.start_fill)
     }
 }

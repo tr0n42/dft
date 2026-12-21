@@ -181,13 +181,11 @@ pub struct Stats {
     /// The energy grid's books (src/energy.rs): rates per source and use,
     /// the cap, the stall.
     pub grid: Option<dft_sim::energy::Grid>,
-    /// The accumulators, the energy storage ships (how many, when each was
-    /// built), a ship's size (E), and fuel taken down to the accumulators
-    /// (kg: not the factory's spending).
+    /// The accumulators, the energy store (its ships and cell kinds:
+    /// src/cells.rs), and fuel taken down to the accumulators (kg: not the
+    /// factory's spending).
     pub accs: Vec<dft_sim::swarm::AccView>,
-    pub energy_ships: u32,
-    pub ships_built: Vec<f64>,
-    pub ship_e: f64,
+    pub store: dft_sim::swarm::StoreView,
     pub acc_fuel_kg: f64,
     pub mass: f64,
     pub awake: usize,
@@ -1178,10 +1176,7 @@ fn run(shared: &Shared) {
                 stats.energy = s.energy;
                 stats.grid = Some(s.grid.clone());
                 stats.accs = s.accumulator_views();
-                let (n, built) = s.energy_ship_view();
-                stats.energy_ships = n;
-                stats.ships_built = built;
-                stats.ship_e = s.eco.energy.ship_e;
+                stats.store = s.store_view();
                 stats.acc_fuel_kg = s.acc_fuel_kg;
                 stats.mass = s.mass;
                 stats.awake = s.sandbox.awake();

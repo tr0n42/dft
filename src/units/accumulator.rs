@@ -204,6 +204,20 @@ pub fn walk_on_flat(spec: &crate::economy::AccumulatorSpec, a0: f64, r0: f64, di
     (body, foot_a, (leg, from, from + step, r0, body, body + step / 4.0, t0, t0 + ss))
 }
 
+/// The energy store, for drawing (src/cells.rs): each ship (seed, segments,
+/// its most, started and last grown in game s), each cell kind's share of
+/// the tanks' volume (lightest first), the energy held of each, the cell
+/// packed now, the density multiplier, and a segment's combustible E.
+#[derive(Clone, Debug, Default)]
+pub struct StoreView {
+    pub ships: Vec<(u64, u32, u32, f64, f64)>,
+    pub layers: [f64; crate::cells::KINDS],
+    pub held: [f64; crate::cells::KINDS],
+    pub level: u8,
+    pub mult: f64,
+    pub seg_e: f64,
+}
+
 /// An accumulator as the screen needs it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccView {
@@ -1125,10 +1139,11 @@ impl Sim {
         ac.next_leg = (ac.next_leg + 1) % 4;
     }
 
-    /// The energy storage ships: the reserve's cap is theirs. When the
-    /// reserve has no room for another cell, with charge waiting below, for
-    /// `build_when_full_s`, the swarm builds another (paid in mass), up to
-    /// `max_ships`.
+    /// The energy storage ships (src/cells.rs): the reserve's cap is their
+    /// tanks'. When the reserve has had no room for an Accumulator's next
+    /// second of burning, with fuel waiting, for `build_when_full_s`, the
+    /// newest ship that can grows a tank segment (paid in mass); when every
+    /// one is at its most, a new ship is started, up to `max_ships`.
     fn energy_ships_work(&mut self) {
         let es = self.eco.energy.clone();
         // (Full: an awake Accumulator's burning is held back for want of room in the reserve
@@ -1143,17 +1158,32 @@ impl Sim {
                 && self.best_fuel(a.tier, spec.burn_kg_per_s * self.device_at(a.tier).map_or(1.0, |d| d.burn_mul)).is_some_and(|(_, _, _, e)| e > room)
         });
         if !full {
-            self.ship_full_since = self.tick;
+            self.store.full_since = self.tick;
             return;
         }
-        if (self.tick - self.ship_full_since) as f64 * self.eco.tick_s >= es.build_when_full_s && self.energy_ships < es.max_ships && self.mass >= es.ship_mass {
-            self.mass -= es.ship_mass;
-            self.spent_mass += es.ship_mass;
-            self.energy_ships += 1;
-            self.grid.cap = self.energy_ships as f64 * es.ship_e;
-            self.ship_full_since = self.tick;
-            self.ship_built_at.push(self.tick);
+        if ((self.tick - self.store.full_since) as f64 * self.eco.tick_s) < es.build_when_full_s {
+            return;
         }
+        let growing = self.store.ships.iter().rposition(|s| s.segs < s.max_segs);
+        let cost = match growing {
+            Some(_) => es.seg_mass,
+            None if (self.store.ships.len() as u32) < es.max_ships => es.seg_mass * es.new_segs as f64,
+            None => return,
+        };
+        if self.mass < cost {
+            return;
+        }
+        self.mass -= cost;
+        self.spent_mass += cost;
+        match growing {
+            Some(i) => {
+                self.store.ships[i].segs += 1;
+                self.store.ships[i].grown = self.tick;
+            }
+            None => self.store.start_ship(es.new_segs, es.segs, self.tick),
+        }
+        self.store.full_since = self.tick;
+        self.grid.cap = self.store.cap(es.seg_e, self.cell_mult(), self.cell_level());
     }
 
     /// The accumulators, for drawing.
@@ -1200,9 +1230,19 @@ impl Sim {
             .collect()
     }
 
-    /// The energy storage ships: how many, and when each was built (game s).
-    pub fn energy_ship_view(&self) -> (u32, Vec<f64>) {
-        (self.energy_ships, self.ship_built_at.iter().map(|&t| t as f64 * self.eco.tick_s).collect())
+    /// The energy store, for drawing: its ships (with when each was started
+    /// and last grew, game s), each cell kind's share of the tanks (lightest
+    /// first), and the cell the swarm packs now.
+    pub fn store_view(&self) -> StoreView {
+        let ts = self.eco.tick_s;
+        StoreView {
+            ships: self.store.ships.iter().map(|s| (s.seed, s.segs, s.max_segs, s.built as f64 * ts, s.grown as f64 * ts)).collect(),
+            layers: self.store.layers(self.eco.energy.seg_e, self.cell_mult()),
+            held: self.store.held,
+            level: self.cell_level() as u8,
+            mult: self.cell_mult(),
+            seg_e: self.eco.energy.seg_e,
+        }
     }
 
     /// For saves.
@@ -1211,8 +1251,12 @@ impl Sim {
             o.f64(self.acc_eaten_kg);
             o.f64(self.acc_zapped_kg);
         }
-        o.u32(self.energy_ships);
-        o.u64(self.ship_full_since);
+        if version >= 31 {
+            self.store.save(o);
+        } else {
+            o.u32(self.store.ships.len() as u32);
+            o.u64(self.store.full_since);
+        }
         o.u8(self.acc_dropped as u8);
         o.f64(self.acc_exhaust_kg);
         o.f64(self.acc_fuel_kg);
@@ -1220,9 +1264,11 @@ impl Sim {
         for &v in &self.fuel_bunker {
             o.f64(v);
         }
-        o.u32(self.ship_built_at.len() as u32);
-        for &t in &self.ship_built_at {
-            o.u64(t);
+        if version < 31 {
+            o.u32(self.store.ships.len() as u32);
+            for s in &self.store.ships {
+                o.u64(s.built);
+            }
         }
         o.u32(self.accumulators.len() as u32);
         for a in &self.accumulators {
@@ -1300,15 +1346,30 @@ impl Sim {
             self.acc_eaten_kg = r.f64()?;
             self.acc_zapped_kg = r.f64()?;
         }
-        self.energy_ships = r.u32()?;
-        self.ship_full_since = r.u64()?;
+        // (Before version 31 the ships were a count, each 25,000 E: five segments.)
+        let old_ships = if version >= 31 {
+            self.store = crate::cells::Store::load(r)?;
+            None
+        } else {
+            let n = r.u32()?;
+            let since = r.u64()?;
+            Some((n, since))
+        };
         self.acc_dropped = r.u8()? == 1;
         self.acc_exhaust_kg = r.f64()?;
         self.acc_fuel_kg = r.f64()?;
         let n = r.u32()? as usize;
         self.fuel_bunker = (0..n).map(|_| r.f64()).collect::<Result<_, _>>()?;
-        let n = r.u32()? as usize;
-        self.ship_built_at = (0..n).map(|_| r.u64()).collect::<Result<_, _>>()?;
+        if let Some((n, since)) = old_ships {
+            let k = r.u32()? as usize;
+            let built: Vec<u64> = (0..k).map(|_| r.u64()).collect::<Result<_, _>>()?;
+            let mut st = crate::cells::Store::default();
+            for i in 0..n as usize {
+                st.start_ship(5, self.eco.energy.segs, built.get(i).copied().unwrap_or(0));
+            }
+            st.full_since = since;
+            self.store = st;
+        }
         let n = r.u32()? as usize;
         self.accumulators.clear();
         for _ in 0..n {
@@ -1338,17 +1399,13 @@ impl Sim {
             }
             self.accumulators.push(Accumulator { id, a: v[0], foot_a: [v[1], v[2], v[3], v[4]], foot_r: [v[5], v[6], v[7], v[8]], stride, next_leg, goal_a: v[9], walked: v[10], pause_until: u[0], dropped: u[1], landed: u[2], hopper_kg: v[11], hopper_e: v[12], hopper_el, charge: v[13], tier, burning: false, burn_frac: 0.0, next_down: u[3], next_up: u[4], last: u[5], trips, events: Vec::new(), took_at, flare, lash, eaten_kg, intake, jet_at, impacted, pit_r });
         }
-        // (The reserve's cap is the ships'; with no accumulator, as it was.)
-        if self.eco.accumulator.enabled {
-            self.grid.cap = self.energy_ships as f64 * self.eco.energy.ship_e;
-        }
+        // (The reserve's cap is the ships': set once the upgrades' levels are read.)
         Ok(())
     }
 
     /// For the state hash.
     pub(crate) fn accumulators_hash(&self, mix: &mut dyn FnMut(u64)) {
-        mix(self.energy_ships as u64);
-        mix(self.ship_full_since);
+        self.store.hash(mix);
         mix(self.fuel_bunker.iter().sum::<f64>().to_bits());
         mix(self.acc_eaten_kg.to_bits());
         for a in &self.accumulators {

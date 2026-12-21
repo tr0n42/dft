@@ -271,18 +271,24 @@ fn direct(
     }
     cam.happened.retain(|h| now - h.3 < HAPPENED_S);
     let _ = cam.hubs_seen;
-    // (DFT_LOOK_COLONY=<m a pixel>: held over the mother swarm's middle, a little above it, where
-    // the energy colony floats; for filming it.)
-    if let Some(m) = std::env::var("DFT_LOOK_COLONY").ok().and_then(|v| v.parse::<f64>().ok()) {
+    // (DFT_LOOK_SHIPS=<m a pixel>: held on an energy storage ship (eships.rs; the DFT_LOOK_SHIP_N'th,
+    // 0 the first), DFT_LOOK_SHIPS_UP m over its middle; for filming them. Until one is drawn,
+    // over the mother swarm's middle, above it.)
+    if let Some(m) = std::env::var("DFT_LOOK_SHIPS").ok().and_then(|v| v.parse::<f64>().ok()) {
+        let n = std::env::var("DFT_LOOK_SHIP_N").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        let up = std::env::var("DFT_LOOK_SHIPS_UP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let ships = crate::eships::ships_now();
+        view.mpp = m;
+        if let Some(sh) = ships.get(n.min(ships.len().saturating_sub(1))) {
+            view.x = sh.mid.0 + sh.up.0 * up;
+            view.y = sh.mid.1 + sh.up.1 * up;
+            cam.status = "on an energy storage ship".into();
+            return;
+        }
         let (c, _, alt) = run.0.out.lock().mother;
         if alt > 0.0 {
-            let up = std::env::var("DFT_LOOK_COLONY_UP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(250.0);
-            let off = std::env::var("DFT_LOOK_COLONY_A").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-            let a = c + off / alt;
-            view.mpp = m;
-            view.x = a.cos() * (alt + up);
-            view.y = a.sin() * (alt + up);
-            cam.status = "on the energy colony".into();
+            view.x = c.cos() * (alt + 250.0);
+            view.y = c.sin() * (alt + 250.0);
             return;
         }
     }

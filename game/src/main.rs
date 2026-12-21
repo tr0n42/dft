@@ -122,7 +122,7 @@ mod swarmview;
 mod sway;
 mod lights;
 mod cargo;
-mod colony;
+mod eships;
 mod rnd;
 mod rig;
 mod tiles;

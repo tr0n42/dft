@@ -596,7 +596,7 @@ fn the_accumulator_feeds_the_swarm() {
         let g = &s.grid;
         println!(
             "{:>5} s: reserve {:.0} of {:.0} ({} ships), from accumulators {:.0} E in all, spent {:.0} E/s, burnt {:.0} t, hopper {:.2}, buffer {:.2}, walked {:.0} m, trips {}",
-            120 * k, s.energy, g.cap, s.energy_ships, g.made_total, g.spent_rate.iter().sum::<f64>(), s.acc_exhaust_kg / 1000.0, a.hopper, a.charge, a.walked, a.trips.len()
+            120 * k, s.energy, g.cap, s.store.ships.len(), g.made_total, g.spent_rate.iter().sum::<f64>(), s.acc_exhaust_kg / 1000.0, a.hopper, a.charge, a.walked, a.trips.len()
         );
         assert!(g.made_rate[0] == 0.0 && g.made_rate[1] == 0.0, "the swarm made energy itself");
         let _ = crate_source_acc();
@@ -615,4 +615,31 @@ fn the_accumulator_feeds_the_swarm() {
 
 fn crate_source_acc() -> usize {
     dft_sim::energy::Source::Accumulator as usize
+}
+
+#[test]
+fn the_energy_ships_grow_and_denser_cells_hold_more() {
+    // The energy store (src/cells.rs; Benjamin, 20 Dec): the ships grow tank
+    // segments while power waits on a full store; with fission unlocked, new
+    // power is packed twice as densely, the old combustible stays until spent,
+    // and the kinds always add up to the reserve.
+    let mut s = sim(eco());
+    let segs0: u32 = s.store.ships.iter().map(|x| x.segs).sum();
+    s.run(1200.0);
+    let v = s.store_view();
+    let segs1: u32 = v.ships.iter().map(|x| x.1).sum();
+    println!("1200 s: {} ships, {segs0} -> {segs1} segments, reserve {:.0} of {:.0}, held {:?}", v.ships.len(), s.energy, s.grid.cap, v.held.map(|h| h.round()));
+    assert!(segs1 > segs0, "the ships never grew");
+    assert!(v.ships.iter().all(|x| x.1 <= x.2), "a ship past its most");
+    assert!((v.held.iter().sum::<f64>() - s.energy).abs() < 1.0, "the kinds don't add up to the reserve");
+    let i = s.eco.upgrade.iter().position(|u| u.name == "cell density").unwrap();
+    s.levels[i] = 1;
+    let cap_before = s.grid.cap;
+    s.run(1800.0);
+    let v = s.store_view();
+    println!("1800 s, fission: reserve {:.0} of {:.0} (was {cap_before:.0}), held {:?}, layers {:?}", s.energy, s.grid.cap, v.held.map(|h| h.round()), v.layers.map(|l| (l * 1000.0).round() / 1000.0));
+    assert!(v.held[1] > 0.0, "nothing was packed as fission");
+    assert!((v.held.iter().sum::<f64>() - s.energy).abs() < 1.0, "the kinds don't add up to the reserve");
+    assert!(v.layers.iter().sum::<f64>() <= 1.0 + 1e-9, "more fluid than tanks");
+    assert!(s.energy <= s.grid.cap + 1e-6);
 }

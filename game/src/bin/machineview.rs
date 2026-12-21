@@ -49,6 +49,14 @@ mod acc_devices;
 #[path = "../acc_parts.rs"]
 #[allow(dead_code)]
 mod acc_parts;
+#[path = "../eships.rs"]
+#[allow(dead_code)]
+mod eships;
+/// (The game's light pass: the viewer has none.)
+#[allow(dead_code)]
+mod fx {
+    pub fn emit(_x: f64, _y: f64, _r: f64, _c: [f32; 3], _i: f32) {}
+}
 /// (The game's live tuning, here always the code's own values.)
 #[allow(dead_code)]
 mod tune {
@@ -1213,23 +1221,21 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
             (strip.png(), fw)
         }
         "ship" => {
-            // Two ships: the first grown, filling; the second growing from the
-            // keel up, then filling.
-            let (fw, fh) = (((energy_art::SW as f64 * 2.4) / mpp).ceil() as usize, ((energy_art::SH as f64 * 2.0) / mpp).ceil() as usize);
+            // The energy storage ships (eships.rs): each frame one kit, in order from `k`, a ship
+            // of DFT_SHIP_SEGS segments (6; growing to 9), its tanks holding every kind of cell, its
+            // fluid sloshing as from a turn (the time runs on with the frames).
+            let segs = std::env::var("DFT_SHIP_SEGS").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(6).clamp(2, 9);
+            let _ = tiers;
+            let len = (0..eships::KIT_NAMES.len()).map(|i| eships::length(seed, segs, 9, i)).fold(0.0f32, f32::max) as f64;
+            let (fw, fh) = (((len * 1.15) / mpp).ceil() as usize, ((len * 0.55) / mpp).ceil() as usize);
             let mut cv = Canvas::new(fw * frames, fh);
             let scr = Screen { mpp, w: 2.0, h: 2.0 };
-            let r0 = 50_000.0f64;
-            let alt = r0;
             for f in 0..frames {
-                let q = f as f64 / (frames - 1) as f64;
-                let now = 24.0 * q;
-                let reserve = 25_000.0 * (0.2 + 1.6 * q);
-                let centre = std::f64::consts::FRAC_PI_2;
-                let mid = (0.0, r0);
-                let to_screen = |x: f64, y: f64| Vec2::new(((x - mid.0) / mpp) as f32, ((y - mid.1) / mpp) as f32);
+                let kit = (k + f) % eships::KIT_NAMES.len();
+                let now = 1.0 + 2.5 * f as f64;
+                let look = eships::Look { layers: [0.12, 0.14, 0.12, 0.1, 0.08], fill: 0.56, best_kind: 4, top_kind: 0, level: 4, inflow: true, outflow: true, lc: LC, lamp: 0.85 };
                 let (mut pos, mut col) = (Vec::new(), Vec::new());
-                energy_art::draw_ships(&scr, &to_screen, &|_a| (r0 + 6.0, 0.0), centre, alt, 2, &[0.0], reserve, 25_000.0, now, now, LC, 0.85, &mut pos, &mut col);
-                let _ = seed;
+                eships::draw_still(&scr, Vec2::ZERO, seed, segs, 9, kit, &look, now, None, &mut pos, &mut col);
                 cv.quads((f * fw + fw / 2) as f32, (fh / 2) as f32, &pos, &col);
                 cv.rule(fh - 1);
             }
@@ -1284,37 +1290,16 @@ const UNITS: &str = r#"[
   "sheet_cols":5,"sheet_col":"tier","sheet_min_mpp":0.4,
   "sheet_title":"Sprite sheet: seven turns (rows, 45 degrees one way to 45 the other) by the five devices (columns), standing; the game draws the turn accumulator.yaw sets",
   "refit_title":"Refit: from the device one lower to the device set above (couriers coming down, the old stacks taken down, the new built, done); chassis and reactor only"},
- {"id":"ship","name":"Energy storage ship","about":"Holds the swarm's reserve of energy in the mother swarm; its cell nodules light with its share of the reserve.",
+ {"id":"ship","name":"Energy storage ship","about":"A mechanical beetle cruising over the swarm, its abdomen's tanks holding the reserve as layered fluid (one cosmetic a frame).",
   "controls":[
    {"id":"seed","label":"Ship number","kind":"seed","value":0}],
-  "views":["model","anim"],"anim_mpp":0.25}
+  "views":["anim"],"anim_mpp":0.5}
 ]"#;
 
 /// A unit's block model as JSON for the 3D view.
 fn model_for_unit(unit: &str, q: &str, seed: u64, k: usize, fill: f32) -> String {
     match unit {
         "accumulator" => acc_model_json(seed, k, query(q, "tier").and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4)),
-        "ship" => {
-            let m = energy_art::ship_for(seed as usize % 64);
-            let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", (c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
-            let mut keys: Vec<&(i32, i32, i32)> = m.vox.cells.keys().collect();
-            keys.sort();
-            let cells: Vec<String> = keys.iter().map(|key| {
-                let (x, y, z) = **key;
-                let b = m.vox.cells[*key];
-                let (c, kind) = match b {
-                    B::M(mm) => {
-                        let c = mm.rgb(machines::grime(seed, x * 131 + z, y));
-                        (hex([c[0] * 0.72, c[1] * 0.72, c[2] * 0.72]), "m")
-                    }
-                    B::Lamp => (hex(LC), "lamp"),
-                    B::Eye => (hex(LC), "eye"),
-                    _ => (hex(Metal::Dark.rgb(0.1)), "m"),
-                };
-                format!("[{x},{y},{z},\"{c}\",\"{kind}\"]")
-            }).collect();
-            format!("{{\"seed\":{seed},\"design\":0,\"designs\":1,\"hold\":0,\"cells\":[{}]}}", cells.join(","))
-        }
         _ => model_json(seed, k, fill, query_tiers(q)),
     }
 }
@@ -1530,6 +1515,32 @@ fn main() {
         return;
     }
     std::fs::create_dir_all(&out).ok();
+    // (--ships FILE: the energy storage ships, every cosmetic (four a row), at --mpp (default
+    // 0.5), DFT_SHIP_SEGS segments growing to 9, holding every kind of cell (or
+    // DFT_SHIP_LAYERS), --t seconds after a turn; no window.)
+    if let Some(file) = get("--ships") {
+        let mpp: f64 = get("--mpp").and_then(|s| s.parse().ok()).unwrap_or(0.5);
+        let t: f64 = get("--t").and_then(|s| s.parse().ok()).unwrap_or(2.0);
+        let segs = std::env::var("DFT_SHIP_SEGS").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(6).clamp(2, 9);
+        let layers: Vec<f64> = std::env::var("DFT_SHIP_LAYERS").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).filter(|v: &Vec<f64>| v.len() == 5).unwrap_or(vec![0.12, 0.14, 0.12, 0.1, 0.08]);
+        let l5 = [layers[0], layers[1], layers[2], layers[3], layers[4]];
+        let fill: f64 = l5.iter().sum();
+        let n = eships::KIT_NAMES.len();
+        let len = (0..n).map(|i| eships::length(seed, segs, 9, i)).fold(0.0f32, f32::max) as f64;
+        let (fw, fh) = (((len * 1.1) / mpp).ceil() as usize, ((len * 0.5) / mpp).ceil() as usize);
+        let cols = 4;
+        let rows = n.div_ceil(cols);
+        let mut cv = Canvas::new(fw * cols, fh * rows);
+        let scr = Screen { mpp, w: 2.0, h: 2.0 };
+        for i in 0..n {
+            let look = eships::Look { layers: l5, fill, best_kind: (0..5).rev().find(|&k| l5[k] > 0.0).unwrap_or(0) as u8, top_kind: (0..5).find(|&k| l5[k] > 0.0).unwrap_or(0) as u8, level: 4, inflow: true, outflow: true, lc: LC, lamp: 0.85 };
+            let (mut pos, mut col) = (Vec::new(), Vec::new());
+            eships::draw_still(&scr, Vec2::ZERO, seed + i as u64, segs, 9, i, &look, t, None, &mut pos, &mut col);
+            cv.quads(((i % cols) * fw + fw / 2) as f32, ((i / cols) * fh + fh / 2) as f32, &pos, &col);
+        }
+        std::fs::write(&file, cv.png()).ok();
+        return;
+    }
     // (--acc-designs FILE: the five devices (rows) by six designs (columns), standing, at
     // --mpp (default 1), for judging seed variety; no window.)
     if let Some(file) = get("--acc-designs") {

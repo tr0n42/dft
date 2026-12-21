@@ -495,3 +495,9 @@ value = 4.0
 min = 0.5
 max = 12.0
 note = "The Furnace's stack flame: how fast its fuel burns (higher: shorter flames)."
+
+[ship_kit]
+value = 0.0
+min = 0.0
+max = 11.0
+note = "The energy storage ships' cosmetic (game/src/eships.rs): 0 each ship its own by its seed; 1 hercules, 2 goliath, 3 stag, 4 oil beetle, 5 honeypot ant, 6 tortoise, 7 bombardier, 8 trilobite, 9 ironclad, 10 firefly, 11 the plain replete."

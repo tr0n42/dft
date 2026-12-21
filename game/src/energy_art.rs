@@ -1604,6 +1604,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
     let intake = bay(B::Hold);
     let export = bay(B::Lamp);
     let side_dir = (-up.1, up.0);
+    // (Cells go up to the nearest energy storage ship's belly valve, cruising over the swarm
+    // (eships.rs; Benjamin, 20 Dec: "couriers come from and drop off at these ships"), packed as
+    // the kind the swarm makes now.)
+    let ship = crate::eships::dock_near(export);
     let mut n = 0;
     for (k, &(goes_up, t0, t1, _el)) in a.trips.iter().enumerate() {
         if n > 160 {
@@ -1611,7 +1615,10 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         }
         let low = if goes_up { export } else { intake };
         let lane = (if goes_up { 1.0 } else { -1.0 }) * (14.0 + 10.0 * unit(k as u64, 3));
-        let high = (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0);
+        let high = match ship {
+            Some((d, _)) if goes_up => d,
+            _ => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
+        };
         for i in 0..6u64 {
             let lag = i as f64 * 0.045 + unit(k as u64 * 13 + i, 7) * 0.05;
             let mut s = ((now - t0) / (t1 - t0).max(1e-3) - lag).clamp(0.0, 1.0);
@@ -1636,11 +1643,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             crate::machines::draw_courier(scr, sp, (k * 7 + i as usize) as u32 ^ 0xACC, dir, lc, lamp, pos, col);
             let mut r2 = Raster::new(scr, sp, 0.0);
             if goes_up {
-                let c = lin([lc[0] * 1.4, lc[1] * 1.4, lc[2] * 1.4]);
-                for (ux, uy) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0), (0.0, -3.0), (1.0, -3.0)] {
-                    r2.put(ux - 0.5, uy, c);
-                }
-                r2.put(-0.5 - dir.0 * 2.0, -2.0 - dir.1 * 2.0, lin([lc[0] * 0.6, lc[1] * 0.6, lc[2] * 0.6]));
+                crate::eships::put_cell(&mut r2, ship.map_or(0, |s| s.1), now, (k as u64) << 4 ^ i, dir);
             } else {
                 for (ux, uy) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0)] {
                     let g = unit((k as u64) << 8 ^ i ^ (ux as u64) << 3 ^ (uy.abs() as u64), 0x0E) as f32;
@@ -2627,215 +2630,6 @@ pub fn tier_glow(tier: u8, q: f64) -> [f32; 3] {
     }
 }
 
-/// An energy storage ship's size (m): length, height.
-pub const SW: usize = 64;
-pub const SH: usize = 26;
-
-/// An energy storage ship (the director's honeypot ant, 16 Dec: hard back
-/// plates that overlap when it is empty and spread apart on a stretched,
-/// glowing membrane as it fills, so the lit share is its charge, readable at
-/// any zoom). Block models at FILL_STATES fills, each baked face on; a prow
-/// with eyes; a light rim along its back keeps an empty one visible against
-/// space.
-pub const FILL_STATES: usize = 9;
-pub struct ShipModel {
-    #[allow(dead_code)]
-    pub vox: Vox,
-    /// Its pictures from empty to full.
-    pub pics: Vec<Pic>,
-}
-
-/// The ship from `seed` at fill `f` (0 to 1): a teardrop, fattest in its
-/// rear third, tapering to a tip at the rear (its plates shrinking to it:
-/// the abdomen is its tail); empty, its dark plates overlap, each with a lit
-/// lip and a shadow under it; filling, they spread and draw back to its back
-/// and belly, small islands on a glowing membrane, which is most of it full;
-/// a highlight high on the swell (the director's answers, 16 Dec).
-pub fn ship_vox_at(seed: u64, f: f32) -> Vox {
-    let mut v = Vox::default();
-    let n = 6 + (4.0 * unit(seed, 1)) as i32; // 6 to 9 plates
-    let pw = 5.0f32;
-    let spacing = pw * (0.8 + 0.8 * f);
-    let body = n as f32 * spacing + 6.0;
-    let girth = 0.6 + 0.4 * f;
-    let (hx, hy, hz) = (body / 2.0, 12.0 * girth, 9.5 * girth);
-    let x0 = -(body / 2.0).ceil() as i32 - 1;
-    // How much of each plate's height it still covers: all of it empty, a
-    // band at the back and the belly full.
-    let cover = 1.0 - 0.72 * f;
-    for x in x0..=-x0 {
-        for y in -(hy.ceil() as i32) - 1..=(hy.ceil() as i32) + 1 {
-            for z in -(hz.ceil() as i32)..=(hz.ceil() as i32) {
-                let (fx, fy, fz) = (x as f32 + 0.5, y as f32, z as f32);
-                let u = fx / hx;
-                // (Fattest a third from the rear, tapering to a tip behind and
-                // narrowing toward the prow.)
-                let prof = if u < -0.33 { 1.0 - ((-u - 0.33) / 0.67).powf(1.6) } else { 1.0 - 0.45 * ((u + 0.33) / 1.33).powi(2) };
-                let w = fy / (hy * prof.max(0.08));
-                let q = fz / (hz * prof.max(0.08));
-                if u * u * 0.15 + w * w + q * q > 1.0 || u.abs() > 1.0 {
-                    continue;
-                }
-                let s = (fx + body / 2.0 - 3.0) / spacing;
-                let k = s.floor();
-                let into = (s - k) * spacing;
-                let on = k >= 0.0 && (k as i32) < n;
-                // (Plates cover their band's back and belly; the rear two
-                // shrink toward the tip.)
-                let rear = on && (k as i32) < 2;
-                let pwk = if rear { pw * (0.55 + 0.25 * k) } else { pw };
-                let wn = w.abs();
-                let plate = on && into < pwk && (wn > 1.0 - cover || f < 0.05);
-                let b = if !on {
-                    B::M(Metal::Dark)
-                } else if plate {
-                    // (Its rear edge a lit lip; the column behind it in its
-                    // shadow, while they still overlap.)
-                    if into < 1.0 && f < 0.5 { B::M(if w > 0.0 { Metal::Light } else { Metal::Armour }) } else { B::M(Metal::Dark) }
-                } else if into < pwk + 1.0 && f < 0.5 {
-                    B::M(Metal::Sinew)
-                } else {
-                    B::Lamp
-                };
-                v.put(x, y, z, b);
-            }
-        }
-    }
-    // The light rim along its back: the top block of each column, where
-    // it is not membrane.
-    for x in x0..=-x0 {
-        if let Some(y) = (-24..=24).rev().find(|&y| v.has(x, y, 0)) {
-            if v.cells.get(&(x, y, 0)) != Some(&B::Lamp) {
-                v.put(x, y, 0, B::M(Metal::Light));
-            }
-        }
-    }
-    // A highlight high on the swell, once it is swelling.
-    if f > 0.4 {
-        let hxx = (-body * 0.15) as i32;
-        for (dx, dy) in [(0, 0), (1, 0), (0, -1)] {
-            let x = hxx + dx;
-            if let Some(y) = (-24..=24).rev().find(|&y| v.has(x, y, (hz * 0.4) as i32)) {
-                v.put(x, y + dy - 2, (hz * 0.4) as i32 + 1, B::Vent);
-            }
-        }
-    }
-    // The prow: a head at the front, eyes in the swarm's light.
-    let px = (-x0) - 3;
-    for x in px..px + 8 {
-        let uu = (x - px) as f32 / 8.0;
-        let hh = 3.5 * (1.0 - uu * uu).max(0.0) + 0.5;
-        for y in -3..=4 {
-            if (y as f32 - 0.5).abs() > hh {
-                continue;
-            }
-            for z in -3..=3 {
-                v.put(x, y, z, B::M(Metal::Armour));
-            }
-        }
-    }
-    for &(x, y) in &[(px + 3, 1), (px + 5, 0), (px + 3, -1)] {
-        v.put(x, y, 4, B::Eye);
-    }
-    v.anchor = (0, 0);
-    hollow(&mut v);
-    v
-}
-
-#[allow(dead_code)]
-pub fn ship_vox(seed: u64) -> Vox {
-    ship_vox_at(seed, 1.0)
-}
-
-pub fn ship_model(seed: u64) -> ShipModel {
-    let pics = (0..FILL_STATES).map(|i| {
-        let v = ship_vox_at(seed, i as f32 / (FILL_STATES - 1) as f32);
-        let (cells, socks) = vox_turn(&v, 0, seed);
-        Pic { cells: cells.into_iter().map(|c| (c.0, c.1, c.2, c.3, c.4, c.5)).collect(), socks }
-    }).collect();
-    ShipModel { pics, vox: ship_vox_at(seed, 1.0) }
-}
-
-/// The ships' models, by index (made once each).
-pub fn ship_for(k: usize) -> std::sync::Arc<ShipModel> {
-    static SHIPS: std::sync::LazyLock<std::sync::Mutex<HashMap<usize, std::sync::Arc<ShipModel>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
-    SHIPS.lock().unwrap().entry(k).or_insert_with(|| std::sync::Arc::new(ship_model(dft_sim::noise::hash(k as u64, 3, 0, 0xE5E5)))).clone()
-}
-
-/// Draw the energy storage ships in the mother swarm: `n` of them, the
-/// reserve `reserve` of `ship_e` each, when each was built (game s; those it
-/// arrived with have none), at game time `now`. `at(a)` is the swarm's
-/// middle radius and half-thickness at angle a, `centre` its middle angle,
-/// `alt` its radius.
-#[allow(clippy::too_many_arguments)]
-pub fn draw_ships(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64) -> (f64, f64), centre: f64, alt: f64, n: usize, built: &[f64], reserve: f64, ship_e: f64, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
-    static SHOWN: std::sync::LazyLock<std::sync::Mutex<HashMap<usize, (f32, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
-    let mut quads = 0;
-    let first = n.saturating_sub(built.len());
-    let spacing = 92.0 / alt.max(1.0);
-    let mut ends: Vec<((f64, f64), (f64, f64))> = Vec::new();
-    for k in 0..n.min(64) {
-        let sm = ship_for(k);
-        let a = centre + (k as f64 - (n as f64 - 1.0) / 2.0) * spacing;
-        let (mid, half) = at(a);
-        let rr = mid - half * 0.45 + (real_t * 0.11 + k as f64 * 1.7).sin() * 1.5;
-        let c = (a.cos() * rr, a.sin() * rr);
-        let ang = (a - std::f64::consts::FRAC_PI_2) as f32;
-        // Grown from the keel up, over its first dozen seconds.
-        let grown = if k < first { 1.0 } else { ((now - built[k - first]) / 12.0).clamp(0.0, 1.0) as f32 };
-        // Its share of the reserve, eased.
-        let target = ((reserve - k as f64 * ship_e) / ship_e.max(1.0)).clamp(0.0, 1.0) as f32;
-        let fill = {
-            let mut m = SHOWN.lock().unwrap();
-            let e = m.entry(k).or_insert((target, real_t));
-            let dt = (real_t - e.1).clamp(0.0, 1.0) as f32;
-            e.0 += (target - e.0) * (dt / 1.5).min(1.0);
-            e.1 = real_t;
-            e.0
-        };
-        // (The picture nearest its fill: the plates spread a block a step.)
-        let pic = &sm.pics[((fill * (FILL_STATES - 1) as f32).round() as usize).min(FILL_STATES - 1)];
-        let (ylo, yhi) = pic.cells.iter().fold((i32::MAX, i32::MIN), |m, c| (m.0.min(c.1), m.1.max(c.1)));
-        let span = (yhi - ylo).max(1) as f32;
-        let mut ras = Raster::new(scr, to_screen(c.0, c.1), ang);
-        let grow_y = ylo as f32 + grown * (span + 2.0);
-        for &(x, y, b, _hi, step, g) in &pic.cells {
-            if y as f32 > grow_y + 2.0 * unit(x as u64, k as u64) as f32 - 1.0 {
-                continue;
-            }
-            let col3 = match b {
-                B::M(mm) => mm.lit(g, step as i32),
-                B::Lamp => {
-                    // (The stretched membrane between the plates, glowing;
-                    // its share of the ship is the charge.)
-                    let dith = if unit(((x + 400) as u64) << 12 ^ (y + 400) as u64, k as u64 ^ 0x77) > 0.5 { 0.8 } else { 1.0 };
-                    if fill > 0.01 { [lc[0] * lamp * dith, lc[1] * lamp * dith, lc[2] * lamp * dith] } else { [0.06, 0.07, 0.07] }
-                }
-                B::Eye => if grown >= 1.0 { [lc[0] * lamp, lc[1] * lamp, lc[2] * lamp] } else { [0.06, 0.07, 0.07] },
-                B::Vent => if fill > 0.01 { [(lc[0] * 1.5).min(1.0), (lc[1] * 1.3).min(1.0), (lc[2] * 1.5).min(1.0)] } else { [0.06, 0.07, 0.07] },
-                _ => [0.06, 0.07, 0.07],
-            };
-            ras.put(x as f32, y as f32, lin(col3));
-        }
-        quads += ras.flush(pos, col);
-        // Couriers at its growing keel while it is built.
-        if grown < 1.0 {
-            for i in 0..14 {
-                let u = unit(i, k as u64) - 0.5;
-                let lx = u * SW as f64 * 0.9;
-                let ly = grow_y as f64 - SH as f64 / 2.0 + 2.0 * (now * 2.0 + i as f64).sin();
-                let (ca, sa) = ((ang as f64).cos(), (ang as f64).sin());
-                let (wx, wy) = (c.0 + lx * ca - ly * sa, c.1 + lx * sa + ly * ca);
-                crate::machines::draw_courier(scr, to_screen(wx, wy), (k * 31 + i as usize) as u32, (1.0, 0.0), lc, lamp, pos, col);
-            }
-        }
-        let (ca, sa) = ((ang as f64).cos(), (ang as f64).sin());
-        let end = |lx: f64| (c.0 + lx * ca, c.1 + lx * sa);
-        ends.push((end(-(SW as f64) / 2.0 + 2.0), end(SW as f64 / 2.0 - 4.0)));
-    }
-    let _ = &ends;
-    quads
-}
 
 #[cfg(test)]
 mod tests {

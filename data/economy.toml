@@ -240,13 +240,33 @@ cost_growth = 8.0
 effect = 1.0
 lever = "hauler.parts"
 
+# The energy storage ships' cells (src/cells.rs; Benjamin, 20 Dec: "each
+# level is unlocked and the energy stored is 2x the previous one (multiplier
+# also upgradeable)").
+[[upgrade]]
+name = "cell density"        # each level unlocks the next cell: fission, fusion, antimatter, singularity jet
+base_cost = 500000000
+cost_growth = 8.0
+effect = 1.0
+max_level = 4
+
+[[upgrade]]
+name = "density multiplier"  # each level: each cell kind holds this much more over the last (2x, then 2.25x...)
+base_cost = 450000000
+cost_growth = 8.0
+effect = 1.125
+
 [energy]                     # the energy grid (src/energy.rs; Benjamin, 15 Dec: "an economy of deltas with a usable reserve pool")
-ship_e = 25000               # each energy storage ship holds this much (E); the reserve's cap is the ships' total
+seg_e = 5000                 # a tank segment of the energy storage ships holds this much combustible fluid (E) (src/cells.rs; Benjamin, 20 Dec: "a five part energy density system")...
+density_mult = 2.0           # ...each cell kind up (fission, fusion, antimatter, singularity jet) this many times the last in the same volume ("the energy stored is 2x the previous one (multiplier also upgradeable)")
 start_ships = 2              # energy storage ships the swarm arrives with...
+start_segs = 5               # ...of this many tank segments each...
 start_fill = 0.8             # ...this full: their charge is the starting pool (Benjamin, 15 Dec: "a starting pool included in said ships to bring to the planet at landfall")
-build_when_full_s = 30       # a ship more when the reserve has been full this long with charge waiting below...
-ship_mass = 400000           # ...at this mass (kg)...
-max_ships = 48               # ...up to this many
+build_when_full_s = 30       # a ship grows a segment when the store has been full this long with power waiting below...
+seg_mass = 80000             # ...at this mass (kg); a ship at its most starts a new one...
+new_segs = 2                 # ...of this many segments...
+segs = [4, 9]                # ...each growing to its own most, in this range...
+max_ships = 48               # ...up to this many ships
 digest_s = 120               # delivered mass is digested into energy over about this long (a flow, not a lump at each unloading; the game-flow critic, 15 Dec)
 fab_e_per_kg = 0.01          # making parts draws this much energy per kg as the fabricator works (parts creation is a consumer: Benjamin, 15 Dec); short of it, it slows
 
