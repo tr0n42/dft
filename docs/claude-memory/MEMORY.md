@@ -1,4 +1,40 @@
-﻿- [No crew features](no-crew-features.md) — swarm machines get no cabins, bridges or raised top blocks; height means the whole hull grows
+- [Chunky art rule](chunky-art-rule.md) — all art in 1 m blocks, no smooth circles/gradients; one lighting engine
+- [Production mockup](production-mockup.md) — the claude.ai mockup page, open it for Benjamin after publishing
+- [Biomechanical mandate](biomechanical-mandate.md) — every machine Matrix-style biomech: carapace, ribs, sinew, tendrils, eyes; no long rigid bars
+- [Parts library](parts-library.md) — one shared parts library classed by matter, planet-weighted; grafts switchable; life works only with life
+- [Fauna plan](fauna-plan.md) — plants L1e/panic first, then fauna; capture multiplier + menagerie records
+- [Perf workflow](perf-workflow.md) — "500k cutters with X" staged bench; measure impacts, one file per unit
+- [Dev planet](dev-planet.md) — dev-planet.toml exercises every drone; add each new drone's work to it
+- [Test windows on Claude's desktop](test-window-corner.md) — off screen until on Claude Code's own desktop, then its top-right corner; check --where-host first
+- [Orbital weapons plan](orbital-weapons-plan.md) — spotters call kinetic strikes; weapons as levers in the destructive toybox
+- [Terrain deformation is general](terrain-deformation-general.md) — ground moves smoothly every frame via one shared system for all explosions
+- [Dev log](devlog.md) — running milestone dev-log site in devlog/, one artifact; update the current page as work lands
+- [Commit rule](commit-rule.md) — commit every finished stretch unasked; push only after 4pm Eastern
+- [Weapon pass cadence](weapon-pass-cadence.md) — per kind: fix all, then accuracy pass (lever 0), then cinematic pass; don't stop early
+- [Critic engine](critic-engine.md) — blind critics (accuracy/cinematic/art, +performance, +game flow ideas) review every feature worth it; critic skill, facts-only briefs
+- [Air thickness decision](air-thickness-decision.md) — clouds rise on past the drawn sky and fade into space; weather/fallout later
+- [Visual, not sim accuracy](visual-not-sim-accuracy.md) — what the player sees counts; conserve mass, skip invisible precision
+- [Ion cannon spec](ion-cannon-spec.md) — strikes, burrows, glass/obsidian sidewalls, vaporises, any angle; critics + a .bat to test
+- [Spotter drone spec](spotter-drone-spec.md) — invincible biomech pointer, player-colour laser, pulsing ground mark, surveying eye
+- [Critics learn](critics-learn.md) — log Benjamin's look/feel rulings + verdicts on critics in docs/critiques/taste/ same day
+- [Show films in chat](show-films-in-chat.md) — send screenshots + animated GIFs (tools/film/gif.sh) while reviewing; GIFs in the dev log at key moments
+- [Fluid smoke plan](fluid-smoke-plan.md) — fluid smoke is the house style; finish ion, unify fluids, then retrofit blasts
+- [Perf sub-milestone](perf-submilestone.md) — 10-11 Dec overnight: 60+ fps under massive change, own devlog sub-page, critics in
+- [Swarm motion: the sentinels](swarm-motion-sentinels.md) — ropes, milling crowds, tendrils; no readable geometry or teleports; cheap particles
+- [Statistical cutters are the default](flock-flow.md) — slots + flock flow since 14 Dec; upgrades go through CutterLevers; pretty later
+- [Tape with time controls](tape-time-controls.md) — film motion with the frame-locked tape (slow-mo, any step); read his run's log first
+- [Mass overload cheat](mass-overload-cheat.md) — fewer, heavier debris pieces (packed scrap) when piece counts explode; hide behind fireball
+- [Spread chaos over frames](spread-chaos-over-frames.md) — unpredictable debris may be generated/moved over later ticks to keep frame time flat
+- [Saves rebuilt at the end](saves-rebuilt-at-end.md) — no backward save compatibility during development; bump the format freely
+- [Upgrade flow](upgrade-flow.md) — idler; run tree radial branches by priority share, meta tree unlocks features, lottery permanent/exotic
+- [Tools close cleanly](tools-close-cleanly.md) — one window per tool, closing it stops everything; animated viewers record their own GIFs
+- [Mobile test page](mobile-test-page.md) — phone footage player of the Accumulator; refresh only when he asks; streaming asked, not started
+- [Exotic tech theme](exotic-tech-theme.md) — fusion star / antimatter / black hole: barely tamed, harms surroundings; themes reused on later units
+- [Accumulator perf next](acc-perf-next.md) — after the exotic devices: a couple of hours making Accumulators cheap (many as scenery)
+- [Accumulator gait next](acc-gait-next.md) — after the exotic round: higher lift, seek foothold, stomp blasting ground, hose-like extending legs
+- [Accumulator feet on loose ground](acc-feet-loose-ground.md) — queued after the smoke pass: feet anchor under rubble, chassis sinks underground
+- [Fidelity-for-speed ledger](fidelity-for-speed-ledger.md) — note ~5-10% fidelity for ~50% speed trades in docs/perf/tradeoffs.md; he decides
+- [No crew features](no-crew-features.md) — swarm machines get no cabins, bridges or raised top blocks; height means the whole hull grows
 - [Fabricator tone](fabricator-tone.md) — production art is cold Strogg-style brutality, never comedic; modular like refineries
 - [Ground units](ground-units.md) — the agreed unit roster (cutter, hauler, tunneler, heat sink, sapper, abductor, forester) and what each does
 - [Off-screen shortcuts](offscreen-shortcuts.md) — approximate out of sight; on screen too if the eye cannot tell (13 Dec, SimCity-style)
