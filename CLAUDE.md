@@ -57,6 +57,11 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
 - Data lives in `data/*.toml`. Some tables are generated (`tools/catalogue.py`,
   `tools/recipes.py`, `tools/tune_scarcity.py`), so edit the script, not its output.
 
+## A new PC
+
+If Claude's memory folder for this project is empty, restore it from `docs/claude-memory/`
+(its README says how), then build the sim and the game and run the tests.
+
 ## Git
 
 GitHub remote `origin` = https://github.com/tr0n42/dft, branch `main`. Commit every finished stretch of work without

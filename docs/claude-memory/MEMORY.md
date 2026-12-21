@@ -1,0 +1,18 @@
+﻿- [No crew features](no-crew-features.md) — swarm machines get no cabins, bridges or raised top blocks; height means the whole hull grows
+- [Fabricator tone](fabricator-tone.md) — production art is cold Strogg-style brutality, never comedic; modular like refineries
+- [Ground units](ground-units.md) — the agreed unit roster (cutter, hauler, tunneler, heat sink, sapper, abductor, forester) and what each does
+- [Off-screen shortcuts](offscreen-shortcuts.md) — approximate out of sight; on screen too if the eye cannot tell (13 Dec, SimCity-style)
+- [Sapper design](sapper-design.md) — depth from yield, made to order behind cutters, few big booms, far = pure math, blasts kill
+- [Tunneler design](tunneler-design.md) — opener: sees through fog, digs to value, breaks magma/hard strata, caps magma, nuclear self-destruct
+- [Heat-sink design](heatsink-design.md) — cools small pools fully; freezes tunneler-wide passages through deep magma; own crew; dies idle
+- [Forester design](forester-design.md) — mostly fun; clears plants ahead of cutters; spreading fire; UFO flight past the swarm edge
+- [Abductor design](abductor-design.md) — forester behaviour for fauna; shoots ranged attackers; laser bursts fauna, no fire; near-invulnerable
+- [Courier design](courier-design.md) — visual only, free, can't die, fade into swarm; surface job = bags and sacs
+- [Coverage goal](coverage-goal.md) — 15x target is a whole planet covered in working drones, not fixed counts
+- [Explosion sequence decisions](explosion-sequence-decisions.md) — 27 Nov: real shock speed, instant radiation only, swarm flung not irradiated, sappers buried
+- [Sci-fi blast types](sci-fi-blast-types.md) — 27 Nov: spectacular new blast kinds built one by one; EMP rejected; build order; thermobaric replaced by his fissure charge
+- [No clip art](no-clip-art.md) — effects in hard-edged blocks, shared fx particles and lighting; never smooth lines or alpha overlays
+- [Physics target](physics-target.md) — 60 fps with every explosive and earth mover up to 1 Gt; 10 Mt across the board first (28 Nov)
+- [Smoke look](smoke-look.md) — 12 Dec: clouds solid, near-grey, life by activity, smooth inside; pass closed 13 Dec
+- [Cutter behaviour](cutter-behaviour.md) — locust swarm with terrifying elegance; statistical cutters approved, order of work
+- [Energy storage ships](energy-creature.md) — 20 Dec: storage is ships cruising over the swarm (creature dropped); five cell kinds, fluid layers, insect looks
