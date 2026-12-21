@@ -135,7 +135,7 @@ pub struct Camera {
     /// A unit the camera is following (the Watch panel), over the director
     /// and the player alike until the player drags or pans.
     pub follow: Option<Follow>,
-    /// On the Accumulator (DFT_LOOK_ACC=1, the run-game-accumulator-*.bat
+    /// On the Accumulator (DFT_LOOK_ACC=1, once the run-game-accumulator-*.bat
     /// launchers) until the player pans or drags: zoom stays free. Whether it
     /// has been framed yet.
     pub on_acc: bool,

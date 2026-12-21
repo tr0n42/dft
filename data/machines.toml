@@ -62,7 +62,7 @@ vent_flame_max = 3
 style = 3             # 0 the 13 Dec design; 1 that with the storage ships' light and dark;
                       # 2 the side-on redesign (15 Dec: bright hold in bays of ribs, 2 x 2 eyes,
                       # four tapering arms, a tail of vertebrae); 3 face-on, from a block model,
-                      # turning up to 45 degrees toward where it flies (15 Dec); see hauler-options.bat
+                      # turning up to 45 degrees toward where it flies (15 Dec)
 scale = 1.0           # the redesign's organs (not its hold) grown by this (1.3: option 3)
 bay_min = 3           # the redesign's hold: a rib every so many columns
 bay_max = 4

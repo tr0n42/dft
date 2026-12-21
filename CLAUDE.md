@@ -24,7 +24,7 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   runs every test file (and the library's tests) one by one into `test-results.txt`.
 - Game: `cd game && cargo build --release --ignore-rust-version`, or `run-game.bat`. Its
   cutters are the statistical ones ("slots", `units.slot_cutters` in data/economy.toml, the
-  default since 14 Dec); `DFT_SLOT_CUTTERS=0` or `run-game-old-cutters.bat` flies them one by
+  default since 14 Dec); `DFT_SLOT_CUTTERS=0` flies them one by
   one, and tests written on that model load `Economy::load_flown`.
 - The cutters' levers (`[cutter_levers]` in data/economy.toml, `cutter_*` in data/tune.toml,
   economy.rs `CutterLevers`): speed, cut_speed, cargo, health, lifespan, reach, thrift, cost.

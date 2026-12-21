@@ -496,7 +496,7 @@ pub struct Start {
 /// on in the game wherever a body's chemistry allows it.)
 /// The cutter model the launcher asked for (DFT_SLOT_CUTTERS: 0 the old
 /// flown cutters, 1 slots), over economy.toml's: for a new game and a
-/// loaded one alike. (Applied to new games only, `run-game-old-cutters.bat`
+/// loaded one alike. (Applied to new games only, DFT_SLOT_CUTTERS=0
 /// then F9 or `--continue` loaded the save with the statistical cutters:
 /// the code review of 14 Dec 2026.)
 pub fn cutter_model(eco: &mut dft_sim::economy::Economy) {
@@ -505,7 +505,7 @@ pub fn cutter_model(eco: &mut dft_sim::economy::Economy) {
 
 /// The launcher's changes to the economy: DFT_SLOT_CUTTERS (0 the old flown
 /// cutters, 1 slots) and DFT_ACC_TIER (the Accumulator's device, 0 furnace ..
-/// 4 black hole: the run-game-accumulator-*.bat launchers), over
+/// 4 black hole: the testbed drops any of them), over
 /// economy.toml's. Recorded with the body, so replays make the same.
 pub fn economy_changes() -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -557,7 +557,7 @@ pub fn make(r: &Recipe) -> Result<Start, String> {
     // (Cutters are slots, the statistical cutters: economy.toml's
     // units.slot_cutters, the default since 14 Dec 2026.
     // DFT_SLOT_CUTTERS=0 flies them one by one, the old model
-    // (run-game-old-cutters.bat); =1 forces slots. A recording replays
+    // (DFT_SLOT_CUTTERS=0); =1 forces slots. A recording replays
     // only with the same choice as it was made with.)
     cutter_model(&mut eco);
     let mut sim = dft_sim::swarm::Sim::new(dft_sim::world::World::shared(planet.clone()), eco);

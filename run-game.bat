@@ -6,7 +6,7 @@ rem Page Up / Page Down zooms, Home shows the whole body, C turns the action cam
 rem (off at the start; starts with it on, --zoom-limit limits zooming out).
 rem Space pauses, 1-8 pick a speed (1x 2x 5x 10x 30x 100x 300x max), + and - step it.
 rem The real economy: the swarm arrives with 1,000 cutters and builds more from parts, with no cap.
-rem The cutters are the statistical ones (flocks of numbers, drawn as flock flow); run-game-old-cutters.bat has the old ones.
+rem The cutters are the statistical ones (flocks of numbers, drawn as flock flow); set DFT_SLOT_CUTTERS=0 first for the old ones.
 rem Bottom left: the game's clock and a Record button (F7) that saves what the screen shows to logs\clips for Claude.
 rem Every session writes a performance log to the logs folder.
 rem F1 opens the developer panel (numbers, speed, a body/size/seed/glamour picker, saves).

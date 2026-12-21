@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-The statistical cutters ("slots") are the game's cutters since 14 Dec 2026 (Benjamin: "integrate the stats based cutter model as the default. we'll make it prettier later"): data/economy.toml `units.slot_cutters = true`; `run-game.bat` runs them, `run-game-old-cutters.bat` / `DFT_SLOT_CUTTERS=0` the old flown ones; tests written on flown cutters load `Economy::load_flown`. Their motion is flock flow v2 (src/eikonal.rs, src/flock_flow.rs, game/src/flockflow.rs; docs/critiques/2026-12-14-flock-flow-v2/); HANDOFF.md has the section "Flock flow v2".
+The statistical cutters ("slots") are the game's cutters since 14 Dec 2026 (Benjamin: "integrate the stats based cutter model as the default. we'll make it prettier later"): data/economy.toml `units.slot_cutters = true`; `run-game.bat` runs them, `DFT_SLOT_CUTTERS=0 (its launcher removed 21 Dec)` / `DFT_SLOT_CUTTERS=0` the old flown ones; tests written on flown cutters load `Economy::load_flown`. Their motion is flock flow v2 (src/eikonal.rs, src/flock_flow.rs, game/src/flockflow.rs; docs/critiques/2026-12-14-flock-flow-v2/); HANDOFF.md has the section "Flock flow v2".
 
 Cutter upgrades go through one set of levers (economy.rs `CutterLevers`: speed, cut_speed, cargo, health, lifespan, reach, thrift, cost; economy.toml `[cutter_levers]`, live `cutter_*` in data/tune.toml). Benjamin, same day: "a set of levers is available for cutters as they will be upgraded consistently as we perform each run".
 

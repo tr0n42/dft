@@ -446,7 +446,7 @@ game_deploys = []
 # docs/critiques/2026-12-13-statistical-cutters/design-v2.md): the
 # statistical cutters. The default since 14 Dec 2026 (Benjamin: "integrate
 # the stats based cutter model as the default"). false flies each cutter
-# as a drone of its own, the old model (run-game-old-cutters.bat, or
+# as a drone of its own, the old model (DFT_SLOT_CUTTERS=0, or
 # DFT_SLOT_CUTTERS=0); the tests written on that model load it with
 # Economy::load_flown.
 slot_cutters = true
