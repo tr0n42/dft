@@ -532,7 +532,9 @@ struct Livery {
     /// 0 none; 1 spots; 2 stripes along the crown; 3 the lips; 4 the front and tail;
     /// 5 the underside points.
     second_on: u8,
-    /// 0 wedge, 1 shovel, 2 cowl.
+    /// 0 wedge, 1 shovel, 2 cowl. (Unused since the ends are armoured walls, 21 Dec: kept for
+    /// the liveries' table.)
+    #[allow(dead_code)]
     front: u8,
     /// 0 fan, 1 blunt, 2 spike. (Unused since the hull is mirrored, 21 Dec: kept for the
     /// liveries' table.)
@@ -616,42 +618,19 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
     // (No crown lift with the fill: the laps' slits are the gauge, lit each frame, so the fill
     // no longer redesigns the fleet: the director's answers and the performance critic, 21 Dec.)
     let lift = 0;
-    // The back line (choice 2).
-    let kmax = 1 + ri(2, 0, 1);
-    let dip_of = |k: i32| -> i32 {
-        let base = match kit {
-            Kit::Oil => ri(3, 8, 9),
-            Kit::Trilobite => 6,
-            _ => ri(3, 6, 9),
-        };
-        if kit == Kit::Hercules && (k as f32) < 0.6 * nmax as f32 {
-            1
-        } else {
-            base
-        }
-    };
-    let crest_of = |k: i32| -> i32 {
-        let mut c = hh + lift - (k - kmax).abs().min(2);
-        // (Tapering the same at both ends, the shells it has now.)
-        let _ = nmax;
-        let ends = (k - (n - 3)).max(2 - k);
-        if ends > 0 {
-            c -= ends * ri(4, 2, 4);
-        }
-        c
-    };
+    // The back line: flat, one roof end to end, as the cargo ships' boxes (Benjamin, 21 Dec: "make
+    // the energy storage ships look less like blimps and more like the cargo ships"; the shells
+    // were arched, the crest tapering at both ends).
+    let roof = hh + lift;
     // (Each arch's crest in its shell's middle: the hull mirrored end to end, Benjamin, 21 Dec.)
     let pk = 0.5;
     let belly = ((0.12 * hh as f32).round() as i32).max(3);
     // (The window over about 60% of the shell above the belly band: the cinematic critic,
     // 21 Dec, the fluid the one focus again; the plate band above it shrinks.)
     let win_top = belly + 4 + (0.6 * hh as f32).round() as i32;
-    let top_in = |k: i32, t: f32| -> i32 {
-        let a = if t < pk { (t - pk) / pk } else { (t - pk) / (1.0 - pk) };
-        let arch = (1.0 - a * a).max(0.0);
-        let top = crest_of(k) as f32 - dip_of(k) as f32 * (1.0 - arch);
-        (top.round() as i32).max(win_top + 4)
-    };
+    let top_in = |_k: i32, _t: f32| -> i32 { roof.max(win_top + 4) };
+    // (The windows caged in bays of struts, as the cargo ships' holds.)
+    let bay = ri(15, 6, 9);
     let mut b = Build { m: HashMap::new() };
     let mut sm: HashMap<(i32, i32), S> = HashMap::new();
     let put = |b: &mut Build, sm: &mut HashMap<(i32, i32), S>, u: i32, w: i32, c: C, s: Option<S>, part: u8, f: u16| {
@@ -712,6 +691,8 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                     let next_glass = !frame_u && w >= belly + 2 && w < win_top - 2;
                     let _ = next_glass;
                     put(&mut b, &mut sm, u, w, raw, Some(S::Brass(lip)), part, if frame_u { F_RIB } else { 0 });
+                } else if (from_back - 2).rem_euclid(bay) == bay - 1 && from_front > jw + 3 {
+                    put(&mut b, &mut sm, u, w, raw, Some(S::Brass(false)), part, F_RIB);
                 } else {
                     put(&mut b, &mut sm, u, w, C::Tank, None, part, 0);
                 }
@@ -723,57 +704,31 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                 seams.push((u as i16, 0i16));
             }
         }
-        // The underside point at the shell's lower back corner (choice 3), pointing back.
-        let pw = 6 + (unit(seed ^ 0x20, k as u64) * 4.0) as i32;
-        let mut dmax = if kit == Kit::Trilobite { 9 } else { 6 } + (unit(seed ^ 0x21, k as u64) * if kit == Kit::Trilobite { 2.0 } else { 5.0 }) as i32;
-        if k > 0 && dmax == if kit == Kit::Trilobite { 9 } else { 6 } + (unit(seed ^ 0x21, (k - 1) as u64) * if kit == Kit::Trilobite { 2.0 } else { 5.0 }) as i32 {
-            dmax += 1;
-        }
-        let pw = pw.min(l - 2);
-        for i in 0..pw {
-            // (A rounded fairing under the shell's middle, the same either way: no points
-            // (Benjamin, 21 Dec: "avoid pointy edges in general").)
-            let u = ua + (l - pw) / 2 + i;
-            let x = (2 * i + 1) as f32 / pw as f32 - 1.0;
-            let s = (1.0 - x * x).max(0.0).sqrt();
-            let d = (0.6 * dmax as f32 * s).round() as i32;
-            for w in -d..0 {
-                put(&mut b, &mut sm, u, w, raw, Some(S::Hull(4)), part, F_BELLY);
-            }
+        // Vents along the keel, as the cargo ships' bellies: a dark pair every few blocks (it had a
+        // rounded fairing under each shell, and the ship read as a blimp).
+        let gap = 3 + (unit(seed ^ 0x20, k as u64) * 3.0) as i32;
+        let mut u = ua + 2;
+        while u + 1 < ubk - 2 {
+            put(&mut b, &mut sm, u, -1, raw, Some(S::Part(Mat::Dark)), part, F_BELLY);
+            put(&mut b, &mut sm, u + 1, -1, raw, Some(S::Part(Mat::Dark)), part, F_BELLY);
+            u += gap + 2;
         }
     }
-    // The front shield (choice 4).
-    let fl = ((0.7 + 0.2 * r(6)) * hh as f32).round() as i32;
-    let st0 = (((0.65 + 0.1 * r(7)) * hh as f32).round() as i32).min(crest_of(0) - 6);
-    let rake = (20.0f32 + 10.0 * r(8)).to_radians().tan();
-    let mut nose = (0, 0);
+    // The ends: short armoured walls the hull's full height, their corners cut, as the cargo
+    // ships' boxes (they were long rounded noses: the blimp). The front first.
+    let cut = ri(6, 2, 4);
+    let fl = (3 + hh / 20).max(cut + 2);
     let mut front_rows: Vec<(i32, i32, i32)> = Vec::new();
     for u in 0..fl {
-        let x = (u as f32 + 0.5) / fl as f32;
-        let _ = rake;
-        let bot_nose = ((fl as f32 * 0.65) * rake).round() as i32;
-        let _ = (bot_nose, &liv.front);
-        // (A rounded end: a quarter ellipse from the body's full height to a blunt nose, its
-        // middle at the body's, top and bottom alike (Benjamin, 21 Dec: "avoid pointy edges in
-        // general").)
-        let mid = 0.5 * st0 as f32;
-        let k = (1.0 - x.powf(2.2)).max(0.0).sqrt().max(0.28);
-        let top = mid + mid * k;
-        let bot = (mid - mid * k).round() as i32;
-        let top = (top.round() as i32).max(bot + 2);
+        let x_out = fl - 1 - u;
+        let c = (cut - x_out).max(0);
+        let (bot, top) = (c, roof - c);
         top_of.insert(u, top);
         front_rows.push((u, bot, top));
         for w in bot..=top {
-            let grille = liv.front == 2 && x > 0.72 && (w - bot) > 2 && (top - w) > 2 && u.rem_euclid(2) == 0;
-            if grille {
-                put(&mut b, &mut sm, u, w, raw, Some(S::Part(Mat::Dark)), 0, 0);
-            } else {
-                put(&mut b, &mut sm, u, w, raw, Some(S::Hull(2)), 0, if w >= win_top { F_BACK } else if w < belly { F_BELLY } else { 0 });
-            }
+            put(&mut b, &mut sm, u, w, raw, Some(S::Hull(2)), 0, if w >= win_top { F_BACK } else if w < belly { F_BELLY } else { 0 });
         }
-        nose = (u, (bot + top) / 2);
     }
-    let _ = nose;
     // The tail: the front shield mirrored (Benjamin, 21 Dec: "make them more or less mirrored
     // across the Y axis"; it was a fan, so the ship had to turn round to go back).
     let tl = fl;
@@ -783,12 +738,7 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         let ut = u_end - 1 - u;
         top_of.insert(ut, top);
         for w in bot..=top {
-            let grille = liv.front == 2 && (u as f32 + 0.5) / fl as f32 > 0.72 && (w - bot) > 2 && (top - w) > 2 && u.rem_euclid(2) == 0;
-            if grille {
-                put(&mut b, &mut sm, ut, w, raw, Some(S::Part(Mat::Dark)), last, 0);
-            } else {
-                put(&mut b, &mut sm, ut, w, raw, Some(S::Hull(2)), last, if w >= win_top { F_BACK } else if w < belly { F_BELLY } else { 0 });
-            }
+            put(&mut b, &mut sm, ut, w, raw, Some(S::Hull(2)), last, if w >= win_top { F_BACK } else if w < belly { F_BELLY } else { 0 });
         }
     }
     let tail_end = u_end - tl;
@@ -957,22 +907,48 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
             place(&mut b, &mut sm, Part::Clamp, fl / 3 + j * 7, -1, 8, 12 + 2 * j, seed ^ 0x57A ^ j as u64, true, 0, false);
         }
     }
-    // Vents at both ends, mirrored (no tail fins: they gave it a back).
-    let nv = 1 + ri(11, 0, 1);
-    let end_top = top_of.get(&tail_end).copied().unwrap_or(2);
-    for j in 0..nv {
-        let w = (end_top - 3 - j * 4).max(-1);
-        for (u, dir, part) in [(tail_end, -1, last), (fl - 1, 1, 0u8)] {
-            for x in 0..3 {
-                put(&mut b, &mut sm, u + dir * x, w, raw, Some(S::Part(Mat::Body)), part, 0);
-                put(&mut b, &mut sm, u + dir * x, w + 2, raw, Some(S::Part(Mat::Body)), part, 0);
+    // Thruster pods at both ends, mirrored, as the cargo ships': an armoured block out from each
+    // end wall at mid-height, a row of vents under it and a nozzle at its tip.
+    let side = ri(11, 5, 8);
+    let ph = ((0.3 + 0.15 * r(16)) * roof as f32).round() as i32;
+    let py = (roof - ph) / 2;
+    let mut pod_tops: Vec<(i32, i32)> = Vec::new();
+    for (edge, dir, part) in [(tail_end, -1, last), (fl - 1, 1, 0u8)] {
+        for x in 1..=side {
+            let u = edge + dir * x;
+            pod_tops.push((u, py + ph));
+            for w in py..=py + ph {
+                let c = if w == py { Some(S::Part(Mat::Dark)) } else { Some(S::Hull(2)) };
+                put(&mut b, &mut sm, u, w, raw, c, part, 0);
             }
-            put(&mut b, &mut sm, u + dir * 3, w + 1, C::Vent, None, part, 0);
-            put(&mut b, &mut sm, u + dir, w + 1, raw, Some(S::Part(Mat::Dark)), part, 0);
-            put(&mut b, &mut sm, u + dir * 2, w + 1, raw, Some(S::Part(Mat::Dark)), part, 0);
-            vents.push(((u + dir * 3) as f32, w as f32 + 1.5));
+        }
+        let tip = edge + dir * side;
+        put(&mut b, &mut sm, tip, py + ph / 2, C::Vent, None, part, 0);
+        vents.push((tip as f32, py as f32 + ph as f32 / 2.0));
+    }
+    // Towers on the roof by each end, as the cargo ships': blocks of armour with a dark slot
+    // along the top, the front one carrying a mast. (Only where nothing stands already.)
+    for (j, (u0, dir)) in [(-1i32, -1i32), (u_end, 1)].into_iter().enumerate() {
+        let tw = ri(60 + j as u64, 4, 7);
+        let th = ri(62 + j as u64, 3, 5);
+        let base = (0..tw).map(|x| top_of.get(&(u0 + dir * x)).copied().unwrap_or(roof)).max().unwrap_or(roof) + 1;
+        for x in 0..tw {
+            let u = u0 + dir * x;
+            for w in base..base + th {
+                if b.get(u, w).is_some() {
+                    continue;
+                }
+                let slot = w == base + th - 1 && x > 0 && x < tw - 1;
+                put(&mut b, &mut sm, u, w, raw, Some(if slot { S::Part(Mat::Dark) } else { S::Hull(2) }), 0, F_BACK);
+            }
+        }
+        if j == 0 {
+            let um = u0 + dir * (tw / 2) - 1;
+            place(&mut b, &mut sm, Part::Mast, um, base + th, 3, 9 + ri(64, 0, 5), seed ^ 0x3A57, false, 0, false);
         }
     }
+    // (The pods' tops, for their light: after the towers, which read the roof.)
+    top_of.extend(pod_tops);
     // Lights, materials and weathering, worked out once (choices 8-10).
     let solid = |b: &Build, u: i32, w: i32| b.get(u, w).is_some();
     let shell_of = |u: i32| -> Option<usize> { shells.iter().position(|&(a, z)| u >= a && u < z) };
@@ -1067,11 +1043,12 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
     }
     // The light step there: the haulers' rule (machines.rs: lit from above and in front) on the
     // ship's own cross-section, a patch of 3 x 3 blocks nudging it.
+    // (Flat armour, as the cargo ships': a lit band along the top, a shadowed band along the
+    // bottom, plain between. It was a cylinder's light down each column, the blimp's roundness.)
     let ramp = |u: i32, w: i32| -> i32 {
         let (lo, hi) = col_ext.get(&u).copied().unwrap_or((w, w + 1));
-        let h = (2.0 * (w - lo) as f32 / (hi - lo).max(1) as f32 - 1.0).clamp(-1.0, 1.0);
-        let l = 0.7 * h + 0.7 * (1.0 - h * h).max(0.0).sqrt() + 0.08 * (hash2(u.div_euclid(3), w.div_euclid(3), seed ^ 0x3A) - 0.5);
-        if l > 0.82 { 1 } else if l < 0.6 { -1 } else { 0 }
+        let h = (w - lo) as f32 / (hi - lo).max(1) as f32;
+        if h > 0.9 { 1 } else if h < 0.16 { -1 } else { 0 }
     };
     let mut cells = Vec::with_capacity(keys.len());
     let mut far_c: Vec<[f32; 3]> = Vec::with_capacity(keys.len());
