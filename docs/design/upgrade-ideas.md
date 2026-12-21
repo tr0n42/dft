@@ -22,6 +22,12 @@ from each review here, and never marks them liked on its own.
 
 ## In-run (reset every run; numbers and in-run optimisation)
 
+- **Ship volume** (Swarm > Grid > Gestation). Raises the segment range (`segs` [4,9], then [6,12], then [8,16]) and `new_segs`: longer beetles. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Lean tanks** (Grid). A segment's hull mass (`seg_mass`) 80, 60, 45, 30 t: thinner plates, fewer cosmetic parts. Laddered against density so neither is clearly the better pick. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Faster budding** (Grid > Gestation). `build_when_full_s` 30, 20, 10, 0. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Containment** (Accumulator). The density multiplier as an in-run pick, worth nothing until deeper kinds are unlocked. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Settling.** Old light cells re-packed into the best kind at a rate (E/s): the top layer thins, the bottom thickens, the cap rises with no new hull; makes an unlock land at once. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Ballast pick.** While Grid is the priority pick, segments are cheaper but cutters lose share. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
 - **Accumulator branch** (its own branch). Throat raises the burn rate: the maw widens and the stacks pour harder. Omnivory makes "anything else" burn better. Cells raise the buffer and cell size. A priority pick trades growth now for energy. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 - **Ship capacity** (Swarm > grid). Raises `ship_e` and `max_ships`: longer cell banks. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 
@@ -58,6 +64,9 @@ from each review here, and never marks them liked on its own.
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
+- **One cell kind per Accumulator device.** Unlocking the fission device unlocks fission cells, and so on (Benjamin, 20 Dec: "following each tech level of the accumulator"). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Kits as trophies.** Each kind of world eaten unlocks an insect kit; the fleet becomes a record of what was eaten. Replaces the `ship_kit` slider. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Arrival fleet.** More, longer and fuller ships at landfall (`start_ships`, `start_segs`, `start_fill`). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
 - **Device tiers.** Meta fits fission, then fusion and the rest; in-run tiers tune each. A new organ grows in its back. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 - **Grazing.** It walks to fuel in the ground (coal seams, sulfur, plants) and eats it with its maw. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 - **Herd.** A second and a third Accumulator, each fitted differently. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
@@ -85,6 +94,10 @@ from each review here, and never marks them liked on its own.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
+- **+10% `seg_e`**, or +1 segment on every ship at arrival. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Gravid fleet** (new behaviour). A full ship at its most segments buds a free 2-segment daughter every N minutes. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Lightless keel** (new behaviour). Singularity fluid emits nothing; ships mostly singularity go dark: the first silence lever. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Collapse** (game changer). At a run's end every ship holding singularity sinks into the core as a seed singularity; the world's mass comes home as next run's fleet, packed densest. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
 - **+15% energy per kg from one element**, rolled each run. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 - **Antimatter cells into charges** (new behaviour). The fuser makes sapper charges from its cells, so overflow becomes blasts. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 - **Event horizon** (game changer). The black hole eats anything. At the run's end it drops its singularity into the core: the planet's last flood of energy. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
@@ -145,7 +158,7 @@ stays possible later.
 - **Hazard rows per emitter** (kind, reach, cadence, yield, charge cost, targets), any unit an emitter. Partly: fusion's Lash is a third kind beside zap and swallow (src/units/accumulator.rs). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 - **Eaten mass held per Accumulator in the sim** (for growth, Heirloom, the seed mass). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
 - **Scares and escapes as sim events with a rate** (so containment can lower it). from: docs/critiques/2026-12-18-exotic-devices-design/gameflow.md. Status: idea.
-- **Energy ships as records, not a count.** `energy_ships: u32` and the cap `count × ship_e` can't carry ships of varying size, lost ships or brood: each ship needs a record (capacity, seed, mass, built at, fill) in the sim and the save. Cheap now, a save migration later. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
+- **Energy ships as records, not a count.** `energy_ships: u32` and the cap `count × ship_e` can't carry ships of varying size, lost ships or brood: each ship needs a record (capacity, seed, mass, built at, fill) in the sim and the save. Cheap now, a save migration later. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: done (src/cells.rs `Ship`, 20 Dec).
 - **The cap in E, not ships.** `max_ships = 48` can't be the upgradeable cap once ships vary: make it `cap_max_e`, the ship count a result. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **Storage from need, not surplus.** The build trigger as data (surplus, deficit, target), so the meta tree can change it; Research bursts need a reserve sized for them. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **An efficiency factor on E per kg**, passed through `AccView` so the flame follows it. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
@@ -153,4 +166,6 @@ stays possible later.
 - **One `reserve_cap()`** (size × E per kg × density × bonuses) for building, loading and hashing; save size and density (today the load recomputes the cap from the ship count). from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 - **Density never falls** (best medium unlocked); the colour mix is picture only. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 - **Size can fall** (harm, hunger, carried home). from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
-
+- **The cell kind tied to the Accumulator's devices**: a sim record of devices unlocked and a `requires` on upgrades. Partly: upgrades now have `after` (the density multiplier waits for "cell density"). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: accepted (in part).
+- **Charge per ship**, the totals summed (a lost ship takes its charge; Gravid fleet and Collapse can pick a ship). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **The ship seed mixed with a run seed**, and the kit in the sim or meta state, not a screen slider. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
