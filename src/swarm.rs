@@ -4633,6 +4633,9 @@ impl Sim {
                 if u.max_level.is_some_and(|m| self.levels[i] >= m) {
                     continue;
                 }
+                if u.after.as_deref().is_some_and(|a| self.level_of(a) == 0) {
+                    continue;
+                }
                 options.push((u.base_cost * crate::noise::powi(u.cost_growth, self.levels[i] as i32), i));
             }
             if LEGACY_UNITS && !self.scout_unlocked {

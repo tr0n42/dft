@@ -255,6 +255,7 @@ name = "density multiplier"  # each level: each cell kind holds this much more o
 base_cost = 450000000
 cost_growth = 8.0
 effect = 1.125
+after = "cell density"       # worth nothing until a denser cell is unlocked (the game-flow critic, 20 Dec)
 
 [energy]                     # the energy grid (src/energy.rs; Benjamin, 15 Dec: "an economy of deltas with a usable reserve pool")
 seg_e = 5000                 # a tank segment of the energy storage ships holds this much combustible fluid (E) (src/cells.rs; Benjamin, 20 Dec: "a five part energy density system")...

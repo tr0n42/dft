@@ -488,6 +488,10 @@ pub struct Upgrade {
     /// The most levels it has (none: no most).
     #[serde(default)]
     pub max_level: Option<u32>,
+    /// Not for sale until this upgrade has a level (the game-flow critic, 20 Dec: the
+    /// density multiplier was bought first and did nothing before a denser cell).
+    #[serde(default)]
+    pub after: Option<String>,
 }
 
 /// A machine lever (data/levers.toml): what an upgrade can change about a

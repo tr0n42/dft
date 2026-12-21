@@ -57,6 +57,12 @@ mod eships;
 mod fx {
     pub fn emit(_x: f64, _y: f64, _r: f64, _c: [f32; 3], _i: f32) {}
 }
+/// (The viewer has no simulation: drawing runs on rayon's own pool.)
+mod sim {
+    pub fn on_draw_pool<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+        f()
+    }
+}
 /// (The game's live tuning, here always the code's own values.)
 #[allow(dead_code)]
 mod tune {

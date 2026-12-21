@@ -21,7 +21,12 @@
 //!   new energy as the best kind it has unlocked ("cell density"); what is
 //!   already in the tanks stays the kind it was packed as. Spending skims the
 //!   lightest first (it floats on top), so a store can hold all five at once,
-//!   the densest at the bottom.
+//!   the densest at the bottom. The density multiplier is the exception, on
+//!   purpose: buying it compresses every kind above combustible already in
+//!   the tanks (a refit of the cells' cores), so room appears at once.
+//! - **Mass.** The fluid is energy suspended, not matter ("total sci-fi"):
+//!   it weighs nothing on the books. A segment's mass (`seg_mass`) is its
+//!   hull alone; matter is neither made nor lost by filling or spending.
 //! - **Cap.** What is held, plus the room left filled with the best kind: the
 //!   grid's `cap`.
 //!

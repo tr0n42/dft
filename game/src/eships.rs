@@ -41,12 +41,20 @@ fn unit(a: u64, b: u64) -> f64 {
 
 fn rgb(c: [u8; 3]) -> [f32; 3] {
     // sRGB 0-255 to the palette's 0-1 (the mesh's `lin` makes it linear).
-    [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]
+    [
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+    ]
 }
 
 fn mixc(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let t = t.clamp(0.0, 1.0);
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 // ---- The cells and their fluids ----
@@ -64,15 +72,45 @@ struct Fluid {
 
 const FLUIDS: [Fluid; 5] = [
     // Combustible (FIRE): viscous, soot rafts, a bubble now and then.
-    Fluid { body: [[115, 38, 20], [209, 69, 20]], meniscus: [255, 143, 41], under: [209, 69, 20], motion: [255, 204, 82], light: 0.15 },
+    Fluid {
+        body: [[115, 38, 20], [209, 69, 20]],
+        meniscus: [255, 143, 41],
+        under: [209, 69, 20],
+        motion: [255, 204, 82],
+        light: 0.15,
+    },
     // Fission (CRIT): glassy and still, motes rising.
-    Fluid { body: [[41, 77, 31], [64, 128, 36]], meniscus: [153, 255, 66], under: [102, 199, 46], motion: [235, 255, 204], light: 0.3 },
+    Fluid {
+        body: [[41, 77, 31], [64, 128, 36]],
+        meniscus: [153, 255, 66],
+        under: [102, 199, 46],
+        motion: [235, 255, 204],
+        light: 0.3,
+    },
     // Fusion (HALO): convection rolls, plumes a step brighter.
-    Fluid { body: [[163, 61, 138], [235, 107, 184]], meniscus: [255, 224, 242], under: [255, 168, 219], motion: [255, 168, 219], light: 0.5 },
+    Fluid {
+        body: [[163, 61, 138], [235, 107, 184]],
+        meniscus: [255, 224, 242],
+        under: [255, 168, 219],
+        motion: [255, 168, 219],
+        light: 0.5,
+    },
     // Antimatter (PLASMA): held off the walls, flashing where it touches.
-    Fluid { body: [[97, 61, 168], [133, 97, 235]], meniscus: [230, 219, 255], under: [189, 163, 255], motion: [255, 255, 255], light: 0.7 },
+    Fluid {
+        body: [[97, 61, 168], [133, 97, 235]],
+        meniscus: [230, 219, 255],
+        under: [189, 163, 255],
+        motion: [255, 255, 255],
+        light: 0.7,
+    },
     // Singularity jet (dark, an ION rim): no structure.
-    Fluid { body: [[8, 8, 13], [8, 8, 13]], meniscus: [153, 209, 255], under: [8, 8, 13], motion: [217, 237, 255], light: 0.6 },
+    Fluid {
+        body: [[8, 8, 13], [8, 8, 13]],
+        meniscus: [153, 209, 255],
+        under: [8, 8, 13],
+        motion: [217, 237, 255],
+        light: 0.6,
+    },
 ];
 
 /// A carried cell's colour for kind `k` at time `t` (game s), and its pulse
@@ -84,7 +122,13 @@ pub fn cell_rgb(k: u8, t: f64, id: u64) -> ([f32; 3], [f32; 3], f32) {
         0 => 0.75 + 0.15 * ((t * 3.0 + ph).sin() * (t * 7.3 + ph).sin()) as f32,
         1 => 0.9,
         2 => 0.75 + 0.25 * (t * 4.0 + ph).sin().abs() as f32,
-        3 => if unit(id ^ (t * 12.0) as u64, 0xF1A5) < 0.25 { 1.0 } else { 0.7 },
+        3 => {
+            if unit(id ^ (t * 12.0) as u64, 0xF1A5) < 0.25 {
+                1.0
+            } else {
+                0.7
+            }
+        }
         _ => 1.0,
     };
     (rgb(f.body[1]), rgb(f.meniscus), pulse)
@@ -96,11 +140,36 @@ pub fn put_cell(r: &mut Raster, k: u8, t: f64, id: u64, dir: (f32, f32)) {
     let (body, hot, pulse) = cell_rgb(k, t, id);
     let core = mixc(body, hot, pulse);
     let cap = Metal::Dark.lit(0.5, 0);
-    for (x, y) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0), (0.0, -3.0), (1.0, -3.0)] {
+    for (x, y) in [
+        (0.0f32, -1.0f32),
+        (1.0, -1.0),
+        (0.0, -2.0),
+        (1.0, -2.0),
+        (0.0, -3.0),
+        (1.0, -3.0),
+    ] {
         let c = match k {
-            0 => if y == -1.0 { cap } else { core },
-            4 => if y == -2.0 { rgb([8, 8, 13]) } else { hot },
-            _ => if y == -2.0 { core } else { body },
+            0 => {
+                if y == -1.0 {
+                    cap
+                } else {
+                    core
+                }
+            }
+            4 => {
+                if y == -2.0 {
+                    rgb([8, 8, 13])
+                } else {
+                    hot
+                }
+            }
+            _ => {
+                if y == -2.0 {
+                    core
+                } else {
+                    body
+                }
+            }
         };
         r.put(x - 0.5, y, lin(c));
     }
@@ -108,7 +177,11 @@ pub fn put_cell(r: &mut Raster, k: u8, t: f64, id: u64, dir: (f32, f32)) {
     match k {
         2 | 3 => {
             for i in 1..=(k as i32 - 1) {
-                r.put(-0.5 - dir.0 * 2.0 * i as f32, -2.0 - dir.1 * 2.0 * i as f32, lin(mixc(body, hot, 0.5)));
+                r.put(
+                    -0.5 - dir.0 * 2.0 * i as f32,
+                    -2.0 - dir.1 * 2.0 * i as f32,
+                    lin(mixc(body, hot, 0.5)),
+                );
             }
         }
         4 => {
@@ -140,14 +213,45 @@ pub enum Kit {
     Firefly,
 }
 
-pub const KIT_NAMES: [&str; 11] = ["replete", "hercules", "goliath", "stag", "oil", "honeypot", "tortoise", "bombardier", "trilobite", "ironclad", "firefly"];
-const ALL_KITS: [Kit; 11] = [Kit::Replete, Kit::Hercules, Kit::Goliath, Kit::Stag, Kit::Oil, Kit::Honeypot, Kit::Tortoise, Kit::Bombardier, Kit::Trilobite, Kit::Ironclad, Kit::Firefly];
+pub const KIT_NAMES: [&str; 11] = [
+    "replete",
+    "hercules",
+    "goliath",
+    "stag",
+    "oil",
+    "honeypot",
+    "tortoise",
+    "bombardier",
+    "trilobite",
+    "ironclad",
+    "firefly",
+];
+const ALL_KITS: [Kit; 11] = [
+    Kit::Replete,
+    Kit::Hercules,
+    Kit::Goliath,
+    Kit::Stag,
+    Kit::Oil,
+    Kit::Honeypot,
+    Kit::Tortoise,
+    Kit::Bombardier,
+    Kit::Trilobite,
+    Kit::Ironclad,
+    Kit::Firefly,
+];
 
 /// The kit a ship wears: `ship_kit` (data/tune.toml; F1 > tuning) 0 each
 /// ship its own by its seed, 1-10 that insect for all, 11 the plain one;
 /// DFT_SHIP_KIT=<name> over it (for filming).
 fn kit_for(seed: u64) -> Kit {
-    static FORCED: LazyLock<Option<Kit>> = LazyLock::new(|| std::env::var("DFT_SHIP_KIT").ok().and_then(|n| KIT_NAMES.iter().position(|k| *k == n.trim()).map(|i| ALL_KITS[i])));
+    static FORCED: LazyLock<Option<Kit>> = LazyLock::new(|| {
+        std::env::var("DFT_SHIP_KIT").ok().and_then(|n| {
+            KIT_NAMES
+                .iter()
+                .position(|k| *k == n.trim())
+                .map(|i| ALL_KITS[i])
+        })
+    });
     if let Some(k) = *FORCED {
         return k;
     }
@@ -274,10 +378,22 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     // A segment 18-32 m long; the body's height a share of its finished length
     // (0.22-0.30 up to 4 segments, 0.14-0.20 past 6: the director's choice 1).
     let sl = ri(1, 18, 32) - if max_segs > 6 { 6 } else { 0 };
-    let front_share = if max_segs <= 4 { 0.32 } else if max_segs <= 6 { 0.26 } else { 0.21 };
+    let front_share = if max_segs <= 4 {
+        0.32
+    } else if max_segs <= 6 {
+        0.26
+    } else {
+        0.21
+    };
     let abd_len = sl as f32 * ms;
     let full_len = abd_len / (1.0 - front_share);
-    let hr = if max_segs <= 4 { 0.22 + 0.08 * r(2) } else if max_segs <= 6 { 0.18 + 0.06 * r(2) } else { 0.14 + 0.06 * r(2) };
+    let hr = if max_segs <= 4 {
+        0.22 + 0.08 * r(2)
+    } else if max_segs <= 6 {
+        0.18 + 0.06 * r(2)
+    } else {
+        0.14 + 0.06 * r(2)
+    };
     let mut hgt = (full_len * hr).round().max(14.0);
     let fat = match kit {
         Kit::Oil => 1.18,
@@ -292,13 +408,48 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     let pl = (front as f32 * if kit == Kit::Stag { 0.45 } else { 0.6 }) as i32;
     let hl = front - pl;
     let accents: [[f32; 3]; 4] = match kit {
-        Kit::Hercules => [rgb([110, 105, 60]), rgb([42, 38, 26]), rgb([60, 58, 52]), rgb([70, 66, 40])],
-        Kit::Goliath => [rgb([46, 40, 36]), rgb([196, 186, 160]), rgb([70, 60, 50]), rgb([30, 26, 24])],
-        Kit::Stag => [rgb([90, 45, 25]), rgb([58, 30, 18]), rgb([120, 62, 32]), rgb([40, 22, 14])],
-        Kit::Bombardier => [rgb([200, 90, 40]), rgb([25, 30, 50]), rgb([140, 60, 30]), rgb([40, 46, 72])],
-        Kit::Tortoise => [rgb([150, 120, 50]), rgb([115, 60, 40]), rgb([90, 80, 40]), rgb([60, 50, 30])],
-        Kit::Firefly => [rgb([70, 64, 52]), rgb([180, 70, 50]), rgb([90, 84, 70]), rgb([200, 200, 120])],
-        _ => [Metal::Armour.rgb(0.5), Metal::Strut.rgb(0.5), Metal::Light.rgb(0.5), Metal::Dark.rgb(0.5)],
+        Kit::Hercules => [
+            rgb([110, 105, 60]),
+            rgb([42, 38, 26]),
+            rgb([60, 58, 52]),
+            rgb([70, 66, 40]),
+        ],
+        Kit::Goliath => [
+            rgb([46, 40, 36]),
+            rgb([196, 186, 160]),
+            rgb([70, 60, 50]),
+            rgb([30, 26, 24]),
+        ],
+        Kit::Stag => [
+            rgb([90, 45, 25]),
+            rgb([58, 30, 18]),
+            rgb([120, 62, 32]),
+            rgb([40, 22, 14]),
+        ],
+        Kit::Bombardier => [
+            rgb([200, 90, 40]),
+            rgb([25, 30, 50]),
+            rgb([140, 60, 30]),
+            rgb([40, 46, 72]),
+        ],
+        Kit::Tortoise => [
+            rgb([150, 120, 50]),
+            rgb([115, 60, 40]),
+            rgb([90, 80, 40]),
+            rgb([60, 50, 30]),
+        ],
+        Kit::Firefly => [
+            rgb([70, 64, 52]),
+            rgb([180, 70, 50]),
+            rgb([90, 84, 70]),
+            rgb([200, 200, 120]),
+        ],
+        _ => [
+            Metal::Armour.rgb(0.5),
+            Metal::Strut.rgb(0.5),
+            Metal::Light.rgb(0.5),
+            Metal::Dark.rgb(0.5),
+        ],
     };
     let mut b = Build { m: HashMap::new() };
     // The abdomen's outline: a full ellipse over the finished length (so a
@@ -307,8 +458,16 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     // (The honeypot's is round: a ball swelling with the store.)
     // (The honeypot's is round: a ball swelling with the store, over the segments it has now;
     // every other kind's outline is over its finished length, so old segments never change.)
-    let (pk, pw) = if kit == Kit::Honeypot { (0.5, 0.55) } else { (0.3, 0.75) };
-    let prof_len = if kit == Kit::Honeypot { (sl * segs.max(2) as i32) as f32 } else { abd_len };
+    let (pk, pw) = if kit == Kit::Honeypot {
+        (0.5, 0.55)
+    } else {
+        (0.3, 0.75)
+    };
+    let prof_len = if kit == Kit::Honeypot {
+        (sl * segs.max(2) as i32) as f32
+    } else {
+        abd_len
+    };
     let ab_top = |u: i32| -> i32 {
         let t = (-u as f32 / prof_len).clamp(0.0, 1.0);
         let e = (1.0 - ((t - pk) / pw).powi(2)).max(0.12).sqrt();
@@ -322,7 +481,9 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     // Back plates over the top 22-30%, belly plates the bottom 10%; joints of
     // 2 or 3 blocks, neighbours unequal (choice 3).
     let back_share = 0.22 + 0.08 * r(3) + if kit == Kit::Stag { 0.06 } else { 0.0 };
-    let joint_w: Vec<i32> = (0..max_segs as u64 + 1).map(|k| if k % 2 == 0 { 2 } else { 3 } + if r(40 + k) < 0.3 { 1 } else { 0 }).collect();
+    let joint_w: Vec<i32> = (0..max_segs as u64 + 1)
+        .map(|k| if k % 2 == 0 { 2 } else { 3 } + if r(40 + k) < 0.3 { 1 } else { 0 })
+        .collect();
     let n = segs as i32;
     let cover = match kit {
         Kit::Replete => 0.35,
@@ -351,9 +512,20 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
                     C::M(Metal::Sinew, if w >= top - 2 { 1 } else { 0 })
                 } else if w >= top - back {
                     // The back plate; the wing cases over it in kit colour.
-                    if u >= case_end && cover > 0.0 { C::Acc(0, 0) } else { C::M(Metal::Armour, 0) }
+                    if u >= case_end && cover > 0.0 {
+                        C::Acc(0, 0)
+                    } else {
+                        C::M(Metal::Armour, 0)
+                    }
                 } else if w < bot + belly {
-                    C::M(if w == bot { Metal::Armour } else { Metal::Strut }, 0)
+                    C::M(
+                        if w == bot {
+                            Metal::Armour
+                        } else {
+                            Metal::Strut
+                        },
+                        0,
+                    )
                 } else {
                     C::Tank
                 };
@@ -363,11 +535,26 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
                 let gb = bot + ((span as f32 * 0.1).round() as i32).max(2);
                 let gt = top - ((span as f32 * back_share).round() as i32).max(3);
                 if gt > gb {
-                    cols.push(Col { u: u as i16, bot: gb as i16, top: gt as i16, wall: u == u1 - jw - 1 || u == u0, part });
+                    cols.push(Col {
+                        u: u as i16,
+                        bot: gb as i16,
+                        top: gt as i16,
+                        wall: u == u1 - jw - 1 || u == u0,
+                        part,
+                    });
                 }
             }
             // The back plate's lit edge, and a telltale now and then.
-            b.set(u, top, if u >= case_end && cover > 0.0 { C::Acc(2, 1) } else { C::M(Metal::Light, 1) }, part);
+            b.set(
+                u,
+                top,
+                if u >= case_end && cover > 0.0 {
+                    C::Acc(2, 1)
+                } else {
+                    C::M(Metal::Light, 1)
+                },
+                part,
+            );
             if !joint && (u - u0) % 11 == 5 && u < case_end {
                 b.set(u, top - 1, C::Lamp, part);
             }
@@ -380,7 +567,12 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     for d in 1..=4 {
         let cut = (d - 1) * (tt - tb) / 8;
         for w in (tb + cut)..(tt - cut).max(tb + cut + 1) {
-            b.set(tail_u - d, w, C::M(if d == 4 { Metal::Strut } else { Metal::Armour }, 0), n as u8);
+            b.set(
+                tail_u - d,
+                w,
+                C::M(if d == 4 { Metal::Strut } else { Metal::Armour }, 0),
+                n as u8,
+            );
         }
     }
     // (The ironclad: the fluid shows only through its seam's dovetail gaps.)
@@ -415,12 +607,17 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     // (Hercules: irregular dark spots on its olive cases.)
     if kit == Kit::Hercules {
         for s in 0..(abd_len as u64 / 9) {
-            let (su, sw) = (-(r(100 + s) * abd_len * cover) as i32, (r(200 + s) * 3.0) as i32);
+            let (su, sw) = (
+                -(r(100 + s) * abd_len * cover) as i32,
+                (r(200 + s) * 3.0) as i32,
+            );
             let rad = 1 + (r(300 + s) * 2.0) as i32;
             for du in -rad..=rad {
                 for dw in -rad..=rad {
                     let (u, w) = (su + du, ab_top(su) - 1 - sw + dw);
-                    if du.abs() + dw.abs() <= rad && b.get(u, w).is_some_and(|c| matches!(c, C::Acc(0, _))) {
+                    if du.abs() + dw.abs() <= rad
+                        && b.get(u, w).is_some_and(|c| matches!(c, C::Acc(0, _)))
+                    {
                         b.set(u, w, C::Acc(1, 0), 1);
                     }
                 }
@@ -449,7 +646,12 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
         let t = u as f32 / pl.max(1) as f32;
         let dome = (std::f32::consts::PI * (0.15 + 0.85 * t)).sin().max(0.0);
         let top = p_bot + ((p_top0 - p_bot) as f32 * (0.55 + 0.45 * dome)).round() as i32;
-        let bot = p_bot + if t > 0.85 { ((t - 0.85) * 18.0) as i32 } else { 0 };
+        let bot = p_bot
+            + if t > 0.85 {
+                ((t - 0.85) * 18.0) as i32
+            } else {
+                0
+            };
         for w in bot..top {
             let c = match kit {
                 Kit::Bombardier => C::Acc(0, 0),
@@ -469,13 +671,23 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     // (The honeypot's waist node: half the body's height.)
     if kit == Kit::Honeypot {
         let mid = (ab_top(0) + ab_bot(0)) / 2;
-        b.stroke(&[(0.0, mid as f32), (waist as f32 + 1.0, mid as f32)], hgt * 0.5, hgt * 0.5, C::M(Metal::Strut, 0), 0);
+        b.stroke(
+            &[(0.0, mid as f32), (waist as f32 + 1.0, mid as f32)],
+            hgt * 0.5,
+            hgt * 0.5,
+            C::M(Metal::Strut, 0),
+            0,
+        );
     }
     let pu = pl + waist;
     // The head: lower than the pronotum, rounded, a compound eye (dark).
     let head_h = ((p_top0 - p_bot) as f32 * 0.6) as i32;
     let head_bot = p_bot + ((p_top0 - p_bot) as f32 * 0.12) as i32;
-    let head_c = if kit == Kit::Bombardier { C::Acc(0, 0) } else { C::M(Metal::Armour, 0) };
+    let head_c = if kit == Kit::Bombardier {
+        C::Acc(0, 0)
+    } else {
+        C::M(Metal::Armour, 0)
+    };
     for u in 0..hl {
         let t = u as f32 / hl.max(1) as f32;
         let round = (1.0 - (t - 0.35).max(0.0).powi(2) * 2.5).max(0.3);
@@ -497,7 +709,17 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     let al = hgt * 0.45;
     match kit {
         Kit::Honeypot => {
-            b.stroke(&[(au, aw), (au + al * 0.1, aw + al * 0.55), (au + al * 0.6, aw + al * 0.75)], 2.0, 1.0, bone, 0);
+            b.stroke(
+                &[
+                    (au, aw),
+                    (au + al * 0.1, aw + al * 0.55),
+                    (au + al * 0.6, aw + al * 0.75),
+                ],
+                2.0,
+                1.0,
+                bone,
+                0,
+            );
         }
         Kit::Oil => {
             for i in 0..6 {
@@ -507,9 +729,28 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
         }
         Kit::Tortoise => {}
         _ => {
-            b.stroke(&[(au, aw), (au + al * 0.45, aw + al * 0.5), (au + al * 0.9, aw + al * 0.6)], 2.0, 1.0, bone, 0);
+            b.stroke(
+                &[
+                    (au, aw),
+                    (au + al * 0.45, aw + al * 0.5),
+                    (au + al * 0.9, aw + al * 0.6),
+                ],
+                2.0,
+                1.0,
+                bone,
+                0,
+            );
             // A club at its end (most beetles).
-            b.stroke(&[(au + al * 0.9, aw + al * 0.6), (au + al * 1.05, aw + al * 0.62)], 3.0, 3.0, bone, 0);
+            b.stroke(
+                &[
+                    (au + al * 0.9, aw + al * 0.6),
+                    (au + al * 1.05, aw + al * 0.62),
+                ],
+                3.0,
+                3.0,
+                bone,
+                0,
+            );
         }
     }
     // Horns and mandibles (each at least 8 blocks at the root, 3 at the tip).
@@ -519,7 +760,12 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
             let hl2 = (0.3 * len).min(90.0);
             let root = ((pu as f32) - 4.0, p_top0 as f32 - 2.0);
             let tip = (root.0 + hl2, root.1 + hgt * 0.1);
-            let pts = [root, (root.0 + hl2 * 0.5, root.1 + hgt * 0.22), (tip.0 - 6.0, tip.1 + 2.0), (tip.0, tip.1 - 2.5)];
+            let pts = [
+                root,
+                (root.0 + hl2 * 0.5, root.1 + hgt * 0.22),
+                (tip.0 - 6.0, tip.1 + 2.0),
+                (tip.0, tip.1 - 2.5),
+            ];
             b.stroke(&pts, 10.0, 3.0, C::M(Metal::Strut, 0), 0);
             // Its tooth row underneath, unevenly spaced.
             let mut x = root.0 + 10.0;
@@ -534,44 +780,120 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
             // The head horn rising to meet it, with two knobs.
             let hr0 = (nose - 3.0, hmid);
             let hr1 = (nose + hl2 * 0.35, hmid + 0.12 * len);
-            b.stroke(&[hr0, (nose + hl2 * 0.2, hmid + 0.04 * len), hr1], 8.0, 3.0, C::M(Metal::Strut, 0), 0);
-            b.stroke(&[(hr1.0 - 8.0, hr1.1 - 2.0), (hr1.0 - 6.0, hr1.1)], 4.0, 4.0, bone, 0);
-            b.stroke(&[(hr1.0 - 16.0, hr1.1 - 6.0), (hr1.0 - 14.0, hr1.1 - 4.0)], 4.0, 4.0, bone, 0);
+            b.stroke(
+                &[hr0, (nose + hl2 * 0.2, hmid + 0.04 * len), hr1],
+                8.0,
+                3.0,
+                C::M(Metal::Strut, 0),
+                0,
+            );
+            b.stroke(
+                &[(hr1.0 - 8.0, hr1.1 - 2.0), (hr1.0 - 6.0, hr1.1)],
+                4.0,
+                4.0,
+                bone,
+                0,
+            );
+            b.stroke(
+                &[(hr1.0 - 16.0, hr1.1 - 6.0), (hr1.0 - 14.0, hr1.1 - 4.0)],
+                4.0,
+                4.0,
+                bone,
+                0,
+            );
         }
         Kit::Goliath => {
             let y0 = (nose - 2.0, hmid + head_h as f32 * 0.3);
             let l = 8.0 + 6.0 * r(6);
-            b.stroke(&[y0, (y0.0 + l * 0.6, y0.1 + l * 0.5)], 8.0, 4.0, C::Acc(1, 0), 0);
-            b.stroke(&[(y0.0 + l * 0.6, y0.1 + l * 0.5), (y0.0 + l, y0.1 + l * 0.9)], 4.0, 3.0, C::Acc(1, 0), 0);
-            b.stroke(&[(y0.0 + l * 0.6, y0.1 + l * 0.5), (y0.0 + l * 1.1, y0.1 + l * 0.4)], 4.0, 3.0, C::Acc(1, 0), 0);
+            b.stroke(
+                &[y0, (y0.0 + l * 0.6, y0.1 + l * 0.5)],
+                8.0,
+                4.0,
+                C::Acc(1, 0),
+                0,
+            );
+            b.stroke(
+                &[(y0.0 + l * 0.6, y0.1 + l * 0.5), (y0.0 + l, y0.1 + l * 0.9)],
+                4.0,
+                3.0,
+                C::Acc(1, 0),
+                0,
+            );
+            b.stroke(
+                &[
+                    (y0.0 + l * 0.6, y0.1 + l * 0.5),
+                    (y0.0 + l * 1.1, y0.1 + l * 0.4),
+                ],
+                4.0,
+                3.0,
+                C::Acc(1, 0),
+                0,
+            );
         }
         Kit::Stag => {
             let ml = (0.25 + 0.1 * r(7)) * len;
             for (back, c) in [(2.0, C::Acc(1, -1)), (0.0, C::Acc(2, 0))] {
                 let o = (nose - 4.0 - back, hmid - 1.0);
-                let pts = [o, (o.0 + ml * 0.45, o.1 + ml * 0.12), (o.0 + ml * 0.85, o.1 + ml * 0.3), (o.0 + ml * 0.95, o.1 + ml * 0.48)];
+                let pts = [
+                    o,
+                    (o.0 + ml * 0.45, o.1 + ml * 0.12),
+                    (o.0 + ml * 0.85, o.1 + ml * 0.3),
+                    (o.0 + ml * 0.95, o.1 + ml * 0.48),
+                ];
                 b.stroke(&pts, 9.0, 3.0, c, 0);
                 // The tine at 0.6 of its length.
                 let t0 = (o.0 + ml * 0.55, o.1 + ml * 0.16);
                 b.stroke(&[t0, (t0.0 + ml * 0.06, t0.1 + ml * 0.12)], 5.0, 3.0, c, 0);
             }
         }
-        Kit::Honeypot | Kit::Firefly | Kit::Ironclad | Kit::Replete | Kit::Oil | Kit::Bombardier => {
+        Kit::Honeypot
+        | Kit::Firefly
+        | Kit::Ironclad
+        | Kit::Replete
+        | Kit::Oil
+        | Kit::Bombardier => {
             // Small mandibles.
-            b.stroke(&[(nose - 2.0, hmid - 2.0), (nose + 3.0, hmid - 4.0)], 3.0, 2.0, bone, 0);
+            b.stroke(
+                &[(nose - 2.0, hmid - 2.0), (nose + 3.0, hmid - 4.0)],
+                3.0,
+                2.0,
+                bone,
+                0,
+            );
         }
         Kit::Trilobite => {
             // A broad, spiky head shield.
             for i in 0..5 {
                 let x = nose - 2.0 - i as f32 * 3.0;
-                b.stroke(&[(x, (head_bot + head_h) as f32), (x + 2.5, (head_bot + head_h) as f32 + 4.0 + (i % 2) as f32 * 3.0)], 3.0, 1.0, C::M(Metal::Armour, 0), 0);
+                b.stroke(
+                    &[
+                        (x, (head_bot + head_h) as f32),
+                        (
+                            x + 2.5,
+                            (head_bot + head_h) as f32 + 4.0 + (i % 2) as f32 * 3.0,
+                        ),
+                    ],
+                    3.0,
+                    1.0,
+                    C::M(Metal::Armour, 0),
+                    0,
+                );
             }
         }
         Kit::Tortoise => {}
     }
     // (Firefly: the pronotum's hood over the head.)
     if kit == Kit::Firefly {
-        b.stroke(&[(pu as f32 - 4.0, p_top0 as f32 - 2.0), (nose + 2.0, (head_bot + head_h) as f32 + 2.0)], 6.0, 4.0, C::Acc(0, 0), 0);
+        b.stroke(
+            &[
+                (pu as f32 - 4.0, p_top0 as f32 - 2.0),
+                (nose + 2.0, (head_bot + head_h) as f32 + 2.0),
+            ],
+            6.0,
+            4.0,
+            C::Acc(0, 0),
+            0,
+        );
     }
     // Legs: three, folded under in flight (femur back and down, tibia forward).
     let leg_k = match kit {
@@ -580,11 +902,25 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
         _ => 1.0,
     };
     let fl = hgt * 0.35 * leg_k;
-    for (i, lu) in [(pu as f32 * 0.85), (pu as f32 * 0.3), (-(sl as f32) * 0.5)].iter().enumerate() {
+    for (i, lu) in [(pu as f32 * 0.85), (pu as f32 * 0.3), (-(sl as f32) * 0.5)]
+        .iter()
+        .enumerate()
+    {
         let lu = *lu;
-        let base = (lu, if lu >= 0.0 { p_bot as f32 } else { ab_bot(lu as i32) as f32 });
+        let base = (
+            lu,
+            if lu >= 0.0 {
+                p_bot as f32
+            } else {
+                ab_bot(lu as i32) as f32
+            },
+        );
         let knee = (lu - fl * 0.55, base.1 - fl * 0.6);
-        let foot = if kit == Kit::Oil { (knee.0 + fl * 0.1, knee.1 - fl * 0.8) } else { (knee.0 + fl * 0.75, knee.1 - fl * 0.45) };
+        let foot = if kit == Kit::Oil {
+            (knee.0 + fl * 0.1, knee.1 - fl * 0.8)
+        } else {
+            (knee.0 + fl * 0.75, knee.1 - fl * 0.45)
+        };
         let part = if lu >= 0.0 { 0 } else { 1 };
         b.stroke(&[base, knee], 4.0, 3.0, C::M(Metal::Strut, 0), part);
         b.stroke(&[knee, foot], 3.0, 2.0, C::M(Metal::Sinew, 0), part);
@@ -594,7 +930,12 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
         if kit == Kit::Goliath {
             for j in 1..3 {
                 let t = j as f32 / 3.0;
-                b.set((knee.0 + (foot.0 - knee.0) * t) as i32, (knee.1 + (foot.1 - knee.1) * t) as i32 - 2, bone, part);
+                b.set(
+                    (knee.0 + (foot.0 - knee.0) * t) as i32,
+                    (knee.1 + (foot.1 - knee.1) * t) as i32 - 2,
+                    bone,
+                    part,
+                );
             }
         }
         let _ = i;
@@ -624,9 +965,27 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     // nozzle, and its couriers leave from there.)
     if kit == Kit::Bombardier {
         let (x, y) = ((tail_u - 3) as f32, (tt + tb) as f32 * 0.5);
-        b.stroke(&[(x - 2.0, y + 3.0), (x - 2.0, y + 3.0)], 6.0, 6.0, C::Acc(0, 0), n as u8);
-        b.stroke(&[(x - 2.0, y - 3.0), (x - 2.0, y - 3.0)], 6.0, 6.0, C::Acc(2, 0), n as u8);
-        b.stroke(&[(x - 4.0, y), (x - 9.0, y + 3.0)], 4.0, 3.0, C::M(Metal::Strut, 0), n as u8);
+        b.stroke(
+            &[(x - 2.0, y + 3.0), (x - 2.0, y + 3.0)],
+            6.0,
+            6.0,
+            C::Acc(0, 0),
+            n as u8,
+        );
+        b.stroke(
+            &[(x - 2.0, y - 3.0), (x - 2.0, y - 3.0)],
+            6.0,
+            6.0,
+            C::Acc(2, 0),
+            n as u8,
+        );
+        b.stroke(
+            &[(x - 4.0, y), (x - 9.0, y + 3.0)],
+            4.0,
+            3.0,
+            C::M(Metal::Strut, 0),
+            n as u8,
+        );
         outlet = (x - 9.0, y + 3.0);
     }
     // (Firefly: the last two segments' bellies a lantern over a bone reflector.)
@@ -659,7 +1018,13 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
         let (c, part) = b.m[&(u, w)];
         let above = b.m.contains_key(&(u, w + 1));
         let below = b.m.contains_key(&(u, w - 1));
-        let step = if !above { 1 } else if !below { -1 } else { 0 };
+        let step = if !above {
+            1
+        } else if !below {
+            -1
+        } else {
+            0
+        };
         let c = match c {
             C::M(m, 0) => C::M(m, step),
             C::Acc(n, 0) => C::Acc(n, step),
@@ -669,35 +1034,90 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     }
     cells.sort_by_key(|c| (c.u, c.w));
     cols.sort_by_key(|c| c.u);
-    let (umin, umax) = (cells.iter().map(|c| c.u).min().unwrap_or(0), cells.iter().map(|c| c.u).max().unwrap_or(0));
-    let (wmin, wmax) = (cells.iter().map(|c| c.w).min().unwrap_or(0), cells.iter().map(|c| c.w).max().unwrap_or(0));
+    let (umin, umax) = (
+        cells.iter().map(|c| c.u).min().unwrap_or(0),
+        cells.iter().map(|c| c.u).max().unwrap_or(0),
+    );
+    let (wmin, wmax) = (
+        cells.iter().map(|c| c.w).min().unwrap_or(0),
+        cells.iter().map(|c| c.w).max().unwrap_or(0),
+    );
     let mid = ((umin + umax) as f32 * 0.5, (wmin + wmax) as f32 * 0.5);
-    let win_h = if cols.is_empty() { 1.0 } else { cols.iter().map(|c| (c.top - c.bot) as f32).sum::<f32>() / cols.len() as f32 };
+    let win_h = if cols.is_empty() {
+        1.0
+    } else {
+        cols.iter().map(|c| (c.top - c.bot) as f32).sum::<f32>() / cols.len() as f32
+    };
     let tank_mid = (-(n * sl) as f32 * 0.5, hgt * 0.45);
     let base = cells
         .iter()
         .map(|c| {
-            let gr = unit(((c.u as i64 as u64) << 20) ^ (c.w as i64 as u64), seed ^ 0x6A) as f32;
+            let gr = unit(
+                ((c.u as i64 as u64) << 20) ^ (c.w as i64 as u64),
+                seed ^ 0x6A,
+            ) as f32;
             lin(match c.c {
                 C::M(m, s) => m.lit(gr, s as i32),
-                C::Acc(n, s) => accents[n as usize].map(|x| (x * crate::machines::LIGHT_STEPS[(s.clamp(-1, 1) + 1) as usize]).min(1.0)),
-                C::Eye => if c.w % 2 == 0 { Metal::Dark.lit(gr, 0) } else { Metal::Dark.lit(gr, 1) },
+                C::Acc(n, s) => accents[n as usize].map(|x| {
+                    (x * crate::machines::LIGHT_STEPS[(s.clamp(-1, 1) + 1) as usize]).min(1.0)
+                }),
+                C::Eye => {
+                    if c.w % 2 == 0 {
+                        Metal::Dark.lit(gr, 0)
+                    } else {
+                        Metal::Dark.lit(gr, 1)
+                    }
+                }
                 _ => Metal::Dark.lit(gr, 0),
             })
         })
         .collect();
-    Pic { cells, base, cols, dock, outlet, vents, mid, len: (umax - umin) as f32, accents, kit, tank_mid, win_h }
+    Pic {
+        cells,
+        base,
+        cols,
+        dock,
+        outlet,
+        vents,
+        mid,
+        len: (umax - umin) as f32,
+        accents,
+        kit,
+        tank_mid,
+        win_h,
+    }
 }
 
-static PICS: LazyLock<Mutex<HashMap<(u64, u32, Kit, u8), Arc<Pic>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Designs, each with the call it was last used on: past 600 the least recently used half go,
+/// not all at once (the performance critic, 20 Dec: clearing it all rebuilt the fleet in one frame).
+#[allow(clippy::type_complexity)]
+static PICS: LazyLock<Mutex<(u64, HashMap<(u64, u32, Kit, u8), (Arc<Pic>, u64)>)>> =
+    LazyLock::new(|| Mutex::new((0, HashMap::new())));
 
 fn pic(seed: u64, segs: u32, max_segs: u32, kit: Kit, fill: f32) -> Arc<Pic> {
-    let sw = if kit == Kit::Honeypot { (fill.clamp(0.0, 1.0) * 8.0).round() as u8 } else { 0 };
-    let mut m = PICS.lock().unwrap();
+    let sw = if kit == Kit::Honeypot {
+        (fill.clamp(0.0, 1.0) * 8.0).round() as u8
+    } else {
+        0
+    };
+    let mut g = PICS.lock().unwrap();
+    g.0 += 1;
+    let tick = g.0;
+    let m = &mut g.1;
     if m.len() > 600 {
-        m.clear();
+        let mut uses: Vec<u64> = m.values().map(|v| v.1).collect();
+        uses.sort_unstable();
+        let cut = uses[uses.len() / 2];
+        m.retain(|_, v| v.1 > cut);
     }
-    m.entry((seed, segs, kit, sw)).or_insert_with(|| Arc::new(design(seed, segs, max_segs, kit, sw as f32 / 8.0))).clone()
+    let e = m.entry((seed, segs, kit, sw)).or_insert_with(|| {
+        (
+            Arc::new(design(seed, segs, max_segs, kit, sw as f32 / 8.0)),
+            0,
+        )
+    });
+    e.1 = tick;
+    e.0.clone()
 }
 
 // ---- Flight and slosh ----
@@ -744,7 +1164,15 @@ pub struct ShipNow {
     pub len: f64,
 }
 
-static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { fly: HashMap::new(), now: Vec::new(), level: 0, top_kind: 0, full: false }));
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
+    Mutex::new(State {
+        fly: HashMap::new(),
+        now: Vec::new(),
+        level: 0,
+        top_kind: 0,
+        full: false,
+    })
+});
 
 /// The ships as drawn last frame.
 pub fn ships_now() -> Vec<ShipNow> {
@@ -755,11 +1183,14 @@ pub fn ships_now() -> Vec<ShipNow> {
 /// a cell up; and the kind of cell the swarm packs now.
 pub fn dock_near(p: (f64, f64)) -> Option<((f64, f64), u8)> {
     let s = STATE.lock().unwrap();
-    s.now.iter().min_by(|a, b| {
-        let da = (a.dock.0 - p.0).hypot(a.dock.1 - p.1);
-        let db = (b.dock.0 - p.0).hypot(b.dock.1 - p.1);
-        da.total_cmp(&db)
-    }).map(|n| (n.dock, s.level))
+    s.now
+        .iter()
+        .min_by(|a, b| {
+            let da = (a.dock.0 - p.0).hypot(a.dock.1 - p.1);
+            let db = (b.dock.0 - p.0).hypot(b.dock.1 - p.1);
+            da.total_cmp(&db)
+        })
+        .map(|n| (n.dock, s.level))
 }
 
 /// What the screen gives it: the store (its ships and kinds), the grid's
@@ -777,7 +1208,11 @@ pub struct Inputs<'a> {
 /// DFT_SHIP_LAYERS="a,b,c,d,e": the layers drawn (each kind's share of the
 /// tanks, lightest first) over the store's, for filming every kind.
 static FORCED_LAYERS: LazyLock<Option<[f64; 5]>> = LazyLock::new(|| {
-    let v: Vec<f64> = std::env::var("DFT_SHIP_LAYERS").ok()?.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let v: Vec<f64> = std::env::var("DFT_SHIP_LAYERS")
+        .ok()?
+        .split(',')
+        .filter_map(|x| x.trim().parse().ok())
+        .collect();
     (v.len() == 5).then(|| [v[0], v[1], v[2], v[3], v[4]])
 });
 
@@ -785,23 +1220,45 @@ static FORCED_LAYERS: LazyLock<Option<[f64; 5]>> = LazyLock::new(|| {
 /// half thickness; `centre`, `half` its angular middle and half extent;
 /// `whole` a closed ring), and the couriers between them and the swarm.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64) -> (f64, f64), centre: f64, half: f64, alt: f64, whole: bool, inp: &Inputs, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
+pub fn draw(
+    scr: &Screen,
+    to_screen: &dyn Fn(f64, f64) -> Vec2,
+    at: &dyn Fn(f64) -> (f64, f64),
+    centre: f64,
+    half: f64,
+    alt: f64,
+    whole: bool,
+    inp: &Inputs,
+    pos: &mut Vec<[f32; 3]>,
+    col: &mut Vec<[f32; 4]>,
+) -> usize {
     // (DFT_SHIP_FAKE=n: n more ships of 9 segments, drawn only, for measuring a full fleet.)
     let fake = fake_count();
     let mut faked;
     let inp = if fake > 0 {
         faked = inp.store.clone();
         for i in 0..fake {
-            faked.ships.push((dft_sim::cells::Store::seed_for(1000 + i), 9, 9, 0.0, 0.0));
+            faked
+                .ships
+                .push((dft_sim::cells::Store::seed_for(1000 + i), 9, 9, 0.0, 0.0));
         }
-        &Inputs { store: &faked, made_other: inp.made_other, spent: inp.spent, now: inp.now, lc: inp.lc, lamp: inp.lamp }
+        &Inputs {
+            store: &faked,
+            made_other: inp.made_other,
+            spent: inp.spent,
+            now: inp.now,
+            lc: inp.lc,
+            lamp: inp.lamp,
+        }
     } else {
         inp
     };
     let now = inp.now;
     let layers = FORCED_LAYERS.unwrap_or(inp.store.layers);
     let fill: f64 = layers.iter().sum::<f64>().min(1.0);
-    let top_kind = (0..5).find(|&k| layers[k] > 1e-4).unwrap_or(inp.store.level as usize) as u8;
+    let top_kind = (0..5)
+        .find(|&k| layers[k] > 1e-4)
+        .unwrap_or(inp.store.level as usize) as u8;
     let best_kind = (0..5).rev().find(|&k| layers[k] > 1e-4).unwrap_or(0) as u8;
     let mut st = STATE.lock().unwrap();
     st.level = inp.store.level;
@@ -814,7 +1271,11 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
     let mut quads = 0;
     let mut jobs = Vec::new();
     let mut now_list = Vec::with_capacity(inp.store.ships.len());
-    let range = if whole { None } else { Some((centre - half * 0.85, centre + half * 0.85)) };
+    let range = if whole {
+        None
+    } else {
+        Some((centre - half * 0.85, centre + half * 0.85))
+    };
     let seen: std::collections::HashSet<u64> = inp.store.ships.iter().map(|s| s.0).collect();
     st.fly.retain(|k, _| seen.contains(k));
     for (i, &(seed, segs, max_segs, built, grown)) in inp.store.ships.iter().enumerate() {
@@ -825,85 +1286,152 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
         // Its flight (picture only): a cruising speed picked now and then, slowing and turning
         // short of the swarm's ends; easing to its lane over the swarm's top.
         let f = st.fly.entry(seed).or_insert_with(|| {
-            let a0 = centre + (unit(seed, 1) - 0.5) * if whole { std::f64::consts::TAU } else { half * 1.4 };
+            let a0 = centre
+                + (unit(seed, 1) - 0.5)
+                    * if whole {
+                        std::f64::consts::TAU
+                    } else {
+                        half * 1.4
+                    };
             let r0 = top_at(a0) + CLEAR_M + lane * LANE_M;
-            Fly { a: a0, v: 0.0, target: 0.0, next: now, facing: if unit(seed, 2) < 0.5 { 1.0 } else { -1.0 }, turn: None, r: r0, rv: 0.0, acc: 0.0, tilt: [0.0; 5], tilt_v: [0.0; 5], last: now }
+            Fly {
+                a: a0,
+                v: 0.0,
+                target: 0.0,
+                next: now,
+                facing: if unit(seed, 2) < 0.5 { 1.0 } else { -1.0 },
+                turn: None,
+                r: r0,
+                rv: 0.0,
+                acc: 0.0,
+                tilt: [0.0; 5],
+                tilt_v: [0.0; 5],
+                last: now,
+            }
         });
-        let dt = (now - f.last).clamp(0.0, 0.25);
-        f.last = now;
-        let building = now < built + BIRTH_S && built > 1.0;
-        if now >= f.next {
-            f.target = if building { 0.0 } else { (1.5 + 5.0 * unit(seed ^ (now as u64), 3)) / size.sqrt() };
-            f.next = now + 20.0 + 30.0 * unit(seed ^ (now as u64), 4);
-        }
-        let amax = 0.08 / size.sqrt();
-        let mut want = f.target * f.facing;
-        if let Some((lo, hi)) = range {
-            let stop = (f.v * f.v / (2.0 * amax) + 150.0) / f.r.max(1.0);
-            if (f.facing > 0.0 && f.a + stop > hi) || (f.facing < 0.0 && f.a - stop < lo) {
-                want = 0.0;
-                if f.v.abs() < 0.2 && f.turn.is_none() {
-                    f.turn = Some(now);
+        // Stepped in quarter seconds however far game time went (the performance critic, 20 Dec:
+        // a clamped step flew them slower than the game at high speed).
+        let t_end = now;
+        let total = (t_end - f.last).clamp(0.0, 120.0);
+        let n_sub = ((total / 0.25).ceil() as usize).max(1);
+        let dt = total / n_sub as f64;
+        for k in 0..n_sub {
+            let now = t_end - total + dt * (k + 1) as f64;
+            let building = now < built + BIRTH_S && built > 1.0;
+            if now >= f.next {
+                f.target = if building {
+                    0.0
+                } else {
+                    (1.5 + 5.0 * unit(seed ^ (now as u64), 3)) / size.sqrt()
+                };
+                f.next = now + 20.0 + 30.0 * unit(seed ^ (now as u64), 4);
+            }
+            let amax = 0.08 / size.sqrt();
+            let mut want = f.target * f.facing;
+            if let Some((lo, hi)) = range {
+                let stop = (f.v * f.v / (2.0 * amax) + 150.0) / f.r.max(1.0);
+                if (f.facing > 0.0 && f.a + stop > hi) || (f.facing < 0.0 && f.a - stop < lo) {
+                    want = 0.0;
+                    if f.v.abs() < 0.2 && f.turn.is_none() {
+                        f.turn = Some(now);
+                    }
                 }
             }
-        }
-        if let Some(t0) = f.turn {
-            want = 0.0;
-            if now - t0 >= 8.0 {
-                f.turn = None;
-                f.facing = -f.facing;
-                f.next = now;
+            if let Some(t0) = f.turn {
+                want = 0.0;
+                if now - t0 >= 8.0 {
+                    f.turn = None;
+                    f.facing = -f.facing;
+                    f.next = now;
+                }
+            }
+            let dv = (want - f.v).clamp(-amax * dt, amax * dt);
+            f.acc = if dt > 0.0 { dv / dt } else { 0.0 };
+            f.v += dv;
+            f.a += f.v * dt / f.r.max(1.0);
+            let r_want = top_at(f.a)
+                + CLEAR_M
+                + lane * LANE_M
+                + 1.5 * (now * 0.3 + unit(seed, 5) * 6.0).sin();
+            f.rv += ((r_want - f.r) * 0.02 - f.rv * 0.25) * dt;
+            f.r += f.rv * dt;
+            // The slosh (the director's choice 8): the surface tilts with the lean and the
+            // acceleration, decaying with a half-life of 6 s, its period 8 s x sqrt(L / 200 m); each
+            // interface below 1.4x as large and 1.3x as slow. A turn kicks it.
+            let lt = (p.len as f64 * 0.6).max(20.0);
+            let turning = f.turn.map(|t0| ((now - t0) / 8.0).clamp(0.0, 1.0));
+            let kick = turning.map_or(0.0, |s| (s * std::f64::consts::PI).sin() * 0.04 * f.facing);
+            for j in 0..5 {
+                let period = 8.0 * (lt / 200.0).sqrt() * 1.3f64.powi(j as i32);
+                let w = std::f64::consts::TAU / period;
+                let zeta = (std::f64::consts::LN_2 / 6.0) / w;
+                let eq = (-f.acc * f.facing / 0.08 * 0.02 + kick) * 1.4f64.powi(j as i32);
+                f.tilt_v[j] += (-(w * w) * (f.tilt[j] - eq) - 2.0 * zeta * w * f.tilt_v[j]) * dt;
+                f.tilt[j] += f.tilt_v[j] * dt;
             }
         }
-        let dv = (want - f.v).clamp(-amax * dt, amax * dt);
-        f.acc = if dt > 0.0 { dv / dt } else { 0.0 };
-        f.v += dv;
-        f.a += f.v * dt / f.r.max(1.0);
-        let r_want = top_at(f.a) + CLEAR_M + lane * LANE_M + 1.5 * (now * 0.3 + unit(seed, 5) * 6.0).sin();
-        f.rv += ((r_want - f.r) * 0.02 - f.rv * 0.25) * dt;
-        f.r += f.rv * dt;
-        // The slosh (the director's choice 8): the surface tilts with the lean and the
-        // acceleration, decaying with a half-life of 6 s, its period 8 s x sqrt(L / 200 m); each
-        // interface below 1.4x as large and 1.3x as slow. A turn kicks it.
-        let lt = (p.len as f64 * 0.6).max(20.0);
+        f.last = t_end;
+        let building = now < built + BIRTH_S && built > 1.0;
         let turning = f.turn.map(|t0| ((now - t0) / 8.0).clamp(0.0, 1.0));
-        let kick = turning.map_or(0.0, |s| (s * std::f64::consts::PI).sin() * 0.04 * f.facing);
-        for j in 0..5 {
-            let period = 8.0 * (lt / 200.0).sqrt() * 1.3f64.powi(j as i32);
-            let w = std::f64::consts::TAU / period;
-            let zeta = (std::f64::consts::LN_2 / 6.0) / w;
-            let eq = (-f.acc / 0.08 * 0.02 + kick) * 1.4f64.powi(j as i32);
-            f.tilt_v[j] += (-(w * w) * (f.tilt[j] - eq) - 2.0 * zeta * w * f.tilt_v[j]) * dt;
-            f.tilt[j] += f.tilt_v[j] * dt;
-        }
         let fl = f.clone();
         let up = (fl.a.cos(), fl.a.sin());
         let world = (up.0 * fl.r, up.1 * fl.r);
         // Its frame: u along its heading (its front where it goes), squashed through a turn.
         let squash = turning.map_or(1.0, |s| (s * std::f64::consts::PI).cos()) as f32;
         let face = fl.facing as f32;
-        let sx = -face * if squash.abs() < 0.12 { 0.12 * squash.signum().max(0.0) * 2.0 - 0.12 } else { squash };
+        let sx = -face
+            * if squash.abs() < 0.12 {
+                0.12 * squash.signum().max(0.0) * 2.0 - 0.12
+            } else {
+                squash
+            };
         let to_w = |u: f32, w: f32| -> (f64, f64) {
             let (du, dw) = (((u - p.mid.0) * sx) as f64, (w - p.mid.1) as f64);
             // (+u in the raster's frame points to smaller angles.)
             let tx = (up.1, -up.0);
-            (world.0 + tx.0 * du + up.0 * dw, world.1 + tx.1 * du + up.1 * dw)
+            (
+                world.0 + tx.0 * du + up.0 * dw,
+                world.1 + tx.1 * du + up.1 * dw,
+            )
         };
         let dock = to_w(p.dock.0, p.dock.1);
         let outlet = to_w(p.outlet.0, p.outlet.1);
-        now_list.push(ShipNow { seed, mid: world, dock, outlet, up, len: p.len as f64 });
+        now_list.push(ShipNow {
+            seed,
+            mid: world,
+            dock,
+            outlet,
+            up,
+            len: p.len as f64,
+        });
         let sp = to_screen(world.0, world.1);
         let reach = p.len / scr.mpp as f32;
         if sp.x.abs() > scr.w * 0.5 + reach || sp.y.abs() > scr.h * 0.5 + reach {
             continue;
         }
         DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let lean = (-fl.acc * 0.25).clamp(-0.03, 0.03) as f32 * face;
+        let lean = (-fl.acc * 0.25).clamp(-0.03, 0.03) as f32;
         let ang = (up.1.atan2(up.0) - std::f64::consts::FRAC_PI_2) as f32 + lean;
         // Growth: the newest segment budding (its blocks going on in a scattered order, each
         // flaring in the swarm's light as it goes on), or the whole ship being built.
-        let grow = if building { Some((((now - built) / BIRTH_S) as f32, None)) } else if grown > built + 0.5 && now < grown + GROW_S { Some((((now - grown) / GROW_S) as f32, Some(segs as u8))) } else { None };
-        let look = Look { layers, fill, best_kind, top_kind, level: inp.store.level, inflow: inp.made_other > 0.0, outflow: inp.spent > 0.0, lc: inp.lc, lamp: inp.lamp };
+        let grow = if building {
+            Some((((now - built) / BIRTH_S) as f32, None))
+        } else if grown > built + 0.5 && now < grown + GROW_S {
+            Some((((now - grown) / GROW_S) as f32, Some(segs as u8)))
+        } else {
+            None
+        };
+        let look = Look {
+            layers,
+            fill,
+            best_kind,
+            top_kind,
+            level: inp.store.level,
+            inflow: inp.made_other > 0.0,
+            outflow: inp.spent > 0.0,
+            lc: inp.lc,
+            lamp: inp.lamp,
+        };
         jobs.push((p.clone(), sp, ang, sx, look, fl.tilt, seed, grow));
         // Its light: the fluid's, from its window, the most energetic kind present the
         // strongest; its lift vents.
@@ -922,7 +1450,13 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
                 }
             }
             if i_sum > 0.0 {
-                crate::fx::emit(tx, ty, p.len as f64 * 0.6, c.map(|x| x / i_sum), i_sum.min(1.0) * (0.4 + 0.6 * fill as f32));
+                crate::fx::emit(
+                    tx,
+                    ty,
+                    p.len as f64 * 0.6,
+                    c.map(|x| x / i_sum),
+                    i_sum.min(1.0) * (0.4 + 0.6 * fill as f32),
+                );
             }
         }
         for &(vu, vw) in &p.vents {
@@ -936,19 +1470,27 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
     // 18 ms on one; the performance pass, 20 Dec.)
     {
         use rayon::prelude::*;
-        let done: Vec<(Vec<[f32; 3]>, Vec<[f32; 4]>, usize)> = jobs
-            .par_iter()
-            .map(|(p, sp, ang, sx, look, tilt, seed, grow)| {
-                let (mut ps, mut cs) = (Vec::new(), Vec::new());
-                let q = paint(scr, *sp, *ang, *sx, p, look, tilt, now, *seed, *grow, &mut ps, &mut cs);
-                (ps, cs, q)
-            })
-            .collect();
-        for (ps, cs, q) in done {
-            pos.extend_from_slice(&ps);
-            col.extend_from_slice(&cs);
+        // (On the drawing helpers, not the simulation's pool; buffers kept from frame to frame:
+        // the performance critic, 20 Dec.)
+        let mut bufs = std::mem::take(&mut *BUFS.lock().unwrap());
+        bufs.resize_with(jobs.len().max(bufs.len()), Default::default);
+        crate::sim::on_draw_pool(|| {
+            jobs.par_iter().zip(bufs.par_iter_mut()).for_each(
+                |((p, sp, ang, sx, look, tilt, seed, grow), (ps, cs, q))| {
+                    ps.clear();
+                    cs.clear();
+                    *q = paint(
+                        scr, *sp, *ang, *sx, p, look, tilt, now, *seed, *grow, ps, cs,
+                    );
+                },
+            );
+        });
+        for (ps, cs, q) in bufs.iter().take(jobs.len()) {
+            pos.extend_from_slice(ps);
+            col.extend_from_slice(cs);
             quads += q;
         }
+        *BUFS.lock().unwrap() = bufs;
     }
     quads += couriers(scr, to_screen, &now_list, at, alt, inp, top_kind, pos, col);
     quads
@@ -975,8 +1517,22 @@ pub struct Look {
 /// sloshed by `tilt`; `grow` the share of a build done and the part being
 /// built (none: the whole ship).
 #[allow(clippy::too_many_arguments)]
-fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: &[f64; 5], now: f64, seed: u64, grow: Option<(f32, Option<u8>)>, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
-    let (layers, fill, best_kind, top_kind) = (look.layers, look.fill, look.best_kind, look.top_kind);
+fn paint(
+    scr: &Screen,
+    sp: Vec2,
+    ang: f32,
+    sx: f32,
+    p: &Pic,
+    look: &Look,
+    tilt: &[f64; 5],
+    now: f64,
+    seed: u64,
+    grow: Option<(f32, Option<u8>)>,
+    pos: &mut Vec<[f32; 3]>,
+    col: &mut Vec<[f32; 4]>,
+) -> usize {
+    let (layers, fill, best_kind, top_kind) =
+        (look.layers, look.fill, look.best_kind, look.top_kind);
     let lc = look.lc;
     let mut ras = Raster::new(scr, sp, ang);
     let g = ras.grid() as i32;
@@ -1001,7 +1557,10 @@ fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: 
             }
             _ => false,
         };
-        let (u, w) = ((c.u as f32 + 0.5 - p.mid.0) * sx, c.w as f32 + 0.5 - p.mid.1);
+        let (u, w) = (
+            (c.u as f32 + 0.5 - p.mid.0) * sx,
+            c.w as f32 + 0.5 - p.mid.1,
+        );
         if fresh {
             ras.put_at(u, w, lin([lc[0] * 1.6, lc[1] * 1.6, lc[2] * 1.6]));
             continue;
@@ -1012,9 +1571,18 @@ fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: 
                 continue;
             }
             C::Valve(k) => {
-                let open = if k == 0 { look.inflow || st_level_flow(now, seed) } else { look.outflow };
+                let open = if k == 0 {
+                    look.inflow || st_level_flow(now, seed)
+                } else {
+                    look.outflow
+                };
                 if open {
-                    rgb(FLUIDS[if k == 0 { look.level as usize } else { top_kind as usize }].meniscus)
+                    rgb(FLUIDS[if k == 0 {
+                        look.level as usize
+                    } else {
+                        top_kind as usize
+                    }]
+                    .meniscus)
                 } else {
                     ras.put_at(u, w, p.base[ci]);
                     continue;
@@ -1025,7 +1593,11 @@ fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: 
             C::Flange => {
                 let tint = rgb(FLUIDS[best_kind as usize].under);
                 let c0 = mixc(rgb([115, 60, 40]), tint, fill as f32);
-                if (c.u as i32).rem_euclid(3) == 0 { mixc(c0, [0.05, 0.05, 0.06], 0.5) } else { c0 }
+                if (c.u as i32).rem_euclid(3) == 0 {
+                    mixc(c0, [0.05, 0.05, 0.06], 0.5)
+                } else {
+                    c0
+                }
             }
             C::Tank => {
                 // The fluid: the window's column found (cells and columns both in u order).
@@ -1038,7 +1610,11 @@ fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: 
                         let budding = growing_part == Some(cc.part) && grow_p.is_some();
                         cur = fluid.column(cc, p.len, budding);
                     }
-                    if far { fluid.far(c.w, &cur) } else { fluid.at(c.u, c.w, &cur, now, seed) }
+                    if far {
+                        fluid.far(c.w, &cur)
+                    } else {
+                        fluid.at(c.u, c.w, &cur, now, seed)
+                    }
                 } else {
                     ras.put_at(u, w, p.base[ci]);
                     continue;
@@ -1054,14 +1630,48 @@ fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: 
 /// One ship standing still, for the machine viewer: kit `kit` (an index in
 /// KIT_NAMES), its fluid sloshing as if it had just turned.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_still(scr: &Screen, sp: Vec2, seed: u64, segs: u32, max_segs: u32, kit: usize, look: &Look, now: f64, grow: Option<f32>, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
-    let p = pic(seed, segs, max_segs, ALL_KITS[kit % ALL_KITS.len()], look.fill as f32);
+pub fn draw_still(
+    scr: &Screen,
+    sp: Vec2,
+    seed: u64,
+    segs: u32,
+    max_segs: u32,
+    kit: usize,
+    look: &Look,
+    now: f64,
+    grow: Option<f32>,
+    pos: &mut Vec<[f32; 3]>,
+    col: &mut Vec<[f32; 4]>,
+) -> usize {
+    let p = pic(
+        seed,
+        segs,
+        max_segs,
+        ALL_KITS[kit % ALL_KITS.len()],
+        look.fill as f32,
+    );
     let mut tilt = [0.0; 5];
     for (j, t) in tilt.iter_mut().enumerate() {
         let period = 8.0 * 1.3f64.powi(j as i32);
-        *t = 0.03 * 1.4f64.powi(j as i32) * (now * std::f64::consts::TAU / period - j as f64 * 1.57).cos() * (-now / 12.0).exp();
+        *t = 0.03
+            * 1.4f64.powi(j as i32)
+            * (now * std::f64::consts::TAU / period - j as f64 * 1.57).cos()
+            * (-now / 12.0).exp();
     }
-    paint(scr, sp, 0.0, -1.0, &p, look, &tilt, now, seed, grow.map(|g| (g, Some(segs as u8))), pos, col)
+    paint(
+        scr,
+        sp,
+        0.0,
+        -1.0,
+        &p,
+        look,
+        &tilt,
+        now,
+        seed,
+        grow.map(|g| (g, Some(segs as u8))),
+        pos,
+        col,
+    )
 }
 
 /// A ship's length (m), for framing it.
@@ -1069,6 +1679,10 @@ pub fn draw_still(scr: &Screen, sp: Vec2, seed: u64, segs: u32, max_segs: u32, k
 pub fn length(seed: u64, segs: u32, max_segs: u32, kit: usize) -> f32 {
     pic(seed, segs, max_segs, ALL_KITS[kit % ALL_KITS.len()], 0.5).len
 }
+
+/// Each ship's painted blocks, kept from frame to frame.
+#[allow(clippy::type_complexity)]
+static BUFS: Mutex<Vec<(Vec<[f32; 3]>, Vec<[f32; 4]>, usize)>> = Mutex::new(Vec::new());
 
 /// Ships drawn (in view) since the count was last taken (`drawn`).
 static DRAWN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1078,7 +1692,12 @@ pub fn drawn() -> usize {
 
 /// DFT_SHIP_FAKE: ships drawn beyond the store's, for measuring.
 pub fn fake_count() -> usize {
-    static N: LazyLock<usize> = LazyLock::new(|| std::env::var("DFT_SHIP_FAKE").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    static N: LazyLock<usize> = LazyLock::new(|| {
+        std::env::var("DFT_SHIP_FAKE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    });
     *N
 }
 
@@ -1116,7 +1735,14 @@ struct ColNow {
 }
 
 impl FluidNow {
-    fn new(layers: &[f64; 5], fill: f64, tilt: &[f64; 5], now: f64, seed: u64, min_share: f32) -> FluidNow {
+    fn new(
+        layers: &[f64; 5],
+        fill: f64,
+        tilt: &[f64; 5],
+        now: f64,
+        seed: u64,
+        min_share: f32,
+    ) -> FluidNow {
         // Each present layer at least one drawn cell thick (the director's choice 7), the
         // extra taken from the thickest.
         let mut th = *layers;
@@ -1140,11 +1766,20 @@ impl FluidNow {
         }
         let _ = fill;
         let slot = (now / 30.0).floor();
-        let jet = (layers[4] > 1e-4 && unit(seed ^ slot as u64, 0x1E7) < 0.6).then(|| {
-            let t0 = slot * 30.0 + 30.0 * unit(seed ^ slot as u64, 0x1E8);
-            ((now - t0) >= 0.0 && (now - t0) < 0.6).then(|| unit(seed ^ slot as u64, 0x1E9))
-        }).flatten();
-        FluidNow { tops, present: layers.map(|l| l > 1e-4), tilt: *tilt, now, seed, jet }
+        let jet = (layers[4] > 1e-4 && unit(seed ^ slot as u64, 0x1E7) < 0.6)
+            .then(|| {
+                let t0 = slot * 30.0 + 30.0 * unit(seed ^ slot as u64, 0x1E8);
+                ((now - t0) >= 0.0 && (now - t0) < 0.6).then(|| unit(seed ^ slot as u64, 0x1E9))
+            })
+            .flatten();
+        FluidNow {
+            tops,
+            present: layers.map(|l| l > 1e-4),
+            tilt: *tilt,
+            now,
+            seed,
+            jet,
+        }
     }
 
     /// A column's layer tops (whole blocks), sloshing: the surface (the top
@@ -1154,30 +1789,48 @@ impl FluidNow {
         let h = (c.top - c.bot) as f64;
         let x = c.u as f64 / len.max(1.0) as f64 + 0.5;
         let mut top = [c.bot; 5];
-        let dish = if self.present[4] { -2.0 * (x * std::f64::consts::PI).sin().max(0.0) } else { 0.0 };
+        let dish = if self.present[4] {
+            -2.0 * (x * std::f64::consts::PI).sin().max(0.0)
+        } else {
+            0.0
+        };
         let top_k = (0..5).find(|&k| self.present[k]);
         // Each layer's thickness here (blocks).
-        let th: Vec<f64> = (0..5).map(|k| (self.tops[k] - if k == 4 { 0.0 } else { self.tops[k + 1] }) * h).collect();
+        let th: Vec<f64> = (0..5)
+            .map(|k| (self.tops[k] - if k == 4 { 0.0 } else { self.tops[k + 1] }) * h)
+            .collect();
         for k in 0..5usize {
             // Interface j counts down from the surface (0) to the deepest.
             let j = top_k.map_or(0usize, |t: usize| k.saturating_sub(t)).min(4);
             let period = 8.0 * 1.3f64.powi(j as i32);
-            let ph = self.now * std::f64::consts::TAU / period - j as f64 * std::f64::consts::FRAC_PI_2 + unit(self.seed, 9) * 6.0;
+            let ph = self.now * std::f64::consts::TAU / period
+                - j as f64 * std::f64::consts::FRAC_PI_2
+                + unit(self.seed, 9) * 6.0;
             let idle = 0.01 * 1.4f64.powi(j as i32) * (std::f64::consts::PI * x).cos() * ph.cos();
             let tilt = self.tilt[j] * (x - 0.5) * 2.0;
             let mut d = (tilt + idle) * len as f64 * 0.5;
             // (An interface swings no further than the layers it parts can take: under half
             // the thinner one's thickness; the free surface up to a quarter of the window.)
-            let room = if Some(k) == top_k { 0.25 * h } else { 0.45 * th[k].min(if k < 4 { th[k + 1] } else { th[k] }).max(0.0) };
+            // (The surface swings no further than the room above it: a full tank sloshes only at
+            // its interfaces, the accuracy critic, 20 Dec.)
+            let room = if Some(k) == top_k {
+                (0.25 * h).min((1.0 - self.tops[k]) * h).max(0.0)
+            } else {
+                0.45 * th[k].min(if k < 4 { th[k + 1] } else { th[k] }).max(0.0)
+            };
             d = d.clamp(-room, room);
-            if k < 4 {
+            if k < 4 && Some(k) != top_k {
                 d += dish * if self.present[4] { 1.0 } else { 0.0 };
             }
             if let Some(jx) = self.jet {
                 d += 2.0 * (1.0 - ((x - jx).abs() * 8.0).min(1.0));
             }
             let z = self.tops[k] * h + d;
-            let zz = if self.tops[k] <= 0.0 { 0.0 } else { z.clamp(0.0, h) };
+            let zz = if self.tops[k] <= 0.0 {
+                0.0
+            } else {
+                z.clamp(0.0, h)
+            };
             top[k] = c.bot + zz.round() as i16;
         }
         // (Tops never cross: a present layer at least a block over the one under it.)
@@ -1185,8 +1838,17 @@ impl FluidNow {
             let min = top[k + 1] + if self.present[k] { 1 } else { 0 };
             top[k] = top[k].max(min);
         }
-        let jet = self.jet.is_some_and(|jx| (x - jx).abs() * (len as f64) < 0.75);
-        ColNow { u: Some(c.u), bot: c.bot, top, wall: c.wall, empty: budding, jet }
+        let jet = self
+            .jet
+            .is_some_and(|jx| (x - jx).abs() * (len as f64) < 0.75);
+        ColNow {
+            u: Some(c.u),
+            bot: c.bot,
+            top,
+            wall: c.wall,
+            empty: budding,
+            jet,
+        }
     }
 
     /// A glass block at (u, w): which kind is there and how it looks.
@@ -1195,7 +1857,9 @@ impl FluidNow {
         if c.empty || w >= c.top[0] {
             return glass();
         }
-        let k = (0..5).find(|&k| w >= if k == 4 { c.bot } else { c.top[k + 1] } && w < c.top[k]).unwrap_or(4);
+        let k = (0..5)
+            .find(|&k| w >= if k == 4 { c.bot } else { c.top[k + 1] } && w < c.top[k])
+            .unwrap_or(4);
         let f = &FLUIDS[k];
         let from_top = (c.top[k] - 1 - w) as i32;
         let lo = if k == 4 { c.bot } else { c.top[k + 1] };
@@ -1226,7 +1890,10 @@ impl FluidNow {
                 let slot = (now / 6.0).floor();
                 let bx = (unit(seed ^ slot as u64, 0xB0B) * 600.0) as i16 - 300;
                 let rise = ((now - slot * 6.0) / 6.0) as f32;
-                if (u - bx).abs() <= 1 && from_top > 0 && ((depth / thick) - rise).abs() * thick < 1.0 {
+                if (u - bx).abs() <= 1
+                    && from_top > 0
+                    && ((depth / thick) - rise).abs() * thick < 1.0
+                {
                     c3 = rgb(f.motion);
                 }
             }
@@ -1234,7 +1901,8 @@ impl FluidNow {
                 // Motes rising 3-6 blocks and fading over half a second.
                 let n = (now * 2.0 + unit(u as i64 as u64, seed) * 2.0).floor();
                 if unit((u as i64 as u64) ^ (n as u64) << 20, seed ^ 0x707) < 0.08 {
-                    let start = (unit((u as i64 as u64) ^ (n as u64) << 21, seed) * thick as f64) as f32;
+                    let start =
+                        (unit((u as i64 as u64) ^ (n as u64) << 21, seed) * thick as f64) as f32;
                     let p = (now * 2.0 + unit(u as i64 as u64, seed) * 2.0).fract() as f32;
                     if (depth - (start + p * 5.0)).abs() < 0.5 && p < 0.8 {
                         c3 = mixc(rgb(f.motion), body(1.0), p);
@@ -1254,7 +1922,9 @@ impl FluidNow {
                 if c.wall {
                     let slot = (now / 0.4).floor();
                     let hit = unit((u as i64 as u64) ^ (slot as u64) << 18, seed ^ 0xA71) < 0.15;
-                    let row = (unit((u as i64 as u64) ^ (slot as u64) << 19, seed) * thick as f64) as i16 + lo;
+                    let row = (unit((u as i64 as u64) ^ (slot as u64) << 19, seed) * thick as f64)
+                        as i16
+                        + lo;
                     if hit && (w - row).abs() <= 0 {
                         let p = ((now / 0.4).fract()) as f32;
                         c3 = mixc([1.0, 1.0, 1.0], rgb([14, 15, 18]), p);
@@ -1266,7 +1936,11 @@ impl FluidNow {
             _ => {
                 // The singularity: no structure; its rim ION with hot spots drifting.
                 if from_top == 0 {
-                    c3 = if smooth_noise(uu * 0.3 + now * 0.4, 1.0, seed ^ 0x51) > 0.68 { rgb(f.motion) } else { rgb(f.meniscus) };
+                    c3 = if smooth_noise(uu * 0.3 + now * 0.4, 1.0, seed ^ 0x51) > 0.68 {
+                        rgb(f.motion)
+                    } else {
+                        rgb(f.meniscus)
+                    };
                 }
             }
         }
@@ -1293,7 +1967,12 @@ fn smooth_noise(x: f64, y: f64, seed: u64) -> f64 {
     let (fx, fy) = (x - x0, y - y0);
     let h = |i: f64, j: f64| unit(((i as i64 as u64) << 32) ^ (j as i64 as u64), seed);
     let s = |t: f64| t * t * (3.0 - 2.0 * t);
-    let (a, b, c, d) = (h(x0, y0), h(x0 + 1.0, y0), h(x0, y0 + 1.0), h(x0 + 1.0, y0 + 1.0));
+    let (a, b, c, d) = (
+        h(x0, y0),
+        h(x0 + 1.0, y0),
+        h(x0, y0 + 1.0),
+        h(x0 + 1.0, y0 + 1.0),
+    );
     let (sx, sy) = (s(fx), s(fy));
     (a * (1.0 - sx) + b * sx) * (1.0 - sy) + (c * (1.0 - sx) + d * sx) * sy
 }
@@ -1304,7 +1983,17 @@ fn smooth_noise(x: f64, y: f64, seed: u64) -> f64 {
 /// the Accumulators (whose own couriers are theirs: energy_art.rs). Each
 /// courier is a slot of time and a hash, so none is kept.
 #[allow(clippy::too_many_arguments)]
-fn couriers(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, ships: &[ShipNow], at: &dyn Fn(f64) -> (f64, f64), alt: f64, inp: &Inputs, top_kind: u8, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
+fn couriers(
+    scr: &Screen,
+    to_screen: &dyn Fn(f64, f64) -> Vec2,
+    ships: &[ShipNow],
+    at: &dyn Fn(f64) -> (f64, f64),
+    alt: f64,
+    inp: &Inputs,
+    top_kind: u8,
+    pos: &mut Vec<[f32; 3]>,
+    col: &mut Vec<[f32; 4]>,
+) -> usize {
     if ships.is_empty() {
         return 0;
     }
@@ -1313,7 +2002,10 @@ fn couriers(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, ships: &[ShipNow
     let mut quads = 0;
     let now = inp.now;
     let _ = alt;
-    for (down, rate, kind) in [(true, inp.spent, top_kind), (false, inp.made_other, inp.store.level)] {
+    for (down, rate, kind) in [
+        (true, inp.spent, top_kind),
+        (false, inp.made_other, inp.store.level),
+    ] {
         let per_s = (rate / E_EACH).min(6.0);
         if per_s <= 0.0 {
             continue;
@@ -1323,14 +2015,24 @@ fn couriers(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, ships: &[ShipNow
         let s0 = ((now - back) / slot_s).floor() as i64;
         let s1 = (now / slot_s).floor() as i64;
         for s in s0..=s1 {
-            let n = per_s.floor() as i64 + if unit(s as u64, if down { 11 } else { 12 }) < per_s.fract() { 1 } else { 0 };
+            let n = per_s.floor() as i64
+                + if unit(s as u64, if down { 11 } else { 12 }) < per_s.fract() {
+                    1
+                } else {
+                    0
+                };
             for k in 0..n {
                 let id = (s as u64) << 8 ^ k as u64 ^ if down { 0xD0 } else { 0x0D };
                 let ship = &ships[(unit(id, 1) * ships.len() as f64) as usize % ships.len()];
-                let a = ship.mid.1.atan2(ship.mid.0) + (unit(id, 2) - 0.5) * 600.0 / ship.mid.0.hypot(ship.mid.1).max(1.0);
+                let a = ship.mid.1.atan2(ship.mid.0)
+                    + (unit(id, 2) - 0.5) * 600.0 / ship.mid.0.hypot(ship.mid.1).max(1.0);
                 let (m, _) = at(a);
                 let sw = (a.cos() * m, a.sin() * m);
-                let (from, to) = if down { (ship.outlet, sw) } else { (sw, ship.dock) };
+                let (from, to) = if down {
+                    (ship.outlet, sw)
+                } else {
+                    (sw, ship.dock)
+                };
                 let dist = (to.0 - from.0).hypot(to.1 - from.1);
                 let t0 = s as f64 * slot_s + unit(id, 3) * slot_s;
                 let p = (now - t0) / (dist / SPEED).max(1.0);
@@ -1338,18 +2040,39 @@ fn couriers(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, ships: &[ShipNow
                     continue;
                 }
                 let e = p * p * (3.0 - 2.0 * p);
-                let side = (-(to.1 - from.1) / dist.max(1.0), (to.0 - from.0) / dist.max(1.0));
-                let wig = (p * std::f64::consts::PI).sin() * (20.0 + 30.0 * unit(id, 4)) * if unit(id, 5) < 0.5 { 1.0 } else { -1.0 };
+                let side = (
+                    -(to.1 - from.1) / dist.max(1.0),
+                    (to.0 - from.0) / dist.max(1.0),
+                );
+                let wig = (p * std::f64::consts::PI).sin()
+                    * (20.0 + 30.0 * unit(id, 4))
+                    * if unit(id, 5) < 0.5 { 1.0 } else { -1.0 };
                 // (Out of the back valve upward first, as from a spout.)
-                let lift = if down { (p * std::f64::consts::PI).sin() * 25.0 } else { 0.0 };
+                let lift = if down {
+                    (p * std::f64::consts::PI).sin() * 25.0
+                } else {
+                    0.0
+                };
                 let x = from.0 + (to.0 - from.0) * e + side.0 * wig + ship.up.0 * lift;
                 let y = from.1 + (to.1 - from.1) * e + side.1 * wig + ship.up.1 * lift;
                 let sp = to_screen(x, y);
                 if sp.x.abs() > scr.w * 0.5 + 8.0 || sp.y.abs() > scr.h * 0.5 + 8.0 {
                     continue;
                 }
-                let d = ((to.0 - from.0) / dist.max(1.0), (to.1 - from.1) / dist.max(1.0));
-                crate::machines::draw_courier(scr, sp, id as u32, (d.0 as f32, d.1 as f32), inp.lc, inp.lamp, pos, col);
+                let d = (
+                    (to.0 - from.0) / dist.max(1.0),
+                    (to.1 - from.1) / dist.max(1.0),
+                );
+                crate::machines::draw_courier(
+                    scr,
+                    sp,
+                    id as u32,
+                    (d.0 as f32, d.1 as f32),
+                    inp.lc,
+                    inp.lamp,
+                    pos,
+                    col,
+                );
                 let mut r = Raster::new(scr, sp, 0.0);
                 put_cell(&mut r, kind, now, id, (d.0 as f32, d.1 as f32));
                 quads += r.flush(pos, col) + 1;
@@ -1380,13 +2103,27 @@ mod tests {
             assert!(a.cells.len() > 500, "{kit:?}: {} blocks", a.cells.len());
             assert!(!a.cols.is_empty(), "{kit:?} has no window");
             // The first segments' glass is the same once a segment is added behind.
-            let ga: Vec<(i16, i16)> = a.cols.iter().filter(|c| c.part <= 2).map(|c| (c.u, c.top)).collect();
-            let gb: Vec<(i16, i16)> = b.cols.iter().filter(|c| c.part <= 2).map(|c| (c.u, c.top)).collect();
+            let ga: Vec<(i16, i16)> = a
+                .cols
+                .iter()
+                .filter(|c| c.part <= 2)
+                .map(|c| (c.u, c.top))
+                .collect();
+            let gb: Vec<(i16, i16)> = b
+                .cols
+                .iter()
+                .filter(|c| c.part <= 2)
+                .map(|c| (c.u, c.top))
+                .collect();
             if kit != Kit::Honeypot {
                 assert_eq!(ga, gb, "{kit:?}: old segments changed");
             }
             assert!(b.len > a.len, "{kit:?} didn't grow");
-            assert!(a.len >= 60.0 && design(seed, 9, 9, kit, 0.5).len <= 420.0, "{kit:?}: {} m", a.len);
+            assert!(
+                a.len >= 60.0 && design(seed, 9, 9, kit, 0.5).len <= 420.0,
+                "{kit:?}: {} m",
+                a.len
+            );
         }
     }
 
@@ -1394,7 +2131,17 @@ mod tests {
     fn layers_stack_densest_at_the_bottom_and_never_cross() {
         let layers = [0.1, 0.1, 0.1, 0.1, 0.1];
         let f = FluidNow::new(&layers, 0.5, &[0.03, -0.02, 0.04, 0.0, 0.01], 12.3, 7, 0.05);
-        let c = f.column(Col { u: 10, bot: 0, top: 40, wall: false, part: 1 }, 200.0, false);
+        let c = f.column(
+            Col {
+                u: 10,
+                bot: 0,
+                top: 40,
+                wall: false,
+                part: 1,
+            },
+            200.0,
+            false,
+        );
         for k in 0..4 {
             assert!(c.top[k] >= c.top[k + 1], "{:?}", c.top);
         }
