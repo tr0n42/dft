@@ -267,6 +267,9 @@ pub struct Stats {
     pub matter: [f64; 6],
     /// What has been brought up lately: (colour, kg), most first.
     pub recent_mix: Vec<([u8; 3], f64)>,
+    /// The elements held in the fuel bunker now (by element number, as the Accumulators' fuel
+    /// trips name them): what a storage drone built now carries for them.
+    pub fuel_els: Vec<u16>,
     /// Every material collected, ever (kg, by material id).
     pub collected: Vec<f64>,
     /// kg taken out of the stockpile to build with, all told.
@@ -1227,6 +1230,7 @@ fn run(shared: &Shared) {
                     stats.stock_spent = s.stock_spent;
                     stats.collected = s.collected_mats.clone();
                     stats.recent_mix = s.recent_mix(12).into_iter().map(|(m, kg)| (s.world.planet.mats.get(m).colour, kg)).collect();
+                    stats.fuel_els = s.fuel_bunker.iter().enumerate().filter(|(_, kg)| **kg > 1.0).map(|(i, _)| i as u16).collect();
                     let r = &s.eco.recipe;
                     let (per_c, per_h) = (r.counts(&r.harvester), r.counts(&r.hauler));
                     stats.parts = r

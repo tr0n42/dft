@@ -951,8 +951,8 @@ fn draw(
     let t_take = std::time::Instant::now();
     let news_n = flow_news.as_ref().map_or((0, 0), |n| (n.0.len(), n.1.as_ref().map_or(0, |c| c.len())));
     match flow_news {
-        Some((trips, clouds, moves)) => fleet.flow.take(trips, clouds, moves),
-        None => fleet.flow.take(Vec::new(), None, Vec::new()),
+        Some((trips, clouds, moves)) => fleet.flow.take(trips, clouds, moves, shape.exists().then_some(shape)),
+        None => fleet.flow.take(Vec::new(), None, Vec::new(), None),
     }
     let ms_take = t_take.elapsed().as_secs_f64() * 1000.0;
     // (DFT_DRAWPROF: any frame whose outbox or news took over 4 ms, said.)
@@ -1357,6 +1357,7 @@ fn draw(
             real_dt: time.delta_secs_f64(),
             bounds: v.bounds(),
             cull,
+            band: shape.exists().then_some(*shape),
             fields: &fleet.paths.fields,
             haulers: &hauler_at,
             blown_slot: &blown_slot,
@@ -1367,7 +1368,6 @@ fn draw(
             // (And none once the far view has taken over, farview.rs: from
             // 2.5 to 5 m a pixel the marks thin out as its crust comes in.)
             budget: crate::tune::screen("flow_budget", 40_000.0) * (2.0 / v.mpp).clamp(0.25, 1.0) * (1.0 - ((v.mpp - 2.5) / 2.5).clamp(0.0, 1.0)),
-            sky_r: sky,
             ground: &ground_r,
             chips: v.mpp <= 2.0,
         };

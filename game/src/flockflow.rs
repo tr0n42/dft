@@ -73,6 +73,40 @@ struct Trip {
     arch: Option<f64>,
     /// Everything its flight can be drawn over (`trip_box`; cull.rs).
     bb: Aabb,
+    /// A drop from the mother swarm: the angle round the body it leaves the swarm at, fixed when
+    /// it comes, inside the stretch of the drawn swarm that is thick (`drop_launch`), and how
+    /// wide its whirlpool's mouth may be there (half the swarm's thickness).
+    drop: Option<(f64, f64)>,
+}
+
+/// Where a drop from the mother swarm leaves it, fixed when its trip comes (Benjamin, 21 Dec:
+/// cutters "need to emanate from the swarm itself in some form instead of spawning out of thin
+/// air ... If you need to spawn something out of thin air, make sure you do it from an otherwise
+/// opaque point in the swarm"): the angle the simulation gives it (straight over its flock, or
+/// the swarm's nearer end), kept clear of the band's ragged ends (they thin out over the last few
+/// thicknesses, and the end itself is open sky), and the widest its whirlpool's mouth may be
+/// there, inside the band's thickness (its mouth was up to 220 m across, batches starting well
+/// outside the swarm). None for a whole ring's swarm or none at all.
+fn drop_launch(from: (f64, f64), shape: Option<&crate::swarmview::Shape>) -> Option<(f64, f64)> {
+    let sh = shape?;
+    let a = from.1.atan2(from.0);
+    let a0 = if sh.whole {
+        a
+    } else {
+        let keep = (sh.half - 5.0 * sh.h / sh.alt.max(1.0)).max(0.15 * sh.half);
+        let d = (a - sh.centre + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        sh.centre + d.clamp(-keep, keep)
+    };
+    let (_, half) = sh.at(a0);
+    Some((a0, (0.8 * half).max(6.0)))
+}
+
+/// Whether a trip with no cuts is a drop from the mother swarm (not a flight between flocks):
+/// `trip_place`'s test.
+fn is_drop(v: &SlotTripView) -> bool {
+    let len = (v.home.0 - v.from.0).hypot(v.home.1 - v.from.1).max(1.0);
+    let dur = (v.home_at - v.t0).max(0.05);
+    v.stops.is_empty() && !(v.from.0.hypot(v.from.1) < v.home.0.hypot(v.home.1) + 200.0 && len / dur < 45.0)
 }
 
 /// How far a flock's waiting cutters mill round its cloud (m), with what a blast throws them.
@@ -338,6 +372,8 @@ pub struct Frame<'a> {
     pub bounds: (f64, f64, f64, f64),
     /// What may show (cull.rs): the window with its margin.
     pub cull: Cull,
+    /// The mother swarm as drawn (drops leave from inside it).
+    pub band: Option<crate::swarmview::Shape>,
     pub fields: &'a [Option<Arc<dft_sim::flow::FlowField>>],
     /// Where the haulers are drawn.
     pub haulers: &'a [(f64, f64)],
@@ -347,8 +383,6 @@ pub struct Frame<'a> {
     pub blown_cloud: &'a (dyn Fn(u32) -> (f64, f64) + Sync),
     /// The most slots drawn.
     pub budget: f64,
-    /// The mother swarm's inner radius (slots climbing to it are let go there).
-    pub sky_r: f64,
     /// The highest ground's distance from the body's centre in a direction
     /// (radians): flights between flocks clear it.
     pub ground: &'a (dyn Fn(f64) -> f64 + Sync),
@@ -466,7 +500,7 @@ impl Flow {
     /// Take what the simulation sent: trips set off or changed, (when they
     /// changed) every flock's cloud, and slots that left a flock other than
     /// by a trip (slot, from, to: see `Sim::take_slot_moves`).
-    pub fn take(&mut self, trips: Vec<SlotTripView>, clouds: Option<Vec<SlotCloud>>, moves: Vec<(u32, u32, u32)>) {
+    pub fn take(&mut self, trips: Vec<SlotTripView>, clouds: Option<Vec<SlotCloud>>, moves: Vec<(u32, u32, u32)>, band: Option<crate::swarmview::Shape>) {
         let frame = self.frame;
         let share_now = self.share.min(1.0);
         let mut flights: Vec<((f64, f64), (f64, f64), f64, f64, bool)> = Vec::new();
@@ -519,7 +553,11 @@ impl Flow {
                         }
                     }
                     t.v = v;
+                    let launch = t.bb;
                     t.bb = trip_box(&t.v);
+                    if t.drop.is_some() {
+                        t.bb.union(&launch);
+                    }
                     f.bb.union(&t.bb);
                     if home_changed {
                         t.home = Leg::NotYet;
@@ -549,9 +587,16 @@ impl Flow {
                     if rank(v.slot) < share_now && !f.picked.contains(&v.slot) {
                         f.picked.push(v.slot);
                     }
-                    let bb = trip_box(&v);
+                    let mut bb = trip_box(&v);
+                    let drop = if is_drop(&v) { drop_launch(v.from, band.as_ref()) } else { None };
+                    if let (Some((a0, _)), Some(sh)) = (drop, band.as_ref()) {
+                        // (Its launch point in the swarm, with room for the band's wander and the
+                        // whirlpool's mouth.)
+                        let (mid, half) = sh.at(a0);
+                        bb.add_r((a0.cos() * mid, a0.sin() * mid), 2.0 * sh.h + half + 30.0);
+                    }
                     f.bb.union(&bb);
-                    f.trips.insert(v.slot, Trip { v, out: Leg::NotYet, home: Leg::NotYet, open: Vec::new(), chipped: 0, from_flock: None, arch: None, bb });
+                    f.trips.insert(v.slot, Trip { v, out: Leg::NotYet, home: Leg::NotYet, open: Vec::new(), chipped: 0, from_flock: None, arch: None, bb, drop });
                 }
             }
         }
@@ -851,7 +896,7 @@ fn rock_count() -> bool {
 
 /// Where a slot on trip `t` is at game time `now` (its place, heading and
 /// state), or None once it is home. `dock`: its flock's cloud.
-fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, f64), now: f64, show_t: f64, ground: &(dyn Fn(f64) -> f64 + Sync)) -> Option<((f64, f64), (f64, f64), u8)> {
+fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, f64), now: f64, show_t: f64, ground: &(dyn Fn(f64) -> f64 + Sync), band: Option<&crate::swarmview::Shape>) -> Option<((f64, f64), (f64, f64), u8)> {
     let v = &t.v;
     let who = ff::Who { id: v.slot, flock: v.flock, wave_n: v.wave_n, lag: v.lag, t0: v.t0 };
     if v.lost && now >= v.home_at {
@@ -946,10 +991,21 @@ fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, 
         // (equal turns for equal shrinking, as water down a drain), the
         // whole of it turning slowly, its middle a little bowed.
         let k = tau;
+        // (From its launch point inside the swarm as drawn now, `drop_launch`; the whirlpool's
+        // mouth inside the band's thickness there.)
+        let (from, mouth) = match (t.drop, band) {
+            (Some((a0, mouth)), Some(sh)) => {
+                let (mid, _) = sh.at(a0);
+                ((a0.cos() * mid, a0.sin() * mid), mouth)
+            }
+            _ => (v.from, 220.0),
+        };
+        let (dx, dy) = (v.home.0 - from.0, v.home.1 - from.1);
+        let len = dx.hypot(dy).max(1.0);
         let (sx, sy) = (-dy / len, dx / len);
         let hf = dft_sim::noise::hash(v.flock as u64, (v.from.0 / 200.0).floor() as i64, (v.from.1 / 200.0).floor() as i64, 0x57E4);
         let bend = len * 0.06 * (dft_sim::noise::unit(hf) - 0.5) * 2.0;
-        let (r_top, r_bot) = ((0.2 * len).clamp(40.0, 220.0), 9.0);
+        let (r_top, r_bot) = ((0.2 * len).clamp(40.0, 220.0).min(mouth).max(10.0), 9.0);
         let turns = (2.0 + len / 350.0).min(6.0);
         let hand = if hf & 1 == 0 { 1.0 } else { -1.0 };
         // (On one of three arms winding down it, a little off the arm's
@@ -964,7 +1020,7 @@ fn trip_place(t: &mut Trip, e: Option<&dft_sim::eikonal::Eikonal>, cloud: (f64, 
             let th = th0 + hand * std::f64::consts::TAU * turns * (r_top / rad).ln() / (r_top / r_bot).ln();
             let near = 1.0 - smooth((1.0 - k) * len / 40.0);
             let off = bend * 4.0 * k * (1.0 - k) + rad * fill * th.cos() * (1.0 - near);
-            ((v.from.0 + dx * k + sx * off + o.0 * near, v.from.1 + dy * k + sy * off + o.1 * near), near)
+            ((from.0 + dx * k + sx * off + o.0 * near, from.1 + dy * k + sy * off + o.1 * near), near)
         };
         let (p, near) = at(k);
         let (q, _) = at((k + 0.004).min(1.0));
@@ -1191,7 +1247,7 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
         if !fr.cull.sees(&t.bb) {
             continue;
         }
-        let Some((raw, dir, state)) = trip_place(t, eik, cloud, now, show_t, fr.ground) else { continue };
+        let Some((raw, dir, state)) = trip_place(t, eik, cloud, now, show_t, fr.ground, fr.band.as_ref()) else { continue };
         let cutting = state == 1 && t.v.stops.first().is_some_and(|s| now >= s.1);
         let id = dft_sim::swarm::slot_id(h, i);
         let b = if state == 0 { cloud_blown } else { (fr.blown_slot)(id) };
@@ -1254,11 +1310,28 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
             match going.remove(&i) {
                 Some(Going::Hauler) => t.leaving = Some((Going::Hauler, hauler, CLOSE_MPS)),
                 Some(Going::Up) => {
-                    // (Up and a little along, each its own way.)
-                    let lean = (rank(i ^ 0x1234) - 0.5) * 0.9;
-                    let dir = (up.0 - up.1 * lean, up.1 + up.0 * lean);
-                    let l = dir.0.hypot(dir.1);
-                    t.leaving = Some((Going::Up, (dir.0 / l, dir.1 / l), 8.0));
+                    // (Up into the mother swarm as drawn: to a point inside it over here (clear of
+                    // its ragged ends, a little up or down in its thickness, each its own), where
+                    // it goes in; it used to climb till it crossed the swarm's height and vanish
+                    // there, in open sky past the swarm's ends. Benjamin, 21 Dec: "nothing should
+                    // come from nowhere and have no destination".)
+                    let to = match fr.band.as_ref().and_then(|sh| drop_launch(t.p, Some(sh)).map(|(a0, m)| (sh, a0, m))) {
+                        Some((sh, a0, mouth)) => {
+                            let (mid, _) = sh.at(a0);
+                            let r = mid + (rank(i ^ 0x1235) - 0.5) * mouth;
+                            let a = a0 + (rank(i ^ 0x1234) - 0.5) * mouth / mid.max(1.0);
+                            (a.cos() * r, a.sin() * r)
+                        }
+                        // (No swarm drawn: straight up, a little along, each its own way.)
+                        None => {
+                            let lean = (rank(i ^ 0x1234) - 0.5) * 0.9;
+                            let r = t.p.0.hypot(t.p.1) + 2000.0;
+                            let dir = (up.0 - up.1 * lean, up.1 + up.0 * lean);
+                            let l = dir.0.hypot(dir.1);
+                            (t.p.0 + dir.0 / l * r, t.p.1 + dir.1 / l * r)
+                        }
+                    };
+                    t.leaving = Some((Going::Up, to, 8.0));
                 }
                 None => {
                     gone.push(i);
@@ -1279,11 +1352,14 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
             }
             Going::Up => {
                 *speed = (*speed + 22.0 * dt).min(70.0);
-                if t.p.0 < wl - 60.0 || t.p.0 > wr + 60.0 || t.p.1 < wb - 60.0 || t.p.1 > wt + 60.0 || t.p.0.hypot(t.p.1) > fr.sky_r - 30.0 {
+                let d = (to.0 - t.p.0, to.1 - t.p.1);
+                let len = d.0.hypot(d.1);
+                // (In: gone into the swarm. Or out of the window's reach: let go unseen.)
+                if len <= (*speed * dt).max(1.0) || !fr.cull.sees_point(t.p, 60.0) {
                     gone.push(i);
                     continue;
                 }
-                *to
+                (d.0 / len, d.1 / len)
             }
         };
         let step = *speed * dt;

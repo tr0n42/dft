@@ -309,6 +309,9 @@ struct Flight {
     pic: Vec<u8>,
     ore_cells: Vec<u32>,
     shown_fill: f64,
+    /// The fuels it carries for the Accumulators (by element): those in the fuel bunker when it
+    /// was built; none listed, every fuel (the swarm's founding ship).
+    fuels: Option<Vec<u16>>,
 }
 
 /// An empty storage drone falling out of the swarm.
@@ -411,9 +414,9 @@ fn place(
     let Some(run) = run else { return };
     let real = time.elapsed_secs_f64();
     let sh = swarm.0;
-    let (held, mix, heights, spent) = {
+    let (held, mix, heights, spent, fuel_els) = {
         let out = run.0.out.lock();
-        (out.stats.matter[0] + out.stats.matter[2], out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg)
+        (out.stats.matter[0] + out.stats.matter[2], out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg, out.stats.fuel_els.clone())
     };
     // The top of the ground in direction `a` (as last swept).
     let ground = |a: f64| -> Option<f64> {
@@ -450,7 +453,12 @@ fn place(
             let holding: f64 = st.flights.iter().map(|f| f.cap).sum();
             let overflow = held - holding;
             let building = st.flights.iter().filter(|f| f.full.is_some()).count();
-            if overflow < BASE_CAP * 0.5 || st.flights.len() >= MAX_SHOWN || (!first && building >= MAX_BUILDING) {
+            // (Every swarm has at least one, its founding cargo ship, from the start, the Accumulators'
+            // fuel coming down from it: Benjamin, 21 Dec, "let's assume all swarms spawn with at least
+            // one cargo ship and the raw materials are delivered from the nearest cargo ship to the
+            // accumulator with appropriate fuel material".)
+            let founding = st.flights.is_empty();
+            if (overflow < BASE_CAP * 0.5 && !founding) || st.flights.len() >= MAX_SHOWN || (!first && building >= MAX_BUILDING) {
                 break;
             }
             // Built for the overflow (at least a base one's worth).
@@ -539,6 +547,7 @@ fn place(
                 pic,
                 ore_cells,
                 shown_fill: 1.0,
+                fuels: if founding { None } else { Some(fuel_els.clone()) },
             });
         }
         // Stock taken out (for building): couriers carry it from the
@@ -815,6 +824,18 @@ fn place(
             f.full = None;
         }
     }
+    // The cargo ships for the Accumulators' fuel couriers (energy_art): each built one's hatch, the
+    // middle of its underside, and the fuels it carries.
+    crate::energy_art::set_cargo(
+        st.flights
+            .iter()
+            .filter(|f| f.full.is_none() && !f.ro.is_nan())
+            .map(|f| {
+                let rr = sh.at(f.a).0 + f.ro - f.h as f64 * 0.5;
+                crate::energy_art::CargoNow { id: f.seed, hatch: (f.a.cos() * rr, f.a.sin() * rr), fuels: f.fuels.clone() }
+            })
+            .collect(),
+    );
     let v = *view;
     // (What may show: the window with the shared margin, cull.rs.)
     let (l, b, r, t) = crate::cull::Cull::new(&v).seen.ltrb_tuple();

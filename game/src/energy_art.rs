@@ -1659,6 +1659,37 @@ const LAG_MOST: f64 = (5.0 * 0.045 + 0.05) * 1.04 + 0.04;
 /// The most of an Accumulator's courier trips drawn at once (six couriers each).
 const COURIER_TRIPS_MOST: usize = 27;
 
+/// A cargo ship (a storage drone in the mother swarm, storage.rs) as the Accumulators' fuel
+/// couriers see it: its number, its hatch (the middle of its underside, world m), and the fuels
+/// it carries (none listed: every fuel; the swarm's founding ship).
+#[derive(Clone, Debug)]
+pub struct CargoNow {
+    pub id: u64,
+    pub hatch: (f64, f64),
+    pub fuels: Option<Vec<u16>>,
+}
+
+static CARGO: std::sync::Mutex<Vec<CargoNow>> = std::sync::Mutex::new(Vec::new());
+
+/// The cargo ships this frame (storage.rs sets them; the machine viewer has none).
+#[allow(dead_code)] // (The machine viewer never sets them.)
+pub fn set_cargo(ships: Vec<CargoNow>) {
+    *CARGO.lock().unwrap() = ships;
+}
+
+/// The cargo ship nearest `p` carrying fuel `el` (else the nearest of all): its number.
+fn cargo_near(p: (f64, f64), el: u16) -> Option<u64> {
+    let c = CARGO.lock().unwrap();
+    let d = |s: &&CargoNow| (s.hatch.0 - p.0).hypot(s.hatch.1 - p.1);
+    let carries = |s: &&CargoNow| s.fuels.as_ref().is_none_or(|f| f.contains(&el));
+    c.iter().filter(carries).min_by(|a, b| d(a).total_cmp(&d(b))).or_else(|| c.iter().min_by(|a, b| d(a).total_cmp(&d(b)))).map(|s| s.id)
+}
+
+/// Cargo ship `id`'s hatch now (none if it is gone).
+fn cargo_hatch(id: u64) -> Option<(f64, f64)> {
+    CARGO.lock().unwrap().iter().find(|s| s.id == id).map(|s| s.hatch)
+}
+
 /// A courier trip as the picture keeps it (Benjamin's rule, 21 Dec: "every courier must have a
 /// discrete launch and landing point before you remove the sprite ... it's still an in game
 /// object and needs to spawn and despawn reliably"): taken in when the picture first sees the
@@ -1671,8 +1702,13 @@ struct BookTrip {
     t1: f64,
     /// Drawn at all (at most COURIER_TRIPS_MOST in the air are), decided when it is taken in.
     drawn: bool,
-    /// Going up: its ship (by seed) and the kind of cell it carries.
+    /// Going up: its storage ship (by seed) and the kind of cell it carries.
     ship: Option<(u64, u8)>,
+    /// Coming down with fuel: the cargo ship it comes from (by number).
+    cargo: Option<u64>,
+    /// Where its far end (the ship's intake, or the cargo ship's hatch) was last: kept if that
+    /// ship is gone, so its couriers still fly to and from a place.
+    far: Option<(f64, f64)>,
 }
 
 /// Each Accumulator's courier trips, by trip (`trip_key`), and the time last drawn.
@@ -1705,25 +1741,44 @@ fn book_trips(a: &dft_sim::swarm::AccView, now: f64, export: (f64, f64)) -> Vec<
     book.prev = now;
     // (Every courier of a trip is in by its end: see LAG_MOST.)
     book.trips.retain(|_, t| now < t.t1);
-    for &(up, t0, t1, _) in &a.trips {
+    for &(up, t0, t1, el) in &a.trips {
         let kk = trip_key(up, t0);
         if now >= t1 || book.trips.contains_key(&kk) {
             continue;
         }
         let in_air = book.trips.values().filter(|t| t.drawn).count();
+        // (Cells up to the storage ship nearest its export bay; fuel down from the cargo ship
+        // nearest it carrying that fuel (Benjamin, 21 Dec: "the raw material delivery ships are
+        // just spawning out in space ... These need to come from somewhere").)
         let ship = if up { crate::eships::ship_near(export).map(|(seed, _, kind)| (seed, kind)) } else { None };
-        book.trips.insert(kk, BookTrip { up, t0, t1, drawn: in_air < COURIER_TRIPS_MOST, ship });
+        let cargo = if up { None } else { cargo_near(export, el) };
+        if dft_sim::flag!("DFT_CARGODBG") {
+            eprintln!("cargodbg: acc {} trip {} at {now:.1} s from {:?} to export ({:.0},{:.0}); cargo ships {:?}", a.id, if up { "up" } else { "down" }, cargo.and_then(cargo_hatch), export.0, export.1, CARGO.lock().unwrap().iter().map(|c| (c.hatch.0 as i64, c.hatch.1 as i64, c.fuels.as_ref().map(|f| f.len()))).collect::<Vec<_>>());
+        }
+        book.trips.insert(kk, BookTrip { up, t0, t1, drawn: in_air < COURIER_TRIPS_MOST, ship, cargo, far: None });
+    }
+    // Each trip's far end now (kept where it was last if its ship is gone).
+    for t in book.trips.values_mut() {
+        let now_at = match (t.ship, t.cargo) {
+            (Some((seed, _)), _) => crate::eships::intake_of(seed),
+            (_, Some(id)) => cargo_hatch(id),
+            _ => None,
+        };
+        if now_at.is_some() {
+            t.far = now_at;
+        }
     }
     let mut out: Vec<(u64, BookTrip)> = book.trips.iter().filter(|(_, t)| t.drawn).map(|(&k, &t)| (k, t)).collect();
     out.sort_unstable_by(|x, y| x.1.t0.total_cmp(&y.1.t0).then(x.0.cmp(&y.0)));
     out
 }
 
-/// The ships Accumulator `acc`'s courier trips under way fly to (just inside their belly valves).
-pub fn trip_docks(acc: u32, _now: f64) -> Vec<(f64, f64)> {
+/// The far ends of Accumulator `acc`'s courier trips under way: the storage ships they fly up
+/// to and the cargo ships they come down from.
+pub fn trip_ends(acc: u32) -> Vec<(f64, f64)> {
     let books = BOOKS.lock().unwrap();
     let Some(b) = books.get(&acc) else { return Vec::new() };
-    b.trips.values().filter_map(|t| t.ship).filter_map(|(seed, _)| crate::eships::intake_of(seed)).collect()
+    b.trips.values().filter_map(|t| t.far).collect()
 }
 
 /// The couriers, from its chassis picture `pic` placed by `to_world`, `up` away from the body's
@@ -1764,10 +1819,12 @@ fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::
         let lag_of = |i: u64| i as f64 * 0.045 + unit(kk.wrapping_mul(13) + i, 7) * 0.05;
         let low = if goes_up { export } else { intake };
         let lane = (if goes_up { 1.0 } else { -1.0 }) * (14.0 + 10.0 * unit(kk, 3));
-        // (Its ship's intake, just inside the belly valve; with the ship gone, to the mother swarm.)
-        let ship = bt.ship.and_then(|(seed, kind)| crate::eships::intake_of(seed).map(|d| (d, kind)));
-        let high = match ship {
-            Some((d, _)) => d,
+        // (Its far end: going up, its storage ship's intake just inside the belly valve; coming
+        // down, its cargo ship's hatch; with neither ever known (no ships yet, the machine viewer),
+        // the mother swarm over it.)
+        let ship = bt.ship.and_then(|(_, kind)| bt.far.map(|d| (d, kind)));
+        let high = match bt.far {
+            Some(d) => d,
             None => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
         };
         // (The first of a trip's six reaching the belly valve opens it and blooms the ship's
