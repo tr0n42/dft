@@ -306,3 +306,12 @@ another logically like oil and water."
 
 **Lesson.** Storage reads as ships above the swarm; the cell kinds must step up in energy visibly, densest at the
 bottom; slosh is for beauty, not exactness.
+
+### 20 Dec, night: grey and flat is not the look
+Benjamin, on the rebuilt energy storage ships: "Also the ships don't need a head and thorax.  They should be almost entirely mechanical with a silhouette of an insect-like shape.  If you attach appendages they should be mostly like the ones for other ships, drawing from that common library of parts we were supposed to be building, along with a series of procedural attachments for this specific machine type.  Also, they're just kind of gray and that flat art style betrays that Noita look we have been pursuing.  The art director needs more bias towards that"
+
+**Lesson.** A machine that reads as grey flat panels fails the style even if every value is on the cold metal
+ladder: the target is the grimy Noita-like pixel look (material texture per pixel, grime, rust and wear, colour in
+the materials, light picking out surfaces). No heads, thoraxes, eyes or antennae on storage ships (this overrides
+art-style.md §3's "ships with a head (eyes) and a segmented tail" for them). Parts should come from the shared
+library first.

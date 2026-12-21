@@ -16,3 +16,4 @@
 - [Smoke look](smoke-look.md) — 12 Dec: clouds solid, near-grey, life by activity, smooth inside; pass closed 13 Dec
 - [Cutter behaviour](cutter-behaviour.md) — locust swarm with terrifying elegance; statistical cutters approved, order of work
 - [Energy storage ships](energy-creature.md) — 20 Dec: storage is ships cruising over the swarm (creature dropped); five cell kinds, fluid layers, insect looks
+- [Noita look](noita-look.md) — 20 Dec: grey flat machines betray the grimy Noita pixel look; mostly mechanical; shared parts library first

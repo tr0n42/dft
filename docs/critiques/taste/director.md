@@ -169,3 +169,13 @@ base our builds off of."
 **Lesson.** For storage, separate ships beat one sprawling creature. Real insects researched from the web, as
 mechanical bugs, are welcome as cosmetics; the fluid only needs to "casually slosh back and forth as necessary to be
 pretty".
+
+### 20 Dec, night: the storage ships after the director's rebuild
+Benjamin, on the rebuilt energy storage ships (eleven insect kits with heads, thoraxes, legs and antennae; grey
+carapace): "Also the ships don't need a head and thorax.  They should be almost entirely mechanical with a silhouette of an insect-like shape.  If you attach appendages they should be mostly like the ones for other ships, drawing from that common library of parts we were supposed to be building, along with a series of procedural attachments for this specific machine type.  Also, they're just kind of gray and that flat art style betrays that Noita look we have been pursuing.  The art director needs more bias towards that"
+
+**Lesson.** "Insect" is a silhouette, not anatomy: no head, thorax, eyes or antennae on a machine; almost entirely
+mechanical. Appendages come mostly from the shared parts library (acc_parts.rs, the engine meant "to take to other
+units"), plus procedural attachments of the machine's own type. Grey flat panels betray the look he wants: bias
+every direction toward the grimy, many-coloured, material-rich Noita-like pixel look (it outranks the "cold metal
+value ladder" study of 13 Dec where they differ).
