@@ -1685,6 +1685,12 @@ fn cargo_near(p: (f64, f64), el: u16) -> Option<u64> {
     c.iter().filter(carries).min_by(|a, b| d(a).total_cmp(&d(b))).or_else(|| c.iter().min_by(|a, b| d(a).total_cmp(&d(b)))).map(|s| s.id)
 }
 
+/// The hatch of the cargo ship nearest `p` (none if there is none).
+pub fn cargo_nearest(p: (f64, f64)) -> Option<(f64, f64)> {
+    let c = CARGO.lock().unwrap();
+    c.iter().map(|s| s.hatch).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1)))
+}
+
 /// Cargo ship `id`'s hatch now (none if it is gone).
 fn cargo_hatch(id: u64) -> Option<(f64, f64)> {
     CARGO.lock().unwrap().iter().find(|s| s.id == id).map(|s| s.hatch)

@@ -369,6 +369,74 @@ fn feeds(fleet: Res<Fleet>, mut out: ResMut<Feeds>, time: Res<Time<Real>>, mut l
 const JUMP_M: f64 = 40.0;
 /// How fast stand-ins and couriers fly (m/s).
 const GHOST_MPS: f64 = 24.0;
+/// New haulers seen: the highest number seen so far (haulers are numbered as they are built), when
+/// that was first known, the last moment drawn, and each new one's first moment and where it came
+/// out of (the nearest cargo ship's hatch).
+#[derive(Default)]
+struct Births {
+    max: Option<u32>,
+    prev: f64,
+    born: std::collections::HashMap<u32, (f64, (f64, f64))>,
+}
+
+static HAULER_BIRTHS: std::sync::LazyLock<std::sync::Mutex<Births>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(Births::default()));
+
+/// How long a new hauler takes to fly out of its cargo ship (game s).
+const HAULER_BIRTH_S: f64 = 4.0;
+
+/// New haulers this frame: any numbered past the highest seen comes out of the nearest cargo
+/// ship (Benjamin, 21 Dec: "haulers are just popping out of nowhere at the ends of the swarm";
+/// the simulation builds each at the mother swarm's height over its flock, or at its end, open
+/// sky in the picture). The haulers there when first seen (a game started or loaded) are left.
+fn note_hauler_births(haulers: &[dft_sim::swarm::HaulerView], now: f64) {
+    let mut b = HAULER_BIRTHS.lock().unwrap();
+    if now < b.prev - 0.5 {
+        *b = Births::default();
+    }
+    b.prev = now;
+    let top = haulers.iter().map(|h| h.id).max();
+    match b.max {
+        None => b.max = top,
+        Some(m) => {
+            for hl in haulers.iter().filter(|h| h.id > m) {
+                let p = hl.at(now);
+                let from = crate::energy_art::cargo_nearest(p).unwrap_or(p);
+                b.born.insert(hl.id, (now, from));
+                if dft_sim::flag!("DFT_HAULERDBG") {
+                    eprintln!("haulerdbg: hauler {} born at {now:.1} s at ({:.0},{:.0}), out of ({:.0},{:.0})", hl.id, p.0, p.1, from.0, from.1);
+                }
+            }
+            b.max = top.max(Some(m));
+        }
+    }
+    b.born.retain(|_, v| now - v.0 < HAULER_BIRTH_S);
+}
+
+/// Where hauler `hl`, at `p` by the simulation, is drawn: near the mother swarm's height, inside
+/// the stretch of it drawn thick (eased off as it comes down), never hanging at its bare end
+/// where the simulation parks the haulers waiting for a call; and a new one flying out of its
+/// cargo ship for its first HAULER_BIRTH_S.
+fn hauler_drawn(hl: &dft_sim::swarm::HaulerView, p: (f64, f64), now: f64, shape: &crate::swarmview::Shape) -> (f64, f64) {
+    let mut q = p;
+    if shape.exists() && !shape.whole {
+        let r = p.0.hypot(p.1);
+        let w = ((r - (shape.alt - 6.0 * shape.h)) / (4.0 * shape.h)).clamp(0.0, 1.0);
+        let w = w * w * (3.0 - 2.0 * w);
+        if w > 0.0 {
+            let a = p.1.atan2(p.0);
+            let d = (shape.thick_a(a) - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            let aa = a + w * d;
+            q = (aa.cos() * r, aa.sin() * r);
+        }
+    }
+    if let Some(&(t, from)) = HAULER_BIRTHS.lock().unwrap().born.get(&hl.id) {
+        let k = ((now - t) / HAULER_BIRTH_S).clamp(0.0, 1.0);
+        let e = k * k * (3.0 - 2.0 * k);
+        q = (from.0 + (q.0 - from.0) * e, from.1 + (q.1 - from.1) * e);
+    }
+    q
+}
+
 /// A hauler's refit couriers, booked when the refit is first drawn: the refit's start (game s),
 /// when last drawn, and each courier's block (its number, its turn in the work, where it was last
 /// seen from the hauler's middle, m).
@@ -1595,8 +1663,9 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         };
         let near = reach + 60.0;
         let mut placed: Vec<(usize, f64, f64, f32)> = Vec::new();
+        note_hauler_births(&haulers, now);
         for (k, hl) in haulers.iter().enumerate() {
-            let (x, y) = hl.at(now);
+            let (x, y) = hauler_drawn(hl, hl.at(now), now, shape);
             // (Thrown by a blast's air blast, and flying back.)
             let (x, y) = match blown.get(&(1, hl.id)) {
                 Some(bl) => {

@@ -71,9 +71,46 @@ pub struct Shape {
     pub whole: bool,
 }
 
+/// The share of each rope's drones drawn (about what the crowds drew on average).
+const ROPE_KEEP: f64 = 0.62;
+
+/// Rope `ri`'s pace now (m/s, its layer's and the swarm's boil), the drone count it would start
+/// with for a round of `per` m, and its bends' length (m): as the rope drawing works them out.
+fn rope_motion(ri: usize, per: f64, boil: f64) -> (f64, i64, f64) {
+    let unit = |h: u64, k: u64| crate::rnd::unit(h, k);
+    let hr = dft_sim::noise::hash(ri as u64, 0, 0, 0x7B10);
+    let layer = (unit(hr, 1) * 3.0) as usize % 3;
+    let pace = (12.0 + 20.0 * unit(hr, 2)) * [0.6, 0.8, 1.0][layer] * boil;
+    let n = ((per / (1.4 + 1.2 * unit(hr, 10))).floor() as i64).max(1);
+    let bend_m = 90.0 + 220.0 * unit(hr, 6);
+    (pace, n, bend_m)
+}
+
 /// `f` applied to a place along and across the band.
 fn fray_at(p: (f64, f64), f: &dyn Fn(f64, f64) -> (f64, f64)) -> (f64, f64) {
     f(p.0, p.1)
+}
+
+/// The swarm's motion kept from frame to frame, so it churns on smoothly whatever changes
+/// (Benjamin, 21 Dec: "the swarm is flickering at the ends and the drones in the swarm seem to be
+/// jittery ... they need to be consistently churning"). Every drone was placed from the time since
+/// the start times its pace, and the pace rides on the swarm's hunger: twenty minutes in, a
+/// change of a ten-thousandth in it threw every drone metres in one frame (more at the faster
+/// game speeds, where hunger moves faster). Each rope's drone count came from the band's length
+/// each frame, and every couple of metres it grew all its drones changed place and kind at once.
+#[derive(Default)]
+pub struct Motion {
+    last: Option<f64>,
+    /// The swarm's own clock: real seconds times its boil, summed.
+    tau: f64,
+    /// Each rope's drone count, how far it has run (m round it, kept within one round: the rope
+    /// is the same every round), its darts' extra run, and its bends' drift (radians).
+    n: Vec<i64>,
+    run: Vec<f64>,
+    dart: Vec<f64>,
+    bend: Vec<f64>,
+    /// The share drawn, in steps of a quarter of a doubling (0: not yet).
+    share: f64,
 }
 
 /// How far past its ends (in its mean half thicknesses) stray drones buzz.
@@ -277,6 +314,9 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     };
     let target = Shape::new(mother, held, body.0.max_radius, real);
     let cur = &mut now.0;
+    if std::env::var("DFT_BANDDBG").as_deref() == Ok("every") {
+        eprintln!("bandease real {real:.3} target centre {:.5} half {:.5} alt {:.1} h {:.1} | drawn centre {:.5} half {:.5}", target.centre, target.half, target.alt, target.h, cur.centre, cur.half);
+    }
     // A new body, or the first sight of the swarm: there at once.
     if !cur.exists() || !target.exists() || (cur.centre - target.centre).abs() > 1e-9 {
         *cur = target;
@@ -293,7 +333,7 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     }
 }
 
-fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, mut burnt_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>) {
+fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>, view: Res<crate::view::View>, swarm: Res<SwarmNow>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, mut perf: ResMut<crate::log::Perf>, mut hunger_eased: Local<f64>, mut burnt_eased: Local<f64>, feeds: Res<crate::drones::Feeds>, fleet: Res<crate::drones::Fleet>, mut motion: Local<Motion>) {
     let _timed = crate::log::Timed::new(&mut perf, crate::log::P_SWARMVIEW);
     let real = time.elapsed_secs_f64();
     let t_draw = std::time::Instant::now();
@@ -344,6 +384,10 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
         // couple of kilometres, drifting, stretching and parting; hunting
         // ribbons tearing along it, more and faster the hungrier it is.
         let boil = 1.0 + 2.0 * hunger * crate::tune::spectacle(dft_sim::spectacle::Part::SwarmBoil);
+        let dt = motion.last.map_or(0.0, |l| (real - l).clamp(0.0, 0.25));
+        motion.last = Some(real);
+        motion.tau += dt * boil;
+        let tau = motion.tau;
         // Where cells are pouring out to feed flocks below: the band gathers
         // over each (its cells crowding to the stream's head).
         let _ = &feeds;
@@ -392,15 +436,47 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
         // How many would be drawn, against the most (a steady sample past it).
         let per_m = 2.0 * n_ropes as f64 / 2.0 * 1.15;
         let most = if shapes { MEMBERS_MOST as f64 * 2.0 } else { crate::tune::screen("mother_budget", 26_000.0) };
-        let share = (most / (per_m * in_view_m)).min(1.0);
+        // (In steps of a quarter of a doubling, changed only once the wanted share is past the next
+        // step: as the band in view lengthened, the drones on the edge of the share blinked.)
+        let want = (most / (per_m * in_view_m)).min(1.0);
+        if motion.share <= 0.0 || want > motion.share * 1.25 || want < motion.share / 1.25 {
+            motion.share = 2f64.powf((want.log2() * 4.0).round() / 4.0).min(1.0);
+        }
+        let share = motion.share;
         // (Only every `stride`th place is looked at when under half are drawn.)
         let stride: i64 = ((0.5 / share.max(1e-12)).floor() as i64).max(1);
+        // Each rope's motion on: its count kept while its spacing stays between 1 and 3.2 m, its
+        // run, darts' run and bends' drift moved on by this frame's pace (`rope_motion`).
+        for ri in 0..n_ropes {
+            let (pace, n_want, bend_m) = rope_motion(ri, per, boil);
+            if motion.n.len() <= ri {
+                motion.n.push(n_want);
+                motion.run.push(crate::rnd::unit(dft_sim::noise::hash(ri as u64, 0, 0, 0x7B10), 11) * per);
+                motion.dart.push(0.0);
+                motion.bend.push(0.0);
+            }
+            let sp = per / motion.n[ri].max(1) as f64;
+            if !(1.0..=3.2).contains(&sp) {
+                motion.n[ri] = n_want;
+            }
+            motion.run[ri] = (motion.run[ri] + dt * pace).rem_euclid(per);
+            motion.dart[ri] = (motion.dart[ri] + dt * pace).rem_euclid(per);
+            motion.bend[ri] = (motion.bend[ri] + dt * pace * 0.1 * TAU / bend_m).rem_euclid(TAU);
+        }
+        let ropes_n = motion.n.clone();
+        let ropes_run = motion.run.clone();
+        let ropes_dart = motion.dart.clone();
+        let ropes_bend = motion.bend.clone();
         // A place in the band (m along from its middle, a share of its half
         // thickness across) in the world, and the band's half thickness there.
         let place = |s: f64, wl: f64| -> ((f64, f64), f64, f64) {
             let a = sh.centre + s / sh.alt;
-            // (A stray past its end: about the end's own height and thickness.)
-            let (mid, half) = sh.at(if sh.whole { a } else { a.clamp(sh.centre - sh.half, sh.centre + sh.half) });
+            // (A stray past its end: about the end's own height and thickness, looked up just
+            // inside the end: at the end itself the rounding put it a hair past every other frame
+            // as the band's length eased, the band there no thickness at all, and the strays fell
+            // onto one line, a streak flickering at the end; filmed frame by frame, 21 Dec.)
+            let keep = sh.half * (1.0 - 1e-4);
+            let (mid, half) = sh.at(if sh.whole { a } else { sh.centre + (a - sh.centre).clamp(-keep, keep) });
             let half_d = half.max(min_half);
             // (Not held at its edge: clamped there, every drone straying out
             // piled up on it, an outline, "a giant paramecium"; Benjamin, 15
@@ -588,10 +664,10 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                             continue;
                         }
                         let layer = (unit(h, 3) * 3.0) as usize % 3;
-                        let slow = [0.6, 0.8, 1.0][layer] * boil;
+                        let slow = [0.6, 0.8, 1.0][layer];
                         let kind = if unit(h, 4) < 0.08 { 3 } else if unit(h, 4) < 0.35 { 1 } else { 0 };
                         let lazy = if kind == 3 { 0.45 } else { 1.0 };
-                        let sj = j as f64 * sp + 40.0 * (real * 0.03 * slow + unit(h, 5) * TAU).sin();
+                        let sj = j as f64 * sp + 40.0 * (tau * 0.03 * slow + unit(h, 5) * TAU).sin();
                         if !sh.whole && sj.abs() > len * 0.5 + STRAY_H * sh.h {
                             continue;
                         }
@@ -606,11 +682,14 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                             let (q, half_d, a) = place(sj + ds, wl);
                             (q, sj + ds, wl * half_d, a)
                         };
-                        let (q, s, w, a) = at(real);
-                        if unit(h, 21) > sh.crowd(a) {
+                        // (Whether it is there at all by how crowded the swarm is at its home place,
+                        // not where it has wandered to: deciding by where it was, every drone
+                        // crossing a crowd's edge blinked.)
+                        if unit(h, 21) > sh.crowd(sh.centre + j as f64 * sp / sh.alt) {
                             continue;
                         }
-                        let (q2, ..) = at(real + 0.1);
+                        let (q, s, w, a) = at(tau);
+                        let (q2, ..) = at(tau + 0.1);
                         let (x, y, gone) = scatter(q.0, q.1, s, w);
                         if unit(h, 18) < gone {
                             continue;
@@ -626,19 +705,29 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
             // thick it is and how far apart its drones.
             let hr = dft_sim::noise::hash(ri as u64, 0, 0, 0x7B10);
             let layer = (unit(hr, 1) * 3.0) as usize % 3;
-            let pace = (12.0 + 20.0 * unit(hr, 2)) * [0.6, 0.8, 1.0][layer] * boil;
+            let _ = layer;
             let sense = if unit(hr, 3) < 0.5 { 1.0 } else { -1.0 };
             // (Inner lanes: out to 0.72 of the way to the edge, and clamped
             // there, the ropes drew the band's outline.)
             let lane = 0.05 + 0.4 * unit(hr, 4);
             let side = if unit(hr, 5) < 0.5 { 1.0 } else { -1.0 };
-            let bend_m = 90.0 + 220.0 * unit(hr, 6);
+            // (Its bends, its drones' corkscrew and its bunching each a whole number of times round
+            // it, so they meet themselves where its round starts again: a drone crossing there
+            // jumped across the band, at one of its ends.)
+            let whole_times = |l: f64| per / (per / l).round().max(1.0);
+            let bend_m = whole_times(90.0 + 220.0 * unit(hr, 6));
             let bend = 0.12 + 0.22 * unit(hr, 7);
             let thick = 0.1 + 0.16 * unit(hr, 8);
-            let pitch = 22.0 + 30.0 * unit(hr, 9);
-            let n = ((per / (1.4 + 1.2 * unit(hr, 10))).floor() as i64).max(1);
+            let pitch = whole_times(22.0 + 30.0 * unit(hr, 9));
+            let n = ropes_n.get(ri).copied().unwrap_or(1).max(1);
             let spacing = per / n as f64;
-            let run = real * pace + unit(hr, 11) * per;
+            let run = ropes_run.get(ri).copied().unwrap_or(0.0);
+            let dart_run = ropes_dart.get(ri).copied().unwrap_or(0.0);
+            let bend_drift = ropes_bend.get(ri).copied().unwrap_or(0.0);
+            // (Its drones bunching and spreading along it as it pours, the crowds drifting slowly:
+            // the swarm's lumps, without a drone ever blinking out.)
+            let bunch_l = whole_times(160.0 + 200.0 * unit(hr, 13));
+            let bunch = |p: f64| p + 0.55 * bunch_l / TAU * (TAU * p / bunch_l + tau * 0.04 + unit(hr, 14) * TAU).sin();
             // A place along the rope (m round it) in the band: m along from
             // the band's middle and a share of its half thickness across.
             let on_rope = |p: f64| -> (f64, f64) {
@@ -658,7 +747,7 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                 };
                 // (Its bends, drifting a tenth as fast as its drones pour
                 // through them.)
-                (s, wl + bend * (TAU * (p / bend_m) + real * pace * 0.1 * TAU / bend_m + unit(hr, 12) * TAU).sin())
+                (s, wl + bend * (TAU * (p / bend_m) + bend_drift + unit(hr, 12) * TAU).sin())
             };
             // The stretches of the rope the window can see (m round it).
             let mut seen: Vec<(f64, f64)> = Vec::new();
@@ -697,8 +786,8 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                     let u_kind = unit(h, 3);
                     let kind = if u_kind < 0.16 { 2 } else if u_kind < 0.32 { 1 } else { 0 };
                     // (A dart runs the rope twice as fast as the rest.)
-                    let own = (unit(h, 4) - 0.5) * 0.8 * spacing + if kind == 2 { real * pace } else { 0.0 };
-                    let p = sense * (k as f64 * spacing + run + own);
+                    let own = (unit(h, 4) - 0.5) * 0.8 * spacing + if kind == 2 { dart_run } else { 0.0 };
+                    let p = bunch(sense * (k as f64 * spacing + run + own));
                     let twist = thick * (TAU * (p / pitch) + unit(h, 5) * TAU).sin() + (unit(h, 6) - 0.5) * thick;
                     // (Frayed toward the band's ends: each drone of a rope turning there scattered
                     // along and across, out past the end too, so the turn is a loose cloud, not a
@@ -707,16 +796,23 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
                         if sh.whole {
                             return (s, wl);
                         }
-                        let e = ((s.abs() - (straight * 0.5 - cap)) / (2.0 * cap)).clamp(0.0, 1.0);
-                        let buzz = (real * (0.7 + 0.6 * unit(h, 11)) + unit(h, 12) * TAU).sin();
-                        (s + s.signum() * e * (unit(h, 9) * (STRAY_H + 1.0) * sh.h + 0.3 * cap * buzz), wl + e * ((unit(h, 10) - 0.5) * 1.6 + 0.2 * buzz))
+                        // (Eased in over four turns' lengths and flung at most one and a half
+                        // thicknesses out, so a frayed drone moves at most about a third faster
+                        // than the rope: flung further over a shorter stretch, they zipped at up
+                        // to 140 m/s, filmed frame by frame.)
+                        let e = ((s.abs() - (straight * 0.5 - 3.0 * cap)) / (4.0 * cap)).clamp(0.0, 1.0);
+                        let e = e * e * (3.0 - 2.0 * e);
+                        let buzz = (real * (0.5 + 0.4 * unit(h, 11)) + unit(h, 12) * TAU).sin();
+                        (s + s.signum() * e * (unit(h, 9) * 1.5 * sh.h + 0.15 * cap * buzz), wl + e * ((unit(h, 10) - 0.5) * 1.2 + 0.15 * buzz))
                     };
-                    let (s, wl) = fray_at(on_rope(p), &fray);
-                    let (q, half_d, a) = place(s, wl + twist);
-                    if unit(h, 8) > sh.crowd(a) {
+                    // (A steady share of each rope drawn, the same drones always: by the crowd where
+                    // each was, every drone pouring through a crowd's edge blinked.)
+                    if unit(h, 8) > ROPE_KEEP {
                         continue;
                     }
-                    let (s2, wl2) = fray_at(on_rope(p + sense * 1.5), &fray);
+                    let (s, wl) = fray_at(on_rope(p), &fray);
+                    let (q, half_d, a) = place(s, wl + twist);
+                    let (s2, wl2) = fray_at(on_rope(bunch(sense * (k as f64 * spacing + run + own + 1.5))), &fray);
                     let (q2, ..) = place(s2, wl2 + twist);
                     let (x, y, gone) = scatter(q.0, q.1, s, (wl + twist) * half_d);
                     if unit(h, 7) < gone {
