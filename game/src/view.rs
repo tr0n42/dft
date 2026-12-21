@@ -103,7 +103,8 @@ fn start_view(mut view: ResMut<View>, body: Res<crate::Body>, o: Res<crate::Opti
 fn pan(o: Res<crate::Options>, fleet: Res<crate::drones::Fleet>, mut view: ResMut<View>) {
     let (Some((amp, period)), Some((x, y, _))) = (o.pan, o.view) else { return };
     let r = x.hypot(y).max(1.0);
-    let side = (-y / r, x / r);
+    // (DFT_PAN_RADIAL: up and down, toward the ground and away, instead of along it.)
+    let side = if std::env::var_os("DFT_PAN_RADIAL").is_some() { (x / r, y / r) } else { (-y / r, x / r) };
     // (On the game's clock, so a taped run swings the same way every time.)
     let s = amp * (std::f64::consts::TAU * fleet.clock / period).sin();
     view.x = x + side.0 * s;

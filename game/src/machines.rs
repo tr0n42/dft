@@ -505,8 +505,10 @@ pub struct Raster {
     /// A cell's size on screen (px), and how many metres a cell is.
     cell: f32,
     g: f32,
-    /// The grid cells on screen (`clip_box`).
+    /// The grid cells on screen (`clip_box`), and whether blocks off the screen are dropped
+    /// (`clipped`; only for what is laid out fresh every frame).
     clip: (f32, f32, f32, f32),
+    clip_flush: bool,
     cos: f32,
     sin: f32,
 }
@@ -522,7 +524,7 @@ impl Raster {
         let (fx, fy) = ((v.w * 0.5).fract(), (v.h * 0.5).fract());
         let ox = (p.x - fx).round() + fx;
         let oy = (p.y - fy).round() + fy;
-        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: angle.cos(), sin: angle.sin(), clip: clip_box(ox, oy, cell) }
+        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: angle.cos(), sin: angle.sin(), clip: NO_CLIP, clip_flush: false }
     }
 
     /// As `new`, from a cell's size on screen (`cell_px`, a metre's) rather
@@ -535,7 +537,19 @@ impl Raster {
         let oy = (p.y - fy).round() + fy;
         let step = std::f32::consts::TAU / TURN_STEPS as f32;
         let a = (angle / step).round() * step;
-        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: a.cos(), sin: a.sin(), clip: clip_box(ox, oy, cell) }
+        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: a.cos(), sin: a.sin(), clip: NO_CLIP, clip_flush: false }
+    }
+
+    /// Blocks off the screen dropped as they are laid and not sent (the performance critic, 21
+    /// Dec: a storage ship half off the screen sent all its blocks). Only for a picture laid out
+    /// afresh every frame at its place on this frame's screen: on every raster, pictures laid
+    /// out once and moved or reused as the view scrolled kept the blocks that had been off the
+    /// screen missing, and flocks and couriers vanished while scrolling (Benjamin, 21 Dec,
+    /// recorded).
+    pub fn clipped(mut self) -> Raster {
+        self.clip = clip_box(self.ox, self.oy, self.cell);
+        self.clip_flush = true;
+        self
     }
 
     /// The block whose lower-left corner is (u, w) in the machine's frame
@@ -656,7 +670,7 @@ impl Raster {
             grid[i] = v;
         }
         let mut n = 0;
-        let (hw, hh) = *SCREEN_HALF.lock().unwrap();
+        let (hw, hh) = if self.clip_flush { *SCREEN_HALF.lock().unwrap() } else { (f32::MAX, f32::MAX) };
         for y in 0..h {
             let gy = y0 + y as i32;
             let ay = (self.oy + gy as f32 * self.cell).round_ties_even_px(self.oy);
@@ -691,8 +705,12 @@ static PX_ORIGIN: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 /// fraction): set by the drones' draw each frame.
 pub fn set_px_origin(v: &Screen) {
     *PX_ORIGIN.lock().unwrap() = ((v.w * 0.5).fract(), (v.h * 0.5).fract());
-    *SCREEN_HALF.lock().unwrap() = (v.w * 0.5 + 2.0, v.h * 0.5 + 2.0);
+    // (A quarter of the screen to spare: a picture laid out while the view scrolls is shown a
+    // frame on, a fast scroll a hundred pixels away.)
+    *SCREEN_HALF.lock().unwrap() = (v.w * 0.75 + 2.0, v.h * 0.75 + 2.0);
 }
+
+const NO_CLIP: (f32, f32, f32, f32) = (f32::MIN, f32::MAX, f32::MIN, f32::MAX);
 
 /// Half the window (px, with a margin): blocks past it are not sent (the performance critic,
 /// 21 Dec: a ship half off the screen sent all its blocks).

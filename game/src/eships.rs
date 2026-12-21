@@ -27,14 +27,12 @@ use std::sync::{Arc, LazyLock, Mutex};
 /// A segment's budding (s), and a new ship's building (s).
 const GROW_S: f64 = 14.0;
 const BIRTH_S: f64 = 40.0;
-/// Under the swarm's band (m), and the gap between the lanes the ships fly in; never lower than
-/// FLOOR_M over the highest ground (the band flies `MOTHER_ALT_M` over it). (Benjamin, 21 Dec:
-/// "Let them cruise past the swarm underneath to give them more room to roam"; they flew 80 m
-/// over its top.)
-const CLEAR_M: f64 = 60.0;
-const LANE_M: f64 = 60.0;
-const FLOOR_M: f64 = 80.0;
-const MOTHER_ALT_M: f64 = 400.0;
+/// Over the swarm's band (m), and the gap between the lanes the ships fly in (Benjamin, 21 Dec:
+/// "Let them cruise past the swarm underneath to give them more room to roam": the swarm under
+/// them, and roaming past its ends; flown under it, "the storage ships are sitting below the
+/// swarm not above it").
+const CLEAR_M: f64 = 80.0;
+const LANE_M: f64 = 70.0;
 /// How far past the swarm's ends they roam (a share of its half span).
 const ROAM: f64 = 1.5;
 
@@ -336,7 +334,6 @@ const F_BACK: u16 = 1; // a back plate (scorch, the singularity's sag)
 const F_BELLY: u16 = 2; // a belly plate (combustible's soot)
 const F_RIB: u16 = 4; // a rib touching the glass (fission's seep, antimatter's flashes)
 const F_WALL: u16 = 8; // glass beside a rib or an end (antimatter keeps off it)
-const F_MARK: u16 = 16; // a stretch mark on the membrane
 const F_OVER: u16 = 32; // the tortoise's shield over the body
 #[allow(dead_code)]
 const F_SHEEN: u16 = 64; // an eye's sheen row
@@ -501,56 +498,11 @@ struct Build {
 }
 
 impl Build {
-    fn set(&mut self, u: i32, w: i32, c: C, part: u8) {
-        self.m.insert((u as i16, w as i16), (c, part, 0));
-    }
     fn setf(&mut self, u: i32, w: i32, c: C, part: u8, f: u16) {
         self.m.insert((u as i16, w as i16), (c, part, f));
     }
     fn get(&self, u: i32, w: i32) -> Option<C> {
         self.m.get(&(u as i16, w as i16)).map(|x| x.0)
-    }
-    /// A tapered stroke through `pts` (blocks), `w0` thick at the start and
-    /// `w1` at the end (every horn at least 8 at the root: the director's choice 2).
-    fn stroke(&mut self, pts: &[(f32, f32)], w0: f32, w1: f32, c: C, part: u8) {
-        let mut total = 0.0;
-        for i in 1..pts.len() {
-            total += (pts[i].0 - pts[i - 1].0).hypot(pts[i].1 - pts[i - 1].1);
-        }
-        let mut s = 0.0;
-        for i in 1..pts.len() {
-            let (a, b) = (pts[i - 1], pts[i]);
-            let l = (b.0 - a.0).hypot(b.1 - a.1).max(1e-3);
-            let n = (l * 2.0).ceil() as i32;
-            for j in 0..=n {
-                let t = j as f32 / n as f32;
-                let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-                let f = ((s + l * t) / total.max(1e-3)).clamp(0.0, 1.0);
-                let r = (w0 + (w1 - w0) * f) * 0.5;
-                let ri = r.ceil() as i32;
-                for dy in -ri..=ri {
-                    for dx in -ri..=ri {
-                        let (px, py) = (x + dx as f32, y + dy as f32);
-                        if (px.floor() + 0.5 - x).hypot(py.floor() + 0.5 - y) <= r {
-                            self.set(px.floor() as i32, py.floor() as i32, c, part);
-                        }
-                    }
-                }
-            }
-            s += l;
-        }
-    }
-    /// A one-block line from `a` to `b`.
-    fn line(&mut self, a: (f32, f32), b: (f32, f32), mut f: impl FnMut(&mut Build, i32, i32)) {
-        let n = ((b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil() as i32).max(1);
-        for j in 0..=n {
-            let t = j as f32 / n as f32;
-            f(
-                self,
-                (a.0 + (b.0 - a.0) * t).floor() as i32,
-                (a.1 + (b.1 - a.1) * t).floor() as i32,
-            );
-        }
     }
 }
 
@@ -582,7 +534,9 @@ struct Livery {
     second_on: u8,
     /// 0 wedge, 1 shovel, 2 cowl.
     front: u8,
-    /// 0 fan, 1 blunt, 2 spike.
+    /// 0 fan, 1 blunt, 2 spike. (Unused since the hull is mirrored, 21 Dec: kept for the
+    /// liveries' table.)
+    #[allow(dead_code)]
     tail: u8,
     /// How much it rusts (1 most kits; the ironclad more).
     rust: f32,
@@ -777,10 +731,12 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         }
         let pw = pw.min(l - 2);
         for i in 0..pw {
-            // (A V under the shell's middle, the same either way: it pointed back.)
+            // (A rounded fairing under the shell's middle, the same either way: no points
+            // (Benjamin, 21 Dec: "avoid pointy edges in general").)
             let u = ua + (l - pw) / 2 + i;
-            let s = 1.0 - ((2 * i + 1) as f32 / pw as f32 - 1.0).abs();
-            let d = (dmax as f32 * s).round() as i32;
+            let x = (2 * i + 1) as f32 / pw as f32 - 1.0;
+            let s = (1.0 - x * x).max(0.0).sqrt();
+            let d = (0.6 * dmax as f32 * s).round() as i32;
             for w in -d..0 {
                 put(&mut b, &mut sm, u, w, raw, Some(S::Hull(4)), part, F_BELLY);
             }
@@ -794,16 +750,16 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
     let mut front_rows: Vec<(i32, i32, i32)> = Vec::new();
     for u in 0..fl {
         let x = (u as f32 + 0.5) / fl as f32;
-        let bot = ((u as f32 - fl as f32 * 0.35).max(0.0) * rake).round() as i32;
+        let _ = rake;
         let bot_nose = ((fl as f32 * 0.65) * rake).round() as i32;
-        let top = match liv.front {
-            0 => st0 as f32 - (st0 - bot_nose - 3) as f32 * x.powf(1.3),
-            1 => {
-                let s0 = st0 as f32 * 0.82;
-                if x < 0.7 { s0 } else { s0 - (s0 - bot_nose as f32 - 2.0) * ((x - 0.7) / 0.3) }
-            }
-            _ => bot_nose as f32 + (st0 - bot_nose) as f32 * (1.0 - x * x).max(0.0).sqrt(),
-        };
+        let _ = (bot_nose, &liv.front);
+        // (A rounded end: a quarter ellipse from the body's full height to a blunt nose, its
+        // middle at the body's, top and bottom alike (Benjamin, 21 Dec: "avoid pointy edges in
+        // general").)
+        let mid = 0.5 * st0 as f32;
+        let k = (1.0 - x.powf(2.2)).max(0.0).sqrt().max(0.28);
+        let top = mid + mid * k;
+        let bot = (mid - mid * k).round() as i32;
         let top = (top.round() as i32).max(bot + 2);
         top_of.insert(u, top);
         front_rows.push((u, bot, top));
@@ -1158,18 +1114,11 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                             // plate's bottom, joints on every other course, rivets on the
                             // horizontal lines only (the art critic, 21 Dec: the grid read as
                             // masonry).
-                            let course = (w - win_top).div_euclid(ph_plate);
-                            let horiz = (w - win_top).rem_euclid(ph_plate) == 0;
-                            match pt::plate(u, w, win_top, pw_plate, ph_plate) {
-                                pt::Plate::Seam if horiz => Metal::Dark.lit(gm, 0),
-                                pt::Plate::Seam if course.rem_euclid(2) == 0 => Metal::Armour.lit(gm, -1),
-                                pt::Plate::Rivet if horiz => {
-                                    fine = true;
-                                    Metal::Bone.lit(gm, 0)
-                                }
-                                pt::Plate::Top => Metal::Armour.lit(gm, (rs + 1).min(1)),
-                                _ => Metal::Armour.lit(gm, rs),
-                            }
+                            // (Smooth plating shaded like the haulers', no plate grid: the shells'
+                            // laps are its panel lines (Benjamin, 21 Dec: "I don't like the brick
+                            // look of the hulls. the haulers are closer in shade and color").)
+                            let _ = (pw_plate, ph_plate);
+                            Metal::Armour.lit(gm, rs)
                         }
                     }
                     S::Brass(lip) => if lip { Metal::Light.lit(gm, 0) } else { Metal::Strut.lit(gm, (rs - 1).max(-1)) },
@@ -1755,10 +1704,11 @@ pub fn draw(
     st.level = inp.store.level;
     st.top_kind = top_kind;
     st.full = fill > 0.985;
-    // (Under the swarm's band, lane by lane, kept over the highest ground.)
+    // (Over the swarm's band, lane by lane.)
+    let _ = alt;
     let lane_r = |a: f64, lane: f64| -> f64 {
         let (m, h) = at(a);
-        (m - h - CLEAR_M - lane * LANE_M).max(alt - MOTHER_ALT_M + FLOOR_M + lane * 0.5 * LANE_M)
+        m + h + CLEAR_M + lane * LANE_M
     };
     let mut quads = 0;
     let mut jobs: Vec<Job> = Vec::new();
@@ -1857,22 +1807,20 @@ pub fn draw(
                 }
             } else {
                 let want = f.target * f.facing;
-                let mut turning = false;
-                // (DFT_SHIP_TURN_AT=<game s>: every ship starts a turn then, for filming it.)
+                // (DFT_SHIP_TURN_AT=<game s>: every ship goes back then, for filming it.)
                 if let Some(t_at) = *TURN_AT {
                     if now >= t_at && now - dt < t_at {
                         f.facing = -f.facing;
                     }
                 }
-                if turning {
-                } else if let Some((lo, hi)) = range {
+                if let Some((lo, hi)) = range {
                     let stop = (150.0 + p.len as f64 * 0.5) / f.r.max(1.0);
                     if (f.facing > 0.0 && f.a + stop > hi) || (f.facing < 0.0 && f.a - stop < lo) {
                         // It slows, stops and comes back, never turning round.
                         f.facing = -f.facing;
                     }
                 }
-                if !turning {
+                {
                     let dv = (want - f.v).clamp(-amax * dt, amax * dt);
                     f.acc = dv / dt;
                     f.v += dv;
@@ -2654,7 +2602,7 @@ fn paint(
     use std::f32::consts::PI;
     let fill = look.fill;
     let lc = look.lc;
-    let mut ras = Raster::new(scr, sp, ang);
+    let mut ras = Raster::new(scr, sp, ang).clipped();
     let g = ras.grid() as i32;
     let gf = g as f32;
     let grow_p = grow.map(|x| x.0);

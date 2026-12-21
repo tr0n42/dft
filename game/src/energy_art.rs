@@ -117,6 +117,8 @@ pub struct Pic {
 /// (index 0 is turn -3), and the live cells' places in the chassis pictures.
 pub struct AccModel {
     pub chassis: Vec<Pic>,
+    /// (Read by the machine viewer only.)
+    #[allow(dead_code)]
     pub reactor: Vec<Pic>,
     /// Where its parts are (model metres), for the devices' drawing.
     pub geo: AccGeo,
@@ -141,13 +143,6 @@ fn hollow(v: &mut Vox) {
 /// Design `k` of body seed `seed` (its own seed, as a hauler design's).
 pub fn acc_design_seed(seed: u64, k: usize) -> u64 {
     dft_sim::noise::hash(seed, k as i64, 1, 0xACC0)
-}
-
-/// Build the chassis and reactor of the design with seed `dseed`, for
-/// device tier `tier`, from the numbers `p`.
-pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
-    let (v, rv, _) = acc_vox_geo(dseed, tier, p);
-    (v, rv)
 }
 
 /// Where an Accumulator's parts are, in model metres (x along its walk from
@@ -175,6 +170,14 @@ pub struct AccGeo {
     pub crown: (i32, i32),
     pub shoulder: (i32, i32),
     pub pods: Vec<(i32, i32)>,
+}
+
+/// Build the chassis and reactor of the design with seed `dseed`, for
+/// device tier `tier`, from the numbers `p`. (The tests' way in.)
+#[cfg(test)]
+pub fn acc_vox(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox) {
+    let (v, rv, _) = acc_vox_geo(dseed, tier, p);
+    (v, rv)
 }
 
 fn acc_vox_geo(dseed: u64, tier: u8, p: &Params) -> (Vox, Vox, AccGeo) {
@@ -1713,17 +1716,9 @@ struct LegNumbers {
     meta_out: f32,
     meta_in: f32,
     thigh_w: f32,
-    knee_w: f32,
     waist_w: f32,
-    greave_w: f32,
     in_w: f32,
-    thigh_bow: f32,
     reach: f32,
-    plate_min: f32,
-    plate_max: f32,
-    bastion: f32,
-    bastion_in: f32,
-    bastion_w: f32,
     foot_w: f32,
     foot_h: f32,
     toe: f32,
@@ -1748,17 +1743,9 @@ impl LegNumbers {
             meta_out: g("meta_out").max(1.0),
             meta_in: g("meta_in").max(1.0),
             thigh_w: g("thigh_w"),
-            knee_w: g("knee_w"),
             waist_w: g("waist_w"),
-            greave_w: g("greave_w"),
             in_w: g("in_w"),
-            thigh_bow: g("thigh_bow"),
             reach: g("reach").clamp(0.5, 0.99),
-            plate_min: g("plate_min").max(4.0),
-            plate_max: g("plate_max").max(4.0),
-            bastion: g("bastion").max(0.0),
-            bastion_in: g("bastion_in").max(0.0),
-            bastion_w: g("bastion_w").max(1.0),
             foot_w: g("foot_w"),
             foot_h: g("foot_h").max(1.0),
             toe: g("toe").max(0.0),

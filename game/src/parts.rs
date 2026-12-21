@@ -29,7 +29,9 @@ pub const OIL: [[f32; 3]; 2] = [c8(30, 26, 28), c8(20, 18, 22)];
 pub const OIL_SHEEN: [f32; 3] = c8(84, 70, 110);
 /// Red-oxide primer: a new plate before its livery.
 pub const PRIMER: [[f32; 3]; 4] = [c8(176, 84, 58), c8(150, 62, 42), c8(112, 46, 34), c8(74, 34, 28)];
-/// Heat tint, nearest the heat first: straw, brown, purple, blue.
+/// Heat tint, nearest the heat first: straw, brown, purple, blue. (The shared library's: for
+/// machines still to come.)
+#[allow(dead_code)]
 pub const TEMPER: [[f32; 3]; 4] = [c8(196, 170, 100), c8(166, 110, 60), c8(120, 70, 120), c8(64, 84, 150)];
 
 const fn c8(r: u8, g: u8, b: u8) -> [f32; 3] {
@@ -46,7 +48,8 @@ pub fn times(c: [f32; 3], k: f32) -> [f32; 3] {
     c.map(|x| (x * k).min(1.0))
 }
 
-/// Mix `a` toward `b` by `t`.
+/// Mix `a` toward `b` by `t`. (The shared library's: for machines still to come.)
+#[allow(dead_code)]
 pub fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
@@ -127,9 +130,11 @@ pub enum Part {
     Vent,
     /// A stepped, tapered mast with a lamp at its top.
     Mast,
-    /// A lamp on a bracket.
+    /// A lamp on a bracket. (This and the perch: the library's, for machines still to come.)
+    #[allow(dead_code)]
     Telltale,
     /// A keeper's perch.
+    #[allow(dead_code)]
     Cleat,
 }
 

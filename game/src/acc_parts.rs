@@ -198,9 +198,6 @@ pub struct Route {
     /// Every inner block (glass or body), for the far view: there the conduit is drawn as one
     /// lit trunk (the art critic: sight glass read as specks at 4 m a pixel).
     pub body: Vec<(i32, i32, f64)>,
-    /// Its middle line and its width (the far view lights the trunks' middles only).
-    pub spine: Vec<(i32, i32, f64)>,
-    pub w: i32,
     /// How far its start is from the cell window (m): the payoff's wave reaches its glass at
     /// this plus the glass's own distance along it.
     pub base: f64,
@@ -660,7 +657,8 @@ fn conduit(b: &mut Bake, pts: &[(i32, i32)], w: i32, med: Med, back: bool, salt:
             let _ = k;
         }
     }
-    Route { med, glass, body, spine, w, back, base: 0.0 }
+    let _ = spine;
+    Route { med, glass, body, back, base: 0.0 }
 }
 
 /// A sagging sinew cable (3 wide) from `a` to `b`, `drop` m at its middle: a Dark edge, a Sinew
@@ -698,7 +696,7 @@ fn sag(b: &mut Bake, a: (i32, i32), z: (i32, i32), drop: f64, med: Med, salt: u6
             }
         }
     }
-    Route { med, glass, spine: Vec::new(), body, w: 3, back: false, base: 0.0 }
+    Route { med, glass, body, back: false, base: 0.0 }
 }
 
 /// A medium's colour at distance `s` along its conduit (choices 9-13).

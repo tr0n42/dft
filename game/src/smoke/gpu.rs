@@ -625,7 +625,7 @@ fn plan(fr: &GridFrame, vcycles: usize, read_map: bool) -> Vec<(&'static str, Pa
         let mut p = base;
         p.dt = fr.steps.iter().sum();
         out.push(("activity", p, 8));
-        let mut p = base.boxed([0; 4], 0);
+        let p = base.boxed([0; 4], 0);
         // (Only on the frames a copy is read back: performance critic.)
         if read_map {
             out.push(("coarse_map", p, 64));
