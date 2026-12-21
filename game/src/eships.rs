@@ -26,7 +26,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 /// A segment's budding (s), and a new ship's building (s).
 const GROW_S: f64 = 14.0;
-const BIRTH_S: f64 = 40.0;
+pub const BIRTH_S: f64 = 40.0;
 /// Over the swarm's band (m), and the gap between the lanes the ships fly in (Benjamin, 21 Dec:
 /// "Let them cruise past the swarm underneath to give them more room to roam": the swarm under
 /// them, and roaming past its ends; flown under it, "the storage ships are sitting below the
@@ -1548,6 +1548,9 @@ pub struct ShipNow {
     pub up: (f64, f64),
     #[allow(dead_code)]
     pub len: f64,
+    /// Built and working (not still being built): only then do couriers come and go (Benjamin,
+    /// 21 Dec: "the energy storage ship starts working with courier before it's built").
+    pub ready: bool,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
@@ -1577,6 +1580,7 @@ pub fn ship_near(p: (f64, f64)) -> Option<(u64, (f64, f64), u8)> {
     let s = STATE.lock().unwrap();
     s.now
         .iter()
+        .filter(|n| n.ready)
         .min_by(|a, b| {
             let da = (a.dock.0 - p.0).hypot(a.dock.1 - p.1);
             let db = (b.dock.0 - p.0).hypot(b.dock.1 - p.1);
@@ -1889,6 +1893,7 @@ pub fn draw(
             outlet,
             up,
             len: p.len as f64,
+            ready: !building,
         });
         let sp = to_screen(world.0, world.1);
         let reach = p.len / scr.mpp as f32 + crate::machines::EDGE_PX as f32;
@@ -2101,9 +2106,13 @@ fn launch_couriers(ships: &[ShipNow], at: &dyn Fn(f64) -> (f64, f64), span: (f64
     let dt = led.prev.map_or(0.0, |p| (now - p).clamp(0.0, 1.0));
     led.prev = Some(now);
     led.flying.retain(|c| now < c.t0 + c.dur + 2.0);
-    if ships.is_empty() {
+    // (Only ships built and working: none while the first is being built.)
+    let ready: Vec<ShipNow> = ships.iter().copied().filter(|s| s.ready).collect();
+    if ready.is_empty() {
+        led.owed = [led.owed[0].min(1.0), led.owed[1].min(1.0)];
         return;
     }
+    let ships = &ready[..];
     for (j, (down, rate, kind)) in [(true, inp.spent, top_kind), (false, inp.made_other, inp.store.level)].into_iter().enumerate() {
         let per_s = (rate / COURIER_E).clamp(0.0, 6.0);
         led.owed[j] = (led.owed[j] + per_s * dt).min(12.0);
@@ -3440,7 +3449,7 @@ mod tests {
     #[test]
     fn couriers_fly_whole_flights_whatever_the_rate_does() {
         let store = dft_sim::swarm::StoreView::default();
-        let ship = |seed: u64, x: f64| ShipNow { seed, mid: (x, 3000.0), dock: (x, 2990.0), outlet: (x - 20.0, 3000.0), up: (0.0, 1.0), len: 60.0 };
+        let ship = |seed: u64, x: f64| ShipNow { seed, mid: (x, 3000.0), dock: (x, 2990.0), outlet: (x - 20.0, 3000.0), up: (0.0, 1.0), len: 60.0, ready: true };
         let mut ships = vec![ship(1, -100.0), ship(2, 0.0), ship(3, 100.0)];
         let at = |a: f64| (2900.0 * (1.0 + 0.0 * a), 10.0);
         *LEDGER.lock().unwrap() = Ledger::default();

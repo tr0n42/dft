@@ -12,9 +12,10 @@
 //!
 //! The phases (`Phase`), each a stretch of game time (`[arrival]` in data/economy.toml):
 //! - **Landing.** The Accumulator is let go at landfall (accumulator.rs, as before), its hopper
-//!   full and its first fuel in the bunker; until it is awake nothing else happens. It makes
+//!   full and its first fuel in the bunker; until it hits the ground nothing else happens. It makes
 //!   power into the swarm's own store, `cache_e`, which arrives full.
-//! - **Streaming in.** The swarm comes down from space (drawn by the game).
+//! - **Streaming in.** The swarm comes down from space (drawn by the game), from the moment the
+//!   Accumulator hits the ground, while it wakes and starts working.
 //! - **Building the cargo ship**, from the seed material (`cargo_kg`).
 //! - **Loading it.** The seed material goes from the swarm into the stockpile over `cargo_load_s`:
 //!   till then there is nothing to build from, so nothing is built.
@@ -174,10 +175,11 @@ impl Sim {
         let since_s = (self.tick - self.arrival.since) as f64 * self.eco.tick_s;
         match self.arrival.phase {
             Phase::Landing => {
-                // (Awake: landed and its wake-up done. With no Accumulator, at once.)
-                let wake = self.ticks(self.eco.accumulator.wake_s);
-                let awake = !self.eco.accumulator.enabled || (self.acc_dropped && self.accumulators.first().is_some_and(|a| self.tick >= a.landed + wake));
-                if awake {
+                // (The swarm pours in as soon as the Accumulator hits the ground (Benjamin, 21 Dec:
+                // "have the swarm start pouring in as soon as the accumulator hits the ground"),
+                // while it wakes. With no Accumulator, at once.)
+                let down = !self.eco.accumulator.enabled || (self.acc_dropped && self.accumulators.first().is_some_and(|a| self.tick >= a.landed));
+                if down {
                     self.arrival_next(Phase::StreamingIn);
                 }
             }

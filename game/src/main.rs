@@ -104,6 +104,7 @@ mod lava;
 mod fog;
 mod log;
 mod farview;
+mod builders;
 mod cull;
 mod flockflow;
 mod flowaudit;

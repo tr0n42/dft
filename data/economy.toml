@@ -275,7 +275,7 @@ fab_e_per_kg = 0.01          # making parts draws this much energy per kg as the
 enabled = false              # the game switches it on for every new game (DFT_ARRIVAL=0: the old instant start); the simulation's tests keep the old start
 seed_kg = 100000000          # the seed material the swarm brings from the master swarm: 100 kt, as the refined elements in [production.start_refined]'s proportions
 cache_e = 50000              # the energy the swarm holds itself, arriving full; energy storage ships add their tanks to it (Benjamin: "I don't yet know what that cap should be per ship")
-swarm_in_s = 20              # the swarm streaming in once the Accumulator is awake
+swarm_in_s = 20              # the swarm streaming in from the moment the Accumulator hits the ground
 cargo_build_s = 20           # its first cargo ship being built...
 cargo_load_s = 25            # ...and loaded with the seed material: the material economy starts when it is in
 eship_build_s = 40           # its first energy storage ship being built, empty (its first hauler and flock go down meanwhile)

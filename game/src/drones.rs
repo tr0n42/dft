@@ -370,8 +370,8 @@ const JUMP_M: f64 = 40.0;
 /// How fast stand-ins and couriers fly (m/s).
 const GHOST_MPS: f64 = 24.0;
 /// New haulers seen: the highest number seen so far (haulers are numbered as they are built), when
-/// that was first known, the last moment drawn, and each new one's first moment and where it came
-/// out of (the nearest cargo ship's hatch).
+/// that was first known, the last moment drawn, and each new one's first moment and where in the
+/// swarm it is built.
 #[derive(Default)]
 struct Births {
     /// The highest number seen (-1: none yet), once the first frame has been seen.
@@ -382,14 +382,18 @@ struct Births {
 
 static HAULER_BIRTHS: std::sync::LazyLock<std::sync::Mutex<Births>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(Births::default()));
 
-/// How long a new hauler takes to fly out of its cargo ship (game s).
-const HAULER_BIRTH_S: f64 = 4.0;
+/// How long the swarm takes to build a new hauler in place (game s), and then how long it takes to
+/// fly from there to where it is.
+const HAULER_BUILD_S: f64 = 8.0;
+const HAULER_FLY_S: f64 = 4.0;
+const HAULER_BIRTH_S: f64 = HAULER_BUILD_S + HAULER_FLY_S;
 
-/// New haulers this frame: any numbered past the highest seen comes out of the nearest cargo
-/// ship (Benjamin, 21 Dec: "haulers are just popping out of nowhere at the ends of the swarm";
-/// the simulation builds each at the mother swarm's height over its flock, or at its end, open
-/// sky in the picture). The haulers there when first seen (a game started or loaded) are left.
-fn note_hauler_births(haulers: &[dft_sim::swarm::HaulerView], now: f64) {
+/// New haulers this frame: any numbered past the highest seen is built by the swarm at a place in
+/// it near where the simulation has it (Benjamin, 21 Dec: "Haulers need to be built by the swarm
+/// like the cargo ship. this means they can be built anywhere in the swarm"; first "haulers are
+/// just popping out of nowhere at the ends of the swarm"). The haulers there when first seen (a
+/// game started or loaded) are left.
+fn note_hauler_births(haulers: &[dft_sim::swarm::HaulerView], now: f64, shape: &crate::swarmview::Shape) {
     let mut b = HAULER_BIRTHS.lock().unwrap();
     if now < b.prev - 0.5 {
         *b = Births::default();
@@ -402,7 +406,16 @@ fn note_hauler_births(haulers: &[dft_sim::swarm::HaulerView], now: f64) {
         Some(m) => {
             for hl in haulers.iter().filter(|h| h.id as i64 > m) {
                 let p = hl.at(now);
-                let from = crate::energy_art::cargo_nearest(p).unwrap_or(p);
+                // (Somewhere in the swarm where it is drawn thick, near over where it is going.)
+                let from = if shape.exists() {
+                    let u = |k: u64| crate::rnd::unit(hl.id as u64 ^ 0x4A01, k);
+                    let a = shape.thick_a(p.1.atan2(p.0) + (u(1) - 0.5) * 2.0 * 150.0 / shape.alt.max(1.0));
+                    let (mid, half) = shape.at(a);
+                    let r = mid + (u(2) - 0.5) * half;
+                    (a.cos() * r, a.sin() * r)
+                } else {
+                    crate::energy_art::cargo_nearest(p).unwrap_or(p)
+                };
                 b.born.insert(hl.id, (now, from));
                 if dft_sim::flag!("DFT_HAULERDBG") {
                     eprintln!("haulerdbg: hauler {} born at {now:.1} s at ({:.0},{:.0}), out of ({:.0},{:.0})", hl.id, p.0, p.1, from.0, from.1);
@@ -416,9 +429,10 @@ fn note_hauler_births(haulers: &[dft_sim::swarm::HaulerView], now: f64) {
 
 /// Where hauler `hl`, at `p` by the simulation, is drawn: near the mother swarm's height, inside
 /// the stretch of it drawn thick (eased off as it comes down), never hanging at its bare end
-/// where the simulation parks the haulers waiting for a call; and a new one flying out of its
-/// cargo ship for its first HAULER_BIRTH_S.
-fn hauler_drawn(hl: &dft_sim::swarm::HaulerView, p: (f64, f64), now: f64, shape: &crate::swarmview::Shape) -> (f64, f64) {
+/// where the simulation parks the haulers waiting for a call; and a new one built where the swarm
+/// builds it, then flying from there. With it, the build under way (if it is being built: then
+/// the hauler itself isn't drawn, the swarm engulfing the place, builders.rs).
+fn hauler_drawn(hl: &dft_sim::swarm::HaulerView, p: (f64, f64), now: f64, shape: &crate::swarmview::Shape) -> ((f64, f64), Option<crate::builders::Site>) {
     let mut q = p;
     if shape.exists() && !shape.whole {
         let r = p.0.hypot(p.1);
@@ -431,12 +445,18 @@ fn hauler_drawn(hl: &dft_sim::swarm::HaulerView, p: (f64, f64), now: f64, shape:
             q = (aa.cos() * r, aa.sin() * r);
         }
     }
+    let mut site = None;
     if let Some(&(t, from)) = HAULER_BIRTHS.lock().unwrap().born.get(&hl.id) {
-        let k = ((now - t) / HAULER_BIRTH_S).clamp(0.0, 1.0);
+        let age = now - t;
+        let s = crate::builders::Site { id: hl.id as u64 ^ 0x4A11_0000, mid: from, half_len: HAULER_W as f64 * 0.5, half_h: HAULER_W as f64 * 0.3, angle: from.1.atan2(from.0) - std::f64::consts::FRAC_PI_2, t: age, build_s: HAULER_BUILD_S, after_s: 3.0 };
+        if s.live() {
+            site = Some(s);
+        }
+        let k = ((age - HAULER_BUILD_S) / HAULER_FLY_S).clamp(0.0, 1.0);
         let e = k * k * (3.0 - 2.0 * k);
         q = (from.0 + (q.0 - from.0) * e, from.1 + (q.1 - from.1) * e);
     }
-    q
+    (q, site)
 }
 
 /// A hauler's refit couriers, booked when the refit is first drawn: the refit's start (game s),
@@ -1665,9 +1685,24 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         };
         let near = reach + 60.0;
         let mut placed: Vec<(usize, f64, f64, f32)> = Vec::new();
-        note_hauler_births(&haulers, now);
+        note_hauler_births(&haulers, now, shape);
+        let painter = crate::swarmview::Painter::new(&v, real_t, lc, body.0.spec.seed);
+        let mut members = 0usize;
         for (k, hl) in haulers.iter().enumerate() {
-            let (x, y) = hauler_drawn(hl, hl.at(now), now, shape);
+            let ((x, y), site) = hauler_drawn(hl, hl.at(now), now, shape);
+            // (Being built: the swarm engulfing the place; the hauler shows once it is done.)
+            if let Some(site) = site {
+                if cull.sees(&crate::cull::Aabb::around(site.mid, HAULER_W as f64 * 2.0 + 300.0)) {
+                    let (bp, bc) = (&mut pos_b, &mut col_b);
+                    let (mut fp, mut fc) = (Vec::new(), Vec::new());
+                    crate::builders::draw_site(&painter, shape, &site, (&mut fp, &mut fc), (bp, bc), &mut members);
+                    pos.extend_from_slice(&fp);
+                    col.extend_from_slice(&fc);
+                }
+                if site.t < site.build_s {
+                    continue;
+                }
+            }
             // (Thrown by a blast's air blast, and flying back.)
             let (x, y) = match blown.get(&(1, hl.id)) {
                 Some(bl) => {
@@ -2163,7 +2198,27 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 let inp = crate::eships::Inputs { store: &store, made_other, spent, now, lc, lamp };
                 let t_ships = std::time::Instant::now();
                 let q0 = quads;
+                // The swarm building a new ship: up out of the band, engulfing it while it is
+                // built, back after (builders.rs; Benjamin, 21 Dec: "The swarm needs to stream up
+                // to the energy storage building site and engulf the area like it does with the
+                // cargo ship"). Its far side drawn under the ships, its near side over them. (Each
+                // ship where it was last frame.)
+                let painter = crate::swarmview::Painter::new(&v, real_t, lc, body.0.spec.seed);
+                let mut members = 0usize;
+                let (mut sfp, mut sfc, mut sbp, mut sbc) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                for sn in crate::eships::ships_now() {
+                    let Some(&(_, _, _, built, _)) = store.ships.iter().find(|s| s.0 == sn.seed) else { continue };
+                    if built <= 1.0 {
+                        continue;
+                    }
+                    let site = crate::builders::Site { id: sn.seed, mid: sn.mid, half_len: sn.len * 0.5, half_h: sn.len * 0.15, angle: sn.up.1.atan2(sn.up.0) - std::f64::consts::FRAC_PI_2, t: now - built, build_s: crate::eships::BIRTH_S, after_s: 4.0 };
+                    crate::builders::draw_site(&painter, shape, &site, (&mut sfp, &mut sfc), (&mut sbp, &mut sbc), &mut members);
+                }
+                pos.extend_from_slice(&sbp);
+                col.extend_from_slice(&sbc);
                 quads += crate::eships::draw(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.half, shape.alt, shape.whole, &inp, &mut pos, &mut col);
+                pos.extend_from_slice(&sfp);
+                col.extend_from_slice(&sfc);
                 if dft_sim::flag!("DFT_DRAWPROF") {
                     eprintln!("shipprof: {:.2} ms, {} ships, {} in view, {} quads", t_ships.elapsed().as_secs_f64() * 1000.0, store.ships.len() + crate::eships::fake_count(), crate::eships::drawn(), quads - q0);
                 }

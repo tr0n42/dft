@@ -71,6 +71,152 @@ pub struct Shape {
     pub whole: bool,
 }
 
+/// The swarm's drones as the band draws them (Benjamin, 21 Dec: the swarm building its ships and
+/// haulers in "higher res models like the swarm elements themselves ... procedural"): shared by
+/// the band and the swarm building things (storage.rs `builders`). Each drone a formula of its
+/// number: its kind (0 cutter, 1 weaver, 2 dart, 3 lantern), depth, metal and eye.
+pub struct Painter {
+    pub v: crate::view::View,
+    pub real: f64,
+    pub lc: [f32; 3],
+    pub light: Option<std::sync::Arc<crate::fx::LightField>>,
+    pub designs: Option<std::sync::Arc<Vec<crate::machines::Baked>>>,
+    pub scr: crate::machines::Screen,
+    pub tcell: f32,
+    pub fx0: f32,
+    pub fy0: f32,
+    /// What may show (left, bottom, right, top).
+    pub seen: (f64, f64, f64, f64),
+}
+
+impl Painter {
+    /// For this frame's view, the time (real s), the swarm's light colour and the body's seed
+    /// (the cutters' designs, close in).
+    pub fn new(v: &crate::view::View, real: f64, lc: [f32; 3], body_seed: u64) -> Painter {
+        let v = *v;
+        Painter {
+            v,
+            real,
+            lc,
+            light: crate::fx::LIGHT.lock().ok().and_then(|l| l.clone()),
+            designs: (v.mpp <= MEMBER_MPP).then(|| crate::machines::cutters(body_seed)),
+            scr: crate::machines::Screen::from(&v),
+            tcell: (crate::machines::cutter_cell_m() / v.mpp as f32).round(),
+            fx0: (v.w as f32 * 0.5).fract(),
+            fy0: (v.h as f32 * 0.5).fract(),
+            seen: v.bounds(),
+        }
+    }
+
+    /// Drone `key` of kind `kind` at depth `layer` (0 far .. 2 near) at world (x, y) heading
+    /// `dir`, into `pos`/`col`; `members` counts those drawn in full (at most MEMBERS_MOST * 2).
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(&self, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64)) {
+        let Painter { v, real, lc, light, designs, scr, tcell, fx0, fy0, seen } = self;
+        let (v, real, lc, tcell, fx0, fy0) = (*v, *real, *lc, *tcell, *fx0, *fy0);
+        let (l, b, r, t) = *seen;
+        // (A drone's reach, 4 m, and the shared margin at this zoom: cull.rs.)
+        let m = 4.0 + crate::cull::EDGE_PX * v.mpp;
+        if x < l - m || x > r + m || y < b - m || y > t + m {
+            return;
+        }
+        let dim = [0.5f32, 0.75, 1.0][layer];
+        let gr = (key % 1000) as f32 / 1000.0;
+        let p = v.to_screen(x, y);
+        let lamp = crate::lights::Lights::glimmer(real, key) * dim;
+        let eye = crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]);
+        let metal = |m: crate::look::Metal| {
+            let c = m.rgb(gr);
+            let mut c = crate::machines::lin([c[0] * dim, c[1] * dim, c[2] * dim]);
+            if let Some(add) = light.as_ref().and_then(|lf| lf.at(x, y)) {
+                for k in 0..3 {
+                    c[k] += add[k];
+                }
+            }
+            c
+        };
+        let quad = |pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, cx: f32, cy: f32, side: f32, c: [f32; 4]| {
+            let ax = (cx - 0.5 * side - fx0).round() + fx0;
+            let ay = (cy - 0.5 * side - fy0).round() + fy0;
+            pos.extend_from_slice(&[[ax, ay, 0.0], [ax + side, ay, 0.0], [ax + side, ay + side, 0.0], [ax, ay, 0.0], [ax + side, ay + side, 0.0], [ax, ay + side, 0.0]]);
+            col.extend_from_slice(&[c; 6]);
+        };
+        let (hx, hy) = (dir.0 as f32, dir.1 as f32);
+        if let (Some(ds), true) = (&designs, *members < MEMBERS_MOST * 2) {
+            *members += 1;
+            // Tendrils streaming behind (a weaver's long), under the body.
+            let segs = match kind {
+                1 => 7,
+                2 => 2,
+                3 => 0,
+                _ => 3,
+            };
+            if tcell >= 1.0 {
+                let ph = real as f32 * 5.0 + (key % 97) as f32;
+                for side in [-1.0f32, 1.0] {
+                    for j in 0..segs {
+                        let back = (0.55 + 0.3 * j as f32) / v.mpp as f32;
+                        let sway = (0.22 * side + 0.16 * (ph - 0.9 * j as f32 + side).sin() * (1.0 + 0.35 * j as f32)) / v.mpp as f32;
+                        quad(pos, col, p.x - hx * back - hy * sway, p.y - hy * back + hx * sway, tcell, metal(crate::look::Metal::Sinew));
+                    }
+                }
+            }
+            match kind {
+                2 => {
+                    // A dart: a sliver of pale metal behind an eye.
+                    let c = (1.0 / v.mpp as f32 * 0.5).round().max(1.0);
+                    quad(pos, col, p.x - hx * c, p.y - hy * c, c, metal(crate::look::Metal::Bone));
+                    quad(pos, col, p.x, p.y, c, eye);
+                }
+                3 => {
+                    // A lantern: a dark shell round a bright eye.
+                    let c = (1.0 / v.mpp as f32).round().max(1.0);
+                    // (Four plates round the eye, a cross, each with a
+                    // tendril drifting from it.)
+                    let ph = real as f32 * 1.7 + (key % 53) as f32;
+                    for (k, (dx, dy)) in [(0.0f32, -1.0f32), (-1.0, 0.0), (1.0, 0.0), (0.0, 1.0)].into_iter().enumerate() {
+                        quad(pos, col, p.x + dx * c, p.y + dy * c, c, metal(if dy > 0.5 { crate::look::Metal::Strut } else { crate::look::Metal::Armour }));
+                        let sway = 0.6 * (ph + k as f32 * 1.6).sin() * c;
+                        quad(pos, col, p.x + dx * 2.0 * c - dy * sway, p.y + dy * 2.0 * c + dx * sway, (0.5 * c).round().max(1.0), metal(crate::look::Metal::Sinew));
+                        quad(pos, col, p.x + dx * 2.8 * c - dy * 1.6 * sway, p.y + dy * 2.8 * c + dx * 1.6 * sway, (0.5 * c).round().max(1.0), metal(crate::look::Metal::Sinew));
+                    }
+                    let k = 0.6 + 0.4 * (real as f32 * 1.3 + (key % 61) as f32).sin();
+                    quad(pos, col, p.x, p.y, c, crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k]));
+                    if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
+                        crate::fx::emit(x, y, 9.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.4 * k);
+                    }
+                }
+                _ => crate::machines::draw_cutter(ds, &scr, p, key, (hx, hy), 1, [lc[0] * dim, lc[1] * dim, lc[2] * dim], crate::lights::Lights::glimmer(real, key), None, pos, col),
+            }
+        } else {
+            // A mark: a cutter's own size and never under two pixels; a
+            // dart one pixel less, a lantern one more, with its eye.
+            let base = ((1.4 / v.mpp) as f32).max(2.0).round();
+            match kind {
+                2 => quad(pos, col, p.x, p.y, (base - 1.0).max(1.0), metal(crate::look::Metal::Bone)),
+                3 => {
+                    quad(pos, col, p.x, p.y, base + 1.0, metal(crate::look::Metal::Armour));
+                    let k = 0.6 + 0.4 * (real as f32 * 1.3 + (key % 61) as f32).sin();
+                    quad(pos, col, p.x, p.y, 1.0, crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k]));
+                    if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
+                        crate::fx::emit(x, y, 9.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.4 * k);
+                    }
+                }
+                _ => {
+                    quad(pos, col, p.x, p.y, base, metal(if layer == 0 { crate::look::Metal::Armour } else { crate::look::Metal::Strut }));
+                    // (A weaver's tail, and one eye in three.)
+                    if kind == 1 {
+                        quad(pos, col, p.x - hx * base, p.y - hy * base, 1.0, metal(crate::look::Metal::Sinew));
+                    }
+                    if key % 3 == 0 {
+                        quad(pos, col, p.x + if hx >= 0.0 { 0.5 } else { -0.5 } * (base - 1.0), p.y + if hy >= 0.0 { 0.5 } else { -0.5 } * (base - 1.0), 1.0, eye);
+                    }
+                }
+            }
+        }
+        }
+}
+
 /// A drone of the swarm streaming in (the arrival), `stream` (0-1) of the way through: where it is
 /// and which way it heads, on its way to (x, y) heading `dir`, or none if it hasn't come yet. In
 /// seven streams, each swooping down from space on a curve of its own, from one side and across
@@ -589,109 +735,12 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
         let tcell = (crate::machines::cutter_cell_m() / v.mpp as f32).round();
         // One drone, drawn: its kind (0 cutter, 1 weaver, 2 dart, 3 lantern),
         // its depth, where, its heading.
+        let painter = Painter { v, real, lc, light: light.clone(), designs: designs.clone(), scr, tcell, fx0, fy0, seen: (l, b, r, t) };
         let paint = |o: &mut [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3], members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64), _a: f64| {
             // (Streaming in: `stream_in`.)
             let Some((x, y, dir)) = stream_in(key, x, y, dir, stream, sh.h) else { return };
-            // (A drone's reach, 4 m, and the shared margin at this zoom: cull.rs.)
-            let m = 4.0 + crate::cull::EDGE_PX * v.mpp;
-            if x < l - m || x > r + m || y < b - m || y > t + m {
-                return;
-            }
-            let dim = [0.5f32, 0.75, 1.0][layer];
-            let gr = (key % 1000) as f32 / 1000.0;
-            let p = v.to_screen(x, y);
             let (pos, col) = &mut o[layer];
-            let lamp = crate::lights::Lights::glimmer(real, key) * dim;
-            let eye = crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]);
-            let metal = |m: crate::look::Metal| {
-                let c = m.rgb(gr);
-                let mut c = crate::machines::lin([c[0] * dim, c[1] * dim, c[2] * dim]);
-                if let Some(add) = light.as_ref().and_then(|lf| lf.at(x, y)) {
-                    for k in 0..3 {
-                        c[k] += add[k];
-                    }
-                }
-                c
-            };
-            let quad = |pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, cx: f32, cy: f32, side: f32, c: [f32; 4]| {
-                let ax = (cx - 0.5 * side - fx0).round() + fx0;
-                let ay = (cy - 0.5 * side - fy0).round() + fy0;
-                pos.extend_from_slice(&[[ax, ay, 0.0], [ax + side, ay, 0.0], [ax + side, ay + side, 0.0], [ax, ay, 0.0], [ax + side, ay + side, 0.0], [ax, ay + side, 0.0]]);
-                col.extend_from_slice(&[c; 6]);
-            };
-            let (hx, hy) = (dir.0 as f32, dir.1 as f32);
-            if let (Some(ds), true) = (&designs, *members < MEMBERS_MOST * 2) {
-                *members += 1;
-                // Tendrils streaming behind (a weaver's long), under the body.
-                let segs = match kind {
-                    1 => 7,
-                    2 => 2,
-                    3 => 0,
-                    _ => 3,
-                };
-                if tcell >= 1.0 {
-                    let ph = real as f32 * 5.0 + (key % 97) as f32;
-                    for side in [-1.0f32, 1.0] {
-                        for j in 0..segs {
-                            let back = (0.55 + 0.3 * j as f32) / v.mpp as f32;
-                            let sway = (0.22 * side + 0.16 * (ph - 0.9 * j as f32 + side).sin() * (1.0 + 0.35 * j as f32)) / v.mpp as f32;
-                            quad(pos, col, p.x - hx * back - hy * sway, p.y - hy * back + hx * sway, tcell, metal(crate::look::Metal::Sinew));
-                        }
-                    }
-                }
-                match kind {
-                    2 => {
-                        // A dart: a sliver of pale metal behind an eye.
-                        let c = (1.0 / v.mpp as f32 * 0.5).round().max(1.0);
-                        quad(pos, col, p.x - hx * c, p.y - hy * c, c, metal(crate::look::Metal::Bone));
-                        quad(pos, col, p.x, p.y, c, eye);
-                    }
-                    3 => {
-                        // A lantern: a dark shell round a bright eye.
-                        let c = (1.0 / v.mpp as f32).round().max(1.0);
-                        // (Four plates round the eye, a cross, each with a
-                        // tendril drifting from it.)
-                        let ph = real as f32 * 1.7 + (key % 53) as f32;
-                        for (k, (dx, dy)) in [(0.0f32, -1.0f32), (-1.0, 0.0), (1.0, 0.0), (0.0, 1.0)].into_iter().enumerate() {
-                            quad(pos, col, p.x + dx * c, p.y + dy * c, c, metal(if dy > 0.5 { crate::look::Metal::Strut } else { crate::look::Metal::Armour }));
-                            let sway = 0.6 * (ph + k as f32 * 1.6).sin() * c;
-                            quad(pos, col, p.x + dx * 2.0 * c - dy * sway, p.y + dy * 2.0 * c + dx * sway, (0.5 * c).round().max(1.0), metal(crate::look::Metal::Sinew));
-                            quad(pos, col, p.x + dx * 2.8 * c - dy * 1.6 * sway, p.y + dy * 2.8 * c + dx * 1.6 * sway, (0.5 * c).round().max(1.0), metal(crate::look::Metal::Sinew));
-                        }
-                        let k = 0.6 + 0.4 * (real as f32 * 1.3 + (key % 61) as f32).sin();
-                        quad(pos, col, p.x, p.y, c, crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k]));
-                        if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
-                            crate::fx::emit(x, y, 9.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.4 * k);
-                        }
-                    }
-                    _ => crate::machines::draw_cutter(ds, &scr, p, key, (hx, hy), 1, [lc[0] * dim, lc[1] * dim, lc[2] * dim], crate::lights::Lights::glimmer(real, key), None, pos, col),
-                }
-            } else {
-                // A mark: a cutter's own size and never under two pixels; a
-                // dart one pixel less, a lantern one more, with its eye.
-                let base = ((1.4 / v.mpp) as f32).max(2.0).round();
-                match kind {
-                    2 => quad(pos, col, p.x, p.y, (base - 1.0).max(1.0), metal(crate::look::Metal::Bone)),
-                    3 => {
-                        quad(pos, col, p.x, p.y, base + 1.0, metal(crate::look::Metal::Armour));
-                        let k = 0.6 + 0.4 * (real as f32 * 1.3 + (key % 61) as f32).sin();
-                        quad(pos, col, p.x, p.y, 1.0, crate::machines::lin([lc[0] * k, lc[1] * k, lc[2] * k]));
-                        if EYES_LIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < EYES_LIGHT_MOST {
-                            crate::fx::emit(x, y, 9.0, [lc[0] * 255.0, lc[1] * 255.0, lc[2] * 255.0], 0.4 * k);
-                        }
-                    }
-                    _ => {
-                        quad(pos, col, p.x, p.y, base, metal(if layer == 0 { crate::look::Metal::Armour } else { crate::look::Metal::Strut }));
-                        // (A weaver's tail, and one eye in three.)
-                        if kind == 1 {
-                            quad(pos, col, p.x - hx * base, p.y - hy * base, 1.0, metal(crate::look::Metal::Sinew));
-                        }
-                        if key % 3 == 0 {
-                            quad(pos, col, p.x + if hx >= 0.0 { 0.5 } else { -0.5 } * (base - 1.0), p.y + if hy >= 0.0 { 0.5 } else { -0.5 } * (base - 1.0), 1.0, eye);
-                        }
-                    }
-                }
-            }
+            painter.paint(pos, col, members, key, kind, layer, x, y, dir);
         };
         let unit = |h: u64, k: u64| crate::rnd::unit(h, k);
         // A task a rope, and one for the millers.
