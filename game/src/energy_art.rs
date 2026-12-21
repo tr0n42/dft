@@ -1592,6 +1592,71 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
         }
     }
     // (The stamp's dust is the device module's, on the lever.)
+    quads += couriers_at(scr, to_screen, a, pic, &to_world, up, now, lc, lamp, pos, col);
+    // Its legs crashing down: dust at every foot; its mechanisms groaning
+    // to life: steam from its joints.
+    let (crash1, heart1) = (ap(&pp, "crash_to"), ap(&pp, "heart_to"));
+    if (crash1..crash1 + 0.5).contains(&p.boot.t) {
+        for f in p.feet {
+            puffs.dust.push((f.0, f.1, 18.0));
+        }
+    }
+    if (heart1..heart1 + 2.5).contains(&p.boot.t) {
+        for k in [-30.0f32, -12.0, 12.0, 30.0] {
+            let (wx, wy) = to_world(k, 4.0);
+            puffs.smoke.push((wx, wy, k.signum() as f64 * 6.0, 0.7, 0.0, true));
+        }
+    }
+    // (The black hole's dark flash on its own body too (the director's E40): as the front passes
+    // the machine its every block drops to under half its light, held through the dark moment,
+    // coming back as the disk lights.)
+    if a.tier == 4 && p.boot.t < 1e8 && p.boot.heart >= 1.0 {
+        let mech = p.boot.mech.clamp(0.0, 1.0) as f64;
+        let f = if (0.265..0.4).contains(&mech) {
+            0.42
+        } else if mech >= 0.4 {
+            0.42 + 0.58 * smooth(((mech - 0.4) / 0.6).min(1.0))
+        } else {
+            1.0
+        } as f32;
+        if f < 1.0 {
+            for c in &mut col[col_start..] {
+                c[0] *= f;
+                c[1] *= f;
+                c[2] *= f;
+            }
+        }
+    }
+    quads
+}
+
+
+/// Its couriers alone (`draw` draws them with the rest): for an Accumulator off the screen whose
+/// couriers' lanes cross it (cull.rs: the lanes run hundreds of metres up to the storage ships,
+/// and went with the machine as it left the window). Returns the blocks drawn.
+#[allow(clippy::too_many_arguments)]
+#[allow(dead_code)] // (The machine viewer has no use for it.)
+pub fn draw_couriers(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, seed: u64, yaw: Option<i32>, now: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
+    let p = pose(a, now);
+    let pp = machines::params();
+    let m = if yaw.is_some() { model_for_turns(seed, a.id as usize, a.tier) } else { model_for(seed, a.id as usize, a.tier) };
+    let yi = (yaw.unwrap_or_else(|| api(&pp, "yaw")).clamp(-3, 3) + 3) as usize;
+    let f = p.facing;
+    let (ca, sa) = (p.angle.cos(), p.angle.sin());
+    let up = (p.mid.0 / p.mid.0.hypot(p.mid.1).max(1.0), p.mid.1 / p.mid.0.hypot(p.mid.1).max(1.0));
+    let lx = |x: f32| if f < 0.0 { -x - 1.0 } else { x };
+    let to_world = |x: f32, y: f32| -> (f64, f64) {
+        let (u, w) = (lx(x) as f64 + 0.5, y as f64 + 0.5);
+        (p.mid.0 + u * ca - w * sa, p.mid.1 + u * sa + w * ca)
+    };
+    couriers_at(scr, to_screen, a, &m.chassis[yi], &to_world, up, now, lc, lamp, pos, col)
+}
+
+/// The couriers, from its chassis picture `pic` placed by `to_world`, `up` away from the body's
+/// middle.
+#[allow(clippy::too_many_arguments)]
+fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swarm::AccView, pic: &Pic, to_world: &dyn Fn(f32, f32) -> (f64, f64), up: (f64, f64), now: f64, lc: [f32; 3], lamp: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
+    let mut quads = 0;
     // Couriers: fuel down into the receiving bay in jittered, winding lanes,
     // milling a moment before they go in; cells up from the export bay on a
     // lane of their own, glowing, with a spark trail.
@@ -1663,40 +1728,6 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             }
             quads += r2.flush(pos, col);
             n += 1;
-        }
-    }
-    // Its legs crashing down: dust at every foot; its mechanisms groaning
-    // to life: steam from its joints.
-    let (crash1, heart1) = (ap(&pp, "crash_to"), ap(&pp, "heart_to"));
-    if (crash1..crash1 + 0.5).contains(&p.boot.t) {
-        for f in p.feet {
-            puffs.dust.push((f.0, f.1, 18.0));
-        }
-    }
-    if (heart1..heart1 + 2.5).contains(&p.boot.t) {
-        for k in [-30.0f32, -12.0, 12.0, 30.0] {
-            let (wx, wy) = to_world(k, 4.0);
-            puffs.smoke.push((wx, wy, k.signum() as f64 * 6.0, 0.7, 0.0, true));
-        }
-    }
-    // (The black hole's dark flash on its own body too (the director's E40): as the front passes
-    // the machine its every block drops to under half its light, held through the dark moment,
-    // coming back as the disk lights.)
-    if a.tier == 4 && p.boot.t < 1e8 && p.boot.heart >= 1.0 {
-        let mech = p.boot.mech.clamp(0.0, 1.0) as f64;
-        let f = if (0.265..0.4).contains(&mech) {
-            0.42
-        } else if mech >= 0.4 {
-            0.42 + 0.58 * smooth(((mech - 0.4) / 0.6).min(1.0))
-        } else {
-            1.0
-        } as f32;
-        if f < 1.0 {
-            for c in &mut col[col_start..] {
-                c[0] *= f;
-                c[1] *= f;
-                c[2] *= f;
-            }
         }
     }
     quads

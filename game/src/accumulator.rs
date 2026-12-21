@@ -41,13 +41,19 @@ pub struct Built {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn build(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, ground: &(dyn Fn((f64, f64)) -> (f64, f64) + Sync)) -> Built {
+/// `whole`: the machine and all it draws; else only its couriers (it is off the screen and their
+/// lanes cross it: cull.rs).
+pub fn build(scr: &crate::machines::Screen, v: &crate::view::View, a: &dft_sim::swarm::AccView, now: f64, real_t: f64, lc: [f32; 3], lamp: f32, ground: &(dyn Fn((f64, f64)) -> (f64, f64) + Sync), whole: bool) -> Built {
     // (Its buffers taken from a pool and given back once laid: fresh ones each frame were 10 MB
     // of new memory an Accumulator, and the system's page faults ran them one at a time.)
     let (pos, col) = POOL.lock().unwrap().pop().unwrap_or_default();
     let mut b = Built { pos, col, lights: Vec::new(), puffs: crate::energy_art::Puffs::default(), quads: 0 };
     let t0 = std::time::Instant::now();
-    b.quads = crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, &mut b.pos, &mut b.col, &mut b.lights, &mut b.puffs, Some(ground));
+    b.quads = if whole {
+        crate::energy_art::draw(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, real_t, lc, lamp, &mut b.pos, &mut b.col, &mut b.lights, &mut b.puffs, Some(ground))
+    } else {
+        crate::energy_art::draw_couriers(scr, &|x, y| v.to_screen(x, y), a, crate::energy_art::ACC_SEED, None, now, lc, lamp, &mut b.pos, &mut b.col)
+    };
     if dft_sim::flag!("DFT_DRAWPROF") {
         eprintln!("accone: {:.2} ms, {} quads", t0.elapsed().as_secs_f64() * 1000.0, b.quads);
     }
@@ -115,4 +121,30 @@ pub fn pour_movers(v: &crate::view::View) {
             crate::smoke::mover(crate::smoke::Mover { at, r, vel, rate: 3.0 });
         }
     }
+}
+
+/// Everything its couriers can be drawn over (cull.rs): from its body up to the storage ship's
+/// valve they go to (or the mother swarm, with no ship), with room for their lanes' spread and
+/// winding. Empty with no courier trip under way.
+pub fn courier_box(a: &dft_sim::swarm::AccView, now: f64) -> crate::cull::Aabb {
+    let mut bb = crate::cull::Aabb::EMPTY;
+    // (Each trip's six a little behind one another: the last leaves its end up to 0.28 of the
+    // trip's time after it.)
+    if !a.trips.iter().any(|&(_, t0, t1, _)| now > t0 && now < t1 + 0.3 * (t1 - t0).max(0.0) + 0.1) {
+        return bb;
+    }
+    let p = crate::energy_art::pose(a, now);
+    let up = (p.mid.0 / p.mid.0.hypot(p.mid.1).max(1.0), p.mid.1 / p.mid.0.hypot(p.mid.1).max(1.0));
+    bb.add_r(p.mid, 60.0);
+    // (The ship nearest its export bay, somewhere on its hull: each ship that could be the
+    // nearest to a point of the hull.)
+    let side = (-up.1, up.0);
+    for (s, u) in [(0.0, 0.0), (-40.0, 0.0), (40.0, 0.0), (0.0, 40.0), (-40.0, 40.0), (40.0, 40.0)] {
+        if let Some((d, _)) = crate::eships::dock_near((p.mid.0 + side.0 * s + up.0 * u, p.mid.1 + side.1 * s + up.1 * u)) {
+            bb.add_r(d, 40.0);
+        }
+    }
+    // (With no ship they go to the mother swarm's height, up to 72 m to the side, winding 26 m.)
+    bb.add_r((up.0 * a.mother_r, up.1 * a.mother_r), 110.0);
+    bb.pad(30.0)
 }

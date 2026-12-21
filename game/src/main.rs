@@ -104,6 +104,7 @@ mod lava;
 mod fog;
 mod log;
 mod farview;
+mod cull;
 mod flockflow;
 mod flowaudit;
 mod pace;
@@ -913,6 +914,9 @@ fn to_corner(o: Res<Options>, mut windows: Query<&mut Window, With<bevy::window:
     // put in the corner only once Windows says it is there. If that is
     // never so (no Claude Code window found, or its desktop unknown), it
     // stays off screen.
+    // (Since 21 Dec it stays off screen for good unless DFT_TEST_ON_SCREEN=1: Benjamin, "run the
+    // game offscreen. your window is popping up over my full screen application", working on
+    // the Claude Code window's own desktop, where the corner put it, always on top.)
     let Ok(mut w) = windows.single_mut() else { return };
     match state.0 {
         0 => {
@@ -920,6 +924,11 @@ fn to_corner(o: Res<Options>, mut windows: Query<&mut Window, With<bevy::window:
             w.skip_taskbar = true;
             w.focused = false;
             w.visible = true;
+            if std::env::var_os("DFT_TEST_ON_SCREEN").is_none() {
+                eprintln!("test window: off screen (DFT_TEST_ON_SCREEN=1 to show it in Claude Code's corner)");
+                state.0 = 3;
+                return;
+            }
             match host_window() {
                 Some(((hx, hy, hw, _hh), host)) => {
                     // (No wider than the host; the same shape if it must shrink.)

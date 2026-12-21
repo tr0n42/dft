@@ -710,6 +710,10 @@ pub fn set_px_origin(v: &Screen) {
     *SCREEN_HALF.lock().unwrap() = (v.w * 0.75 + 2.0, v.h * 0.75 + 2.0);
 }
 
+/// The margin round the window, in screen pixels, inside which things are still drawn (cull.rs
+/// has the rule; here so the ships, shared with the machine viewer, can use it too).
+pub const EDGE_PX: f64 = 48.0;
+
 const NO_CLIP: (f32, f32, f32, f32) = (f32::MIN, f32::MAX, f32::MIN, f32::MAX);
 
 /// Half the window (px, with a margin): blocks past it are not sent (the performance critic,

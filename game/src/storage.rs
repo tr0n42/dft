@@ -816,7 +816,8 @@ fn place(
         }
     }
     let v = *view;
-    let (l, b, r, t) = v.bounds();
+    // (What may show: the window with the shared margin, cull.rs.)
+    let (l, b, r, t) = crate::cull::Cull::new(&v).seen.ltrb_tuple();
     // One texel a metre, as the ground (never smaller than half a pixel).
     // True to scale at every zoom (never under two pixels across).
     let px_per_m = (1.0 / v.mpp) as f32;

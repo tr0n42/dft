@@ -369,6 +369,26 @@ fn feeds(fleet: Res<Fleet>, mut out: ResMut<Feeds>, time: Res<Time<Real>>, mut l
 const JUMP_M: f64 = 40.0;
 /// How fast stand-ins and couriers fly (m/s).
 const GHOST_MPS: f64 = 24.0;
+/// How far a cutter's picture reaches from its middle (m): its body and its tendrils trailing.
+const CUTTER_REACH_M: f64 = 3.0;
+
+/// Cutters drawn as bodies (else marks) while a pixel is at most 0.6 m, with a buffer.
+static CUTTER_SHAPES: std::sync::Mutex<crate::cull::Band> = std::sync::Mutex::new(crate::cull::Band::new(0.6, 0.06));
+
+/// Everything a hauler at `p` draws (cull.rs): its hull and arms, `reach` m round it, and while
+/// it is refitted the strand of couriers coming down to it from the mother swarm (at `alt` m from
+/// the body's middle). (Until 21 Dec the strand went with the hauler as it left the window.)
+fn hauler_box(hl: &dft_sim::swarm::HaulerView, p: (f64, f64), reach: f64, alt: f64) -> crate::cull::Aabb {
+    let mut bb = crate::cull::Aabb::around(p, reach);
+    if hl.refit.is_some() {
+        let r = p.0.hypot(p.1).max(1.0);
+        let up = alt.max(r + 60.0);
+        // (Winding up to 14 m off its way.)
+        bb.add_r((p.0 / r * up, p.1 / r * up), 20.0);
+        bb = bb.pad(16.0);
+    }
+    bb
+}
 
 /// A cut's chips, thrown at real time `due`: `n` of colour `c` (sRGB
 /// 0-255) at up to `speed` m/s, and a hot spark if `hot`.
@@ -967,14 +987,17 @@ fn draw(
     // A cutter is about a metre (machines.rs, its cells a quarter metre):
     // its blocks are drawn while it is two pixels or more across; zoomed out
     // further, each drone is a mark (MIN_PX), approximated by screen cells.
-    let tiny = v.mpp > 0.6;
+    // (On a zoom band with a buffer, cull.rs: changing over only 6% past 0.6 m a pixel, so a
+    // zoom resting on it doesn't flicker between bodies and marks.)
+    let tiny = !CUTTER_SHAPES.lock().unwrap().fine(v.mpp);
     let gpx = MIN_PX;
     let real_half = (0.7 / v.mpp) as f32;
     let half = if tiny { gpx / 2.0 } else { real_half };
-    // A drone this far outside the window can't show.
-    let (l, b, r, t) = v.bounds();
-    let m = 2.0 * half as f64 * v.mpp;
-    let (l, b, r, t) = (l - m, b - m, r + m, t + m);
+    // What may show (cull.rs, the one rule for every craft): the window with a margin of
+    // cull::EDGE_PX at this zoom, and a drone's own reach (its body and tendrils, or its mark)
+    // round its middle on top.
+    let cull = crate::cull::Cull::new(&v);
+    let (l, b, r, t) = cull.seen.pad((2.0 * half as f64 * v.mpp).max(CUTTER_REACH_M)).ltrb_tuple();
     let pool = ComputeTaskPool::get();
     let chunk = 16384;
     let sky = fleet.paths.sky_r();
@@ -1322,6 +1345,7 @@ fn draw(
             now,
             real_dt: time.delta_secs_f64(),
             bounds: v.bounds(),
+            cull,
             fields: &fleet.paths.fields,
             haulers: &hauler_at,
             blown_slot: &blown_slot,
@@ -1370,7 +1394,7 @@ fn draw(
             });
         }
         fleet.flow = flow;
-        let shapes = v.mpp <= 0.6;
+        let shapes = !tiny;
         let designs = crate::machines::cutters(body.0.spec.seed);
         let designs = &designs;
         let recent = &recent;
@@ -1570,7 +1594,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 }
                 None => (x, y),
             };
-            if x < l - near || x > r + near || y < b - near || y > t + near {
+            if !cull.sees(&hauler_box(hl, (x, y), near, shape.alt)) {
                 continue;
             }
             // A hauler moves the smoke it is in (Benjamin, 14 Dec: "haulers
@@ -1689,7 +1713,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 if draw {
                     let e = k * k * (3.0 - 2.0 * k);
                     let (x, y) = (g.from.0 + (to.0 - g.from.0) * e, g.from.1 + (to.1 - g.from.1) * e);
-                    if x > l && x < r && y > b && y < t {
+                    if cull.sees_point((x, y), CUTTER_REACH_M) {
                         let dir = ((to.0 - g.from.0) as f32, (to.1 - g.from.1) as f32);
                         crate::machines::draw_cutter(&cdesigns, &scr, v.to_screen(x, y), g.id, dir, 2, lc, 0.6, None, &mut pos, &mut col);
                     }
@@ -1726,7 +1750,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                         let jx = (dft_sim::noise::unit(h) - 0.5) * 6.0 + (now * 1.3 + j as f64).sin() * 0.8;
                         let jy = (dft_sim::noise::unit(h ^ 0x55) - 0.5) * 6.0 + (now * 1.1 + j as f64 * 2.0).cos() * 0.8;
                         let (x, y) = (bx + jx, by + jy);
-                        if x > l && x < r && y > b && y < t {
+                        if cull.sees_point((x, y), CUTTER_REACH_M) {
                             crate::machines::draw_cutter(&cdesigns, &scr, v.to_screen(x, y), h, dir, 2, lc, 0.6, None, &mut pos, &mut col);
                         }
                     }
@@ -1751,7 +1775,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         let arriving: Vec<(f64, f64, f64)> = fleet.flow.arriving.iter().copied().filter(|&(x, y, _)| x > l - 60.0 && x < r + 60.0 && y > b - 60.0 && y < t + 60.0).collect();
         for &(k, x, y, ext) in &placed {
             let hl = &haulers[k];
-            if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
+            if !cull.sees(&hauler_box(hl, (x, y), reach, shape.alt)) {
                 continue;
             }
             let p = v.to_screen(x, y);
@@ -1923,27 +1947,22 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 }
                 (ux * (r - 60.0), uy * (r - 60.0))
             };
-            let mut vis: Vec<&dft_sim::swarm::AccView> = Vec::new();
+            // (Each as one of two boxes reaches the view (cull.rs): the machine, a box round it of
+            // its size and the black hole's reach (the performance critic, 17 Dec), drawn whole;
+            // else its couriers' lanes, up to the storage ships hundreds of metres away, drawn
+            // alone (until 21 Dec they went with the machine as it left the window, a stream
+            // in the middle of the screen vanishing at once). Its devices' memory runs from the
+            // clock, so frames skipped cost nothing in what is shown.)
+            let mut vis: Vec<(&dft_sim::swarm::AccView, bool)> = Vec::new();
             for a in &accs {
-                // (Only in view: a box round it of its size and the black
-                // hole's reach; the performance critic, 17 Dec. Its devices'
-                // memory runs from the clock, so frames skipped cost nothing
-                // in what is shown.)
                 let g = a.foot_r.iter().sum::<f64>() / 4.0 + 110.0;
-                let sp = v.to_screen(a.a.cos() * g, a.a.sin() * g);
-                let reach = (220.0 / v.mpp) as f32;
-                // (Falling from orbit it is far over its ground: judged where
-                // it is then.)
-                let sp = if now < a.landed + 1.0 {
-                    let p = crate::accumulator::pose(a, now);
-                    v.to_screen(p.mid.0, p.mid.1)
-                } else {
-                    sp
-                };
-                if sp.x.abs() > v.w as f32 * 0.5 + reach || sp.y.abs() > v.h as f32 * 0.5 + reach {
-                    continue;
+                // (Falling from orbit it is far over its ground: judged where it is then.)
+                let mid = if now < a.landed + 1.0 { crate::accumulator::pose(a, now).mid } else { (a.a.cos() * g, a.a.sin() * g) };
+                if cull.sees(&crate::cull::Aabb::around(mid, 220.0)) {
+                    vis.push((a, true));
+                } else if cull.sees(&crate::accumulator::courier_box(a, now)) {
+                    vis.push((a, false));
                 }
-                vis.push(a);
             }
             // (Each in view built on its own thread into its own blocks, then laid in order and its
             // smoke poured here: a herd of them is scenery (Benjamin, 18 Dec: "We will have a
@@ -1951,9 +1970,9 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             // frame").)
             let t_acc = std::time::Instant::now();
             crate::accumulator::set_levers();
-            let one = |a: &&dft_sim::swarm::AccView| {
+            let one = |&(a, whole): &(&dft_sim::swarm::AccView, bool)| {
                 let lamp = crate::lights::Lights::pulse(real_t, a.a);
-                crate::accumulator::build(&scr, &v, a, now, real_t, lc, lamp, &ground)
+                crate::accumulator::build(&scr, &v, a, now, real_t, lc, lamp, &ground, whole)
             };
             // (DFT_ACC_SERIAL=1 builds them one by one: to measure against.)
             let built: Vec<_> = if dft_sim::flag!("DFT_ACC_SERIAL") {
@@ -2007,10 +2026,12 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     col.set_len(b_c + n_c);
                 }
             }
-            for (a, b) in vis.iter().zip(built) {
+            for (&(a, whole), b) in vis.iter().zip(built) {
                 quads += b.quads;
                 al.extend_from_slice(&b.lights);
-                crate::accumulator::pour(&v, a, now, real_t, &b.puffs);
+                if whole {
+                    crate::accumulator::pour(&v, a, now, real_t, &b.puffs);
+                }
                 crate::accumulator::give_back(b.pos, b.col);
             }
             crate::accumulator::pour_movers(&v);

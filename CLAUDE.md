@@ -49,6 +49,13 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   second of a save, and F1 > tuning has a slider for each. In code: `world.tune.get("name",
   default)` (sim, `sim = true`) or `crate::tune::screen("name", default)` (game). A .bat can force a
   screen number at launch with `set DFT_TUNE=name=value,...` (over the file and its sliders).
+- Culling (game/src/cull.rs, 21 Dec): one rule for every craft. A group is culled by a box
+  holding everything it draws (its couriers' lanes, trips, legs), never its middle plus a
+  guessed reach; the view's margin is `EDGE_PX` screen pixels at any zoom; flocks are found
+  through `Regions` (a grid); zoom detail switches go through `Band` (with a buffer). A new
+  craft or effect that draws away from its middle gives its honest box. `tools/film/vanish.py`
+  finds anything vanishing in a panned tape (`--view x,y,mpp --pan amp,period`, KEEP_PNG=1).
+- Claude's test windows stay off screen (`--corner`); DFT_TEST_ON_SCREEN=1 only with his OK.
 - The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):
   0 a real blast, 1 a movie's, 0.35 today's look. When Benjamin asks for "more spectacular",
   move it (or one `spectacle_<part>`) and say the numbers. New weapons name their parts on it.

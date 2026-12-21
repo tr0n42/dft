@@ -1,12 +1,14 @@
 ---
 name: test-window-corner
-description: "Test game windows: --corner --background → on Claude Code's own virtual desktop, top-right corner over its window; never on Benjamin's working desktop"
+description: "Test game windows stay OFF SCREEN (--corner --background; since 21 Dec the corner only with DFT_TEST_ON_SCREEN=1); never over Benjamin's work"
 metadata:
   node_type: memory
   type: feedback
   originSessionId: 6d27b490-4ca0-4e30-96e8-803d499aae6a
   modified: 2026-12-17T20:42:04.322Z
 ---
+
+**21 Dec 2026 update:** Benjamin: "run the game offscreen. your window is popping up over my full screen application" (he was on Claude Code's desktop; the corner window is always-on-top). `--corner` now keeps the window at -32000,-32000 for good; the corner placement below happens only with DFT_TEST_ON_SCREEN=1, which needs his OK. Check err.txt says "test window: off screen".
 
 Launch the game for Claude's own test runs with `--corner --background` (tape.sh, film.sh, gif.sh do). Since 17 Dec 2026 (`to_corner`, `host_desktop_reached` in game/src/main.rs): shown off screen, unfocused, no taskbar; moved to the virtual desktop of the Claude Code window; snapped to that window's top-right corner only once Windows confirms it is there. Never confirmed → stays off screen.
 

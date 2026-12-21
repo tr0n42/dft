@@ -1892,7 +1892,7 @@ pub fn draw(
             len: p.len as f64,
         });
         let sp = to_screen(world.0, world.1);
-        let reach = p.len / scr.mpp as f32;
+        let reach = p.len / scr.mpp as f32 + crate::machines::EDGE_PX as f32;
         if sp.x.abs() > scr.w * 0.5 + reach || sp.y.abs() > scr.h * 0.5 + reach {
             continue;
         }
@@ -3346,7 +3346,9 @@ fn couriers(
                 let x = from.0 + (to.0 - from.0) * e + side.0 * wig + ship.up.0 * lift;
                 let y = from.1 + (to.1 - from.1) * e + side.1 * wig + ship.up.1 * lift;
                 let sp = to_screen(x, y);
-                if sp.x.abs() > scr.w * 0.5 + 8.0 || sp.y.abs() > scr.h * 0.5 + 8.0 {
+                // (The shared margin round the window: cull.rs.)
+                let m = crate::machines::EDGE_PX as f32;
+                if sp.x.abs() > scr.w * 0.5 + m || sp.y.abs() > scr.h * 0.5 + m {
                     continue;
                 }
                 let d = (

@@ -413,7 +413,9 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
         // One drone, drawn: its kind (0 cutter, 1 weaver, 2 dart, 3 lantern),
         // its depth, where, its heading.
         let paint = |o: &mut [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3], members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64), _a: f64| {
-            if x < l - 4.0 || x > r + 4.0 || y < b - 4.0 || y > t + 4.0 {
+            // (A drone's reach, 4 m, and the shared margin at this zoom: cull.rs.)
+            let m = 4.0 + crate::cull::EDGE_PX * v.mpp;
+            if x < l - m || x > r + m || y < b - m || y > t + m {
                 return;
             }
             let dim = [0.5f32, 0.75, 1.0][layer];
