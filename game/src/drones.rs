@@ -2031,7 +2031,12 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 };
                 let lamp = crate::lights::Lights::pulse(real_t, shape.centre);
                 let inp = crate::eships::Inputs { store: &store, made_other, spent, now, lc, lamp };
+                let t_ships = std::time::Instant::now();
+                let q0 = quads;
                 quads += crate::eships::draw(&scr, &|x, y| v.to_screen(x, y), &|a| shape.at(a), shape.centre, shape.half, shape.alt, shape.whole, &inp, &mut pos, &mut col);
+                if dft_sim::flag!("DFT_DRAWPROF") {
+                    eprintln!("shipprof: {:.2} ms, {} ships, {} in view, {} quads", t_ships.elapsed().as_secs_f64() * 1000.0, store.ships.len() + crate::eships::fake_count(), crate::eships::drawn(), quads - q0);
+                }
             }
         }
         dp.mark(2);

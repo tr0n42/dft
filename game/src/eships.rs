@@ -204,12 +204,16 @@ struct Col {
 /// where couriers come and go, its vents, its middle and its length.
 struct Pic {
     cells: Vec<Cell>,
+    /// Each block's colour where it never changes (metal, the kit's accents, the eyes;
+    /// linear, for the mesh): worked out once, not every frame.
+    base: Vec<[f32; 4]>,
     cols: Vec<Col>,
     dock: (f32, f32),
     outlet: (f32, f32),
     vents: Vec<(f32, f32)>,
     mid: (f32, f32),
     len: f32,
+    #[allow(dead_code)]
     accents: [[f32; 3]; 4],
     #[allow(dead_code)]
     kit: Kit,
@@ -670,7 +674,19 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32) -> Pic {
     let mid = ((umin + umax) as f32 * 0.5, (wmin + wmax) as f32 * 0.5);
     let win_h = if cols.is_empty() { 1.0 } else { cols.iter().map(|c| (c.top - c.bot) as f32).sum::<f32>() / cols.len() as f32 };
     let tank_mid = (-(n * sl) as f32 * 0.5, hgt * 0.45);
-    Pic { cells, cols, dock, outlet, vents, mid, len: (umax - umin) as f32, accents, kit, tank_mid, win_h }
+    let base = cells
+        .iter()
+        .map(|c| {
+            let gr = unit(((c.u as i64 as u64) << 20) ^ (c.w as i64 as u64), seed ^ 0x6A) as f32;
+            lin(match c.c {
+                C::M(m, s) => m.lit(gr, s as i32),
+                C::Acc(n, s) => accents[n as usize].map(|x| (x * crate::machines::LIGHT_STEPS[(s.clamp(-1, 1) + 1) as usize]).min(1.0)),
+                C::Eye => if c.w % 2 == 0 { Metal::Dark.lit(gr, 0) } else { Metal::Dark.lit(gr, 1) },
+                _ => Metal::Dark.lit(gr, 0),
+            })
+        })
+        .collect();
+    Pic { cells, base, cols, dock, outlet, vents, mid, len: (umax - umin) as f32, accents, kit, tank_mid, win_h }
 }
 
 static PICS: LazyLock<Mutex<HashMap<(u64, u32, Kit, u8), Arc<Pic>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -770,6 +786,18 @@ static FORCED_LAYERS: LazyLock<Option<[f64; 5]>> = LazyLock::new(|| {
 /// `whole` a closed ring), and the couriers between them and the swarm.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64) -> (f64, f64), centre: f64, half: f64, alt: f64, whole: bool, inp: &Inputs, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) -> usize {
+    // (DFT_SHIP_FAKE=n: n more ships of 9 segments, drawn only, for measuring a full fleet.)
+    let fake = fake_count();
+    let mut faked;
+    let inp = if fake > 0 {
+        faked = inp.store.clone();
+        for i in 0..fake {
+            faked.ships.push((dft_sim::cells::Store::seed_for(1000 + i), 9, 9, 0.0, 0.0));
+        }
+        &Inputs { store: &faked, made_other: inp.made_other, spent: inp.spent, now: inp.now, lc: inp.lc, lamp: inp.lamp }
+    } else {
+        inp
+    };
     let now = inp.now;
     let layers = FORCED_LAYERS.unwrap_or(inp.store.layers);
     let fill: f64 = layers.iter().sum::<f64>().min(1.0);
@@ -784,6 +812,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
         m + h
     };
     let mut quads = 0;
+    let mut jobs = Vec::new();
     let mut now_list = Vec::with_capacity(inp.store.ships.len());
     let range = if whole { None } else { Some((centre - half * 0.85, centre + half * 0.85)) };
     let seen: std::collections::HashSet<u64> = inp.store.ships.iter().map(|s| s.0).collect();
@@ -868,13 +897,14 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
         if sp.x.abs() > scr.w * 0.5 + reach || sp.y.abs() > scr.h * 0.5 + reach {
             continue;
         }
+        DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let lean = (-fl.acc * 0.25).clamp(-0.03, 0.03) as f32 * face;
         let ang = (up.1.atan2(up.0) - std::f64::consts::FRAC_PI_2) as f32 + lean;
         // Growth: the newest segment budding (its blocks going on in a scattered order, each
         // flaring in the swarm's light as it goes on), or the whole ship being built.
         let grow = if building { Some((((now - built) / BIRTH_S) as f32, None)) } else if grown > built + 0.5 && now < grown + GROW_S { Some((((now - grown) / GROW_S) as f32, Some(segs as u8))) } else { None };
         let look = Look { layers, fill, best_kind, top_kind, level: inp.store.level, inflow: inp.made_other > 0.0, outflow: inp.spent > 0.0, lc: inp.lc, lamp: inp.lamp };
-        quads += paint(scr, sp, ang, sx, &p, &look, &fl.tilt, now, seed, grow, pos, col);
+        jobs.push((p.clone(), sp, ang, sx, look, fl.tilt, seed, grow));
         // Its light: the fluid's, from its window, the most energetic kind present the
         // strongest; its lift vents.
         if fill > 0.01 {
@@ -902,6 +932,24 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
     }
     st.now = now_list.clone();
     drop(st);
+    // (Each ship painted on its own thread, laid down in order: a crowd of them close in cost
+    // 18 ms on one; the performance pass, 20 Dec.)
+    {
+        use rayon::prelude::*;
+        let done: Vec<(Vec<[f32; 3]>, Vec<[f32; 4]>, usize)> = jobs
+            .par_iter()
+            .map(|(p, sp, ang, sx, look, tilt, seed, grow)| {
+                let (mut ps, mut cs) = (Vec::new(), Vec::new());
+                let q = paint(scr, *sp, *ang, *sx, p, look, tilt, now, *seed, *grow, &mut ps, &mut cs);
+                (ps, cs, q)
+            })
+            .collect();
+        for (ps, cs, q) in done {
+            pos.extend_from_slice(&ps);
+            col.extend_from_slice(&cs);
+            quads += q;
+        }
+    }
     quads += couriers(scr, to_screen, &now_list, at, alt, inp, top_kind, pos, col);
     quads
 }
@@ -909,6 +957,7 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, at: &dyn Fn(f64)
 /// What every ship shows this frame: the store's layers and fill, the kinds
 /// at the bottom and top and the one packed now, whether power comes in and
 /// goes out, the swarm's light colour and lamp pulse.
+#[derive(Clone)]
 pub struct Look {
     pub layers: [f64; 5],
     pub fill: f64,
@@ -936,10 +985,9 @@ fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: 
     let growing_part = grow.and_then(|x| x.1);
     let building = grow.is_some() && growing_part.is_none();
     let fluid = FluidNow::new(&layers, fill, tilt, now, seed, g as f32 / p.win_h.max(1.0));
-    let acc_c = p.accents;
     let mut col_i = 0usize;
     let mut cur = ColNow::default();
-    for c in &p.cells {
+    for (ci, c) in p.cells.iter().enumerate() {
         if g > 1 && ((c.u as i32).rem_euclid(g) != 0 || (c.w as i32).rem_euclid(g) != 0) {
             continue;
         }
@@ -953,44 +1001,51 @@ fn paint(scr: &Screen, sp: Vec2, ang: f32, sx: f32, p: &Pic, look: &Look, tilt: 
             }
             _ => false,
         };
-        let gr = unit(((c.u as i64 as u64) << 20) ^ (c.w as i64 as u64), seed ^ 0x6A) as f32;
-        let rgbv: [f32; 3] = if fresh {
-            [lc[0] * 1.6, lc[1] * 1.6, lc[2] * 1.6]
-        } else {
-            match c.c {
-                C::M(m, s) => m.lit(gr, s as i32),
-                C::Acc(n, s) => acc_c[n as usize].map(|x| (x * crate::machines::LIGHT_STEPS[(s.clamp(-1, 1) + 1) as usize]).min(1.0)),
-                C::Eye => if c.w % 2 == 0 { Metal::Dark.lit(gr, 0) } else { Metal::Dark.lit(gr, 1) },
-                C::Valve(k) => {
-                    let open = if k == 0 { look.inflow || st_level_flow(now, seed) } else { look.outflow };
-                    if open { rgb(FLUIDS[if k == 0 { look.level as usize } else { top_kind as usize }].meniscus) } else { Metal::Dark.lit(gr, 0) }
+        let (u, w) = ((c.u as f32 + 0.5 - p.mid.0) * sx, c.w as f32 + 0.5 - p.mid.1);
+        if fresh {
+            ras.put_at(u, w, lin([lc[0] * 1.6, lc[1] * 1.6, lc[2] * 1.6]));
+            continue;
+        }
+        let rgbv: [f32; 3] = match c.c {
+            C::M(..) | C::Acc(..) | C::Eye => {
+                ras.put_at(u, w, p.base[ci]);
+                continue;
+            }
+            C::Valve(k) => {
+                let open = if k == 0 { look.inflow || st_level_flow(now, seed) } else { look.outflow };
+                if open {
+                    rgb(FLUIDS[if k == 0 { look.level as usize } else { top_kind as usize }].meniscus)
+                } else {
+                    ras.put_at(u, w, p.base[ci]);
+                    continue;
                 }
-                C::Vent => crate::machines::VENT_FLAME[1],
-                C::Lamp => [lc[0] * look.lamp, lc[1] * look.lamp, lc[2] * look.lamp],
-                C::Flange => {
-                    let tint = rgb(FLUIDS[best_kind as usize].under);
-                    let c0 = mixc(rgb([115, 60, 40]), tint, fill as f32);
-                    if (c.u as i32).rem_euclid(3) == 0 { mixc(c0, [0.05, 0.05, 0.06], 0.5) } else { c0 }
+            }
+            C::Vent => crate::machines::VENT_FLAME[1],
+            C::Lamp => [lc[0] * look.lamp, lc[1] * look.lamp, lc[2] * look.lamp],
+            C::Flange => {
+                let tint = rgb(FLUIDS[best_kind as usize].under);
+                let c0 = mixc(rgb([115, 60, 40]), tint, fill as f32);
+                if (c.u as i32).rem_euclid(3) == 0 { mixc(c0, [0.05, 0.05, 0.06], 0.5) } else { c0 }
+            }
+            C::Tank => {
+                // The fluid: the window's column found (cells and columns both in u order).
+                while col_i < p.cols.len() && p.cols[col_i].u < c.u {
+                    col_i += 1;
                 }
-                C::Tank => {
-                    // The fluid: the window's column found (cells and columns both in u order).
-                    while col_i < p.cols.len() && p.cols[col_i].u < c.u {
-                        col_i += 1;
+                if col_i < p.cols.len() && p.cols[col_i].u == c.u {
+                    if cur.u != Some(c.u) {
+                        let cc = p.cols[col_i];
+                        let budding = growing_part == Some(cc.part) && grow_p.is_some();
+                        cur = fluid.column(cc, p.len, budding);
                     }
-                    if col_i < p.cols.len() && p.cols[col_i].u == c.u {
-                        if cur.u != Some(c.u) {
-                            let cc = p.cols[col_i];
-                            let budding = growing_part == Some(cc.part) && grow_p.is_some();
-                            cur = fluid.column(cc, p.len, budding);
-                        }
-                        if far { fluid.far(c.w, &cur) } else { fluid.at(c.u, c.w, &cur, now, seed) }
-                    } else {
-                        Metal::Dark.lit(gr, -1)
-                    }
+                    if far { fluid.far(c.w, &cur) } else { fluid.at(c.u, c.w, &cur, now, seed) }
+                } else {
+                    ras.put_at(u, w, p.base[ci]);
+                    continue;
                 }
             }
         };
-        ras.put_at((c.u as f32 + 0.5 - p.mid.0) * sx, c.w as f32 + 0.5 - p.mid.1, lin(rgbv));
+        ras.put_at(u, w, lin(rgbv));
     }
     ras.flush(pos, col)
 }
@@ -1013,6 +1068,18 @@ pub fn draw_still(scr: &Screen, sp: Vec2, seed: u64, segs: u32, max_segs: u32, k
 #[allow(dead_code)]
 pub fn length(seed: u64, segs: u32, max_segs: u32, kit: usize) -> f32 {
     pic(seed, segs, max_segs, ALL_KITS[kit % ALL_KITS.len()], 0.5).len
+}
+
+/// Ships drawn (in view) since the count was last taken (`drawn`).
+static DRAWN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub fn drawn() -> usize {
+    DRAWN.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// DFT_SHIP_FAKE: ships drawn beyond the store's, for measuring.
+pub fn fake_count() -> usize {
+    static N: LazyLock<usize> = LazyLock::new(|| std::env::var("DFT_SHIP_FAKE").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    *N
 }
 
 /// Whether the belly valve shows power coming in (Accumulator cells arrive
