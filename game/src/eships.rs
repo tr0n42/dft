@@ -298,6 +298,9 @@ enum C {
     Glow,
     /// The dorsal conduit's sight glass (the top layer's colour, flowing).
     Sight,
+    /// A slit under a lap's lip (its row, 0 the lower): the top layer's light once the store
+    /// passes half (row 0) and 85% (row 1), else the lap's shadow.
+    Slit(u8),
     /// Machine metal at a light step.
     M(Metal, i8),
     /// The kit's accent colour `n` at a light step.
@@ -320,15 +323,17 @@ enum C {
 }
 
 /// What a block is besides its colour (bits).
-const F_BACK: u8 = 1; // a back plate (scorch, the singularity's sag)
-const F_BELLY: u8 = 2; // a belly plate (combustible's soot)
-const F_RIB: u8 = 4; // a rib touching the glass (fission's seep, antimatter's flashes)
-const F_WALL: u8 = 8; // glass beside a rib or an end (antimatter keeps off it)
-const F_MARK: u8 = 16; // a stretch mark on the membrane
-const F_OVER: u8 = 32; // the tortoise's shield over the body
+const F_BACK: u16 = 1; // a back plate (scorch, the singularity's sag)
+const F_BELLY: u16 = 2; // a belly plate (combustible's soot)
+const F_RIB: u16 = 4; // a rib touching the glass (fission's seep, antimatter's flashes)
+const F_WALL: u16 = 8; // glass beside a rib or an end (antimatter keeps off it)
+const F_MARK: u16 = 16; // a stretch mark on the membrane
+const F_OVER: u16 = 32; // the tortoise's shield over the body
 #[allow(dead_code)]
-const F_SHEEN: u8 = 64; // an eye's sheen row
-const F_FINE: u8 = 128; // a fine detail (a rivet, a small chip): its plate's colour from 2 m a pixel
+const F_SHEEN: u16 = 64; // an eye's sheen row
+const F_FINE: u16 = 128; // a fine detail (a rivet, a small chip): its plate's colour from 2 m a pixel
+const F_PART: u16 = 256; // a library part or its hanger (left out of the roll's cylinder)
+const F_HANG: u16 = 512; // hung under the keel (swings behind accelerations: choice 11)
 
 #[derive(Clone, Copy)]
 struct Cell {
@@ -338,7 +343,7 @@ struct Cell {
     /// 0 the front body; 1 + k the abdomen's segment k (the end plate goes
     /// with the last).
     part: u8,
-    f: u8,
+    f: u16,
 }
 
 /// A ship's design, baked: its blocks, where couriers come and go, its vents, its middle and
@@ -410,15 +415,87 @@ impl Pic {
     }
 }
 
+/// Joins every piece of `b` cut off from its largest piece with a 2-wide strut, run up or down
+/// toward the row `wmid` until it meets that piece (or across, past the hull's ends).
+fn weld(b: &mut Build, sm: &mut HashMap<(i32, i32), S>, raw: C, wmid: i32) {
+    for _ in 0..6 {
+        let mut comp: HashMap<(i16, i16), u32> = HashMap::new();
+        let mut sizes = Vec::new();
+        let keys: Vec<(i16, i16)> = b.m.keys().copied().collect();
+        for &k0 in &keys {
+            if comp.contains_key(&k0) {
+                continue;
+            }
+            let id = sizes.len() as u32;
+            let mut n = 0u32;
+            let mut stack = vec![k0];
+            comp.insert(k0, id);
+            while let Some((u, w)) = stack.pop() {
+                n += 1;
+                for (du, dw) in [(1i16, 0i16), (-1, 0), (0, 1), (0, -1)] {
+                    let nb = (u + du, w + dw);
+                    if b.m.contains_key(&nb) && !comp.contains_key(&nb) {
+                        comp.insert(nb, id);
+                        stack.push(nb);
+                    }
+                }
+            }
+            sizes.push(n);
+        }
+        if sizes.len() <= 1 {
+            return;
+        }
+        let main = (0..sizes.len()).max_by_key(|&i| sizes[i]).unwrap() as u32;
+        // For each loose piece, its block nearest the hull's middle row.
+        let mut best: HashMap<u32, (i16, i16)> = HashMap::new();
+        for (&k, &id) in &comp {
+            if id == main {
+                continue;
+            }
+            let e = best.entry(id).or_insert(k);
+            if ((k.1 as i32 - wmid).abs(), k.0) < ((e.1 as i32 - wmid).abs(), e.0) {
+                *e = k;
+            }
+        }
+        let mut bests: Vec<(i16, i16)> = best.values().copied().collect();
+        bests.sort();
+        for (u, w) in bests {
+            let (u, w) = (u as i32, w as i32);
+            let dw = if w < wmid { 1 } else { -1 };
+            let reach = |du: i32, dw: i32| -> Option<i32> {
+                (1..80).find(|&i| comp.get(&((u + du * i) as i16, (w + dw * i) as i16)) == Some(&main))
+            };
+            let (du, dw, len) = match reach(0, dw) {
+                Some(n) => (0, dw, n),
+                None => match (reach(1, 0), reach(-1, 0)) {
+                    (Some(a), Some(c)) => if a < c { (1, 0, a) } else { (-1, 0, c) },
+                    (Some(a), None) => (1, 0, a),
+                    (None, Some(c)) => (-1, 0, c),
+                    (None, None) => continue,
+                },
+            };
+            for i in 1..len {
+                for x in 0..2 {
+                    let (pu, pw) = (u + du * i + if du == 0 { x } else { 0 }, w + dw * i + if du != 0 { x } else { 0 });
+                    if b.get(pu, pw).is_none() {
+                        b.setf(pu, pw, raw, 0, 0);
+                        sm.insert((pu, pw), S::Filament);
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct Build {
-    m: HashMap<(i16, i16), (C, u8, u8)>,
+    m: HashMap<(i16, i16), (C, u8, u16)>,
 }
 
 impl Build {
     fn set(&mut self, u: i32, w: i32, c: C, part: u8) {
         self.m.insert((u as i16, w as i16), (c, part, 0));
     }
-    fn setf(&mut self, u: i32, w: i32, c: C, part: u8, f: u8) {
+    fn setf(&mut self, u: i32, w: i32, c: C, part: u8, f: u16) {
         self.m.insert((u as i16, w as i16), (c, part, f));
     }
     fn get(&self, u: i32, w: i32) -> Option<C> {
@@ -506,21 +583,24 @@ fn livery(kit: Kit, fill: f32) -> Livery {
     let c = |r: u8, g: u8, b: u8| rgb([r, g, b]);
     let l = |main, second, second_on, front, tail| Livery { main, second, second_on, front, tail, rust: 1.0 };
     match kit {
-        Kit::Replete => l(crate::parts::PRIMER[1], crate::parts::PRIMER[1], 0, 0, 0),
+        // (Green over a red belly, as a tanker's hull over its waterline: its own primer no
+        // more, so new shells show: the critics, 21 Dec.)
+        Kit::Replete => l(c(92, 140, 124), crate::parts::PRIMER[1], 6, 0, 0),
         Kit::Hercules => l(c(150, 138, 74), c(40, 36, 30), 1, 2, 0),
-        Kit::Goliath => l(c(42, 38, 34), c(196, 186, 160), 2, 1, 0),
+        // (The dark liveries lifted off the machines' shadow floor: the art critic, 21 Dec.)
+        Kit::Goliath => l(c(58, 52, 46), c(196, 186, 160), 2, 1, 0),
         Kit::Stag => l(c(120, 58, 34), c(120, 58, 34), 0, 0, 1),
         Kit::Oil => l(c(46, 48, 72), c(96, 84, 140), 3, 2, 1),
         Kit::Honeypot => l(c(176, 120, 40), c(176, 120, 40), 0, 2, 0),
         Kit::Tortoise => {
             // (Under a third full it reddens, as the real beetle does when stressed.)
             let t = ((1.0 / 3.0 - fill) * 6.0).clamp(0.0, 1.0);
-            l(crate::parts::mix(c(190, 156, 70), c(190, 80, 40), t), c(230, 200, 110), 0, 0, 0)
+            l(if t > 0.5 { c(190, 80, 40) } else { c(190, 156, 70) }, c(230, 200, 110), 0, 0, 0)
         }
-        Kit::Bombardier => l(c(36, 44, 70), c(196, 96, 40), 4, 0, 2),
-        Kit::Trilobite => l(c(36, 32, 30), c(200, 110, 46), 5, 1, 2),
+        Kit::Bombardier => l(c(46, 56, 88), c(196, 96, 40), 4, 0, 2),
+        Kit::Trilobite => l(c(54, 48, 44), c(200, 110, 46), 5, 1, 2),
         Kit::Ironclad => Livery { rust: 2.2, ..l(c(70, 68, 64), c(70, 68, 64), 0, 1, 1) },
-        Kit::Firefly => l(c(34, 32, 36), c(190, 80, 80), 4, 2, 0),
+        Kit::Firefly => l(c(52, 48, 56), c(190, 80, 80), 4, 2, 0),
     }
 }
 
@@ -570,7 +650,9 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         hh *= 1.08;
     }
     let hh = hh.round() as i32;
-    let lift = (3.0 * swell * if kit == Kit::Honeypot { 1.7 } else { 1.0 }).round() as i32;
+    // (No crown lift with the fill: the laps' slits are the gauge, lit each frame, so the fill
+    // no longer redesigns the fleet: the director's answers and the performance critic, 21 Dec.)
+    let lift = 0;
     // The back line (choice 2).
     let kmax = 1 + ri(2, 0, 1);
     let dip_of = |k: i32| -> i32 {
@@ -595,16 +677,18 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
     };
     let pk = 0.35 + 0.1 * r(5);
     let belly = ((0.12 * hh as f32).round() as i32).max(3);
-    let win_top = (0.55 * hh as f32).round() as i32;
+    // (The window over about 60% of the shell above the belly band: the cinematic critic,
+    // 21 Dec, the fluid the one focus again; the plate band above it shrinks.)
+    let win_top = belly + 4 + (0.6 * hh as f32).round() as i32;
     let top_in = |k: i32, t: f32| -> i32 {
         let a = if t < pk { (t - pk) / pk } else { (t - pk) / (1.0 - pk) };
         let arch = (1.0 - a * a).max(0.0);
         let top = crest_of(k) as f32 - dip_of(k) as f32 * (1.0 - arch);
-        (top.round() as i32).max(win_top + 5)
+        (top.round() as i32).max(win_top + 4)
     };
     let mut b = Build { m: HashMap::new() };
     let mut sm: HashMap<(i32, i32), S> = HashMap::new();
-    let put = |b: &mut Build, sm: &mut HashMap<(i32, i32), S>, u: i32, w: i32, c: C, s: Option<S>, part: u8, f: u8| {
+    let put = |b: &mut Build, sm: &mut HashMap<(i32, i32), S>, u: i32, w: i32, c: C, s: Option<S>, part: u8, f: u16| {
         b.setf(u, w, c, part, f);
         match s {
             Some(s) => {
@@ -643,6 +727,11 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
             let from_back = u - ua;
             let joint = from_front < jw;
             let frame_u = !joint && (from_front < jw + 2 || from_back < 2);
+            // (Each window follows its shell's arch, deeper under the crest: the art critic's
+            // challenge, 21 Dec: a row of arched plates each holding a pocket of light.)
+            // (The plate band above it max(5, 0.2 H), stepped with the arch: the director's
+            // answer, 21 Dec.)
+            let win_top = (top - (5i32).max((0.2 * hh as f32).round() as i32)).max(belly + 6);
             for w in 0..=top {
                 if w >= win_top {
                     put(&mut b, &mut sm, u, w, raw, Some(S::Hull(0)), part, F_BACK);
@@ -670,8 +759,8 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         }
         // The underside point at the shell's lower back corner (choice 3), pointing back.
         let pw = 6 + (unit(seed ^ 0x20, k as u64) * 4.0) as i32;
-        let mut dmax = if kit == Kit::Trilobite { 7 } else { 4 } + (unit(seed ^ 0x21, k as u64) * if kit == Kit::Trilobite { 2.0 } else { 5.0 }) as i32;
-        if k > 0 && dmax == if kit == Kit::Trilobite { 7 } else { 4 } + (unit(seed ^ 0x21, (k - 1) as u64) * if kit == Kit::Trilobite { 2.0 } else { 5.0 }) as i32 {
+        let mut dmax = if kit == Kit::Trilobite { 9 } else { 6 } + (unit(seed ^ 0x21, k as u64) * if kit == Kit::Trilobite { 2.0 } else { 5.0 }) as i32;
+        if k > 0 && dmax == if kit == Kit::Trilobite { 9 } else { 6 } + (unit(seed ^ 0x21, (k - 1) as u64) * if kit == Kit::Trilobite { 2.0 } else { 5.0 }) as i32 {
             dmax += 1;
         }
         for i in 0..pw {
@@ -749,8 +838,23 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
             let u = ua - 1 - j;
             let Some(&under) = top_of.get(&u) else { continue };
             let et = (end_top - (j * 2) / ov.max(1)).max(under);
-            for w in (under - 3).max(win_top)..=et {
-                let lipr = w == (under - 3).max(win_top);
+            // (Full, each lip lifts off the next shell and a slit of the lit top layer shows
+            // under it: the cinematic critic's challenge, 21 Dec, the laps the gauge. Empty, the
+            // plates nest tight.)
+            let lip0 = (under - 3).max(win_top);
+            let slit = 2.min(et - lip0);
+            // (The lap runs down the flank to the keel: the tergite's edge, the art critic's
+            // challenge, 21 Dec; its trailing column lit.)
+            for w in 0..lip0 {
+                let edge = j == ov - 1;
+                put(&mut b, &mut sm, u, w, raw, Some(S::Hull(5)), 1 + k as u8, if edge { F_OVER } else { 0 } | if w < belly { F_BELLY } else { 0 });
+            }
+            for w in lip0..=et {
+                if w < lip0 + slit {
+                    put(&mut b, &mut sm, u, w, C::Slit((w - lip0) as u8), None, 1 + k as u8, F_BACK);
+                    continue;
+                }
+                let lipr = w == lip0 + slit;
                 put(&mut b, &mut sm, u, w, raw, Some(S::Hull(5)), 1 + k as u8, F_BACK | if lipr { F_OVER } else { 0 });
             }
             top_of.insert(u, et.max(under));
@@ -847,7 +951,9 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         let l = ubk - ua;
         let receiver = k % 3 == 0;
         let shrink = 1.0 - 0.4 * k as f32 / nmax as f32;
-        let ph = ((6.0 + 8.0 * unit(seed ^ 0x50, k as u64) as f32) * shrink).round() as i32 + if k % 2 == 1 { 2 } else { 0 };
+        // (Tucked 2-3 blocks under the keel on a short strut, 5-9 tall: the cinematic critic,
+        // 21 Dec: hung far down on threads they read as falling debris.)
+        let ph = ((5.0 + 4.0 * unit(seed ^ 0x50, k as u64) as f32) * shrink).round() as i32 + if k % 2 == 1 { 1 } else { 0 };
         let pick = (unit(seed ^ 0x51, k as u64) * 4.0) as usize;
         let (pkind, pw) = if receiver {
             (Part::Lib(K::Receiver), 9)
@@ -857,13 +963,25 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         let pw = pw as i32;
         let u0 = ua + l / 2 - pw / 2 + 2;
         // Its hanger: a filament from the window's floor down through the belly.
-        for w in -2..belly {
-            put(&mut b, &mut sm, u0 + pw / 2, w, raw, Some(S::Filament), 1 + k as u8, 0);
+        for w in -3..0 {
+            for x in 0..2 {
+                put(&mut b, &mut sm, u0 + pw / 2 - 1 + x, w, raw, Some(S::Filament), 1 + k as u8, 0);
+            }
         }
-        let ph = ph.max(6);
-        place(&mut b, &mut sm, pkind, u0, -2, pw, ph, seed ^ 0xB0 ^ k as u64, true, 1 + k as u8, true);
+        let ph = ph.max(5);
+        place(&mut b, &mut sm, pkind, u0, -3, pw, ph, seed ^ 0xB0 ^ k as u64, true, 1 + k as u8, true);
+        // (Welded: the strut runs on down until it meets the part: the art critic, 21 Dec,
+        // round parts left their top rows empty and the part hung loose.)
+        for x in [pw / 2 - 1, pw / 2] {
+            let u = u0 + x;
+            let mut w = -4;
+            while w > -16 && b.get(u, w).is_none() && b.get(u - 1, w).is_none() {
+                put(&mut b, &mut sm, u, w, raw, Some(S::Filament), 1 + k as u8, 0);
+                w -= 1;
+            }
+        }
         if k == 0 {
-            dock = ((u0 + pw / 2) as f32 - (ph / 3) as f32, -2.0 - ph as f32);
+            dock = ((u0 + pw / 2) as f32 - (ph / 3) as f32, -3.0 - ph as f32);
         }
     }
     // The stag's two clamps folded under its front.
@@ -879,8 +997,9 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         place(&mut b, &mut sm, Part::Lib(K::Fins), u0, base, 6, 8 - 2 * j, seed ^ 0xF1 ^ j as u64, false, last, false);
     }
     let nv = 1 + ri(11, 0, 1);
+    let end_top = top_of.get(&tail_end).copied().unwrap_or(2);
     for j in 0..nv {
-        let w = (hh as f32 * if liv.tail == 2 { 0.12 } else { 0.18 }) as i32 + j * 5;
+        let w = (end_top - 3 - j * 4).max(-1);
         let u = tail_end;
         for x in 0..3 {
             put(&mut b, &mut sm, u - x, w, raw, Some(S::Part(Mat::Body)), last, 0);
@@ -917,7 +1036,10 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         for i in 0..nc {
             let u = ua + ((unit(hsk, 10 + i as u64) as f32) * l as f32) as i32;
             let tw = top_of.get(&u).copied().unwrap_or(win_top);
-            let w = win_top + ((unit(hsk, 30 + i as u64) as f32) * (tw - win_top).max(1) as f32) as i32;
+            // (In the plate band's upper half only, clear of the arched frames: the director's
+            // answers, 21 Dec.)
+            let band = (5i32).max((0.2 * hh as f32).round() as i32);
+            let w = tw - band / 2 + ((unit(hsk, 30 + i as u64) as f32) * (band / 2).max(1) as f32) as i32;
             chips.push((u, w, 1 + ((unit(hsk, 50 + i as u64) as f32) * 3.0) as i32));
         }
         let wl = ((0.3 + 0.2 * (unit(hsk, 2) as f32) as f32) * l as f32) as i32;
@@ -972,6 +1094,10 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         }
     }
     let in_streak = |u: i32, w: i32| -> Option<([f32; 3], bool)> { streak_m.get(&(u, w)).copied() };
+    // Welded: any piece the parts left loose gets a 2-wide strut to the hull, straight toward
+    // the hull's middle (the art critic, 21 Dec: parts and fins hung loose; the test
+    // every_ship_is_one_piece holds it).
+    weld(&mut b, &mut sm, raw, (belly + win_top) / 2);
     let keys: Vec<(i16, i16)> = b.m.keys().copied().collect();
     let mut cells = Vec::with_capacity(keys.len());
     let mut far_c: Vec<[f32; 3]> = Vec::with_capacity(keys.len());
@@ -985,6 +1111,9 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
         let mut fine = false;
         let col: Option<[f32; 3]> = match (c, sm.get(&(u, w)).copied()) {
             (C::Raw(_), Some(s)) => Some(match s {
+                // Primer: matte and unfinished, no plate lines, no light steps (the cinematic
+                // critic, 21 Dec: growth must read on the primer-red kit too).
+                S::Hull(_) if level_of(part) == 1 => pt::grain(pt::times(pt::PRIMER[2], 0.95), u, w, gsalt, 0.1),
                 S::Hull(region) => {
                     let lvl = level_of(part);
                     let main = match lvl {
@@ -997,6 +1126,7 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                                 3 => region == 5,
                                 4 => region == 2 || region == 3,
                                 5 => region == 4,
+                                6 => region == 1 || region == 4,
                                 _ => false,
                             };
                             if second { liv.second } else { liv.main }
@@ -1022,7 +1152,7 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                         cc = pt::times(main, 1.25);
                     }
                     // The shadow under a lapping lip.
-                    if region != 5 && sm.get(&(u, w + 1)) == Some(&S::Hull(5)) {
+                    if region != 5 && (sm.get(&(u, w + 1)) == Some(&S::Hull(5)) || (w < win_top && sm.get(&(u + 1, w)) == Some(&S::Hull(5)))) {
                         cc = pt::times(main, 0.5);
                     }
                     cc = pt::times(cc, light);
@@ -1039,7 +1169,7 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                             }
                         }
                         let tide = belly + (hash2(u, 1, seed ^ 0x7D) * 5.0) as i32 - 2;
-                        if (region == 1 || region == 4 || region == 3 || region == 2) && w < tide {
+                        if (region == 1 || region == 3 || region == 2) && w < tide && w >= 0 {
                             let q = hash2(u, w, seed ^ 0x7C);
                             cc = if q < 0.35 * liv.rust.min(2.0) { pt::step(&pt::RUST, 3) } else if q < 0.55 { pt::step(&pt::OIL, 0) } else { pt::times(main, 0.5) };
                         }
@@ -1056,7 +1186,7 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                     } else if lvl == 2 {
                         if let Some((sc, f2)) = in_streak(u, w) {
                             if sc != pt::step(&pt::RUST, 3) {
-                                cc = pt::mix(cc, sc, 0.5);
+                                cc = sc;
                                 fine |= f2;
                             }
                         }
@@ -1081,7 +1211,7 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
                 S::Part(m) => {
                     let cc = match m {
                         Mat::Bright => pt::step(&pt::BRASS, 1),
-                        Mat::Dark => pt::step(&pt::OIL, 1),
+                        Mat::Dark => pt::times(pt::step(&pt::STEEL, 2), 0.4),
                         _ => {
                             let q = hash2(u, w, seed ^ 0xA1);
                             if level_of(part) >= 3 && q < 0.25 { pt::step(&pt::RUST, 2) } else { pt::times(pt::step(&pt::STEEL, 2), 0.8) }
@@ -1097,14 +1227,22 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
             Some(rgbc) => C::Raw(rgbc),
             None => c,
         };
-        let fl2 = if fine { f | F_FINE } else { f };
+        let mut fl2 = if fine { f | F_FINE } else { f };
+        let is_part = matches!(sm.get(&(u, w)), Some(S::Part(_)) | Some(S::Filament))
+            || matches!(c, C::Glow | C::Lamp | C::Valve(0) | C::Vent);
+        if is_part {
+            fl2 |= F_PART;
+            if w < 0 {
+                fl2 |= F_HANG;
+            }
+        }
         // (The far colour: a fine detail takes its plate's.)
         let far = match (c, fine) {
             (C::Raw(_), true) => {
                 let s = sm.get(&(u, w)).copied();
                 match s {
                     Some(S::Hull(_)) => pt::times(if level_of(part) <= 1 { pt::PRIMER[1] } else { liv.main }, 0.9),
-                    _ => [0.2, 0.2, 0.2],
+                    _ => pt::times(pt::step(&pt::STEEL, 2), 0.5),
                 }
             }
             (C::Raw(x), false) => x,
@@ -1145,9 +1283,13 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
     for (i, c) in cells.iter().enumerate() {
         let (du, dw) = ((c.u - umin) as usize, (c.w - wmin) as usize);
         grid[du * gw as usize + dw] = i as u32 + 1;
-        let e = &mut ext[du];
-        e.0 = e.0.min(c.w);
-        e.1 = e.1.max(c.w);
+        // (The roll's cylinder is the hull's alone: the parts hanging under it made it wider
+        // than the hull and left gaps in it at the hang, the cinematic critic, 21 Dec.)
+        if c.f & F_PART == 0 {
+            let e = &mut ext[du];
+            e.0 = e.0.min(c.w);
+            e.1 = e.1.max(c.w);
+        }
         if c.c == C::Tank {
             tanks.push(i as u32);
         }
@@ -1244,7 +1386,9 @@ fn pic(seed: u64, segs: u32, max_segs: u32, kit: Kit, fill: f32) -> Arc<Pic> {
 /// As `pic`, or none when this frame's new designs are spent and the ship has none to show
 /// (a fleet loaded from a save comes in over a few frames, not one long one).
 fn pic_now(seed: u64, segs: u32, max_segs: u32, kit: Kit, fill: f32, age: [u8; 2]) -> Option<Arc<Pic>> {
-    let sw = (fill.clamp(0.0, 1.0) * 8.0).round() as u8;
+    // (Only the Hercules' colour turns with the fill, at half: the rest are one design
+    // whatever the fill; the performance critic, 21 Dec.)
+    let sw = if kit == Kit::Hercules { 2 + 4 * (fill > 0.5) as u8 } else { 4 };
     let ak = age[0] * 4 + age[1];
     let mut g = PICS.lock().unwrap();
     g.0 += 1;
@@ -1368,6 +1512,8 @@ struct Fly {
     tilt_v: [f64; 5],
     /// The fluid's pitch: the hull's, 0.6 s behind (choice 20).
     af: f64,
+    /// The hanging parts' swing (blocks across a block down), 0.45 s behind (choice 11).
+    sway: f64,
     last: f64,
 }
 
@@ -1547,8 +1693,11 @@ pub fn draw(
     for (i, &(seed, segs, max_segs, built, grown)) in inp.store.ships.iter().enumerate() {
         let kit = kit_for(seed);
         // (Each shell's age: the newest from its growth, the rest from the ship's birth.)
-        let rest = age_level(now - built);
-        let age = [if grown > 0.0 { age_level(now - grown) } else { rest }, rest];
+        // (Each ship ages at its own pace, 0.7-1.3x, so ships born together don't all change
+        // in one frame: the art critic, 21 Dec.)
+        let pace = 0.7 + 0.6 * unit(seed, 0xA6E);
+        let rest = age_level((now - built) * pace);
+        let age = [if grown > 0.0 { age_level((now - grown) * pace) } else { rest }, rest];
         let Some(p) = pic_now(seed, segs, max_segs, kit, fill as f32, age) else {
             continue;
         };
@@ -1578,6 +1727,7 @@ pub fn draw(
                 tilt: [0.0; 5],
                 tilt_v: [0.0; 5],
                 af: 0.0,
+                sway: 0.0,
                 last: now,
             }
         });
@@ -1653,6 +1803,10 @@ pub fn draw(
             let af0 = f.af;
             f.af += (pitch - f.af) * (dt / 0.6).min(1.0);
             let af_rate = (f.af - af0) / dt;
+            // The belly's parts swing back on accelerations and in the turn (the cinematic
+            // critic, 21 Dec: the trail choice 11 asked for).
+            let sway_to = ((-f.acc * f.facing) / amax * 0.35).clamp(-0.5, 0.5) + (f.af - pitch) * 0.8;
+            f.sway += (sway_to - f.sway) * (dt / 0.45).min(1.0);
             // The slosh: one gravity in the tank sets each mode's period (a shallow-water
             // standing wave in a tank L long and h deep) and its tilt (a / g); each interface
             // below 1.4x as large and slower by the root of its density step (the accuracy
@@ -1741,6 +1895,7 @@ pub fn draw(
             roll: roll as f32,
             bloom: None,
             show,
+            sway: fl.sway as f32,
         };
         jobs.push(Job {
             p: p.clone(),
@@ -1844,6 +1999,8 @@ pub struct Look {
     pub roll: f32,
     pub bloom: Option<(f32, u8)>,
     pub show: Show,
+    /// The hanging parts' swing (blocks across a block down).
+    pub sway: f32,
 }
 
 /// The ships' delivery couriers that reached a belly valve in the last 2 s: (ship, s since).
@@ -2460,13 +2617,25 @@ fn paint(
                 // A library bulb, lit by the densest kind, breathing.
                 let k = look.best_kind as usize;
                 let ph = (now * 0.8 + (c.u as f64) * 0.13).sin();
+                // (A step under the fluid's own light: the art critic, 21 Dec, E6.)
                 if k == 4 {
                     // (The singularity's body is black: its glow is ION's.)
-                    st(ION, if ph > 0.3 { 1 } else { 3 })
+                    st(ION, if ph > 0.3 { 3 } else { 4 })
                 } else if ph > 0.3 {
-                    lit(k)
-                } else {
                     under(k).unwrap_or(body(k))
+                } else {
+                    body(k)
+                }
+            }
+            C::Slit(r) => {
+                let open = look.fill > if r == 0 { 0.5 } else { 0.85 };
+                let k = look.top_kind as usize;
+                if !open {
+                    crate::parts::times(crate::parts::STEEL[2], 0.45)
+                } else if k == 4 {
+                    st(ION, 3)
+                } else {
+                    lit(k)
                 }
             }
             C::Sight => {
@@ -2595,17 +2764,30 @@ fn paint(
             while s <= n {
                 let sc = s as f32 + 0.5;
                 let th = roll + (sc / rr).clamp(-1.0, 1.0).asin();
-                let w = (axis + rr * th.sin()).floor() as i32;
+                // (Each half its own radius, so every sample lands inside the column: one radius
+                // for both left the shorter half's samples past its last block, a hollow ship at
+                // the hang: the art critic, 21 Dec.)
+                let sn = th.sin();
+                let half = if sn >= 0.0 { hi as f32 + 0.99 - axis } else { axis - lo as f32 };
+                let w = (axis + half.max(0.0) * sn).floor().clamp(lo as f32, hi as f32) as i32;
                 // The suture between the wing cases, where the back faces the eye (choice 19).
                 if (th - PI * 0.5).abs() * rr < 0.5 && p.at(u, w).is_some_and(|ci| p.cells[ci].f & F_BACK != 0) {
                     ras.put_at(rx(u as f32), sc, lin(Metal::Dark.lit(0.5, -1)));
                     s += g;
                     continue;
                 }
-                if let Some(ci) = p.at(u, w) {
-                    if let Some(c) = shade(ci) {
-                        ras.put_at(rx(u as f32), sc, c);
+                match p.at(u, w).filter(|&ci| p.cells[ci].f & F_PART == 0) {
+                    Some(ci) => {
+                        if let Some(c) = shade(ci) {
+                            ras.put_at(rx(u as f32), sc, c);
+                        }
                     }
+                    // (A gap in the profile, filled as the hull's dark side: the cross-section
+                    // solid between its lowest and highest block: the art critic, 21 Dec.)
+                    None if w >= lo as i32 && w <= hi as i32 => {
+                        ras.put_at(rx(u as f32), sc, lin(crate::parts::times(crate::parts::STEEL[2], 0.4)));
+                    }
+                    None => {}
                 }
                 s += g;
             }
@@ -2617,7 +2799,8 @@ fn paint(
             }
             if let Some(cc) = shade(ci) {
                 let w = c.w as f32 + 0.5 - p.mid.1;
-                ras.put_at(rx(c.u as f32), if flipped { -w } else { w }, cc);
+                let du = if c.f & F_HANG != 0 { look.sway * (-(c.w as f32)).max(0.0) } else { 0.0 };
+                ras.put_at(rx(c.u as f32 + du), if flipped { -w } else { w }, cc);
             }
         }
     }
@@ -2835,7 +3018,7 @@ fn overlays(
             let eta = geo.tops[b][2];
             let (u, w) = geo.uw(x, eta);
             for (du, dw) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)] {
-                put(u + du as f32 - 1.0, w + dw as f32, st(&[[0.86, 0.82, 0.72]], 0));
+                put(u + du as f32 - 1.0, w + dw as f32, st(STEAM.0, 1));
             }
             put(u, w + 1.0, look.lc.map(|c| c * look.lamp));
             // Its push line, 40% of the time.
@@ -3197,6 +3380,36 @@ mod tests {
         }
     }
 
+    /// Every design is one welded piece (4-neighbour), every kit, small and grown (the art
+    /// critic, 21 Dec: belly parts and fins hung loose).
+    #[test]
+    fn every_ship_is_one_piece() {
+        for (i, &kit) in ALL_KITS.iter().enumerate() {
+            for (segs, fill) in [(2u32, 0.2f32), (5, 0.9), (9, 0.5)] {
+                let p = design(0x51 + i as u64, segs, 9, kit, fill, [3, 3]);
+                let n = p.cells.len();
+                let mut seen = vec![false; n];
+                let mut stack = vec![0usize];
+                seen[0] = true;
+                let mut count = 1;
+                while let Some(ci) = stack.pop() {
+                    let c = p.cells[ci];
+                    for (du, dw) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        if let Some(nb) = p.at(c.u as i32 + du, c.w as i32 + dw) {
+                            if !seen[nb] {
+                                seen[nb] = true;
+                                count += 1;
+                                stack.push(nb);
+                            }
+                        }
+                    }
+                }
+                let loose: Vec<(i16, i16)> = (0..n).filter(|&j| !seen[j]).map(|j| (p.cells[j].u, p.cells[j].w)).take(6).collect();
+                assert_eq!(count, n, "{kit:?} {segs} segs: {} loose blocks, e.g. {loose:?}", n - count);
+            }
+        }
+    }
+
     #[test]
     #[ignore]
     fn design_time() {
@@ -3222,6 +3435,7 @@ mod tests {
             lamp: 1.0,
             grav,
             roll: 0.0,
+            sway: 0.0,
             bloom: None,
             show: Show::TODAY,
         }

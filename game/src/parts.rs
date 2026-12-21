@@ -168,7 +168,8 @@ pub fn blocks(part: Part, w: i32, h: i32, salt: u64, down: bool) -> Vec<(i32, i3
                         K::Vat => x > 0 && x < w - 1 && y > 0 && y < h - 1,
                         K::Hatch => (x == 1 || x == 2) && y == 1,
                         K::Gauges => y == 2 && x % 4 == 0,
-                        K::Fins => x == 0 && y % 2 == 0,
+                        // (The stem whole, so the fins hang on it: the art critic, 21 Dec.)
+                        K::Fins => x == 0,
                         _ => false,
                     };
                     if inside {

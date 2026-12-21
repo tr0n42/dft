@@ -4378,6 +4378,36 @@ and insect cosmetics from web research.
   the rects mesh path / one sprite per ship; charge per ship and the run-seed mix (upgrade ledger).
 - The Colony was replaced by the ships (its code is gone; its critiques stay in docs/critiques/).
 
+**The night of 20-21 Dec** (Benjamin away, "go ahead" on six jobs; then, mid-way: "the ships don't need a head and
+thorax. They should be almost entirely mechanical with a silhouette of an insect-like shape ... drawing from that
+common library of parts ... they're just kind of gray and that flat art style betrays that Noita look ... The art
+director needs more bias towards that"):
+
+- **Full sim suite**: 196 passed, 0 failed. **Game tests**: 3 Accumulator tests in energy_art.rs fail
+  (`the_heart_hangs_well_off_the_ground`, `every_accumulator_design_is_whole_with_its_organs_at_every_device`,
+  `the_accumulators_numbers_shape_it`); they already failed on the morning of 18 Dec (checked at 1531f98), not from
+  tonight's work. Found, not fixed.
+- **The turn filmed** at 60 fps, 0.5 m a pixel (DFT_SHIP_TURN_AT=<game s> forces it): no pops. A crash mid-turn found
+  by the viewer and fixed (the lens clamp).
+- **Whole frames** (out/shipbench.py, the camera on a ship at 2 m a pixel, 48 ships against 2; quiet, 1 kt, 8 x 1 kt,
+  10 kt): 60 fps held, no frame over 20 ms; the game's own work p95 13-15 ms against 7-10 (budget 16.7). Whether each
+  blast was inside the frame was not checked.
+- **Accumulator deliveries** now open the ship's belly valve and bloom its floor when they arrive (energy_art.rs
+  reports each trip's arrival); not yet filmed.
+- **The redesign** (docs/art-direction/2026-12-20-ship-redesign/: brief, the director's direction; built without
+  Benjamin's pick, the recommended "Isopod Tanker"): no heads, legs, eyes or antennae; a front shield, overlapping
+  arched tank shells with brass-framed windows, a sawtooth underside, a tail fan; library parts under the belly and on
+  the crown; liveries after insect colours; plates, rivets, chips, rust streaks, wear, verdigris; shells age bare
+  steel -> primer -> livery -> weathered. New game/src/parts.rs (the shared library's door and the materials; the
+  Accumulator does not use them yet: the palettes going game-wide is Benjamin's call). Hull chroma 25-72 (was 4).
+  Ships' drawing, 48 in view: 14.0 / 4.0 / 1.4 ms median at 0.5 / 2 / 6 m a pixel (was 10.9 / 3.4 / 1.3: more
+  blocks); worst at 6 m 3.6 ms (one design a frame, 2.0 ms each).
+- The art director now leans to the grimy Noita-like look (.claude/agents/art-director.md); taste entries in
+  docs/critiques/taste/director.md and art.md.
+- **Critics on the redesign**: docs/critiques/2026-12-21-ship-redesign/ (art, cinematic, performance).
+- **For Benjamin**: pick between the director's three directions (Isopod Tanker built; Gasholder Weevil; the Diving
+  Bell); whether the new palettes go game-wide; whether the Hercules' smooth front shell reads as "anatomy".
+
 ## Session report (18 December 2026)
 
 **The day's asks**, in order: the exotic devices (fusion a contained star kept by drones, antimatter and the black
