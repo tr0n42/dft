@@ -1652,6 +1652,38 @@ pub fn draw_couriers(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft
     couriers_at(scr, to_screen, a, &m.chassis[yi], &to_world, up, now, lc, lamp, pos, col)
 }
 
+/// The most of an Accumulator's courier trips drawn at once (six couriers each).
+const COURIER_TRIPS_MOST: usize = 27;
+
+/// Each courier trip's ship (by seed) and the kind of cell it carries, picked when the trip is
+/// first drawn, with the trip's end (game s); keyed by Accumulator and trip.
+static TRIP_SHIPS: std::sync::LazyLock<std::sync::Mutex<HashMap<(u32, u64), (u64, u8, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// Trip `kk`'s ship's belly valve now and the kind it carries: the ship nearest `export` when
+/// the trip is first seen, kept all its way (another picked only if that ship is gone).
+fn trip_ship(acc: u32, kk: u64, t1: f64, export: (f64, f64)) -> Option<((f64, f64), u8)> {
+    let mut m = TRIP_SHIPS.lock().unwrap();
+    if m.len() > 4096 {
+        m.clear();
+    }
+    if let Some(&(seed, kind, _)) = m.get(&(acc, kk)) {
+        if let Some(d) = crate::eships::dock_of(seed) {
+            return Some((d, kind));
+        }
+    }
+    let (seed, d, kind) = crate::eships::ship_near(export)?;
+    m.insert((acc, kk), (seed, kind, t1));
+    Some((d, kind))
+}
+
+/// The ships Accumulator `acc`'s courier trips under way fly to (their belly valves now), and
+/// those of trips over by `now` forgotten.
+pub fn trip_docks(acc: u32, now: f64) -> Vec<(f64, f64)> {
+    let mut m = TRIP_SHIPS.lock().unwrap();
+    m.retain(|_, v| now < v.2 + 30.0);
+    m.iter().filter(|(k, _)| k.0 == acc).filter_map(|(_, v)| crate::eships::dock_of(v.0)).collect()
+}
+
 /// The couriers, from its chassis picture `pic` placed by `to_world`, `up` away from the body's
 /// middle.
 #[allow(clippy::too_many_arguments)]
@@ -1672,31 +1704,45 @@ fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::
     let intake = bay(B::Hold);
     let export = bay(B::Lamp);
     let side_dir = (-up.1, up.0);
-    // (Cells go up to the nearest energy storage ship's belly valve, cruising over the swarm
-    // (eships.rs; Benjamin, 20 Dec: "couriers come from and drop off at these ships"), packed as
-    // the kind the swarm makes now.)
-    let ship = crate::eships::dock_near(export);
-    let mut n = 0;
-    for (k, &(goes_up, t0, t1, _el)) in a.trips.iter().enumerate() {
-        if n > 160 {
-            break;
+    // (Cells go up to an energy storage ship's belly valve, cruising over the swarm (eships.rs;
+    // Benjamin, 20 Dec: "couriers come from and drop off at these ships"), packed as the kind
+    // the swarm makes then. The ship and the kind are each trip's own, picked when it is first
+    // drawn: picked afresh each frame as the nearest, every courier in the air switched ship as
+    // the ships roamed past one another.)
+    // (Each trip known by its own start, not its place in the list: the simulation moves its
+    // last trip into the place of one that lands, and that trip's couriers, their lanes and
+    // timing drawn from the place, jumped sideways mid-flight. Benjamin, 21 Dec: couriers that
+    // "blink in and out of existence".)
+    let key = |up_: bool, t0: f64| (t0.to_bits() ^ if up_ { 0x5EED_0000 } else { 0 }).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 8;
+    let flying = |t0: f64, t1: f64| now > t0 && now < t1 + 0.3 * (t1 - t0).max(0.0) + 0.1;
+    // (At most COURIER_TRIPS_MOST trips' couriers drawn, the same trips all their way.)
+    let in_air = a.trips.iter().filter(|t| flying(t.1, t.2)).count().max(1);
+    let keep = COURIER_TRIPS_MOST as f64 / in_air as f64;
+    for &(goes_up, t0, t1, _el) in a.trips.iter() {
+        if !flying(t0, t1) {
+            continue;
+        }
+        let kk = key(goes_up, t0);
+        if keep < 1.0 && unit(kk, 0x160) >= keep {
+            continue;
         }
         let low = if goes_up { export } else { intake };
-        let lane = (if goes_up { 1.0 } else { -1.0 }) * (14.0 + 10.0 * unit(k as u64, 3));
+        let lane = (if goes_up { 1.0 } else { -1.0 }) * (14.0 + 10.0 * unit(kk, 3));
+        let ship = if goes_up { trip_ship(a.id, kk, t1, export) } else { None };
         let high = match ship {
-            Some((d, _)) if goes_up => d,
-            _ => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
+            Some((d, _)) => d,
+            None => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
         };
         // (The first of a trip's six reaching the belly valve opens it and blooms the ship's
         // floor: the cinematic critic, 20 Dec.)
-        if goes_up && ship.is_some() {
-            let t_in = t0 + (t1 - t0).max(1e-3) * (1.0 + unit(k as u64 * 13, 7) * 0.05);
+        if ship.is_some() {
+            let t_in = t0 + (t1 - t0).max(1e-3) * (1.0 + unit(kk ^ 13, 7) * 0.05);
             if (0.0..2.0).contains(&(now - t_in)) {
                 crate::eships::acc_arrival(high, t_in);
             }
         }
         for i in 0..6u64 {
-            let lag = i as f64 * 0.045 + unit(k as u64 * 13 + i, 7) * 0.05;
+            let lag = i as f64 * 0.045 + unit(kk.wrapping_mul(13) + i, 7) * 0.05;
             let mut s = ((now - t0) / (t1 - t0).max(1e-3) - lag).clamp(0.0, 1.0);
             if s <= 0.0 || s >= 1.0 {
                 continue;
@@ -1706,8 +1752,8 @@ fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::
             }
             let e = smooth(s);
             let (x, y) = (low.0 + (high.0 - low.0) * e, low.1 + (high.1 - low.1) * e);
-            let jitter = 4.0 * unit(k as u64 * 7 + i, 9) - 2.0;
-            let wind = (s * std::f64::consts::PI).sin() * (lane + jitter) * (now * 0.7 + k as f64 * 1.3 + i as f64 * 0.6).sin();
+            let jitter = 4.0 * unit(kk.wrapping_mul(7) + i, 9) - 2.0;
+            let wind = (s * std::f64::consts::PI).sin() * (lane + jitter) * (now * 0.7 + (kk % 997) as f64 * 1.3 + i as f64 * 0.6).sin();
             let (mut wx, mut wy) = (x + side_dir.0 * wind, y + side_dir.1 * wind);
             if !goes_up && s < 0.08 {
                 let ang = now * 2.0 + i as f64 * 1.1;
@@ -1716,18 +1762,17 @@ fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::
             }
             let sp = to_screen(wx, wy);
             let dir = if goes_up { (up.0 as f32, up.1 as f32) } else { (-up.0 as f32, -up.1 as f32) };
-            crate::machines::draw_courier(scr, sp, (k * 7 + i as usize) as u32 ^ 0xACC, dir, lc, lamp, pos, col);
+            crate::machines::draw_courier(scr, sp, (kk as u32).wrapping_add(i as u32 * 7) ^ 0xACC, dir, lc, lamp, pos, col);
             let mut r2 = Raster::new(scr, sp, 0.0);
             if goes_up {
-                crate::eships::put_cell(&mut r2, ship.map_or(0, |s| s.1), now, (k as u64) << 4 ^ i, dir);
+                crate::eships::put_cell(&mut r2, ship.map_or(0, |s| s.1), now, kk << 4 ^ i, dir);
             } else {
                 for (ux, uy) in [(0.0f32, -1.0f32), (1.0, -1.0), (0.0, -2.0), (1.0, -2.0)] {
-                    let g = unit((k as u64) << 8 ^ i ^ (ux as u64) << 3 ^ (uy.abs() as u64), 0x0E) as f32;
+                    let g = unit(kk << 8 ^ i ^ (ux as u64) << 3 ^ (uy.abs() as u64), 0x0E) as f32;
                     r2.put(ux - 0.5, uy, lin([0.52 + 0.1 * g, 0.4 + 0.08 * g, 0.27 + 0.05 * g]));
                 }
             }
             quads += r2.flush(pos, col);
-            n += 1;
         }
     }
     quads

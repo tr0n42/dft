@@ -1591,6 +1591,12 @@ pub fn ships_now() -> Vec<ShipNow> {
 /// The belly valve of the ship nearest `p` (world m), for a courier bringing
 /// a cell up; and the kind of cell the swarm packs now.
 pub fn dock_near(p: (f64, f64)) -> Option<((f64, f64), u8)> {
+    ship_near(p).map(|(_, d, k)| (d, k))
+}
+
+/// The ship whose belly valve is nearest `p`: its seed, the valve, and the kind of cell the swarm
+/// packs now.
+pub fn ship_near(p: (f64, f64)) -> Option<(u64, (f64, f64), u8)> {
     let s = STATE.lock().unwrap();
     s.now
         .iter()
@@ -1599,7 +1605,12 @@ pub fn dock_near(p: (f64, f64)) -> Option<((f64, f64), u8)> {
             let db = (b.dock.0 - p.0).hypot(b.dock.1 - p.1);
             da.total_cmp(&db)
         })
-        .map(|n| (n.dock, s.level))
+        .map(|n| (n.seed, n.dock, s.level))
+}
+
+/// Ship `seed`'s belly valve as drawn last frame (none if it is gone).
+pub fn dock_of(seed: u64) -> Option<(f64, f64)> {
+    STATE.lock().unwrap().now.iter().find(|n| n.seed == seed).map(|n| n.dock)
 }
 
 /// What the screen gives it: the store (its ships and kinds), the grid's
@@ -1962,7 +1973,8 @@ pub fn draw(
     drop(st);
     // Deliveries: the up-couriers' arrivals at each ship's belly valve, for its bloom (the
     // cinematic critic, 20 Dec: a delivery is the loop's most repeated moment).
-    let mut came = arrivals(&now_list, at, inp);
+    launch_couriers(&now_list, at, (centre, half, whole), inp, top_kind);
+    let mut came = arrivals(&now_list, now);
     came.extend(acc_arrivals(&now_list, now));
     for (si, age) in came {
         if let Some(j) = jobs.iter_mut().find(|j| j.seed == now_list[si].seed) {
@@ -1996,7 +2008,7 @@ pub fn draw(
         }
         *BUFS.lock().unwrap() = bufs;
     }
-    quads += couriers(scr, to_screen, &now_list, at, alt, inp, top_kind, pos, col);
+    quads += couriers(scr, to_screen, &now_list, at, alt, inp, pos, col);
     quads
 }
 
@@ -2037,28 +2049,13 @@ pub struct Look {
 }
 
 /// The ships' delivery couriers that reached a belly valve in the last 2 s: (ship, s since).
-fn arrivals(ships: &[ShipNow], at: &dyn Fn(f64) -> (f64, f64), inp: &Inputs) -> Vec<(usize, f32)> {
+fn arrivals(ships: &[ShipNow], now: f64) -> Vec<(usize, f32)> {
     let mut out = Vec::new();
-    if ships.is_empty() {
-        return out;
-    }
-    let per_s = (inp.made_other / COURIER_E).min(6.0);
-    if per_s <= 0.0 {
-        return out;
-    }
-    let now = inp.now;
-    let s0 = ((now - 24.0) / COURIER_SLOT).floor() as i64;
-    let s1 = (now / COURIER_SLOT).floor() as i64;
-    for s in s0..=s1 {
-        for k in 0..couriers_in(s, per_s, false) {
-            let id = courier_id(s, k, false);
-            let si = (unit(id, 1) * ships.len() as f64) as usize % ships.len();
-            let ship = &ships[si];
-            let (from, to) = courier_ends(ship, id, at, false);
-            let dist = (to.0 - from.0).hypot(to.1 - from.1);
-            let t0 = s as f64 * COURIER_SLOT + unit(id, 3) * COURIER_SLOT;
-            let age = now - (t0 + (dist / COURIER_SPEED).max(1.0));
-            if (0.0..2.0).contains(&age) {
+    let led = LEDGER.lock().unwrap();
+    for c in led.flying.iter().filter(|c| !c.down) {
+        let age = now - (c.t0 + c.dur);
+        if (0.0..2.0).contains(&age) {
+            if let Some(si) = ships.iter().position(|sh| sh.seed == c.ship) {
                 out.push((si, age as f32));
             }
         }
@@ -2066,33 +2063,104 @@ fn arrivals(ships: &[ShipNow], at: &dyn Fn(f64) -> (f64, f64), inp: &Inputs) -> 
     out
 }
 
+/// A courier between a ship and the swarm (picture only), kept from its launch to two seconds
+/// after it lands (for the valve's bloom), so nothing about it changes on the way: its ship (by
+/// seed), the place on the swarm it flies to or from, when it leaves, how long it flies and the
+/// cell it carries are all fixed when it is launched. (Until 21 Dec each was worked out afresh
+/// every frame from the power spent at that moment and the ship's place in the list: as the
+/// rate moved, couriers already in the air were counted out and in again, all of them gone
+/// whenever it touched zero, and a change in the list sent every one to another ship. Benjamin:
+/// "fuel couriers that start off around the fuel ships that blink in and out of existence".)
+#[derive(Clone, Copy)]
+struct Courier {
+    id: u64,
+    ship: u64,
+    down: bool,
+    t0: f64,
+    dur: f64,
+    kind: u8,
+    /// The angle of its place in the swarm (`courier_swarm_a`).
+    swarm_a: f64,
+    /// Its ends when last drawn (flown on to the end if its ship is gone).
+    ends: ((f64, f64), (f64, f64)),
+}
+
+#[derive(Default)]
+struct Ledger {
+    /// Couriers owed and not launched yet (out, in): the power spent and made, a courier every
+    /// COURIER_E.
+    owed: [f64; 2],
+    prev: Option<f64>,
+    seq: u64,
+    flying: Vec<Courier>,
+}
+
+static LEDGER: LazyLock<Mutex<Ledger>> = LazyLock::new(|| Mutex::new(Ledger::default()));
+
+/// The most couriers in the air at once.
+const COURIERS_MOST: usize = 400;
+
+/// Couriers launched for the power spent (out of the back valves) and made other than by the
+/// Accumulators (up to the belly valves) since last frame, and those long landed let go.
+fn launch_couriers(ships: &[ShipNow], at: &dyn Fn(f64) -> (f64, f64), span: (f64, f64, bool), inp: &Inputs, top_kind: u8) {
+    let now = inp.now;
+    let mut led = LEDGER.lock().unwrap();
+    // (The clock gone back, a save loaded: none of them flew.)
+    if led.prev.is_some_and(|p| now < p - 0.5) {
+        *led = Ledger::default();
+    }
+    let dt = led.prev.map_or(0.0, |p| (now - p).clamp(0.0, 1.0));
+    led.prev = Some(now);
+    led.flying.retain(|c| now < c.t0 + c.dur + 2.0);
+    if ships.is_empty() {
+        return;
+    }
+    for (j, (down, rate, kind)) in [(true, inp.spent, top_kind), (false, inp.made_other, inp.store.level)].into_iter().enumerate() {
+        let per_s = (rate / COURIER_E).clamp(0.0, 6.0);
+        led.owed[j] = (led.owed[j] + per_s * dt).min(12.0);
+        while led.owed[j] >= 1.0 {
+            led.owed[j] -= 1.0;
+            led.seq += 1;
+            let id = led.seq.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ if down { 0xD0 } else { 0x0D };
+            let ship = &ships[(unit(id, 1) * ships.len() as f64) as usize % ships.len()];
+            let swarm_a = courier_swarm_a(ship, id, span);
+            let ends = courier_ends(ship, swarm_a, at, down);
+            let dist = (ends.1 .0 - ends.0 .0).hypot(ends.1 .1 - ends.0 .1);
+            if led.flying.len() >= COURIERS_MOST {
+                continue;
+            }
+            // (Leaving a moment apart, not on the frame the power came to a whole courier.)
+            let t0 = now + unit(id, 3) * 0.6;
+            led.flying.push(Courier { id, ship: ship.seed, down, t0, dur: (dist / COURIER_SPEED).max(1.0), kind, swarm_a, ends });
+        }
+    }
+}
+
 const COURIER_E: f64 = 400.0;
 const COURIER_SPEED: f64 = 35.0;
-const COURIER_SLOT: f64 = 1.0;
 
-fn couriers_in(s: i64, per_s: f64, down: bool) -> i64 {
-    per_s.floor() as i64
-        + if unit(s as u64, if down { 11 } else { 12 }) < per_s.fract() {
-            1
-        } else {
-            0
-        }
+/// The angle round the body of the place in the swarm courier `id` of `ship` flies to or from:
+/// up to 300 m either side of the ship, kept inside the stretch of the band that is drawn (its
+/// ragged ends left out) so none comes out of or goes into empty sky. Fixed when it is launched.
+fn courier_swarm_a(ship: &ShipNow, id: u64, span: (f64, f64, bool)) -> f64 {
+    let (centre, half, whole) = span;
+    let a = ship.mid.1.atan2(ship.mid.0) + (unit(id, 2) - 0.5) * 600.0 / ship.mid.0.hypot(ship.mid.1).max(1.0);
+    if whole {
+        return a;
+    }
+    let mut d = a - centre;
+    d = (d + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    centre + d.clamp(-0.8 * half, 0.8 * half)
 }
 
-fn courier_id(s: i64, k: i64, down: bool) -> u64 {
-    (s as u64) << 8 ^ k as u64 ^ if down { 0xD0 } else { 0x0D }
-}
-
-/// Where courier `id` flies from and to: a ship's back valve down to the swarm, or the swarm up
-/// to its belly valve.
+/// Where a courier flies from and to: a ship's back valve down to the swarm at angle `a`, or the
+/// swarm up to its belly valve.
 fn courier_ends(
     ship: &ShipNow,
-    id: u64,
+    a: f64,
     at: &dyn Fn(f64) -> (f64, f64),
     down: bool,
 ) -> ((f64, f64), (f64, f64)) {
-    let a = ship.mid.1.atan2(ship.mid.0)
-        + (unit(id, 2) - 0.5) * 600.0 / ship.mid.0.hypot(ship.mid.1).max(1.0);
     let (m, _) = at(a);
     let sw = (a.cos() * m, a.sin() * m);
     if down {
@@ -3296,87 +3364,73 @@ fn couriers(
     at: &dyn Fn(f64) -> (f64, f64),
     alt: f64,
     inp: &Inputs,
-    top_kind: u8,
     pos: &mut Vec<[f32; 3]>,
     col: &mut Vec<[f32; 4]>,
 ) -> usize {
-    if ships.is_empty() {
-        return 0;
-    }
     let mut quads = 0;
     let now = inp.now;
     let _ = alt;
-    for (down, rate, kind) in [
-        (true, inp.spent, top_kind),
-        (false, inp.made_other, inp.store.level),
-    ] {
-        let per_s = (rate / COURIER_E).min(6.0);
-        if per_s <= 0.0 {
+    let mut led = LEDGER.lock().unwrap();
+    for c in led.flying.iter_mut() {
+        let p = (now - c.t0) / c.dur;
+        if !(0.0..1.0).contains(&p) {
             continue;
         }
-        let slot_s = COURIER_SLOT;
-        let back = 20.0;
-        let s0 = ((now - back) / slot_s).floor() as i64;
-        let s1 = (now / slot_s).floor() as i64;
-        for s in s0..=s1 {
-            for k in 0..couriers_in(s, per_s, down) {
-                let id = courier_id(s, k, down);
-                let ship = &ships[(unit(id, 1) * ships.len() as f64) as usize % ships.len()];
-                let (from, to) = courier_ends(ship, id, at, down);
-                let dist = (to.0 - from.0).hypot(to.1 - from.1);
-                let t0 = s as f64 * slot_s + unit(id, 3) * slot_s;
-                let p = (now - t0) / (dist / COURIER_SPEED).max(1.0);
-                if !(0.0..1.0).contains(&p) {
-                    continue;
-                }
-                let e = p * p * (3.0 - 2.0 * p);
-                let side = (
-                    -(to.1 - from.1) / dist.max(1.0),
-                    (to.0 - from.0) / dist.max(1.0),
-                );
-                let wig = (p * std::f64::consts::PI).sin()
-                    * (20.0 + 30.0 * unit(id, 4))
-                    * if unit(id, 5) < 0.5 { 1.0 } else { -1.0 };
-                // (Out of the back valve upward first, as from a spout.)
-                let lift = if down {
-                    (p * std::f64::consts::PI).sin() * 25.0
-                } else {
-                    0.0
-                };
-                let x = from.0 + (to.0 - from.0) * e + side.0 * wig + ship.up.0 * lift;
-                let y = from.1 + (to.1 - from.1) * e + side.1 * wig + ship.up.1 * lift;
-                let sp = to_screen(x, y);
-                // (The shared margin round the window: cull.rs.)
-                let m = crate::machines::EDGE_PX as f32;
-                if sp.x.abs() > scr.w * 0.5 + m || sp.y.abs() > scr.h * 0.5 + m {
-                    continue;
-                }
-                let d = (
-                    (to.0 - from.0) / dist.max(1.0),
-                    (to.1 - from.1) / dist.max(1.0),
-                );
-                crate::machines::draw_courier(
-                    scr,
-                    sp,
-                    id as u32,
-                    (d.0 as f32, d.1 as f32),
-                    inp.lc,
-                    inp.lamp,
-                    pos,
-                    col,
-                );
-                let mut r = Raster::new(scr, sp, 0.0);
-                put_cell(&mut r, kind, now, id, (d.0 as f32, d.1 as f32));
-                quads += r.flush(pos, col) + 1;
-                // (A bombardier's couriers leave in pulses, each with a puff of steam.)
-                if down && p < 0.05 && kit_for(ship.seed) == Kit::Bombardier {
-                    let mut r = Raster::new(scr, to_screen(from.0, from.1), 0.0);
-                    for (u, w) in [(0.0f32, 1.0f32), (1.0, 2.0), (-1.0, 2.0), (0.0, 3.0)] {
-                        r.put(u, w, lin(STEAM.0[0]));
-                    }
-                    quads += r.flush(pos, col);
-                }
+        let (id, down, kind) = (c.id, c.down, c.kind);
+        // (Its ends follow its ship as it cruises; with its ship gone it flies on to where they were.)
+        let ship = ships.iter().find(|sh| sh.seed == c.ship);
+        if let Some(sh) = ship {
+            c.ends = courier_ends(sh, c.swarm_a, at, down);
+        }
+        let (from, to) = c.ends;
+        let dist = (to.0 - from.0).hypot(to.1 - from.1);
+        let up = ship.map_or_else(|| { let r = from.0.hypot(from.1).max(1.0); (from.0 / r, from.1 / r) }, |sh| sh.up);
+        let e = p * p * (3.0 - 2.0 * p);
+        let side = (
+            -(to.1 - from.1) / dist.max(1.0),
+            (to.0 - from.0) / dist.max(1.0),
+        );
+        let wig = (p * std::f64::consts::PI).sin()
+            * (20.0 + 30.0 * unit(id, 4))
+            * if unit(id, 5) < 0.5 { 1.0 } else { -1.0 };
+        // (Out of the back valve upward first, as from a spout.)
+        let lift = if down {
+            (p * std::f64::consts::PI).sin() * 25.0
+        } else {
+            0.0
+        };
+        let x = from.0 + (to.0 - from.0) * e + side.0 * wig + up.0 * lift;
+        let y = from.1 + (to.1 - from.1) * e + side.1 * wig + up.1 * lift;
+        let sp = to_screen(x, y);
+        // (The shared margin round the window: cull.rs.)
+        let m = crate::machines::EDGE_PX as f32;
+        if sp.x.abs() > scr.w * 0.5 + m || sp.y.abs() > scr.h * 0.5 + m {
+            continue;
+        }
+        let d = (
+            (to.0 - from.0) / dist.max(1.0),
+            (to.1 - from.1) / dist.max(1.0),
+        );
+        crate::machines::draw_courier(
+            scr,
+            sp,
+            id as u32,
+            (d.0 as f32, d.1 as f32),
+            inp.lc,
+            inp.lamp,
+            pos,
+            col,
+        );
+        let mut r = Raster::new(scr, sp, 0.0);
+        put_cell(&mut r, kind, now, id, (d.0 as f32, d.1 as f32));
+        quads += r.flush(pos, col) + 1;
+        // (A bombardier's couriers leave in pulses, each with a puff of steam.)
+        if down && p < 0.05 && kit_for(c.ship) == Kit::Bombardier {
+            let mut r = Raster::new(scr, to_screen(from.0, from.1), 0.0);
+            for (u, w) in [(0.0f32, 1.0f32), (1.0, 2.0), (-1.0, 2.0), (0.0, 3.0)] {
+                r.put(u, w, lin(STEAM.0[0]));
             }
+            quads += r.flush(pos, col);
         }
     }
     quads
@@ -3385,6 +3439,44 @@ fn couriers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Benjamin, 21 Dec: fuel couriers round the ships "blink in and out of existence". With the
+    /// power spent swinging every frame (through zero too) and the ships' list reshuffled, every
+    /// courier launched stays in the air, with the same ship, from its launch to its landing.
+    #[test]
+    fn couriers_fly_whole_flights_whatever_the_rate_does() {
+        let store = dft_sim::swarm::StoreView::default();
+        let ship = |seed: u64, x: f64| ShipNow { seed, mid: (x, 3000.0), dock: (x, 2990.0), outlet: (x - 20.0, 3000.0), up: (0.0, 1.0), len: 60.0 };
+        let mut ships = vec![ship(1, -100.0), ship(2, 0.0), ship(3, 100.0)];
+        let at = |a: f64| (2900.0 * (1.0 + 0.0 * a), 10.0);
+        *LEDGER.lock().unwrap() = Ledger::default();
+        let mut seen: HashMap<u64, (u64, f64, f64)> = HashMap::new();
+        let mut launched = 0usize;
+        for f in 0..6000 {
+            let now = 100.0 + f as f64 / 60.0;
+            // (The rate: 0 to 2400 E/s, changing every frame, a run of zeros now and then.)
+            let wild = unit(f as u64, 0x77);
+            let spent = if (f / 90) % 5 == 4 { 0.0 } else { wild * 2400.0 };
+            if f % 250 == 0 {
+                ships.rotate_left(1);
+            }
+            let inp = Inputs { store: &store, made_other: spent * 0.5, spent, now, lc: [1.0; 3], lamp: 1.0 };
+            launch_couriers(&ships, &at, (std::f64::consts::FRAC_PI_2, 0.5, false), &inp, 2);
+            let led = LEDGER.lock().unwrap();
+            let now_ids: HashMap<u64, (u64, f64, f64)> = led.flying.iter().map(|c| (c.id, (c.ship, c.t0, c.dur))).collect();
+            for (id, &(ship, t0, dur)) in &seen {
+                match now_ids.get(id) {
+                    Some(&(s2, t2, d2)) => assert!(s2 == ship && t2 == t0 && d2 == dur, "courier {id} changed in flight"),
+                    None => assert!(now >= t0 + dur, "courier {id} gone at {now:.3} s, mid-flight ({:.2} of the way)", (now - t0) / dur),
+                }
+            }
+            launched += now_ids.keys().filter(|&&k| !seen.contains_key(&k)).count();
+            seen = now_ids;
+        }
+        // (A courier for every 400 E spent or made: out at 1,200 E/s for four fifths of the time
+        // and in at half that, some 360 over the 100 s.)
+        assert!((300..420).contains(&launched), "{launched} launched");
+    }
 
     #[test]
     fn every_kit_builds_a_ship_that_grows_without_changing_its_old_segments() {

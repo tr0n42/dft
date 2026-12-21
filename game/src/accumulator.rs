@@ -144,6 +144,10 @@ pub fn courier_box(a: &dft_sim::swarm::AccView, now: f64) -> crate::cull::Aabb {
             bb.add_r(d, 40.0);
         }
     }
+    // (And the ships its trips under way were given when they set off: energy_art::trip_ship.)
+    for d in crate::energy_art::trip_docks(a.id, now) {
+        bb.add_r(d, 40.0);
+    }
     // (With no ship they go to the mother swarm's height, up to 72 m to the side, winding 26 m.)
     bb.add_r((up.0 * a.mother_r, up.1 * a.mother_r), 110.0);
     bb.pad(30.0)
