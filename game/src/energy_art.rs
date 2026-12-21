@@ -1619,6 +1619,14 @@ pub fn draw(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::swa
             Some((d, _)) if goes_up => d,
             _ => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
         };
+        // (The first of a trip's six reaching the belly valve opens it and blooms the ship's
+        // floor: the cinematic critic, 20 Dec.)
+        if goes_up && ship.is_some() {
+            let t_in = t0 + (t1 - t0).max(1e-3) * (1.0 + unit(k as u64 * 13, 7) * 0.05);
+            if (0.0..2.0).contains(&(now - t_in)) {
+                crate::eships::acc_arrival(high, t_in);
+            }
+        }
         for i in 0..6u64 {
             let lag = i as f64 * 0.045 + unit(k as u64 * 13 + i, 7) * 0.05;
             let mut s = ((now - t0) / (t1 - t0).max(1e-3) - lag).clamp(0.0, 1.0);

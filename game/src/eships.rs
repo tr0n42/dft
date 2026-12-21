@@ -1989,7 +1989,9 @@ pub fn draw(
     drop(st);
     // Deliveries: the up-couriers' arrivals at each ship's belly valve, for its bloom (the
     // cinematic critic, 20 Dec: a delivery is the loop's most repeated moment).
-    for (si, age) in arrivals(&now_list, at, inp) {
+    let mut came = arrivals(&now_list, at, inp);
+    came.extend(acc_arrivals(&now_list, now));
+    for (si, age) in came {
         if let Some(j) = jobs.iter_mut().find(|j| j.seed == now_list[si].seed) {
             if j.look.bloom.is_none_or(|b| age < b.0) {
                 j.look.bloom = Some((age, inp.store.level));
@@ -2705,7 +2707,7 @@ fn paint(
             }
             C::Valve(k) => {
                 let open = if k == 0 {
-                    look.bloom.is_some_and(|b| b.0 < 0.6) || st_level_flow(now, seed)
+                    look.bloom.is_some_and(|b| b.0 < 0.6)
                 } else {
                     look.outflow
                 };
@@ -3199,10 +3201,43 @@ pub fn fake_count() -> usize {
     *N
 }
 
-/// Whether the belly valve shows an Accumulator's cell coming in (they arrive at random): a
-/// flicker held a second at a time.
-fn st_level_flow(now: f64, seed: u64) -> bool {
-    unit(seed ^ now as u64, 0xD0C) < 0.15
+/// The Accumulators' cells reaching a belly valve (energy_art.rs reports them as it draws its
+/// couriers): where (world m) and when (game s). Read by the next ships' drawing.
+static ACC_ARRIVALS: Mutex<Vec<((f64, f64), f64)>> = Mutex::new(Vec::new());
+
+/// An Accumulator's courier reached a belly valve at `at` (world m) at game second `t`.
+pub fn acc_arrival(at: (f64, f64), t: f64) {
+    if let Ok(mut v) = ACC_ARRIVALS.lock() {
+        if !v.iter().any(|&(p, t2)| (t2 - t).abs() < 1e-6 && (p.0 - at.0).abs() < 1e-6 && (p.1 - at.1).abs() < 1e-6) {
+            v.push((at, t));
+        }
+    }
+}
+
+/// The Accumulators' arrivals at each ship in the last 2 s: (ship, s since); older ones dropped.
+fn acc_arrivals(ships: &[ShipNow], now: f64) -> Vec<(usize, f32)> {
+    let Ok(mut v) = ACC_ARRIVALS.lock() else {
+        return Vec::new();
+    };
+    v.retain(|&(_, t)| now - t < 2.0 && t <= now + 1.0);
+    let mut out = Vec::new();
+    for &(p, t) in v.iter() {
+        let age = now - t;
+        if age < 0.0 {
+            continue;
+        }
+        if let Some((si, d)) = ships
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (i, (s.dock.0 - p.0).hypot(s.dock.1 - p.1)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+        {
+            if d < 80.0 {
+                out.push((si, age as f32));
+            }
+        }
+    }
+    out
 }
 
 /// Smooth value noise in [0, 1] (bilinear over a hashed lattice).
