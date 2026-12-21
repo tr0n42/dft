@@ -64,6 +64,35 @@ const ZOOM_EASE: f64 = 8.0;
 #[derive(Resource, Default, Clone, Copy)]
 pub struct Heading(pub Option<((f64, f64, f64, f64), f64)>);
 
+/// How far from the body's middle the view's middle may go (m): out past its air and past the
+/// mother swarm and the ships over it, with room (Benjamin, 21 Dec: "implement a boundary
+/// scrolling away from the planet").
+pub fn bound_r(max_radius: f64, atmosphere_m: f64, swarm: &crate::swarmview::Shape) -> f64 {
+    let swarm_top = if swarm.exists() { swarm.alt + 6.0 * swarm.h + 250.0 } else { 0.0 };
+    (max_radius + atmosphere_m).max(swarm_top) + 400.0
+}
+
+/// Where things coming from orbit start (m from the body's middle): beyond anything the view can
+/// show from anywhere inside `bound_r` at its widest zoom (Benjamin, 21 Dec: "ensure that all
+/// orbital entities spawn offscreen and enter view"). `w`, `h`: the window (px).
+pub fn spawn_r(max_radius: f64, atmosphere_m: f64, swarm: &crate::swarmview::Shape, w: f64, h: f64) -> f64 {
+    // (The widest zoom: the controls' own bound, `controls`.)
+    let max_mpp = 4.0 * (max_radius + atmosphere_m) / w.min(h).max(1.0);
+    bound_r(max_radius, atmosphere_m, swarm) + max_mpp * w.hypot(h) * 0.5 + 300.0
+}
+
+/// The view's middle kept within `bound_r` of the body's (after the player's controls and the
+/// action camera have moved it).
+pub fn keep_in_bounds(mut view: ResMut<View>, body: Res<crate::Body>, swarm: Res<crate::swarmview::SwarmNow>) {
+    let b = bound_r(body.0.max_radius, body.0.spec.atmosphere_m, &swarm.0);
+    let r = view.x.hypot(view.y);
+    if r > b {
+        let k = b / r;
+        view.x *= k;
+        view.y *= k;
+    }
+}
+
 pub struct ViewPlugin;
 
 /// The player's camera controls run in this set (the director runs after).

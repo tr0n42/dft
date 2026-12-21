@@ -217,41 +217,54 @@ impl Painter {
         }
 }
 
+/// How many streams the swarm comes in in.
+pub const STREAMS: u64 = 7;
+
+/// When a drone of stream `st` sets off, as a share of the stream-in (`u` its own 0-1), and the
+/// share it takes to come in.
+pub fn stream_start(st: u64, u: f64) -> f64 {
+    0.55 * (0.6 * st as f64 / (STREAMS - 1) as f64 + 0.4 * u)
+}
+pub const STREAM_SPAN: f64 = 0.45;
+
+/// Where a drone of stream `st` is, `e` (0-1, eased) of its way to its place `q` in the band (`h`
+/// half its thickness), setting off `far` m out from it: from beyond anything the view can show
+/// (view `spawn_r`), swooping across and down into place, each stream from its own side.
+pub fn stream_point(st: u64, q: (f64, f64), h: f64, far: f64, e: f64) -> (f64, f64) {
+    let r = q.0.hypot(q.1).max(1.0);
+    let up = (q.0 / r, q.1 / r);
+    let side = (-up.1, up.0);
+    let sgn = if st % 2 == 0 { 1.0 } else { -1.0 };
+    let hgt = far * (1.0 + 0.04 * st as f64);
+    let a = (0.12 * far + 40.0 * st as f64) * sgn;
+    let pts = [
+        (q.0 + up.0 * hgt + side.0 * a, q.1 + up.1 * hgt + side.1 * a),
+        (q.0 + up.0 * hgt * 0.35 - side.0 * a * 1.2, q.1 + up.1 * hgt * 0.35 - side.1 * a * 1.2),
+        (q.0 + up.0 * h * 3.0 + side.0 * a * 0.15, q.1 + up.1 * h * 3.0 + side.1 * a * 0.15),
+        q,
+    ];
+    let u = 1.0 - e;
+    let (b0, b1, b2, b3) = (u * u * u, 3.0 * u * u * e, 3.0 * u * e * e, e * e * e);
+    (b0 * pts[0].0 + b1 * pts[1].0 + b2 * pts[2].0 + b3 * pts[3].0, b0 * pts[0].1 + b1 * pts[1].1 + b2 * pts[2].1 + b3 * pts[3].1)
+}
+
 /// A drone of the swarm streaming in (the arrival), `stream` (0-1) of the way through: where it is
 /// and which way it heads, on its way to (x, y) heading `dir`, or none if it hasn't come yet. In
-/// seven streams, each swooping down from space on a curve of its own, from one side and across
-/// and down into place, like the waves coming on in Galaga, top down; a stream's drones one after
-/// another along it, each to its own place. Every one is in place as the stream-in ends.
-fn stream_in(key: u64, x: f64, y: f64, dir: (f64, f64), stream: f64, h: f64) -> Option<(f64, f64, (f64, f64))> {
+/// STREAMS streams, each swooping down from space (`stream_point`), like the waves coming on in
+/// Galaga, top down; a stream's drones one after another along it, each to its own place. Every
+/// one is in place as the stream-in ends.
+fn stream_in(key: u64, x: f64, y: f64, dir: (f64, f64), stream: f64, h: f64, far: f64) -> Option<(f64, f64, (f64, f64))> {
     if stream >= 1.0 {
         return Some((x, y, dir));
     }
-    let unit = |k: u64| crate::rnd::unit(key, k);
-    let st = key % 7;
-    let start = 0.55 * (0.6 * st as f64 / 6.0 + 0.4 * unit(31));
-    let g = ((stream - start) / 0.45).clamp(0.0, 1.0);
+    let st = key % STREAMS;
+    let g = ((stream - stream_start(st, crate::rnd::unit(key, 31))) / STREAM_SPAN).clamp(0.0, 1.0);
     if g <= 0.0 {
         return None;
     }
     let e = g * g * (3.0 - 2.0 * g);
-    let r = x.hypot(y).max(1.0);
-    let up = (x / r, y / r);
-    let side = (-up.1, up.0);
-    let sgn = if st % 2 == 0 { 1.0 } else { -1.0 };
-    let (hgt, a) = (900.0 + 150.0 * st as f64, (250.0 + 40.0 * st as f64) * sgn);
-    let pts = [
-        (x + up.0 * hgt + side.0 * a, y + up.1 * hgt + side.1 * a),
-        (x + up.0 * hgt * 0.4 - side.0 * a * 1.2, y + up.1 * hgt * 0.4 - side.1 * a * 1.2),
-        (x + up.0 * h * 3.0 + side.0 * a * 0.5, y + up.1 * h * 3.0 + side.1 * a * 0.5),
-        (x, y),
-    ];
-    let bez = |t: f64| {
-        let u = 1.0 - t;
-        let (b0, b1, b2, b3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-        (b0 * pts[0].0 + b1 * pts[1].0 + b2 * pts[2].0 + b3 * pts[3].0, b0 * pts[0].1 + b1 * pts[1].1 + b2 * pts[2].1 + b3 * pts[3].1)
-    };
-    let p = bez(e);
-    let q = bez((e + 0.01).min(1.0));
+    let p = stream_point(st, (x, y), h, far, e);
+    let q = stream_point(st, (x, y), h, far, (e + 0.01).min(1.0));
     let (dx, dy) = (q.0 - p.0, q.1 - p.1);
     let dl = dx.hypot(dy);
     // (Its own heading back as it settles in.)
@@ -565,6 +578,10 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
     let arr = swarm.1;
     crate::energy_art::set_swarm(sh.exists().then_some((sh.centre, sh.half, sh.alt, sh.h, sh.whole)));
     let stream = if !arr.active || arr.phase >= 2 { 1.0 } else if arr.phase == 1 { ((fleet.clock - arr.since) / arr.dur.max(1.0)).clamp(0.0, 1.0) } else { 0.0 };
+    // (From beyond anything the view can show: view `spawn_r`.)
+    let spawn = crate::view::spawn_r(body.0.max_radius, body.0.spec.atmosphere_m, &sh, v.w, v.h);
+    crate::energy_art::set_spawn_r(Some(spawn));
+    let far = (spawn - sh.alt).max(1000.0);
     if sh.exists() && stream > 0.0 {
         // The grain: the ground's cells as drawn, coarser if the band in view
         // would take more than BAND_MOST blocks (performance critic, 13 Dec).
@@ -738,7 +755,7 @@ fn draw(mut layers: ResMut<Layers>, mut meshes: ResMut<Assets<Mesh>>, mut rect_m
         let painter = Painter { v, real, lc, light: light.clone(), designs: designs.clone(), scr, tcell, fx0, fy0, seen: (l, b, r, t) };
         let paint = |o: &mut [(Vec<[f32; 3]>, Vec<[f32; 4]>); 3], members: &mut usize, key: u64, kind: u8, layer: usize, x: f64, y: f64, dir: (f64, f64), _a: f64| {
             // (Streaming in: `stream_in`.)
-            let Some((x, y, dir)) = stream_in(key, x, y, dir, stream, sh.h) else { return };
+            let Some((x, y, dir)) = stream_in(key, x, y, dir, stream, sh.h, far) else { return };
             let (pos, col) = &mut o[layer];
             painter.paint(pos, col, members, key, kind, layer, x, y, dir);
         };

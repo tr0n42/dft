@@ -1026,6 +1026,16 @@ pub fn pose(a: &dft_sim::swarm::AccView, now: f64) -> Pose {
             // accuracy critic, 17 Dec.)
             let _ = alt;
             r = ground + under + a.impact_mps.max(1.0) * (a.landed - now).max(0.0);
+            // (Let go from beyond anything the view can show, however big the body (Benjamin, 21
+            // Dec: "ensure that all orbital entities spawn offscreen and enter view"): the extra
+            // height falls away as the cube of the time left, so it still hits at its own speed.)
+            if let Some(far) = *SPAWN_R.lock().unwrap() {
+                let total = (a.landed - a.dropped).max(1e-3);
+                let start = ground + under + a.impact_mps.max(1.0) * total;
+                if far > start {
+                    r += (far - start) * ((a.landed - now).max(0.0) / total).powi(3);
+                }
+            }
             boot.fall = s as f32;
             // (Not running while it falls: its stacks vented steam from 28 km
             // up at 2 km/s, each puff asking for fine room at a new place every
@@ -1688,6 +1698,20 @@ fn cargo_near(p: (f64, f64), el: u16) -> Option<u64> {
 /// The mother swarm as drawn this frame (its middle angle, half its arc, its height, half its
 /// thickness, whether a whole ring), set by swarmview.rs; none in the machine viewer.
 static SWARM: std::sync::Mutex<Option<(f64, f64, f64, f64, bool)>> = std::sync::Mutex::new(None);
+
+/// Where things coming from orbit start this frame (m from the body's middle: view `spawn_r`),
+/// set by swarmview.rs; none in the machine viewer.
+static SPAWN_R: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
+
+#[allow(dead_code)] // (The machine viewer never sets it.)
+pub fn set_spawn_r(r: Option<f64>) {
+    *SPAWN_R.lock().unwrap() = r;
+}
+
+#[allow(dead_code)] // (The machine viewer has no use for it.)
+pub fn spawn_r() -> Option<f64> {
+    *SPAWN_R.lock().unwrap()
+}
 
 #[allow(dead_code)] // (The machine viewer never sets it.)
 pub fn set_swarm(s: Option<(f64, f64, f64, f64, bool)>) {

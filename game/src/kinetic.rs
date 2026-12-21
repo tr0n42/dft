@@ -75,7 +75,11 @@ pub fn draw(v: &View, now: f64, gr: &Ground) {
         // Where along its way it is: `d` m back up its path from where it
         // hits (0 once it has).
         let d_head = (to_hit * speed).max(0.0);
-        let top = TRAIL_TOP_M.min(speed * (TRAIL_S + MARK_S));
+        // (Its head from beyond anything the view can show, however big the body (Benjamin, 21
+        // Dec: "ensure that all orbital entities spawn offscreen and enter view"): it came into
+        // being 30-40 km up its way, on screen zoomed out over a big body.)
+        let gr0 = s.ground.0.hypot(s.ground.1);
+        let top = TRAIL_TOP_M.min(speed * (TRAIL_S + MARK_S)).max(crate::energy_art::spawn_r().map_or(0.0, |r| (r - gr0).max(0.0) * 1.5));
         if d_head > top {
             continue;
         }

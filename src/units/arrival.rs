@@ -92,6 +92,8 @@ pub struct ArrivalView {
     /// The seed material loaded into the cargo ship so far (0-1), and all it brought (kg).
     pub loaded: f64,
     pub seed: f64,
+    /// How long the swarm takes to stream in (s), known before it starts (the edge markers).
+    pub stream_s: f64,
 }
 
 impl Sim {
@@ -274,7 +276,7 @@ impl Sim {
         };
         let left: f64 = a.cached.iter().sum();
         let loaded = if !a.active || a.phase > Phase::LoadingCargo { 1.0 } else if a.phase < Phase::LoadingCargo { 0.0 } else { (1.0 - left / (a.seed_total - spec.cargo_kg).max(1.0)).clamp(0.0, 1.0) };
-        ArrivalView { active: a.active, phase: a.phase as u8, since: a.since as f64 * self.eco.tick_s, dur, loaded, seed: a.seed_total }
+        ArrivalView { active: a.active, phase: a.phase as u8, since: a.since as f64 * self.eco.tick_s, dur, loaded, seed: a.seed_total, stream_s: spec.swarm_in_s }
     }
 
     pub(super) fn arrival_save(&self, o: &mut crate::save::W) {

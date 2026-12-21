@@ -69,7 +69,7 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Activity>().add_systems(Startup, setup).add_systems(PreUpdate, (limit, direct).chain().after(crate::view::Controls));
+        app.init_resource::<Activity>().add_systems(Startup, setup).add_systems(PreUpdate, (limit, direct, crate::view::keep_in_bounds).chain().after(crate::view::Controls));
     }
 }
 
