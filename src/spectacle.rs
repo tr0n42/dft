@@ -75,6 +75,10 @@ pub enum Part {
     AccLash,
     AccBirth,
     AccStrain,
+    StoreJet,
+    StoreSlosh,
+    StoreContainment,
+    StoreBloom,
 }
 
 /// A part's anchors.
@@ -223,6 +227,15 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::AccLash, key: "acc_lash", real: 0.6, movie: 2.5, sim: false },
     Anchor { part: Part::AccBirth, key: "acc_birth", real: 0.5, movie: 2.5, sim: false },
     Anchor { part: Part::AccStrain, key: "acc_strain", real: 0.5, movie: 2.0, sim: false },
+    // (The energy storage ships, an invented machine (game/src/eships.rs; the cinematic critic's
+    // four, 20 Dec): the singularity's jet (its width, length, how long and how often), the
+    // slosh, how hard containment visibly fights (fusion's flares, antimatter's flashes and
+    // scorches, the keepers' burnouts), and a delivery's bloom. Only what is drawn; read
+    // through `unreal`, so the anchors are unused.)
+    Anchor { part: Part::StoreJet, key: "store_jet", real: 0.5, movie: 2.0, sim: false },
+    Anchor { part: Part::StoreSlosh, key: "store_slosh", real: 0.5, movie: 2.0, sim: false },
+    Anchor { part: Part::StoreContainment, key: "store_containment", real: 0.3, movie: 3.0, sim: false },
+    Anchor { part: Part::StoreBloom, key: "store_bloom", real: 0.0, movie: 2.0, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as

@@ -732,5 +732,9 @@ mod acc_palettes {
         for (a, b) in [(super::CRIT.0, crate::acc_devices::CRIT.0), (super::HALO.0, crate::acc_devices::HALO.0), (super::SOOT.0, crate::acc_devices::SOOT.0), (super::STEAM.0, crate::acc_devices::STEAM.0), (super::DUST.0, crate::acc_devices::DUST.0)] {
             assert_eq!(a, b);
         }
+        // (And the energy storage ships' copies.)
+        assert_eq!(super::FIRE.0, crate::eships::FIRE);
+        assert_eq!(super::PLASMA.0, crate::eships::PLASMA);
+        assert_eq!(super::ION.0, crate::eships::ION);
     }
 }

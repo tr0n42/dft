@@ -69,6 +69,9 @@ mod tune {
     pub fn screen(_name: &str, default: f64) -> f64 {
         default
     }
+    pub fn unreal(_part: dft_sim::spectacle::Part) -> f64 {
+        1.0
+    }
 }
 
 use bevy::math::Vec2;
@@ -1239,7 +1242,7 @@ fn anim_png(unit: &str, seed: u64, k: usize, tier: u8, frames: usize, mpp: f64, 
             for f in 0..frames {
                 let kit = (k + f) % eships::KIT_NAMES.len();
                 let now = 1.0 + 2.5 * f as f64;
-                let look = eships::Look { layers: [0.12, 0.14, 0.12, 0.1, 0.08], fill: 0.56, best_kind: 4, top_kind: 0, level: 4, inflow: true, outflow: true, lc: LC, lamp: 0.85 };
+                let look = eships::Look { layers: [0.12, 0.14, 0.12, 0.1, 0.08], fill: 0.56, best_kind: 4, top_kind: 0, level: 4, inflow: true, outflow: true, lc: LC, lamp: 0.85, grav: (0.0, -1.0), roll: 0.0, bloom: None, show: eships::Show::TODAY };
                 let (mut pos, mut col) = (Vec::new(), Vec::new());
                 eships::draw_still(&scr, Vec2::ZERO, seed, segs, 9, kit, &look, now, None, &mut pos, &mut col);
                 cv.quads((f * fw + fw / 2) as f32, (fh / 2) as f32, &pos, &col);
@@ -1539,7 +1542,7 @@ fn main() {
         let mut cv = Canvas::new(fw * cols, fh * rows);
         let scr = Screen { mpp, w: 2.0, h: 2.0 };
         for i in 0..n {
-            let look = eships::Look { layers: l5, fill, best_kind: (0..5).rev().find(|&k| l5[k] > 0.0).unwrap_or(0) as u8, top_kind: (0..5).find(|&k| l5[k] > 0.0).unwrap_or(0) as u8, level: 4, inflow: true, outflow: true, lc: LC, lamp: 0.85 };
+            let look = eships::Look { layers: l5, fill, best_kind: (0..5).rev().find(|&k| l5[k] > 0.0).unwrap_or(0) as u8, top_kind: (0..5).find(|&k| l5[k] > 0.0).unwrap_or(0) as u8, level: 4, inflow: true, outflow: true, lc: LC, lamp: 0.85, grav: (0.0, -1.0), roll: 0.0, bloom: None, show: eships::Show::TODAY };
             let (mut pos, mut col) = (Vec::new(), Vec::new());
             eships::draw_still(&scr, Vec2::ZERO, seed + i as u64, segs, 9, i, &look, t, None, &mut pos, &mut col);
             cv.quads(((i % cols) * fw + fw / 2) as f32, ((i / cols) * fh + fh / 2) as f32, &pos, &col);
