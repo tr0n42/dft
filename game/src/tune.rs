@@ -29,6 +29,8 @@ pub struct Tuning {
     pub error: Option<String>,
     /// The sliders moved since it was last saved.
     pub changed: bool,
+    /// What the panel's search box holds: only sliders whose name has it are shown.
+    pub filter: String,
 }
 
 /// The screen's tuned numbers, by name.
@@ -148,7 +150,13 @@ impl Tuning {
         if self.entries.is_empty() {
             ui.monospace("nothing to tune (data/tune.toml)");
         }
-        for e in &mut self.entries {
+        // (A search box: 81 sliders in one list, and Benjamin could not find smoke_night, 21 Dec.)
+        ui.horizontal(|ui| {
+            ui.label("find");
+            ui.text_edit_singleline(&mut self.filter);
+        });
+        let f = self.filter.trim().to_lowercase();
+        for e in self.entries.iter_mut().filter(|e| f.is_empty() || e.key.to_lowercase().contains(&f)) {
             let before = e.value;
             ui.add(egui::Slider::new(&mut e.value, e.min..=e.max).text(format!("{}{}", e.key, if e.sim { "" } else { " (screen)" }))).on_hover_text(&e.note);
             if e.value != before {
