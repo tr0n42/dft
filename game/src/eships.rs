@@ -1512,6 +1512,10 @@ fn pic_now(seed: u64, segs: u32, max_segs: u32, kit: Kit, fill: f32) -> Option<A
 
 // ---- Flight and slosh ----
 
+static TURN_AT: std::sync::LazyLock<Option<f64>> = std::sync::LazyLock::new(|| {
+    std::env::var("DFT_SHIP_TURN_AT").ok().and_then(|v| v.parse().ok())
+});
+
 /// The turn (the director's answers, choices 18-21: a stall turn with a roll for its yaw, never
 /// a flattened card): pull up 3 s, hang and roll 2.5 s, tip over 3 s, pull out 1.5 s.
 const TURN_S: f64 = 10.0;
@@ -1832,7 +1836,15 @@ pub fn draw(
             } else {
                 let want = f.target * f.facing;
                 let mut turning = false;
-                if let Some((lo, hi)) = range {
+                // (DFT_SHIP_TURN_AT=<game s>: every ship starts a turn then, for filming it.)
+                if let Some(t_at) = *TURN_AT {
+                    if now >= t_at && now - dt < t_at {
+                        f.turn = Some((now, f.v.abs().max(0.8 / size.sqrt())));
+                        turning = true;
+                    }
+                }
+                if turning {
+                } else if let Some((lo, hi)) = range {
                     let stop = (150.0 + p.len as f64 * 0.5) / f.r.max(1.0);
                     if (f.facing > 0.0 && f.a + stop > hi) || (f.facing < 0.0 && f.a - stop < lo) {
                         // It turns as it goes, never stopping first.
