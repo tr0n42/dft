@@ -1608,9 +1608,20 @@ pub fn ship_near(p: (f64, f64)) -> Option<(u64, (f64, f64), u8)> {
         .map(|n| (n.seed, n.dock, s.level))
 }
 
-/// Ship `seed`'s belly valve as drawn last frame (none if it is gone).
-pub fn dock_of(seed: u64) -> Option<(f64, f64)> {
-    STATE.lock().unwrap().now.iter().find(|n| n.seed == seed).map(|n| n.dock)
+/// How far into the hull past a valve a courier flies (m): its hull, drawn over it, swallows it.
+pub const INTO_HULL_M: f64 = 4.0;
+
+/// The point INTO_HULL_M past ship `seed`'s belly valve, into its hull: where a courier bringing
+/// a cell up flies to (none if the ship is gone).
+pub fn intake_of(seed: u64) -> Option<(f64, f64)> {
+    STATE.lock().unwrap().now.iter().find(|n| n.seed == seed).map(|n| into_hull(n.dock, n.mid))
+}
+
+/// `INTO_HULL_M` from valve `v` toward the ship's middle `mid`.
+fn into_hull(v: (f64, f64), mid: (f64, f64)) -> (f64, f64) {
+    let (dx, dy) = (mid.0 - v.0, mid.1 - v.1);
+    let l = dx.hypot(dy).max(1e-6);
+    (v.0 + dx / l * INTO_HULL_M, v.1 + dy / l * INTO_HULL_M)
 }
 
 /// What the screen gives it: the store (its ships and kinds), the grid's
@@ -2001,6 +2012,8 @@ pub fn draw(
                     );
                 });
         });
+        // (The couriers first, so the hulls are drawn over them going in and out of their valves.)
+        quads += couriers(scr, to_screen, &now_list, at, alt, inp, pos, col);
         for (ps, cs, q) in bufs.iter().take(jobs.len()) {
             pos.extend_from_slice(ps);
             col.extend_from_slice(cs);
@@ -2008,7 +2021,6 @@ pub fn draw(
         }
         *BUFS.lock().unwrap() = bufs;
     }
-    quads += couriers(scr, to_screen, &now_list, at, alt, inp, pos, col);
     quads
 }
 
@@ -2163,10 +2175,13 @@ fn courier_ends(
 ) -> ((f64, f64), (f64, f64)) {
     let (m, _) = at(a);
     let sw = (a.cos() * m, a.sin() * m);
+    // (From inside the hull out through the back valve, or in through the belly valve and on
+    // into the hull, which is drawn over them: Benjamin, 21 Dec: "docking at the ships is not
+    // great".)
     if down {
-        (ship.outlet, sw)
+        (into_hull(ship.outlet, ship.mid), sw)
     } else {
-        (sw, ship.dock)
+        (sw, into_hull(ship.dock, ship.mid))
     }
 }
 
@@ -3384,8 +3399,10 @@ fn couriers(
         }
         let (from, to) = c.ends;
         let dist = (to.0 - from.0).hypot(to.1 - from.1);
+        // (Coming in, it quickens into the valve rather than slowing to a hover under it, where
+        // the couriers bunched up.)
+        let e = if down { p * p * (3.0 - 2.0 * p) } else { p * p };
         let up = ship.map_or_else(|| { let r = from.0.hypot(from.1).max(1.0); (from.0 / r, from.1 / r) }, |sh| sh.up);
-        let e = p * p * (3.0 - 2.0 * p);
         let side = (
             -(to.1 - from.1) / dist.max(1.0),
             (to.0 - from.0) / dist.max(1.0),

@@ -2013,13 +2013,14 @@ pub fn refit_turn(key: u32) -> f32 {
 /// being fitted (in `new`, not in `old`) and those being taken off (in
 /// `old`, not in `new`), each with its turn (`refit_turn`): (x, y, turn,
 /// fitted?).
-pub fn refit_cells(old: &Design, new: &Design, yi: usize, step: usize) -> Vec<(i32, i32, f32, bool)> {
+/// (Each with its block's own number, the same at every turn: a courier keeps to one block.)
+pub fn refit_cells(old: &Design, new: &Design, yi: usize, step: usize) -> Vec<(i32, i32, f32, bool, u32)> {
     let i = yi * TURN_STEPS as usize + step;
     let (Some(a), Some(b)) = (old.vturns.get(i), new.vturns.get(i)) else { return Vec::new() };
     let ka: std::collections::HashSet<u32> = a.iter().map(|c| c.5).collect();
     let kb: std::collections::HashSet<u32> = b.iter().map(|c| c.5).collect();
-    let mut out: Vec<(i32, i32, f32, bool)> = b.iter().filter(|c| !ka.contains(&c.5)).map(|c| (c.0, c.1, refit_turn(c.5), true)).collect();
-    out.extend(a.iter().filter(|c| !kb.contains(&c.5)).map(|c| (c.0, c.1, refit_turn(c.5), false)));
+    let mut out: Vec<(i32, i32, f32, bool, u32)> = b.iter().filter(|c| !ka.contains(&c.5)).map(|c| (c.0, c.1, refit_turn(c.5), true, c.5)).collect();
+    out.extend(a.iter().filter(|c| !kb.contains(&c.5)).map(|c| (c.0, c.1, refit_turn(c.5), false, c.5)));
     out
 }
 

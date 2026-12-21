@@ -1652,36 +1652,78 @@ pub fn draw_couriers(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft
     couriers_at(scr, to_screen, a, &m.chassis[yi], &to_world, up, now, lc, lamp, pos, col)
 }
 
+/// How far behind the first of a trip's six the last sets off, as a share of the trip, with 4%
+/// to spare (the trip's view can come from a moment ahead of the frame drawn).
+const LAG_MOST: f64 = (5.0 * 0.045 + 0.05) * 1.04 + 0.04;
+
 /// The most of an Accumulator's courier trips drawn at once (six couriers each).
 const COURIER_TRIPS_MOST: usize = 27;
 
-/// Each courier trip's ship (by seed) and the kind of cell it carries, picked when the trip is
-/// first drawn, with the trip's end (game s); keyed by Accumulator and trip.
-static TRIP_SHIPS: std::sync::LazyLock<std::sync::Mutex<HashMap<(u32, u64), (u64, u8, f64)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
-
-/// Trip `kk`'s ship's belly valve now and the kind it carries: the ship nearest `export` when
-/// the trip is first seen, kept all its way (another picked only if that ship is gone).
-fn trip_ship(acc: u32, kk: u64, t1: f64, export: (f64, f64)) -> Option<((f64, f64), u8)> {
-    let mut m = TRIP_SHIPS.lock().unwrap();
-    if m.len() > 4096 {
-        m.clear();
-    }
-    if let Some(&(seed, kind, _)) = m.get(&(acc, kk)) {
-        if let Some(d) = crate::eships::dock_of(seed) {
-            return Some((d, kind));
-        }
-    }
-    let (seed, d, kind) = crate::eships::ship_near(export)?;
-    m.insert((acc, kk), (seed, kind, t1));
-    Some((d, kind))
+/// A courier trip as the picture keeps it (Benjamin's rule, 21 Dec: "every courier must have a
+/// discrete launch and landing point before you remove the sprite ... it's still an in game
+/// object and needs to spawn and despawn reliably"): taken in when the picture first sees the
+/// simulation's trip, everything about it fixed then, and drawn until its last courier lands,
+/// whatever the simulation's list does meanwhile.
+#[derive(Clone, Copy)]
+struct BookTrip {
+    up: bool,
+    t0: f64,
+    t1: f64,
+    /// Drawn at all (at most COURIER_TRIPS_MOST in the air are), decided when it is taken in.
+    drawn: bool,
+    /// Going up: its ship (by seed) and the kind of cell it carries.
+    ship: Option<(u64, u8)>,
 }
 
-/// The ships Accumulator `acc`'s courier trips under way fly to (their belly valves now), and
-/// those of trips over by `now` forgotten.
-pub fn trip_docks(acc: u32, now: f64) -> Vec<(f64, f64)> {
-    let mut m = TRIP_SHIPS.lock().unwrap();
-    m.retain(|_, v| now < v.2 + 30.0);
-    m.iter().filter(|(k, _)| k.0 == acc).filter_map(|(_, v)| crate::eships::dock_of(v.0)).collect()
+/// Each Accumulator's courier trips, by trip (`trip_key`), and the time last drawn.
+#[derive(Default)]
+struct Book {
+    trips: HashMap<u64, BookTrip>,
+    prev: f64,
+}
+
+static BOOKS: std::sync::LazyLock<std::sync::Mutex<HashMap<u32, Book>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// A trip known by its own start and way (its place in the simulation's list changes as others
+/// land).
+fn trip_key(up: bool, t0: f64) -> u64 {
+    (t0.to_bits() ^ if up { 0x5EED_0000 } else { 0 }).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 8
+}
+
+/// Accumulator `a`'s trips to draw now: the book brought up to date (new trips taken in, each
+/// up trip given the ship nearest `export` then; trips whose couriers have all landed let go).
+fn book_trips(a: &dft_sim::swarm::AccView, now: f64, export: (f64, f64)) -> Vec<(u64, BookTrip)> {
+    let mut books = BOOKS.lock().unwrap();
+    if books.len() > 64 {
+        books.retain(|_, b| (now - b.prev).abs() < 120.0);
+    }
+    let book = books.entry(a.id).or_default();
+    // (The clock gone back, a save loaded: none of them flew.)
+    if now < book.prev - 0.5 {
+        book.trips.clear();
+    }
+    book.prev = now;
+    // (Every courier of a trip is in by its end: see LAG_MOST.)
+    book.trips.retain(|_, t| now < t.t1);
+    for &(up, t0, t1, _) in &a.trips {
+        let kk = trip_key(up, t0);
+        if now >= t1 || book.trips.contains_key(&kk) {
+            continue;
+        }
+        let in_air = book.trips.values().filter(|t| t.drawn).count();
+        let ship = if up { crate::eships::ship_near(export).map(|(seed, _, kind)| (seed, kind)) } else { None };
+        book.trips.insert(kk, BookTrip { up, t0, t1, drawn: in_air < COURIER_TRIPS_MOST, ship });
+    }
+    let mut out: Vec<(u64, BookTrip)> = book.trips.iter().filter(|(_, t)| t.drawn).map(|(&k, &t)| (k, t)).collect();
+    out.sort_unstable_by(|x, y| x.1.t0.total_cmp(&y.1.t0).then(x.0.cmp(&y.0)));
+    out
+}
+
+/// The ships Accumulator `acc`'s courier trips under way fly to (just inside their belly valves).
+pub fn trip_docks(acc: u32, _now: f64) -> Vec<(f64, f64)> {
+    let books = BOOKS.lock().unwrap();
+    let Some(b) = books.get(&acc) else { return Vec::new() };
+    b.trips.values().filter_map(|t| t.ship).filter_map(|(seed, _)| crate::eships::intake_of(seed)).collect()
 }
 
 /// The couriers, from its chassis picture `pic` placed by `to_world`, `up` away from the body's
@@ -1706,29 +1748,24 @@ fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::
     let side_dir = (-up.1, up.0);
     // (Cells go up to an energy storage ship's belly valve, cruising over the swarm (eships.rs;
     // Benjamin, 20 Dec: "couriers come from and drop off at these ships"), packed as the kind
-    // the swarm makes then. The ship and the kind are each trip's own, picked when it is first
-    // drawn: picked afresh each frame as the nearest, every courier in the air switched ship as
-    // the ships roamed past one another.)
-    // (Each trip known by its own start, not its place in the list: the simulation moves its
-    // last trip into the place of one that lands, and that trip's couriers, their lanes and
-    // timing drawn from the place, jumped sideways mid-flight. Benjamin, 21 Dec: couriers that
-    // "blink in and out of existence".)
-    let key = |up_: bool, t0: f64| (t0.to_bits() ^ if up_ { 0x5EED_0000 } else { 0 }).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 8;
-    let flying = |t0: f64, t1: f64| now > t0 && now < t1 + 0.3 * (t1 - t0).max(0.0) + 0.1;
-    // (At most COURIER_TRIPS_MOST trips' couriers drawn, the same trips all their way.)
-    let in_air = a.trips.iter().filter(|t| flying(t.1, t.2)).count().max(1);
-    let keep = COURIER_TRIPS_MOST as f64 / in_air as f64;
-    for &(goes_up, t0, t1, _el) in a.trips.iter() {
-        if !flying(t0, t1) {
-            continue;
-        }
-        let kk = key(goes_up, t0);
-        if keep < 1.0 && unit(kk, 0x160) >= keep {
-            continue;
-        }
+    // the swarm makes then.)
+    // (The trips from the picture's own book of them (`book_trips`): each known by its own start,
+    // not its place in the list (the simulation moves its last trip into the place of one that
+    // lands, and that trip's couriers, their lanes and timing drawn from the place, jumped
+    // sideways mid-flight), its ship picked once (picked afresh each frame as the nearest, every
+    // courier in the air switched ship as the ships roamed past one another), and kept until it
+    // lands. Benjamin, 21 Dec: couriers that "blink in and out of existence".)
+    for (kk, bt) in book_trips(a, now, export) {
+        let (goes_up, t0, t1) = (bt.up, bt.t0, bt.t1);
+        // (A trip's six strung out one behind another, all of them inside the trip's own time:
+        // the five behind the first, up to 28% of the way short when the trip ended, vanished
+        // round the ship. Benjamin, 21 Dec: "the bays fill up ... and then fuel-delivering ones
+        // around it disappear".)
+        let lag_of = |i: u64| i as f64 * 0.045 + unit(kk.wrapping_mul(13) + i, 7) * 0.05;
         let low = if goes_up { export } else { intake };
         let lane = (if goes_up { 1.0 } else { -1.0 }) * (14.0 + 10.0 * unit(kk, 3));
-        let ship = if goes_up { trip_ship(a.id, kk, t1, export) } else { None };
+        // (Its ship's intake, just inside the belly valve; with the ship gone, to the mother swarm.)
+        let ship = bt.ship.and_then(|(seed, kind)| crate::eships::intake_of(seed).map(|d| (d, kind)));
         let high = match ship {
             Some((d, _)) => d,
             None => (up.0 * a.mother_r + side_dir.0 * lane * 3.0, up.1 * a.mother_r + side_dir.1 * lane * 3.0),
@@ -1736,21 +1773,23 @@ fn couriers_at(scr: &Screen, to_screen: &dyn Fn(f64, f64) -> Vec2, a: &dft_sim::
         // (The first of a trip's six reaching the belly valve opens it and blooms the ship's
         // floor: the cinematic critic, 20 Dec.)
         if ship.is_some() {
-            let t_in = t0 + (t1 - t0).max(1e-3) * (1.0 + unit(kk ^ 13, 7) * 0.05);
+            let t_in = t0 + (t1 - t0).max(1e-3) * (1.0 + lag_of(0)) / (1.0 + LAG_MOST);
             if (0.0..2.0).contains(&(now - t_in)) {
                 crate::eships::acc_arrival(high, t_in);
             }
         }
         for i in 0..6u64 {
-            let lag = i as f64 * 0.045 + unit(kk.wrapping_mul(13) + i, 7) * 0.05;
-            let mut s = ((now - t0) / (t1 - t0).max(1e-3) - lag).clamp(0.0, 1.0);
+            let lag = lag_of(i);
+            let mut s = ((now - t0) / (t1 - t0).max(1e-3) * (1.0 + LAG_MOST) - lag).clamp(0.0, 1.0);
             if s <= 0.0 || s >= 1.0 {
                 continue;
             }
             if !goes_up {
                 s = 1.0 - s;
             }
-            let e = smooth(s);
+            // (Going up, quickening into the valve rather than slowing to a hover under it, where
+            // they bunched up.)
+            let e = if goes_up && ship.is_some() { s * s } else { smooth(s) };
             let (x, y) = (low.0 + (high.0 - low.0) * e, low.1 + (high.1 - low.1) * e);
             let jitter = 4.0 * unit(kk.wrapping_mul(7) + i, 9) - 2.0;
             let wind = (s * std::f64::consts::PI).sin() * (lane + jitter) * (now * 0.7 + (kk % 997) as f64 * 1.3 + i as f64 * 0.6).sin();

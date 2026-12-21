@@ -6,7 +6,8 @@ frame after frame (the star layer drifting at its own rate) are dropped; what is
 moment something disappeared, with its size and where.
 
   python tools/film/vanish.py out/tape/<name> x,y,mpp amp,period [radial]
-  (radial: the pan was DFT_PAN_RADIAL, up and down.)
+  (radial: the pan was DFT_PAN_RADIAL, up and down. VANISH_R=n: how far in px a thing may move
+  from one kept frame to the next and still count as the same, 5 by default.)
 
 Written 21 Dec 2026 to catch the Accumulator's couriers vanishing mid-screen (cull.rs).
 Needs numpy, Pillow and scipy. The tape's frames must be PNG (KEEP_PNG=1).
@@ -17,7 +18,7 @@ from PIL import Image
 from scipy import ndimage
 d = sys.argv[1]; vx, vy, mpp = map(float, sys.argv[2].split(',')); amp, period = map(float, sys.argv[3].split(','))
 radial = len(sys.argv) > 4 and sys.argv[4] == 'radial'
-R = 5
+R = int(os.environ.get('VANISH_R', '5'))  # (VANISH_R: how far a thing may move a frame, px)
 r = math.hypot(vx, vy)
 side = (vx / r, vy / r) if radial else (-vy / r, vx / r)
 def view(t):

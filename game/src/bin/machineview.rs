@@ -760,7 +760,7 @@ fn refit_png(seed: u64, k: usize, fill: f32, mpp: f64, from: machines::HaulerTie
         // is done, then going back up.
         if f < 11 {
             for i in 0..n {
-                let (bx, by, turn, _) = cells[i * cells.len() / n.max(1)];
+                let (bx, by, turn, _, _) = cells[i * cells.len() / n.max(1)];
                 let tx = (bx as f32 + 0.5) / mpp as f32;
                 let ty = (by as f32 + 0.5) / mpp as f32;
                 let top = cell as f32 * 0.6;

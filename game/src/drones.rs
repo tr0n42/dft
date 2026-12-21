@@ -369,6 +369,17 @@ fn feeds(fleet: Res<Fleet>, mut out: ResMut<Feeds>, time: Res<Time<Real>>, mut l
 const JUMP_M: f64 = 40.0;
 /// How fast stand-ins and couriers fly (m/s).
 const GHOST_MPS: f64 = 24.0;
+/// A hauler's refit couriers, booked when the refit is first drawn: the refit's start (game s),
+/// when last drawn, and each courier's block (its number, its turn in the work, where it was last
+/// seen from the hauler's middle, m).
+struct RefitBook {
+    start: f64,
+    seen: f64,
+    couriers: Vec<(u32, f32, (i32, i32))>,
+}
+
+static REFIT_BOOKS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, RefitBook>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
 /// How far a cutter's picture reaches from its middle (m): its body and its tendrils trailing.
 const CUTTER_REACH_M: f64 = 3.0;
 
@@ -1882,14 +1893,38 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 let step = ((ang / tstep).round() as i32).rem_euclid(16) as usize;
                 let yi = (yaw.clamp(-crate::machines::VOX_TURN_MOST, crate::machines::VOX_TURN_MOST) + crate::machines::VOX_TURN_MOST) as usize;
                 let cells = crate::machines::refit_cells(d_own, d, yi, step);
-                let n = cells.len().min(COURIERS_MOST);
+                // (The refit's couriers are booked when it is first drawn (Benjamin's rule, 21 Dec:
+                // every courier spawns at a launch point and is removed only where it lands): each
+                // keeps to one block, by the block's own number, all the refit long; picked afresh
+                // each frame from the blocks changing at the hauler's turn as drawn, they were
+                // counted in and out and swapped blocks as it turned.)
+                let mut books = REFIT_BOOKS.lock().unwrap();
+                books.retain(|_, b| now - b.seen < 30.0 && b.seen <= now + 1.0);
+                let book = books.entry(hl.id).or_insert_with(|| RefitBook { start: f64::NAN, seen: now, couriers: Vec::new() });
+                if book.start != r.1 {
+                    let n = cells.len().min(COURIERS_MOST);
+                    book.start = r.1;
+                    book.couriers = (0..n).map(|i| {
+                        let c = cells[i * cells.len() / n.max(1)];
+                        (c.4, c.2, (c.0, c.1))
+                    }).collect();
+                }
+                book.seen = now;
+                let at: std::collections::HashMap<u32, (i32, i32)> = cells.iter().map(|c| (c.4, (c.0, c.1))).collect();
+                for c in book.couriers.iter_mut() {
+                    if let Some(&o) = at.get(&c.0) {
+                        c.2 = o;
+                    }
+                }
+                let booked = book.couriers.clone();
+                drop(books);
+                let n = booked.len();
                 let mother = (a.cos() * shape.alt.max(x.hypot(y) + 60.0), a.sin() * shape.alt.max(x.hypot(y) + 60.0));
                 let prog = look.refit.map_or(1.0, |r| r.1);
                 if dft_sim::flag!("DFT_REFITDBG") && (real_t * 2.0).fract() < 0.02 {
                     eprintln!("refit drawn: hauler {} at {now:.1} s, work {prog:.2}, {} blocks changing, {n} couriers", hl.id, cells.len());
                 }
-                for i in 0..n {
-                    let (cx, cy, turn, _) = cells[i * cells.len() / n.max(1)];
+                for (i, &(_, turn, (cx, cy))) in booked.iter().enumerate() {
                     let target = (x + cx as f64 + 0.5, y + cy as f64 + 0.5);
                     let hsh = dft_sim::noise::hash(hl.id as u64, i as i64, 0, 0xC0E1);
                     let ph = dft_sim::noise::unit(hsh) * std::f64::consts::TAU;
