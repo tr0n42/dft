@@ -224,6 +224,12 @@ min = 0.25
 max = 4.0
 note = "Smoke module: a new fine grid's (cutters' dust, stacks, small fires) cells are no finer than this many screen pixels, at most 2 m (Benjamin took the trade, 18 Dec). 0.25: half-metre cells at any zoom, as before."
 
+[ship_metal]
+value = 1.0
+min = 0.0
+max = 1.0
+note = "Energy storage ships in the machines' own metal palette, as the first storage ships and the haulers (Benjamin, 21 Dec); 0: the insect liveries, rust, primer and brass of 20-21 Dec."
+
 [smoke_busy_hold_s]
 value = 60.0
 min = 5.0
@@ -509,7 +515,7 @@ max = 12.0
 note = "The Furnace's stack flame: how fast its fuel burns (higher: shorter flames)."
 
 [ship_kit]
-value = 0.0
+value = 11.0
 min = 0.0
 max = 11.0
 note = "The energy storage ships' cosmetic (game/src/eships.rs): 0 each ship its own by its seed; 1 hercules, 2 goliath, 3 stag, 4 oil beetle, 5 honeypot ant, 6 tortoise, 7 bombardier, 8 trilobite, 9 ironclad, 10 firefly, 11 the plain replete."
