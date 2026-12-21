@@ -613,6 +613,31 @@ fn the_accumulator_feeds_the_swarm() {
     assert!(s.acc_exhaust_kg <= s.acc_fuel_kg + 1e-6);
 }
 
+#[test]
+fn a_clogged_fuel_bunker_burns_again_from_the_stockpile() {
+    // Benjamin, 21 Dec: an hour on a rubble asteroid, 19 Mt in the hold, plenty of
+    // capacity, and every cutter gone. The fuel bunker had filled with metals whose
+    // oxygen had all burnt; full, it took no more deliveries, so the Accumulator
+    // burnt nothing, the swarm could build nothing, and its cutters aged out. Here:
+    // the bunker clogged the same way (all iron, no oxygen) and the reserve empty;
+    // the Accumulator must burn again within a minute, from the stockpile.
+    let mut s = sim(eco());
+    s.run(600.0);
+    let els = &s.world.planet.mats.elements;
+    let (fe, o) = (els.index("Fe").unwrap(), els.index("O").unwrap());
+    assert!(s.stock.kg[o] > 1e5, "the stockpile has oxygen to give ({:.0} kg)", s.stock.kg[o]);
+    for b in s.fuel_bunker.iter_mut() {
+        *b = 0.0;
+    }
+    s.fuel_bunker[fe] = s.eco.accumulator.bunker_kg;
+    s.energy = 0.0;
+    let burnt0 = s.acc_exhaust_kg;
+    s.run(660.0);
+    println!("burnt {:.0} kg in a minute, reserve {:.0}, bunker oxygen {:.0} kg", s.acc_exhaust_kg - burnt0, s.energy, s.fuel_bunker[o]);
+    assert!(s.acc_exhaust_kg - burnt0 > 1000.0, "the clogged bunker burnt only {:.0} kg", s.acc_exhaust_kg - burnt0);
+    assert!(s.energy > 0.0, "the reserve stayed empty");
+}
+
 fn crate_source_acc() -> usize {
     dft_sim::energy::Source::Accumulator as usize
 }

@@ -342,7 +342,22 @@ impl Sim {
         if k <= 0.0 {
             return;
         }
-        let take: Vec<f64> = got.iter().map(|g| g * k).collect();
+        // (Only what burns, and oxygen to burn it: anything else sat in the bunker for good.)
+        let take: Vec<f64> = got.iter().enumerate().map(|(i, g)| if self.bunker_takes(i) { g * k } else { 0.0 }).collect();
+        self.into_bunker(&take);
+    }
+
+    /// Whether the bunker takes element `i`: a fuel some landed Accumulator's device burns, or
+    /// oxygen.
+    fn bunker_takes(&self, i: usize) -> bool {
+        let tier = self.accumulators.iter().map(|a| a.tier).max().unwrap_or(self.eco.accumulator.tier);
+        Some(i) == self.world.planet.mats.elements.index("O") || self.fuel_yield(i, tier).0 > 0.0
+    }
+
+    /// `take` (kg by element) moved from the stockpile into the bunker, as far as the stockpile
+    /// has it, paid for in mass.
+    fn into_bunker(&mut self, take: &[f64]) {
+        let take: Vec<f64> = take.iter().zip(&self.stock.kg).map(|(t, have)| t.min(*have).max(0.0)).collect();
         let moved = self.stock.take_raw_first(&take);
         for (b, t) in self.fuel_bunker.iter_mut().zip(&take) {
             *b += t;
@@ -351,6 +366,55 @@ impl Sim {
         self.spent_mass += moved;
         self.stock_spent += moved;
         self.acc_fuel_kg += moved;
+    }
+
+    /// The bunker kept burning from the hold, once a second (Benjamin, 21 Dec: an hour on a
+    /// rubble asteroid, 19 Mt in the hold, and every cutter gone). It had been fed only a share
+    /// of each delivery: it filled with metals whose oxygen had all burnt, and full, it took no
+    /// more deliveries, the oxygen among them; the Accumulator burnt nothing, the swarm built
+    /// nothing, and fewer cutters brought fewer deliveries. Now: oxygen for what it holds, from
+    /// the stockpile, and when its fuel runs below half, fuel and oxygen from the stockpile as
+    /// the stockpile holds them.
+    pub(crate) fn feed_bunker(&mut self) {
+        let spec = &self.eco.accumulator;
+        if !spec.enabled || self.accumulators.is_empty() || self.arrival_holds() || self.mass <= 0.0 {
+            return;
+        }
+        let n = self.stock.kg.len();
+        if self.fuel_bunker.len() != n {
+            self.fuel_bunker.resize(n, 0.0);
+        }
+        let bunker_kg = spec.bunker_kg;
+        let Some(oi) = self.world.planet.mats.elements.index("O") else { return };
+        let tier = self.accumulators.iter().map(|a| a.tier).max().unwrap_or(spec.tier);
+        // Oxygen for everything in it.
+        let (mut o_need, mut fuel) = (0.0, 0.0);
+        for i in 0..n {
+            if i == oi || self.fuel_bunker[i] <= 0.0 {
+                continue;
+            }
+            let (e, o_per) = self.fuel_yield(i, tier);
+            if e > 0.0 {
+                o_need += self.fuel_bunker[i] * o_per;
+                fuel += self.fuel_bunker[i];
+            }
+        }
+        let short = (o_need - self.fuel_bunker[oi]).min(self.mass);
+        if short > 1.0 {
+            let mut take = vec![0.0; n];
+            take[oi] = short;
+            self.into_bunker(&take);
+        }
+        // Fuel, when it runs low: the stockpile's own mix of what burns and oxygen, up to full.
+        if fuel < 0.5 * bunker_kg {
+            let room = (bunker_kg - self.fuel_bunker.iter().sum::<f64>()).max(0.0).min(self.mass);
+            let mix: Vec<f64> = (0..n).map(|i| if self.bunker_takes(i) { self.stock.kg[i].max(0.0) } else { 0.0 }).collect();
+            let total: f64 = mix.iter().sum();
+            if room > 1.0 && total > 0.0 {
+                let take: Vec<f64> = mix.iter().map(|m| m * room / total).collect();
+                self.into_bunker(&take);
+            }
+        }
     }
 
     /// The best fuel the bunker has for a courier load of `load` kg at
@@ -809,6 +873,9 @@ impl Sim {
                 let tier = if spec.herd > 1 { ((spec.tier as u32 + h_i) % spec.device.len().max(1) as u32) as u8 } else { spec.tier };
                 self.acc_let_go(&spec, h_i, a, tier);
             }
+        }
+        if now % self.ticks(1.0) == 0 {
+            self.feed_bunker();
         }
         for k in 0..self.accumulators.len() {
             let dt = ((now - self.accumulators[k].last) as f64 * self.eco.tick_s).max(0.0);
