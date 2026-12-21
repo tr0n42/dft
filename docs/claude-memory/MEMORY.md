@@ -31,8 +31,8 @@
 - [Mobile test page](mobile-test-page.md) — phone footage player of the Accumulator; refresh only when he asks; streaming asked, not started
 - [Exotic tech theme](exotic-tech-theme.md) — fusion star / antimatter / black hole: barely tamed, harms surroundings; themes reused on later units
 - [Accumulator perf next](acc-perf-next.md) — after the exotic devices: a couple of hours making Accumulators cheap (many as scenery)
-- [Accumulator gait next](acc-gait-next.md) — after the exotic round: higher lift, seek foothold, stomp blasting ground, hose-like extending legs
-- [Accumulator feet on loose ground](acc-feet-loose-ground.md) — queued after the smoke pass: feet anchor under rubble, chassis sinks underground
+- [Accumulator gait next](acc-gait-next.md) — DONE 18-20 Dec: higher lift, seek foothold, stomp blasting ground, hose-like extending legs
+- [Accumulator feet on loose ground](acc-feet-loose-ground.md) — DONE 18-20 Dec: feet anchor under rubble, chassis sinks underground
 - [Fidelity-for-speed ledger](fidelity-for-speed-ledger.md) — note ~5-10% fidelity for ~50% speed trades in docs/perf/tradeoffs.md; he decides
 - [No crew features](no-crew-features.md) — swarm machines get no cabins, bridges or raised top blocks; height means the whole hull grows
 - [Fabricator tone](fabricator-tone.md) — production art is cold Strogg-style brutality, never comedic; modular like refineries

@@ -8,3 +8,5 @@ Benjamin, 18 Dec 2026: "once you're done with this round, work on the gait and f
 
 **Why:** the walk reads wrong (the lower leg curls like a trunk, steep turns at the foot).
 **How to apply:** gait in src/units/accumulator.rs (stride, lift) and game/src/energy_art.rs (draw_one_leg, LegMotion, Pose); a stomp should move ground in the sim (small blast/dust, deterministic), the leg length may grow (more plates) to keep the heart clear. Related: [[acc-perf-next]], [[exotic-tech-theme]].
+
+**Done:** built 18 Dec (gait 9a22cf4, feet on rubble 6a566ae); refined on the other PC 20 Dec (1e67de2: feet on top of rubble, firm rock where they can; 8683a52: legs without shimmer, claw feet).
