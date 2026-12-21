@@ -4347,10 +4347,38 @@ what is owed).
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
-## Last session's report (18 December 2026)
+## Last session's report (20 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
+
+**The day's asks**, in order: the Accumulator's legs (shimmer, "bending like snakes"), claw feet, feet on rubble,
+power booked by the economy, a testbed dropping any device; a critics round on an upgradeable storage cap and
+storage ships; two design rounds on an energy creature (the Siphonophore, then the Colony, built and reviewed); then
+"I'm not sure about the colony concept. let's go back to energy storage ships but instead of being in the swarm
+they cruise above it", with five cell kinds each twice as dense (combustible, fission, fusion, antimatter,
+singularity jet; the multiplier upgradeable), the energy suspended in a sloshing fluid stacked like oil and water,
+and insect cosmetics from web research.
+
+- **The store** (src/cells.rs): tank segments of volume, each kind holding `density_mult` times the last; spending
+  skims the lightest; a full store grows a ship. The density multiplier upgrade waits for "cell density" (`after`
+  on upgrades, economy.rs). Power is still one delta and one store.
+- **The ships** (game/src/eships.rs): eleven insect kits (`ship_kit` slider in F1 > tuning; ship-looks.bat draws
+  them all in the viewer). The fluid is drawn in palette steps, levels found by volume (test
+  `the_fluid_drawn_holds_the_store_densest_lowest`), the singularity a black dome with a jet; the hull swells with
+  the fill; the exotic kinds mark the outside; the turn rears, rolls and tips (DFT_SHIP_TURN=secs in the viewer).
+  Spectacle parts `store_jet`, `store_slosh`, `store_containment`, `store_bloom`.
+- **Measured** (shipprof, 48 ships in view): 10.9 / 3.4 / 1.3 ms median at 0.5 / 2 / 6 m a pixel; the worst frame
+  at 6 m 61.5 -> 5.3 ms.
+- **Critics**: docs/critiques/2026-12-20-energy-ships/ (five reviews, response.md); the director's answers in
+  docs/art-direction/2026-12-20-energy-ships/answers.md.
+- **Open, in order**: film the turn frame-locked at 0.5 m a pixel; whole-frame times at 2 m a pixel, quiet and in a
+  blast; the Accumulators' cell arrivals timed to the belly valve; the kits at 2 m a pixel (Benjamin's eye on
+  ship-looks.bat); the tortoise shield drawn solid over space (no blending); a second critics round on fresh films;
+  the rects mesh path / one sprite per ship; charge per ship and the run-seed mix (upgrade ledger).
+- The Colony was replaced by the ships (its code is gone; its critiques stay in docs/critiques/).
+
+## Session report (18 December 2026)
 
 **The day's asks**, in order: the exotic devices (fusion a contained star kept by drones, antimatter and the black
 hole "more futuristic and dramatic", startups for all five, the black hole's jets as its power and a drill), a
