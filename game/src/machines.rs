@@ -505,6 +505,8 @@ pub struct Raster {
     /// A cell's size on screen (px), and how many metres a cell is.
     cell: f32,
     g: f32,
+    /// The grid cells on screen (`clip_box`).
+    clip: (f32, f32, f32, f32),
     cos: f32,
     sin: f32,
 }
@@ -520,7 +522,7 @@ impl Raster {
         let (fx, fy) = ((v.w * 0.5).fract(), (v.h * 0.5).fract());
         let ox = (p.x - fx).round() + fx;
         let oy = (p.y - fy).round() + fy;
-        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: angle.cos(), sin: angle.sin() }
+        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: angle.cos(), sin: angle.sin(), clip: clip_box(ox, oy, cell) }
     }
 
     /// As `new`, from a cell's size on screen (`cell_px`, a metre's) rather
@@ -533,7 +535,7 @@ impl Raster {
         let oy = (p.y - fy).round() + fy;
         let step = std::f32::consts::TAU / TURN_STEPS as f32;
         let a = (angle / step).round() * step;
-        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: a.cos(), sin: a.sin() }
+        Raster { puts: Vec::with_capacity(256), rank: Vec::with_capacity(256), layer: 0, ox, oy, cell, g, cos: a.cos(), sin: a.sin(), clip: clip_box(ox, oy, cell) }
     }
 
     /// The block whose lower-left corner is (u, w) in the machine's frame
@@ -565,6 +567,9 @@ impl Raster {
         let x = (u * self.cos - w * self.sin) / self.g;
         let y = (u * self.sin + w * self.cos) / self.g;
         let (cx, cy) = (x.floor(), y.floor());
+        if cx < self.clip.0 || cx > self.clip.1 || cy < self.clip.2 || cy > self.clip.3 {
+            return;
+        }
         let (dx, dy) = (x - cx - 0.5, y - cy - 0.5);
         self.puts.push((cx as i32, cy as i32, c));
         self.rank.push((self.layer, dx * dx + dy * dy));
@@ -651,11 +656,12 @@ impl Raster {
             grid[i] = v;
         }
         let mut n = 0;
+        let (hw, hh) = *SCREEN_HALF.lock().unwrap();
         for y in 0..h {
             let gy = y0 + y as i32;
             let ay = (self.oy + gy as f32 * self.cell).round_ties_even_px(self.oy);
             let by = (self.oy + (gy + 1) as f32 * self.cell).round_ties_even_px(self.oy);
-            if by <= ay {
+            if by <= ay || by < -hh || ay > hh {
                 continue;
             }
             for x in 0..w {
@@ -667,7 +673,7 @@ impl Raster {
                 let gx = x0 + x as i32;
                 let ax = (self.ox + gx as f32 * self.cell).round_ties_even_px(self.ox);
                 let bx = (self.ox + (gx + 1) as f32 * self.cell).round_ties_even_px(self.ox);
-                if bx <= ax {
+                if bx <= ax || bx < -hw || ax > hw {
                     continue;
                 }
                 pos.extend_from_slice(&[[ax, ay, 0.0], [bx, ay, 0.0], [bx, by, 0.0], [ax, ay, 0.0], [bx, by, 0.0], [ax, by, 0.0]]);
@@ -685,6 +691,21 @@ static PX_ORIGIN: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 /// fraction): set by the drones' draw each frame.
 pub fn set_px_origin(v: &Screen) {
     *PX_ORIGIN.lock().unwrap() = ((v.w * 0.5).fract(), (v.h * 0.5).fract());
+    *SCREEN_HALF.lock().unwrap() = (v.w * 0.5 + 2.0, v.h * 0.5 + 2.0);
+}
+
+/// Half the window (px, with a margin): blocks past it are not sent (the performance critic,
+/// 21 Dec: a ship half off the screen sent all its blocks).
+static SCREEN_HALF: Mutex<(f32, f32)> = Mutex::new((f32::MAX, f32::MAX));
+
+/// The grid cells (lowest and highest x, then y) that land on the screen, with 2 cells to spare
+/// for the hole fill; blocks past them are dropped as they are laid.
+fn clip_box(ox: f32, oy: f32, cell: f32) -> (f32, f32, f32, f32) {
+    let (hw, hh) = *SCREEN_HALF.lock().unwrap();
+    if hw == f32::MAX || cell <= 0.0 {
+        return (f32::MIN, f32::MAX, f32::MIN, f32::MAX);
+    }
+    ((-hw - ox) / cell - 3.0, (hw - ox) / cell + 3.0, (-hh - oy) / cell - 3.0, (hh - oy) / cell + 3.0)
 }
 
 fn px_origin() -> (f32, f32) {

@@ -4404,7 +4404,21 @@ director needs more bias towards that"):
   blocks); worst at 6 m 3.6 ms (one design a frame, 2.0 ms each).
 - The art director now leans to the grimy Noita-like look (.claude/agents/art-director.md); taste entries in
   docs/critiques/taste/director.md and art.md.
-- **Critics on the redesign**: docs/critiques/2026-12-21-ship-redesign/ (art, cinematic, performance).
+- **Critics on the redesign**: docs/critiques/2026-12-21-ship-redesign/ (art "rework", cinematic and performance
+  "pass with changes"; the director's answers in docs/art-direction/2026-12-20-ship-redesign/answers.md; every finding
+  answered in response.md). Built from them: every design one welded piece (a test for every kit), windows following
+  each shell's arch (about 60% of it), laps down the flanks, the roll solid at the hang (it was hollow from my
+  cylinder's one radius), hung parts tucked under the keel and swinging behind accelerations, the parts' glow a step
+  under the fluid, slits under the laps lit by the fill each frame (the fill no longer redesigns the fleet), Replete
+  teal, primer matte, dark liveries lifted, ships ageing at their own pace.
+- **Close zoom was too slow, before tonight too**: 48 ships of 9 segments in view at 0.5 m a pixel ran 18.6 fps
+  (62 ms frames) with the old design and 16 fps (74 ms) with the new one. Blocks off the screen are now neither laid nor
+  sent (machines.rs, every machine): 49 fps minimum, frame p95 22.8 ms, 88 frames in 30 s over 20 ms, none over 33.
+  2 m a pixel holds 60. Next for it: the performance critic's challenge, bake each ship's still hull once and paint
+  only what changes. Also left: designs built on the draw pool, not the main thread; the cache's size.
+- **Left from the critics** (response.md): the paint running down from the crest as a shell ages; the keel bowing per
+  shell; hollow Receiver and Hatch; the 6 m test; ships a step darker beyond 1 km; the lever parts `store_strain` and
+  `store_growth`; the hammerhead pitch for long ships (a film of one ship alone first).
 - **For Benjamin**: pick between the director's three directions (Isopod Tanker built; Gasholder Weevil; the Diving
   Bell); whether the new palettes go game-wide; whether the Hercules' smooth front shell reads as "anatomy".
 
