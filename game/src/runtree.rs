@@ -51,8 +51,11 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             if branches.is_empty() {
                 return;
             }
-            if ui.button("UPGRADE TREE  [TAB]").clicked() {
+            let b = ui.button("UPGRADE TREE  [TAB]");
+            if b.clicked() {
                 page.open = true;
+                // (Its focus let go: a focused button made egui take the Tab.)
+                b.surrender_focus();
             }
             egui::Grid::new("run-tree-grid").num_columns(3).spacing([12.0, 4.0]).show(ui, |ui| {
                 for b in &branches {

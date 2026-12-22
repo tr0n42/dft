@@ -423,13 +423,18 @@ impl Sim {
         let short = self.calls.len().saturating_sub(soon);
         // (Benchmarks with a fixed swarm build as many as it takes.)
         let most = if self.free_drones.is_some() { 64 } else { 4 };
+        // (Owed only while a call this pass goes unpaid: set fresh each pass.)
+        self.hauler_owed = false;
         for i in 0..short.min(most) {
             let c = self.calls[self.calls.len() - 1 - i];
             if self.free_drones.is_none() && !self.pay_hauler() {
+                // (Saved for: no more cutters until it is paid, `try_build`.)
+                self.hauler_owed = true;
                 self.director_note(c.site, format!("flock {}: a hauler called for, can't afford one", c.site));
                 break;
             }
             self.send_hauler(c.site);
+            self.hauler_owed = false;
             self.fleet_books.built += 1;
             if !self.factory() {
                 self.haulers_built += 1;

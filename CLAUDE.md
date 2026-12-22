@@ -62,7 +62,7 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   itself), first hauler and flock. Off in economy.toml so the sim's tests keep the instant start;
   the game switches it on (an economy change, recorded for replays); DFT_ARRIVAL=0 the old start.
   DFT_ARRIVALDBG=1 logs its phases. Nothing comes from nowhere: see docs/claude-memory.
-- Tutorial 0 (docs/design/tutorial-0.md, 22 Dec): the 100 m asteroid `tutorial-0-100m`, won by
+- Tutorial 0 (docs/design/tutorial-0.md, 22 Dec): the 1 km asteroid `tutorial-0-1km`, won by
   harvesting its iron core (src/cores.rs ladder, units/prize.rs), powered by a furnace ship
   (units/furnace.rs), cargo ships as real storage (units/cargo.rs), the run tree driven by
   weights only (units/research.rs, the game's Run tree panel). Its economy, stored lever options

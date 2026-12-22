@@ -110,6 +110,7 @@ mod runtree;
 mod furnace_ship;
 mod treepage;
 mod blockfont;
+mod galaxy;
 mod cull;
 mod flockflow;
 mod flowaudit;

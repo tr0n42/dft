@@ -10,7 +10,7 @@ rem    set DFT_OPTIONS=recommended
 rem Controls as run-game.bat: drag to pan, the wheel zooms, Home shows the whole body,
 rem Space pauses, 1-8 pick a speed.
 cd /d "%~dp0game"
-cargo run --release -- --size 1280x720 --body tutorial-0-100m %*
+cargo run --release -- --size 1280x720 --body tutorial-0-1km %*
 if errorlevel 1 (
   echo.
   echo If the build failed asking for a newer Rust, run:  rustup update stable

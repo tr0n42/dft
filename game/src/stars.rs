@@ -1,7 +1,10 @@
 //! The sky behind everything: a field of stars and a faint haze, made once
-//! and tiled across the window. Space is infinitely far away, so panning
-//! barely moves it; circling the body turns it slowly, which reads as motion
-//! without pulling the eye off the ground.
+//! and tiled across the window. Space is infinitely far away, so it moves a
+//! twentieth of what the camera moves on screen: a gentle parallax. Zooming in
+//! place moves it not at all (Benjamin, 22 Dec: "zooming in and out also
+//! rapidly scrolls the space background. it should be a gentle parallax at
+//! best": it slid with the camera's angle round the body, which swings wildly
+//! near the middle of a small body).
 use crate::view::View;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
@@ -11,8 +14,10 @@ use dft_sim::noise::{hash, unit};
 
 /// The star image's size (it repeats).
 const SIZE: u32 = 1024;
-/// Pixels the sky slides per radian of the camera's way round the body.
-const TURN_PX: f64 = 700.0;
+/// The share of the camera's movement on screen the sky makes, and the most it
+/// slides in a frame (pixels: a jump, Home or a new body, barely moves it).
+const PARALLAX: f64 = 0.05;
+const MOST_PX: f64 = 3.0;
 
 pub struct StarsPlugin;
 
@@ -24,6 +29,18 @@ impl Plugin for StarsPlugin {
 
 #[derive(Component)]
 struct Sky;
+
+/// The galaxy's sky for this body (galaxy.rs), made on its own thread at the start; until it is
+/// ready, the old starfield shows. Then the window onto it: where it began (texels).
+#[derive(Resource)]
+struct Galactic {
+    ready: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    shown: bool,
+    start: (f64, f64),
+}
+
+/// Screen pixels a texel of the galaxy's sky (its chunky look).
+const TEXEL_PX: f64 = 2.0;
 
 /// Space behind the body is never jet black (Benjamin, 26 Nov): a dark
 /// nebula in the body's own air colour (or a cold violet for an airless
@@ -90,15 +107,51 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, body: Res<cr
     img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, ..ImageSamplerDescriptor::nearest() });
     let h = images.add(img);
     commands.spawn((Sprite { image: h, custom_size: Some(Vec2::splat(SIZE as f32)), rect: Some(Rect::new(0.0, 0.0, SIZE as f32, SIZE as f32)), ..default() }, Transform::from_xyz(0.0, 0.0, -500.0), Sky));
+    // The galaxy's sky, made off the main thread (a fraction of a second; DFT_OLD_SKY=1 keeps the
+    // old starfield).
+    let ready = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let seed = body.0.spec.seed;
+    if std::env::var_os("DFT_OLD_SKY").is_none() {
+        let r = ready.clone();
+        std::thread::spawn(move || {
+            let px = crate::galaxy::sky(crate::galaxy::HOME_GALAXY, seed);
+            *r.lock().unwrap() = Some(px);
+        });
+    }
+    commands.insert_resource(Galactic { ready, shown: false, start: crate::galaxy::view_start(crate::galaxy::HOME_GALAXY, seed) });
 }
 
-fn follow(view: Res<View>, mut q: Query<&mut Sprite, With<Sky>>) {
+fn follow(view: Res<View>, mut q: Query<&mut Sprite, With<Sky>>, mut last: Local<Option<(f64, f64)>>, mut off: Local<(f64, f64)>, mut gal: ResMut<Galactic>, mut images: ResMut<Assets<Image>>) {
     let Ok(mut sprite) = q.single_mut() else { return };
     let (w, h) = (view.w as f32, view.h as f32);
-    let turn = (view.y.atan2(view.x) * TURN_PX) as f32;
-    let ox = turn.rem_euclid(SIZE as f32);
+    // The galaxy's sky, once made: in place of the old starfield.
+    let made = if gal.shown { None } else { gal.ready.lock().unwrap().take() };
+    if let Some(px) = made {
+        let mut img = Image::new(Extent3d { width: crate::galaxy::W as u32, height: crate::galaxy::H as u32, depth_or_array_layers: 1 }, TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+        img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::ClampToEdge, ..ImageSamplerDescriptor::nearest() });
+        sprite.image = images.add(img);
+        gal.shown = true;
+    }
+    // (The camera's move since the last frame, in screen pixels at the zoom now.)
+    if let Some((x0, y0)) = *last {
+        let mpp = view.mpp.max(1e-9);
+        let (dx, dy) = ((view.x - x0) / mpp * PARALLAX, (view.y - y0) / mpp * PARALLAX);
+        off.0 += dx.clamp(-MOST_PX, MOST_PX);
+        off.1 -= dy.clamp(-MOST_PX, MOST_PX);
+    }
+    *last = Some((view.x, view.y));
     sprite.custom_size = Some(Vec2::new(w, h));
-    sprite.rect = Some(Rect::new(ox, 0.0, ox + w, h));
+    if gal.shown {
+        // A window onto the panorama, a texel two screen pixels, the parallax in texels.
+        let (tw, th) = (w as f64 / TEXEL_PX, h as f64 / TEXEL_PX);
+        let x0 = gal.start.0 + off.0 / TEXEL_PX - tw / 2.0;
+        let y0 = (gal.start.1 + off.1 / TEXEL_PX - th / 2.0).clamp(0.0, (crate::galaxy::H as f64 - th).max(0.0));
+        let x0 = x0.rem_euclid(crate::galaxy::W as f64);
+        sprite.rect = Some(Rect::new(x0 as f32, y0 as f32, (x0 + tw) as f32, (y0 + th) as f32));
+    } else {
+        let (ox, oy) = ((off.0.rem_euclid(SIZE as f64)) as f32, (off.1.rem_euclid(SIZE as f64)) as f32);
+        sprite.rect = Some(Rect::new(ox, oy, ox + w, oy + h));
+    }
 }
 
 /// The nebula's colour: the body's air, or a cold violet with none.

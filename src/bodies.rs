@@ -126,6 +126,13 @@ const BIG_SCAN: usize = 4096;
 
 /// Moving rock crushes drones in its way when heavy enough for its speed:
 /// a single cell must go fast, a big slab hardly at all.
+/// Whether cell c is in the body's core (src/cores.rs): the core anchors the body, so nothing
+/// joined to it is cut free (the tutorial's core, cut round, broke away whole and drifted out of
+/// its disc: "harvested" undug).
+fn anchored(w: &World, c: Cell) -> bool {
+    w.planet.core.as_ref().is_some_and(|k| k.holds(c.0, c.1))
+}
+
 fn crushes(speed: f64, cells: usize, crush_speed: f64) -> bool {
     speed > 0.25 && speed * (cells as f64).sqrt() > 2.0 * crush_speed
 }
@@ -1159,7 +1166,7 @@ impl Bodies {
     /// to have been cut free. `attached` collects cells known to hold fast.
     fn island(w: &World, start: Cell, limit: usize, attached: &mut CellSet, flying: &dyn Fn(Cell) -> bool) -> Option<Vec<Cell>> {
         let mut rd = w.reader();
-        if attached.contains(&start) || !is_rock(w, rd.get(start.0, start.1)) {
+        if attached.contains(&start) || !is_rock(w, rd.get(start.0, start.1)) || anchored(w, start) {
             return None;
         }
         let mut seen = CellSet::default();
@@ -1173,7 +1180,7 @@ impl Bodies {
                 }
                 // Reaching ground nothing has touched yet (still as the
                 // generator made it) means reaching the bulk of the body.
-                if attached.contains(&n) || !w.in_bounds(n.0, n.1) || !rd.touched(n.0, n.1) || flying(n) {
+                if attached.contains(&n) || !w.in_bounds(n.0, n.1) || !rd.touched(n.0, n.1) || flying(n) || anchored(w, n) {
                     attached.extend(seen);
                     return None;
                 }
@@ -1840,7 +1847,7 @@ impl Bodies {
     /// cells looked at.
     fn island_whole(w: &World, start: Cell, limit: usize, attached: &mut CellSet, budget: &mut usize, flying: &dyn Fn(Cell) -> bool) -> Option<Vec<Cell>> {
         let mut rd = w.reader();
-        if attached.contains(&start) || !is_rock(w, rd.get(start.0, start.1)) {
+        if attached.contains(&start) || !is_rock(w, rd.get(start.0, start.1)) || anchored(w, start) {
             return None;
         }
         let mut seen = CellSet::default();
@@ -1856,7 +1863,7 @@ impl Bodies {
                 if seen.contains(&n) {
                     continue;
                 }
-                if attached.contains(&n) || !w.in_bounds(n.0, n.1) || flying(n) {
+                if attached.contains(&n) || !w.in_bounds(n.0, n.1) || flying(n) || anchored(w, n) {
                     attached.extend(seen);
                     return None;
                 }
@@ -1919,7 +1926,7 @@ impl Bodies {
                 if seen.contains(&n) {
                     continue;
                 }
-                if !w.in_bounds(n.0, n.1) || *budget == 0 {
+                if !w.in_bounds(n.0, n.1) || *budget == 0 || anchored(w, n) {
                     return None;
                 }
                 let leaf = (n.0.div_euclid(LEAF), n.1.div_euclid(LEAF));

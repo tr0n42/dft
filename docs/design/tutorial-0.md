@@ -18,6 +18,50 @@ Later: "assume that you have intrinsic basic part generation built into the swar
 producing more than a few at a time, we'll be using production facilities and such. we aren't
 at that point yet."
 
+## Since 22 Dec (later): a 1 km asteroid
+
+Benjamin: "let's set the first tutorial level to a 1km asteroid and recalculate from there."
+`tutorial-0-1km` (seed 3007, radius 500 m, about 2 Mt) with a 20 m iron core (about 10 kt, worth
+about 100). The economy scaled about a hundredfold: 60 cutters and 300 t of seed to start, a
+furnace burning 210 kg/s (about 800 E/s), 200 t haulers drawing 0.4 E/s each, 60 kt cargo holds,
+research drawing up to 280 E/s and 0.9 t/s, every upgrade 40 times dearer, iron softened for the
+tutorial (hardness step 1.2: a load of iron 27 s, not 94). The sections below are the 100 m
+version's, kept for the record.
+
+What changed in the sim to make it work at that size:
+
+- **The core anchors the body** (src/bodies.rs `anchored`): cut round, the 45 m core broke away
+  whole and drifted out of its disc, counted harvested undug.
+- **Haulers are saved for** (`hauler_owed`): with cheap cutters spending every joule as it came,
+  a 600 E hauler was never paid for (3 haulers to 4,000 cutters); a call left unpaid stops cutters
+  being built until it is (set fresh each fleet pass).
+- The core's finale is peel-limited: only its surface can be cut, so it takes about its radius
+  times the time to cut a cell, whatever the swarm's size. Hence the 20 m core and the softer iron.
+
+Times to the core (headless; the tutorial rock, and the mean with a second rock, seed 3008):
+
+| Plan | Tutorial rock | Mean of 2 |
+|---|---|---|
+| Cutters first | 32:12 | 45:12 |
+| The forge | 32:29 | 42:11 |
+| **Stoke, then feed** (recommended) | **32:34** | 38:49 |
+| Slow burn | 32:35 | 41:12 |
+| The trio | 33:51 | 37:33 |
+| Even weights | 37:18 | 44:30 |
+| Energy first | 39:00 | 46:11 |
+| Haulers first | 39:53 | 48:44 |
+| No research | 62:31 | one of two never finished |
+
+Levers (recommended / even, the tutorial rock): hotter furnace 32:15 / 34:55; colder 35:10 /
+37:53; bigger start 31:57 / 37:03; cheaper cutters 31:49 / 35:38; long-lived cutters 32:27 /
+37:07; faster research 30:33 / 35:06; slower research 35:25 / 39:51; haulers free 32:14 / 35:39;
+thirsty 32:26 / 35:18; free holds 32:07 / 35:04; iron at full hardness 44:32 / 51:58.
+
+At this size energy binds only for the first 15 minutes; after that the room on the shrinking rock
+and the core's peel set the pace, so the good plans bunch at 32-34 minutes and the research rate
+is the strongest lever. The second rock is a slower body (its rubble and lodes): the tutorial's own
+is the one to tune to.
+
 ## What was built
 
 | Piece | Where | What it does |

@@ -1,5 +1,5 @@
 # Tutorial 0: the first meal (Benjamin, 22 Dec 2026). The swarm, still small, takes on its
-# first real body: a 100 m rubble asteroid (data/bodies/tutorial-0-100m.toml) with an iron
+# first real body: a 1 km rubble asteroid (data/bodies/tutorial-0-1km.toml) with an iron
 # core at its middle. The run is won when the core is harvested (src/units/prize.rs). No
 # Accumulator: a furnace ship burns fuel for the swarm (src/units/furnace.rs). The swarm makes
 # its own parts, a few at a time (no factory bays). The player's only choice is the weight
@@ -12,7 +12,7 @@
 # tutorial -- --all` plays every scenario; tutorial-scenarios.bat does the same.
 
 name = "Tutorial 0: the first meal"
-body = "tutorial-0-100m"
+body = "tutorial-0-1km"
 target_min = 30
 
 [economy.player]
@@ -23,95 +23,98 @@ at_core = true                 # the run ends when the core is harvested, not at
 
 [economy.arrival]
 enabled = true
-seed_kg = 12000                # what the swarm has gathered from space rocks (kg)
-cache_e = 2000                 # the energy it holds itself (E)
-swarm_in_s = 10
-cargo_build_s = 8
-cargo_load_s = 8
-eship_build_s = 12
-cargo_kg = 3000                # the first cargo ship's hull (kg)
+seed_kg = 300000  # what the swarm has gathered from space rocks (kg)
+cache_e = 30000  # the energy it holds itself (E)
+swarm_in_s = 15
+cargo_build_s = 10
+cargo_load_s = 10
+eship_build_s = 15
+cargo_kg = 30000  # the first cargo ship's hull (kg)
 
 [economy.accumulator]
 drop = false                   # too small for one
-bunker_kg = 4000               # the furnace ship's fuel hold (kg)
-start_fuel = { C = 400, O = 1070 }   # it arrives with this aboard (about 3,300 E)
+bunker_kg = 100000  # the furnace ship's fuel hold (kg)
+start_fuel = { C = 10000, O = 26700 }  # it arrives with this aboard (about 82,000 E)
 
 [economy.exit]
-recall_s = 120                 # the longest the cutters and haulers take to come home (s)
-scrap_s = 20                   # the ships broken down (s)
-depart_s = 30                  # drawn in to an arc and gone out of orbit (s)
+recall_s = 180  # the longest the cutters and haulers take to come home (s)
+scrap_s = 30  # the ships broken down (s)
+depart_s = 40  # drawn in to an arc and gone out of orbit (s)
 arc = 0.15
-out_m = 1500
+out_m = 5000
 
 [economy.furnace]
 enabled = true
-burn_kg_per_s = 1.3            # fuel and oxygen at full draw (kg/s): about 5 E/s on chondrite's fuels
+burn_kg_per_s = 210  # fuel and oxygen at full draw (kg/s): about 800 E/s on chondrite's fuels
 tier = 0
 
 [economy.energy]
-seg_e = 500                    # a barge segment holds this (E)
+seg_e = 10000  # a barge segment holds this (E)
 start_segs = 2
 new_segs = 1
-segs = [2, 4]
-seg_mass = 1500                # a segment's hull (kg)
-max_ships = 6
+segs = [2, 5]
+seg_mass = 20000  # a segment's hull (kg)
+max_ships = 8
 build_when_full_s = 20
 
 [economy.storage]
 enabled = true
-ship_kg = 1500000              # a cargo ship holds this (kg): the haul is taken home, so the holds grow to hold the body
-hull_kg = 30000                # a new one's hull (kg)...
-hull_e = 400                   # ...and the energy to build it (E)
+ship_kg = 60000000  # a cargo ship holds this (kg): the haul is taken home, so the holds grow to hold the body
+hull_kg = 600000  # a new one's hull (kg)...
+hull_e = 8000  # ...and the energy to build it (E)
 start_ships = 1
 build_at = 0.8
-max_ships = 24
+max_ships = 40
 
 [economy.seed_swarm]
-start_harvesters = 8
+start_harvesters = 60
 free_build_every_s = 60
-hover_m = 6
-hub_ring = 12
-mother_start_m = 60
-mother_kg_per_m = 300
+hover_m = 12
+hub_ring = 32
+mother_start_m = 300
+mother_kg_per_m = 5000
 mother_growth_share = 0.1
 
+[economy.harvester]
+hardness_step = 1.2            # each point of hardness multiplies dig time by this: iron (7) 27 s a load, not 94 (the core is the finale, not a wall)
+
 [economy.hauler]
-capacity_kg = 10000
-upkeep = 0.08                  # each hauler draws this while it lives (E/s): a lean fleet pays
-speed = 10
-load_s = 20
-unload_s = 10
-mass_cost = 400
-energy_cost = 150
-mother_alt_m = 40
+capacity_kg = 200000
+upkeep = 0.4  # each hauler draws this while it lives (E/s): a lean fleet pays
+speed = 25
+load_s = 30
+unload_s = 15
+mass_cost = 2000
+energy_cost = 600
+mother_alt_m = 150
 wait_trigger = 6
 
 [economy.fleet]
-dock_hover_m = 12
-dock_gap_m = 8
-dock_stack_max_m = 40
-dock_spread_m = 12
-wait_cloud_m = 8
-idle_recycle_s = 120           # an idle hauler is broken up after this long (it draws power)
+dock_hover_m = 30
+dock_gap_m = 20
+dock_stack_max_m = 120
+dock_spread_m = 30
+wait_cloud_m = 20
+idle_recycle_s = 180  # an idle hauler is broken up after this long (it draws power)
 
 [economy.flock]
-split_cutters = 40
-split_m = 25
-merge_m = 8
+split_cutters = 250
+split_m = 120
+merge_m = 25
 
 [economy.production]
 bay = []                       # no factory yet: the swarm makes its own parts, a few at a time
-fab_kg_per_s = 20              # parts made a second (kg): a cutter's worth every 5 s
+fab_kg_per_s = 800  # parts made a second (kg): eight cutters' worth
 
 [economy.units]
 universal_replicator = false   # sappers and the rest are not unlocked yet
 
 [economy.recipe]
-ahead = { harvester = 2, hauler = 1 }   # parts kept made ahead: a couple of cutters' and a hauler's
+ahead = { harvester = 20, hauler = 2 }  # parts kept made ahead: a couple of cutters' and a hauler's
 
 [economy.research]
-kg_per_s = 10                  # the most research draws a second (kg)...
-e_per_s = 4                    # ...and (E), shared out by weight
+kg_per_s = 900  # the most research draws a second (kg)...
+e_per_s = 280  # ...and (E), shared out by weight
 keep_e = 0.0                   # it takes its share before building does
 plan = [ { at_min = 0, weights = { cutters = 1, haulers = 1, cargo = 1, energy = 1 } } ]
 paths = 4                      # research paths the swarm can take (the meta tree raises it)
@@ -126,23 +129,23 @@ steps = 10                     # research is shared out in tenths (finer control
 name = "cutters"
 line = [
   { name = "Cutting power", level = [
-    { name = "Serrated heads", kg = 300, e = 200, does = "+25% cut speed", mult = { "cutter.cut_speed" = 1.25 } },
-    { name = "Tempered heads", kg = 1000, e = 700, does = "+30% cut speed", mult = { "cutter.cut_speed" = 1.3 } },
-    { name = "Diamond heads", kg = 3300, e = 2200, does = "+40% cut speed", mult = { "cutter.cut_speed" = 1.4 } },
+    { name = "Serrated heads", kg = 12000, e = 8000, does = "+25% cut speed", mult = { "cutter.cut_speed" = 1.25 } },
+    { name = "Tempered heads", kg = 40000, e = 28000, does = "+30% cut speed", mult = { "cutter.cut_speed" = 1.3 } },
+    { name = "Diamond heads", kg = 132000, e = 88000, does = "+40% cut speed", mult = { "cutter.cut_speed" = 1.4 } },
   ] },
   { name = "Matter compression", level = [
-    { name = "Deep holds", kg = 700, e = 450, does = "+40% hold", mult = { "cutter.cargo" = 1.4 } },
-    { name = "Dense packing", kg = 2200, e = 1500, does = "+40% hold", mult = { "cutter.cargo" = 1.4 } },
+    { name = "Deep holds", kg = 28000, e = 18000, does = "+40% hold", mult = { "cutter.cargo" = 1.4 } },
+    { name = "Dense packing", kg = 88000, e = 60000, does = "+40% hold", mult = { "cutter.cargo" = 1.4 } },
   ] },
   { name = "Flight", level = [
-    { name = "Lift vanes", kg = 450, e = 300, does = "+25% flight speed", mult = { "cutter.speed" = 1.25 } },
-    { name = "Swept vanes", kg = 1500, e = 1000, does = "+25% flight speed", mult = { "cutter.speed" = 1.25 } },
+    { name = "Lift vanes", kg = 18000, e = 12000, does = "+25% flight speed", mult = { "cutter.speed" = 1.25 } },
+    { name = "Swept vanes", kg = 60000, e = 40000, does = "+25% flight speed", mult = { "cutter.speed" = 1.25 } },
   ] },
   { name = "Frugality", after = "Matter compression:1", level = [
-    { name = "Lean frames", kg = 1500, e = 1000, does = "-25% build cost", mult = { "cutter.cost" = 0.75 } },
+    { name = "Lean frames", kg = 60000, e = 40000, does = "-25% build cost", mult = { "cutter.cost" = 0.75 } },
   ] },
   { name = "Endurance", after = "Frugality:1", level = [
-    { name = "Long life", kg = 2200, e = 1500, does = "+50% service life", mult = { "cutter.lifespan" = 1.5 } },
+    { name = "Long life", kg = 88000, e = 60000, does = "+50% service life", mult = { "cutter.lifespan" = 1.5 } },
   ] },
 ]
 
@@ -150,19 +153,19 @@ line = [
 name = "haulers"
 line = [
   { name = "Thrusters", level = [
-    { name = "Thrusters", kg = 300, e = 200, does = "+25% flight speed", upgrade = ["thrusters"] },
-    { name = "Thrusters II", kg = 2200, e = 1500, does = "+25% flight speed", upgrade = ["thrusters"] },
+    { name = "Thrusters", kg = 12000, e = 8000, does = "+25% flight speed", upgrade = ["thrusters"] },
+    { name = "Thrusters II", kg = 88000, e = 60000, does = "+25% flight speed", upgrade = ["thrusters"] },
   ] },
   { name = "Hauling capacity", level = [
-    { name = "Hauling capacity", kg = 450, e = 300, does = "+50% hold", upgrade = ["hauler hold"] },
-    { name = "Hauling capacity II", kg = 1500, e = 1000, does = "+50% hold", upgrade = ["hauler hold"] },
+    { name = "Hauling capacity", kg = 18000, e = 12000, does = "+50% hold", upgrade = ["hauler hold"] },
+    { name = "Hauling capacity II", kg = 60000, e = 40000, does = "+50% hold", upgrade = ["hauler hold"] },
   ] },
   { name = "Lean drives", after = "Thrusters:1", level = [
-    { name = "Lean drives", kg = 700, e = 450, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
-    { name = "Lean drives II", kg = 3300, e = 2200, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
+    { name = "Lean drives", kg = 28000, e = 18000, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
+    { name = "Lean drives II", kg = 132000, e = 88000, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
   ] },
   { name = "Clamps", after = "Hauling capacity:1", level = [
-    { name = "Quick clamps", kg = 1000, e = 700, does = "+40% load rate", upgrade = ["loading and unloading"] },
+    { name = "Quick clamps", kg = 40000, e = 28000, does = "+40% load rate", upgrade = ["loading and unloading"] },
   ] },
 ]
 
@@ -170,21 +173,21 @@ line = [
 name = "cargo"
 line = [
   { name = "Hatches", level = [
-    { name = "Wide hatches", kg = 300, e = 200, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
-    { name = "Wide hatches II", kg = 3300, e = 2200, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
+    { name = "Wide hatches", kg = 12000, e = 8000, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
+    { name = "Wide hatches II", kg = 132000, e = 88000, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
   ] },
   { name = "Bulkheads", level = [
-    { name = "Bulkheads", kg = 450, e = 300, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
-    { name = "Bulkheads II", kg = 2200, e = 1500, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
+    { name = "Bulkheads", kg = 18000, e = 12000, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
+    { name = "Bulkheads II", kg = 88000, e = 60000, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
   ] },
   { name = "Lathes", after = "Bulkheads:1", level = [
-    { name = "Parts lathes", kg = 700, e = 450, does = "-15% cutter cost", mult = { "cutter.cost" = 0.85 } },
+    { name = "Parts lathes", kg = 28000, e = 18000, does = "-15% cutter cost", mult = { "cutter.cost" = 0.85 } },
   ] },
   { name = "Hulls", after = "Bulkheads:1", level = [
-    { name = "Lean hulls", kg = 1000, e = 700, does = "-40% hull cost", mult = { "cargo.hull" = 0.6 } },
+    { name = "Lean hulls", kg = 40000, e = 28000, does = "-40% hull cost", mult = { "cargo.hull" = 0.6 } },
   ] },
   { name = "Fuel sorting", after = "Hatches:1", level = [
-    { name = "Fuel sorting", kg = 1500, e = 1000, does = "+15% fuel yield", mult = { "furnace.yield" = 1.15 } },
+    { name = "Fuel sorting", kg = 60000, e = 40000, does = "+15% fuel yield", mult = { "furnace.yield" = 1.15 } },
   ] },
 ]
 
@@ -192,17 +195,17 @@ line = [
 name = "energy"
 line = [
   { name = "Draught", level = [
-    { name = "Forced draught", kg = 300, e = 200, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
-    { name = "Second firebox", kg = 1000, e = 700, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
-    { name = "Blast furnace", kg = 3300, e = 2200, does = "+50% burn rate", mult = { "furnace.burn" = 1.5 } },
+    { name = "Forced draught", kg = 12000, e = 8000, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
+    { name = "Second firebox", kg = 40000, e = 28000, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
+    { name = "Blast furnace", kg = 132000, e = 88000, does = "+50% burn rate", mult = { "furnace.burn" = 1.5 } },
   ] },
   { name = "Grate", level = [
-    { name = "Hot grate", kg = 450, e = 300, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
-    { name = "Hotter grate", kg = 2200, e = 1500, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
+    { name = "Hot grate", kg = 18000, e = 12000, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
+    { name = "Hotter grate", kg = 88000, e = 60000, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
   ] },
   { name = "Cells", after = "Draught:1", level = [
-    { name = "Bigger cells", kg = 700, e = 450, does = "+50% cell capacity", mult = { "energy.seg_e" = 1.5 } },
-    { name = "Quick budding", kg = 1500, e = 1000, does = "x2 budding rate", mult = { "energy.build" = 0.5 } },
+    { name = "Bigger cells", kg = 28000, e = 18000, does = "+50% cell capacity", mult = { "energy.seg_e" = 1.5 } },
+    { name = "Quick budding", kg = 60000, e = 40000, does = "x2 budding rate", mult = { "energy.build" = 0.5 } },
   ] },
 ]
 
@@ -306,21 +309,21 @@ options = ["recommended"]
 # recommended`, or DFT_OPTIONS=lever-hot-furnace,recommended for the game).
 
 [option.lever-hot-furnace]
-note = "a hotter furnace: 1.8 kg/s (from 1.3), about 40% more power"
+note = "a hotter furnace: 290 kg/s (from 210), about 40% more power"
 [option.lever-hot-furnace.economy.furnace]
-burn_kg_per_s = 1.8
+burn_kg_per_s = 290
 
 [option.lever-cold-furnace]
-note = "a colder furnace: 1.0 kg/s (from 1.3)"
+note = "a colder furnace: 150 kg/s (from 210)"
 [option.lever-cold-furnace.economy.furnace]
-burn_kg_per_s = 1.0
+burn_kg_per_s = 150
 
 [option.lever-big-seed]
-note = "a bigger start: 30 t of seed material (from 12) and 16 cutters (from 8)"
+note = "a bigger start: 750 t of seed material (from 300) and 150 cutters (from 60)"
 [option.lever-big-seed.economy.arrival]
-seed_kg = 30000
+seed_kg = 750000
 [option.lever-big-seed.economy.seed_swarm]
-start_harvesters = 16
+start_harvesters = 150
 
 [option.lever-cheap-cutters]
 note = "cheaper cutters: 35 E each (from 50)"
@@ -333,27 +336,32 @@ note = "cutters live 30 min (from 15): none wear out in the tutorial"
 lifespan = 2.0
 
 [option.lever-fast-research]
-note = "research draws 6 E/s and 15 kg/s (from 4 and 10)"
+note = "research draws 420 E/s and 1.35 t/s (from 280 and 0.9)"
 [option.lever-fast-research.economy.research]
-e_per_s = 6
-kg_per_s = 15
+e_per_s = 420
+kg_per_s = 1350
 
 [option.lever-slow-research]
-note = "research draws 2.5 E/s (from 4)"
+note = "research draws 180 E/s (from 280)"
 [option.lever-slow-research.economy.research]
-e_per_s = 2.5
+e_per_s = 180
 
 [option.lever-free-haulers]
-note = "haulers draw no power (from 0.08 E/s each)"
+note = "haulers draw no power (from 0.4 E/s each)"
 [option.lever-free-haulers.economy.hauler]
 upkeep = 0.0
 
 [option.lever-thirsty-haulers]
-note = "haulers draw 0.2 E/s each (from 0.08): does the hauler branch pay then?"
+note = "haulers draw 1 E/s each (from 0.4): does the hauler branch pay then?"
 [option.lever-thirsty-haulers.economy.hauler]
-upkeep = 0.2
+upkeep = 1.0
 
 [option.lever-free-holds]
-note = "cargo ships cost no energy to build (from 400 E)"
+note = "cargo ships cost no energy to build (from 8,000 E)"
 [option.lever-free-holds.economy.storage]
 hull_e = 0
+
+[option.lever-hard-iron]
+note = "iron as hard as everywhere else (hardness step 1.6, from 1.2): the core takes far longer"
+[option.lever-hard-iron.economy.harvester]
+hardness_step = 1.6

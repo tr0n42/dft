@@ -862,6 +862,10 @@ pub struct Sim {
     pub cargo_ships: Vec<cargo::CargoShip>,
     /// Energy put by toward the next cargo ship (E).
     pub cargo_paid_e: f64,
+    /// A hauler called for and not yet affordable: cutters wait till it is (cheap cutters spent
+    /// every joule as it came, and a dear hauler was never paid for: 3 haulers to 4,000 cutters on
+    /// the 1 km tutorial asteroid).
+    pub hauler_owed: bool,
     pub research: research::State,
     pub prize: Option<prize::State>,
     /// The exit, once the core is harvested (units/exit.rs).
@@ -1604,6 +1608,7 @@ impl Sim {
             furnace: Default::default(),
             cargo_ships: Vec::new(),
             cargo_paid_e: 0.0,
+            hauler_owed: false,
             research: Default::default(),
             prize: None,
             exit: Default::default(),
@@ -4160,6 +4165,10 @@ impl Sim {
             return;
         }
         let mut want = self.last_room.saturating_sub(resting);
+        // (Saving for a hauler called for: no cutters till it is paid, but for the free one below.)
+        if self.hauler_owed && self.haulers.iter().any(|h| h.alive) {
+            want = 0;
+        }
         while want > 0 {
             let cost = self.eco.harvester.energy_cost * self.perk_energy / self.up("fabrication") * crate::noise::powi(self.eco.harvester.energy_cost_growth, alive.min(i32::MAX as u64) as i32);
             if !self.pay_cutter(cost) {

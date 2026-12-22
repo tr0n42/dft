@@ -211,14 +211,24 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
         page.forced = true;
         page.open = std::env::var_os("DFT_TREE_PAGE").is_some();
     }
-    let typing = ctx.egui_wants_keyboard_input();
-    if !typing && keys.just_pressed(KeyCode::Tab) {
+    // Tab opens and closes it, Esc closes (Benjamin, 22 Dec: "TAB doesn't work to enter or exit
+    // the research screen"): read from egui's input as well as the game's (egui takes the keys
+    // while any of its widgets has focus, a clicked button too), set aside only while a text box is
+    // being typed in; the focus is let go after, so egui doesn't walk its widgets with the Tab.
+    let tab = keys.just_pressed(KeyCode::Tab) || ctx.input(|i| i.key_pressed(egui::Key::Tab));
+    let esc = keys.just_pressed(KeyCode::Escape) || ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    if !ctx.text_edit_focused() && tab {
         page.open = !page.open;
         if page.open {
             page.born = ctx.input(|i| i.time);
         }
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
     }
-    if keys.just_pressed(KeyCode::Escape) {
+    if esc && page.open && !ctx.text_edit_focused() {
         page.open = false;
     }
     if !page.open {
@@ -326,6 +336,14 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
             // A slow breathing, so the web is never quite still.
             let ph = i as f32 * 1.37;
             f[i] += egui::vec2((now as f32 * 0.7 + ph).sin(), (now as f32 * 0.53 + ph * 1.3).cos()) * 6.0;
+            // Each drone node held to its own direction from the middle (Benjamin, 22 Dec: "the
+            // whole tree is rotating slowly ... it's hard to follow rotating nodes with a mouse"):
+            // the springs pulled a child fully and its parent only a third, so the web turned.
+            if let Key::Branch(b) = page.nodes[i].key {
+                let a = -std::f32::consts::FRAC_PI_2 + b as f32 * std::f32::consts::TAU / nb as f32;
+                let home = egui::vec2(a.cos(), a.sin()) * shape(Key::Branch(b)).1;
+                f[i] += (home - page.nodes[i].p) * 8.0;
+            }
         }
         for (i, node) in page.nodes.iter_mut().enumerate() {
             if node.key == Key::Centre {
@@ -335,6 +353,20 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
             }
             node.v += f[i] * h;
             node.v *= (-2.6 * h).exp();
+        }
+        // (And any turning of the whole web taken out: its spin about the middle removed from
+        // every node's speed, so it wobbles and settles but never revolves.)
+        let (mut spin, mut inertia) = (0.0f32, 0.0f32);
+        for n in page.nodes.iter() {
+            spin += n.p.x * n.v.y - n.p.y * n.v.x;
+            inertia += n.p.length_sq();
+        }
+        let w = if inertia > 1.0 { spin / inertia } else { 0.0 };
+        for node in page.nodes.iter_mut() {
+            if node.key == Key::Centre {
+                continue;
+            }
+            node.v -= egui::vec2(-node.p.y, node.p.x) * w;
             node.p += node.v * h;
             // Kept on the screen.
             // (A wide bound only: the page scrolls.)
@@ -441,13 +473,13 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
                         let lit = if nx.applies { 1.0 } else { 0.45 };
                         disc(&painter, p, r - B, rgb(c, 0.15));
                         ring(&painter, p, r, paid, rgb(c, 1.4 * lit), rgb(c, 0.3 * lit));
-                        labels.push((p, r, p - from, nx.name.clone(), rgb(c, lit * 1.15), Some((nx.does.clone(), egui::Color32::from_gray(if nx.applies { 170 } else { 95 })))));
+                        labels.push((p, r, p - from, nx.name.clone(), rgb(c, lit * 1.15), None));
                     }
                     Key::Next(b, l) => {
                         let ln = &branches[b].lines[l];
                         ring(&painter, p, r, 0.0, egui::Color32::from_gray(80), egui::Color32::from_gray(60));
                         if let Some(name) = &ln.after {
-                            labels.push((p, r, p - from, name.clone(), egui::Color32::from_gray(78), ln.after_does.clone().map(|d| (d, egui::Color32::from_gray(64)))));
+                            labels.push((p, r, p - from, name.clone(), egui::Color32::from_gray(78), None));
                         }
                     }
                 }
@@ -693,7 +725,7 @@ fn card(k: Key, branches: &[BranchView], total_w: f64) -> (String, egui::Color32
         }
         Key::Next(b, l) => {
             let ln = &branches[b].lines[l];
-            (ln.after.clone().unwrap_or_default().to_uppercase(), egui::Color32::from_gray(110), vec!["LOCKED".into(), format!("AFTER {}", ln.next.as_ref().map_or(String::new(), |x| x.name.to_uppercase()))])
+            (ln.after.clone().unwrap_or_default().to_uppercase(), egui::Color32::from_gray(110), vec![ln.after_does.clone().unwrap_or_default(), "LOCKED".into(), format!("AFTER {}", ln.next.as_ref().map_or(String::new(), |x| x.name.to_uppercase()))])
         }
     }
 }

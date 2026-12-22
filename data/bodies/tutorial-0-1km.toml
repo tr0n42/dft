@@ -1,27 +1,26 @@
-# Tutorial 0 (100 m): the swarm's first big meal (Benjamin, 22 Dec 2026: "you start small.
-# Your first target is a 100m asteroid. Your swarm has gathered enough material from space
-# rocks and stuff to be able to begin consuming larger objects. This asteroid is your first
-# big meal ... The end goal is to harvest the small core"). Loose rubble round a small iron
-# core; too small for an Accumulator, so the swarm brings its own furnace ship. Its economy
-# is data/scenarios/tutorial-0.toml.
-name = "Tutorial 0 (100 m)"
+# Tutorial 0 (1 km): the swarm's first big meal (Benjamin, 22 Dec 2026: "you start small. Your
+# first target is a 100m asteroid ... This asteroid is your first big meal"; then "let's set the
+# first tutorial level to a 1km asteroid and recalculate from there"). Loose rubble round an iron
+# core; too small for an Accumulator, so the swarm brings its own furnace ship. Its economy is
+# data/scenarios/tutorial-0.toml.
+name = "Tutorial 0 (1 km)"
 scenario = "tutorial-0"     # its economy: data/scenarios/tutorial-0.toml
 archetype = "rubble-asteroid"
 seed = 3007
-radius_m = 50
+radius_m = 500
 heart = false
-regolith_depth_m = 0.6
+regolith_depth_m = 3
 regolith_max_slope = 0.6
 atmosphere_m = 0
 atmosphere_colour = [0, 0, 0]
 
 [core]                  # the prize (src/cores.rs, data/cores.toml): the least valuable rung
 tier = 0                # Iron
-radius_m = 8
+radius_m = 20
 
 [shape]
 roughness = 0.07        # surface height variation, as a fraction of radius
-wavelength_m = 28       # size of the lumps
+wavelength_m = 220      # size of the lumps
 
 [[layer]]
 name = "rubble"
@@ -30,8 +29,8 @@ material = "chondrite"
 temperature_k = 180
 
 [rubble]                # packed boulders in a matrix of crushed rock
-boulder_m = 4
-gap_m = 0.5
+boulder_m = 22
+gap_m = 1.2
 gap_material = "impact breccia"
 voids = 0.25
 r_min = 0.0
@@ -56,9 +55,9 @@ largest = "small"
 weight = 0.5
 
 [craters]
-count = 3
-radius_min_m = 3
-radius_max_m = 11
+count = 4
+radius_min_m = 20
+radius_max_m = 90
 breccia = 0.15
 melt = 0.02
 rim = 0.05
