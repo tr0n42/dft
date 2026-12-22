@@ -64,10 +64,10 @@ impl Sim {
         p.harvested_at = Some(t);
         let name = p.name.clone();
         self.director_log_push(format!("the {} is harvested", name.to_lowercase()));
+        // (The run then ends with the exit: units/exit.rs.)
         if self.eco.launch.at_core && self.launched_at.is_none() {
             self.ready_at.get_or_insert(t);
-            self.launched_at = Some(t);
-            self.seed_mass = self.eco.launch.seed_mass_k * (self.delivered_credited / 1000.0).sqrt();
+            self.exit_begin();
         }
     }
 

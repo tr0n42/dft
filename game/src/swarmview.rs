@@ -509,9 +509,9 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     let real = time.elapsed_secs_f64();
     let dt = (real - *last).clamp(0.0, 0.5);
     *last = real;
-    let (mother, held, arrival) = {
+    let (mother, held, arrival, leaving) = {
         let out = run.0.out.lock();
-        (out.mother, out.stats.matter[0] + out.stats.matter[2], out.stats.arrival)
+        (out.mother, out.stats.matter[0] + out.stats.matter[2], out.stats.arrival, out.stats.exit.phase >= 3)
     };
     // (DFT_ARRIVALDBG=1: each phase of the arrival said as it comes.)
     if dft_sim::flag!("DFT_ARRIVALDBG") {
@@ -531,7 +531,9 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
         *cur = target;
         return;
     }
-    let k = |tau: f64| 1.0 - (-dt / tau).exp();
+    // (Leaving orbit, dft-sim units/exit.rs: it follows the swarm's own drawing in and climbing
+    // closely, not over its usual tens of seconds.)
+    let k = |tau: f64| 1.0 - (-dt / if leaving { 0.4 } else { tau }).exp();
     cur.half += (target.half - cur.half) * k(EASE_LENGTH_S);
     cur.alt += (target.alt - cur.alt) * k(EASE_ALT_S);
     cur.h += (target.h - cur.h) * k(EASE_THICK_S);

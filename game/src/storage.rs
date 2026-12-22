@@ -420,13 +420,13 @@ fn place(
     crate::eships::set_body_radius(body.0.radius);
     let real = time.elapsed_secs_f64();
     let sh = swarm.0;
-    let (held, mix, heights, spent, fuel_els, sim_caps) = {
+    let (held, mix, heights, spent, fuel_els, sim_caps, exit, t_game) = {
         let out = run.0.out.lock();
         // (With the sim's own cargo ships (dft-sim units/cargo.rs, the tutorials) they are drawn
         // as it has them, what it holds being its credited mass.)
         let caps = out.stats.cargo_caps.clone();
         let held = if caps.is_empty() { out.stats.matter[0] + out.stats.matter[2] } else { out.stats.mass };
-        (held, out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg, out.stats.fuel_els.clone(), caps)
+        (held, out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg, out.stats.fuel_els.clone(), caps, out.stats.exit.clone(), out.stats.time)
     };
     // The top of the ground in direction `a` (as last swept).
     let ground = |a: f64| -> Option<f64> {
@@ -460,7 +460,8 @@ fn place(
     // one built while the arrival builds it, by its clock, sized for the seed material it brings.
     let arr = swarm.1;
     let arriving = arr.active && arr.phase <= 2;
-    if sh.exists() && !(arr.active && arr.phase < 2) {
+    // (None built once the swarm is leaving: it breaks them down, below.)
+    if sh.exists() && !(arr.active && arr.phase < 2) && exit.phase == 0 {
         // (Those there when the game starts were built long ago; not the arrival's.)
         let first = st.flights.is_empty() && !arr.active;
         loop {
@@ -892,6 +893,46 @@ fn place(
         }
         f.built = due;
         if due >= n {
+            f.full = None;
+        }
+    }
+    // Broken down as the swarm leaves (dft-sim units/exit.rs): a ship being taken apart loses its
+    // blocks in the order they went on, backwards, the newest edge flaring in the swarm's light;
+    // gone from the sim, gone from here. (The sim takes them from the end of its line.)
+    if exit.phase >= 2 {
+        while st.flights.len() > sim_caps.len() {
+            if let Some(f) = st.flights.pop() {
+                forget(&mut commands, &mut images, f);
+            }
+        }
+        let lc = lights.rgb();
+        let spark = [(lc[0] * 255.0) as u8, (lc[1] * 255.0) as u8, (lc[2] * 255.0) as u8];
+        for (k, f) in st.flights.iter_mut().enumerate() {
+            let Some(t0) = exit.scrap.iter().find(|x| x.0 == 1 && x.1 == k as u64).map(|x| x.2) else { continue };
+            let q = (1.0 - (t_game - t0) / dft_sim::swarm::SCRAP_S).clamp(0.0, 1.0);
+            let n = f.order.len();
+            let due = (q * n as f64).round() as usize;
+            if due == f.built {
+                continue;
+            }
+            let glow = (n / 60).clamp(6, 40);
+            let mut px = vec![0u8; f.w * f.h * 4];
+            for (j, &i) in f.order.iter().take(due).enumerate() {
+                let i = i as usize * 4;
+                if j + glow >= due {
+                    px[i..i + 4].copy_from_slice(&[spark[0], spark[1], spark[2], 255]);
+                } else {
+                    px[i..i + 4].copy_from_slice(&f.pic[i..i + 4]);
+                }
+            }
+            if let Some(mut img) = images.get_mut(&f.image) {
+                img.data = Some(px);
+            }
+            // (Its lamps out: they hung on blocks already gone.)
+            if let Some(mut img) = images.get_mut(&f.lamp_image) {
+                img.data = Some(vec![0u8; f.w * f.h * 4]);
+            }
+            f.built = due;
             f.full = None;
         }
     }

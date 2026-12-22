@@ -2188,14 +2188,14 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             // The energy storage ships cruising over the mother swarm (eships.rs: mechanical
             // beetles whose abdomens hold the store's layered fluid; Benjamin, 20 Dec).
             if shape.exists() {
-                let (store, made_other, spent) = {
+                let (store, made_other, spent, scrap) = {
                     let out = run.0.out.lock();
                     let st = &out.stats;
                     let (m, sp) = st.grid.as_ref().map_or((0.0, 0.0), |g| (g.made_rate.iter().sum::<f64>() - g.made_rate[dft_sim::energy::Source::Accumulator as usize], g.spent_rate.iter().sum::<f64>()));
-                    (st.store.clone(), m, sp)
+                    (st.store.clone(), m, sp, st.exit.scrap.clone())
                 };
                 let lamp = crate::lights::Lights::pulse(real_t, shape.centre);
-                let inp = crate::eships::Inputs { store: &store, made_other, spent, now, lc, lamp };
+                let inp = crate::eships::Inputs { store: &store, made_other, spent, now, lc, lamp, scrap: &scrap };
                 let t_ships = std::time::Instant::now();
                 let q0 = quads;
                 // The swarm building a new ship: up out of the band, engulfing it while it is

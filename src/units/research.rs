@@ -1,25 +1,32 @@
 //! The run tree (Benjamin, 15 Dec 2026, docs/design/upgrade-flow.md; 22 Dec: "your only viable
-//! choices in game are the weight you apply to upgrades. Your current upgrade trees would be
-//! the cutters, the haulers, the storage ships, and the energy barges").
+//! choices in game are the weight you apply to upgrades"; "under the cutter, we'd have sub
+//! branches for cutting power, matter compression, etc. Each of these nodes would have it's
+//! associate levels underneath"; "upgrades only start costing currencies when they would have an
+//! effect like faster drilling speed or whatnot").
 //!
-//! `[research]` in the economy: branches, each a line of upgrades (nodes) unlocked in order,
-//! each paid in mass and energy. Every branch is researched at once: each second research
-//! draws up to `kg_per_s` and `e_per_s` (energy only above the floor and `keep_e` of the
-//! reserve's size, so building comes first), shared out by the branches' weights. A node
-//! paid in full is done: its factors (`mult`) multiply named numbers (`rmult`), and its
-//! upgrades (`upgrade`) gain a level (a hauler lever's tier, fitted by refit). The weights
-//! are the player's: from `plan` (a step from `at_min` on) until set by hand.
+//! `[research]` in the economy: branches (a kind of drone or research), each with lines (its
+//! sub-branches), each line a run of levels unlocked in order, each level paid in mass and
+//! energy. A line may wait on another of its branch (`after = "Cutting power:2"`), so the tree
+//! grows as it is researched. Every branch is researched at once: each second research draws up
+//! to `kg_per_s` and `e_per_s` (energy only above the floor and `keep_e` of the reserve's size),
+//! shared out by the branches' weights, a branch's share evenly over its lines at work. A line is
+//! at work only while its next level would do something (no cutter upgrades before there are
+//! cutters, no barge upgrades before there is a barge): until then it costs nothing and its share
+//! goes to the rest. A level paid in full is done: its factors (`mult`) multiply named numbers
+//! (`rmult`), and its upgrades (`upgrade`) gain a level (a hauler lever's tier, fitted by refit).
+//! The weights are the player's: from `plan` until set by hand (the upgrade tree page's clicks).
 
 use super::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
-    /// Each branch's weight, its next node, and what that node has been paid (kg, E).
+    /// Each branch's weight.
     pub weights: Vec<f64>,
-    pub at: Vec<usize>,
-    pub paid: Vec<(f64, f64)>,
-    /// Nodes done: (time s, branch, node).
-    pub done: Vec<(f64, usize, usize)>,
+    /// Each line's next level and what that level has been paid (kg, E), by branch then line.
+    pub at: Vec<Vec<usize>>,
+    pub paid: Vec<Vec<(f64, f64)>>,
+    /// Levels done: (time s, branch, line, level).
+    pub done: Vec<(f64, usize, usize, usize)>,
     /// The factors in force, by name.
     pub mult: std::collections::BTreeMap<String, f64>,
     /// Set by hand: the plan no longer moves the weights.
@@ -28,16 +35,42 @@ pub struct State {
     pub spent: (f64, f64),
 }
 
-/// A branch, for the panel.
+/// A level, for the tree page: its name, what it does, the share of its mass and energy paid,
+/// and whether it would do anything now (if not, it waits and costs nothing).
+#[derive(Clone, Debug)]
+pub struct LevelView {
+    pub name: String,
+    pub does: String,
+    pub paid_kg: f64,
+    pub paid_e: f64,
+    pub applies: bool,
+}
+
+/// A line (sub-branch), for the tree page.
+#[derive(Clone, Debug)]
+pub struct LineView {
+    pub name: String,
+    /// Whether it is open yet (its `after` met).
+    pub open: bool,
+    /// The names of its levels done, the one being researched, and the one after (greyed).
+    pub done: Vec<String>,
+    pub next: Option<LevelView>,
+    pub after: Option<String>,
+    pub total: usize,
+}
+
+/// A branch, for the panel and the tree page.
 #[derive(Clone, Debug)]
 pub struct BranchView {
     pub name: String,
     pub weight: f64,
     /// Share of research it gets now (0..1).
     pub share: f64,
+    /// Levels done and in all, over its lines.
     pub done: usize,
     pub total: usize,
-    /// Its next node: name, what it does, paid share of mass and of energy.
+    pub lines: Vec<LineView>,
+    /// The first of its lines at work: name, what it does, paid share of mass and of energy.
     pub next: Option<(String, String, f64, f64)>,
 }
 
@@ -47,9 +80,21 @@ impl Sim {
         self.research.mult.get(key).copied().unwrap_or(1.0)
     }
 
-    pub(crate) fn research_begin(&mut self) {
+    /// How many branches can be researched (`research.paths`, 0 all).
+    fn research_paths(&self) -> usize {
         let n = self.eco.research.branch.len();
-        self.research = State { weights: vec![1.0; n], at: vec![0; n], paid: vec![(0.0, 0.0); n], ..Default::default() };
+        if self.eco.research.paths == 0 { n } else { self.eco.research.paths.min(n) }
+    }
+
+    pub(crate) fn research_begin(&mut self) {
+        let spec = &self.eco.research;
+        let n = spec.branch.len();
+        self.research = State {
+            weights: vec![1.0; n],
+            at: spec.branch.iter().map(|b| vec![0; b.line.len()]).collect(),
+            paid: spec.branch.iter().map(|b| vec![(0.0, 0.0); b.line.len()]).collect(),
+            ..Default::default()
+        };
         self.research_plan();
     }
 
@@ -73,9 +118,59 @@ impl Sim {
         }
     }
 
+    /// Whether line l of branch b is open (its `after` met).
+    fn line_open(&self, b: usize, l: usize) -> bool {
+        let br = &self.eco.research.branch[b];
+        let Some(after) = &br.line[l].after else { return true };
+        let (name, n) = after.rsplit_once(':').map(|(a, n)| (a.trim(), n.trim().parse::<usize>().unwrap_or(1))).unwrap_or((after.trim(), 1));
+        br.line.iter().position(|x| x.name == name).is_some_and(|k| self.research.at[b][k] >= n)
+    }
+
+    /// Whether a level would do anything now: each of its factors and upgrades acts on something
+    /// the swarm has (cutters, haulers, cargo ships, a barge, the furnace). Any one is enough.
+    fn level_applies(&self, node: &crate::economy::ResearchNode) -> bool {
+        let haulers = || self.haulers.iter().any(|h| h.alive);
+        let has = |key: &str| -> bool {
+            match key.split('.').next().unwrap_or("") {
+                "cutter" => self.harvesters_alive() > 0,
+                "hauler" => haulers(),
+                "cargo" => self.eco.storage.enabled && !self.cargo_ships.is_empty(),
+                "furnace" => self.eco.furnace.enabled && self.eco.accumulator.enabled,
+                "energy" => !self.store.ships.is_empty(),
+                _ => true,
+            }
+        };
+        let ups = node.upgrade.iter().any(|u| match self.eco.upgrade.iter().find(|x| &x.name == u).and_then(|x| x.lever.as_deref()) {
+            Some(l) => has(l),
+            None => true,
+        });
+        node.mult.keys().any(|k| has(k)) || ups || (node.mult.is_empty() && node.upgrade.is_empty())
+    }
+
+    /// The lines researchable in branch b: open, not finished, their next level doing
+    /// something. Cheapest to finish first.
+    fn lines_researchable(&self, b: usize) -> Vec<usize> {
+        let br = &self.eco.research.branch[b];
+        let mut v: Vec<usize> = (0..br.line.len()).filter(|&l| self.research.at[b][l] < br.line[l].level.len() && self.line_open(b, l) && self.level_applies(&br.line[l].level[self.research.at[b][l]])).collect();
+        let left = |l: usize| {
+            let n = &br.line[l].level[self.research.at[b][l]];
+            let (pk, pe) = self.research.paid[b][l];
+            (n.e - pe).max(0.0) + (n.kg - pk).max(0.0) * 0.001
+        };
+        v.sort_by(|&x, &y| left(x).total_cmp(&left(y)).then(x.cmp(&y)));
+        v
+    }
+
+    /// The line at work in branch b: its cheapest researchable level (the swarm researches the
+    /// nearest upgrade first: split evenly over its lines, a branch paid for its dear levels
+    /// alongside its cheap ones and every plan took six minutes longer).
+    fn lines_at_work(&self, b: usize) -> Vec<usize> {
+        self.lines_researchable(b).into_iter().take(1).collect()
+    }
+
     /// Once a second: research draws its budget and shares it out by weight.
     pub(crate) fn research_work(&mut self) {
-        if self.eco.research.branch.is_empty() || self.arrival_holds() {
+        if self.eco.research.branch.is_empty() || self.arrival_holds() || self.exiting() {
             return;
         }
         if self.research.weights.len() != self.eco.research.branch.len() {
@@ -83,36 +178,39 @@ impl Sim {
         }
         self.research_plan();
         let spec = self.eco.research.clone();
-        let live: Vec<usize> = (0..spec.branch.len()).filter(|&b| self.research.at[b] < spec.branch[b].node.len() && self.research.weights[b] > 0.0).collect();
-        let wsum: f64 = live.iter().map(|&b| self.research.weights[b]).sum();
-        if live.is_empty() || wsum <= 0.0 {
+        let work: Vec<(usize, Vec<usize>)> = (0..self.research_paths()).filter(|&b| self.research.weights[b] > 0.0).map(|b| (b, self.lines_at_work(b))).filter(|(_, l)| !l.is_empty()).collect();
+        let wsum: f64 = work.iter().map(|(b, _)| self.research.weights[*b]).sum();
+        if work.is_empty() || wsum <= 0.0 {
             return;
         }
         let kg_have = spec.kg_per_s.min(self.mass.max(0.0));
         let e_have = spec.e_per_s.min((self.energy - self.energy_floor() - spec.keep_e * self.grid.cap).max(0.0));
-        for b in live {
-            let share = self.research.weights[b] / wsum;
-            let node = &spec.branch[b].node[self.research.at[b]];
-            let (pk, pe) = self.research.paid[b];
-            let gk = (share * kg_have).min((node.kg - pk).max(0.0));
-            let ge = (share * e_have).min((node.e - pe).max(0.0));
-            self.mass -= gk;
-            self.spent_mass += gk;
-            if ge > 0.0 {
-                self.spend_energy(crate::energy::Use::Research, ge);
-            }
-            self.research.spent.0 += gk;
-            self.research.spent.1 += ge;
-            self.research.paid[b] = (pk + gk, pe + ge);
-            if pk + gk >= node.kg - 1e-6 && pe + ge >= node.e - 1e-6 {
-                self.research_done(b);
+        for (b, lines) in work {
+            let share = self.research.weights[b] / wsum / lines.len() as f64;
+            for l in lines {
+                let node = &spec.branch[b].line[l].level[self.research.at[b][l]];
+                let (pk, pe) = self.research.paid[b][l];
+                let gk = (share * kg_have).min((node.kg - pk).max(0.0));
+                let ge = (share * e_have).min((node.e - pe).max(0.0));
+                self.mass -= gk;
+                self.spent_mass += gk;
+                if ge > 0.0 {
+                    self.spend_energy(crate::energy::Use::Research, ge);
+                }
+                self.research.spent.0 += gk;
+                self.research.spent.1 += ge;
+                self.research.paid[b][l] = (pk + gk, pe + ge);
+                if pk + gk >= node.kg - 1e-6 && pe + ge >= node.e - 1e-6 {
+                    self.research_done(b, l);
+                }
             }
         }
     }
 
-    /// Node done in branch b: its effects in force, the branch on to its next.
-    fn research_done(&mut self, b: usize) {
-        let node = self.eco.research.branch[b].node[self.research.at[b]].clone();
+    /// Line l of branch b has its next level done: its effects in force, the line on to its next.
+    fn research_done(&mut self, b: usize, l: usize) {
+        let at = self.research.at[b][l];
+        let node = self.eco.research.branch[b].line[l].level[at].clone();
         for (k, m) in &node.mult {
             *self.research.mult.entry(k.clone()).or_insert(1.0) *= m;
         }
@@ -131,28 +229,61 @@ impl Sim {
             self.grid.cap = self.swarm_cache() + self.store.cap(self.seg_e(), self.cell_mult(), self.cell_level());
         }
         let t = self.time();
-        self.research.done.push((t, b, self.research.at[b]));
-        self.purchases.push((t, format!("{}: {}", self.eco.research.branch[b].name, node.name)));
-        self.director_log_push(format!("research: {} ({})", node.name, self.eco.research.branch[b].name));
-        self.research.at[b] += 1;
-        self.research.paid[b] = (0.0, 0.0);
+        let br = &self.eco.research.branch[b];
+        self.purchases.push((t, format!("{}: {}", br.name, node.name)));
+        let msg = format!("research: {} ({}, {})", node.name, br.line[l].name, br.name);
+        self.director_log_push(msg);
+        self.research.done.push((t, b, l, at));
+        self.research.at[b][l] += 1;
+        self.research.paid[b][l] = (0.0, 0.0);
     }
 
-    /// The branches, for the panel.
+    /// The name of a level done, for reports: "cutters: Serrated heads".
+    pub fn research_done_name(&self, b: usize, l: usize, level: usize) -> String {
+        let br = &self.eco.research.branch[b];
+        format!("{}: {}", br.name, br.line[l].level[level].name)
+    }
+
+    /// The branches, for the panel and the tree page (only the paths the swarm can take).
     pub fn research_view(&self) -> Vec<BranchView> {
         let spec = &self.eco.research;
-        let live: f64 = (0..spec.branch.len()).filter(|&b| self.research.at.get(b).is_some_and(|&a| a < spec.branch[b].node.len())).map(|b| self.research.weights.get(b).copied().unwrap_or(0.0)).sum();
-        spec.branch
-            .iter()
-            .enumerate()
-            .map(|(b, br)| {
-                let at = self.research.at.get(b).copied().unwrap_or(0);
-                let w = self.research.weights.get(b).copied().unwrap_or(0.0);
-                let next = br.node.get(at).map(|n| {
-                    let (pk, pe) = self.research.paid.get(b).copied().unwrap_or((0.0, 0.0));
-                    (n.name.clone(), n.does.clone(), if n.kg > 0.0 { pk / n.kg } else { 1.0 }, if n.e > 0.0 { pe / n.e } else { 1.0 })
-                });
-                BranchView { name: br.name.clone(), weight: w, share: if live > 0.0 && next.is_some() { w / live } else { 0.0 }, done: at, total: br.node.len(), next }
+        if self.research.at.len() != spec.branch.len() {
+            return Vec::new();
+        }
+        let n = self.research_paths();
+        let work: Vec<Vec<usize>> = (0..n).map(|b| self.lines_at_work(b)).collect();
+        let live: f64 = (0..n).filter(|&b| !work[b].is_empty()).map(|b| self.research.weights[b]).sum();
+        (0..n)
+            .map(|b| {
+                let br = &spec.branch[b];
+                let w = self.research.weights[b];
+                let lines: Vec<LineView> = br
+                    .line
+                    .iter()
+                    .enumerate()
+                    .map(|(l, ln)| {
+                        let at = self.research.at[b][l];
+                        let (pk, pe) = self.research.paid[b][l];
+                        LineView {
+                            name: ln.name.clone(),
+                            open: self.line_open(b, l),
+                            done: ln.level[..at.min(ln.level.len())].iter().map(|x| x.name.clone()).collect(),
+                            next: ln.level.get(at).map(|x| LevelView { name: x.name.clone(), does: x.does.clone(), paid_kg: if x.kg > 0.0 { pk / x.kg } else { 1.0 }, paid_e: if x.e > 0.0 { pe / x.e } else { 1.0 }, applies: self.level_applies(x) }),
+                            after: ln.level.get(at + 1).map(|x| x.name.clone()),
+                            total: ln.level.len(),
+                        }
+                    })
+                    .collect();
+                let next = work[b].first().and_then(|&l| lines[l].next.as_ref().map(|v| (v.name.clone(), v.does.clone(), v.paid_kg, v.paid_e)));
+                BranchView {
+                    name: br.name.clone(),
+                    weight: w,
+                    share: if live > 0.0 && !work[b].is_empty() { w / live } else { 0.0 },
+                    done: self.research.at[b].iter().sum(),
+                    total: br.line.iter().map(|x| x.level.len()).sum(),
+                    lines,
+                    next,
+                }
             })
             .collect()
     }
@@ -162,14 +293,18 @@ impl Sim {
         o.u32(r.weights.len() as u32);
         for b in 0..r.weights.len() {
             o.f64(r.weights[b]);
-            o.u32(r.at[b] as u32);
-            o.f64(r.paid[b].0);
-            o.f64(r.paid[b].1);
+            o.u32(r.at[b].len() as u32);
+            for l in 0..r.at[b].len() {
+                o.u32(r.at[b][l] as u32);
+                o.f64(r.paid[b][l].0);
+                o.f64(r.paid[b][l].1);
+            }
         }
         o.u32(r.done.len() as u32);
-        for &(t, b, n) in &r.done {
+        for &(t, b, l, n) in &r.done {
             o.f64(t);
             o.u32(b as u32);
+            o.u32(l as u32);
             o.u32(n as u32);
         }
         o.u32(r.mult.len() as u32);
@@ -186,11 +321,16 @@ impl Sim {
         let mut s = State::default();
         for _ in 0..r.u32()? {
             s.weights.push(r.f64()?);
-            s.at.push(r.u32()? as usize);
-            s.paid.push((r.f64()?, r.f64()?));
+            let (mut at, mut paid) = (Vec::new(), Vec::new());
+            for _ in 0..r.u32()? {
+                at.push(r.u32()? as usize);
+                paid.push((r.f64()?, r.f64()?));
+            }
+            s.at.push(at);
+            s.paid.push(paid);
         }
         for _ in 0..r.u32()? {
-            s.done.push((r.f64()?, r.u32()? as usize, r.u32()? as usize));
+            s.done.push((r.f64()?, r.u32()? as usize, r.u32()? as usize, r.u32()? as usize));
         }
         for _ in 0..r.u32()? {
             let k = r.text()?;
@@ -204,8 +344,10 @@ impl Sim {
 
     pub(super) fn research_hash(&self, mix: &mut dyn FnMut(u64)) {
         for (b, w) in self.research.weights.iter().enumerate() {
-            mix(w.to_bits() ^ (self.research.at[b] as u64) << 48);
-            mix((self.research.paid[b].0 + self.research.paid[b].1).to_bits());
+            mix(w.to_bits());
+            for (l, &at) in self.research.at[b].iter().enumerate() {
+                mix((at as u64) << 48 ^ (self.research.paid[b][l].0 + self.research.paid[b][l].1).to_bits());
+            }
         }
     }
 }

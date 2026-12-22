@@ -43,6 +43,8 @@ struct Outcome {
     done_per: Vec<usize>,
     furnace_e: f64,
     research_spent: (f64, f64),
+    exit: dft_sim::swarm::ExitView,
+    launched: Option<f64>,
     brownout_s: f64,
     cargo_ships: usize,
     timeline: Vec<String>,
@@ -119,9 +121,8 @@ fn play_plan(data: &Path, file: &Path, body: &str, options: &[String], plan: Opt
             timeline.push(format!("            | {l}"));
         }
     }
-    let names: Vec<String> = sim.eco.research.branch.iter().map(|b| b.name.clone()).collect();
-    let research = sim.research.done.iter().map(|&(t, b, n)| (t, format!("{}: {}", names[b], sim.eco.research.branch[b].node[n].name))).collect();
-    let done_per = sim.research.at.clone();
+    let research = sim.research.done.iter().map(|&(t, b, l, n)| (t, sim.research_done_name(b, l, n))).collect();
+    let done_per: Vec<usize> = sim.research.at.iter().map(|a| a.iter().sum()).collect();
     Ok(Outcome {
         core: sim.prize_view().and_then(|p| p.harvested_at),
         eaten: sim.consumed_share(),
@@ -131,6 +132,8 @@ fn play_plan(data: &Path, file: &Path, body: &str, options: &[String], plan: Opt
         done_per,
         furnace_e: sim.furnace.made_e,
         research_spent: sim.research.spent,
+        exit: sim.exit_view(),
+        launched: sim.launched_at,
         brownout_s: sim.brownout_ticks as f64 * sim.eco.tick_s,
         cargo_ships: sim.cargo_ships.len(),
         timeline,
@@ -206,6 +209,7 @@ fn main() {
                         o.wall
                     )
                     .unwrap();
+                    writeln!(rep, "      exit: phase {}, recovered {:.1} t, haul {:.1} t, energy lost {:.0} E, gone at {}", o.exit.phase, o.exit.recovered_kg / 1000.0, o.exit.haul_kg / 1000.0, o.exit.energy_lost, o.launched.map(mins).unwrap_or_else(|| "-".into())).unwrap();
                     if k == 0 {
                         for (t, r) in &o.research {
                             writeln!(rep, "      {} {r}", mins(*t)).unwrap();

@@ -68,7 +68,9 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   weights only (units/research.rs, the game's Run tree panel). Its economy, stored lever options
   and weight plans: data/scenarios/tutorial-0.toml (`Economy::load_scenario`; a body names its
   scenario, the game takes DFT_SCENARIO / DFT_OPTIONS). `cargo run --release --bin tutorial --
-  --all` plays every scenario in about a second each; `--search` tries every weighting.
+  --all` plays every scenario in about a second each; `--search` tries every weighting. The
+  upgrade tree page (game/src/treepage.rs, Tab), the exit after the core (units/exit.rs) and the
+  master swarm's ledger (src/master.rs, saves/master-swarm.toml) came the same day.
 - The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):
   0 a real blast, 1 a movie's, 0.35 today's look. When Benjamin asks for "more spectacular",
   move it (or one `spectacle_<part>`) and say the numbers. New weapons name their parts on it.

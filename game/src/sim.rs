@@ -194,6 +194,8 @@ pub struct Stats {
     pub research: Vec<dft_sim::swarm::BranchView>,
     pub prize: Option<dft_sim::swarm::PrizeView>,
     pub furnace: Option<(f32, u16)>,
+    /// The exit, once the core is harvested (dft-sim units/exit.rs).
+    pub exit: dft_sim::swarm::ExitView,
     pub cargo_caps: Vec<f64>,
     pub storage_cap: f64,
     pub store: dft_sim::swarm::StoreView,
@@ -1197,6 +1199,7 @@ fn run(shared: &Shared) {
                 stats.arrival = s.arrival_view();
                 stats.research = s.research_view();
                 stats.prize = s.prize_view();
+                stats.exit = s.exit_view();
                 stats.furnace = (s.eco.furnace.enabled && s.eco.accumulator.enabled).then_some((s.furnace.draw as f32, s.furnace.el));
                 stats.cargo_caps = if s.eco.storage.enabled { s.cargo_ships.iter().map(|c| c.cap_kg * s.rmult("cargo.hold")).collect() } else { Vec::new() };
                 stats.storage_cap = s.storage_cap();

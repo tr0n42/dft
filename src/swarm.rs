@@ -69,8 +69,11 @@ mod cargo;
 pub mod research;
 #[path = "units/prize.rs"]
 mod prize;
+#[path = "units/exit.rs"]
+mod exit;
+pub use exit::{ExitView, SCRAP_S};
 pub use prize::PrizeView;
-pub use research::BranchView;
+pub use research::{BranchView, LevelView, LineView};
 pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView, StoreView};
 #[path = "units/forester.rs"]
 mod forester;
@@ -861,6 +864,10 @@ pub struct Sim {
     pub cargo_paid_e: f64,
     pub research: research::State,
     pub prize: Option<prize::State>,
+    /// The exit, once the core is harvested (units/exit.rs).
+    pub exit: exit::State,
+    /// The furnace ship broken down (units/exit.rs).
+    pub exit_furnace_gone: bool,
     /// Fuel (with its oxygen) taken down to the accumulators, and burnt to
     /// exhaust, in all (kg; the exhaust leaves to space as its smoke).
     pub acc_fuel_kg: f64,
@@ -1599,6 +1606,8 @@ impl Sim {
             cargo_paid_e: 0.0,
             research: Default::default(),
             prize: None,
+            exit: Default::default(),
+            exit_furnace_gone: false,
             acc_fuel_kg: 0.0,
             acc_eaten_kg: 0.0,
             acc_zapped_kg: 0.0,
@@ -1938,6 +1947,10 @@ impl Sim {
     /// gets a flock (and a hauler), and the ground there opens up. New
     /// drones go to the flock on land with the fewest.
     fn mother_work(&mut self) {
+        // (Leaving orbit: the exit moves it, units/exit.rs.)
+        if self.exit_mother() || self.exiting() {
+            return;
+        }
         self.lower_mother();
         let ss = &self.eco.seed_swarm;
         let len = ss.mother_start_m + (self.mother.grown_kg + self.mother.lost_kg) / ss.mother_kg_per_m.max(1e-9);
@@ -3674,6 +3687,10 @@ impl Sim {
     /// many left over and no room anywhere, it opens new flocks on faces no
     /// flock works. Only drones that move cost anything.
     fn allocate(&mut self) {
+        // (None once the swarm calls its cutters home: units/exit.rs.)
+        if self.exiting() {
+            return;
+        }
         let at0 = clock();
         // The pool, as it stands (drones may have died in it).
         let drones = &self.drones;
@@ -4044,8 +4061,9 @@ impl Sim {
             self.energy = self.energy.max(1e12);
             return;
         }
-        // (Nothing built till the arrival's cargo ship is loaded: units/arrival.rs.)
-        if self.arrival_holds() {
+        // (Nothing built till the arrival's cargo ship is loaded: units/arrival.rs; nor once the
+        // swarm is leaving, units/exit.rs.)
+        if self.arrival_holds() || self.exiting() {
             return;
         }
         // With a factory: cutters are ordered, as many as there is work
@@ -5142,6 +5160,7 @@ impl Sim {
         mix(self.furnace.burnt_kg.to_bits());
         mix(self.cargo_ships.len() as u64);
         mix(self.prize.as_ref().map_or(0, |p| p.left as u64));
+        mix(self.exit.phase as u64 ^ self.exit.since << 3);
         mix(self.mass.to_bits());
         mix(self.harvesters_built);
         mix(self.packet);
@@ -6086,6 +6105,7 @@ impl Sim {
         self.cargo_save(o);
         self.research_save(o);
         self.prize_save(o);
+        self.exit_save(o);
         o.f64(self.avg_haul);
         put_opt_cell(o, self.last_far_cell);
         o.u64(self.brownout_ticks);
@@ -6386,6 +6406,7 @@ impl Sim {
         s.cargo_load(r)?;
         s.research_load(r)?;
         s.prize_load(r)?;
+        s.exit_load(r)?;
         s.avg_haul = r.f64()?;
         s.last_far_cell = get_opt_cell(r)?;
         s.brownout_ticks = r.u64()?;

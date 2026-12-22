@@ -44,7 +44,7 @@ impl Sim {
     /// was, and the haulers waited over full holds for the rest of the run.
     pub(crate) fn cargo_work(&mut self) {
         let s = self.eco.storage.clone();
-        if !s.enabled || self.arrival_holds() || self.cargo_ships.len() as u32 >= s.max_ships {
+        if !s.enabled || self.arrival_holds() || self.exiting() || self.cargo_ships.len() as u32 >= s.max_ships {
             return;
         }
         let hull = s.hull_kg * self.rmult("cargo.hull");

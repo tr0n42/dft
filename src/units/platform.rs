@@ -712,6 +712,7 @@ impl Sim {
             self.cargo_work();
             self.research_work();
             self.prize_work();
+            self.exit_work();
         }
         self.fires_work();
         self.prof2[9] += clock() - q;

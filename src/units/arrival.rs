@@ -188,8 +188,10 @@ impl Sim {
             Phase::StreamingIn => {
                 if since_s >= spec.swarm_in_s {
                     // The cargo ship's hull, from the seed material.
+                    // (Seed material, never in the mass books: spent from the stockpile's, as the
+                    // first barge's hull is. Booked as spent mass, the books were 3 t out by the end.)
                     let kg = self.take_cached(spec.cargo_kg);
-                    self.spent_mass += kg;
+                    self.stock_spent += kg;
                     self.arrival_next(Phase::BuildingCargo);
                 }
             }

@@ -51,11 +51,12 @@ fn the_recommended_plan_harvests_the_core_in_about_half_an_hour() {
     s.run(50.0 * 60.0);
     let p = s.prize_view().unwrap();
     let t = p.harvested_at.expect("the core was not harvested in 50 minutes");
-    println!("core harvested at {:.1} min, research done {:?}, cargo ships {}", t / 60.0, s.research.at, s.cargo_ships.len());
+    println!("core harvested at {:.1} min, research done {:?}, ships broken down {}", t / 60.0, s.research.at, s.exit.to_scrap);
     assert!(t > 20.0 * 60.0 && t < 36.0 * 60.0, "harvested at {:.1} min", t / 60.0);
-    assert_eq!(s.launched_at, Some(t), "the run ends when the core is harvested");
+    let gone = s.launched_at.expect("the swarm never left");
+    assert!(gone > t && gone < t + 300.0, "the exit took {:.0} s", gone - t);
     assert!(s.research.done.len() >= 6, "research did little: {:?}", s.research.at);
-    assert!(s.cargo_ships.len() >= 2, "the holds never grew");
+    assert!(s.exit.to_scrap >= 3, "the holds never grew: {} ships to break down", s.exit.to_scrap);
 }
 
 #[test]
@@ -63,7 +64,7 @@ fn weights_set_by_hand_steer_research() {
     let mut s = sim(&["even"]);
     s.set_research_weights(&[0.0, 0.0, 0.0, 1.0]);
     s.run(600.0);
-    let at = &s.research.at;
+    let at: Vec<usize> = s.research.at.iter().map(|a| a.iter().sum()).collect();
     assert!(at[3] >= 2 && at[0] == 0 && at[1] == 0 && at[2] == 0, "research went elsewhere: {at:?}");
     assert!(s.rmult("furnace.burn") > 1.0, "the energy branch's upgrade did nothing");
 }
@@ -83,4 +84,40 @@ fn a_tutorial_survives_a_save_and_repeats_exactly() {
     assert_eq!(l.cargo_ships, a.cargo_ships);
     assert_eq!(l.prize.as_ref().map(|p| p.left), a.prize.as_ref().map(|p| p.left));
     assert_eq!(l.furnace.burnt_kg, a.furnace.burnt_kg);
+}
+
+#[test]
+fn the_exit_brings_everything_home_and_leaves() {
+    // Benjamin, 22 Dec: "Once the core is harvested, all cutters return to the swarm, adding their
+    // mass to the mass total. haulers do the same. Once all ships are deconstructed ... the swarm
+    // files out ... energy is just lost".
+    let mut s = sim(&["recommended"]);
+    s.run(50.0 * 60.0);
+    let e = s.exit_view();
+    assert_eq!(e.phase, 4, "the swarm did not leave");
+    assert_eq!(s.harvesters_alive(), 0, "cutters left behind");
+    assert!(s.haulers.iter().all(|h| !h.alive), "haulers left behind");
+    assert!(s.cargo_ships.is_empty() && s.store.ships.is_empty(), "ships left behind");
+    assert!(s.fuel_bunker.iter().sum::<f64>() < 1e-6, "fuel left in the furnace ship");
+    assert!(e.recovered_kg > 1000.0, "nothing came back: {:.0} kg", e.recovered_kg);
+    assert!(e.haul_kg > 15e6 && (e.haul_kg - s.mass).abs() < 1.0, "the haul: {:.0} kg, mass {:.0}", e.haul_kg, s.mass);
+    assert_eq!(s.energy, 0.0, "the energy is spent on the way home");
+    // It flew out: its arc drawn in and far up.
+    assert!(s.mother.half <= s.eco.exit.arc + 1e-9 && s.mother.radius > 1000.0, "half {:.3} radius {:.0}", s.mother.half, s.mother.radius);
+    // The mass books still balance.
+    let expect = s.delivered_credited + s.recovered_mass - s.spent_mass;
+    assert!((s.mass - expect).abs() < 1e-6 * s.delivered_credited.max(1.0), "mass books: {} vs {expect}", s.mass);
+}
+
+#[test]
+fn the_master_swarm_keeps_what_comes_home() {
+    let dir = std::env::temp_dir().join(format!("dft-master-{}", std::process::id()));
+    let path = dir.join("master-swarm.toml");
+    let r = dft_sim::master::RunRecord { body: "Tutorial 0".into(), seed: 3007, haul_kg: 17e6, core: "Iron core".into(), core_value: 15.8, game_s: 1700.0, energy_lost: 900.0, ended: 1 };
+    dft_sim::master::Master::add(&path, r.clone()).unwrap();
+    let m = dft_sim::master::Master::add(&path, r).unwrap();
+    assert_eq!(m.run.len(), 2);
+    assert!((m.mass_kg - 34e6).abs() < 1.0 && (m.core_value - 31.6).abs() < 1e-9);
+    assert_eq!(dft_sim::master::Master::load(&path), m);
+    let _ = std::fs::remove_dir_all(dir);
 }

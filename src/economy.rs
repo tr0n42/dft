@@ -480,6 +480,26 @@ pub struct Launch {
     pub at_core: bool,
 }
 
+/// The exit (src/units/exit.rs): the swarm calls its cutters and haulers home, breaks down its
+/// ships and leaves orbit, once the core is harvested (with `launch.at_core`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ExitSpec {
+    /// The longest the recall may take (s), how long breaking down the ships takes (s), and the
+    /// departure (s): the swarm drawn in to an arc `arc` radians either side, then climbing `out_m`.
+    pub recall_s: f64,
+    pub scrap_s: f64,
+    pub depart_s: f64,
+    pub arc: f64,
+    pub out_m: f64,
+}
+
+impl Default for ExitSpec {
+    fn default() -> Self {
+        ExitSpec { recall_s: 90.0, scrap_s: 20.0, depart_s: 30.0, arc: 0.12, out_m: 1500.0 }
+    }
+}
+
 /// The furnace ship (Benjamin, 22 Dec: "I don't think the asteroid is large enough for an
 /// accumulator ... Build a furnace module that will sit on top of a small fuel storage ship
 /// that can burn the fuel it has to create enough power to feed the swarm"): it burns the fuel
@@ -527,12 +547,27 @@ pub struct ResearchSpec {
     pub branch: Vec<ResearchBranch>,
     /// The player's weights over time: each step from `at_min` on.
     pub plan: Vec<ResearchStep>,
+    /// How many research paths (branches, in order) the swarm can take (0: all): the meta
+    /// tree raises it.
+    pub paths: usize,
 }
 
+/// A branch: a kind of drone or research (Cutters, Haulers, ...), its sub-branches each a line
+/// of levels. Benjamin, 22 Dec: "under the cutter, we'd have sub branches for cutting power,
+/// matter compression, etc. Each of these nodes would have it's associate levels underneath."
 #[derive(Debug, Clone, Deserialize)]
 pub struct ResearchBranch {
     pub name: String,
-    pub node: Vec<ResearchNode>,
+    pub line: Vec<ResearchLine>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResearchLine {
+    pub name: String,
+    /// Hidden until another line of its branch has this many levels: "Cutting power:2".
+    #[serde(default)]
+    pub after: Option<String>,
+    pub level: Vec<ResearchNode>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1170,6 +1205,8 @@ pub struct Economy {
     pub arrival: ArrivalSpec,
     #[serde(default)]
     pub furnace: FurnaceSpec,
+    #[serde(default)]
+    pub exit: ExitSpec,
     #[serde(default)]
     pub storage: StorageSpec,
     #[serde(default)]

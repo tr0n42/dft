@@ -334,6 +334,12 @@ impl Sim {
     /// few seconds), take calls, answer them newest first, build haulers
     /// for calls no one will be free for soon, recycle idle ones.
     pub(super) fn fleet_work(&mut self) {
+        // (Standing down once the swarm is leaving: no calls, no sends; units/exit.rs brings the
+        // haulers in. Answering calls, it sent each hauler back down as it came up.)
+        if self.exiting() {
+            self.calls.clear();
+            return;
+        }
         // (The haulers by flock, fresh: the list was just tidied.)
         let c0 = crate::swarm::clock();
         self.reindex();

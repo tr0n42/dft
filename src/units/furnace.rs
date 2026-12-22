@@ -36,7 +36,7 @@ impl Sim {
     /// A tick of the furnace ship's burn.
     pub(crate) fn furnace_work(&mut self) {
         let f = &self.eco.furnace;
-        if !f.enabled || !self.eco.accumulator.enabled {
+        if !f.enabled || !self.eco.accumulator.enabled || self.exit.phase >= exit::Phase::Depart {
             return;
         }
         let dt = (self.tick.saturating_sub(self.furnace.last)) as f64 * self.eco.tick_s;

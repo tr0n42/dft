@@ -47,6 +47,7 @@ pub mod recipes;
 pub mod geology;
 pub mod glamour;
 pub mod ledger;
+pub mod master;
 pub mod materials;
 pub mod metal;
 pub mod noise;

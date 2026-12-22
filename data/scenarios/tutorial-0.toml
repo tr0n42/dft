@@ -36,6 +36,13 @@ drop = false                   # too small for one
 bunker_kg = 4000               # the furnace ship's fuel hold (kg)
 start_fuel = { C = 400, O = 1070 }   # it arrives with this aboard (about 3,300 E)
 
+[economy.exit]
+recall_s = 120                 # the longest the cutters and haulers take to come home (s)
+scrap_s = 20                   # the ships broken down (s)
+depart_s = 30                  # drawn in to an arc and gone out of orbit (s)
+arc = 0.15
+out_m = 1500
+
 [economy.furnace]
 enabled = true
 burn_kg_per_s = 1.3            # fuel and oxygen at full draw (kg/s): about 5 E/s on chondrite's fuels
@@ -107,53 +114,95 @@ kg_per_s = 10                  # the most research draws a second (kg)...
 e_per_s = 4                    # ...and (E), shared out by weight
 keep_e = 0.0                   # it takes its share before building does
 plan = [ { at_min = 0, weights = { cutters = 1, haulers = 1, cargo = 1, energy = 1 } } ]
+paths = 4                      # research paths the swarm can take (the meta tree raises it)
+
+# The tree: branches (drones and research kinds), each with sub-branches, each a run of levels.
+# A sub-branch with `after` appears once another of its branch has that many levels, so the web
+# grows as it is researched. A level costs nothing while it would do nothing (no cutter upgrades
+# before cutters, no barge upgrades before a barge).
 
 [[economy.research.branch]]
 name = "cutters"
-node = [
-  { name = "Serrated heads", kg = 300, e = 200, does = "cut 25% faster", mult = { "cutter.cut_speed" = 1.25 } },
-  { name = "Lift vanes", kg = 450, e = 300, does = "fly 25% faster", mult = { "cutter.speed" = 1.25 } },
-  { name = "Deep holds", kg = 700, e = 450, does = "carry 40% more", mult = { "cutter.cargo" = 1.4 } },
-  { name = "Tempered heads", kg = 1000, e = 700, does = "cut 30% faster", mult = { "cutter.cut_speed" = 1.3 } },
-  { name = "Lean frames", kg = 1500, e = 1000, does = "cost 25% less", mult = { "cutter.cost" = 0.75 } },
-  { name = "Long life", kg = 2200, e = 1500, does = "last 50% longer", mult = { "cutter.lifespan" = 1.5 } },
-  { name = "Diamond heads", kg = 3300, e = 2200, does = "cut 40% faster", mult = { "cutter.cut_speed" = 1.4 } },
+line = [
+  { name = "Cutting power", level = [
+    { name = "Serrated heads", kg = 300, e = 200, does = "cut 25% faster", mult = { "cutter.cut_speed" = 1.25 } },
+    { name = "Tempered heads", kg = 1000, e = 700, does = "cut 30% faster", mult = { "cutter.cut_speed" = 1.3 } },
+    { name = "Diamond heads", kg = 3300, e = 2200, does = "cut 40% faster", mult = { "cutter.cut_speed" = 1.4 } },
+  ] },
+  { name = "Matter compression", level = [
+    { name = "Deep holds", kg = 700, e = 450, does = "carry 40% more", mult = { "cutter.cargo" = 1.4 } },
+    { name = "Dense packing", kg = 2200, e = 1500, does = "carry 40% more", mult = { "cutter.cargo" = 1.4 } },
+  ] },
+  { name = "Flight", level = [
+    { name = "Lift vanes", kg = 450, e = 300, does = "fly 25% faster", mult = { "cutter.speed" = 1.25 } },
+    { name = "Swept vanes", kg = 1500, e = 1000, does = "fly 25% faster", mult = { "cutter.speed" = 1.25 } },
+  ] },
+  { name = "Frugality", after = "Matter compression:1", level = [
+    { name = "Lean frames", kg = 1500, e = 1000, does = "cost 25% less", mult = { "cutter.cost" = 0.75 } },
+  ] },
+  { name = "Endurance", after = "Frugality:1", level = [
+    { name = "Long life", kg = 2200, e = 1500, does = "last 50% longer", mult = { "cutter.lifespan" = 1.5 } },
+  ] },
 ]
 
 [[economy.research.branch]]
 name = "haulers"
-node = [
-  { name = "Thrusters", kg = 300, e = 200, does = "fly 25% faster", upgrade = ["thrusters"] },
-  { name = "Hauling capacity", kg = 450, e = 300, does = "hold 50% more (fewer needed)", upgrade = ["hauler hold"] },
-  { name = "Lean drives", kg = 700, e = 450, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
-  { name = "Quick clamps", kg = 1000, e = 700, does = "load and unload 40% faster", upgrade = ["loading and unloading"] },
-  { name = "Hauling capacity II", kg = 1500, e = 1000, does = "hold 50% more", upgrade = ["hauler hold"] },
-  { name = "Thrusters II", kg = 2200, e = 1500, does = "fly 25% faster", upgrade = ["thrusters"] },
-  { name = "Lean drives II", kg = 3300, e = 2200, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
+line = [
+  { name = "Thrusters", level = [
+    { name = "Thrusters", kg = 300, e = 200, does = "fly 25% faster", upgrade = ["thrusters"] },
+    { name = "Thrusters II", kg = 2200, e = 1500, does = "fly 25% faster", upgrade = ["thrusters"] },
+  ] },
+  { name = "Hauling capacity", level = [
+    { name = "Hauling capacity", kg = 450, e = 300, does = "hold 50% more", upgrade = ["hauler hold"] },
+    { name = "Hauling capacity II", kg = 1500, e = 1000, does = "hold 50% more", upgrade = ["hauler hold"] },
+  ] },
+  { name = "Lean drives", after = "Thrusters:1", level = [
+    { name = "Lean drives", kg = 700, e = 450, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
+    { name = "Lean drives II", kg = 3300, e = 2200, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
+  ] },
+  { name = "Clamps", after = "Hauling capacity:1", level = [
+    { name = "Quick clamps", kg = 1000, e = 700, does = "load and unload 40% faster", upgrade = ["loading and unloading"] },
+  ] },
 ]
 
 [[economy.research.branch]]
 name = "cargo"
-node = [
-  { name = "Wide hatches", kg = 300, e = 200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
-  { name = "Bulkheads", kg = 450, e = 300, does = "each cargo ship holds 50% more (fewer to build)", mult = { "cargo.hold" = 1.5 } },
-  { name = "Parts lathes", kg = 700, e = 450, does = "cutters cost 15% less (parts turned in the holds)", mult = { "cutter.cost" = 0.85 } },
-  { name = "Lean hulls", kg = 1000, e = 700, does = "new cargo ships cost 40% less", mult = { "cargo.hull" = 0.6 } },
-  { name = "Fuel sorting", kg = 1500, e = 1000, does = "the furnace gets 15% more from its fuel", mult = { "furnace.yield" = 1.15 } },
-  { name = "Bulkheads II", kg = 2200, e = 1500, does = "each cargo ship holds 50% more", mult = { "cargo.hold" = 1.5 } },
-  { name = "Wide hatches II", kg = 3300, e = 2200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
+line = [
+  { name = "Hatches", level = [
+    { name = "Wide hatches", kg = 300, e = 200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
+    { name = "Wide hatches II", kg = 3300, e = 2200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
+  ] },
+  { name = "Bulkheads", level = [
+    { name = "Bulkheads", kg = 450, e = 300, does = "each cargo ship holds 50% more (fewer to build)", mult = { "cargo.hold" = 1.5 } },
+    { name = "Bulkheads II", kg = 2200, e = 1500, does = "each cargo ship holds 50% more", mult = { "cargo.hold" = 1.5 } },
+  ] },
+  { name = "Lathes", after = "Bulkheads:1", level = [
+    { name = "Parts lathes", kg = 700, e = 450, does = "cutters cost 15% less (parts turned in the holds)", mult = { "cutter.cost" = 0.85 } },
+  ] },
+  { name = "Hulls", after = "Bulkheads:1", level = [
+    { name = "Lean hulls", kg = 1000, e = 700, does = "new cargo ships cost 40% less", mult = { "cargo.hull" = 0.6 } },
+  ] },
+  { name = "Fuel sorting", after = "Hatches:1", level = [
+    { name = "Fuel sorting", kg = 1500, e = 1000, does = "the furnace gets 15% more from its fuel", mult = { "furnace.yield" = 1.15 } },
+  ] },
 ]
 
 [[economy.research.branch]]
 name = "energy"
-node = [
-  { name = "Forced draught", kg = 300, e = 200, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
-  { name = "Hot grate", kg = 450, e = 300, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
-  { name = "Bigger cells", kg = 700, e = 450, does = "barges hold 50% more", mult = { "energy.seg_e" = 1.5 } },
-  { name = "Second firebox", kg = 1000, e = 700, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
-  { name = "Quick budding", kg = 1500, e = 1000, does = "barges grow twice as soon when full", mult = { "energy.build" = 0.5 } },
-  { name = "Hotter grate", kg = 2200, e = 1500, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
-  { name = "Blast furnace", kg = 3300, e = 2200, does = "the furnace burns 50% faster", mult = { "furnace.burn" = 1.5 } },
+line = [
+  { name = "Draught", level = [
+    { name = "Forced draught", kg = 300, e = 200, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
+    { name = "Second firebox", kg = 1000, e = 700, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
+    { name = "Blast furnace", kg = 3300, e = 2200, does = "the furnace burns 50% faster", mult = { "furnace.burn" = 1.5 } },
+  ] },
+  { name = "Grate", level = [
+    { name = "Hot grate", kg = 450, e = 300, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
+    { name = "Hotter grate", kg = 2200, e = 1500, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
+  ] },
+  { name = "Cells", after = "Draught:1", level = [
+    { name = "Bigger cells", kg = 700, e = 450, does = "barges hold 50% more", mult = { "energy.seg_e" = 1.5 } },
+    { name = "Quick budding", kg = 1500, e = 1000, does = "barges grow twice as soon when full", mult = { "energy.build" = 0.5 } },
+  ] },
 ]
 
 # ---- stored options: weight plans (the player's only choice) ----

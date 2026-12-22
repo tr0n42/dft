@@ -45,6 +45,25 @@ No factory bays and no replicator: the swarm makes its own parts a few at a time
   wider than a tenth of the body.
 - Energy barges are drawn smaller over a small body (game/src/eships.rs `set_body_radius`).
 
+### The upgrade tree page and the exit (22 Dec, later)
+
+- **The tree** is branches (drones and research kinds) with sub-branches, each a run of levels
+  (`[[economy.research.branch]] line = [...]`); a sub-branch with `after = "Line:n"` appears once
+  another reaches that level, so the web grows. A branch researches its cheapest open level first.
+  A level costs nothing while it would do nothing (no cutter upgrades before cutters, no barge
+  upgrades before a barge); its share goes to the rest. `research.paths` caps the branches.
+- **The page** (game/src/treepage.rs; Tab, or the panel's button): a full black screen over the
+  running game, a neuron web in 4 px blocks grown out of one node. Drone nodes: left click more
+  weight, right click less; the centre evens them. Springs, charges and damping; each level done
+  jolts the web around the new node. Drag pans, the wheel zooms, Home centres.
+- **The exit** (src/units/exit.rs): the core harvested, every cutter comes home into its hauler
+  (as a worn-out one is), haulers come up and are broken down into the swarm, then the barges,
+  cargo ships and furnace ship are taken apart block by block (6 s each, mass back), then the swarm
+  draws in to a short arc and climbs out of orbit. What it holds is the haul; its energy is spent
+  on the way home. The haul and the core go into saves/master-swarm.toml (src/master.rs), the
+  master swarm's running total. With the recommended plan: core at 25:43, gone at 28:26 with
+  17,653 t (headless).
+
 ## The economy (data/scenarios/tutorial-0.toml)
 
 The swarm arrives with 12 t of seed material, 8 cutters, 2,000 E of its own, a furnace ship
@@ -58,7 +77,12 @@ by what they cost to build, and the branches that win are the ones that make or 
 
 ## The run tree
 
-| Branch | Its seven upgrades, in order (each costs more: 300 kg / 200 E up to 3.3 t / 2,200 E) |
+(As sub-branches since 22 Dec: cutters = Cutting power, Matter compression, Flight, Frugality,
+Endurance; haulers = Thrusters, Hauling capacity, Lean drives, Clamps; cargo = Hatches,
+Bulkheads, Lathes, Hulls, Fuel sorting; energy = Draught, Grate, Cells. The same upgrades and
+costs; researched cheapest first, the times below are unchanged.)
+
+| Branch | Its seven upgrades, by cost (300 kg / 200 E up to 3.3 t / 2,200 E) |
 |---|---|
 | Cutters | Serrated heads (cut +25%), Lift vanes (fly +25%), Deep holds (carry +40%), Tempered heads (cut +30%), Lean frames (cost -25%), Long life (+50%), Diamond heads (cut +40%) |
 | Haulers | Thrusters, Hauling capacity, Lean drives (-40% power), Quick clamps, Hauling capacity II, Thrusters II, Lean drives II |

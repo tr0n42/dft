@@ -1631,6 +1631,8 @@ pub struct Inputs<'a> {
     pub now: f64,
     pub lc: [f32; 3],
     pub lamp: f32,
+    /// Ships being broken down as the swarm leaves: (kind, seed, since game s; dft-sim exit.rs).
+    pub scrap: &'a [(u8, u64, f64)],
 }
 
 /// DFT_SHIP_LAYERS="a,b,c,d,e": the layers drawn (each kind's share of the
@@ -1706,6 +1708,7 @@ pub fn draw(
             now: inp.now,
             lc: inp.lc,
             lamp: inp.lamp,
+            scrap: inp.scrap,
         }
     } else {
         inp
@@ -1925,7 +1928,12 @@ pub fn draw(
         let ang = (up.1.atan2(up.0) - std::f64::consts::FRAC_PI_2) as f32 + lean + pitch_ang;
         // Growth: the newest segment budding (its blocks going on in a scattered order, each
         // flaring in the swarm's light as it goes on), or the whole ship being built.
-        let grow = if building {
+        // (Being broken down as the swarm leaves, dft-sim units/exit.rs: its blocks coming off in
+        // the order they went on, backwards.)
+        let scrap = inp.scrap.iter().find(|x| x.0 == 0 && x.1 == seed).map(|x| x.2);
+        let grow = if let Some(t0) = scrap {
+            Some(((1.0 - (now - t0) / dft_sim::swarm::SCRAP_S).clamp(0.0, 1.0) as f32, None))
+        } else if building {
             Some((((now - built) / BIRTH_S) as f32, None))
         } else if grown > built + 0.5 && now < grown + GROW_S {
             Some((((now - grown) / GROW_S) as f32, Some(segs as u8)))
@@ -3479,7 +3487,7 @@ mod tests {
             if f % 250 == 0 {
                 ships.rotate_left(1);
             }
-            let inp = Inputs { store: &store, made_other: spent * 0.5, spent, now, lc: [1.0; 3], lamp: 1.0 };
+            let inp = Inputs { store: &store, made_other: spent * 0.5, spent, now, lc: [1.0; 3], lamp: 1.0, scrap: &[] };
             launch_couriers(&ships, &at, (std::f64::consts::FRAC_PI_2, 0.5, false), &inp, 2);
             let led = LEDGER.lock().unwrap();
             let now_ids: HashMap<u64, (u64, f64, f64)> = led.flying.iter().map(|c| (c.id, (c.ship, c.t0, c.dur))).collect();

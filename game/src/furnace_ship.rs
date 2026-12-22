@@ -44,11 +44,16 @@ struct Furnace {
     owed: f64,
     last_t: f64,
     next_id: u32,
+    /// Its finished picture and the order its blocks come off in when it is broken down (the
+    /// swarm leaving, dft-sim units/exit.rs), and how many are on.
+    pic: Vec<u8>,
+    order: Vec<u32>,
+    shown: usize,
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<crate::rects::RectMaterial>>, mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>) {
     let smoke = crate::rects::RectLayer::new(&mut commands, &mut meshes, &mut materials, &mut buffers, crate::swarmview::Z_INSIDE - 0.012, 1.0 / 16.0);
-    commands.insert_resource(Furnace { hull: None, smoke, couriers: Vec::new(), owed: 0.0, last_t: -1.0, next_id: 0 });
+    commands.insert_resource(Furnace { hull: None, smoke, couriers: Vec::new(), owed: 0.0, last_t: -1.0, next_id: 0, pic: Vec::new(), order: Vec::new(), shown: usize::MAX });
 }
 
 fn grain(x: usize, y: usize, salt: u64) -> f64 {
@@ -148,9 +153,9 @@ fn draw(
     mut q: Query<(&mut Transform, &mut Sprite, &mut Visibility), With<FurnacePart>>,
 ) {
     let Some(run) = run else { return };
-    let (furnace, t, bunker) = {
+    let (furnace, t, bunker, exit) = {
         let out = run.0.out.lock();
-        (out.stats.furnace, out.stats.time, out.stats.fuel_els.len())
+        (out.stats.furnace, out.stats.time, out.stats.fuel_els.len(), out.stats.exit.clone())
     };
     let sh = swarm.0;
     let arr = swarm.1;
@@ -164,18 +169,58 @@ fn draw(
         hide(&mut q);
         return;
     };
-    if !sh.exists() {
+    // (Broken down and gone: dft-sim units/exit.rs.)
+    let scrap_t0 = exit.scrap.iter().find(|x| x.0 == 2).map(|x| x.2);
+    if !sh.exists() || exit.phase >= 3 {
         hide(&mut q);
+        fs.couriers.clear();
+        fs.smoke.send(crate::rects::blocks(&[], &[], 1.0, 1.0 / 16.0), &mut meshes, &mut materials, &mut buffers);
         return;
     }
     if fs.hull.is_none() {
         let (px, lamp) = picture(body.0.spec.seed ^ 0xF0E1);
+        // (The order its blocks come off: from the edges in, a little shuffled.)
+        let mut o: Vec<(f64, u32)> = (0..W * H)
+            .filter(|&i| px[i * 4 + 3] > 0)
+            .map(|i| {
+                let (x, y) = ((i % W) as f64 + 0.5 - W as f64 / 2.0, (i / W) as f64 + 0.5 - H as f64 / 2.0);
+                (-((x / (W as f64 / 2.0)).powi(2) + (y / (H as f64 / 2.0)).powi(2)).sqrt() + 0.4 * grain(i % W, i / W, 77), i as u32)
+            })
+            .collect();
+        o.sort_by(|a, b| a.0.total_cmp(&b.0));
+        fs.order = o.into_iter().rev().map(|e| e.1).collect();
+        fs.pic = px.clone();
         let (ih, il) = (images.add(image(px)), images.add(image(lamp)));
         let hull = commands.spawn((Sprite { image: ih.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE), Visibility::Hidden, FurnacePart)).id();
         let glow = commands.spawn((Sprite { image: il.clone(), custom_size: Some(Vec2::ONE), ..default() }, Transform::from_xyz(0.0, 0.0, crate::swarmview::Z_INSIDE + 0.001), Visibility::Hidden, FurnacePart)).id();
         fs.hull = Some((hull, glow, ih, il));
     }
-    let (hull, glow, _, _) = fs.hull.clone().unwrap();
+    let (hull, glow, ih, il) = fs.hull.clone().unwrap();
+    if let Some(t0) = scrap_t0 {
+        let qq = (1.0 - (t - t0) / dft_sim::swarm::SCRAP_S).clamp(0.0, 1.0);
+        let n = fs.order.len();
+        let due = (qq * n as f64).round() as usize;
+        if due != fs.shown {
+            fs.shown = due;
+            let lc = lights.rgb();
+            let spark = [(lc[0] * 255.0) as u8, (lc[1] * 255.0) as u8, (lc[2] * 255.0) as u8, 255];
+            let mut px = vec![0u8; W * H * 4];
+            for (j, &i) in fs.order.iter().take(due).enumerate() {
+                let i = i as usize * 4;
+                if j + 8 >= due {
+                    px[i..i + 4].copy_from_slice(&spark);
+                } else {
+                    px[i..i + 4].copy_from_slice(&fs.pic[i..i + 4]);
+                }
+            }
+            if let Some(mut img) = images.get_mut(&ih) {
+                img.data = Some(px);
+            }
+            if let Some(mut img) = images.get_mut(&il) {
+                img.data = Some(vec![0u8; W * H * 4]);
+            }
+        }
+    }
     // Where it rides: toward one end of the swarm, in its upper part, bobbing; coming down from
     // orbit with the swarm while it streams in.
     let a = sh.centre - 0.45 * sh.half.min(std::f64::consts::PI);
@@ -198,7 +243,7 @@ fn draw(
     // flying to the intake and going in behind the hull.
     let dt = if fs.last_t < 0.0 { 0.0 } else { (t - fs.last_t).clamp(0.0, 5.0) };
     fs.last_t = t;
-    let docked = !(arr.active && arr.phase < 4);
+    let docked = !(arr.active && arr.phase < 4) && exit.phase == 0;
     if docked && bunker > 0 {
         fs.owed += dt * COURIERS_PER_S * draw_share as f64;
         while fs.owed >= 1.0 {

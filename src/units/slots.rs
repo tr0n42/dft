@@ -683,6 +683,28 @@ impl Sim {
             // with half its slots idle goes at once (hunger won't wait).
             let tc = crate::swarm::clock();
             t_wait += tc - tb;
+            // Called home (units/exit.rs): no more sorties; those idle in the cloud go into its
+            // hauler, or straight into the swarm with none there.
+            if self.recalling() {
+                let idle = std::mem::take(&mut self.slot_flocks[h].idle);
+                let k = self.hauler_at(h);
+                for i in idle {
+                    match k {
+                        Some(k) => self.slot_retire(h, k),
+                        None => {
+                            let kg = self.eco.harvester.mass_cost;
+                            self.mass += kg;
+                            self.recovered_mass += kg;
+                            self.slot_flocks[h].n -= 1;
+                            self.hub_load[h] = self.hub_load[h].saturating_sub(1);
+                        }
+                    }
+                    self.slot_flocks[h].joined.pop_front();
+                    self.slot_moved(i, h as u32, SLOT_RETIRED);
+                }
+                self.slot_clouds_changed = true;
+                continue;
+            }
             let f = &self.slot_flocks[h];
             let beat = WAVE_S_MIN + dft_hash(h as u64, 0, 0x5A7E) % (WAVE_S_MAX - WAVE_S_MIN + 1);
             let sec = self.time().floor() as u64 + dft_hash(h as u64, 1, 0x5A7E) % beat;
@@ -1150,7 +1172,9 @@ impl Sim {
                         let share = f.trips.len() as f64 / f.n.max(1) as f64;
                         let hot = f.wear_s / f.n.max(1) as f64;
                         let worked = f.joined.front().map_or(0.0, |&j| (self.tick.saturating_sub(j)) as f64 * self.eco.tick_s * share.min(1.0));
-                        if worked + hot >= life {
+                        // (Called home, units/exit.rs: every one recycled into its hauler, as a
+                        // worn-out one is.)
+                        if worked + hot >= life || self.recalling() {
                             // Worn out at the hauler: recycled into it.
                             let f = &mut self.slot_flocks[h];
                             f.joined.pop_front();

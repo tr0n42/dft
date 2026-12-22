@@ -74,11 +74,10 @@ fn an_arrival_goes_in_order_with_real_material_and_energy() {
     // The Accumulator was making power from the start: the store stayed topped up (it began
     // full, so at worst it held, less upkeep there is none of yet).
     assert!(energy_at_swarm > 0.9 * spec.cache_e, "the store when the swarm came: {energy_at_swarm}");
-    // The seed material all in the stockpile, less the cargo ship's and the energy ship's hulls
-    // and what the first builds have used since.
+    // The seed material all in the stockpile or spent from it: the cargo ship's and the energy
+    // ship's hulls (booked as the stockpile's spending since 22 Dec) and the first builds.
     let held: f64 = s.stock.kg.iter().sum::<f64>() + s.stock_spent;
-    let hulls = spec.cargo_kg;
-    assert!((held - (spec.seed_kg - hulls)).abs() < 0.01 * spec.seed_kg, "stockpile {held} kg against {} kg brought less {hulls} kg", spec.seed_kg);
+    assert!((held - spec.seed_kg).abs() < 0.01 * spec.seed_kg, "stockpile and its spending {held} kg against {} kg brought", spec.seed_kg);
     // The first energy storage ship, its tanks above the swarm's own store; the cap theirs and
     // the store's together.
     let ships = s.store_view().ships;

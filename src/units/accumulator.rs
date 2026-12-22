@@ -323,7 +323,7 @@ impl Sim {
             eprintln!("tithe: delivered {got:.0} kg into stock, mass {:.0}, accumulators {}", self.mass, self.accumulators.len());
         }
         let spec = &self.eco.accumulator;
-        if !spec.enabled || !self.burners() {
+        if !spec.enabled || !self.burners() || self.exiting() {
             return;
         }
         if self.fuel_bunker.len() != self.stock.kg.len() {
@@ -377,7 +377,7 @@ impl Sim {
     /// the stockpile holds them.
     pub(crate) fn feed_bunker(&mut self) {
         let spec = &self.eco.accumulator;
-        if !spec.enabled || !self.burners() || self.arrival_holds() || self.mass <= 0.0 {
+        if !spec.enabled || !self.burners() || self.arrival_holds() || self.exiting() || self.mass <= 0.0 {
             return;
         }
         let n = self.stock.kg.len();
@@ -1214,8 +1214,8 @@ impl Sim {
     /// newest ship that can grows a tank segment (paid in mass); when every
     /// one is at its most, a new ship is started, up to `max_ships`.
     fn energy_ships_work(&mut self) {
-        // (The arrival builds the first itself: units/arrival.rs.)
-        if self.arrival_building() {
+        // (The arrival builds the first itself: units/arrival.rs; none once the swarm is leaving.)
+        if self.arrival_building() || self.exiting() {
             return;
         }
         let es = self.eco.energy.clone();
