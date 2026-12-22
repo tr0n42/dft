@@ -44,6 +44,9 @@ pub struct LevelView {
     pub paid_kg: f64,
     pub paid_e: f64,
     pub applies: bool,
+    /// What it costs in all (kg, E).
+    pub kg: f64,
+    pub e: f64,
 }
 
 /// A line (sub-branch), for the tree page.
@@ -52,8 +55,8 @@ pub struct LineView {
     pub name: String,
     /// Whether it is open yet (its `after` met).
     pub open: bool,
-    /// The names of its levels done, the one being researched, and the one after (greyed).
-    pub done: Vec<String>,
+    /// Its levels done (name, what it did), the one being researched, and the one after (greyed).
+    pub done: Vec<(String, String)>,
     pub next: Option<LevelView>,
     pub after: Option<String>,
     pub total: usize,
@@ -267,8 +270,8 @@ impl Sim {
                         LineView {
                             name: ln.name.clone(),
                             open: self.line_open(b, l),
-                            done: ln.level[..at.min(ln.level.len())].iter().map(|x| x.name.clone()).collect(),
-                            next: ln.level.get(at).map(|x| LevelView { name: x.name.clone(), does: x.does.clone(), paid_kg: if x.kg > 0.0 { pk / x.kg } else { 1.0 }, paid_e: if x.e > 0.0 { pe / x.e } else { 1.0 }, applies: self.level_applies(x) }),
+                            done: ln.level[..at.min(ln.level.len())].iter().map(|x| (x.name.clone(), x.does.clone())).collect(),
+                            next: ln.level.get(at).map(|x| LevelView { name: x.name.clone(), does: x.does.clone(), paid_kg: if x.kg > 0.0 { pk / x.kg } else { 1.0 }, paid_e: if x.e > 0.0 { pe / x.e } else { 1.0 }, applies: self.level_applies(x), kg: x.kg, e: x.e }),
                             after: ln.level.get(at + 1).map(|x| x.name.clone()),
                             total: ln.level.len(),
                         }

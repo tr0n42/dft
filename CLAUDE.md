@@ -71,6 +71,10 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   --all` plays every scenario in about a second each; `--search` tries every weighting. The
   upgrade tree page (game/src/treepage.rs, Tab), the exit after the core (units/exit.rs) and the
   master swarm's ledger (src/master.rs, saves/master-swarm.toml) came the same day.
+- Text on screen is the game's own font, DFT Block (data/blockfont.txt; game/src/blockfont.rs
+  draws it in blocks; `python tools/blockfont_ttf.py` rebuilds the TTFs the panels use), and its
+  voice is terse status lines, details on hover (Benjamin, 22 Dec: "I don't want it to look like AI
+  wrote this").
 - The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):
   0 a real blast, 1 a movie's, 0.35 today's look. When Benjamin asks for "more spectacular",
   move it (or one `spectacle_<part>`) and say the numbers. New weapons name their parts on it.

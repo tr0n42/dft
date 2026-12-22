@@ -109,6 +109,7 @@ mod incoming;
 mod runtree;
 mod furnace_ship;
 mod treepage;
+mod blockfont;
 mod cull;
 mod flockflow;
 mod flowaudit;

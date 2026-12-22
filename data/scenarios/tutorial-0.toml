@@ -125,23 +125,23 @@ paths = 4                      # research paths the swarm can take (the meta tre
 name = "cutters"
 line = [
   { name = "Cutting power", level = [
-    { name = "Serrated heads", kg = 300, e = 200, does = "cut 25% faster", mult = { "cutter.cut_speed" = 1.25 } },
-    { name = "Tempered heads", kg = 1000, e = 700, does = "cut 30% faster", mult = { "cutter.cut_speed" = 1.3 } },
-    { name = "Diamond heads", kg = 3300, e = 2200, does = "cut 40% faster", mult = { "cutter.cut_speed" = 1.4 } },
+    { name = "Serrated heads", kg = 300, e = 200, does = "+25% cut speed", mult = { "cutter.cut_speed" = 1.25 } },
+    { name = "Tempered heads", kg = 1000, e = 700, does = "+30% cut speed", mult = { "cutter.cut_speed" = 1.3 } },
+    { name = "Diamond heads", kg = 3300, e = 2200, does = "+40% cut speed", mult = { "cutter.cut_speed" = 1.4 } },
   ] },
   { name = "Matter compression", level = [
-    { name = "Deep holds", kg = 700, e = 450, does = "carry 40% more", mult = { "cutter.cargo" = 1.4 } },
-    { name = "Dense packing", kg = 2200, e = 1500, does = "carry 40% more", mult = { "cutter.cargo" = 1.4 } },
+    { name = "Deep holds", kg = 700, e = 450, does = "+40% hold", mult = { "cutter.cargo" = 1.4 } },
+    { name = "Dense packing", kg = 2200, e = 1500, does = "+40% hold", mult = { "cutter.cargo" = 1.4 } },
   ] },
   { name = "Flight", level = [
-    { name = "Lift vanes", kg = 450, e = 300, does = "fly 25% faster", mult = { "cutter.speed" = 1.25 } },
-    { name = "Swept vanes", kg = 1500, e = 1000, does = "fly 25% faster", mult = { "cutter.speed" = 1.25 } },
+    { name = "Lift vanes", kg = 450, e = 300, does = "+25% flight speed", mult = { "cutter.speed" = 1.25 } },
+    { name = "Swept vanes", kg = 1500, e = 1000, does = "+25% flight speed", mult = { "cutter.speed" = 1.25 } },
   ] },
   { name = "Frugality", after = "Matter compression:1", level = [
-    { name = "Lean frames", kg = 1500, e = 1000, does = "cost 25% less", mult = { "cutter.cost" = 0.75 } },
+    { name = "Lean frames", kg = 1500, e = 1000, does = "-25% build cost", mult = { "cutter.cost" = 0.75 } },
   ] },
   { name = "Endurance", after = "Frugality:1", level = [
-    { name = "Long life", kg = 2200, e = 1500, does = "last 50% longer", mult = { "cutter.lifespan" = 1.5 } },
+    { name = "Long life", kg = 2200, e = 1500, does = "+50% service life", mult = { "cutter.lifespan" = 1.5 } },
   ] },
 ]
 
@@ -149,19 +149,19 @@ line = [
 name = "haulers"
 line = [
   { name = "Thrusters", level = [
-    { name = "Thrusters", kg = 300, e = 200, does = "fly 25% faster", upgrade = ["thrusters"] },
-    { name = "Thrusters II", kg = 2200, e = 1500, does = "fly 25% faster", upgrade = ["thrusters"] },
+    { name = "Thrusters", kg = 300, e = 200, does = "+25% flight speed", upgrade = ["thrusters"] },
+    { name = "Thrusters II", kg = 2200, e = 1500, does = "+25% flight speed", upgrade = ["thrusters"] },
   ] },
   { name = "Hauling capacity", level = [
-    { name = "Hauling capacity", kg = 450, e = 300, does = "hold 50% more", upgrade = ["hauler hold"] },
-    { name = "Hauling capacity II", kg = 1500, e = 1000, does = "hold 50% more", upgrade = ["hauler hold"] },
+    { name = "Hauling capacity", kg = 450, e = 300, does = "+50% hold", upgrade = ["hauler hold"] },
+    { name = "Hauling capacity II", kg = 1500, e = 1000, does = "+50% hold", upgrade = ["hauler hold"] },
   ] },
   { name = "Lean drives", after = "Thrusters:1", level = [
-    { name = "Lean drives", kg = 700, e = 450, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
-    { name = "Lean drives II", kg = 3300, e = 2200, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
+    { name = "Lean drives", kg = 700, e = 450, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
+    { name = "Lean drives II", kg = 3300, e = 2200, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
   ] },
   { name = "Clamps", after = "Hauling capacity:1", level = [
-    { name = "Quick clamps", kg = 1000, e = 700, does = "load and unload 40% faster", upgrade = ["loading and unloading"] },
+    { name = "Quick clamps", kg = 1000, e = 700, does = "+40% load rate", upgrade = ["loading and unloading"] },
   ] },
 ]
 
@@ -169,21 +169,21 @@ line = [
 name = "cargo"
 line = [
   { name = "Hatches", level = [
-    { name = "Wide hatches", kg = 300, e = 200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
-    { name = "Wide hatches II", kg = 3300, e = 2200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
+    { name = "Wide hatches", kg = 300, e = 200, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
+    { name = "Wide hatches II", kg = 3300, e = 2200, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
   ] },
   { name = "Bulkheads", level = [
-    { name = "Bulkheads", kg = 450, e = 300, does = "each cargo ship holds 50% more (fewer to build)", mult = { "cargo.hold" = 1.5 } },
-    { name = "Bulkheads II", kg = 2200, e = 1500, does = "each cargo ship holds 50% more", mult = { "cargo.hold" = 1.5 } },
+    { name = "Bulkheads", kg = 450, e = 300, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
+    { name = "Bulkheads II", kg = 2200, e = 1500, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
   ] },
   { name = "Lathes", after = "Bulkheads:1", level = [
-    { name = "Parts lathes", kg = 700, e = 450, does = "cutters cost 15% less (parts turned in the holds)", mult = { "cutter.cost" = 0.85 } },
+    { name = "Parts lathes", kg = 700, e = 450, does = "-15% cutter cost", mult = { "cutter.cost" = 0.85 } },
   ] },
   { name = "Hulls", after = "Bulkheads:1", level = [
-    { name = "Lean hulls", kg = 1000, e = 700, does = "new cargo ships cost 40% less", mult = { "cargo.hull" = 0.6 } },
+    { name = "Lean hulls", kg = 1000, e = 700, does = "-40% hull cost", mult = { "cargo.hull" = 0.6 } },
   ] },
   { name = "Fuel sorting", after = "Hatches:1", level = [
-    { name = "Fuel sorting", kg = 1500, e = 1000, does = "the furnace gets 15% more from its fuel", mult = { "furnace.yield" = 1.15 } },
+    { name = "Fuel sorting", kg = 1500, e = 1000, does = "+15% fuel yield", mult = { "furnace.yield" = 1.15 } },
   ] },
 ]
 
@@ -191,17 +191,17 @@ line = [
 name = "energy"
 line = [
   { name = "Draught", level = [
-    { name = "Forced draught", kg = 300, e = 200, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
-    { name = "Second firebox", kg = 1000, e = 700, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
-    { name = "Blast furnace", kg = 3300, e = 2200, does = "the furnace burns 50% faster", mult = { "furnace.burn" = 1.5 } },
+    { name = "Forced draught", kg = 300, e = 200, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
+    { name = "Second firebox", kg = 1000, e = 700, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
+    { name = "Blast furnace", kg = 3300, e = 2200, does = "+50% burn rate", mult = { "furnace.burn" = 1.5 } },
   ] },
   { name = "Grate", level = [
-    { name = "Hot grate", kg = 450, e = 300, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
-    { name = "Hotter grate", kg = 2200, e = 1500, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
+    { name = "Hot grate", kg = 450, e = 300, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
+    { name = "Hotter grate", kg = 2200, e = 1500, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
   ] },
   { name = "Cells", after = "Draught:1", level = [
-    { name = "Bigger cells", kg = 700, e = 450, does = "barges hold 50% more", mult = { "energy.seg_e" = 1.5 } },
-    { name = "Quick budding", kg = 1500, e = 1000, does = "barges grow twice as soon when full", mult = { "energy.build" = 0.5 } },
+    { name = "Bigger cells", kg = 700, e = 450, does = "+50% cell capacity", mult = { "energy.seg_e" = 1.5 } },
+    { name = "Quick budding", kg = 1500, e = 1000, does = "x2 budding rate", mult = { "energy.build" = 0.5 } },
   ] },
 ]
 

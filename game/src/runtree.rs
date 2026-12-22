@@ -28,11 +28,15 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
     if branches.is_empty() && prize.is_none() {
         return Ok(());
     }
+    // (Short lines in the game's own voice, its own font: blockfont.rs. Benjamin, 22 Dec: "I don't
+    // want it to look like AI wrote this.")
+    let pct = |p: &dft_sim::swarm::PrizeView| 100.0 * (1.0 - p.left as f64 / p.total.max(1) as f64);
     let title = match &prize {
-        Some(p) if p.harvested_at.is_none() => format!("Run tree  ·  {} {:.0}% cut", p.name, 100.0 * (1.0 - p.left as f64 / p.total.max(1) as f64)),
-        Some(p) => format!("Run tree  ·  {} harvested", p.name),
-        None => "Run tree".to_string(),
+        Some(p) if p.harvested_at.is_none() => format!("RUN TREE   {} {:.0}%", p.name.to_uppercase(), pct(p)),
+        Some(p) => format!("RUN TREE   {} TAKEN", p.name.to_uppercase()),
+        None => "RUN TREE".to_string(),
     };
+    let total_w: f64 = branches.iter().map(|b| b.weight).sum::<f64>().max(1e-9);
     egui::Window::new(title)
         .id(egui::Id::new("run-tree-window"))
         .default_open(true)
@@ -41,44 +45,30 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
         .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
         .show(ctx, |ui| {
             if let Some(p) = &prize {
-                ui.label(format!("{}: {:.1} kt at the middle, worth {:.1}. {} of {} cells left.", p.name, p.mass_kg / 1e6, p.value, p.left, p.total));
+                ui.label(format!("{}  {:.1} KT  VALUE {:.1}  {}/{}", p.name.to_uppercase(), p.mass_kg / 1e6, p.value, p.total - p.left, p.total));
                 ui.separator();
             }
             if branches.is_empty() {
                 return;
             }
-            if ui.button("Upgrade tree  (Tab)").clicked() {
+            if ui.button("UPGRADE TREE  [TAB]").clicked() {
                 page.open = true;
             }
-            ui.label(egui::RichText::new("Weights: where research goes. That is the only choice.").weak());
-            let mut changed = false;
-            let mut w: Vec<f64> = branches.iter().map(|b| b.weight).collect();
-            egui::Grid::new("run-tree-grid").num_columns(4).spacing([10.0, 4.0]).show(ui, |ui| {
-                for (i, b) in branches.iter().enumerate() {
-                    ui.label(egui::RichText::new(format!("{}  {}/{}", b.name, b.done, b.total)).strong());
-                    if ui.add(egui::Slider::new(&mut w[i], 0.0..=4.0).step_by(0.5).show_value(true)).changed() {
-                        changed = true;
-                    }
-                    ui.label(egui::RichText::new(format!("{:>3.0}%", b.share * 100.0)).monospace());
+            egui::Grid::new("run-tree-grid").num_columns(3).spacing([12.0, 4.0]).show(ui, |ui| {
+                for b in &branches {
+                    ui.label(format!("{} {}/{}", b.name.to_uppercase(), b.done, b.total));
+                    ui.add(egui::ProgressBar::new((b.weight / total_w) as f32).desired_width(90.0).text(format!("{:.0}%", b.weight / total_w * 100.0)));
                     match &b.next {
-                        Some((name, does, pk, pe)) => {
-                            let paid = pk.min(*pe) as f32;
-                            ui.add(egui::ProgressBar::new(paid).desired_width(140.0).text(format!("{name}: {does}")));
+                        Some((name, _, pk, pe)) => {
+                            ui.add(egui::ProgressBar::new(pk.min(*pe) as f32).desired_width(170.0).text(name.to_uppercase()));
                         }
                         None => {
-                            ui.label("all done");
+                            ui.label("-");
                         }
                     }
                     ui.end_row();
                 }
             });
-            if changed {
-                let mut a = [0.0; 8];
-                for (i, v) in w.iter().enumerate().take(8) {
-                    a[i] = *v;
-                }
-                run.0.control.lock().weights = Some((a, w.len().min(8)));
-            }
         });
     // The run's end (dft-sim units/exit.rs): the core harvested, the swarm called home, its ships
     // broken down, and gone; the haul then added to the master swarm (src/master.rs), once.
@@ -104,10 +94,10 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             }
         }
         let title = match exit.phase {
-            0 | 1 => format!("The {} is harvested", p.name.to_lowercase()),
-            2 => "Breaking down the fleet".to_string(),
-            3 => "Leaving orbit".to_string(),
-            _ => "Gone home".to_string(),
+            0 | 1 => format!("{} TAKEN", p.name.to_uppercase()),
+            2 => "BREAKDOWN".to_string(),
+            3 => "DEPARTURE".to_string(),
+            _ => "GONE".to_string(),
         };
         egui::Window::new(title)
             .id(egui::Id::new("core-harvested"))
@@ -115,26 +105,26 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             .resizable(false)
             .anchor(egui::Align2::CENTER_TOP, [0.0, 70.0])
             .show(ctx, |ui| {
-                ui.label(format!("{}: cut out at {}, {:.1} kt, worth {:.1} to the master swarm.", p.name, mins(h), p.mass_kg / 1e6, p.value));
+                ui.label(format!("{}  {}  {:.1} KT  VALUE {:.1}", p.name.to_uppercase(), mins(h), p.mass_kg / 1e6, p.value));
                 match exit.phase {
                     0 | 1 => {
-                        ui.label(format!("The swarm calls its cutters and haulers home: {:.0} t of them recycled so far.", exit.recovered_kg / 1000.0));
+                        ui.label(format!("RECALL  {:.0} T IN", exit.recovered_kg / 1000.0));
                     }
                     2 => {
-                        ui.label(format!("Its cargo ships, energy barges and furnace ship are taken apart into it: {ships} left."));
+                        ui.label(format!("SHIPS LEFT  {ships}"));
                     }
                     3 => {
-                        ui.label(format!("It draws in and climbs out of orbit with {:.0} t aboard.", delivered / 1000.0));
+                        ui.label(format!("ABOARD  {:.0} T", delivered / 1000.0));
                     }
                     _ => {
-                        ui.label(format!("Gone at {} with {:.0} t. Its {:.0} E of energy will be spent on the way home.", mins(t), exit.haul_kg / 1000.0, exit.energy_lost));
+                        ui.label(format!("{}  HAUL {:.0} T  ENERGY LOST {:.0} E", mins(t), exit.haul_kg / 1000.0, exit.energy_lost));
                         if let Some(m) = master.as_ref() {
-                            ui.label(format!("The master swarm now holds {:.0} t from {} run{}, and cores worth {:.1}.", m.mass_kg / 1000.0, m.run.len(), if m.run.len() == 1 { "" } else { "s" }, m.core_value));
+                            ui.label(format!("MASTER SWARM  {:.0} T  RUNS {}  CORES {:.1}", m.mass_kg / 1000.0, m.run.len(), m.core_value));
                         }
                     }
                 }
                 let done: usize = branches.iter().map(|b| b.done).sum();
-                ui.label(egui::RichText::new(format!("Research done: {done} upgrades ({}).", branches.iter().map(|b| format!("{} {}", b.name, b.done)).collect::<Vec<_>>().join(", "))).weak());
+                ui.label(egui::RichText::new(format!("UPGRADES  {done}")).weak());
             });
     }
     Ok(())
