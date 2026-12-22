@@ -601,13 +601,15 @@ fn design(seed: u64, segs: u32, max_segs: u32, kit: Kit, swell: f32, age: [u8; 2
     let nmax = max_segs.max(segs).max(2) as i32;
     let liv = livery(kit, swell);
     // Shell lengths (choice 1): 18-32 by the seed, neighbours at least a block apart.
-    let sl = ri(1, 18, 32);
+    // (Smaller over a small body: `size`.)
+    let k_size = size();
+    let sl = ((ri(1, 18, 32) as f32 * k_size).round() as i32).max(7);
     let len_of = |k: i32| -> i32 {
         let j = [0, 1, -1, 2, -2][(unit(seed ^ 0x5E1, k as u64) * 5.0) as usize % 5];
         let j = if k > 0 && j == [0, 1, -1, 2, -2][(unit(seed ^ 0x5E1, (k - 1) as u64) * 5.0) as usize % 5] { j + 1 } else { j };
-        (sl + j).max(16)
+        (sl + j).max((16.0 * k_size).round() as i32)
     };
-    let mut hh = (1.5 * sl as f32).clamp(26.0, 52.0);
+    let mut hh = (1.5 * sl as f32).clamp(26.0 * k_size, 52.0 * k_size);
     if kit == Kit::Trilobite {
         hh *= 0.82;
     }
@@ -1378,6 +1380,20 @@ fn hash2(u: i32, w: i32, salt: u64) -> f32 {
 /// not all at once (the performance critic, 20 Dec: clearing it all rebuilt the fleet in one frame).
 /// Keyed by the fill in eighths: the hull swells with the store.
 #[allow(clippy::type_complexity)]
+/// How big the barges are drawn for this body (a share of their full size): a 100 m asteroid
+/// (the first tutorial) gets small ones, in the same 1 m blocks; a body of a kilometre and up,
+/// full size. Set each frame from the body (storage.rs).
+static SIZE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
+
+pub fn set_body_radius(r: f64) {
+    let k = (r / 500.0).clamp(0.35, 1.0) as f32;
+    SIZE.store(k.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn size() -> f32 {
+    f32::from_bits(SIZE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 static PICS: LazyLock<Mutex<(u64, HashMap<(u64, u32, Kit, u8, u8), (Arc<Pic>, u64)>)>> =
     LazyLock::new(|| Mutex::new((0, HashMap::new())));
 

@@ -417,11 +417,16 @@ fn place(
     mut q: Query<(&mut Transform, &mut Sprite, &mut Visibility), With<StorageDrone>>,
 ) {
     let Some(run) = run else { return };
+    crate::eships::set_body_radius(body.0.radius);
     let real = time.elapsed_secs_f64();
     let sh = swarm.0;
-    let (held, mix, heights, spent, fuel_els) = {
+    let (held, mix, heights, spent, fuel_els, sim_caps) = {
         let out = run.0.out.lock();
-        (out.stats.matter[0] + out.stats.matter[2], out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg, out.stats.fuel_els.clone())
+        // (With the sim's own cargo ships (dft-sim units/cargo.rs, the tutorials) they are drawn
+        // as it has them, what it holds being its credited mass.)
+        let caps = out.stats.cargo_caps.clone();
+        let held = if caps.is_empty() { out.stats.matter[0] + out.stats.matter[2] } else { out.stats.mass };
+        (held, out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg, out.stats.fuel_els.clone(), caps)
     };
     // The top of the ground in direction `a` (as last swept).
     let ground = |a: f64| -> Option<f64> {
@@ -467,12 +472,17 @@ fn place(
             // one cargo ship and the raw materials are delivered from the nearest cargo ship to the
             // accumulator with appropriate fuel material".)
             let founding = st.flights.is_empty();
-            if (overflow < BASE_CAP * 0.5 && !founding) || st.flights.len() >= MAX_SHOWN || (!first && building >= MAX_BUILDING) {
+            let by_sim = !sim_caps.is_empty();
+            if by_sim {
+                if st.flights.len() >= sim_caps.len() || (!first && building >= MAX_BUILDING) {
+                    break;
+                }
+            } else if (overflow < BASE_CAP * 0.5 && !founding) || st.flights.len() >= MAX_SHOWN || (!first && building >= MAX_BUILDING) {
                 break;
             }
             // Built for the overflow (at least a base one's worth); the founding ship of an
-            // arrival for all the seed material.
-            let cap = if founding && arr.active { arr.seed.max(overflow) } else { overflow }.clamp(BASE_CAP, MAX_CAP);
+            // arrival for all the seed material. (The sim's own: as it has them.)
+            let cap = if by_sim { sim_caps[st.flights.len()] } else { if founding && arr.active { arr.seed.max(overflow) } else { overflow }.clamp(BASE_CAP, MAX_CAP) };
             let k = st.made;
             st.made += 1;
             let seed = dft_sim::noise::hash(k, 7, 0, 0x5707);

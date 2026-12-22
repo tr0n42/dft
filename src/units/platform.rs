@@ -672,9 +672,9 @@ impl Sim {
 
     /// Every second: look for work now and then, and step every specialist.
     pub(super) fn specialists_work(&mut self) {
-        if !self.eco.units.universal_replicator {
-            return;
-        }
+        // (With no replicator there are no specialists' bays, so nothing below builds one; the
+        // rest (the Accumulator, the arrival, fires, melt) runs whatever. It returned here once,
+        // and an economy without the replicator (the tutorial) never began its arrival.)
         if self.tick % self.ticks(SCAN_EVERY_S) == 0 {
             // (Only while more tunnelers could be wanted: the look through
             // the fog is the dearest thing a tunneler does, on a big body.)
@@ -706,7 +706,13 @@ impl Sim {
         let ab = self.unit_prof[U_ABDUCTOR];
         self.walkers_work();
         self.accumulators_work();
+        self.furnace_work();
         self.arrival_work();
+        if self.tick % self.ticks(1.0) == 0 {
+            self.cargo_work();
+            self.research_work();
+            self.prize_work();
+        }
         self.fires_work();
         self.prof2[9] += clock() - q;
         // (Walkers are timed together; the abductors' hunts on their own.)

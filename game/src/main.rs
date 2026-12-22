@@ -106,6 +106,8 @@ mod log;
 mod farview;
 mod builders;
 mod incoming;
+mod runtree;
+mod furnace_ship;
 mod cull;
 mod flockflow;
 mod flowaudit;
@@ -533,6 +535,14 @@ pub fn economy_changes() -> Vec<(String, String)> {
     // storage ships built before anything else (dft-sim units/arrival.rs; Benjamin, 21 Dec): every
     // new game's start; DFT_ARRIVAL=0 the old instant start.)
     // (Not for the performance bench, `--bench-drones`: its runs measured from the old start.)
+    // (DFT_SCENARIO=name: play with data/scenarios/<name>.toml's economy (a tutorial body names
+    // its own); DFT_OPTIONS=a,b: its stored options too.)
+    if let Ok(s) = std::env::var("DFT_SCENARIO") {
+        out.push(("scenario".to_string(), s.trim().to_string()));
+    }
+    if let Ok(o) = std::env::var("DFT_OPTIONS") {
+        out.push(("options".to_string(), o.trim().to_string()));
+    }
     let bench = std::env::args().any(|a| a == "--bench-drones");
     out.push(("arrival".to_string(), if bench || std::env::var("DFT_ARRIVAL").as_deref() == Ok("0") { "0" } else { "1" }.to_string()));
     out
@@ -659,7 +669,7 @@ fn main() {
     // was taken at once afterwards; 13 Dec. The lead-in runs faster once
     // the window is up: `shots`.)
     let lead = if o.test_blast.is_some() && !o.shots.is_empty() { 3 } else { sim::SPEEDS.len() - 1 };
-    let control = sim::Control { drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused, pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, sapper: None, blast: None, prime: None, collapse: None, quit: false };
+    let control = sim::Control { weights: None, drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused, pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, sapper: None, blast: None, prime: None, collapse: None, quit: false };
     let script = match o.camera.as_deref().map(bench::parse) {
         Some(Ok(steps)) => Some(bench::Script::new(steps)),
         Some(Err(e)) => {
@@ -724,7 +734,7 @@ fn main() {
         .insert_resource(Body(planet, Arc::new(source)))
         .insert_resource(Run(run))
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin, incoming::IncomingPlugin))
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin, incoming::IncomingPlugin, runtree::RunTreePlugin, furnace_ship::FurnaceShipPlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin, farview::FarViewPlugin))
         .add_plugins(tape::TapePlugin)
         .add_systems(Startup, |mut c: Commands| {

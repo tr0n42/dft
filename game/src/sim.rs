@@ -69,6 +69,8 @@ pub struct Control {
     /// An Accumulator with this device (0 the furnace .. 4 the black hole)
     /// dropped over this point (the Watch panel); answered in Out::acc_dropped.
     pub drop_acc: Option<(u8, (f64, f64))>,
+    /// The player's weights for the run tree's branches (the run tree panel), to send.
+    pub weights: Option<([f64; 8], usize)>,
     /// A test blast under the middle of the view (--test-blast).
     pub blast: Option<TestBlast>,
     /// A test blast that `blast` will be in a few seconds (the panel's
@@ -187,6 +189,13 @@ pub struct Stats {
     pub accs: Vec<dft_sim::swarm::AccView>,
     /// The arrival on this body (dft-sim units/arrival.rs): what is there yet, for drawing.
     pub arrival: dft_sim::swarm::ArrivalView,
+    /// The run tree, the core (the prize), the furnace ship (draw 0..1, the element it burns,
+    /// whether there is one) and the cargo ships (their holds, kg; empty with storage off).
+    pub research: Vec<dft_sim::swarm::BranchView>,
+    pub prize: Option<dft_sim::swarm::PrizeView>,
+    pub furnace: Option<(f32, u16)>,
+    pub cargo_caps: Vec<f64>,
+    pub storage_cap: f64,
     pub store: dft_sim::swarm::StoreView,
     pub acc_fuel_kg: f64,
     pub mass: f64,
@@ -950,6 +959,10 @@ fn run(shared: &Shared) {
                 let r = s.apply(Input::SendSapper { over, kt }).unwrap_or_else(|| Err("no answer".into()));
                 shared.out.lock().summoned = Some((dft_sim::production::Unit::Sapper, r));
             }
+            let weights = shared.control.lock().weights.take();
+            if let Some((w, n)) = weights {
+                s.apply(Input::ResearchWeights(w[..n.min(8)].to_vec()));
+            }
             let drop_acc = shared.control.lock().drop_acc.take();
             if let Some((tier, over)) = drop_acc {
                 let r = s.apply(Input::DropAccumulator { over, tier }).unwrap_or_else(|| Err("no answer".into()));
@@ -1182,6 +1195,11 @@ fn run(shared: &Shared) {
                 stats.grid = Some(s.grid.clone());
                 stats.accs = s.accumulator_views();
                 stats.arrival = s.arrival_view();
+                stats.research = s.research_view();
+                stats.prize = s.prize_view();
+                stats.furnace = (s.eco.furnace.enabled && s.eco.accumulator.enabled).then_some((s.furnace.draw as f32, s.furnace.el));
+                stats.cargo_caps = if s.eco.storage.enabled { s.cargo_ships.iter().map(|c| c.cap_kg * s.rmult("cargo.hold")).collect() } else { Vec::new() };
+                stats.storage_cap = s.storage_cap();
                 stats.store = s.store_view();
                 stats.acc_fuel_kg = s.acc_fuel_kg;
                 stats.mass = s.mass;

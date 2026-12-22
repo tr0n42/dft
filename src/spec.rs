@@ -519,6 +519,13 @@ pub struct BodySpec {
     pub seed: u64,
     pub radius_m: f64,
     pub heart: bool,
+    /// Its core, the prize at its middle (src/cores.rs, data/cores.toml; Benjamin, 22 Dec).
+    #[serde(default)]
+    pub core: Option<crate::cores::CoreSpec>,
+    /// The scenario whose economy it is played with (data/scenarios/<name>.toml: the
+    /// tutorials), merged over data/economy.toml (`Economy::load_scenario`).
+    #[serde(default)]
+    pub scenario: Option<String>,
     pub regolith_depth_m: f64,
     /// Loose ground only lies where the surface is gentler than this slope
     /// (rise over run); steeper ground is bare rock. None: everywhere.

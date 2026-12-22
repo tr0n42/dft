@@ -110,6 +110,9 @@ pub struct Planet {
     craters: Vec<Crater>,
     regolith: MatId,
     heart: MatId,
+    /// Its core (src/cores.rs): the disc at its middle, its material and inclusion.
+    pub core: Option<crate::cores::Core>,
+    core_mats: (MatId, MatId),
     /// Gameplay gravity at the surface, m/s².
     pub gravity: f64,
     /// Sky temperature for radiating surfaces, K.
@@ -284,6 +287,8 @@ impl Planet {
             craters: Vec::new(),
             regolith: mats.id(spec.regolith_material.as_deref().unwrap_or("regolith"))?,
             heart: mats.id("heart")?,
+            core: None,
+            core_mats: (0, 0),
             gravity: spec.gravity_m_s2.unwrap_or(mats.physics.gravity_m_s2),
             space_k: spec.space_k.unwrap_or(mats.physics.space_k),
             profile_g: Vec::new(),
@@ -311,6 +316,11 @@ impl Planet {
             mats,
         };
         planet.build_profile();
+        if let Some(c) = &spec.core {
+            let core = crate::cores::Core::generate(c, seed)?;
+            planet.core_mats = (planet.mats.id(&core.material)?, planet.mats.id(&core.inclusion)?);
+            planet.core = Some(core);
+        }
         for w in planet.spec.layer.windows(2) {
             let (liq, over) = (planet.mats.id(&w[0].material)?, planet.mats.id(&w[1].material)?);
             if planet.mats.get(liq).state == crate::materials::State::Liquid {
@@ -459,6 +469,15 @@ impl Planet {
             planet.mats = mats;
             planet.specialties = rolled;
             planet.pods = pods;
+            // (The lodes are sized for bodies a kilometre and up: on the 100 m tutorial
+            // asteroid one gold pod was the whole body. Under 500 m, none wider than a
+            // tenth of the body; bigger bodies as before.)
+            if planet.radius < 500.0 {
+                let most = planet.radius * 0.1;
+                for p in &mut planet.pods {
+                    p.radius = p.radius.min(most);
+                }
+            }
         }
         // Life last, over the finished ground.
         if let (Some(scale), Some(rules)) = (planet.spec.life, planet.mats.life.clone()) {
@@ -802,6 +821,12 @@ impl Planet {
         if self.spec.heart && x == 0 && y == 0 {
             return Err(self.heart);
         }
+        // The core: its material, an inclusion here and there (src/cores.rs).
+        if let Some(c) = &self.core
+            && c.holds(x, y)
+        {
+            return Err(if c.pure_at(self.seed, x, y) { self.core_mats.0 } else { self.core_mats.1 });
+        }
         let r = r2.sqrt();
         let (ux, uy) = (fx / r, fy / r);
         let surface = self.surface_radius(ux, uy);
@@ -1123,6 +1148,9 @@ impl Planet {
         }
         if text.contains("heart: true") {
             text += r#""heart""#;
+        }
+        if let Some(c) = &self.core {
+            text += &format!("\"{}\" \"{}\"", c.material, c.inclusion);
         }
         let mut can: Vec<bool> = (0..n).map(|m| text.contains(&format!("\"{}\"", mats.get(m as MatId).name))).collect();
         let g = &mats.geology;

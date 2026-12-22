@@ -259,6 +259,10 @@ fn chain() -> f64 {
 pub struct HaulerSpec {
     /// kg it takes before it lifts off.
     pub capacity_kg: f64,
+    /// Energy each hauler draws while it lives (E/s): its drives and clamps (0 but in the
+    /// tutorials, where it makes a lean fleet worth researching).
+    #[serde(default)]
+    pub upkeep: f64,
     /// It lifts off part-full after this long at its flock (seconds).
     pub max_stay_s: f64,
     pub speed: f64,
@@ -307,7 +311,7 @@ fn load_s() -> f64 {
 
 impl Default for HaulerSpec {
     fn default() -> Self {
-        HaulerSpec { capacity_kg: 5_000_000.0, max_stay_s: 600.0, speed: 40.0, unload_s: 30.0, load_s: 60.0, life_s: 3600.0, mass_cost: 2000.0, energy_cost: 1000.0, wait_trigger: 6, mother_alt_m: 400.0, trip_cap: 1.5, accel_share: 0.3 }
+        HaulerSpec { capacity_kg: 5_000_000.0, upkeep: 0.0, max_stay_s: 600.0, speed: 40.0, unload_s: 30.0, load_s: 60.0, life_s: 3600.0, mass_cost: 2000.0, energy_cost: 1000.0, wait_trigger: 6, mother_alt_m: 400.0, trip_cap: 1.5, accel_share: 0.3 }
     }
 }
 
@@ -471,6 +475,86 @@ fn swarm_refine() -> f64 {
 pub struct Launch {
     pub threshold: f64,
     pub seed_mass_k: f64,
+    /// Launch once the body's core is harvested, and not before (the tutorials; src/cores.rs).
+    #[serde(default)]
+    pub at_core: bool,
+}
+
+/// The furnace ship (Benjamin, 22 Dec: "I don't think the asteroid is large enough for an
+/// accumulator ... Build a furnace module that will sit on top of a small fuel storage ship
+/// that can burn the fuel it has to create enough power to feed the swarm"): it burns the fuel
+/// bunker (the ship's hold) as the Accumulator does, with no Accumulator. src/units/furnace.rs.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct FurnaceSpec {
+    pub enabled: bool,
+    /// Fuel and its oxygen burnt a second at full draw (kg/s).
+    pub burn_kg_per_s: f64,
+    /// Which of the Accumulator's devices it is (0: the furnace).
+    pub tier: u8,
+}
+
+/// Cargo ships as the swarm's storage (src/units/cargo.rs): what the swarm holds can't
+/// pass what its cargo ships hold; full, haulers wait to unload. A new ship is built when
+/// they near full, from what they hold. Off: no limit (every body but the tutorials, today).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct StorageSpec {
+    pub enabled: bool,
+    /// What one ship holds (kg) and what a new one's hull costs (kg, and E to build it).
+    pub ship_kg: f64,
+    pub hull_kg: f64,
+    pub hull_e: f64,
+    /// Ships at the start (the arrival's first among them).
+    pub start_ships: u32,
+    /// A new ship is begun when the holds are this full (a share).
+    pub build_at: f64,
+    /// The most ships.
+    pub max_ships: u32,
+}
+
+/// The run tree (Benjamin, 15 Dec, docs/design/upgrade-flow.md): branches researched all at
+/// once, each a line of upgrades paid in mass and energy, the player's only choice the weight
+/// each branch gets. src/units/research.rs.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct ResearchSpec {
+    /// The most research draws a second, in mass (kg/s) and energy (E/s), shared out by weight.
+    pub kg_per_s: f64,
+    pub e_per_s: f64,
+    /// It leaves this share of the reserve's size untouched (cutters and haulers first).
+    pub keep_e: f64,
+    pub branch: Vec<ResearchBranch>,
+    /// The player's weights over time: each step from `at_min` on.
+    pub plan: Vec<ResearchStep>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResearchBranch {
+    pub name: String,
+    pub node: Vec<ResearchNode>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResearchNode {
+    pub name: String,
+    pub kg: f64,
+    pub e: f64,
+    /// What it does, in words, for the panel.
+    #[serde(default)]
+    pub does: String,
+    /// Factors on named numbers ("cutter.cut_speed" = 1.25), and upgrades it gives a level of
+    /// ("hauler hold": its lever's tier, fitted by refit).
+    #[serde(default)]
+    pub mult: std::collections::BTreeMap<String, f64>,
+    #[serde(default)]
+    pub upgrade: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResearchStep {
+    pub at_min: f64,
+    pub weights: std::collections::BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -701,6 +785,10 @@ impl EnergySpec {
 pub struct AccumulatorSpec {
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Whether the swarm lets one go at landfall (off on the tutorial asteroid, too small for
+    /// one: its furnace ship powers it; `enabled` keeps the energy economy itself on).
+    #[serde(default = "yes")]
+    pub drop: bool,
     /// Its length (m), walking speed (m/s), a foot's stride (m), the
     /// steepest step it takes (degrees), how far a goal may be (m), and how
     /// long it grazes at each (s, least and most).
@@ -984,7 +1072,7 @@ pub struct AccDevice {
 
 impl Default for AccumulatorSpec {
     fn default() -> Self {
-        AccumulatorSpec { enabled: false, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, herd: 1, stomp_cells: 0, stomp_r_m: 0.0, stomp_mps: 0.0, land_s: 15.0, pod_kg: 4.0e6, impact_mps: 2000.0, impact_density: 300.0, crater_m: 280.0, impact_aspect: 0.6, wake_s: 22.0, climb_s: 150.0, climb_deg: 65.0, roam_m: 300.0, roam_out_m: 100.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
+        AccumulatorSpec { enabled: false, drop: true, length_m: 200.0, walk_mps: 0.3, step_m: 10.0, slope_deg: 30.0, reach_down_m: 25.0, splay: 0.6, start_off_m: 600.0, herd: 1, stomp_cells: 0, stomp_r_m: 0.0, stomp_mps: 0.0, land_s: 15.0, pod_kg: 4.0e6, impact_mps: 2000.0, impact_density: 300.0, crater_m: 280.0, impact_aspect: 0.6, wake_s: 22.0, climb_s: 150.0, climb_deg: 65.0, roam_m: 300.0, roam_out_m: 100.0, graze_s: [60.0, 180.0], burn_kg_per_s: 500.0, buffer_e: 20_000.0, hopper_kg: 40_000.0, courier_kg: 5_000.0, cell_e: 5_000.0, courier_every_s: 5.0, courier_mps: 25.0, tier: 0, abundance_exp: 0.5, build_keep_kg: 0.0, fuel_share: 0.25, bunker_kg: 200_000.0, start_fuel: Default::default(), heart_up_m: 64.0, device: Vec::new() }
     }
 }
 
@@ -1080,6 +1168,12 @@ pub struct Economy {
     pub accumulator: AccumulatorSpec,
     #[serde(default)]
     pub arrival: ArrivalSpec,
+    #[serde(default)]
+    pub furnace: FurnaceSpec,
+    #[serde(default)]
+    pub storage: StorageSpec,
+    #[serde(default)]
+    pub research: ResearchSpec,
     #[serde(default)]
     pub perk: Vec<Perk>,
     pub intelligence: Intelligence,
@@ -1382,6 +1476,34 @@ impl Economy {
         Ok(e)
     }
 
+    /// As `load`, with a scenario's economy over it (data/scenarios/*.toml; Benjamin, 22 Dec:
+    /// "You can adjust any lever you want but store it as a potential option, along with other
+    /// lever adjustments"): the scenario's `[economy]` table, then each named option's
+    /// `[option.<name>.economy]` in turn, merged key by key over economy.toml.
+    pub fn load_scenario(path: &str, scenario: &str, options: &[&str]) -> Result<Self, String> {
+        let base = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let sc = std::fs::read_to_string(scenario).map_err(|e| format!("{scenario}: {e}"))?;
+        let mut v: toml::Value = toml::from_str(&base).map_err(|e| format!("{path}: {e}"))?;
+        let s: toml::Value = toml::from_str(&sc).map_err(|e| format!("{scenario}: {e}"))?;
+        if let Some(over) = s.get("economy") {
+            merge_toml(&mut v, over);
+        }
+        for o in options {
+            let over = s.get("option").and_then(|t| t.get(*o)).ok_or_else(|| format!("{scenario}: no option \"{o}\""))?;
+            if let Some(e) = over.get("economy") {
+                merge_toml(&mut v, e);
+            }
+        }
+        let mut e: Economy = v.try_into().map_err(|e: toml::de::Error| format!("{scenario} over {path}: {e}"))?;
+        e.recipe.check()?;
+        let levers = std::path::Path::new(path).with_file_name("levers.toml");
+        if let Ok(t) = std::fs::read_to_string(&levers) {
+            let f: LeverFile = toml::from_str(&t).map_err(|e| format!("{}: {e}", levers.display()))?;
+            e.levers = f.lever;
+        }
+        Ok(e)
+    }
+
     pub fn load(path: &str) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let mut e = Self::parse(&text)?;
@@ -1410,5 +1532,23 @@ impl Economy {
     /// Lever `unit.key`'s highest tier (0 if there is no such lever).
     pub fn lever_max(&self, unit: &str, key: &str) -> u8 {
         self.lever(unit, key).map_or(0, |l| l.max_tier)
+    }
+}
+
+/// `over` merged into `base`, table by table: its keys replace base's, its tables merge
+/// into base's. (Arrays are replaced whole.)
+pub fn merge_toml(base: &mut toml::Value, over: &toml::Value) {
+    match (base, over) {
+        (toml::Value::Table(b), toml::Value::Table(o)) => {
+            for (k, ov) in o {
+                match b.get_mut(k) {
+                    Some(bv) if bv.is_table() && ov.is_table() => merge_toml(bv, ov),
+                    _ => {
+                        b.insert(k.clone(), ov.clone());
+                    }
+                }
+            }
+        }
+        (b, o) => *b = o.clone(),
     }
 }

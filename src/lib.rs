@@ -30,6 +30,7 @@ macro_rules! flag_text {
 
 pub mod bodies;
 pub mod cells;
+pub mod cores;
 pub mod charge;
 pub mod deep;
 pub mod dueq;

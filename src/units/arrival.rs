@@ -180,7 +180,7 @@ impl Sim {
                 // (The swarm pours in as soon as the Accumulator hits the ground (Benjamin, 21 Dec:
                 // "have the swarm start pouring in as soon as the accumulator hits the ground"),
                 // while it wakes. With no Accumulator, at once.)
-                let down = !self.eco.accumulator.enabled || (self.acc_dropped && self.accumulators.first().is_some_and(|a| self.tick >= a.landed));
+                let down = !self.eco.accumulator.enabled || !self.eco.accumulator.drop || (self.acc_dropped && self.accumulators.first().is_some_and(|a| self.tick >= a.landed));
                 if down {
                     self.arrival_next(Phase::StreamingIn);
                 }
@@ -249,7 +249,7 @@ impl Sim {
             self.stock_spent += held * k;
         }
         self.store.start_ship(es.start_segs, es.segs, self.tick);
-        let (seg_e, mult, level) = (es.seg_e, self.cell_mult(), self.cell_level());
+        let (seg_e, mult, level) = (self.seg_e(), self.cell_mult(), self.cell_level());
         self.grid.cap = self.swarm_cache() + self.store.cap(seg_e, mult, level);
         for _ in 0..self.arrival.cutters {
             self.spawn_harvester();

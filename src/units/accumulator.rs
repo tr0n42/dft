@@ -323,7 +323,7 @@ impl Sim {
             eprintln!("tithe: delivered {got:.0} kg into stock, mass {:.0}, accumulators {}", self.mass, self.accumulators.len());
         }
         let spec = &self.eco.accumulator;
-        if !spec.enabled || self.accumulators.is_empty() {
+        if !spec.enabled || !self.burners() {
             return;
         }
         if self.fuel_bunker.len() != self.stock.kg.len() {
@@ -377,7 +377,7 @@ impl Sim {
     /// the stockpile holds them.
     pub(crate) fn feed_bunker(&mut self) {
         let spec = &self.eco.accumulator;
-        if !spec.enabled || self.accumulators.is_empty() || self.arrival_holds() || self.mass <= 0.0 {
+        if !spec.enabled || !self.burners() || self.arrival_holds() || self.mass <= 0.0 {
             return;
         }
         let n = self.stock.kg.len();
@@ -420,7 +420,7 @@ impl Sim {
     /// The best fuel the bunker has for a courier load of `load` kg at
     /// `tier`: energy per kg of the load (fuel and its oxygen) times what
     /// there is to the `abundance_exp`. (element, fuel kg, oxygen kg, E).
-    fn best_fuel(&self, tier: u8, load: f64) -> Option<(usize, f64, f64, f64)> {
+    pub(crate) fn best_fuel(&self, tier: u8, load: f64) -> Option<(usize, f64, f64, f64)> {
         let spec = &self.eco.accumulator;
         let o = self.world.planet.mats.elements.index("O");
         let free = |i: usize| -> f64 { self.fuel_bunker.get(i).copied().unwrap_or(0.0) };
@@ -864,7 +864,8 @@ impl Sim {
                     self.fuel_bunker[i] += kg;
                 }
             }
-            for h_i in 0..spec.herd.max(1) {
+            // (None on a body too small for one: its furnace ship powers it, units/furnace.rs.)
+            for h_i in 0..if spec.drop { spec.herd.max(1) } else { 0 } {
                 // (A herd for the performance bench: side by side 260 m apart, alternately either side
                 // of the first, their devices in turn.)
                 let k_h = h_i as f64;
@@ -1228,12 +1229,12 @@ impl Sim {
         let full = self.accumulators.iter().any(|a| {
             self.tick >= a.landed + self.ticks(spec.wake_s)
                 && self.best_fuel(a.tier, spec.burn_kg_per_s * self.device_at(a.tier).map_or(1.0, |d| d.burn_mul)).is_some_and(|(_, _, _, e)| e > room)
-        });
+        }) || self.furnace_full();
         if !full {
             self.store.full_since = self.tick;
             return;
         }
-        if ((self.tick - self.store.full_since) as f64 * self.eco.tick_s) < es.build_when_full_s {
+        if ((self.tick - self.store.full_since) as f64 * self.eco.tick_s) < es.build_when_full_s * self.rmult("energy.build") {
             return;
         }
         let growing = self.store.ships.iter().rposition(|s| s.segs < s.max_segs);
@@ -1255,7 +1256,7 @@ impl Sim {
             None => self.store.start_ship(es.new_segs, es.segs, self.tick),
         }
         self.store.full_since = self.tick;
-        self.grid.cap = self.swarm_cache() + self.store.cap(es.seg_e, self.cell_mult(), self.cell_level());
+        self.grid.cap = self.swarm_cache() + self.store.cap(self.seg_e(), self.cell_mult(), self.cell_level());
     }
 
     /// The accumulators, for drawing.
@@ -1309,11 +1310,11 @@ impl Sim {
         let ts = self.eco.tick_s;
         StoreView {
             ships: self.store.ships.iter().map(|s| (s.seed, s.segs, s.max_segs, s.built as f64 * ts, s.grown as f64 * ts)).collect(),
-            layers: self.store.layers(self.eco.energy.seg_e, self.cell_mult()),
+            layers: self.store.layers(self.seg_e(), self.cell_mult()),
             held: self.store.held,
             level: self.cell_level() as u8,
             mult: self.cell_mult(),
-            seg_e: self.eco.energy.seg_e,
+            seg_e: self.seg_e(),
         }
     }
 

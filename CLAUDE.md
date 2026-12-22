@@ -62,6 +62,13 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   itself), first hauler and flock. Off in economy.toml so the sim's tests keep the instant start;
   the game switches it on (an economy change, recorded for replays); DFT_ARRIVAL=0 the old start.
   DFT_ARRIVALDBG=1 logs its phases. Nothing comes from nowhere: see docs/claude-memory.
+- Tutorial 0 (docs/design/tutorial-0.md, 22 Dec): the 100 m asteroid `tutorial-0-100m`, won by
+  harvesting its iron core (src/cores.rs ladder, units/prize.rs), powered by a furnace ship
+  (units/furnace.rs), cargo ships as real storage (units/cargo.rs), the run tree driven by
+  weights only (units/research.rs, the game's Run tree panel). Its economy, stored lever options
+  and weight plans: data/scenarios/tutorial-0.toml (`Economy::load_scenario`; a body names its
+  scenario, the game takes DFT_SCENARIO / DFT_OPTIONS). `cargo run --release --bin tutorial --
+  --all` plays every scenario in about a second each; `--search` tries every weighting.
 - The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):
   0 a real blast, 1 a movie's, 0.35 today's look. When Benjamin asks for "more spectacular",
   move it (or one `spectacle_<part>`) and say the numbers. New weapons name their parts on it.

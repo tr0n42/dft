@@ -1,0 +1,64 @@
+# Tutorial 0 (100 m): the swarm's first big meal (Benjamin, 22 Dec 2026: "you start small.
+# Your first target is a 100m asteroid. Your swarm has gathered enough material from space
+# rocks and stuff to be able to begin consuming larger objects. This asteroid is your first
+# big meal ... The end goal is to harvest the small core"). Loose rubble round a small iron
+# core; too small for an Accumulator, so the swarm brings its own furnace ship. Its economy
+# is data/scenarios/tutorial-0.toml.
+name = "Tutorial 0 (100 m)"
+scenario = "tutorial-0"     # its economy: data/scenarios/tutorial-0.toml
+archetype = "rubble-asteroid"
+seed = 3007
+radius_m = 50
+heart = false
+regolith_depth_m = 0.6
+regolith_max_slope = 0.6
+atmosphere_m = 0
+atmosphere_colour = [0, 0, 0]
+
+[core]                  # the prize (src/cores.rs, data/cores.toml): the least valuable rung
+tier = 0                # Iron
+radius_m = 8
+
+[shape]
+roughness = 0.07        # surface height variation, as a fraction of radius
+wavelength_m = 28       # size of the lumps
+
+[[layer]]
+name = "rubble"
+outer = 1.0
+material = "chondrite"
+temperature_k = 180
+
+[rubble]                # packed boulders in a matrix of crushed rock
+boulder_m = 4
+gap_m = 0.5
+gap_material = "impact breccia"
+voids = 0.25
+r_min = 0.0
+r_max = 1.0
+
+[[rubble.rock]]
+material = "chondrite"
+weight = 30
+
+[[rubble.rock]]
+material = "basalt"
+weight = 4
+
+[[rubble.rock]]
+material = "troilite"
+largest = "small"
+weight = 0.75
+
+[[rubble.rock]]
+material = "ice"
+largest = "small"
+weight = 0.5
+
+[craters]
+count = 3
+radius_min_m = 3
+radius_max_m = 11
+breccia = 0.15
+melt = 0.02
+rim = 0.05

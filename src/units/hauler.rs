@@ -295,7 +295,7 @@ impl Sim {
         let hl = &self.haulers[k];
         let share = load.max(0.0) / spec.capacity_kg.max(1.0);
         let h = hl.hmul.max(1e-3);
-        (spec.load_s * share / h, spec.unload_s * share.max(1.0) / h)
+        (spec.load_s * share / h, spec.unload_s * share.max(1.0) / h / self.rmult("cargo.unload"))
     }
 
     /// The refit queue, each second: refits done are fitted; free places
@@ -503,6 +503,7 @@ impl Sim {
                 hl.t1 = now + ((left_s.max(gone)) / self.eco.tick_s).ceil().max(1.0) as u64;
                 self.haulers_moved = true;
             }
+            let full = self.storage_full();
             let hl = &mut self.haulers[k];
             match hl.state {
                 HaulerState::Working => {
@@ -529,7 +530,8 @@ impl Sim {
                         self.release_hauler(k);
                     }
                 }
-                HaulerState::Lifting if now >= hl.t1 => {
+                // (Not while the cargo ships are full: it waits over the mother swarm, units/cargo.rs.)
+                HaulerState::Lifting if now >= hl.t1 && !full => {
                     let (kg, cr) = (hl.load, hl.credited);
                     let unload = self.hauler_load_s(k, kg).1;
                     let hl = &mut self.haulers[k];

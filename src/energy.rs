@@ -39,9 +39,11 @@ pub enum Source {
     Cargo,
     /// Anything else (start-up grants, tools).
     Other,
+    /// The furnace ship: the fuel bunker burnt with no Accumulator (src/units/furnace.rs).
+    Furnace,
 }
-pub const SOURCES: usize = 6;
-pub const SOURCE_NAMES: [&str; SOURCES] = ["mother swarm", "processing", "accumulators", "heat sinks", "cutters' cargo", "other"];
+pub const SOURCES: usize = 7;
+pub const SOURCE_NAMES: [&str; SOURCES] = ["mother swarm", "processing", "accumulators", "heat sinks", "cutters' cargo", "other", "furnace ship"];
 
 /// What energy is spent on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

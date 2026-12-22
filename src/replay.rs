@@ -83,8 +83,20 @@ pub fn build_planet(data: &Path, src: &BodySource) -> Result<(crate::planet::Pla
     if spec.life.is_none() {
         spec.life = Some(1.0);
     }
+    // (A scenario's economy over economy.toml: the body's own (`scenario` in its spec), or the
+    // launcher's ("scenario", with "options" its stored options to apply, comma separated).)
+    let get = |k: &str| src.economy.iter().rev().find(|(a, _)| a == k).map(|(_, v)| v.clone());
+    let scenario = get("scenario").or_else(|| spec.scenario.clone()).filter(|s| !s.is_empty());
     let planet = crate::planet::Planet::new(spec, mats)?;
-    let mut eco = crate::economy::Economy::load(&data.join("economy.toml").to_string_lossy())?;
+    let base = data.join("economy.toml");
+    let mut eco = match scenario {
+        Some(sc) => {
+            let opts = get("options").unwrap_or_default();
+            let opts: Vec<&str> = opts.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+            crate::economy::Economy::load_scenario(&base.to_string_lossy(), &data.join("scenarios").join(format!("{sc}.toml")).to_string_lossy(), &opts)?
+        }
+        None => crate::economy::Economy::load(&base.to_string_lossy())?,
+    };
     apply_economy(&mut eco, &src.economy);
     Ok((planet, eco))
 }
@@ -106,6 +118,8 @@ pub enum Input {
     /// An Accumulator dropped from the mother swarm over a point, with its device (0 the furnace ..
     /// 4 the black hole): the Watch panel's testbed (Benjamin, 20 Dec).
     DropAccumulator { over: (f64, f64), tier: u8 },
+    /// The player's weights for the run tree's branches, in its order (units/research.rs).
+    ResearchWeights(Vec<f64>),
     SalvoCall { over: (f64, f64), charge: Charge, kt: f64, depth_m: Option<f64>, imp: Option<Impactor>, salvo: Salvo, lead_s: f64, mpp: f64, prime: bool },
     KineticCall { over: (f64, f64), imp: Impactor, lead_s: f64, mpp: f64, prime: bool },
     /// An ion cannon's beam called in (see `Sim::ion_call`).
@@ -293,6 +307,7 @@ impl Sim {
             Input::Summon(u) => return Some(self.summon(u)),
             Input::SendSapper { over, kt } => return Some(self.send_sapper(over, kt)),
             Input::DropAccumulator { over, tier } => return Some(self.drop_accumulator(over, tier)),
+            Input::ResearchWeights(w) => self.set_research_weights(&w),
             Input::SalvoCall { over, charge, kt, depth_m, imp, salvo, lead_s, mpp, prime } => self.salvo_call(over, charge, kt, depth_m, imp, &salvo, lead_s, mpp, prime),
             Input::KineticCall { over, imp, lead_s, mpp, prime } => self.kinetic_call(over, imp, lead_s, mpp, prime),
             Input::IonCall { over, beam, lead_s } => self.ion_call(over, beam, lead_s),
@@ -563,6 +578,7 @@ fn write_input(i: &Input) -> String {
         Input::Summon(u) => format!("summon {}", unit_word(*u)),
         Input::SendSapper { over, kt } => format!("sapper {} {} {}", f(over.0), f(over.1), f(*kt)),
         Input::DropAccumulator { over, tier } => format!("acc {} {} {tier}", f(over.0), f(over.1)),
+        Input::ResearchWeights(w) => format!("weights{}", w.iter().map(|x| format!(" {}", f(*x))).collect::<String>()),
         Input::SalvoCall { over, charge, kt, depth_m, imp, salvo: s, lead_s, mpp, prime } => format!(
             "salvo {} {} {} {} {} {} {} {} {} | {} {} {} {} {} {} {} {} | {}",
             f(over.0),
@@ -643,6 +659,7 @@ fn read_input(s: &str) -> Result<Input, String> {
         "summon" => Input::Summon(unit(word(1)?)?),
         "sapper" => Input::SendSapper { over: (num(1)?, num(2)?), kt: num(3)? },
         "acc" => Input::DropAccumulator { over: (num(1)?, num(2)?), tier: int(3)? as u8 },
+        "weights" => Input::ResearchWeights((1..w.len()).map(num).collect::<Result<_, _>>()?),
         "salvo" => {
             // over.x over.y charge kt depth lead mpp prime count | spread
             // pattern hmin hmax stagger waves interval 0 | impactor or -
@@ -696,6 +713,7 @@ mod tests {
             Input::Summon(Unit::HeatSink),
             Input::SendSapper { over: (1.5, -2.25), kt: 10.0 },
             Input::DropAccumulator { over: (1.5, -2.25), tier: 4 },
+            Input::ResearchWeights(vec![4.0, 1.0, 0.5, 0.0]),
             Input::SalvoCall { over: (0.1, 0.2), charge: Charge::Kinetic, kt: 100.0, depth_m: None, imp: Some(imp), salvo, lead_s: 3.0, mpp: 0.4, prime: true },
             Input::SalvoCall { over: (0.1, 0.2), charge: Charge::Nuclear, kt: 100.0, depth_m: Some(-20.0), imp: None, salvo, lead_s: 3.0, mpp: 0.4, prime: false },
             Input::KineticCall { over: (-2500.0, 30330.0), imp, lead_s: 0.0, mpp: 1.5, prime: true },

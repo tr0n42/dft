@@ -1,0 +1,309 @@
+# Tutorial 0: the first meal (Benjamin, 22 Dec 2026). The swarm, still small, takes on its
+# first real body: a 100 m rubble asteroid (data/bodies/tutorial-0-100m.toml) with an iron
+# core at its middle. The run is won when the core is harvested (src/units/prize.rs). No
+# Accumulator: a furnace ship burns fuel for the swarm (src/units/furnace.rs). The swarm makes
+# its own parts, a few at a time (no factory bays). The player's only choice is the weight
+# each branch of the run tree gets (src/units/research.rs).
+#
+# How this file works (Economy::load_scenario): `[economy]` is merged over data/economy.toml
+# key by key; each `[option.<name>]` is a stored alternative ("store it as a potential option,
+# along with other lever adjustments"), its `[option.<name>.economy]` merged over that again.
+# `[[scenario]]` names a set of options to play together. tools: `cargo run --release --bin
+# tutorial -- --all` plays every scenario; tutorial-scenarios.bat does the same.
+
+name = "Tutorial 0: the first meal"
+body = "tutorial-0-100m"
+target_min = 30
+
+[economy.player]
+buys_per_check_in = 0          # no scripted buying: the run tree is the only upgrade path
+
+[economy.launch]
+at_core = true                 # the run ends when the core is harvested, not at a share eaten
+
+[economy.arrival]
+enabled = true
+seed_kg = 12000                # what the swarm has gathered from space rocks (kg)
+cache_e = 2000                 # the energy it holds itself (E)
+swarm_in_s = 10
+cargo_build_s = 8
+cargo_load_s = 8
+eship_build_s = 12
+cargo_kg = 3000                # the first cargo ship's hull (kg)
+
+[economy.accumulator]
+drop = false                   # too small for one
+bunker_kg = 4000               # the furnace ship's fuel hold (kg)
+start_fuel = { C = 400, O = 1070 }   # it arrives with this aboard (about 3,300 E)
+
+[economy.furnace]
+enabled = true
+burn_kg_per_s = 1.3            # fuel and oxygen at full draw (kg/s): about 5 E/s on chondrite's fuels
+tier = 0
+
+[economy.energy]
+seg_e = 500                    # a barge segment holds this (E)
+start_segs = 2
+new_segs = 1
+segs = [2, 4]
+seg_mass = 1500                # a segment's hull (kg)
+max_ships = 6
+build_when_full_s = 20
+
+[economy.storage]
+enabled = true
+ship_kg = 1500000              # a cargo ship holds this (kg): the haul is taken home, so the holds grow to hold the body
+hull_kg = 30000                # a new one's hull (kg)...
+hull_e = 400                   # ...and the energy to build it (E)
+start_ships = 1
+build_at = 0.8
+max_ships = 24
+
+[economy.seed_swarm]
+start_harvesters = 8
+free_build_every_s = 60
+hover_m = 6
+hub_ring = 12
+mother_start_m = 60
+mother_kg_per_m = 300
+mother_growth_share = 0.1
+
+[economy.hauler]
+capacity_kg = 10000
+upkeep = 0.08                  # each hauler draws this while it lives (E/s): a lean fleet pays
+speed = 10
+load_s = 20
+unload_s = 10
+mass_cost = 400
+energy_cost = 150
+mother_alt_m = 40
+wait_trigger = 6
+
+[economy.fleet]
+dock_hover_m = 12
+dock_gap_m = 8
+dock_stack_max_m = 40
+dock_spread_m = 12
+wait_cloud_m = 8
+idle_recycle_s = 120           # an idle hauler is broken up after this long (it draws power)
+
+[economy.flock]
+split_cutters = 40
+split_m = 25
+merge_m = 8
+
+[economy.production]
+bay = []                       # no factory yet: the swarm makes its own parts, a few at a time
+fab_kg_per_s = 20              # parts made a second (kg): a cutter's worth every 5 s
+
+[economy.units]
+universal_replicator = false   # sappers and the rest are not unlocked yet
+
+[economy.recipe]
+ahead = { harvester = 2, hauler = 1 }   # parts kept made ahead: a couple of cutters' and a hauler's
+
+[economy.research]
+kg_per_s = 10                  # the most research draws a second (kg)...
+e_per_s = 4                    # ...and (E), shared out by weight
+keep_e = 0.0                   # it takes its share before building does
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 1, cargo = 1, energy = 1 } } ]
+
+[[economy.research.branch]]
+name = "cutters"
+node = [
+  { name = "Serrated heads", kg = 300, e = 200, does = "cut 25% faster", mult = { "cutter.cut_speed" = 1.25 } },
+  { name = "Lift vanes", kg = 450, e = 300, does = "fly 25% faster", mult = { "cutter.speed" = 1.25 } },
+  { name = "Deep holds", kg = 700, e = 450, does = "carry 40% more", mult = { "cutter.cargo" = 1.4 } },
+  { name = "Tempered heads", kg = 1000, e = 700, does = "cut 30% faster", mult = { "cutter.cut_speed" = 1.3 } },
+  { name = "Lean frames", kg = 1500, e = 1000, does = "cost 25% less", mult = { "cutter.cost" = 0.75 } },
+  { name = "Long life", kg = 2200, e = 1500, does = "last 50% longer", mult = { "cutter.lifespan" = 1.5 } },
+  { name = "Diamond heads", kg = 3300, e = 2200, does = "cut 40% faster", mult = { "cutter.cut_speed" = 1.4 } },
+]
+
+[[economy.research.branch]]
+name = "haulers"
+node = [
+  { name = "Thrusters", kg = 300, e = 200, does = "fly 25% faster", upgrade = ["thrusters"] },
+  { name = "Hauling capacity", kg = 450, e = 300, does = "hold 50% more (fewer needed)", upgrade = ["hauler hold"] },
+  { name = "Lean drives", kg = 700, e = 450, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
+  { name = "Quick clamps", kg = 1000, e = 700, does = "load and unload 40% faster", upgrade = ["loading and unloading"] },
+  { name = "Hauling capacity II", kg = 1500, e = 1000, does = "hold 50% more", upgrade = ["hauler hold"] },
+  { name = "Thrusters II", kg = 2200, e = 1500, does = "fly 25% faster", upgrade = ["thrusters"] },
+  { name = "Lean drives II", kg = 3300, e = 2200, does = "each draws 40% less power", mult = { "hauler.upkeep" = 0.6 } },
+]
+
+[[economy.research.branch]]
+name = "cargo"
+node = [
+  { name = "Wide hatches", kg = 300, e = 200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
+  { name = "Bulkheads", kg = 450, e = 300, does = "each cargo ship holds 50% more (fewer to build)", mult = { "cargo.hold" = 1.5 } },
+  { name = "Parts lathes", kg = 700, e = 450, does = "cutters cost 15% less (parts turned in the holds)", mult = { "cutter.cost" = 0.85 } },
+  { name = "Lean hulls", kg = 1000, e = 700, does = "new cargo ships cost 40% less", mult = { "cargo.hull" = 0.6 } },
+  { name = "Fuel sorting", kg = 1500, e = 1000, does = "the furnace gets 15% more from its fuel", mult = { "furnace.yield" = 1.15 } },
+  { name = "Bulkheads II", kg = 2200, e = 1500, does = "each cargo ship holds 50% more", mult = { "cargo.hold" = 1.5 } },
+  { name = "Wide hatches II", kg = 3300, e = 2200, does = "haulers unload 50% faster", mult = { "cargo.unload" = 1.5 } },
+]
+
+[[economy.research.branch]]
+name = "energy"
+node = [
+  { name = "Forced draught", kg = 300, e = 200, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
+  { name = "Hot grate", kg = 450, e = 300, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
+  { name = "Bigger cells", kg = 700, e = 450, does = "barges hold 50% more", mult = { "energy.seg_e" = 1.5 } },
+  { name = "Second firebox", kg = 1000, e = 700, does = "the furnace burns 40% faster", mult = { "furnace.burn" = 1.4 } },
+  { name = "Quick budding", kg = 1500, e = 1000, does = "barges grow twice as soon when full", mult = { "energy.build" = 0.5 } },
+  { name = "Hotter grate", kg = 2200, e = 1500, does = "20% more energy from each kilogram", mult = { "furnace.yield" = 1.2 } },
+  { name = "Blast furnace", kg = 3300, e = 2200, does = "the furnace burns 50% faster", mult = { "furnace.burn" = 1.5 } },
+]
+
+# ---- stored options: weight plans (the player's only choice) ----
+# A plan is the weights each branch gets, from `at_min` on. Weights are shares: cutters 4 with
+# the rest 1 gives cutters 4/7 of research.
+
+[option.none]
+note = "no research at all (a baseline: what the economy does on its own)"
+[option.none.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 0, haulers = 0, cargo = 0, energy = 0 } } ]
+
+[option.even]
+note = "every branch the same weight, all run"
+[option.even.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 1, cargo = 1, energy = 1 } } ]
+
+[option.cutters]
+note = "cutters the priority pick"
+[option.cutters.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 4, haulers = 1, cargo = 1, energy = 1 } } ]
+
+[option.haulers]
+note = "haulers the priority pick"
+[option.haulers.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 4, cargo = 1, energy = 1 } } ]
+
+[option.cargo]
+note = "cargo ships the priority pick"
+[option.cargo.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 1, cargo = 4, energy = 1 } } ]
+
+[option.energy]
+note = "energy barges the priority pick"
+[option.energy.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 1, cargo = 1, energy = 4 } } ]
+
+[option.energy-then-cutters]
+note = "energy first, then cutters from minute 8"
+[option.energy-then-cutters.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 0, cargo = 0, energy = 4 } }, { at_min = 8, weights = { cutters = 4, haulers = 1, cargo = 0, energy = 1 } } ]
+
+[option.recommended]
+note = "Stoke, then feed (the search's best shape): the furnace and cutters first, a little cargo, no haulers; from minute 8 the weight moves from energy to cargo"
+[option.recommended.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 3, haulers = 0, cargo = 1, energy = 3 } }, { at_min = 8, weights = { cutters = 3, haulers = 0, cargo = 3, energy = 1 } } ]
+
+[option.forge]
+note = "The forge (the best plan that never changes): cutters and energy, a little cargo, no haulers"
+[option.forge.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 3, haulers = 0, cargo = 1, energy = 3 } } ]
+
+[option.slow-burn]
+note = "Slow burn: energy first while cutters and cargo tick over, then cutters from minute 10"
+[option.slow-burn.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 0, cargo = 1, energy = 3 } }, { at_min = 10, weights = { cutters = 3, haulers = 0, cargo = 1, energy = 1 } } ]
+
+[option.trio]
+note = "The trio: cutters, cargo and energy alike, haulers left alone"
+[option.trio.economy.research]
+plan = [ { at_min = 0, weights = { cutters = 1, haulers = 0, cargo = 1, energy = 1 } } ]
+
+[[scenario]]
+name = "No research"
+options = ["none"]
+
+[[scenario]]
+name = "Even weights"
+options = ["even"]
+
+[[scenario]]
+name = "Haulers first"
+options = ["haulers"]
+
+[[scenario]]
+name = "Cutters first"
+options = ["cutters"]
+
+[[scenario]]
+name = "Energy first"
+options = ["energy"]
+
+[[scenario]]
+name = "The trio"
+options = ["trio"]
+
+[[scenario]]
+name = "Slow burn"
+options = ["slow-burn"]
+
+[[scenario]]
+name = "The forge"
+options = ["forge"]
+
+[[scenario]]
+name = "Stoke, then feed (recommended)"
+options = ["recommended"]
+
+# ---- stored options: economy levers (alternatives to the tutorial's own numbers) ----
+# Each changes the economy only; play one with a weight plan (`--options lever-hot-furnace,
+# recommended`, or DFT_OPTIONS=lever-hot-furnace,recommended for the game).
+
+[option.lever-hot-furnace]
+note = "a hotter furnace: 1.8 kg/s (from 1.3), about 40% more power"
+[option.lever-hot-furnace.economy.furnace]
+burn_kg_per_s = 1.8
+
+[option.lever-cold-furnace]
+note = "a colder furnace: 1.0 kg/s (from 1.3)"
+[option.lever-cold-furnace.economy.furnace]
+burn_kg_per_s = 1.0
+
+[option.lever-big-seed]
+note = "a bigger start: 30 t of seed material (from 12) and 16 cutters (from 8)"
+[option.lever-big-seed.economy.arrival]
+seed_kg = 30000
+[option.lever-big-seed.economy.seed_swarm]
+start_harvesters = 16
+
+[option.lever-cheap-cutters]
+note = "cheaper cutters: 35 E each (from 50)"
+[option.lever-cheap-cutters.economy.harvester]
+energy_cost = 35
+
+[option.lever-long-life]
+note = "cutters live 30 min (from 15): none wear out in the tutorial"
+[option.lever-long-life.economy.cutter_levers]
+lifespan = 2.0
+
+[option.lever-fast-research]
+note = "research draws 6 E/s and 15 kg/s (from 4 and 10)"
+[option.lever-fast-research.economy.research]
+e_per_s = 6
+kg_per_s = 15
+
+[option.lever-slow-research]
+note = "research draws 2.5 E/s (from 4)"
+[option.lever-slow-research.economy.research]
+e_per_s = 2.5
+
+[option.lever-free-haulers]
+note = "haulers draw no power (from 0.08 E/s each)"
+[option.lever-free-haulers.economy.hauler]
+upkeep = 0.0
+
+[option.lever-thirsty-haulers]
+note = "haulers draw 0.2 E/s each (from 0.08): does the hauler branch pay then?"
+[option.lever-thirsty-haulers.economy.hauler]
+upkeep = 0.2
+
+[option.lever-free-holds]
+note = "cargo ships cost no energy to build (from 400 E)"
+[option.lever-free-holds.economy.storage]
+hull_e = 0

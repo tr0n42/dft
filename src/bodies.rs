@@ -1794,12 +1794,18 @@ impl Bodies {
                     continue;
                 }
                 let b = if seen { &mut budget } else { &mut far_budget };
+                // (No chunk bigger than a 64th of the body: on the 100 m tutorial asteroid, smaller
+                // in all than `slab_max_cells`, the whole body was one "chunk cut free" and slid
+                // away, crushing every cutter on it; with a quarter, its thinned shell broke into
+                // slabs that crushed nine cutters in ten at a drift (a slab crushes once speed
+                // times the root of its cells passes 12). Bodies over 640 m are as before.)
+                let most = phys.slab_max_cells.min((std::f64::consts::PI * w.planet.radius * w.planet.radius / 64.0) as usize).max(phys.island_max_cells);
                 // Hanging by a thread: rock held on only through strips one cell
                 // wide may snap, the likelier the heavier it is for its hardness.
-                let found = match Self::island_whole(w, s, phys.slab_max_cells, &mut attached, b, flying) {
+                let found = match Self::island_whole(w, s, most, &mut attached, b, flying) {
                     Some(c) => Some(c),
                     None if !seen => None,
-                    None => Self::island_necked(w, s, phys.slab_max_cells, b).filter(|c| {
+                    None => Self::island_necked(w, s, most, b).filter(|c| {
                         let h = mean_hardness(w, c.iter().map(|x| w.material(x.0, x.1))).max(1.0);
                         let p = (c.len() as f64 / (NECK_CELLS_PER_HARDNESS * h)).clamp(0.05, 1.0);
                         crate::noise::unit(crate::noise::hash(0x9EC4, s.0, s.1, self.tick)) < p

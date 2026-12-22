@@ -61,6 +61,16 @@ mod opener;
 mod heatsink;
 #[path = "units/accumulator.rs"]
 mod accumulator;
+#[path = "units/furnace.rs"]
+mod furnace;
+#[path = "units/cargo.rs"]
+mod cargo;
+#[path = "units/research.rs"]
+pub mod research;
+#[path = "units/prize.rs"]
+mod prize;
+pub use prize::PrizeView;
+pub use research::BranchView;
 pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView, StoreView};
 #[path = "units/forester.rs"]
 mod forester;
@@ -843,6 +853,14 @@ pub struct Sim {
     pub(crate) acc_dropped: bool,
     /// The arrival on this body (units/arrival.rs): inactive for the old instant start.
     pub(crate) arrival: arrival::State,
+    /// The furnace ship (units/furnace.rs), the cargo ships (units/cargo.rs), the run tree
+    /// (units/research.rs) and the core, the prize (units/prize.rs).
+    pub furnace: furnace::State,
+    pub cargo_ships: Vec<cargo::CargoShip>,
+    /// Energy put by toward the next cargo ship (E).
+    pub cargo_paid_e: f64,
+    pub research: research::State,
+    pub prize: Option<prize::State>,
     /// Fuel (with its oxygen) taken down to the accumulators, and burnt to
     /// exhaust, in all (kg; the exhaust leaves to space as its smoke).
     pub acc_fuel_kg: f64,
@@ -1023,7 +1041,7 @@ pub struct Sim {
     next_free_build: u64,
     avg_haul: f64,
     last_far_cell: Option<(i64, i64)>,
-    brownout_ticks: u64,
+    pub brownout_ticks: u64,
     window_mined: f64,
     window_brownout: u64,
     pub samples: Vec<Sample>,
@@ -1478,6 +1496,9 @@ impl Sim {
         // (Begun before the first flock opens, which sends its hauler: kept till the cargo ship is
         // loaded.)
         sim.arrival_begin(0);
+        sim.cargo_begin();
+        sim.research_begin();
+        sim.prize_begin();
         sim.build_ring();
         sim.mother_work();
         sim.seed_frontier();
@@ -1573,6 +1594,11 @@ impl Sim {
             accumulators: Vec::new(),
             acc_dropped: false,
             arrival: arrival::State::default(),
+            furnace: Default::default(),
+            cargo_ships: Vec::new(),
+            cargo_paid_e: 0.0,
+            research: Default::default(),
+            prize: None,
             acc_fuel_kg: 0.0,
             acc_eaten_kg: 0.0,
             acc_zapped_kg: 0.0,
@@ -4634,6 +4660,7 @@ impl Sim {
             + self.tunnelers.iter().filter(|b| b.active).count() as f64 * self.eco.tunneler.upkeep
             + self.units.bores.iter().filter(|b| b.active).count() as f64 * self.eco.units.tunneler.upkeep
             + self.units.openers.iter().filter(|o| o.state == OpenState::Bore).count() as f64 * self.eco.units.tunneler.upkeep
+            + if self.eco.hauler.upkeep > 0.0 { self.haulers.iter().filter(|h| h.alive).count() as f64 * self.eco.hauler.upkeep * self.rmult("hauler.upkeep") } else { 0.0 }
     }
 
     /// The scripted idle player: at each check-in, buy the cheapest affordable
@@ -4757,7 +4784,24 @@ impl Sim {
     /// The cutters' levers in force: the run's (`eco.cutter_levers`) times
     /// the live ones (data/tune.toml `cutter_*`).
     pub fn cutter_levers(&self) -> crate::economy::CutterLevers {
-        self.eco.cutter_levers.live(|k, d| self.world.tune.get(k, d))
+        let mut l = self.eco.cutter_levers.live(|k, d| self.world.tune.get(k, d));
+        // (Times the run tree's: units/research.rs.)
+        if !self.research.mult.is_empty() {
+            l.speed *= self.rmult("cutter.speed");
+            l.cut_speed *= self.rmult("cutter.cut_speed");
+            l.cargo *= self.rmult("cutter.cargo");
+            l.health *= self.rmult("cutter.health");
+            l.lifespan *= self.rmult("cutter.lifespan");
+            l.reach *= self.rmult("cutter.reach");
+            l.thrift *= self.rmult("cutter.thrift");
+            l.cost *= self.rmult("cutter.cost");
+        }
+        l
+    }
+
+    /// One energy ship segment's store at the lightest cell (E), with the run tree's factor.
+    pub fn seg_e(&self) -> f64 {
+        self.eco.energy.seg_e * self.rmult("energy.seg_e")
     }
 
     /// Sets the run's levers (an upgrade bought, a run's start): in force
@@ -4879,7 +4923,7 @@ impl Sim {
         // the lightest; the cap the tanks' room at the best cell. src/cells.rs.)
         if self.free_drones.is_none() && self.eco.accumulator.enabled {
             // (Over the swarm's own store, with an arrival: the ships' tanks hold what is above it.)
-            let (seg_e, mult, level) = (self.eco.energy.seg_e, self.cell_mult(), self.cell_level());
+            let (seg_e, mult, level) = (self.seg_e(), self.cell_mult(), self.cell_level());
             let cache = self.swarm_cache();
             let lost = self.store.settle(self.energy - cache, seg_e, mult, level);
             if lost > 0.0 {
@@ -4899,8 +4943,9 @@ impl Sim {
                 // (A purchase can change flight speed.)
                 self.legs_all_changed();
             }
-            // The player launches at the first check-in after it's allowed.
-            if self.ready_at.is_some() && self.launched_at.is_none() && self.free_drones.is_none() {
+            // The player launches at the first check-in after it's allowed (with
+            // `launch.at_core`, once the core is harvested: units/prize.rs).
+            if self.ready_at.is_some() && self.launched_at.is_none() && self.free_drones.is_none() && !self.eco.launch.at_core {
                 self.launched_at = Some(self.time());
                 self.seed_mass = self.eco.launch.seed_mass_k * (self.delivered_credited / 1000.0).sqrt();
             }
@@ -5093,6 +5138,10 @@ impl Sim {
         }
         self.accumulators_hash(&mut mix);
         self.arrival_hash(&mut mix);
+        self.research_hash(&mut mix);
+        mix(self.furnace.burnt_kg.to_bits());
+        mix(self.cargo_ships.len() as u64);
+        mix(self.prize.as_ref().map_or(0, |p| p.left as u64));
         mix(self.mass.to_bits());
         mix(self.harvesters_built);
         mix(self.packet);
@@ -6033,6 +6082,10 @@ impl Sim {
         // The economy's books.
         o.u64(self.next_free_build);
         self.arrival_save(o);
+        self.furnace_save(o);
+        self.cargo_save(o);
+        self.research_save(o);
+        self.prize_save(o);
         o.f64(self.avg_haul);
         put_opt_cell(o, self.last_far_cell);
         o.u64(self.brownout_ticks);
@@ -6238,7 +6291,7 @@ impl Sim {
         // (The reserve's cap is the energy storage ships' tanks', at the cell the swarm packs
         // now; with no accumulator, as it was.)
         if s.eco.accumulator.enabled {
-            let (seg_e, mult, level) = (s.eco.energy.seg_e, s.cell_mult(), s.cell_level());
+            let (seg_e, mult, level) = (s.seg_e(), s.cell_mult(), s.cell_level());
             let cache = s.swarm_cache();
             s.store.settle(s.energy - cache, seg_e, mult, level);
             s.grid.cap = cache + s.store.cap(seg_e, mult, level);
@@ -6329,6 +6382,10 @@ impl Sim {
         s.explosions = r.u64()?;
         s.next_free_build = r.u64()?;
         s.arrival_load(r)?;
+        s.furnace_load(r)?;
+        s.cargo_load(r)?;
+        s.research_load(r)?;
+        s.prize_load(r)?;
         s.avg_haul = r.f64()?;
         s.last_far_cell = get_opt_cell(r)?;
         s.brownout_ticks = r.u64()?;
