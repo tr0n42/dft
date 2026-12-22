@@ -550,6 +550,9 @@ pub struct ResearchSpec {
     /// How many research paths (branches, in order) the swarm can take (0: all): the meta
     /// tree raises it.
     pub paths: usize,
+    /// The steps research is shared out in (10: tenths; Benjamin, 22 Dec: "for now, it's in 10
+    /// percent chunks. we can later upgrade later to finer control"). 0 means 10.
+    pub steps: u32,
 }
 
 /// A branch: a kind of drone or research (Cutters, Haulers, ...), its sub-branches each a line

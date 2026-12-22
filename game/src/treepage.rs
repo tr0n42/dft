@@ -181,7 +181,7 @@ fn wanted(branches: &[BranchView]) -> Vec<(Key, Option<Key>)> {
 fn shape(k: Key) -> (f32, f32) {
     match k {
         Key::Centre => (30.0, 0.0),
-        Key::Branch(_) => (28.0, 210.0),
+        Key::Branch(_) => (40.0, 220.0),
         Key::Line(..) => (12.0, 100.0),
         Key::Done(..) => (6.0, 34.0),
         Key::Current(..) => (12.0, 70.0),
@@ -199,9 +199,9 @@ fn branch_of(k: Key) -> Option<usize> {
 fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<TreePage>, keys: Res<ButtonInput<KeyCode>>) -> Result {
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
-    let (branches, done_n, prize) = {
+    let (branches, done_n, prize, pips) = {
         let out = run.0.out.lock();
-        (out.stats.research.clone(), out.stats.research.iter().map(|b| b.done).sum::<usize>(), out.stats.prize.clone())
+        (out.stats.research.clone(), out.stats.research.iter().map(|b| b.done).sum::<usize>(), out.stats.prize.clone(), out.stats.research_steps.max(1))
     };
     if branches.is_empty() {
         page.open = false;
@@ -395,7 +395,7 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
             let bf = |pos: egui::Pos2, al: egui::Align2, t: &str, px: f32, col: egui::Color32| crate::blockfont::text(&painter, pos, al, t, px, col, Some(egui::Color32::from_rgb(2, 3, 4)));
             let mut hovered: Option<Key> = None;
             let mut obstacles: Vec<egui::Rect> = Vec::new();
-            let mut labels: Vec<(egui::Pos2, f32, egui::Vec2, String, egui::Color32)> = Vec::new();
+            let mut labels: Vec<(egui::Pos2, f32, egui::Vec2, String, egui::Color32, Option<(String, egui::Color32)>)> = Vec::new();
             for node in &page.nodes {
                 let Some(p) = at(node.key) else { continue };
                 let (r, _) = shape(node.key);
@@ -417,7 +417,7 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
                         let br = &branches[b];
                         let c = colour(b);
                         let share = br.weight / total_w.max(1e-9);
-                        tank(&painter, p, r, share as f32, rgb(c, 1.0), rgb(c, 0.16));
+                        tank(&painter, p, r, share as f32, pips, rgb(c, 1.0), rgb(c, 0.16), rgb(c, 0.55));
                         ring(&painter, p, r + 2.0 * B, br.done as f32 / br.total.max(1) as f32, rgb(c, 1.3), rgb(c, 0.22));
                         bf(p, egui::Align2::CENTER_CENTER, &format!("{:.0}%", share * 100.0), 2.0, egui::Color32::WHITE);
                         let rr = bf(p + egui::vec2(0.0, r + 4.0 * B), egui::Align2::CENTER_TOP, &br.name.to_uppercase(), 3.0, rgb(c, 1.15));
@@ -428,7 +428,7 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
                         let c = colour(b);
                         disc(&painter, p, r, rgb(c, 0.6));
                         disc(&painter, p, r - B, rgb(c, 0.18));
-                        labels.push((p, r, p - from, format!("{} {}/{}", ln.name, ln.done.len(), ln.total), rgb(c, 1.05)));
+                        labels.push((p, r, p - from, format!("{} {}/{}", ln.name, ln.done.len(), ln.total), rgb(c, 1.05), None));
                     }
                     Key::Done(b, ..) => {
                         disc(&painter, p, r, rgb(colour(b), 1.0));
@@ -441,13 +441,13 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
                         let lit = if nx.applies { 1.0 } else { 0.45 };
                         disc(&painter, p, r - B, rgb(c, 0.15));
                         ring(&painter, p, r, paid, rgb(c, 1.4 * lit), rgb(c, 0.3 * lit));
-                        labels.push((p, r, p - from, nx.name.clone(), rgb(c, lit * 1.15)));
+                        labels.push((p, r, p - from, nx.name.clone(), rgb(c, lit * 1.15), Some((nx.does.clone(), egui::Color32::from_gray(if nx.applies { 170 } else { 95 })))));
                     }
                     Key::Next(b, l) => {
                         let ln = &branches[b].lines[l];
                         ring(&painter, p, r, 0.0, egui::Color32::from_gray(80), egui::Color32::from_gray(60));
                         if let Some(name) = &ln.after {
-                            labels.push((p, r, p - from, name.clone(), egui::Color32::from_gray(78)));
+                            labels.push((p, r, p - from, name.clone(), egui::Color32::from_gray(78), ln.after_does.clone().map(|d| (d, egui::Color32::from_gray(64)))));
                         }
                     }
                 }
@@ -456,10 +456,15 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
             // from its link first), above; failing all, where it hits least.
             let mut placed: Vec<egui::Rect> = obstacles.clone();
             // (Clear of the title, the controls and the prize, top left and right.)
-            placed.push(egui::Rect::from_min_size(screen.left_top(), egui::vec2(crate::blockfont::measure("L-CLICK DOUBLE   R-CLICK HALVE   SWARM EVEN   DRAG   WHEEL   HOME   TAB BACK", 2.0).x + 40.0, 80.0)));
+            placed.push(egui::Rect::from_min_size(screen.left_top(), egui::vec2(crate::blockfont::measure("L-CLICK +10%   R-CLICK -10%   SWARM EVEN   DRAG   WHEEL   HOME   TAB BACK", 2.0).x + 40.0, 80.0)));
             placed.push(egui::Rect::from_min_max(screen.right_top() + egui::vec2(-360.0, 0.0), screen.right_top() + egui::vec2(0.0, 56.0)));
-            for (p, r, d, text, col) in &labels {
-                let size = crate::blockfont::measure(text, 2.0);
+            for (p, r, d, text, col, sub) in &labels {
+                // (Its name, and under it what it does: 2 px blocks, a line apart.)
+                let line = 9.0 * 2.0;
+                let size = match sub {
+                    Some((t, _)) => egui::vec2(crate::blockfont::measure(text, 2.0).x.max(crate::blockfont::measure(t, 2.0).x), 7.0 * 2.0 + line),
+                    None => crate::blockfont::measure(text, 2.0),
+                };
                 let side = if d.x >= 0.0 { 1.0 } else { -1.0 };
                 let tries = [
                     (*p + egui::vec2(0.0, r + 6.0), egui::Align2::CENTER_TOP),
@@ -470,11 +475,21 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
                 let hits = |rr: egui::Rect| -> f32 { placed.iter().map(|o| { let i = o.intersect(rr); if i.is_positive() { i.area() } else { 0.0 } }).sum() };
                 let best = tries.iter().map(|&(q, al)| (al.anchor_size(q, size).expand(2.0), q, al)).min_by(|a, b| hits(a.0).total_cmp(&hits(b.0))).unwrap();
                 placed.push(best.0);
-                bf(best.1, best.2, text, 2.0, *col);
+                let rr = best.2.anchor_size(best.1, size);
+                let (left, mid_x) = (rr.left(), rr.center().x);
+                let al_x = |w: f32| match best.2.x() {
+                    egui::Align::Min => left,
+                    egui::Align::Center => mid_x - w / 2.0,
+                    egui::Align::Max => rr.right() - w,
+                };
+                bf(egui::pos2(al_x(crate::blockfont::measure(text, 2.0).x), rr.top()), egui::Align2::LEFT_TOP, text, 2.0, *col);
+                if let Some((t, c2)) = sub {
+                    bf(egui::pos2(al_x(crate::blockfont::measure(t, 2.0).x), rr.top() + line), egui::Align2::LEFT_TOP, t, 2.0, *c2);
+                }
             }
             // The frame: the title, the controls, the prize.
             bf(screen.left_top() + egui::vec2(24.0, 20.0), egui::Align2::LEFT_TOP, "UPGRADE TREE", 4.0, egui::Color32::from_gray(215));
-            bf(screen.left_top() + egui::vec2(24.0, 58.0), egui::Align2::LEFT_TOP, "L-CLICK DOUBLE   R-CLICK HALVE   SWARM EVEN   DRAG   WHEEL   HOME   TAB BACK", 2.0, egui::Color32::from_gray(110));
+            bf(screen.left_top() + egui::vec2(24.0, 58.0), egui::Align2::LEFT_TOP, "L-CLICK +10%   R-CLICK -10%   SWARM EVEN   DRAG   WHEEL   HOME   TAB BACK", 2.0, egui::Color32::from_gray(110));
             if let Some(pz) = &prize {
                 let s = match pz.harvested_at {
                     Some(_) => format!("{} HARVESTED", pz.name.to_uppercase()),
@@ -528,8 +543,9 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
         }
     }
     // Clicks (Benjamin, 22 Dec: "I imagine it working like energy distribution in Elite
-    // Dangerous"): a drone node's share doubled, the others giving it up in proportion (right
-    // click halves it, they take the rest); the swarm shares it evenly. Shares always make 100%.
+    // Dangerous"; "for now, it's in 10 percent chunks"): a drone node gains a step, from whichever
+    // other holds most; right click gives one back, to whichever holds least; the swarm shares
+    // them evenly. Always `steps` steps in all (10: 100%).
     let hit = |q: egui::Pos2| -> Option<Key> {
         page.nodes.iter().filter(|n| matches!(n.key, Key::Centre | Key::Branch(_))).find(|n| (mid + n.p * zoom - q).length() < shape(n.key).0 + 14.0).map(|n| n.key)
     };
@@ -540,12 +556,11 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
         if resp.clicked() {
             match target {
                 Some(Key::Centre) => {
-                    let n = w.len().max(1) as f64;
-                    w.iter_mut().for_each(|x| *x = 1.0 / n);
+                    w = even(w.len(), pips).into_iter().map(|x| x as f64).collect();
                     changed = true;
                 }
                 Some(Key::Branch(b)) => {
-                    w = redistribute(&w, b, 2.0);
+                    w = step_up(&to_steps(&w, pips), b).into_iter().map(|x| x as f64).collect();
                     changed = true;
                 }
                 _ => {}
@@ -553,7 +568,7 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
         } else if resp.secondary_clicked()
             && let Some(Key::Branch(b)) = target
         {
-            w = redistribute(&w, b, 0.5);
+            w = step_down(&to_steps(&w, pips), b).into_iter().map(|x| x as f64).collect();
             changed = true;
         }
     }
@@ -575,39 +590,76 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
     Ok(())
 }
 
-/// Shares after drone node b's is multiplied by `k` (2: doubled, 0.5: halved), the rest of the
-/// 100% shared among the others in proportion to what they had. A share is kept between 0 and 80%.
-fn redistribute(w: &[f64], b: usize, k: f64) -> Vec<f64> {
+/// The weights as whole steps of `steps` (largest remainders first, summing to `steps`).
+fn to_steps(w: &[f64], steps: u32) -> Vec<u32> {
     let n = w.len();
     let sum: f64 = w.iter().sum();
-    let s: Vec<f64> = if sum > 0.0 { w.iter().map(|x| x / sum).collect() } else { vec![1.0 / n.max(1) as f64; n] };
-    let mine = if s[b] <= 0.0 && k > 1.0 { 0.5 / n as f64 } else { (s[b] * k).min(0.8) };
-    let mine = if mine < 0.01 { 0.0 } else { mine };
-    let rest_was = 1.0 - s[b];
-    (0..n)
-        .map(|i| {
-            if i == b {
-                mine
-            } else if rest_was > 1e-9 {
-                s[i] / rest_was * (1.0 - mine)
-            } else {
-                (1.0 - mine) / (n - 1).max(1) as f64
-            }
-        })
-        .collect()
+    if n == 0 {
+        return Vec::new();
+    }
+    if sum <= 0.0 {
+        return even(n, steps);
+    }
+    let exact: Vec<f64> = w.iter().map(|x| x / sum * steps as f64).collect();
+    let mut out: Vec<u32> = exact.iter().map(|x| x.floor() as u32).collect();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| (exact[b] - exact[b].floor()).total_cmp(&(exact[a] - exact[a].floor())).then(a.cmp(&b)));
+    let mut left = steps - out.iter().sum::<u32>();
+    for i in order {
+        if left == 0 {
+            break;
+        }
+        out[i] += 1;
+        left -= 1;
+    }
+    out
 }
 
-/// A disc of blocks filled from the bottom to `level` (0..1) in `full`, the rest `empty`.
-fn tank(painter: &egui::Painter, c: egui::Pos2, r: f32, level: f32, full: egui::Color32, empty: egui::Color32) {
+/// The steps shared as evenly as they go (the first branches take any left over).
+fn even(n: usize, steps: u32) -> Vec<u32> {
+    (0..n).map(|i| steps / n as u32 + (i < (steps as usize % n)) as u32).collect()
+}
+
+/// A step more for branch b (Benjamin, 22 Dec: "in 10 percent chunks"), taken from whichever other
+/// holds most (the first of them on a tie); none if it holds them all.
+fn step_up(s: &[u32], b: usize) -> Vec<u32> {
+    let mut s = s.to_vec();
+    if let Some(k) = (0..s.len()).filter(|&i| i != b && s[i] > 0).max_by(|&x, &y| s[x].cmp(&s[y]).then(y.cmp(&x))) {
+        s[k] -= 1;
+        s[b] += 1;
+    }
+    s
+}
+
+/// A step less for branch b, given to whichever other holds least (the first of them on a tie).
+fn step_down(s: &[u32], b: usize) -> Vec<u32> {
+    let mut s = s.to_vec();
+    if s[b] > 0
+        && let Some(k) = (0..s.len()).filter(|&i| i != b).min_by(|&x, &y| s[x].cmp(&s[y]).then(x.cmp(&y)))
+    {
+        s[b] -= 1;
+        s[k] += 1;
+    }
+    s
+}
+
+/// A disc of blocks filled from the bottom to `level` (0..1) in `full`, the rest `empty`, in
+/// `steps` bands (each band's top row in `seam`, as the pips of a power distributor).
+fn tank(painter: &egui::Painter, c: egui::Pos2, r: f32, level: f32, steps: u32, full: egui::Color32, empty: egui::Color32, seam: egui::Color32) {
     let c = snap(c);
     let n = (r / B).ceil() as i32;
-    let line = c.y + r - 2.0 * r * level.clamp(0.0, 1.0);
+    let rows = 2 * n + 1;
+    let lit = (level.clamp(0.0, 1.0) * steps as f32).round() as i32;
     for j in -n..=n {
+        // (Its row from the bottom, and the band that row is in.)
+        let from_bottom = n - j;
+        let band = (from_bottom * steps as i32) / rows;
+        let band_top = ((band + 1) * rows + steps as i32 - 1) / steps as i32 - 1 == from_bottom;
         for i in -n..=n {
             let (x, y) = (i as f32 * B, j as f32 * B);
             if x * x + y * y <= r * r {
-                let yy = c.y + y;
-                painter.rect_filled(egui::Rect::from_min_size(egui::pos2(c.x + x - B / 2.0, yy - B / 2.0), egui::vec2(B, B)), 0.0, if yy >= line { full } else { empty });
+                let col = if band < lit { if band_top && band + 1 < lit { seam } else { full } } else { empty };
+                painter.rect_filled(egui::Rect::from_min_size(egui::pos2(c.x + x - B / 2.0, c.y + y - B / 2.0), egui::vec2(B, B)), 0.0, col);
             }
         }
     }
@@ -621,7 +673,7 @@ fn card(k: Key, branches: &[BranchView], total_w: f64) -> (String, egui::Color32
         Key::Branch(b) => {
             let br = &branches[b];
             let share = br.weight / total_w.max(1e-9) * 100.0;
-            (br.name.to_uppercase(), rgb(colour(b), 1.1), vec![format!("SHARE  {share:.0}%"), format!("LEVELS  {}/{}", br.done, br.total), "L-CLICK  DOUBLE".into(), "R-CLICK  HALVE".into()])
+            (br.name.to_uppercase(), rgb(colour(b), 1.1), vec![format!("SHARE  {share:.0}%"), format!("LEVELS  {}/{}", br.done, br.total), "L-CLICK  +10%".into(), "R-CLICK  -10%".into()])
         }
         Key::Line(b, l) => {
             let ln = &branches[b].lines[l];
@@ -648,32 +700,34 @@ fn card(k: Key, branches: &[BranchView], total_w: f64) -> (String, egui::Color32
 
 #[cfg(test)]
 mod tests {
-    use super::redistribute;
-
-    fn close(a: &[f64], b: &[f64]) -> bool {
-        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
-    }
+    use super::{even, step_down, step_up, to_steps};
 
     #[test]
-    fn shares_move_like_power_distribution() {
-        // Four at a quarter; one doubled takes from the rest in proportion, still 100%.
-        let even = vec![0.25; 4];
-        let a = redistribute(&even, 0, 2.0);
-        assert!(close(&a, &[0.5, 1.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0]), "{a:?}");
-        // One of the small ones doubled: from everyone else, in proportion.
-        let b = redistribute(&a, 1, 2.0);
-        assert!((b[1] - 1.0 / 3.0).abs() < 1e-9 && (b.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{b:?}");
-        assert!(b[0] > b[2] && (b[2] - b[3]).abs() < 1e-12, "{b:?}");
-        // Halved: the rest take it back; none above 80%.
-        let c = redistribute(&a, 0, 0.5);
-        assert!(close(&c, &even), "{c:?}");
-        let mut d = even.clone();
-        for _ in 0..5 {
-            d = redistribute(&d, 2, 2.0);
+    fn shares_move_in_tenths() {
+        // Even in tenths: four branches, 30/30/20/20.
+        let e = even(4, 10);
+        assert_eq!(e, vec![3, 3, 2, 2]);
+        // A click: one more for it, from whichever other holds most.
+        let a = step_up(&e, 3);
+        assert_eq!(a, vec![2, 3, 2, 3]);
+        assert_eq!(a.iter().sum::<u32>(), 10);
+        // A right click: one back, to whichever other holds least.
+        let b = step_down(&a, 1);
+        assert_eq!(b, vec![3, 2, 2, 3]);
+        // Up to all ten, never past; down to none, never under.
+        let mut c = e.clone();
+        for _ in 0..20 {
+            c = step_up(&c, 0);
         }
-        assert!((d[2] - 0.8).abs() < 1e-9 && (d.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{d:?}");
-        // From the plan's weights (3, 0, 1, 3): shares, then doubled.
-        let e = redistribute(&[3.0, 0.0, 1.0, 3.0], 1, 2.0);
-        assert!(e[1] > 0.0 && (e.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{e:?}");
+        assert_eq!(c, vec![10, 0, 0, 0]);
+        let mut d = e.clone();
+        for _ in 0..20 {
+            d = step_down(&d, 2);
+        }
+        assert_eq!(d[2], 0);
+        assert_eq!(d.iter().sum::<u32>(), 10);
+        // A plan's weights (3, 0, 1, 3) to tenths: 43%, 0, 14%, 43% rounds to 4, 0, 2, 4.
+        assert_eq!(to_steps(&[3.0, 0.0, 1.0, 3.0], 10), vec![4, 0, 2, 4]);
+        assert_eq!(to_steps(&[0.0; 4], 10), vec![3, 3, 2, 2]);
     }
 }

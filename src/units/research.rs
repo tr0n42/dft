@@ -59,6 +59,8 @@ pub struct LineView {
     pub done: Vec<(String, String)>,
     pub next: Option<LevelView>,
     pub after: Option<String>,
+    /// What the one after does.
+    pub after_does: Option<String>,
     pub total: usize,
 }
 
@@ -247,6 +249,11 @@ impl Sim {
         format!("{}: {}", br.name, br.line[l].level[level].name)
     }
 
+    /// The steps research is shared out in (10 for now: tenths).
+    pub fn research_steps(&self) -> u32 {
+        if self.eco.research.steps == 0 { 10 } else { self.eco.research.steps }
+    }
+
     /// The branches, for the panel and the tree page (only the paths the swarm can take).
     pub fn research_view(&self) -> Vec<BranchView> {
         let spec = &self.eco.research;
@@ -273,6 +280,7 @@ impl Sim {
                             done: ln.level[..at.min(ln.level.len())].iter().map(|x| (x.name.clone(), x.does.clone())).collect(),
                             next: ln.level.get(at).map(|x| LevelView { name: x.name.clone(), does: x.does.clone(), paid_kg: if x.kg > 0.0 { pk / x.kg } else { 1.0 }, paid_e: if x.e > 0.0 { pe / x.e } else { 1.0 }, applies: self.level_applies(x), kg: x.kg, e: x.e }),
                             after: ln.level.get(at + 1).map(|x| x.name.clone()),
+                            after_does: ln.level.get(at + 1).map(|x| x.does.clone()),
                             total: ln.level.len(),
                         }
                     })

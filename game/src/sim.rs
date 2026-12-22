@@ -192,6 +192,8 @@ pub struct Stats {
     /// The run tree, the core (the prize), the furnace ship (draw 0..1, the element it burns,
     /// whether there is one) and the cargo ships (their holds, kg; empty with storage off).
     pub research: Vec<dft_sim::swarm::BranchView>,
+    /// The steps research is shared out in (10: tenths).
+    pub research_steps: u32,
     pub prize: Option<dft_sim::swarm::PrizeView>,
     pub furnace: Option<(f32, u16)>,
     /// The exit, once the core is harvested (dft-sim units/exit.rs).
@@ -1198,6 +1200,7 @@ fn run(shared: &Shared) {
                 stats.accs = s.accumulator_views();
                 stats.arrival = s.arrival_view();
                 stats.research = s.research_view();
+                stats.research_steps = s.research_steps();
                 stats.prize = s.prize_view();
                 stats.exit = s.exit_view();
                 stats.furnace = (s.eco.furnace.enabled && s.eco.accumulator.enabled).then_some((s.furnace.draw as f32, s.furnace.el));

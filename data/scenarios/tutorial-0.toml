@@ -115,6 +115,7 @@ e_per_s = 4                    # ...and (E), shared out by weight
 keep_e = 0.0                   # it takes its share before building does
 plan = [ { at_min = 0, weights = { cutters = 1, haulers = 1, cargo = 1, energy = 1 } } ]
 paths = 4                      # research paths the swarm can take (the meta tree raises it)
+steps = 10                     # research is shared out in tenths (finer control comes as an upgrade)
 
 # The tree: branches (drones and research kinds), each with sub-branches, each a run of levels.
 # A sub-branch with `after` appears once another of its branch has that many levels, so the web

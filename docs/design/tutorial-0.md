@@ -53,8 +53,11 @@ No factory bays and no replicator: the swarm makes its own parts a few at a time
   A level costs nothing while it would do nothing (no cutter upgrades before cutters, no barge
   upgrades before a barge); its share goes to the rest. `research.paths` caps the branches.
 - **The page** (game/src/treepage.rs; Tab, or the panel's button): a full black screen over the
-  running game, a neuron web in 4 px blocks grown out of one node. Drone nodes: left click more
-  weight, right click less; the centre evens them. Springs, charges and damping; each level done
+  running game, a neuron web in 4 px blocks grown out of one node. Drone nodes are tanks filled
+  to their share in tenths (`research.steps`, 10 for now; finer control later as an upgrade): left
+  click a tenth more, from whichever other holds most; right click a tenth back, to whichever holds
+  least; the centre evens them (four branches: 30/30/20/20). Upgrade nodes show their effect under
+  their name; hover cards give cost and progress. Text in DFT Block, the game's own font. Springs, charges and damping; each level done
   jolts the web around the new node. Drag pans, the wheel zooms, Home centres.
 - **The exit** (src/units/exit.rs): the core harvested, every cutter comes home into its hauler
   (as a worn-out one is), haulers come up and are broken down into the swarm, then the barges,
