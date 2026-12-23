@@ -4458,6 +4458,15 @@ and then have another tab for a material catalog"), commits 7833d9d to 1544418:*
 - **The Hoard** has three tabs: the periodic table, a 532-card material catalogue, and the machines and parts
   brought home.
 
+**And: the swarm's ideas (the Forge page), seeded galaxies, the Hubble palette, the missed materials.**
+- **The swarm's ideas.** The game-flow critic sorted every upgrade we have talked about into 77 meta, 54 in-run and
+  23 lottery ideas (data/meta-tree.toml, docs/design/meta-tree.md, with 14 open questions). The Stellar Forge page
+  now shows them as a web of thought bubbles (game/src/ideas.rs), fully visible. Nothing can be bought there yet:
+  Benjamin wants to go through them one by one.
+- **Galaxies.** `galaxy = "shared"` or `"seeded"` in data/campaign.toml. The book keeps the galaxy's seed.
+- **The Hubble palette** (galaxy::hubble) colours the sky and the map's nebulae.
+- **The Hoard's catalogue** shows only the materials found, then the missed ones darker.
+
 **Open, in order (from the director's answers-2.md):**
 1. S3: the body cached and patched only where the field is, to win back about 3 ms.
 2. S5: drones docked on each complex's hull that undock on hover and re-dock in ropes.

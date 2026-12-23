@@ -53,7 +53,7 @@ id = "evolutionary-accelerator"
 name = "EVOLUTIONARY ACCELERATOR"
 tree = "lottery"
 branch = "KNOWLEDGE"
-stage = 2
+stage = 1
 after = ["stellar-forge"]
 state = "partly"
 blurb = "Vats and arcs. Mutations that take hold stay for good."
@@ -1000,7 +1000,7 @@ stage = 3
 after = ["spotter"]
 state = "partly"
 blurb = "Rods and slugs from orbit. Mass, shape, speed."
-source = "Benjamin, 3 Dec: \"we'll be building 'spotter' drones that call in kinetic artillery from space. We should be able to dynicamlly move between mass, shape, and speed of the incoming projectile.\""
+source = "Benjamin, 3 Dec: \"we'll be building \"spotter\" drones that call in kinetic artillery from space. We should be able to dynicamlly move between mass, shape, and speed of the incoming projectile.\""
 
 [[node]]
 id = "launcher"
@@ -1491,3 +1491,247 @@ after = ["steer-the-roll", "menagerie"]
 state = "idea"
 blurb = "Counts every kind of matter there is. The catalogue's last page."
 source = "Benjamin, 23 Dec: \"don't show a total number of materials in the universe either. We will make an upgrade for that later as an endgame goal\""
+
+# ---------------------------------------------------------------- LOTTERY: the Evolutionary Accelerator
+
+[[node]]
+id = "head-start"
+name = "HEAD START"
+tree = "lottery"
+branch = "SWARM"
+stage = 1
+after = ["evolutionary-accelerator", "cutting-power"]
+state = "idea"
+blurb = "Every run opens a tier up in one lever."
+source = "Benjamin, 15 Dec: \"We will be using the lottery system to allow us to permanently upgrade our swarm right off the bat\""
+
+[[node]]
+id = "haul-survives"
+name = "TIGHT PULSE"
+tree = "lottery"
+branch = "VOYAGE"
+stage = 1
+after = ["evolutionary-accelerator", "pulse-lens"]
+state = "idea"
+blurb = "+5% of the haul survives the pulse."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-23-home-base)"
+
+[[node]]
+id = "reserve-plus"
+name = "DEEP RESERVE"
+tree = "lottery"
+branch = "POWER"
+stage = 2
+after = ["evolutionary-accelerator", "storage-cap"]
+state = "idea"
+blurb = "+10% reserve cap, for good."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-energy)"
+
+[[node]]
+id = "element-boon"
+name = "FAVOURED ELEMENT"
+tree = "lottery"
+branch = "MATTER"
+stage = 2
+after = ["evolutionary-accelerator", "material-multipliers"]
+state = "idea"
+blurb = "+15% from one element, rolled each run."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-accumulator)"
+
+[[node]]
+id = "digestion-in-flight"
+name = "STOMACH HOLDS"
+tree = "lottery"
+branch = "MACHINES"
+stage = 3
+after = ["evolutionary-accelerator", "hauler-hold"]
+state = "idea"
+blurb = "Haulers digest their load on the way up."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
+
+[[node]]
+id = "blast-harvest"
+name = "BLAST HARVEST"
+tree = "lottery"
+branch = "WEAPONS"
+stage = 3
+after = ["evolutionary-accelerator", "sapper"]
+state = "idea"
+blurb = "Each blast pays back part of its yield as power."
+source = "Benjamin, 15 Dec: \"Destruction is our hobby but consumption is our mandate.\" (docs/design/upgrade-ideas.md)"
+
+[[node]]
+id = "overflow-growth"
+name = "OVERFLOW"
+tree = "lottery"
+branch = "SWARM"
+stage = 3
+after = ["evolutionary-accelerator", "storage-cap"]
+state = "idea"
+blurb = "Wasted power lengthens the mother swarm."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-energy)"
+
+[[node]]
+id = "spore-pulse"
+name = "SPORE PULSE"
+tree = "lottery"
+branch = "VOYAGE"
+stage = 3
+after = ["evolutionary-accelerator", "more-cards"]
+state = "idea"
+blurb = "Bodies passed over are seeded. Met again, half eaten."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-23-home-base)"
+
+[[node]]
+id = "clean-burn"
+name = "CLEAN BURN"
+tree = "lottery"
+branch = "POWER"
+stage = 3
+after = ["evolutionary-accelerator", "burn-efficiency"]
+state = "idea"
+blurb = "The furnace starts at its cleanest. No flame, only shimmer."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-20-accumulator-and-storage)"
+
+[[node]]
+id = "budding"
+name = "BUDDING"
+tree = "lottery"
+branch = "SWARM"
+stage = 4
+after = ["evolutionary-accelerator", "hauler-hold"]
+state = "idea"
+blurb = "Full haulers root into the mother swarm. Trips shorten."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
+
+[[node]]
+id = "heredity"
+name = "HEREDITY"
+tree = "lottery"
+branch = "POWER"
+stage = 4
+after = ["evolutionary-accelerator", "acc-herd"]
+state = "idea"
+blurb = "Each Accumulator bred from the last run's best."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-17-acc-variety)"
+
+[[node]]
+id = "unmastered"
+name = "UNMASTERED"
+tree = "lottery"
+branch = "POWER"
+stage = 4
+after = ["evolutionary-accelerator", "fusion-device"]
+state = "idea"
+blurb = "Cutters a device kills are rebuilt from their own mass."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-18-exotic-devices-design)"
+
+[[node]]
+id = "dark-battery"
+name = "DARK BATTERY"
+tree = "lottery"
+branch = "POWER"
+stage = 4
+after = ["evolutionary-accelerator", "swarm-battery"]
+state = "idea"
+blurb = "The reserve carries over between runs."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-energy)"
+
+[[node]]
+id = "trophies"
+name = "TROPHIES"
+tree = "lottery"
+branch = "MACHINES"
+stage = 4
+after = ["evolutionary-accelerator", "abductor"]
+state = "idea"
+blurb = "Silenced worlds leave a piece grafted on. A small bonus each."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-17-acc-variety)"
+
+[[node]]
+id = "dark-hull"
+name = "DARK HULL"
+tree = "lottery"
+branch = "MACHINES"
+stage = 5
+after = ["evolutionary-accelerator", "quiet-swarm"]
+state = "idea"
+blurb = "Haulers fly dark. Civilisations don't escalate."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
+
+[[node]]
+id = "feral-orbit"
+name = "FERAL ORBIT"
+tree = "lottery"
+branch = "WEAPONS"
+stage = 5
+after = ["evolutionary-accelerator", "antimatter-device"]
+state = "idea"
+blurb = "Antimatter strikes hunt whatever makes a signal."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-17-accumulator-devices)"
+
+[[node]]
+id = "cold-world"
+name = "COLD WORLD"
+tree = "lottery"
+branch = "POWER"
+stage = 5
+after = ["evolutionary-accelerator", "sky-city"]
+state = "idea"
+blurb = "A surrounded world's core heat drunk as power."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-energy)"
+
+[[node]]
+id = "tapped-worlds"
+name = "TAPPED WORLDS"
+tree = "lottery"
+branch = "POWER"
+stage = 5
+after = ["evolutionary-accelerator", "cold-world"]
+state = "idea"
+blurb = "Each eaten world keeps a relay. Power trickles home."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-20-energy-creature)"
+
+[[node]]
+id = "husk-drive"
+name = "HUSK DRIVE"
+tree = "lottery"
+branch = "VOYAGE"
+stage = 5
+after = ["evolutionary-accelerator", "launch-anywhere"]
+state = "idea"
+blurb = "The pulse burns the husk, not the haul."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-23-home-base)"
+
+[[node]]
+id = "dark-wake"
+name = "DARK WAKE"
+tree = "lottery"
+branch = "VOYAGE"
+stage = 5
+after = ["evolutionary-accelerator", "quiet-swarm"]
+state = "idea"
+blurb = "The pulse leaves no flash. Nothing on the route notices."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-23-home-base)"
+
+[[node]]
+id = "hawking-bloom"
+name = "HAWKING BLOOM"
+tree = "lottery"
+branch = "POWER"
+stage = 6
+after = ["evolutionary-accelerator", "black-hole-device"]
+state = "idea"
+blurb = "The hole evaporates at launch. The next run starts charged."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-17-accumulator-devices)"
+
+[[node]]
+id = "collapse"
+name = "COLLAPSE"
+tree = "lottery"
+branch = "POWER"
+stage = 6
+after = ["evolutionary-accelerator", "cell-kinds"]
+state = "idea"
+blurb = "Singularity ships sink into the core. The world comes home."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-20-energy-ships)"

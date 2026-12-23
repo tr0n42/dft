@@ -28,7 +28,7 @@ pub struct IdeasState {
     tab: usize,
     pan: egui::Vec2,
     zoom: f32,
-    laid: Vec<Option<Vec<(usize, Pos2, f32)>>>,
+    laid: Vec<Option<(Vec<(usize, Pos2, f32)>, [f32; 6])>>,
 }
 
 const BRANCHES: [&str; 7] = ["SWARM", "MACHINES", "WEAPONS", "POWER", "MATTER", "VOYAGE", "KNOWLEDGE"];
@@ -62,49 +62,97 @@ fn hash01(s: &str, k: u64) -> f32 {
 /// The web is wider than tall, to use the screen.
 const STRETCH: f32 = 1.8;
 
-/// A stage's ring (world units, before the stretch).
-fn ring_r(stage: u32) -> f32 {
-    150.0 + 125.0 * (stage as f32 - 1.0)
-}
 
-/// The bubble's radius (world units) by how much it says.
-fn radius(n: &Node) -> f32 {
-    52.0 + (n.name.len() as f32 * 1.2).min(22.0)
-}
-
-/// Lay a tab's ideas out: rings by stage, sectors by branch, pushed apart until they don't touch.
-fn lay(nodes: &[Node], tree: &str) -> Vec<(usize, Pos2, f32)> {
-    let mine: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].tree == tree).collect();
-    let mut out: Vec<(usize, Pos2, f32)> = Vec::new();
-    let sector = std::f32::consts::TAU / BRANCHES.len() as f32;
-    for (bi, b) in BRANCHES.iter().enumerate() {
-        for stage in 1..=6u32 {
-            let group: Vec<usize> = mine.iter().copied().filter(|&i| nodes[i].stage.clamp(1, 6) == stage && (nodes[i].branch == *b || (bi == 6 && !BRANCHES.contains(&nodes[i].branch.as_str())))).collect();
-            let n = group.len();
-            for (k, &i) in group.iter().enumerate() {
-                let ring = ring_r(stage) + 30.0 * ((k % 2) as f32);
-                let a = -std::f32::consts::FRAC_PI_2 + sector * bi as f32 + sector * (0.1 + 0.8 * (k as f32 + 0.5) / n as f32);
-                out.push((i, pos2(ring * a.cos() * STRETCH, ring * a.sin()), radius(&nodes[i])));
-            }
+/// A name broken into lines of at most `w` pixels at `size`.
+fn lines_of(name: &str, size: f32, w: f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in name.split_whitespace() {
+        let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        if crate::blockfont::measure(&next, size).x > w && !cur.is_empty() {
+            lines.push(std::mem::take(&mut cur));
+            cur = word.to_string();
+        } else {
+            cur = next;
         }
     }
-    // Pushed apart (no overlaps), pulled lightly back toward their ring.
-    for _ in 0..80 {
-        for a in 0..out.len() {
-            for b in (a + 1)..out.len() {
-                let d = out[b].1 - out[a].1;
-                let need = out[a].2 + out[b].2 + 36.0;
-                let len = d.length().max(0.01);
-                if len < need {
-                    let push = d / len * (need - len) * 0.5;
-                    out[a].1 -= push;
-                    out[b].1 += push;
+    lines.push(cur);
+    lines
+}
+
+/// Lay a tab's ideas out in screen pixels (at zoom 1): each idea a box for its bubble and its name
+/// under it; a ring for each stage, big enough to hold its boxes round it, the ideas spread evenly
+/// in branch order; then the boxes pushed apart until none overlap. Returns the places (the
+/// bubble's middle and radius) and the rings' radii (x; y is less by the stretch).
+fn lay(nodes: &[Node], tree: &str, bpx: f32) -> (Vec<(usize, Pos2, f32)>, [f32; 6]) {
+    let mine: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].tree == tree).collect();
+    let border = |b: &str| BRANCHES.iter().position(|x| *x == b).unwrap_or(BRANCHES.len());
+    let lsize = bpx * LABEL;
+    // Each idea's bubble radius and box (w, h), the bubble at the box's top.
+    let boxes: Vec<(f32, f32, f32)> = mine
+        .iter()
+        .map(|&i| {
+            let r = (9.0 + nodes[i].name.len() as f32 * 0.25).clamp(9.0, 15.0) * bpx / 4.0;
+            let ls = lines_of(&nodes[i].name, lsize, 34.0 * bpx);
+            let lw = ls.iter().map(|l| crate::blockfont::measure(l, lsize).x).fold(0.0, f32::max);
+            (r, lw.max(2.0 * r) + 4.0 * bpx, 2.0 * r + ls.len() as f32 * 8.5 * lsize + 3.0 * bpx)
+        })
+        .collect();
+    let mut place: Vec<(usize, Pos2, f32, f32, f32)> = Vec::new(); // id, middle of box, r, w, h
+    let mut rings = [0.0f32; 6];
+    let mut prev = 26.0 * bpx;
+    for stage in 1..=6u32 {
+        let mut group: Vec<usize> = (0..mine.len()).filter(|&k| nodes[mine[k]].stage.clamp(1, 6) == stage).collect();
+        group.sort_by_key(|&k| (border(&nodes[mine[k]].branch), nodes[mine[k]].id.clone()));
+        // (Round an ellipse of radii R and R/STRETCH: about pi R (1 + 1/STRETCH).)
+        let foot: f32 = group.iter().map(|&k| boxes[k].1 + 2.0 * bpx).sum();
+        let need = foot / (std::f32::consts::PI * (1.0 + 1.0 / STRETCH));
+        let r = need.max(prev + 26.0 * bpx);
+        rings[stage as usize - 1] = if group.is_empty() { prev } else { r };
+        if !group.is_empty() {
+            prev = r;
+        }
+        let n = group.len().max(1);
+        let turn = 0.37 * stage as f32;
+        for (q, &k) in group.iter().enumerate() {
+            let a = -std::f32::consts::FRAC_PI_2 + turn + std::f32::consts::TAU * (q as f32 + 0.5) / n as f32;
+            place.push((mine[k], pos2(r * a.cos(), r * a.sin() / STRETCH), boxes[k].0, boxes[k].1, boxes[k].2));
+        }
+    }
+    // Pushed apart: boxes overlapping move apart along the axis they overlap least on.
+    let gap = 2.0 * bpx;
+    for _ in 0..200 {
+        let mut moved = false;
+        for a in 0..place.len() {
+            for b in (a + 1)..place.len() {
+                let (pa, pb) = (place[a].1, place[b].1);
+                let ox = (place[a].3 + place[b].3) / 2.0 + gap - (pb.x - pa.x).abs();
+                let oy = (place[a].4 + place[b].4) / 2.0 + gap - (pb.y - pa.y).abs();
+                if ox > 0.0 && oy > 0.0 {
+                    moved = true;
+                    if ox / STRETCH < oy {
+                        let s = if pb.x >= pa.x { 1.0 } else { -1.0 };
+                        place[a].1.x -= s * ox / 2.0;
+                        place[b].1.x += s * ox / 2.0;
+                    } else {
+                        let s = if pb.y >= pa.y { 1.0 } else { -1.0 };
+                        place[a].1.y -= s * oy / 2.0;
+                        place[b].1.y += s * oy / 2.0;
+                    }
                 }
             }
         }
+        if !moved {
+            break;
+        }
     }
-    out
+    // The bubble at the top of its box.
+    let out = place.iter().map(|&(i, p, r, _, h)| (i, pos2(p.x, p.y - h / 2.0 + r), r)).collect();
+    (out, rings)
 }
+
+/// The names under the bubbles, as a share of the page's text size.
+const LABEL: f32 = 0.62;
 
 /// The Forge's page: the web of ideas. Nothing is bought here yet.
 pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt, now: f64) {
@@ -153,16 +201,21 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     };
     let tree = TABS[st.tab].1;
     if st.laid[st.tab].is_none() {
-        st.laid[st.tab] = Some(lay(&nodes, tree));
+        st.laid[st.tab] = Some(lay(&nodes, tree, bpx));
     }
-    let laid = st.laid[st.tab].clone().unwrap_or_default();
+    let (laid, rings) = st.laid[st.tab].clone().unwrap_or_default();
     // The view: drag pans, the wheel zooms about the pointer.
     let resp = ui.allocate_rect(body, egui::Sense::drag());
     if resp.dragged() {
         st.pan += resp.drag_delta();
     }
-    let outer = ring_r(6) + 170.0;
-    let fit = (body.height() / 2.0 / outer).min(body.width() / 2.0 / (outer * STRETCH));
+    // (Laid out in pixels: fit the whole web, its widest and tallest boxes, to the page.)
+    let (mut ex, mut ey) = (1.0f32, 1.0f32);
+    for (_, p, r) in &laid {
+        ex = ex.max(p.x.abs() + 20.0 * bpx);
+        ey = ey.max((p.y - r).abs().max((p.y + r + 20.0 * bpx).abs()));
+    }
+    let fit = (body.width() / 2.0 / ex).min(body.height() / 2.0 / ey).min(1.5);
     if resp.hovered() {
         let scroll = ui.ctx().input(|i| i.smooth_scroll_delta.y);
         if scroll != 0.0 {
@@ -183,13 +236,16 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     let b = (2.0 * bpx * 0.5 * st.zoom.sqrt()).round().max(2.0);
     // The stages: dotted rings, named.
     for (si, name) in STAGES.iter().enumerate() {
-        let r = (ring_r(si as u32 + 1) + 15.0) * k;
-        let n = (r * STRETCH * std::f32::consts::TAU / (b * 4.0)) as usize;
+        let r = rings[si] * k;
+        if r <= 0.0 || (si > 0 && rings[si] == rings[si - 1]) {
+            continue;
+        }
+        let n = (r * std::f32::consts::TAU / (b * 4.0)) as usize;
         for i in 0..n {
             let a = i as f32 / n as f32 * std::f32::consts::TAU;
-            blk(&mut mesh, centre + vec2(a.cos() * STRETCH, a.sin()) * r, b * 0.5, Color32::from_gray(34));
+            blk(&mut mesh, centre + vec2(a.cos(), a.sin() / STRETCH) * r, b * 0.5, Color32::from_gray(34));
         }
-        crate::blockfont::text(&painter, centre + vec2(0.0, -r - 3.0), egui::Align2::CENTER_BOTTOM, name, bpx * 0.7, Color32::from_gray(64), None);
+        crate::blockfont::text(&painter, centre + vec2(0.0, -r / STRETCH - 3.0), egui::Align2::CENTER_BOTTOM, name, bpx * 0.7, Color32::from_gray(64), None);
     }
     // The swarm's mind in the middle: a knot of drones, thinking.
     for d in 0..90 {
@@ -217,7 +273,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         let (s0, s1) = (from + u * fr, to_p - u * *r * k);
         let span = (s1 - s0).length();
         let count = (span / (14.0 * k.max(0.3))).clamp(2.0, 9.0) as usize;
-        let col = branch_colour(&n.branch).gamma_multiply(0.55);
+        let col = branch_colour(&n.branch).gamma_multiply(0.32);
         for t in 0..count {
             let f = (t as f32 + 0.5) / count as f32;
             let size = (b * (1.0 + 2.0 * f)).round();
@@ -281,14 +337,15 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         let rp = r * k;
         let c = place(*i, *p);
         // (Inside the bubble when it fits; beneath it, in its colour, when the bubble is small.)
-        let inside = rp >= 44.0;
-        let size = if inside { (rp / 40.0).clamp(0.7, 1.6) * bpx * 0.8 } else { bpx * 0.62 };
+        let inside = rp >= 60.0;
+        // (The names scale with the web, so they keep inside the boxes they were laid out in.)
+        let size = if inside { (rp / 40.0).clamp(0.7, 1.6) * bpx * 0.8 } else { bpx * LABEL * k.min(1.8) };
         let words: Vec<&str> = n.name.split_whitespace().collect();
         let mut lines: Vec<String> = Vec::new();
         let mut cur = String::new();
         for w in words {
             let next = if cur.is_empty() { w.to_string() } else { format!("{cur} {w}") };
-            if crate::blockfont::measure(&next, size).x > if inside { rp * 1.6 } else { rp * 2.6 + 30.0 } && !cur.is_empty() {
+            if crate::blockfont::measure(&next, size).x > if inside { rp * 1.6 } else { 34.0 * bpx * k.min(1.8) } && !cur.is_empty() {
                 lines.push(std::mem::take(&mut cur));
                 cur = w.to_string();
             } else {

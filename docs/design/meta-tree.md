@@ -1,0 +1,152 @@
+# The meta tree: every upgrade we've talked about, sorted
+
+Benjamin, 23 Dec 2026: "run the game flow critic or director through all of our previous
+communications to pick out and determine regular upgrades from Meta upgrades for everything that
+we talked about ... Put the Meta tree fully visible for now and what we will help figure out is
+where along our journey between these rounds we can make the most impact with these Meta
+upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
+by one".
+
+The data is **data/meta-tree.toml**: 154 nodes, one per item, each with its tree, branch, stage,
+what it follows, its state, a blurb and its source. The game-flow critic sorted them from
+Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
+transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
+energy, swarm-production, element-abundance, flora, game-design-plan), docs/destructive-toybox.md,
+docs/claude-memory/, the taste files and the data (economy.toml, campaign.toml,
+scenarios/tutorial-0.toml, levers.toml, cores.toml). Nothing here can be bought yet. It is a map
+to talk over.
+
+## The counts
+
+| | Run | Meta | Lottery | All |
+|---|---|---|---|---|
+| Nodes | 54 | 77 | 23 | 154 |
+| Built | 18 | 7 | 0 | 25 |
+| Partly | 21 | 31 | 1 | 53 |
+| Idea | 15 | 39 | 22 | 76 |
+
+By branch: SWARM 22, MACHINES 31, WEAPONS 25, POWER 39, MATTER 11, VOYAGE 15, KNOWLEDGE 11.
+By stage: 1: 29, 2: 36, 3: 37, 4: 26, 5: 14, 6: 12.
+
+"Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
+in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
+lever is in the code with no run upgrade (cutter health, reach, thrift), or the hook is built and
+nothing drives it yet (the body `bias`, `research.paths`, `research.steps`).
+
+## How run and meta were split
+
+The rule is Benjamin's (15 Dec, docs/design/upgrade-flow.md):
+
+- **Run** is numbers. Capacity, rates, caps, costs, a unit's levers. Reset every round, researched
+  all at once by priority share. If it's "+x% to something a unit already does", it is run.
+- **Meta** unlocks things. A unit, a device, a weapon, a feature, a new kind of choice, or
+  something that decides what the run tree holds (more paths, finer shares, tier ceilings). It
+  is linear, paid at the Forge with cores and the haul, and permanent. "It does things like
+  unlocks the Sapper and then the nuclear sapper."
+- **Lottery** is permanent and passive, from a small +x% to a lever ("permanently upgrade our
+  swarm right off the bat"), through new behaviour, to tech that changes the game.
+
+So every unit appears twice: its meta node unlocks it (SAPPER), and its run nodes give the
+numbers once it's there (CHARGE, SAPPER CREWS). A run branch for a unit shows in the run tree
+only after its meta unlock; the `after` lines say which.
+
+Edge cases, decided this way (each is an open question below):
+
+- **The run tree's own shape is meta.** More paths, finer shares, research draw and game speed
+  change how a round is played, not what a unit does.
+- **The Accumulator's devices are meta, their tuning is run.** Each device (fission, fusion,
+  antimatter, black hole) is a new machine with new behaviour. Throat, refinement, export pods,
+  containment and accretion are its numbers.
+- **Cell kinds are meta.** Benjamin tied them to the Accumulator's tech levels (20 Dec), so they
+  unlock with the devices. Today `cell density` is an in-run upgrade in data/economy.toml; the
+  density multiplier stays run.
+- **Premium units are meta.** swarm-production.md says they come through the run tree; the
+  15 Dec flow says the meta tree unlocks units. They're placed as meta unlocks whose numbers are
+  run.
+- **Each weapon is its own meta unlock.** The toybox's "efficacy levers" (yield, mass, aim) are
+  set per shot by the director; its "upgrade levers" (caps, recharge, cost) are run.
+
+## Where the meta unlocks sit on the journey
+
+The stages follow the progression ladder (game-design-plan.md) and the toybox's tiers. A meta
+node sits where it changes the most, which is usually the first stage whose bodies can't be
+eaten well without it.
+
+**Stage 1, the first rounds near home** (1 km asteroids, the furnace ship, tutorial 0). What the
+Forge sells today: warp coils, pulse lens, deep and wide survey, brood seed. Add **more paths**
+here: the run tree has four branches and one set of weights, and more paths is what makes the
+priority choice a choice. The lottery opens here too, small: head start, tight pulse.
+
+**Stage 2, bigger and metal asteroids** (several km, hard iron, comets). Hard rock stalls cutters
+(iron at full hardness put tutorial 0 at 44-52 min), so **the sapper** lands here, with the
+fissure dart. Bodies outgrow a furnace ship, so **the Accumulator** comes in with the arrival
+fleet. Production works (fabricator and factory bays) for when the swarm builds by the dozen.
+Finer shares, research draw, game speed, more targets, bigger bodies, early launch, material
+multipliers, Mk II cutters.
+
+**Stage 3, active planetoids** (magma, the first deep cores, the first Heart). The magma wall:
+**tunneler and heat sink** together. The fuser and the **nuclear sapper**. The **spotter** and the
+**kinetic strike** open the orbital toybox. The **fission heart** and the cell kinds. Refiner,
+parts library, rare parts, castes, bounties, prospector (steering the roll), sector reach, the
+seer, triage and hunger.
+
+**Stage 4, rocky and living worlds** (strata, oceans, plants and animals). Life to eat:
+**forester and abductor**, biomass and the menagerie. Seas and air: the siphon. Bigger bodies need
+more power: the **fusion star**, the herd, the reinforcement drop, the living battery, brood
+chambers. The toybox widens: kinetic rain, **ion cannon** ("an alternate digging mechanism in the
+long run"), solar lance, acid, seismic resonator. The necromancer and the deep hauler.
+
+**Stage 5, civilised and Earth-size worlds.** Defences fire back and escalate as the swarm comes
+near, so silence starts to pay: **the quiet**, then the dark hull and dark wake in the lottery. The
+**antimatter motes**, antimatter charges, plasma bolt and annihilation beam. The sky city over
+worlds this big. The magma diver and core lance for cores at Earth depth.
+
+**Stage 6, the endgame** (giants, stars, exotic worlds, rival swarms). The **black hole** and
+the singularity seed, gravity collapse, the asteroid hammer and lance barrage. Exotic cores,
+the star eater, devouring rival swarms. The **universe census**: the count of every kind of
+matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
+
+## The five meta unlocks with the most impact
+
+1. **The sapper, stage 2.** The first unlock that changes how the swarm plays, not only how fast.
+   Hard rock stops being a wall, and destruction starts feeding consumption (loose ground for the
+   cutters). It also opens WEAPONS, the branch with the most nodes after it.
+2. **The Accumulator, stage 2.** Takes power from a fuel tanker to a walking reactor and roots the
+   whole POWER spine: devices, cell kinds, the herd. Tutorial 0 showed energy binds the first
+   15 minutes; on bigger bodies it binds longer.
+3. **More paths (with finer shares), stages 1-2.** In an idler the decision is priority. With
+   four branches and one set of weights the choice is thin; every unit unlocked later adds a
+   branch, and paths decide how many get real research. "As we unlock more unit types via the
+   meta tree ... the priority choices matter more."
+4. **Tunneler and heat sink, stage 3.** The gate from asteroids to planets: without them cutters
+   die on the first magma layer and the core (the meta currency) is out of reach.
+5. **Spotter and kinetic strike, stage 3.** The orbital toybox starts here, and ion cannon, rain,
+   hammer and the rest follow from it. It's the most spectacular new behaviour per unlock, and
+   the spotter is the screen's warning for every strike after.
+
+## Open questions, one at a time
+
+1. **Premium units** (magma diver, seer, beam relay, deep hauler, core lance): meta unlocks, as
+   placed here, or reached through the run tree as swarm-production.md says?
+2. **Hearts and cores.** The plan's Hearts (the last pixel at a core's centre, 12 classes,
+   collected) and today's cores (the meta currency, a ladder Iron to Platinum) look like the same
+   thing. Merge them, or keep Hearts as a collection beside the currency?
+3. **What the Forge costs.** Cores and mass today. Should prices also name elements (bounties),
+   so a target's element list decides which body to take?
+4. **Sapper or Accumulator first?** Both sit at stage 2. The Forge's sealed list has sappers
+   first. Which body size should each first show at?
+5. **Cell kinds.** Move `cell density` from the run tree to meta, unlocked with each Accumulator
+   device as you described on 20 Dec?
+6. **Weapons.** One meta unlock per weapon (as placed), or a spotter/orbital platform unlock with
+   the weapons as run branches under it?
+7. **Game speed** (2x, 4x in the meta tree, decision log round 4): still wanted?
+8. **Early launch** (leave a body before its core, the plan's "launch from anywhere"): in?
+9. **Necromancer and siphon** are in the plan's old class list but not the 10 Nov roster. Keep?
+10. **Does the grade multiply the reward** (core value, lottery spins), so harder bodies pay more?
+11. **What a lottery spin costs** (cores, rare matter, a share of the haul?) and whether outcomes
+    can be rerolled or only stacked.
+12. **The quiet.** How do civilisations notice the swarm (flame, glow, waste heat, the pulse's
+    flash)? That decides what the silence upgrades lower.
+13. **Run branches per unit.** Should a unit's run branch appear only after its meta unlock (as
+    the `after` lines here assume), or always show, sealed?
+14. **The universe census.** What does completing it give: a number on the Hoard, or a reward?
