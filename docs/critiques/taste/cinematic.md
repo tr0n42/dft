@@ -244,3 +244,8 @@ so much of it (gaps are acceptable here, too), we chould design a system much li
 generation of all connective objects."
 
 **Lesson.** The two economies each get a ring that grows with the swarm: completing one is a visible milestone (mass and energy).
+
+## 23 Dec 2026: the home base answers the pointer; the map flies in
+Benjamin, on the swarm home base: "Make the main swarm reactive to the mouse and run away with it so when we mouse towards a faeutre within the swarm, the swarm reveals it fully. make the swarm have more activity." On target selection: "make it a crude 3d galaxy map with planet selection a la the Spore new game selection screen ... the amount of information can be isolated to one window after mousing over the potential target ... zoom the galaxy (hopefully the same one you already genrated as a background) to the local star sector. Later missions will expand this view."
+
+**Lesson.** Menus are scenes the player touches: the swarm should respond to the pointer (part, flee, reveal) and be busy even when idle. Choosing a target is a flight through space (galaxy to sector, Spore's selection screen as the reference), with the details held back to one window on hover rather than cards side by side. The view grows with progress, so the first sector is small.

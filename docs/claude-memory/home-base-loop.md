@@ -18,3 +18,8 @@ Benjamin asked on 23 Dec 2026 for the full game loop. It was built that day: the
 - Brood seed was my own pick as the fifth upgrade (from the game-flow critic). He asked for warp, pulse and survey upgrades.
 - Related: [[upgrade-flow]], [[ui-font-voice]].
 - Later on 23 Dec he rejected the first look (a city on a home rock, "a beehive on a planet"). The home base is now a swarm in space drawn from the game's own machine painters (homeworld.rs) with five complexes: Hoard, Stellar Forge, Gateway, Archive, Evolutionary Accelerator. His sketch and words are in docs/art-direction/2026-12-23-home-base/choice.md. New scenes are to be built from existing machines and their colour schemes.
+- Third pass, 23 Dec afternoon, on his asks:
+  - the complexes now sit inside one swarm that runs from the pointer and opens round a hovered complex;
+  - the Hoard page is a periodic table and codex;
+  - the Gateway is a Spore-like 3D map (game/src/starmap.rs) zooming from the galaxy to the 100 LY sector.
+  - He said later missions should widen the sector, and that trip time is cosmetic even at 10,000 LY.

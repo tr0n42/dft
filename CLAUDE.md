@@ -74,8 +74,8 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
 - The game loop (docs/design/home-base.md, 23 Dec): `play.bat` (`--campaign`) plays tutorial 0,
   then for ever: the pulse and the 8 s trip home (game/src/travel.rs), the home base (a swarm drawn
   in the world from the game's own machine painters: homeworld.rs; its overlay home.rs; pages
-  homepages.rs; `home-base.bat` / `--home` opens it), the Survey array's three
-  bodies (dft-sim src/targets.rs, data/campaign.toml), the trip out and the next run. The master
+  homepages.rs; `home-base.bat` / `--home` opens it), the Gateway's 3D star map of the
+  three bodies on offer (game/src/starmap.rs; dft-sim src/targets.rs, data/campaign.toml), the trip out and the next run. The master
   swarm's book is dft-sim src/master.rs (saves/master-swarm.toml; one account per material,
   tests/campaign.rs checks it closes). Meta upgrades reach the sim as the recorded economy change
   "meta". `cargo run --release --bin targets -- --calibrate/--fit/--check` refits the time
