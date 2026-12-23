@@ -133,7 +133,7 @@ pub(crate) fn slice(planet: &dft_sim::planet::Planet, n: usize, level: u32, seed
                 continue;
             }
             let dark = unit(hash(seed, cx as i64, cy as i64, 0x5C)) < unknown;
-            let oil = crate::parts::OIL[0];
+            let oil = crate::parts::OIL[1];
             let col = if dark { [(oil[0] * 255.0).round() as u8, (oil[1] * 255.0).round() as u8, (oil[2] * 255.0).round() as u8] } else { c };
             for y in cy..(cy + cell).min(n) {
                 for x in cx..(cx + cell).min(n) {

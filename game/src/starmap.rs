@@ -141,21 +141,24 @@ fn target_pos(t: &Target) -> [f64; 3] {
     [t.ly * el.cos() * az.cos(), t.ly * el.cos() * az.sin(), t.ly * el.sin()]
 }
 
-/// A star's colour by its spectral class (a seeded mix: mostly red and orange dwarfs).
+/// A field star's colour: dim and mostly cold (ION 3-4, steel), the rest the darkest fire steps,
+/// never the bright warm ones, so a warm, bright, spiked star always means a destination (the
+/// director's answers, round 2).
 fn star_colour(u: f64) -> Color32 {
-    // (Pale and greyed, so the graded destinations stand out from the field: art critic, 23 Dec.)
-    let c = if u < 0.45 {
-        [150, 128, 120]
-    } else if u < 0.7 {
-        [175, 165, 150]
-    } else if u < 0.88 {
-        [200, 198, 190]
-    } else if u < 0.96 {
-        [185, 192, 210]
+    let ion = crate::energy_art::ION.0;
+    let fire = crate::energy_art::FIRE.0;
+    let (c, k) = if u < 0.35 {
+        (ion[3], 0.75)
+    } else if u < 0.6 {
+        (ion[4], 0.9)
+    } else if u < 0.75 {
+        ([0.42, 0.44, 0.46], 0.9)
+    } else if u < 0.9 {
+        (fire[5], 0.6)
     } else {
-        [150, 170, 210]
+        (fire[6], 0.9)
     };
-    Color32::from_rgb(c[0], c[1], c[2])
+    Color32::from_rgb((c[0] * 255.0 * k) as u8, (c[1] * 255.0 * k) as u8, (c[2] * 255.0 * k) as u8)
 }
 
 fn sq(painter: &egui::Painter, p: Pos2, s: f32, c: Color32) {
@@ -302,7 +305,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         }
         stars.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (p, _, col, s) in stars {
-            sq(&painter, p, s, col.gamma_multiply(sfade * 0.7));
+            sq(&painter, p, s, col.gamma_multiply(sfade * if st.hovered.is_some() { 0.7 } else { 1.0 }));
         }
         // Home: the master swarm, a knot of blocks in the swarm's light.
         if let Some((hp, _)) = cam.at([0.0, 0.0, 0.0]) {
@@ -329,18 +332,29 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     };
     let pointer = ui.ctx().pointer_hover_pos();
     let mut hovered = None;
-    let mut placed: Vec<Rect> = Vec::new();
+    // (Labels keep off every destination star, not only off each other.)
+    let mut placed: Vec<Rect> = offers.iter().filter_map(|o| cam.at(target_pos(&o.target)).map(|(p, _)| Rect::from_center_size(p, vec2(16.0 * bpx, 16.0 * bpx)))).collect();
+    if let Some((hp, _)) = cam.at([0.0, 0.0, 0.0]) {
+        placed.push(Rect::from_min_size(hp + vec2(-8.0, -8.0), vec2(14.0 * bpx + 16.0 + crate::blockfont::measure("HOME", bpx).x, 20.0 + 10.0 * bpx)));
+    }
     let hovered_prev = st.hovered;
     // A dotted route from home to the target hovered or picked, its dots running outward.
     if lfade > 0.0
         && let Some(o) = hovered_prev.or(c.pick).and_then(|i| offers.get(i))
     {
+        // (Beads of one block, one every four, moving outward at eight blocks a second; no line.)
         let tp = target_pos(&o.target);
-        let n = 60;
-        for k in 0..n {
-            let f = (k as f64 + (now * 1.5).fract()) / n as f64;
-            if let Some((p, _)) = cam.at([tp[0] * f, tp[1] * f, tp[2] * f]) {
-                sq(&painter, p, (0.8 * bpx).round().max(2.0), grade_colour(&o.target.grade).gamma_multiply(lfade * (0.4 + 0.6 * f as f32)));
+        let b = (1.2 * bpx).round().max(2.0);
+        if let (Some((p0, _)), Some((p1, _))) = (cam.at([0.0, 0.0, 0.0]), cam.at(tp)) {
+            let len = (p1 - p0).length() / b;
+            let n = (len / 4.0) as usize;
+            let ion3 = crate::energy_art::ION.0[3];
+            let col = Color32::from_rgb((ion3[0] * 255.0) as u8, (ion3[1] * 255.0) as u8, (ion3[2] * 255.0) as u8).gamma_multiply(lfade);
+            for k in 0..n {
+                let f = ((k as f64 * 4.0 + (now * 8.0) % 4.0) / len as f64).min(1.0);
+                if let Some((p, _)) = cam.at([tp[0] * f, tp[1] * f, tp[2] * f]) {
+                    sq(&painter, p, b, col);
+                }
             }
         }
     }
@@ -359,19 +373,28 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
             }
             let gc = grade_colour(&o.target.grade);
             let picked = c.pick == Some(i);
-            // A destination: a lit block star (a white core, arms in its grade's colour, a flare
-            // that breathes), bigger than any field star, with corner ticks round it.
+            // A destination: a diffraction-spike star (the director's answers, round 2): a 3x3 plus,
+            // white at its middle, arms in its grade's colour, spikes on the axes as long as its
+            // grade is good (none for F and D, 2 for C ... 7 for S++), two longer on hover.
             let lit = hovered_prev == Some(i) || picked;
-            let b = (2.0 * bpx).round().max(3.0);
-            let flare = 1.0 + (0.5 + 0.5 * (now * 2.5 + i as f64).sin()) as f32 * if lit { 2.0 } else { 1.0 };
-            for (dx, dy, len) in [(1.0f32, 0.0f32, flare), (-1.0, 0.0, flare), (0.0, 1.0, flare * 0.7), (0.0, -1.0, flare * 0.7)] {
-                let n = len.round().max(1.0) as i32;
-                for k in 1..=n {
-                    sq(&painter, p + vec2(dx, dy) * b * k as f32, b, gc.gamma_multiply(1.0 - k as f32 / (n as f32 + 1.0)));
+            let b = (1.2 * bpx).round().max(2.0);
+            let spikes = match o.target.grade.as_str() {
+                "C" => 2,
+                "B" => 3,
+                "A" => 4,
+                "S" => 5,
+                "S+" => 6,
+                "S++" => 7,
+                _ => 0,
+            } + if lit { 2 } else { 0 };
+            for (dx, dy) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                for k in 2..(2 + spikes) {
+                    let fade = 1.0 - (k - 1) as f32 / (spikes as f32 + 1.5);
+                    sq(&painter, p + vec2(dx, dy) * b * k as f32, b, gc.gamma_multiply(fade));
                 }
+                sq(&painter, p + vec2(dx, dy) * b, b, gc);
             }
-            sq(&painter, p, b * 1.5, gc);
-            sq(&painter, p, b * 0.75, Color32::WHITE);
+            sq(&painter, p, b, Color32::from_rgb(255, 255, 240));
             let r = 6.0 * bpx + if lit { 2.0 * bpx } else { 0.0 };
             let tick = (1.2 * bpx).round().max(2.0);
             for (dx, dy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
@@ -384,7 +407,8 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
             let lw = crate::blockfont::measure(&o.target.name, bpx).x.max(60.0 * bpx);
             let mut at = p + vec2(r + 8.0, -12.0 * bpx);
             let mut lr = Rect::from_min_size(at, vec2(lw, 22.0 * bpx));
-            while placed.iter().any(|q| q.intersects(lr)) {
+            let own = Rect::from_center_size(p, vec2(16.0 * bpx, 16.0 * bpx));
+            while placed.iter().any(|q| *q != own && q.intersects(lr)) {
                 at.y += 6.0 * bpx;
                 lr = Rect::from_min_size(at, vec2(lw, 22.0 * bpx));
             }
@@ -499,27 +523,54 @@ fn window(painter: &egui::Painter, ui: &mut egui::Ui, r: Rect, size: f32, c: &Ca
     }
     let cellpx = (bpx * 0.5).round().max(2.0);
     let dcells = ((size * 0.92 / cellpx) as usize).max(16);
-    let step = ((now * 0.25 / std::f64::consts::TAU * 32.0).floor() as i64).rem_euclid(32);
-    let tkey = format!("{key}-{step}-{dcells}");
-    if !art.map.turned.contains_key(&tkey) {
-        let base = &art.map.bases[&key];
-        let a = step as f64 / 32.0 * std::f64::consts::TAU;
-        let (ca, sa) = (a.cos(), a.sin());
-        let mut px = vec![0u8; dcells * dcells * 4];
-        let half = dcells as f64 / 2.0;
-        for j in 0..dcells {
-            for i in 0..dcells {
-                let (dx, dy) = (i as f64 + 0.5 - half, j as f64 + 0.5 - half);
-                let (sx, sy) = (dx * ca + dy * sa, -dx * sa + dy * ca);
-                let (u, v) = ((sx / half * 0.5 + 0.5) * 256.0, (sy / half * 0.5 + 0.5) * 256.0);
-                if (0.0..256.0).contains(&u) && (0.0..256.0).contains(&v) {
-                    let k = (v as usize * 256 + u as usize) * 4;
-                    px[(j * dcells + i) * 4..(j * dcells + i) * 4 + 4].copy_from_slice(&base[k..k + 4]);
-                }
+    // Turned every frame by Paeth's three shears (the director's answers, round 2, art 5): each
+    // shear moves whole rows of cells, so every cell keeps its colour; the angle in 1/512 turns.
+    let step = ((now * 0.25 / std::f64::consts::TAU * 512.0).floor() as i64).rem_euclid(512);
+    let tkey = format!("{key}-{dcells}");
+    let base = &art.map.bases[&key];
+    // The source at the display's cells (its middle sample, never blurred).
+    let src: Vec<[u8; 4]> = (0..dcells * dcells)
+        .map(|n| {
+            let (i, j) = (n % dcells, n / dcells);
+            let (u, v) = ((i * 256 + 128) / dcells, (j * 256 + 128) / dcells);
+            let k = (v.min(255) * 256 + u.min(255)) * 4;
+            [base[k], base[k + 1], base[k + 2], base[k + 3]]
+        })
+        .collect();
+    let mut px = vec![0u8; dcells * dcells * 4];
+    let quarter = step / 128;
+    let th = (step % 128) as f64 / 512.0 * std::f64::consts::TAU;
+    let th = if th > std::f64::consts::FRAC_PI_4 { th - std::f64::consts::FRAC_PI_2 } else { th };
+    let quarter = if (step % 128) as f64 / 512.0 * std::f64::consts::TAU > std::f64::consts::FRAC_PI_4 { quarter + 1 } else { quarter };
+    let (a, b) = (-(th / 2.0).tan(), th.sin());
+    let half = dcells as i64 / 2;
+    for j in 0..dcells as i64 {
+        for i in 0..dcells as i64 {
+            let c = src[(j as usize) * dcells + i as usize];
+            if c[3] == 0 {
+                continue;
+            }
+            // A quarter turn exactly, then the three shears.
+            let (mut x, mut y) = (i - half, j - half);
+            for _ in 0..quarter.rem_euclid(4) {
+                (x, y) = (-y, x);
+            }
+            let x1 = x + (a * y as f64).round() as i64;
+            let y1 = y + (b * x1 as f64).round() as i64;
+            let x2 = x1 + (a * y1 as f64).round() as i64;
+            let (ox, oy) = (x2 + half, y1 + half);
+            if (0..dcells as i64).contains(&ox) && (0..dcells as i64).contains(&oy) {
+                let o = (oy as usize * dcells + ox as usize) * 4;
+                px[o..o + 4].copy_from_slice(&c);
             }
         }
-        let img = egui::ColorImage::from_rgba_unmultiplied([dcells, dcells], &px);
-        art.map.turned.insert(tkey.clone(), ui.ctx().load_texture(tkey.clone(), img, egui::TextureOptions::NEAREST));
+    }
+    let img = egui::ColorImage::from_rgba_unmultiplied([dcells, dcells], &px);
+    match art.map.turned.get_mut(&tkey) {
+        Some(t) => t.set(img, egui::TextureOptions::NEAREST),
+        None => {
+            art.map.turned.insert(tkey.clone(), ui.ctx().load_texture(tkey.clone(), img, egui::TextureOptions::NEAREST));
+        }
     }
     let centre = pos2((r.center().x).round(), (y + size / 2.0).round());
     let half = dcells as f32 * cellpx / 2.0;
@@ -527,12 +578,15 @@ fn window(painter: &egui::Painter, ui: &mut egui::Ui, r: Rect, size: f32, c: &Ca
         let rr = Rect::from_center_size(centre, vec2(half * 2.0, half * 2.0));
         let rr = Rect::from_min_size(pos2(rr.min.x.round(), rr.min.y.round()), rr.size());
         painter.image(tex.id(), rr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        // The survey's scan line sweeping down across it, over and over, on the same grid.
-        let row = cellpx;
-        let sy = (centre.y - half + ((now * 0.35).fract() as f32) * 2.0 * half) / row;
-        let sy = sy.floor() * row;
-        let w = (((half * half - (sy - centre.y).powi(2)).max(0.0).sqrt()) / row).floor() * row;
-        painter.rect_filled(Rect::from_min_max(pos2(centre.x - w, sy), pos2(centre.x + w, sy + row)), 0.0, c32(crate::parts::TEMPER[0]).gamma_multiply(0.8));
+        // The scan: a one-cell ION 3 column sweeping across every 6 s, over the body's cells only.
+        let col_i = (((now / 6.0).fract()) * dcells as f64) as usize;
+        let ion3 = crate::energy_art::ION.0[3];
+        let ic = Color32::from_rgb((ion3[0] * 255.0) as u8, (ion3[1] * 255.0) as u8, (ion3[2] * 255.0) as u8);
+        for j in 0..dcells {
+            if px[(j * dcells + col_i) * 4 + 3] > 0 {
+                painter.rect_filled(Rect::from_min_size(rr.min + vec2(col_i as f32 * cellpx, j as f32 * cellpx), vec2(cellpx, cellpx)), 0.0, ic);
+            }
+        }
     }
     y += size + 6.0 * bpx;
     let row = |y: f32, k: &str, v: &str| {

@@ -44,8 +44,8 @@ impl Plugin for HomeWorldPlugin {
 }
 
 /// The scene's size (m) the window must hold.
-const SCENE_W: f64 = 1500.0;
-const SCENE_H: f64 = 840.0;
+const SCENE_W: f64 = 1280.0;
+const SCENE_H: f64 = 720.0;
 /// Its depths: over everything in the world (effects are at 15, the fog at 8).
 const Z_SKY: f32 = 39.0;
 const Z_BACK: f32 = 39.5;
@@ -59,11 +59,11 @@ const S: f64 = 2.0;
 /// Where the complexes are (scene metres, y up) and what each covers.
 // (All inside the swarm since 23 Dec, Benjamin: "these structures need to exist within the main
 // swarm. Make the main swarm reactive to the mouse and run away with it".)
-const HOARD: (f64, f64) = (-430.0, 115.0);
-const GATEWAY: (f64, f64) = (5.0, 120.0);
-const FORGE: (f64, f64) = (430.0, 110.0);
-const ARCHIVE: (f64, f64) = (-430.0, -120.0);
-const LABS: (f64, f64) = (430.0, -115.0);
+const HOARD: (f64, f64) = (-390.0, 85.0);
+const GATEWAY: (f64, f64) = (0.0, 95.0);
+const FORGE: (f64, f64) = (380.0, 70.0);
+const ARCHIVE: (f64, f64) = (-360.0, -90.0);
+const LABS: (f64, f64) = (370.0, -85.0);
 
 /// What home.rs needs of the scene: where each complex is on screen (egui points), where the
 /// Archive's holograms go, and whether the scene shows.
@@ -209,7 +209,7 @@ fn times(c: [f32; 3], k: f32) -> [f32; 3] {
 }
 
 /// The swarm's half width and its greatest half height (m): it holds every complex.
-const BLOB_HW: f64 = 720.0;
+const BLOB_HW: f64 = 612.0;
 /// How long the wake behind the pointer takes to close (s).
 const WAKE_S: f64 = 1.6;
 
@@ -251,7 +251,7 @@ fn flee(seed: u64, k: u64, x: f64, y: f64, zones: &[(f64, f64, f64, f64, f64)], 
     }
     (x, y, dir)
 }
-const BLOB_HH: f64 = 380.0;
+const BLOB_HH: f64 = 323.0;
 
 /// The swarm's outline: half its height at x (a long lumpy mass), its middle line.
 fn blob(seed: u64, x: f64, scale: f64) -> (f64, f64) {
@@ -265,16 +265,19 @@ fn blob(seed: u64, x: f64, scale: f64) -> (f64, f64) {
     let base = (1.0 - u.abs().powf(3.2)).max(0.0).powf(0.5);
     // (Lumpy, not a capsule (art critic, 23 Dec): it swells round each complex's column, so they lie
     // deep inside it, and pinches between them, about 2:1, with smaller lumps on top.)
-    let swell: f64 = [HOARD.0, GATEWAY.0, FORGE.0].iter().map(|c| (-((x - c) / 165.0).powi(2)).exp()).fold(0.0, f64::max);
-    let lump = 0.58 + 0.4 * swell + 0.09 * (x / 97.0 + h(seed, 1, 0, 3) * 6.0).sin() + 0.05 * (x / 37.0 + h(seed, 2, 0, 3) * 6.0).sin() + 0.03 * (x / 13.0).sin();
+    // (Waists at about half the greatest thickness between the swells, no two swells alike: S4.)
+    let swell: f64 = [(HOARD.0, 1.0), (GATEWAY.0, 0.85), (FORGE.0, 1.1)].iter().map(|(c, k)| k * (-((x - c) / 140.0).powi(2)).exp()).fold(0.0, f64::max);
+    let lump = 0.5 + 0.48 * swell + 0.07 * (x / 97.0 + h(seed, 1, 0, 3) * 6.0).sin() + 0.04 * (x / 37.0 + h(seed, 2, 0, 3) * 6.0).sin() + 0.02 * (x / 13.0).sin();
     let mid = -10.0 + 26.0 * (x / 210.0 + h(seed, 3, 0, 3) * 6.0).sin();
     (BLOB_HH * base * lump.max(0.3), mid)
 }
 
 /// The scene's view for a window (w, h) in points.
 fn view_for(w: f64, h: f64) -> crate::view::View {
-    let mpp = (SCENE_W / w.max(1.0)).max(SCENE_H / h.max(1.0));
-    crate::view::View { x: 0.0, y: 0.0, mpp, w, h }
+    // (One grain, the director's S1: the scene is 640 x 360 cells of 2 m, each a whole number of
+    // pixels, 3 at 1080p; any extra window is sky.)
+    let g = (w / (SCENE_W / S)).min(h / (SCENE_H / S)).floor().max(1.0);
+    crate::view::View { x: 0.0, y: 0.0, mpp: S / g, w, h }
 }
 
 /// A complex's box (scene metres) as a rectangle in egui points.
@@ -378,7 +381,7 @@ fn draw(
     }
     // Where each complex is, for home.rs's hover and clicks.
     layout.works = boxes().iter().map(|(w, b)| (*w, to_points(&v, b[0], b[1], b[2], b[3]))).collect();
-    layout.archive = Some(to_points(&v, ARCHIVE.0 - 175.0, ARCHIVE.1 + 125.0, ARCHIVE.0 + 175.0, ARCHIVE.1 + 175.0));
+    layout.archive = Some(to_points(&v, ARCHIVE.0 - 175.0, ARCHIVE.1 + 52.0, ARCHIVE.0 + 175.0, ARCHIVE.1 + 92.0));
     let hover = art.hover;
     // The pointer in the scene, smoothed (the swarm runs from it), and each complex uncovered while
     // it is hovered.
@@ -401,7 +404,9 @@ fn draw(
         (m, None) => m,
     };
     let want_st = if target.is_some() { 1.0 } else { 0.0 };
-    hw.mouse_st += (want_st - hw.mouse_st) * (1.0 - (-dt / 0.25).exp()) as f32;
+    // (In over 0.25 s, out over 0.7 s: the director's S2.)
+    let tau = if want_st > hw.mouse_st { 0.25 } else { 0.7 };
+    hw.mouse_st += (want_st - hw.mouse_st) * (1.0 - (-dt / tau).exp()) as f32;
     if let Some(m) = hw.mouse {
         let moved = hw.trail.last().is_none_or(|t| (t.0 - m.0).hypot(t.1 - m.1) > 35.0);
         if moved && target.is_some() {
@@ -522,6 +527,7 @@ fn draw(
     set_mesh(&mut meshes, &hw.back, back.pos, back.col);
     // ---- In front: the near drones, the moving machines, the sparks and arcs.
     let mut front = Pen::new(v);
+    veil(&mut front, seed, dim_swarm, &zones, now);
     swarm(&painter, &mut front, &mut members, seed, scale, now, n_drones, 1, dim_swarm, &zones);
     moving(&mut front, &painter, &mut members, seed, scale, now, stage, &hw.barges, n_barges, &lit, lc, &art);
     let quads = front.pos.len() / 6;
@@ -583,6 +589,43 @@ fn body(pen: &mut Pen, seed: u64, scale: f64, dim: f32, zones: &[(f64, f64, f64,
         for (x, y, g, k) in col {
             // (A cell over its size: moved off the grid, neighbours would leave seams.)
             pen.blk(x, y, B + S, times(m(Metal::Dark, g as f32), k));
+        }
+    }
+}
+
+/// The veil (the director's S4, the cinematic critic's challenge): the swarm's dark body lying over
+/// each complex at rest, in clumps that churn slowly, about 55% cover, so its working light leaks
+/// through and moving the pointer toward it parts the veil like a curtain (the same hollow as the
+/// drones, and the hovered complex's own opening).
+fn veil(pen: &mut Pen, seed: u64, dim: f32, zones: &[(f64, f64, f64, f64, f64)], now: f64) {
+    const B: f64 = 6.0;
+    let cover = crate::tune::screen("home_veil", 0.55);
+    pen.light(dim);
+    for (wi, (_, b)) in boxes().iter().enumerate() {
+        let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+        let (rx, ry) = ((b[2] - b[0]) / 2.0 * 1.05, (b[3] - b[1]) / 2.0 * 1.05);
+        let (nx, ny) = ((rx / B) as i64, (ry / B) as i64);
+        for j in -ny..=ny {
+            for i in -nx..=nx {
+                let (u, v) = (i as f64 * B / rx, j as f64 * B / ry);
+                let q = (u * u + v * v).sqrt();
+                if q > 1.0 {
+                    continue;
+                }
+                // Clumps: a slow noise over the cells, drifting.
+                let t = now * 0.08;
+                let (gx, gy) = ((i as f64 * 0.22 + t + wi as f64 * 7.0), (j as f64 * 0.22 - t * 0.7));
+                let n = 0.5 + 0.25 * (gx.sin() * gy.cos()) + 0.25 * ((gx * 1.7 + 1.3).cos() * (gy * 2.1 + 0.4).sin());
+                let keep = cover * (1.0 - q.powi(4)) * (0.6 + 0.8 * n);
+                let id = (wi as i64 * 1_000_000 + j * 1000 + i) as u64;
+                if h(seed, id as i64, 0, 0x5E1) > keep {
+                    continue;
+                }
+                let (x, y) = (cx + i as f64 * B + 2.0 * (now * 0.4 + id as f64).sin(), cy + j as f64 * B + 1.5 * (now * 0.3 + id as f64 * 1.7).cos());
+                let (x, y, _) = flee(seed, id, x, y, zones, now);
+                let g = h(seed, id as i64, 1, 0x5E1);
+                pen.blk(x, y, B, times(m(Metal::Dark, g as f32), 0.95));
+            }
         }
     }
 }
@@ -663,7 +706,7 @@ fn swarm(pt: &crate::swarmview::Painter, pen: &mut Pen, members: &mut usize, see
 }
 
 /// The Hoard's barges at this share of their home size (so the yard fits its place in the swarm).
-const HOARD_K: f64 = 0.85;
+const HOARD_K: f64 = 1.0;
 
 /// Where the Hoard's barge `i` lies: hull to hull in rows of three, more rows as it fills.
 fn bay(i: usize, barges: &[Barge]) -> (f64, f64) {
@@ -686,7 +729,7 @@ fn spire(seed: u64, s: i64, barges: &[Barge]) -> (f64, f64, f64, Vec<usize>) {
     let (ax, ay) = ARCHIVE;
     let x = ax - 140.0 + s as f64 * 56.0;
     let base = ay - 110.0;
-    let want = 120.0 + 100.0 * h(seed, s, 0, 0xA2);
+    let want = 80.0 + 70.0 * h(seed, s, 0, 0xA2);
     let mut top = base;
     let mut parts = Vec::new();
     let mut k = 2 + s as usize;
@@ -866,23 +909,65 @@ fn star(p: &mut Pen, seed: u64, stage: usize, now: f64) {
     let (fx, fy) = FORGE;
     let r = star_radius(stage);
     let fire = crate::energy_art::FIRE.0;
-    let ion = crate::energy_art::ION.0;
-    // (Each stage hotter: an ember, orange, yellow, white, blue-white.)
-    let shift = [3usize, 2, 1, 0, 0][stage.min(4)];
+    // The fusion star's rules (the director's answers, round 2, art 4; acc_devices.rs `fusion`):
+    // granules of 3-5 cells with darker lanes between them, re-forming over 6-10 s; the outer two
+    // cells a step down; one or two spot groups; a bulge toward its slack side. No bullseye, no
+    // flicker: every colour is a granule's or a lane's, by stage.
+    let pal: &[[f32; 3]] = match stage {
+        3 => crate::energy_art::PLASMA.0,
+        4 => crate::energy_art::ION.0,
+        _ => fire,
+    };
+    let (gran, lane) = match stage.min(4) {
+        0 => (2usize, 3usize),
+        1 => (1, 2),
+        2 => (0, 2),
+        _ => (0, 2),
+    };
+    let shift = 0;
     let bs = S;
-    let n = (r / bs) as i64;
+    let cell = 8.0;
+    // A granule's middle: one per 8 m square, wandering slowly round its home (6-10 s a turn).
+    let centre = |gi: i64, gj: i64| -> (f64, f64) {
+        let per = 6.0 + 4.0 * h(seed, gi, gj, 0x571);
+        let a = now / per * std::f64::consts::TAU + h(seed, gi, gj, 0x572) * 6.3;
+        ((gi as f64 + 0.5 + 0.3 * a.cos()) * cell, (gj as f64 + 0.5 + 0.3 * a.sin()) * cell)
+    };
+    let slack = h(seed, 1, 1, 0x573) * std::f64::consts::TAU + 0.1 * (now * 0.2).sin();
+    let spot = (slack + 2.2, 0.45);
+    let n = (r * 1.1 / bs) as i64;
     for j in -n..=n {
         for i in -n..=n {
             let (x, y) = (i as f64 * bs, j as f64 * bs);
-            let d = (x * x + y * y).sqrt() / r;
-            let churn = 0.12 * ((x / 9.0 + now * 0.7).sin() * (y / 11.0 - now * 0.5).cos()) + 0.06 * h(seed, i + (now * 3.0) as i64, j, 0x57) - 0.03;
-            if d + churn * 0.4 > 1.0 {
+            let a = y.atan2(x);
+            let rim = r * (1.0 + 0.07 * (a - slack).cos() + 0.02 * (3.0 * a + now * 0.3).sin());
+            let d = (x * x + y * y).sqrt();
+            if d > rim {
                 continue;
             }
-            let heat = (d + churn).clamp(0.0, 1.0);
-            let k = shift + (heat * 3.5) as usize;
-            let c = if stage == 4 && heat < 0.4 { ion[(heat * 4.0) as usize] } else { fire[k.min(fire.len() - 1)] };
-            p.blk(fx + x, fy + y, bs, c);
+            let (gi, gj) = ((x / cell).floor() as i64, (y / cell).floor() as i64);
+            let (mut f1, mut f2) = (f64::MAX, f64::MAX);
+            for dj in -1..=1 {
+                for di in -1..=1 {
+                    let c = centre(gi + di, gj + dj);
+                    let dd = ((x - c.0).powi(2) + (y - c.1).powi(2)).sqrt();
+                    if dd < f1 {
+                        f2 = f1;
+                        f1 = dd;
+                    } else if dd < f2 {
+                        f2 = dd;
+                    }
+                }
+            }
+            let mut k = if f2 - f1 < 2.2 { lane } else { gran + if h(seed, gi, gj, 0x574) < 0.3 && stage == 2 { 1 } else { 0 } };
+            if d > rim - 2.0 * bs {
+                k += 1;
+            }
+            let (sx, sy) = (spot.0.cos() * r * spot.1, spot.0.sin() * r * spot.1);
+            if ((x - sx).powi(2) + (y - sy).powi(2)).sqrt() < r * 0.16 && f2 - f1 > 1.0 {
+                k += 2;
+            }
+            p.blk(fx + x, fy + y, bs, pal[(k + shift).min(pal.len() - 1)]);
         }
     }
     // Prominences: arcs of fire looping off the limb, rising and falling.

@@ -169,7 +169,7 @@ pub fn city(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, layout: &c
                             }
                             let edge = (x - band.min.x).min(band.max.x - (x + cw));
                             if edge >= 0.0 && *ch != ' ' {
-                                let step = if edge < em * 2.0 { 4 } else if edge < em * 5.0 { 3 } else { 2 + line % 2 };
+                                let step = if edge < em { 5 } else if edge < em * 2.0 { 4 } else { 3 };
                                 let c = ion[step.min(ion.len() - 1)];
                                 let col = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
                                 painter.text(pos2(x, yy), egui::Align2::LEFT_TOP, ch, font.clone(), col);
