@@ -133,7 +133,8 @@ pub(crate) fn slice(planet: &dft_sim::planet::Planet, n: usize, level: u32, seed
                 continue;
             }
             let dark = unit(hash(seed, cx as i64, cy as i64, 0x5C)) < unknown;
-            let col = if dark { [30, 26, 28] } else { c };
+            let oil = crate::parts::OIL[0];
+            let col = if dark { [(oil[0] * 255.0).round() as u8, (oil[1] * 255.0).round() as u8, (oil[2] * 255.0).round() as u8] } else { c };
             for y in cy..(cy + cell).min(n) {
                 for x in cx..(cx + cell).min(n) {
                     let kk = (y * n + x) * 3;
@@ -248,20 +249,37 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
         let (bg, ink) = if kg > 0.0 {
             let u = ((kg.max(1.0).log10() / most.max(1.0)) as f32).clamp(0.0, 1.0);
             let k = (6.0 - u * 5.0).round() as usize;
-            (c32(fire[k.min(6)]).gamma_multiply(0.55), INK)
+            // (The whole ladder, not crushed: brightness is the amount, art critic 23 Dec.)
+            let f = c32(fire[k.min(6)]);
+            (f, if k <= 2 { Color32::from_rgb(20, 16, 14) } else { INK })
         } else {
             (Color32::from_rgb(16, 16, 18), FAINT)
         };
         painter.rect_filled(r, 0.0, bg);
-        crate::blockfont::text(&painter, pos2(r.min.x + cell * 0.08, r.min.y + cell * 0.08), egui::Align2::LEFT_TOP, &z.to_string(), (cell / 34.0).max(0.6), if kg > 0.0 { DIM } else { FAINT }, None);
+        crate::blockfont::text(&painter, pos2(r.min.x + cell * 0.08, r.min.y + cell * 0.08), egui::Align2::LEFT_TOP, &z.to_string(), (cell / 34.0).max(0.6), if kg > 0.0 { ink } else { FAINT }, None);
         crate::blockfont::text(&painter, r.center() + vec2(0.0, -cell * 0.02), egui::Align2::CENTER_CENTER, sym, (cell / 15.0).max(1.0), ink, None);
         if kg > 0.0 {
-            crate::blockfont::text(&painter, pos2(r.center().x, r.max.y - cell * 0.08), egui::Align2::CENTER_BOTTOM, &crate::travel::mass(kg), (cell / 32.0).max(0.6), INK, None);
+            crate::blockfont::text(&painter, pos2(r.center().x, r.max.y - cell * 0.08), egui::Align2::CENTER_BOTTOM, &crate::travel::mass(kg), (cell / 32.0).max(0.6), ink, None);
         }
         if pointer.is_some_and(|p| r.contains(p)) {
             hover = Some((sym.to_string(), kg, z, r.right_top()));
-            painter.rect_stroke(r, 0.0, egui::Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+            // (Corner blocks, not a line.)
+            let t = (cell * 0.12).round().max(2.0);
+            for (cx, cy) in [(r.min.x, r.min.y), (r.max.x - t, r.min.y), (r.min.x, r.max.y - t), (r.max.x - t, r.max.y - t)] {
+                painter.rect_filled(Rect::from_min_size(pos2(cx, cy), vec2(t, t)), 0.0, INK);
+            }
         }
+    }
+    // The key: the ladder from a trace to the most held.
+    {
+        let kx = t0.x + 3.0 * cell;
+        let ky = t0.y + cell * 1.2;
+        crate::blockfont::text(&painter, pos2(kx, ky), egui::Align2::LEFT_TOP, "TRACE", (cell / 30.0).max(0.6), DIM, None);
+        let sw = cell * 0.5;
+        for (i, k) in (1..=6).rev().enumerate() {
+            painter.rect_filled(Rect::from_min_size(pos2(kx + i as f32 * sw, ky + cell * 0.3), vec2(sw - 1.0, sw)), 0.0, c32(fire[k]));
+        }
+        crate::blockfont::text(&painter, pos2(kx + 6.0 * sw, ky), egui::Align2::RIGHT_TOP, &format!("MOST {}", crate::travel::mass(10f64.powf(most))), (cell / 30.0).max(0.6), DIM, None);
     }
     // ---- Below: the codex of unprocessed materials (left), parts and machines home (right).
     let by = t0.y + cell * 9.6 + 10.0 * bpx;

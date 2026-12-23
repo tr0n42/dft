@@ -151,11 +151,31 @@ pub fn city(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, layout: &c
                     let speed = (40.0 + 14.0 * line as f32) * k;
                     let w = painter.ctx().fonts_mut(|f| f.layout_no_wrap(text.clone(), egui::FontId::proportional(size * k), Color32::WHITE).size().x).max(1.0) + 60.0 * k;
                     let x0 = band.min.x - ((now as f32 * speed) % w);
-                    let c = ion[1 + line % 2];
-                    let col = Color32::from_rgb((c[0] * 200.0) as u8, (c[1] * 220.0) as u8, (c[2] * 255.0) as u8);
+                    // Letter by letter, in ION steps (art critic, 23 Dec: a step, not a scaled
+                    // colour), dimmer toward the band's ends and gone past them, never cut through a
+                    // letter; a step under the Forge's star, which keeps the brightest light.
+                    let font = egui::FontId::proportional((size * k).max(9.0));
                     let yy = band.min.y + band.height() * (0.25 + 0.4 * line as f32);
-                    for rep in 0..3 {
-                        say(&painter, pos2(x0 + rep as f32 * w, yy), egui::Align2::LEFT_TOP, &text, size, col);
+                    let em = size * k * 0.6;
+                    let mut x;
+                    let chars: Vec<char> = text.chars().collect();
+                    'reps: for rep in 0..3 {
+                        // (Each copy one ticker-width on: the scroll wraps without a jump.)
+                        x = x0 + rep as f32 * w;
+                        for ch in chars.iter() {
+                            let cw = painter.ctx().fonts_mut(|f| f.glyph_width(&font, *ch));
+                            if x > band.max.x {
+                                break 'reps;
+                            }
+                            let edge = (x - band.min.x).min(band.max.x - (x + cw));
+                            if edge >= 0.0 && *ch != ' ' {
+                                let step = if edge < em * 2.0 { 4 } else if edge < em * 5.0 { 3 } else { 2 + line % 2 };
+                                let c = ion[step.min(ion.len() - 1)];
+                                let col = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
+                                painter.text(pos2(x, yy), egui::Align2::LEFT_TOP, ch, font.clone(), col);
+                            }
+                            x += cw;
+                        }
                     }
                 }
             }

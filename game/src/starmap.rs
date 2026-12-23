@@ -22,6 +22,10 @@ use std::sync::{Arc, Mutex};
 
 /// Light-years in a kiloparsec.
 const LY_PER_KPC: f64 = 3261.6;
+/// The nearer star fields between the galaxy and the sector, one a power of ten nearer than the
+/// last (radius LY, half thickness LY, stars), so detail keeps arriving all through the zoom.
+const LAYERS: [(f64, f64, usize); 2] = [(4000.0, 450.0, 6000), (1200.0, 160.0, 4000)];
+
 /// How many stars draw the galaxy.
 const GAL_STARS: usize = 60_000;
 /// The sector's view distance (LY) and the galaxy's at the start of the zoom.
@@ -40,6 +44,9 @@ pub struct MapState {
     galaxy: Arc<Mutex<Option<Arc<Vec<([f32; 3], [u8; 3], f32)>>>>>,
     galaxy_asked: bool,
     hovered: Option<usize>,
+    /// The slices' pixels by name (256 square), and their turned copies by name and step.
+    bases: std::collections::HashMap<String, Vec<u8>>,
+    turned: std::collections::HashMap<String, egui::TextureHandle>,
 }
 
 fn h(seed: u64, a: i64, b: i64, k: u64) -> f64 {
@@ -136,16 +143,17 @@ fn target_pos(t: &Target) -> [f64; 3] {
 
 /// A star's colour by its spectral class (a seeded mix: mostly red and orange dwarfs).
 fn star_colour(u: f64) -> Color32 {
-    let c = if u < 0.55 {
-        [255, 150, 110]
-    } else if u < 0.75 {
-        [255, 200, 150]
+    // (Pale and greyed, so the graded destinations stand out from the field: art critic, 23 Dec.)
+    let c = if u < 0.45 {
+        [150, 128, 120]
+    } else if u < 0.7 {
+        [175, 165, 150]
     } else if u < 0.88 {
-        [255, 240, 210]
+        [200, 198, 190]
     } else if u < 0.96 {
-        [235, 240, 255]
+        [185, 192, 210]
     } else {
-        [170, 200, 255]
+        [150, 170, 210]
     };
     Color32::from_rgb(c[0], c[1], c[2])
 }
@@ -205,7 +213,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     if let Some(gs) = &gstars {
         // One mesh of squares; the stars near home give way to the sector's own.
         let mut mesh = egui::Mesh::default();
-        let near = (200.0 / LY_PER_KPC) as f32;
+        let near = (LAYERS[0].0 * 0.8 / LY_PER_KPC) as f32;
         let hk = [home_kpc[0] as f32, home_kpc[1] as f32, home_kpc[2] as f32];
         for (p, col, size) in gs.iter() {
             let d3 = [p[0] - hk[0], p[1] - hk[1], p[2] - hk[2]];
@@ -236,8 +244,33 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         }
         crate::blockfont::text(&painter, hp + vec2(r + 8.0, -6.0), egui::Align2::LEFT_CENTER, "MASTER SWARM", bpx, Color32::from_gray((200.0 * k) as u8), None);
     }
-    // ---- The sector: its stars, its rings, home, the targets.
-    let sfade = ((1.0 - (d / 4000.0)).clamp(0.0, 1.0)) as f32;
+    // ---- The nearer fields: each skips the ball the next nearer one fills.
+    {
+        let mut mesh = egui::Mesh::default();
+        for (li, (rad, thick, n)) in LAYERS.iter().enumerate() {
+            let inner = LAYERS.get(li + 1).map_or(130.0, |l| l.0) * 0.8;
+            for k in 0..*n as i64 {
+                let r = rad * h(seed, k, 1 + li as i64 * 10, 0x57D).sqrt();
+                if r < inner {
+                    continue;
+                }
+                let a = h(seed, k, 2 + li as i64 * 10, 0x57D) * std::f64::consts::TAU;
+                let z = (h(seed, k, 3 + li as i64 * 10, 0x57D) + h(seed, k, 4 + li as i64 * 10, 0x57D) - 1.0) * thick;
+                let Some((sp, _)) = cam.at([r * a.cos(), r * a.sin(), z]) else { continue };
+                if !area.expand(4.0).contains(sp) {
+                    continue;
+                }
+                let col = star_colour(h(seed, k, 5 + li as i64 * 10, 0x57D)).gamma_multiply((0.35 + 0.45 * h(seed, k, 6, 0x57D)) as f32);
+                let s = if h(seed, k, 7, 0x57D) < 0.05 { 2.0 } else { 1.0 };
+                mesh.add_colored_rect(Rect::from_min_size(pos2(sp.x.round(), sp.y.round()), vec2(s, s)), col);
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    // ---- The sector: its stars, its rings, home, the targets. Labels come in last, as the zoom
+    // lands.
+    let sfade = ((1.0 - (d / 1500.0)).clamp(0.0, 1.0)) as f32;
+    let lfade = (((e - 0.85) / 0.15).clamp(0.0, 1.0)) as f32;
     if sfade > 0.0 {
         // Rings at 25, 50 and 100 LY in the galactic plane.
         for (ri, rr) in [25.0, 50.0, 100.0].iter().enumerate() {
@@ -252,7 +285,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
                 }
             }
             if let Some((p, _)) = cam.at([*rr, 0.0, 0.0]) {
-                crate::blockfont::text(&painter, p + vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, &format!("{rr:.0} LY"), bpx * 0.8, Color32::from_gray((90.0 * sfade) as u8), None);
+                crate::blockfont::text(&painter, p + vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, &format!("{rr:.0} LY"), bpx * 0.8, Color32::from_gray((90.0 * lfade) as u8), None);
             }
         }
         // The sector's stars.
@@ -269,7 +302,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         }
         stars.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (p, _, col, s) in stars {
-            sq(&painter, p, s, col.gamma_multiply(sfade));
+            sq(&painter, p, s, col.gamma_multiply(sfade * 0.7));
         }
         // Home: the master swarm, a knot of blocks in the swarm's light.
         if let Some((hp, _)) = cam.at([0.0, 0.0, 0.0]) {
@@ -278,7 +311,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
                 let rr = 4.0 + 6.0 * h(seed, k, 9, 0x57B);
                 sq(&painter, hp + vec2((a.cos() * rr) as f32, (a.sin() * rr * 0.6) as f32), 2.0, INK.gamma_multiply(sfade));
             }
-            crate::blockfont::text(&painter, hp + vec2(14.0, 8.0), egui::Align2::LEFT_TOP, "HOME", bpx, DIM.gamma_multiply(sfade), None);
+            crate::blockfont::text(&painter, hp + vec2(14.0, 8.0), egui::Align2::LEFT_TOP, "HOME", bpx, DIM.gamma_multiply(lfade), None);
         }
     }
     // ---- The targets, and which one the pointer is over.
@@ -297,7 +330,21 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     let pointer = ui.ctx().pointer_hover_pos();
     let mut hovered = None;
     let mut placed: Vec<Rect> = Vec::new();
-    if sfade > 0.3 {
+    let hovered_prev = st.hovered;
+    // A dotted route from home to the target hovered or picked, its dots running outward.
+    if lfade > 0.0
+        && let Some(o) = hovered_prev.or(c.pick).and_then(|i| offers.get(i))
+    {
+        let tp = target_pos(&o.target);
+        let n = 60;
+        for k in 0..n {
+            let f = (k as f64 + (now * 1.5).fract()) / n as f64;
+            if let Some((p, _)) = cam.at([tp[0] * f, tp[1] * f, tp[2] * f]) {
+                sq(&painter, p, (0.8 * bpx).round().max(2.0), grade_colour(&o.target.grade).gamma_multiply(lfade * (0.4 + 0.6 * f as f32)));
+            }
+        }
+    }
+    if lfade > 0.0 {
         for (i, o) in offers.iter().enumerate() {
             let tp = target_pos(&o.target);
             let Some((p, _)) = cam.at(tp) else { continue };
@@ -312,12 +359,26 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
             }
             let gc = grade_colour(&o.target.grade);
             let picked = c.pick == Some(i);
-            let pulse = 1.0 + 0.25 * (now * 3.0 + i as f64).sin() as f32;
-            sq(&painter, p, 6.0 * pulse, gc);
-            // Corner ticks round it (no circle).
-            let r = 12.0 + if picked { 4.0 } else { 0.0 };
+            // A destination: a lit block star (a white core, arms in its grade's colour, a flare
+            // that breathes), bigger than any field star, with corner ticks round it.
+            let lit = hovered_prev == Some(i) || picked;
+            let b = (2.0 * bpx).round().max(3.0);
+            let flare = 1.0 + (0.5 + 0.5 * (now * 2.5 + i as f64).sin()) as f32 * if lit { 2.0 } else { 1.0 };
+            for (dx, dy, len) in [(1.0f32, 0.0f32, flare), (-1.0, 0.0, flare), (0.0, 1.0, flare * 0.7), (0.0, -1.0, flare * 0.7)] {
+                let n = len.round().max(1.0) as i32;
+                for k in 1..=n {
+                    sq(&painter, p + vec2(dx, dy) * b * k as f32, b, gc.gamma_multiply(1.0 - k as f32 / (n as f32 + 1.0)));
+                }
+            }
+            sq(&painter, p, b * 1.5, gc);
+            sq(&painter, p, b * 0.75, Color32::WHITE);
+            let r = 6.0 * bpx + if lit { 2.0 * bpx } else { 0.0 };
+            let tick = (1.2 * bpx).round().max(2.0);
             for (dx, dy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                sq(&painter, p + vec2(dx * r, dy * r), 3.0, if picked { INK } else { DIM });
+                let c0 = p + vec2(dx * r, dy * r);
+                sq(&painter, c0, tick, if lit { INK } else { DIM });
+                sq(&painter, c0 - vec2(dx * tick, 0.0), tick, if lit { INK } else { DIM });
+                sq(&painter, c0 - vec2(0.0, dy * tick), tick, if lit { INK } else { DIM });
             }
             // Its label, moved down past any label already placed.
             let lw = crate::blockfont::measure(&o.target.name, bpx).x.max(60.0 * bpx);
@@ -329,11 +390,15 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
             }
             placed.push(lr);
             if (at.y - (p.y - 12.0 * bpx)).abs() > 1.0 {
-                painter.line_segment([p + vec2(r, 0.0), at + vec2(-2.0, 10.0 * bpx)], egui::Stroke::new(1.0, FAINT));
+                let (a0, a1) = (p + vec2(r, 0.0), at + vec2(-2.0, 10.0 * bpx));
+                let n = ((a1 - a0).length() / (2.0 * bpx)) as usize;
+                for k in 0..=n {
+                    sq(&painter, a0 + (a1 - a0) * (k as f32 / n.max(1) as f32), (0.6 * bpx).round().max(1.0), FAINT);
+                }
             }
             crate::blockfont::text(&painter, at, egui::Align2::LEFT_TOP, &o.target.name, bpx, INK, Some(SHADOW));
             crate::blockfont::text(&painter, at + vec2(0.0, 11.0 * bpx), egui::Align2::LEFT_TOP, &format!("{}  {:.1} LY", o.target.grade, o.target.ly), bpx * 0.85, gc, None);
-            if pointer.is_some_and(|q| (q - p).length() < 22.0) {
+            if pointer.is_some_and(|q| (q - p).length() < 9.0 * bpx) {
                 hovered = Some(i);
             }
         }
@@ -426,26 +491,48 @@ fn window(painter: &egui::Painter, ui: &mut egui::Ui, r: Rect, size: f32, c: &Ca
         y += 7.5 * bpx;
     }
     y += 2.0 * bpx;
-    // The slice, turning (a finer picture than before: 256 cells across).
-    let key = format!("{}-{}-256", t.name, lvl);
-    if !art.thumbs.contains_key(&key) {
-        let px = slice(&o.planet, 256, lvl, t.seed);
-        let img = egui::ColorImage::from_rgba_unmultiplied([256, 256], &px);
-        art.thumbs.insert(key.clone(), ui.ctx().load_texture(key.clone(), img, egui::TextureOptions::NEAREST));
+    // The slice, turning in 32 steps a turn, each step drawn afresh on a screen-aligned grid of
+    // whole 2 px cells (the art critic's 23 Dec finding: a turned texture is off the grid).
+    let key = format!("{}-{}", t.name, lvl);
+    if !art.map.bases.contains_key(&key) {
+        art.map.bases.insert(key.clone(), slice(&o.planet, 256, lvl, t.seed));
     }
-    let centre = pos2(r.center().x, y + size / 2.0);
-    if let Some(tex) = art.thumbs.get(&key) {
-        let a = (now * 0.25) as f32;
+    let cellpx = (bpx * 0.5).round().max(2.0);
+    let dcells = ((size * 0.92 / cellpx) as usize).max(16);
+    let step = ((now * 0.25 / std::f64::consts::TAU * 32.0).floor() as i64).rem_euclid(32);
+    let tkey = format!("{key}-{step}-{dcells}");
+    if !art.map.turned.contains_key(&tkey) {
+        let base = &art.map.bases[&key];
+        let a = step as f64 / 32.0 * std::f64::consts::TAU;
         let (ca, sa) = (a.cos(), a.sin());
-        let half = size / 2.0 * 0.92;
-        let corner = |dx: f32, dy: f32| centre + vec2(dx * ca - dy * sa, dx * sa + dy * ca) * half;
-        let mut mesh = egui::Mesh::with_texture(tex.id());
-        for (k, (dx, dy, uu, vv)) in [(-1.0, -1.0, 0.0, 0.0), (1.0, -1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 1.0), (-1.0, 1.0, 0.0, 1.0)].into_iter().enumerate() {
-            let _ = k;
-            mesh.vertices.push(egui::epaint::Vertex { pos: corner(dx, dy), uv: pos2(uu, vv), color: Color32::WHITE });
+        let mut px = vec![0u8; dcells * dcells * 4];
+        let half = dcells as f64 / 2.0;
+        for j in 0..dcells {
+            for i in 0..dcells {
+                let (dx, dy) = (i as f64 + 0.5 - half, j as f64 + 0.5 - half);
+                let (sx, sy) = (dx * ca + dy * sa, -dx * sa + dy * ca);
+                let (u, v) = ((sx / half * 0.5 + 0.5) * 256.0, (sy / half * 0.5 + 0.5) * 256.0);
+                if (0.0..256.0).contains(&u) && (0.0..256.0).contains(&v) {
+                    let k = (v as usize * 256 + u as usize) * 4;
+                    px[(j * dcells + i) * 4..(j * dcells + i) * 4 + 4].copy_from_slice(&base[k..k + 4]);
+                }
+            }
         }
-        mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
-        painter.add(egui::Shape::mesh(mesh));
+        let img = egui::ColorImage::from_rgba_unmultiplied([dcells, dcells], &px);
+        art.map.turned.insert(tkey.clone(), ui.ctx().load_texture(tkey.clone(), img, egui::TextureOptions::NEAREST));
+    }
+    let centre = pos2((r.center().x).round(), (y + size / 2.0).round());
+    let half = dcells as f32 * cellpx / 2.0;
+    if let Some(tex) = art.map.turned.get(&tkey) {
+        let rr = Rect::from_center_size(centre, vec2(half * 2.0, half * 2.0));
+        let rr = Rect::from_min_size(pos2(rr.min.x.round(), rr.min.y.round()), rr.size());
+        painter.image(tex.id(), rr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        // The survey's scan line sweeping down across it, over and over, on the same grid.
+        let row = cellpx;
+        let sy = (centre.y - half + ((now * 0.35).fract() as f32) * 2.0 * half) / row;
+        let sy = sy.floor() * row;
+        let w = (((half * half - (sy - centre.y).powi(2)).max(0.0).sqrt()) / row).floor() * row;
+        painter.rect_filled(Rect::from_min_max(pos2(centre.x - w, sy), pos2(centre.x + w, sy + row)), 0.0, c32(crate::parts::TEMPER[0]).gamma_multiply(0.8));
     }
     y += size + 6.0 * bpx;
     let row = |y: f32, k: &str, v: &str| {
