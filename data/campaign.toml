@@ -23,13 +23,14 @@ year_max = 3600
 
 
 # The pulse that throws the swarm to light speed: all its energy and a share of its mass. The
-# share is for a trip of `ref_ly`; farther costs more (share x (ly / ref_ly)^dist_exp), at most
-# `most`. The pulse upgrade multiplies it by `keep` a level.
+# share is for a trip of `ref_ly`; farther costs a little more (share x (ly / ref_ly)^dist_exp), at
+# most `most`. The pulse upgrade multiplies it by `keep` a level. (Trips reach 100 LY and more
+# since 23 Dec, Benjamin: "The time it takes to get there is cosmetic": the cost grows slowly.)
 [pulse]
 share = 0.10
-ref_ly = 0.1
-dist_exp = 0.5
-most = 0.4
+ref_ly = 10.0
+dist_exp = 0.15
+most = 0.3
 keep = 0.8
 
 # Warp factor: speed = warp^3 x c (warp 1 is light speed); the warp upgrade adds `step` a level.
@@ -132,17 +133,17 @@ c = 1.058
 d = 450
 
 
-# The bodies on offer: rubble piles and fragments in the home star's outer cloud. Near ones are
-# rock thrown out long ago; past 0.25 LY comet nuclei join them (the accuracy critic, 23 Dec: 0.1-0.6
-# LY out is the Oort cloud, where 96-99% of bodies are icy). The game's mix is far rockier than the
-# real cloud's, and its temperatures far warmer than the cloud's ~10 K: both are the game's. Each kind: its weight, the distance it is found at (LY),
+# The bodies on offer: rubble piles, fragments and comet nuclei round the stars of the local sector,
+# up to 100 LY from home for now (Benjamin, 23 Dec: "limit the initial distance to 100ly and zoom
+# the galaxy ... to the local star sector. Later missions will expand this view"). The mix and the
+# temperatures are the game's. Each kind: its weight, the distance it is found at (LY),
 # its rocks, the matrix between them, how porous it is, its boulders, and the odds of each core
 # (Iron, Nickel, Copper ... as data/cores.toml).
 [[kind]]
 name = "Rubble pile"
 blurb = "loose stony boulders"
 weight = 3
-ly = [0.06, 0.35]
+ly = [3.0, 70.0]
 gap = "impact breccia"
 voids = 0.25
 boulder = 0.044             # boulder size, a share of the radius
@@ -155,7 +156,7 @@ rock = [["chondrite", 30, ""], ["basalt", 4, ""], ["troilite", 0.75, "small"], [
 name = "Stony shard"
 blurb = "dense crust of a broken world"
 weight = 2
-ly = [0.06, 0.3]
+ly = [3.0, 80.0]
 gap = "impact breccia"
 voids = 0.12
 boulder = 0.07
@@ -168,7 +169,7 @@ rock = [["basalt", 20, ""], ["anorthosite", 6, ""], ["pyroxenite", 5, ""], ["oli
 name = "Metal-rich"
 blurb = "iron fragments of a shattered core"
 weight = 1.5
-ly = [0.08, 0.5]
+ly = [8.0, 100.0]
 gap = "impact breccia"
 voids = 0.15
 boulder = 0.05
@@ -181,7 +182,7 @@ rock = [["chondrite", 14, ""], ["kamacite", 6, ""], ["pallasite", 3, ""], ["troi
 name = "Carbon-rich"
 blurb = "dark, soft, wet with clay"
 weight = 2
-ly = [0.12, 0.55]
+ly = [5.0, 90.0]
 gap = "impact breccia"
 voids = 0.35
 boulder = 0.036
@@ -194,7 +195,7 @@ rock = [["chondrite", 12, ""], ["serpentinite", 10, ""], ["clay", 6, ""], ["dirt
 name = "Comet nucleus"
 blurb = "dust and old ice"
 weight = 2
-ly = [0.25, 0.6]
+ly = [12.0, 100.0]
 gap = "comet dust"
 voids = 0.4
 boulder = 0.04

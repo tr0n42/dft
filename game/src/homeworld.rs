@@ -57,11 +57,13 @@ const Z_FRONT: f32 = 40.5;
 const S: f64 = 2.0;
 
 /// Where the complexes are (scene metres, y up) and what each covers.
-const HOARD: (f64, f64) = (-500.0, 235.0);
-const GATEWAY: (f64, f64) = (10.0, 255.0);
-const FORGE: (f64, f64) = (485.0, 235.0);
-const ARCHIVE: (f64, f64) = (-500.0, -245.0);
-const LABS: (f64, f64) = (480.0, -255.0);
+// (All inside the swarm since 23 Dec, Benjamin: "these structures need to exist within the main
+// swarm. Make the main swarm reactive to the mouse and run away with it".)
+const HOARD: (f64, f64) = (-440.0, 165.0);
+const GATEWAY: (f64, f64) = (5.0, 175.0);
+const FORGE: (f64, f64) = (440.0, 160.0);
+const ARCHIVE: (f64, f64) = (-440.0, -165.0);
+const LABS: (f64, f64) = (440.0, -160.0);
 
 /// What home.rs needs of the scene: where each complex is on screen (egui points), where the
 /// Archive's holograms go, and whether the scene shows.
@@ -84,6 +86,11 @@ struct HomeWorld {
     still_key: u64,
     barges: Vec<Barge>,
     barge_key: u64,
+    /// The pointer in the scene (smoothed: the swarm runs from where it has been), and how far each
+    /// complex is uncovered (0..1, eased toward 1 while it is hovered).
+    mouse: Option<(f64, f64)>,
+    reveal: [f32; 5],
+    last: f64,
 }
 
 /// A storage barge's picture (storage.rs), cell by cell.
@@ -112,7 +119,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let img = Image::new_fill(bevy::render::render_resource::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 }, bevy::render::render_resource::TextureDimension::D2, &[4, 4, 6, 255], bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD);
     let sky_img = images.add(img);
     let sky = commands.spawn((Sprite { image: sky_img.clone(), custom_size: Some(Vec2::new(1920.0, 1080.0)), ..default() }, Transform::from_xyz(0.0, 0.0, Z_SKY), Visibility::Hidden)).id();
-    commands.insert_resource(HomeWorld { back, still, front, ents, sky, sky_img, sky_made: false, still_key: 0, barges: Vec::new(), barge_key: 0 });
+    commands.insert_resource(HomeWorld { back, still, front, ents, sky, sky_img, sky_made: false, still_key: 0, barges: Vec::new(), barge_key: 0, mouse: None, reveal: [0.0; 5], last: 0.0 });
 }
 
 /// Blocks onto a mesh, in world metres through the home view.
@@ -197,18 +204,23 @@ fn times(c: [f32; 3], k: f32) -> [f32; 3] {
     [c[0] * k, c[1] * k, c[2] * k]
 }
 
+/// The swarm's half width and its greatest half height (m): it holds every complex.
+const BLOB_HW: f64 = 720.0;
+const BLOB_HH: f64 = 380.0;
+
 /// The swarm's outline: half its height at x (a long lumpy mass), its middle line.
 fn blob(seed: u64, x: f64, scale: f64) -> (f64, f64) {
-    let hw = 370.0 * scale;
+    let _ = scale;
+    let hw = BLOB_HW;
     let u = x / hw;
     if u.abs() >= 1.0 {
         return (0.0, 0.0);
     }
     // (Its thickness swells and thins 3:1 along it: the director's answer for the band, Q2.)
-    let base = (1.0 - u.abs().powf(2.2)).max(0.0).powf(0.6);
-    let lump = 0.66 + 0.26 * (x / 97.0 + h(seed, 1, 0, 3) * 6.0).sin() + 0.12 * (x / 37.0 + h(seed, 2, 0, 3) * 6.0).sin() + 0.06 * (x / 13.0).sin();
-    let mid = -15.0 + 22.0 * (x / 170.0 + h(seed, 3, 0, 3) * 6.0).sin();
-    (135.0 * scale * base * lump.max(0.3), mid)
+    let base = (1.0 - u.abs().powf(3.2)).max(0.0).powf(0.5);
+    let lump = 0.86 + 0.1 * (x / 97.0 + h(seed, 1, 0, 3) * 6.0).sin() + 0.06 * (x / 37.0 + h(seed, 2, 0, 3) * 6.0).sin() + 0.03 * (x / 13.0).sin();
+    let mid = -15.0 + 12.0 * (x / 170.0 + h(seed, 3, 0, 3) * 6.0).sin();
+    (BLOB_HH * base * lump.max(0.3), mid)
 }
 
 /// The scene's view for a window (w, h) in points.
@@ -227,11 +239,11 @@ fn to_points(v: &crate::view::View, x0: f64, y0: f64, x1: f64, y1: f64) -> egui:
 /// Each complex's box in scene metres.
 fn boxes() -> [(Work, [f64; 4]); 5] {
     [
-        (Work::Hoard, [HOARD.0 - 190.0, HOARD.1 - 80.0, HOARD.0 + 190.0, HOARD.1 + 90.0]),
-        (Work::Survey, [GATEWAY.0 - 110.0, GATEWAY.1 - 95.0, GATEWAY.0 + 110.0, GATEWAY.1 + 150.0]),
-        (Work::Forge, [FORGE.0 - 170.0, FORGE.1 - 120.0, FORGE.0 + 170.0, FORGE.1 + 140.0]),
-        (Work::Archive, [ARCHIVE.0 - 170.0, ARCHIVE.1 - 130.0, ARCHIVE.0 + 170.0, ARCHIVE.1 + 170.0]),
-        (Work::Wheel, [LABS.0 - 190.0, LABS.1 - 120.0, LABS.0 + 190.0, LABS.1 + 140.0]),
+        (Work::Hoard, [HOARD.0 - 175.0, HOARD.1 - 90.0, HOARD.0 + 175.0, HOARD.1 + 90.0]),
+        (Work::Survey, [GATEWAY.0 - 130.0, GATEWAY.1 - 80.0, GATEWAY.0 + 130.0, GATEWAY.1 + 140.0]),
+        (Work::Forge, [FORGE.0 - 175.0, FORGE.1 - 125.0, FORGE.0 + 175.0, FORGE.1 + 120.0]),
+        (Work::Archive, [ARCHIVE.0 - 175.0, ARCHIVE.1 - 110.0, ARCHIVE.0 + 175.0, ARCHIVE.1 + 125.0]),
+        (Work::Wheel, [LABS.0 - 175.0, LABS.1 - 115.0, LABS.0 + 175.0, LABS.1 + 125.0]),
     ]
 }
 
@@ -266,6 +278,7 @@ fn draw(
     view: Res<crate::view::View>,
     time: Res<Time<Real>>,
     lights: Res<crate::lights::Lights>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     let now = time.elapsed_secs_f64();
     let t0 = std::time::Instant::now();
@@ -319,6 +332,42 @@ fn draw(
     layout.works = boxes().iter().map(|(w, b)| (*w, to_points(&v, b[0], b[1], b[2], b[3]))).collect();
     layout.archive = Some(to_points(&v, ARCHIVE.0 - 175.0, ARCHIVE.1 + 125.0, ARCHIVE.0 + 175.0, ARCHIVE.1 + 175.0));
     let hover = art.hover;
+    // The pointer in the scene, smoothed (the swarm runs from it), and each complex uncovered while
+    // it is hovered.
+    let dt = (now - hw.last).clamp(0.0, 0.1);
+    hw.last = now;
+    let mut cursor = if c.page == crate::campaign::Page::City { windows.single().ok().and_then(|w| w.cursor_position()) } else { None };
+    // (DFT_HOME_MOUSE=x,y, the pointer as shares of the window, for filming.)
+    let fake = std::env::var("DFT_HOME_MOUSE").ok().and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?))));
+    if let Some((fx, fy)) = fake {
+        cursor = Some(Vec2::new(fx * v.w as f32, fy * v.h as f32));
+    }
+    let target = cursor.map(|cp| ((cp.x as f64 - v.w * 0.5) * v.mpp, (v.h * 0.5 - cp.y as f64) * v.mpp));
+    hw.mouse = match (hw.mouse, target) {
+        (Some(m), Some(t)) => {
+            let k = 1.0 - (-dt / 0.12).exp();
+            Some((m.0 + (t.0 - m.0) * k, m.1 + (t.1 - m.1) * k))
+        }
+        (_, t) => t,
+    };
+    let order = [Work::Hoard, Work::Survey, Work::Forge, Work::Archive, Work::Wheel];
+    for (i, w) in order.iter().enumerate() {
+        let faked = fake.is_some() && cursor.is_some_and(|cp| layout.works.iter().any(|(ww, r)| ww == w && r.contains(egui::pos2(cp.x, cp.y))));
+        let want = if hover == Some(*w) || faked { 1.0 } else { 0.0 };
+        let r = &mut hw.reveal[i];
+        *r += (want - *r) * (1.0 - (-dt / 0.3).exp()) as f32;
+    }
+    // The places the swarm keeps clear of: round the pointer, and a hovered complex whole.
+    let mut zones: Vec<(f64, f64, f64, f64, f64)> = Vec::new();
+    if let Some((mx, my)) = hw.mouse {
+        zones.push((mx, my, 120.0, 120.0, 1.0));
+    }
+    for (i, (_, b)) in boxes().iter().enumerate() {
+        let r = hw.reveal[i] as f64;
+        if r > 0.01 {
+            zones.push(((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, (b[2] - b[0]) / 2.0 * 1.15, (b[3] - b[1]) / 2.0 * 1.15, r * r * (3.0 - 2.0 * r)));
+        }
+    }
     let lit = |w: Work| -> f32 {
         match hover {
             Some(x) if x == w => 1.3,
@@ -395,30 +444,13 @@ fn draw(
         pt.light = None;
         pt
     };
-    // The swarm's body behind its drones: a dark mass, ragged at its edge, so it reads as one thing.
-    back.light(dim_swarm);
-    let hwid = 370.0 * scale;
-    let mut x = -hwid;
-    while x < hwid {
-        let (half, mid) = blob(seed, x, scale);
-        let mut y = -half * 0.7;
-        while y < half * 0.7 {
-            let edge = 1.0 - (y / (half * 0.7)).abs();
-            if h(seed, (x / 5.0) as i64, (y / 5.0) as i64, 0x5AB) < edge * 1.6 {
-                let g = h(seed, (x / 5.0) as i64, (y / 5.0) as i64, 0x5AC) as f32;
-                back.blk(x, mid + y, 5.0, times(m(Metal::Dark, g), 0.8 + 0.3 * edge as f32));
-            }
-            y += 5.0;
-        }
-        x += 5.0;
-    }
     let mut members = 0usize;
-    let n_drones = (7000.0 + 2500.0 * (mass / 1e8).max(1.0).log10()).min(14000.0) as u64;
-    swarm(&painter, &mut back, &mut members, seed, scale, now, n_drones, 0, dim_swarm);
+    let n_drones = (11000.0 + 2500.0 * (mass / 1e8).max(1.0).log10()).min(17000.0) as u64;
+    swarm(&painter, &mut back, &mut members, seed, scale, now, n_drones, 0, dim_swarm, &zones);
     set_mesh(&mut meshes, &hw.back, back.pos, back.col);
     // ---- In front: the near drones, the moving machines, the sparks and arcs.
     let mut front = Pen::new(v);
-    swarm(&painter, &mut front, &mut members, seed, scale, now, n_drones, 1, dim_swarm);
+    swarm(&painter, &mut front, &mut members, seed, scale, now, n_drones, 1, dim_swarm, &zones);
     moving(&mut front, &painter, &mut members, seed, scale, now, stage, &hw.barges, n_barges, &lit, lc, &art);
     let quads = front.pos.len() / 6;
     set_mesh(&mut meshes, &hw.front, front.pos, front.col);
@@ -447,9 +479,10 @@ fn set_mesh(meshes: &mut Assets<Mesh>, h: &Handle<Mesh>, mut pos: Vec<[f32; 3]>,
 /// The swarm's drones: far ones (`part` 0) behind the structures, the rest (1) in front. Each a
 /// formula of its number: a home place in the mass, milling round it, or a rope streaming along it.
 #[allow(clippy::too_many_arguments)]
-fn swarm(pt: &crate::swarmview::Painter, pen: &mut Pen, members: &mut usize, seed: u64, scale: f64, now: f64, n: u64, part: u8, dim: f32) {
+fn swarm(pt: &crate::swarmview::Painter, pen: &mut Pen, members: &mut usize, seed: u64, scale: f64, now: f64, n: u64, part: u8, dim: f32, zones: &[(f64, f64, f64, f64, f64)]) {
     use rayon::prelude::*;
-    let hw = 360.0 * scale;
+    let hw = BLOB_HW * 0.98;
+    let _ = scale;
     let _ = members;
     // (In chunks over the game's threads: one thread took 4 ms a frame.)
     let chunk = 1024u64;
@@ -475,7 +508,7 @@ fn swarm(pt: &crate::swarmview::Painter, pen: &mut Pen, members: &mut usize, see
                     let len = hw * (0.25 + 0.6 * g(3));
                     let cx = (g(4) * 2.0 - 1.0) * (hw * 0.9 - len).max(0.0);
                     let depth = 0.15 + 0.6 * g(5) + 0.04 * (r(5) - 0.5);
-                    let w = (8.0 + 10.0 * g(12)) / len * if g(13) < 0.5 { 1.0 } else { -1.0 };
+                    let w = (14.0 + 18.0 * g(12)) / len * if g(13) < 0.5 { 1.0 } else { -1.0 };
                     let th = now * w + g(14) * std::f64::consts::TAU + (k / 40) as f64 * 0.012 + 0.02 * r(14);
                     let x = cx + len * th.cos();
                     let (half, mid) = blob(seed, x, scale);
@@ -494,11 +527,27 @@ fn swarm(pt: &crate::swarmview::Painter, pen: &mut Pen, members: &mut usize, see
                         continue;
                     }
                     let y0 = mid + vv * half;
-                    let rad = 3.0 + 8.0 * r(8);
-                    let w = (0.3 + 0.6 * r(9)) * if r(10) < 0.5 { 1.0 } else { -1.0 };
+                    let rad = 4.0 + 14.0 * r(8);
+                    let w = (0.5 + 1.0 * r(9)) * if r(10) < 0.5 { 1.0 } else { -1.0 };
                     let a = now * w + r(11) * std::f64::consts::TAU;
                     (x0 + rad * a.cos(), y0 + rad * 0.6 * a.sin(), (-a.sin() * w.signum(), a.cos() * w.signum()))
                 };
+                // Running from the pointer and off a hovered complex: pushed out of each zone to its
+                // edge (by the zone's strength), swirling a little as they go.
+                let (mut x, mut y, mut dir) = (x, y, dir);
+                for &(cx, cy, rx, ry, st) in zones {
+                    let (dx, dy) = ((x - cx) / rx, (y - cy) / ry);
+                    let q = (dx * dx + dy * dy).sqrt();
+                    if q < 1.08 && st > 0.0 {
+                        let (ux, uy) = if q > 1e-4 { (dx / q, dy / q) } else { let a = r(15) * std::f64::consts::TAU; (a.cos(), a.sin()) };
+                        let to = q + (1.08 + 0.12 * r(16) - q) * st;
+                        let swirl = 0.25 * st * (1.0 - q).max(0.0);
+                        let (vx, vy) = (ux - uy * swirl, uy + ux * swirl);
+                        x = cx + vx * to * rx;
+                        y = cy + vy * to * ry;
+                        dir = (vx, vy);
+                    }
+                }
                 pt.paint(&mut pos, &mut col, &mut mem, k, kind, layer, x / S, y / S, dir);
             }
             (pos, col)
@@ -518,22 +567,8 @@ fn swarm(pt: &crate::swarmview::Painter, pen: &mut Pen, members: &mut usize, see
     }
 }
 
-/// A barge's picture laid at world (x, y) (its middle), a cell a metre.
-fn barge(pen: &mut Pen, b: &Barge, x: f64, y: f64, flip: bool, lamp: f32, lc: [f32; 3]) {
-    let cell = S;
-    for j in 0..b.h {
-        for i in 0..b.w {
-            let q = (j * b.w + i) * 4;
-            let ii = if flip { b.w - 1 - i } else { i };
-            let (wx, wy) = (x + (ii as f64 - b.w as f64 / 2.0) * cell, y + (b.h as f64 / 2.0 - j as f64) * cell);
-            if b.lamps[q + 3] > 0 {
-                pen.blk(wx, wy, cell, times(lc, lamp));
-            } else if b.px[q + 3] > 0 {
-                pen.blk(wx, wy, cell, [b.px[q] as f32 / 255.0, b.px[q + 1] as f32 / 255.0, b.px[q + 2] as f32 / 255.0]);
-            }
-        }
-    }
-}
+/// The Hoard's barges at this share of their home size (so the yard fits its place in the swarm).
+const HOARD_K: f64 = 0.85;
 
 /// Where the Hoard's barge `i` lies: hull to hull in rows of three, more rows as it fills.
 fn bay(i: usize, barges: &[Barge]) -> (f64, f64) {
@@ -541,14 +576,14 @@ fn bay(i: usize, barges: &[Barge]) -> (f64, f64) {
     let col = i % 3;
     let row = i / 3;
     // (The row's barges side by side, each its own length, touching.)
-    let w = |k: usize| barges.get(k).map_or(60.0, |b| b.w as f64 * S);
+    let w = |k: usize| barges.get(k).map_or(60.0, |b| b.w as f64 * S * HOARD_K);
     let start = row * 3;
     let row_w: f64 = (start..start + 3).map(w).sum::<f64>() + 8.0;
     let mut x = hx - row_w / 2.0;
     for k in start..start + col {
         x += w(k) + 4.0;
     }
-    (x + w(start + col) / 2.0, hy + 60.0 - row as f64 * 46.0)
+    (x + w(start + col) / 2.0, hy + 60.0 - row as f64 * 42.0)
 }
 
 /// A spire of the Archive: barges stood on end, stacked (their holds the records); its foot and top.
@@ -589,8 +624,26 @@ fn barge_upright(pen: &mut Pen, b: &Barge, x: f64, y: f64, k: f64) {
 /// primitives at all"), joined by sinew.
 #[allow(clippy::too_many_arguments)]
 fn still(p: &mut Pen, seed: u64, scale: f64, stage: usize, barges: &[Barge], n_barges: usize, lit: &dyn Fn(Work) -> f32, dim_swarm: f32, flying: bool) {
-    let _ = (scale, dim_swarm);
     let sinew = crate::parts::PRIMER[3];
+    // (Still, so made once: it was most of a frame's blocks.) The swarm's body behind its drones: a dark mass, ragged at its edge, so it reads as one thing.
+    p.light(dim_swarm);
+    let hwid = BLOB_HW;
+    let mut x = -hwid;
+    while x < hwid {
+        let (half, mid) = blob(seed, x, scale);
+        let ends = (1.0 - (x / hwid).abs()).min(0.3) / 0.3;
+        let mut y = -half * 0.7;
+        while y < half * 0.7 {
+            let edge = (1.0 - (y / (half * 0.7)).abs()) * ends;
+            if h(seed, (x / 5.0) as i64, (y / 5.0) as i64, 0x5AB) < edge * 1.6 {
+                let g = h(seed, (x / 5.0) as i64, (y / 5.0) as i64, 0x5AC) as f32;
+                p.blk(x, mid + y, 5.0, times(m(Metal::Dark, g), 0.8 + 0.3 * edge as f32));
+            }
+            y += 5.0;
+        }
+        x += 5.0;
+    }
+
     // ---- The Hoard: barges hull to hull, rows of three, lashed together with sinew.
     p.light(lit(Work::Hoard));
     let parked = n_barges.min(barges.len());
@@ -600,19 +653,19 @@ fn still(p: &mut Pen, seed: u64, scale: f64, stage: usize, barges: &[Barge], n_b
             continue;
         }
         let (x, y) = bay(i, barges);
-        barge(p, &barges[i], x, y, i % 2 == 1, 0.0, [0.0; 3]);
+        barge_scaled(p, &barges[i], x, y, HOARD_K, i % 2 == 1, 0.0, [0.0; 3]);
         // Lashings to the one beside it and the one above.
-        let bw = barges[i].w as f64 * S;
-        let bh = barges[i].h as f64 * S;
+        let bw = barges[i].w as f64 * S * HOARD_K;
+        let bh = barges[i].h as f64 * S * HOARD_K;
         if i % 3 != 2 && i + 1 < parked {
             let (x2, y2) = bay(i + 1, barges);
             for dy in [-bh * 0.25, bh * 0.25] {
-                p.cable_sag((x + bw / 2.0 - 2.0, y + dy), (x2 - barges[i + 1].w as f64 * S / 2.0 + 2.0, y2 + dy), 3.0, 2.0, sinew);
+                p.cable_sag((x + bw / 2.0 - 2.0, y + dy), (x2 - barges[i + 1].w as f64 * S * HOARD_K / 2.0 + 2.0, y2 + dy), 3.0, 2.0, sinew);
             }
         }
         if i >= 3 {
             let (x2, y2) = bay(i - 3, barges);
-            p.cable_sag((x, y + bh / 2.0), (x2, y2 - barges[i - 3].h as f64 * S / 2.0), 2.0, 2.0, sinew);
+            p.cable_sag((x, y + bh / 2.0), (x2, y2 - barges[i - 3].h as f64 * S * HOARD_K / 2.0), 2.0, 2.0, sinew);
         }
     }
     // ---- The Gateway: the observatory's receiver and scope, built of plates (the kit itself and
@@ -777,7 +830,7 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
     let ion = crate::energy_art::ION.0;
     let plasma = crate::energy_art::PLASMA.0;
     let scr = crate::machines::Screen { mpp: p.v.mpp / S, w: p.v.w as f32, h: p.v.h as f32 };
-    let scr_ship = crate::machines::Screen { mpp: p.v.mpp / 1.25, w: p.v.w as f32, h: p.v.h as f32 };
+    let scr_ship = crate::machines::Screen { mpp: p.v.mpp, w: p.v.w as f32, h: p.v.h as f32 };
     // ---- The Hoard: barges shuttling between the yard and the swarm, couriers between.
     p.light(lit(Work::Hoard));
     let (hx, hy) = HOARD;
@@ -787,11 +840,10 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
         let u = ((now / period + k as f64 * 0.37) % 1.0) * 2.0;
         let (tri, out) = if u < 1.0 { (u, true) } else { (2.0 - u, false) };
         let e = tri * tri * (3.0 - 2.0 * tri);
-        let (half, mid) = blob(seed, -230.0 + 50.0 * k as f64, scale);
-        let a = (hx + 60.0 + 40.0 * k as f64, hy - 110.0 - 20.0 * k as f64);
-        let bpt = (-230.0 + 50.0 * k as f64, mid + half + 25.0);
+        let a = (hx + 120.0 + 30.0 * k as f64, hy - 110.0 - 15.0 * k as f64);
+        let bpt = (-120.0 + 60.0 * k as f64, -20.0 - 40.0 * k as f64);
         let (x, y) = (a.0 + (bpt.0 - a.0) * e, a.1 + (bpt.1 - a.1) * e - 18.0 * (e * (1.0 - e) * 4.0));
-        barge(p, b, x, y, !out, crate::lights::Lights::glimmer(now, k as u64), lc);
+        barge_scaled(p, b, x, y, HOARD_K, !out, crate::lights::Lights::glimmer(now, k as u64), lc);
     }
     for i in 0..10u64 {
         let u = ((now / (6.0 + 3.0 * h(seed, i as i64, 0, 0xC0)) + h(seed, i as i64, 1, 0xC0)) % 1.0) as f64;
@@ -808,9 +860,9 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
     // The starter kit: the furnace ship that will power the next meal, the first cargo hull beside
     // it (what lands in the run's opening: units/arrival.rs).
     let bob = 1.5 * (now * 0.6).sin();
-    furnace(p, seed, gx - 30.0, gy - 5.0 + bob, 3.0);
+    furnace(p, seed, gx - 40.0, gy - 5.0 + bob, 4.0);
     if let Some(b) = barges.get(barges.len() - 3) {
-        barge_scaled(p, b, gx + 48.0, gy - 18.0 + bob, 0.6, false, crate::lights::Lights::glimmer(now, 98), lc);
+        barge_scaled(p, b, gx + 62.0, gy - 20.0 + bob, 0.8, false, crate::lights::Lights::glimmer(now, 98), lc);
     }
     // A seed swarm milling round it.
     // (Engulfing the kit as the swarm engulfs a build: a ragged sleeve, thick where it is thick.)
@@ -843,7 +895,7 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
     let ships = [(std::f64::consts::PI * 0.9, 1u64), (std::f64::consts::PI * 0.15, 2), (-std::f64::consts::PI * 0.42, 3)];
     crate::eships::allow_designs(3);
     for (a, id) in ships {
-        let d = cr + 60.0;
+        let d = cr + 42.0;
         let (sx, sy) = (fx + a.cos() * d, fy + a.sin() * d);
         // The plasma running out to its intake, in pulses.
         let n = ((d - sr - 20.0) / 2.0).max(4.0) as usize;
@@ -1037,32 +1089,21 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
         }
         p.blk(cx, cy, 4.0, ion[0]);
     }
-    // ---- The streams: the swarm reaching each complex with its own drones (no cables), each
-    // complex seated in a local thickening of them.
+    // ---- Squads: knots of drones crossing the swarm between the complexes, now and then.
     p.light(1.0);
-    let ends: [(f64, (f64, f64), Work); 5] = [(-200.0, (HOARD.0 + 150.0, HOARD.1 - 80.0), Work::Hoard), (10.0, (GATEWAY.0, GATEWAY.1 - 85.0), Work::Survey), (240.0, (FORGE.0 - 150.0, FORGE.1 - 100.0), Work::Forge), (-230.0, (ARCHIVE.0 + 130.0, ARCHIVE.1 + 40.0), Work::Archive), (250.0, (LABS.0 - 140.0, LABS.1 + 40.0), Work::Wheel)];
-    for (si, (sx0, to, w)) in ends.iter().enumerate() {
-        let (half, mid) = blob(seed, *sx0, scale);
-        let from = (*sx0, if to.1 > mid { mid + half * 0.8 } else { mid - half * 0.8 });
-        let k0 = 300_000 + si as u64 * 1000;
-        for d in 0..70u64 {
-            let u = ((now / (7.0 + 3.0 * h(seed, d as i64, si as i64, 0x57E)) + h(seed, d as i64, si as i64 + 9, 0x57E)) % 1.0) as f64;
-            let back = d % 2 == 0;
-            let uu = if back { 1.0 - u } else { u };
-            let sag = 25.0 * (uu * std::f64::consts::PI).sin();
-            let x = from.0 + (to.0 - from.0) * uu + (h(seed, d as i64, si as i64, 0x57F) - 0.5) * 10.0;
-            let y = from.1 + (to.1 - from.1) * uu - sag * (to.1 - from.1).signum() * -0.3;
-            let dir = ((to.0 - from.0) * if back { -1.0 } else { 1.0 }, (to.1 - from.1) * if back { -1.0 } else { 1.0 });
-            let l = (dir.0 * dir.0 + dir.1 * dir.1).sqrt().max(1.0);
-            pt.paint(&mut p.pos, &mut p.col, members, k0 + d, if d % 7 == 0 { 3 } else { 0 }, 2, x / S, y / S, (dir.0 / l, dir.1 / l));
-        }
-        // The thickening round the complex's foot.
-        let k = lit(*w).min(1.0);
-        for d in 0..90u64 {
-            let a = now * (0.2 + 0.3 * h(seed, d as i64, si as i64, 0x580)) + h(seed, d as i64, si as i64 + 3, 0x580) * std::f64::consts::TAU;
-            let rr = 10.0 + 34.0 * h(seed, d as i64, si as i64 + 5, 0x580);
-            let _ = k;
-            pt.paint(&mut p.pos, &mut p.col, members, k0 + 500 + d, 0, 1, (to.0 + a.cos() * rr * 1.5) / S, (to.1 + a.sin() * rr * 0.5) / S, (-a.sin(), a.cos()));
+    let centres = [HOARD, GATEWAY, FORGE, ARCHIVE, LABS];
+    for q in 0..6u64 {
+        let period = 9.0 + 5.0 * h(seed, q as i64, 0, 0x501A);
+        let cyc = (now / period + h(seed, q as i64, 1, 0x501A)).floor() as i64;
+        let u = (now / period + h(seed, q as i64, 1, 0x501A)).fract();
+        let a = centres[(h(seed, cyc, q as i64, 0x501B) * 5.0) as usize % 5];
+        let b = centres[(h(seed, cyc, q as i64 + 7, 0x501B) * 5.0) as usize % 5];
+        let e = u * u * (3.0 - 2.0 * u);
+        let (cx, cy) = (a.0 + (b.0 - a.0) * e, a.1 + (b.1 - a.1) * e + 60.0 * (e * std::f64::consts::PI).sin());
+        for d in 0..40u64 {
+            let off = (h(seed, d as i64, q as i64, 0x501C) - 0.5) * 30.0;
+            let off2 = (h(seed, d as i64, q as i64 + 3, 0x501C) - 0.5) * 18.0;
+            pt.paint(&mut p.pos, &mut p.col, members, 400_000 + q * 100 + d, if d % 9 == 0 { 3 } else { 2 }, 2, (cx + off - (b.0 - a.0) * 0.02 * (d as f64 % 7.0)) / S, (cy + off2) / S, ((b.0 - a.0).signum(), 0.0));
         }
     }
     // ---- The homecoming (the art director's A1): the swarm back from its run comes in at the mass's
@@ -1126,7 +1167,7 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
                 let start = (hwid * 0.7, blob(seed, hwid * 0.7, scale).1 + 40.0);
                 let (x, y) = (start.0 + (bay.0 - start.0) * e, start.1 + (bay.1 - start.1) * e + 90.0 * (e * (1.0 - e) * 4.0));
                 p.light(lit(Work::Hoard));
-                barge(p, &barges[i], x, y, false, crate::lights::Lights::glimmer(now, 77), lc);
+                barge_scaled(p, &barges[i], x, y, HOARD_K, false, crate::lights::Lights::glimmer(now, 77), lc);
             }
         }
     }

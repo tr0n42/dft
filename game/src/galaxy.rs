@@ -74,7 +74,7 @@ impl Galaxy {
     }
 
     /// Light from old stars and young ones, and dust, per kpc at a point.
-    fn at(&self, p: [f64; 3]) -> (f64, f64, f64) {
+    pub fn at(&self, p: [f64; 3]) -> (f64, f64, f64) {
         let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
         let z = p[2];
         if r > self.radius * 1.3 {

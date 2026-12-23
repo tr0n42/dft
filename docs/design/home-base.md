@@ -103,10 +103,16 @@ They are drawn to the art director's choices:
 - **The home base** (redrawn 23 Dec after Benjamin: "The home base needs to be a swarm itself";
   docs/art-direction/2026-12-23-home-base/choice.md). game/src/homeworld.rs draws it in the world
   with the game's own machine painters, over everything, the home sky behind:
-  - the master swarm: the run's drone painter (swarmview `Painter`), 7,000-14,000 drones at twice
-    their run size, milling and streaming along a long lumpy mass that grows with the mass held;
+  - the master swarm: the run's drone painter (swarmview `Painter`), 11,000-17,000 drones at twice
+    their run size on fast ropes and milling, one long mass (1,440 m by up to 760 m) with every
+    complex inside it (Benjamin, 23 Dec: "these structures need to exist within the main swarm");
+    squads of 40 cross between the complexes. The swarm runs from the pointer (a 120 m clearing
+    that follows it, smoothed over 0.12 s) and opens round a hovered complex until it shows whole
+    (eased over 0.3 s): "when we mouse towards a feature within the swarm, the swarm reveals it
+    fully". Its dark body is still (made once), the drones move;
   - the Hoard: a stockyard of storage barges (storage.rs's designer, holds packed with what came
-    home) in bays, more as the hoard grows, three shuttling to the swarm;
+    home) in bays at 0.85 of their run size, more as the hoard grows, three shuttling into the
+    swarm;
   - the Stellar Forge: a star in a cage, its stage (an ember to a blue-white sun) by the Forge
     upgrades bought, energy-ship beetles (eships.rs) siphoning plasma, a barge-hulled foundry
     sending new drones into the swarm;
@@ -115,16 +121,32 @@ They are drawn to the art director's choices:
   - the Archive: spires with arcs jumping between them, the statistics scrolling above as tickers;
   - the Evolutionary Accelerator: vats with fluid and a drone inside each, a ring with a pulse
     running round it, globes with arcs inside;
-  - cables from the swarm to each; hovering a complex lights it and dims the rest; the homecoming
-    streams the returning drones into the mass from the left.
-  - home.rs is the overlay on it (hover, clicks, status, the tickers). Cost: 3.2 ms a frame.
+  - hovering a complex lights it, dims the rest and parts the swarm round it; the homecoming
+    streams the returning drones into the mass from the right.
+  - home.rs is the overlay on it (hover, clicks, status, the tickers). Cost: 5.8-6.2 ms a frame
+    at 1920x1080 (30,000 moving blocks).
 - **Text.** The soft cut of DFT Block (corners cut, diagonals bridged: tools/blockfont_ttf.py,
   game/assets/fonts/dft-block-soft*.ttf) for every panel and screen; panel text 14 points at 1080
   high, scaled with the window (12 to 22).
 - **The pages.**
-  - Survey: slices at the survey's resolution, a time bar, a drill core and a stamped grade.
+  - Gateway (game/src/starmap.rs, 23 Dec: "make it a crude 3d galaxy map with planet selection a
+    la the Spore new game selection screen"): it opens on the home galaxy from above, 60,000
+    stars sampled from the same model the sky is painted from (galaxy.rs `Galaxy::at`, weighted
+    to young light so the arms show), the master swarm marked, and zooms in over 3 s to the local
+    sector: 900 stars within 130 LY, rings at 25, 50 and 100 LY in the galactic plane, home, and
+    the three targets as graded stars on stems to the plane at their real distance (direction
+    from their seed). Drag turns it, the wheel zooms (0.45-2.5x), it drifts round by itself.
+    Hovering a target opens its one window: name, grade, kind, a 256-cell slice turning in 2D
+    (four times finer than before at each survey level), distance and trip time, size, core, time
+    to core, the elements with bars. A click picks it; SEND sends the starter swarm. Offers reach
+    100 LY now (data/campaign.toml kinds' `ly`); later missions can widen the sector.
   - Archive: the statistics and the meals.
-  - Hoard: nodes of matter by class, the elements gathered and the vault.
+  - Hoard (23 Dec: "much like the periodic table and codex, documenting our total atomic material
+    and our total unprocessed other materials as well as parts returned from the swarm"): the
+    periodic table, each element lit by the mass gathered (stepped fire palette by log mass, a
+    card on hover with name, mass and share); the unprocessed materials held, with colour, mass,
+    top three elements and density; the machines and parts the swarm brought home (exit.rs
+    `home_units`, `RunReport.units/parts`, `Master.units/parts`).
   - Forge: the upgrades and the sealed places.
   - Wheel: "not yet".
 
@@ -150,3 +172,6 @@ They are drawn to the art director's choices:
 - `DFT_TRIP=home|out`: start a trip at once.
 - `DFT_AUTOPLAY=1`: at home, send for the first body after 3 s.
 - `DFT_TRIPDBG=1`: frame costs.
+- `DFT_HOME_MOUSE=x,y`: the pointer at these shares of the window (the swarm parts there, and a
+  complex under it opens), for filming.
+- `DFT_MAP_AT=s`: hold the Gateway's zoom at s seconds in; `DFT_MAP_PICK=i`: pick target i.

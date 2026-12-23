@@ -60,6 +60,9 @@ pub struct State {
     /// barge's seed, a cargo ship's place in the line; when it began, tick). Each stays SCRAP_S
     /// while the screen takes it apart, then goes, its mass into the swarm.
     pub scrapping: Vec<(u8, u64, u64)>,
+    /// What came home to be broken down, counted as the recall began: cutters, haulers, cargo
+    /// ships, energy barges, the furnace ship (the master swarm's book keeps them as parts).
+    pub home_units: [u32; 5],
 }
 
 /// Seconds a ship takes to be taken apart on screen before it is gone.
@@ -98,6 +101,13 @@ impl Sim {
         }
         self.exit.phase = Phase::Recall;
         self.exit.since = self.tick;
+        self.exit.home_units = [
+            self.harvesters_alive().min(u32::MAX as u64) as u32,
+            self.haulers.iter().filter(|h| h.alive).count() as u32,
+            self.cargo_ships.len() as u32,
+            self.store.ships.len() as u32,
+            (self.eco.furnace.enabled && !self.exit_furnace_gone) as u32,
+        ];
         self.calls.clear();
         self.director_log_push("the core is harvested: the swarm calls its cutters home".to_string());
     }
@@ -320,6 +330,9 @@ impl Sim {
             o.u64(t);
         }
         o.u8(self.exit_furnace_gone as u8);
+        for v in self.exit.home_units {
+            o.u32(v);
+        }
     }
 
     pub(super) fn exit_load(&mut self, r: &mut crate::save::R) -> Result<(), String> {
@@ -332,7 +345,10 @@ impl Sim {
             scrapping.push((r.u8()?, r.u64()?, r.u64()?));
         }
         self.exit_furnace_gone = r.u8()? == 1;
-        self.exit = State { phase, since, recovered_kg: v[0], haul_kg: v[1], energy_lost: v[2], half0: v[3], radius0: v[4], to_scrap, scrapping };
+        for v in self.exit.home_units.iter_mut() {
+            *v = r.u32()?;
+        }
+        self.exit = State { phase, since, recovered_kg: v[0], haul_kg: v[1], energy_lost: v[2], half0: v[3], radius0: v[4], to_scrap, home_units: [0; 5], scrapping };
         Ok(())
     }
 }

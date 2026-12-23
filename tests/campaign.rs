@@ -89,7 +89,7 @@ fn the_offer_is_three_bodies_the_starter_swarm_can_eat() {
         assert!(x.target.eta_s.0 < x.target.eta_s.1 && x.target.eta_s.1 < x.target.eta_s.2);
         assert!(c.grades.iter().any(|g| g.0 == x.target.grade));
         assert_eq!(x.survey.elements.len(), c.survey.breadth as usize);
-        assert!(x.target.ly >= 0.05 && x.target.ly <= 0.6);
+        assert!(x.target.ly >= 1.0 && x.target.ly <= 100.0);
         kinds.insert(x.target.kind.clone());
         // The body builds, with a core and the starter swarm's economy.
         let text = dft_sim::targets::body_text(&c, &x.target).unwrap();

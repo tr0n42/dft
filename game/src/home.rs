@@ -73,6 +73,8 @@ pub struct HomeArt {
     /// The target's body for the trip out's end, and its picture at the block size last drawn.
     arrival_planet: Option<std::sync::Arc<dft_sim::planet::Planet>>,
     arrival_n: usize,
+    /// The Gateway's star map (starmap.rs).
+    pub map: crate::starmap::MapState,
 }
 
 /// How long the homecoming takes (s): the swarm streaming back into the master swarm.

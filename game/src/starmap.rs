@@ -1,0 +1,482 @@
+//! The Gateway's map: a crude 3D map of the local star sector, the next targets among its stars
+//! (Benjamin, 23 Dec 2026: "make it a crude 3d galaxy map with planet selection a la the Spore new
+//! game selection screen ... the amount of information can be isolated to one window after mousing
+//! over the potential target in the galaxy map ... limit the initial distance to 100ly and zoom the
+//! galaxy (hopefully the same one you already genrated as a background) to the local star sector.
+//! Later missions will expand this view").
+//!
+//! It opens on the whole galaxy (the same model galaxy.rs paints the sky from, seen from above:
+//! its old light, young arms and dust), the master swarm's place in it marked, and zooms in over a
+//! few seconds to the sector within 100 LY of home: its stars, rings at 25, 50 and 100 LY in the
+//! galactic plane, and the three bodies on offer as marked stars on stems to the plane. Drag turns
+//! it, the wheel zooms. Hovering a target opens its one window (a slice of the body turning,
+//! everything the survey knows); a click picks it, and SEND sends the starter swarm.
+use crate::campaign::Campaign;
+use crate::home::HomeArt;
+use crate::homepages::{DIM, FAINT, INK, SHADOW, WARN, block_button, c32, frame, grade_colour, mins, slice};
+use bevy_egui::egui::{self, Color32, Pos2, Rect, pos2, vec2};
+use dft_sim::master::Target;
+use dft_sim::noise::{hash, unit};
+use std::sync::{Arc, Mutex};
+
+
+/// Light-years in a kiloparsec.
+const LY_PER_KPC: f64 = 3261.6;
+/// How many stars draw the galaxy.
+const GAL_STARS: usize = 60_000;
+/// The sector's view distance (LY) and the galaxy's at the start of the zoom.
+const SECTOR_D: f64 = 185.0;
+const GALAXY_D: f64 = 105_000.0;
+/// How long the zoom in takes (s).
+const ZOOM_S: f64 = 3.0;
+
+/// The map's state between frames.
+#[derive(Default)]
+pub struct MapState {
+    pub opened: Option<f64>,
+    yaw: f64,
+    pitch: f64,
+    zoom: f64,
+    galaxy: Arc<Mutex<Option<Arc<Vec<([f32; 3], [u8; 3], f32)>>>>>,
+    galaxy_asked: bool,
+    hovered: Option<usize>,
+}
+
+fn h(seed: u64, a: i64, b: i64, k: u64) -> f64 {
+    unit(hash(seed, a, b, k))
+}
+
+/// The galaxy as stars (Spore's way: a cloud of points, so it zooms cleanly and stays in blocks),
+/// sampled from the model the sky is painted from: positions in kpc from its middle, a colour
+/// from old and young light, dimmed by dust, and a size.
+fn galaxy_stars(seed: u64) -> Vec<([f32; 3], [u8; 3], f32)> {
+    let g = crate::galaxy::Galaxy::new(seed);
+    let mut out = Vec::with_capacity(GAL_STARS);
+    let mut k = 0i64;
+    let r = g.radius * 1.15;
+    while out.len() < GAL_STARS && k < GAL_STARS as i64 * 120 {
+        k += 1;
+        let x = (h(seed, k, 1, 0x9A1) * 2.0 - 1.0) * r;
+        let y = (h(seed, k, 2, 0x9A1) * 2.0 - 1.0) * r;
+        let gz = (h(seed, k, 3, 0x9A1) + h(seed, k, 4, 0x9A1) + h(seed, k, 5, 0x9A1) - 1.5) * 1.4;
+        let rr = (x * x + y * y).sqrt();
+        let z = gz * g.h * (1.0 + 2.5 * (-rr / g.rb).exp());
+        let (old, young, dust) = g.at([x, y, z]);
+        // (Weighted to the young light, which is where the arms are; the old disc and bulge would
+        // swamp them.)
+        let w = (old * 0.35 + young * 3.5) / 3.0;
+        if h(seed, k, 6, 0x9A1) > w {
+            continue;
+        }
+        let t = (-dust * 0.25).exp();
+        let yshare = young / (old + young).max(1e-9);
+        let c = if h(seed, k, 7, 0x9A1) < yshare * 0.7 {
+            [150.0, 185.0, 255.0]
+        } else if rr < g.rb * 1.5 {
+            [255.0, 215.0, 160.0]
+        } else {
+            [235.0, 210.0, 190.0]
+        };
+        let b = (0.45 + 0.55 * h(seed, k, 8, 0x9A1)) * (0.4 + 0.6 * t);
+        let size = if h(seed, k, 9, 0x9A1) < 0.04 { 2.0 } else { 1.0 };
+        out.push(([x as f32, y as f32, z as f32], [(c[0] * b) as u8, (c[1] * b) as u8, (c[2] * b) as u8], size));
+    }
+    out
+}
+
+/// A camera orbiting home: where a point (LY, galactic frame, z up) falls on screen, and how far.
+struct Cam {
+    pos: [f64; 3],
+    f: [f64; 3],
+    r: [f64; 3],
+    u: [f64; 3],
+    focal: f64,
+    c: Pos2,
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn norm(a: [f64; 3]) -> [f64; 3] {
+    let l = dot(a, a).sqrt().max(1e-12);
+    [a[0] / l, a[1] / l, a[2] / l]
+}
+
+impl Cam {
+    fn new(yaw: f64, pitch: f64, d: f64, area: Rect) -> Cam {
+        let pos = [d * pitch.cos() * yaw.cos(), d * pitch.cos() * yaw.sin(), d * pitch.sin()];
+        let f = norm([-pos[0], -pos[1], -pos[2]]);
+        let r = norm(cross(f, [0.0, 0.0, 1.0]));
+        let u = cross(r, f);
+        Cam { pos, f, r, u, focal: area.height() as f64 * 0.95, c: area.center() }
+    }
+    fn at(&self, p: [f64; 3]) -> Option<(Pos2, f64)> {
+        let d = sub(p, self.pos);
+        let z = dot(d, self.f);
+        if z < 1.0 {
+            return None;
+        }
+        let (x, y) = (dot(d, self.r), dot(d, self.u));
+        Some((pos2(self.c.x + (x / z * self.focal) as f32, self.c.y - (y / z * self.focal) as f32), z))
+    }
+}
+
+/// A target's place in the sector (LY): its distance, in a direction from its seed.
+fn target_pos(t: &Target) -> [f64; 3] {
+    let az = h(t.seed, 1, 0, 0x5A7) * std::f64::consts::TAU;
+    let el = (h(t.seed, 2, 0, 0x5A7) - 0.5) * 0.7;
+    [t.ly * el.cos() * az.cos(), t.ly * el.cos() * az.sin(), t.ly * el.sin()]
+}
+
+/// A star's colour by its spectral class (a seeded mix: mostly red and orange dwarfs).
+fn star_colour(u: f64) -> Color32 {
+    let c = if u < 0.55 {
+        [255, 150, 110]
+    } else if u < 0.75 {
+        [255, 200, 150]
+    } else if u < 0.88 {
+        [255, 240, 210]
+    } else if u < 0.96 {
+        [235, 240, 255]
+    } else {
+        [170, 200, 255]
+    };
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+fn sq(painter: &egui::Painter, p: Pos2, s: f32, c: Color32) {
+    let s = s.round().max(1.0);
+    painter.rect_filled(Rect::from_min_size(pos2((p.x - s / 2.0).round(), (p.y - s / 2.0).round()), vec2(s, s)), 0.0, c);
+}
+
+/// The Gateway's page: the map, and the target window. Returns a target when SEND is pressed.
+pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt, now: f64) -> Option<Target> {
+    let lvl = c.master.level("survey");
+    let sub_line = format!("LOCAL SECTOR  100 LY   SURVEY {}   {} SAMPLES   WARP {:.2}", lvl, c.spec().survey.samples[(lvl as usize).min(5)], c.master.warp(c.spec()));
+    let (area, bpx) = frame(ui, screen, "GATEWAY", &sub_line);
+    let st = &mut art.map;
+    let opened = *st.opened.get_or_insert(now);
+    if !st.galaxy_asked {
+        st.galaxy_asked = true;
+        st.yaw = 0.6;
+        st.pitch = 0.55;
+        st.zoom = 1.0;
+        let slot = st.galaxy.clone();
+        std::thread::spawn(move || {
+            *slot.lock().unwrap() = Some(Arc::new(galaxy_stars(crate::galaxy::HOME_GALAXY)));
+        });
+    }
+    let gstars = st.galaxy.lock().unwrap().clone();
+    // The view: drag turns it, the wheel zooms; it turns slowly by itself.
+    let resp = ui.allocate_rect(area, egui::Sense::click_and_drag());
+    if resp.dragged() {
+        let d = resp.drag_delta();
+        st.yaw -= d.x as f64 * 0.006;
+        st.pitch = (st.pitch + d.y as f64 * 0.006).clamp(0.08, 1.45);
+    } else {
+        st.yaw += 0.04 * ui.ctx().input(|i| i.stable_dt as f64);
+    }
+    if resp.hovered() {
+        let scroll = ui.ctx().input(|i| i.smooth_scroll_delta.y) as f64;
+        st.zoom = (st.zoom * (-scroll * 0.002).exp()).clamp(0.45, 2.5);
+    }
+    // The zoom in from the whole galaxy to the sector.
+    // (DFT_MAP_AT=s holds the zoom at s seconds in, for filming.)
+    let since = std::env::var("DFT_MAP_AT").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(now - opened);
+    let u = (since / ZOOM_S).clamp(0.0, 1.0);
+    let e = u * u * (3.0 - 2.0 * u);
+    let d = (GALAXY_D.ln() + ((SECTOR_D * st.zoom).ln() - GALAXY_D.ln()) * e).exp();
+    let pitch = 1.25 + (st.pitch - 1.25) * e;
+    let cam = Cam::new(st.yaw, pitch, d, area);
+    let painter = ui.painter().with_clip_rect(area);
+    let seed = c.master.seed;
+    // ---- The galaxy from above, in its plane (fading as the sector fills the view).
+    let gfade = (((d / 3000.0).ln() / (GALAXY_D / 3000.0).ln()).clamp(0.0, 1.0) * 0.6 + 0.4) as f32;
+    let home_kpc = {
+        let g = crate::galaxy::Galaxy::new(crate::galaxy::HOME_GALAXY);
+        crate::galaxy::Spot::for_body(&g, seed).pos
+    };
+    if let Some(gs) = &gstars {
+        // One mesh of squares; the stars near home give way to the sector's own.
+        let mut mesh = egui::Mesh::default();
+        let near = (200.0 / LY_PER_KPC) as f32;
+        let hk = [home_kpc[0] as f32, home_kpc[1] as f32, home_kpc[2] as f32];
+        for (p, col, size) in gs.iter() {
+            let d3 = [p[0] - hk[0], p[1] - hk[1], p[2] - hk[2]];
+            if d3[0].abs() < near && d3[1].abs() < near && d3[2].abs() < near {
+                continue;
+            }
+            let ly = [d3[0] as f64 * LY_PER_KPC, d3[1] as f64 * LY_PER_KPC, d3[2] as f64 * LY_PER_KPC];
+            let Some((sp, _)) = cam.at(ly) else { continue };
+            if !area.expand(4.0).contains(sp) {
+                continue;
+            }
+            let c = Color32::from_rgb((col[0] as f32 * gfade) as u8, (col[1] as f32 * gfade) as u8, (col[2] as f32 * gfade) as u8);
+            let s = *size;
+            let r = Rect::from_min_size(pos2(sp.x.round(), sp.y.round()), vec2(s, s));
+            mesh.add_colored_rect(r, c);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    // Where home is, at the galaxy's scale.
+    if let Some((hp, _)) = cam.at([0.0, 0.0, 0.0])
+        && e < 0.9
+    {
+        let k = (1.0 - e / 0.9) as f32;
+        let r = 10.0 + 30.0 * (1.0 - e as f32);
+        for a in 0..4 {
+            let ang = a as f32 * std::f32::consts::FRAC_PI_2 + now as f32 * 0.5;
+            sq(&painter, hp + vec2(ang.cos(), ang.sin()) * r, 4.0, Color32::from_rgb((214.0 * k) as u8, (206.0 * k) as u8, (188.0 * k) as u8));
+        }
+        crate::blockfont::text(&painter, hp + vec2(r + 8.0, -6.0), egui::Align2::LEFT_CENTER, "MASTER SWARM", bpx, Color32::from_gray((200.0 * k) as u8), None);
+    }
+    // ---- The sector: its stars, its rings, home, the targets.
+    let sfade = ((1.0 - (d / 4000.0)).clamp(0.0, 1.0)) as f32;
+    if sfade > 0.0 {
+        // Rings at 25, 50 and 100 LY in the galactic plane.
+        for (ri, rr) in [25.0, 50.0, 100.0].iter().enumerate() {
+            let n = 90;
+            for i in 0..n {
+                if i % 2 == 1 {
+                    continue;
+                }
+                let a = i as f64 / n as f64 * std::f64::consts::TAU;
+                if let Some((p, _)) = cam.at([rr * a.cos(), rr * a.sin(), 0.0]) {
+                    sq(&painter, p, 2.0, Color32::from_rgb((70.0 * sfade + 25.0 * ri as f32 * sfade) as u8, (66.0 * sfade + 22.0 * ri as f32 * sfade) as u8, (60.0 * sfade + 18.0 * ri as f32 * sfade) as u8));
+                }
+            }
+            if let Some((p, _)) = cam.at([*rr, 0.0, 0.0]) {
+                crate::blockfont::text(&painter, p + vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, &format!("{rr:.0} LY"), bpx * 0.8, Color32::from_gray((90.0 * sfade) as u8), None);
+            }
+        }
+        // The sector's stars.
+        let mut stars: Vec<(Pos2, f64, Color32, f32)> = Vec::new();
+        for k in 0..900i64 {
+            let r = 130.0 * h(seed, k, 1, 0x57A).sqrt();
+            let a = h(seed, k, 2, 0x57A) * std::f64::consts::TAU;
+            let z = (h(seed, k, 3, 0x57A) - 0.5) * 50.0 * (1.0 - r / 200.0);
+            if let Some((p, depth)) = cam.at([r * a.cos(), r * a.sin(), z]) {
+                let bright = h(seed, k, 4, 0x57A);
+                let s = (1.0 + 3.0 * bright.powi(3)) as f32 * (SECTOR_D / depth).clamp(0.5, 2.0) as f32;
+                stars.push((p, depth, star_colour(h(seed, k, 5, 0x57A)), s));
+            }
+        }
+        stars.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (p, _, col, s) in stars {
+            sq(&painter, p, s, col.gamma_multiply(sfade));
+        }
+        // Home: the master swarm, a knot of blocks in the swarm's light.
+        if let Some((hp, _)) = cam.at([0.0, 0.0, 0.0]) {
+            for k in 0..14 {
+                let a = now * 0.8 + k as f64 * 0.45;
+                let rr = 4.0 + 6.0 * h(seed, k, 9, 0x57B);
+                sq(&painter, hp + vec2((a.cos() * rr) as f32, (a.sin() * rr * 0.6) as f32), 2.0, INK.gamma_multiply(sfade));
+            }
+            crate::blockfont::text(&painter, hp + vec2(14.0, 8.0), egui::Align2::LEFT_TOP, "HOME", bpx, DIM.gamma_multiply(sfade), None);
+        }
+    }
+    // ---- The targets, and which one the pointer is over.
+    let offers = match c.offer() {
+        None => {
+            let dots = ".".repeat(((now * 3.0) as usize) % 4);
+            crate::blockfont::text(&painter, pos2(area.center().x, area.max.y - 30.0 * bpx), egui::Align2::CENTER_CENTER, &format!("LISTENING{dots}"), bpx * 1.5, DIM, None);
+            return None;
+        }
+        Some(Err(e)) => {
+            crate::blockfont::text(&painter, area.center(), egui::Align2::CENTER_CENTER, &e.to_uppercase(), bpx, WARN, None);
+            return None;
+        }
+        Some(Ok(o)) => o,
+    };
+    let pointer = ui.ctx().pointer_hover_pos();
+    let mut hovered = None;
+    let mut placed: Vec<Rect> = Vec::new();
+    if sfade > 0.3 {
+        for (i, o) in offers.iter().enumerate() {
+            let tp = target_pos(&o.target);
+            let Some((p, _)) = cam.at(tp) else { continue };
+            // Its stem down to the plane.
+            if let Some((base, _)) = cam.at([tp[0], tp[1], 0.0]) {
+                let n = ((base - p).length() / 4.0) as usize;
+                for k in 0..=n {
+                    let q = p + (base - p) * (k as f32 / n.max(1) as f32);
+                    sq(&painter, q, 1.5, Color32::from_gray(80));
+                }
+                sq(&painter, base, 3.0, Color32::from_gray(90));
+            }
+            let gc = grade_colour(&o.target.grade);
+            let picked = c.pick == Some(i);
+            let pulse = 1.0 + 0.25 * (now * 3.0 + i as f64).sin() as f32;
+            sq(&painter, p, 6.0 * pulse, gc);
+            // Corner ticks round it (no circle).
+            let r = 12.0 + if picked { 4.0 } else { 0.0 };
+            for (dx, dy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                sq(&painter, p + vec2(dx * r, dy * r), 3.0, if picked { INK } else { DIM });
+            }
+            // Its label, moved down past any label already placed.
+            let lw = crate::blockfont::measure(&o.target.name, bpx).x.max(60.0 * bpx);
+            let mut at = p + vec2(r + 8.0, -12.0 * bpx);
+            let mut lr = Rect::from_min_size(at, vec2(lw, 22.0 * bpx));
+            while placed.iter().any(|q| q.intersects(lr)) {
+                at.y += 6.0 * bpx;
+                lr = Rect::from_min_size(at, vec2(lw, 22.0 * bpx));
+            }
+            placed.push(lr);
+            if (at.y - (p.y - 12.0 * bpx)).abs() > 1.0 {
+                painter.line_segment([p + vec2(r, 0.0), at + vec2(-2.0, 10.0 * bpx)], egui::Stroke::new(1.0, FAINT));
+            }
+            crate::blockfont::text(&painter, at, egui::Align2::LEFT_TOP, &o.target.name, bpx, INK, Some(SHADOW));
+            crate::blockfont::text(&painter, at + vec2(0.0, 11.0 * bpx), egui::Align2::LEFT_TOP, &format!("{}  {:.1} LY", o.target.grade, o.target.ly), bpx * 0.85, gc, None);
+            if pointer.is_some_and(|q| (q - p).length() < 22.0) {
+                hovered = Some(i);
+            }
+        }
+    }
+    if resp.clicked()
+        && let Some(i) = hovered
+    {
+        c.pick = Some(i);
+        c.msg = None;
+    }
+    st.hovered = hovered;
+    // ---- The one window: the hovered target's, or the picked one's.
+    let mut launch = None;
+    // (DFT_MAP_PICK=i picks a target at the start, for filming.)
+    if c.pick.is_none()
+        && let Some(i) = std::env::var("DFT_MAP_PICK").ok().and_then(|v| v.parse::<usize>().ok())
+    {
+        c.pick = Some(i);
+    }
+    if let Some(i) = hovered.or(c.pick)
+        && let Some(o) = offers.get(i)
+    {
+        let tp = target_pos(&o.target);
+        let anchor = cam.at(tp).map(|(p, _)| p).unwrap_or(area.center());
+        // Sized from its text: a header, the slice, four lines, the elements.
+        let w = 150.0 * bpx;
+        let rows = 16.0 + 25.0 + 6.0 + 42.0 + 9.0 * o.survey.elements.len() as f32 + 4.0;
+        let room = area.height() - 46.0 * bpx;
+        let size = (w - 16.0 * bpx).min(room - rows * bpx).max(40.0 * bpx);
+        let hgt = rows * bpx + size;
+        let mut r = Rect::from_min_size(anchor + vec2(40.0, -hgt * 0.3), vec2(w, hgt));
+        if r.max.x > area.max.x {
+            r = r.translate(vec2(-(w + 80.0), 0.0));
+        }
+        r = r.translate(vec2((area.min.x - r.min.x).max(0.0), (area.min.y - r.min.y).max(0.0) + (area.max.y - 46.0 * bpx - r.max.y).min(0.0)));
+        window(&painter, ui, r, size, c, art, o, lvl, bpx, now);
+    }
+    // Send the starter swarm to the picked one.
+    if let Some(i) = c.pick
+        && let Some(o) = offers.get(i)
+    {
+        let kg = c.starter_kg();
+        let t = o.target.clone();
+        let (load, pulse) = c.master.launch_cost(c.spec(), &t, kg);
+        let have = c.master.mass_kg();
+        let can = load + pulse <= have;
+        let by = area.max.y - 22.0 * bpx;
+        crate::blockfont::text(ui.painter(), pos2(area.center().x, by - 4.0 * bpx), egui::Align2::CENTER_BOTTOM, &format!("STARTER SWARM {}  PULSE {}  HELD {}", crate::travel::mass(load), crate::travel::mass(pulse), crate::travel::mass(have)), bpx, if can { DIM } else { WARN }, None);
+        let br = Rect::from_center_size(pos2(area.center().x, by + 8.0 * bpx), vec2(110.0 * bpx, 14.0 * bpx));
+        if block_button(ui, br, &format!("SEND TO {}", t.name), bpx, can) {
+            art.set_arrival(&o.planet);
+            launch = Some(t);
+        }
+    } else if sfade > 0.3 {
+        crate::blockfont::text(ui.painter(), pos2(area.center().x, area.max.y - 14.0 * bpx), egui::Align2::CENTER_CENTER, "HOVER A STAR  CLICK TO PICK  DRAG TO TURN", bpx, FAINT, None);
+    }
+    launch
+}
+
+/// A target's window: its slice turning, and all the survey knows.
+#[allow(clippy::too_many_arguments)]
+fn window(painter: &egui::Painter, ui: &mut egui::Ui, r: Rect, size: f32, c: &Campaign, art: &mut HomeArt, o: &dft_sim::targets::Offer, lvl: u32, bpx: f32, now: f64) {
+    let t = &o.target;
+    let s = &o.survey;
+    painter.rect_filled(r, 0.0, Color32::from_rgb(12, 12, 14));
+    painter.rect_filled(Rect::from_min_size(r.min, vec2(r.width(), bpx)), 0.0, grade_colour(&t.grade));
+    let pad = 8.0 * bpx;
+    let mut y = r.min.y + pad;
+    crate::blockfont::text(painter, pos2(r.min.x + pad, y), egui::Align2::LEFT_TOP, &t.name, bpx * 1.8, INK, Some(SHADOW));
+    crate::blockfont::text(painter, pos2(r.max.x - pad, y - bpx), egui::Align2::RIGHT_TOP, &t.grade, bpx * 2.8, grade_colour(&t.grade), Some(SHADOW));
+    y += 16.0 * bpx;
+    let blurb = c.spec().kind.iter().find(|k| k.name == t.kind).map(|k| k.blurb.to_uppercase()).unwrap_or_default();
+    // The kind and its blurb, wrapped to two lines at most.
+    let mut lines = vec![t.kind.to_uppercase()];
+    let mut cur = String::new();
+    for word in blurb.split_whitespace() {
+        let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        if crate::blockfont::measure(&next, bpx * 0.8).x > r.width() - 2.0 * pad && !cur.is_empty() {
+            lines.push(std::mem::take(&mut cur));
+            cur = word.to_string();
+        } else {
+            cur = next;
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    for (i, l) in lines.iter().take(3).enumerate() {
+        crate::blockfont::text(painter, pos2(r.min.x + pad, y), egui::Align2::LEFT_TOP, l, bpx * 0.8, if i == 0 { INK } else { DIM }, None);
+        y += 7.5 * bpx;
+    }
+    y += 2.0 * bpx;
+    // The slice, turning (a finer picture than before: 256 cells across).
+    let key = format!("{}-{}-256", t.name, lvl);
+    if !art.thumbs.contains_key(&key) {
+        let px = slice(&o.planet, 256, lvl, t.seed);
+        let img = egui::ColorImage::from_rgba_unmultiplied([256, 256], &px);
+        art.thumbs.insert(key.clone(), ui.ctx().load_texture(key.clone(), img, egui::TextureOptions::NEAREST));
+    }
+    let centre = pos2(r.center().x, y + size / 2.0);
+    if let Some(tex) = art.thumbs.get(&key) {
+        let a = (now * 0.25) as f32;
+        let (ca, sa) = (a.cos(), a.sin());
+        let half = size / 2.0 * 0.92;
+        let corner = |dx: f32, dy: f32| centre + vec2(dx * ca - dy * sa, dx * sa + dy * ca) * half;
+        let mut mesh = egui::Mesh::with_texture(tex.id());
+        for (k, (dx, dy, uu, vv)) in [(-1.0, -1.0, 0.0, 0.0), (1.0, -1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 1.0), (-1.0, 1.0, 0.0, 1.0)].into_iter().enumerate() {
+            let _ = k;
+            mesh.vertices.push(egui::epaint::Vertex { pos: corner(dx, dy), uv: pos2(uu, vv), color: Color32::WHITE });
+        }
+        mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    y += size + 6.0 * bpx;
+    let row = |y: f32, k: &str, v: &str| {
+        crate::blockfont::text(painter, pos2(r.min.x + pad, y), egui::Align2::LEFT_TOP, k, bpx, DIM, None);
+        crate::blockfont::text(painter, pos2(r.min.x + pad + 44.0 * bpx, y), egui::Align2::LEFT_TOP, v, bpx, INK, None);
+    };
+    let days = c.master.trip_days(c.spec(), t.ly);
+    let trip = if days > 730.0 { format!("{:.1} LY   {:.0} YEARS", t.ly, days / 365.25) } else { format!("{:.1} LY   {:.0} DAYS", t.ly, days) };
+    row(y, "DISTANCE", &trip);
+    y += 10.0 * bpx;
+    row(y, "ACROSS", &format!("{:.0} M", t.radius_m * 2.0));
+    y += 10.0 * bpx;
+    let core = match (&s.core, s.purity) {
+        (Some(k), Some(p)) => format!("{}  {:.0}% PURE", k.to_uppercase(), p * 100.0),
+        (Some(k), None) => k.to_uppercase(),
+        _ => "?".into(),
+    };
+    row(y, "CORE", &core);
+    y += 10.0 * bpx;
+    row(y, "TO CORE", &format!("{}-{} MIN", mins(t.eta_s.0), mins(t.eta_s.2)));
+    y += 12.0 * bpx;
+    // The elements, a line each with a bar by share.
+    let most = s.elements.iter().map(|e| e.share).fold(1e-9, f64::max);
+    for e in &s.elements {
+        if y > r.max.y - 10.0 * bpx {
+            break;
+        }
+        let bw = ((e.share / most) as f32 * (r.width() * 0.4)).max(bpx);
+        painter.rect_filled(Rect::from_min_size(pos2(r.min.x + pad, y + bpx), vec2(bw, 6.0 * bpx)), 0.0, if e.sure { c32(crate::parts::TEMPER[0]) } else { Color32::from_rgb(60, 54, 40) });
+        crate::blockfont::text(painter, pos2(r.min.x + pad + r.width() * 0.42, y), egui::Align2::LEFT_TOP, &format!("{}{}  {:.2}%", e.symbol.to_uppercase(), if e.sure { "" } else { "?" }, e.share * 100.0), bpx, INK, None);
+        y += 9.0 * bpx;
+    }
+    let _ = Pos2::ZERO;
+}

@@ -110,6 +110,7 @@ mod runtree;
 mod campaign;
 mod home;
 mod homeworld;
+mod starmap;
 mod homepages;
 mod travel;
 mod furnace_ship;

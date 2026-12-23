@@ -233,6 +233,8 @@ fn sample_book(spec: &Spec) -> Master {
             brownout_s: 90.0,
             materials: mats,
             elements: els,
+            units: [("CUTTERS", 3600 + 400 * i as u64), ("HAULERS", 9), ("CARGO SHIPS", 24), ("ENERGY BARGES", 6), ("FURNACE SHIPS", 1)].into_iter().map(|(k, n)| (k.to_string(), n)).collect(),
+            parts: [("Cutting head", 40), ("Servo", 120), ("Power cell", 60), ("Frame strut", 200), ("Armour plate", 80), ("Neural core", 20)].into_iter().map(|(k, n)| (k.to_string(), n + 10 * i as u64)).collect(),
             ..Default::default()
         };
         m.finish_run(spec, r);

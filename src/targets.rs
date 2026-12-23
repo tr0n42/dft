@@ -117,7 +117,7 @@ fn draw(camp: &Campaign, seed: u64, year: u32, i: usize, n: u32, avoid: &[String
     let o = &camp.offer;
     let radius_m = (o.radius_min_m + (o.radius_max_m - o.radius_min_m) * unit(h(3))).round();
     // (Farther bodies are a little likelier to hold a richer core.)
-    let far = ((ly - 0.06) / 0.5).clamp(0.0, 1.0);
+    let far = (ly / 100.0).clamp(0.0, 1.0);
     let mut cw = k.cores.clone();
     for (t, w) in cw.iter_mut().enumerate() {
         *w *= 1.0 + far * t as f64;
@@ -131,7 +131,7 @@ fn draw(camp: &Campaign, seed: u64, year: u32, i: usize, n: u32, avoid: &[String
         radius_m,
         core_tier,
         core_radius_m,
-        ly: (ly * 1000.0).round() / 1000.0,
+        ly: (ly * 10.0).round() / 10.0,
         eta_s: (0.0, 0.0, 0.0),
         grade: String::new(),
     }

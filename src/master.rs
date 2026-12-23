@@ -199,6 +199,10 @@ pub struct RunReport {
     /// Everything gathered, by material and by element (kg).
     pub materials: BTreeMap<String, f64>,
     pub elements: BTreeMap<String, f64>,
+    /// What the swarm brought home to break down: its machines by kind, and the parts left in
+    /// stock by name.
+    pub units: BTreeMap<String, u64>,
+    pub parts: BTreeMap<String, u64>,
 }
 
 /// A run in the book: its report and what became of it.
@@ -292,6 +296,9 @@ pub struct Master {
     /// Gathered over every run, by material and by element (kg; before the pulse).
     pub gathered: BTreeMap<String, f64>,
     pub elements: BTreeMap<String, f64>,
+    /// The machines and parts every run brought home to break down, by name (counted).
+    pub parts: BTreeMap<String, u64>,
+    pub units: BTreeMap<String, u64>,
     /// Built into the city by the Forge (kg), sent out with expeditions (kg), burnt by pulses (kg).
     pub built_kg: f64,
     pub sent_kg: f64,
@@ -452,6 +459,12 @@ impl Master {
         for (e, kg) in &report.elements {
             *self.elements.entry(e.clone()).or_default() += kg;
         }
+        for (k, n) in &report.parts {
+            *self.parts.entry(k.clone()).or_default() += n;
+        }
+        for (k, n) in &report.units {
+            *self.units.entry(k.clone()).or_default() += n;
+        }
         self.pulsed_kg += pulse;
         self.days = to_day;
         self.ly += ly;
@@ -593,6 +606,9 @@ impl crate::swarm::Sim {
         let l = &self.world.ledger;
         let physical = if l.credited > 0.0 { (1.0 - l.bonus / l.credited).clamp(0.05, 1.0) } else { 1.0 };
         let credited = if ex.haul_kg > 0.0 { ex.haul_kg } else { self.mass.max(0.0) };
+        let names = ["CUTTERS", "HAULERS", "CARGO SHIPS", "ENERGY BARGES", "FURNACE SHIPS"];
+        let units: BTreeMap<String, u64> = names.iter().zip(ex.home_units).filter(|(_, n)| *n > 0).map(|(k, n)| (k.to_string(), n as u64)).collect();
+        let parts: BTreeMap<String, u64> = self.eco.recipe.part.iter().zip(&self.parts.n).filter(|(_, n)| **n > 0).map(|(k, n)| (k.name.clone(), *n)).collect();
         RunReport {
             body: p.spec.name.clone(),
             seed: p.spec.seed,
@@ -625,6 +641,8 @@ impl crate::swarm::Sim {
             brownout_s: self.brownout_ticks as f64 * self.eco.tick_s,
             materials,
             elements,
+            units,
+            parts,
         }
     }
 }
