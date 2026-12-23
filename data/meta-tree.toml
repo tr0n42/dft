@@ -1203,6 +1203,28 @@ blurb = "Obsidian x2 and the like. Found matter pays more."
 source = "Benjamin, 2 Nov: \"We'll maintain a list of compounds and leverage their bonuses as meta-progression options (e.g. increase obsidian payout by 2x, etc).\""
 
 [[node]]
+id = "conversion-rate"
+name = "CONVERSION RATE"
+tree = "meta"
+branch = "MATTER"
+stage = 1
+after = ["stellar-forge"]
+state = "idea"
+blurb = "The mother swarm breaks home-brought ore into elements faster."
+source = "Benjamin, 23 Dec: \"Every unlock requires both core samples and kilotons to megatons to teratons of elemental materials. Meta unlocks do not require complex materials but those complex materials (like ores and such) get processed by the mother swarm if they are brought back successfully and not yet processed in the planetary swarm. This is an upgrade path of its own in the meta tree. conversion rate and conversion efficiency.\""
+
+[[node]]
+id = "conversion-efficiency"
+name = "CONVERSION EFFICIENCY"
+tree = "meta"
+branch = "MATTER"
+stage = 2
+after = ["conversion-rate"]
+state = "idea"
+blurb = "More of each tonne of ore comes out as elements."
+source = "Benjamin, 23 Dec: \"Every unlock requires both core samples and kilotons to megatons to teratons of elemental materials. Meta unlocks do not require complex materials but those complex materials (like ores and such) get processed by the mother swarm if they are brought back successfully and not yet processed in the planetary swarm. This is an upgrade path of its own in the meta tree. conversion rate and conversion efficiency.\""
+
+[[node]]
 id = "fuser"
 name = "FUSER"
 tree = "meta"
@@ -1234,17 +1256,6 @@ after = ["refiner"]
 state = "idea"
 blurb = "Complex matter broken down faster."
 source = "Benjamin, 15 Dec: \"we'll have a whole mechanic based on that later.\""
-
-[[node]]
-id = "bounties"
-name = "BOUNTIES"
-tree = "meta"
-branch = "MATTER"
-stage = 3
-after = ["material-multipliers"]
-state = "idea"
-blurb = "Forge prices name elements. Targets picked for them."
-source = "docs/design/swarm-production.md (\"meta upgrades cost cores and large amounts of specific elements\")"
 
 [[node]]
 id = "rare-parts"

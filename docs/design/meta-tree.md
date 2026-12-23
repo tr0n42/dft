@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 157 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 158 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 80 | 23 | 157 |
+| Nodes | 54 | 81 | 23 | 158 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 32 | 1 | 54 |
-| Idea | 15 | 41 | 22 | 78 |
+| Idea | 15 | 42 | 22 | 79 |
 
-By branch: SWARM 22, MACHINES 32, WEAPONS 26, POWER 39, MATTER 12, VOYAGE 15, KNOWLEDGE 11.
-By stage: 1: 30, 2: 36, 3: 37, 4: 26, 5: 16, 6: 12.
+By branch: SWARM 22, MACHINES 32, WEAPONS 26, POWER 39, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
+By stage: 1: 31, 2: 37, 3: 36, 4: 26, 5: 16, 6: 12.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -41,7 +41,7 @@ The rule is Benjamin's (15 Dec, docs/design/upgrade-flow.md):
   all at once by priority share. If it's "+x% to something a unit already does", it is run.
 - **Meta** unlocks things. A unit, a device, a weapon, a feature, a new kind of choice, or
   something that decides what the run tree holds (more paths, finer shares, tier ceilings). It
-  is linear, paid at the Forge with cores and the haul, and permanent. "It does things like
+  is linear, paid at the Forge with core samples and elements, and permanent. "It does things like
   unlocks the Sapper and then the nuclear sapper."
 - **Lottery** is permanent and passive, from a small +x% to a lever ("permanently upgrade our
   swarm right off the bat"), through new behaviour, to tech that changes the game.
@@ -85,6 +85,15 @@ Edge cases, decided this way (each is an open question below):
   - Not built yet: today a core pays one currency figure (mass x rung x purity, data/cores.toml).
     Samples, the element payload, Hearts and the CORES tab are still to come. The exotic rungs
     cores.toml lists as still to come (strange matter, neutronium) become Hearts.
+- **What the Forge costs (decided, Benjamin 23 Dec).** "Every unlock requires both core samples
+  and kilotons to megatons to teratons of elemental materials." Every meta unlock costs core
+  samples plus named elements. The tonnage climbs with the journey: kilotons early, megatons,
+  then teratons. Prices never ask for complex materials (ores, compounds). Complex material
+  that comes home in the haul, if the planetary swarm hadn't processed it yet, is broken into
+  elements by the mother swarm. That gives the meta tree its own path, **conversion rate** and
+  **conversion efficiency** (MATTER). Elements on prices replace the old BOUNTIES node: every
+  price names elements now, so a body's element list always matters when picking the next
+  target.
 - **Each weapon is its own meta unlock.** The toybox's "efficacy levers" (yield, mass, aim) are
   set per shot by the director; its "upgrade levers" (caps, recharge, cost) are run.
 
@@ -98,18 +107,19 @@ eaten well without it.
 Forge sells today: warp coils, pulse lens, deep and wide survey, brood seed. Add **more paths**
 here: the run tree has four branches and one set of weights, and more paths is what makes the
 priority choice a choice. The lottery opens here too, small: head start, tight pulse.
+**Conversion rate**: the first hauls come home as ore, and prices are paid in elements.
 
 **Stage 2, bigger and metal asteroids** (several km, hard iron, comets). Hard rock stalls cutters
 (iron at full hardness put tutorial 0 at 44-52 min), so **the sapper** lands here, with the
 fissure dart. Bodies outgrow a furnace ship, so **the Accumulator** comes in with the arrival
 fleet. Production works (fabricator and factory bays) for when the swarm builds by the dozen.
 Finer shares, research draw, game speed, more targets, bigger bodies, early launch, material
-multipliers, Mk II cutters.
+multipliers, Mk II cutters, conversion efficiency.
 
 **Stage 3, active planetoids** (magma, the first deep cores). The magma wall:
 **tunneler and heat sink** together. The fuser and the **nuclear sapper**. The **spotter** and the
 **kinetic strike** open the orbital toybox. The **fission heart** and the cell kinds. Refiner,
-parts library, rare parts, castes, bounties, prospector (steering the roll), sector reach,
+parts library, rare parts, castes, prospector (steering the roll), sector reach,
 triage and hunger. The compendium, as cores start to vary. **The elite sapper**: sappers are the stage-2 tool, and by stage 3 they are
 worth having at full strength from a run's first minute.
 
@@ -161,8 +171,10 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    two things. Common cores (samples and an element payload, early unlocks) and rare exotic
    Hearts (advanced research), both collected in the Hoard's CORES tab (see the edge cases
    above).
-3. **What the Forge costs.** Cores and mass today. Should prices also name elements (bounties),
-   so a target's element list decides which body to take?
+3. ~~**What the Forge costs.** Cores and mass today. Should prices also name elements (bounties),
+   so a target's element list decides which body to take?~~ **Answered, 23 Dec:** every unlock
+   costs core samples and kilotons to teratons of elements, never complex materials. The mother
+   swarm converts ore brought home (conversion rate and efficiency, a meta path).
 4. **Sapper or Accumulator first?** Both sit at stage 2. The Forge's sealed list has sappers
    first. Which body size should each first show at?
 5. **Cell kinds.** Move `cell density` from the run tree to meta, unlocked with each Accumulator

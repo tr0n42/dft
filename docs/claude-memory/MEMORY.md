@@ -58,3 +58,4 @@
 - [Home base loop](home-base-loop.md) — 23 Dec: full loop built (pulse, trip, city, survey offers); meta/lottery placeholders; open calls listed
 - [Elite variants](elite-variants.md) — 23 Dec: premium units dropped; each special unit gets a meta-unlocked elite, buildable from every run's start
 - [Cores and Hearts](cores-and-hearts.md) — 23 Dec: common cores pay samples + element (early meta); exotic one-tile Hearts feed advanced research; both in the Hoard's CORES tab
+- [Forge prices](forge-prices.md) — 23 Dec: unlocks cost core samples + kt-Mt-Tt of elements, never ores; mother swarm converts ore brought home (rate/efficiency path)
