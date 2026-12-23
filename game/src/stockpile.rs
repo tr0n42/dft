@@ -92,6 +92,10 @@ struct OnBody {
 }
 
 fn stockpile(mut contexts: EguiContexts, run: Option<Res<Run>>, body: Res<Body>, mut finder: ResMut<crate::finder::Finder>, mut on: Local<OnBody>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     if on.name != body.0.spec.name || on.elements.is_empty() {
@@ -449,6 +453,10 @@ fn materials(ui: &mut egui::Ui, p: &dft_sim::planet::Planet, collected: &[f64], 
 /// (smoothed over about 30 s, so a delivery's digestion doesn't jump it about)
 /// and the reserve against its cap; open, who makes and who spends.
 fn energy_window(mut contexts: EguiContexts, run: Option<Res<Run>>, mut smooth: Local<(f64, f64)>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let (reserve, grid) = {

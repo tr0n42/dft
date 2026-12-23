@@ -115,6 +115,10 @@ fn label(kt: f64) -> String {
 
 #[allow(clippy::too_many_arguments)]
 fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>, view: Res<View>, body: Res<crate::Body>, time: Res<Time<Real>>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let now = time.elapsed_secs_f64();

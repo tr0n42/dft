@@ -19,6 +19,10 @@ fn mins(s: f64) -> String {
 }
 
 fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<crate::treepage::TreePage>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let (branches, prize, t, delivered, exit, ships) = {

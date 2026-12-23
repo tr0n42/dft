@@ -179,3 +179,8 @@ mechanical. Appendages come mostly from the shared parts library (acc_parts.rs, 
 units"), plus procedural attachments of the machine's own type. Grey flat panels betray the look he wants: bias
 every direction toward the grimy, many-coloured, material-rich Noita-like pixel look (it outranks the "cold metal
 value ladder" study of 13 Dec where they differ).
+
+### 23 Dec: the Section was the wrong direction for the home base
+Benjamin rejected the built "Section" (a home rock in cross-section with a city on it): "it looks like a beehive on a planet ... doesn't fit any of the color schemes or art schemes of the machines we've built". His own picture: a big swarm in space, "much like the one we have over a planet, but bigger and more complex", with five complexes round it built from the orbital production generators: the Hoard (a stockyard with barges moving round the swarm), the Stellar Forge (a self-contained star at stages, machines siphoning it and forging drones), the Evolutionary Accelerator (scientific structures with experiments inside), the Gateway (observatory and drydock), the Archive (spires with arcs and scrolling stat holograms).
+
+**Lesson.** When a scene can be assembled from the game's existing machines, the direction should be that, not a new style; the Bivouac (direction 2, the swarm as the city) was nearer his picture than the recommended Section.

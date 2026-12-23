@@ -33,6 +33,11 @@ pub static HOLD: AtomicBool = AtomicBool::new(false);
 /// The campaign's screens cover the world (the tree page and the world's keys stand aside).
 pub static COVER: AtomicBool = AtomicBool::new(false);
 
+/// Whether the campaign's screens cover the world now (the run's panels stand aside).
+pub fn covering() -> bool {
+    COVER.load(Ordering::Relaxed)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leg {
     Play,
@@ -256,9 +261,7 @@ impl Campaign {
         let seed = self.master.seed;
         let spec = self.spec.clone();
         std::thread::spawn(move || {
-            if let Some(spec) = spec {
-                *rock.lock().unwrap() = Some(crate::home::home_rock(&spec, seed));
-            }
+            let _ = (spec, rock);
             let px = crate::galaxy::sky(crate::galaxy::HOME_GALAXY, seed);
             *slot.lock().unwrap() = Some(Arc::new(px));
         });
@@ -445,7 +448,7 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
 
 /// The campaign's screens over the world.
 #[allow(clippy::too_many_arguments)]
-fn draw(mut contexts: EguiContexts, mut c: ResMut<Campaign>, time: Res<Time<Real>>, mut saves: ResMut<crate::saves::Saves>, mut art: ResMut<crate::home::HomeArt>, keys: Res<ButtonInput<KeyCode>>, body: Res<crate::Body>) -> Result {
+fn draw(mut contexts: EguiContexts, mut c: ResMut<Campaign>, time: Res<Time<Real>>, mut saves: ResMut<crate::saves::Saves>, mut art: ResMut<crate::home::HomeArt>, keys: Res<ButtonInput<KeyCode>>, body: Res<crate::Body>, layout: Res<crate::homeworld::HomeLayout>) -> Result {
     if !c.on || c.leg == Leg::Play {
         return Ok(());
     }
@@ -460,7 +463,7 @@ fn draw(mut contexts: EguiContexts, mut c: ResMut<Campaign>, time: Res<Time<Real
                 c.page = Page::City;
             }
             if c.page == Page::City {
-                crate::home::city(ctx, &mut c, &mut art, now);
+                crate::home::city(ctx, &mut c, &mut art, &layout, now);
             } else {
                 let launch = crate::homepages::page(ctx, &mut c, &mut art, now);
                 if let Some(t) = launch {

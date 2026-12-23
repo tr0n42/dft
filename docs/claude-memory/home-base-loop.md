@@ -17,3 +17,4 @@ Benjamin asked on 23 Dec 2026 for the full game loop. It was built that day: the
   - whether the grade should multiply the reward.
 - Brood seed was my own pick as the fifth upgrade (from the game-flow critic). He asked for warp, pulse and survey upgrades.
 - Related: [[upgrade-flow]], [[ui-font-voice]].
+- Later on 23 Dec he rejected the first look (a city on a home rock, "a beehive on a planet"). The home base is now a swarm in space drawn from the game's own machine painters (homeworld.rs) with five complexes: Hoard, Stellar Forge, Gateway, Archive, Evolutionary Accelerator. His sketch and words are in docs/art-direction/2026-12-23-home-base/choice.md. New scenes are to be built from existing machines and their colour schemes.

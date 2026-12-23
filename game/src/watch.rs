@@ -74,6 +74,10 @@ const NOTE_S: f64 = 8.0;
 
 #[allow(clippy::too_many_arguments)]
 fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>, fleet: Res<crate::drones::Fleet>, mut clip: ResMut<crate::tape::Clip>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let now = time.elapsed_secs_f64();

@@ -34,6 +34,8 @@ fn fonts(mut contexts: EguiContexts, mut done: Local<bool>) -> Result {
         crate::blockfont::install(contexts.ctx_mut()?);
         *done = true;
     }
+    // (Panel text sized to the window: Benjamin, 23 Dec.)
+    crate::blockfont::fit(contexts.ctx_mut()?);
     Ok(())
 }
 

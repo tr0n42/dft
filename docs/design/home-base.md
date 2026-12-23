@@ -100,10 +100,27 @@ They are drawn to the art director's choices:
   the pulse's share of the arc flashing and falling away (T3), a split-flap stardate (T4) and a
   dotted route (T5). It comes in over the world block by block, and goes out into the city or into
   the new body's world.
-- **The city.** The Section (H2-H10): the band overhead, works rising from the rock and hanging from
-  the band, the five works as silhouettes, hover lighting and one line at the bottom left.
-  - It is a CPU block picture (480 x 270), not a world scene. The director's H1 wants the world
-    renderer, and that is Benjamin's call.
+- **The home base** (redrawn 23 Dec after Benjamin: "The home base needs to be a swarm itself";
+  docs/art-direction/2026-12-23-home-base/choice.md). game/src/homeworld.rs draws it in the world
+  with the game's own machine painters, over everything, the home sky behind:
+  - the master swarm: the run's drone painter (swarmview `Painter`), 7,000-14,000 drones at twice
+    their run size, milling and streaming along a long lumpy mass that grows with the mass held;
+  - the Hoard: a stockyard of storage barges (storage.rs's designer, holds packed with what came
+    home) in bays, more as the hoard grows, three shuttling to the swarm;
+  - the Stellar Forge: a star in a cage, its stage (an ember to a blue-white sun) by the Forge
+    upgrades bought, energy-ship beetles (eships.rs) siphoning plasma, a barge-hulled foundry
+    sending new drones into the swarm;
+  - the Gateway: a drydock holding the next starter vessel with a small swarm milling round it, an
+    observatory on its gantry;
+  - the Archive: spires with arcs jumping between them, the statistics scrolling above as tickers;
+  - the Evolutionary Accelerator: vats with fluid and a drone inside each, a ring with a pulse
+    running round it, globes with arcs inside;
+  - cables from the swarm to each; hovering a complex lights it and dims the rest; the homecoming
+    streams the returning drones into the mass from the left.
+  - home.rs is the overlay on it (hover, clicks, status, the tickers). Cost: 3.2 ms a frame.
+- **Text.** The soft cut of DFT Block (corners cut, diagonals bridged: tools/blockfont_ttf.py,
+  game/assets/fonts/dft-block-soft*.ttf) for every panel and screen; panel text 14 points at 1080
+  high, scaled with the window (12 to 22).
 - **The pages.**
   - Survey: slices at the survey's resolution, a time bar, a drill core and a stamped grade.
   - Archive: the statistics and the meals.

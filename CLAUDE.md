@@ -72,15 +72,17 @@ cloud-workspace routine (stage files, copy them over, check md5) is gone.
   upgrade tree page (game/src/treepage.rs, Tab), the exit after the core (units/exit.rs) and the
   master swarm's ledger (src/master.rs, saves/master-swarm.toml) came the same day.
 - The game loop (docs/design/home-base.md, 23 Dec): `play.bat` (`--campaign`) plays tutorial 0,
-  then for ever: the pulse and the 8 s trip home (game/src/travel.rs), the home base's city and
-  pages (home.rs, homepages.rs; `home-base.bat` / `--home` opens it), the Survey array's three
+  then for ever: the pulse and the 8 s trip home (game/src/travel.rs), the home base (a swarm drawn
+  in the world from the game's own machine painters: homeworld.rs; its overlay home.rs; pages
+  homepages.rs; `home-base.bat` / `--home` opens it), the Survey array's three
   bodies (dft-sim src/targets.rs, data/campaign.toml), the trip out and the next run. The master
   swarm's book is dft-sim src/master.rs (saves/master-swarm.toml; one account per material,
   tests/campaign.rs checks it closes). Meta upgrades reach the sim as the recorded economy change
   "meta". `cargo run --release --bin targets -- --calibrate/--fit/--check` refits the time
   estimate. DFT_BOOK=path keeps tests off the player's book; DFT_AUTOPLAY=1 sends for a body.
-- Text on screen is the game's own font, DFT Block (data/blockfont.txt; game/src/blockfont.rs
-  draws it in blocks; `python tools/blockfont_ttf.py` rebuilds the TTFs the panels use), and its
+- Text on screen is the game's own font, DFT Block (data/blockfont.txt; `python
+  tools/blockfont_ttf.py` rebuilds the TTFs), set in its soft cut (corners cut) and sized to the
+  window (Benjamin, 23 Dec: "it's way too blocky right now"; blockfont.rs `fit`, `text`), and its
   voice is terse status lines, details on hover (Benjamin, 22 Dec: "I don't want it to look like AI
   wrote this").
 - The spectacle lever (`spectacle` in data/tune.toml, src/spectacle.rs, docs/spectacle-lever.md):

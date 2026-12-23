@@ -91,6 +91,10 @@ fn panel(contexts: EguiContexts, dev: ResMut<Dev>, run: Res<Run>, tiles: Res<cra
 
 #[allow(clippy::too_many_arguments)]
 fn panel_inner(mut contexts: EguiContexts, mut dev: ResMut<Dev>, run: Res<Run>, tiles: Res<crate::tiles::Tiles>, mut view: ResMut<crate::view::View>, body: Res<Body>, mut fog: ResMut<crate::fog::Fog>, mut cam: ResMut<crate::camera::Camera>, mut saves: ResMut<crate::saves::Saves>, mut tuning: ResMut<crate::tune::Tuning>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     if !dev.open {
         return Ok(());
     }

@@ -72,9 +72,9 @@ enum B {
 }
 
 /// A design: its size in cells and what each cell is (top row first).
-struct Design {
-    w: usize,
-    h: usize,
+pub(crate) struct Design {
+    pub(crate) w: usize,
+    pub(crate) h: usize,
     g: Vec<B>,
 }
 
@@ -98,7 +98,7 @@ impl Design {
 
 /// Design a storage drone to hold `cap` kg: its holds sized for that much
 /// compressed ore, its hull, armour and fittings chosen from `seed`.
-fn design(cap: f64, seed: u64) -> Design {
+pub(crate) fn design(cap: f64, seed: u64) -> Design {
     let r = |salt: u64| crate::rnd::unit(seed, salt);
     let ri = |salt: u64, lo: i64, hi: i64| lo + (r(salt) * (hi - lo + 1) as f64).floor() as i64;
     let hold_cells = (cap / KG_PER_HOLD_CELL).max(60.0);
@@ -217,7 +217,7 @@ fn grain(x: usize, y: usize, salt: u64) -> f64 {
 /// A design's picture (RGBA, top row first) with its holds packed with
 /// `ore` (one colour per cell of the design, row by row), and its
 /// telltales' mask (white where they are).
-fn paint(d: &Design, ore: &[[u8; 3]]) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn paint(d: &Design, ore: &[[u8; 3]]) -> (Vec<u8>, Vec<u8>) {
     let (w, h) = (d.w, d.h);
     let mut px = vec![0u8; w * h * 4];
     let mut lamps = vec![0u8; w * h * 4];
@@ -273,7 +273,7 @@ fn picture(w: usize, h: usize, px: Vec<u8>) -> Image {
 /// One drone: what it holds, its shape, its course, and its build.
 struct Flight {
     cap: f64,
-    w: usize,
+    pub(crate) w: usize,
     h: usize,
     /// How much bigger than a base one (by length): it is slower to turn.
     scale: f64,
@@ -328,7 +328,7 @@ struct Fall {
     vt: f64,
     turn: f64,
     spin: f64,
-    w: usize,
+    pub(crate) w: usize,
     h: usize,
     flip: bool,
     hull: Entity,

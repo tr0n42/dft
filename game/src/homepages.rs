@@ -147,7 +147,7 @@ fn slice(planet: &dft_sim::planet::Planet, n: usize, level: u32, seed: u64) -> V
 fn survey(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt, now: f64) -> Option<Target> {
     let lvl = c.master.level("survey");
     let sub = format!("SURVEY {}   {} SAMPLES   WARP {:.2}", lvl, c.spec().survey.samples[(lvl as usize).min(5)], c.master.warp(c.spec()));
-    let (area, bpx) = frame(ui, screen, "SURVEY ARRAY", &sub);
+    let (area, bpx) = frame(ui, screen, "GATEWAY", &sub);
     let offers = match c.offer() {
         None => {
             let dots = ".".repeat(((now * 3.0) as usize) % 4);
@@ -475,7 +475,7 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
 
 fn forge(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign) {
     let spec = c.spec.clone().unwrap();
-    let (area, bpx) = frame(ui, screen, "FORGE", &format!("HELD {}   CORE VALUE {:.0}", crate::travel::mass(c.master.mass_kg()), c.master.core_value));
+    let (area, bpx) = frame(ui, screen, "STELLAR FORGE", &format!("HELD {}   CORE VALUE {:.0}", crate::travel::mass(c.master.mass_kg()), c.master.core_value));
     let mut y = area.min.y;
     let mut buy = None;
     for u in &spec.upgrade {
@@ -531,9 +531,9 @@ fn forge(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign) {
 }
 
 fn wheel(ui: &mut egui::Ui, screen: Rect, _c: &mut Campaign) {
-    let (area, bpx) = frame(ui, screen, "WHEEL", "PERMANENT UPGRADES");
+    let (area, bpx) = frame(ui, screen, "EVOLUTIONARY ACCELERATOR", "PERMANENT UPGRADES");
     let painter = ui.painter();
-    let lines = ["THE WHEEL IS STILL.", "", "IT WILL TURN FOR CORES AND RARE MATTER,", "AND WHAT IT GIVES STAYS FOR GOOD.", "", "NOT YET."];
+    let lines = ["THE EXPERIMENTS ARE NOT READY.", "", "IT WILL MUTATE THE SWARM FOR CORES AND RARE MATTER,", "AND WHAT TAKES HOLD STAYS FOR GOOD.", "", "NOT YET."];
     for (i, l) in lines.iter().enumerate() {
         crate::blockfont::text(painter, pos2(area.center().x, area.min.y + 40.0 * bpx + i as f32 * 12.0 * bpx), egui::Align2::CENTER_TOP, l, bpx * 1.5, if i == 0 { INK } else { DIM }, None);
     }

@@ -80,6 +80,10 @@ impl Lights {
 }
 
 fn wheel(mut contexts: EguiContexts, mut lights: ResMut<Lights>, keys: Res<ButtonInput<KeyCode>>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     if keys.just_pressed(KeyCode::F8) {
         lights.open = !lights.open;
     }

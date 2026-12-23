@@ -315,3 +315,8 @@ ladder: the target is the grimy Noita-like pixel look (material texture per pixe
 the materials, light picking out surfaces). No heads, thoraxes, eyes or antennae on storage ships (this overrides
 art-style.md §3's "ships with a head (eyes) and a segmented tail" for them). Parts should come from the shared
 library first.
+
+### 23 Dec: the home base is a swarm, not a city on a rock
+Benjamin, on the first home base (a CPU picture: a home rock in section, kiln works, a converter egg, a band overhead): "a good first attempt. The home base needs to be a swarm itself. right now it looks like a beehive on a planet. it doesn't fit any of the color schemes or art schemes of the machines we've built so far ... I'd imagine a swarm, much like the one we have over a planet, but bigger and more complex using the procgen tools we built for orbital production structures as a basis for five main entries." Also, on the text: "it's way too blocky right now."
+
+**Lesson.** A new scene is built from the machines already in the game (the swarm's drones, the storage barges, the energy-ship beetles, the shared parts), in their colour schemes, not from a new hand-painted vocabulary, however well it follows a written direction. No ground under the master swarm: it is a swarm in space. Text sized to the window and not drawn as chunky blocks.

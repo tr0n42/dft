@@ -44,6 +44,10 @@ struct Dropper {
 }
 
 fn eyedropper(mut contexts: EguiContexts, mut d: ResMut<Dropper>, windows: Query<&Window, With<PrimaryWindow>>, view: Res<crate::view::View>, body: Res<Body>, run: Option<Res<Run>>, fog: Option<Res<crate::fog::Fog>>, time: Res<Time<Real>>, o: Res<crate::Options>) -> Result {
+    // (Not over the campaign's screens: campaign.rs.)
+    if crate::campaign::covering() {
+        return Ok(());
+    }
     let now = time.elapsed_secs_f64();
     let ctx = contexts.ctx_mut()?;
     // (A test window sits over Claude Code's, under Benjamin's mouse: no

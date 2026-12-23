@@ -1400,6 +1400,11 @@ static PICS: LazyLock<Mutex<(u64, HashMap<(u64, u32, Kit, u8, u8), (Arc<Pic>, u6
 /// New designs still allowed this frame (`draw` sets it).
 static DESIGN_BUDGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 
+/// Allow `n` new designs this frame (for a drawer outside `draw`: the home base's beetles).
+pub fn allow_designs(n: usize) {
+    DESIGN_BUDGET.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn pic(seed: u64, segs: u32, max_segs: u32, kit: Kit, fill: f32) -> Arc<Pic> {
     // (DFT_SHIP_AGE=0-3: the stills' age, for the viewer; weathered unless set.)
     let a = std::env::var("DFT_SHIP_AGE").ok().and_then(|v| v.parse::<u8>().ok()).unwrap_or(3).min(3);
