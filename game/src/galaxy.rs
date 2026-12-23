@@ -60,7 +60,7 @@ impl Galaxy {
     }
 
     /// How much of an arm is at (x, y) (0..1), and of its dust lane (just inside it).
-    fn arm(&self, x: f64, y: f64) -> (f64, f64) {
+    pub fn arm(&self, x: f64, y: f64) -> (f64, f64) {
         let r = (x * x + y * y).sqrt().max(0.05);
         let th = y.atan2(x);
         let per = std::f64::consts::TAU / self.arms as f64;
@@ -94,6 +94,131 @@ impl Galaxy {
 }
 
 /// The campaign's home in the galaxy (its playthrough seed; 0: none, each body placed by its own).
+/// A thing in the galaxy big enough to see from far off: where it is (kpc, the galaxy's frame),
+/// how big (kpc across, its radius), what kind, and its own seed. One list for the whole galaxy, so
+/// the sky (from wherever the swarm is) and the Gateway's map show the same nebulae and clusters
+/// (Benjamin, 23 Dec: "add some nebular and other macro-level stuff to the galaxy. adapt the
+/// actual background galaxy in game to work with the one you've generated").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    /// Glowing hydrogen where stars are born (H-alpha red), in the arms.
+    Emission,
+    /// Dust lit blue by young stars, in the arms.
+    Reflection,
+    /// Dust thick enough to blot out what is behind it, in the arms.
+    Dark,
+    /// A dying star's shell (teal), anywhere.
+    Planetary,
+    /// A supernova's remnant (filaments), anywhere.
+    Remnant,
+    /// A giant star-forming complex: a knot of emission and young stars along an arm, seen from
+    /// across the galaxy.
+    Complex,
+    /// A young open cluster, in the arms.
+    Open,
+    /// An old globular cluster, in the halo round the core.
+    Globular,
+    /// A dwarf galaxy circling this one.
+    Dwarf,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Feature {
+    pub kind: Kind,
+    pub pos: [f64; 3],
+    pub size: f64,
+    pub seed: u64,
+    pub bright: f64,
+}
+
+impl Galaxy {
+    /// Every feature of the galaxy, from its seed (the same list every call).
+    pub fn features(&self) -> Vec<Feature> {
+        let s = self.seed ^ 0xFEA7;
+        let u = |a: i64, b: i64| unit(hash(s, a, b, 0xFE));
+        let mut out = Vec::new();
+        // Nebulae: those of star birth only in the arms, the rest anywhere in the disc.
+        let mut k = 0i64;
+        let mut n = 0;
+        while n < 700 && k < 40_000 {
+            k += 1;
+            let r = self.radius * 0.95 * u(k, 1).sqrt().max(0.06);
+            let a = std::f64::consts::TAU * u(k, 2);
+            let p = [r * a.cos(), r * a.sin(), (u(k, 3) + u(k, 4) - 1.0) * 0.08];
+            let (arm, _) = self.arm(p[0], p[1]);
+            let kind_u = u(k, 5);
+            let kind = if kind_u < 0.38 {
+                Kind::Emission
+            } else if kind_u < 0.55 {
+                Kind::Reflection
+            } else if kind_u < 0.7 {
+                Kind::Dark
+            } else if kind_u < 0.85 {
+                Kind::Planetary
+            } else {
+                Kind::Remnant
+            };
+            if matches!(kind, Kind::Emission | Kind::Reflection | Kind::Dark) && u(k, 6) > arm {
+                continue;
+            }
+            // (Fewer far out, as the disc thins.)
+            if u(k, 7) > (-r / (self.rd * 1.6)).exp() * 2.0 {
+                continue;
+            }
+            let size = match kind {
+                Kind::Emission => 0.03 + 0.08 * u(k, 8),
+                Kind::Reflection => 0.01 + 0.025 * u(k, 8),
+                Kind::Dark => 0.02 + 0.06 * u(k, 8),
+                Kind::Planetary => 0.0008 + 0.0015 * u(k, 8),
+                _ => 0.01 + 0.03 * u(k, 8),
+            };
+            out.push(Feature { kind, pos: p, size, seed: hash(s, k, 9, 0xFF), bright: 0.45 + 0.55 * u(k, 10) });
+            n += 1;
+        }
+        // Giant complexes strung along the arms.
+        let mut n = 0;
+        while n < 40 && k < 80_000 {
+            k += 1;
+            let r = self.radius * (0.15 + 0.75 * u(k, 1));
+            let a = std::f64::consts::TAU * u(k, 2);
+            let p = [r * a.cos(), r * a.sin(), (u(k, 3) - 0.5) * 0.05];
+            if self.arm(p[0], p[1]).0 < 0.6 {
+                continue;
+            }
+            out.push(Feature { kind: Kind::Complex, pos: p, size: 0.15 + 0.3 * u(k, 8), seed: hash(s, k, 9, 0xFF), bright: 0.6 + 0.4 * u(k, 10) });
+            n += 1;
+        }
+        // Open clusters, in the arms.
+        let mut n = 0;
+        while n < 300 && k < 160_000 {
+            k += 1;
+            let r = self.radius * 0.9 * u(k, 1).sqrt();
+            let a = std::f64::consts::TAU * u(k, 2);
+            let p = [r * a.cos(), r * a.sin(), (u(k, 3) - 0.5) * 0.06];
+            if u(k, 6) > self.arm(p[0], p[1]).0 {
+                continue;
+            }
+            out.push(Feature { kind: Kind::Open, pos: p, size: 0.003 + 0.008 * u(k, 8), seed: hash(s, k, 9, 0xFF), bright: 0.5 + 0.5 * u(k, 10) });
+            n += 1;
+        }
+        // Globular clusters: a round halo, gathered toward the core.
+        for g in 0..150i64 {
+            let r = -3.5 * (1.0 - u(g, 21)).ln() + 0.5;
+            let (ct, ph) = (2.0 * u(g, 22) - 1.0, std::f64::consts::TAU * u(g, 23));
+            let st = (1.0 - ct * ct).sqrt();
+            out.push(Feature { kind: Kind::Globular, pos: [r * st * ph.cos(), r * st * ph.sin(), r * ct], size: 0.02 + 0.03 * u(g, 24), seed: hash(s, g, 25, 0xFF), bright: 0.5 + 0.5 * u(g, 26) });
+        }
+        // Dwarf galaxies circling it.
+        for d in 0..3i64 {
+            let r = 25.0 + 40.0 * u(d, 31);
+            let (ct, ph) = (2.0 * u(d, 32) - 1.0, std::f64::consts::TAU * u(d, 33));
+            let st = (1.0 - ct * ct).sqrt();
+            out.push(Feature { kind: Kind::Dwarf, pos: [r * st * ph.cos(), r * st * ph.sin(), r * ct * 0.7], size: 1.0 + 2.0 * u(d, 34), seed: hash(s, d, 35, 0xFF), bright: 0.6 + 0.4 * u(d, 36) });
+        }
+        out
+    }
+}
+
 pub static HOME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Where the swarm is in the galaxy, and how the sky's frame is turned (each body its own).
@@ -252,38 +377,25 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
             img[j * W + i] = [k * (o * old[0] + y * young[0]), k * (o * old[1] + y * young[1]), k * (o * old[2] + y * young[2]) + 0.0015];
         }
     }
-    // Nebulae: in the arms near us, each a kind, seen through the dust between.
-    let nebulae = 28;
-    let mut placed = 0;
-    let mut tries = 0;
-    while placed < nebulae && tries < 4000 {
-        tries += 1;
-        let h = hash(s, tries, 0, 0xE8);
-        let r = 0.15 + 3.5 * unit(h).powf(0.8);
-        let a = std::f64::consts::TAU * unit(hash(h, 1, 0, 0));
-        let p = [spot.pos[0] + r * a.cos(), spot.pos[1] + r * a.sin(), spot.pos[2] + (unit(hash(h, 2, 0, 0)) - 0.5) * 0.12];
-        let (arm, _) = g.arm(p[0], p[1]);
-        let kind = unit(hash(h, 3, 0, 0));
-        // (Emission and dark clouds where stars are born, in the arms; planetaries and
-        // remnants anywhere.)
-        let needs_arm = kind < 0.7;
-        if needs_arm && unit(hash(h, 4, 0, 0)) > arm {
-            continue;
-        }
+    // Nebulae: the galaxy's own (`Galaxy::features`, shared with the Gateway's map), those near
+    // enough to show, seen through the dust between.
+    let feats = g.features();
+    for f in feats.iter().filter(|f| matches!(f.kind, Kind::Emission | Kind::Reflection | Kind::Dark | Kind::Planetary | Kind::Remnant | Kind::Complex)) {
+        let h = f.seed;
+        let p = f.pos;
         let v = [p[0] - spot.pos[0], p[1] - spot.pos[1], p[2] - spot.pos[2]];
         let dist = dot(v, v).sqrt();
+        if dist < 1e-6 || (f.kind == Kind::Planetary && dist > 3.0) {
+            continue;
+        }
         let d = norm(v);
-        let (_, _, t) = march(&g, spot.pos, d, dist);
-        let (size_kpc, col, mode) = if kind < 0.38 {
-            (0.03 + 0.08 * unit(hash(h, 5, 0, 0)), [1.0, 0.28, 0.32], 0) // emission (H-alpha)
-        } else if kind < 0.55 {
-            (0.01 + 0.025 * unit(hash(h, 5, 0, 0)), [0.38, 0.55, 1.0], 0) // reflection (blue)
-        } else if kind < 0.7 {
-            (0.02 + 0.06 * unit(hash(h, 5, 0, 0)), [0.0, 0.0, 0.0], 1) // dark
-        } else if kind < 0.85 {
-            (0.0008 + 0.0015 * unit(hash(h, 5, 0, 0)), [0.35, 1.0, 0.8], 2) // planetary (teal shell)
-        } else {
-            (0.01 + 0.03 * unit(hash(h, 5, 0, 0)), [1.0, 0.45, 0.4], 3) // supernova remnant
+        let size_kpc = f.size;
+        let (col, mode) = match f.kind {
+            Kind::Emission | Kind::Complex => ([1.0, 0.28, 0.32], 0),
+            Kind::Reflection => ([0.38, 0.55, 1.0], 0),
+            Kind::Dark => ([0.0, 0.0, 0.0], 1),
+            Kind::Planetary => ([0.35, 1.0, 0.8], 2),
+            _ => ([1.0, 0.45, 0.4], 3),
         };
         let ang = (size_kpc / dist).atan();
         let rad_px = ang / std::f64::consts::PI * H as f64;
@@ -292,7 +404,8 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
         }
         let rad_px = (rad_px * 1.6).clamp(3.0, 220.0);
         let (cx, cy) = spot.texel(d);
-        let bright = (t.powf(0.5) * (0.45 + 0.55 * unit(hash(h, 6, 0, 0)))).min(1.0);
+        let (_, _, t) = march(&g, spot.pos, d, dist);
+        let bright = (t.powf(0.5) * f.bright).min(1.0);
         let n = (rad_px * 1.6).ceil() as i64;
         for dy in -n..=n {
             for dx in -n..=n {
@@ -337,16 +450,19 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
                 }
             }
         }
-        placed += 1;
     }
-    // Globular clusters: old, round, gathered toward the core.
-    let core = norm([-spot.pos[0], -spot.pos[1], -spot.pos[2]]);
-    for k in 0..18 {
-        let h = hash(s, k, 7, 0x61);
-        let off = [unit(hash(h, 1, 0, 0)) - 0.5, unit(hash(h, 2, 0, 0)) - 0.5, unit(hash(h, 3, 0, 0)) - 0.5];
-        let d = norm([core[0] + off[0] * 2.2, core[1] + off[1] * 2.2, core[2] + off[2] * 2.2]);
+    // Globular clusters: the galaxy's own, old and round in the halo round the core; the dwarf
+    // galaxies circling it, as wide soft clouds of stars.
+    for f in feats.iter().filter(|f| f.kind == Kind::Globular) {
+        let h = f.seed;
+        let v = [f.pos[0] - spot.pos[0], f.pos[1] - spot.pos[1], f.pos[2] - spot.pos[2]];
+        let dist = dot(v, v).sqrt().max(1e-3);
+        let d = norm(v);
         let (cx, cy) = spot.texel(d);
-        let rad = 2.0 + 3.0 * unit(hash(h, 4, 0, 0));
+        let rad = ((f.size / dist).atan() / std::f64::consts::PI * H as f64 * 4.0).clamp(1.2, 6.0);
+        if f.bright * (8.0 / dist).min(1.0) < 0.6 {
+            continue;
+        }
         let n = (rad * 2.0) as i64;
         for dy in -n..=n {
             for dx in -n..=n {
@@ -361,6 +477,30 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
                 p[0] += 1.0 * a;
                 p[1] += 0.9 * a;
                 p[2] += 0.7 * a;
+            }
+        }
+    }
+    for f in feats.iter().filter(|f| f.kind == Kind::Dwarf) {
+        let v = [f.pos[0] - spot.pos[0], f.pos[1] - spot.pos[1], f.pos[2] - spot.pos[2]];
+        let dist = dot(v, v).sqrt().max(1.0);
+        let d = norm(v);
+        let (cx, cy) = spot.texel(d);
+        let rad = ((f.size / dist).atan() / std::f64::consts::PI * H as f64).clamp(4.0, 60.0);
+        let n = (rad * 1.3) as i64;
+        for dy in -n..=n {
+            for dx in -n..=n {
+                let y = cy as i64 + dy;
+                if y < 0 || y >= H as i64 {
+                    continue;
+                }
+                let x = (cx as i64 + dx).rem_euclid(W as i64) as usize;
+                let rr = ((dx * dx + dy * dy) as f64).sqrt() / rad;
+                let nz = fbm(f.seed, dx as f64 / (rad * 0.4), dy as f64 / (rad * 0.4), 4);
+                let a = ((1.0 - rr) * 1.2 + (nz - 0.5) * 1.4).clamp(0.0, 1.0) * 0.35 * f.bright;
+                let p = &mut img[y as usize * W + x];
+                p[0] += 0.85 * a;
+                p[1] += 0.85 * a;
+                p[2] += 0.95 * a;
             }
         }
     }

@@ -43,6 +43,8 @@ pub struct MapState {
     zoom: f64,
     galaxy: Arc<Mutex<Option<Arc<Vec<([f32; 3], [u8; 3], f32)>>>>>,
     galaxy_asked: bool,
+    /// The galaxy's nebulae, clusters and dwarfs (galaxy.rs `features`, the same the sky shows).
+    feats: Option<Arc<Vec<crate::galaxy::Feature>>>,
     hovered: Option<usize>,
     /// When the page was last drawn (a gap means it was opened again: the zoom replays).
     seen: f64,
@@ -264,6 +266,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         });
     }
     let gstars = st.galaxy.lock().unwrap().clone();
+    let feats = st.feats.get_or_insert_with(|| Arc::new(crate::galaxy::Galaxy::new(crate::galaxy::HOME_GALAXY).features())).clone();
     // The view: drag turns it, the wheel zooms; it turns slowly by itself.
     let resp = ui.allocate_rect(area, egui::Sense::click_and_drag());
     if resp.dragged() {
@@ -300,7 +303,8 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         let hk = [home_kpc[0] as f32, home_kpc[1] as f32, home_kpc[2] as f32];
         for (p, col, size) in gs.iter() {
             let d3 = [p[0] - hk[0], p[1] - hk[1], p[2] - hk[2]];
-            if d3[0].abs() < near && d3[1].abs() < near && d3[2].abs() < near {
+            // (Only once the nearer fields have come in: before that they would leave a hole.)
+            if d < LAYERS[0].0 * 6.0 && d3[0].abs() < near && d3[1].abs() < near && d3[2].abs() < near {
                 continue;
             }
             let ly = [d3[0] as f64 * LY_PER_KPC, d3[1] as f64 * LY_PER_KPC, d3[2] as f64 * LY_PER_KPC];
@@ -312,6 +316,86 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
             let s = *size;
             let r = Rect::from_min_size(pos2(sp.x.round(), sp.y.round()), vec2(s, s));
             mesh.add_colored_rect(r, c);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    // The galaxy's features where they are: nebulae as clouds of blocks (emission red, reflection
+    // blue, dark clouds blotting out what is behind, planetary shells, remnants), giant complexes
+    // along the arms, open and globular clusters as knots of stars, dwarf galaxies circling it.
+    {
+        use crate::galaxy::Kind;
+        let mut mesh = egui::Mesh::default();
+        let hk = home_kpc;
+        for f in feats.iter() {
+            let ly = [(f.pos[0] - hk[0]) * LY_PER_KPC, (f.pos[1] - hk[1]) * LY_PER_KPC, (f.pos[2] - hk[2]) * LY_PER_KPC];
+            let Some((sp, depth)) = cam.at(ly) else { continue };
+            let rad = (f.size * LY_PER_KPC / depth * cam.focal) as f32;
+            if !area.expand(rad.min(300.0) + 4.0).contains(sp) {
+                continue;
+            }
+            let fade = gfade.max(0.5) * f.bright as f32;
+            let (col, cloud): ([f32; 3], bool) = match f.kind {
+                Kind::Emission | Kind::Complex => ([1.0, 0.32, 0.36], true),
+                Kind::Reflection => ([0.42, 0.58, 1.0], true),
+                Kind::Dark => ([0.02, 0.02, 0.03], true),
+                Kind::Planetary => ([0.35, 1.0, 0.8], false),
+                Kind::Remnant => ([1.0, 0.5, 0.42], false),
+                Kind::Open => ([0.75, 0.85, 1.0], false),
+                Kind::Globular => ([1.0, 0.9, 0.7], false),
+                Kind::Dwarf => ([0.8, 0.82, 0.92], false),
+            };
+            let c8 = |k: f32| Color32::from_rgb((col[0] * 255.0 * k) as u8, (col[1] * 255.0 * k) as u8, (col[2] * 255.0 * k) as u8);
+            let rect = |mesh: &mut egui::Mesh, p: Pos2, s: f32, c: Color32| mesh.add_colored_rect(Rect::from_min_size(pos2(p.x.round(), p.y.round()), vec2(s, s)), c);
+            if rad < 1.2 {
+                // Too small to see as more than a point: the clusters and shells show as one.
+                if matches!(f.kind, Kind::Globular | Kind::Complex) || (matches!(f.kind, Kind::Planetary | Kind::Open) && depth < 3000.0) {
+                    rect(&mut mesh, sp, if f.kind == Kind::Complex { 2.0 } else { 1.0 }, c8(0.8 * fade));
+                }
+                continue;
+            }
+            let rad = rad.min(300.0);
+            // (Clusters and dwarfs are stars: single-pixel points, however near.)
+            let b = if matches!(f.kind, Kind::Globular | Kind::Open | Kind::Dwarf) { (rad / 30.0).clamp(1.0, 2.0).round() } else { (rad / 8.0).clamp(1.0, 6.0).round() };
+            let n = (rad * 1.3 / b).ceil() as i64;
+            for j in -n..=n {
+                for i in -n..=n {
+                    let (dx, dy) = (i as f32 * b, j as f32 * b);
+                    let rr = (dx * dx + dy * dy).sqrt() / rad;
+                    if rr > 1.3 {
+                        continue;
+                    }
+                    let nz = dft_sim::noise::fbm(f.seed, i as f64 * 0.32, j as f64 * 0.32, 3) as f32;
+                    let a = if cloud {
+                        ((1.0 - rr) * 1.4 + (nz - 0.5) * 1.8).clamp(0.0, 1.0)
+                    } else if matches!(f.kind, Kind::Planetary | Kind::Remnant) {
+                        // A shell: bright at its rim, filaments for a remnant.
+                        let shell = (1.0 - ((rr - 0.85) / 0.2).abs()).clamp(0.0, 1.0);
+                        if f.kind == Kind::Remnant { shell * ((nz - 0.42) * 4.0).clamp(0.0, 1.0) } else { shell }
+                    } else {
+                        // A cluster: stars, densest at its middle.
+                        let h = dft_sim::noise::unit(dft_sim::noise::hash(f.seed, i, j, 0xC1));
+                        let (pw, k) = match f.kind {
+                            Kind::Globular => (1.2, 0.8),
+                            Kind::Dwarf => (0.8, 0.3),
+                            _ => (2.5, 0.8),
+                        };
+                        if rr <= 1.0 && h < (1.0 - rr).max(0.0).powf(pw) as f64 * k { if f.kind == Kind::Dwarf { 0.5 } else { 1.0 } } else { 0.0 }
+                    };
+                    if a < 0.15 {
+                        continue;
+                    }
+                    // (Stepped: four levels, no smooth gradient.)
+                    let step = (a * 4.0).ceil() / 4.0;
+                    let c = if f.kind == Kind::Dark {
+                        Color32::from_rgba_unmultiplied(4, 4, 6, (230.0 * step * gfade.max(0.4)) as u8)
+                    } else {
+                        let k = step * fade;
+                        let base = c8(1.0);
+                        Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (255.0 * k * 0.8).min(255.0) as u8)
+                    };
+                    rect(&mut mesh, sp + vec2(dx, dy), b, c);
+                }
+            }
         }
         painter.add(egui::Shape::mesh(mesh));
     }
@@ -332,6 +416,11 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         let mut mesh = egui::Mesh::default();
         for (li, (rad, thick, n)) in LAYERS.iter().enumerate() {
             let inner = LAYERS.get(li + 1).map_or(130.0, |l| l.0) * 0.8;
+            // (Each field only as the camera nears it: from the whole galaxy it is a ball of dots.)
+            let near = (1.0 - d / (rad * 12.0)).clamp(0.0, 1.0) as f32;
+            if near <= 0.0 {
+                continue;
+            }
             for k in 0..*n as i64 {
                 let r = rad * h(seed, k, 1 + li as i64 * 10, 0x57D).sqrt();
                 if r < inner {
@@ -343,7 +432,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
                 if !area.expand(4.0).contains(sp) {
                     continue;
                 }
-                let col = star_colour(h(seed, k, 5 + li as i64 * 10, 0x57D)).gamma_multiply((0.35 + 0.45 * h(seed, k, 6, 0x57D)) as f32);
+                let col = star_colour(h(seed, k, 5 + li as i64 * 10, 0x57D)).gamma_multiply((0.55 + 0.45 * h(seed, k, 6, 0x57D)) as f32 * near);
                 let s = if h(seed, k, 7, 0x57D) < 0.05 { 2.0 } else { 1.0 };
                 mesh.add_colored_rect(Rect::from_min_size(pos2(sp.x.round(), sp.y.round()), vec2(s, s)), col);
             }
