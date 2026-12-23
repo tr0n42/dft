@@ -1258,15 +1258,26 @@ blurb = "Lattice cores, refractory shells, isotope cells."
 source = "docs/design/swarm-production.md (rare parts and premium units; the premium units became the elite variants, 23 Dec)"
 
 [[node]]
+id = "core-samples"
+name = "CORE SAMPLES"
+tree = "meta"
+branch = "MATTER"
+stage = 1
+after = ["stellar-forge"]
+state = "partly"
+blurb = "Mundane cores. Samples and a load of their element. Early unlocks."
+source = "Benjamin, 23 Dec: \"Cores are for mundane planets and planetoids and are mainly basic elements like iron or copper or whatnot. these are common and provide a number of core samples per harvest on top of a payload of their originating element. THey are bonuses to the hoard and help with early meta unocks.\""
+
+[[node]]
 id = "hearts"
 name = "HEARTS"
 tree = "meta"
 branch = "MATTER"
-stage = 3
-after = ["material-multipliers"]
+stage = 4
+after = ["core-samples"]
 state = "idea"
-blurb = "The last pixel of a core. Collected, kept, spent."
-source = "Benjamin, 2 Nov: \"we add gameplay flavor by adding bonuses to rare earth metals, crystals, compounds, reactions to help provide us with ways of spending hearts on meta progression to boost them further.\""
+blurb = "One exotic tile at a rich world's centre. Feeds advanced research."
+source = "Benjamin, 23 Dec: \"Hearts are a single tile at the center of more valuable planets and are made of more exotic materials ... I'd assume they're made out of things sci fi in nature. These hearts provide a material benefit of the actual core to be used in advanced meta research and also add to a compendium of Cores as a tab in the hoard page.\" \"it's even acceptable to surround a heart with common core materials to offer more of a bonus\""
 
 [[node]]
 id = "biomass"
@@ -1281,14 +1292,14 @@ source = "docs/design/flora-design.md (\"a branch that only biomass unlocks\")"
 
 [[node]]
 id = "exotic-cores"
-name = "EXOTIC CORES"
+name = "EXOTIC HEARTS"
 tree = "meta"
 branch = "MATTER"
 stage = 6
 after = ["hearts"]
 state = "idea"
-blurb = "Strange matter, neutronium. Contained, they pay most."
-source = "Benjamin, 22 Dec: \"Cores need to be created and procedural, named after increasingly valuable materials.\" (data/cores.toml: rungs still to come)"
+blurb = "Strange matter, neutronium. The superbly rare hearts."
+source = "Benjamin, 22 Dec: \"Cores need to be created and procedural, named after increasingly valuable materials.\" (data/cores.toml: rungs still to come); 23 Dec: hearts are \"made out of things sci fi in nature\""
 
 # ---------------------------------------------------------------- VOYAGE: pulse, warp, survey, targets
 
@@ -1491,6 +1502,17 @@ after = ["abductor"]
 state = "idea"
 blurb = "Every catch kept on record by its seed."
 source = "docs/claude-memory/fauna-plan.md (\"Record each capture's seed and info for a future menagerie\")"
+
+[[node]]
+id = "compendium"
+name = "COMPENDIUM"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 3
+after = ["core-samples"]
+state = "idea"
+blurb = "The Hoard's CORES tab. Every core and heart taken, common to superbly rare."
+source = "Benjamin, 23 Dec: \"They are the main layer of the pokemon collection style while the 500+ minable materials are a more achievable layer of collecting. they're the common cards while the cores range from common to superbly rare.\""
 
 [[node]]
 id = "universe-census"

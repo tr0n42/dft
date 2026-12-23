@@ -57,3 +57,4 @@
 - [UI font and voice](ui-font-voice.md) — own DFT Block font everywhere; terse game-voice copy, details on hover, no AI-sounding sentences
 - [Home base loop](home-base-loop.md) — 23 Dec: full loop built (pulse, trip, city, survey offers); meta/lottery placeholders; open calls listed
 - [Elite variants](elite-variants.md) — 23 Dec: premium units dropped; each special unit gets a meta-unlocked elite, buildable from every run's start
+- [Cores and Hearts](cores-and-hearts.md) — 23 Dec: common cores pay samples + element (early meta); exotic one-tile Hearts feed advanced research; both in the Hoard's CORES tab

@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 155 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 157 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 78 | 23 | 155 |
+| Nodes | 54 | 80 | 23 | 157 |
 | Built | 18 | 7 | 0 | 25 |
-| Partly | 21 | 31 | 1 | 53 |
-| Idea | 15 | 40 | 22 | 77 |
+| Partly | 21 | 32 | 1 | 54 |
+| Idea | 15 | 41 | 22 | 78 |
 
-By branch: SWARM 22, MACHINES 32, WEAPONS 26, POWER 39, MATTER 11, VOYAGE 15, KNOWLEDGE 10.
-By stage: 1: 29, 2: 36, 3: 37, 4: 25, 5: 16, 6: 12.
+By branch: SWARM 22, MACHINES 32, WEAPONS 26, POWER 39, MATTER 12, VOYAGE 15, KNOWLEDGE 11.
+By stage: 1: 30, 2: 36, 3: 37, 4: 26, 5: 16, 6: 12.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -70,6 +70,21 @@ Edge cases, decided this way (each is an open question below):
   core lance) are gone as units of their own. Their ideas are seeds for the revamp: the core lance
   and the seer suit the elite tunneler, the magma diver the elite heat sink, and the deep hauler
   the hauler castes. What each elite fixes is designed with the revamp.
+- **Cores and Hearts are two things (decided, Benjamin 23 Dec).**
+  - **Cores** belong to mundane planets and planetoids and are basic elements (iron, copper and
+    the like). They're common. A harvest pays a number of **core samples** on top of a payload of
+    the core's element. Cores add to the Hoard and pay for the early meta unlocks.
+  - **Hearts** are a single tile at the centre of the more valuable planets, made of exotic,
+    sci-fi materials (some may come from the existing material list). A Heart's material is
+    spent in **advanced meta research**. A Heart can sit at the centre of an ordinary core
+    ("it's even acceptable to surround a heart with common core materials to offer more of a
+    bonus"), so a rich world pays core samples and its Heart.
+  - **The compendium:** every core and Heart taken goes into a CORES tab on the Hoard page. It's
+    the main "pokemon" layer of collecting. The 500+ minable materials are the easier layer (the
+    common cards); cores and Hearts range from common to superbly rare.
+  - Not built yet: today a core pays one currency figure (mass x rung x purity, data/cores.toml).
+    Samples, the element payload, Hearts and the CORES tab are still to come. The exotic rungs
+    cores.toml lists as still to come (strange matter, neutronium) become Hearts.
 - **Each weapon is its own meta unlock.** The toybox's "efficacy levers" (yield, mass, aim) are
   set per shot by the director; its "upgrade levers" (caps, recharge, cost) are run.
 
@@ -91,14 +106,15 @@ fleet. Production works (fabricator and factory bays) for when the swarm builds 
 Finer shares, research draw, game speed, more targets, bigger bodies, early launch, material
 multipliers, Mk II cutters.
 
-**Stage 3, active planetoids** (magma, the first deep cores, the first Heart). The magma wall:
+**Stage 3, active planetoids** (magma, the first deep cores). The magma wall:
 **tunneler and heat sink** together. The fuser and the **nuclear sapper**. The **spotter** and the
 **kinetic strike** open the orbital toybox. The **fission heart** and the cell kinds. Refiner,
 parts library, rare parts, castes, bounties, prospector (steering the roll), sector reach,
-triage and hunger. **The elite sapper**: sappers are the stage-2 tool, and by stage 3 they are
+triage and hunger. The compendium, as cores start to vary. **The elite sapper**: sappers are the stage-2 tool, and by stage 3 they are
 worth having at full strength from a run's first minute.
 
-**Stage 4, rocky and living worlds** (strata, oceans, plants and animals). Life to eat:
+**Stage 4, rocky and living worlds** (strata, oceans, plants and animals; the first Hearts,
+at the centre of the richer worlds). Life to eat:
 **forester and abductor**, biomass and the menagerie. Seas and air: the siphon. Bigger bodies need
 more power: the **fusion star**, the herd, the reinforcement drop, the living battery, brood
 chambers. The toybox widens: kinetic rain, **ion cannon** ("an alternate digging mechanism in the
@@ -111,7 +127,7 @@ worlds this big. **The elite tunneler, heat sink, forester and abductor**, for c
 depth and for life that fights back.
 
 **Stage 6, the endgame** (giants, stars, exotic worlds, rival swarms). The **black hole** and
-the singularity seed, gravity collapse, the asteroid hammer and lance barrage. Exotic cores,
+the singularity seed, gravity collapse, the asteroid hammer and lance barrage. Exotic Hearts,
 the star eater, devouring rival swarms. The **universe census**: the count of every kind of
 matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
 
@@ -139,9 +155,12 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    placed here, or reached through the run tree as swarm-production.md says?~~ **Answered,
    23 Dec:** neither. Every special unit gets an elite variant in the meta tree, buildable from
    the start of every run once unlocked (see the edge cases above).
-2. **Hearts and cores.** The plan's Hearts (the last pixel at a core's centre, 12 classes,
+2. ~~**Hearts and cores.** The plan's Hearts (the last pixel at a core's centre, 12 classes,
    collected) and today's cores (the meta currency, a ladder Iron to Platinum) look like the same
-   thing. Merge them, or keep Hearts as a collection beside the currency?
+   thing. Merge them, or keep Hearts as a collection beside the currency?~~ **Answered, 23 Dec:**
+   two things. Common cores (samples and an element payload, early unlocks) and rare exotic
+   Hearts (advanced research), both collected in the Hoard's CORES tab (see the edge cases
+   above).
 3. **What the Forge costs.** Cores and mass today. Should prices also name elements (bounties),
    so a target's element list decides which body to take?
 4. **Sapper or Accumulator first?** Both sit at stage 2. The Forge's sealed list has sappers
