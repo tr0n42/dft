@@ -354,7 +354,7 @@ fn draw(
         && let Some(sky) = c.sky.lock().unwrap().clone()
     {
         let (tw, th) = (960usize, 540usize);
-        let (ax, ay) = crate::galaxy::view_start(crate::galaxy::HOME_GALAXY, seed);
+        let (ax, ay) = crate::galaxy::view_start(crate::galaxy::current(), seed);
         let mut px = vec![0u8; tw * th * 4];
         for y in 0..th {
             for x in 0..tw {

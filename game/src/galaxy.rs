@@ -612,8 +612,19 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
     px
 }
 
-/// The galaxy the campaign plays in (one for now; the meta game may choose others).
-pub const HOME_GALAXY: u64 = 0xDA4C_F0E5_7000;
+/// The galaxy every player shares (data/campaign.toml `galaxy = "shared"`).
+pub const HOME_GALAXY: u64 = dft_sim::master::SHARED_GALAXY;
+
+/// The playthrough's galaxy (its book's `galaxy`, set when the campaign starts; 0 none).
+pub static GALAXY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The galaxy to draw: the playthrough's, or the shared one outside a campaign.
+pub fn current() -> u64 {
+    match GALAXY.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => HOME_GALAXY,
+        g => g,
+    }
+}
 
 #[cfg(test)]
 mod tests {

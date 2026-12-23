@@ -114,11 +114,11 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, body: Res<cr
     if std::env::var_os("DFT_OLD_SKY").is_none() {
         let r = ready.clone();
         std::thread::spawn(move || {
-            let px = crate::galaxy::sky(crate::galaxy::HOME_GALAXY, seed);
+            let px = crate::galaxy::sky(crate::galaxy::current(), seed);
             *r.lock().unwrap() = Some(px);
         });
     }
-    commands.insert_resource(Galactic { ready, shown: false, start: crate::galaxy::view_start(crate::galaxy::HOME_GALAXY, seed) });
+    commands.insert_resource(Galactic { ready, shown: false, start: crate::galaxy::view_start(crate::galaxy::current(), seed) });
 }
 
 fn follow(view: Res<View>, mut q: Query<&mut Sprite, With<Sky>>, mut last: Local<Option<(f64, f64)>>, mut off: Local<(f64, f64)>, mut gal: ResMut<Galactic>, mut images: ResMut<Assets<Image>>) {

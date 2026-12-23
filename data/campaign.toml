@@ -12,6 +12,11 @@ first_ly = 0.1
 # The trip on screen, whatever its length (s).
 trip_s = 8.0
 
+# Whose galaxy: "shared" (one galaxy for every player, today's) or "seeded" (each playthrough its
+# own, drawn from its seed: arms, size, nebulae and clusters). Benjamin, 23 Dec: "I still haven't
+# decided, but we may as well build that in".
+galaxy = "shared"
+
 # Grades by estimated minutes over the fleet's strength: the first bound it is under.
 grades = [["F", 15], ["D", 22], ["C", 30], ["B", 40], ["A", 52], ["S", 68], ["S+", 90], ["S++", 1e9]]
 

@@ -174,9 +174,9 @@ pub fn draw(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) 
         let key = ((beta * 1000.0).round() as u64) ^ (((come_in * 64.0) as u64) << 12) ^ (((go_out * 64.0) as u64) << 20) ^ (((land * 64.0) as u64) << 28) ^ (t.trip_salt << 36);
         if art.trip_key != Some(key) || art.trip_tex.is_none() {
             art.trip_key = Some(key);
-            let g = crate::galaxy::Galaxy::new(crate::galaxy::HOME_GALAXY);
+            let g = crate::galaxy::Galaxy::new(crate::galaxy::current());
             let spot = crate::galaxy::Spot::for_body(&g, c.master.seed);
-            let base = crate::galaxy::view_start(crate::galaxy::HOME_GALAXY, c.master.seed);
+            let base = crate::galaxy::view_start(crate::galaxy::current(), c.master.seed);
             // (Each trip's own heading: the body it is going to or coming from.)
             let hu = |k: i64| dft_sim::noise::unit(dft_sim::noise::hash(t.trip_salt, k, 0, 0x4EAD)) - 0.5;
             let w = crate::galaxy::W as f64;

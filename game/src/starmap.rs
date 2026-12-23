@@ -263,11 +263,11 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         st.zoom = 1.0;
         let slot = st.galaxy.clone();
         std::thread::spawn(move || {
-            *slot.lock().unwrap() = Some(Arc::new(galaxy_stars(crate::galaxy::HOME_GALAXY)));
+            *slot.lock().unwrap() = Some(Arc::new(galaxy_stars(crate::galaxy::current())));
         });
     }
     let gstars = st.galaxy.lock().unwrap().clone();
-    let feats = st.feats.get_or_insert_with(|| Arc::new(crate::galaxy::Galaxy::new(crate::galaxy::HOME_GALAXY).features())).clone();
+    let feats = st.feats.get_or_insert_with(|| Arc::new(crate::galaxy::Galaxy::new(crate::galaxy::current()).features())).clone();
     // The view: drag turns it, the wheel zooms; it turns slowly by itself.
     let resp = ui.allocate_rect(area, egui::Sense::click_and_drag());
     if resp.dragged() {
@@ -294,7 +294,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     // ---- The galaxy from above, in its plane (fading as the sector fills the view).
     let gfade = (((d / 3000.0).ln() / (GALAXY_D / 3000.0).ln()).clamp(0.0, 1.0) * 0.6 + 0.4) as f32;
     let home_kpc = {
-        let g = crate::galaxy::Galaxy::new(crate::galaxy::HOME_GALAXY);
+        let g = crate::galaxy::Galaxy::new(crate::galaxy::current());
         crate::galaxy::Spot::for_body(&g, seed).pos
     };
     if let Some(gs) = &gstars {

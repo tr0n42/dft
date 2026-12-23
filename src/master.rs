@@ -41,6 +41,26 @@ pub struct Campaign {
     pub eta: EtaSpec,
     pub grades: Vec<(String, f64)>,
     pub kind: Vec<KindSpec>,
+    /// Whose galaxy the playthrough is in: "shared" (one galaxy for every player) or "seeded" (each
+    /// playthrough its own, from its seed). Benjamin, 23 Dec: "I think galaxies need to be seated
+    /// generation versus a single galaxy for every player. I still haven't decided, but we may as
+    /// well build that in so we can leverage it later if we want to".
+    #[serde(default = "shared")]
+    pub galaxy: String,
+}
+
+fn shared() -> String {
+    "shared".into()
+}
+
+/// The galaxy every player shares when the campaign says "shared".
+pub const SHARED_GALAXY: u64 = 0xDA4C_F0E5_7000;
+
+impl Campaign {
+    /// The galaxy a playthrough of this seed is in.
+    pub fn galaxy_for(&self, seed: u64) -> u64 {
+        if self.galaxy == "seeded" { crate::noise::hash(seed, 7, 77, 0x6A1A) | 1 } else { SHARED_GALAXY }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -289,6 +309,8 @@ pub struct Master {
     pub version: u32,
     /// The playthrough's seed: its first stardate, its home in the galaxy, its offers.
     pub seed: u64,
+    /// The galaxy it plays in (its seed: `Campaign::galaxy_for`).
+    pub galaxy: u64,
     /// The first stardate: its year and day of the year (0-based).
     pub epoch_year: u32,
     pub epoch_day: f64,
@@ -341,7 +363,7 @@ impl Master {
         let span = camp.stardate.year_max.saturating_sub(camp.stardate.year_min).max(1) as u64;
         let year = camp.stardate.year_min + (h % span) as u32;
         let day = (crate::noise::unit(crate::noise::hash(seed, 3, 11, 0xDA7E)) * 365.0).floor();
-        Master { version: Self::VERSION, seed, epoch_year: year, epoch_day: day, ..Default::default() }
+        Master { version: Self::VERSION, seed, epoch_year: year, epoch_day: day, galaxy: camp.galaxy_for(seed), ..Default::default() }
     }
 
     /// The book at `path`, or a new playthrough (its seed from the clock) if there is none or it
@@ -349,7 +371,12 @@ impl Master {
     pub fn load_or_new(path: &Path, camp: &Campaign) -> Master {
         if let Ok(t) = std::fs::read_to_string(path) {
             match toml::from_str::<Master>(&t) {
-                Ok(m) if m.version == Self::VERSION && m.seed != 0 => return m,
+                Ok(mut m) if m.version == Self::VERSION && m.seed != 0 => {
+                    if m.galaxy == 0 {
+                        m.galaxy = camp.galaxy_for(m.seed);
+                    }
+                    return m;
+                }
                 _ => {
                     let _ = std::fs::rename(path, path.with_extension("old.toml"));
                 }

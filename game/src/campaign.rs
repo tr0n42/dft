@@ -147,6 +147,7 @@ pub fn startup(on: bool, home: bool, glamour: f64) -> Start {
         sample = true;
     }
     crate::galaxy::HOME.store(master.seed, Ordering::Relaxed);
+    crate::galaxy::GALAXY.store(master.galaxy, Ordering::Relaxed);
     let mut c = Campaign { on: true, spec: Some(spec.clone()), master, path, sample, ..Default::default() };
     let first = crate::Recipe { body: FIRST_BODY.into(), seed: None, radius_km: None, glamour, text: None };
     let recipe = if home || (c.master.away.is_none() && !c.master.run.is_empty()) {
@@ -265,7 +266,7 @@ impl Campaign {
         let spec = self.spec.clone();
         std::thread::spawn(move || {
             let _ = (spec, rock);
-            let px = crate::galaxy::sky(crate::galaxy::HOME_GALAXY, seed);
+            let px = crate::galaxy::sky(crate::galaxy::current(), seed);
             *slot.lock().unwrap() = Some(Arc::new(px));
         });
     }
