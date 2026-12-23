@@ -135,6 +135,10 @@ Edge cases, decided this way (each is an open question below):
     priority on it and its upgrades finish sooner. The toybox's "upgrade levers" (caps,
     recharge, cost) live there. Its "efficacy levers" (yield, mass, aim) are still set per shot
     by the director.
+  - **The whole destruction sandbox is unlocked through meta, and its upgrades are in-run**
+    (Benjamin, 23 Dec: "the destruction sandbox will be unlockable via meta. their upgrades will
+    be part of the in-run tree."). Every weapon in the toybox is a meta node, in its family, and
+    every upgrade to one is a run node in the destruction branch.
 
 ## Where the meta unlocks sit on the journey
 
