@@ -115,7 +115,8 @@ fn ease_board(u: f64) -> f64 {
 /// Speed through the trip: up over 1.2 s, held, down over the last 1.2 s; at its most by warp.
 fn beta_at(t: f64, dur: f64, warp: f64) -> f64 {
     let most = 1.0 - 0.16 / warp.max(1.0).powf(1.5);
-    let up = (t / 1.2).clamp(0.0, 1.0);
+    // (The crush begins after the pulse, at 1.3 s: the art director's A2.)
+    let up = ((t - 1.3) / 1.2).clamp(0.0, 1.0);
     let down = ((dur - t) / 1.2).clamp(0.0, 1.0);
     let e = |x: f64| x * x * (3.0 - 2.0 * x);
     most * e(up.min(down))
@@ -161,8 +162,12 @@ pub fn draw(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) 
     let beta = beta_at(el, dur, t.trip.warp);
     // The pulse goes off first (0.15 s) and its ring wipes the world (or the city) away; the city or
     // the new world comes in the same way at the end.
-    let p0 = 0.15;
-    let come_in = ((el - p0) / 0.7).clamp(0.0, 1.0);
+    // The art director's A2: the sky comes in by 0.6 s; the arc's glints go out tail to head from
+    // 0.6 to 0.9 s; at 0.9 s the arc goes white for one frame and the pulse fires: a ragged fan
+    // behind it and its burnt share flung back as scrap; the sky crushes from 1.3 s.
+    let p0 = 0.9;
+    let come_in = (el / 0.6).clamp(0.0, 1.0);
+    let glints_out = ((el - 0.6) / 0.3).clamp(0.0, 1.0);
     let go_out = ((el - (dur - 1.2)) / 1.2).clamp(0.0, 1.0);
     let land = if t.home { 0.0 } else { ((el - (dur - 0.6)) / 0.6).clamp(0.0, 1.0) };
     if let Some(sky) = &sky {
@@ -206,12 +211,17 @@ pub fn draw(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) 
     let arc_cx = cx as f32 * BW as f32;
     let mut arc_cy = cy as f32 * BH as f32 + BW as f32 / 40.0;
     let arc_r = BW as f32 / 13.0 * size;
-    // (Home: at the end the arc climbs into the band overhead, where it joins the master swarm.)
+    // (Home: at the end the arc climbs up and off to the left, under the band, where the city's
+    // homecoming takes it in: home.rs.)
+    let mut arc_cx = arc_cx;
     if t.home && go_out > 0.0 {
-        let band = BH as f32 * 0.16;
-        arc_cy -= (go_out * go_out) as f32 * (arc_cy - band);
+        let band = BH as f32 * 0.22;
+        let g2 = (go_out * go_out) as f32;
+        arc_cy -= g2 * (arc_cy - band);
+        arc_cx -= g2 * (arc_cx + arc_r * 3.0);
     }
-    let pulse_u = ((el - p0) / 0.9).clamp(0.0, 1.0);
+    let pulse_u = ((el - p0) / 1.5).clamp(0.0, 1.0);
+    let white = el >= p0 && el - p0 < 0.034;
     let n = (arc_r * 2.6) as usize;
     for k in 0..n {
         let a = std::f32::consts::PI * (0.12 + 0.76 * k as f32 / (n - 1).max(1) as f32);
@@ -219,25 +229,19 @@ pub fn draw(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) 
             let rr = arc_r + layer as f32;
             let (bx, by) = (arc_cx + a.cos() * rr, arc_cy - a.sin() * rr * 0.55);
             let h = reveal_order(k, layer, 9 ^ t.trip_salt);
-            // (The pulse's own share of the arc burns off.)
+            if white {
+                painter.rect_filled(block(bx, by), 0.0, c32(crate::energy_art::PLASMA.0[0]));
+                continue;
+            }
+            // (The pulse's own share of the arc goes as scrap: below.)
             let burnt = h < t.trip.pulse_share;
-            if burnt {
-                if el < p0 || pulse_u >= 1.0 {
-                    if el < p0 {
-                        painter.rect_filled(block(bx, by), 0.0, Color32::from_rgb(20, 20, 24));
-                    }
-                    continue;
-                }
-                // Flash PLASMA (white only on its first frame), falling away with a short trail.
-                let first = el - p0 < 0.03;
-                let step = if first { 0 } else { 1 + (pulse_u * 4.0) as usize };
-                let col = crate::energy_art::PLASMA.0[step.min(crate::energy_art::PLASMA.0.len() - 1)];
-                let fall = (pulse_u * pulse_u * 22.0) as f32;
-                let drift = (h as f32 - 0.05) * 30.0 * pulse_u as f32;
-                for tr in 0..3 {
-                    let tc = crate::energy_art::PLASMA.0[(step + tr * 2).min(crate::energy_art::PLASMA.0.len() - 1)];
-                    painter.rect_filled(block(bx + drift, by + fall - tr as f32 * 2.0), 0.0, c32(if tr == 0 { col } else { tc }));
-                }
+            if burnt && el >= p0 {
+                continue;
+            }
+            // Its glints, going out tail to head before the pulse (the energy spent).
+            if h > 0.9 && (k as f64 / n as f64) > glints_out {
+                let g = if h > 0.95 { crate::parts::VERDI[1] } else { crate::parts::BRASS[2] };
+                painter.rect_filled(block(bx, by), 0.0, c32(g));
                 continue;
             }
             if t.home && go_out > 0.0 && reveal_order(k, layer, 5) < go_out * go_out {
@@ -254,20 +258,46 @@ pub fn draw(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) 
             painter.rect_filled(block(bx, by), 0.0, col);
         }
     }
-    // The pulse's ring: out from the arc in PLASMA, leading the wipe.
-    if el >= p0 && pulse_u < 1.0 {
-        let e = 1.0 - (1.0 - pulse_u) * (1.0 - pulse_u);
-        let r = arc_r * 0.6 + BW as f32 * 0.42 * e as f32;
-        let first = el - p0 < 0.03;
-        let step = if first { 0 } else { 1 + (pulse_u * 5.0) as usize };
-        let col = c32(crate::energy_art::PLASMA.0[step.min(crate::energy_art::PLASMA.0.len() - 1)]);
-        let m = (r * 3.2) as usize;
-        for k in 0..m {
-            let a = std::f32::consts::TAU * k as f32 / m as f32;
-            if reveal_order(k, 0, 77) < 0.25 + 0.5 * pulse_u {
+    // The fan: a ragged rear fan of PLASMA chunks behind the arc (away from the knot, 70 degrees),
+    // reaching twice the arc's width in 0.4 s and going dark chunk by chunk. Never a closed ring.
+    let fan_u = ((el - p0) / 0.4).clamp(0.0, 1.0);
+    if el >= p0 && el - p0 < 0.9 {
+        let plasma = crate::energy_art::PLASMA.0;
+        for ch in 0..70 {
+            let a = (-90.0 + (reveal_order(ch, 1, 31) as f32 - 0.5) * 70.0).to_radians();
+            let reach = (0.35 + 0.65 * reveal_order(ch, 2, 31) as f32) * arc_r * 4.0 * fan_u as f32;
+            let dies = 0.25 + 0.65 * reveal_order(ch, 3, 31);
+            if el - p0 > dies {
                 continue;
             }
-            painter.rect_filled(block(arc_cx + a.cos() * r, arc_cy - a.sin() * r * 0.62), 0.0, col);
+            let front = reveal_order(ch, 2, 31) > 0.6;
+            let step = if front { 1 + (reveal_order(ch, 4, 31) * 3.0) as usize } else { 4 + (reveal_order(ch, 4, 31) * 2.0) as usize };
+            let col = c32(plasma[step.min(plasma.len() - 1)]);
+            let (fx0, fy0) = (arc_cx + a.cos() * reach, arc_cy - arc_r * 0.2 - a.sin() * reach * 0.6);
+            let len = 2 + (reveal_order(ch, 5, 31) * 3.0) as i32;
+            for q in 0..len {
+                painter.rect_filled(block(fx0 + a.cos() * q as f32, fy0 - a.sin() * q as f32 * 0.6), 0.0, col);
+            }
+        }
+    }
+    // The scrap: the burnt share of the arc flung back, pieces in its own colours with FIRE leading
+    // edges, gone by 1.5 s.
+    if el >= p0 && pulse_u < 1.0 {
+        let pieces = (20.0 + 600.0 * t.trip.pulse_share).min(80.0) as usize;
+        let fire = crate::energy_art::FIRE.0;
+        for pc in 0..pieces {
+            let a0 = std::f32::consts::PI * (0.12 + 0.76 * reveal_order(pc, 6, 41) as f32);
+            let (sx, sy) = (arc_cx + a0.cos() * arc_r, arc_cy - a0.sin() * arc_r * 0.55);
+            let ang = (-90.0 + (reveal_order(pc, 7, 41) as f32 - 0.5) * 120.0).to_radians();
+            let v = arc_r * (1.5 + 2.5 * reveal_order(pc, 8, 41) as f32);
+            let u = pulse_u as f32;
+            let (x, y) = (sx + ang.cos() * v * u, sy - ang.sin() * v * u * 0.6 + 10.0 * u * u);
+            let body = if !t.mix.is_empty() && reveal_order(pc, 9, 41) > 0.5 { let m = t.mix[pc % t.mix.len()]; Color32::from_rgb(m[0] / 2, m[1] / 2, m[2] / 2) } else { Color32::from_rgb(26, 26, 30) };
+            let edge = c32(fire[(3 + (u * 3.0) as usize).min(fire.len() - 1)]);
+            painter.rect_filled(block(x, y), 0.0, if u < 0.6 { edge } else { body });
+            if reveal_order(pc, 10, 41) > 0.5 {
+                painter.rect_filled(block(x - ang.cos(), y + ang.sin() * 0.6), 0.0, body);
+            }
         }
     }
     if land > 0.0 {

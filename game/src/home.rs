@@ -86,13 +86,14 @@ pub struct HomeArt {
     /// The homecoming: when it began (real s) and the haul's colours.
     pub beat: Option<f64>,
     pub beat_mix: Vec<[u8; 3]>,
+    pub beat_haul: f64,
     /// The target's body for the trip out's end, and its picture at the block size last drawn.
     arrival_planet: Option<std::sync::Arc<dft_sim::planet::Planet>>,
     arrival_n: usize,
 }
 
 /// How long the homecoming takes (s): the haul pours into the hoard; then the city takes it in.
-pub const BEAT_S: f64 = 3.2;
+pub const BEAT_S: f64 = 4.2;
 
 impl HomeArt {
     pub fn mats(&mut self) -> &dft_sim::materials::MaterialTable {
@@ -880,23 +881,77 @@ fn motion(painter: &egui::Painter, c: &Campaign, art: &HomeArt, rect: Rect, px: 
         let fade = 1.0 - u * 0.85;
         painter.rect_filled(Rect::from_min_size(pos2(rect.min.x + x.round() * px, rect.min.y + y.round() * px), vec2(px * s, px * s)), 0.0, col([c[0] * fade * 0.5, c[1] * fade * 0.5, c[2] * fade * 0.5]));
     }
-    // The homecoming (art.beat): the haul pours from the band down the hoard's shaft into it.
+    // The homecoming (the art director's A1): the swarm comes in from the left as a rope under the
+    // band, its lamps dark, slowing as it goes, and rises into the band over the hoard; its pods let
+    // go and pour down the hoard's shaft; a bulge runs out along the band both ways.
     if let Some(b) = art.beat {
         let el = (now - b) as f32;
-        if el < BEAT_S as f32 && art.band.len() == CW {
+        if el >= 0.0 && el < BEAT_S as f32 && art.band.len() == CW {
             let mix = if art.beat_mix.is_empty() { vec![[120, 110, 96]] } else { art.beat_mix.clone() };
-            let (sx, sy) = (150.0, art.band[150].1 as f32);
+            let (hx, top) = (150.0f32, art.band[150].1 as f32);
+            let under = top + 7.0;
+            // The rope: its head along the path (blocks), 60 slowing to 8 a second.
+            let path_len = 170.0 + (under - top) + 6.0;
+            let head = path_len * (1.0 - (1.0 - (el / 2.0).min(1.0)).powi(2)) + 8.0 * (el - 2.0).max(0.0);
+            let at = |sp: f32| -> (f32, f32) {
+                if sp < 170.0 { (sp - 20.0, under) } else { (hx, under - (sp - 170.0)) }
+            };
+            let n = (150.0 + 60.0 * (art.beat_haul / 1e8).max(1.0).log10() as f32).min(400.0) as i64;
+            for d in 0..n {
+                let sp = head - d as f32 * 0.22;
+                if sp < 0.0 {
+                    break;
+                }
+                let (x, y) = at(sp);
+                // (Gone only inside the band's body.)
+                if y < top - 1.0 {
+                    continue;
+                }
+                let wob = ((h(seed, d, 11, 59) as f32 - 0.5) * 3.0 * (1.0 + (el * 0.7 + d as f32 * 0.1).sin())).round();
+                let (x, y) = if sp < 170.0 { (x, y + wob) } else { (x + wob, y) };
+                if d % 4 == 0 && el < 1.4 {
+                    let m = mix[(d / 4) as usize % mix.len()];
+                    painter.rect_filled(block(x, y + 1.0), 0.0, Color32::from_rgb((m[0] as f32 * k * 0.8) as u8, (m[1] as f32 * k * 0.8) as u8, (m[2] as f32 * k * 0.8) as u8));
+                }
+                painter.rect_filled(block(x, y), 0.0, col(if d % 3 == 0 { crate::parts::STEEL[1] } else { crate::parts::STEEL[2] }));
+            }
+            // The pour: the pods down the hoard's shaft.
             let gy = ground_y(seed, 150) as f32 + 9.0;
             for i in 0..90 {
-                let born = h(seed, i, 9, 57) as f32 * (BEAT_S as f32 - 0.8);
+                let born = 1.4 + h(seed, i, 9, 57) as f32 * (BEAT_S as f32 - 2.2);
                 let t = el - born;
                 if !(0.0..1.2).contains(&t) {
                     continue;
                 }
-                let y = sy + (gy - sy) * (t / 1.2).powf(1.6);
-                let x = sx + (h(seed, i, 10, 57) as f32 - 0.5) * 3.0;
+                let y = top + (gy - top) * (t / 1.2).powf(1.6);
+                let x = hx + (h(seed, i, 10, 57) as f32 - 0.5) * 3.0;
                 let m = mix[i as usize % mix.len()];
                 painter.rect_filled(block(x, y), 0.0, Color32::from_rgb((m[0] as f32 * k) as u8, (m[1] as f32 * k) as u8, (m[2] as f32 * k) as u8));
+            }
+            // The bulge: two humps out along the band at 25 blocks a second, each keeping its area.
+            if el > 1.8 {
+                let amp0 = (2.0 + 2.0 * (art.beat_haul / 1e7).max(1.0).log10()).round().clamp(3.0, 8.0) as f32;
+                let dist = (el - 1.8) * 25.0;
+                for side in [-1.0f32, 1.0] {
+                    let c = hx + side * dist;
+                    let width = 15.0 * (1.0 + dist / 60.0);
+                    let amp = (amp0 * 15.0 / width).max(1.0).round();
+                    for dx in -(width as i32)..=(width as i32) {
+                        let x = c + dx as f32;
+                        if !(0.0..CW as f32).contains(&x) {
+                            continue;
+                        }
+                        let tt = 1.0 - (dx as f32 / width).abs();
+                        let hgt = (amp * tt).round() as i32;
+                        let btop = art.band[x as usize].0 as f32;
+                        for q in 0..hgt {
+                            if h(seed, x as i64, q as i64, 63) < 0.25 {
+                                continue;
+                            }
+                            painter.rect_filled(block(x, btop - 1.0 - q as f32), 0.0, col(crate::parts::OIL[0]));
+                        }
+                    }
+                }
             }
         }
     }

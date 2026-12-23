@@ -176,7 +176,8 @@ pub fn startup(on: bool, home: bool, glamour: f64) -> Start {
         let last = c.master.run.last().cloned().unwrap_or_default();
         let days = c.master.trip_days(&spec, 0.1);
         let trip = Trip { from_day: c.master.days - days, to_day: c.master.days, ly: 0.1, warp: c.master.warp(&spec), pulse_share: last.pulse_share.max(0.1), pulse_kg: last.pulse_kg, arrive_kg: last.home_kg };
-        c.trip = Some(TripShow { t0: 0.5, trip, home: k != "out", from: last.report.body.to_uppercase(), to: "HOME".into(), trip_salt: last.report.seed, mix: Vec::new() });
+        let t0 = std::env::var("DFT_TRIP_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5);
+        c.trip = Some(TripShow { t0, trip, home: k != "out", from: last.report.body.to_uppercase(), to: "HOME".into(), trip_salt: last.report.seed, mix: Vec::new() });
         c.leg = Leg::Trip;
     }
     Start { campaign: c, recipe }
@@ -383,6 +384,7 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
             let spec = c.spec.clone().unwrap();
             let from = body.0.spec.name.to_uppercase();
             let trip = c.master.finish_run(&spec, (*report).clone());
+            art.beat_haul = trip.arrive_kg;
             c.save();
             run.0.control.lock().paused = true;
             let mut mats: Vec<(&String, &f64)> = report.materials.iter().collect();

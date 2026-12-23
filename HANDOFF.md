@@ -4347,7 +4347,74 @@ what is owed).
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
-## Last session's report (20 December 2026)
+## Last session's report (21 to 23 December 2026)
+
+**21-22 Dec** (committed then; see the commits and the design docs):
+- One culling rule for every craft (game/src/cull.rs).
+- The arrival sequence (src/units/arrival.rs).
+- Tutorial 0: the first meal. A 1 km asteroid with an iron core, a furnace ship, cargo ships as
+  storage, and the run tree driven by weights (docs/design/tutorial-0.md).
+- The upgrade tree page (Tab).
+- The exit after the core.
+- DFT Block, the game's own font.
+- A procedural galaxy for the sky.
+
+**23 Dec: the full game loop** (Benjamin: "mock up a home base sequence in between rounds ... a
+growing machine megacity ... Work on all this so we get a full game loop available").
+Design: docs/design/home-base.md. To play: `play.bat`. To look at the home base at once:
+`home-base.bat`.
+
+- **The book.** dft-sim src/master.rs, saved as saves/master-swarm.toml.
+  - One account per material. The core goes into the vault, then the pulse takes its share, then
+    the rest is held.
+  - A launch takes the starter load and its own pulse. The Forge's spending is built into the city.
+  - The haul is physical kilograms: credited mass less the ledger's bonus share. The mother swarm's
+    grown body goes home with it.
+  - tests/campaign.rs checks that the book closes to the kilogram.
+  - The stardate is in Julian years. One galaxy position is shared by the whole playthrough.
+- **The Forge's first five upgrades.** Warp coils, Pulse lens, Brood seed, Deep survey, Wide survey.
+  - Their changes to the starter swarm go through the recorded economy change "meta", so replays
+    build the same.
+  - Brood seed was measured. As cutters and seed alone it made runs 6% slower (the start is held
+    back by power). Remade with a hotter furnace and faster research, one level runs 1.14x as fast
+    over five bodies.
+- **The survey array.** dft-sim src/targets.rs and data/campaign.toml.
+  - Five kinds of body; three offered each visit, drawn from the playthrough's seed.
+  - The time estimate (a x work + c x core term + d) is fitted to 29 headless runs. Leaving each
+    out in turn: median miss 11%, four in five within 23%. Each survey level's band holds about
+    four in five.
+  - Element reads come from sampling; unsure ones are marked "?". Grades run F to S++.
+  - `cargo run --release --bin targets -- --calibrate N / --fit / --check` refits it.
+- **The screens.** game/src/campaign.rs (the loop's legs), travel.rs (the trip), home.rs (the
+  city), homepages.rs (Survey, Archive, Hoard, Forge, Wheel). They are drawn to the art director's
+  "Section" direction and its build answers:
+  - the pulse: glints out, one white frame, a ragged PLASMA fan and scrap flung back;
+  - the sky crushing toward the knot in aberration; a split-flap stardate; a dotted route;
+  - the city coming in from the knot;
+  - the homecoming: a rope into the band, the haul pouring into the hoard, a bulge along the band;
+  - kiln and sac works, a jointed converter forge, a concrete survey mirror, a cut-rock hoard.
+- **Critics.** Two rounds: the design (5 critics and the director) and the build (4 critics and the
+  director's answers). Everything is in docs/critiques/2026-12-23-home-base*/ and
+  docs/art-direction/2026-12-23-home-base/. response.md answers each finding.
+- **Tests.** Full sim suite before the build round: 212 passed, 0 failed. After it: tutorial (6),
+  campaign (6), arrival (3) and saves (4) all pass.
+
+**Open, for Benjamin:**
+- The city as a CPU block picture against the director's H1 world scene (world renderer, light
+  pass, fluid smoke). Both the art critic and the director want the world scene.
+- The in-world pulse over the scarred body (the cinematic critic's challenge).
+- Whether the grade should multiply the reward.
+- Unpicked cards, rerolls, more cards (game-flow ideas in docs/design/upgrade-ideas.md).
+- The meta tree and the Wheel (the lottery) are placeholders, by his word.
+
+**Open, for the code:**
+- The seed's elements should come from the hold.
+- The world is still drawn under the opaque home screens (about 2.5 ms).
+- The trip's parts are not yet on the spectacle lever.
+- The new body's first frame doesn't exactly match the trip's last (the director's T6-T7).
+- Works' drips and more library parts (W5-W6).
+
+## Session report (20 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
 as it stands.
