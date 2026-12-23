@@ -13,7 +13,7 @@ fn emissive(p: &Planet, m: MatId) -> bool {
     (mat.state == State::Liquid && mat.name != "water") || mat.name == "heart"
 }
 
-fn shade(p: &Planet, m: MatId, depth: f64) -> [u8; 3] {
+pub fn shade(p: &Planet, m: MatId, depth: f64) -> [u8; 3] {
     let c = p.palette.colours[m as usize];
     if emissive(p, m) {
         return c;

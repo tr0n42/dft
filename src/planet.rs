@@ -812,27 +812,44 @@ impl Planet {
 
     /// Everything up to the single-cell inclusions. Returns either a final answer
     /// (vacuum, the Heart) or the cell's context and its material so far.
+    #[inline]
     fn stage1(&self, x: i64, y: i64) -> Result<Cell, MatId> {
+        self.stage1_at(x, y, None)
+    }
+
+    /// The first stage at cell (x, y); with `skin` = Some(depth), as if the cell lay that deep under
+    /// the body's own surface (its noise read at (x, y), its layers and strata at that depth): how
+    /// the surface map of the same body is made (`surface_material`), with no core, heart or open
+    /// space.
+    fn stage1_at(&self, x: i64, y: i64, skin: Option<f64>) -> Result<Cell, MatId> {
         let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
         let r2 = fx * fx + fy * fy;
-        if r2 > self.max_radius * self.max_radius {
-            return Err(VACUUM);
-        }
-        if self.spec.heart && x == 0 && y == 0 {
-            return Err(self.heart);
-        }
-        // The core: its material, an inclusion here and there (src/cores.rs).
-        if let Some(c) = &self.core
-            && c.holds(x, y)
-        {
-            return Err(if c.pure_at(self.seed, x, y) { self.core_mats.0 } else { self.core_mats.1 });
-        }
-        let r = r2.sqrt();
-        let (ux, uy) = (fx / r, fy / r);
-        let surface = self.surface_radius(ux, uy);
-        if r > surface {
-            return Err(VACUUM);
-        }
+        let (r, ux, uy, surface) = if let Some(depth) = skin {
+            let r0 = r2.sqrt().max(1e-9);
+            let (ux, uy) = (fx / r0, fy / r0);
+            let surface = self.surface_radius(ux, uy);
+            ((surface - depth).max(0.0), ux, uy, surface)
+        } else {
+            if r2 > self.max_radius * self.max_radius {
+                return Err(VACUUM);
+            }
+            if self.spec.heart && x == 0 && y == 0 {
+                return Err(self.heart);
+            }
+            // The core: its material, an inclusion here and there (src/cores.rs).
+            if let Some(c) = &self.core
+                && c.holds(x, y)
+            {
+                return Err(if c.pure_at(self.seed, x, y) { self.core_mats.0 } else { self.core_mats.1 });
+            }
+            let r = r2.sqrt();
+            let (ux, uy) = (fx / r, fy / r);
+            let surface = self.surface_radius(ux, uy);
+            if r > surface {
+                return Err(VACUUM);
+            }
+            (r, ux, uy, surface)
+        };
         let f = r / self.radius;
 
         // Base layer, with wavy boundaries.
@@ -1268,6 +1285,30 @@ impl Planet {
         m = self.accessory(&c, m);
         m = self.lodes(&c, m);
         self.finish(&c, m)
+    }
+
+    /// The body's skin at any point of the plane: what the generator would put at (x, y) if that
+    /// point lay `depth` metres under the surface (crust, strata, veins, lodes, regolith; no core,
+    /// caves or craters). Read over a sphere's surface, it makes the surface map of the same body
+    /// (the Gateway's turning thumbnail; Benjamin, 23 Dec: "can we alter the generator to create a
+    /// surface map of the same planet? then turn it into a sphere and rotate it?").
+    pub fn surface_material(&self, x: i64, y: i64, depth: f64) -> MatId {
+        let c = match self.stage1_at(x, y, Some(depth)) {
+            Ok(c) => c,
+            Err(m) => return m,
+        };
+        let mut m = c.m;
+        for s in &self.sprinkles {
+            if c.f >= s.r_min && c.f <= s.r_max && s.host.contains(&m) && unit(hash(s.seed, x, y, 3)) < s.chance * self.mats.geology.keep(s.material) {
+                m = s.material;
+            }
+        }
+        m = self.accessory(&c, m);
+        m = self.lodes(&c, m);
+        match self.finish(&c, m) {
+            VACUUM => m,
+            f => f,
+        }
     }
 
     /// The odds of each material in cell (x, y): the same as `material`, except

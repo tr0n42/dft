@@ -13,7 +13,7 @@
 //! everything the survey knows); a click picks it, and SEND sends the starter swarm.
 use crate::campaign::Campaign;
 use crate::home::HomeArt;
-use crate::homepages::{DIM, FAINT, INK, SHADOW, WARN, block_button, c32, frame, grade_colour, mins, slice};
+use crate::homepages::{DIM, FAINT, INK, SHADOW, WARN, block_button, c32, frame, grade_colour, mins};
 use bevy_egui::egui::{self, Color32, Pos2, Rect, pos2, vec2};
 use dft_sim::master::Target;
 use dft_sim::noise::{hash, unit};
@@ -44,9 +44,84 @@ pub struct MapState {
     galaxy: Arc<Mutex<Option<Arc<Vec<([f32; 3], [u8; 3], f32)>>>>>,
     galaxy_asked: bool,
     hovered: Option<usize>,
-    /// The slices' pixels by name (256 square), and their turned copies by name and step.
-    bases: std::collections::HashMap<String, Vec<u8>>,
+    /// When the page was last drawn (a gap means it was opened again: the zoom replays).
+    seen: f64,
+    /// Each target's surface map (by name and survey level), made on a worker thread, and the
+    /// sphere's texture.
+    maps: Arc<Mutex<std::collections::HashMap<String, Arc<Vec<[u8; 3]>>>>>,
+    asked: std::collections::HashSet<String>,
     turned: std::collections::HashMap<String, egui::TextureHandle>,
+}
+
+/// The surface map's size (equirectangular, longitude across).
+const MAP_W: usize = 256;
+const MAP_H: usize = 128;
+
+/// A body's surface map, from the generator itself (`Planet::surface_material`): each point of a
+/// sphere of the body's radius read off the plane by one of three projections, picked per texel
+/// with odds by how square-on it faces (dithered, no blended seams; each hemisphere its own patch
+/// of the plane), the skin 3 m down. At low survey levels coarser, with unknown cells.
+fn surface_map(p: &dft_sim::planet::Planet, level: u32, seed: u64) -> Vec<[u8; 3]> {
+    use rayon::prelude::*;
+    let r = p.radius;
+    let unknown = match level {
+        0 => 0.3,
+        1 => 0.15,
+        2 => 0.06,
+        _ => 0.0,
+    };
+    let oil = crate::parts::OIL[1];
+    let oil = [(oil[0] * 255.0) as u8, (oil[1] * 255.0) as u8, (oil[2] * 255.0) as u8];
+    (0..MAP_W * MAP_H)
+        .into_par_iter()
+        .map(|n| {
+            let (i, j) = (n % MAP_W, n / MAP_W);
+            // (Unsurveyed ground in patches, not salt and pepper.)
+            {
+                let lon = (i as f64 + 0.5) / MAP_W as f64 * std::f64::consts::TAU;
+                let lat = std::f64::consts::FRAC_PI_2 - (j as f64 + 0.5) / MAP_H as f64 * std::f64::consts::PI;
+                let sv = [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()];
+                let n = dft_sim::noise::fbm(seed ^ 0x5CA, sv[0] * 2.2 + sv[2] * 0.9 + 5.0, sv[1] * 2.2 - sv[2] * 1.3 + 5.0, 3);
+                if unknown > 0.0 && n < 0.27 + 0.4 * unknown {
+                    // (No data: a grey hatch over oil, so it reads as unsurveyed, not a hole or a sea.)
+                    return if (i + j) % 2 == 0 { [74, 72, 70] } else { [oil[0] + 16, oil[1] + 16, oil[2] + 16] };
+                }
+            }
+            // (The commonest of five samples over the texel: one cell every 12 m would speckle.)
+            let mut seen: [(u16, u8); 5] = [(u16::MAX, 0); 5];
+            for (si, (ox, oy)) in [(0.5, 0.5), (0.2, 0.25), (0.8, 0.3), (0.3, 0.8), (0.75, 0.75)].iter().enumerate() {
+                let lon = (i as f64 + ox) / MAP_W as f64 * std::f64::consts::TAU;
+                let lat = std::f64::consts::FRAC_PI_2 - (j as f64 + oy) / MAP_H as f64 * std::f64::consts::PI;
+                let sv = [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()];
+                let w: Vec<f64> = sv.iter().map(|v| v.abs().powi(4)).collect();
+                let pick = h(seed, i as i64, j as i64 * 8 + si as i64, 0x5CB) * (w[0] + w[1] + w[2]);
+                let axis = if pick < w[0] { 0 } else if pick < w[0] + w[1] { 1 } else { 2 };
+                let (a, b) = match axis {
+                    0 => (sv[1], sv[2]),
+                    1 => (sv[2], sv[0]),
+                    _ => (sv[0], sv[1]),
+                };
+                let side = if sv[axis] < 0.0 { 1usize } else { 0 };
+                let off = [(0.0, 0.0), (2.6, 0.9)][side];
+                let (x, y) = ((r * (a * 0.95 + off.0 + axis as f64 * 0.37)).floor() as i64, (r * (b * 0.95 + off.1 - axis as f64 * 0.29)).floor() as i64);
+                // (The skin's depth wanders, so bedrock shows through in places, as on crater
+                // floors; mostly the top few metres.)
+                let dn = dft_sim::noise::fbm(seed ^ 0x5CC, sv[0] * 3.1 + sv[2] * 1.7 + 9.0, sv[1] * 3.1 - sv[2] * 0.6 + 9.0, 3);
+                let depth = 2.0 + 60.0 * ((dn - 0.52) / 0.2).clamp(0.0, 1.0).powi(2);
+                let m = p.surface_material(x, y, depth);
+                if let Some(e) = seen.iter_mut().find(|e| e.0 == m) {
+                    e.1 += 1;
+                } else if let Some(e) = seen.iter_mut().find(|e| e.1 == 0) {
+                    *e = (m, 1);
+                }
+            }
+            let m = seen.iter().max_by_key(|e| e.1).map_or(0, |e| e.0);
+            // The ground's grain, as each cell has in the game.
+            let c = dft_sim::render::shade(p, m, 0.0);
+            let g = 0.86 + 0.26 * h(seed, i as i64, j as i64, 0x5CD);
+            [(c[0] as f64 * g).min(255.0) as u8, (c[1] as f64 * g).min(255.0) as u8, (c[2] as f64 * g).min(255.0) as u8]
+        })
+        .collect()
 }
 
 fn h(seed: u64, a: i64, b: i64, k: u64) -> f64 {
@@ -172,7 +247,12 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     let sub_line = format!("LOCAL SECTOR  100 LY   SURVEY {}   {} SAMPLES   WARP {:.2}", lvl, c.spec().survey.samples[(lvl as usize).min(5)], c.master.warp(c.spec()));
     let (area, bpx) = frame(ui, screen, "GATEWAY", &sub_line);
     let st = &mut art.map;
-    let opened = *st.opened.get_or_insert(now);
+    // (The zoom plays every time the page is opened: Benjamin, 23 Dec.)
+    if st.opened.is_none() || now - st.seen > 0.5 {
+        st.opened = Some(now);
+    }
+    st.seen = now;
+    let opened = st.opened.unwrap_or(now);
     if !st.galaxy_asked {
         st.galaxy_asked = true;
         st.yaw = 0.6;
@@ -515,78 +595,87 @@ fn window(painter: &egui::Painter, ui: &mut egui::Ui, r: Rect, size: f32, c: &Ca
         y += 7.5 * bpx;
     }
     y += 2.0 * bpx;
-    // The slice, turning in 32 steps a turn, each step drawn afresh on a screen-aligned grid of
-    // whole 2 px cells (the art critic's 23 Dec finding: a turned texture is off the grid).
+    // The body itself, turning: its surface map (from the generator) on a tilted sphere inside
+    // the outline of its slice, lit in steps, on a screen grid of whole cells.
     let key = format!("{}-{}", t.name, lvl);
-    if !art.map.bases.contains_key(&key) {
-        art.map.bases.insert(key.clone(), slice(&o.planet, 256, lvl, t.seed));
+    if !art.map.asked.contains(&key) {
+        art.map.asked.insert(key.clone());
+        let (planet, slot, k2, sd) = (o.planet.clone(), art.map.maps.clone(), key.clone(), t.seed);
+        std::thread::spawn(move || {
+            let m = surface_map(&planet, lvl, sd);
+            slot.lock().unwrap().insert(k2, Arc::new(m));
+        });
     }
+    let map = art.map.maps.lock().unwrap().get(&key).cloned();
     let cellpx = (bpx * 0.5).round().max(2.0);
     let dcells = ((size * 0.92 / cellpx) as usize).max(16);
-    // Turned every frame by Paeth's three shears (the director's answers, round 2, art 5): each
-    // shear moves whole rows of cells, so every cell keeps its colour; the angle in 1/512 turns.
-    let step = ((now * 0.25 / std::f64::consts::TAU * 512.0).floor() as i64).rem_euclid(512);
-    let tkey = format!("{key}-{dcells}");
-    let base = &art.map.bases[&key];
-    // The source at the display's cells (its middle sample, never blurred).
-    let src: Vec<[u8; 4]> = (0..dcells * dcells)
-        .map(|n| {
-            let (i, j) = (n % dcells, n / dcells);
-            let (u, v) = ((i * 256 + 128) / dcells, (j * 256 + 128) / dcells);
-            let k = (v.min(255) * 256 + u.min(255)) * 4;
-            [base[k], base[k + 1], base[k + 2], base[k + 3]]
-        })
-        .collect();
-    let mut px = vec![0u8; dcells * dcells * 4];
-    let quarter = step / 128;
-    let th = (step % 128) as f64 / 512.0 * std::f64::consts::TAU;
-    let th = if th > std::f64::consts::FRAC_PI_4 { th - std::f64::consts::FRAC_PI_2 } else { th };
-    let quarter = if (step % 128) as f64 / 512.0 * std::f64::consts::TAU > std::f64::consts::FRAC_PI_4 { quarter + 1 } else { quarter };
-    let (a, b) = (-(th / 2.0).tan(), th.sin());
-    let half = dcells as i64 / 2;
-    for j in 0..dcells as i64 {
-        for i in 0..dcells as i64 {
-            let c = src[(j as usize) * dcells + i as usize];
-            if c[3] == 0 {
-                continue;
-            }
-            // A quarter turn exactly, then the three shears.
-            let (mut x, mut y) = (i - half, j - half);
-            for _ in 0..quarter.rem_euclid(4) {
-                (x, y) = (-y, x);
-            }
-            let x1 = x + (a * y as f64).round() as i64;
-            let y1 = y + (b * x1 as f64).round() as i64;
-            let x2 = x1 + (a * y1 as f64).round() as i64;
-            let (ox, oy) = (x2 + half, y1 + half);
-            if (0..dcells as i64).contains(&ox) && (0..dcells as i64).contains(&oy) {
-                let o = (oy as usize * dcells + ox as usize) * 4;
-                px[o..o + 4].copy_from_slice(&c);
-            }
-        }
-    }
-    let img = egui::ColorImage::from_rgba_unmultiplied([dcells, dcells], &px);
-    match art.map.turned.get_mut(&tkey) {
-        Some(t) => t.set(img, egui::TextureOptions::NEAREST),
-        None => {
-            art.map.turned.insert(tkey.clone(), ui.ctx().load_texture(tkey.clone(), img, egui::TextureOptions::NEAREST));
-        }
-    }
     let centre = pos2((r.center().x).round(), (y + size / 2.0).round());
     let half = dcells as f32 * cellpx / 2.0;
-    if let Some(tex) = art.map.turned.get(&tkey) {
-        let rr = Rect::from_center_size(centre, vec2(half * 2.0, half * 2.0));
-        let rr = Rect::from_min_size(pos2(rr.min.x.round(), rr.min.y.round()), rr.size());
-        painter.image(tex.id(), rr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        // The scan: a one-cell ION 3 column sweeping across every 6 s, over the body's cells only.
-        let col_i = (((now / 6.0).fract()) * dcells as f64) as usize;
-        let ion3 = crate::energy_art::ION.0[3];
-        let ic = Color32::from_rgb((ion3[0] * 255.0) as u8, (ion3[1] * 255.0) as u8, (ion3[2] * 255.0) as u8);
+    let rr = Rect::from_center_size(centre, vec2(half * 2.0, half * 2.0));
+    let rr = Rect::from_min_size(pos2(rr.min.x.round(), rr.min.y.round()), rr.size());
+    if let Some(map) = map {
+        let planet = &o.planet;
+        let spin = now * 0.35;
+        let tilt: f64 = 0.4;
+        let light = {
+            let l = [-0.55f64, 0.5, 0.67];
+            let n = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
+            [l[0] / n, l[1] / n, l[2] / n]
+        };
+        let mut px = vec![0u8; dcells * dcells * 4];
+        let hc = dcells as f64 / 2.0;
         for j in 0..dcells {
-            if px[(j * dcells + col_i) * 4 + 3] > 0 {
-                painter.rect_filled(Rect::from_min_size(rr.min + vec2(col_i as f32 * cellpx, j as f32 * cellpx), vec2(cellpx, cellpx)), 0.0, ic);
+            for i in 0..dcells {
+                let (vx, vy) = ((i as f64 + 0.5 - hc) / hc, -((j as f64 + 0.5 - hc) / hc));
+                // The body's own outline (its slice's surface, by direction).
+                let phi = vy.atan2(vx);
+                let edge = (planet.surface_radius(phi.cos(), phi.sin()) / planet.max_radius).clamp(0.3, 1.0);
+                let q = (vx * vx + vy * vy).sqrt() / edge;
+                if q >= 1.0 {
+                    continue;
+                }
+                let (nx, ny) = (vx / edge, vy / edge);
+                let nz = (1.0 - nx * nx - ny * ny).max(0.0).sqrt();
+                // To the body's frame: its pole up, tipped toward us, turning about its pole.
+                let (bx, by0, bz0) = (nx, nz, ny);
+                let (by, bz) = (by0 * tilt.cos() - bz0 * tilt.sin(), by0 * tilt.sin() + bz0 * tilt.cos());
+                let lon = (by.atan2(bx) + spin).rem_euclid(std::f64::consts::TAU);
+                let lat = bz.clamp(-1.0, 1.0).asin();
+                let ti = ((lon / std::f64::consts::TAU) * MAP_W as f64) as usize % MAP_W;
+                let tj = (((std::f64::consts::FRAC_PI_2 - lat) / std::f64::consts::PI) * MAP_H as f64).min(MAP_H as f64 - 1.0) as usize;
+                let c = map[tj * MAP_W + ti];
+                // Light in four steps, the limb a step down.
+                let l = nx * light[0] + ny * light[1] + nz * light[2];
+                let mut k = if l > 0.55 { 1.0 } else if l > 0.2 { 0.8 } else if l > -0.05 { 0.55 } else { 0.22 };
+                if q > 0.93 {
+                    k *= 0.75;
+                }
+                let o = (j * dcells + i) * 4;
+                px[o..o + 4].copy_from_slice(&[(c[0] as f64 * k) as u8, (c[1] as f64 * k) as u8, (c[2] as f64 * k) as u8, 255]);
             }
         }
+        // The survey's scan: a one-cell ION 3 column sweeping across every 6 s, over the body.
+        let col_i = (((now / 6.0).fract()) * dcells as f64) as usize;
+        let ion3 = crate::energy_art::ION.0[3];
+        for j in 0..dcells {
+            let o = (j * dcells + col_i) * 4;
+            if px[o + 3] > 0 {
+                px[o..o + 4].copy_from_slice(&[(ion3[0] * 255.0) as u8, (ion3[1] * 255.0) as u8, (ion3[2] * 255.0) as u8, 255]);
+            }
+        }
+        let tkey = format!("{key}-{dcells}");
+        let img = egui::ColorImage::from_rgba_unmultiplied([dcells, dcells], &px);
+        match art.map.turned.get_mut(&tkey) {
+            Some(tx) => tx.set(img, egui::TextureOptions::NEAREST),
+            None => {
+                art.map.turned.insert(tkey.clone(), ui.ctx().load_texture(tkey.clone(), img, egui::TextureOptions::NEAREST));
+            }
+        }
+        if let Some(tex) = art.map.turned.get(&tkey) {
+            painter.image(tex.id(), rr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+    } else {
+        crate::blockfont::text(painter, centre, egui::Align2::CENTER_CENTER, "SURVEYING", bpx, FAINT, None);
     }
     y += size + 6.0 * bpx;
     let row = |y: f32, k: &str, v: &str| {

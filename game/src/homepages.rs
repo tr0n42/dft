@@ -15,7 +15,6 @@ use crate::campaign::{Campaign, Page};
 use crate::home::HomeArt;
 use bevy_egui::egui::{self, Color32, Pos2, Rect, pos2, vec2};
 use dft_sim::master::Target;
-use dft_sim::noise::{hash, unit};
 
 pub(crate) const INK: Color32 = Color32::from_rgb(214, 206, 188);
 pub(crate) const DIM: Color32 = Color32::from_rgb(130, 124, 114);
@@ -98,54 +97,6 @@ pub fn page(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) 
             crate::blockfont::text(ui.painter(), pos2(screen.center().x, screen.max.y - 6.0 * bpx), egui::Align2::CENTER_BOTTOM, msg, bpx, WARN, None);
         }
     });
-    out
-}
-
-/// A body's slice at the survey's resolution (C2): cells 8, 4, 2 or 1 blocks a side by level,
-/// some unknown (dark) at the lowest levels. RGBA, n x n.
-pub(crate) fn slice(planet: &dft_sim::planet::Planet, n: usize, level: u32, seed: u64) -> Vec<u8> {
-    let rgb = dft_sim::render::whole(planet, n as u32);
-    // (Finer than it was, Benjamin 23 Dec: "increase the resolution of the thumbnails": a quarter
-    // of the old cell at each survey level, out of 256.)
-    let cell = (match level {
-        0 => 8,
-        1 => 4,
-        2 => 2,
-        _ => 1,
-    } * n
-        / 512)
-        .max(1);
-    let unknown = match level {
-        0 => 0.3,
-        1 => 0.15,
-        2 => 0.06,
-        _ => 0.0,
-    };
-    let space = |c: [u8; 3]| (c[0] as u32 + c[1] as u32 + c[2] as u32) < 36;
-    let mut out = vec![0u8; n * n * 4];
-    for cy in (0..n).step_by(cell) {
-        for cx in (0..n).step_by(cell) {
-            // The cell's colour: its middle sample (noise, never blur), or unknown.
-            let (mx, my) = ((cx + cell / 2).min(n - 1), (cy + cell / 2).min(n - 1));
-            let k = (my * n + mx) * 3;
-            let c = [rgb[k], rgb[k + 1], rgb[k + 2]];
-            if space(c) {
-                continue;
-            }
-            let dark = unit(hash(seed, cx as i64, cy as i64, 0x5C)) < unknown;
-            let oil = crate::parts::OIL[1];
-            let col = if dark { [(oil[0] * 255.0).round() as u8, (oil[1] * 255.0).round() as u8, (oil[2] * 255.0).round() as u8] } else { c };
-            for y in cy..(cy + cell).min(n) {
-                for x in cx..(cx + cell).min(n) {
-                    let kk = (y * n + x) * 3;
-                    if space([rgb[kk], rgb[kk + 1], rgb[kk + 2]]) {
-                        continue;
-                    }
-                    out[(y * n + x) * 4..(y * n + x) * 4 + 4].copy_from_slice(&[col[0], col[1], col[2], 255]);
-                }
-            }
-        }
-    }
     out
 }
 
