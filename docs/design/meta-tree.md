@@ -250,11 +250,12 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     difficulty relative to the swarm's current tech ("I had originally planned on the difficulty
     tier to be relative to the current swarm tech"). It's shown as a sliding scale with Trivial at
     one end, a notch for each level, and Impossible at the other: "I'd have it as a sliding scale
-    with Trivial on one end and notches for each level, ending with Impossible." Levels: Trivial,
-    Easy, Fair, Hard, Brutal, Impossible. Fair sits at the centre, like a thermostat: "the scale
-    should start in the center with Fair and push left towards trivial or right towards
-    impossible." The needle sits on Fair for a body matched to the swarm, and leans left
-    (Easy, Trivial) or right (Hard, Brutal, Impossible) from there. It weighs the estimated time with today's swarm, the hull
+    with Trivial on one end and notches for each level, ending with Impossible." Seven levels
+    (Benjamin, 23 Dec: "Trivial, Easy, Fair, Moderate, Hard, Brutal, Impossible"), laid out like
+    a thermostat: "the scale should start in the center with Fair and push left towards trivial
+    or right towards impossible." With seven notches the middle one is Moderate, three a side.
+    Recorded as that until Benjamin says otherwise: Moderate at the centre for a body matched to
+    the swarm, Fair and Easy and Trivial to the left, Hard and Brutal and Impossible to the right. It weighs the estimated time with today's swarm, the hull
     and power tiers the body needs that the swarm lacks, and danger (defences, magma, life that
     fights back). As the swarm unlocks more, the same body slides toward Trivial. Proposed, not
     yet confirmed: extra core samples from Hard up (Hard x1.25, Brutal x1.5, Impossible x2 on

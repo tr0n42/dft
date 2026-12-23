@@ -9,7 +9,7 @@ Benjamin, 23 Dec 2026 (meta-tree open question 10): "I had originally planned on
 
 Refined the same day: "the scale should start in the center with Fair and push left towards trivial or right towards impossible... like a thermostat more or less." So Fair is the centre notch, with the easier levels to the left and the harder ones to the right.
 
-The levels I proposed: Trivial, Easy, Fair, Hard, Brutal, Impossible. A body is judged against what the swarm has now: the estimated time, the hull and power tiers it needs that the swarm lacks (Impossible = it needs a hull you don't have), and danger (defences, magma, hostile life). The same body slides toward Trivial as the swarm unlocks more.
+The levels (his, the same day): "Trivial, Easy, Fair, Moderate, Hard, Brutal, Impossible", seven notches. Moderate is the middle notch (three a side); I asked him to confirm the centre, since he first said Fair. A body is judged against what the swarm has now: the estimated time, the hull and power tiers it needs that the swarm lacks (Impossible = it needs a hull you don't have), and danger (defences, magma, hostile life). The same body slides toward Trivial as the swarm unlocks more.
 
 **Why:** the target card should say "can I take this", and progress should show as bodies get easier.
 
