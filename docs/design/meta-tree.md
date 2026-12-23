@@ -246,7 +246,16 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    **Answered, 23 Dec:** both stay. The necromancer is a lottery win: "a super fast ship that just
    goes around resurrecting rapidly as long as there's energy to do so." The siphon is a hull
    between the heat sink and the walkers (forester, abductor), with its own elite.
-10. **Does the grade multiply the reward** (core value, lottery spins), so harder bodies pay more?
+10. ~~**Does the grade multiply the reward** (core value, lottery spins), so harder bodies pay more?~~ **Answered, 23 Dec:** the grade becomes a
+    difficulty relative to the swarm's current tech ("I had originally planned on the difficulty
+    tier to be relative to the current swarm tech"). It's shown as a sliding scale with Trivial at
+    one end, a notch for each level, and Impossible at the other: "I'd have it as a sliding scale
+    with Trivial on one end and notches for each level, ending with Impossible." Levels: Trivial,
+    Easy, Fair, Hard, Brutal, Impossible. It weighs the estimated time with today's swarm, the hull
+    and power tiers the body needs that the swarm lacks, and danger (defences, magma, life that
+    fights back). As the swarm unlocks more, the same body slides toward Trivial. Proposed, not
+    yet confirmed: extra core samples from Hard up (Hard x1.25, Brutal x1.5, Impossible x2 on
+    what is taken).
 11. **What a lottery spin costs** (cores, rare matter, a share of the haul?) and whether outcomes
     can be rerolled or only stacked.
 12. **The quiet.** How do civilisations notice the swarm (flame, glow, waste heat, the pulse's
