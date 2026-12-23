@@ -103,18 +103,24 @@ They are drawn to the art director's choices:
 - **The home base** (redrawn 23 Dec after Benjamin: "The home base needs to be a swarm itself";
   docs/art-direction/2026-12-23-home-base/choice.md). game/src/homeworld.rs draws it in the world
   with the game's own machine painters, over everything, the home sky behind:
+  - one grain (the director's S1, round 2): the scene is 640 x 360 cells of 2 m, each a whole
+    number of pixels (3 at 1080p); machines at one run block a cell;
   - the master swarm: the run's drone painter (swarmview `Painter`), 11,000-17,000 drones at twice
-    their run size on fast ropes and milling, one long mass (1,440 m by up to 760 m) with every
-    complex inside it (Benjamin, 23 Dec: "these structures need to exist within the main swarm");
-    squads of 40 cross between the complexes. The swarm runs from the pointer (a 120 m clearing
-    that follows it, smoothed over 0.12 s) and opens round a hovered complex until it shows whole
-    (eased over 0.3 s): "when we mouse towards a feature within the swarm, the swarm reveals it
-    fully". Its dark body is still (made once), the drones move;
+    their run size on fast ropes and milling, one long mass (1,224 m wide) that swells round each
+    complex's column and pinches to about half between, every complex deep inside it (Benjamin, 23
+    Dec: "these structures need to exist within the main swarm"). At rest each complex lies under
+    a veil of the swarm's dark body, about 55% cover in slow clumps (`home_veil`). Squads of 40 fly
+    as ropes from complex to complex, each leg starting where the last ended. The swarm runs from
+    the pointer: a hollow of 120 m that keeps area (r' = sqrt(r² + R²): no rim), ragged at its
+    edge, easing in over 0.25 s and out over 0.7 s, with a wake closing over 1.6 s; a hovered
+    complex opens whole. Body, veil and drones all part ("when we mouse towards a feature within
+    the swarm, the swarm reveals it fully");
   - the Hoard: a stockyard of storage barges (storage.rs's designer, holds packed with what came
     home) in bays at 0.85 of their run size, more as the hoard grows, three shuttling into the
     swarm;
-  - the Stellar Forge: a star in a cage, its stage (an ember to a blue-white sun) by the Forge
-    upgrades bought, energy-ship beetles (eships.rs) siphoning plasma, a barge-hulled foundry
+  - the Stellar Forge: a star in a cage, its stage by the Forge upgrades bought, drawn by the
+    fusion star's rules (granules and lanes re-forming over 6-10 s, a step-down rim, a spot group,
+    a bulge; FIRE, then PLASMA, then ION), the brightest thing in the scene, energy-ship beetles (eships.rs) siphoning plasma, a barge-hulled foundry
     sending new drones into the swarm;
   - the Gateway: a drydock holding the next starter vessel with a small swarm milling round it, an
     observatory on its gantry;
@@ -124,7 +130,7 @@ They are drawn to the art director's choices:
   - hovering a complex lights it, dims the rest and parts the swarm round it; the homecoming
     streams the returning drones into the mass from the right.
   - home.rs is the overlay on it (hover, clicks, status, the tickers). Cost: 5.8-6.2 ms a frame
-    at 1920x1080 (30,000 moving blocks).
+    at 1920x1080 before round 2; 8.9-9.3 ms after it (the body and veil drawn every frame).
 - **Text.** The soft cut of DFT Block (corners cut, diagonals bridged: tools/blockfont_ttf.py,
   game/assets/fonts/dft-block-soft*.ttf) for every panel and screen; panel text 14 points at 1080
   high, scaled with the window (12 to 22).
@@ -134,11 +140,16 @@ They are drawn to the art director's choices:
     stars sampled from the same model the sky is painted from (galaxy.rs `Galaxy::at`, weighted
     to young light so the arms show), the master swarm marked, and zooms in over 3 s to the local
     sector: 900 stars within 130 LY, rings at 25, 50 and 100 LY in the galactic plane, home, and
-    the three targets as graded stars on stems to the plane at their real distance (direction
-    from their seed). Drag turns it, the wheel zooms (0.45-2.5x), it drifts round by itself.
+    the three targets as diffraction-spike stars on stems to the plane at their real distance
+    (direction from their seed; spikes as long as the grade, none for F and D, 7 blocks for S++)
+    against a dim, cold field, so warm and spiked always means a destination; two nearer star
+    fields (4,000 and 1,200 LY) keep the zoom from going black; labels land last and keep off every
+    star. Drag turns it, the wheel zooms (0.45-2.5x), it drifts round by itself.
     Hovering a target opens its one window: name, grade, kind, a 256-cell slice turning in 2D
     (four times finer than before at each survey level), distance and trip time, size, core, time
-    to core, the elements with bars. A click picks it; SEND sends the starter swarm. Offers reach
+    to core, the elements with bars. The slice turns every frame by Paeth's three shears (whole rows of
+    2 px cells, 1/512-turn steps), a scan column sweeping it every 6 s; a route of ION beads runs
+    from home to the target hovered or picked. A click picks it; SEND sends the starter swarm. Offers reach
     100 LY now (data/campaign.toml kinds' `ly`); later missions can widen the sector.
   - Archive: the statistics and the meals.
   - Hoard (23 Dec: "much like the periodic table and codex, documenting our total atomic material

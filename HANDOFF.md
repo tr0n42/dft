@@ -4414,6 +4414,56 @@ Design: docs/design/home-base.md. To play: `play.bat`. To look at the home base 
 - The new body's first frame doesn't exactly match the trip's last (the director's T6-T7).
 - Works' drips and more library parts (W5-W6).
 
+**23 Dec, later: the home base as a swarm, then inside it.**
+- First redraw (commits f9f9e99, 1fedf4c). Benjamin: "The home base needs to be a swarm itself". The home base is now a
+  swarm in space (game/src/homeworld.rs), drawn with the game's own machine painters, with five complexes: Hoard,
+  Stellar Forge, Gateway, Archive, Evolutionary Accelerator. The same pass made the font's soft cut and sized text to
+  the window.
+- Then Benjamin: "these structures need to exist within the main swarm. Make the main swarm reactive to the mouse
+  ... The stockyard needs to be much like the periodic table and codex ... make it a crude 3d galaxy map ... a la
+  the Spore new game selection screen". Commits 128b811 to 0fd82e5:
+  - **The swarm.**
+    - The complexes sit inside it, under a veil of its dark body (about 55% cover, `home_veil` in tuning).
+    - It runs from the pointer: an area-keeping hollow with no rim. Measured: never more than 1.1 times the
+      untouched swarm outside it.
+    - The pointer eases in over 0.25 s and out over 0.7 s, and leaves a wake.
+    - A hovered complex opens whole.
+    - Squads fly as ropes from complex to complex.
+    - One grain: 640 x 360 cells of 2 m, 3 px each at 1080p.
+    - The star is drawn by the fusion star's rules.
+  - **The Hoard page:** the periodic table lit by mass (with a key), the unprocessed materials, and the machines
+    and parts brought home. The sim records them: exit.rs `home_units`, save format 10.
+  - **The Gateway (game/src/starmap.rs):**
+    - 60,000 galaxy stars sampled from the sky's own model, zooming in 3 s through two nearer fields to the 100 LY
+      sector;
+    - spiked destination stars by grade against a cold field;
+    - one hover window, with the slice turned by Paeth's three shears, a scan column, and the route as beads.
+    - Offers reach 100 LY.
+  - **Critics:** round 2, art and cinematic, both rework. Their findings, the director's answers (answers-2.md) and
+    response.md are in docs/critiques/2026-12-23-home-swarm-2/ and docs/art-direction/2026-12-23-home-base/.
+  - **Tests:** campaign (6), tutorial (6) and saves (4) pass.
+  - **Frame cost:** the home base costs 8.9-9.3 ms a frame at 1920x1080, up from 5.8 ms, because the body and the
+    veil are drawn every frame.
+
+**Open, in order (from the director's answers-2.md):**
+1. S3: the body cached and patched only where the field is, to win back about 3 ms.
+2. S5: drones docked on each complex's hull that undock on hover and re-dock in ropes.
+3. S2's per-clump lag.
+4. S8: the light pass (`fx::emit` from the star, the vats and the arcs).
+5. S6: a family of parts per complex:
+   - the Gateway's bud cradle with the starter kit inside, ready or not;
+   - the Labs' beamline, vats and globes;
+   - the Archive built from capsules, coldboxes and ladders;
+   - the star held from one side by clamps and pylons, with drones that burn out near it.
+6. The SEND launch: ribs snap open and the kit lifts off through the mass.
+7. Supply ropes of lit drones between complexes.
+8. Drones as 2x1 and 2x2 marks by layer. This touches swarmview, which the runs share.
+9. The beetles at one cell per eship block.
+10. The arm above the star to BRASS.
+11. The camera easing to a picked target.
+12. The Hoard's cells counting up after a run.
+13. The spectacle parts `spectacle_home_flee`, `_events` and `_map_swoop`.
+
 ## Session report (20 December 2026)
 
 When Benjamin asks for a "handoff digestion", repeat this section to him
