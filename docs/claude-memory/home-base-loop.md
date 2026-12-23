@@ -32,3 +32,4 @@ Benjamin asked on 23 Dec 2026 for the full game loop. It was built that day: the
   - Every upgrade talked about is sorted in data/meta-tree.toml: 77 meta, 54 run, 23 lottery, by the game-flow critic. docs/design/meta-tree.md holds the 14 open questions.
   - The Forge page shows them as thought bubbles, view only. Benjamin wants to discuss them one by one before anything is buyable.
   - Galaxies can be seeded per playthrough (campaign.toml `galaxy`, default "shared"; he hasn't decided).
+- Next (23 Dec, end of day): Benjamin will answer the 14 open questions in docs/design/meta-tree.md on his next PC. Start the session there, one question at a time, writing each answer into data/meta-tree.toml and the doc.

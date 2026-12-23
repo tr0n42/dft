@@ -4349,6 +4349,12 @@ what is owed).
 
 ## Last session's report (21 to 23 December 2026)
 
+**Next session, start here (Benjamin, 23 Dec: "I will answer the questions on the next pc"):** go
+through the 14 open questions in docs/design/meta-tree.md ("Open questions, one at a time") with
+him, one by one. Write each answer into data/meta-tree.toml and docs/design/meta-tree.md (and the
+Forge page will show it; nothing is buyable until he says). The rest of the open list is at the
+end of this report.
+
 **21-22 Dec** (committed then; see the commits and the design docs):
 - One culling rule for every craft (game/src/cull.rs).
 - The arrival sequence (src/units/arrival.rs).
