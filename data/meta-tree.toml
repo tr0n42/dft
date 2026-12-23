@@ -460,6 +460,17 @@ blurb = "Shafts lean past 20 degrees. Curves to richer rock."
 source = "docs/design/ground-units.md (\"Path: up to 20 degrees off vertical ... Upgrades widen the angle.\")"
 
 [[node]]
+id = "elite-tunneler"
+name = "ELITE TUNNELER"
+tree = "meta"
+branch = "MACHINES"
+stage = 5
+after = ["tunneler"]
+state = "idea"
+blurb = "The tunneler, its weaknesses designed out. Built from a run's first minute."
+source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Each special unit will get an elite variant that mitigaes its weaknesses and makes it more efficient, all through the meta tree.  when the elite verison is unlocked, it is buildable at the start of every run so not tech tree dependent.\""
+
+[[node]]
 id = "heat-sink"
 name = "HEAT SINK"
 tree = "meta"
@@ -480,6 +491,17 @@ after = ["heat-sink"]
 state = "partly"
 blurb = "Longer reach. Bigger pools frozen."
 source = "docs/design/ground-units.md (\"Tentacle reach is upgradable\")"
+
+[[node]]
+id = "elite-heat-sink"
+name = "ELITE HEAT SINK"
+tree = "meta"
+branch = "MACHINES"
+stage = 5
+after = ["heat-sink"]
+state = "idea"
+blurb = "The heat sink, its weaknesses designed out. Built from a run's first minute."
+source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Each special unit will get an elite variant that mitigaes its weaknesses and makes it more efficient, all through the meta tree.  when the elite verison is unlocked, it is buildable at the start of every run so not tech tree dependent.\""
 
 [[node]]
 id = "forester"
@@ -504,6 +526,17 @@ blurb = "Bigger bag, longer claws, faster legs."
 source = "data/levers.toml (forester Claws, Bag, Legs, Carapace)"
 
 [[node]]
+id = "elite-forester"
+name = "ELITE FORESTER"
+tree = "meta"
+branch = "MACHINES"
+stage = 5
+after = ["forester"]
+state = "idea"
+blurb = "The forester, its weaknesses designed out. Built from a run's first minute."
+source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Each special unit will get an elite variant that mitigaes its weaknesses and makes it more efficient, all through the meta tree.  when the elite verison is unlocked, it is buildable at the start of every run so not tech tree dependent.\""
+
+[[node]]
 id = "abductor"
 name = "ABDUCTOR"
 tree = "meta"
@@ -526,6 +559,17 @@ blurb = "Live catches pay more than cooked ones."
 source = "docs/claude-memory/fauna-plan.md (captured animals give a value multiplier); data/levers.toml"
 
 [[node]]
+id = "elite-abductor"
+name = "ELITE ABDUCTOR"
+tree = "meta"
+branch = "MACHINES"
+stage = 5
+after = ["abductor"]
+state = "idea"
+blurb = "The abductor, its weaknesses designed out. Built from a run's first minute."
+source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Each special unit will get an elite variant that mitigaes its weaknesses and makes it more efficient, all through the meta tree.  when the elite verison is unlocked, it is buildable at the start of every run so not tech tree dependent.\""
+
+[[node]]
 id = "siphon"
 name = "SIPHON"
 tree = "meta"
@@ -535,39 +579,6 @@ after = ["heat-sink"]
 state = "idea"
 blurb = "Drinks liquids and gas. Seas and air go too."
 source = "docs/design/game-design-plan.md (Siphon class); docs/design/ground-units.md (\"gas-harvesting bots may come later\")"
-
-[[node]]
-id = "deep-hauler"
-name = "DEEP HAULER"
-tree = "meta"
-branch = "MACHINES"
-stage = 4
-after = ["castes", "rare-parts"]
-state = "idea"
-blurb = "No draw, faster. For long shafts to the core."
-source = "docs/design/swarm-production.md (premium units)"
-
-[[node]]
-id = "magma-diver"
-name = "MAGMA DIVER"
-tree = "meta"
-branch = "MACHINES"
-stage = 5
-after = ["heat-sink", "rare-parts"]
-state = "idea"
-blurb = "Digs molten rock and doesn't melt."
-source = "docs/design/swarm-production.md (premium units)"
-
-[[node]]
-id = "core-lance"
-name = "CORE LANCE"
-tree = "meta"
-branch = "MACHINES"
-stage = 5
-after = ["tunneler", "rare-parts"]
-state = "idea"
-blurb = "Bores through the magma layer into the core."
-source = "docs/design/swarm-production.md (premium units)"
 
 # ---------------------------------------------------------------- POWER
 
@@ -937,6 +948,17 @@ blurb = "More sappers out at once. Built faster."
 source = "data/economy.toml [units.sapper] keep"
 
 [[node]]
+id = "elite-sapper"
+name = "ELITE SAPPER"
+tree = "meta"
+branch = "WEAPONS"
+stage = 3
+after = ["sapper"]
+state = "idea"
+blurb = "The sapper, its weaknesses designed out. Built from a run's first minute."
+source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Each special unit will get an elite variant that mitigaes its weaknesses and makes it more efficient, all through the meta tree.  when the elite verison is unlocked, it is buildable at the start of every run so not tech tree dependent.\""
+
+[[node]]
 id = "fissure-dart"
 name = "FISSURE DART"
 tree = "meta"
@@ -1233,7 +1255,7 @@ stage = 3
 after = ["parts-library"]
 state = "idea"
 blurb = "Lattice cores, refractory shells, isotope cells."
-source = "docs/design/swarm-production.md (rare parts and premium units)"
+source = "docs/design/swarm-production.md (rare parts and premium units; the premium units became the elite variants, 23 Dec)"
 
 [[node]]
 id = "hearts"
@@ -1458,17 +1480,6 @@ after = ["swarm-intelligence"]
 state = "partly"
 blurb = "Machines see deeper. The fog lifts ahead of the swarm."
 source = "Benjamin, 17 Dec: \"grant a field of view around the accumulator that scans about 50m deep to alleviate the fog of war.\""
-
-[[node]]
-id = "seer"
-name = "SEER"
-tree = "meta"
-branch = "KNOWLEDGE"
-stage = 3
-after = ["fog-sight", "rare-parts"]
-state = "idea"
-blurb = "Charts deep ground ahead of the cutters."
-source = "docs/design/swarm-production.md (premium units); docs/design/game-design-plan.md (Scout)"
 
 [[node]]
 id = "menagerie"

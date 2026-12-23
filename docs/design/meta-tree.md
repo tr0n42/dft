@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 154 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 155 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 77 | 23 | 154 |
+| Nodes | 54 | 78 | 23 | 155 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 31 | 1 | 53 |
-| Idea | 15 | 39 | 22 | 76 |
+| Idea | 15 | 40 | 22 | 77 |
 
-By branch: SWARM 22, MACHINES 31, WEAPONS 25, POWER 39, MATTER 11, VOYAGE 15, KNOWLEDGE 11.
-By stage: 1: 29, 2: 36, 3: 37, 4: 26, 5: 14, 6: 12.
+By branch: SWARM 22, MACHINES 32, WEAPONS 26, POWER 39, MATTER 11, VOYAGE 15, KNOWLEDGE 10.
+By stage: 1: 29, 2: 36, 3: 37, 4: 25, 5: 16, 6: 12.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -60,9 +60,16 @@ Edge cases, decided this way (each is an open question below):
 - **Cell kinds are meta.** Benjamin tied them to the Accumulator's tech levels (20 Dec), so they
   unlock with the devices. Today `cell density` is an in-run upgrade in data/economy.toml; the
   density multiplier stays run.
-- **Premium units are meta.** swarm-production.md says they come through the run tree; the
-  15 Dec flow says the meta tree unlocks units. They're placed as meta unlocks whose numbers are
-  run.
+- **Elite variants, not premium units (decided, Benjamin 23 Dec).** "We will be revamping all
+  of the special units. Each special unit will get an elite variant that mitigates its weaknesses
+  and makes it more efficient, all through the meta tree. When the elite version is unlocked, it
+  is buildable at the start of every run so not tech tree dependent." So the sapper, tunneler,
+  heat sink, forester and abductor each get an ELITE node after it in the meta tree. Once it's
+  unlocked, every run can build it from the first minute, with no run-tree research in front of
+  it. The five premium units of swarm-production.md (magma diver, seer, beam relay, deep hauler,
+  core lance) are gone as units of their own. Their ideas are seeds for the revamp: the core lance
+  and the seer suit the elite tunneler, the magma diver the elite heat sink, and the deep hauler
+  the hauler castes. What each elite fixes is designed with the revamp.
 - **Each weapon is its own meta unlock.** The toybox's "efficacy levers" (yield, mass, aim) are
   set per shot by the director; its "upgrade levers" (caps, recharge, cost) are run.
 
@@ -87,19 +94,21 @@ multipliers, Mk II cutters.
 **Stage 3, active planetoids** (magma, the first deep cores, the first Heart). The magma wall:
 **tunneler and heat sink** together. The fuser and the **nuclear sapper**. The **spotter** and the
 **kinetic strike** open the orbital toybox. The **fission heart** and the cell kinds. Refiner,
-parts library, rare parts, castes, bounties, prospector (steering the roll), sector reach, the
-seer, triage and hunger.
+parts library, rare parts, castes, bounties, prospector (steering the roll), sector reach,
+triage and hunger. **The elite sapper**: sappers are the stage-2 tool, and by stage 3 they are
+worth having at full strength from a run's first minute.
 
 **Stage 4, rocky and living worlds** (strata, oceans, plants and animals). Life to eat:
 **forester and abductor**, biomass and the menagerie. Seas and air: the siphon. Bigger bodies need
 more power: the **fusion star**, the herd, the reinforcement drop, the living battery, brood
 chambers. The toybox widens: kinetic rain, **ion cannon** ("an alternate digging mechanism in the
-long run"), solar lance, acid, seismic resonator. The necromancer and the deep hauler.
+long run"), solar lance, acid, seismic resonator. The necromancer.
 
 **Stage 5, civilised and Earth-size worlds.** Defences fire back and escalate as the swarm comes
 near, so silence starts to pay: **the quiet**, then the dark hull and dark wake in the lottery. The
 **antimatter motes**, antimatter charges, plasma bolt and annihilation beam. The sky city over
-worlds this big. The magma diver and core lance for cores at Earth depth.
+worlds this big. **The elite tunneler, heat sink, forester and abductor**, for cores at Earth
+depth and for life that fights back.
 
 **Stage 6, the endgame** (giants, stars, exotic worlds, rival swarms). The **black hole** and
 the singularity seed, gravity collapse, the asteroid hammer and lance barrage. Exotic cores,
@@ -126,8 +135,10 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
 
 ## Open questions, one at a time
 
-1. **Premium units** (magma diver, seer, beam relay, deep hauler, core lance): meta unlocks, as
-   placed here, or reached through the run tree as swarm-production.md says?
+1. ~~**Premium units** (magma diver, seer, beam relay, deep hauler, core lance): meta unlocks, as
+   placed here, or reached through the run tree as swarm-production.md says?~~ **Answered,
+   23 Dec:** neither. Every special unit gets an elite variant in the meta tree, buildable from
+   the start of every run once unlocked (see the edge cases above).
 2. **Hearts and cores.** The plan's Hearts (the last pixel at a core's centre, 12 classes,
    collected) and today's cores (the meta currency, a ladder Iron to Platinum) look like the same
    thing. Merge them, or keep Hearts as a collection beside the currency?
