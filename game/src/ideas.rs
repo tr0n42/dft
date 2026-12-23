@@ -31,7 +31,7 @@ pub struct IdeasState {
     laid: Vec<Option<(Vec<(usize, Pos2, f32)>, [f32; 6])>>,
 }
 
-const BRANCHES: [&str; 8] = ["SWARM", "HULLS", "MACHINES", "WEAPONS", "POWER", "MATTER", "VOYAGE", "KNOWLEDGE"];
+const BRANCHES: [&str; 9] = ["SWARM", "HULLS", "ORBITAL", "MACHINES", "WEAPONS", "POWER", "MATTER", "VOYAGE", "KNOWLEDGE"];
 const TABS: [(&str, &str); 3] = [("META", "meta"), ("IN-RUN", "run"), ("ACCELERATOR", "lottery")];
 const STAGES: [&str; 6] = ["FIRST MEALS", "NEAR SPACE", "WIDER FIELDS", "SMALL WORLDS", "PLANETS", "ENDGAME"];
 
@@ -39,6 +39,7 @@ fn branch_colour(b: &str) -> Color32 {
     match b {
         "SWARM" => Color32::from_rgb(214, 206, 188),
         "HULLS" => c32(crate::parts::RUST[0]),
+        "ORBITAL" => c32(crate::parts::TEMPER[3]),
         "MACHINES" => c32(crate::parts::STEEL[0]),
         "WEAPONS" => c32(crate::energy_art::FIRE.0[3]),
         "POWER" => c32(crate::energy_art::PLASMA.0[2]),

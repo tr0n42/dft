@@ -12,9 +12,10 @@
 #   name    upper case, short
 #   tree    run (bought in a round, reset after it) | meta (unlocked at home, for good) |
 #           lottery (the Evolutionary Accelerator's gamble: permanent, from +x% to game changers)
-#   branch  SWARM | HULLS | MACHINES | WEAPONS | POWER | MATTER | VOYAGE | KNOWLEDGE
+#   branch  SWARM | HULLS | ORBITAL | MACHINES | WEAPONS | POWER | MATTER | VOYAGE | KNOWLEDGE
 #           (HULLS is the linear line of new hull types, one tier of planet clearing each:
-#           Benjamin, 23 Dec, sapper > accumulator > tunneler > heat sink > forester > abductor)
+#           Benjamin, 23 Dec, sapper > accumulator > tunneler > heat sink > forester > abductor; ORBITAL the orbital
+#           strikes, opened after the nuclear sapper, Benjamin 23 Dec)
 #   stage   1-6 on the journey: 1 the first rounds near home (small asteroids), 2 bigger and
 #           metal asteroids, 3 active planetoids (magma, the first deep cores), 4 rocky and living
 #           worlds, 5 civilised and Earth-size worlds, 6 the endgame (giants, stars, exotic
@@ -1041,9 +1042,9 @@ source = "docs/destructive-toybox.md (tier 2)"
 id = "spotter"
 name = "SPOTTER DRONE"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 3
-after = ["sapper"]
+after = ["nuclear-sapper"]
 state = "partly"
 blurb = "Marks ground for strikes. Never dies."
 source = "Benjamin, 9 Dec: \"we go ahead and make it invincible so it's mostly just a visual pointer of something that's about to happen\""
@@ -1052,7 +1053,7 @@ source = "Benjamin, 9 Dec: \"we go ahead and make it invincible so it's mostly j
 id = "kinetic-strike"
 name = "KINETIC STRIKE"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 3
 after = ["spotter"]
 state = "partly"
@@ -1063,7 +1064,7 @@ source = "Benjamin, 3 Dec: \"we'll be building \"spotter\" drones that call in k
 id = "launcher"
 name = "LAUNCHER"
 tree = "run"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 3
 after = ["kinetic-strike"]
 state = "idea"
@@ -1074,7 +1075,7 @@ source = "docs/destructive-toybox.md (kinetic upgrades: launcher speed, mass per
 id = "kinetic-rain"
 name = "KINETIC RAIN"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 4
 after = ["kinetic-strike"]
 state = "partly"
@@ -1085,7 +1086,7 @@ source = "Benjamin, 3 Dec: \"add a MIRV function to deploy multiple objects at v
 id = "ion-cannon"
 name = "ION CANNON"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 4
 after = ["spotter"]
 state = "partly"
@@ -1096,7 +1097,7 @@ source = "Benjamin, 9 Dec: \"I'm imagining the ion Canon as an alternate digging
 id = "ion-beam"
 name = "BEAM"
 tree = "run"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 4
 after = ["ion-cannon"]
 state = "partly"
@@ -1107,7 +1108,7 @@ source = "Benjamin, 9 Dec: \"we need controls to make the beam, thicker and more
 id = "solar-lance"
 name = "SOLAR LANCE"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 4
 after = ["ion-cannon"]
 state = "idea"
@@ -1151,7 +1152,7 @@ source = "docs/destructive-toybox.md (tier 4, built)"
 id = "plasma-bolt"
 name = "PLASMA BOLT"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 5
 after = ["solar-lance"]
 state = "idea"
@@ -1162,7 +1163,7 @@ source = "docs/destructive-toybox.md (tier 3)"
 id = "annihilation-beam"
 name = "ANNIHILATION BEAM"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 5
 after = ["antimatter-charge", "kinetic-rain"]
 state = "idea"
@@ -1195,7 +1196,7 @@ source = "docs/destructive-toybox.md (tier 4)"
 id = "asteroid-hammer"
 name = "ASTEROID HAMMER"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 6
 after = ["kinetic-rain"]
 state = "idea"
@@ -1206,7 +1207,7 @@ source = "docs/destructive-toybox.md (tier 5)"
 id = "lance-barrage"
 name = "LANCE BARRAGE"
 tree = "meta"
-branch = "WEAPONS"
+branch = "ORBITAL"
 stage = 6
 after = ["plasma-bolt", "ion-cannon"]
 state = "idea"

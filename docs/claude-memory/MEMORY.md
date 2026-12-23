@@ -61,3 +61,4 @@
 - [Forge prices](forge-prices.md) — 23 Dec: unlocks cost core samples + kt-Mt-Tt of elements, never ores; mother swarm converts ore brought home (rate/efficiency path)
 - [Hull ladder](hull-ladder.md) — 23 Dec: linear HULLS branch: sapper > accumulator > tunneler > heat sink > forester > abductor; one planet-clearing tier each, gates content
 - [Cell density is meta](cell-density-meta.md) — 23 Dec: fission/fusion/antimatter/singularity cells unlock for good, each a major costly step; run upgrade to be removed
+- [Weapon families](weapon-families.md) — 23 Dec: weapons are meta families; ORBITAL meta branch after the nuclear sapper; in-run weapon upgrades are their own prioritisable run branch

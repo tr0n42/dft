@@ -25,7 +25,7 @@ to talk over.
 | Partly | 21 | 35 | 1 | 57 |
 | Idea | 15 | 42 | 22 | 79 |
 
-By branch: SWARM 22, HULLS 6, MACHINES 28, WEAPONS 25, POWER 41, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
+By branch: SWARM 22, HULLS 6, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
 By stage: 1: 31, 2: 37, 3: 36, 4: 27, 5: 17, 6: 13.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
@@ -113,8 +113,24 @@ Edge cases, decided this way (each is an open question below):
   hull's run branches and its elite (question 1) still hang under it. The Forge page's legend has
   the new branch. Bodies can now be gated on a hull: a body that needs the tunneler's tier
   shouldn't be offered as a good target until it's unlocked.
-- **Each weapon is its own meta unlock.** The toybox's "efficacy levers" (yield, mass, aim) are
-  set per shot by the director; its "upgrade levers" (caps, recharge, cost) are run.
+- **Weapons come in families (decided, Benjamin 23 Dec).** "Orbital strikes are a meta branch
+  that occurs after the second sapper upgrade when we learn to harvest nuclear explosives.
+  Families are correct. The in run upgrades are in their own branch as well and we can allocate
+  more to them to unlock their upgrades faster than other things if the player prefers orbital
+  destruction. Most of the destruction sandbox will be in that branch."
+  - **WEAPONS** (meta) is the sapper's family of charges: fissure dart, shaped charge, acid,
+    nuclear sapper, antimatter charge, gravity collapse, singularity seed (plus the seismic
+    resonator off the tunneler).
+  - **ORBITAL** (meta) opens after the nuclear sapper. It holds the spotter, the kinetic family
+    (strike, rain, asteroid hammer), the beam family (ion cannon, solar lance, plasma bolt,
+    lance barrage) and the annihilation beam. The orbital run nodes (LAUNCHER, BEAM) are listed
+    under ORBITAL too.
+  - **In-run, destruction is its own run-tree branch.** Once orbital strikes are unlocked, the
+    weapons' in-run upgrades get a branch of their own (the run tree has one branch per unlocked
+    unit kind, docs/design/upgrade-flow.md). A player who prefers orbital destruction puts a
+    priority on it and its upgrades finish sooner. The toybox's "upgrade levers" (caps,
+    recharge, cost) live there. Its "efficacy levers" (yield, mass, aim) are still set per shot
+    by the director.
 
 ## Where the meta unlocks sit on the journey
 
@@ -137,7 +153,7 @@ multipliers, Mk II cutters, conversion efficiency.
 
 **Stage 3, active planetoids** (magma, the first deep cores). The magma wall:
 **tunneler and heat sink** together. The fuser and the **nuclear sapper**. The **spotter** and the
-**kinetic strike** open the orbital toybox. The **fission heart** and **fission cells**. Refiner,
+**kinetic strike** open the orbital toybox, after the nuclear sapper. The **fission heart** and **fission cells**. Refiner,
 parts library, rare parts, castes, prospector (steering the roll), sector reach,
 triage and hunger. The compendium, as cores start to vary. **The elite sapper**: sappers are the stage-2 tool, and by stage 3 they are
 worth having at full strength from a run's first minute.
@@ -202,8 +218,10 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    device as you described on 20 Dec?~~ **Answered, 23 Dec:** cell density is meta. Each tier
    (fission, fusion, antimatter, singularity) unlocks for every run after, and each is a major,
    costly step (see the edge cases above).
-6. **Weapons.** One meta unlock per weapon (as placed), or a spotter/orbital platform unlock with
-   the weapons as run branches under it?
+6. ~~**Weapons.** One meta unlock per weapon (as placed), or a spotter/orbital platform unlock with
+   the weapons as run branches under it?~~ **Answered, 23 Dec:** families. Orbital strikes are a
+   meta branch after the nuclear sapper, and the weapons' in-run upgrades are their own run
+   branch, prioritised like any other (see the edge cases above).
 7. **Game speed** (2x, 4x in the meta tree, decision log round 4): still wanted?
 8. **Early launch** (leave a body before its core, the plan's "launch from anywhere"): in?
 9. **Necromancer and siphon** are in the plan's old class list but not the 10 Nov roster. Keep?
