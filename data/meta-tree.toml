@@ -252,23 +252,12 @@ blurb = "Over big worlds the mother swarm thickens into a city."
 source = "Benjamin, 15 Dec: \"the mother swarm will look like a sky city at some point so its general shape needs to be more amorphous and varying in density.\""
 
 [[node]]
-id = "quiet-swarm"
-name = "THE QUIET"
-tree = "meta"
-branch = "SWARM"
-stage = 5
-after = ["sky-city"]
-state = "idea"
-blurb = "Flames, glow and waste heat dimmed. Worlds notice later."
-source = "Benjamin, 15 Dec: \"our swarm is that monster in the dark that keeps everything quiet.\" (the silence ladder: docs/design/upgrade-ideas.md)"
-
-[[node]]
 id = "devour-rivals"
 name = "DEVOUR RIVALS"
 tree = "meta"
 branch = "SWARM"
 stage = 6
-after = ["quiet-swarm"]
+after = ["sector-reach"]
 state = "idea"
 blurb = "Other swarms found and eaten. Their wrecks feed ours."
 source = "docs/design/game-design-plan.md (Rival-swarm world: \"The Dark Forest made literal\")"
@@ -1406,6 +1395,17 @@ blurb = "Tighter estimates. Then the core named, then its purity."
 source = "Benjamin, 23 Dec: \"an estimated time to completion (accuracy upgradable)\""
 
 [[node]]
+id = "detection"
+name = "DETECTION"
+tree = "meta"
+branch = "VOYAGE"
+stage = 2
+after = ["deep-survey"]
+state = "idea"
+blurb = "Better odds of life, plants, rich matter and special Hearts on offer."
+source = "Benjamin, 23 Dec: \"sentient species are quiet because they fear the swarm, not becuse the swarm is silent. The upgrade path would be one of target detection chances. we get better chances of finding life, plants, valuable material, and special hearts. Eventually we can upgrade to choose what we're looking for as to guarantee it's generation on a planet picker.\""
+
+[[node]]
 id = "wide-survey"
 name = "WIDE SURVEY"
 tree = "meta"
@@ -1499,10 +1499,21 @@ name = "PROSPECTOR"
 tree = "meta"
 branch = "VOYAGE"
 stage = 3
-after = ["wide-survey"]
+after = ["detection", "wide-survey"]
 state = "partly"
 blurb = "Next bodies lean toward wanted elements and lodes."
 source = "docs/design/element-abundance.md (\"Steering the roll (meta tree hooks)\": the body spec's bias)"
+
+[[node]]
+id = "chosen-prey"
+name = "CHOSEN PREY"
+tree = "meta"
+branch = "VOYAGE"
+stage = 5
+after = ["steer-the-roll"]
+state = "idea"
+blurb = "Name what you seek. The picker guarantees a body that holds it."
+source = "Benjamin, 23 Dec: \"sentient species are quiet because they fear the swarm, not becuse the swarm is silent. The upgrade path would be one of target detection chances. we get better chances of finding life, plants, valuable material, and special hearts. Eventually we can upgrade to choose what we're looking for as to guarantee it's generation on a planet picker.\""
 
 [[node]]
 id = "star-eater"
@@ -1784,17 +1795,6 @@ blurb = "Silenced worlds leave a piece grafted on. A small bonus each."
 source = "docs/design/upgrade-ideas.md (critiques/2026-12-17-acc-variety)"
 
 [[node]]
-id = "dark-hull"
-name = "DARK HULL"
-tree = "lottery"
-branch = "MACHINES"
-stage = 5
-after = ["evolutionary-accelerator", "quiet-swarm"]
-state = "idea"
-blurb = "Haulers fly dark. Civilisations don't escalate."
-source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
-
-[[node]]
 id = "feral-orbit"
 name = "FERAL ORBIT"
 tree = "lottery"
@@ -1836,17 +1836,6 @@ stage = 5
 after = ["evolutionary-accelerator", "launch-anywhere"]
 state = "idea"
 blurb = "The pulse burns the husk, not the haul."
-source = "docs/design/upgrade-ideas.md (critiques/2026-12-23-home-base)"
-
-[[node]]
-id = "dark-wake"
-name = "DARK WAKE"
-tree = "lottery"
-branch = "VOYAGE"
-stage = 5
-after = ["evolutionary-accelerator", "quiet-swarm"]
-state = "idea"
-blurb = "The pulse leaves no flash. Nothing on the route notices."
 source = "docs/design/upgrade-ideas.md (critiques/2026-12-23-home-base)"
 
 [[node]]

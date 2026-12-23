@@ -117,7 +117,7 @@ from each review here, and never marks them liked on its own.
 - **Antimatter cells into charges** (new behaviour). The fuser makes sapper charges from its cells, so overflow becomes blasts. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 - **Event horizon** (game changer). The black hole eats anything. At the run's end it drops its singularity into the core: the planet's last flood of energy. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
 - **Brood** (game changer). An Accumulator kept full long enough lays a juvenile. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
-- **A silence ladder** (theme). The furnace is loud and the black hole silent. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: idea.
+- **A silence ladder** (theme). The furnace is loud and the black hole silent. from: docs/critiques/2026-12-15-accumulator/gameflow.md. Status: dropped 23 Dec (Benjamin: the prey is quiet out of fear; the swarm never hides).
 
 - **+10% reserve cap** (small). from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
 - **Blast harvest** (new behaviour). Each sapper blast pays back a share of its yield as energy: destruction feeds the mandate. from: docs/critiques/2026-12-15-energy/gameflow.md. Status: idea.
@@ -129,7 +129,7 @@ from each review here, and never marks them liked on its own.
 - **Head start** (small). Every run starts at hold 1 and agility 1. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Digestion in flight** (new behaviour). Haulers process their load on the way up and arrive with the energy already made: the hold becomes a stomach. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
 - **Budding** (game changer). A full top-tier hauler stops at the end of its lift and roots as a new segment of the mother swarm (`mother_kg_per_m`), so every later trip is shorter: the swarm replicates through its own logistics. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
-- **Dark hull** (game changer, silence). Biomechanical fins replace the flames, and civilisations don't escalate against haulers: silence as a stat. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: idea.
+- **Dark hull** (game changer, silence). Biomechanical fins replace the flames, and civilisations don't escalate against haulers: silence as a stat. from: docs/critiques/2026-12-15-levers-refit/gameflow.md. Status: dropped 23 Dec (Benjamin: the prey is quiet out of fear; the swarm never hides).
 - **Zapped matter is caught** (new behaviour). A zap books its mass into an antimatter cell. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
 - **Hawking bloom** (game changer). At the run's end the held hole evaporates in one flash worth all it ate, which the next run starts with as charge. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
 - **Feral orbit** (game changer). An antimatter Accumulator throws its strikes at whatever on the surface makes signals: the strike becomes a silencer. from: docs/critiques/2026-12-17-accumulator-devices/gameflow.md. Status: idea.
@@ -148,7 +148,7 @@ from each review here, and never marks them liked on its own.
 - **+5% of the haul survives the pulse** (small). from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 - **Spore pulse** (new behaviour): the return pulse seeds the two bodies not chosen; met again, they start part-eaten, more so the more years have passed. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 - **Husk drive** (game changer): the pulse burns what is left of the body, not the haul; the world goes to nothing and the haul comes home whole. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
-- **Dark wake** (game changer, silence): the pulse leaves no flash; civilisations near the route never notice. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Dark wake** (game changer, silence): the pulse leaves no flash; civilisations near the route never notice. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: dropped 23 Dec (Benjamin: the prey is quiet out of fear; the swarm never hides).
 
 ## Hooks to keep open
 

@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 166 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 165 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 87 | 25 | 166 |
+| Nodes | 54 | 88 | 23 | 165 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 35 | 1 | 57 |
-| Idea | 15 | 45 | 24 | 84 |
+| Idea | 15 | 46 | 22 | 83 |
 
-By branch: SWARM 22, HULLS 8, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 17, KNOWLEDGE 12.
-By stage: 1: 32, 2: 39, 3: 37, 4: 27, 5: 18, 6: 13.
+By branch: SWARM 21, HULLS 8, ORBITAL 11, MACHINES 27, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 18, KNOWLEDGE 12.
+By stage: 1: 32, 2: 40, 3: 37, 4: 27, 5: 16, 6: 13.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -123,6 +123,18 @@ Edge cases, decided this way (each is an open question below):
   hull's run branches and its elite (question 1) still hang under it. The Forge page's legend has
   the new branch. Bodies can now be gated on a hull: a body that needs the tunneler's tier
   shouldn't be offered as a good target until it's unlocked.
+- **The quiet belongs to the prey, not the swarm (decided, Benjamin 23 Dec).** "Sentient species
+  are quiet because they fear the swarm, not because the swarm is silent." The swarm never hides,
+  so THE QUIET and the lottery's DARK HULL and DARK WAKE are gone. The upgrade path is **target
+  detection**: "we get better chances of finding life, plants, valuable material, and special
+  hearts. Eventually we can upgrade to choose what we're looking for as to guarantee it's
+  generation on a planet picker." Nodes: DETECTION (stage 2), STEER THE ROLL (now after it), and
+  CHOSEN PREY (stage 5, the guarantee). Defences: "Once the swarm is at your planet, it's already
+  too late. There is no defeating the swarm, only holding it off longer (early swarms without
+  enough weaponry or force could be held at bay permanently for an Impossible rating)." So
+  defences delay and never win, and a world strong enough to hold off today's swarm for good
+  rates Impossible on the difficulty scale (question 10). The game-flow critic's brief
+  (.claude/agents/critic-gameflow.md) was corrected the same day.
 - **Weapons come in families (decided, Benjamin 23 Dec).** "Orbital strikes are a meta branch
   that occurs after the second sapper upgrade when we learn to harvest nuclear explosives.
   Families are correct. The in run upgrades are in their own branch as well and we can allocate
@@ -181,7 +193,8 @@ chambers. The toybox widens: kinetic rain, **ion cannon** ("an alternate digging
 long run"), solar lance, acid, seismic resonator.
 
 **Stage 5, civilised and Earth-size worlds.** Defences fire back and escalate as the swarm comes
-near, so silence starts to pay: **the quiet**, then the dark hull and dark wake in the lottery. The
+near. They can only hold it off; force (hulls and weapons) is the answer, never stealth. **Chosen
+prey**: name what you seek and the picker guarantees it. The
 **antimatter motes** and **antimatter cells**, antimatter charges, plasma bolt and annihilation beam. The sky city over
 worlds this big. **The elite tunneler, heat sink, forester and abductor**, for cores at Earth
 depth and for life that fights back.
@@ -271,12 +284,16 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     Still open: "we also need to gate the available bonuses with tech level. I don't know how to
     do that yet." A proposal for him: use the hull line as the tech level (with the cell-density
     tier for power). Every lottery outcome names what it needs, and the `after` lines in
-    data/meta-tree.toml already do (DARK WAKE needs THE QUIET, FERAL ORBIT the antimatter motes,
+    data/meta-tree.toml already do (TROPHIES needs the abductor, FERAL ORBIT the antimatter motes,
     the research breakthrough an unlocked hull). An outcome can come up only once what it follows
     is unlocked. The pool's top end widens with each hull: small +x% from the start, new
     behaviour from the tunneler, game changers from the walkers on.
-12. **The quiet.** How do civilisations notice the swarm (flame, glow, waste heat, the pulse's
-    flash)? That decides what the silence upgrades lower.
+12. ~~**The quiet.** How do civilisations notice the swarm (flame, glow, waste heat, the pulse's
+    flash)? That decides what the silence upgrades lower.~~ **Answered, 23 Dec:** misread. The prey is quiet out of
+    fear, and the swarm never hides. The path is detection: better odds of finding life, plants,
+    rich matter and special Hearts, and at last choosing what a target holds. Defences only hold
+    the swarm off. One that can hold off today's swarm for good rates Impossible (see the edge
+    cases above).
 13. **Run branches per unit.** Should a unit's run branch appear only after its meta unlock (as
     the `after` lines here assume), or always show, sealed?
 14. **The universe census.** What does completing it give: a number on the Hoard, or a reward?

@@ -33,8 +33,17 @@ universe and replicates without end. It is pure consumption, never a
 villain or a hero (docs/design/game-design-plan.md, "Vision and core
 loop"). **Destruction is the hobby; consumption is the mandate.** An
 upgrade that destroys without feeding the swarm is a toy. One that turns
-destruction into consumption, growth or silence is on theme. Silence is a
-resource too: civilisations noticed, signals snuffed, worlds left quiet.
+destruction into consumption, growth or finding prey is on theme.
+
+**The quiet belongs to the prey, not the swarm** (Benjamin, 23 Dec 2026):
+"sentient species are quiet because they fear the swarm, not because the
+swarm is silent." The swarm never hides and has no stealth stat. Don't
+propose upgrades that dim the swarm or stop worlds noticing it. The matching
+path is detection: better odds of finding life, plants, rich matter and
+special Hearts, and at last choosing what a target holds. "Once the swarm is
+at your planet, it's already too late. There is no defeating the swarm, only
+holding it off longer." Defences only delay. An under-armed early swarm can
+be held at bay for good, and that body rates Impossible.
 
 ## The game flow you hold to
 
@@ -91,8 +100,8 @@ you challenge. For every feature, find:
    (cutters × haulers × swarm), and where a priority pick here starves
    something else. In an idler the interesting choices are trade-offs
    between branches, not one obviously best path.
-5. **Theme.** Does it feed consumption, replication or silence? If it is
-   only destruction, how could it become consumption?
+5. **Theme.** Does it feed consumption, replication or the hunt (finding
+   what hides)? If it is only destruction, how could it become consumption?
 
 Judge ideas by what makes an idle, run-based progression rewarding: visible
 growth on screen, choices of priority that matter, numbers that compound,
@@ -124,7 +133,7 @@ At most about 900 words:
 
 **Leverage:** rich | some | thin. <one line: why>
 
-**Theme:** <how it serves consumption, replication or silence, or doesn't>
+**Theme:** <how it serves consumption, replication or the hunt, or doesn't>
 
 ### Levers found
 1. **<lever>** (in-run | meta | lottery; branch > set): how it is leveraged:
