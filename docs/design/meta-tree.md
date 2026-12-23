@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 161 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 162 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 84 | 23 | 161 |
+| Nodes | 54 | 85 | 23 | 162 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 35 | 1 | 57 |
-| Idea | 15 | 42 | 22 | 79 |
+| Idea | 15 | 43 | 22 | 80 |
 
-By branch: SWARM 22, HULLS 6, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
-By stage: 1: 31, 2: 37, 3: 36, 4: 27, 5: 17, 6: 13.
+By branch: SWARM 22, HULLS 6, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 16, KNOWLEDGE 11.
+By stage: 1: 32, 2: 37, 3: 36, 4: 27, 5: 17, 6: 13.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -87,6 +87,10 @@ Edge cases, decided this way (each is an open question below):
   - **The compendium:** every core and Heart taken goes into a CORES tab on the Hoard page. It's
     the main "pokemon" layer of collecting. The 500+ minable materials are the easier layer (the
     common cards); cores and Hearts range from common to superbly rare.
+  - **Early launch (decided, Benjamin 23 Dec)** is one of the first meta unlocks. It lets the
+    swarm leave any body before the core, so nothing soft-locks a run. The cost: a lower share
+    of material (less is harvested in all) and no core. **CORE SALVAGE** upgrades bring home a
+    growing fraction of the core on an early departure, but never a Heart.
   - Not built yet: today a core pays one currency figure (mass x rung x purity, data/cores.toml).
     Samples, the element payload, Hearts and the CORES tab are still to come. The exotic rungs
     cores.toml lists as still to come (strange matter, neutronium) become Hearts.
@@ -143,12 +147,13 @@ Forge sells today: warp coils, pulse lens, deep and wide survey, brood seed. Add
 here: the run tree has four branches and one set of weights, and more paths is what makes the
 priority choice a choice. The lottery opens here too, small: head start, tight pulse.
 **Conversion rate**: the first hauls come home as ore, and prices are paid in elements.
+**Early launch**, one of the first unlocks: no body can soft-lock a run.
 
 **Stage 2, bigger and metal asteroids** (several km, hard iron, comets). Hard rock stalls cutters
 (iron at full hardness put tutorial 0 at 44-52 min), so **the sapper** lands here, with the
 fissure dart. Bodies outgrow a furnace ship, so **the Accumulator** comes in with the arrival
 fleet. Production works (fabricator and factory bays) for when the swarm builds by the dozen.
-Finer shares, research draw, game speed, more targets, bigger bodies, early launch, material
+Finer shares, research draw, game speed, more targets, bigger bodies, core salvage, material
 multipliers, Mk II cutters, conversion efficiency.
 
 **Stage 3, active planetoids** (magma, the first deep cores). The magma wall:
@@ -224,7 +229,9 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    branch, prioritised like any other (see the edge cases above).
 7. ~~**Game speed** (2x, 4x in the meta tree, decision log round 4): still wanted?~~ **Answered, 23 Dec:** yes, meta unlocks: 2x, 4x, 6x, 10x. The game eases
    the speed back on its own when a big blast would cost frames.
-8. **Early launch** (leave a body before its core, the plan's "launch from anywhere"): in?
+8. ~~**Early launch** (leave a body before its core, the plan's "launch from anywhere"): in?~~
+   **Answered, 23 Dec:** in, one of the first meta unlocks. It prevents soft locks, at the cost of
+   less material and no core. Upgrades bring home growing fractions of the core, never a Heart.
 9. **Necromancer and siphon** are in the plan's old class list but not the 10 Nov roster. Keep?
 10. **Does the grade multiply the reward** (core value, lottery spins), so harder bodies pay more?
 11. **What a lottery spin costs** (cores, rare matter, a share of the haul?) and whether outcomes

@@ -1432,11 +1432,22 @@ id = "launch-anywhere"
 name = "EARLY LAUNCH"
 tree = "meta"
 branch = "VOYAGE"
-stage = 2
-after = ["pulse-lens"]
+stage = 1
+after = ["stellar-forge"]
 state = "idea"
-blurb = "Leave a body early. Its core stays behind."
-source = "docs/design/game-design-plan.md (\"Later: players can launch from anywhere\")"
+blurb = "Leave any body. No soft locks. Less haul, no core."
+source = "Benjamin, 23 Dec: \"Early Launch is one of the first meta- unlocks ... it prevents soft locks at the cost of a lower share of material (due to lower overall harvest) and no cores. Meta upgrades to this tree will allow us to receive increasing fractions of cores on early departure, but never hearts.\""
+
+[[node]]
+id = "core-salvage"
+name = "CORE SALVAGE"
+tree = "meta"
+branch = "VOYAGE"
+stage = 2
+after = ["launch-anywhere"]
+state = "idea"
+blurb = "Leave early, keep a growing share of the core. Never its Heart."
+source = "Benjamin, 23 Dec: \"Early Launch is one of the first meta- unlocks ... it prevents soft locks at the cost of a lower share of material (due to lower overall harvest) and no cores. Meta upgrades to this tree will allow us to receive increasing fractions of cores on early departure, but never hearts.\""
 
 [[node]]
 id = "sector-reach"

@@ -57,7 +57,7 @@
 - [UI font and voice](ui-font-voice.md) — own DFT Block font everywhere; terse game-voice copy, details on hover, no AI-sounding sentences
 - [Home base loop](home-base-loop.md) — 23 Dec: full loop built (pulse, trip, city, survey offers); meta/lottery placeholders; open calls listed
 - [Elite variants](elite-variants.md) — 23 Dec: premium units dropped; each special unit gets a meta-unlocked elite, buildable from every run's start
-- [Cores and Hearts](cores-and-hearts.md) — 23 Dec: common cores pay samples + element (early meta); exotic one-tile Hearts feed advanced research; both in the Hoard's CORES tab
+- [Cores and Hearts](cores-and-hearts.md) — 23 Dec: common cores pay samples + element (early meta); exotic one-tile Hearts feed advanced research; CORES tab; early launch forfeits the core (salvage upgrades, never Hearts)
 - [Forge prices](forge-prices.md) — 23 Dec: unlocks cost core samples + kt-Mt-Tt of elements, never ores; mother swarm converts ore brought home (rate/efficiency path)
 - [Hull ladder](hull-ladder.md) — 23 Dec: linear HULLS branch: sapper > accumulator > tunneler > heat sink > forester > abductor; one planet-clearing tier each, gates content
 - [Cell density is meta](cell-density-meta.md) — 23 Dec: fission/fusion/antimatter/singularity cells unlock for good, each a major costly step; run upgrade to be removed
