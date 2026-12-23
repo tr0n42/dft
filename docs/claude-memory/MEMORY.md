@@ -62,3 +62,4 @@
 - [Hull ladder](hull-ladder.md) — 23 Dec: linear HULLS branch: sapper > accumulator > tunneler > heat sink > forester > abductor; one planet-clearing tier each, gates content
 - [Cell density is meta](cell-density-meta.md) — 23 Dec: fission/fusion/antimatter/singularity cells unlock for good, each a major costly step; run upgrade to be removed
 - [Weapon families](weapon-families.md) — 23 Dec: weapons are meta families; ORBITAL meta branch after the nuclear sapper; in-run weapon upgrades are their own prioritisable run branch
+- [Game speed](game-speed.md) — 23 Dec: meta unlocks 2x/4x/6x/10x; auto-eases back when a big blast would cost frames

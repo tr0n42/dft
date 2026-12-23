@@ -1514,8 +1514,8 @@ branch = "KNOWLEDGE"
 stage = 2
 after = ["more-paths"]
 state = "idea"
-blurb = "2x, then 4x."
-source = "docs/design/game-design-plan.md, decision log round 4 (\"Game speed: 1x, 2x, 4x, unlocked in the meta tree\")"
+blurb = "2x, 4x, 6x, 10x. Eases back when a big blast would cost frames."
+source = "Benjamin, 23 Dec: \"agreed. meta unlocks. 2x, 4x, 6x, 10x\" (to: meta unlocks, the game easing the speed back when a big blast would cost frames); docs/design/game-design-plan.md, decision log round 4"
 
 [[node]]
 id = "swarm-intelligence"

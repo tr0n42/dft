@@ -222,7 +222,8 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    the weapons as run branches under it?~~ **Answered, 23 Dec:** families. Orbital strikes are a
    meta branch after the nuclear sapper, and the weapons' in-run upgrades are their own run
    branch, prioritised like any other (see the edge cases above).
-7. **Game speed** (2x, 4x in the meta tree, decision log round 4): still wanted?
+7. ~~**Game speed** (2x, 4x in the meta tree, decision log round 4): still wanted?~~ **Answered, 23 Dec:** yes, meta unlocks: 2x, 4x, 6x, 10x. The game eases
+   the speed back on its own when a big blast would cost frames.
 8. **Early launch** (leave a body before its core, the plan's "launch from anywhere"): in?
 9. **Necromancer and siphon** are in the plan's old class list but not the 10 Nov roster. Keep?
 10. **Does the grade multiply the reward** (core value, lottery spins), so harder bodies pay more?
