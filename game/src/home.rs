@@ -75,6 +75,9 @@ pub struct HomeArt {
     arrival_n: usize,
     /// The Gateway's star map (starmap.rs).
     pub map: crate::starmap::MapState,
+    /// The Hoard's open tab (0 elements, 1 materials, 2 brought home) and its catalogue's scroll.
+    pub hoard_tab: u8,
+    pub hoard_scroll: f32,
 }
 
 /// How long the homecoming takes (s): the swarm streaming back into the master swarm.

@@ -181,11 +181,45 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
     let raw = m.mass_kg();
     let parts: u64 = m.parts.values().sum::<u64>() + m.units.values().sum::<u64>();
     let (area, bpx) = frame(ui, screen, "HOARD", &format!("ATOMIC {}   UNPROCESSED {}   PARTS {}   CORES {}", crate::travel::mass(atoms), crate::travel::mass(raw), parts, m.cores.len()));
+    // Tabs (Benjamin, 23 Dec: "one page as a periodic table and then have another tab for a
+    // material catalog").
+    // (DFT_HOARD_TAB=n opens a tab at the start, for filming.)
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if let Some(t) = std::env::var("DFT_HOARD_TAB").ok().and_then(|v| v.parse::<u8>().ok()) {
+            art.hoard_tab = t.min(2);
+        }
+    });
+    let names = ["ELEMENTS", "MATERIALS", "BROUGHT HOME"];
+    let mut x = area.min.x;
+    let th = 14.0 * bpx;
+    for (k, n) in names.iter().enumerate() {
+        let w = crate::blockfont::measure(n, bpx).x + 16.0 * bpx;
+        let r = Rect::from_min_size(pos2(x, area.min.y), vec2(w, th));
+        if block_button(ui, r, n, bpx, true) && art.hoard_tab as usize != k {
+            art.hoard_tab = k as u8;
+            art.hoard_scroll = 0.0;
+        }
+        if art.hoard_tab as usize == k {
+            ui.painter().rect_filled(Rect::from_min_size(pos2(r.min.x, r.max.y + bpx), vec2(r.width(), bpx)), 0.0, INK);
+        }
+        x += w + 6.0 * bpx;
+    }
+    let body = Rect::from_min_max(pos2(area.min.x, area.min.y + th + 8.0 * bpx), area.max);
+    match art.hoard_tab {
+        0 => elements_tab(ui, screen, body, bpx, &m),
+        1 => materials_tab(ui, body, bpx, &m, art),
+        _ => home_tab(ui, body, bpx, &m),
+    }
+}
+
+/// The Hoard's elements: the periodic table, each element lit by the mass gathered.
+fn elements_tab(ui: &mut egui::Ui, screen: Rect, area: Rect, bpx: f32, m: &dft_sim::master::Master) {
+    let atoms: f64 = m.elements.values().sum();
     let painter = ui.painter().clone();
     let pointer = ui.ctx().pointer_hover_pos();
-    // ---- The periodic table, across the top.
-    let cell = (area.width() / 18.6).min(area.height() * 0.6 / 9.6).floor();
-    let gap = (cell * 0.08).max(1.0);
+    let cell = (area.width() / 18.4).min(area.height() / 9.7).floor();
+    let gap = (cell * 0.07).max(1.0);
     let t0 = pos2(area.min.x + (area.width() - cell * 18.0) / 2.0, area.min.y);
     let most = m.elements.values().cloned().fold(1.0, f64::max).log10();
     let mut hover: Option<(String, f64, usize, Pos2)> = None;
@@ -196,25 +230,23 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
         let y = t0.y + if row >= 8 { (row as f32 - 0.6) * cell } else { row as f32 * cell };
         let r = Rect::from_min_size(pos2(t0.x + col as f32 * cell, y), vec2(cell - gap, cell - gap));
         let kg = m.elements.get(*sym).copied().unwrap_or(0.0);
-        // (Lit by how much is held: cold iron for a trace, to white for the most, by log mass.)
+        // (Lit by how much is held: cold iron for a trace, to white for the most, by log mass; the
+        // whole ladder, not crushed: brightness is the amount, art critic 23 Dec.)
         let (bg, ink) = if kg > 0.0 {
             let u = ((kg.max(1.0).log10() / most.max(1.0)) as f32).clamp(0.0, 1.0);
             let k = (6.0 - u * 5.0).round() as usize;
-            // (The whole ladder, not crushed: brightness is the amount, art critic 23 Dec.)
-            let f = c32(fire[k.min(6)]);
-            (f, if k <= 2 { Color32::from_rgb(20, 16, 14) } else { INK })
+            (c32(fire[k.min(6)]), if k <= 2 { Color32::from_rgb(20, 16, 14) } else { INK })
         } else {
             (Color32::from_rgb(16, 16, 18), FAINT)
         };
         painter.rect_filled(r, 0.0, bg);
         crate::blockfont::text(&painter, pos2(r.min.x + cell * 0.08, r.min.y + cell * 0.08), egui::Align2::LEFT_TOP, &z.to_string(), (cell / 34.0).max(0.6), if kg > 0.0 { ink } else { FAINT }, None);
-        crate::blockfont::text(&painter, r.center() + vec2(0.0, -cell * 0.02), egui::Align2::CENTER_CENTER, sym, (cell / 15.0).max(1.0), ink, None);
+        crate::blockfont::text(&painter, r.center() + vec2(0.0, -cell * 0.04), egui::Align2::CENTER_CENTER, sym, (cell / 14.0).max(1.0), ink, None);
         if kg > 0.0 {
-            crate::blockfont::text(&painter, pos2(r.center().x, r.max.y - cell * 0.08), egui::Align2::CENTER_BOTTOM, &crate::travel::mass(kg), (cell / 32.0).max(0.6), ink, None);
+            crate::blockfont::text(&painter, pos2(r.center().x, r.max.y - cell * 0.08), egui::Align2::CENTER_BOTTOM, &short_mass(kg), (cell / 30.0).max(0.6), ink, None);
         }
         if pointer.is_some_and(|p| r.contains(p)) {
             hover = Some((sym.to_string(), kg, z, r.right_top()));
-            // (Corner blocks, not a line.)
             let t = (cell * 0.12).round().max(2.0);
             for (cx, cy) in [(r.min.x, r.min.y), (r.max.x - t, r.min.y), (r.min.x, r.max.y - t), (r.max.x - t, r.max.y - t)] {
                 painter.rect_filled(Rect::from_min_size(pos2(cx, cy), vec2(t, t)), 0.0, INK);
@@ -225,87 +257,186 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
     {
         let kx = t0.x + 3.0 * cell;
         let ky = t0.y + cell * 1.2;
-        crate::blockfont::text(&painter, pos2(kx, ky), egui::Align2::LEFT_TOP, "TRACE", (cell / 30.0).max(0.6), DIM, None);
-        let sw = cell * 0.5;
+        crate::blockfont::text(&painter, pos2(kx, ky), egui::Align2::LEFT_TOP, "TRACE", (cell / 28.0).max(0.6), DIM, None);
+        let sw = cell * 0.55;
         for (i, k) in (1..=6).rev().enumerate() {
-            painter.rect_filled(Rect::from_min_size(pos2(kx + i as f32 * sw, ky + cell * 0.3), vec2(sw - 1.0, sw)), 0.0, c32(fire[k]));
+            painter.rect_filled(Rect::from_min_size(pos2(kx + i as f32 * sw, ky + cell * 0.32), vec2(sw - 1.0, sw)), 0.0, c32(fire[k]));
         }
-        crate::blockfont::text(&painter, pos2(kx + 6.0 * sw, ky), egui::Align2::RIGHT_TOP, &format!("MOST {}", crate::travel::mass(10f64.powf(most))), (cell / 30.0).max(0.6), DIM, None);
+        crate::blockfont::text(&painter, pos2(kx + 6.0 * sw, ky), egui::Align2::RIGHT_TOP, &format!("MOST {}", crate::travel::mass(10f64.powf(most))), (cell / 28.0).max(0.6), DIM, None);
+        let found = m.elements.values().filter(|v| **v > 0.0).count();
+        crate::blockfont::text(&painter, pos2(kx, ky + cell * 1.1), egui::Align2::LEFT_TOP, &format!("{found} OF 118 ELEMENTS GATHERED"), (cell / 26.0).max(0.6), INK, None);
     }
-    // ---- Below: the codex of unprocessed materials (left), parts and machines home (right).
-    let by = t0.y + cell * 9.6 + 10.0 * bpx;
-    let left = Rect::from_min_max(pos2(area.min.x, by), pos2(area.center().x - 6.0 * bpx, area.max.y));
-    let right = Rect::from_min_max(pos2(area.center().x + 6.0 * bpx, by), pos2(area.max.x, area.max.y));
-    crate::blockfont::text(&painter, left.min, egui::Align2::LEFT_TOP, "UNPROCESSED", bpx * 1.3, INK, Some(SHADOW));
-    crate::blockfont::text(&painter, right.min, egui::Align2::LEFT_TOP, "BROUGHT HOME TO BREAK DOWN", bpx * 1.3, INK, Some(SHADOW));
-    let mut held: Vec<(&String, &f64)> = m.hold.iter().filter(|(_, kg)| **kg > 0.0).collect();
-    held.sort_by(|a, b| b.1.total_cmp(a.1));
-    let row_h = 10.0 * bpx;
-    let mut yy = left.min.y + 14.0 * bpx;
-    let mut shown = 0;
-    for (name, kg) in &held {
-        if yy + row_h > left.max.y {
-            break;
-        }
-        let (colr, comp, dens) = {
-            let mats = art.mats();
-            match mats.id(name) {
-                Ok(id) => {
-                    let mt = mats.get(id);
-                    let mut cmp: Vec<(String, f64)> = mt.composition.iter().map(|(k, v)| (k.clone(), *v)).collect();
-                    cmp.sort_by(|a, b| b.1.total_cmp(&a.1));
-                    (mt.colour, cmp.iter().take(3).map(|(e, f)| format!("{e} {:.0}%", f * 100.0)).collect::<Vec<_>>().join(" "), mt.density)
-                }
-                Err(_) => ([110, 100, 90], String::new(), 0.0),
-            }
-        };
-        painter.rect_filled(Rect::from_min_size(pos2(left.min.x, yy + bpx), vec2(row_h - 2.0 * bpx, row_h - 2.0 * bpx)), 0.0, c8(colr));
-        crate::blockfont::text(&painter, pos2(left.min.x + row_h + 2.0 * bpx, yy), egui::Align2::LEFT_TOP, &name.to_uppercase(), bpx, INK, None);
-        crate::blockfont::text(&painter, pos2(left.min.x + left.width() * 0.52, yy), egui::Align2::RIGHT_TOP, &crate::travel::mass(**kg), bpx, INK, None);
-        // (The density goes first when it will not fit; then letters from the end.)
-        let mut detail = format!("{comp}  {dens:.0} KG/M3");
-        if crate::blockfont::measure(&detail, bpx * 0.8).x > left.width() * 0.43 {
-            detail = comp.clone();
-        }
-        while detail.len() > 4 && crate::blockfont::measure(&detail, bpx * 0.8).x > left.width() * 0.43 {
-            detail.pop();
-        }
-        crate::blockfont::text(&painter, pos2(left.min.x + left.width() * 0.555, yy + bpx), egui::Align2::LEFT_TOP, &detail, bpx * 0.8, DIM, None);
-        yy += row_h;
-        shown += 1;
-    }
-    if shown < held.len() {
-        crate::blockfont::text(&painter, pos2(left.min.x, yy), egui::Align2::LEFT_TOP, &format!("+{} MORE", held.len() - shown), bpx, FAINT, None);
-    }
-    let mut yy = right.min.y + 14.0 * bpx;
-    let mut lines: Vec<(String, u64, bool)> = m.units.iter().map(|(k, n)| (k.clone(), *n, true)).collect();
-    let mut ps: Vec<(String, u64, bool)> = m.parts.iter().map(|(k, n)| (k.to_uppercase(), *n, false)).collect();
-    ps.sort_by(|a, b| b.1.cmp(&a.1));
-    lines.extend(ps);
-    if lines.is_empty() {
-        crate::blockfont::text(&painter, pos2(right.min.x, yy), egui::Align2::LEFT_TOP, "NOTHING YET: THE NEXT EXIT BRINGS ITS MACHINES HOME", bpx, FAINT, None);
-    }
-    for (name, n, unit) in lines {
-        if yy + row_h > right.max.y {
-            break;
-        }
-        crate::blockfont::text(&painter, pos2(right.min.x, yy), egui::Align2::LEFT_TOP, &name, bpx, if unit { INK } else { DIM }, None);
-        crate::blockfont::text(&painter, pos2(right.max.x, yy), egui::Align2::RIGHT_TOP, &num(n), bpx, INK, None);
-        yy += row_h;
-    }
-    // The hovered element's card.
     if let Some((sym, kg, z, at)) = hover {
         let name = element_name(&sym);
         let share = if atoms > 0.0 { kg / atoms * 100.0 } else { 0.0 };
         let lines = [format!("{}  {}", name.to_uppercase(), z), format!("GATHERED {}", crate::travel::mass(kg)), format!("{share:.3}% OF ALL MATTER")];
-        let w = lines.iter().map(|l| crate::blockfont::measure(l, bpx).x).fold(0.0, f32::max) + 12.0 * bpx;
-        let r = Rect::from_min_size(at + vec2(4.0, 0.0), vec2(w, 36.0 * bpx));
-        let r = if r.max.x > screen.max.x { r.translate(vec2(-(r.width() + cell + 8.0), 0.0)) } else { r };
-        painter.rect_filled(r, 0.0, Color32::from_rgb(16, 15, 15));
-        for (i, l) in lines.iter().enumerate() {
-            crate::blockfont::text(&painter, pos2(r.min.x + 6.0 * bpx, r.min.y + 5.0 * bpx + i as f32 * 10.0 * bpx), egui::Align2::LEFT_TOP, l, bpx, if i == 0 { INK } else { DIM }, None);
+        card(&painter, screen, at, cell, &lines, bpx);
+    }
+}
+
+/// A hover card: its first line bright, the rest dim, kept on the screen.
+fn card(painter: &egui::Painter, screen: Rect, at: Pos2, step: f32, lines: &[String], bpx: f32) {
+    let w = lines.iter().map(|l| crate::blockfont::measure(l, bpx).x).fold(0.0, f32::max) + 12.0 * bpx;
+    let h = 10.0 * bpx + lines.len() as f32 * 10.0 * bpx;
+    let mut r = Rect::from_min_size(at + vec2(4.0, 0.0), vec2(w, h));
+    if r.max.x > screen.max.x {
+        r = r.translate(vec2(-(r.width() + step + 8.0), 0.0));
+    }
+    if r.max.y > screen.max.y {
+        r = r.translate(vec2(0.0, screen.max.y - r.max.y - 4.0));
+    }
+    painter.rect_filled(r, 0.0, Color32::from_rgb(16, 15, 15));
+    painter.rect_filled(Rect::from_min_size(r.min, vec2(r.width(), bpx)), 0.0, DIM);
+    for (i, l) in lines.iter().enumerate() {
+        crate::blockfont::text(painter, pos2(r.min.x + 6.0 * bpx, r.min.y + 5.0 * bpx + i as f32 * 10.0 * bpx), egui::Align2::LEFT_TOP, l, bpx, if i == 0 { INK } else { DIM }, None);
+    }
+}
+
+/// The Hoard's materials: every kind of matter there is, as a catalogue to fill, after the run's
+/// own materials page (stockpile.rs): those found show a swatch grained like the ground, how much
+/// is held and has been gathered, and how they behave; the rest are blanks to find. Hover one for
+/// what it is made of.
+fn materials_tab(ui: &mut egui::Ui, area: Rect, bpx: f32, m: &dft_sim::master::Master, art: &mut HomeArt) {
+    let screen = ui.ctx().content_rect();
+    let pointer = ui.ctx().pointer_hover_pos();
+    // (Gathered first, most first; the blanks after, in the table's order.)
+    let rows: Vec<(String, [u8; 3], f64, u8, f64, String, Vec<(String, f64)>, Option<f64>, f64, f64)> = {
+        let mats = art.mats();
+        let mut v: Vec<_> = (0..mats.len() as u16)
+            .filter(|&id| id != dft_sim::materials::VACUUM)
+            .map(|id| {
+                let mt = mats.get(id);
+                let mut cmp: Vec<(String, f64)> = mt.composition.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                cmp.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let got = m.gathered.get(&mt.name).copied().unwrap_or(0.0).max(m.hold.get(&mt.name).copied().unwrap_or(0.0));
+                let held = m.hold.get(&mt.name).copied().unwrap_or(0.0);
+                (mt.name.clone(), mt.colour, mt.multiplier, mt.hardness, mt.density, format!("{:?}", mt.state).to_uppercase(), cmp, mt.melts_at_k, got, held)
+            })
+            .collect();
+        v.sort_by(|a, b| (b.8 >= 1.0).cmp(&(a.8 >= 1.0)).then(b.8.total_cmp(&a.8)));
+        v
+    };
+    let found = rows.iter().filter(|r| r.8 >= 1.0).count();
+    let painter = ui.painter().clone();
+    crate::blockfont::text(&painter, area.min, egui::Align2::LEFT_TOP, &format!("{found} OF {} KINDS OF MATTER FOUND", rows.len()), bpx * 1.1, INK, None);
+    let grid = Rect::from_min_max(pos2(area.min.x, area.min.y + 14.0 * bpx), area.max);
+    let cols = ((grid.width() / (110.0 * bpx)).floor() as usize).clamp(3, 7);
+    let gapx = 4.0 * bpx;
+    let cw = (grid.width() - gapx * (cols as f32 - 1.0)) / cols as f32;
+    let ch = 30.0 * bpx;
+    let total_h = rows.len().div_ceil(cols) as f32 * (ch + gapx);
+    // Its own scroll, by the wheel over it.
+    if pointer.is_some_and(|p| grid.contains(p)) {
+        art.hoard_scroll -= ui.ctx().input(|i| i.smooth_scroll_delta.y);
+    }
+    art.hoard_scroll = art.hoard_scroll.clamp(0.0, (total_h - grid.height()).max(0.0));
+    let clip = painter.with_clip_rect(grid);
+    let mut hovered = None;
+    for (n, row) in rows.iter().enumerate() {
+        let (col, rw) = (n % cols, n / cols);
+        let r = Rect::from_min_size(pos2(grid.min.x + col as f32 * (cw + gapx), grid.min.y + rw as f32 * (ch + gapx) - art.hoard_scroll), vec2(cw, ch));
+        if r.max.y < grid.min.y || r.min.y > grid.max.y {
+            continue;
+        }
+        let known = row.8 >= 1.0;
+        let over = pointer.is_some_and(|p| r.contains(p) && grid.contains(p));
+        clip.rect_filled(r, 0.0, if over { Color32::from_rgb(36, 34, 33) } else { Color32::from_rgb(22, 21, 21) });
+        // Its swatch: a block of its cells, grained as the ground.
+        let sw = (ch - 8.0 * bpx).floor();
+        let cs = (sw / 5.0).floor();
+        for j in 0..5 {
+            for i in 0..5 {
+                let g = 0.8 + 0.35 * unit_hash(n as u64 * 31 + j * 5 + i) as f32;
+                let c = if known { row.1.map(|v| (v as f32 * g).min(255.0) as u8) } else { [34, 33, 34].map(|v| (v as f32 * g) as u8) };
+                clip.rect_filled(Rect::from_min_size(r.min + vec2(4.0 * bpx + i as f32 * cs, 4.0 * bpx + j as f32 * cs), vec2(cs, cs)), 0.0, c8(c));
+            }
+        }
+        let tx = r.min.x + 8.0 * bpx + cs * 5.0;
+        let name = if known { row.0.to_uppercase() } else { "???".into() };
+        let mut nm = name.clone();
+        while nm.len() > 3 && crate::blockfont::measure(&nm, bpx).x > r.max.x - tx - 3.0 * bpx {
+            nm.pop();
+        }
+        crate::blockfont::text(&clip, pos2(tx, r.min.y + 4.0 * bpx), egui::Align2::LEFT_TOP, &nm, bpx, if known { INK } else { FAINT }, None);
+        if known {
+            crate::blockfont::text(&clip, pos2(tx, r.min.y + 13.5 * bpx), egui::Align2::LEFT_TOP, &format!("HELD {}", crate::travel::mass(row.9)), bpx * 0.8, DIM, None);
+            crate::blockfont::text(&clip, pos2(tx, r.min.y + 21.0 * bpx), egui::Align2::LEFT_TOP, &format!("X{:.2}  HARD {}", row.2, row.3), bpx * 0.75, FAINT, None);
+        } else {
+            crate::blockfont::text(&clip, pos2(tx, r.min.y + 13.5 * bpx), egui::Align2::LEFT_TOP, "NOT YET FOUND", bpx * 0.8, FAINT, None);
+        }
+        if over && known {
+            hovered = Some((n, r.right_top()));
         }
     }
+    // The scroll's place, in blocks at the right edge.
+    if total_h > grid.height() {
+        let k = grid.height() / total_h;
+        let bar = Rect::from_min_size(pos2(grid.max.x + 3.0 * bpx, grid.min.y + art.hoard_scroll * k), vec2(1.5 * bpx, grid.height() * k));
+        painter.rect_filled(bar, 0.0, FAINT);
+    }
+    if let Some((n, at)) = hovered {
+        let row = &rows[n];
+        let mut lines = vec![format!("{}  {}", row.0.to_uppercase(), row.5), format!("GATHERED {}   HELD {}", crate::travel::mass(row.8), crate::travel::mass(row.9))];
+        let main: Vec<String> = row.6.iter().filter(|(_, f)| *f >= 0.001).map(|(e, f)| format!("{} {:.1}%", e.to_uppercase(), f * 100.0)).collect();
+        for chunk in main.chunks(4) {
+            lines.push(chunk.join("  "));
+        }
+        let tr = row.6.iter().filter(|(_, f)| *f < 0.001).count();
+        if tr > 0 {
+            lines.push(format!("AND TRACES OF {tr} MORE"));
+        }
+        lines.push(format!("{:.0} KG/M3   WORTH X{:.2}   HARDNESS {} OF 10", row.4, row.2, row.3));
+        if let Some(k) = row.7 {
+            lines.push(format!("MELTS AT {k:.0} K"));
+        }
+        card(&painter, screen, at, 0.0, &lines, bpx);
+    }
+}
+
+/// A mass in a few characters (no decimals from 100 up): for the table's cells.
+fn short_mass(kg: f64) -> String {
+    let s = crate::travel::mass(kg);
+    match s.split_once(' ') {
+        Some((n, u)) => match n.parse::<f64>() {
+            Ok(v) if v >= 100.0 => format!("{v:.0} {u}"),
+            _ => s,
+        },
+        None => s,
+    }
+}
+
+fn unit_hash(k: u64) -> f64 {
+    dft_sim::noise::unit(dft_sim::noise::hash(0x5EED, k as i64, 0, 7))
+}
+
+/// The Hoard's machines and parts brought home to break down.
+fn home_tab(ui: &mut egui::Ui, area: Rect, bpx: f32, m: &dft_sim::master::Master) {
+    let painter = ui.painter().clone();
+    let left = Rect::from_min_max(area.min, pos2(area.center().x - 10.0 * bpx, area.max.y));
+    let right = Rect::from_min_max(pos2(area.center().x + 10.0 * bpx, area.min.y), area.max);
+    crate::blockfont::text(&painter, left.min, egui::Align2::LEFT_TOP, "MACHINES", bpx * 1.3, INK, Some(SHADOW));
+    crate::blockfont::text(&painter, right.min, egui::Align2::LEFT_TOP, "PARTS", bpx * 1.3, INK, Some(SHADOW));
+    let row_h = 11.0 * bpx;
+    let list = |rect: Rect, items: Vec<(String, u64)>| {
+        let mut yy = rect.min.y + 16.0 * bpx;
+        if items.is_empty() {
+            crate::blockfont::text(&painter, pos2(rect.min.x, yy), egui::Align2::LEFT_TOP, "NOTHING YET: THE NEXT EXIT BRINGS THEM HOME", bpx, FAINT, None);
+        }
+        for (name, n) in items {
+            if yy + row_h > rect.max.y {
+                break;
+            }
+            crate::blockfont::text(&painter, pos2(rect.min.x, yy), egui::Align2::LEFT_TOP, &name.to_uppercase(), bpx, INK, None);
+            crate::blockfont::text(&painter, pos2(rect.max.x, yy), egui::Align2::RIGHT_TOP, &num(n), bpx, INK, None);
+            yy += row_h;
+        }
+    };
+    let mut units: Vec<(String, u64)> = m.units.iter().map(|(k, n)| (k.clone(), *n)).collect();
+    units.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut parts: Vec<(String, u64)> = m.parts.iter().map(|(k, n)| (k.clone(), *n)).collect();
+    parts.sort_by(|a, b| b.1.cmp(&a.1));
+    list(left, units);
+    list(right, parts);
 }
 
 fn num(n: u64) -> String {
