@@ -60,6 +60,10 @@ levers and refits, which the run tree will drive):
   The player picks priorities, not upgrades: with one pick of three
   branches, the pick gets 50% of research mass and energy and the others
   25% each. The number of picks grows through the meta tree.
+- Cost is the only gate (Benjamin, 23 Dec): every upgrade for a unit is there, most hidden until
+  the one before is revealed, and no level is capped. A high level can cost more than a whole
+  body is worth and so never finish on it. Branches whose next upgrade is out of reach need
+  locking out (to design: docs/design/meta-tree.md, question 13).
 - When an upgrade completes, the units get it (haulers are refitted in place
   by couriers, docs/design/unit-pipeline.md §4) and the branch moves on.
 

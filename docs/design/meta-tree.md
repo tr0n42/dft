@@ -40,7 +40,7 @@ The rule is Benjamin's (15 Dec, docs/design/upgrade-flow.md):
 - **Run** is numbers. Capacity, rates, caps, costs, a unit's levers. Reset every round, researched
   all at once by priority share. If it's "+x% to something a unit already does", it is run.
 - **Meta** unlocks things. A unit, a device, a weapon, a feature, a new kind of choice, or
-  something that decides what the run tree holds (more paths, finer shares, tier ceilings). It
+  something that decides how the run tree is played (more paths, finer shares). It
   is linear, paid at the Forge with core samples and elements, and permanent. "It does things like
   unlocks the Sapper and then the nuclear sapper."
 - **Lottery** is permanent and passive, from a small +x% to a lever ("permanently upgrade our
@@ -135,6 +135,16 @@ Edge cases, decided this way (each is an open question below):
   defences delay and never win, and a world strong enough to hold off today's swarm for good
   rates Impossible on the difficulty scale (question 10). The game-flow critic's brief
   (.claude/agents/critic-gameflow.md) was corrected the same day.
+- **In-run upgrades are gated by cost, not caps (decided, Benjamin 23 Dec).** "All in run
+  upgrades for a unit are available but most are hidden until the one before them is revealed.
+  The gate to a full upgrade tree is not a hard cap, it's the cost of the upgrade. For example, a
+  higher level cutter speed upgrade could cost more in materials than a whole asteroid is worth.
+  Therefore, it would never finish." A unit's branch is in the run once the unit is (its meta
+  unlock). Inside it, nothing is sealed by meta and no level is capped. Each upgrade shows once
+  the one before it is revealed, and the rising price is what stops a branch on a small body.
+  The run tree has no tier ceilings. Still to design: "we need a way to lock out branches once
+  their upgrades become unaffordable", so research isn't poured into an upgrade that can never
+  finish (see question 13).
 - **Weapons come in families (decided, Benjamin 23 Dec).** "Orbital strikes are a meta branch
   that occurs after the second sapper upgrade when we learn to harvest nuclear explosives.
   Families are correct. The in run upgrades are in their own branch as well and we can allocate
@@ -294,6 +304,12 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     rich matter and special Hearts, and at last choosing what a target holds. Defences only hold
     the swarm off. One that can hold off today's swarm for good rates Impossible (see the edge
     cases above).
-13. **Run branches per unit.** Should a unit's run branch appear only after its meta unlock (as
-    the `after` lines here assume), or always show, sealed?
+13. ~~**Run branches per unit.** Should a unit's run branch appear only after its meta unlock (as
+    the `after` lines here assume), or always show, sealed?~~ **Answered, 23 Dec:** every in-run upgrade for a
+    unit is there, most hidden until the one before is revealed, and cost is the only gate (see
+    the edge cases above). Open: locking out a branch once its next upgrade is unaffordable.
+    A proposal for Benjamin: compare the next upgrade's price with what is left to eat on this
+    body (the remaining mass and energy, from the estimate). When it costs more, the branch shows
+    OUT OF REACH, takes no research, and its priority share flows to the branches still
+    in reach. It opens again on a bigger body, or if the swarm finds more (a lode, a Heart).
 14. **The universe census.** What does completing it give: a number on the Hoard, or a reward?
