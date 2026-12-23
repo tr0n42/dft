@@ -92,7 +92,7 @@ The meta tree is a project of its own. These five work now:
 - **The grade.** From the estimate's middle in minutes: F under 15, D 22, C 30, B 40, A 52, S 68,
   S+ 90, S++ beyond.
   To be replaced (Benjamin, 23 Dec): a difficulty relative to the swarm's current tech, shown as a
-  sliding scale with notches from Trivial to Impossible (docs/design/meta-tree.md, question 10).
+  thermostat-like scale, Fair at the centre, notches out to Trivial (left) and Impossible (right) (docs/design/meta-tree.md, question 10).
 
 ## The screens
 
