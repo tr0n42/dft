@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 162 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 163 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 85 | 23 | 162 |
+| Nodes | 54 | 85 | 24 | 163 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 35 | 1 | 57 |
-| Idea | 15 | 43 | 22 | 80 |
+| Idea | 15 | 43 | 23 | 81 |
 
-By branch: SWARM 22, HULLS 6, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 16, KNOWLEDGE 11.
-By stage: 1: 32, 2: 37, 3: 36, 4: 27, 5: 17, 6: 13.
+By branch: SWARM 22, HULLS 7, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 16, KNOWLEDGE 11.
+By stage: 1: 32, 2: 37, 3: 36, 4: 27, 5: 18, 6: 13.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -69,7 +69,7 @@ Edge cases, decided this way (each is an open question below):
   of the special units. Each special unit will get an elite variant that mitigates its weaknesses
   and makes it more efficient, all through the meta tree. When the elite version is unlocked, it
   is buildable at the start of every run so not tech tree dependent." So the sapper, tunneler,
-  heat sink, forester and abductor each get an ELITE node after it in the meta tree. Once it's
+  heat sink, siphon, forester and abductor each get an ELITE node after it in the meta tree. Once it's
   unlocked, every run can build it from the first minute, with no run-tree research in front of
   it. The five premium units of swarm-production.md (magma diver, seer, beam relay, deep hauler,
   core lance) are gone as units of their own. Their ideas are seeds for the revamp: the core lance
@@ -110,9 +110,11 @@ Edge cases, decided this way (each is an open question below):
   2. **Accumulator:** it solves the early energy crisis as the swarm grows.
   3. **Tunneler:** it makes digging efficient and gets the swarm through harder material.
   4. **Heat sink:** the magma layer comes next.
-  5. **Forester:** for planets that hold plant life in mass.
-  6. **Abductor:** when life becomes a problem, with defences or lots of things that run away.
-  These six moved into HULLS (from WEAPONS, POWER and MACHINES), each following the one before.
+  5. **Siphon:** drinks liquids and gas (seas, air, a liquid outer core). Placed the same day:
+     "The siphon should probably sit after the heat sink but before the walkers."
+  6. **Forester:** for planets that hold plant life in mass.
+  7. **Abductor:** when life becomes a problem, with defences or lots of things that run away.
+  These moved into HULLS (from WEAPONS, POWER and MACHINES), each following the one before.
   The Accumulator also still follows the furnace ship, so the POWER line hangs off it. Each
   hull's run branches and its elite (question 1) still hang under it. The Forge page's legend has
   the new branch. Bodies can now be gated on a hull: a body that needs the tunneler's tier
@@ -169,10 +171,10 @@ worth having at full strength from a run's first minute.
 
 **Stage 4, rocky and living worlds** (strata, oceans, plants and animals; the first Hearts,
 at the centre of the richer worlds). Life to eat:
-**forester and abductor**, biomass and the menagerie. Seas and air: the siphon. Bigger bodies need
+**forester and abductor**, biomass and the menagerie. Seas and air: **the siphon**, the hull between the heat sink and the walkers. Bigger bodies need
 more power: the **fusion star** and **fusion cells**, the herd, the reinforcement drop, the living battery, brood
 chambers. The toybox widens: kinetic rain, **ion cannon** ("an alternate digging mechanism in the
-long run"), solar lance, acid, seismic resonator. The necromancer.
+long run"), solar lance, acid, seismic resonator.
 
 **Stage 5, civilised and Earth-size worlds.** Defences fire back and escalate as the swarm comes
 near, so silence starts to pay: **the quiet**, then the dark hull and dark wake in the lottery. The
@@ -236,7 +238,10 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
 8. ~~**Early launch** (leave a body before its core, the plan's "launch from anywhere"): in?~~
    **Answered, 23 Dec:** in, one of the first meta unlocks. It prevents soft locks, at the cost of
    less material and no core. Upgrades bring home growing fractions of the core, never a Heart.
-9. **Necromancer and siphon** are in the plan's old class list but not the 10 Nov roster. Keep?
+9. ~~**Necromancer and siphon** are in the plan's old class list but not the 10 Nov roster. Keep?~~
+   **Answered, 23 Dec:** both stay. The necromancer is a lottery win: "a super fast ship that just
+   goes around resurrecting rapidly as long as there's energy to do so." The siphon is a hull
+   between the heat sink and the walkers (forester, abductor), with its own elite.
 10. **Does the grade multiply the reward** (core value, lottery spins), so harder bodies pay more?
 11. **What a lottery spin costs** (cores, rare matter, a share of the haul?) and whether outcomes
     can be rerolled or only stacked.

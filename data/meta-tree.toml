@@ -14,7 +14,7 @@
 #           lottery (the Evolutionary Accelerator's gamble: permanent, from +x% to game changers)
 #   branch  SWARM | HULLS | ORBITAL | MACHINES | WEAPONS | POWER | MATTER | VOYAGE | KNOWLEDGE
 #           (HULLS is the linear line of new hull types, one tier of planet clearing each:
-#           Benjamin, 23 Dec, sapper > accumulator > tunneler > heat sink > forester > abductor; ORBITAL the orbital
+#           Benjamin, 23 Dec, sapper > accumulator > tunneler > heat sink > siphon > forester > abductor; ORBITAL the orbital
 #           strikes, opened after the nuclear sapper, Benjamin 23 Dec)
 #   stage   1-6 on the journey: 1 the first rounds near home (small asteroids), 2 bigger and
 #           metal asteroids, 3 active planetoids (magma, the first deep cores), 4 rocky and living
@@ -221,13 +221,13 @@ source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
 [[node]]
 id = "necromancer"
 name = "NECROMANCER"
-tree = "meta"
+tree = "lottery"
 branch = "SWARM"
 stage = 4
-after = ["overhaul"]
+after = ["evolutionary-accelerator"]
 state = "idea"
-blurb = "Raises intact wrecks. Dear in energy."
-source = "docs/design/game-design-plan.md, decision log (Necromancer; revival costs a large amount of energy)"
+blurb = "A super fast ship. Raises wrecks as fast as energy allows."
+source = "Benjamin, 23 Dec: \"I want the Necro as a lottery win. it's a super fast ship that just goes around resurrecting rapidly as long as there's energy to do so.\"; docs/design/game-design-plan.md, decision log (Necromancer)"
 
 [[node]]
 id = "sky-city"
@@ -512,7 +512,7 @@ name = "FORESTER"
 tree = "meta"
 branch = "HULLS"
 stage = 4
-after = ["heat-sink"]
+after = ["siphon"]
 state = "partly"
 blurb = "Flies past the swarm's edge. Shears and burns plant life."
 source = "Benjamin, 22 Dec: \"Your objective is to consume all life in the galaxy.\" (docs/design/ground-units.md)"
@@ -576,12 +576,23 @@ source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Ea
 id = "siphon"
 name = "SIPHON"
 tree = "meta"
-branch = "MACHINES"
+branch = "HULLS"
 stage = 4
 after = ["heat-sink"]
 state = "idea"
 blurb = "Drinks liquids and gas. Seas and air go too."
-source = "docs/design/game-design-plan.md (Siphon class); docs/design/ground-units.md (\"gas-harvesting bots may come later\")"
+source = "Benjamin, 23 Dec: \"The siphon should probably sit after the heat sink but before the walkers.\"; docs/design/game-design-plan.md (Siphon class)"
+
+[[node]]
+id = "elite-siphon"
+name = "ELITE SIPHON"
+tree = "meta"
+branch = "MACHINES"
+stage = 5
+after = ["siphon"]
+state = "idea"
+blurb = "The siphon, its weaknesses designed out. Built from a run's first minute."
+source = "Benjamin, 23 Dec: \"Each special unit will get an elite variant that mitigaes its weaknesses and makes it more efficient, all through the meta tree.\" (the siphon joined the hull line the same day)"
 
 # ---------------------------------------------------------------- POWER
 

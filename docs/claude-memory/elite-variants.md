@@ -7,7 +7,7 @@ metadata:
 
 Benjamin, 23 Dec 2026 (meta-tree open question 1): "we will be revamping all of the special units. Each special unit will get an elite variant that mitigates its weaknesses and makes it more efficient, all through the meta tree. when the elite version is unlocked, it is buildable at the start of every run so not tech tree dependent."
 
-So swarm-production.md's five premium units (magma diver, seer, beam relay, deep hauler, core lance) are no longer units of their own. The sapper, tunneler, heat sink, forester and abductor each get an ELITE node in data/meta-tree.toml. The premium ideas are only seeds for the revamp.
+So swarm-production.md's five premium units (magma diver, seer, beam relay, deep hauler, core lance) are no longer units of their own. The sapper, tunneler, heat sink, siphon (added to the hulls the same day), forester and abductor each get an ELITE node in data/meta-tree.toml. The premium ideas are only seeds for the revamp.
 
 **Why:** the special units are being redesigned as a group. An elite fixes its base unit's weaknesses rather than adding a new job.
 

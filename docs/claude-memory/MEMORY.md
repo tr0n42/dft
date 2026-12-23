@@ -59,7 +59,8 @@
 - [Elite variants](elite-variants.md) — 23 Dec: premium units dropped; each special unit gets a meta-unlocked elite, buildable from every run's start
 - [Cores and Hearts](cores-and-hearts.md) — 23 Dec: common cores pay samples + element (early meta); exotic one-tile Hearts feed advanced research; CORES tab; early launch forfeits the core (salvage upgrades, never Hearts)
 - [Forge prices](forge-prices.md) — 23 Dec: unlocks cost core samples + kt-Mt-Tt of elements, never ores; mother swarm converts ore brought home (rate/efficiency path)
-- [Hull ladder](hull-ladder.md) — 23 Dec: linear HULLS branch: sapper > accumulator > tunneler > heat sink > forester > abductor; one planet-clearing tier each, gates content
+- [Hull ladder](hull-ladder.md) — 23 Dec: linear HULLS branch: sapper > accumulator > tunneler > heat sink > siphon > forester > abductor; one planet-clearing tier each, gates content
 - [Cell density is meta](cell-density-meta.md) — 23 Dec: fission/fusion/antimatter/singularity cells unlock for good, each a major costly step; run upgrade to be removed
 - [Weapon families](weapon-families.md) — 23 Dec: weapons are meta families; ORBITAL meta branch after the nuclear sapper; in-run weapon upgrades are their own prioritisable run branch
 - [Game speed](game-speed.md) — 23 Dec: meta unlocks 2x/4x/6x/10x; auto-eases back when a big blast would cost frames
+- [Necromancer is a lottery win](necromancer-lottery.md) — 23 Dec: super fast ship resurrecting wrecks while energy lasts; not a hull

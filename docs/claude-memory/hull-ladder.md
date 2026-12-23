@@ -1,6 +1,6 @@
 ---
 name: hull-ladder
-description: 23 Dec: a linear HULLS branch in the meta tree gates content by hull: sapper > accumulator > tunneler > heat sink > forester > abductor, one planet-clearing tier each
+description: 23 Dec: a linear HULLS branch in the meta tree gates content by hull: sapper > accumulator > tunneler > heat sink > siphon > forester > abductor, one planet-clearing tier each
 metadata:
   type: project
 ---
@@ -11,8 +11,9 @@ Benjamin, 23 Dec 2026 (meta-tree open question 4): the meta tree has "a rather l
 2. Accumulator: solves the early energy crisis as the swarm expands.
 3. Tunneler: makes digging efficient, gets through harder material.
 4. Heat sink: for the magma layer.
-5. Forester: for planets with plant life in mass.
-6. Abductor: when life fights back with defences or runs away.
+5. Siphon: drinks seas, air and liquid cores. Added the same day: "after the heat sink but before the walkers."
+6. Forester: for planets with plant life in mass.
+7. Abductor: when life fights back with defences or runs away.
 
 **Why:** each hull opens a class of bodies, so the hull line is the spine of progress.
 
