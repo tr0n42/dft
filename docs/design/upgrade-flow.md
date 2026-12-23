@@ -62,8 +62,9 @@ levers and refits, which the run tree will drive):
   25% each. The number of picks grows through the meta tree.
 - Cost is the only gate (Benjamin, 23 Dec): every upgrade for a unit is there, most hidden until
   the one before is revealed, and no level is capped. A high level can cost more than a whole
-  body is worth and so never finish on it. Branches whose next upgrade is out of reach need
-  locking out (to design: docs/design/meta-tree.md, question 13).
+  body is worth and so never finish on it. A branch whose next upgrade costs more than the
+  body has left goes out of reach for the rest of the round; its priority share flows to the
+  others (docs/design/meta-tree.md, question 13).
 - When an upgrade completes, the units get it (haulers are refitted in place
   by couriers, docs/design/unit-pipeline.md §4) and the branch moves on.
 

@@ -142,9 +142,9 @@ Edge cases, decided this way (each is an open question below):
   Therefore, it would never finish." A unit's branch is in the run once the unit is (its meta
   unlock). Inside it, nothing is sealed by meta and no level is capped. Each upgrade shows once
   the one before it is revealed, and the rising price is what stops a branch on a small body.
-  The run tree has no tier ceilings. Still to design: "we need a way to lock out branches once
-  their upgrades become unaffordable", so research isn't poured into an upgrade that can never
-  finish (see question 13).
+  The run tree has no tier ceilings. A branch whose next upgrade costs more than the body has
+  left goes OUT OF REACH: it takes no research, its priority share flows to the branches still
+  in reach, and "once it's out of reach, it's out of reach, it'll not unlock for that round".
 - **Weapons come in families (decided, Benjamin 23 Dec).** "Orbital strikes are a meta branch
   that occurs after the second sapper upgrade when we learn to harvest nuclear explosives.
   Families are correct. The in run upgrades are in their own branch as well and we can allocate
@@ -311,5 +311,6 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     A proposal for Benjamin: compare the next upgrade's price with what is left to eat on this
     body (the remaining mass and energy, from the estimate). When it costs more, the branch shows
     OUT OF REACH, takes no research, and its priority share flows to the branches still
-    in reach. It opens again on a bigger body, or if the swarm finds more (a lode, a Heart).
+    in reach. **Decided:** "once it's out of reach, it's out of reach, it'll not unlock for that
+    round." The lockout is final for the round, and the branch is open again on the next body.
 14. **The universe census.** What does completing it give: a number on the Hoard, or a reward?

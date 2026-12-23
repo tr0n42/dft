@@ -67,4 +67,4 @@
 - [Difficulty scale](difficulty-scale.md) — 23 Dec: target grade = difficulty vs current swarm tech, thermostat slider, Fair at centre, Trivial left, Impossible right; reward curve unconfirmed
 - [Lottery spins](lottery-spins.md) — 23 Dec: spins cost core samples, rising in whole cores; rerolls are meta; tech-level gating still open
 - [The quiet is the prey's](quiet-is-the-prey.md) — 23 Dec: worlds are quiet out of fear, swarm never hides (no stealth upgrades); detection path; defences only delay
-- [Cost gates the run tree](cost-gates-run-tree.md) — 23 Dec: no caps/meta seals in-run, rising cost is the gate; lock out unaffordable branches (open)
+- [Cost gates the run tree](cost-gates-run-tree.md) — 23 Dec: no caps in-run, rising cost is the gate; unaffordable branch goes OUT OF REACH for the round, share flows to others
