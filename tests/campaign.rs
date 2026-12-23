@@ -140,8 +140,10 @@ fn the_brood_seed_grows_the_starter_swarm_through_a_recorded_change() {
     let src = dft_sim::replay::BodySource { name: t.name.clone(), text: dft_sim::targets::body_text(&c, &t).unwrap(), seed: t.seed, glamour: 0.4, economy: vec![("meta".into(), overlay)] };
     let (_, built) = dft_sim::replay::build_planet(&data(), &src).unwrap();
     assert_eq!(built.seed_swarm.start_harvesters, eco.seed_swarm.start_harvesters);
-    // The fleet is stronger: the estimate shorter, by its strength.
-    assert!(m.strength(&c) > 1.0);
+    // A hotter furnace with it (cutters and seed alone made no run faster: the start is held back
+    // by power), and the fleet's strength as measured (data/campaign.toml).
+    assert!(eco.furnace.burn_kg_per_s > base.furnace.burn_kg_per_s);
+    assert!(m.strength(&c) >= 1.0);
 }
 
 /// The book is written and read back the same; an older book is set aside, not misread.

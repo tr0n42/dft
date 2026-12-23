@@ -188,7 +188,7 @@ fn sample(p: &Planet, eco: &crate::economy::Economy, n: u32, salt: u64) -> Sampl
 /// The time estimate (s) from the body's work (m^2 x work per m^2) and its core.
 pub fn eta(camp: &Campaign, eco: &crate::economy::Economy, work: f64, core_r: f64, core_hardness: f64) -> f64 {
     let e = &camp.eta;
-    e.a * work.max(1.0).powf(e.b) + e.c * core_r * eco.harvester.dig_s_for(core_hardness)
+    e.a * work.max(1.0).powf(e.b) + e.c * core_r * eco.harvester.dig_s_for(core_hardness) + e.d
 }
 
 fn core_hardness(p: &Planet) -> f64 {
@@ -219,7 +219,7 @@ pub fn terms(eco: &crate::economy::Economy, p: &Planet) -> (f64, f64) {
 /// The model's estimate from a dense sample: what the survey converges on.
 pub fn model_eta(camp: &Campaign, eco: &crate::economy::Economy, p: &Planet) -> f64 {
     let (w, c) = terms(eco, p);
-    camp.eta.a * w.max(1.0).powf(camp.eta.b) + camp.eta.c * c
+    camp.eta.a * w.max(1.0).powf(camp.eta.b) + camp.eta.c * c + camp.eta.d
 }
 
 /// A body of any kind, for calibration: kinds in turn, sizes spread over the offer's range.

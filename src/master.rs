@@ -111,6 +111,9 @@ pub struct EtaSpec {
     pub a: f64,
     pub b: f64,
     pub c: f64,
+    /// A fixed term (s): the arrival and the ramp up from the seed's cutters, whatever the body.
+    #[serde(default)]
+    pub d: f64,
 }
 
 /// A kind of body the survey can find (data/campaign.toml `[[kind]]`).
@@ -168,8 +171,10 @@ pub struct RunReport {
     pub core_tier: u32,
     pub core_kg: f64,
     pub core_value: f64,
-    /// All the swarm's mass as it left (kg), the core in it; the energy it left with (E, lost).
+    /// All the swarm's mass as it left (kg, physical), the core in it; the energy it left with (E,
+    /// lost). The credit its materials' multipliers added (kg of credited mass, not matter).
     pub haul_kg: f64,
+    pub bonus_kg: f64,
     pub energy_lost: f64,
     /// Of the body: the share eaten.
     pub eaten: f64,
@@ -582,6 +587,12 @@ impl crate::swarm::Sim {
         let core = p.core.as_ref();
         let prize = self.prize.as_ref();
         let ex = &self.exit;
+        // The haul in kilograms: the swarm's mass is credited (kg times each material's
+        // multiplier); the ledger's bonus share is taken off (the accuracy critic, 23 Dec: "The
+        // book takes credited value home as matter").
+        let l = &self.world.ledger;
+        let physical = if l.credited > 0.0 { (1.0 - l.bonus / l.credited).clamp(0.05, 1.0) } else { 1.0 };
+        let credited = if ex.haul_kg > 0.0 { ex.haul_kg } else { self.mass.max(0.0) };
         RunReport {
             body: p.spec.name.clone(),
             seed: p.spec.seed,
@@ -593,7 +604,8 @@ impl crate::swarm::Sim {
             core_tier: core.map_or(0, |c| c.tier as u32),
             core_kg: prize.map_or(0.0, |x| x.mass_kg),
             core_value: prize.map_or(0.0, |x| x.value),
-            haul_kg: if ex.haul_kg > 0.0 { ex.haul_kg } else { self.mass.max(0.0) },
+            haul_kg: credited * physical,
+            bonus_kg: credited * (1.0 - physical),
             energy_lost: ex.energy_lost,
             eaten: self.consumed_share(),
             cutters_built: self.harvesters_built,

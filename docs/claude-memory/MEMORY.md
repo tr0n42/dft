@@ -5,7 +5,7 @@
 - [Fauna plan](fauna-plan.md) — plants L1e/panic first, then fauna; capture multiplier + menagerie records
 - [Perf workflow](perf-workflow.md) — "500k cutters with X" staged bench; measure impacts, one file per unit
 - [Dev planet](dev-planet.md) — dev-planet.toml exercises every drone; add each new drone's work to it
-- [Test windows on Claude's desktop](test-window-corner.md) — off screen until on Claude Code's own desktop, then its top-right corner; check --where-host first
+- [Test windows off screen](test-window-corner.md) — test runs stay off screen (since 21 Dec); corner only with DFT_TEST_ON_SCREEN=1 and his OK
 - [Orbital weapons plan](orbital-weapons-plan.md) — spotters call kinetic strikes; weapons as levers in the destructive toybox
 - [Terrain deformation is general](terrain-deformation-general.md) — ground moves smoothly every frame via one shared system for all explosions
 - [Dev log](devlog.md) — running milestone dev-log site in devlog/, one artifact; update the current page as work lands
@@ -53,3 +53,6 @@
 - [Cutter behaviour](cutter-behaviour.md) — locust swarm with terrifying elegance; statistical cutters approved, order of work
 - [Energy storage ships](energy-creature.md) — 20 Dec: storage is ships cruising over the swarm (creature dropped); five cell kinds, fluid layers, insect looks
 - [Noita look](noita-look.md) — 20 Dec: grey flat machines betray the grimy Noita pixel look; mostly mechanical; shared parts library first
+- [Nothing from nowhere](courier-lifecycle-rule.md) — every craft/courier/cutter spawns at a real launch point (craft or opaque swarm spot), despawns only on landing
+- [UI font and voice](ui-font-voice.md) — own DFT Block font everywhere; terse game-voice copy, details on hover, no AI-sounding sentences
+- [Home base loop](home-base-loop.md) — 23 Dec: full loop built (pulse, trip, city, survey offers); meta/lottery placeholders; open calls listed

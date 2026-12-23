@@ -60,6 +60,9 @@ pub struct TripShow {
     pub home: bool,
     pub from: String,
     pub to: String,
+    /// The body's seed (the trip's heading) and the haul's colours (the arc wears a little of them).
+    pub trip_salt: u64,
+    pub mix: Vec<[u8; 3]>,
 }
 
 #[derive(Resource)]
@@ -83,11 +86,20 @@ pub struct Campaign {
     pub sky: Arc<Mutex<Option<Arc<Vec<u8>>>>>,
     /// A sample book, not the player's (home-base.bat with no runs yet): never written.
     pub sample: bool,
+    /// The new body is built (the trip out holds short of its landing until it is).
+    pub body_ready: bool,
+    /// The starter swarm's weight (kg), and the upgrade levels it was worked out for (reading the
+    /// economy files every frame cost 3 ms: the performance critic, 23 Dec).
+    starter: Option<(u64, f64)>,
+    /// The offer changed: the pages' thumbnails are let go.
+    pub thumbs_stale: bool,
+    /// The home rock's cells for the city (RGB), made on the sky's thread, off the frame.
+    pub rock: Arc<Mutex<Option<Vec<u8>>>>,
 }
 
 impl Default for Campaign {
     fn default() -> Self {
-        Campaign { on: false, spec: None, master: Master::default(), path: PathBuf::new(), leg: Leg::Play, page: Page::City, trip: None, offers: Default::default(), offers_asked: None, pick: None, msg: None, booked: None, gone_at: None, sky: Default::default(), sample: false }
+        Campaign { on: false, spec: None, master: Master::default(), path: PathBuf::new(), leg: Leg::Play, page: Page::City, trip: None, offers: Default::default(), offers_asked: None, pick: None, msg: None, booked: None, gone_at: None, sky: Default::default(), sample: false, body_ready: true, starter: None, thumbs_stale: false, rock: Default::default() }
     }
 }
 
@@ -164,7 +176,7 @@ pub fn startup(on: bool, home: bool, glamour: f64) -> Start {
         let last = c.master.run.last().cloned().unwrap_or_default();
         let days = c.master.trip_days(&spec, 0.1);
         let trip = Trip { from_day: c.master.days - days, to_day: c.master.days, ly: 0.1, warp: c.master.warp(&spec), pulse_share: last.pulse_share.max(0.1), pulse_kg: last.pulse_kg, arrive_kg: last.home_kg };
-        c.trip = Some(TripShow { t0: 0.5, trip, home: k != "out", from: last.report.body.to_uppercase(), to: "HOME".into() });
+        c.trip = Some(TripShow { t0: 0.5, trip, home: k != "out", from: last.report.body.to_uppercase(), to: "HOME".into(), trip_salt: last.report.seed, mix: Vec::new() });
         c.leg = Leg::Trip;
     }
     Start { campaign: c, recipe }
@@ -239,9 +251,13 @@ impl Campaign {
 
     /// The home sky's panorama, on a thread (the same one every trip and the city use).
     fn start_sky(&mut self) {
-        let slot = self.sky.clone();
+        let (slot, rock) = (self.sky.clone(), self.rock.clone());
         let seed = self.master.seed;
+        let spec = self.spec.clone();
         std::thread::spawn(move || {
+            if let Some(spec) = spec {
+                *rock.lock().unwrap() = Some(crate::home::home_rock(&spec, seed));
+            }
             let px = crate::galaxy::sky(crate::galaxy::HOME_GALAXY, seed);
             *slot.lock().unwrap() = Some(Arc::new(px));
         });
@@ -255,6 +271,7 @@ impl Campaign {
         }
         self.offers_asked = Some(key);
         self.pick = None;
+        self.thumbs_stale = true;
         let (spec, master, slot) = (self.spec.clone().unwrap(), self.master.clone(), self.offers.clone());
         std::thread::spawn(move || {
             let data = crate::data_dir();
@@ -276,9 +293,18 @@ impl Campaign {
         }
     }
 
-    /// What a starter swarm weighs (kg) with the master swarm's upgrades.
-    pub fn starter_kg(&self) -> f64 {
-        dft_sim::targets::starter_economy(&crate::data_dir(), self.spec(), &self.master).map(|e| dft_sim::master::starter_kg(&e)).unwrap_or(0.0)
+    /// What a starter swarm weighs (kg) with the master swarm's upgrades (worked out once a set of
+    /// levels).
+    pub fn starter_kg(&mut self) -> f64 {
+        let key = self.master.levels.iter().fold(0u64, |k, (n, l)| dft_sim::noise::hash(k, *l as i64, n.len() as i64, n.bytes().map(|b| b as u64).sum()));
+        if let Some((k, kg)) = self.starter
+            && k == key
+        {
+            return kg;
+        }
+        let kg = dft_sim::targets::starter_economy(&crate::data_dir(), self.spec(), &self.master).map(|e| dft_sim::master::starter_kg(&e)).unwrap_or(0.0);
+        self.starter = Some((key, kg));
+        kg
     }
 
     /// Send a starter swarm to an offered body.
@@ -300,7 +326,8 @@ impl Campaign {
                 *crate::META.lock().unwrap() = self.master.economy_overlay(&spec);
                 HOLD.store(true, Ordering::Relaxed);
                 saves.build(crate::Recipe { body: name.clone(), seed: Some(seed), radius_km: None, glamour, text: Some(text) });
-                self.trip = Some(TripShow { t0: now, trip, home: false, from: "HOME".into(), to: name });
+                self.trip = Some(TripShow { t0: now, trip, home: false, from: "HOME".into(), to: name, trip_salt: seed, mix: Vec::new() });
+                self.body_ready = false;
                 self.leg = Leg::Trip;
                 self.msg = None;
             }
@@ -328,6 +355,7 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
     }
     let now = time.elapsed_secs_f64();
     COVER.store(c.leg != Leg::Play, Ordering::Relaxed);
+    c.body_ready = !saves.busy();
     if c.leg != Leg::Home {
         *home_since = None;
     }
@@ -357,7 +385,11 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
             let trip = c.master.finish_run(&spec, (*report).clone());
             c.save();
             run.0.control.lock().paused = true;
-            c.trip = Some(TripShow { t0: now, trip, home: true, from, to: "HOME".into() });
+            let mut mats: Vec<(&String, &f64)> = report.materials.iter().collect();
+            mats.sort_by(|a, b| b.1.total_cmp(a.1));
+            let mix: Vec<[u8; 3]> = mats.iter().take(4).map(|(n, _)| art.colour(n)).collect();
+            c.trip = Some(TripShow { t0: now, trip, home: true, from, to: "HOME".into(), trip_salt: report.seed, mix: mix.clone() });
+            art.beat_mix = mix;
             c.leg = Leg::Trip;
             c.page = Page::City;
         }
@@ -374,10 +406,17 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
                 c.leg = Leg::Home;
                 c.page = Page::City;
                 c.trip = None;
+                // (The homecoming: the haul poured into the hoard, the city's newest parts then.)
+                art.beat = Some(now);
             } else if !saves.busy() {
                 // The body is built and held: its arrival begins now.
                 HOLD.store(false, Ordering::Relaxed);
-                run.0.control.lock().paused = false;
+                {
+                    // (At 1x, whatever speed the last run ended at: the arrival is to be seen.)
+                    let mut ctl = run.0.control.lock();
+                    ctl.paused = false;
+                    ctl.speed = 0;
+                }
                 c.leg = Leg::Play;
                 c.trip = None;
                 c.gone_at = None;

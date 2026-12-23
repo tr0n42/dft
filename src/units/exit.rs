@@ -257,6 +257,11 @@ impl Sim {
             }
             Phase::Depart => {
                 if since_s >= spec.depart_s {
+                    // (The mother swarm's own grown body goes home with it: it is the swarm that
+                    // flies (the accuracy critic, 23 Dec).)
+                    let grown = self.mother.grown_kg;
+                    self.mother.grown_kg = 0.0;
+                    self.exit_recover(grown);
                     self.exit.haul_kg = self.mass.max(0.0);
                     self.exit.energy_lost = self.energy.max(0.0);
                     self.energy = 0.0;

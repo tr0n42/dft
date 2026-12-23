@@ -1,0 +1,19 @@
+---
+name: home-base-loop
+description: 23 Dec 2026 the full game loop (pulse, 8 s trip, home base city, survey offers) is built; open decisions for Benjamin
+metadata:
+  type: project
+---
+
+Benjamin asked on 23 Dec 2026 for the full game loop. It was built that day: the pulse, the 8 s trip home with a stardate, the master swarm's city with five works (Forge, Hoard, Archive, Wheel, Survey array), three offered bodies, and launch. Design: docs/design/home-base.md.
+
+**Why:** he wants a full cycle of gameplay before tuning the economy and adding units "to work our way up the planetary scales".
+
+**How to apply:**
+- The meta tree and the lottery (the Wheel) are placeholders by his word. Don't build them out unasked.
+- Open for him:
+  - the city as a CPU block picture against the director's H1 world scene;
+  - the in-world pulse sequence;
+  - whether the grade should multiply the reward.
+- Brood seed was my own pick as the fifth upgrade (from the game-flow critic). He asked for warp, pulse and survey upgrades.
+- Related: [[upgrade-flow]], [[ui-font-voice]].

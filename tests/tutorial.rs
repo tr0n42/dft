@@ -107,6 +107,18 @@ fn the_exit_brings_everything_home_and_leaves() {
     // The mass books still balance.
     let expect = s.delivered_credited + s.recovered_mass - s.spent_mass;
     assert!((s.mass - expect).abs() < 1e-6 * s.delivered_credited.max(1.0), "mass books: {} vs {expect}", s.mass);
+    // The run's report for the master swarm's book: the haul in kilograms (credited less the
+    // multipliers' bonus), the mother swarm's grown body with it, and no more matter than was
+    // gathered plus what the starter swarm brought (the accuracy critic, 23 Dec).
+    let r = s.run_report();
+    assert_eq!(s.mother.grown_kg, 0.0);
+    assert!((r.haul_kg + r.bonus_kg - s.exit.haul_kg).abs() < 1.0, "haul {} + bonus {} vs credited {}", r.haul_kg, r.bonus_kg, s.exit.haul_kg);
+    let gathered: f64 = r.materials.values().sum();
+    let starter = dft_sim::master::starter_kg(&s.eco);
+    // (Within 1%: credit is turned back into kilograms by the share of bonus over everything mined,
+    // not load by load; on this run it comes out 0.12% over.)
+    assert!(r.haul_kg <= (gathered + starter) * 1.01, "haul {:.0} kg over gathered {gathered:.0} + starter {starter:.0}", r.haul_kg);
+    assert!(r.haul_kg > 0.5 * gathered, "haul {:.0} kg, gathered {gathered:.0}", r.haul_kg);
 }
 
 // (The master swarm's book: tests/campaign.rs.)

@@ -31,20 +31,20 @@ fn c8(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
 
-/// The grade's heat colour (C4): TEMPER 3..0 for F..B, FIRE 4..0 for A..S++.
+/// The grade's colour, by heat from cold iron to white (the art director's C4r: no blue or
+/// purple, no loot rainbow): F FIRE 6, D 5, C 4, B 3, A 2, S 1, S+ and S++ 0.
 fn grade_colour(g: &str) -> Color32 {
     let fire = crate::energy_art::FIRE.0;
-    let t = crate::parts::TEMPER;
-    match g {
-        "F" => c32(t[3]),
-        "D" => c32(t[2]),
-        "C" => c32(t[1]),
-        "B" => c32(t[0]),
-        "A" => c32(fire[4]),
-        "S" => c32(fire[2]),
-        "S+" => c32(fire[1]),
-        _ => c32(fire[0]),
-    }
+    let step = match g {
+        "F" => 6,
+        "D" => 5,
+        "C" => 4,
+        "B" => 3,
+        "A" => 2,
+        "S" => 1,
+        _ => 0,
+    };
+    c32(fire[step.min(fire.len() - 1)])
 }
 
 fn mins(s: f64) -> String {
@@ -79,6 +79,10 @@ fn block_button(ui: &mut egui::Ui, r: Rect, s: &str, bpx: f32, on: bool) -> bool
 pub fn page(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) -> Option<Target> {
     let screen = ctx.content_rect();
     let mut out = None;
+    if c.thumbs_stale {
+        art.thumbs.clear();
+        c.thumbs_stale = false;
+    }
     egui::Area::new(egui::Id::new("home-page")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         ui.allocate_rect(screen, egui::Sense::click_and_drag());
         match c.page {
@@ -223,7 +227,7 @@ fn survey(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt, 
         };
         row(painter, y, "CORE", &core);
         y += 11.0 * bpx;
-        row(painter, y, "TIME", &format!("{}-{} MIN", mins(t.eta_s.0), mins(t.eta_s.2)));
+        row(painter, y, "TO CORE", &format!("{}-{} MIN", mins(t.eta_s.0), mins(t.eta_s.2)));
         y += 9.0 * bpx;
         // C5: the estimate as a block bar, solid where sure, dithered at its ends (scale 0-120 min).
         let bar_w = card.width() - 12.0 * bpx;
@@ -349,7 +353,7 @@ const CLASSES: [&str; 4] = ["ROCK", "METAL", "ICE", "ORE"];
 fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
     let m = c.master.clone();
     let (area, bpx) = frame(ui, screen, "HOARD", &format!("HELD {}   BUILT {}   SENT {}   PULSED {}", crate::travel::mass(m.mass_kg()), crate::travel::mass(m.built_kg), crate::travel::mass(m.sent_kg), crate::travel::mass(m.pulsed_kg)));
-    let centre = pos2(area.center().x, area.min.y + area.height() * 0.4);
+    let centre = pos2(area.center().x, area.min.y + area.height() * 0.46);
     let span = area.width().min(area.height() * 1.6);
     let ring = span * 0.16;
     let mut held: Vec<(String, f64, usize, [u8; 3])> = Vec::new();
@@ -386,12 +390,14 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
             }
         }
     };
-    // Dark sinew from a to b.
+    // Dark sinew from a to b, sagging (M2).
     let sinew = |a: Pos2, b: Pos2| {
         let n = ((b - a).length() / bpx) as i32;
+        let sag = (b - a).length() * 0.12;
         for k in 0..=n {
             let u = k as f32 / n.max(1) as f32;
-            painter.rect_filled(block(a + (b - a) * u), 0.0, Color32::from_rgb(40, 32, 34));
+            let p = a + (b - a) * u + vec2(0.0, sag * 4.0 * u * (1.0 - u));
+            painter.rect_filled(block(p), 0.0, c32(crate::parts::PRIMER[3]));
         }
     };
     let mut hover: Option<(String, f64, Pos2)> = None;

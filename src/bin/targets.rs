@@ -58,7 +58,11 @@ fn main() {
         return;
     }
     if let Some(n) = arg(&args, "--calibrate").and_then(|s| s.parse::<usize>().ok()) {
-        calibrate(&data, &camp, &mats, seed, n, arg(&args, "--jobs").and_then(|s| s.parse().ok()).unwrap_or(3), &PathBuf::from(arg(&args, "--out").unwrap_or("out/targets-calibration.csv".into())));
+        let radius = arg(&args, "--radius").and_then(|s| s.split_once(',').and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))));
+        let kind = arg(&args, "--kind");
+        let brood: u32 = arg(&args, "--brood").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let from: usize = arg(&args, "--from").and_then(|s| s.parse().ok()).unwrap_or(0);
+        calibrate(&data, &camp, &mats, seed, n, arg(&args, "--jobs").and_then(|s| s.parse().ok()).unwrap_or(3), &PathBuf::from(arg(&args, "--out").unwrap_or("out/targets-calibration.csv".into())), Draw { radius, kind, brood, from });
         return;
     }
     let offers: usize = arg(&args, "--offers").and_then(|s| s.parse().ok()).unwrap_or(4);
@@ -92,10 +96,19 @@ fn main() {
     }
 }
 
+/// What to draw for calibration: a size range (m), one kind, a Brood level, the first index.
+struct Draw {
+    radius: Option<(f64, f64)>,
+    kind: Option<String>,
+    brood: u32,
+    from: usize,
+}
+
 /// Play one target headless to its core with even shares: the core's time (s), or None by the limit.
-fn play(data: &Path, camp: &Campaign, t: &dft_sim::master::Target, limit_min: f64) -> Result<(Option<f64>, f64), String> {
+fn play(data: &Path, camp: &Campaign, t: &dft_sim::master::Target, limit_min: f64, meta: &str) -> Result<(Option<f64>, f64), String> {
     let text = dft_sim::targets::body_text(camp, t)?;
-    let src = dft_sim::replay::BodySource { name: t.name.clone(), text, seed: t.seed, glamour: 0.4, economy: vec![] };
+    let economy = if meta.is_empty() { vec![] } else { vec![("meta".to_string(), meta.to_string())] };
+    let src = dft_sim::replay::BodySource { name: t.name.clone(), text, seed: t.seed, glamour: 0.4, economy };
     let (planet, eco) = dft_sim::replay::build_planet(data, &src)?;
     let mut sim = Sim::new(World::new(planet), eco);
     let mut m = 0.0;
@@ -109,13 +122,25 @@ fn play(data: &Path, camp: &Campaign, t: &dft_sim::master::Target, limit_min: f6
     Ok((None, sim.consumed_share()))
 }
 
-fn calibrate(data: &Path, camp: &Campaign, mats: &dft_sim::materials::MaterialTable, seed: u64, n: usize, jobs: usize, out: &Path) {
+fn calibrate(data: &Path, camp: &Campaign, mats: &dft_sim::materials::MaterialTable, seed: u64, n: usize, jobs: usize, out: &Path, dr: Draw) {
     // Bodies of every kind in turn, sizes and cores as offers draw them.
-    let m = master_at(camp, seed, 0, 0);
-    let eco = dft_sim::targets::starter_economy(data, camp, &m).unwrap();
+    let mut m = master_at(camp, seed, 0, 0);
+    if dr.brood > 0 {
+        m.levels.insert("brood".into(), dr.brood);
+    }
+    let meta = m.economy_overlay(camp);
+    let eco = dft_sim::targets::starter_economy(data, camp, &master_at(camp, seed, 0, 0)).unwrap();
     let mut todo = Vec::new();
-    for i in 0..n {
-        let t = dft_sim::targets::draw_any(camp, seed, i);
+    for i in dr.from..dr.from + n {
+        let mut t = dft_sim::targets::draw_any(camp, seed, i);
+        if let Some(k) = &dr.kind {
+            t.kind = k.clone();
+        }
+        if let Some((lo, hi)) = dr.radius {
+            let k = (lo + (hi - lo) * dft_sim::noise::unit(dft_sim::noise::hash(seed, i as i64, 9, 0xCA1))) / t.radius_m;
+            t.radius_m = (t.radius_m * k).round();
+            t.core_radius_m = (t.core_radius_m * k).round().max(8.0);
+        }
         let p = dft_sim::targets::build(camp, mats, &t).unwrap();
         let (w, c) = dft_sim::targets::terms(&eco, &p);
         let s0 = dft_sim::targets::survey(camp, &eco, &master_at(camp, seed, 0, 0), &t, &p).eta_s.1;
@@ -132,16 +157,16 @@ fn calibrate(data: &Path, camp: &Campaign, mats: &dft_sim::materials::MaterialTa
     let lock = std::sync::Arc::new(std::sync::Mutex::new(()));
     let mut hs = Vec::new();
     for _ in 0..jobs {
-        let (todo, lock, data, camp, out) = (todo.clone(), lock.clone(), data.to_path_buf(), camp.clone(), out.to_path_buf());
+        let (todo, lock, data, camp, out, meta) = (todo.clone(), lock.clone(), data.to_path_buf(), camp.clone(), out.to_path_buf(), meta.clone());
         hs.push(std::thread::spawn(move || loop {
             let Some((i, (t, w, c, s0, s5))) = todo.lock().unwrap().pop() else { break };
             let model = camp.eta.a * w.max(1.0).powf(camp.eta.b) + camp.eta.c * c;
             let start = std::time::Instant::now();
-            let r = play(&data, &camp, &t, 150.0);
+            let r = play(&data, &camp, &t, 150.0, &meta);
             let _g = lock.lock().unwrap();
             match r {
                 Ok((real, eaten)) => {
-                    let line = format!("{},{},{:.0},{},{:.0},{:.3},{:.0},{:.1},{:.0},{:.0},{},{:.3}\n", t.name, t.kind, t.radius_m, t.core_tier, t.core_radius_m, t.ly, w, c, s0, s5, real.map_or("".into(), |r| format!("{r:.0}")), eaten);
+                    let line = format!("{},{},{:.0},{},{:.0},{:.3},{:.0},{:.1},{:.0},{:.0},{},{:.3},{}\n", t.name, t.kind, t.radius_m, t.core_tier, t.core_radius_m, t.ly, w, c, s0, s5, real.map_or("".into(), |r| format!("{r:.0}")), eaten, t.seed);
                     use std::io::Write;
                     std::fs::OpenOptions::new().append(true).open(&out).unwrap().write_all(line.as_bytes()).unwrap();
                     println!("#{i} {} {} r {:.0} core {} r {:.0}: model {} real {} ({:.0} s to run)", t.name, t.kind, t.radius_m, t.core_tier, t.core_radius_m, mins(model), real.map_or("not by 150 min".into(), mins), start.elapsed().as_secs_f64());
@@ -211,18 +236,25 @@ fn fit(camp: &Campaign, path: &Path) {
 /// against their real times (the csv): how often each level's band holds the real time.
 fn check(data: &Path, camp: &Campaign, mats: &dft_sim::materials::MaterialTable, seed: u64, path: &Path) {
     let text = std::fs::read_to_string(path).unwrap();
-    let real: std::collections::HashMap<String, f64> = text.lines().skip(1).filter_map(|l| {
+    // (Each body from its row: its seed in the last column, or for the first rows, which had none,
+    // drawn again by name from `seed`.)
+    let mut rows: Vec<(dft_sim::master::Target, f64)> = Vec::new();
+    for l in text.lines().skip(1) {
         let f: Vec<&str> = l.split(',').collect();
-        f.get(10).and_then(|v| v.parse::<f64>().ok()).map(|v| (f[0].to_string(), v))
-    }).collect();
+        let Some(r) = f.get(10).and_then(|v| v.parse::<f64>().ok()) else { continue };
+        let num = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let seed_of = f.get(12).and_then(|v| v.trim().parse::<u64>().ok()).or_else(|| (0..200).map(|i| dft_sim::targets::draw_any(camp, seed, i)).find(|t| t.name == f[0]).map(|t| t.seed));
+        let Some(s) = seed_of else { continue };
+        let t = dft_sim::master::Target { name: f[0].into(), kind: f[1].into(), seed: s, radius_m: num(2), core_tier: num(3) as u32, core_radius_m: num(4), ly: num(5), ..Default::default() };
+        rows.push((t, r));
+    }
     let m0 = master_at(camp, seed, 0, 0);
     let eco = dft_sim::targets::starter_economy(data, camp, &m0).unwrap();
     let mut held = vec![0usize; camp.survey.band.len()];
     let mut errs = vec![Vec::new(); camp.survey.band.len()];
     let mut n = 0;
-    for i in 0..200 {
-        let t = dft_sim::targets::draw_any(camp, seed, i);
-        let Some(&r) = real.get(&t.name) else { continue };
+    for (t, r) in &rows {
+        let (t, r) = (t.clone(), *r);
         n += 1;
         let p = dft_sim::targets::build(camp, mats, &t).unwrap();
         for lvl in 0..camp.survey.band.len() {
@@ -231,9 +263,6 @@ fn check(data: &Path, camp: &Campaign, mats: &dft_sim::materials::MaterialTable,
                 held[lvl] += 1;
             }
             errs[lvl].push((s.eta_s.1 / r - 1.0).abs());
-        }
-        if n == real.len() {
-            break;
         }
     }
     for lvl in 0..held.len() {

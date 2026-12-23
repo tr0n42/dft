@@ -68,13 +68,15 @@ max = 6
 [[upgrade]]
 key = "brood"
 name = "Brood seed"
-does = "+60 cutters, +150 t seed"
+does = "+60 cutters, +150 t seed, a hotter furnace"
 kg = 6.0e8
 cores = 20
 growth = 2.5
 max = 5
-economy = { "seed_swarm.start_harvesters" = 60, "arrival.seed_kg" = 150000 }
-strength = 0.12             # the fleet's strength a level: the estimate and grade divide by it (not yet measured)
+# (Cutters and seed alone bought nothing: the start is held back by power, so one level made no run
+# faster in five headless runs, 23 Dec. The furnace comes with it.)
+economy = { "seed_swarm.start_harvesters" = 60, "arrival.seed_kg" = 150000, "furnace.burn_kg_per_s" = 40, "research.kg_per_s" = 90, "research.e_per_s" = 28 }
+strength = 0.12             # the fleet's strength a level (the estimate and grade divide by it): one level ran 1.14x as fast (geometric mean of 5 bodies, 0.91x to 1.74x; targets --calibrate --brood 1, 23 Dec)
 
 [[upgrade]]
 key = "survey"
@@ -101,7 +103,7 @@ max = 5
 # level. `core_at`: from this level the card names the core's kind; `purity_at`: its purity too.
 [survey]
 samples = [24, 48, 96, 192, 384, 768]
-band = [0.42, 0.32, 0.30, 0.28, 0.27, 0.25]   # each holds about 80% of real runs (targets --check, 23 Dec: the model itself misses by up to 25%)
+band = [0.32, 0.27, 0.26, 0.25, 0.24, 0.23]   # each holds the real time in about 4 runs of 5 (targets --check over 29 runs, 23 Dec; the model alone misses 4 in 5 by up to 23% on bodies left out of its fit)
 breadth = 3
 core_at = 1
 purity_at = 3
@@ -120,17 +122,20 @@ strength = 1.0              # the fleet's strength (the meta tree raises it): di
 # The time estimate (s) to harvest the core, from headless runs of the starter swarm with even
 # shares (src/bin/targets.rs --calibrate, --fit, --check): a * work^b + c * core_r * core_dig_s,
 # where work is the body's dig work (kg x dig s per kg over the dig time, the slice) and core_dig_s
-# the time to cut one core cell. Fitted 23 Dec to 15 bodies of every kind (30-126 min): typical
-# miss 18%, four in five within 26%, worst 34%.
+# the time to cut one core cell, plus d, the arrival and the ramp up whatever the body. Fitted 23 Dec
+# to 29 bodies of every kind, 389-752 m (21-126 min); tested by leaving each out in turn: median miss
+# 11%, four in five within 23%, worst 40%.
 [eta]
-a = 6.19e-7
+a = 5.70e-7
 b = 1.0
-c = 1.37
+c = 1.058
+d = 450
 
 
 # The bodies on offer: rubble piles and fragments in the home star's outer cloud. Near ones are
-# rock thrown out long ago; far ones mostly ice (the accuracy critic, 23 Dec: 0.1-0.6 LY out is
-# the Oort cloud, where bodies are icy). Each kind: its weight, the distance it is found at (LY),
+# rock thrown out long ago; past 0.25 LY comet nuclei join them (the accuracy critic, 23 Dec: 0.1-0.6
+# LY out is the Oort cloud, where 96-99% of bodies are icy). The game's mix is far rockier than the
+# real cloud's, and its temperatures far warmer than the cloud's ~10 K: both are the game's. Each kind: its weight, the distance it is found at (LY),
 # its rocks, the matrix between them, how porous it is, its boulders, and the odds of each core
 # (Iron, Nickel, Copper ... as data/cores.toml).
 [[kind]]
