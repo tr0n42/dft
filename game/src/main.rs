@@ -111,6 +111,7 @@ mod campaign;
 mod home;
 mod homeworld;
 mod starmap;
+mod ideas;
 mod homepages;
 mod travel;
 mod furnace_ship;

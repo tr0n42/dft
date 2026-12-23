@@ -76,6 +76,8 @@ pub struct HomeArt {
     /// The Gateway's star map (starmap.rs).
     pub map: crate::starmap::MapState,
     /// The Hoard's open tab (0 elements, 1 materials, 2 brought home) and its catalogue's scroll.
+    /// The Forge's web of ideas (ideas.rs).
+    pub ideas: crate::ideas::IdeasState,
     pub hoard_tab: u8,
     pub hoard_scroll: f32,
 }

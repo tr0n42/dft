@@ -1,0 +1,1493 @@
+# The meta tree overview (Benjamin, 23 Dec 2026: "run the game flow critic or director through
+# all of our previous communications to pick out and determine regular upgrades from Meta
+# upgrades for everything that we talked about ... Put the Meta tree fully visible for now ...
+# I just want to see an overview of all the items in game, so we can discuss them one by one").
+#
+# Nothing here can be bought: it is the map for that discussion. Sorted by the game-flow critic
+# from Benjamin's own words in every session since 30 Nov, the design docs and the data.
+# Reasoning and open questions: docs/design/meta-tree.md.
+#
+# Each node:
+#   id      kebab-case, unique
+#   name    upper case, short
+#   tree    run (bought in a round, reset after it) | meta (unlocked at home, for good) |
+#           lottery (the Evolutionary Accelerator's gamble: permanent, from +x% to game changers)
+#   branch  SWARM | MACHINES | WEAPONS | POWER | MATTER | VOYAGE | KNOWLEDGE
+#   stage   1-6 on the journey: 1 the first rounds near home (small asteroids), 2 bigger and
+#           metal asteroids, 3 active planetoids (magma, the first deep cores), 4 rocky and living
+#           worlds, 5 civilised and Earth-size worlds, 6 the endgame (giants, stars, exotic
+#           worlds, rival swarms). A meta node sits where it has the most impact; a run node at
+#           the stage it first shows in the run tree.
+#   after   the ids it follows (at most 2), for the web's lines
+#   state   built (works in the game now) | partly (the thing exists, but the upgrade isn't
+#           wired, or it lives only in the sim) | idea
+#   blurb   one terse line
+#   source  Benjamin's words with the date where they exist, else the doc
+
+# ---------------------------------------------------------------- the three roots
+
+[[node]]
+id = "run-tree"
+name = "RUN TREE"
+tree = "run"
+branch = "KNOWLEDGE"
+stage = 1
+after = []
+state = "built"
+blurb = "Every branch researched at once. Priority takes the lion's share."
+source = "Benjamin, 15 Dec: \"All trees are reserached at the same time but our priority choices (the number of which will be upgradable via the meta), will get the lion's share.\""
+
+[[node]]
+id = "stellar-forge"
+name = "STELLAR FORGE"
+tree = "meta"
+branch = "SWARM"
+stage = 1
+after = []
+state = "built"
+blurb = "A caged star. Cores and mass in, new swarm out."
+source = "Benjamin, 23 Dec: \"The Stellar Forge (Meta Upgrages) should be varying stages of a self-contained star that machines are siphoning off energy from and forging out new drones and structures.\""
+
+[[node]]
+id = "evolutionary-accelerator"
+name = "EVOLUTIONARY ACCELERATOR"
+tree = "lottery"
+branch = "KNOWLEDGE"
+stage = 2
+after = ["stellar-forge"]
+state = "partly"
+blurb = "Vats and arcs. Mutations that take hold stay for good."
+source = "Benjamin, 23 Dec: \"The Evolutionary Accelerator (the gamba portion) is an amalgum of scientific looking structures with experiments going on inside.\""
+
+# ---------------------------------------------------------------- SWARM: cutters, the mother swarm
+
+[[node]]
+id = "cutting-power"
+name = "CUTTING POWER"
+tree = "run"
+branch = "SWARM"
+stage = 1
+after = ["run-tree"]
+state = "built"
+blurb = "Serrated, tempered, diamond heads. Cutters bite faster."
+source = "Benjamin, 14 Dec: \"make sure that a set of levers is available for cutters as they will be upgraded consistently as we perform each run. things like speed, health, cutting speed, cargo capactiy, etc.\""
+
+[[node]]
+id = "matter-compression"
+name = "MATTER COMPRESSION"
+tree = "run"
+branch = "SWARM"
+stage = 1
+after = ["run-tree"]
+state = "built"
+blurb = "Deeper holds. More rock a trip."
+source = "Benjamin, 14 Dec: \"things like speed, health, cutting speed, cargo capactiy, etc.\""
+
+[[node]]
+id = "cutter-flight"
+name = "FLIGHT"
+tree = "run"
+branch = "SWARM"
+stage = 1
+after = ["run-tree"]
+state = "built"
+blurb = "Lift vanes. Flocks cross faster."
+source = "Benjamin, 14 Dec: \"things like speed, health, cutting speed, cargo capactiy, etc.\""
+
+[[node]]
+id = "lean-frames"
+name = "FRUGALITY"
+tree = "run"
+branch = "SWARM"
+stage = 1
+after = ["matter-compression"]
+state = "built"
+blurb = "Fewer parts a cutter. Cheaper broods."
+source = "Benjamin, 15 Dec: \"every ship type should also get durability upgrades, construction cost optimization (fewer parts, which all ships should be composed of), and energy reduction (not functional yet).\""
+
+[[node]]
+id = "long-life"
+name = "ENDURANCE"
+tree = "run"
+branch = "SWARM"
+stage = 1
+after = ["lean-frames"]
+state = "built"
+blurb = "Cutters work longer before they burn out."
+source = "data/scenarios/tutorial-0.toml (Endurance); docs/design/game-design-plan.md (drone lifespan)"
+
+[[node]]
+id = "cutter-carapace"
+name = "CARAPACE"
+tree = "run"
+branch = "SWARM"
+stage = 2
+after = ["cutting-power"]
+state = "partly"
+blurb = "Thicker shells. Fewer lost to rockfall and blasts."
+source = "Benjamin, 14 Dec: \"things like speed, health, cutting speed, cargo capactiy, etc.\" (CutterLevers health; no run upgrade yet)"
+
+[[node]]
+id = "cutter-reach"
+name = "REACH"
+tree = "run"
+branch = "SWARM"
+stage = 2
+after = ["cutter-flight"]
+state = "partly"
+blurb = "Flocks work farther from their hauler."
+source = "data/economy.toml [cutter_levers] reach (no run upgrade yet)"
+
+[[node]]
+id = "cutter-thrift"
+name = "THRIFT"
+tree = "run"
+branch = "SWARM"
+stage = 2
+after = ["lean-frames"]
+state = "partly"
+blurb = "Less draw per cutter."
+source = "Benjamin, 15 Dec: \"... and energy reduction (not functional yet).\" (CutterLevers thrift)"
+
+[[node]]
+id = "refit-crews"
+name = "REFIT CREWS"
+tree = "run"
+branch = "SWARM"
+stage = 2
+after = ["run-tree"]
+state = "partly"
+blurb = "More couriers refitting at once. Upgrades land sooner."
+source = "Benjamin, 15 Dec: \"have couriers descend, envelop a unit, and upgrade it in situ. Queue these upgrades to happen over time and within sim budget.\""
+
+[[node]]
+id = "recoalesce"
+name = "RECOALESCE"
+tree = "run"
+branch = "SWARM"
+stage = 3
+after = ["refit-crews"]
+state = "partly"
+blurb = "A burned mother swarm closes its gaps faster."
+source = "Benjamin, 13 Dec: \"The swarm should then recoalesce, thinning itself a bit to re-establish coverage.\""
+
+[[node]]
+id = "brood-seed"
+name = "BROOD SEED"
+tree = "meta"
+branch = "SWARM"
+stage = 1
+after = ["stellar-forge"]
+state = "built"
+blurb = "+60 cutters, +150 t seed, every run."
+source = "Benjamin, 21 Dec: \"This swarm carries the seed material from the master swarm in the meta game.\""
+
+[[node]]
+id = "mk-cutters"
+name = "MK II-V CUTTERS"
+tree = "meta"
+branch = "SWARM"
+stage = 2
+after = ["brood-seed"]
+state = "partly"
+blurb = "New cutter bodies. Every run starts a mark up."
+source = "docs/design/game-design-plan.md (Tiers Mk I to Mk V; the Mk II perk in data/economy.toml [[perk]])"
+
+[[node]]
+id = "megacity"
+name = "MEGACITY"
+tree = "meta"
+branch = "SWARM"
+stage = 2
+after = ["stellar-forge"]
+state = "partly"
+blurb = "The master swarm grows districts. Cores set as reliquaries."
+source = "Benjamin, 23 Dec: \"it should reflect a growing machine megacity.\""
+
+[[node]]
+id = "overhaul"
+name = "OVERHAUL"
+tree = "meta"
+branch = "SWARM"
+stage = 3
+after = ["refit-crews", "mk-cutters"]
+state = "idea"
+blurb = "Refits renew service life. The spent are eaten for parts."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
+
+[[node]]
+id = "necromancer"
+name = "NECROMANCER"
+tree = "meta"
+branch = "SWARM"
+stage = 4
+after = ["overhaul"]
+state = "idea"
+blurb = "Raises intact wrecks. Dear in energy."
+source = "docs/design/game-design-plan.md, decision log (Necromancer; revival costs a large amount of energy)"
+
+[[node]]
+id = "sky-city"
+name = "SKY CITY"
+tree = "meta"
+branch = "SWARM"
+stage = 5
+after = ["mk-cutters", "megacity"]
+state = "idea"
+blurb = "Over big worlds the mother swarm thickens into a city."
+source = "Benjamin, 15 Dec: \"the mother swarm will look like a sky city at some point so its general shape needs to be more amorphous and varying in density.\""
+
+[[node]]
+id = "quiet-swarm"
+name = "THE QUIET"
+tree = "meta"
+branch = "SWARM"
+stage = 5
+after = ["sky-city"]
+state = "idea"
+blurb = "Flames, glow and waste heat dimmed. Worlds notice later."
+source = "Benjamin, 15 Dec: \"our swarm is that monster in the dark that keeps everything quiet.\" (the silence ladder: docs/design/upgrade-ideas.md)"
+
+[[node]]
+id = "devour-rivals"
+name = "DEVOUR RIVALS"
+tree = "meta"
+branch = "SWARM"
+stage = 6
+after = ["quiet-swarm"]
+state = "idea"
+blurb = "Other swarms found and eaten. Their wrecks feed ours."
+source = "docs/design/game-design-plan.md (Rival-swarm world: \"The Dark Forest made literal\")"
+
+# ---------------------------------------------------------------- MACHINES: haulers, cargo, specialists
+
+[[node]]
+id = "hauler-thrusters"
+name = "THRUSTERS"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["run-tree"]
+state = "built"
+blurb = "One drive for all movement. Tiers of speed."
+source = "Benjamin, 15 Dec: \"We can combine up/down/lateral movement as one upgrade.\""
+
+[[node]]
+id = "hauler-hold"
+name = "HAULING CAPACITY"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["run-tree"]
+state = "built"
+blurb = "Bigger holds. Fewer trips."
+source = "Benjamin, 15 Dec: \"the Hauler's initial upgrade set is Thrusters and Hauling Capacity.\""
+
+[[node]]
+id = "lean-drives"
+name = "LEAN DRIVES"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["hauler-thrusters"]
+state = "built"
+blurb = "-40% drive draw."
+source = "Benjamin, 15 Dec: \"... and energy reduction (not functional yet).\""
+
+[[node]]
+id = "quick-clamps"
+name = "CLAMPS"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["hauler-hold"]
+state = "built"
+blurb = "Faster loading and unloading."
+source = "Benjamin, 15 Dec: \"we also need upgrades to loading and unloading speed for haulers.\""
+
+[[node]]
+id = "hauler-carapace"
+name = "HAULER DURABILITY"
+tree = "run"
+branch = "MACHINES"
+stage = 2
+after = ["hauler-hold"]
+state = "partly"
+blurb = "Haulers outlast blasts and age."
+source = "Benjamin, 15 Dec: \"every ship type should also get durability upgrades\" (in data/economy.toml, not yet in the run tree)"
+
+[[node]]
+id = "hauler-parts"
+name = "FEWER PARTS"
+tree = "run"
+branch = "MACHINES"
+stage = 2
+after = ["lean-drives"]
+state = "partly"
+blurb = "Cheaper haulers, cheaper refits."
+source = "Benjamin, 15 Dec: \"construction cost optimization (fewer parts, which all ships should be composed of)\""
+
+[[node]]
+id = "logistics"
+name = "LOGISTICS"
+tree = "run"
+branch = "MACHINES"
+stage = 2
+after = ["quick-clamps"]
+state = "idea"
+blurb = "More drop points per flock. More patience."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
+
+[[node]]
+id = "feeding-arms"
+name = "FEEDING ARMS"
+tree = "run"
+branch = "MACHINES"
+stage = 3
+after = ["logistics"]
+state = "idea"
+blurb = "Longer arms. Fed by more cutters at once."
+source = "data/levers.toml (hauler Feeding arms)"
+
+[[node]]
+id = "wide-hatches"
+name = "HATCHES"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["run-tree"]
+state = "built"
+blurb = "Cargo ships unload faster."
+source = "Benjamin, 22 Dec: \"Your current upgrade trees would be the cutters, the haulers, the storage ships, and the energy barges.\""
+
+[[node]]
+id = "bulkheads"
+name = "BULKHEADS"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["wide-hatches"]
+state = "built"
+blurb = "+50% hold per cargo ship."
+source = "Benjamin, 22 Dec: \"Your current upgrade trees would be the cutters, the haulers, the storage ships, and the energy barges.\""
+
+[[node]]
+id = "parts-lathes"
+name = "LATHES"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["bulkheads"]
+state = "built"
+blurb = "-15% cutter cost."
+source = "data/scenarios/tutorial-0.toml (cargo > Lathes)"
+
+[[node]]
+id = "lean-hulls"
+name = "HULLS"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["bulkheads"]
+state = "built"
+blurb = "-40% cargo hull cost."
+source = "data/scenarios/tutorial-0.toml (cargo > Hulls)"
+
+[[node]]
+id = "production-works"
+name = "PRODUCTION WORKS"
+tree = "meta"
+branch = "MACHINES"
+stage = 2
+after = ["stellar-forge"]
+state = "partly"
+blurb = "Fabricator and factory bays. Builds by the dozen."
+source = "Benjamin, 22 Dec: \"when we're producing more than a few at a time, we'll be using production facilities and such. we aren't at that point yet.\""
+
+[[node]]
+id = "castes"
+name = "CASTES"
+tree = "meta"
+branch = "MACHINES"
+stage = 3
+after = ["hauler-thrusters", "production-works"]
+state = "idea"
+blurb = "A hauler design per flock. Sprinters far, barges near."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-levers-refit)"
+
+[[node]]
+id = "parts-library"
+name = "PARTS LIBRARY"
+tree = "meta"
+branch = "MACHINES"
+stage = 3
+after = ["production-works"]
+state = "partly"
+blurb = "New part families. Machines grown to fit each world."
+source = "Benjamin, 17 Dec: \"the external parts need to have both a shared library and pieces that are unique to each reactor type.\""
+
+[[node]]
+id = "tunneler"
+name = "TUNNELER"
+tree = "meta"
+branch = "MACHINES"
+stage = 3
+after = ["sapper"]
+state = "partly"
+blurb = "The vanguard. Bores to value through the fog, caps magma."
+source = "docs/design/ground-units.md (agreed with Benjamin, 25 Nov); sealed in the Forge (game/src/homepages.rs)"
+
+[[node]]
+id = "tunneler-drill"
+name = "CONE AND SEGMENTS"
+tree = "run"
+branch = "MACHINES"
+stage = 3
+after = ["tunneler"]
+state = "partly"
+blurb = "Wider cone, longer body. Faster shafts."
+source = "data/levers.toml (tunneler Cone, Segments)"
+
+[[node]]
+id = "tunneler-steering"
+name = "STEERING FINS"
+tree = "run"
+branch = "MACHINES"
+stage = 3
+after = ["tunneler-drill"]
+state = "partly"
+blurb = "Shafts lean past 20 degrees. Curves to richer rock."
+source = "docs/design/ground-units.md (\"Path: up to 20 degrees off vertical ... Upgrades widen the angle.\")"
+
+[[node]]
+id = "heat-sink"
+name = "HEAT SINK"
+tree = "meta"
+branch = "MACHINES"
+stage = 3
+after = ["tunneler"]
+state = "partly"
+blurb = "Freezes magma pools. Opens passages under caps."
+source = "docs/design/ground-units.md (agreed with Benjamin, 25 Nov); docs/design/swarm-production.md (\"Unlocked by the meta tree\")"
+
+[[node]]
+id = "sink-tentacles"
+name = "TENTACLES"
+tree = "run"
+branch = "MACHINES"
+stage = 3
+after = ["heat-sink"]
+state = "partly"
+blurb = "Longer reach. Bigger pools frozen."
+source = "docs/design/ground-units.md (\"Tentacle reach is upgradable\")"
+
+[[node]]
+id = "forester"
+name = "FORESTER"
+tree = "meta"
+branch = "MACHINES"
+stage = 4
+after = ["production-works"]
+state = "partly"
+blurb = "Flies past the swarm's edge. Shears and burns plant life."
+source = "Benjamin, 22 Dec: \"Your objective is to consume all life in the galaxy.\" (docs/design/ground-units.md)"
+
+[[node]]
+id = "forester-kit"
+name = "CLAWS AND BAG"
+tree = "run"
+branch = "MACHINES"
+stage = 4
+after = ["forester"]
+state = "partly"
+blurb = "Bigger bag, longer claws, faster legs."
+source = "data/levers.toml (forester Claws, Bag, Legs, Carapace)"
+
+[[node]]
+id = "abductor"
+name = "ABDUCTOR"
+tree = "meta"
+branch = "MACHINES"
+stage = 4
+after = ["forester"]
+state = "partly"
+blurb = "Hunts fauna. Shoots back. Bursts the rest."
+source = "docs/design/ground-units.md (agreed with Benjamin, 25 Nov)"
+
+[[node]]
+id = "stasis-sacs"
+name = "STASIS SACS"
+tree = "run"
+branch = "MACHINES"
+stage = 4
+after = ["abductor"]
+state = "partly"
+blurb = "Live catches pay more than cooked ones."
+source = "docs/claude-memory/fauna-plan.md (captured animals give a value multiplier); data/levers.toml"
+
+[[node]]
+id = "siphon"
+name = "SIPHON"
+tree = "meta"
+branch = "MACHINES"
+stage = 4
+after = ["heat-sink"]
+state = "idea"
+blurb = "Drinks liquids and gas. Seas and air go too."
+source = "docs/design/game-design-plan.md (Siphon class); docs/design/ground-units.md (\"gas-harvesting bots may come later\")"
+
+[[node]]
+id = "deep-hauler"
+name = "DEEP HAULER"
+tree = "meta"
+branch = "MACHINES"
+stage = 4
+after = ["castes", "rare-parts"]
+state = "idea"
+blurb = "No draw, faster. For long shafts to the core."
+source = "docs/design/swarm-production.md (premium units)"
+
+[[node]]
+id = "magma-diver"
+name = "MAGMA DIVER"
+tree = "meta"
+branch = "MACHINES"
+stage = 5
+after = ["heat-sink", "rare-parts"]
+state = "idea"
+blurb = "Digs molten rock and doesn't melt."
+source = "docs/design/swarm-production.md (premium units)"
+
+[[node]]
+id = "core-lance"
+name = "CORE LANCE"
+tree = "meta"
+branch = "MACHINES"
+stage = 5
+after = ["tunneler", "rare-parts"]
+state = "idea"
+blurb = "Bores through the magma layer into the core."
+source = "docs/design/swarm-production.md (premium units)"
+
+# ---------------------------------------------------------------- POWER
+
+[[node]]
+id = "furnace-ship"
+name = "FURNACE SHIP"
+tree = "meta"
+branch = "POWER"
+stage = 1
+after = ["stellar-forge"]
+state = "built"
+blurb = "Starting power. A furnace riding a fuel tanker."
+source = "Benjamin, 22 Dec: \"Build a furnace module that will sit on top of a small fuel storage ship that can burn the fuel it has to create enough power to feed the swarm.\""
+
+[[node]]
+id = "forced-draught"
+name = "DRAUGHT"
+tree = "run"
+branch = "POWER"
+stage = 1
+after = ["run-tree", "furnace-ship"]
+state = "built"
+blurb = "Forced draught, second firebox, blast furnace."
+source = "Benjamin, 15 Dec: \"It will start out churning and burning but evenutally we'll be able to make it more efficient as we go.\""
+
+[[node]]
+id = "hot-grate"
+name = "GRATE"
+tree = "run"
+branch = "POWER"
+stage = 1
+after = ["forced-draught"]
+state = "built"
+blurb = "+20% E per kg burned."
+source = "Benjamin, 15 Dec: \"evenutally we'll be able to make it more efficient as we go.\""
+
+[[node]]
+id = "fuel-sorting"
+name = "FUEL SORTING"
+tree = "run"
+branch = "POWER"
+stage = 1
+after = ["hot-grate"]
+state = "built"
+blurb = "+15% fuel yield."
+source = "data/scenarios/tutorial-0.toml (cargo > Fuel sorting)"
+
+[[node]]
+id = "bigger-cells"
+name = "CELLS"
+tree = "run"
+branch = "POWER"
+stage = 1
+after = ["forced-draught"]
+state = "built"
+blurb = "+50% cell capacity. Ships bud faster."
+source = "Benjamin, 22 Dec: \"... the storage ships, and the energy barges.\""
+
+[[node]]
+id = "storage-cap"
+name = "CAPACITORS"
+tree = "run"
+branch = "POWER"
+stage = 2
+after = ["bigger-cells"]
+state = "partly"
+blurb = "The reserve cap rises."
+source = "Benjamin, 20 Dec: \"I think we should have a storage cap that is upgradeable via the tech tree.\""
+
+[[node]]
+id = "ship-gestation"
+name = "GESTATION"
+tree = "run"
+branch = "POWER"
+stage = 2
+after = ["storage-cap"]
+state = "partly"
+blurb = "Bigger storage ships. Fewer, fuller hulls."
+source = "Benjamin, 20 Dec: \"we need a procgen system that allows us to build ships of varying capacity\""
+
+[[node]]
+id = "accumulator"
+name = "ACCUMULATOR"
+tree = "meta"
+branch = "POWER"
+stage = 2
+after = ["furnace-ship"]
+state = "partly"
+blurb = "The walking reactor. Lands first, burns rock for power."
+source = "Benjamin, 15 Dec: \"It is our main energy converter.\" (sealed in the Forge)"
+
+[[node]]
+id = "acc-throat"
+name = "THROAT"
+tree = "run"
+branch = "POWER"
+stage = 2
+after = ["accumulator"]
+state = "idea"
+blurb = "Wider maw, more stacks. Burns faster."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-accumulator)"
+
+[[node]]
+id = "burn-efficiency"
+name = "REFINEMENT"
+tree = "run"
+branch = "POWER"
+stage = 2
+after = ["acc-throat"]
+state = "idea"
+blurb = "More E per kg. The flame shrinks, the soot goes."
+source = "Benjamin, 15 Dec: \"It will start out churning and burning but evenutally we'll be able to make it more efficient as we go.\""
+
+[[node]]
+id = "acc-omnivory"
+name = "OMNIVORY"
+tree = "run"
+branch = "POWER"
+stage = 2
+after = ["acc-throat"]
+state = "idea"
+blurb = "Burns more kinds of fuel. The veins show which."
+source = "Benjamin, 15 Dec: \"This will cost mass (starting with the most efficient elements to burn or use in abundance) and give energy.\""
+
+[[node]]
+id = "acc-cells"
+name = "EXPORT PODS"
+tree = "run"
+branch = "POWER"
+stage = 2
+after = ["accumulator"]
+state = "idea"
+blurb = "More pods, bigger buffer. Lit as it charges."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-17-acc-variety)"
+
+[[node]]
+id = "slag-recovery"
+name = "SLAG RECOVERY"
+tree = "run"
+branch = "POWER"
+stage = 2
+after = ["burn-efficiency"]
+state = "idea"
+blurb = "Furnace drips crust over. Cutters mine them back."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-17-accumulator-devices)"
+
+[[node]]
+id = "arrival-fleet"
+name = "ARRIVAL FLEET"
+tree = "meta"
+branch = "POWER"
+stage = 2
+after = ["brood-seed", "accumulator"]
+state = "partly"
+blurb = "More, fuller storage ships at landfall."
+source = "Benjamin, 21 Dec: \"Future upgrades might change how this works but I want the basic setup to happen with actual material and energy.\""
+
+[[node]]
+id = "acc-legs"
+name = "GAIT AND FOOTING"
+tree = "run"
+branch = "POWER"
+stage = 3
+after = ["accumulator"]
+state = "idea"
+blurb = "Longer stride, surer feet. Walks onto rubble."
+source = "Benjamin, 17 Dec: \"it needs to slowly stride in a lumbering fashion.\" (Gait, Footing: docs/design/upgrade-ideas.md)"
+
+[[node]]
+id = "cell-kinds"
+name = "CELL KINDS"
+tree = "meta"
+branch = "POWER"
+stage = 3
+after = ["accumulator"]
+state = "partly"
+blurb = "Fission, fusion, antimatter, singularity cells. One per device."
+source = "Benjamin, 20 Dec: \"each is a color and lighting based on it's origin following each tech level of the accumulator.\""
+
+[[node]]
+id = "density-multiplier"
+name = "COMPRESSION"
+tree = "run"
+branch = "POWER"
+stage = 3
+after = ["cell-kinds", "storage-cap"]
+state = "partly"
+blurb = "Each cell kind packs more."
+source = "Benjamin, 20 Dec: \"give power several types of density, which will also be an upgrade path.\""
+
+[[node]]
+id = "fission-device"
+name = "FISSION HEART"
+tree = "meta"
+branch = "POWER"
+stage = 3
+after = ["accumulator"]
+state = "partly"
+blurb = "Rods step up in Cherenkov blue."
+source = "Benjamin, 17 Dec: \"Fission needs to take cues from the sapper.\""
+
+[[node]]
+id = "triage"
+name = "TRIAGE"
+tree = "meta"
+branch = "POWER"
+stage = 3
+after = ["accumulator"]
+state = "idea"
+blurb = "In debt, choose who is fed first."
+source = "Benjamin, 15 Dec: \"if enough damage is done to your energy production, you go into the negative and everything you produce starts eating the energy debt from your reserve pool.\""
+
+[[node]]
+id = "hunger"
+name = "HUNGER"
+tree = "meta"
+branch = "POWER"
+stage = 3
+after = ["triage"]
+state = "idea"
+blurb = "In debt, the swarm burns its own hoard."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-energy)"
+
+[[node]]
+id = "sink-output"
+name = "RADIATORS"
+tree = "run"
+branch = "POWER"
+stage = 3
+after = ["heat-sink"]
+state = "idea"
+blurb = "More power per tonne of magma cooled."
+source = "Benjamin, 15 Dec: \"We generate energy from specific units both in the swarm and on the ground (heatsink, and more to come).\""
+
+[[node]]
+id = "fusion-device"
+name = "FUSION STAR"
+tree = "meta"
+branch = "POWER"
+stage = 4
+after = ["fission-device"]
+state = "partly"
+blurb = "A caged star. Flares lash the ground."
+source = "Benjamin, 18 Dec: \"a star in containment with flares popping up randomly and tiny drone using magnetic containment emitters to keep it in check.\""
+
+[[node]]
+id = "containment"
+name = "CONTAINMENT"
+tree = "run"
+branch = "POWER"
+stage = 4
+after = ["fusion-device"]
+state = "idea"
+blurb = "More keepers. Harm lowered, then aimed."
+source = "Benjamin, 18 Dec: \"the swarm didn't take the time to master these exotic technologies but can use them to the detriment of surroundings and cutters around the reactors.\""
+
+[[node]]
+id = "acc-herd"
+name = "THE HERD"
+tree = "meta"
+branch = "POWER"
+stage = 4
+after = ["fission-device"]
+state = "partly"
+blurb = "A second and third Accumulator, fitted differently."
+source = "Benjamin, 18 Dec: \"We will have a number of these walking around\""
+
+[[node]]
+id = "reinforcement-drop"
+name = "REINFORCEMENT"
+tree = "meta"
+branch = "POWER"
+stage = 4
+after = ["acc-herd"]
+state = "idea"
+blurb = "Mid-run, another Accumulator falls from orbit as a strike."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-20-accumulator-and-storage)"
+
+[[node]]
+id = "swarm-battery"
+name = "LIVING BATTERY"
+tree = "meta"
+branch = "POWER"
+stage = 4
+after = ["cell-kinds"]
+state = "idea"
+blurb = "Every unit's cells add to the reserve. Growth is storage."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-energy)"
+
+[[node]]
+id = "brood-chambers"
+name = "BROOD CHAMBERS"
+tree = "meta"
+branch = "POWER"
+stage = 4
+after = ["ship-gestation", "swarm-battery"]
+state = "idea"
+blurb = "Ships full too long split into cutters."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-20-accumulator-and-storage)"
+
+[[node]]
+id = "antimatter-device"
+name = "ANTIMATTER MOTES"
+tree = "meta"
+branch = "POWER"
+stage = 5
+after = ["fusion-device"]
+state = "partly"
+blurb = "Twin motes. Strikes blast the ground loose."
+source = "Benjamin, 17 Dec: \"antimatter needs to be an exotic looking pair of mini-stars, with annihilations occuring randomly around it, even blasting part of the ground as it walks\""
+
+[[node]]
+id = "black-hole-device"
+name = "BLACK HOLE"
+tree = "meta"
+branch = "POWER"
+stage = 6
+after = ["antimatter-device"]
+state = "partly"
+blurb = "A caged singularity. Eats rubble, smoke and careless cutters."
+source = "Benjamin, 17 Dec: \"The black hole version needs to be a naked black hole hald together by magnetic containment fields.\""
+
+[[node]]
+id = "accretion"
+name = "ACCRETION"
+tree = "run"
+branch = "POWER"
+stage = 6
+after = ["black-hole-device"]
+state = "idea"
+blurb = "Wider pull, harder jets. It starts biting rock."
+source = "Benjamin, 18 Dec: \"vary the intensity of the jets as a function of how much matter was pulled into it recently.\""
+
+# ---------------------------------------------------------------- WEAPONS: the destructive toybox
+
+[[node]]
+id = "sapper"
+name = "SAPPER"
+tree = "meta"
+branch = "WEAPONS"
+stage = 2
+after = ["stellar-forge"]
+state = "partly"
+blurb = "Made to order where cutters stall. Few big booms."
+source = "Benjamin, 15 Dec: \"It does things like unlocks the Sapper and then the nuclear sapper, etc.\""
+
+[[node]]
+id = "sapper-yield"
+name = "CHARGE"
+tree = "run"
+branch = "WEAPONS"
+stage = 2
+after = ["sapper"]
+state = "partly"
+blurb = "Bigger charges. Deeper burial, wider loosening."
+source = "docs/design/ground-units.md (\"Yield is the single lever ... so upgrades scale everything\")"
+
+[[node]]
+id = "sapper-crews"
+name = "SAPPER CREWS"
+tree = "run"
+branch = "WEAPONS"
+stage = 2
+after = ["sapper-yield"]
+state = "idea"
+blurb = "More sappers out at once. Built faster."
+source = "data/economy.toml [units.sapper] keep"
+
+[[node]]
+id = "fissure-dart"
+name = "FISSURE DART"
+tree = "meta"
+branch = "WEAPONS"
+stage = 2
+after = ["sapper"]
+state = "partly"
+blurb = "Cracks a fan of fissures. The ground heaves and slumps."
+source = "docs/claude-memory/sci-fi-blast-types.md (Benjamin's own design, 28 Nov); docs/destructive-toybox.md"
+
+[[node]]
+id = "nuclear-sapper"
+name = "NUCLEAR SAPPER"
+tree = "meta"
+branch = "WEAPONS"
+stage = 3
+after = ["sapper", "fuser"]
+state = "partly"
+blurb = "Fission charges. Kilotons, then megatons."
+source = "Benjamin, 15 Dec: \"It does things like unlocks the Sapper and then the nuclear sapper, etc.\""
+
+[[node]]
+id = "last-gift"
+name = "LAST GIFT"
+tree = "run"
+branch = "WEAPONS"
+stage = 3
+after = ["tunneler"]
+state = "partly"
+blurb = "A spent tunneler's final blast. Yield rises."
+source = "docs/design/ground-units.md (tunneler: \"a big nuclear blast, a final gift of matter. Only the yield varies.\")"
+
+[[node]]
+id = "shaped-charge"
+name = "SHAPED CHARGE"
+tree = "meta"
+branch = "WEAPONS"
+stage = 3
+after = ["fissure-dart"]
+state = "idea"
+blurb = "A jet punched straight down. Deep, narrow shafts."
+source = "docs/destructive-toybox.md (tier 2)"
+
+[[node]]
+id = "spotter"
+name = "SPOTTER DRONE"
+tree = "meta"
+branch = "WEAPONS"
+stage = 3
+after = ["sapper"]
+state = "partly"
+blurb = "Marks ground for strikes. Never dies."
+source = "Benjamin, 9 Dec: \"we go ahead and make it invincible so it's mostly just a visual pointer of something that's about to happen\""
+
+[[node]]
+id = "kinetic-strike"
+name = "KINETIC STRIKE"
+tree = "meta"
+branch = "WEAPONS"
+stage = 3
+after = ["spotter"]
+state = "partly"
+blurb = "Rods and slugs from orbit. Mass, shape, speed."
+source = "Benjamin, 3 Dec: \"we'll be building 'spotter' drones that call in kinetic artillery from space. We should be able to dynicamlly move between mass, shape, and speed of the incoming projectile.\""
+
+[[node]]
+id = "launcher"
+name = "LAUNCHER"
+tree = "run"
+branch = "WEAPONS"
+stage = 3
+after = ["kinetic-strike"]
+state = "idea"
+blurb = "Heavier slugs, faster, then tungsten."
+source = "docs/destructive-toybox.md (kinetic upgrades: launcher speed, mass per shot, tungsten)"
+
+[[node]]
+id = "kinetic-rain"
+name = "KINETIC RAIN"
+tree = "meta"
+branch = "WEAPONS"
+stage = 4
+after = ["kinetic-strike"]
+state = "partly"
+blurb = "One call, many slugs. The ground churned."
+source = "Benjamin, 3 Dec: \"add a MIRV function to deploy multiple objects at varying numbers, spread, and heights.\""
+
+[[node]]
+id = "ion-cannon"
+name = "ION CANNON"
+tree = "meta"
+branch = "WEAPONS"
+stage = 4
+after = ["spotter"]
+state = "partly"
+blurb = "A beam from orbit. Bores glass-lined shafts."
+source = "Benjamin, 9 Dec: \"I'm imagining the ion Canon as an alternate digging mechanism in the long run\""
+
+[[node]]
+id = "ion-beam"
+name = "BEAM"
+tree = "run"
+branch = "WEAPONS"
+stage = 4
+after = ["ion-cannon"]
+state = "partly"
+blurb = "Thicker, hotter, longer beams."
+source = "Benjamin, 9 Dec: \"we need controls to make the beam, thicker and more intense, and the last varying length of time. I think those are the effective levers\""
+
+[[node]]
+id = "solar-lance"
+name = "SOLAR LANCE"
+tree = "meta"
+branch = "WEAPONS"
+stage = 4
+after = ["ion-cannon"]
+state = "idea"
+blurb = "Mirrors melt the dayside into lava pools."
+source = "docs/destructive-toybox.md (tier 3; Benjamin, 3 Dec: orbital weapons in the toybox)"
+
+[[node]]
+id = "acid"
+name = "ACID"
+tree = "meta"
+branch = "WEAPONS"
+stage = 4
+after = ["shaped-charge"]
+state = "idea"
+blurb = "Superheated acid. Eats its way down."
+source = "docs/claude-memory/sci-fi-blast-types.md (Benjamin, 27 Nov: a superheated acid that digests everything into a slurry)"
+
+[[node]]
+id = "seismic-resonator"
+name = "SEISMIC RESONATOR"
+tree = "meta"
+branch = "WEAPONS"
+stage = 4
+after = ["tunneler"]
+state = "idea"
+blurb = "Shakes ground to slurry. Old caves fall in."
+source = "docs/destructive-toybox.md (tier 4)"
+
+[[node]]
+id = "antimatter-charge"
+name = "ANTIMATTER CHARGE"
+tree = "meta"
+branch = "WEAPONS"
+stage = 5
+after = ["nuclear-sapper", "antimatter-device"]
+state = "partly"
+blurb = "Grams of antimatter. Twice the crater."
+source = "docs/destructive-toybox.md (tier 4, built)"
+
+[[node]]
+id = "plasma-bolt"
+name = "PLASMA BOLT"
+tree = "meta"
+branch = "WEAPONS"
+stage = 5
+after = ["solar-lance"]
+state = "idea"
+blurb = "A plasma ring from orbit. Wide scorch, hard air blast."
+source = "docs/destructive-toybox.md (tier 3)"
+
+[[node]]
+id = "annihilation-beam"
+name = "ANNIHILATION BEAM"
+tree = "meta"
+branch = "WEAPONS"
+stage = 5
+after = ["antimatter-charge", "kinetic-rain"]
+state = "idea"
+blurb = "Antimatter pellets walked down a line."
+source = "docs/destructive-toybox.md (tier 4)"
+
+[[node]]
+id = "gravity-collapse"
+name = "GRAVITY COLLAPSE"
+tree = "meta"
+branch = "WEAPONS"
+stage = 6
+after = ["antimatter-charge"]
+state = "idea"
+blurb = "Ground dragged inward and crushed. Then the rebound."
+source = "docs/claude-memory/sci-fi-blast-types.md (Benjamin, 27 Nov: gravity collapse wanted)"
+
+[[node]]
+id = "singularity-seed"
+name = "SINGULARITY SEED"
+tree = "meta"
+branch = "WEAPONS"
+stage = 6
+after = ["gravity-collapse", "black-hole-device"]
+state = "idea"
+blurb = "A micro black hole dropped in. It eats a tunnel, flashes deep."
+source = "docs/destructive-toybox.md (tier 4)"
+
+[[node]]
+id = "asteroid-hammer"
+name = "ASTEROID HAMMER"
+tree = "meta"
+branch = "WEAPONS"
+stage = 6
+after = ["kinetic-rain"]
+state = "idea"
+blurb = "A captured asteroid dropped at 70 km/s."
+source = "docs/destructive-toybox.md (tier 5)"
+
+[[node]]
+id = "lance-barrage"
+name = "LANCE BARRAGE"
+tree = "meta"
+branch = "WEAPONS"
+stage = 6
+after = ["plasma-bolt", "ion-cannon"]
+state = "idea"
+blurb = "Ion, lance and bolts on one target."
+source = "docs/destructive-toybox.md (tier 5)"
+
+# ---------------------------------------------------------------- MATTER
+
+[[node]]
+id = "processing-yield"
+name = "PROCESSING YIELD"
+tree = "run"
+branch = "MATTER"
+stage = 2
+after = ["run-tree"]
+state = "partly"
+blurb = "More mass booked per tonne taken in."
+source = "data/economy.toml [[upgrade]] processing yield (the old buying model)"
+
+[[node]]
+id = "material-multipliers"
+name = "MULTIPLIERS"
+tree = "meta"
+branch = "MATTER"
+stage = 2
+after = ["stellar-forge"]
+state = "idea"
+blurb = "Obsidian x2 and the like. Found matter pays more."
+source = "Benjamin, 2 Nov: \"We'll maintain a list of compounds and leverage their bonuses as meta-progression options (e.g. increase obsidian payout by 2x, etc).\""
+
+[[node]]
+id = "fuser"
+name = "FUSER"
+tree = "meta"
+branch = "MATTER"
+stage = 3
+after = ["production-works"]
+state = "partly"
+blurb = "Common atoms fused into uranium for charges."
+source = "data/economy.toml [fuser]; ROADMAP.md (sappers' uranium, settled 12 Nov)"
+
+[[node]]
+id = "refiner"
+name = "REFINER"
+tree = "meta"
+branch = "MATTER"
+stage = 3
+after = ["production-works"]
+state = "idea"
+blurb = "Breaks compounds into atoms. A whole mechanic, later."
+source = "Benjamin, 15 Dec: \"we'll implement the refiner class of swarm machines later, but right now let's just assume complex material is simplified at a static rate, increasing over time.\""
+
+[[node]]
+id = "refining-rate"
+name = "DIGESTION"
+tree = "run"
+branch = "MATTER"
+stage = 3
+after = ["refiner"]
+state = "idea"
+blurb = "Complex matter broken down faster."
+source = "Benjamin, 15 Dec: \"we'll have a whole mechanic based on that later.\""
+
+[[node]]
+id = "bounties"
+name = "BOUNTIES"
+tree = "meta"
+branch = "MATTER"
+stage = 3
+after = ["material-multipliers"]
+state = "idea"
+blurb = "Forge prices name elements. Targets picked for them."
+source = "docs/design/swarm-production.md (\"meta upgrades cost cores and large amounts of specific elements\")"
+
+[[node]]
+id = "rare-parts"
+name = "RARE PARTS"
+tree = "meta"
+branch = "MATTER"
+stage = 3
+after = ["parts-library"]
+state = "idea"
+blurb = "Lattice cores, refractory shells, isotope cells."
+source = "docs/design/swarm-production.md (rare parts and premium units)"
+
+[[node]]
+id = "hearts"
+name = "HEARTS"
+tree = "meta"
+branch = "MATTER"
+stage = 3
+after = ["material-multipliers"]
+state = "idea"
+blurb = "The last pixel of a core. Collected, kept, spent."
+source = "Benjamin, 2 Nov: \"we add gameplay flavor by adding bonuses to rare earth metals, crystals, compounds, reactions to help provide us with ways of spending hearts on meta progression to boost them further.\""
+
+[[node]]
+id = "biomass"
+name = "BIOMASS"
+tree = "meta"
+branch = "MATTER"
+stage = 4
+after = ["forester"]
+state = "idea"
+blurb = "A branch only living worlds can open."
+source = "docs/design/flora-design.md (\"a branch that only biomass unlocks\")"
+
+[[node]]
+id = "exotic-cores"
+name = "EXOTIC CORES"
+tree = "meta"
+branch = "MATTER"
+stage = 6
+after = ["hearts"]
+state = "idea"
+blurb = "Strange matter, neutronium. Contained, they pay most."
+source = "Benjamin, 22 Dec: \"Cores need to be created and procedural, named after increasingly valuable materials.\" (data/cores.toml: rungs still to come)"
+
+# ---------------------------------------------------------------- VOYAGE: pulse, warp, survey, targets
+
+[[node]]
+id = "warp-coils"
+name = "WARP COILS"
+tree = "meta"
+branch = "VOYAGE"
+stage = 1
+after = ["stellar-forge"]
+state = "built"
+blurb = "+0.25 warp a level."
+source = "Benjamin, 23 Dec: \"Both will be upgradeable, percentage mass consumed and warp factor.\""
+
+[[node]]
+id = "pulse-lens"
+name = "PULSE LENS"
+tree = "meta"
+branch = "VOYAGE"
+stage = 1
+after = ["stellar-forge"]
+state = "built"
+blurb = "-20% mass to the pulse a level."
+source = "Benjamin, 23 Dec: \"Both will be upgradeable, percentage mass consumed and warp factor.\""
+
+[[node]]
+id = "deep-survey"
+name = "DEEP SURVEY"
+tree = "meta"
+branch = "VOYAGE"
+stage = 1
+after = ["stellar-forge"]
+state = "built"
+blurb = "Tighter estimates. Then the core named, then its purity."
+source = "Benjamin, 23 Dec: \"an estimated time to completion (accuracy upgradable)\""
+
+[[node]]
+id = "wide-survey"
+name = "WIDE SURVEY"
+tree = "meta"
+branch = "VOYAGE"
+stage = 1
+after = ["deep-survey"]
+state = "built"
+blurb = "+1 element read a level."
+source = "Benjamin, 23 Dec: \"a list of the most common elements on the planet that aren't the top 5 across all of them (accuracy upgradable and number of elements in the list upgradeble)\""
+
+[[node]]
+id = "departure-drill"
+name = "DEPARTURE DRILL"
+tree = "run"
+branch = "VOYAGE"
+stage = 2
+after = ["run-tree"]
+state = "idea"
+blurb = "Faster recall, breakdown and climb out."
+source = "docs/design/upgrade-ideas.md (critiques/2026-12-23-home-base)"
+
+[[node]]
+id = "more-cards"
+name = "MORE TARGETS"
+tree = "meta"
+branch = "VOYAGE"
+stage = 2
+after = ["wide-survey"]
+state = "idea"
+blurb = "Four, then five bodies offered. One reroll a visit."
+source = "Benjamin, 23 Dec: \"Planet selection should offer three choices selected within a new swarm's ability to process it.\""
+
+[[node]]
+id = "bigger-bodies"
+name = "BIGGER BODIES"
+tree = "meta"
+branch = "VOYAGE"
+stage = 2
+after = ["brood-seed"]
+state = "partly"
+blurb = "The size cap on offered bodies rises."
+source = "Benjamin, 23 Dec: \"We can then start working on upgrades and other units to try and work our way up the planetary scales\" (sealed in the Forge)"
+
+[[node]]
+id = "launch-anywhere"
+name = "EARLY LAUNCH"
+tree = "meta"
+branch = "VOYAGE"
+stage = 2
+after = ["pulse-lens"]
+state = "idea"
+blurb = "Leave a body early. Its core stays behind."
+source = "docs/design/game-design-plan.md (\"Later: players can launch from anywhere\")"
+
+[[node]]
+id = "sector-reach"
+name = "SECTOR REACH"
+tree = "meta"
+branch = "VOYAGE"
+stage = 3
+after = ["warp-coils"]
+state = "partly"
+blurb = "The map widens past 100 LY."
+source = "Benjamin, 23 Dec: \"I suggest we limit the initial distance to 100ly and zoom the galaxy ... to the local star sector. Later missions will expand this view.\""
+
+[[node]]
+id = "steer-the-roll"
+name = "PROSPECTOR"
+tree = "meta"
+branch = "VOYAGE"
+stage = 3
+after = ["wide-survey"]
+state = "partly"
+blurb = "Next bodies lean toward wanted elements and lodes."
+source = "docs/design/element-abundance.md (\"Steering the roll (meta tree hooks)\": the body spec's bias)"
+
+[[node]]
+id = "star-eater"
+name = "STAR EATER"
+tree = "meta"
+branch = "VOYAGE"
+stage = 6
+after = ["sector-reach", "bigger-bodies"]
+state = "idea"
+blurb = "Gas giants, stars, Dyson spheres."
+source = "docs/design/game-design-plan.md (\"After v1: sci-fi civilizations, gas giants, stars and Dyson spheres\")"
+
+# ---------------------------------------------------------------- KNOWLEDGE: research, sight, records
+
+[[node]]
+id = "more-paths"
+name = "MORE PATHS"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 1
+after = ["stellar-forge"]
+state = "partly"
+blurb = "More branches researched. More priority picks."
+source = "Benjamin, 22 Dec: \"dynamically generate branch nodes from the tree, up to the number of research paths we can take.\""
+
+[[node]]
+id = "finer-shares"
+name = "FINER SHARES"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 2
+after = ["more-paths"]
+state = "partly"
+blurb = "Research split in twentieths, then hundredths."
+source = "Benjamin, 22 Dec: \"for now, it's in 10 percent chunks. we can later upgrade later to finer control.\""
+
+[[node]]
+id = "research-draw"
+name = "RESEARCH DRAW"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 2
+after = ["more-paths"]
+state = "partly"
+blurb = "Research pulls more mass and energy a second."
+source = "docs/design/tutorial-0.md (\"the research rate is the strongest lever\"); data/scenarios/tutorial-0.toml [economy.research]"
+
+[[node]]
+id = "game-speed"
+name = "GAME SPEED"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 2
+after = ["more-paths"]
+state = "idea"
+blurb = "2x, then 4x."
+source = "docs/design/game-design-plan.md, decision log round 4 (\"Game speed: 1x, 2x, 4x, unlocked in the meta tree\")"
+
+[[node]]
+id = "swarm-intelligence"
+name = "SWARM INTELLIGENCE"
+tree = "run"
+branch = "KNOWLEDGE"
+stage = 2
+after = ["run-tree"]
+state = "partly"
+blurb = "Cutters judge effort, then value."
+source = "docs/design/game-design-plan.md (\"Smarter AI is something the player buys\"); data/economy.toml [intelligence]"
+
+[[node]]
+id = "fog-sight"
+name = "FOG SIGHT"
+tree = "run"
+branch = "KNOWLEDGE"
+stage = 2
+after = ["swarm-intelligence"]
+state = "partly"
+blurb = "Machines see deeper. The fog lifts ahead of the swarm."
+source = "Benjamin, 17 Dec: \"grant a field of view around the accumulator that scans about 50m deep to alleviate the fog of war.\""
+
+[[node]]
+id = "seer"
+name = "SEER"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 3
+after = ["fog-sight", "rare-parts"]
+state = "idea"
+blurb = "Charts deep ground ahead of the cutters."
+source = "docs/design/swarm-production.md (premium units); docs/design/game-design-plan.md (Scout)"
+
+[[node]]
+id = "menagerie"
+name = "MENAGERIE"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 4
+after = ["abductor"]
+state = "idea"
+blurb = "Every catch kept on record by its seed."
+source = "docs/claude-memory/fauna-plan.md (\"Record each capture's seed and info for a future menagerie\")"
+
+[[node]]
+id = "universe-census"
+name = "UNIVERSE CENSUS"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 6
+after = ["steer-the-roll", "menagerie"]
+state = "idea"
+blurb = "Counts every kind of matter there is. The catalogue's last page."
+source = "Benjamin, 23 Dec: \"don't show a total number of materials in the universe either. We will make an upgrade for that later as an endgame goal\""

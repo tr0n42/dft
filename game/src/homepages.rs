@@ -88,7 +88,7 @@ pub fn page(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, now: f64) 
             Page::Survey => out = crate::starmap::page(ui, screen, c, art, now),
             Page::Archive => archive(ui, screen, c),
             Page::Hoard => hoard(ui, screen, c, art),
-            Page::Forge => forge(ui, screen, c),
+            Page::Forge => crate::ideas::page(ui, screen, c, art, now),
             Page::Wheel => wheel(ui, screen, c),
             Page::City => {}
         }
@@ -476,6 +476,7 @@ fn element_name(sym: &str) -> String {
     t.as_ref().and_then(|t| t.index(sym).map(|i| t.list[i].name.clone())).unwrap_or_else(|| sym.to_string())
 }
 
+#[allow(dead_code)]
 fn forge(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign) {
     let spec = c.spec.clone().unwrap();
     let (area, bpx) = frame(ui, screen, "STELLAR FORGE", &format!("HELD {}   CORE VALUE {:.0}", crate::travel::mass(c.master.mass_kg()), c.master.core_value));

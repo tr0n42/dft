@@ -49,6 +49,7 @@ pub mod glamour;
 pub mod ledger;
 pub mod master;
 pub mod targets;
+pub mod meta_tree;
 pub mod materials;
 pub mod metal;
 pub mod noise;
