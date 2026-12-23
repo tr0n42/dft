@@ -243,6 +243,8 @@ lever = "hauler.parts"
 # The energy storage ships' cells (src/cells.rs; Benjamin, 20 Dec: "each
 # level is unlocked and the energy stored is 2x the previous one (multiplier
 # also upgradeable)").
+# Benjamin, 23 Dec: cell density is a meta upgrade (each tier unlocked for good, a major
+# step); it leaves this run list once the Forge can sell it (docs/design/meta-tree.md).
 [[upgrade]]
 name = "cell density"        # each level unlocks the next cell: fission, fusion, antimatter, singularity jet
 base_cost = 500000000

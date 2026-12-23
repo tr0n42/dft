@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 158 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 161 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 81 | 23 | 158 |
+| Nodes | 54 | 84 | 23 | 161 |
 | Built | 18 | 7 | 0 | 25 |
-| Partly | 21 | 32 | 1 | 54 |
+| Partly | 21 | 35 | 1 | 57 |
 | Idea | 15 | 42 | 22 | 79 |
 
-By branch: SWARM 22, HULLS 6, MACHINES 28, WEAPONS 25, POWER 38, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
-By stage: 1: 31, 2: 37, 3: 36, 4: 26, 5: 16, 6: 12.
+By branch: SWARM 22, HULLS 6, MACHINES 28, WEAPONS 25, POWER 41, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
+By stage: 1: 31, 2: 37, 3: 36, 4: 27, 5: 17, 6: 13.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -57,9 +57,14 @@ Edge cases, decided this way (each is an open question below):
 - **The Accumulator's devices are meta, their tuning is run.** Each device (fission, fusion,
   antimatter, black hole) is a new machine with new behaviour. Throat, refinement, export pods,
   containment and accretion are its numbers.
-- **Cell kinds are meta.** Benjamin tied them to the Accumulator's tech levels (20 Dec), so they
-  unlock with the devices. Today `cell density` is an in-run upgrade in data/economy.toml; the
-  density multiplier stays run.
+- **Cell density is meta (decided, Benjamin 23 Dec).** "Cell density is a meta upgrade. It
+  permanently unlocks better energy tiers for every run after that. These are major upgrades and
+  won't be easy to move to." Four tiers, each a node of its own in a line: **fission cells**
+  (stage 3), **fusion cells** (4), **antimatter cells** (5), **singularity cells** (6). Each
+  holds twice the last in the same tank (data/economy.toml `density_mult`) and is priced as a
+  major step. Not built yet: today `cell density` is an in-run upgrade in data/economy.toml
+  (`[[upgrade]]`, four levels, reset each round). It moves out of the run tree when the Forge
+  can sell. COMPRESSION (the density multiplier) stays run until Benjamin says otherwise.
 - **Elite variants, not premium units (decided, Benjamin 23 Dec).** "We will be revamping all
   of the special units. Each special unit will get an elite variant that mitigates its weaknesses
   and makes it more efficient, all through the meta tree. When the elite version is unlocked, it
@@ -132,7 +137,7 @@ multipliers, Mk II cutters, conversion efficiency.
 
 **Stage 3, active planetoids** (magma, the first deep cores). The magma wall:
 **tunneler and heat sink** together. The fuser and the **nuclear sapper**. The **spotter** and the
-**kinetic strike** open the orbital toybox. The **fission heart** and the cell kinds. Refiner,
+**kinetic strike** open the orbital toybox. The **fission heart** and **fission cells**. Refiner,
 parts library, rare parts, castes, prospector (steering the roll), sector reach,
 triage and hunger. The compendium, as cores start to vary. **The elite sapper**: sappers are the stage-2 tool, and by stage 3 they are
 worth having at full strength from a run's first minute.
@@ -140,17 +145,17 @@ worth having at full strength from a run's first minute.
 **Stage 4, rocky and living worlds** (strata, oceans, plants and animals; the first Hearts,
 at the centre of the richer worlds). Life to eat:
 **forester and abductor**, biomass and the menagerie. Seas and air: the siphon. Bigger bodies need
-more power: the **fusion star**, the herd, the reinforcement drop, the living battery, brood
+more power: the **fusion star** and **fusion cells**, the herd, the reinforcement drop, the living battery, brood
 chambers. The toybox widens: kinetic rain, **ion cannon** ("an alternate digging mechanism in the
 long run"), solar lance, acid, seismic resonator. The necromancer.
 
 **Stage 5, civilised and Earth-size worlds.** Defences fire back and escalate as the swarm comes
 near, so silence starts to pay: **the quiet**, then the dark hull and dark wake in the lottery. The
-**antimatter motes**, antimatter charges, plasma bolt and annihilation beam. The sky city over
+**antimatter motes** and **antimatter cells**, antimatter charges, plasma bolt and annihilation beam. The sky city over
 worlds this big. **The elite tunneler, heat sink, forester and abductor**, for cores at Earth
 depth and for life that fights back.
 
-**Stage 6, the endgame** (giants, stars, exotic worlds, rival swarms). The **black hole** and
+**Stage 6, the endgame** (giants, stars, exotic worlds, rival swarms). The **black hole**, **singularity cells** and
 the singularity seed, gravity collapse, the asteroid hammer and lance barrage. Exotic Hearts,
 the star eater, devouring rival swarms. The **universe census**: the count of every kind of
 matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
@@ -161,7 +166,7 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    Hard rock stops being a wall, and destruction starts feeding consumption (loose ground for the
    cutters). It also opens WEAPONS, the branch with the most nodes after it.
 2. **The Accumulator, stage 2.** Takes power from a fuel tanker to a walking reactor and roots the
-   whole POWER spine: devices, cell kinds, the herd. Tutorial 0 showed energy binds the first
+   whole POWER spine: devices, cell density, the herd. Tutorial 0 showed energy binds the first
    15 minutes; on bigger bodies it binds longer.
 3. **More paths (with finer shares), stages 1-2.** In an idler the decision is priority. With
    four branches and one set of weights the choice is thin; every unit unlocked later adds a
@@ -193,8 +198,10 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    first. Which body size should each first show at?~~ **Answered, 23 Dec:** the sapper, then
    the Accumulator, in a linear HULLS branch: sapper, Accumulator, tunneler, heat sink, forester,
    abductor, each a tier of planet clearing (see the edge cases above).
-5. **Cell kinds.** Move `cell density` from the run tree to meta, unlocked with each Accumulator
-   device as you described on 20 Dec?
+5. ~~**Cell kinds.** Move `cell density` from the run tree to meta, unlocked with each Accumulator
+   device as you described on 20 Dec?~~ **Answered, 23 Dec:** cell density is meta. Each tier
+   (fission, fusion, antimatter, singularity) unlocks for every run after, and each is a major,
+   costly step (see the edge cases above).
 6. **Weapons.** One meta unlock per weapon (as placed), or a spotter/orbital platform unlock with
    the weapons as run branches under it?
 7. **Game speed** (2x, 4x in the meta tree, decision log round 4): still wanted?

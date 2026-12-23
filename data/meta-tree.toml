@@ -750,15 +750,48 @@ blurb = "Longer stride, surer feet. Walks onto rubble."
 source = "Benjamin, 17 Dec: \"it needs to slowly stride in a lumbering fashion.\" (Gait, Footing: docs/design/upgrade-ideas.md)"
 
 [[node]]
-id = "cell-kinds"
-name = "CELL KINDS"
+id = "cell-fission"
+name = "FISSION CELLS"
 tree = "meta"
 branch = "POWER"
 stage = 3
 after = ["accumulator"]
 state = "partly"
-blurb = "Fission, fusion, antimatter, singularity cells. One per device."
-source = "Benjamin, 20 Dec: \"each is a color and lighting based on it's origin following each tech level of the accumulator.\""
+blurb = "Cell density, tier 1. Twice the power in a tank. For good."
+source = "Benjamin, 23 Dec: \"cell density is a meta upgrade. it permanently unlocks better energy tiers for every run after that. these are major upgrades and won't be easy to move to.\" 20 Dec: \"each is a color and lighting based on it's origin following each tech level of the accumulator.\""
+
+[[node]]
+id = "cell-fusion"
+name = "FUSION CELLS"
+tree = "meta"
+branch = "POWER"
+stage = 4
+after = ["cell-fission"]
+state = "partly"
+blurb = "Cell density, tier 2. A major step, priced like one."
+source = "Benjamin, 23 Dec: \"cell density is a meta upgrade. it permanently unlocks better energy tiers for every run after that. these are major upgrades and won't be easy to move to.\" 20 Dec: \"each is a color and lighting based on it's origin following each tech level of the accumulator.\""
+
+[[node]]
+id = "cell-antimatter"
+name = "ANTIMATTER CELLS"
+tree = "meta"
+branch = "POWER"
+stage = 5
+after = ["cell-fusion"]
+state = "partly"
+blurb = "Cell density, tier 3. A major step, priced like one."
+source = "Benjamin, 23 Dec: \"cell density is a meta upgrade. it permanently unlocks better energy tiers for every run after that. these are major upgrades and won't be easy to move to.\" 20 Dec: \"each is a color and lighting based on it's origin following each tech level of the accumulator.\""
+
+[[node]]
+id = "cell-singularity"
+name = "SINGULARITY CELLS"
+tree = "meta"
+branch = "POWER"
+stage = 6
+after = ["cell-antimatter"]
+state = "partly"
+blurb = "Cell density, tier 4. The densest power there is."
+source = "Benjamin, 23 Dec: \"cell density is a meta upgrade. it permanently unlocks better energy tiers for every run after that. these are major upgrades and won't be easy to move to.\" 20 Dec: \"each is a color and lighting based on it's origin following each tech level of the accumulator.\""
 
 [[node]]
 id = "density-multiplier"
@@ -766,7 +799,7 @@ name = "COMPRESSION"
 tree = "run"
 branch = "POWER"
 stage = 3
-after = ["cell-kinds", "storage-cap"]
+after = ["cell-fission", "storage-cap"]
 state = "partly"
 blurb = "Each cell kind packs more."
 source = "Benjamin, 20 Dec: \"give power several types of density, which will also be an upgrade path.\""
@@ -865,7 +898,7 @@ name = "LIVING BATTERY"
 tree = "meta"
 branch = "POWER"
 stage = 4
-after = ["cell-kinds"]
+after = ["cell-fission"]
 state = "idea"
 blurb = "Every unit's cells add to the reserve. Growth is storage."
 source = "docs/design/upgrade-ideas.md (critiques/2026-12-15-energy)"
@@ -1777,7 +1810,7 @@ name = "COLLAPSE"
 tree = "lottery"
 branch = "POWER"
 stage = 6
-after = ["evolutionary-accelerator", "cell-kinds"]
+after = ["evolutionary-accelerator", "cell-fission"]
 state = "idea"
 blurb = "Singularity ships sink into the core. The world comes home."
 source = "docs/design/upgrade-ideas.md (critiques/2026-12-20-energy-ships)"

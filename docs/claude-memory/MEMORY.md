@@ -60,3 +60,4 @@
 - [Cores and Hearts](cores-and-hearts.md) — 23 Dec: common cores pay samples + element (early meta); exotic one-tile Hearts feed advanced research; both in the Hoard's CORES tab
 - [Forge prices](forge-prices.md) — 23 Dec: unlocks cost core samples + kt-Mt-Tt of elements, never ores; mother swarm converts ore brought home (rate/efficiency path)
 - [Hull ladder](hull-ladder.md) — 23 Dec: linear HULLS branch: sapper > accumulator > tunneler > heat sink > forester > abductor; one planet-clearing tier each, gates content
+- [Cell density is meta](cell-density-meta.md) — 23 Dec: fission/fusion/antimatter/singularity cells unlock for good, each a major costly step; run upgrade to be removed
