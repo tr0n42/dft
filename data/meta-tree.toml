@@ -1597,6 +1597,17 @@ source = "Benjamin, 23 Dec: \"don't show a total number of materials in the univ
 # ---------------------------------------------------------------- LOTTERY: the Evolutionary Accelerator
 
 [[node]]
+id = "elite-breakthrough"
+name = "RESEARCH BREAKTHROUGH"
+tree = "lottery"
+branch = "HULLS"
+stage = 3
+after = ["evolutionary-accelerator"]
+state = "idea"
+blurb = "Wins an elite hull early. Only for hulls you have, elites not yet bought."
+source = "Benjamin, 23 Dec: \"let's move the elite versions of units to the lottery menu as well. they can only show up if the base unit it available and we haven't already purchased the meta upgrade. because these will be expensive, the elite units can be won as a shortcut in a research breakthrough on the lottery.\""
+
+[[node]]
 id = "head-start"
 name = "HEAD START"
 tree = "lottery"

@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 163 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 164 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 85 | 24 | 163 |
+| Nodes | 54 | 85 | 25 | 164 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 35 | 1 | 57 |
-| Idea | 15 | 43 | 23 | 81 |
+| Idea | 15 | 43 | 24 | 82 |
 
-By branch: SWARM 22, HULLS 7, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 16, KNOWLEDGE 11.
-By stage: 1: 32, 2: 37, 3: 36, 4: 27, 5: 18, 6: 13.
+By branch: SWARM 22, HULLS 8, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 16, KNOWLEDGE 11.
+By stage: 1: 32, 2: 37, 3: 37, 4: 27, 5: 18, 6: 13.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -75,6 +75,10 @@ Edge cases, decided this way (each is an open question below):
   core lance) are gone as units of their own. Their ideas are seeds for the revamp: the core lance
   and the seer suit the elite tunneler, the magma diver the elite heat sink, and the deep hauler
   the hauler castes. What each elite fixes is designed with the revamp.
+  - **Elites in the lottery too (Benjamin, 23 Dec).** "Because these will be expensive, the elite
+    units can be won as a shortcut in a research breakthrough on the lottery." An elite can come
+    up there only if its base hull is unlocked and its meta upgrade hasn't been bought yet. One
+    lottery node, RESEARCH BREAKTHROUGH, stands for all of them.
 - **Cores and Hearts are two things (decided, Benjamin 23 Dec).**
   - **Cores** belong to mundane planets and planetoids and are basic elements (iron, copper and
     the like). They're common. A harvest pays a number of **core samples** on top of a payload of
