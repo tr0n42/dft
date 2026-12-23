@@ -203,6 +203,9 @@ pub struct RunReport {
     /// stock by name.
     pub units: BTreeMap<String, u64>,
     pub parts: BTreeMap<String, u64>,
+    /// The materials the body could hold that the swarm never gathered (the Hoard's catalogue shows
+    /// them dimmed: Benjamin, 23 Dec, "darker entries for materials that got missed during rounds").
+    pub missed: Vec<String>,
 }
 
 /// A run in the book: its report and what became of it.
@@ -299,6 +302,8 @@ pub struct Master {
     /// The machines and parts every run brought home to break down, by name (counted).
     pub parts: BTreeMap<String, u64>,
     pub units: BTreeMap<String, u64>,
+    /// Materials a body held that its run never gathered, by name: in how many rounds.
+    pub missed: BTreeMap<String, u32>,
     /// Built into the city by the Forge (kg), sent out with expeditions (kg), burnt by pulses (kg).
     pub built_kg: f64,
     pub sent_kg: f64,
@@ -464,6 +469,9 @@ impl Master {
         }
         for (k, n) in &report.units {
             *self.units.entry(k.clone()).or_default() += n;
+        }
+        for k in &report.missed {
+            *self.missed.entry(k.clone()).or_default() += 1;
         }
         self.pulsed_kg += pulse;
         self.days = to_day;
@@ -639,6 +647,15 @@ impl crate::swarm::Sim {
             energy_made: self.furnace.made_e,
             fuel_kg: self.furnace.burnt_kg,
             brownout_s: self.brownout_ticks as f64 * self.eco.tick_s,
+            missed: {
+                // (What the body could hold, less what was gathered of it: open space aside.)
+                let can = p.possible_materials();
+                (0..mats.len())
+                    .filter(|&m| can.get(m).copied().unwrap_or(false) && m as crate::materials::MatId != crate::materials::VACUUM)
+                    .map(|m| mats.get(m as crate::materials::MatId).name.clone())
+                    .filter(|n| materials.get(n).copied().unwrap_or(0.0) < 1.0)
+                    .collect()
+            },
             materials,
             elements,
             units,

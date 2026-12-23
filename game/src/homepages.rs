@@ -292,10 +292,12 @@ fn card(painter: &egui::Painter, screen: Rect, at: Pos2, step: f32, lines: &[Str
     }
 }
 
-/// The Hoard's materials: every kind of matter there is, as a catalogue to fill, after the run's
-/// own materials page (stockpile.rs): those found show a swatch grained like the ground, how much
-/// is held and has been gathered, and how they behave; the rest are blanks to find. Hover one for
-/// what it is made of.
+/// The Hoard's materials, after the run's own materials page (stockpile.rs): those found, with a
+/// swatch grained like the ground, how much is held, and how they behave; then, darker, those a
+/// body held that its run missed. Nothing yet undiscovered is shown, nor how many kinds there are
+/// in all (Benjamin, 23 Dec: "don't show materials that haven't been discovered yet at all. don't
+/// show a total number of materials in the universe either. We will make an upgrade for that later
+/// as an endgame goal"). Hover one for what it is made of.
 fn materials_tab(ui: &mut egui::Ui, area: Rect, bpx: f32, m: &dft_sim::master::Master, art: &mut HomeArt) {
     let screen = ui.ctx().content_rect();
     let pointer = ui.ctx().pointer_hover_pos();
@@ -312,13 +314,17 @@ fn materials_tab(ui: &mut egui::Ui, area: Rect, bpx: f32, m: &dft_sim::master::M
                 let held = m.hold.get(&mt.name).copied().unwrap_or(0.0);
                 (mt.name.clone(), mt.colour, mt.multiplier, mt.hardness, mt.density, format!("{:?}", mt.state).to_uppercase(), cmp, mt.melts_at_k, got, held)
             })
+            // (Found, or missed in some round; the undiscovered not at all.)
+            .filter(|r| r.8 >= 1.0 || m.missed.contains_key(&r.0))
             .collect();
-        v.sort_by(|a, b| (b.8 >= 1.0).cmp(&(a.8 >= 1.0)).then(b.8.total_cmp(&a.8)));
+        v.sort_by(|a, b| (b.8 >= 1.0).cmp(&(a.8 >= 1.0)).then(b.8.total_cmp(&a.8)).then(a.0.cmp(&b.0)));
         v
     };
     let found = rows.iter().filter(|r| r.8 >= 1.0).count();
+    let missed = rows.len() - found;
     let painter = ui.painter().clone();
-    crate::blockfont::text(&painter, area.min, egui::Align2::LEFT_TOP, &format!("{found} OF {} KINDS OF MATTER FOUND", rows.len()), bpx * 1.1, INK, None);
+    let head = if missed > 0 { format!("{found} KINDS OF MATTER FOUND   {missed} MISSED") } else { format!("{found} KINDS OF MATTER FOUND") };
+    crate::blockfont::text(&painter, area.min, egui::Align2::LEFT_TOP, &head, bpx * 1.1, INK, None);
     let grid = Rect::from_min_max(pos2(area.min.x, area.min.y + 14.0 * bpx), area.max);
     let cols = ((grid.width() / (110.0 * bpx)).floor() as usize).clamp(3, 7);
     let gapx = 4.0 * bpx;
@@ -340,31 +346,37 @@ fn materials_tab(ui: &mut egui::Ui, area: Rect, bpx: f32, m: &dft_sim::master::M
         }
         let known = row.8 >= 1.0;
         let over = pointer.is_some_and(|p| r.contains(p) && grid.contains(p));
-        clip.rect_filled(r, 0.0, if over { Color32::from_rgb(36, 34, 33) } else { Color32::from_rgb(22, 21, 21) });
+        clip.rect_filled(r, 0.0, match (over, known) {
+            (true, _) => Color32::from_rgb(36, 34, 33),
+            (false, true) => Color32::from_rgb(22, 21, 21),
+            (false, false) => Color32::from_rgb(13, 13, 13),
+        });
         // Its swatch: a block of its cells, grained as the ground.
         let sw = (ch - 8.0 * bpx).floor();
         let cs = (sw / 5.0).floor();
         for j in 0..5 {
             for i in 0..5 {
                 let g = 0.8 + 0.35 * unit_hash(n as u64 * 31 + j * 5 + i) as f32;
-                let c = if known { row.1.map(|v| (v as f32 * g).min(255.0) as u8) } else { [34, 33, 34].map(|v| (v as f32 * g) as u8) };
+                // (A missed one darker: seen on its body, never brought home.)
+                let c = row.1.map(|v| (v as f32 * g * if known { 1.0 } else { 0.4 }).min(255.0) as u8);
                 clip.rect_filled(Rect::from_min_size(r.min + vec2(4.0 * bpx + i as f32 * cs, 4.0 * bpx + j as f32 * cs), vec2(cs, cs)), 0.0, c8(c));
             }
         }
         let tx = r.min.x + 8.0 * bpx + cs * 5.0;
-        let name = if known { row.0.to_uppercase() } else { "???".into() };
+        let name = row.0.to_uppercase();
         let mut nm = name.clone();
         while nm.len() > 3 && crate::blockfont::measure(&nm, bpx).x > r.max.x - tx - 3.0 * bpx {
             nm.pop();
         }
-        crate::blockfont::text(&clip, pos2(tx, r.min.y + 4.0 * bpx), egui::Align2::LEFT_TOP, &nm, bpx, if known { INK } else { FAINT }, None);
+        crate::blockfont::text(&clip, pos2(tx, r.min.y + 4.0 * bpx), egui::Align2::LEFT_TOP, &nm, bpx, if known { INK } else { DIM }, None);
         if known {
             crate::blockfont::text(&clip, pos2(tx, r.min.y + 13.5 * bpx), egui::Align2::LEFT_TOP, &format!("HELD {}", crate::travel::mass(row.9)), bpx * 0.8, DIM, None);
             crate::blockfont::text(&clip, pos2(tx, r.min.y + 21.0 * bpx), egui::Align2::LEFT_TOP, &format!("X{:.2}  HARD {}", row.2, row.3), bpx * 0.75, FAINT, None);
         } else {
-            crate::blockfont::text(&clip, pos2(tx, r.min.y + 13.5 * bpx), egui::Align2::LEFT_TOP, "NOT YET FOUND", bpx * 0.8, FAINT, None);
+            let n = m.missed.get(&row.0).copied().unwrap_or(1);
+            crate::blockfont::text(&clip, pos2(tx, r.min.y + 13.5 * bpx), egui::Align2::LEFT_TOP, &if n == 1 { "MISSED".to_string() } else { format!("MISSED {n} TIMES") }, bpx * 0.8, FAINT, None);
         }
-        if over && known {
+        if over {
             hovered = Some((n, r.right_top()));
         }
     }
@@ -376,7 +388,13 @@ fn materials_tab(ui: &mut egui::Ui, area: Rect, bpx: f32, m: &dft_sim::master::M
     }
     if let Some((n, at)) = hovered {
         let row = &rows[n];
-        let mut lines = vec![format!("{}  {}", row.0.to_uppercase(), row.5), format!("GATHERED {}   HELD {}", crate::travel::mass(row.8), crate::travel::mass(row.9))];
+        let status = if row.8 >= 1.0 {
+            format!("GATHERED {}   HELD {}", crate::travel::mass(row.8), crate::travel::mass(row.9))
+        } else {
+            let n = m.missed.get(&row.0).copied().unwrap_or(1);
+            format!("ON A BODY, LEFT BEHIND {}", if n == 1 { "ONCE".to_string() } else { format!("{n} TIMES") })
+        };
+        let mut lines = vec![format!("{}  {}", row.0.to_uppercase(), row.5), status];
         let main: Vec<String> = row.6.iter().filter(|(_, f)| *f >= 0.001).map(|(e, f)| format!("{} {:.1}%", e.to_uppercase(), f * 100.0)).collect();
         for chunk in main.chunks(4) {
             lines.push(chunk.join("  "));
