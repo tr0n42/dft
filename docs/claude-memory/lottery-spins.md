@@ -1,0 +1,12 @@
+---
+name: lottery-spins
+description: 23 Dec: lottery spins cost core samples (instead of Forge unlocks), price rising in whole cores; rerolls (mutation and survey) are meta upgrades; tech-level gating open
+metadata:
+  type: project
+---
+
+Benjamin, 23 Dec 2026 (meta-tree open question 11): "lottery spins cost cores so they're a direct expenditure in lieu of the meta tree. the issue I see is balance. I think the cost should increase over time, to the nearest whole core. we also need to gate the available bonuses with tech level. I don't know how to do that yet. rerolls become meta upgrades along with planet selection rerolls."
+
+**Why:** the lottery competes with the Forge for the same currency, so each spin is a choice.
+
+**How to apply:** a spin's price is core samples, rising over time and rounded to a whole sample. Rerolls are bought in the meta tree: MUTATION REROLL for the lottery, SURVEY REROLL for the offered bodies. Gating outcomes by tech level is still open. My proposal, not yet answered: the hull line is the tech level, and each outcome's `after` line in data/meta-tree.toml is its gate. Related: [[cores-and-hearts]], [[forge-prices]], [[hull-ladder]], [[elite-variants]].

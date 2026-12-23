@@ -65,3 +65,4 @@
 - [Game speed](game-speed.md) — 23 Dec: meta unlocks 2x/4x/6x/10x; auto-eases back when a big blast would cost frames
 - [Necromancer is a lottery win](necromancer-lottery.md) — 23 Dec: super fast ship resurrecting wrecks while energy lasts; not a hull
 - [Difficulty scale](difficulty-scale.md) — 23 Dec: target grade = difficulty vs current swarm tech, thermostat slider, Fair at centre, Trivial left, Impossible right; reward curve unconfirmed
+- [Lottery spins](lottery-spins.md) — 23 Dec: spins cost core samples, rising in whole cores; rerolls are meta; tech-level gating still open

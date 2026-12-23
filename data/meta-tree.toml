@@ -62,6 +62,17 @@ state = "partly"
 blurb = "Vats and arcs. Mutations that take hold stay for good."
 source = "Benjamin, 23 Dec: \"The Evolutionary Accelerator (the gamba portion) is an amalgum of scientific looking structures with experiments going on inside.\""
 
+[[node]]
+id = "lottery-reroll"
+name = "MUTATION REROLL"
+tree = "meta"
+branch = "KNOWLEDGE"
+stage = 2
+after = ["evolutionary-accelerator"]
+state = "idea"
+blurb = "Spin again on a mutation you don't want. More rerolls a level."
+source = "Benjamin, 23 Dec: \"lottery spins cost cores so they're a direct expenditure in lieu of the meta tree ... I think the cost should increase over time, to the nearest whole core. we also need to gate the available bonuses with tech level ... rerolls become meta upgrades along with planet selection rerolls.\""
+
 # ---------------------------------------------------------------- SWARM: cutters, the mother swarm
 
 [[node]]
@@ -1424,8 +1435,19 @@ branch = "VOYAGE"
 stage = 2
 after = ["wide-survey"]
 state = "idea"
-blurb = "Four, then five bodies offered. One reroll a visit."
+blurb = "Four, then five bodies offered."
 source = "Benjamin, 23 Dec: \"Planet selection should offer three choices selected within a new swarm's ability to process it.\""
+
+[[node]]
+id = "survey-reroll"
+name = "SURVEY REROLL"
+tree = "meta"
+branch = "VOYAGE"
+stage = 2
+after = ["more-cards"]
+state = "idea"
+blurb = "Throw the offered bodies back. New ones drawn. More rerolls a visit."
+source = "Benjamin, 23 Dec: \"lottery spins cost cores so they're a direct expenditure in lieu of the meta tree ... I think the cost should increase over time, to the nearest whole core. we also need to gate the available bonuses with tech level ... rerolls become meta upgrades along with planet selection rerolls.\""
 
 [[node]]
 id = "bigger-bodies"

@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 164 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 166 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 85 | 25 | 164 |
+| Nodes | 54 | 87 | 25 | 166 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 35 | 1 | 57 |
-| Idea | 15 | 43 | 24 | 82 |
+| Idea | 15 | 45 | 24 | 84 |
 
-By branch: SWARM 22, HULLS 8, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 16, KNOWLEDGE 11.
-By stage: 1: 32, 2: 37, 3: 37, 4: 27, 5: 18, 6: 13.
+By branch: SWARM 22, HULLS 8, ORBITAL 11, MACHINES 28, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 17, KNOWLEDGE 12.
+By stage: 1: 32, 2: 39, 3: 37, 4: 27, 5: 18, 6: 13.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -259,8 +259,21 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     fights back). As the swarm unlocks more, the same body slides toward Trivial. Proposed, not
     yet confirmed: extra core samples from Hard up (Hard x1.25, Brutal x1.5, Impossible x2 on
     what is taken).
-11. **What a lottery spin costs** (cores, rare matter, a share of the haul?) and whether outcomes
-    can be rerolled or only stacked.
+11. ~~**What a lottery spin costs** (cores, rare matter, a share of the haul?) and whether outcomes
+    can be rerolled or only stacked.~~ **Answered, 23 Dec:** "lottery spins cost cores so
+    they're a direct expenditure in lieu of the meta tree." A spin is paid in core samples, the
+    same money the Forge takes, so every spin is an unlock not bought. "The issue I see is
+    balance. I think the cost should increase over time, to the nearest whole core." The price
+    rises and is always a whole number of samples. "Rerolls become meta upgrades along with planet
+    selection rerolls": new nodes MUTATION REROLL (KNOWLEDGE) and SURVEY REROLL (VOYAGE, split from
+    MORE CARDS).
+    Still open: "we also need to gate the available bonuses with tech level. I don't know how to
+    do that yet." A proposal for him: use the hull line as the tech level (with the cell-density
+    tier for power). Every lottery outcome names what it needs, and the `after` lines in
+    data/meta-tree.toml already do (DARK WAKE needs THE QUIET, FERAL ORBIT the antimatter motes,
+    the research breakthrough an unlocked hull). An outcome can come up only once what it follows
+    is unlocked. The pool's top end widens with each hull: small +x% from the start, new
+    behaviour from the tunneler, game changers from the walkers on.
 12. **The quiet.** How do civilisations notice the swarm (flame, glow, waste heat, the pulse's
     flash)? That decides what the silence upgrades lower.
 13. **Run branches per unit.** Should a unit's run branch appear only after its meta unlock (as
