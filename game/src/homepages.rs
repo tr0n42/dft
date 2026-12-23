@@ -232,7 +232,7 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
     let painter = ui.painter().clone();
     let pointer = ui.ctx().pointer_hover_pos();
     // ---- The periodic table, across the top.
-    let cell = (area.width() / 18.6).min(area.height() * 0.55 / 10.4).floor();
+    let cell = (area.width() / 18.6).min(area.height() * 0.6 / 9.6).floor();
     let gap = (cell * 0.08).max(1.0);
     let t0 = pos2(area.min.x + (area.width() - cell * 18.0) / 2.0, area.min.y);
     let most = m.elements.values().cloned().fold(1.0, f64::max).log10();
@@ -256,7 +256,7 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
         crate::blockfont::text(&painter, pos2(r.min.x + cell * 0.08, r.min.y + cell * 0.08), egui::Align2::LEFT_TOP, &z.to_string(), (cell / 34.0).max(0.6), if kg > 0.0 { DIM } else { FAINT }, None);
         crate::blockfont::text(&painter, r.center() + vec2(0.0, -cell * 0.02), egui::Align2::CENTER_CENTER, sym, (cell / 15.0).max(1.0), ink, None);
         if kg > 0.0 {
-            crate::blockfont::text(&painter, pos2(r.center().x, r.max.y - cell * 0.1), egui::Align2::CENTER_BOTTOM, &crate::travel::mass(kg), (cell / 40.0).max(0.6), INK, None);
+            crate::blockfont::text(&painter, pos2(r.center().x, r.max.y - cell * 0.08), egui::Align2::CENTER_BOTTOM, &crate::travel::mass(kg), (cell / 32.0).max(0.6), INK, None);
         }
         if pointer.is_some_and(|p| r.contains(p)) {
             hover = Some((sym.to_string(), kg, z, r.right_top()));
@@ -292,12 +292,16 @@ fn hoard(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt) {
         };
         painter.rect_filled(Rect::from_min_size(pos2(left.min.x, yy + bpx), vec2(row_h - 2.0 * bpx, row_h - 2.0 * bpx)), 0.0, c8(colr));
         crate::blockfont::text(&painter, pos2(left.min.x + row_h + 2.0 * bpx, yy), egui::Align2::LEFT_TOP, &name.to_uppercase(), bpx, INK, None);
-        crate::blockfont::text(&painter, pos2(left.min.x + left.width() * 0.42, yy), egui::Align2::LEFT_TOP, &crate::travel::mass(**kg), bpx, INK, None);
+        crate::blockfont::text(&painter, pos2(left.min.x + left.width() * 0.52, yy), egui::Align2::RIGHT_TOP, &crate::travel::mass(**kg), bpx, INK, None);
+        // (The density goes first when it will not fit; then letters from the end.)
         let mut detail = format!("{comp}  {dens:.0} KG/M3");
-        while detail.len() > 4 && crate::blockfont::measure(&detail, bpx * 0.8).x > left.width() * 0.44 {
+        if crate::blockfont::measure(&detail, bpx * 0.8).x > left.width() * 0.43 {
+            detail = comp.clone();
+        }
+        while detail.len() > 4 && crate::blockfont::measure(&detail, bpx * 0.8).x > left.width() * 0.43 {
             detail.pop();
         }
-        crate::blockfont::text(&painter, pos2(left.min.x + left.width() * 0.56, yy + bpx), egui::Align2::LEFT_TOP, &detail, bpx * 0.8, DIM, None);
+        crate::blockfont::text(&painter, pos2(left.min.x + left.width() * 0.555, yy + bpx), egui::Align2::LEFT_TOP, &detail, bpx * 0.8, DIM, None);
         yy += row_h;
         shown += 1;
     }
