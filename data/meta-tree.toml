@@ -12,7 +12,9 @@
 #   name    upper case, short
 #   tree    run (bought in a round, reset after it) | meta (unlocked at home, for good) |
 #           lottery (the Evolutionary Accelerator's gamble: permanent, from +x% to game changers)
-#   branch  SWARM | MACHINES | WEAPONS | POWER | MATTER | VOYAGE | KNOWLEDGE
+#   branch  SWARM | HULLS | MACHINES | WEAPONS | POWER | MATTER | VOYAGE | KNOWLEDGE
+#           (HULLS is the linear line of new hull types, one tier of planet clearing each:
+#           Benjamin, 23 Dec, sapper > accumulator > tunneler > heat sink > forester > abductor)
 #   stage   1-6 on the journey: 1 the first rounds near home (small asteroids), 2 bigger and
 #           metal asteroids, 3 active planetoids (magma, the first deep cores), 4 rocky and living
 #           worlds, 5 civilised and Earth-size worlds, 6 the endgame (giants, stars, exotic
@@ -430,9 +432,9 @@ source = "Benjamin, 17 Dec: \"the external parts need to have both a shared libr
 id = "tunneler"
 name = "TUNNELER"
 tree = "meta"
-branch = "MACHINES"
+branch = "HULLS"
 stage = 3
-after = ["sapper"]
+after = ["accumulator"]
 state = "partly"
 blurb = "The vanguard. Bores to value through the fog, caps magma."
 source = "docs/design/ground-units.md (agreed with Benjamin, 25 Nov); sealed in the Forge (game/src/homepages.rs)"
@@ -474,7 +476,7 @@ source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Ea
 id = "heat-sink"
 name = "HEAT SINK"
 tree = "meta"
-branch = "MACHINES"
+branch = "HULLS"
 stage = 3
 after = ["tunneler"]
 state = "partly"
@@ -507,9 +509,9 @@ source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Ea
 id = "forester"
 name = "FORESTER"
 tree = "meta"
-branch = "MACHINES"
+branch = "HULLS"
 stage = 4
-after = ["production-works"]
+after = ["heat-sink"]
 state = "partly"
 blurb = "Flies past the swarm's edge. Shears and burns plant life."
 source = "Benjamin, 22 Dec: \"Your objective is to consume all life in the galaxy.\" (docs/design/ground-units.md)"
@@ -540,7 +542,7 @@ source = "Benjamin, 23 Dec: \"we will be revamping all of the special units.  Ea
 id = "abductor"
 name = "ABDUCTOR"
 tree = "meta"
-branch = "MACHINES"
+branch = "HULLS"
 stage = 4
 after = ["forester"]
 state = "partly"
@@ -663,9 +665,9 @@ source = "Benjamin, 20 Dec: \"we need a procgen system that allows us to build s
 id = "accumulator"
 name = "ACCUMULATOR"
 tree = "meta"
-branch = "POWER"
+branch = "HULLS"
 stage = 2
-after = ["furnace-ship"]
+after = ["sapper", "furnace-ship"]
 state = "partly"
 blurb = "The walking reactor. Lands first, burns rock for power."
 source = "Benjamin, 15 Dec: \"It is our main energy converter.\" (sealed in the Forge)"
@@ -918,7 +920,7 @@ source = "Benjamin, 18 Dec: \"vary the intensity of the jets as a function of ho
 id = "sapper"
 name = "SAPPER"
 tree = "meta"
-branch = "WEAPONS"
+branch = "HULLS"
 stage = 2
 after = ["stellar-forge"]
 state = "partly"

@@ -25,7 +25,7 @@ to talk over.
 | Partly | 21 | 32 | 1 | 54 |
 | Idea | 15 | 42 | 22 | 79 |
 
-By branch: SWARM 22, MACHINES 32, WEAPONS 26, POWER 39, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
+By branch: SWARM 22, HULLS 6, MACHINES 28, WEAPONS 25, POWER 38, MATTER 13, VOYAGE 15, KNOWLEDGE 11.
 By stage: 1: 31, 2: 37, 3: 36, 4: 26, 5: 16, 6: 12.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
@@ -94,6 +94,20 @@ Edge cases, decided this way (each is an open question below):
   **conversion efficiency** (MATTER). Elements on prices replace the old BOUNTIES node: every
   price names elements now, so a body's element list always matters when picking the next
   target.
+- **HULLS, a linear branch of new hull types (decided, Benjamin 23 Dec).** "This allows us to
+  gate content based on the unique functionality of each hull ... each unlock represents a tier
+  of planet clearing ability." The order, and the wall each one answers:
+  1. **Sapper:** it speeds up gathering in general.
+  2. **Accumulator:** it solves the early energy crisis as the swarm grows.
+  3. **Tunneler:** it makes digging efficient and gets the swarm through harder material.
+  4. **Heat sink:** the magma layer comes next.
+  5. **Forester:** for planets that hold plant life in mass.
+  6. **Abductor:** when life becomes a problem, with defences or lots of things that run away.
+  These six moved into HULLS (from WEAPONS, POWER and MACHINES), each following the one before.
+  The Accumulator also still follows the furnace ship, so the POWER line hangs off it. Each
+  hull's run branches and its elite (question 1) still hang under it. The Forge page's legend has
+  the new branch. Bodies can now be gated on a hull: a body that needs the tunneler's tier
+  shouldn't be offered as a good target until it's unlocked.
 - **Each weapon is its own meta unlock.** The toybox's "efficacy levers" (yield, mass, aim) are
   set per shot by the director; its "upgrade levers" (caps, recharge, cost) are run.
 
@@ -175,8 +189,10 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    so a target's element list decides which body to take?~~ **Answered, 23 Dec:** every unlock
    costs core samples and kilotons to teratons of elements, never complex materials. The mother
    swarm converts ore brought home (conversion rate and efficiency, a meta path).
-4. **Sapper or Accumulator first?** Both sit at stage 2. The Forge's sealed list has sappers
-   first. Which body size should each first show at?
+4. ~~**Sapper or Accumulator first?** Both sit at stage 2. The Forge's sealed list has sappers
+   first. Which body size should each first show at?~~ **Answered, 23 Dec:** the sapper, then
+   the Accumulator, in a linear HULLS branch: sapper, Accumulator, tunneler, heat sink, forester,
+   abductor, each a tier of planet clearing (see the edge cases above).
 5. **Cell kinds.** Move `cell density` from the run tree to meta, unlocked with each Accumulator
    device as you described on 20 Dec?
 6. **Weapons.** One meta unlock per weapon (as placed), or a spotter/orbital platform unlock with
