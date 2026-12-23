@@ -18,7 +18,7 @@ fn mins(s: f64) -> String {
     format!("{}:{:02}", (s / 60.0) as u64, (s % 60.0) as u64)
 }
 
-fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<crate::treepage::TreePage>, body: Res<crate::Body>, mut written: Local<Option<(u64, u64)>>, mut master: Local<Option<dft_sim::master::Master>>) -> Result {
+fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<crate::treepage::TreePage>) -> Result {
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?;
     let (branches, prize, t, delivered, exit, ships) = {
@@ -74,28 +74,10 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             });
         });
     // The run's end (dft-sim units/exit.rs): the core harvested, the swarm called home, its ships
-    // broken down, and gone; the haul then added to the master swarm (src/master.rs), once.
+    // broken down, and gone. (The master swarm's book takes the run then: campaign.rs.)
     if let Some(p) = &prize
         && let Some(h) = p.harvested_at
     {
-        let seed = body.0.spec.seed;
-        if exit.phase >= 4 && written.as_ref().is_none_or(|w| *w != (seed, exit.haul_kg.to_bits())) {
-            *written = Some((seed, exit.haul_kg.to_bits()));
-            let rec = dft_sim::master::RunRecord {
-                body: body.0.spec.name.clone(),
-                seed,
-                haul_kg: exit.haul_kg,
-                core: p.name.clone(),
-                core_value: p.value,
-                game_s: t,
-                energy_lost: exit.energy_lost,
-                ended: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
-            };
-            match dft_sim::master::Master::add(&crate::saves::save_dir().join("master-swarm.toml"), rec) {
-                Ok(m) => *master = Some(m),
-                Err(e) => eprintln!("master swarm: {e}"),
-            }
-        }
         let title = match exit.phase {
             0 | 1 => format!("{} TAKEN", p.name.to_uppercase()),
             2 => "BREAKDOWN".to_string(),
@@ -121,9 +103,6 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
                     }
                     _ => {
                         ui.label(format!("{}  HAUL {:.0} T  ENERGY LOST {:.0} E", mins(t), exit.haul_kg / 1000.0, exit.energy_lost));
-                        if let Some(m) = master.as_ref() {
-                            ui.label(format!("MASTER SWARM  {:.0} T  RUNS {}  CORES {:.1}", m.mass_kg / 1000.0, m.run.len(), m.core_value));
-                        }
                     }
                 }
                 let done: usize = branches.iter().map(|b| b.done).sum();

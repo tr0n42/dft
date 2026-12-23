@@ -1,5 +1,6 @@
 @echo off
-rem Tutorial 0, the first meal: a 100 m rubble asteroid with an iron core at its middle.
+rem Tutorial 0, the first meal: a 1 km rubble asteroid with an iron core at its middle, alone
+rem (play.bat plays it as the start of the whole game loop).
 rem The swarm arrives small, with a furnace ship for power (no Accumulator on a rock this
 rem small), builds its first cargo ship and energy barge, and eats its way to the core.
 rem The run ends when the iron core is harvested.

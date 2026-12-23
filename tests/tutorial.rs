@@ -109,15 +109,4 @@ fn the_exit_brings_everything_home_and_leaves() {
     assert!((s.mass - expect).abs() < 1e-6 * s.delivered_credited.max(1.0), "mass books: {} vs {expect}", s.mass);
 }
 
-#[test]
-fn the_master_swarm_keeps_what_comes_home() {
-    let dir = std::env::temp_dir().join(format!("dft-master-{}", std::process::id()));
-    let path = dir.join("master-swarm.toml");
-    let r = dft_sim::master::RunRecord { body: "Tutorial 0".into(), seed: 3007, haul_kg: 17e6, core: "Iron core".into(), core_value: 15.8, game_s: 1700.0, energy_lost: 900.0, ended: 1 };
-    dft_sim::master::Master::add(&path, r.clone()).unwrap();
-    let m = dft_sim::master::Master::add(&path, r).unwrap();
-    assert_eq!(m.run.len(), 2);
-    assert!((m.mass_kg - 34e6).abs() < 1.0 && (m.core_value - 31.6).abs() < 1e-9);
-    assert_eq!(dft_sim::master::Master::load(&path), m);
-    let _ = std::fs::remove_dir_all(dir);
-}
+// (The master swarm's book: tests/campaign.rs.)

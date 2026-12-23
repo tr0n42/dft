@@ -1,52 +1,760 @@
-//! The master swarm, between runs (Benjamin, 22 Dec 2026: "we will store the materials
-//! collected and add it to our total swarm mass in the meta game. energy is just lost, presumed
-//! consumed in the travel back"). A small ledger kept beside the saves (master-swarm.toml): the
-//! swarm's mass from every run brought home, and each run's record, its core among them. The
-//! meta tree will spend from it; the years of travel at the speed of light come later.
+//! The master swarm, between runs: one book (Benjamin, 22 Dec 2026: "we will store the materials
+//! collected and add it to our total swarm mass in the meta game. energy is just lost"; 23 Dec:
+//! "after the swarm leaves it's planet, it uses all its energy and a portion of it's mass to create
+//! a pulse that sends it into lightspeed ... The swarm then returns in fast forward back home, with
+//! the stardate (starting on a year and day randomly chosen by the playthrough seed)").
+//!
+//! The book is saves/master-swarm.toml. Every movement of mass is booked with its cause (the
+//! accuracy critic, 23 Dec: "Keep one book, and make every screen a view of it"):
+//! - a run's haul comes home, less its core (kept whole in the vault, `cores`) and less the
+//!   pulse's share, burnt to throw it to light speed; what is left is held by material (`hold`),
+//!   in the proportions the run gathered them;
+//! - a new expedition takes its starter load (seed, cutters, fuel) and its own outward pulse out
+//!   of the hold (`sent_kg`);
+//! - the Forge's upgrades build mass from the hold into the city (`built_kg`) and spend core value.
+//!
+//! So hold + built + sent + pulsed = everything brought home (cores aside), and the city is what
+//! is held and built. The campaign's numbers (pulse, warp, upgrades, survey, the kinds of body on
+//! offer) are data/campaign.toml.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct Master {
-    /// All the mass brought home (kg).
-    pub mass_kg: f64,
-    /// Cores brought home, their worth in all (meta currency).
-    pub core_value: f64,
+/// Days in a year: the Julian year, so light-years and days agree (the accuracy critic, 23 Dec).
+pub const YEAR_DAYS: f64 = 365.25;
+
+// ---- The campaign's data (data/campaign.toml) ----
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Campaign {
+    pub stardate: StardateSpec,
+    pub first_ly: f64,
+    pub pulse: PulseSpec,
+    pub warp: WarpSpec,
+    pub trip_s: f64,
+    pub starter: StarterSpec,
     #[serde(default)]
-    pub run: Vec<RunRecord>,
+    pub upgrade: Vec<UpgradeSpec>,
+    pub survey: SurveySpec,
+    pub offer: OfferSpec,
+    pub eta: EtaSpec,
+    pub grades: Vec<(String, f64)>,
+    pub kind: Vec<KindSpec>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct StardateSpec {
+    pub year_min: u32,
+    pub year_max: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PulseSpec {
+    pub share: f64,
+    pub ref_ly: f64,
+    pub dist_exp: f64,
+    pub most: f64,
+    pub keep: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WarpSpec {
+    pub base: f64,
+    pub step: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StarterSpec {
+    pub scenario: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpgradeSpec {
+    pub key: String,
+    pub name: String,
+    pub does: String,
+    pub kg: f64,
+    pub cores: f64,
+    pub growth: f64,
+    pub max: u32,
+    /// Added to the starter swarm's economy a level at a time (dotted paths).
+    #[serde(default)]
+    pub economy: BTreeMap<String, f64>,
+    /// Added to the fleet's strength a level (the estimate and grade divide by it).
+    #[serde(default)]
+    pub strength: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SurveySpec {
+    pub samples: Vec<u32>,
+    pub band: Vec<f64>,
+    pub breadth: u32,
+    pub core_at: u32,
+    pub purity_at: u32,
+    pub hide_top: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OfferSpec {
+    pub count: usize,
+    pub radius_min_m: f64,
+    pub radius_max_m: f64,
+    pub cap_min: f64,
+    pub tries: u32,
+    pub strength: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EtaSpec {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+}
+
+/// A kind of body the survey can find (data/campaign.toml `[[kind]]`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct KindSpec {
+    pub name: String,
+    pub blurb: String,
+    pub weight: f64,
+    pub ly: (f64, f64),
+    pub gap: String,
+    pub voids: f64,
+    pub boulder: f64,
+    pub roughness: f64,
+    pub temperature_k: f64,
+    /// Odds of each core rung (Iron, Nickel, ...).
+    pub cores: Vec<f64>,
+    /// Its rocks: material, weight, "small" for ones that never come big ("" otherwise).
+    pub rock: Vec<(String, f64, String)>,
+}
+
+impl Campaign {
+    pub fn load(data: &Path) -> Result<Campaign, String> {
+        let p = data.join("campaign.toml");
+        let t = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))
+    }
+
+    pub fn upgrade(&self, key: &str) -> Option<&UpgradeSpec> {
+        self.upgrade.iter().find(|u| u.key == key)
+    }
+
+    /// The grade for an estimated run (s, the fleet's strength already counted): the first bound
+    /// it is under.
+    pub fn grade(&self, eta_s: f64) -> String {
+        let m = eta_s / 60.0;
+        self.grades.iter().find(|(_, b)| m < *b).or(self.grades.last()).map(|g| g.0.clone()).unwrap_or_default()
+    }
+}
+
+// ---- What a run brought home (from the simulation, at its end) ----
+
+/// A run's record, as the simulation knew it when the swarm left (`Sim::run_report`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct RunRecord {
+#[serde(default)]
+pub struct RunReport {
     pub body: String,
     pub seed: u64,
-    /// What came home (kg), the core (its name and worth), the run's length (game s), the
-    /// energy spent on the way home (E), and when it ended (seconds since 1970).
-    pub haul_kg: f64,
-    pub core: String,
-    pub core_value: f64,
+    pub radius_m: f64,
+    /// The run's length to the swarm's going (game s) and when the core was taken.
     pub game_s: f64,
+    pub core_s: f64,
+    /// The core: "Iron core", its material, rung, mass (kg) and worth.
+    pub core: String,
+    pub core_material: String,
+    pub core_tier: u32,
+    pub core_kg: f64,
+    pub core_value: f64,
+    /// All the swarm's mass as it left (kg), the core in it; the energy it left with (E, lost).
+    pub haul_kg: f64,
     pub energy_lost: f64,
+    /// Of the body: the share eaten.
+    pub eaten: f64,
+    pub cutters_built: u64,
+    pub haulers_built: u64,
+    pub crushed: u64,
+    pub burned: u64,
+    pub starved: u64,
+    pub worn_out: u64,
+    /// The run's highs: cutters at work, cargo ships, energy barges.
+    pub peak_cutters: u64,
+    pub peak_cargo: u64,
+    pub peak_barges: u64,
+    /// Upgrades researched, by branch; research spent (kg, E).
+    pub research: BTreeMap<String, u32>,
+    pub research_kg: f64,
+    pub research_e: f64,
+    /// The furnace ship: energy made (E) and fuel burnt (kg); seconds browned out.
+    pub energy_made: f64,
+    pub fuel_kg: f64,
+    pub brownout_s: f64,
+    /// Everything gathered, by material and by element (kg).
+    pub materials: BTreeMap<String, f64>,
+    pub elements: BTreeMap<String, f64>,
+}
+
+/// A run in the book: its report and what became of it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct RunRecord {
+    /// The kind of body, the distance (LY), the estimate and grade it was offered with (none for
+    /// the first meal).
+    pub kind: String,
+    pub ly: f64,
+    pub eta_s: f64,
+    pub grade: String,
+    /// The pulse's share and mass (kg), and what reached the hold (kg).
+    pub pulse_share: f64,
+    pub pulse_kg: f64,
+    pub home_kg: f64,
+    /// The stardate it came home (days since the epoch) and the real time (s since 1970).
+    pub day_home: f64,
     pub ended: u64,
+    pub report: RunReport,
+}
+
+/// A core kept in the vault (never pulsed, never spent as mass).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CoreHeld {
+    pub name: String,
+    pub tier: u32,
+    pub kg: f64,
+    pub value: f64,
+    pub body: String,
+}
+
+/// A body offered, and once chosen, the expedition's target (src/targets.rs makes them).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Target {
+    /// Its designation ("3127 KD7"), kind, seed and size.
+    pub name: String,
+    pub kind: String,
+    pub seed: u64,
+    pub radius_m: f64,
+    pub core_tier: u32,
+    pub core_radius_m: f64,
+    /// How far from home (LY).
+    pub ly: f64,
+    /// As the survey shows it: the estimate (s: low, middle, high) and the grade.
+    pub eta_s: (f64, f64, f64),
+    pub grade: String,
+}
+
+/// An expedition under way.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Away {
+    pub target: Target,
+    /// When it left home (days since the epoch) and what it took (kg: the starter load and its pulse).
+    pub left_day: f64,
+    pub took_kg: f64,
+}
+
+/// A trip, for the screen: from one stardate to another, so far, with this pulse.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Trip {
+    pub from_day: f64,
+    pub to_day: f64,
+    pub ly: f64,
+    pub warp: f64,
+    pub pulse_share: f64,
+    pub pulse_kg: f64,
+    /// What arrives (kg): home, what reached the hold; outward, the starter load.
+    pub arrive_kg: f64,
+}
+
+// ---- The book ----
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Master {
+    /// The book's form (2: one book by material, 23 Dec).
+    pub version: u32,
+    /// The playthrough's seed: its first stardate, its home in the galaxy, its offers.
+    pub seed: u64,
+    /// The first stardate: its year and day of the year (0-based).
+    pub epoch_year: u32,
+    pub epoch_day: f64,
+    /// Days since then (the home frame).
+    pub days: f64,
+    /// Held at home, by material (kg): the hoard.
+    pub hold: BTreeMap<String, f64>,
+    /// Gathered over every run, by material and by element (kg; before the pulse).
+    pub gathered: BTreeMap<String, f64>,
+    pub elements: BTreeMap<String, f64>,
+    /// Built into the city by the Forge (kg), sent out with expeditions (kg), burnt by pulses (kg).
+    pub built_kg: f64,
+    pub sent_kg: f64,
+    pub pulsed_kg: f64,
+    /// Cores in the vault; core value unspent, and spent.
+    pub cores: Vec<CoreHeld>,
+    pub core_value: f64,
+    pub spent_cores: f64,
+    /// The Forge's upgrades bought, by key.
+    pub levels: BTreeMap<String, u32>,
+    /// Light-years travelled and jumps made.
+    pub ly: f64,
+    pub jumps: u32,
+    pub run: Vec<RunRecord>,
+    pub away: Option<Away>,
+}
+
+fn take_share(hold: &mut BTreeMap<String, f64>, kg: f64) {
+    let total: f64 = hold.values().sum();
+    if total <= 0.0 || kg <= 0.0 {
+        return;
+    }
+    let k = (1.0 - kg / total).max(0.0);
+    for v in hold.values_mut() {
+        *v *= k;
+    }
 }
 
 impl Master {
-    pub fn load(path: &Path) -> Master {
-        std::fs::read_to_string(path).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    pub const VERSION: u32 = 2;
+
+    /// A new playthrough: its first stardate drawn from its seed.
+    pub fn new(seed: u64, camp: &Campaign) -> Master {
+        let h = crate::noise::hash(seed, 41, 7, 0xDA7E);
+        let span = camp.stardate.year_max.saturating_sub(camp.stardate.year_min).max(1) as u64;
+        let year = camp.stardate.year_min + (h % span) as u32;
+        let day = (crate::noise::unit(crate::noise::hash(seed, 3, 11, 0xDA7E)) * 365.0).floor();
+        Master { version: Self::VERSION, seed, epoch_year: year, epoch_day: day, ..Default::default() }
     }
 
-    /// A run brought home: its haul added, its record kept; written back.
-    pub fn add(path: &Path, r: RunRecord) -> Result<Master, String> {
-        let mut m = Master::load(path);
-        m.mass_kg += r.haul_kg;
-        m.core_value += r.core_value;
-        m.run.push(r);
-        let text = toml::to_string(&m).map_err(|e| e.to_string())?;
+    /// The book at `path`, or a new playthrough (its seed from the clock) if there is none or it
+    /// is an older form (renamed aside, `.old.toml`: saves are rebuilt at the end).
+    pub fn load_or_new(path: &Path, camp: &Campaign) -> Master {
+        if let Ok(t) = std::fs::read_to_string(path) {
+            match toml::from_str::<Master>(&t) {
+                Ok(m) if m.version == Self::VERSION && m.seed != 0 => return m,
+                _ => {
+                    let _ = std::fs::rename(path, path.with_extension("old.toml"));
+                }
+            }
+        }
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) | 1;
+        Master::new(seed, camp)
+    }
+
+    pub fn load(path: &Path) -> Option<Master> {
+        let t = std::fs::read_to_string(path).ok()?;
+        toml::from_str::<Master>(&t).ok().filter(|m| m.version == Self::VERSION && m.seed != 0)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let text = toml::to_string(self).map_err(|e| e.to_string())?;
         if let Some(d) = path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        std::fs::write(path, format!("# The master swarm (dft-sim src/master.rs): what every run brought home.\n{text}")).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(m)
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, format!("# The master swarm's book (dft-sim src/master.rs): every run, every kilogram.\n{text}")).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The stardate `days` after the epoch: year, day of the year (1-based) and hour.
+    pub fn date_at(&self, days: f64) -> (u32, u32, u32) {
+        let t = self.epoch_day + days.max(0.0);
+        let years = (t / YEAR_DAYS).floor();
+        let rem = t - years * YEAR_DAYS;
+        let day = rem.floor();
+        let hour = ((rem - day) * 24.0).floor();
+        (self.epoch_year + years as u32, day as u32 + 1, hour as u32)
+    }
+
+    pub fn date(&self) -> (u32, u32, u32) {
+        self.date_at(self.days)
+    }
+
+    /// Mass held (kg) and the city's (held and built).
+    pub fn mass_kg(&self) -> f64 {
+        self.hold.values().sum()
+    }
+
+    pub fn city_kg(&self) -> f64 {
+        self.mass_kg() + self.built_kg
+    }
+
+    /// The fleet's strength: the base and what the upgrades add.
+    pub fn strength(&self, camp: &Campaign) -> f64 {
+        camp.offer.strength + camp.upgrade.iter().map(|u| u.strength * self.level(&u.key) as f64).sum::<f64>()
+    }
+
+    pub fn level(&self, key: &str) -> u32 {
+        self.levels.get(key).copied().unwrap_or(0)
+    }
+
+    pub fn warp(&self, camp: &Campaign) -> f64 {
+        camp.warp.base + camp.warp.step * self.level("warp") as f64
+    }
+
+    /// Speed in units of c: warp^3 (warp 1, light speed).
+    pub fn speed_c(&self, camp: &Campaign) -> f64 {
+        self.warp(camp).powi(3)
+    }
+
+    /// The pulse's share of the mass for a trip of `ly`.
+    pub fn pulse_share(&self, camp: &Campaign, ly: f64) -> f64 {
+        let p = &camp.pulse;
+        let d = (ly / p.ref_ly.max(1e-9)).max(0.0).powf(p.dist_exp);
+        (p.share * d).min(p.most) * p.keep.powi(self.level("pulse") as i32)
+    }
+
+    /// Days in the home frame a trip of `ly` takes.
+    pub fn trip_days(&self, camp: &Campaign, ly: f64) -> f64 {
+        ly * YEAR_DAYS / self.speed_c(camp).max(1e-9)
+    }
+
+    /// A run brought home: the core into the vault, the pulse burnt, the rest held by material.
+    pub fn finish_run(&mut self, camp: &Campaign, report: RunReport) -> Trip {
+        let away = self.away.take();
+        let (ly, kind, eta_s, grade) = match &away {
+            Some(a) => (a.target.ly, a.target.kind.clone(), a.target.eta_s.1, a.target.grade.clone()),
+            None => (camp.first_ly, String::new(), 0.0, String::new()),
+        };
+        let from_day = self.days + report.game_s / 86400.0;
+        let to_day = from_day + self.trip_days(camp, ly);
+        let core_kg = report.core_kg.min(report.haul_kg).max(0.0);
+        if report.core_kg > 0.0 {
+            self.cores.push(CoreHeld { name: report.core.clone(), tier: report.core_tier, kg: core_kg, value: report.core_value, body: report.body.clone() });
+            self.core_value += report.core_value;
+        }
+        let net = (report.haul_kg - core_kg).max(0.0);
+        let share = self.pulse_share(camp, ly);
+        let pulse = net * share;
+        let home = net - pulse;
+        // What came home, in the proportions gathered (the core's own matter in the vault).
+        let mut mix = report.materials.clone();
+        if let Some(v) = mix.get_mut(&report.core_material) {
+            *v = (*v - core_kg).max(0.0);
+        }
+        let total: f64 = mix.values().sum();
+        if total > 0.0 {
+            for (m, kg) in &mix {
+                *self.hold.entry(m.clone()).or_default() += home * kg / total;
+            }
+        } else if home > 0.0 {
+            *self.hold.entry("rubble".to_string()).or_default() += home;
+        }
+        for (m, kg) in &report.materials {
+            *self.gathered.entry(m.clone()).or_default() += kg;
+        }
+        for (e, kg) in &report.elements {
+            *self.elements.entry(e.clone()).or_default() += kg;
+        }
+        self.pulsed_kg += pulse;
+        self.days = to_day;
+        self.ly += ly;
+        self.jumps += 1;
+        let ended = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        self.run.push(RunRecord { kind, ly, eta_s, grade, pulse_share: share, pulse_kg: pulse, home_kg: home, day_home: to_day, ended, report });
+        Trip { from_day, to_day, ly, warp: self.warp(camp), pulse_share: share, pulse_kg: pulse, arrive_kg: home }
+    }
+
+    /// What sending a starter swarm of `starter_kg` to `target` takes from the hold: the load and
+    /// its outward pulse.
+    pub fn launch_cost(&self, camp: &Campaign, target: &Target, starter_kg: f64) -> (f64, f64) {
+        let pulse = starter_kg * self.pulse_share(camp, target.ly) / (1.0 - self.pulse_share(camp, target.ly)).max(0.1);
+        (starter_kg, pulse)
+    }
+
+    /// A new starter swarm sent to `target`: its load and pulse taken from the hold, the clock run on.
+    pub fn launch(&mut self, camp: &Campaign, target: Target, starter_kg: f64) -> Result<Trip, String> {
+        let (load, pulse) = self.launch_cost(camp, &target, starter_kg);
+        let took = load + pulse;
+        if took > self.mass_kg() + 1e-6 {
+            return Err(format!("the master swarm holds {:.0} t; the starter swarm takes {:.0} t", self.mass_kg() / 1000.0, took / 1000.0));
+        }
+        take_share(&mut self.hold, took);
+        self.sent_kg += load;
+        self.pulsed_kg += pulse;
+        let from_day = self.days;
+        let to_day = from_day + self.trip_days(camp, target.ly);
+        self.days = to_day;
+        self.ly += target.ly;
+        self.jumps += 1;
+        let ly = target.ly;
+        self.away = Some(Away { target, left_day: from_day, took_kg: took });
+        Ok(Trip { from_day, to_day, ly, warp: self.warp(camp), pulse_share: self.pulse_share(camp, ly), pulse_kg: pulse, arrive_kg: load })
+    }
+
+    /// The next level of an upgrade: its cost (kg, core value), or None at its most.
+    pub fn cost(&self, camp: &Campaign, key: &str) -> Option<(f64, f64)> {
+        let u = camp.upgrade(key)?;
+        let l = self.level(key);
+        if l >= u.max {
+            return None;
+        }
+        let g = u.growth.powi(l as i32);
+        Some((u.kg * g, u.cores * g))
+    }
+
+    /// Buy an upgrade's next level: its mass built from the hold into the city, its core value spent.
+    pub fn buy(&mut self, camp: &Campaign, key: &str) -> Result<(), String> {
+        let (kg, cores) = self.cost(camp, key).ok_or("at its most")?;
+        if kg > self.mass_kg() + 1e-6 || cores > self.core_value + 1e-9 {
+            return Err("not enough".into());
+        }
+        take_share(&mut self.hold, kg);
+        self.built_kg += kg;
+        self.core_value -= cores;
+        self.spent_cores += cores;
+        *self.levels.entry(key.to_string()).or_default() += 1;
+        Ok(())
+    }
+
+    /// The upgrades' changes to the starter swarm's economy, as the economy change "meta"
+    /// records it ("path+=value;..."; replay.rs applies it), so replays make the same.
+    pub fn economy_overlay(&self, camp: &Campaign) -> String {
+        let mut add: BTreeMap<String, f64> = BTreeMap::new();
+        for u in &camp.upgrade {
+            let l = self.level(&u.key) as f64;
+            if l > 0.0 {
+                for (path, v) in &u.economy {
+                    *add.entry(path.clone()).or_default() += v * l;
+                }
+            }
+        }
+        add.iter().map(|(p, v)| format!("{p}+={v}")).collect::<Vec<_>>().join(";")
+    }
+
+    /// The seed the next offer is drawn from.
+    pub fn offer_seed(&self) -> u64 {
+        crate::noise::hash(self.seed, self.run.len() as i64, 0, 0x0FFE)
+    }
+}
+
+/// The starter swarm's load (kg) in an economy: its seed, its cutters, the furnace ship's fuel.
+pub fn starter_kg(eco: &crate::economy::Economy) -> f64 {
+    eco.arrival.seed_kg + eco.seed_swarm.start_harvesters as f64 * eco.harvester.mass_cost + eco.accumulator.start_fuel.values().sum::<f64>()
+}
+
+/// Apply a "meta" economy change ("path+=value;...") to an economy file's tables before it is read.
+pub fn apply_overlay(v: &mut toml::Value, overlay: &str) {
+    for part in overlay.split(';') {
+        let Some((path, val)) = part.split_once("+=") else { continue };
+        let Ok(add) = val.trim().parse::<f64>() else { continue };
+        let mut at = &mut *v;
+        let keys: Vec<&str> = path.trim().split('.').collect();
+        for (i, k) in keys.iter().enumerate() {
+            let Some(t) = at.as_table_mut() else { break };
+            if i + 1 == keys.len() {
+                let now = t.get(*k).and_then(|x| x.as_float().or(x.as_integer().map(|n| n as f64))).unwrap_or(0.0);
+                let was_int = t.get(*k).is_some_and(|x| x.is_integer());
+                t.insert(k.to_string(), if was_int { toml::Value::Integer((now + add).round() as i64) } else { toml::Value::Float(now + add) });
+                break;
+            }
+            at = t.entry(k.to_string()).or_insert_with(|| toml::Value::Table(Default::default()));
+        }
+    }
+}
+
+// ---- The run's report, from the simulation ----
+
+impl crate::swarm::Sim {
+    /// What the run did, for the master swarm's book: taken as the swarm leaves.
+    pub fn run_report(&self) -> RunReport {
+        let p = &self.world.planet;
+        let mats = &p.mats;
+        let mut materials = BTreeMap::new();
+        let mut elements: BTreeMap<String, f64> = BTreeMap::new();
+        for (m, &kg) in self.collected_mats.iter().enumerate() {
+            if kg <= 0.0 {
+                continue;
+            }
+            let mat = mats.get(m as crate::materials::MatId);
+            *materials.entry(mat.name.clone()).or_default() += kg;
+            for (s, f) in &mat.composition {
+                *elements.entry(s.clone()).or_default() += kg * f;
+            }
+        }
+        let mut research: BTreeMap<String, u32> = BTreeMap::new();
+        for &(_, b, _, _) in &self.research.done {
+            if let Some(br) = self.eco.research.branch.get(b) {
+                *research.entry(br.name.clone()).or_default() += 1;
+            }
+        }
+        let core = p.core.as_ref();
+        let prize = self.prize.as_ref();
+        let ex = &self.exit;
+        RunReport {
+            body: p.spec.name.clone(),
+            seed: p.spec.seed,
+            radius_m: p.radius,
+            game_s: self.time(),
+            core_s: prize.and_then(|x| x.harvested_at).unwrap_or(0.0),
+            core: prize.map_or(String::new(), |x| x.name.clone()),
+            core_material: core.map_or(String::new(), |c| c.material.clone()),
+            core_tier: core.map_or(0, |c| c.tier as u32),
+            core_kg: prize.map_or(0.0, |x| x.mass_kg),
+            core_value: prize.map_or(0.0, |x| x.value),
+            haul_kg: if ex.haul_kg > 0.0 { ex.haul_kg } else { self.mass.max(0.0) },
+            energy_lost: ex.energy_lost,
+            eaten: self.consumed_share(),
+            cutters_built: self.harvesters_built,
+            haulers_built: self.haulers_built,
+            crushed: self.crushed,
+            burned: self.burned,
+            starved: self.starved,
+            worn_out: self.recycled,
+            peak_cutters: prize.map_or(0, |x| x.peak[0]),
+            peak_cargo: prize.map_or(0, |x| x.peak[1]),
+            peak_barges: prize.map_or(0, |x| x.peak[2]),
+            research,
+            research_kg: self.research.spent.0,
+            research_e: self.research.spent.1,
+            energy_made: self.furnace.made_e,
+            fuel_kg: self.furnace.burnt_kg,
+            brownout_s: self.brownout_ticks as f64 * self.eco.tick_s,
+            materials,
+            elements,
+        }
+    }
+}
+
+// ---- The Archive: the statistics, from the book ----
+
+fn t(kg: f64) -> String {
+    if kg >= 1e9 {
+        format!("{:.2} MT", kg / 1e9)
+    } else if kg >= 1e6 {
+        format!("{:.1} KT", kg / 1e6)
+    } else {
+        format!("{:.0} T", kg / 1e3)
+    }
+}
+
+fn clock(s: f64) -> String {
+    let s = s.max(0.0) as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+fn num(n: f64) -> String {
+    let n = n.round() as i64;
+    let s = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
+impl Master {
+    /// The statistics the Archive shows, by section: (label, value) in the game's terse voice.
+    pub fn stats(&self) -> Vec<(String, Vec<(String, String)>)> {
+        let r = &self.run;
+        let sum = |f: &dyn Fn(&RunReport) -> f64| -> f64 { r.iter().map(|x| f(&x.report)).sum() };
+        let most = |f: &dyn Fn(&RunReport) -> f64| -> f64 { r.iter().map(|x| f(&x.report)).fold(0.0, f64::max) };
+        let (y, d, h) = self.date();
+        let (y0, d0, _) = self.date_at(0.0);
+        let mut out = Vec::new();
+        out.push((
+            "THE LONG WAY".to_string(),
+            vec![
+                ("STARDATE".into(), format!("{y}.{d:03}  {h:02}H")),
+                ("FIRST MEAL".into(), format!("{y0}.{d0:03}")),
+                ("YEARS PASSED".into(), format!("{:.2}", self.days / YEAR_DAYS)),
+                ("LIGHT-YEARS".into(), format!("{:.2}", self.ly)),
+                ("JUMPS".into(), num(self.jumps as f64)),
+                ("EXPEDITIONS".into(), num(r.len() as f64)),
+                ("TIME FEEDING".into(), clock(sum(&|x| x.game_s))),
+            ],
+        ));
+        let fastest = r.iter().filter(|x| x.report.core_s > 0.0).map(|x| x.report.core_s).fold(f64::INFINITY, f64::min);
+        let slowest = r.iter().map(|x| x.report.core_s).fold(0.0, f64::max);
+        let order = ["F", "D", "C", "B", "A", "S", "S+", "S++"];
+        let best = r.iter().filter_map(|x| order.iter().position(|g| *g == x.grade)).max().map(|i| order[i].to_string()).unwrap_or("-".into());
+        out.push((
+            "MASS".to_string(),
+            vec![
+                ("EATEN".into(), t(sum(&|x| x.haul_kg))),
+                ("HELD".into(), t(self.mass_kg())),
+                ("BUILT INTO THE CITY".into(), t(self.built_kg)),
+                ("SENT OUT".into(), t(self.sent_kg)),
+                ("BURNT BY PULSES".into(), t(self.pulsed_kg)),
+                ("BIGGEST HAUL".into(), t(most(&|x| x.haul_kg))),
+            ],
+        ));
+        let mut tiers: BTreeMap<String, u32> = BTreeMap::new();
+        for c in &self.cores {
+            *tiers.entry(c.name.to_uppercase()).or_default() += 1;
+        }
+        let mut cores = vec![
+            ("CORES TAKEN".into(), num(self.cores.len() as f64)),
+            ("CORE VALUE HELD".into(), format!("{:.1}", self.core_value)),
+            ("CORE VALUE SPENT".into(), format!("{:.1}", self.spent_cores)),
+            ("FASTEST CORE".into(), if fastest.is_finite() { clock(fastest) } else { "-".into() }),
+            ("SLOWEST CORE".into(), if slowest > 0.0 { clock(slowest) } else { "-".into() }),
+            ("BEST GRADE BEATEN".into(), best),
+        ];
+        for (k, n) in tiers {
+            cores.push((k, num(n as f64)));
+        }
+        out.push(("CORES".to_string(), cores));
+        out.push((
+            "SWARM".to_string(),
+            vec![
+                ("CUTTERS BUILT".into(), num(sum(&|x| x.cutters_built as f64))),
+                ("MOST AT ONCE".into(), num(most(&|x| x.peak_cutters as f64))),
+                ("CRUSHED".into(), num(sum(&|x| x.crushed as f64))),
+                ("BURNED".into(), num(sum(&|x| x.burned as f64))),
+                ("STARVED".into(), num(sum(&|x| x.starved as f64))),
+                ("WORN OUT".into(), num(sum(&|x| x.worn_out as f64))),
+                ("HAULERS BUILT".into(), num(sum(&|x| x.haulers_built as f64))),
+                ("CARGO SHIPS, MOST".into(), num(most(&|x| x.peak_cargo as f64))),
+                ("BARGES, MOST".into(), num(most(&|x| x.peak_barges as f64))),
+            ],
+        ));
+        let mut res: BTreeMap<String, u32> = BTreeMap::new();
+        for x in r {
+            for (b, n) in &x.report.research {
+                *res.entry(b.to_uppercase()).or_default() += n;
+            }
+        }
+        let mut research = vec![
+            ("UPGRADES".into(), num(res.values().sum::<u32>() as f64)),
+            ("SPENT".into(), format!("{}  {} E", t(sum(&|x| x.research_kg)), num(sum(&|x| x.research_e)))),
+        ];
+        for (b, n) in res {
+            research.push((b, num(n as f64)));
+        }
+        out.push(("RUN TREES".to_string(), research));
+        out.push((
+            "POWER".to_string(),
+            vec![
+                ("ENERGY MADE".into(), format!("{} E", num(sum(&|x| x.energy_made)))),
+                ("FUEL BURNT".into(), t(sum(&|x| x.fuel_kg))),
+                ("LOST TO THE DARK".into(), format!("{} E", num(sum(&|x| x.energy_lost)))),
+                ("BROWNOUTS".into(), clock(sum(&|x| x.brownout_s))),
+            ],
+        ));
+        let common = self.gathered.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k.to_uppercase()).unwrap_or("-".into());
+        let rare = self.elements.iter().filter(|(_, kg)| **kg > 0.0).min_by(|a, b| a.1.total_cmp(b.1)).map(|(k, kg)| format!("{} {}", k.to_uppercase(), t(*kg))).unwrap_or("-".into());
+        let mut bodies: Vec<String> = r.iter().map(|x| x.report.body.to_uppercase()).collect();
+        bodies.dedup();
+        out.push((
+            "MATTER".to_string(),
+            vec![
+                ("MATERIALS FOUND".into(), num(self.gathered.len() as f64)),
+                ("ELEMENTS FOUND".into(), num(self.elements.values().filter(|&&k| k > 0.0).count() as f64)),
+                ("COMMONEST".into(), common),
+                ("RAREST ELEMENT".into(), rare),
+                ("BODIES EATEN".into(), num(bodies.len() as f64)),
+                ("LAST".into(), bodies.last().cloned().unwrap_or("-".into())),
+            ],
+        ));
+        out
     }
 }

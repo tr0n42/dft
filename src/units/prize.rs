@@ -18,6 +18,9 @@ pub struct State {
     pub value: f64,
     /// When it was harvested (s).
     pub harvested_at: Option<f64>,
+    /// The run's highs, for its record (src/master.rs): cutters at work, cargo ships and energy
+    /// barges at once.
+    pub peak: [u64; 3],
 }
 
 /// The core, for the screen.
@@ -45,12 +48,20 @@ impl Sim {
         let mass_kg: f64 = cells.iter().map(|&(x, y)| self.world.planet.mats.get(self.world.material(x, y)).density).sum();
         let value = mass_kg / 1000.0 * core.value_per_t * core.purity;
         let n = cells.len() as u32;
-        self.prize = Some(State { name: core.name.clone(), cells, total: n, left: n, mass_kg, value, harvested_at: None });
+        self.prize = Some(State { name: core.name.clone(), cells, total: n, left: n, mass_kg, value, harvested_at: None, peak: [0; 3] });
     }
 
     /// Once a second: what is left of it; harvested, and the launch with it.
     pub(crate) fn prize_work(&mut self) {
-        let Some(p) = &self.prize else { return };
+        if self.prize.is_none() {
+            return;
+        }
+        let now = [self.slot_count() + self.drone_count() as u64, self.cargo_ships.len() as u64, self.store.ships.len() as u64];
+        let p = self.prize.as_mut().unwrap();
+        for (k, n) in now.into_iter().enumerate() {
+            p.peak[k] = p.peak[k].max(n);
+        }
+        let p = self.prize.as_ref().unwrap();
         if p.harvested_at.is_some() {
             return;
         }
@@ -83,6 +94,9 @@ impl Sim {
                 o.u8(1);
                 o.u32(p.left);
                 o.f64(p.harvested_at.unwrap_or(-1.0));
+                for v in p.peak {
+                    o.u64(v);
+                }
             }
         }
     }
@@ -91,12 +105,13 @@ impl Sim {
     pub(super) fn prize_load(&mut self, r: &mut crate::save::R) -> Result<(), String> {
         if r.u8()? == 1 {
             let (left, h) = (r.u32()?, r.f64()?);
+            let peak = [r.u64()?, r.u64()?, r.u64()?];
             if let Some(core) = self.world.planet.core.clone() {
                 let cells = core.cells();
                 let mass_kg: f64 = cells.iter().map(|&(x, y)| self.world.planet.mats.get(self.world.planet.material(x, y)).density).sum();
                 let n = cells.iter().filter(|&&(x, y)| self.world.planet.material(x, y) != VACUUM).count() as u32;
                 let cells: Vec<(i64, i64)> = cells.into_iter().filter(|&(x, y)| self.world.planet.material(x, y) != VACUUM).collect();
-                self.prize = Some(State { name: core.name.clone(), cells, total: n, left, mass_kg, value: mass_kg / 1000.0 * core.value_per_t * core.purity, harvested_at: (h >= 0.0).then_some(h) });
+                self.prize = Some(State { name: core.name.clone(), cells, total: n, left, mass_kg, value: mass_kg / 1000.0 * core.value_per_t * core.purity, harvested_at: (h >= 0.0).then_some(h), peak });
             }
         }
         Ok(())

@@ -93,7 +93,8 @@ pub fn build_planet(data: &Path, src: &BodySource) -> Result<(crate::planet::Pla
         Some(sc) => {
             let opts = get("options").unwrap_or_default();
             let opts: Vec<&str> = opts.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
-            crate::economy::Economy::load_scenario(&base.to_string_lossy(), &data.join("scenarios").join(format!("{sc}.toml")).to_string_lossy(), &opts)?
+            // (And the master swarm's upgrades, "meta": src/master.rs economy_overlay.)
+            crate::economy::Economy::load_scenario_over(&base.to_string_lossy(), &data.join("scenarios").join(format!("{sc}.toml")).to_string_lossy(), &opts, &get("meta").unwrap_or_default())?
         }
         None => crate::economy::Economy::load(&base.to_string_lossy())?,
     };

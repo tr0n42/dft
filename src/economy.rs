@@ -1521,6 +1521,12 @@ impl Economy {
     /// lever adjustments"): the scenario's `[economy]` table, then each named option's
     /// `[option.<name>.economy]` in turn, merged key by key over economy.toml.
     pub fn load_scenario(path: &str, scenario: &str, options: &[&str]) -> Result<Self, String> {
+        Self::load_scenario_over(path, scenario, options, "")
+    }
+
+    /// As `load_scenario`, then the master swarm's upgrades over it (src/master.rs
+    /// `economy_overlay`: "path+=value;...").
+    pub fn load_scenario_over(path: &str, scenario: &str, options: &[&str], overlay: &str) -> Result<Self, String> {
         let base = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let sc = std::fs::read_to_string(scenario).map_err(|e| format!("{scenario}: {e}"))?;
         let mut v: toml::Value = toml::from_str(&base).map_err(|e| format!("{path}: {e}"))?;
@@ -1534,6 +1540,7 @@ impl Economy {
                 merge_toml(&mut v, e);
             }
         }
+        crate::master::apply_overlay(&mut v, overlay);
         let mut e: Economy = v.try_into().map_err(|e: toml::de::Error| format!("{scenario} over {path}: {e}"))?;
         e.recipe.check()?;
         let levers = std::path::Path::new(path).with_file_name("levers.toml");

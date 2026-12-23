@@ -93,6 +93,9 @@ impl Galaxy {
     }
 }
 
+/// The campaign's home in the galaxy (its playthrough seed; 0: none, each body placed by its own).
+pub static HOME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Where the swarm is in the galaxy, and how the sky's frame is turned (each body its own).
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
@@ -104,9 +107,15 @@ pub struct Spot {
 impl Spot {
     pub fn for_body(g: &Galaxy, body_seed: u64) -> Spot {
         let u = |k: i64| unit(hash(body_seed, k, 1, 0x5B07));
-        let r0 = 5.5 + 5.0 * u(1);
-        let a0 = std::f64::consts::TAU * u(2);
-        let pos = [r0 * a0.cos(), r0 * a0.sin(), (u(3) - 0.5) * 0.04];
+        // (Where in the galaxy: the playthrough's home when there is one (`HOME`), every body of a
+        // campaign within a light-year of it, so they share one sky (the accuracy critic, 23 Dec:
+        // "The sky moves 30,000 LY for a 0.3 LY trip"); only the view's frame is the body's own.)
+        let home = HOME.load(std::sync::atomic::Ordering::Relaxed);
+        let at = if home != 0 { home } else { body_seed };
+        let p = |k: i64| unit(hash(at, k, 1, 0x5B07));
+        let r0 = 5.5 + 5.0 * p(1);
+        let a0 = std::f64::consts::TAU * p(2);
+        let pos = [r0 * a0.cos(), r0 * a0.sin(), (p(3) - 0.5) * 0.04];
         // The band tilted across the view: the view's pole tipped from the galaxy's by 50-70
         // degrees, turned about it by the seed.
         let tilt = (50.0 + 20.0 * u(4)).to_radians();
@@ -120,7 +129,7 @@ impl Spot {
     }
 
     /// The galaxy-frame direction of panorama texel (i, j).
-    fn dir(&self, i: f64, j: f64) -> [f64; 3] {
+    pub fn dir(&self, i: f64, j: f64) -> [f64; 3] {
         let lon = (i / W as f64) * std::f64::consts::TAU;
         let lat = (0.5 - j / H as f64) * std::f64::consts::PI;
         let (cl, sl) = (lat.cos(), lat.sin());
@@ -130,7 +139,7 @@ impl Spot {
     }
 
     /// Where a galaxy-frame direction falls on the panorama (texels).
-    fn texel(&self, d: [f64; 3]) -> (f64, f64) {
+    pub fn texel(&self, d: [f64; 3]) -> (f64, f64) {
         let f = &self.frame;
         let v = [dot(f[0], d), dot(f[1], d), dot(f[2], d)];
         let lon = v[1].atan2(v[0]).rem_euclid(std::f64::consts::TAU);

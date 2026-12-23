@@ -198,6 +198,8 @@ pub struct Stats {
     pub furnace: Option<(f32, u16)>,
     /// The exit, once the core is harvested (dft-sim units/exit.rs).
     pub exit: dft_sim::swarm::ExitView,
+    /// The run's report, once the swarm is gone (dft-sim src/master.rs).
+    pub report: Option<std::sync::Arc<dft_sim::master::RunReport>>,
     pub cargo_caps: Vec<f64>,
     pub storage_cap: f64,
     pub store: dft_sim::swarm::StoreView,
@@ -1203,6 +1205,11 @@ fn run(shared: &Shared) {
                 stats.research_steps = s.research_steps();
                 stats.prize = s.prize_view();
                 stats.exit = s.exit_view();
+                // (The run's report for the master swarm's book (dft-sim src/master.rs), once the
+                // swarm is gone: taken once.)
+                if stats.exit.phase >= 4 && stats.report.is_none() {
+                    stats.report = Some(std::sync::Arc::new(s.run_report()));
+                }
                 stats.furnace = (s.eco.furnace.enabled && s.eco.accumulator.enabled).then_some((s.furnace.draw as f32, s.furnace.el));
                 stats.cargo_caps = if s.eco.storage.enabled { s.cargo_ships.iter().map(|c| c.cap_kg * s.rmult("cargo.hold")).collect() } else { Vec::new() };
                 stats.storage_cap = s.storage_cap();

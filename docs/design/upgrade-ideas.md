@@ -62,6 +62,10 @@ from each review here, and never marks them liked on its own.
 - **Engorged surge.** Above 95% full, builds and research run faster. **Peristalsis:** growth as a steady kg/s while full, not lumps. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 
 
+
+- **Pulse capacitors** (Swarm > Grid, late): with the core below 25%, energy over the cap is banked into the pulse. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea (conflicts with accuracy: a kg is 2e10 E).
+- **Departure drill** (Swarm > Exit): `recall_s`, `scrap_s`, `depart_s` shrink. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+
 ## Meta (between runs; swarm and game progression, unlocks)
 
 - **One cell kind per Accumulator device.** Unlocking the fission device unlocks fission cells, and so on (Benjamin, 20 Dec: "following each tech level of the accumulator"). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
@@ -91,6 +95,17 @@ from each review here, and never marks them liked on its own.
 - **Density tiers** unlocked with each Accumulator device; **arrival size and fill**; **durability** (membrane and armour plates). from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 - **The creature comes home.** It keeps 10/25/50% of its size into the next run. **Reflexes:** its fill moves the priority shares. **Ring closure** as a milestone. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 
+
+
+- **Pulse lens** (built 23 Dec): the pulse's share of the mass 10% -> x0.8 a level. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: built.
+- **Warp coils** (built 23 Dec): warp +0.25 a level (speed = warp^3 c). Empty until the years passed feed something. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: built.
+- **Brood seed** (built 23 Dec): +60 starting cutters and +150 t seed a level, through the recorded "meta" economy change. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: built.
+- **Deep survey / Wide survey** (built 23 Dec): more samples, narrower bands, the core named (and its purity); more elements read. A third tier, **core reading** (kind, then size, then purity), partly built into Deep survey. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: built.
+- **Research paths and steps**: `paths` 4 -> 5, `steps` 10 -> 20 -> 100 from the Forge. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Cards**: 3 -> 4 -> 5 offered; one reroll a visit; one card held over. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Grade multiplies the reward** (core value, lottery spins), so the F card isn't always taken. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea (for Benjamin).
+- **Bounties**: Forge costs name elements (Ni, Co, S) on top of mass, so the cards' element lists decide the pick. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Megacity milestones**: districts at mass and run milestones; each core set in the city as a reliquary. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -128,6 +143,12 @@ from each review here, and never marks them liked on its own.
 - **Swollen queen** (game changer). One energy ship has no cap and grows all run, its membrane spreading over the mother swarm; at launch its charge becomes the next run's starting pool and seeds a second mother swarm. from: docs/critiques/2026-12-20-accumulator-and-storage/gameflow.md. Status: idea.
 - **+15% density** for one tier (small). **Anemic frenzy:** below 10% full, cutters cut faster and wear out faster. **Grid drinker:** runners drain civilisations' power plants. **Tapped worlds** (game changer): each finished world keeps a relay in its core, a permanent trickle into later runs. from: docs/critiques/2026-12-20-energy-creature/gameflow.md. Status: idea.
 
+
+
+- **+5% of the haul survives the pulse** (small). from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Spore pulse** (new behaviour): the return pulse seeds the two bodies not chosen; met again, they start part-eaten, more so the more years have passed. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Husk drive** (game changer): the pulse burns what is left of the body, not the haul; the world goes to nothing and the haul comes home whole. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Dark wake** (game changer, silence): the pulse leaves no flash; civilisations near the route never notice. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 
 ## Hooks to keep open
 
@@ -169,3 +190,6 @@ stays possible later.
 - **The cell kind tied to the Accumulator's devices**: a sim record of devices unlocked and a `requires` on upgrades. Partly: upgrades now have `after` (the density multiplier waits for "cell density"). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: accepted (in part).
 - **Charge per ship**, the totals summed (a lost ship takes its charge; Gravid fleet and Collapse can pick a ship). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
 - **The ship seed mixed with a run seed**, and the kit in the sim or meta state, not a screen slider. from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
+- **Meta effects as a recorded economy overlay** (built 23 Dec: `Master::economy_overlay`, the "meta" change). from: docs/critiques/2026-12-23-home-base/gameflow.md.
+- **The haul by element in every run's record** (built 23 Dec: `RunReport.materials/elements`). from: docs/critiques/2026-12-23-home-base/gameflow.md.
+- **Time and place as state** (built 23 Dec: stardate, days, light-years, galaxy home in the book). from: docs/critiques/2026-12-23-home-base/gameflow.md.

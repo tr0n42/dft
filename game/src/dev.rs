@@ -44,7 +44,7 @@ fn setup(mut commands: Commands, o: Res<crate::Options>, body: Res<Body>) {
     commands.insert_resource(Dev {
         open: o.dev,
         bodies: body_types(),
-        recipe: Recipe { body: body.1.name.clone(), seed: Some(p.spec.seed), radius_km: Some(p.radius / 1000.0), glamour: body.1.glamour },
+        recipe: Recipe { body: body.1.name.clone(), seed: Some(p.spec.seed), radius_km: Some(p.radius / 1000.0), glamour: body.1.glamour, text: None },
         frames: Vec::new(),
         shown: (0.0, 0.0),
         since: 0.0,

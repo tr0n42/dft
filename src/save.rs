@@ -13,7 +13,7 @@ use crate::totals::LEAF;
 use crate::world::{Entry, State, World};
 
 const MAGIC: &[u8; 4] = b"DFTS";
-const VERSION: u32 = 8; // 8: the furnace ship, cargo ships, the run tree and the core (units/furnace.rs, cargo.rs, research.rs, prize.rs); 7: the arrival (units/arrival.rs); 6: the ledger's grown column (life)
+const VERSION: u32 = 9; // 9: the run's highs (units/prize.rs peak); 8: the furnace ship, cargo ships, the run tree and the core (units/furnace.rs, cargo.rs, research.rs, prize.rs); 7: the arrival (units/arrival.rs); 6: the ledger's grown column (life)
 
 /// Identifies a body: same spec and seed, same fingerprint.
 pub fn fingerprint(p: &Planet) -> u64 {

@@ -215,6 +215,11 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
     // the research screen"): read from egui's input as well as the game's (egui takes the keys
     // while any of its widgets has focus, a clicked button too), set aside only while a text box is
     // being typed in; the focus is let go after, so egui doesn't walk its widgets with the Tab.
+    // (Not over the campaign's screens: the trip and the home base, campaign.rs.)
+    if crate::campaign::COVER.load(std::sync::atomic::Ordering::Relaxed) {
+        page.open = false;
+        return Ok(());
+    }
     let tab = keys.just_pressed(KeyCode::Tab) || ctx.input(|i| i.key_pressed(egui::Key::Tab));
     let esc = keys.just_pressed(KeyCode::Escape) || ctx.input(|i| i.key_pressed(egui::Key::Escape));
     if !ctx.text_edit_focused() && tab {

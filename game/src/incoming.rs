@@ -46,6 +46,10 @@ const INSET: f32 = 34.0;
 #[allow(clippy::too_many_arguments)]
 fn markers(mut contexts: EguiContexts, view: Res<View>, run: Option<Res<crate::Run>>, swarm: Res<crate::swarmview::SwarmNow>, fleet: Res<crate::drones::Fleet>, body: Res<crate::Body>, lights: Res<crate::lights::Lights>, time: Res<Time<Real>>) -> Result {
     let Some(run) = run else { return Ok(()) };
+    // (Not over the campaign's screens.)
+    if crate::campaign::COVER.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?;
     let v = *view;
     let now = fleet.clock;

@@ -1,0 +1,199 @@
+# The campaign: the loop between runs (Benjamin, 23 Dec 2026: "after the swarm leaves it's planet,
+# it uses all its energy and a portion of it's mass to create a pulse that sends it into
+# lightspeed ... The swarm then returns in fast forward back home, with the stardate ... counting up
+# until the swarm reaches home ... Planet selection should offer three choices selected within a
+# new swarm's ability to process it"). Read by src/campaign.rs (the master swarm's book and its
+# upgrades) and src/targets.rs (the bodies offered, their survey, time estimate and grade).
+# docs/design/home-base.md has the design and the critics' changes.
+
+# The first meal (tutorial 0) is this far from home (LY): "This first expedition is only about .1 LY".
+first_ly = 0.1
+
+# The trip on screen, whatever its length (s).
+trip_s = 8.0
+
+# Grades by estimated minutes over the fleet's strength: the first bound it is under.
+grades = [["F", 15], ["D", 22], ["C", 30], ["B", 40], ["A", 52], ["S", 68], ["S+", 90], ["S++", 1e9]]
+
+# The playthrough's first stardate, drawn from its seed. Years of 365.25 days (the light-year's
+# Julian year), so days and light-years agree.
+[stardate]
+year_min = 2400
+year_max = 3600
+
+
+# The pulse that throws the swarm to light speed: all its energy and a share of its mass. The
+# share is for a trip of `ref_ly`; farther costs more (share x (ly / ref_ly)^dist_exp), at most
+# `most`. The pulse upgrade multiplies it by `keep` a level.
+[pulse]
+share = 0.10
+ref_ly = 0.1
+dist_exp = 0.5
+most = 0.4
+keep = 0.8
+
+# Warp factor: speed = warp^3 x c (warp 1 is light speed); the warp upgrade adds `step` a level.
+[warp]
+base = 1.0
+step = 0.25
+
+
+# The starter swarm: what each new expedition takes from the master swarm is worked out from the
+# run's economy (arrival seed, cutters, the furnace ship's fuel), plus its outward pulse.
+[starter]
+scenario = "tutorial-0"     # the starter swarm's economy (data/scenarios), every body it is sent to
+
+# The master swarm's upgrades (the Forge). The meta tree is its own project to come; these are the
+# first few, each with real effect. A level costs `kg` x growth^level of mass and `cores` x
+# growth^level of core value. `economy` adds to the starter swarm's economy, a level at a time
+# (a dotted path into data/economy.toml's tables: "seed_swarm.start_harvesters" = 60 adds 60).
+[[upgrade]]
+key = "warp"
+name = "Warp coils"
+does = "+0.25 warp"
+kg = 0
+cores = 60
+growth = 2.0
+max = 8
+
+[[upgrade]]
+key = "pulse"
+name = "Pulse lens"
+does = "-20% mass to the pulse"
+kg = 4.0e8
+cores = 0
+growth = 2.2
+max = 6
+
+[[upgrade]]
+key = "brood"
+name = "Brood seed"
+does = "+60 cutters, +150 t seed"
+kg = 6.0e8
+cores = 20
+growth = 2.5
+max = 5
+economy = { "seed_swarm.start_harvesters" = 60, "arrival.seed_kg" = 150000 }
+strength = 0.12             # the fleet's strength a level: the estimate and grade divide by it (not yet measured)
+
+[[upgrade]]
+key = "survey"
+name = "Deep survey"
+does = "sharper time and element reads"
+kg = 2.0e8
+cores = 30
+growth = 2.0
+max = 5
+
+[[upgrade]]
+key = "breadth"
+name = "Wide survey"
+does = "+1 element read"
+kg = 3.0e8
+cores = 0
+growth = 1.8
+max = 5
+
+# What the survey array knows of a body, by the survey upgrade's level (0 first): samples taken
+# for its elements and its make-up, and the time estimate's band (a share either way), set from
+# headless runs so the band holds the real time four times in five. At level 0
+# the estimate knows only the body's size and kind. Elements listed: `breadth` + the wide survey's
+# level. `core_at`: from this level the card names the core's kind; `purity_at`: its purity too.
+[survey]
+samples = [24, 48, 96, 192, 384, 768]
+band = [0.42, 0.32, 0.30, 0.28, 0.27, 0.25]   # each holds about 80% of real runs (targets --check, 23 Dec: the model itself misses by up to 25%)
+breadth = 3
+core_at = 1
+purity_at = 3
+hide_top = 5                # leave out the five commonest elements across the offer
+
+# The offer: three bodies the starter swarm can eat. `cap_min` is the longest estimated run (min,
+# over the fleet's strength) a card may show; bodies are drawn again until three fit.
+[offer]
+count = 3
+radius_min_m = 380
+radius_max_m = 760
+cap_min = 75
+tries = 40
+strength = 1.0              # the fleet's strength (the meta tree raises it): divides the estimate for the grade
+
+# The time estimate (s) to harvest the core, from headless runs of the starter swarm with even
+# shares (src/bin/targets.rs --calibrate, --fit, --check): a * work^b + c * core_r * core_dig_s,
+# where work is the body's dig work (kg x dig s per kg over the dig time, the slice) and core_dig_s
+# the time to cut one core cell. Fitted 23 Dec to 15 bodies of every kind (30-126 min): typical
+# miss 18%, four in five within 26%, worst 34%.
+[eta]
+a = 6.19e-7
+b = 1.0
+c = 1.37
+
+
+# The bodies on offer: rubble piles and fragments in the home star's outer cloud. Near ones are
+# rock thrown out long ago; far ones mostly ice (the accuracy critic, 23 Dec: 0.1-0.6 LY out is
+# the Oort cloud, where bodies are icy). Each kind: its weight, the distance it is found at (LY),
+# its rocks, the matrix between them, how porous it is, its boulders, and the odds of each core
+# (Iron, Nickel, Copper ... as data/cores.toml).
+[[kind]]
+name = "Rubble pile"
+blurb = "loose stony boulders"
+weight = 3
+ly = [0.06, 0.35]
+gap = "impact breccia"
+voids = 0.25
+boulder = 0.044             # boulder size, a share of the radius
+roughness = 0.07
+temperature_k = 180
+cores = [0.75, 0.22, 0.03]
+rock = [["chondrite", 30, ""], ["basalt", 4, ""], ["troilite", 0.75, "small"], ["ice", 0.5, "small"]]
+
+[[kind]]
+name = "Stony shard"
+blurb = "dense crust of a broken world"
+weight = 2
+ly = [0.06, 0.3]
+gap = "impact breccia"
+voids = 0.12
+boulder = 0.07
+roughness = 0.09
+temperature_k = 170
+cores = [0.7, 0.25, 0.05]
+rock = [["basalt", 20, ""], ["anorthosite", 6, ""], ["pyroxenite", 5, ""], ["olivine", 3, ""], ["ilmenite", 0.8, "small"], ["chromite", 0.4, "small"]]
+
+[[kind]]
+name = "Metal-rich"
+blurb = "iron fragments of a shattered core"
+weight = 1.5
+ly = [0.08, 0.5]
+gap = "impact breccia"
+voids = 0.15
+boulder = 0.05
+roughness = 0.06
+temperature_k = 160
+cores = [0.45, 0.4, 0.15]
+rock = [["chondrite", 14, ""], ["kamacite", 6, ""], ["pallasite", 3, ""], ["troilite", 3, ""], ["taenite", 2, ""], ["schreibersite", 0.5, "small"], ["pentlandite", 0.4, "small"]]
+
+[[kind]]
+name = "Carbon-rich"
+blurb = "dark, soft, wet with clay"
+weight = 2
+ly = [0.12, 0.55]
+gap = "impact breccia"
+voids = 0.35
+boulder = 0.036
+roughness = 0.08
+temperature_k = 150
+cores = [0.8, 0.18, 0.02]
+rock = [["chondrite", 12, ""], ["serpentinite", 10, ""], ["clay", 6, ""], ["dirty ice", 2, ""], ["graphite", 1.5, ""], ["magnetite", 1.5, "small"], ["apatite", 0.4, "small"]]
+
+[[kind]]
+name = "Comet nucleus"
+blurb = "dust and old ice"
+weight = 2
+ly = [0.25, 0.6]
+gap = "comet dust"
+voids = 0.4
+boulder = 0.04
+roughness = 0.1
+temperature_k = 50
+cores = [0.8, 0.18, 0.02]
+rock = [["dirty ice", 14, ""], ["comet dust", 12, ""], ["chondrite", 6, ""], ["dry ice", 3, ""], ["ammonia ice", 1.5, "small"], ["tholin", 1, "small"]]
