@@ -20,8 +20,8 @@ impl Plugin for FurnaceShipPlugin {
 }
 
 /// Its picture: W x H metres, top row first.
-const W: usize = 26;
-const H: usize = 18;
+pub(crate) const W: usize = 26;
+pub(crate) const H: usize = 18;
 /// Seconds a fuel courier takes from a cargo ship's hatch to its intake.
 const COURIER_S: f64 = 5.0;
 /// Fuel couriers launched a second at full draw.
@@ -61,7 +61,7 @@ fn grain(x: usize, y: usize, salt: u64) -> f64 {
 }
 
 /// Its picture and its lamp layer (RGBA, top row first): the tank below, the furnace above.
-fn picture(seed: u64) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn picture(seed: u64) -> (Vec<u8>, Vec<u8>) {
     let mut px = vec![0u8; W * H * 4];
     let mut lamp = vec![0u8; W * H * 4];
     let put = |buf: &mut Vec<u8>, x: usize, y: usize, c: [u8; 3]| {

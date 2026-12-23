@@ -122,18 +122,24 @@ struct Pen {
     col: Vec<[f32; 4]>,
     /// The light on what is drawn now (hover: the complex lit, the rest dimmed).
     k: f32,
+    /// The scene's grid (px): a machine cell, S metres. Every block is a whole number of cells and
+    /// sits on the grid (the art critic, 23 Dec: "seven grains in one frame").
+    g: f32,
 }
 
 impl Pen {
     fn new(v: crate::view::View) -> Pen {
-        Pen { v, pos: Vec::new(), col: Vec::new(), k: 1.0 }
+        let g = (S / v.mpp) as f32;
+        Pen { v, pos: Vec::new(), col: Vec::new(), k: 1.0, g }
     }
-    /// A block `size` metres a side (at least a pixel), its middle at world (x, y), sRGB colour.
+    /// A block of at least `size` metres (a whole number of cells, at least one), its middle at
+    /// world (x, y), on the grid, sRGB colour: cells tile with no gaps.
     fn blk(&mut self, x: f64, y: f64, size: f64, c: [f32; 3]) {
         let p = self.v.to_screen(x, y);
-        let s = ((size / self.v.mpp) as f32).round().max(1.0);
-        let (ax, ay) = ((p.x - 0.5 * s).round(), (p.y - 0.5 * s).round());
-        self.quad(ax, ay, ax + s, ay + s, c);
+        let g = self.g;
+        let n = ((size / S) as f32 - 0.25).ceil().max(1.0);
+        let (ix, iy) = ((p.x / g - n * 0.5 + 0.5).floor(), (p.y / g - n * 0.5 + 0.5).floor());
+        self.quad((ix * g).round(), (iy * g).round(), ((ix + n) * g).round(), ((iy + n) * g).round(), c);
     }
     /// A filled box between world corners.
     #[allow(dead_code)]
@@ -155,6 +161,10 @@ impl Pen {
             let u = i as f64 / n as f64;
             self.blk(a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u, w, c);
         }
+    }
+    /// A sagging cable from a to b, down by `sag` metres at its middle.
+    fn cable_sag(&mut self, a: (f64, f64), b: (f64, f64), sag: f64, w: f64, c: [f32; 3]) {
+        self.cable(a, b, sag, w, c);
     }
     /// A sagging cable from a to b (a catenary's look: down by `sag` metres at its middle).
     fn cable(&mut self, a: (f64, f64), b: (f64, f64), sag: f64, w: f64, c: [f32; 3]) {
@@ -289,7 +299,7 @@ fn draw(
                 let k = (j * crate::galaxy::W + i) * 4;
                 let o = (y * tw + x) * 4;
                 for q in 0..3 {
-                    px[o + q] = (sky[k + q] as f32 * 0.34) as u8;
+                    px[o + q] = (sky[k + q] as f32 * 0.2) as u8;
                 }
                 px[o + 3] = 255;
             }
@@ -365,10 +375,11 @@ fn draw(
         hw.still_key = 0;
     }
     // ---- The still structures (made again only when what they show changes).
-    let skey = hash(seed, (v.w as i64) << 16 | v.h as i64, hover.map_or(0, |w| w as i64 + 1), hash(bkey, stage as i64, (scale * 1000.0) as i64, 0x5717));
+    let flying = art.beat.is_some_and(|b| now - b < crate::home::BEAT_S);
+    let skey = hash(seed, (v.w as i64) << 16 | v.h as i64, hover.map_or(0, |w| w as i64 + 1), hash(bkey, stage as i64, (scale * 1000.0) as i64, 0x5717 ^ flying as u64));
     if hw.still_key != skey {
         let mut p = Pen::new(v);
-        still(&mut p, seed, scale, stage, &hw.barges, n_barges, &lit, dim_swarm);
+        still(&mut p, seed, scale, stage, &hw.barges, n_barges, &lit, dim_swarm, flying);
         set_mesh(&mut meshes, &hw.still, p.pos, p.col);
         hw.still_key = skey;
     }
@@ -456,21 +467,28 @@ fn swarm(pt: &crate::swarmview::Painter, pen: &mut Pen, members: &mut usize, see
                 let kind = if r(1) < 0.07 { 3 } else if r(1) < 0.22 { 2 } else if r(1) < 0.4 { 1 } else { 0 };
                 let rope = r(2) < 0.3;
                 let (x, y, dir) = if rope {
-                    // Streaming along the mass in lanes, wrapping at its ends.
-                    let lane = r(3) * 2.0 - 1.0;
-                    let speed = (14.0 + 18.0 * r(4)) * if lane > 0.0 { 1.0 } else { -1.0 };
-                    let span = 2.0 * hw * 0.92;
-                    let x = ((r(5) * span + speed * now).rem_euclid(span)) - span / 2.0;
+                    // Circulating in long loops of their own length and middle, along the mass and
+                    // back (never pinched to its tips, never jumping from one end to the other).
+                    // (In ropes: each of 40 shares its loop, its drones strung along it.)
+                    let rope_id = (k % 40) as i64;
+                    let g = |s: u64| h(seed, rope_id, s as i64, 0x5A3);
+                    let len = hw * (0.25 + 0.6 * g(3));
+                    let cx = (g(4) * 2.0 - 1.0) * (hw * 0.9 - len).max(0.0);
+                    let depth = 0.15 + 0.6 * g(5) + 0.04 * (r(5) - 0.5);
+                    let w = (8.0 + 10.0 * g(12)) / len * if g(13) < 0.5 { 1.0 } else { -1.0 };
+                    let th = now * w + g(14) * std::f64::consts::TAU + (k / 40) as f64 * 0.012 + 0.02 * r(14);
+                    let x = cx + len * th.cos();
                     let (half, mid) = blob(seed, x, scale);
-                    let y = mid + lane * half * 0.8 + 3.0 * (now * 0.9 + k as f64 * 0.3).sin();
-                    (x, y, (speed.signum(), 0.1 * (now + k as f64).cos()))
+                    let y = mid + depth * half * th.sin() + 2.0 * (now * 0.9 + k as f64 * 0.3).sin();
+                    (x, y, (-th.sin() * w.signum(), th.cos() * w.signum() * 0.4))
                 } else {
                     // Milling round a home place inside the mass.
                     let x0 = (r(6) * 2.0 - 1.0) * hw * 0.97;
                     let (half, mid) = blob(seed, x0, scale);
                     // (Denser toward its middle line, thinning to nothing at its edges in clumps.)
                     let v = r(7) * 2.0 - 1.0;
-                    let vv = v.signum() * v.abs().powf(0.8);
+                    // (Densest along its middle, never at its edges: 15 Dec.)
+                    let vv = v.signum() * v.abs().powf(1.7);
                     let clump = h(seed, (x0 / 6.0) as i64, (vv * 8.0) as i64, 0x5A9);
                     if vv.abs() > 0.65 && clump < 0.5 {
                         continue;
@@ -517,174 +535,194 @@ fn barge(pen: &mut Pen, b: &Barge, x: f64, y: f64, flip: bool, lamp: f32, lc: [f
     }
 }
 
-/// A girder: two rails and their bracing, of machine metal (the yard's and dock's frames).
-fn girder(pen: &mut Pen, a: (f64, f64), b: (f64, f64), depth: f64, seed: u64) {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = (dx * dx + dy * dy).sqrt().max(1.0);
-    let (nx, ny) = (-dy / len * depth / 2.0, dx / len * depth / 2.0);
-    pen.line((a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), 4.0, m(Metal::Strut, 0.6));
-    pen.line((a.0 - nx, a.1 - ny), (b.0 - nx, b.1 - ny), 4.0, m(Metal::Armour, 0.4));
-    let n = (len / (depth * 1.2)).ceil() as usize;
-    for i in 0..n {
-        let u0 = i as f64 / n as f64;
-        let u1 = (i + 1) as f64 / n as f64;
-        let p0 = (a.0 + dx * u0 + nx, a.1 + dy * u0 + ny);
-        let p1 = (a.0 + dx * u1 - nx, a.1 + dy * u1 - ny);
-        pen.line(p0, p1, 2.0, m(Metal::Sinew, h(seed, i as i64, 0, 0x61) as f32));
-        pen.blk(p0.0, p0.1, 5.0, m(Metal::Bone, 0.5));
+/// Where the Hoard's barge `i` lies: hull to hull in rows of three, more rows as it fills.
+fn bay(i: usize, barges: &[Barge]) -> (f64, f64) {
+    let (hx, hy) = HOARD;
+    let col = i % 3;
+    let row = i / 3;
+    // (The row's barges side by side, each its own length, touching.)
+    let w = |k: usize| barges.get(k).map_or(60.0, |b| b.w as f64 * S);
+    let start = row * 3;
+    let row_w: f64 = (start..start + 3).map(w).sum::<f64>() + 8.0;
+    let mut x = hx - row_w / 2.0;
+    for k in start..start + col {
+        x += w(k) + 4.0;
+    }
+    (x + w(start + col) / 2.0, hy + 60.0 - row as f64 * 46.0)
+}
+
+/// A spire of the Archive: barges stood on end, stacked (their holds the records); its foot and top.
+fn spire(seed: u64, s: i64, barges: &[Barge]) -> (f64, f64, f64, Vec<usize>) {
+    let (ax, ay) = ARCHIVE;
+    let x = ax - 140.0 + s as f64 * 56.0;
+    let base = ay - 110.0;
+    let want = 120.0 + 100.0 * h(seed, s, 0, 0xA2);
+    let mut top = base;
+    let mut parts = Vec::new();
+    let mut k = 2 + s as usize;
+    while top < base + want && parts.len() < 4 {
+        let idx = k % barges.len().max(1);
+        top += barges.get(idx).map_or(60.0, |b| b.w as f64 * S * 0.6);
+        parts.push(idx);
+        k += 5;
+    }
+    (x, base, top, parts)
+}
+
+/// A barge stood on end at `k` times its home size, its foot at (x, y).
+fn barge_upright(pen: &mut Pen, b: &Barge, x: f64, y: f64, k: f64) {
+    let cell = S * k;
+    for j in 0..b.h {
+        for i in 0..b.w {
+            let q = (j * b.w + i) * 4;
+            let (wx, wy) = (x + (j as f64 - b.h as f64 / 2.0) * cell, y + i as f64 * cell);
+            if b.lamps[q + 3] > 0 {
+                pen.blk(wx, wy, cell, crate::energy_art::ION.0[2]);
+            } else if b.px[q + 3] > 0 {
+                pen.blk(wx, wy, cell, [b.px[q] as f32 / 255.0, b.px[q + 1] as f32 / 255.0, b.px[q + 2] as f32 / 255.0]);
+            }
+        }
     }
 }
 
-/// The still structures.
+/// The still structures: built from the swarm's own hulls (the art critic, 23 Dec: "Add no new
+/// primitives at all"), joined by sinew.
 #[allow(clippy::too_many_arguments)]
-fn still(p: &mut Pen, seed: u64, scale: f64, stage: usize, barges: &[Barge], n_barges: usize, lit: &dyn Fn(Work) -> f32, dim_swarm: f32) {
-    let swarm_edge = |x: f64| -> (f64, f64) {
-        let (half, mid) = blob(seed, x, scale);
-        (x, mid + half)
-    };
-    let swarm_low = |x: f64| -> (f64, f64) {
-        let (half, mid) = blob(seed, x, scale);
-        (x, mid - half)
-    };
-    // Cables from the swarm to every complex: the swarm holds them.
-    p.light(dim_swarm);
-    for (k, (from, to)) in [(swarm_edge(-250.0), (HOARD.0 + 120.0, HOARD.1 - 60.0)), (swarm_edge(-150.0), (HOARD.0 + 170.0, HOARD.1 - 30.0)), (swarm_edge(-30.0), (GATEWAY.0 - 40.0, GATEWAY.1 - 90.0)), (swarm_edge(50.0), (GATEWAY.0 + 40.0, GATEWAY.1 - 90.0)), (swarm_edge(230.0), (FORGE.0 - 120.0, FORGE.1 - 80.0)), (swarm_low(-260.0), (ARCHIVE.0 + 100.0, ARCHIVE.1 - 70.0)), (swarm_low(-180.0), (ARCHIVE.0 + 150.0, ARCHIVE.1 - 60.0)), (swarm_low(220.0), (LABS.0 - 120.0, LABS.1 - 60.0)), (swarm_low(300.0), (LABS.0 - 60.0, LABS.1 - 70.0))].into_iter().enumerate() {
-        let sag = 12.0 + 10.0 * h(seed, k as i64, 0, 0xCA);
-        p.cable(from, to, if to.1 > from.1 { -sag } else { sag }, 4.0, m(Metal::Sinew, 0.4));
-        p.cable(from, to, if to.1 > from.1 { -sag * 0.6 } else { sag * 0.6 }, 2.0, m(Metal::Sinew, 0.8));
-    }
-    // ---- The Hoard: a stockyard of barges in bays between girders.
+fn still(p: &mut Pen, seed: u64, scale: f64, stage: usize, barges: &[Barge], n_barges: usize, lit: &dyn Fn(Work) -> f32, dim_swarm: f32, flying: bool) {
+    let _ = (scale, dim_swarm);
+    let sinew = crate::parts::PRIMER[3];
+    // ---- The Hoard: barges hull to hull, rows of three, lashed together with sinew.
     p.light(lit(Work::Hoard));
-    let (hx, hy) = HOARD;
-    girder(p, (hx - 200.0, hy + 85.0), (hx + 200.0, hy + 85.0), 14.0, seed);
-    girder(p, (hx - 200.0, hy - 75.0), (hx + 200.0, hy - 75.0), 14.0, seed ^ 1);
-    girder(p, (hx - 200.0, hy + 5.0), (hx + 200.0, hy + 5.0), 8.0, seed ^ 2);
-    for k in 0..4 {
-        let x = hx - 200.0 + k as f64 * 133.3;
-        girder(p, (x, hy - 75.0), (x, hy + 85.0), 10.0, seed ^ (k as u64 + 7));
-    }
-    // Parked barges in its bays, as many as the hoard holds (two to a bay when it is full).
     let parked = n_barges.min(barges.len());
     for i in 0..parked {
-        let col = i % 3;
-        let row = (i / 3) % 2;
-        let layer = i / 6;
-        let x = hx - 133.3 + col as f64 * 133.3 + layer as f64 * 14.0;
-        let y = hy + 45.0 - row as f64 * 80.0 - layer as f64 * 10.0;
+        // (The newest is still flying home with the haul: the homecoming.)
+        if flying && i + 1 == parked {
+            continue;
+        }
+        let (x, y) = bay(i, barges);
         barge(p, &barges[i], x, y, i % 2 == 1, 0.0, [0.0; 3]);
-    }
-    // ---- The Gateway: a drydock and its observatory.
-    p.light(lit(Work::Survey));
-    let (gx, gy) = GATEWAY;
-    for side in [-1.0f64, 1.0] {
-        let x = gx + side * 90.0;
-        girder(p, (x, gy - 80.0), (x, gy + 70.0), 14.0, seed ^ 0x6A7E);
-        // Cradle arms reaching in.
-        for k in 0..3 {
-            let y = gy - 40.0 + k as f64 * 40.0;
-            p.line((x, y), (x - side * 24.0, y - 6.0), 5.0, m(Metal::Armour, 0.5));
-            p.blk(x - side * 24.0, y - 6.0, 6.0, m(Metal::Bone, 0.6));
+        // Lashings to the one beside it and the one above.
+        let bw = barges[i].w as f64 * S;
+        let bh = barges[i].h as f64 * S;
+        if i % 3 != 2 && i + 1 < parked {
+            let (x2, y2) = bay(i + 1, barges);
+            for dy in [-bh * 0.25, bh * 0.25] {
+                p.cable_sag((x + bw / 2.0 - 2.0, y + dy), (x2 - barges[i + 1].w as f64 * S / 2.0 + 2.0, y2 + dy), 3.0, 2.0, sinew);
+            }
+        }
+        if i >= 3 {
+            let (x2, y2) = bay(i - 3, barges);
+            p.cable_sag((x, y + bh / 2.0), (x2, y2 - barges[i - 3].h as f64 * S / 2.0), 2.0, 2.0, sinew);
         }
     }
-    girder(p, (gx - 100.0, gy + 72.0), (gx + 100.0, gy + 72.0), 12.0, seed ^ 0x6A7F);
-    // The observatory on the gantry: a dish, a long telescope, masts.
-    for k in 0..14 {
-        let a = std::f64::consts::PI * (0.15 + 0.7 * k as f64 / 13.0);
-        let (cx, cy, r) = (gx - 30.0, gy + 100.0, 22.0);
-        p.blk(cx + a.cos() * r, cy - a.sin() * r * 0.55 + 12.0, 4.0, m(Metal::Light, 0.4));
+    // ---- The Gateway: the observatory's receiver and scope, built of plates (the kit itself and
+    // the swarm engulfing it are drawn in moving()).
+    p.light(lit(Work::Survey));
+    let (gx, gy) = GATEWAY;
+    let (cx, cy, r) = (gx - 40.0, gy + 95.0, 26.0);
+    // The receiver: a solid bowl, its face lit.
+    for j in 0..=(r as i64 / 2) {
+        for i in -(r as i64 / 2)..=(r as i64 / 2) {
+            let (dx, dy) = (i as f64 * 2.0, j as f64 * 2.0);
+            let d = (dx * dx + (dy - r * 0.9).powi(2)).sqrt();
+            if dy > r * 0.55 || d < r * 0.7 || d > r {
+                continue;
+            }
+            let face = d < r * 0.78;
+            p.blk(cx + dx, cy + dy - r * 0.4, 2.0, if face { m(Metal::Light, 0.5) } else { m(Metal::Armour, h(seed, i, j, 0x6D) as f32) });
+        }
     }
-    p.line((gx - 30.0, gy + 76.0), (gx - 30.0, gy + 98.0), 3.0, m(Metal::Strut, 0.5));
-    p.line((gx + 20.0, gy + 78.0), (gx + 75.0, gy + 132.0), 6.0, m(Metal::Armour, 0.6));
-    p.line((gx + 20.0, gy + 78.0), (gx + 75.0, gy + 132.0), 2.0, m(Metal::Bone, 0.5));
+    p.line((cx, cy - r * 0.45), (cx, cy - 40.0), 4.0, m(Metal::Strut, 0.5));
+    // The scope: a long ribbed tube leaning up and out.
+    let (s0, s1) = ((gx + 25.0, gy + 70.0), (gx + 90.0, gy + 135.0));
+    p.line(s0, s1, 8.0, m(Metal::Armour, 0.6));
+    for k in 0..6 {
+        let u = k as f64 / 5.0;
+        p.blk(s0.0 + (s1.0 - s0.0) * u, s0.1 + (s1.1 - s0.1) * u, 10.0, m(Metal::Bone, 0.5));
+    }
+    p.line((gx + 25.0, gy + 70.0), (gx + 25.0, gy + 40.0), 4.0, m(Metal::Strut, 0.5));
     for k in 0..3 {
-        let x = gx - 70.0 + k as f64 * 12.0;
-        p.line((x, gy + 76.0), (x, gy + 110.0 + 10.0 * k as f64), 1.0, m(Metal::Strut, 0.7));
+        let x = gx - 85.0 + k as f64 * 12.0;
+        p.line((x, gy + 50.0), (x, gy + 85.0 + 10.0 * k as f64), 2.0, m(Metal::Strut, 0.7));
     }
-    // ---- The Stellar Forge: the cage round the star, the foundry under it.
+    // ---- The Stellar Forge: the cage tight round the star, plates uneven, some missing; the
+    // foundry's frame (its hull assembles in moving()).
     p.light(lit(Work::Forge));
     let (fx, fy) = FORGE;
     let sr = star_radius(stage);
-    let cr = sr * 1.5 + 14.0;
-    for seg in 0..8 {
-        let a0 = seg as f64 / 8.0 * std::f64::consts::TAU + 0.12;
-        let a1 = a0 + std::f64::consts::TAU / 8.0 * 0.72;
-        let n = 24;
+    let cr = sr + 14.0;
+    for seg in 0..11 {
+        if h(seed, seg, 0, 0xEF) < 0.2 {
+            continue;
+        }
+        let a0 = seg as f64 / 11.0 * std::f64::consts::TAU + 0.3 * h(seed, seg, 1, 0xEF);
+        let a1 = a0 + std::f64::consts::TAU / 11.0 * (0.5 + 0.35 * h(seed, seg, 2, 0xEF));
+        let rr = cr + 6.0 * (h(seed, seg, 3, 0xEF) - 0.5);
+        let n = 16;
         for i in 0..=n {
             let a = a0 + (a1 - a0) * i as f64 / n as f64;
-            let (x, y) = (fx + a.cos() * cr, fy + a.sin() * cr);
-            p.blk(x, y, 8.0, m(Metal::Armour, h(seed, seg, i, 0xF0) as f32));
-            p.blk(x - a.cos() * 4.0, y - a.sin() * 4.0, 4.0, m(Metal::Strut, 0.3));
-            if i % 6 == 0 {
-                p.blk(x + a.cos() * 6.0, y + a.sin() * 6.0, 6.0, m(Metal::Bone, 0.5));
+            let (x, y) = (fx + a.cos() * rr, fy + a.sin() * rr);
+            p.blk(x, y, 6.0, m(Metal::Armour, h(seed, seg, i, 0xF0) as f32));
+            p.blk(x + a.cos() * 5.0, y + a.sin() * 5.0, 4.0, m(Metal::Strut, 0.3));
+            if i % 5 == 0 {
+                p.blk(x + a.cos() * 9.0, y + a.sin() * 9.0, 4.0, m(Metal::Bone, 0.5));
             }
         }
-        // Struts holding the cage to its frame.
-        let am = (a0 + a1) / 2.0;
-        p.line((fx + am.cos() * cr, fy + am.sin() * cr), (fx + am.cos() * (cr + 22.0), fy + am.sin() * (cr + 22.0)), 2.0, m(Metal::Strut, 0.5));
     }
-    // The foundry: one of the swarm's own hulls (a barge design) below-left of the star, its maw
-    // toward the swarm.
-    let (ox, oy) = (fx - 130.0, fy - 95.0);
-    if let Some(b) = barges.get(barges.len().saturating_sub(2)) {
-        barge(p, b, ox, oy, true, 0.0, [0.0; 3]);
-    }
-    // ---- The Archive: a platform and its spires.
+    // ---- The Archive: spires of barges stood on end, their holds the records.
     p.light(lit(Work::Archive));
-    let (ax, ay) = ARCHIVE;
-    for i in 0..60 {
-        for j in 0..4 {
-            p.blk(ax - 170.0 + i as f64 * 5.7, ay - 100.0 - j as f64 * 4.0, 5.0, m(if j == 0 { Metal::Bone } else { Metal::Armour }, h(seed, i, j, 0xA1) as f32));
+    for s_ in 0..6 {
+        let (x, base, _, parts) = spire(seed, s_, barges);
+        let mut y = base;
+        for (k, idx) in parts.iter().enumerate() {
+            let b = &barges[*idx];
+            let kk = 0.6 * (1.0 - 0.12 * k as f64);
+            barge_upright(p, b, x, y, kk);
+            y += b.w as f64 * S * kk;
         }
     }
-    for s in 0..6 {
-        let x = ax - 140.0 + s as f64 * 56.0;
-        let top = ay - 100.0 + 120.0 + 90.0 * h(seed, s, 0, 0xA2);
-        let n = ((top - (ay - 100.0)) / 3.0) as usize;
-        for i in 0..n {
-            let y = ay - 100.0 + i as f64 * 3.0;
-            let t = i as f64 / n as f64;
-            let wdt = 18.0 * (1.0 - t) + 4.0;
-            let rib = i % 7 == 0;
-            for q in -((wdt / 3.0) as i64)..=((wdt / 3.0) as i64) {
-                let metal = if rib { Metal::Bone } else if q == 0 { Metal::Strut } else { Metal::Armour };
-                p.blk(x + q as f64 * 3.0, y, 3.0, m(metal, h(seed, s, i as i64 * 10 + q, 0xA3) as f32));
-            }
-        }
-    }
-    // ---- The Evolutionary Accelerator: a platform, vat frames, the ring, globe shells.
+    // ---- The Evolutionary Accelerator: on a hull for a deck, vat frames, the ring, globes.
     p.light(lit(Work::Wheel));
     let (lx, ly) = LABS;
-    for i in 0..66 {
-        for j in 0..4 {
-            p.blk(lx - 185.0 + i as f64 * 5.7, ly - 95.0 - j as f64 * 4.0, 5.0, m(if j == 0 { Metal::Bone } else { Metal::Armour }, h(seed, i, j, 0x1A) as f32));
-        }
+    if let Some(b) = barges.get(barges.len().saturating_sub(4)) {
+        barge_scaled(p, b, lx - 40.0, ly - 110.0, 1.4, false, 0.0, [0.0; 3]);
     }
     for vat in 0..3 {
         let x = lx - 140.0 + vat as f64 * 50.0;
         let (w, ht) = (36.0, 80.0 + 14.0 * vat as f64);
-        // Frame: posts and rings, brass caps.
         for side in [-1.0, 1.0] {
-            p.line((x + side * w / 2.0, ly - 92.0), (x + side * w / 2.0, ly - 92.0 + ht), 3.0, m(Metal::Strut, 0.5));
+            p.line((x + side * w / 2.0, ly - 92.0), (x + side * w / 2.0, ly - 92.0 + ht), 4.0, m(Metal::Strut, 0.5));
         }
         for k in 0..3 {
             let y = ly - 92.0 + k as f64 * ht / 2.0;
             p.line((x - w / 2.0 - 2.0, y), (x + w / 2.0 + 2.0, y), 4.0, step(&crate::parts::BRASS, 1 + k % 2));
         }
     }
-    // The ring: an accelerator seen edge on, a flat ellipse of plates.
+    // The ring: an accelerator seen edge on, a thick band of plates.
     let (rx, ry) = (lx + 95.0, ly - 40.0);
-    for i in 0..90 {
-        let a = i as f64 / 90.0 * std::f64::consts::TAU;
-        p.blk(rx + a.cos() * 72.0, ry + a.sin() * 22.0, 8.0, m(if i % 9 == 0 { Metal::Bone } else { Metal::Armour }, h(seed, i, 0, 0x1B) as f32));
+    for i in 0..120 {
+        let a = i as f64 / 120.0 * std::f64::consts::TAU;
+        for band in 0..2 {
+            let rr = 70.0 + band as f64 * 6.0;
+            p.blk(rx + a.cos() * rr, ry + a.sin() * (20.0 + band as f64 * 3.0), 4.0, m(if i % 12 == 0 { Metal::Bone } else if band == 0 { Metal::Armour } else { Metal::Strut }, h(seed, i, band, 0x1B) as f32));
+        }
     }
-    p.line((rx, ly - 92.0), (rx, ry - 22.0), 4.0, m(Metal::Strut, 0.5));
-    // Globes: glass shells on stems.
+    p.line((rx, ly - 92.0), (rx, ry - 22.0), 6.0, m(Metal::Strut, 0.5));
+    // Globes: solid glass on stems, dark inside, a lit rim at the top.
     for g in 0..2 {
         let (cx, cy) = (lx + 40.0 + g as f64 * 60.0, ly + 70.0 + 20.0 * g as f64);
-        p.line((cx, ly - 92.0), (cx, cy - 18.0), 3.0, m(Metal::Strut, 0.6));
-        for i in 0..40 {
-            let a = i as f64 / 40.0 * std::f64::consts::TAU;
-            p.blk(cx + a.cos() * 18.0, cy + a.sin() * 18.0, 2.0, step(&crate::parts::VERDI, 2));
+        p.line((cx, ly - 92.0), (cx, cy - 18.0), 4.0, m(Metal::Strut, 0.6));
+        let n = 9;
+        for j in -n..=n {
+            for i in -n..=n {
+                let (dx, dy) = (i as f64 * 2.0, j as f64 * 2.0);
+                let d = (dx * dx + dy * dy).sqrt();
+                if d > 18.0 {
+                    continue;
+                }
+                let rim = d > 15.0 && dy > 4.0;
+                p.blk(cx + dx, cy + dy, 2.0, if rim { step(&crate::parts::VERDI, 0) } else { times(step(&crate::parts::VERDI, 2), 0.35) });
+            }
         }
     }
 }
@@ -701,7 +739,7 @@ fn star(p: &mut Pen, seed: u64, stage: usize, now: f64) {
     let ion = crate::energy_art::ION.0;
     // (Each stage hotter: an ember, orange, yellow, white, blue-white.)
     let shift = [3usize, 2, 1, 0, 0][stage.min(4)];
-    let bs = 3.0;
+    let bs = S;
     let n = (r / bs) as i64;
     for j in -n..=n {
         for i in -n..=n {
@@ -767,12 +805,19 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
     // ---- The Gateway: the next vessel in its cradle, sparks, the masts' lamps, the scope's glint.
     p.light(lit(Work::Survey));
     let (gx, gy) = GATEWAY;
-    let vessel = &barges[barges.len() - 1];
-    barge(p, vessel, gx, gy - 5.0 + 1.5 * (now * 0.6).sin(), false, crate::lights::Lights::glimmer(now, 99), lc);
+    // The starter kit: the furnace ship that will power the next meal, the first cargo hull beside
+    // it (what lands in the run's opening: units/arrival.rs).
+    let bob = 1.5 * (now * 0.6).sin();
+    furnace(p, seed, gx - 30.0, gy - 5.0 + bob, 3.0);
+    if let Some(b) = barges.get(barges.len() - 3) {
+        barge_scaled(p, b, gx + 48.0, gy - 18.0 + bob, 0.6, false, crate::lights::Lights::glimmer(now, 98), lc);
+    }
     // A seed swarm milling round it.
-    for k in 0..160u64 {
+    // (Engulfing the kit as the swarm engulfs a build: a ragged sleeve, thick where it is thick.)
+    for k in 0..360u64 {
         let a = now * (0.4 + 0.3 * h(seed, k as i64, 0, 0x6B)) + h(seed, k as i64, 1, 0x6B) * std::f64::consts::TAU;
-        let rr = 30.0 + 22.0 * h(seed, k as i64, 2, 0x6B);
+        let lobe = 0.75 + 0.35 * ((a * 3.0 + h(seed, 1, 2, 0x6B) * 6.0).sin() * 0.6 + (a * 5.0 + now * 0.2).sin() * 0.4);
+        let rr = (34.0 + 26.0 * h(seed, k as i64, 2, 0x6B)) * lobe;
         pt.paint(&mut p.pos, &mut p.col, members, 900_000 + k, if k % 9 == 0 { 3 } else { 0 }, 2, (gx + a.cos() * rr * 1.4) / S, (gy - 5.0 + a.sin() * rr * 0.7) / S, (-a.sin(), a.cos()));
     }
     for s in 0..5 {
@@ -801,12 +846,15 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
         let d = cr + 60.0;
         let (sx, sy) = (fx + a.cos() * d, fy + a.sin() * d);
         // The plasma running out to its intake, in pulses.
-        let n = 22;
+        let n = ((d - sr - 20.0) / 2.0).max(4.0) as usize;
         for i in 0..n {
             let u = i as f64 / n as f64;
             let pulse = ((u * 3.0 - now * 1.4 + id as f64).rem_euclid(1.0) < 0.35) as usize;
             let rr = sr + (d - sr - 20.0) * u;
-            p.blk(fx + a.cos() * rr, fy + a.sin() * rr, 2.0, plasma[(3 - pulse * 2).min(plasma.len() - 1)]);
+            p.blk(fx + a.cos() * rr, fy + a.sin() * rr, 4.0, plasma[(3 - pulse * 2).min(plasma.len() - 1)]);
+            if pulse == 1 {
+                p.blk(fx + a.cos() * rr, fy + a.sin() * rr, 2.0, plasma[0]);
+            }
         }
         let look = beetle_look(now, lc);
         let spos = p.v.to_screen(sx, sy);
@@ -822,8 +870,57 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
             }
         }
     }
-    // New drones forged, streaming from the foundry's maw into the swarm.
-    let (ox, oy) = (fx - 130.0 - barges.get(barges.len().saturating_sub(2)).map_or(30.0, |b| b.w as f64 * S / 2.0), fy - 95.0);
+    // Containment drones circling the star inside its cage (lanterns), barely holding it.
+    for k in 0..24u64 {
+        let a = now * (0.25 + 0.15 * h(seed, k as i64, 0, 0xF6)) * if k % 2 == 0 { 1.0 } else { -1.0 } + h(seed, k as i64, 1, 0xF6) * std::f64::consts::TAU;
+        let rr = sr * (1.12 + 0.18 * h(seed, k as i64, 2, 0xF6));
+        pt.paint(&mut p.pos, &mut p.col, members, 850_000 + k, 3, 2, (fx + a.cos() * rr) / S, (fy + a.sin() * rr) / S, (-a.sin(), a.cos()));
+    }
+    // A flare, now and then (8-25 s apart): a whip of fire out to the cage, the plate it lashes glowing
+    // and cooling after (the barely-tamed star: 18 Dec).
+    let (slot, t_in) = event(seed, now, 8.0, 25.0, 0xF1A);
+    if t_in < 4.0 {
+        let a = h(seed, slot, 0, 0xF1B) * std::f64::consts::TAU;
+        let reach = (t_in / 0.6).min(1.0) * (cr - sr + 6.0);
+        let fade = if t_in < 1.4 { 1.0 } else { 0.0 };
+        if fade > 0.0 {
+            for i in 0..30 {
+                let u = i as f64 / 29.0;
+                let wob = (u * 7.0 + now * 9.0).sin() * 5.0 * u;
+                let rr = sr + reach * u;
+                p.blk(fx + a.cos() * rr - a.sin() * wob, fy + a.sin() * rr + a.cos() * wob, 5.0 - 3.0 * u, fire[(1 + (u * 3.0) as usize).min(fire.len() - 1)]);
+            }
+        }
+        // The plate it hit, glowing and cooling.
+        let heat = (1.0 - (t_in - 0.6).max(0.0) / 3.4).clamp(0.0, 1.0);
+        if t_in > 0.5 {
+            for i in 0..8 {
+                let aa = a + (i as f64 - 3.5) * 0.03;
+                p.blk(fx + aa.cos() * cr, fy + aa.sin() * cr, 8.0, fire[(1.0 + 4.0 * (1.0 - heat)) as usize]);
+            }
+        }
+    }
+    // The foundry's new hull assembling, row by row, sparks at the line it is built to.
+    let (ox, oy) = (fx - 130.0, fy - 95.0);
+    if let Some(b) = barges.get(barges.len().saturating_sub(2)) {
+        let prog = (now / 40.0).fract();
+        let rows = ((b.h as f64) * prog) as usize;
+        for j in (b.h - rows)..b.h {
+            for i in 0..b.w {
+                let q = (j * b.w + i) * 4;
+                if b.px[q + 3] > 0 {
+                    p.blk(ox + (i as f64 - b.w as f64 / 2.0) * S, oy + (b.h as f64 / 2.0 - j as f64) * S, S, [b.px[q] as f32 / 255.0, b.px[q + 1] as f32 / 255.0, b.px[q + 2] as f32 / 255.0]);
+                }
+            }
+        }
+        let line_y = oy + (b.h as f64 / 2.0 - (b.h - rows) as f64) * S;
+        for s in 0..6 {
+            let x = ox + (h(seed, (now * 12.0) as i64, s, 0xF2) - 0.5) * b.w as f64 * S;
+            p.blk(x, line_y + 2.0, 2.0, fire[(s % 3) as usize]);
+        }
+    }
+    // New drones forged, streaming from the foundry into the swarm.
+    let (ox, oy) = (fx - 200.0, fy - 95.0);
     for k in 0..40u64 {
         let u = ((now / 9.0 + h(seed, k as i64, 0, 0xF5)) % 1.0) as f64;
         let (half, mid) = blob(seed, 250.0, scale);
@@ -839,7 +936,11 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
     p.light(lit(Work::Archive));
     let (ax, ay) = ARCHIVE;
     let tick = (now * 9.0) as i64;
-    let tip = |s: i64| -> (f64, f64) { (ax - 140.0 + s as f64 * 56.0, ay - 100.0 + 120.0 + 90.0 * h(seed, s, 0, 0xA2)) };
+    let tip = |s: i64| -> (f64, f64) {
+        let (x, _, top, _) = spire(seed, s, barges);
+        (x, top)
+    };
+    let _ = (ax, ay);
     for arc in 0..2 {
         let s = (h(seed, tick, arc, 0xA5) * 5.0) as i64;
         let (a, b) = (tip(s), tip(s + 1));
@@ -857,10 +958,29 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
         let (x, y) = tip(s);
         p.blk(x, y + 2.0, 4.0, ion[if (tick + s) % 4 == 0 { 0 } else { 2 }]);
     }
+    // A strike, now and then: a bolt from the swarm down to one spire, its tip flaring.
+    let (slot, t_in) = event(seed, now, 8.0, 20.0, 0xA7);
+    if t_in < 0.45 {
+        let s = (h(seed, slot, 0, 0xA8) * 6.0) as i64;
+        let (tx, ty) = tip(s.min(5));
+        let (half, mid) = blob(seed, -200.0, scale);
+        let from = (-200.0 + 60.0 * h(seed, slot, 1, 0xA8), mid - half * 0.8);
+        let mut prev = from;
+        for i in 1..=12 {
+            let u = i as f64 / 12.0;
+            let jit = if i < 12 { (h(seed, slot * 31 + i, (now * 30.0) as i64, 0xA9) - 0.5) * 26.0 } else { 0.0 };
+            let pnt = (from.0 + (tx - from.0) * u + jit, from.1 + (ty - from.1) * u);
+            p.line(prev, pnt, 4.0, ion[0]);
+            prev = pnt;
+        }
+        p.blk(tx, ty + 4.0, 12.0, ion[0]);
+    }
     // ---- The Evolutionary Accelerator: fluid and specimens in the vats, the ring's pulse, the globes.
     p.light(lit(Work::Wheel));
     let (lx, ly) = LABS;
     let fluids = [crate::parts::VERDI[1], plasma[3], ion[2]];
+    // (Each vat's fluid in its own palette's steps.)
+    let fluid_pal: [[[f32; 3]; 3]; 3] = [[crate::parts::VERDI[0], crate::parts::VERDI[1], crate::parts::VERDI[2]], [plasma[3], plasma[4], plasma[5]], [ion[3], ion[4], ion[5]]];
     for vat in 0..3usize {
         let x = lx - 140.0 + vat as f64 * 50.0;
         let (w, ht) = (36.0, 80.0 + 14.0 * vat as f64);
@@ -868,8 +988,8 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
         for j in 0..((level / 3.0) as i64) {
             for i in 0..11 {
                 let (bx, by) = (x - w / 2.0 + 3.0 + i as f64 * 3.0, ly - 90.0 + j as f64 * 3.0);
-                let g = 0.7 + 0.3 * h(seed, i + (now * 2.0) as i64, j, 0x1C) as f32;
-                p.blk(bx, by, 3.0, times(fluids[vat], g * 0.7));
+                let lit_ = h(seed, i + (now * 2.0) as i64, j, 0x1C) > 0.85;
+                p.blk(bx, by, 3.0, if lit_ { fluid_pal[vat][1] } else { fluid_pal[vat][2] });
             }
         }
         // Bubbles rising.
@@ -881,6 +1001,23 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
         let sp = p.v.to_screen(x, ly - 90.0 + level * 0.5 + 2.0 * (now * 1.3 + vat as f64).sin());
         let ang = (now * 0.4 + vat as f64).sin() as f32;
         crate::machines::draw_courier(&scr, sp, 700 + vat as u32, (ang.cos(), ang.sin()), lc, 0.5 + 0.5 * (now * 3.0 + vat as f64).sin().abs() as f32, &mut p.pos, &mut p.col);
+    }
+    // A failed experiment, now and then: a vat flashes and vents its specimen up out of it.
+    let (slot, t_in) = event(seed, now, 9.0, 22.0, 0x1F);
+    if t_in < 1.5 {
+        let vat = (h(seed, slot, 0, 0x20) * 3.0) as usize % 3;
+        let x = lx - 140.0 + vat as f64 * 50.0;
+        let ht = 80.0 + 14.0 * vat as f64;
+        if t_in < 0.3 {
+            for j in 0..((ht / 4.0) as i64) {
+                p.blk(x, ly - 90.0 + j as f64 * 4.0, 30.0, times(fluids[vat], 1.8));
+            }
+        }
+        let sp = p.v.to_screen(x, ly - 90.0 + ht * 0.5 + t_in * 80.0);
+        crate::machines::draw_courier(&scr, sp, 750, (0.0, 1.0), lc, 1.0, &mut p.pos, &mut p.col);
+        for q in 0..4 {
+            p.blk(x + (q as f64 - 1.5) * 4.0, ly - 90.0 + ht + t_in * 30.0, 3.0, fluids[vat]);
+        }
     }
     let (rx, ry) = (lx + 95.0, ly - 40.0);
     for t in 0..6 {
@@ -900,25 +1037,145 @@ fn moving(p: &mut Pen, pt: &crate::swarmview::Painter, members: &mut usize, seed
         }
         p.blk(cx, cy, 4.0, ion[0]);
     }
-    // ---- The homecoming: the swarm back from its run streaming into the mass from the left.
+    // ---- The streams: the swarm reaching each complex with its own drones (no cables), each
+    // complex seated in a local thickening of them.
+    p.light(1.0);
+    let ends: [(f64, (f64, f64), Work); 5] = [(-200.0, (HOARD.0 + 150.0, HOARD.1 - 80.0), Work::Hoard), (10.0, (GATEWAY.0, GATEWAY.1 - 85.0), Work::Survey), (240.0, (FORGE.0 - 150.0, FORGE.1 - 100.0), Work::Forge), (-230.0, (ARCHIVE.0 + 130.0, ARCHIVE.1 + 40.0), Work::Archive), (250.0, (LABS.0 - 140.0, LABS.1 + 40.0), Work::Wheel)];
+    for (si, (sx0, to, w)) in ends.iter().enumerate() {
+        let (half, mid) = blob(seed, *sx0, scale);
+        let from = (*sx0, if to.1 > mid { mid + half * 0.8 } else { mid - half * 0.8 });
+        let k0 = 300_000 + si as u64 * 1000;
+        for d in 0..70u64 {
+            let u = ((now / (7.0 + 3.0 * h(seed, d as i64, si as i64, 0x57E)) + h(seed, d as i64, si as i64 + 9, 0x57E)) % 1.0) as f64;
+            let back = d % 2 == 0;
+            let uu = if back { 1.0 - u } else { u };
+            let sag = 25.0 * (uu * std::f64::consts::PI).sin();
+            let x = from.0 + (to.0 - from.0) * uu + (h(seed, d as i64, si as i64, 0x57F) - 0.5) * 10.0;
+            let y = from.1 + (to.1 - from.1) * uu - sag * (to.1 - from.1).signum() * -0.3;
+            let dir = ((to.0 - from.0) * if back { -1.0 } else { 1.0 }, (to.1 - from.1) * if back { -1.0 } else { 1.0 });
+            let l = (dir.0 * dir.0 + dir.1 * dir.1).sqrt().max(1.0);
+            pt.paint(&mut p.pos, &mut p.col, members, k0 + d, if d % 7 == 0 { 3 } else { 0 }, 2, x / S, y / S, (dir.0 / l, dir.1 / l));
+        }
+        // The thickening round the complex's foot.
+        let k = lit(*w).min(1.0);
+        for d in 0..90u64 {
+            let a = now * (0.2 + 0.3 * h(seed, d as i64, si as i64, 0x580)) + h(seed, d as i64, si as i64 + 3, 0x580) * std::f64::consts::TAU;
+            let rr = 10.0 + 34.0 * h(seed, d as i64, si as i64 + 5, 0x580);
+            let _ = k;
+            pt.paint(&mut p.pos, &mut p.col, members, k0 + 500 + d, 0, 1, (to.0 + a.cos() * rr * 1.5) / S, (to.1 + a.sin() * rr * 0.5) / S, (-a.sin(), a.cos()));
+        }
+    }
+    // ---- The homecoming (the art director's A1): the swarm back from its run comes in at the mass's
+    // right tip, where the trip's arc left off, as a rope whose followers corkscrew round its line,
+    // and goes into the body; a bulge runs out along the top; the newest barge leaves the rope with
+    // the haul and docks in the Hoard.
     if let Some(b) = art.beat {
         let el = now - b;
         if (0.0..crate::home::BEAT_S).contains(&el) {
-            p.light(1.0);
-            let n = (120.0 + 50.0 * (art.beat_haul / 1e8).max(1.0).log10()).min(400.0) as u64;
-            let head = 900.0 * (1.0 - (1.0 - (el / 2.4).min(1.0)).powi(2));
+            let hwid = 370.0 * scale;
+            let n = (160.0 + 60.0 * (art.beat_haul / 1e8).max(1.0).log10()).min(420.0) as u64;
+            let head = 760.0 * (1.0 - (1.0 - (el / 2.6).min(1.0)).powi(2)) + 8.0 * (el - 2.6).max(0.0);
             for d in 0..n {
-                let sp = head - d as f64 * 2.2;
+                let sp = head - d as f64 * 1.6;
                 if sp < 0.0 {
                     break;
                 }
-                let x = -760.0 + sp;
-                let (half, mid) = blob(seed, x.min(0.0), scale);
-                if half > 0.0 && x > -360.0 * scale + 20.0 {
+                let x = 980.0 - sp;
+                let (half, mid) = blob(seed, x, scale);
+                // (Gone only inside the body: well within its outline.)
+                if x < hwid * 0.6 && half > 30.0 {
                     continue;
                 }
-                let y = mid + 6.0 * ((d as f64 * 0.4) + el * 2.0).sin();
-                pt.paint(&mut p.pos, &mut p.col, members, 600_000 + d, if d % 6 == 0 { 2 } else { 0 }, 2, x / S, y / S, (1.0, 0.0));
+                let ph = d as f64 * 0.7 + el * 3.0;
+                let y = mid + 4.0 * (x / 60.0).sin() + (5.0 + (d % 5) as f64) * ph.sin();
+                pt.paint(&mut p.pos, &mut p.col, members, 600_000 + d, if d % 6 == 0 { 2 } else { 0 }, 2, x / S, y / S, (-1.0, 0.2 * ph.cos()));
+            }
+            // The bulge: two humps out along the top from where the rope went in.
+            if el > 1.6 {
+                let amp0 = (2.0 + 2.0 * (art.beat_haul / 1e7).max(1.0).log10()).round().clamp(3.0, 8.0) * 3.0;
+                let dist = (el - 1.6) * 60.0;
+                for side in [-1.0f64, 1.0] {
+                    let c = hwid * 0.55 + side * dist;
+                    let width = 30.0 * (1.0 + dist / 80.0);
+                    let amp = (amp0 * 30.0 / width).max(3.0);
+                    let mut x = c - width;
+                    while x < c + width {
+                        let (half, mid) = blob(seed, x, scale);
+                        if half > 0.0 {
+                            let t = 1.0 - ((x - c) / width).abs();
+                            let top = mid + half;
+                            let mut q = 0.0;
+                            while q < amp * t {
+                                let kk = ((x * 3.0) as i64) * 100 + q as i64;
+                                if h(seed, kk, 1, 0x5B0) < 0.6 {
+                                    pt.paint(&mut p.pos, &mut p.col, members, 650_000 + (kk as u64 & 0xFFFF), 0, 2, x / S, (top + q) / S, (side, 0.0));
+                                }
+                                q += 3.0;
+                            }
+                        }
+                        x += 3.0;
+                    }
+                }
+            }
+            // The haul's barge: out of the rope, round to its bay in the Hoard.
+            if el > 1.2 && n_barges > 0 {
+                let i = n_barges.min(barges.len()) - 1;
+                let u = ((el - 1.2) / (crate::home::BEAT_S - 1.2)).clamp(0.0, 1.0);
+                let e = u * u * (3.0 - 2.0 * u);
+                let bay = bay(i, barges);
+                let start = (hwid * 0.7, blob(seed, hwid * 0.7, scale).1 + 40.0);
+                let (x, y) = (start.0 + (bay.0 - start.0) * e, start.1 + (bay.1 - start.1) * e + 90.0 * (e * (1.0 - e) * 4.0));
+                p.light(lit(Work::Hoard));
+                barge(p, &barges[i], x, y, false, crate::lights::Lights::glimmer(now, 77), lc);
+            }
+        }
+    }
+}
+
+/// When the next of a complex's events comes (a random 8-25 s apart, from the seed): which one
+/// it is and how long since it began (s).
+fn event(seed: u64, now: f64, lo: f64, hi: f64, salt: u64) -> (i64, f64) {
+    // (Slots of `hi` s, each with its event at a random time in it.)
+    let at_of = |slot: i64| slot as f64 * hi + (hi - lo) * h(seed, slot, 0, salt);
+    let mut slot = (now / hi).floor() as i64;
+    // (Before this slot's event: the last one's, long over.)
+    if now < at_of(slot) {
+        slot -= 1;
+    }
+    (slot, now - at_of(slot))
+}
+
+/// The furnace ship's picture (furnace_ship.rs) laid at world (x, y), `cell` metres a cell, its
+/// furnace glowing.
+fn furnace(pen: &mut Pen, seed: u64, x: f64, y: f64, cell: f64) {
+    let (px, lamp) = crate::furnace_ship::picture(seed);
+    let (w, h) = (crate::furnace_ship::W, crate::furnace_ship::H);
+    for j in 0..h {
+        for i in 0..w {
+            let q = (j * w + i) * 4;
+            let (wx, wy) = (x + (i as f64 - w as f64 / 2.0) * cell, y + (h as f64 / 2.0 - j as f64) * cell);
+            if lamp[q + 3] > 0 {
+                pen.blk(wx, wy, cell, [lamp[q] as f32 / 255.0, lamp[q + 1] as f32 / 255.0, lamp[q + 2] as f32 / 255.0]);
+            } else if px[q + 3] > 0 {
+                pen.blk(wx, wy, cell, [px[q] as f32 / 255.0, px[q + 1] as f32 / 255.0, px[q + 2] as f32 / 255.0]);
+            }
+        }
+    }
+}
+
+/// A barge at `k` times its home size.
+#[allow(clippy::too_many_arguments)]
+fn barge_scaled(pen: &mut Pen, b: &Barge, x: f64, y: f64, k: f64, flip: bool, lamp: f32, lc: [f32; 3]) {
+    let cell = S * k;
+    for j in 0..b.h {
+        for i in 0..b.w {
+            let q = (j * b.w + i) * 4;
+            let ii = if flip { b.w - 1 - i } else { i };
+            let (wx, wy) = (x + (ii as f64 - b.w as f64 / 2.0) * cell, y + (b.h as f64 / 2.0 - j as f64) * cell);
+            if b.lamps[q + 3] > 0 {
+                pen.blk(wx, wy, cell, times(lc, lamp));
+            } else if b.px[q + 3] > 0 {
+                pen.blk(wx, wy, cell, [b.px[q] as f32 / 255.0, b.px[q + 1] as f32 / 255.0, b.px[q + 2] as f32 / 255.0]);
             }
         }
     }

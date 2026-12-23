@@ -132,6 +132,10 @@ def build(mono, soft=False):
     fb.setupNameTable({"familyName": fam, "styleName": "Regular"})
     fb.setupOS2(sTypoAscender=ASCENT, sTypoDescender=-DESCENT, usWinAscent=ASCENT, usWinDescent=DESCENT, sCapHeight=7 * U, sxHeight=5 * U)
     fb.setupPost()
+    # (One outline a glyph, its blocks merged: separate contours showed seams inside the strokes
+    # when antialiased; the art critic, 23 Dec. Needs skia-pathops: pip install skia-pathops.)
+    from fontTools.ttLib.removeOverlaps import removeOverlaps
+    removeOverlaps(fb.font)
     out = os.path.join(ROOT, "game", "assets", "fonts", ("dft-block-mono" if mono else "dft-block") + ("-soft" if soft else "") + ".ttf")
     fb.save(out)
     print(out, len(g), "glyphs")
