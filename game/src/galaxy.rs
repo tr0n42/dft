@@ -219,6 +219,23 @@ impl Galaxy {
     }
 }
 
+/// The Hubble palette (sulphur red, hydrogen green, oxygen blue), as the space telescope's false
+/// colour pictures show nebulae (Benjamin, 23 Dec: "Apply the Hubble color shift to everything to
+/// give it that pretty false color look, despite it not being realistic"): `t` 0 is a cloud's hot
+/// core (oxygen: blue, teal), the middle its hydrogen (gold), 1 its edge (sulphur: orange, rust).
+pub fn hubble(t: f64) -> [f64; 3] {
+    const STOPS: [(f64, [f64; 3]); 5] = [(0.0, [0.3, 0.6, 1.0]), (0.28, [0.32, 0.88, 0.85]), (0.55, [0.98, 0.86, 0.42]), (0.8, [1.0, 0.56, 0.22]), (1.0, [0.78, 0.28, 0.16])];
+    let t = t.clamp(0.0, 1.0);
+    for w in STOPS.windows(2) {
+        let ((t0, a), (t1, b)) = (w[0], w[1]);
+        if t <= t1 {
+            let k = (t - t0) / (t1 - t0);
+            return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+        }
+    }
+    STOPS[4].1
+}
+
 pub static HOME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Where the swarm is in the galaxy, and how the sky's frame is turned (each body its own).
@@ -371,8 +388,9 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
             // (A soft curve, so the bulge keeps its shape instead of burning white.)
             let tone = |v: f64| 1.0 - (-1.8 * v).exp();
             let (o, y) = (tone(o / top * m), tone(y / top * m) * 0.8);
-            let old = [1.0, 0.82, 0.62];
-            let young = [0.62, 0.74, 1.0];
+            // (In the Hubble palette's light: the old stars gold, the young teal.)
+            let old = [1.0, 0.8, 0.5];
+            let young = [0.4, 0.84, 0.95];
             let k = 0.85;
             img[j * W + i] = [k * (o * old[0] + y * young[0]), k * (o * old[1] + y * young[1]), k * (o * old[2] + y * young[2]) + 0.0015];
         }
@@ -421,8 +439,12 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
                 match mode {
                     0 => {
                         let a = ((1.0 - rr) * 1.4 + (nz - 0.5) * 1.6).clamp(0.0, 1.0) * bright;
+                        // (Hubble colours by place in the cloud: core blue, body gold, edge rust.)
+                        let t = (rr * 0.55 + 0.15 + (nz - 0.5) * 2.4).clamp(0.0, 1.0) * if f.kind == Kind::Reflection { 0.35 } else { 1.0 };
+                        let hc = hubble(t);
+                        let _ = col;
                         for c in 0..3 {
-                            px_[c] += col[c] * a;
+                            px_[c] += hc[c] * a;
                         }
                     }
                     1 => {
@@ -435,17 +457,19 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
                         let shell = (1.0 - ((rr - 0.75) / 0.25).abs()).clamp(0.0, 1.0);
                         let rim = (1.0 - ((rr - 0.95) / 0.12).abs()).clamp(0.0, 1.0);
                         let b = bright.max(0.5);
-                        px_[0] += (col[0] * shell + rim * 0.9) * b;
-                        px_[1] += col[1] * shell * b;
-                        px_[2] += col[2] * shell * b;
+                        let (inner, outer) = (hubble(0.12), hubble(0.85));
+                        for c in 0..3 {
+                            px_[c] += (inner[c] * shell + outer[c] * rim) * b;
+                        }
                     }
                     _ => {
                         let shell = (1.0 - ((rr - 0.85) / 0.18).abs()).clamp(0.0, 1.0);
                         let fil = ((nz - 0.45) * 4.0).clamp(0.0, 1.0);
                         let a = shell * fil * bright;
-                        px_[0] += col[0] * a;
-                        px_[1] += (col[1] + 0.2 * (1.0 - rr)) * a;
-                        px_[2] += (col[2] + 0.5 * (1.0 - rr)) * a;
+                        let hc = hubble(0.2 + 0.75 * (rr + (nz - 0.5) * 0.6));
+                        for c in 0..3 {
+                            px_[c] += hc[c] * a;
+                        }
                     }
                 }
             }

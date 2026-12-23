@@ -154,12 +154,13 @@ fn galaxy_stars(seed: u64) -> Vec<([f32; 3], [u8; 3], f32)> {
         }
         let t = (-dust * 0.25).exp();
         let yshare = young / (old + young).max(1e-9);
+        // (The Hubble palette's light: young stars teal, the bulge gold.)
         let c = if h(seed, k, 7, 0x9A1) < yshare * 0.7 {
-            [150.0, 185.0, 255.0]
+            [100.0, 215.0, 235.0]
         } else if rr < g.rb * 1.5 {
-            [255.0, 215.0, 160.0]
+            [255.0, 205.0, 125.0]
         } else {
-            [235.0, 210.0, 190.0]
+            [240.0, 215.0, 170.0]
         };
         let b = (0.45 + 0.55 * h(seed, k, 8, 0x9A1)) * (0.4 + 0.6 * t);
         let size = if h(seed, k, 9, 0x9A1) < 0.04 { 2.0 } else { 1.0 };
@@ -349,7 +350,13 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
             if rad < 1.2 {
                 // Too small to see as more than a point: the clusters and shells show as one.
                 if matches!(f.kind, Kind::Globular | Kind::Complex) || (matches!(f.kind, Kind::Planetary | Kind::Open) && depth < 3000.0) {
-                    rect(&mut mesh, sp, if f.kind == Kind::Complex { 2.0 } else { 1.0 }, c8(0.8 * fade));
+                    let c = if f.kind == Kind::Complex {
+                        let hc = crate::galaxy::hubble(0.45 + 0.3 * dft_sim::noise::unit(f.seed) );
+                        Color32::from_rgb((hc[0] * 255.0 * fade as f64) as u8, (hc[1] * 255.0 * fade as f64) as u8, (hc[2] * 255.0 * fade as f64) as u8)
+                    } else {
+                        c8(0.8 * fade)
+                    };
+                    rect(&mut mesh, sp, if f.kind == Kind::Complex { 2.0 } else { 1.0 }, c);
                 }
                 continue;
             }
@@ -390,8 +397,16 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
                         Color32::from_rgba_unmultiplied(4, 4, 6, (230.0 * step * gfade.max(0.4)) as u8)
                     } else {
                         let k = step * fade;
-                        let base = c8(1.0);
-                        Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (255.0 * k * 0.8).min(255.0) as u8)
+                        // (The Hubble palette by place in the cloud: core blue, body gold, edge
+                        // rust; reflection nebulae blue; shells blue inside, orange at the rim.)
+                        let hc = match f.kind {
+                            Kind::Emission | Kind::Complex => crate::galaxy::hubble((rr as f64) * 0.55 + 0.15 + (nz as f64 - 0.5) * 2.4),
+                            Kind::Reflection => crate::galaxy::hubble(((rr as f64) * 0.55 + 0.15 + (nz as f64 - 0.5) * 2.4) * 0.35),
+                            Kind::Planetary => crate::galaxy::hubble(if rr > 0.9 { 0.85 } else { 0.12 }),
+                            Kind::Remnant => crate::galaxy::hubble(0.2 + 0.75 * (rr as f64 + (nz as f64 - 0.5) * 0.6)),
+                            _ => [col[0] as f64, col[1] as f64, col[2] as f64],
+                        };
+                        Color32::from_rgba_unmultiplied((hc[0] * 255.0) as u8, (hc[1] * 255.0) as u8, (hc[2] * 255.0) as u8, (255.0 * k * 0.8).min(255.0) as u8)
                     };
                     rect(&mut mesh, sp + vec2(dx, dy), b, c);
                 }
