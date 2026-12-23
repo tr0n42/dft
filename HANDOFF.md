@@ -4445,6 +4445,19 @@ Design: docs/design/home-base.md. To play: `play.bat`. To look at the home base 
   - **Frame cost:** the home base costs 8.9-9.3 ms a frame at 1920x1080, up from 5.8 ms, because the body and the
     veil are drawn every frame.
 
+**Later still, 23 Dec (Benjamin: "great job on the galaxy. do the full zoom in every time I enter the menu. the
+thumbnail looks partially hollow ... create a surface map of the same planet? then turn it into a sphere"; "add some
+nebular and other macro-level stuff to the galaxy. adapt the actual background galaxy"; "one page as a periodic table
+and then have another tab for a material catalog"), commits 7833d9d to 1544418:**
+- **Thumbnails.** Each body is drawn as itself, turning. dft-sim `Planet::surface_material` reads the body's skin
+  anywhere on the plane. Every body's fingerprint is unchanged: the reference test passes. The game wraps that
+  surface map on a tilted sphere (starmap.rs `surface_map`).
+- **Galaxy features.** The nebulae, clusters and dwarf galaxies live in the galaxy model (galaxy.rs
+  `Galaxy::features`), and the sky and the map both draw them.
+- **The zoom** replays every time the Gateway opens.
+- **The Hoard** has three tabs: the periodic table, a 532-card material catalogue, and the machines and parts
+  brought home.
+
 **Open, in order (from the director's answers-2.md):**
 1. S3: the body cached and patched only where the field is, to win back about 3 ms.
 2. S5: drones docked on each complex's hull that undock on hover and re-dock in ropes.

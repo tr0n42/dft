@@ -145,19 +145,30 @@ They are drawn to the art director's choices:
     against a dim, cold field, so warm and spiked always means a destination; two nearer star
     fields (4,000 and 1,200 LY) keep the zoom from going black; labels land last and keep off every
     star. Drag turns it, the wheel zooms (0.45-2.5x), it drifts round by itself.
-    Hovering a target opens its one window: name, grade, kind, a 256-cell slice turning in 2D
-    (four times finer than before at each survey level), distance and trip time, size, core, time
-    to core, the elements with bars. The slice turns every frame by Paeth's three shears (whole rows of
-    2 px cells, 1/512-turn steps), a scan column sweeping it every 6 s; a route of ION beads runs
+    The zoom replays every time the Gateway opens. The galaxy's own features show where they are
+    (galaxy.rs `Galaxy::features`, the same list the sky draws from: 700 nebulae along the arms,
+    40 giant complexes, 300 open and 150 globular clusters, 3 dwarf galaxies).
+    Hovering a target opens its one window: name, grade, kind, the body itself turning (Benjamin, 23
+    Dec: "generate the actual planet then zoom out to make the thumbnail ... create a surface map of
+    the same planet? then turn it into a sphere and rotate it?"): a 256 x 128 surface map made by
+    the generator (`Planet::surface_material`: the body's skin read anywhere on the plane, the
+    commonest of five samples a texel, its depth wandering so bedrock shows in places; every body's
+    fingerprint unchanged), wrapped on a tilted sphere inside the outline of its slice, lit in
+    four steps, unsurveyed ground in grey hatched patches by survey level, distance and trip time, size, core, time
+    to core, the elements with bars. A scan column sweeps the sphere every 6 s; a route of ION beads runs
     from home to the target hovered or picked. A click picks it; SEND sends the starter swarm. Offers reach
     100 LY now (data/campaign.toml kinds' `ly`); later missions can widen the sector.
   - Archive: the statistics and the meals.
-  - Hoard (23 Dec: "much like the periodic table and codex, documenting our total atomic material
-    and our total unprocessed other materials as well as parts returned from the swarm"): the
-    periodic table, each element lit by the mass gathered (stepped fire palette by log mass, a
-    card on hover with name, mass and share); the unprocessed materials held, with colour, mass,
-    top three elements and density; the machines and parts the swarm brought home (exit.rs
-    `home_units`, `RunReport.units/parts`, `Master.units/parts`).
+  - Hoard (23 Dec: "much like the periodic table and codex ..."; then "one page as a periodic table
+    and then have another tab for a material catalog"), three tabs:
+    - ELEMENTS: the periodic table, each element lit by the mass gathered (stepped fire palette by
+      log mass, a key, a count, a card on hover with name, mass and share);
+    - MATERIALS: a card for every kind of matter in the game (532), after the run's own materials
+      page (stockpile.rs): a grained swatch, how much is held, worth and hardness; blanks ("???")
+      for those not yet found; a hover card with state, gathered and held, composition, density,
+      worth, hardness, melting point; scrolled by the wheel;
+    - BROUGHT HOME: the machines and parts (exit.rs `home_units`, `RunReport.units/parts`,
+      `Master.units/parts`).
   - Forge: the upgrades and the sealed places.
   - Wheel: "not yet".
 
@@ -186,3 +197,4 @@ They are drawn to the art director's choices:
 - `DFT_HOME_MOUSE=x,y`: the pointer at these shares of the window (the swarm parts there, and a
   complex under it opens), for filming.
 - `DFT_MAP_AT=s`: hold the Gateway's zoom at s seconds in; `DFT_MAP_PICK=i`: pick target i.
+- `DFT_HOARD_TAB=0|1|2`: open the Hoard at a tab.

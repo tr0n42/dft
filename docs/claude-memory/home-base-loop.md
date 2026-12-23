@@ -23,3 +23,8 @@ Benjamin asked on 23 Dec 2026 for the full game loop. It was built that day: the
   - the Hoard page is a periodic table and codex;
   - the Gateway is a Spore-like 3D map (game/src/starmap.rs) zooming from the galaxy to the 100 LY sector.
   - He said later missions should widen the sector, and that trip time is cosmetic even at 10,000 LY.
+- Evening, 23 Dec:
+  - the Gateway's thumbnails are each body's own surface map on a turning sphere (Planet::surface_material);
+  - the galaxy's nebulae and clusters are in the model, shared by the sky and the map;
+  - the zoom replays on entry;
+  - the Hoard has three tabs, with a full material catalogue.
