@@ -4369,7 +4369,7 @@ questions), with a memory note each. In short:
    core, never a Heart.
 9. The necromancer is a **lottery** win (a fast resurrecting ship). The siphon is a hull.
 10. The grade becomes a **difficulty** relative to the swarm's tech: a thermostat slider over
-    Trivial, Easy, Fair, Moderate, Hard, Brutal, Impossible.
+    Trivial, Easy, Fair, Moderate, Hard, Brutal, Impossible, Moderate in the middle.
 11. Lottery spins cost **core samples**, the price rising in whole cores. Rerolls (mutation and
     survey) are meta.
 12. The quiet was misread. **The prey is quiet out of fear; the swarm never hides.** Stealth ideas
@@ -4381,8 +4381,7 @@ questions), with a memory note each. In short:
 14. Census (leaning): tier rewards in a token that supercharges one lottery spin, or is cashed in
     for known cores.
 
-**Still open from the questions:** whether Moderate or Fair is the slider's centre (seven notches
-put Moderate in the middle; recorded as Moderate); the reward per difficulty (proposed extra core
+**Still open from the questions:** the reward per difficulty (proposed extra core
 samples from Hard up); how to gate lottery outcomes by tech level (proposed: the hull line, each
 outcome's `after`); the census tiers and token. Nothing here is built: the Forge still sells only
 its first upgrades. The ideas page shows the new HULLS and ORBITAL branches. The memory notes from
