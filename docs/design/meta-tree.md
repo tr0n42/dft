@@ -320,5 +320,7 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     census rewards in tiers, paid in a special currency. A token **supercharges the next lottery
     spin**, raising the quality of its outcomes dramatically for that one spin, so the player
     chooses when to spend it. A token can also be cashed in for a bounty of random cores of kinds
-    already discovered. Node SUPERCHARGE (lottery, stage 6, a placeholder name). The tiers, the
-    token's name and the size of the boost are still open.
+    already discovered. Node SUPERCHARGE (lottery, stage 6, a placeholder name). **At most 20
+    tokens in the whole game** (Benjamin, 23 Dec): "I don't think the player needs more than 20 census tokens ever. even if we make new census tabs (like a galactic life menagerie), I think we cap the number of tokens at 20 for now. we'd dynamically adjust tiers based on that because these tokens remain valuable throughout the entire game." Every census tab, today's and any
+    added later (the menagerie, say), shares the 20, and the tiers are spaced to pay them out
+    across all of it. Still open: the token's name and the size of the boost.

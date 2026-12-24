@@ -4378,10 +4378,10 @@ questions), with a memory note each. In short:
     brief is corrected.
 13. In-run upgrades have no caps; cost is the gate. A branch whose next upgrade costs more than
     the body has left goes OUT OF REACH for the rest of the round.
-14. Census (leaning): tier rewards in a token that supercharges one lottery spin, or is cashed in
-    for known cores.
+14. Census: tier rewards in a token that supercharges one lottery spin, or is cashed in for
+    known cores. At most 20 tokens in the whole game, the tiers spaced across every census tab.
 
-**Still open from the questions:** the census tiers and token. Nothing here is built: the Forge still sells only
+**Still open from the questions:** the token's name and the size of its boost. Nothing here is built: the Forge still sells only
 its first upgrades. The ideas page shows the new HULLS and ORBITAL branches. The memory notes from
 docs/claude-memory/ were merged onto this PC (about 40 were missing). The rest of the open list is
 at the end of this report.
