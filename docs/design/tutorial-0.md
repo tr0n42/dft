@@ -18,6 +18,30 @@ Later: "assume that you have intrinsic basic part generation built into the swar
 producing more than a few at a time, we'll be using production facilities and such. we aren't
 at that point yet."
 
+## Since 24 Dec: cutters cut twice as fast and carry twice as much
+
+Benjamin, 24 Dec: "I'm fine if the cutters have a twice as fast default and storage. we can
+always adjust the overall difficulty of a planet later." `[economy.cutter_levers]` in
+data/scenarios/tutorial-0.toml: cut_speed 2, cargo 2 (research and haulers unchanged). Times to
+the core and departure, the tutorial rock (`tutorial --all`, 24 Dec):
+
+| Plan | Core | Gone | Levels (cutters/haulers/cargo/energy) |
+|---|---|---|---|
+| The forge | 18:14 | 19:20 | 5/0/3/5 |
+| Stoke, then feed (recommended) | 18:18 | 19:32 | 5/0/4/4 |
+| Even weights (the default) | 18:26 | 19:51 | 4/4/4/4 |
+| Cutters first | 18:58 | 20:14 | 6/3/3/3 |
+| Energy first | 19:44 | 21:02 | 3/3/3/6 |
+| The trio | 19:55 | 21:28 | 5/0/5/5 |
+| Haulers first | 20:14 | 21:44 | 3/6/3/3 |
+| Slow burn | 20:55 | 22:42 | 5/0/4/5 |
+| No research | 26:37 | 28:12 | none |
+
+Every plan with research lands within 2:41 of the others; the default even weights are within 12 s
+of the best. With even weights the upgrades land four at a time (2:28, 5:20, 9:40, 16:21): four
+moments in 18 minutes. Planet mutators, to move a body's difficulty instead of the base economy,
+are in docs/design/upgrade-ideas.md (Benjamin's idea, for playtesting).
+
 ## Since 22 Dec (later): a 1 km asteroid
 
 Benjamin: "let's set the first tutorial level to a 1km asteroid and recalculate from there."

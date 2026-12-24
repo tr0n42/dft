@@ -31,6 +31,10 @@ cargo_load_s = 10
 eship_build_s = 15
 cargo_kg = 30000  # the first cargo ship's hull (kg)
 
+[economy.cutter_levers]          # Benjamin, 24 Dec: "I'm fine if the cutters have a twice as fast default and storage. we can always adjust the overall difficulty of a planet later."
+cut_speed = 2.0
+cargo = 2.0
+
 [economy.accumulator]
 drop = false                   # too small for one
 bunker_kg = 100000  # the furnace ship's fuel hold (kg)

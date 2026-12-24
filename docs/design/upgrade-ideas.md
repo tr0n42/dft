@@ -119,6 +119,7 @@ from each review here, and never marks them liked on its own.
 - **Pulse draw order** (VOYAGE, beside Pulse lens). What the pulse and a launch burn: O first, then Si, never anything a price names. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **Replicator lineage** (SWARM). A permanent cut to the cutter cost growth, bought with cores: replication gets cheaper run to run. Paired with Lean frames (the in-run cut to base cost). from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
 - **Cargo keel classes** (MACHINES). Bigger cargo hull classes for good, so bodies 1,000 times the tutorial's don't need thousands of ships. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **Planet mutators** (VOYAGE / the star map's offers, beside the difficulty slider). Each body on offer carries mutators that make it harder or easier (Benjamin, 24 Dec: "we can always adjust the overall difficulty of a planet later. Maybe we apply mutators to planets to make them more or less difficult later on. an idea to check out during gameplay testing."). The base economy stays fixed (cutters 2x cut and 2x hold since 24 Dec), and a planet's difficulty moves through its mutators. from: Benjamin, 24 Dec. Status: idea (to try in playtesting).
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
