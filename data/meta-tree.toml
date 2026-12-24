@@ -1627,6 +1627,17 @@ state = "idea"
 blurb = "Counts every kind of matter there is. The catalogue's last page."
 source = "Benjamin, 23 Dec: \"don't show a total number of materials in the universe either. We will make an upgrade for that later as an endgame goal\""
 
+[[node]]
+id = "supercharge"
+name = "SUPERCHARGE"
+tree = "lottery"
+branch = "KNOWLEDGE"
+stage = 6
+after = ["universe-census", "evolutionary-accelerator"]
+state = "idea"
+blurb = "Census tiers pay a rare token. Spend it on one far better spin, or cash it for known cores."
+source = "Benjamin, 23 Dec (not settled: \"I don't know yet\"): \"I think we reward in tiers with a special currency that allows you to supercharge your next lottery roll, increasing the quality of rolls dramatically for that roll. therefore, a player can choose when they want to spend them. They can also be cashed in for a bounty of random already-discovered cores if they like.\""
+
 # ---------------------------------------------------------------- LOTTERY: the Evolutionary Accelerator
 
 [[node]]

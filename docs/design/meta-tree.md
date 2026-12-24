@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 165 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 166 nodes, one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,
@@ -20,13 +20,13 @@ to talk over.
 
 | | Run | Meta | Lottery | All |
 |---|---|---|---|---|
-| Nodes | 54 | 88 | 23 | 165 |
+| Nodes | 54 | 88 | 24 | 166 |
 | Built | 18 | 7 | 0 | 25 |
 | Partly | 21 | 35 | 1 | 57 |
-| Idea | 15 | 46 | 22 | 83 |
+| Idea | 15 | 46 | 23 | 84 |
 
-By branch: SWARM 21, HULLS 8, ORBITAL 11, MACHINES 27, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 18, KNOWLEDGE 12.
-By stage: 1: 32, 2: 40, 3: 37, 4: 27, 5: 16, 6: 13.
+By branch: SWARM 21, HULLS 8, ORBITAL 11, MACHINES 27, WEAPONS 14, POWER 41, MATTER 13, VOYAGE 18, KNOWLEDGE 13.
+By stage: 1: 32, 2: 40, 3: 37, 4: 27, 5: 16, 6: 14.
 
 "Partly" means the thing exists but the upgrade doesn't: the unit is in the sim but not deployed
 in the game (sapper, tunneler, heat sink, forester, abductor: `units.game_deploys = []`), or the
@@ -313,4 +313,10 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     OUT OF REACH, takes no research, and its priority share flows to the branches still
     in reach. **Decided:** "once it's out of reach, it's out of reach, it'll not unlock for that
     round." The lockout is final for the round, and the branch is open again on the next body.
-14. **The universe census.** What does completing it give: a number on the Hoard, or a reward?
+14. ~~**The universe census.** What does completing it give: a number on the Hoard, or a reward?
+~~ **Leaning, 23 Dec, not settled** ("I don't know yet"): the
+    census rewards in tiers, paid in a special currency. A token **supercharges the next lottery
+    spin**, raising the quality of its outcomes dramatically for that one spin, so the player
+    chooses when to spend it. A token can also be cashed in for a bounty of random cores of kinds
+    already discovered. Node SUPERCHARGE (lottery, stage 6, a placeholder name). The tiers, the
+    token's name and the size of the boost are still open.

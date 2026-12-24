@@ -4349,11 +4349,45 @@ what is owed).
 
 ## Last session's report (21 to 23 December 2026)
 
-**Next session, start here (Benjamin, 23 Dec: "I will answer the questions on the next pc"):** go
-through the 14 open questions in docs/design/meta-tree.md ("Open questions, one at a time") with
-him, one by one. Write each answer into data/meta-tree.toml and docs/design/meta-tree.md (and the
-Forge page will show it; nothing is buyable until he says). The rest of the open list is at the
-end of this report.
+**23 Dec, evening, on the second PC: the meta tree's 14 questions answered.** Every answer is in
+data/meta-tree.toml (166 ideas now) and docs/design/meta-tree.md ("Edge cases" and the struck-out
+questions), with a memory note each. In short:
+1. No premium units. Each special unit gets an **elite** in the meta tree, buildable from every
+   run's start, and also winnable in the lottery as a research breakthrough.
+2. **Cores** (common, basic elements) pay core samples plus their element, for the early unlocks.
+   **Hearts** (one exotic tile at a rich world's centre, possibly inside a core) feed advanced
+   research. Both go into a CORES compendium tab on the Hoard.
+3. Every unlock costs core samples plus kilotons to teratons of **elements**, never ores. The
+   mother swarm converts ore brought home (conversion rate and efficiency).
+4. A linear **HULLS** branch: sapper, Accumulator, tunneler, heat sink, siphon, forester,
+   abductor. Each is a tier of planet clearing.
+5. **Cell density is meta**: four tiers, each major and costly.
+6. Weapons are meta **families**. ORBITAL is its own branch after the nuclear sapper. Weapon
+   upgrades are an in-run branch.
+7. **Game speed** 2x/4x/6x/10x as meta, easing back on big blasts.
+8. **Early launch** is a first unlock (no soft locks, no core). CORE SALVAGE returns part of the
+   core, never a Heart.
+9. The necromancer is a **lottery** win (a fast resurrecting ship). The siphon is a hull.
+10. The grade becomes a **difficulty** relative to the swarm's tech: a thermostat slider over
+    Trivial, Easy, Fair, Moderate, Hard, Brutal, Impossible.
+11. Lottery spins cost **core samples**, the price rising in whole cores. Rerolls (mutation and
+    survey) are meta.
+12. The quiet was misread. **The prey is quiet out of fear; the swarm never hides.** Stealth ideas
+    dropped, a detection path instead (DETECTION, STEER THE ROLL, CHOSEN PREY). Defences only
+    delay, and one that holds a weak swarm off for good rates Impossible. The game-flow critic's
+    brief is corrected.
+13. In-run upgrades have no caps; cost is the gate. A branch whose next upgrade costs more than
+    the body has left goes OUT OF REACH for the rest of the round.
+14. Census (leaning): tier rewards in a token that supercharges one lottery spin, or is cashed in
+    for known cores.
+
+**Still open from the questions:** whether Moderate or Fair is the slider's centre (seven notches
+put Moderate in the middle; recorded as Moderate); the reward per difficulty (proposed extra core
+samples from Hard up); how to gate lottery outcomes by tech level (proposed: the hull line, each
+outcome's `after`); the census tiers and token. Nothing here is built: the Forge still sells only
+its first upgrades. The ideas page shows the new HULLS and ORBITAL branches. The memory notes from
+docs/claude-memory/ were merged onto this PC (about 40 were missing). The rest of the open list is
+at the end of this report.
 
 **21-22 Dec** (committed then; see the commits and the design docs):
 - One culling rule for every craft (game/src/cull.rs).
@@ -4409,8 +4443,8 @@ Design: docs/design/home-base.md. To play: `play.bat`. To look at the home base 
 - The city as a CPU block picture against the director's H1 world scene (world renderer, light
   pass, fluid smoke). Both the art critic and the director want the world scene.
 - The in-world pulse over the scarred body (the cinematic critic's challenge).
-- Whether the grade should multiply the reward.
-- Unpicked cards, rerolls, more cards (game-flow ideas in docs/design/upgrade-ideas.md).
+- The reward per difficulty level (proposed: extra core samples from Hard up).
+- Unpicked cards and more cards (game-flow ideas in docs/design/upgrade-ideas.md); rerolls are meta now.
 - The meta tree and the Wheel (the lottery) are placeholders, by his word.
 
 **Open, for the code:**
