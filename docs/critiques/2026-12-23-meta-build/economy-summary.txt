@@ -1,0 +1,68 @@
+24 of 24 runs finished
+  run to core (min)          min      25.77  median      47.57  max      73.47 
+  run to gone (min)          min      27.40  median      49.50  max      78.02 
+  haul (Mt)                  min       0.76  median       2.39  max       4.40 
+  core mass (t)              min    5229.88  median   14049.32  max   23969.05 
+  core worth (today's units) min      74.20  median     193.72  max    1243.35 
+  share eaten (%)            min      87.88  median      97.22  max      99.03 
+  research done (upgrades)   min      16.00  median      24.00  max      30.00 
+  haul per game minute (kt)  min      26.62  median      47.45  max      74.21 
+
+  elements over all 24 runs (59.05 Mt gathered; mean a run 2.46 Mt):
+    O      18892.5 kt total     787.2 kt a run  31.996%
+    Fe     11265.0 kt total     469.4 kt a run  19.078%
+    Si      9683.5 kt total     403.5 kt a run  16.400%
+    Mg      4618.8 kt total     192.4 kt a run   7.822%
+    S       2318.2 kt total      96.6 kt a run   3.926%
+    Ag      1656.0 kt total      69.0 kt a run   2.805%
+    Al      1574.6 kt total      65.6 kt a run   2.667%
+    Ca      1305.8 kt total      54.4 kt a run   2.211%
+    Ni      1265.4 kt total      52.7 kt a run   2.143%
+    Sb       932.2 kt total      38.8 kt a run   1.579%
+    C        675.2 kt total      28.1 kt a run   1.143%
+    U        562.5 kt total      23.4 kt a run   0.953%
+    Au       550.5 kt total      22.9 kt a run   0.932%
+    Na       454.5 kt total      18.9 kt a run   0.770%
+    Ti       391.9 kt total      16.3 kt a run   0.664%
+    Mo       357.5 kt total      14.9 kt a run   0.605%
+    Pb       267.7 kt total      11.2 kt a run   0.453%
+    As       257.8 kt total      10.7 kt a run   0.437%
+    Nb       254.3 kt total      10.6 kt a run   0.431%
+    Bi       235.6 kt total       9.8 kt a run   0.399%
+    Co       218.0 kt total       9.1 kt a run   0.369%
+    Pt       194.7 kt total       8.1 kt a run   0.330%
+    Mn       175.5 kt total       7.3 kt a run   0.297%
+    H        131.9 kt total       5.5 kt a run   0.223%
+    Pd       122.0 kt total       5.1 kt a run   0.207%
+    Ta        86.9 kt total       3.6 kt a run   0.147%
+    Os        82.9 kt total       3.5 kt a run   0.140%
+    Cr        76.8 kt total       3.2 kt a run   0.130%
+    Ir        74.6 kt total       3.1 kt a run   0.126%
+    Te        62.7 kt total       2.6 kt a run   0.106%
+    the rest, a run: P 2209072 kg, Zn 1584059 kg, Sn 1499880 kg, Rh 1363056 kg, V 1151396 kg, N 1123920 kg, F 1092144 kg, K 783871 kg, Cu 720666 kg, Ru 345283 kg, Cl 233613 kg, Ba 210180 kg, Re 92884 kg, Ge 75233 kg, Rb 52545 kg, B 17532 kg, Ga 7413 kg, Cd 7380 kg, Li 1903 kg, I 890 kg, In 334 kg, Ra 9 kg
+
+wrote out/economy\runs.csv and out/economy\elements.csv
+#0 tutorial-0             Tutorial 0     core Iron core at 37:18, gone 39:02, haul 1.85 Mt, core 10271 t worth 100.41, eaten 99% (31 s)
+#1 2600 WV54 r512         Rubble pile    core Copper core at 47:34, gone 49:30, haul 2.39 Mt, core 14049 t worth 1243.35, eaten 97% (39 s)
+#2 2600 RG46 r714         Stony shard    core Iron core at 58:21, gone 60:23, haul 3.99 Mt, core 17977 t worth 166.27, eaten 97% (60 s)
+#3 2600 TX48 r518         Metal-rich     core Iron core at 55:47, gone 57:45, haul 2.99 Mt, core 10787 t worth 104.20, eaten 91% (68 s)
+#4 2600 RG25 r517         Carbon-rich    core Iron core at 34:28, gone 36:22, haul 1.93 Mt, core 11497 t worth 110.63, eaten 98% (37 s)
+#5 2600 RY56 r720         Comet nucleus  core Nickel core at 70:34, gone 75:07, haul 2.00 Mt, core 21864 t worth 645.87, eaten 93% (267 s)
+#6 2600 DS42 r656         Rubble pile    core Iron core at 53:30, gone 55:33, haul 3.73 Mt, core 21775 t worth 204.32, eaten 99% (64 s)
+#7 2600 GS31 r558         Stony shard    core Iron core at 61:11, gone 65:46, haul 3.09 Mt, core 16659 t worth 150.35, eaten 91% (53 s)
+#8 2600 PC15 r496         Metal-rich     core Iron core at 47:57, gone 49:55, haul 2.53 Mt, core 11229 t worth 108.61, eaten 88% (64 s)
+#9 2600 HW80 r655         Carbon-rich    core Iron core at 41:11, gone 43:02, haul 2.92 Mt, core 21668 t worth 193.72, eaten 99% (59 s)
+#10 2600 HS79 r737         Comet nucleus  core Nickel core at 33:54, gone 35:39, haul 1.66 Mt, core 17535 t worth 486.63, eaten 97% (160 s)
+#11 2600 OG90 r504         Rubble pile    core Iron core at 37:44, gone 39:54, haul 2.22 Mt, core 9763 t worth 91.06, eaten 99% (29 s)
+#12 2600 MT71 r460         Stony shard    core Iron core at 45:58, gone 47:33, haul 1.72 Mt, core 12635 t worth 121.60, eaten 98% (27 s)
+#13 2600 HC23 r590         Metal-rich     core Nickel core at 72:10, gone 76:45, haul 3.63 Mt, core 11339 t worth 305.25, eaten 93% (117 s)
+#14 2600 FM83 r439         Carbon-rich    core Nickel core at 28:22, gone 30:00, haul 1.16 Mt, core 9141 t worth 256.64, eaten 98% (27 s)
+#15 2600 YN64 r474         Comet nucleus  core Nickel core at 25:46, gone 27:24, haul 0.76 Mt, core 12057 t worth 326.52, eaten 89% (99 s)
+#16 2600 LG11 r399         Rubble pile    core Nickel core at 31:12, gone 32:44, haul 1.20 Mt, core 5538 t worth 161.07, eaten 99% (19 s)
+#17 2600 ZF18 r590         Stony shard    core Iron core at 52:54, gone 54:51, haul 3.04 Mt, core 15827 t worth 136.39, eaten 97% (41 s)
+#18 2600 EQ14 r416         Metal-rich     core Iron core at 41:56, gone 43:55, haul 1.82 Mt, core 7980 t worth 74.20, eaten 88% (55 s)
+#19 2600 YW87 r754         Carbon-rich    core Nickel core at 48:56, gone 51:13, haul 3.72 Mt, core 23969 t worth 630.86, eaten 99% (86 s)
+#20 2600 UA74 r555         Comet nucleus  core Iron core at 38:49, gone 43:21, haul 1.44 Mt, core 18762 t worth 162.88, eaten 96% (117 s)
+#21 2600 YD34 r754         Rubble pile    core Nickel core at 57:10, gone 59:18, haul 4.40 Mt, core 19095 t worth 532.27, eaten 96% (68 s)
+#22 2600 WM19 r422         Stony shard    core Copper core at 42:02, gone 43:43, haul 1.50 Mt, core 5230 t worth 473.04, eaten 99% (24 s)
+#23 2600 ZZ81 r625         Metal-rich     core Nickel core at 73:28, gone 78:01, haul 3.33 Mt, core 15424 t worth 401.13, eaten 93% (126 s)

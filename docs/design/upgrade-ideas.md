@@ -65,6 +65,8 @@ from each review here, and never marks them liked on its own.
 
 - **Pulse capacitors** (Swarm > Grid, late): with the core below 25%, energy over the cap is banked into the pulse. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea (conflicts with accuracy: a kg is 2e10 E).
 - **Departure drill** (Swarm > Exit): `recall_s`, `scrap_s`, `depart_s` shrink. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Assay** (Hauler or Swarm branch). Haulers sort ore into named elements before the pulse, so the haul comes home already converted; cargo glows by element. A run pick that competes with home conversion. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Appetite** (priority). Cutters lean toward cells holding the element the Forge wants, +10/20/30% of their time. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
@@ -106,6 +108,11 @@ from each review here, and never marks them liked on its own.
 - **Grade multiplies the reward** (core value, lottery spins), so the F card isn't always taken. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea (for Benjamin).
 - **Bounties**: Forge costs name elements (Ni, Co, S) on top of mass, so the cards' element lists decide the pick. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 - **Megacity milestones**: districts at mass and run milestones; each core set in the city as a reliquary. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
+- **Shopping list** (VOYAGE). Pin a node: the cards rank elements by its price, and a card is marked "finishes SAPPER". from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Home digests while you hunt** (MATTER). The hold converts over the next run's game time, so conversion rate means something; a refinery to watch at home. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **First of its kind** (MATTER). A first-capture bonus per core kind (+1 sample on every later core of that kind): the CORES tab pays like a Pokédex. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Transmutation** (stage 4, paid in Hearts). Bulk elements turned into a scarce one at a poor rate, so a bad run of Surveys can't block a node for good. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Pulse draw order** (VOYAGE, beside Pulse lens). What the pulse and a launch burn: O first, then Si, never anything a price names. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -149,6 +156,11 @@ from each review here, and never marks them liked on its own.
 - **Spore pulse** (new behaviour): the return pulse seeds the two bodies not chosen; met again, they start part-eaten, more so the more years have passed. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 - **Husk drive** (game changer): the pulse burns what is left of the body, not the haul; the world goes to nothing and the haul comes home whole. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 - **Dark wake** (game changer, silence): the pulse leaves no flash; civilisations near the route never notice. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: dropped 23 Dec (Benjamin: the prey is quiet out of fear; the swarm never hides).
+- **+10% samples from Nickel cores; +5% conversion efficiency** (+x%). from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Marrow** (new behaviour). The core's inclusion (troilite, pyrite) pays samples too. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Lode sense** (new behaviour). Every card shows one lode element. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Philosopher's maw** (game changer). The hold's oxygen (32% of everything gathered) converts into whatever the cheapest unaffordable price lacks. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Hoard interest** (game changer). The vault's unspent cores yield samples every run, compounding. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 
 ## Hooks to keep open
 
@@ -193,3 +205,11 @@ stays possible later.
 - **Meta effects as a recorded economy overlay** (built 23 Dec: `Master::economy_overlay`, the "meta" change). from: docs/critiques/2026-12-23-home-base/gameflow.md.
 - **The haul by element in every run's record** (built 23 Dec: `RunReport.materials/elements`). from: docs/critiques/2026-12-23-home-base/gameflow.md.
 - **Time and place as state** (built 23 Dec: stardate, days, light-years, galaxy home in the book). from: docs/critiques/2026-12-23-home-base/gameflow.md.
+- **Samples on a human scale** (not linear in core mass; a log or root, rung floors that never overlap). from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **A per-element stock** to spend, with a draw order for pulses and launches. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **A clock for conversion** (the next run's game time, or the trip's days). from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Survey cards rank elements by what the Forge wants**, not hide the commonest. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Prices budgeted by stage income**, split across a stage's nodes. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Prices against runs on the right kind of body**, shown on the card. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **A meta loadout for the economy tool** (src/bin/economy.rs). from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **What each node built, by element**, so the city can draw each unlock. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.

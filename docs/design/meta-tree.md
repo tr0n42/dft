@@ -232,6 +232,40 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
    hammer and the rest follow from it. It's the most spectacular new behaviour per unlock, and
    the spotter is the screen's warning for every strike after.
 
+## How to build it (proposed, 23 Dec; not yet approved)
+
+From the economy measured on 23 Dec (24 runs headless, `economy`: src/bin/economy.rs) and the
+critics' review (docs/critiques/2026-12-23-meta-build/: proposal, three reviews, response).
+
+**The economy today, at the Forge's level 0:** a run takes 26-73 game minutes to the core (median
+48), hauls 0.8-4.4 Mt (median 2.4), and brings O 790 kt, Fe 470, Si 400, Mg 190, S 100, Al 66, Ni 53
+kt a run on average. Fe and Ni swing by body kind: metal-rich bodies give about 1.3 Mt of Fe a run,
+comets about 0.1. Precious and heavy elements come in lumps from one body's lode (gold 502 kt from
+one body in 24), so their medians are zero.
+
+1. **The books first.** An element stock made from the hold after the pulse, the core taken from
+   the vault once (never counted twice), and a reconciliation test per run: gathered + starter -
+   spent - pulsed = home, within 0.1%.
+2. **Samples are a count, not a mass.** A core pays a fixed number by its rung, times its purity:
+   Iron 10, Nickel 25, Copper 60, Silver 140, Gold 320, Platinum 700. The elements carry the growth
+   (kilotons, megatons, gigatons, teratons).
+3. **Conversion with a clock.** Ore converts at home during the next run's game time, at the
+   conversion rate. Below full efficiency the rest stays as residue to work again; nothing is lost.
+4. **Prices from a script** (tools/meta_prices.py) over the measured economy: post-pulse medians,
+   a stage's income budgeted across its nodes, lode elements priced as a share of one lode, and a
+   cap on the gap between unlocks that add something new to the screen (about 1.5 runs early).
+5. **The Forge sells meta nodes** from data/meta-tree.toml, gated by `after`; the ideas page stays
+   a map. Survey cards rank elements by what a pinned node needs.
+6. **First unlocks wired:** early launch, conversion, game speed, core salvage, then the hull line
+   (the sapper, the Accumulator 1-2 runs after it).
+7. **The prize beat:** the core freed whole and lifted by couriers, its rung readable, the samples
+   counted out (with the director).
+8. **The lottery and the difficulty slider.**
+
+For Benjamin to decide: fixed sample counts (above); whether every blast of 1 kt or more slows to
+1x at any game speed (the cinematic critic); whether bodies get real densities (the game's are
+1.3-3x denser than Bennu, Ryugu and 67P, which lowers every haul if fixed).
+
 ## Open questions, one at a time
 
 1. ~~**Premium units** (magma diver, seer, beam relay, deep hauler, core lance): meta unlocks, as
