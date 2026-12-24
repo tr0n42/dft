@@ -111,10 +111,13 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, body: Res<cr
     // old starfield).
     let ready = std::sync::Arc::new(std::sync::Mutex::new(None));
     let seed = body.0.spec.seed;
+    // (The band at half in a run: against it at full, ships and haulers read as black cut-outs;
+    // Benjamin, 23 Dec: "lets first dim the galactic dust lanes by 50 percent while in a run".)
+    let band = crate::tune::screen("sky_band_run", 0.5);
     if std::env::var_os("DFT_OLD_SKY").is_none() {
         let r = ready.clone();
         std::thread::spawn(move || {
-            let px = crate::galaxy::sky(crate::galaxy::current(), seed);
+            let px = crate::galaxy::sky(crate::galaxy::current(), seed, band);
             *r.lock().unwrap() = Some(px);
         });
     }

@@ -519,3 +519,21 @@ value = 11.0
 min = 0.0
 max = 11.0
 note = "The energy storage ships' cosmetic (game/src/eships.rs): 0 each ship its own by its seed; 1 hercules, 2 goliath, 3 stag, 4 oil beetle, 5 honeypot ant, 6 tortoise, 7 bombardier, 8 trilobite, 9 ironclad, 10 firefly, 11 the plain replete."
+
+[sky_band_run]
+value = 0.5
+min = 0.0
+max = 1.0
+note = "The galaxy's band (its diffuse light, not the stars) in a run, a share of how it looks from home. Read when the sky is made (a new run)."
+
+[hauler_fade_m]
+value = 30.0
+min = 2.0
+max = 120.0
+note = "A hauler dims from full light to the swarm's inside tint over this many metres into the mother swarm's band (it moves behind the swarm's near layers half way)."
+
+[hauler_fade_s]
+value = 0.5
+min = 0.01
+max = 3.0
+note = "How quickly a hauler's shown depth in the mother swarm follows its real depth (s): no flicker as the swarm breathes."

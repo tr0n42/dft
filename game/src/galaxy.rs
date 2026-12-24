@@ -337,8 +337,9 @@ fn stepped(c: [f64; 3], x: usize, y: usize, levels: f64) -> [u8; 3] {
 }
 
 /// The sky for a body: the panorama's RGBA, W by H, made on the calling thread (a second or so:
-/// start it on another).
-pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
+/// start it on another). `band` scales the galaxy's diffuse light (the band, its bulge and star
+/// clouds; not the stars or nebulae): 1 as seen from home, less in a run, where ships cross it.
+pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
     let g = Galaxy::new(galaxy_seed);
     let spot = Spot::for_body(&g, body_seed);
     let (cw, ch) = (W / COARSE, H / COARSE);
@@ -387,7 +388,7 @@ pub fn sky(galaxy_seed: u64, body_seed: u64) -> Vec<u8> {
             let m = 0.35 + 1.3 * fbm(s, i as f64 / 20.0, j as f64 / 20.0, 5);
             // (A soft curve, so the bulge keeps its shape instead of burning white.)
             let tone = |v: f64| 1.0 - (-1.8 * v).exp();
-            let (o, y) = (tone(o / top * m), tone(y / top * m) * 0.8);
+            let (o, y) = (tone(o / top * m) * band, tone(y / top * m) * 0.8 * band);
             // (In the Hubble palette's light: the old stars gold, the young teal.)
             let old = [1.0, 0.8, 0.5];
             let young = [0.4, 0.84, 0.95];

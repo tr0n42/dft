@@ -266,7 +266,7 @@ impl Campaign {
         let spec = self.spec.clone();
         std::thread::spawn(move || {
             let _ = (spec, rock);
-            let px = crate::galaxy::sky(crate::galaxy::current(), seed);
+            let px = crate::galaxy::sky(crate::galaxy::current(), seed, 1.0);
             *slot.lock().unwrap() = Some(Arc::new(px));
         });
     }

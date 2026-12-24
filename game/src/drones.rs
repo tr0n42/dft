@@ -192,6 +192,9 @@ struct DrawMem {
     /// (cinematic critic, 15 Dec: "play a turn as animation at a fixed
     /// pace ... through every picture").
     hauler_yaw: std::collections::HashMap<u32, (i32, f64)>,
+    /// How deep each hauler is shown in the mother swarm (0 out of it, 1 deep in) and when it was
+    /// last eased (real s): it sinks in and comes out over a moment, not in one frame.
+    hauler_depth: std::collections::HashMap<u32, (f32, f64)>,
     facing: std::collections::HashMap<u32, bool>,
     /// DFT_CUTDBG: leg changes of drones flying out, by the new leg's state
     /// (0 waiting, 1 out, 2 home, 3 resting, 4 gone), how far the drawn drone
@@ -702,6 +705,32 @@ fn recent_pick(recent: &[([u8; 3], f64)], id: u64) -> [f32; 3] {
 
 
 /// Two triangles for a square of half-size `h` at (x, y).
+/// How deep (x, y) is in the mother swarm's band: 0 at its edge or outside, 1 at `ramp_m` in
+/// or deeper (capped at the band's half-depth, so a thin band still reaches 1 at its middle).
+fn shape_depth(shape: &crate::swarmview::Shape, x: f64, y: f64, ramp_m: f64) -> f32 {
+    if !shape.exists() {
+        return 0.0;
+    }
+    let (mid, half) = shape.at(y.atan2(x));
+    if half <= 0.0 {
+        return 0.0;
+    }
+    let inn = half - ((x * x + y * y).sqrt() - mid).abs();
+    (inn / ramp_m.min(half).max(1.0)).clamp(0.0, 1.0) as f32
+}
+
+/// Scales the colours pushed since `from` (their light, not their alpha) by `gain`.
+fn shade_from(col: &mut [[f32; 4]], from: usize, gain: f32) {
+    if (gain - 1.0).abs() < 1e-4 {
+        return;
+    }
+    for c in &mut col[from..] {
+        c[0] *= gain;
+        c[1] *= gain;
+        c[2] *= gain;
+    }
+}
+
 fn square(out: &mut Vec<[f32; 3]>, x: f32, y: f32, h: f32) {
     out.extend_from_slice(&[[x - h, y - h, 0.0], [x + h, y - h, 0.0], [x + h, y + h, 0.0], [x - h, y - h, 0.0], [x + h, y + h, 0.0], [x - h, y + h, 0.0]]);
 }
@@ -1885,6 +1914,9 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         let mut tier_sets: std::collections::HashMap<crate::machines::HaulerTiers, Option<std::sync::Arc<Vec<crate::machines::Design>>>> = std::collections::HashMap::new();
         let mut set_for = |t: crate::machines::HaulerTiers| -> Option<std::sync::Arc<Vec<crate::machines::Design>>> { tier_sets.entry(t).or_insert_with(|| crate::machines::haulers_ready(seed, holds, t)).clone() };
         let mut lit_haulers = 0usize;
+        // (The inside layer's tint, linear, as its material has it: what a hauler deep in the
+        // swarm is drawn at.)
+        let inside_tint_h = Color::srgb(0.4, 0.4, 0.4).to_linear().red;
         let scr = crate::machines::Screen::from(&v);
         let mut hlights: Vec<crate::machines::MachineLight> = Vec::new();
         // Cutters coming in to hand over (slot trips in their last 1.5 s
@@ -1896,9 +1928,28 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 continue;
             }
             let p = v.to_screen(x, y);
-            // (Inside the mother swarm, behind its near layers.)
-            let back = shape.inside(x, y, 4.0);
+            // How deep in the mother swarm: 0 at its edge (and out), 1 a ramp's width in, eased so
+            // a hauler sinks in and comes out over a moment. It used to flip in one frame between
+            // full light in front of the swarm and the inside layer's tint behind it (Benjamin,
+            // 23 Dec: "They just blink between dark and light"). Its light follows the depth, and
+            // it moves behind the swarm's near layers half way in, when it is already half dim.
+            let depth = {
+                let want = shape_depth(shape, x, y, crate::tune::screen("hauler_fade_m", 30.0));
+                let e = mem.hauler_depth.entry(hl.id).or_insert((want, real_t));
+                let k = (1.0 - (-(real_t - e.1).max(0.0) / crate::tune::screen("hauler_fade_s", 0.5).max(0.01)).exp()) as f32;
+                e.0 += (want - e.0) * k;
+                e.1 = real_t;
+                e.0
+            };
+            let back = depth >= 0.5;
+            if dft_sim::flag!("DFT_HAULDBG") {
+                let raw = hl.at(now);
+                eprintln!("hauldbg t {now:.2} id {} state {:?} at {:.1},{:.1} raw {:.1},{:.1} thick {:.3} depth {depth:.2} back {back} ext {ext:.2}", hl.id, hl.state, x, y, raw.0, raw.1, shape.thick_a(raw.1.atan2(raw.0)));
+            }
+            let tint = 1.0 + (inside_tint_h - 1.0) * depth;
+            let gain = if back { tint / inside_tint_h } else { tint };
             let (pos, col) = if back { (&mut pos_b, &mut col_b) } else { (&mut pos, &mut col) };
+            let col0 = col.len();
             let a = y.atan2(x);
             let angle = (a - std::f64::consts::FRAC_PI_2) as f32;
             let lamp = crate::lights::Lights::pulse(real_t, a);
@@ -1954,6 +2005,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                 col.extend_from_slice(&[crate::machines::lin(crate::look::Metal::Armour.rgb(0.5)); 6]);
                 square(pos, p.x.round(), p.y.round(), 0.5);
                 col.extend_from_slice(&[crate::machines::lin([lc[0] * lamp, lc[1] * lamp, lc[2] * lamp]); 6]);
+                shade_from(col, col0, gain);
                 quads += 1;
                 continue;
             }
@@ -1989,6 +2041,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t, reach, yaw, tiers: refit_set.as_ref().map_or(hl.tiers, |(_, r)| r.0), refit: refit_look };
             hlights.clear();
             quads += crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
+            shade_from(col, col0, gain);
             // The refit's couriers (Benjamin, 15 Dec: "have couriers descend,
             // envelop a unit, and upgrade it in situ"): stand-ins, one for each
             // block being fitted or taken off (up to COURIERS_MOST), coming down
