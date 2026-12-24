@@ -111,7 +111,7 @@ fn main() {
             };
             match &r {
                 Some(r) => println!(
-                    "#{i} {:<22} {:<14} core {} at {}, gone {}, haul {:.2} Mt, core {:.0} t worth {:.2}, eaten {:.0}% ({:.0} s)",
+                    "#{i} {:<22} {:<14} core {} at {}, gone {}, haul {:.2} Mt, core {:.0} t worth {:.2}, eaten {:.0}%, cutters {} (peak {}), haulers {}, cargo ships {} peak ({:.0} s)",
                     job.label,
                     job.kind,
                     r.core,
@@ -121,6 +121,10 @@ fn main() {
                     r.core_kg / 1e3,
                     r.core_value,
                     r.eaten * 100.0,
+                    r.cutters_built,
+                    r.peak_cutters,
+                    r.haulers_built,
+                    r.peak_cargo,
                     start.elapsed().as_secs_f64()
                 ),
                 None => println!("#{i} {} {}: not gone by {limit:.0} min ({:.0} s)", job.label, job.kind, start.elapsed().as_secs_f64()),

@@ -1,0 +1,12 @@
+baseline |
+best-a | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0002
+best-b | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0003
+best-c | hauler.capacity_kg *= 5; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0002
+best-d | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 8; harvester.energy_cost_growth = 1.0002
+best-e | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0002; flock.split_cutters = 1000
+best-f | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0002; hauler.speed *= 1.5
+best-g | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0002; harvester.life_s *= 2
+best-h | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0002; harvester.life_s *= 2; fleet.fill_min_s = 600
+best-i | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0003; harvester.life_s *= 2
+best-j | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4; harvester.energy_cost_growth = 1.0002; storage.max_ships = 8
+best-k | hauler.capacity_kg *= 3; fleet.max_docks = 1; storage.ship_kg *= 4

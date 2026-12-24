@@ -1748,6 +1748,16 @@ impl Sim {
         o
     }
 
+    /// Slots standing at their drop-off points with a load, waiting for a hauler.
+    pub fn slots_waiting(&self) -> u64 {
+        self.slot_flocks.iter().map(|f| f.waiting.len() as u64).sum()
+    }
+
+    /// Slot-seconds over the run so far: all, out on a trip, waiting at a hauler, in dry flocks.
+    pub fn slot_busy(&self) -> (f64, f64, f64, f64) {
+        self.slot_busy
+    }
+
     /// (Tests) each flock's slots: n, idle, on a trip, waiting, dry seconds,
     /// and whether its hub is marked dry.
     pub fn slot_debug(&self) -> String {

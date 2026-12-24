@@ -420,7 +420,12 @@ impl Sim {
         }
         // Calls left: build for those no hauler on its way up will be free for soon.
         let soon = self.haulers.iter().filter(|hl| hl.alive && matches!(hl.state, HaulerState::Lifting | HaulerState::Unloading)).count() + self.prod.queued(crate::production::Unit::Hauler) + self.prod.building(crate::production::Unit::Hauler);
-        let short = self.calls.len().saturating_sub(soon);
+        let mut short = self.calls.len().saturating_sub(soon);
+        // (The director's order: no more than so many haulers alive.)
+        if fs.max_haulers > 0 {
+            let alive = self.haulers.iter().filter(|hl| hl.alive).count() + self.prod.queued(crate::production::Unit::Hauler) + self.prod.building(crate::production::Unit::Hauler);
+            short = short.min(fs.max_haulers.saturating_sub(alive));
+        }
         // (Benchmarks with a fixed swarm build as many as it takes.)
         let most = if self.free_drones.is_some() { 64 } else { 4 };
         // (Owed only while a call this pass goes unpaid: set fresh each pass.)

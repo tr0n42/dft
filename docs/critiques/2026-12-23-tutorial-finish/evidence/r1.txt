@@ -1,0 +1,23 @@
+baseline |
+cut-energy-x4 | harvester.energy_cost *= 4
+cut-energy-x16 | harvester.energy_cost *= 16
+cut-energy-x64 | harvester.energy_cost *= 64
+fab-x0.25 | production.fab_kg_per_s *= 0.25
+fab-x0.0625 | production.fab_kg_per_s *= 0.0625
+room-0.5 | fleet.room_share = 0.5
+room-0.25 | fleet.room_share = 0.25
+room-0.1 | fleet.room_share = 0.1
+maxcut-4000 | fleet.max_cutters = 4000
+maxcut-2000 | fleet.max_cutters = 2000
+maxcut-1000 | fleet.max_cutters = 1000
+maxcut-500 | fleet.max_cutters = 500
+maxhaul-32 | fleet.max_haulers = 32
+maxhaul-16 | fleet.max_haulers = 16
+maxhaul-8 | fleet.max_haulers = 8
+recycle-600 | fleet.idle_recycle_s = 600
+recycle-1800 | fleet.idle_recycle_s = 1800
+haul-cost-x5 | hauler.energy_cost *= 5; hauler.mass_cost *= 5
+haul-cost-x20 | hauler.energy_cost *= 20; hauler.mass_cost *= 20
+haul-cap-x3 | hauler.capacity_kg *= 3
+cargo-x2 | storage.ship_kg *= 2
+cargo-x4 | storage.ship_kg *= 4

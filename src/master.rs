@@ -590,7 +590,17 @@ pub fn starter_kg(eco: &crate::economy::Economy) -> f64 {
 /// Apply a "meta" economy change ("path+=value;...") to an economy file's tables before it is read.
 pub fn apply_overlay(v: &mut toml::Value, overlay: &str) {
     for part in overlay.split(';') {
-        let Some((path, val)) = part.split_once("+=") else { continue };
+        // ("path += x" adds, the master swarm's upgrades; "path *= x" multiplies and "path = x"
+        // sets, for the economy sweeps.)
+        let (path, val, op) = if let Some((p, v)) = part.split_once("+=") {
+            (p, v, '+')
+        } else if let Some((p, v)) = part.split_once("*=") {
+            (p, v, '*')
+        } else if let Some((p, v)) = part.split_once('=') {
+            (p, v, '=')
+        } else {
+            continue;
+        };
         let Ok(add) = val.trim().parse::<f64>() else { continue };
         let mut at = &mut *v;
         let keys: Vec<&str> = path.trim().split('.').collect();
@@ -598,8 +608,14 @@ pub fn apply_overlay(v: &mut toml::Value, overlay: &str) {
             let Some(t) = at.as_table_mut() else { break };
             if i + 1 == keys.len() {
                 let now = t.get(*k).and_then(|x| x.as_float().or(x.as_integer().map(|n| n as f64))).unwrap_or(0.0);
-                let was_int = t.get(*k).is_some_and(|x| x.is_integer());
-                t.insert(k.to_string(), if was_int { toml::Value::Integer((now + add).round() as i64) } else { toml::Value::Float(now + add) });
+                // (A new key with a whole value goes in as an integer, so counts deserialize.)
+                let was_int = t.get(*k).map_or(op == '=' && add.fract() == 0.0, |x| x.is_integer());
+                let x = match op {
+                    '*' => now * add,
+                    '=' => add,
+                    _ => now + add,
+                };
+                t.insert(k.to_string(), if was_int { toml::Value::Integer(x.round() as i64) } else { toml::Value::Float(x) });
                 break;
             }
             at = t.entry(k.to_string()).or_insert_with(|| toml::Value::Table(Default::default()));

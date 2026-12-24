@@ -4164,7 +4164,20 @@ impl Sim {
             self.order_specialists();
             return;
         }
-        let mut want = self.last_room.saturating_sub(resting);
+        // (Less the cutters standing with loads at drop-off points: until haulers take them, more
+        // cutters would only stand there too. Uncounted, a swarm short of haulers built cutters by
+        // the ten thousand to wait; the economy sweep, 23 Dec: 41,000 built, 66% of their time
+        // waiting, with haulers held to 8.)
+        let waiting = if self.slots_on() { self.slots_waiting() } else { 0 };
+        let mut want = self.last_room.saturating_sub(resting + waiting);
+        // (The director's orders: cutters for only a share of the room, and no more than so many.)
+        let fl = &self.eco.fleet;
+        if fl.room_share < 1.0 {
+            want = (want as f64 * fl.room_share.max(0.0)).floor() as u64;
+        }
+        if fl.max_cutters > 0 {
+            want = want.min(fl.max_cutters.saturating_sub(alive));
+        }
         // (Saving for a hauler called for: no cutters till it is paid, but for the free one below.)
         if self.hauler_owed && self.haulers.iter().any(|h| h.alive) {
             want = 0;

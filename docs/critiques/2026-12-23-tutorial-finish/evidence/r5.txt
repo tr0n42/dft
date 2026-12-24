@@ -1,0 +1,8 @@
+baseline |
+maxhaul-32 | fleet.max_haulers = 32
+maxhaul-16 | fleet.max_haulers = 16
+maxhaul-8 | fleet.max_haulers = 8
+haul-cost-x20 | hauler.energy_cost *= 20; hauler.mass_cost *= 20
+docks-1 | fleet.max_docks = 1
+c5-s15-g2 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.0002
+c5-s15 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5

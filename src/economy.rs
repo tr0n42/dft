@@ -348,11 +348,18 @@ pub struct FleetSpec {
     pub load_min_s: f64,
     /// ...and follows its drop-off point at this speed when it moves (m/s).
     pub drift_m_s: f64,
+    /// The most haulers alive at once (0: no limit). The director's order, for the economy sweeps
+    /// (src/bin/tutsweep.rs, 23 Dec).
+    pub max_haulers: usize,
+    /// Cutters are built for this share of the room the flocks have (1: all of it).
+    pub room_share: f64,
+    /// The most cutters alive at once (0: no limit).
+    pub max_cutters: u64,
 }
 
 impl Default for FleetSpec {
     fn default() -> Self {
-        FleetSpec { dock_hover_m: 60.0, dock_gap_m: 24.0, dock_stack_max_m: 300.0, dock_spread_m: 60.0, fill_min_s: 180.0, max_docks: 4, call_margin_s: 20.0, idle_recycle_s: 600.0, wait_cloud_m: 30.0, load_min_s: 5.0, drift_m_s: 6.0 }
+        FleetSpec { dock_hover_m: 60.0, dock_gap_m: 24.0, dock_stack_max_m: 300.0, dock_spread_m: 60.0, fill_min_s: 180.0, max_docks: 4, call_margin_s: 20.0, idle_recycle_s: 600.0, wait_cloud_m: 30.0, load_min_s: 5.0, drift_m_s: 6.0, max_haulers: 0, room_share: 1.0, max_cutters: 0 }
     }
 }
 

@@ -1,0 +1,10 @@
+c5-s15-g2 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.0002
+c5-s15-g15 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.00015
+c5-s15-g3 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.0003
+c5-s2-g2 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 2; harvester.energy_cost_growth = 1.0002
+c5-s15-g2-d2 | storage.ship_kg *= 4; fleet.max_docks = 2; hauler.capacity_kg *= 5; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.0002
+c4-s15-g2 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 4; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.0002
+c5-s15-g2-load | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.0002; hauler.load_s *= 0.5
+c5-s15-max5000 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; fleet.max_cutters = 5000
+c5-s15-max4000 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; fleet.max_cutters = 4000
+c5-s15 | fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5

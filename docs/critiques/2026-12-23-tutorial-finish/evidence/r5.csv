@@ -1,0 +1,9 @@
+set,changes,core_min,cutters_built,cutters_peak,cutters_mean,out_share,wait_share,dry_share,haulers_built,haulers_peak,haulers_idle_share,haulers_recycled,cargo_peak,brownout_s,haul_mt,eaten
+baseline,"",35.90,14747,10471,6185,0.491,0.048,0.000,197,205,0.143,160,26,0,1.849,0.990
+maxhaul-32,"fleet.max_haulers = 32",55.02,18369,7163,4978,0.351,0.476,0.000,53,61,0.049,28,20,0,1.858,0.991
+maxhaul-16,"fleet.max_haulers = 16",63.37,14738,7053,4095,0.327,0.584,0.000,37,45,0.002,0,18,0,1.859,0.993
+maxhaul-8,"fleet.max_haulers = 8",77.87,19280,6515,4197,0.241,0.691,0.002,29,37,0.000,0,18,0,1.852,0.991
+haul-cost-x20,"hauler.energy_cost *= 20; hauler.mass_cost *= 20",51.85,11455,6194,2973,0.513,0.060,0.000,116,146,0.097,58,22,0,1.862,0.989
+docks-1,"fleet.max_docks = 1",50.02,13344,7236,4947,0.400,0.341,0.027,49,57,0.087,15,25,0,1.857,0.989
+c5-s15-g2,"fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5; harvester.energy_cost_growth = 1.0002",39.43,11749,6951,4323,0.633,0.035,0.000,47,55,0.136,44,7,0,1.857,0.991
+c5-s15,"fleet.max_docks = 1; storage.ship_kg *= 4; hauler.capacity_kg *= 5; hauler.speed *= 1.5",37.10,13862,8030,5392,0.561,0.012,0.000,56,64,0.146,52,7,0,1.856,0.990
