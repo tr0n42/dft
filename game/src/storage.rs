@@ -105,7 +105,11 @@ pub(crate) fn design(cap: f64, seed: u64) -> Design {
     // Its holds: long and low, or squarer, by temperament.
     let aspect = 1.8 + 2.4 * r(1);
     let hw = (hold_cells * aspect).sqrt().round().max(8.0) as i64;
-    let hh = (hold_cells / hw as f64).round().max(4.0) as i64;
+    // (Never taller than 16 cells of hold: more hold goes into length, so a ship lies along the
+    // swarm's band rather than standing out of it; the art director's F2, 23 Dec.)
+    let hh0 = (hold_cells / hw as f64).round().max(4.0) as i64;
+    let hh = hh0.min(16);
+    let hw = if hh < hh0 { (hold_cells / hh as f64).round() as i64 } else { hw };
     // Armour thickens with size; fittings round it.
     let size = (hw * hh) as f64;
     let t = 2 + (size.sqrt() / 25.0) as i64;
@@ -317,6 +321,11 @@ struct Flight {
     /// Built by the arrival (the founding ship): its build kept in step with the arrival's own
     /// phase, by game time.
     arrival: bool,
+    /// Being broken down (the exit): its cells in the order they go, the hold's first (emptied,
+    /// top down, the hull kept) then the hull's from both ends inward; how many of them are the
+    /// hold's.
+    scrap_order: Vec<u32>,
+    scrap_ore: usize,
 }
 
 /// An empty storage drone falling out of the swarm.
@@ -583,6 +592,8 @@ fn place(
                 shown_fill: if first { 1.0 } else { -1.0 },
                 fuels: if founding { None } else { Some(fuel_els.clone()) },
                 arrival: founding && arriving,
+                scrap_order: Vec::new(),
+                scrap_ore: 0,
             });
         }
         // (The founding ship's build in step with the arrival's: its start put where the arrival's
@@ -649,12 +660,17 @@ fn place(
         loop {
             let holding: f64 = st.flights.iter().map(|f| f.cap).sum();
             let last = st.flights.len() <= 1;
+            let kept_by_sim = !sim_caps.is_empty() && st.flights.len() <= sim_caps.len();
             let Some(f) = st.flights.last_mut() else { break };
             let left = held - (holding - f.cap);
             // (The last one stays, empty or not: every swarm has its cargo ship (Benjamin, 21 Dec).
             // The arrival's founding ship, built empty before it is loaded, dropped out the moment
             // it was done, and another was built and dropped, again and again.)
-            if left > 0.0 || f.full.is_some() || last {
+            // (Nor one the sim still has: its hold shows empty, and it stays up. Dropped, the sim's
+            // count built it again at once, and that one emptied and fell too, a cargo ship
+            // crashing every few seconds while the swarm spent its stock; Benjamin, 23 Dec: "a ton
+            // of cargo ships falling out of the sky".)
+            if left > 0.0 || f.full.is_some() || last || kept_by_sim {
                 let fill = (left / f.cap).clamp(0.0, 1.0);
                 if (fill - f.shown_fill).abs() > 0.01 && f.full.is_none() {
                     f.shown_fill = fill;
@@ -671,6 +687,9 @@ fn place(
                 break;
             }
             let f = st.flights.pop().unwrap();
+            if std::env::var_os("DFT_STORAGEDBG").is_some() {
+                eprintln!("storage: an empty cargo ship dropped at game {t_game:.1} s ({} left drawn, the sim has {})", st.flights.len(), sim_caps.len());
+            }
             let (mid, _) = sh.at(f.a);
             let rr = mid + if f.ro.is_nan() { 0.0 } else { f.ro };
             commands.entity(f.lamps).despawn();
@@ -792,7 +811,11 @@ fn place(
         lane_h[f.lane] = lane_h[f.lane].max(f.h as f64);
     }
     let mut lane_off = vec![0.0f64; lanes];
-    let mut y = -sh.h * 0.7;
+    // (The stack centred on the swarm's middle line: one lane is the middle line itself, the
+    // ships inside the band. It began low in the swarm and climbed out of it, and on a small body
+    // the ships flew in rows outside the ring; art and cinematic critics, 23 Dec.)
+    let stack: f64 = lane_h.iter().sum::<f64>() + LANE_GAP_M * lanes.saturating_sub(1) as f64;
+    let mut y = -stack / 2.0;
     for k in 0..lanes {
         lane_off[k] = y + lane_h[k] / 2.0;
         y += lane_h[k] + LANE_GAP_M;
@@ -905,24 +928,58 @@ fn place(
                 forget(&mut commands, &mut images, f);
             }
         }
-        let lc = lights.rgb();
-        let spark = [(lc[0] * 255.0) as u8, (lc[1] * 255.0) as u8, (lc[2] * 255.0) as u8];
+        // (The art director, 23 Dec, docs/art-direction/2026-12-23-tutorial-finish/answers.md F3-F4:
+        // "cut and carried": the holds emptied from the top down, then the hull cut from both ends
+        // inward, the cut edges hot in FIRE's 3-5 steps; every block carried off into the band (in
+        // the drawing below). It dissolved where it hung before, in scattered specks of the
+        // swarm's light, its matter going nowhere.)
+        let each_s = exit.scrap_each_s.max(0.5);
         for (k, f) in st.flights.iter_mut().enumerate() {
             let Some(t0) = exit.scrap.iter().find(|x| x.0 == 1 && x.1 == k as u64).map(|x| x.2) else { continue };
-            let q = (1.0 - (t_game - t0) / dft_sim::swarm::SCRAP_S).clamp(0.0, 1.0);
-            let n = f.order.len();
-            let due = (q * n as f64).round() as usize;
-            if due == f.built {
+            if f.scrap_order.is_empty() {
+                let ore: std::collections::HashSet<u32> = f.ore_cells.iter().copied().collect();
+                let mut hull: Vec<(f64, u32)> = (0..f.w * f.h)
+                    .filter(|&i| f.pic.get(i * 4 + 3).is_some_and(|&a| a > 0))
+                    .map(|i| {
+                        let x = (i % f.w) as f64 + 0.5 - f.w as f64 / 2.0;
+                        (x.abs() / (f.w as f64 / 2.0) + 0.12 * crate::rnd::unit(f.seed, i as u64 + 4242), i as u32)
+                    })
+                    .collect();
+                hull.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let mut order: Vec<u32> = f.ore_cells.iter().copied().filter(|c| ore.contains(c)).collect();
+                f.scrap_ore = order.len();
+                order.extend(hull.into_iter().map(|e| e.1));
+                f.scrap_order = order;
+                f.built = usize::MAX;
+            }
+            let q = ((t_game - t0) / each_s).clamp(0.0, 1.0);
+            let (no, nh) = (f.scrap_ore, f.scrap_order.len() - f.scrap_ore);
+            // The first quarter the hold, the rest the hull.
+            let emptied = if no == 0 { 0 } else { ((q / 0.25).min(1.0) * no as f64).round() as usize };
+            let cut = (((q - 0.25) / 0.75).clamp(0.0, 1.0) * nh as f64).round() as usize;
+            let key = emptied * 1_000_003 + cut;
+            if key == f.built {
                 continue;
             }
-            let glow = (n / 60).clamp(6, 40);
-            let mut px = vec![0u8; f.w * f.h * 4];
-            for (j, &i) in f.order.iter().take(due).enumerate() {
-                let i = i as usize * 4;
-                if j + glow >= due {
-                    px[i..i + 4].copy_from_slice(&[spark[0], spark[1], spark[2], 255]);
-                } else {
-                    px[i..i + 4].copy_from_slice(&f.pic[i..i + 4]);
+            f.built = key;
+            f.full = None;
+            let mut px = f.pic.clone();
+            for &c in f.scrap_order.iter().take(emptied) {
+                let i = c as usize * 4;
+                px[i..i + 4].copy_from_slice(&[12, 14, 13, 255]);
+            }
+            let hull = &f.scrap_order[no..];
+            for &c in hull.iter().take(cut) {
+                let i = c as usize * 4;
+                px[i..i + 4].copy_from_slice(&[0, 0, 0, 0]);
+            }
+            // The cut edges: the next blocks to go, hot.
+            if cut < nh && q > 0.25 {
+                let glow = (nh / 30).clamp(4, 24);
+                for (j, &c) in hull.iter().enumerate().skip(cut).take(glow) {
+                    let s = crate::look::FIRE.0[3 + (j - cut) * 3 / glow];
+                    let i = c as usize * 4;
+                    px[i..i + 4].copy_from_slice(&[(s[0] * 255.0) as u8, (s[1] * 255.0) as u8, (s[2] * 255.0) as u8, 255]);
                 }
             }
             if let Some(mut img) = images.get_mut(&f.image) {
@@ -932,8 +989,6 @@ fn place(
             if let Some(mut img) = images.get_mut(&f.lamp_image) {
                 img.data = Some(vec![0u8; f.w * f.h * 4]);
             }
-            f.built = due;
-            f.full = None;
         }
     }
     // The cargo ships for the Accumulators' fuel couriers (energy_art): each built one's hatch, the
@@ -970,7 +1025,7 @@ fn place(
         pos.extend_from_slice(&[[p.x - hh, p.y - hh, 0.0], [p.x + hh, p.y - hh, 0.0], [p.x + hh, p.y + hh, 0.0], [p.x - hh, p.y - hh, 0.0], [p.x + hh, p.y + hh, 0.0], [p.x - hh, p.y + hh, 0.0]]);
         col.extend_from_slice(&[c; 6]);
     };
-    for f in st.flights.iter() {
+    for (fk, f) in st.flights.iter().enumerate() {
         let lamp = lights.at(real, f.a);
         let age = real - f.born;
         let (mid, half) = sh.at(f.a);
@@ -1000,6 +1055,66 @@ fn place(
             let want_c = if is_lamp { lamp.with_alpha(if f.full.is_none() { 1.0 } else { 0.0 }) } else { Color::srgb(0.82, 0.84, 0.83) };
             if sprite.color != want_c {
                 sprite.color = want_c;
+            }
+        }
+        // Being broken down (the exit; the art director's F5-F6, 23 Dec): the build's sleeve back
+        // round it, and every block that comes off carried into the band beyond the hull's nearer
+        // end, two ropes of carriers bowing out from the cut ends. (Nothing vanishes without a
+        // landing: Benjamin, 21 Dec.)
+        let scrap_t0 = if exit.phase >= 2 { exit.scrap.iter().find(|e| e.0 == 1 && e.1 == fk as u64).map(|e| e.2) } else { None };
+        if on && let Some(t0) = scrap_t0 && !f.scrap_order.is_empty() {
+            let each_s = exit.scrap_each_s.max(0.5);
+            let ts = t_game - t0;
+            let (ca, sa) = (turn.cos(), turn.sin());
+            let to_world = |lx: f64, ly: f64| (x + lx * ca - ly * sa, y + lx * sa + ly * ca);
+            let (fw, fh) = (f.w as f64, f.h as f64);
+            let lamp_k = crate::lights::Lights::pulse(real, f.a);
+            let site = crate::builders::Site { id: f.seed ^ 0x5C2A, mid: (x, y), half_len: fw * 0.5, half_h: fh * 0.5, angle: turn, t: ts, build_s: each_s, after_s: 3.0 };
+            crate::builders::draw_site(&painter, &sh, &site, (&mut kp, &mut kc), (&mut bp, &mut bc), &mut members);
+            let q = (ts / each_s).clamp(0.0, 1.0);
+            let (no, nh) = (f.scrap_ore as f64, (f.scrap_order.len() - f.scrap_ore) as f64);
+            let done_f = if q < 0.25 { q / 0.25 * no } else { no + (q - 0.25) / 0.75 * nh };
+            let lane = ((no + nh) / 40.0).clamp(12.0, 120.0);
+            let first = (done_f - lane).max(0.0) as usize;
+            let last = (done_f.floor() as usize).min(f.scrap_order.len());
+            for k in first..last {
+                let prog = ((done_f - k as f64) / lane).clamp(0.0, 1.0);
+                if prog >= 1.0 {
+                    continue;
+                }
+                let cell = f.scrap_order[k] as usize;
+                let (cx, cy) = ((cell % f.w) as f64 + 0.5 - fw / 2.0, fh / 2.0 - ((cell / f.w) as f64 + 0.5));
+                let cx = if flip { -cx } else { cx };
+                let from = to_world(cx, cy);
+                // Toward the hull's nearer end, along the orbit, into the band past it.
+                let ab = from.1.atan2(from.0);
+                let mut dab = ab - f.a;
+                while dab > std::f64::consts::PI {
+                    dab -= std::f64::consts::TAU;
+                }
+                while dab < -std::f64::consts::PI {
+                    dab += std::f64::consts::TAU;
+                }
+                let side = if dab >= 0.0 { 1.0 } else { -1.0 };
+                let beat = (ts / 1.5).floor() as u64;
+                let drift = (crate::rnd::unit(f.seed ^ beat, if side > 0.0 { 1 } else { 2 }) - 0.5) * 20.0;
+                let reach = fw * 0.5 + 40.0 + 80.0 * crate::rnd::unit(f.seed, k as u64 * 3 + 1) + drift;
+                let a2 = f.a + side * reach / rr.max(1.0);
+                let (m2, h2) = sh.at(a2);
+                let r2 = m2 + (crate::rnd::unit(f.seed, k as u64 * 3 + 2) - 0.5) * h2 * 0.6;
+                let to = (a2.cos() * r2, a2.sin() * r2);
+                let e = prog * prog * (3.0 - 2.0 * prog);
+                let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+                let dist = dx.hypot(dy).max(1.0);
+                // (Bowed out from the body, so each stream reads as a rope.)
+                let (ux, uy) = (from.0 / rr.max(1.0), from.1 / rr.max(1.0));
+                let bow = 0.18 * dist * (std::f64::consts::PI * prog).sin();
+                let (wx, wy) = (from.0 + dx * e + ux * bow, from.1 + dy * e + uy * bow);
+                let p = v.to_screen(wx, wy);
+                let d = ((dx / dist) as f32, (dy / dist) as f32);
+                let block = f.pic.get(cell * 4..cell * 4 + 3).map_or([0.5, 0.5, 0.5], |b| [b[0] as f32 / 255.0, b[1] as f32 / 255.0, b[2] as f32 / 255.0]);
+                mark(&mut kp, &mut kc, Vec2::new(p.x - d.0 * px_per_m, p.y - d.1 * px_per_m), (0.5 * px_per_m).max(0.5), crate::machines::lin(block));
+                crate::machines::draw_courier(&scr, p, (f.seed ^ k as u64) as u32, d, lcv, lamp_k, &mut kp, &mut kc);
             }
         }
         if !on || age >= f.gone_s() {

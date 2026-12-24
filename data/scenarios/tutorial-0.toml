@@ -38,9 +38,10 @@ start_fuel = { C = 10000, O = 26700 }  # it arrives with this aboard (about 82,0
 
 [economy.exit]
 recall_s = 180  # the longest the cutters and haulers take to come home (s)
-scrap_s = 30  # the ships broken down (s)
-depart_s = 40  # drawn in to an arc and gone out of orbit (s)
-arc = 0.15
+scrap_s = 24  # the ships broken down (s): one begun every few seconds
+scrap_each_s = 6  # each ship's breakdown on screen (s)
+depart_s = 20  # drawn in to an arc and gone out of orbit (s): the whole ending in about 50 s (cinematic critic and art director, 23 Dec)
+arc = 0.6  # the arc's half-width (radians): about a fifth of the frame, not a 50 px stub
 out_m = 5000
 
 [economy.furnace]
@@ -59,7 +60,7 @@ build_when_full_s = 20
 
 [economy.storage]
 enabled = true
-ship_kg = 60000000  # a cargo ship holds this (kg): the haul is taken home, so the holds grow to hold the body
+ship_kg = 240000000  # a cargo ship holds this (kg): the haul is taken home, so the holds grow to hold the body. (240 kt: 7 ships for the body, not 26; the economy sweep, 23 Dec, docs/critiques/2026-12-23-tutorial-finish)
 hull_kg = 600000  # a new one's hull (kg)...
 hull_e = 8000  # ...and the energy to build it (E)
 start_ships = 1
@@ -79,9 +80,9 @@ mother_growth_share = 0.1
 hardness_step = 1.2            # each point of hardness multiplies dig time by this: iron (7) 27 s a load, not 94 (the core is the finale, not a wall)
 
 [economy.hauler]
-capacity_kg = 200000
+capacity_kg = 1000000  # (1 kt, and 1.5x faster below, one drop-off point a flock: about 60 haulers in the run, not 230; the sweep, 23 Dec)
 upkeep = 0.4  # each hauler draws this while it lives (E/s): a lean fleet pays
-speed = 25
+speed = 37.5
 load_s = 30
 unload_s = 15
 mass_cost = 2000
@@ -96,6 +97,7 @@ dock_stack_max_m = 120
 dock_spread_m = 30
 wait_cloud_m = 20
 idle_recycle_s = 180  # an idle hauler is broken up after this long (it draws power)
+max_docks = 1  # one drop-off point a flock (more is a run-tree idea: docs/design/upgrade-ideas.md)
 
 [economy.flock]
 split_cutters = 250

@@ -499,11 +499,14 @@ pub struct ExitSpec {
     pub depart_s: f64,
     pub arc: f64,
     pub out_m: f64,
+    /// Seconds each ship takes to be taken apart on screen (game-flow critic, 23 Dec: a code
+    /// constant before, so no upgrade could shorten it).
+    pub scrap_each_s: f64,
 }
 
 impl Default for ExitSpec {
     fn default() -> Self {
-        ExitSpec { recall_s: 90.0, scrap_s: 20.0, depart_s: 30.0, arc: 0.12, out_m: 1500.0 }
+        ExitSpec { recall_s: 90.0, scrap_s: 20.0, depart_s: 30.0, arc: 0.12, out_m: 1500.0, scrap_each_s: 6.0 }
     }
 }
 

@@ -197,7 +197,7 @@ fn draw(
     }
     let (hull, glow, ih, il) = fs.hull.clone().unwrap();
     if let Some(t0) = scrap_t0 {
-        let qq = (1.0 - (t - t0) / dft_sim::swarm::SCRAP_S).clamp(0.0, 1.0);
+        let qq = (1.0 - (t - t0) / exit.scrap_each_s.max(0.5)).clamp(0.0, 1.0);
         let n = fs.order.len();
         let due = (qq * n as f64).round() as usize;
         if due != fs.shown {

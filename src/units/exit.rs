@@ -57,7 +57,7 @@ pub struct State {
     /// Ships left to break down when the phase began (cargo, barges, the furnace ship), for pacing.
     pub to_scrap: u32,
     /// Ships being broken down now: (0 a barge, 1 a cargo ship, 2 the furnace ship; its id: a
-    /// barge's seed, a cargo ship's place in the line; when it began, tick). Each stays SCRAP_S
+    /// barge's seed, a cargo ship's place in the line; when it began, tick). Each stays `scrap_each_s`
     /// while the screen takes it apart, then goes, its mass into the swarm.
     pub scrapping: Vec<(u8, u64, u64)>,
     /// What came home to be broken down, counted as the recall began: cutters, haulers, cargo
@@ -65,8 +65,6 @@ pub struct State {
     pub home_units: [u32; 5],
 }
 
-/// Seconds a ship takes to be taken apart on screen before it is gone.
-pub const SCRAP_S: f64 = 6.0;
 
 /// The exit, for the screen.
 #[derive(Clone, Debug, Default)]
@@ -81,6 +79,8 @@ pub struct ExitView {
     pub energy_lost: f64,
     /// Ships being taken apart: (kind 0 barge, 1 cargo ship, 2 furnace ship; id; since, game s).
     pub scrap: Vec<(u8, u64, f64)>,
+    /// Seconds each ship takes to be taken apart (`exit.scrap_each_s`).
+    pub scrap_each_s: f64,
 }
 
 impl Sim {
@@ -206,7 +206,7 @@ impl Sim {
             Phase::Scrap => {
                 // One ship begun every so often, evenly over `scrap_s`: barges first, then the
                 // cargo ships (the founding one last), the furnace ship at the end; each goes
-                // SCRAP_S after it was begun.
+                // `scrap_each_s` after it was begun.
                 let n = self.exit.to_scrap.max(1) as f64;
                 let begun = self.exit.scrapping.len() as f64 + (self.exit.to_scrap as usize - self.exit_ships_left()) as f64;
                 let due = ((since_s / spec.scrap_s.max(1.0)) * n).floor() + 1.0;
@@ -225,7 +225,7 @@ impl Sim {
                     }
                 }
                 // Those taken apart: gone, their mass into the swarm.
-                let ready: Vec<(u8, u64, u64)> = self.exit.scrapping.iter().copied().filter(|x| (self.tick - x.2) as f64 * self.eco.tick_s >= SCRAP_S).collect();
+                let ready: Vec<(u8, u64, u64)> = self.exit.scrapping.iter().copied().filter(|x| (self.tick - x.2) as f64 * self.eco.tick_s >= spec.scrap_each_s).collect();
                 for (kind, id, _) in ready {
                     self.exit.scrapping.retain(|x| !(x.0 == kind && x.1 == id));
                     match kind {
@@ -312,7 +312,7 @@ impl Sim {
             _ => 0.0,
         };
         let ts = self.eco.tick_s;
-        ExitView { phase: self.exit.phase as u8, since: self.exit.since as f64 * ts, dur, recovered_kg: self.exit.recovered_kg, haul_kg: self.exit.haul_kg, energy_lost: self.exit.energy_lost, scrap: self.exit.scrapping.iter().map(|&(k, id, t)| (k, id, t as f64 * ts)).collect() }
+        ExitView { phase: self.exit.phase as u8, since: self.exit.since as f64 * ts, dur, recovered_kg: self.exit.recovered_kg, haul_kg: self.exit.haul_kg, energy_lost: self.exit.energy_lost, scrap: self.exit.scrapping.iter().map(|&(k, id, t)| (k, id, t as f64 * ts)).collect(), scrap_each_s: self.eco.exit.scrap_each_s }
     }
 
     pub(super) fn exit_save(&self, o: &mut crate::save::W) {

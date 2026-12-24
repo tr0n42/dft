@@ -92,21 +92,26 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             .id(egui::Id::new("core-harvested"))
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_TOP, [0.0, 70.0])
+            // (Top right, under the swarm's readouts: at the top centre it hid the swarm's arc as it
+            // left; cinematic critic, 23 Dec.)
+            .anchor(egui::Align2::RIGHT_TOP, [-12.0, 96.0])
             .show(ctx, |ui| {
                 ui.label(format!("{}  {}  {:.1} KT  VALUE {:.1}", p.name.to_uppercase(), mins(h), p.mass_kg / 1e6, p.value));
                 match exit.phase {
                     0 | 1 => {
-                        ui.label(format!("RECALL  {:.0} T IN", exit.recovered_kg / 1000.0));
+                        ui.label(format!("RECALL  {} IN", mass(exit.recovered_kg)));
                     }
                     2 => {
-                        ui.label(format!("SHIPS LEFT  {ships}"));
+                        // (Counting up what the swarm takes back, not down the ships: the last thing
+                        // seen is the swarm eating; game-flow critic, 23 Dec.)
+                        ui.label(format!("TAKEN BACK  {}", mass(exit.recovered_kg)));
+                        ui.label(egui::RichText::new(format!("SHIPS  {ships}")).weak());
                     }
                     3 => {
-                        ui.label(format!("ABOARD  {:.0} T", delivered / 1000.0));
+                        ui.label(format!("ABOARD  {}", mass(delivered)));
                     }
                     _ => {
-                        ui.label(format!("{}  HAUL {:.0} T  ENERGY LOST {:.0} E", mins(t), exit.haul_kg / 1000.0, exit.energy_lost));
+                        ui.label(format!("{}  HAUL {}  ENERGY LOST {:.0} E", mins(t), mass(exit.haul_kg), exit.energy_lost));
                     }
                 }
                 let done: usize = branches.iter().map(|b| b.done).sum();
@@ -114,4 +119,13 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             });
     }
     Ok(())
+}
+
+/// A mass for the end card, in the unit that keeps it short: 302 T, 4.3 KT, 1.83 MT.
+fn mass(kg: f64) -> String {
+    let t = kg / 1000.0;
+    if t >= 1e6 { format!("{:.2} MT", t / 1e6) }
+    else if t >= 1e4 { format!("{:.0} KT", t / 1e3) }
+    else if t >= 1e3 { format!("{:.1} KT", t / 1e3) }
+    else { format!("{t:.0} T") }
 }

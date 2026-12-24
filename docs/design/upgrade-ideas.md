@@ -67,6 +67,10 @@ from each review here, and never marks them liked on its own.
 - **Departure drill** (Swarm > Exit): `recall_s`, `scrap_s`, `depart_s` shrink. from: docs/critiques/2026-12-23-home-base/gameflow.md. Status: idea.
 - **Assay** (Hauler or Swarm branch). Haulers sort ore into named elements before the pulse, so the haul comes home already converted; cargo glows by element. A run pick that competes with home conversion. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **Appetite** (priority). Cutters lean toward cells holding the element the Forge wants, +10/20/30% of their time. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Brood pressure** (Swarm). Each level lowers the cutter cost growth (`harvester.energy_cost_growth`: 1.0003 -> 1.0002 -> 1.00015 -> 1.0001); a priority pick visibly fattens the ring. Needs a base growth above 1 (the tutorial's is 1 today). from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **Drop-off points** (Hauler > Logistics). `fleet.max_docks` 1 -> 2 -> 3 -> 4 (the tutorial now runs on 1): cutters queue at one hauler, then more stations open. Cutter time spent waiting: 36% at 1 point, 19% at 2, 8.5% at 4 (sweep). Could take Lean drives' place. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **Keels** (Cargo > Hulls). Each new cargo ship built 1.5x the last: the ship count grows with the log of the haul; a staircase of ever-longer hulls. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **The core finale on Cutting power** (Cutters, late levels). The core alone takes the run's last 5 min whatever the swarm's size; Cutting power is the one branch that shortens it, a moment to switch priority when the core is bared. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
@@ -113,6 +117,8 @@ from each review here, and never marks them liked on its own.
 - **First of its kind** (MATTER). A first-capture bonus per core kind (+1 sample on every later core of that kind): the CORES tab pays like a Pokédex. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **Transmutation** (stage 4, paid in Hearts). Bulk elements turned into a scarce one at a poor rate, so a bad run of Surveys can't block a node for good. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **Pulse draw order** (VOYAGE, beside Pulse lens). What the pulse and a launch burn: O first, then Si, never anything a price names. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Replicator lineage** (SWARM). A permanent cut to the cutter cost growth, bought with cores: replication gets cheaper run to run. Paired with Lean frames (the in-run cut to base cost). from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **Cargo keel classes** (MACHINES). Bigger cargo hull classes for good, so bodies 1,000 times the tutorial's don't need thousands of ships. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -161,6 +167,9 @@ from each review here, and never marks them liked on its own.
 - **Lode sense** (new behaviour). Every card shows one lode element. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **Philosopher's maw** (game changer). The hold's oxygen (32% of everything gathered) converts into whatever the cheapest unaffordable price lacks. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **Hoard interest** (game changer). The vault's unspent cores yield samples every run, compounding. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **+1 drop-off point a flock from the start; cutter cost growth -10%** (small). from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **Carrion rain** (new behaviour). Worn-out cutters dive onto the bared core as their last bite, so the swarm's size speeds the finale (thousands wear out each run). Near "Feeding the hole on purpose". from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **Engulf** (game changer). Once a share of the core's surface is bare, the swarm closes over it and lifts it out whole: the finale gone, the core one purity step better. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
 
 ## Hooks to keep open
 
@@ -213,3 +222,7 @@ stays possible later.
 - **Prices against runs on the right kind of body**, shown on the card. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **A meta loadout for the economy tool** (src/bin/economy.rs). from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
 - **What each node built, by element**, so the city can draw each unlock. from: docs/critiques/2026-12-23-meta-build/gameflow.md. Status: idea.
+- **Cost growth per unit kind in data** (haulers, cargo ships, not only cutters), the director's hard caps kept for the sweep tool only. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: accepted (the caps stay off; growth for other kinds not built).
+- **The cargo ship size rule in data** (`cap_kg` is kept per ship), so the count doesn't grow in step with body mass (`MAX_SHOWN` 240). from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
+- **The breakdown time in data** (`exit.scrap_each_s`; was the code constant `SCRAP_S`). from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: done 23 Dec.
+- **The breakdown counts up the mass taken back**, not down the ships. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: done 23 Dec (TAKEN BACK on the end card).

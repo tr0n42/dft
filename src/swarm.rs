@@ -71,7 +71,7 @@ pub mod research;
 mod prize;
 #[path = "units/exit.rs"]
 mod exit;
-pub use exit::{ExitView, SCRAP_S};
+pub use exit::ExitView;
 pub use prize::PrizeView;
 pub use research::{BranchView, LevelView, LineView};
 pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView, StoreView};

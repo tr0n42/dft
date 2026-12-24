@@ -1638,6 +1638,8 @@ pub struct Inputs<'a> {
     pub lamp: f32,
     /// Ships being broken down as the swarm leaves: (kind, seed, since game s; dft-sim exit.rs).
     pub scrap: &'a [(u8, u64, f64)],
+    /// Seconds each takes to be taken apart (dft-sim `exit.scrap_each_s`).
+    pub scrap_s: f64,
 }
 
 /// DFT_SHIP_LAYERS="a,b,c,d,e": the layers drawn (each kind's share of the
@@ -1714,6 +1716,7 @@ pub fn draw(
             lc: inp.lc,
             lamp: inp.lamp,
             scrap: inp.scrap,
+            scrap_s: inp.scrap_s,
         }
     } else {
         inp
@@ -1937,7 +1940,7 @@ pub fn draw(
         // the order they went on, backwards.)
         let scrap = inp.scrap.iter().find(|x| x.0 == 0 && x.1 == seed).map(|x| x.2);
         let grow = if let Some(t0) = scrap {
-            Some(((1.0 - (now - t0) / dft_sim::swarm::SCRAP_S).clamp(0.0, 1.0) as f32, None))
+            Some(((1.0 - (now - t0) / inp.scrap_s.max(0.5)).clamp(0.0, 1.0) as f32, None))
         } else if building {
             Some((((now - built) / BIRTH_S) as f32, None))
         } else if grown > built + 0.5 && now < grown + GROW_S {
@@ -3492,7 +3495,7 @@ mod tests {
             if f % 250 == 0 {
                 ships.rotate_left(1);
             }
-            let inp = Inputs { store: &store, made_other: spent * 0.5, spent, now, lc: [1.0; 3], lamp: 1.0, scrap: &[] };
+            let inp = Inputs { store: &store, made_other: spent * 0.5, spent, now, lc: [1.0; 3], lamp: 1.0, scrap: &[], scrap_s: 6.0 };
             launch_couriers(&ships, &at, (std::f64::consts::FRAC_PI_2, 0.5, false), &inp, 2);
             let led = LEDGER.lock().unwrap();
             let now_ids: HashMap<u64, (u64, f64, f64)> = led.flying.iter().map(|c| (c.id, (c.ship, c.t0, c.dur))).collect();
