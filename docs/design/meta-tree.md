@@ -292,7 +292,9 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     selection rerolls": new nodes MUTATION REROLL (KNOWLEDGE) and SURVEY REROLL (VOYAGE, split from
     MORE CARDS).
     Still open: "we also need to gate the available bonuses with tech level. I don't know how to
-    do that yet." A proposal for him: use the hull line as the tech level (with the cell-density
+    do that yet." Then agreed, for now (Benjamin, 23 Dec: "Lottery cards by tech level as
+    determined by the hulls meta tree is good for now. we'll reasess later."): use the hull line
+    as the tech level (with the cell-density
     tier for power). Every lottery outcome names what it needs, and the `after` lines in
     data/meta-tree.toml already do (TROPHIES needs the abductor, FERAL ORBIT the antimatter motes,
     the research breakthrough an unlocked hull). An outcome can come up only once what it follows

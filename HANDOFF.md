@@ -4371,7 +4371,7 @@ questions), with a memory note each. In short:
 10. The grade becomes a **difficulty** relative to the swarm's tech: a thermostat slider over
     Trivial, Easy, Fair, Moderate, Hard, Brutal, Impossible, Moderate in the middle.
 11. Lottery spins cost **core samples**, the price rising in whole cores. Rerolls (mutation and
-    survey) are meta.
+    survey) are meta. Outcomes are gated by the hull line, for now.
 12. The quiet was misread. **The prey is quiet out of fear; the swarm never hides.** Stealth ideas
     dropped, a detection path instead (DETECTION, STEER THE ROLL, CHOSEN PREY). Defences only
     delay, and one that holds a weak swarm off for good rates Impossible. The game-flow critic's
@@ -4381,8 +4381,7 @@ questions), with a memory note each. In short:
 14. Census (leaning): tier rewards in a token that supercharges one lottery spin, or is cashed in
     for known cores.
 
-**Still open from the questions:** how to gate lottery outcomes by tech level (proposed: the hull line, each
-outcome's `after`); the census tiers and token. Nothing here is built: the Forge still sells only
+**Still open from the questions:** the census tiers and token. Nothing here is built: the Forge still sells only
 its first upgrades. The ideas page shows the new HULLS and ORBITAL branches. The memory notes from
 docs/claude-memory/ were merged onto this PC (about 40 were missing). The rest of the open list is
 at the end of this report.
