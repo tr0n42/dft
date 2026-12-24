@@ -13,4 +13,4 @@ The levels (his, the same day): "Trivial, Easy, Fair, Moderate, Hard, Brutal, Im
 
 **Why:** the target card should say "can I take this", and progress should show as bodies get easier.
 
-**How to apply:** this replaces the time-only letter grade (F to S++) on the Survey cards with a notched slider. The reward multiplier (extra core samples from Hard up, x1.25 / x1.5 / x2) is only proposed; he hasn't confirmed it. Related: [[hull-ladder]], [[home-base-loop]].
+**How to apply:** this replaces the time-only letter grade (F to S++) on the Survey cards with a notched slider. No difficulty reward multiplier: "Difficulty rewards are not in right now. The planet is more rewarding by virtue of it's difficulty. it likely contains more and better material." Harder bodies pay through what they hold. Related: [[hull-ladder]], [[home-base-loop]].

@@ -280,9 +280,9 @@ matter, which Benjamin held back from the Hoard on 23 Dec as an endgame goal.
     Benjamin confirmed it ("Moderate is the middle"): Moderate at the centre for a body matched to
     the swarm, Fair and Easy and Trivial to the left, Hard and Brutal and Impossible to the right. It weighs the estimated time with today's swarm, the hull
     and power tiers the body needs that the swarm lacks, and danger (defences, magma, life that
-    fights back). As the swarm unlocks more, the same body slides toward Trivial. Proposed, not
-    yet confirmed: extra core samples from Hard up (Hard x1.25, Brutal x1.5, Impossible x2 on
-    what is taken).
+    fights back). As the swarm unlocks more, the same body slides toward Trivial. No reward
+    multiplier (Benjamin, 23 Dec): "Difficulty rewards are not in right now. The planet is more
+    rewarding by virtue of its difficulty. It likely contains more and better material."
 11. ~~**What a lottery spin costs** (cores, rare matter, a share of the haul?) and whether outcomes
     can be rerolled or only stacked.~~ **Answered, 23 Dec:** "lottery spins cost cores so
     they're a direct expenditure in lieu of the meta tree." A spin is paid in core samples, the

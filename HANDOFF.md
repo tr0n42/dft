@@ -4381,8 +4381,7 @@ questions), with a memory note each. In short:
 14. Census (leaning): tier rewards in a token that supercharges one lottery spin, or is cashed in
     for known cores.
 
-**Still open from the questions:** the reward per difficulty (proposed extra core
-samples from Hard up); how to gate lottery outcomes by tech level (proposed: the hull line, each
+**Still open from the questions:** how to gate lottery outcomes by tech level (proposed: the hull line, each
 outcome's `after`); the census tiers and token. Nothing here is built: the Forge still sells only
 its first upgrades. The ideas page shows the new HULLS and ORBITAL branches. The memory notes from
 docs/claude-memory/ were merged onto this PC (about 40 were missing). The rest of the open list is
@@ -4442,7 +4441,6 @@ Design: docs/design/home-base.md. To play: `play.bat`. To look at the home base 
 - The city as a CPU block picture against the director's H1 world scene (world renderer, light
   pass, fluid smoke). Both the art critic and the director want the world scene.
 - The in-world pulse over the scarred body (the cinematic critic's challenge).
-- The reward per difficulty level (proposed: extra core samples from Hard up).
 - Unpicked cards and more cards (game-flow ideas in docs/design/upgrade-ideas.md); rerolls are meta now.
 - The meta tree and the Wheel (the lottery) are placeholders, by his word.
 

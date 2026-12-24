@@ -64,7 +64,7 @@
 - [Weapon families](weapon-families.md) — 23 Dec: weapons are meta families; ORBITAL meta branch after the nuclear sapper; in-run weapon upgrades are their own prioritisable run branch
 - [Game speed](game-speed.md) — 23 Dec: meta unlocks 2x/4x/6x/10x; auto-eases back when a big blast would cost frames
 - [Necromancer is a lottery win](necromancer-lottery.md) — 23 Dec: super fast ship resurrecting wrecks while energy lasts; not a hull
-- [Difficulty scale](difficulty-scale.md) — 23 Dec: target grade = difficulty vs current swarm tech, thermostat slider, Moderate at centre, Trivial left, Impossible right; reward curve unconfirmed
+- [Difficulty scale](difficulty-scale.md) — 23 Dec: target grade = difficulty vs current swarm tech, thermostat slider, Moderate at centre, Trivial left, Impossible right; no reward multiplier (harder bodies hold more)
 - [Lottery spins](lottery-spins.md) — 23 Dec: spins cost core samples, rising in whole cores; rerolls are meta; tech-level gating still open
 - [The quiet is the prey's](quiet-is-the-prey.md) — 23 Dec: worlds are quiet out of fear, swarm never hides (no stealth upgrades); detection path; defences only delay
 - [Cost gates the run tree](cost-gates-run-tree.md) — 23 Dec: no caps in-run, rising cost is the gate; unaffordable branch goes OUT OF REACH for the round, share flows to others
