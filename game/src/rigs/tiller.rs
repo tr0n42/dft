@@ -33,14 +33,16 @@ pub fn draw(rg: &RigView, f: &Frame, _v: &View, pos: &mut Vec<[f32; 3]>, col: &m
     // Its centre sits on the ground; lift it while flying (folded, claws in).
     let lift = if flying { 3 } else { 0 };
     let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
-    let graft_at = (-6, 8 + tilt + if elite { 2 } else { 0 });
+    // (Sunk into the back plates, breaking the line by 2-3 blocks: part of the body, not a box on it.)
+    let graft_at = (-7, 5 + tilt + if elite { 2 } else { 0 });
     let gc = (graft_at.0 as f32 + 2.0, graft_at.1 as f32 + 2.0);
     let temper = |u: i32, w: i32| -> Option<[f32; 4]> {
         if !oc {
             return None;
         }
         let d = ((u as f32 - gc.0).powi(2) + (w as f32 - gc.1).powi(2)).sqrt();
-        temper_at(d, g.bloom, id, u, w).map(|c| grain(c, id, u, w))
+        // (The bloom about half the body's length, scaled from the full 12: TEMPER round the graft, not over all of it.)
+        temper_at(d, g.bloom * 0.6, id, u, w).map(|c| grain(c, id, u, w))
     };
 
     // Legs: three short sinew legs under the back, stepping as it lurches.

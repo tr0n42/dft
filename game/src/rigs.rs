@@ -220,7 +220,8 @@ pub fn graft_state(rg: &RigView, now: f64) -> Graft {
 }
 
 /// TEMPER's step for a hull block `d` blocks from the graft (None outside the
-/// bloom), with a ragged stepped edge.
+/// bloom), with a ragged stepped edge. Scale `bloom` to the hull: about half its
+/// length (Overclocked 3: 4-12 blocks), so the livery still shows.
 pub fn temper_at(d: f32, bloom: f32, id: u32, u: i32, w: i32) -> Option<[f32; 3]> {
     let edge = bloom * (0.8 + 0.4 * sh(id ^ 0x7E3, u / 2, w / 2));
     if d > edge || bloom <= 0.0 {
