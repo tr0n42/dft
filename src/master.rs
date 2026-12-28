@@ -226,6 +226,9 @@ pub struct RunReport {
     /// The materials the body could hold that the swarm never gathered (the Hoard's catalogue shows
     /// them dimmed: Benjamin, 23 Dec, "darker entries for materials that got missed during rounds").
     pub missed: Vec<String>,
+    /// What the shepherds towed straight home, by material (kg): never in `haul_kg`, never
+    /// pulsed (Benjamin, 28 Dec: "cashing in the material 1 for 1 back home").
+    pub towed: BTreeMap<String, f64>,
 }
 
 /// A run in the book: its report and what became of it.
@@ -471,7 +474,7 @@ impl Master {
         let net = (report.haul_kg - core_kg).max(0.0);
         let share = self.pulse_share(camp, ly);
         let pulse = net * share;
-        let home = net - pulse;
+        let mut home = net - pulse;
         // What came home, in the proportions gathered (the core's own matter in the vault).
         let mut mix = report.materials.clone();
         if let Some(v) = mix.get_mut(&report.core_material) {
@@ -487,6 +490,12 @@ impl Master {
         }
         for (m, kg) in &report.materials {
             *self.gathered.entry(m.clone()).or_default() += kg;
+        }
+        // The shepherds' spheres: towed home whole, one for one, no pulse.
+        for (m, kg) in &report.towed {
+            *self.hold.entry(m.clone()).or_default() += kg;
+            *self.gathered.entry(m.clone()).or_default() += kg;
+            home += kg;
         }
         for (e, kg) in &report.elements {
             *self.elements.entry(e.clone()).or_default() += kg;
@@ -703,6 +712,7 @@ impl crate::swarm::Sim {
             elements,
             units,
             parts,
+            towed: self.towed_home(),
         }
     }
 }
