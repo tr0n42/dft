@@ -2178,9 +2178,9 @@ tree = "meta"
 branch = "MACHINES"
 stage = 3
 after = ["production-works"]
-state = "idea"
-blurb = "Drains a flock's wear and heat. For dangerous worlds."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
+state = "approved"
+blurb = "Tiny repair drones fix and refuel cutters with small lasers. For dangerous worlds."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Tender:  Almost exaclty as described.  it has tiny repair drones that fix and refuel cutters with small lasers.\""
 
 [[node]]
 id = "care"

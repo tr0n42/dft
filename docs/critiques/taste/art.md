@@ -337,3 +337,10 @@ around like a creature instead of a precision instrument."
 
 **Lesson.** A digging machine moves like an animal: no neat furrows or straight passes; the ground it works is
 visibly churned and thrown, not machined.
+
+### 28 Dec, the Tender's repair drones
+Benjamin, approving the Tender (a field nurse for cutters): "Almost exaclty as described.  it has tiny repair drones that
+fix and refuel cutters with small lasers."
+
+**Lesson.** Support units show their work with small craft doing it in sight (tiny drones, short laser work), not
+an aura or a number.

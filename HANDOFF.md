@@ -4352,7 +4352,8 @@ what is owed).
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with
 more material and energy, with the critics judging how well each would work. Done as a proposal;
-nothing built. **Approved on 28 Dec:** the FRACKER, EXPRESS COURIERS and the TILLER (below). **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
+nothing built. **Approved on 28 Dec:** the FRACKER, EXPRESS COURIERS, the TILLER and the TENDER (below; the Tender as proposed, with tiny repair
+drones that fix and refuel cutters with small lasers). **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
 units behave erratically, by the rules in the roster. **Waiting on him:** the rest of the questions
 at the end of docs/design/unit-roster.md (OC beside or instead of the elite, which other units to keep,
 TITHE). The older

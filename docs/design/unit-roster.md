@@ -180,9 +180,16 @@ with a factory to measure.
 - Overclocked **BROODMOTHER:** a second cohort of cutters made from ground it eats; they live half as
   long and fly wild, striking haulers.
 
-### TENDER: for dangerous bodies (MACHINES, stage 3)
-A field nurse that drains a flock's pooled wear and heat. Cutters living twice as long measured
-nothing on tutorial 0, so it waits for magma, blasts and defences, where cutters die early.
+### TENDER: approved 28 Dec (MACHINES, stage 3)
+Benjamin, 28 Dec: "Tender:  Almost exaclty as described.  it has tiny repair drones that fix and refuel cutters with small lasers."
+
+A field nurse that drains a flock's pooled wear and heat, and tops up its energy. It carries tiny
+repair drones that dart out to the cutters and fix and refuel them with small lasers. In the sim
+the repair stays a rate on the flock's pool (the cutters are statistics); the drones and their
+short laser beams are the picture of that rate, drawn in hard-edged blocks and the game's own
+light, never smooth lines. The energy it hands out comes from the swarm's store, booked. Cutters
+living twice as long measured nothing on tutorial 0, so it waits for magma, blasts and defences,
+where cutters die early.
 - Run branch CARE. Elite: heavy hulls too.
 - Overclocked **SURGEON:** grafts wreck parts onto a cohort, which works much faster. The grafts fail
   in showers of sparks and falling cutters.
