@@ -318,14 +318,17 @@ impl Sim {
                     RigKind::Eater => self.eater_step(r),
                 },
             }
-            if std::env::var_os("DFT_RIGDBG").is_some() {
-                let rr = len(r.pos);
-                eprintln!("rig {} {} t{:.0} state {} a {:.5} r {:.1} ground {:.1} b {:.0} c {:.0} worked {:.0} kg thrown {:.0} harmed {}", r.kind().name(), r.tier.name(), self.tick as f64 * self.eco.tick_s, r.state, r.pos.1.atan2(r.pos.0), rr, self.ground_at(r.pos.1.atan2(r.pos.0), true), r.b, r.c, r.worked_kg, r.thrown_kg, r.harmed);
-            }
             if r.done && r.state != RIG_LEAVE {
                 self.rig_set(r, RIG_LEAVE);
             }
-            self.units.rig_prof[kind_i] += clock() - q;
+            let step = clock() - q;
+            self.units.rig_prof[kind_i] += step;
+            if std::env::var_os("DFT_RIGDBG").is_some() {
+                // (The step's own sim time and the kind's total so far: each unit's cost line, the
+                // performance critic, 28 Dec.)
+                let rr = len(r.pos);
+                eprintln!("rig {} {} t{:.0} state {} a {:.5} r {:.1} ground {:.1} b {:.0} c {:.0} worked {:.0} kg thrown {:.0} harmed {} step_ms {:.3} kind_ms {:.1}", r.kind().name(), r.tier.name(), self.tick as f64 * self.eco.tick_s, r.state, r.pos.1.atan2(r.pos.0), rr, self.ground_at(r.pos.1.atan2(r.pos.0), true), r.b, r.c, r.worked_kg, r.thrown_kg, r.harmed, step * 1000.0, self.units.rig_prof[kind_i] * 1000.0);
+            }
         }
         rigs.retain(|r| r.kind.is_some());
         // (Any made while they stepped, kept after them.)
