@@ -228,6 +228,18 @@ pub struct Units {
     pub(super) summoning: bool,
     /// The units approved on 28 Dec and the lottery's (units/rigs.rs).
     pub(super) rigs: Vec<Rig>,
+    /// Each built kind's tier, and what the tiers have done (units/tiers.rs).
+    pub(super) tiers: [Tier; 8],
+    pub tier_harm: [u32; 8],
+    pub(super) last_blast_at: Option<(f64, f64)>,
+    pub(super) chain_seen: u64,
+    pub(super) chain_due: Vec<(u64, (f64, f64), f64)>,
+    pub glutton_e: f64,
+    pub leech_e: f64,
+    /// Steam bursts round LEECH heat sinks lately (when, where), for the screen.
+    pub steam: Vec<(u64, (f64, f64))>,
+    pub(super) thralls: Vec<Thralls>,
+    pub(super) thrall_bag: f64,
 }
 
 /// What the ground units have done, for tests and reports.
@@ -708,6 +720,7 @@ impl Sim {
         let ab = self.unit_prof[U_ABDUCTOR];
         self.walkers_work();
         self.rigs_work();
+        self.tier_tricks();
         self.accumulators_work();
         self.furnace_work();
         self.arrival_work();

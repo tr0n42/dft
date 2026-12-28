@@ -38,7 +38,7 @@ pub struct RigsPlugin;
 
 impl Plugin for RigsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (press_rigs, follow_rig));
+        app.add_systems(Update, (press_rigs, press_tiers, follow_rig));
     }
 }
 
@@ -65,6 +65,19 @@ fn press_rigs(o: Res<crate::Options>, run: Option<Res<crate::Run>>, view: Res<Vi
         if let Some(slot) = c.rigs.iter_mut().find(|s| s.is_none()) {
             *slot = Some((*k, *t, over));
         }
+    }
+}
+
+/// With --tier: the built kinds' tiers set once the game runs.
+fn press_tiers(o: Res<crate::Options>, run: Option<Res<crate::Run>>, mut done: Local<bool>) {
+    let Some(run) = run else { return };
+    if *done || o.tiers.is_empty() || run.0.out.lock().stats.time < 0.5 {
+        return;
+    }
+    *done = true;
+    let mut c = run.0.control.lock();
+    for (i, t) in o.tiers.iter().take(8).enumerate() {
+        c.tiers[i] = Some(*t);
     }
 }
 
@@ -98,6 +111,7 @@ pub struct Frame {
     pub real_t: f64,
     pub lc: [f32; 3],
     pub lamp: f32,
+    #[allow(dead_code)]
     pub cell_px: f32,
 }
 
@@ -331,4 +345,159 @@ fn takeover_rope(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
         crate::fx::emit(pod.0, pod.1, 7.0, [220.0, 255.0, 235.0], 0.8);
     }
     let _ = lina;
+}
+
+/// The tier marks on the built specialists (the tier language on units drawn
+/// in units.rs): Elite's lit STEEL lip and second lamp, and its fix shown
+/// (the tunneler's second drill ring, the heat sink's doubled fins, the
+/// abductor's carapace); Overclocked's graft with its VAT light, and the
+/// filament to its working part.
+#[allow(clippy::too_many_arguments)]
+pub fn unit_marks(units: &[dft_sim::swarm::UnitView], tiers: &[Tier; 8], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, lc: [f32; 3], pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    use dft_sim::production::Unit;
+    use dft_sim::swarm::Hull;
+    if tiers.iter().all(|t| *t == Tier::Normal) {
+        return;
+    }
+    let [l, b, r, t] = bounds;
+    for un in units {
+        if un.state == 9 {
+            continue;
+        }
+        let hull = match un.kind {
+            Unit::Sapper => Hull::Sapper,
+            Unit::Tunneler => Hull::Tunneler,
+            Unit::HeatSink => Hull::HeatSink,
+            Unit::Forester => Hull::Forester,
+            Unit::Abductor => Hull::Abductor,
+            _ => continue,
+        };
+        let tier = tiers[hull.index()];
+        if tier == Tier::Normal {
+            continue;
+        }
+        let (x, y) = un.at(now);
+        if x < l - 80.0 || x > r + 80.0 || y < b - 80.0 || y > t + 80.0 {
+            continue;
+        }
+        let a = y.atan2(x);
+        let up_angle = (a - std::f64::consts::FRAC_PI_2) as f32;
+        let angle = if hull == Hull::Tunneler { (un.b as f32).atan2(un.a as f32) } else { up_angle };
+        let f = Frame { x, y, p: v.to_screen(x, y), half: cell_px * 0.5, angle, face: 1.0, now, real_t, lc, lamp: crate::lights::Lights::pulse(real_t, a), cell_px };
+        let id = un.id;
+        // (Where each kind's marks sit, in its own frame: the top it raises,
+        // its second lamp, its graft and the working part the filament goes to.)
+        let lift = if matches!(hull, Hull::Forester | Hull::Abductor) { un.lift.round() as i32 } else { 0 };
+        let (lip, lamp2, graft, work) = match hull {
+            Hull::Sapper => ((-2, 2, 3), (-3, 2), (2, 1, 3), (0, -2)),
+            Hull::Tunneler => ((-30, -12, 7), (-20, 5), (-17, 7, 4), (-2, 0)),
+            Hull::HeatSink => ((-6, 6, 4), (-5, 2), (2, 6, 4), (0, -6)),
+            _ => ((-5, 5, lift + 4), (-4, lift + 2), (-7, lift - 4, 4), (6, lift)),
+        };
+        let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
+        // Elite (and the Overclocked, grown from it): the raised lit lip, the second lamp.
+        for u in lip.0..=lip.1 {
+            pen.block(u as f32, lip.2 as f32, grain(crate::parts::STEEL[0], id, u, lip.2));
+            if u % 4 == 0 {
+                pen.block(u as f32, (lip.2 - 1) as f32, grain(crate::parts::BRASS[1], id, u, lip.2 - 1));
+            } else {
+                pen.block(u as f32, (lip.2 - 1) as f32, grain(crate::parts::PRIMER[1], id, u, lip.2 - 1));
+            }
+        }
+        pen.block(lamp2.0 as f32, lamp2.1 as f32, f.light(1.0));
+        pen.block((lamp2.0 + 1) as f32, lamp2.1 as f32, f.light(0.9));
+        match hull {
+            // The fix shown: a second drill ring behind the cone.
+            Hull::Tunneler => {
+                for w in -6..=6 {
+                    pen.block(-9.0, w as f32, grain(crate::parts::STEEL[if w % 2 == 0 { 0 } else { 1 }], id, -9, w));
+                }
+            }
+            // Twice the fins: a second row of frost-white fins over the radiator.
+            Hull::HeatSink => {
+                for u in (-6..=6).step_by(2) {
+                    for w in 6..8 {
+                        pen.block(u as f32, w as f32, lin(0.82, 0.88, 0.92));
+                    }
+                }
+            }
+            // The abductor's carapace over its leg tops.
+            Hull::Abductor => {
+                for u in -7i32..=7 {
+                    if u.abs() > 3 {
+                        pen.block(u as f32, (lift - 1) as f32, grain(crate::parts::OIL[0], id, u, lift));
+                        pen.block(u as f32, (lift - 2) as f32, lin(0.62, 0.6, 0.55));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if tier == Tier::Overclocked {
+            let g = Graft { bloom: 0.0, shudder: (0.0, 0.0), light: 0.8 + 0.2 * (((now * 1.7).sin() * (now * 4.3 + 2.0).sin()) as f32).abs(), surging: false };
+            draw_graft(&mut pen, &f, &g, id, graft.0, graft.1, graft.2);
+            draw_filament(&mut pen, &f, &g, (graft.0 + graft.2 / 2, graft.1), work);
+        }
+    }
+}
+
+/// The LEECH's steam bursts: white vapour rolling off round the heat sink.
+pub fn steam(bursts: &[(f64, (f64, f64))], now: f64) {
+    for &(at, p) in bursts {
+        let age = now - at;
+        if !(0.0..3.0).contains(&age) {
+            continue;
+        }
+        let k = (1.0 - age / 3.0) as f32;
+        for j in 0..3 {
+            let side = j as f64 - 1.0;
+            crate::smoke::wisp(p.0 + side * 4.0, p.1, now, 2.5 * k, side, age);
+        }
+        crate::fx::emit(p.0, p.1, 10.0, [235.0, 240.0, 245.0], 0.4 * k);
+    }
+}
+
+/// A hauler's tier marks: Elite's lit lip and second lamp; Overclocked
+/// (BLOAT) its graft and its hold's drip of rubble.
+#[allow(clippy::too_many_arguments)]
+pub fn hauler_marks(tier: Tier, id: u32, x: f64, y: f64, p: Vec2, half: f32, angle: f32, right: bool, now: f64, real_t: f64, lc: [f32; 3], pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    if tier == Tier::Normal {
+        return;
+    }
+    let a = y.atan2(x);
+    let f = Frame { x, y, p, half, angle, face: if right { 1.0 } else { -1.0 }, now, real_t, lc, lamp: crate::lights::Lights::pulse(real_t, a), cell_px: half * 2.0 };
+    let mut pen = Pen::new(&mut *pos, &mut *col, p, half, angle);
+    for u in -4..=4 {
+        pen.block(u as f32 * f.face, 5.0, grain(crate::parts::STEEL[0], id, u, 5));
+    }
+    pen.block(-5.0 * f.face, 3.0, f.light(1.0));
+    if tier == Tier::Overclocked {
+        let g = Graft { bloom: 0.0, shudder: (0.0, 0.0), light: 0.85, surging: false };
+        draw_graft(&mut pen, &f, &g, id, -7, 1, 4);
+    }
+}
+
+/// The cutters' tier: Overclocked (GORGER) gorged cutters glow VAT through
+/// their bellies, a share of those flying home loaded; Elite a steel glint.
+pub fn cutter_marks(tier: Tier, drawn: &[crate::flockflow::Drawn], bounds: [f64; 4]) {
+    if tier == Tier::Normal {
+        return;
+    }
+    let [l, b, r, t] = bounds;
+    let mut n = 0;
+    for d in drawn {
+        if d.x < l || d.x > r || d.y < b || d.y > t {
+            continue;
+        }
+        let pick = sh(d.id, 3, 7);
+        if tier == Tier::Overclocked && d.state == 2 && pick < 0.5 {
+            crate::fx::emit(d.x, d.y, 2.5, [150.0, 235.0, 190.0], 0.7);
+            n += 1;
+        } else if tier == Tier::Elite && pick < 0.25 {
+            crate::fx::emit(d.x, d.y, 1.5, [210.0, 210.0, 200.0], 0.35);
+            n += 1;
+        }
+        if n > 800 {
+            break;
+        }
+    }
 }

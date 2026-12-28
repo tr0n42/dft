@@ -78,6 +78,9 @@ pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEvent
 #[path = "units/rigs.rs"]
 mod rigs;
 pub use rigs::{RigKind, RigView, Tier, TAKEOVER_S, RIG_DESCEND, RIG_LEAVE, RIG_TAKEOVER};
+#[path = "units/tiers.rs"]
+mod tiers;
+pub use tiers::Hull;
 #[path = "units/rig_tiller.rs"]
 mod rig_tiller;
 #[path = "units/rig_fracker.rs"]
@@ -116,7 +119,7 @@ pub use slots::{slot_id, SlotCloud, SlotTripView, SLOT_LOST, SLOT_RETIRED};
 pub use far::{Far, COVER_PER_M, FAR_BUDGET, FAR_MPP, SECTOR_M};
 pub use fauna::AnimalView;
 #[allow(unused_imports)]
-use {abductor::*, cutter::*, fauna::*, forester::*, heatsink::*, opener::*, platform::*, rigs::*, sapper::*, tunneler::*};
+use {abductor::*, cutter::*, fauna::*, forester::*, heatsink::*, opener::*, platform::*, rigs::*, sapper::*, tiers::*, tunneler::*};
 pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerTiers, HaulerView, HAULER_LEVERS, HAULER_LEVER_N};
 use crate::energy::{Source, Use};
@@ -4852,6 +4855,8 @@ impl Sim {
     /// the live ones (data/tune.toml `cutter_*`).
     pub fn cutter_levers(&self) -> crate::economy::CutterLevers {
         let mut l = self.eco.cutter_levers.live(|k, d| self.world.tune.get(k, d));
+        // (Times its tier's: units/tiers.rs.)
+        self.cutter_tier_levers(&mut l);
         // (Times the run tree's: units/research.rs.)
         if !self.research.mult.is_empty() {
             l.speed *= self.rmult("cutter.speed");

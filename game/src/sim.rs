@@ -71,6 +71,8 @@ pub struct Control {
     pub drop_acc: Option<(u8, (f64, f64))>,
     /// Rigs to make (free, to watch): kind, tier, over a point or the busiest flock (rigs.rs).
     pub rigs: [Option<(dft_sim::swarm::RigKind, dft_sim::swarm::Tier, Option<(f64, f64)>)>; 8],
+    /// Built kinds' tiers to set (units/tiers.rs).
+    pub tiers: [Option<(dft_sim::swarm::Hull, dft_sim::swarm::Tier)>; 8],
     /// The player's weights for the run tree's branches (the run tree panel), to send.
     pub weights: Option<([f64; 8], usize)>,
     /// A test blast under the middle of the view (--test-blast).
@@ -417,6 +419,9 @@ pub struct Out {
     pub acc_dropped: Option<Result<u32, String>>,
     /// The rigs (units/rigs.rs), for drawing.
     pub rigs: Vec<dft_sim::swarm::RigView>,
+    /// Each built kind's tier, and the LEECH's steam bursts lately (game s, where).
+    pub tiers: [dft_sim::swarm::Tier; 8],
+    pub steam: Vec<(f64, (f64, f64))>,
     /// How hot the molten rock on screen is (see `HeatGrid`), when new.
     pub heat: Option<HeatGrid>,
     /// Changed places since the screen last took them.
@@ -973,6 +978,10 @@ fn run(shared: &Shared) {
             if let Some((w, n)) = weights {
                 s.apply(Input::ResearchWeights(w[..n.min(8)].to_vec()));
             }
+            let tiers = std::mem::take(&mut shared.control.lock().tiers);
+            for (hull, tier) in tiers.into_iter().flatten() {
+                s.apply(Input::HullTier { hull, tier });
+            }
             let rigs = std::mem::take(&mut shared.control.lock().rigs);
             for (kind, tier, over) in rigs.into_iter().flatten() {
                 if let Some(Err(e)) = s.apply(Input::Rig { kind, tier, over }) {
@@ -1240,6 +1249,8 @@ fn run(shared: &Shared) {
                 let haulers = s.hauler_views();
                 let units = s.unit_views();
                 let rigs = s.rig_views();
+                let tiers = s.hull_tiers();
+                let steam: Vec<(f64, (f64, f64))> = s.ground_steam();
                 stats.sapper_armed = units.iter().any(|u| u.kind == dft_sim::production::Unit::Sapper && u.state == 3);
                 let animals = s.animal_views();
                 stats.haulers = haulers.len();
@@ -1549,6 +1560,8 @@ fn run(shared: &Shared) {
                 out.haulers = haulers;
                 out.units = units;
                 out.rigs = rigs;
+                out.tiers = tiers;
+                out.steam = steam;
                 out.animals = animals;
                 out.mother = mother;
                 if heights.is_some() {

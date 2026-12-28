@@ -5765,6 +5765,7 @@ impl Sim {
         let unreacted = (fissile - yield_kt / sp.kt_per_kg_fissioned.max(1e-9)).max(0.0) * sp.unreacted_doped.clamp(0.0, 1.0);
         self.explosions += 1;
         self.units.blasts += 1;
+        self.units.last_blast_at = Some(at);
         self.happen(Happening::Explosion, at);
         let c0 = cell_of(at);
         if blast_log() { START_NS.lock().unwrap().push(("primed", clock())); }

@@ -197,6 +197,8 @@ pub struct Options {
     /// busiest flock or (--rig-here) --view's point; the view follows the first unless
     /// --rig-still, --rig-up m over it (rigs.rs).
     pub rigs: Vec<(dft_sim::swarm::RigKind, dft_sim::swarm::Tier)>,
+    /// Built kinds' tiers from the start (--tier sapper:elite,cutter:oc; units/tiers.rs).
+    pub tiers: Vec<(dft_sim::swarm::Hull, dft_sim::swarm::Tier)>,
     pub rig_at: f64,
     pub rig_here: bool,
     pub rig_still: bool,
@@ -267,6 +269,7 @@ impl Options {
             watch: None,
             summon: None,
             rigs: Vec::new(),
+            tiers: Vec::new(),
             rig_at: 20.0,
             rig_here: false,
             rig_still: false,
@@ -411,6 +414,14 @@ impl Options {
                         let k = p.next().and_then(dft_sim::swarm::RigKind::parse).ok_or(format!("--rig: no unit called {one}"))?;
                         let t = dft_sim::swarm::Tier::parse(p.next().unwrap_or("normal")).ok_or(format!("--rig: no tier in {one}"))?;
                         o.rigs.push((k, t));
+                    }
+                }
+                "--tier" => {
+                    for one in val(i)?.split(',') {
+                        let mut p = one.split(':');
+                        let h = p.next().and_then(dft_sim::swarm::Hull::parse).ok_or(format!("--tier: no unit called {one}"))?;
+                        let t = dft_sim::swarm::Tier::parse(p.next().unwrap_or("elite")).ok_or(format!("--tier: no tier in {one}"))?;
+                        o.tiers.push((h, t));
                     }
                 }
                 "--rig-at" => o.rig_at = val(i)?.parse().map_err(|_| "--rig-at takes game seconds")?,
@@ -744,7 +755,7 @@ fn main() {
     // was taken at once afterwards; 13 Dec. The lead-in runs faster once
     // the window is up: `shots`.)
     let lead = if o.test_blast.is_some() && !o.shots.is_empty() { 3 } else { sim::SPEEDS.len() - 1 };
-    let control = sim::Control { weights: None, drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused || campaign::HOLD.load(std::sync::atomic::Ordering::Relaxed), pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, rigs: [None; 8], sapper: None, blast: None, prime: None, collapse: None, quit: false };
+    let control = sim::Control { weights: None, drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused || campaign::HOLD.load(std::sync::atomic::Ordering::Relaxed), pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, rigs: [None; 8], tiers: [None; 8], sapper: None, blast: None, prime: None, collapse: None, quit: false };
     let script = match o.camera.as_deref().map(bench::parse) {
         Some(Ok(steps)) => Some(bench::Script::new(steps)),
         Some(Err(e)) => {

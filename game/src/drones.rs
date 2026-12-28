@@ -1064,7 +1064,7 @@ fn draw(
             let Fleet { paths, legs, .. } = &mut *fleet;
             paths.work(legs);
         }
-        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone(), out.rigs.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, (out.stats.hauler_capacity_kg, out.stats.hauler_cargo_per_tier))
+        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone(), out.rigs.clone(), out.tiers, out.steam.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, (out.stats.hauler_capacity_kg, out.stats.hauler_cargo_per_tier))
     };
     let ms_out = t_out.elapsed().as_secs_f64() * 1000.0;
     let t_take = std::time::Instant::now();
@@ -1492,6 +1492,7 @@ fn draw(
         };
         let t_place = std::time::Instant::now();
         let drawn = flow.place(&fr, pool, &mut cuts);
+        crate::rigs::cutter_marks(units.3[dft_sim::swarm::Hull::Cutter.index()], &drawn, [l, b, r, t]);
         flow.note_movers(&drawn, now, crate::smoke::MOVERS_MOST);
         let ms_place = t_place.elapsed().as_secs_f64() * 1000.0;
         let t_paint = std::time::Instant::now();
@@ -2041,6 +2042,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
             let look = crate::machines::HaulerLook { id: hl.id, right, angle: ang, ext, thrust, full, ore: &ore, lc, lamp, t: real_t, reach, yaw, tiers: refit_set.as_ref().map_or(hl.tiers, |(_, r)| r.0), refit: refit_look };
             hlights.clear();
             quads += crate::machines::draw_hauler(&scr, p, d, &look, pos, col, &mut hlights);
+            crate::rigs::hauler_marks(units.3[dft_sim::swarm::Hull::Hauler.index()], hl.id, x, y, p, cell_px * 0.5, ang, right, now, real_t, lc, pos, col);
             shade_from(col, col0, gain);
             // The refit's couriers (Benjamin, 15 Dec: "have couriers descend,
             // envelop a unit, and upgrade it in situ"): stand-ins, one for each
@@ -2409,6 +2411,8 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         }
         dp.mark(3);
         crate::units::draw(&units.0, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &mut pos, &mut col);
+        crate::rigs::unit_marks(&units.0, &units.3, now, real_t, &v, [l, b, r, t], cell_px, lc, &mut pos, &mut col);
+        crate::rigs::steam(&units.4, now);
         crate::rigs::draw(&units.2, now, real_t, &v, [l, b, r, t], cell_px, lc, &mut pos, &mut col);
         dp.mark(4);
         // (Spotter drones: one for each strike or beam called in.)

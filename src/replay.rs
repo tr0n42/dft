@@ -141,6 +141,8 @@ pub enum Input {
     Tune { key: String, value: f64 },
     /// A rig (units/rigs.rs) made free to watch, in a tier, over a point or the busiest flock.
     Rig { kind: crate::swarm::RigKind, tier: crate::swarm::Tier, over: Option<(f64, f64)> },
+    /// A built kind's tier (units/tiers.rs): the meta tree's elite, the Accelerator's overclock.
+    HullTier { hull: crate::swarm::Hull, tier: crate::swarm::Tier },
 }
 
 impl Input {
@@ -309,6 +311,7 @@ impl Sim {
             Input::FrontTime(t) => self.front_time_s = t,
             Input::Summon(u) => return Some(self.summon(u)),
             Input::Rig { kind, tier, over } => return Some(self.spawn_rig(kind, tier, over)),
+            Input::HullTier { hull, tier } => self.set_hull_tier(hull, tier),
             Input::SendSapper { over, kt } => return Some(self.send_sapper(over, kt)),
             Input::DropAccumulator { over, tier } => return Some(self.drop_accumulator(over, tier)),
             Input::ResearchWeights(w) => self.set_research_weights(&w),
@@ -614,6 +617,7 @@ fn write_input(i: &Input) -> String {
         Input::FinishBlasts => "finish".into(),
         Input::AttentionAgain { until } => format!("again {until}"),
         Input::Tune { key, value } => format!("tune {key} {}", f(*value)),
+        Input::HullTier { hull, tier } => format!("tier {} {}", hull.name(), tier.name()),
         Input::Rig { kind, tier, over } => format!("rig {} {} {}", kind.name(), tier.name(), over.map_or("-".into(), |o| format!("{} {}", f(o.0), f(o.1)))),
     }
 }
@@ -687,6 +691,7 @@ fn read_input(s: &str) -> Result<Input, String> {
         "finish" => Input::FinishBlasts,
         "again" => Input::AttentionAgain { until: int(1)? as u64 },
         "tune" => Input::Tune { key: word(1)?.to_string(), value: num(2)? },
+        "tier" => Input::HullTier { hull: crate::swarm::Hull::parse(word(1)?).ok_or("unknown kind")?, tier: crate::swarm::Tier::parse(word(2)?).ok_or("unknown tier")? },
         "rig" => Input::Rig {
             kind: crate::swarm::RigKind::parse(word(1)?).ok_or("unknown rig")?,
             tier: crate::swarm::Tier::parse(word(2)?).ok_or("unknown tier")?,
