@@ -96,7 +96,9 @@ impl Sim {
         let (pass, mut s) = self.maw_pass(r);
         // (Its strip's length: to the shore if there is one.)
         let strip = r.pts.get(22).map_or(strip, |p| p.0);
-        let floor = g0 - (pass as f64 + 1.0) * take;
+        // (The goal's radius is the ground its pass scrapes from: its floor
+        // one take under it.)
+        let floor = g0 - take;
         let dir = r.dir;
         let at_s = |s: f64| a0 + dir * s / g0;
         let mut lifted = 0usize;
@@ -200,7 +202,7 @@ impl Sim {
                     }
                 }
                 if std::env::var_os("DFT_RIGDBG").is_some() {
-                    eprintln!("  maw pass {pass} s {s:.1} floor {:.1} lifted {lifted} e {e_need:.1} starved {starved}", g0 - floor);
+                    eprintln!("  maw pass {pass} s {s:.1} floor at {floor:.1} lifted {lifted} e {e_need:.1} starved {starved}");
                 }
                 if starved && lifted == 0 {
                     if r.state != 3 {
@@ -234,6 +236,11 @@ impl Sim {
                 s -= 2.0 * push * pace;
                 if s <= to {
                     s = to;
+                    // The next floor a take under this one, or under the
+                    // strip's ground now if the cutters have taken it lower.
+                    let (_, med) = self.maw_strip_from(a0, dir, g0, strip);
+                    let next = (g0 - take).min(med);
+                    r.goal = (a0.cos() * next, a0.sin() * next);
                     self.maw_pass_set(r, pass + 1, s);
                     self.rig_set(r, 1);
                 } else {
@@ -243,13 +250,13 @@ impl Sim {
             _ => self.rig_set(r, 1),
         }
         // Its body on the ground: its middle HALF_LEN behind the blade.
-        let (pass, s) = self.maw_pass(r);
+        let (_, s) = self.maw_pass(r);
         let a0 = r.goal.1.atan2(r.goal.0);
         let g0 = len(r.goal).max(1.0);
         let mid_a = a0 + r.dir * (s - HALF_LEN) / g0;
         let ride = self.maw_ride(r, mid_a, g0);
         r.pos = (mid_a.cos() * ride, mid_a.sin() * ride);
-        let floor = g0 - (pass as f64 + 1.0) * take;
+        let floor = g0 - take;
         r.a = (ride - floor).max(0.0);
         r.b = lifted as f64;
         r.c = lead;
