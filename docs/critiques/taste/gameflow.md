@@ -168,3 +168,11 @@ that's currently underdeveloped."
 - Some drone types are lottery-only and can never be bought.
 - The meta tree's base holds a branch for carrying more home and starting each run with more material and energy.
 - Logistics drones are welcome as boons to the factory, which is a picture of the simulation's flows.
+
+### 28 Dec, the tiers named
+Benjamin, reading the roster (docs/design/unit-roster.md), whose third tier was called STRAIN as a working name: "the
+verbage for higher tier units will be Normal, Elite, and Overclocked. OC Units behave erratically as you outlined."
+
+**Lessons.**
+- The three tiers are Normal, Elite and Overclocked, OC for short. Use those words on screen and in proposals.
+- OC units behave erratically: the roster's rules stand (a new trick, visible harm near it within a minute, never the core).

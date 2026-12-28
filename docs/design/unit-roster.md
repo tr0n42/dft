@@ -45,15 +45,17 @@ What it says:
    rate is never read), bigger bodies (the campaign's 26-73 min runs), danger (magma, blasts),
    and anything about power (no run browned out).
 
-## Three tiers for every drone
+## Three tiers for every drone: Normal, Elite, Overclocked
 
-- **Base:** the unit's meta unlock.
+- **Normal:** the unit's meta unlock.
 - **Elite (meta, decided 23 Dec):** fixes its weaknesses, built from a run's first minute; also a
   lottery RESEARCH BREAKTHROUGH.
-- **Strain (lottery only, Benjamin 28 Dec; the name is open):** the Evolutionary Accelerator
-  mutates the elite. Rules, from the critics:
+- **Overclocked, OC for short (lottery only; Benjamin, 28 Dec: "the verbage for higher tier
+  units will be Normal, Elite, and Overclocked. OC Units behave erratically as you outlined."):**
+  the Evolutionary Accelerator overclocks the elite. Each overclock has its own name (CREEP,
+  THROAT ...). Rules, from the critics:
   - It can come up only once that unit's elite is owned.
-  - It is a new trick, not a bigger number, and no strain copies a weapon in the toybox.
+  - It is a new trick, not a bigger number, and no overclock copies a weapon in the toybox.
   - It is barely tamed, like the exotic devices: within a minute of watching, it visibly harms
     ground or craft near it. The harm never falls on the core, the prize every run builds to.
   - Every kilogram it eats is booked: kept in its body, packed into walls the cutters can mine,
@@ -78,7 +80,7 @@ weighs almost nothing (45 N for 100 t on tutorial 0), so it grips with anchor te
 piles are already loose, so it pays on stony, carbon-rich and metal bodies.
 - Pair: HARROW (cutting) with the LIFT (carrying): the -33% pair.
 - Run branch TINES: rip depth, width, crawl speed. Elite: hardness 5-6.
-- Strain **CREEP:** the loosening spreads by itself, the ground slumping in slow waves for
+- Overclocked **CREEP:** the loosening spreads by itself, the ground slumping in slow waves for
   minutes after it passes; the slumps bury cutters.
 - Lever: `harrow_wake`, the spoil thrown out both sides.
 
@@ -92,7 +94,7 @@ far view approved on 14 Dec.
   -33% with faster cutting.
 - Run branch ROPE: throughput, ropes at once, how fast it re-forms when the flock moves.
 - Elite: the rope branches to several drop-off points.
-- Strain **THROAT:** the rope swallows itself. Loads go into a mouth over the flock and come out
+- Overclocked **THROAT:** the rope swallows itself. Loads go into a mouth over the flock and come out
   in the mother swarm. Cutters stop waiting there. It draws at least the lift's energy (g times
   height a kilogram), and it flares, swallowing craft that stray near it.
 - The sling is cut. On a 1 km asteroid a toss slow enough to catch takes 17 minutes, and its
@@ -107,7 +109,7 @@ cracks, then a slab breaking off, then falling.
   or not.
 - Run branch ROOTS: growth rate, depth, rock hardness. Elite: roots through magma crust, fed by
   heat sinks.
-- Strain **BLIGHT:** the roots spread across the body on their own and strangle craft that sit
+- Overclocked **BLIGHT:** the roots spread across the body on their own and strangle craft that sit
   still near them: drop-off points tangle and haulers are torn loose. They stop at the core.
 
 ### BROOD SHIP: the factory's second site (MACHINES, stage 2, after PRODUCTION WORKS)
@@ -116,14 +118,14 @@ back in for parts. Measured: cutters flying 2x everywhere did nothing, so it isn
 flight. Its worth is the reclaim (20/40/60% of the dead back as parts), and that needs a body
 with a factory to measure.
 - Run branch BROOD: bays, reclaim share. Elite: builds haulers too.
-- Strain **BROODMOTHER:** a second cohort of cutters made from ground it eats; they live half as
+- Overclocked **BROODMOTHER:** a second cohort of cutters made from ground it eats; they live half as
   long and fly wild, striking haulers.
 
 ### TENDER: for dangerous bodies (MACHINES, stage 3)
 A field nurse that drains a flock's pooled wear and heat. Cutters living twice as long measured
 nothing on tutorial 0, so it waits for magma, blasts and defences, where cutters die early.
 - Run branch CARE. Elite: heavy hulls too.
-- Strain **SURGEON:** grafts wreck parts onto a cohort, which works much faster. The grafts fail
+- Overclocked **SURGEON:** grafts wreck parts onto a cohort, which works much faster. The grafts fail
   in showers of sparks and falling cutters.
 
 ### DOWSER: sight on big bodies (VOYAGE, stage 3)
@@ -132,7 +134,7 @@ lifting the fog as it passes. Bodies up to 25 km round are surveyed whole at the
 pays only beyond that (cutters looking 2x as far measured nothing on tutorial 0). It cracks
 nothing: that is the seismic resonator's job.
 - Run branch SOUNDING: range, depth. Elite: hears Hearts.
-- Strain **ECHO:** one thump maps the whole body, but on living and civilised worlds every
+- Overclocked **ECHO:** one thump maps the whole body, but on living and civilised worlds every
   defence turns toward it.
 - Lever: `dowse_wave`.
 
@@ -142,7 +144,7 @@ planet missing (not another worm). It saves machines and frame cost, not energy:
 costs per tonne whoever does it (about 1 kWh/t), so it draws at least what cutters pay a kg. One
 or two per run, given a measured cost per unit before it's built.
 - Run branch GULLET: bite, chew rate, train length. Elite: chews hardness 8-10.
-- Strain **GORGE:** it chews two strata at once and leaves an overhang that falls on anything
+- Overclocked **GORGE:** it chews two strata at once and leaves an overhang that falls on anything
   beneath.
 - Lever: `maw_spew`.
 
@@ -152,7 +154,7 @@ falls with the square of the star's distance, worked out from the body's tempera
 about 2.4 AU and 240 W/m²; a 30 K comet is 86 AU and almost nothing). No run browned out on
 tutorial 0, so it answers a wall of bigger bodies.
 - Run branch MIRRORS. Elite: works in the body's shadow.
-- Strain **BURNING GLASS:** the kites focus onto the Accumulator's furnace and double it. The
+- Overclocked **BURNING GLASS:** the kites focus onto the Accumulator's furnace and double it. The
   focus wanders, scorching ground and couriers.
 
 ### Cut or merged
@@ -178,7 +180,7 @@ They can't be bought; won once, they are permanent. Gated by the hull line like 
 - **GATEMOUTH HOME:** needs the THROAT. Its far mouth opens in the master swarm itself, so the
   haul skips the return pulse.
 
-## Strains for the units already planned
+## Overclocks for the units already planned
 
 - Cutter **GORGER:** digests as it cuts and carries 3x; gorged cutters glow, and some burst,
   scattering their loads as rubble.
@@ -229,7 +231,7 @@ leaves heavier and slower when more comes home.
 
 ## For Benjamin
 
-1. The third tier's name: STRAIN, ABERRANT, APEX, or yours.
-2. Whether a strain replaces its elite in the build list, or is built beside it.
+1. ~~The third tier's name.~~ Answered 28 Dec: Normal, Elite, Overclocked (OC).
+2. Whether an OC unit replaces its elite in the build list, or is built beside it.
 3. Which units to keep, and the first pair to build. The measured pick: HARROW and the LIFT.
 4. TITHE: is choosing the seed share at the Gateway a decision you want the player to make?

@@ -75,7 +75,7 @@ from each review here, and never marks them liked on its own.
 - **Scoops** (Cutters). `loose_s` 1.0 -> 0.6 -> 0.35 s: rubble behind every loosener goes faster; multiplies with Cutting power. Measured alone (0.35x): no effect on tutorial 0 (18.9 min, spread 18.2-19.8 baseline); worth it beside a harrow or sapper. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **Descent** (Swarm). The mother swarm hovers lower (400/300/200/150 m), shortening every lift. Measured 150 -> 100 m on tutorial 0: no effect (17.8, spread 17.0-20.3). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **Rubble economy** (Cutters, while picked). Loosened cells stay loose longer, so harrow and sapper work piles up for the flocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **Taming** (last set of each strain's branch). The strain's hazard x0.7 a level: a priority pick buys output or safety. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
+- **Taming** (last set of each OC unit's branch). The overclock's hazard x0.7 a level: a priority pick buys output or safety. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
@@ -127,7 +127,7 @@ from each review here, and never marks them liked on its own.
 - **Planet mutators** (VOYAGE / the star map's offers, beside the difficulty slider). Each body on offer carries mutators that make it harder or easier (Benjamin, 24 Dec: "we can always adjust the overall difficulty of a planet later. Maybe we apply mutators to planets to make them more or less difficult later on. an idea to check out during gameplay testing."). The base economy stays fixed (cutters 2x cut and 2x hold since 24 Dec), and a planet's difficulty moves through its mutators. from: Benjamin, 24 Dec. Status: idea (to try in playtesting).
 
 - **TITHE** (PROVISION). At the Gateway the player sets the share of the stock sent as seed; the seed pre-pays the run tree's first levels in weight order (kg and E). Research draw 4x measured -10% on tutorial 0. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **MUTATE** (Accelerator). A costlier spin rolling only within one named elite's strains. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
+- **MUTATE** (Accelerator). A costlier spin rolling only within one named elite's overclocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **The roster of 28 Dec** (HARROW, the LIFT, WEDGEROOT, BROOD SHIP, TENDER, DOWSER, MAW, HELIOSTAT FLOCK; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
@@ -184,7 +184,7 @@ from each review here, and never marks them liked on its own.
 - **+10% loose pickup speed** (small). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **Herd of moons** (new behaviour). SHEPHERD's towed moonlet becomes one of the next survey's offers, already part-eaten (builds on Spore pulse). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **GATEMOUTH HOME** (game changer). The THROAT's far mouth opens in the master swarm: the haul skips the return pulse. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **Strains** (the third tier, lottery only, Benjamin 28 Dec) and the lottery-only units PHAGE, SHEPHERD, THE WORM: docs/design/unit-roster.md. Status: idea.
+- **Overclocked units** (the third tier, lottery only, named Normal / Elite / Overclocked by Benjamin 28 Dec) and the lottery-only units PHAGE, SHEPHERD, THE WORM: docs/design/unit-roster.md. Status: idea.
 
 ## Hooks to keep open
 
@@ -244,4 +244,4 @@ stays possible later.
 
 - **Partly softened ground.** A weakening fraction (or cut-time multiplier) per region beside `loose`, for WEDGEROOT, the harrow's elite and anything that weakens without loosening. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
 - **"Works here" as data.** Each unit's fit worked out from the body (gravity, star distance from temperature, hardness, size), read by the run-tree generator (branches that can't work drop out) and shown on the survey card. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
-- **Lottery weights.** A weight per outcome in meta-tree.toml; strains for hulls not used lately come up rarely. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
+- **Lottery weights.** A weight per outcome in meta-tree.toml; overclocks for hulls not used lately come up rarely. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.

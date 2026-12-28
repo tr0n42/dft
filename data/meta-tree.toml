@@ -1986,13 +1986,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "creep"
-name = "CREEP"
+name = "OC HARROW"
 tree = "lottery"
 branch = "MACHINES"
 stage = 3
 after = ["elite-harrow", "evolutionary-accelerator"]
 state = "idea"
-blurb = "The loosening spreads in slow slumps. Slumps bury cutters."
+blurb = "Creep. The loosening spreads in slow slumps. Slumps bury cutters."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2030,13 +2030,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "throat"
-name = "THROAT"
+name = "OC LIFT"
 tree = "lottery"
 branch = "MACHINES"
 stage = 3
 after = ["elite-lift", "evolutionary-accelerator"]
 state = "idea"
-blurb = "The rope swallows itself. It flares and swallows craft near it."
+blurb = "Throat. The rope swallows itself. It flares and swallows craft near it."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2074,13 +2074,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "blight"
-name = "BLIGHT"
+name = "OC WEDGEROOT"
 tree = "lottery"
 branch = "MACHINES"
 stage = 5
 after = ["elite-wedgeroot", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Roots spread on their own. They strangle craft that sit still. Never the core."
+blurb = "Blight. Roots spread on their own. They strangle craft that sit still. Never the core."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2118,13 +2118,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "broodmother"
-name = "BROODMOTHER"
+name = "OC BROOD SHIP"
 tree = "lottery"
 branch = "MACHINES"
 stage = 4
 after = ["elite-brood-ship", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Cutters made from the ground, half-lived. They fly wild into haulers."
+blurb = "Broodmother. Cutters made from the ground, half-lived. They fly wild into haulers."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2162,13 +2162,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "surgeon"
-name = "SURGEON"
+name = "OC TENDER"
 tree = "lottery"
 branch = "MACHINES"
 stage = 5
 after = ["elite-tender", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Wreck parts grafted on. Grafts fail in sparks."
+blurb = "Surgeon. Wreck parts grafted on. Grafts fail in sparks."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2206,13 +2206,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "echo"
-name = "ECHO"
+name = "OC DOWSER"
 tree = "lottery"
 branch = "VOYAGE"
 stage = 5
 after = ["elite-dowser", "evolutionary-accelerator"]
 state = "idea"
-blurb = "One thump maps the whole body. Every defence turns toward it."
+blurb = "Echo. One thump maps the whole body. Every defence turns toward it."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2250,13 +2250,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "gorge"
-name = "GORGE"
+name = "OC MAW"
 tree = "lottery"
 branch = "MACHINES"
 stage = 6
 after = ["elite-maw", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Chews two strata. The overhang falls on what's beneath."
+blurb = "Gorge. Chews two strata. The overhang falls on what's beneath."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2294,13 +2294,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "burning-glass"
-name = "BURNING GLASS"
+name = "OC HELIOSTAT FLOCK"
 tree = "lottery"
 branch = "POWER"
 stage = 5
 after = ["elite-heliostat", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Focused on the furnace: double. The focus wanders and scorches."
+blurb = "Burning Glass. Focused on the furnace: double. The focus wanders and scorches."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2316,13 +2316,13 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "chain"
-name = "CHAIN"
+name = "OC SAPPER"
 tree = "lottery"
 branch = "WEAPONS"
 stage = 4
 after = ["elite-sapper", "evolutionary-accelerator"]
 state = "idea"
-blurb = "A charge sets off its buried neighbours. More cutters die."
+blurb = "Chain. A charge sets off its buried neighbours. More cutters die."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2338,57 +2338,57 @@ source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benj
 
 [[node]]
 id = "hydra"
-name = "HYDRA"
+name = "OC TUNNELER"
 tree = "lottery"
 branch = "MACHINES"
 stage = 6
 after = ["elite-tunneler", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Splits at a fork, half the mass each. The shaft shakes down."
+blurb = "Hydra. Splits at a fork, half the mass each. The shaft shakes down."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
 id = "leech"
-name = "LEECH"
+name = "OC HEAT SINK"
 tree = "lottery"
 branch = "MACHINES"
 stage = 6
 after = ["elite-heat-sink", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Magma's heat into energy. Steam where there's water."
+blurb = "Leech. Magma's heat into energy. Steam where there's water."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
 id = "lung"
-name = "LUNG"
+name = "OC SIPHON"
 tree = "lottery"
 branch = "MACHINES"
 stage = 6
 after = ["elite-siphon", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Drinks the air into the pulse. The winds fling cutters."
+blurb = "Lung. Drinks the air into the pulse. The winds fling cutters."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
 id = "wildfire"
-name = "WILDFIRE"
+name = "OC FORESTER"
 tree = "lottery"
 branch = "MACHINES"
 stage = 6
 after = ["elite-forester", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Fires sweep whole forests to ash. They jump to couriers."
+blurb = "Wildfire. Fires sweep whole forests to ash. They jump to couriers."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
 id = "thrall"
-name = "THRALL"
+name = "OC ABDUCTOR"
 tree = "lottery"
 branch = "MACHINES"
 stage = 6
 after = ["elite-abductor", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Catches rebuilt as short-lived diggers. They wander into traffic."
+blurb = "Thrall. Catches rebuilt as short-lived diggers. They wander into traffic."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2443,5 +2443,5 @@ branch = "KNOWLEDGE"
 stage = 4
 after = ["lottery-reroll"]
 state = "idea"
-blurb = "A costlier spin within one elite's strains."
+blurb = "A costlier spin within one unit's overclocks."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""

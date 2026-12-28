@@ -68,4 +68,4 @@
 - [Lottery spins](lottery-spins.md) — 23 Dec: spins cost core samples, rising in whole cores; rerolls are meta; outcomes gated by the hull line (for now)
 - [The quiet is the prey's](quiet-is-the-prey.md) — 23 Dec: worlds are quiet out of fear, swarm never hides (no stealth upgrades); detection path; defences only delay
 - [Cost gates the run tree](cost-gates-run-tree.md) — 23 Dec: no caps in-run, rising cost is the gate; unaffordable branch goes OUT OF REACH for the round, share flows to others
-- [Drone tiers and PROVISION](drone-tiers-provision.md) — 28 Dec: lottery-only third tier per drone, lottery-only drone types, base meta branch to carry more home and start with more
+- [Drone tiers and PROVISION](drone-tiers-provision.md) — 28 Dec: tiers Normal/Elite/Overclocked (OC lottery-only, erratic), lottery-only drone types, base meta branch to carry more home and start with more

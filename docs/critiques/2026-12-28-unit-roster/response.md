@@ -107,3 +107,10 @@ with ±1-2% perturbations, medians and spreads).
 None between critics that the grade doesn't settle. One rule pulls against another:
 art-style.md §3 allows sagging sinew cables on a machine, and the 13 Dec ruling says nothing
 reaches from the mother swarm as one thing. The LIFT follows the 13 Dec ruling.
+
+## After: the tiers named (28 Dec)
+
+Benjamin: "the verbage for higher tier units will be Normal, Elite, and Overclocked. OC Units behave erratically as you
+outlined." STRAIN, the working name in the proposal and the reviews above, is now Overclocked (OC) in
+docs/design/unit-roster.md, docs/design/upgrade-ideas.md and data/meta-tree.toml (nodes "OC <UNIT>"; each overclock
+keeps its own name, CREEP, THROAT ...). The reviews keep their words.

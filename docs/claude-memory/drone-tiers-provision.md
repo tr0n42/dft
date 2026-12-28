@@ -1,6 +1,6 @@
 ---
 name: drone-tiers-provision
-description: 28 Dec: every drone gets a lottery-only third tier; some drone types are lottery-only; a base meta branch for carrying more home and starting with more material and energy
+description: 28 Dec: tiers are Normal, Elite, Overclocked (OC, lottery only, erratic); some drone types are lottery-only; a base meta branch for carrying more home and starting with more material and energy
 metadata:
   type: project
 ---
@@ -10,7 +10,7 @@ Benjamin, 28 Dec 2026: "I'd like to add more progression to the game in the form
 **Why:** more progression through drone types; the lottery gets things that can't be bought.
 
 **How to apply:**
-- Tiers: base (meta unlock), elite (meta, [[elite-variants]]), third tier (lottery only).
+- Tiers: Normal (meta unlock), Elite (meta, [[elite-variants]]), Overclocked / OC (lottery only). Benjamin, 28 Dec: "the verbage for higher tier units will be Normal, Elite, and Overclocked. OC Units behave erratically as you outlined." Each overclock keeps its own name (CREEP, THROAT ...); tree nodes are "OC <UNIT>". Never say "strain" (the old working name).
 - Lottery-only drone types sit beside the necromancer ([[necromancer-lottery]]).
 - The base branch (proposed name PROVISION) gathers pulse lens, brood seed, arrival fleet and new carry-home and start-with nodes.
 - Measured 28 Dec on tutorial 0: more opening stock alone didn't speed a run, so the branch needs sinks for it.

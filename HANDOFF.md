@@ -4352,8 +4352,10 @@ what is owed).
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with
 more material and energy, with the critics judging how well each would work. Done as a proposal;
-nothing built. **Waiting on him:** the questions at the end of docs/design/unit-roster.md (the
-third tier's name, strain beside or instead of the elite, which units to keep, TITHE). The older
+nothing built. **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
+units behave erratically, by the rules in the roster. **Waiting on him:** the rest of the questions
+at the end of docs/design/unit-roster.md (OC beside or instead of the elite, which units to keep,
+TITHE). The older
 question (research landing one upgrade at a time in the tutorial) is still unanswered too.
 
 - **Measured first** (tutsweep on tutorial 0, each stand-in nine times with small perturbations;
@@ -4367,8 +4369,8 @@ question (research landing one upgrade at a time in the tutorial) is still unans
   finding accepted or deferred (the big units' frame costs, measured before each is built).
 - **The roster** (docs/design/unit-roster.md): HARROW, THE LIFT (one courier rope per flock,
   growing through the tiers: the cinematic critic's challenge), WEDGEROOT, BROOD SHIP, TENDER,
-  DOWSER, MAW, HELIOSTAT FLOCK, each with a run branch, an elite and a lottery strain; strains for
-  the planned units; lottery-only PHAGE, SHEPHERD, THE WORM, GATEMOUTH HOME; the strain rules; the
+  DOWSER, MAW, HELIOSTAT FLOCK, each with a run branch, an elite and a lottery overclock (OC); OC
+  tiers for the planned units; lottery-only PHAGE, SHEPHERD, THE WORM, GATEMOUTH HOME; the OC rules; the
   PROVISION branch (PULSE ORDER, TIGHT PULSE, KEPT PARTS, TITHE, STARTER RIGS, FUEL STORES, OUTWARD
   LENS; pulse lens, brood seed, arrival fleet moved in). Cut: the sling, the assayer as a drone,
   the extra worms, copies of toybox weapons.
