@@ -75,6 +75,33 @@ pub use exit::ExitView;
 pub use prize::PrizeView;
 pub use research::{BranchView, LevelView, LineView};
 pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView, StoreView};
+#[path = "units/rigs.rs"]
+mod rigs;
+pub use rigs::{RigKind, RigView, Tier, TAKEOVER_S, RIG_DESCEND, RIG_LEAVE, RIG_TAKEOVER};
+#[path = "units/rig_tiller.rs"]
+mod rig_tiller;
+#[path = "units/rig_fracker.rs"]
+mod rig_fracker;
+#[path = "units/rig_express.rs"]
+mod rig_express;
+#[path = "units/rig_dowser.rs"]
+mod rig_dowser;
+#[path = "units/rig_tender.rs"]
+mod rig_tender;
+#[path = "units/rig_siphon.rs"]
+mod rig_siphon;
+#[path = "units/rig_helios.rs"]
+mod rig_helios;
+#[path = "units/rig_maw.rs"]
+mod rig_maw;
+#[path = "units/rig_necromancer.rs"]
+mod rig_necromancer;
+#[path = "units/rig_phage.rs"]
+mod rig_phage;
+#[path = "units/rig_shepherd.rs"]
+mod rig_shepherd;
+#[path = "units/rig_eater.rs"]
+mod rig_eater;
 #[path = "units/forester.rs"]
 mod forester;
 #[path = "units/abductor.rs"]
@@ -89,7 +116,7 @@ pub use slots::{slot_id, SlotCloud, SlotTripView, SLOT_LOST, SLOT_RETIRED};
 pub use far::{Far, COVER_PER_M, FAR_BUDGET, FAR_MPP, SECTOR_M};
 pub use fauna::AnimalView;
 #[allow(unused_imports)]
-use {abductor::*, cutter::*, fauna::*, forester::*, heatsink::*, opener::*, platform::*, sapper::*, tunneler::*};
+use {abductor::*, cutter::*, fauna::*, forester::*, heatsink::*, opener::*, platform::*, rigs::*, sapper::*, tunneler::*};
 pub use fleet::{Call, FleetBooks};
 pub use hauler::{Hauler, HaulerState, HaulerTiers, HaulerView, HAULER_LEVERS, HAULER_LEVER_N};
 use crate::energy::{Source, Use};

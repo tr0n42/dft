@@ -1,0 +1,181 @@
+//! The tiller, "the Mole-cricket plough" (docs/art-direction/2026-12-28-unit-
+//! set/direction.md): 28 x 11 blocks, a domed PRIMER shield at the front over
+//! two toothed STEEL shovel claws, four stepped RUST back plates behind, a
+//! swarm-colour slit under the shield's lip, dust caked on top. It works with
+//! the shield at the ground and the back raised, the claws scooping unevenly
+//! left and right; it lurches between spots, the back plates trailing.
+//!
+//! Elite (the seam-follower): the back armour raised 2 with a lit STEEL lip,
+//! refit plates, BRASS collars, a second lamp, the snout under the claws.
+//! Overclocked (RAMPAGE): the graft on its back, TEMPER round it, a filament
+//! to the claws; the claws scoop twice as fast on a surge.
+
+use super::*;
+use crate::parts::{BRASS, OIL, PRIMER, RUST, STEEL, TEMPER};
+
+fn put(pen: &mut Pen, f: &Frame, u: i32, w: i32, c: [f32; 4]) {
+    pen.block(u as f32 * f.face, w as f32, c);
+}
+
+pub fn draw(rg: &RigView, f: &Frame, _v: &View, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let id = rg.id;
+    let elite = rg.tier != Tier::Normal;
+    let oc = rg.tier == Tier::Overclocked;
+    let g = graft_state(rg, f.now);
+    let working = rg.state == 1;
+    let flying = rg.state == dft_sim::swarm::RIG_DESCEND || rg.state == dft_sim::swarm::RIG_LEAVE;
+    let t = f.now as f32;
+    // (Elite: steadier; Overclocked: the claws race on a surge.)
+    let rate = if g.surging { 2.2 } else if elite { 1.1 } else { 1.0 };
+    let (ju, jw) = (g.shudder.0 as i32, g.shudder.1 as i32);
+    // Raised at the back while it works; level as it lurches.
+    let tilt = if working { 2 } else { 0 };
+    // Its centre sits on the ground; lift it while flying (folded, claws in).
+    let lift = if flying { 3 } else { 0 };
+    let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
+    let graft_at = (-6, 8 + tilt + if elite { 2 } else { 0 });
+    let gc = (graft_at.0 as f32 + 2.0, graft_at.1 as f32 + 2.0);
+    let temper = |u: i32, w: i32| -> Option<[f32; 4]> {
+        if !oc {
+            return None;
+        }
+        let d = ((u as f32 - gc.0).powi(2) + (w as f32 - gc.1).powi(2)).sqrt();
+        temper_at(d, g.bloom, id, u, w).map(|c| grain(c, id, u, w))
+    };
+
+    // Legs: three short sinew legs under the back, stepping as it lurches.
+    for (k, lu) in [-10, -5, 0].into_iter().enumerate() {
+        let step = if rg.state == 2 { ((t * 5.0 + k as f32 * 2.1).sin() * 1.5) as i32 } else { 0 };
+        for w in 0..2 {
+            put(&mut pen, f, lu + step * (1 - w) + ju, w + lift + jw, lin(0.1, 0.1, 0.12));
+        }
+    }
+
+    // The back: four stepped plates, each a block lower than the one in front,
+    // trailing (a block of lag each) while it lurches.
+    for k in 0..4 {
+        let u0 = -14 + k * 4;
+        let top0 = 5 + k + tilt * (3 - k) / 3 + if elite && k >= 1 { 2 } else { 0 };
+        let lag = if rg.state == 2 { (((t * 3.0) - k as f32 * 0.7).sin() * 0.8).round() as i32 } else { 0 };
+        // (Each plate arched, overlapping the one behind it by a block: a
+        // carapace, not a row of boxes.)
+        for du in -1..4 {
+            let u = u0 + du;
+            let top = top0 - if du == -1 || du == 3 { 1 } else { 0 };
+            for w in 2..=top {
+                let wl = w + lag + lift + jw;
+                let uu = u + ju;
+                let colour = if let Some(c) = temper(u, w) {
+                    c
+                } else if w == top && elite && k >= 1 {
+                    // The Elite's lit lip.
+                    grain(STEEL[0], id, u, w)
+                } else if w >= top - 1 {
+                    // Caked with the ground's dust.
+                    let d = 0.32 + 0.08 * sh(id, u, w);
+                    lin(d * 1.05, d, d * 0.88)
+                } else if elite && refit_plate(id, u, w) {
+                    grain(PRIMER[1], id, u, w)
+                } else if du == -1 {
+                    // The plate's seam: grime, and a rivet every 4 on the Elite.
+                    if elite && w % 4 == 0 { grain(BRASS[1], id, u, w) } else { grain(RUST[3], id, u, w) }
+                } else {
+                    grain(RUST[(1 + (sh(id, u, w) * 2.0) as usize).min(3)], id, u, w)
+                };
+                put(&mut pen, f, uu, wl, colour);
+            }
+        }
+    }
+
+    // The shield: a dome 12 wide and 9 tall over the claws, a step lighter
+    // than the back, its top caked in dust.
+    for du in 0..12 {
+        let u = 2 + du;
+        let x = du as f32 - 5.5;
+        let top = (9.0 - x * x / 6.0).round() as i32 + 1;
+        for w in 3..=top {
+            let colour = if let Some(c) = temper(u, w) {
+                c
+            } else if w >= top - 1 {
+                let d = 0.36 + 0.08 * sh(id, u, w);
+                lin(d * 1.05, d, d * 0.88)
+            } else if w == 3 {
+                grain(PRIMER[3], id, u, w)
+            } else {
+                grain(PRIMER[(sh(id, u, w) * 1.6) as usize], id, u, w)
+            };
+            put(&mut pen, f, u + ju, w + lift + jw, colour);
+        }
+    }
+    // The slit lamp under the shield's lip.
+    put(&mut pen, f, 10 + ju, 4 + lift + jw, f.light(1.0));
+    put(&mut pen, f, 11 + ju, 4 + lift + jw, f.light(1.0));
+    if elite {
+        // The second lamp group, on the back.
+        put(&mut pen, f, -7 + ju, 6 + tilt + lift + jw, f.light(0.9));
+        put(&mut pen, f, -6 + ju, 6 + tilt + lift + jw, f.light(0.9));
+    }
+
+    // The claws: two toothed shovels, 6 x 5, the far one a step darker and a
+    // block up; each scoops on its own rhythm (0.6-0.9 s, seeded), down and
+    // forward into the ground, then up and back over the shoulder.
+    for (k, far) in [(0u32, false), (1, true)] {
+        let period = 0.6 + 0.3 * sh(id, k as i32, 3);
+        let ph = ((t * rate / period) + sh(id, k as i32, 4) * 3.0).rem_euclid(1.0);
+        let (reach, dip) = if working {
+            if ph < 0.45 {
+                ((ph / 0.45 * 2.0) as i32, -((ph / 0.45) * 2.0) as i32)
+            } else {
+                (2 - ((ph - 0.45) / 0.55 * 3.0) as i32, -2 + ((ph - 0.45) / 0.55 * 5.0) as i32)
+            }
+        } else if flying {
+            (-3, 2)
+        } else {
+            (0, 0)
+        };
+        let u0 = 8 + reach + if far { -1 } else { 0 };
+        let w0 = dip + if far { 1 } else { 0 } + lift;
+        let dark = if far { 0.75 } else { 1.0 };
+        let shovel = ["   #####", " #######", "########", "########", "#######", "w w w w"];
+        for (row, line) in shovel.iter().enumerate() {
+            for (c, ch) in line.bytes().enumerate() {
+                if ch == b' ' {
+                    continue;
+                }
+                let (u, w) = (u0 + c as i32, w0 + 5 - row as i32);
+                let colour = if ch == b'w' {
+                    // Teeth: STEEL with TEMPER straw at the tips, OIL between.
+                    c3(TEMPER[0], dark)
+                } else if row == 3 && c % 2 == 1 {
+                    c3(OIL[0], 1.5)
+                } else if elite && c == 0 && row == 2 {
+                    // The Elite's BRASS collar at the joint.
+                    c3(BRASS[1], dark)
+                } else {
+                    c3(STEEL[(1 + (sh(id, u, w + k as i32) * 1.8) as usize).min(2)], dark)
+                };
+                put(&mut pen, f, u + ju, w + jw, colour);
+            }
+        }
+    }
+    if elite {
+        // The seam-follower snout: a probe under the claws, its tip lit.
+        for w in -3..1 {
+            put(&mut pen, f, 12 + ju, w + lift + jw, if w == -3 { f.light(0.8) } else { grain(STEEL[1], id, 12, w) });
+        }
+    }
+
+    if oc {
+        draw_graft(&mut pen, f, &g, id, graft_at.0 + ju, graft_at.1 + lift + jw, 5);
+        draw_filament(&mut pen, f, &g, (graft_at.0 + 4, graft_at.1 + 2), (11, 4 + lift));
+    }
+    drop(pen);
+
+    // Dust off the claws while they bite (near-grey, thin).
+    if working && rg.b + rg.c > 0.0 {
+        let (cx, cy) = f.world(12.0 * f.face, 1.0);
+        let k = ((rg.b + rg.c) / 30.0).clamp(0.2, 1.0);
+        let side = if f.face > 0.0 { -1.0 } else { 1.0 };
+        crate::smoke::wisp(cx, cy, f.now, 0.8 * k, side, 0.0);
+    }
+}

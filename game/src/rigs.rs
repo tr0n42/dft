@@ -1,0 +1,333 @@
+//! The rigs on screen (dft-sim units/rigs.rs): the units Benjamin approved on
+//! 28 Dec and the lottery's, each drawn by its own file under rigs/, and what
+//! every tier shares (docs/art-direction/2026-12-28-unit-set/direction.md):
+//!
+//! - Elite, "the Forge refit": raised armour with a lit STEEL lip, fresh PRIMER
+//!   refit plates among the weathered livery, BRASS collars, a second lamp
+//!   group, the fix shown, steadier motion.
+//! - Overclocked, "the Accelerator's graft": one off-centre wet organ with a
+//!   VAT core that lights what is near it, TEMPER bloom on the hull round it,
+//!   filaments to the working part, surges and stalls (the sim's pace), and
+//!   the takeover: a rope of couriers bringing the VAT pod down from the
+//!   mother swarm the first time.
+//!
+//! --rig tiller:elite,maw:oc makes them (free, to watch) --rig-at game s in
+//! (20 by default) over the busiest flock (or --view's point with
+//! --rig-here), and the view follows the first.
+
+use bevy::prelude::*;
+use dft_sim::swarm::{RigKind, RigView, Tier};
+
+use crate::units::{lin, lina, shade, Pen};
+use crate::view::View;
+
+mod tiller;
+mod fracker;
+mod express;
+mod dowser;
+mod tender;
+mod siphon;
+mod helios;
+mod maw;
+mod necromancer;
+mod phage;
+mod shepherd;
+mod eater;
+
+pub struct RigsPlugin;
+
+impl Plugin for RigsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (press_rigs, follow_rig));
+    }
+}
+
+/// The Evolutionary Accelerator's vat fluid (homeworld.rs), the Overclocked
+/// graft's core: lightest first. [needs Benjamin: a new game-wide palette.]
+pub const VAT: [[f32; 3]; 3] = [[220.0 / 255.0, 1.0, 235.0 / 255.0], [150.0 / 255.0, 235.0 / 255.0, 190.0 / 255.0], [110.0 / 255.0, 170.0 / 255.0, 146.0 / 255.0]];
+
+/// The rigs asked for on the command line, made once the game is that far in.
+fn press_rigs(o: Res<crate::Options>, run: Option<Res<crate::Run>>, view: Res<View>, mut done: Local<bool>) {
+    let Some(run) = run else { return };
+    if *done || o.rigs.is_empty() || run.0.out.lock().stats.time < o.rig_at {
+        return;
+    }
+    *done = true;
+    let here = o.rig_here.then(|| o.view.map_or((view.x, view.y), |v| (v.0, v.1)));
+    let mut c = run.0.control.lock();
+    for (i, (k, t)) in o.rigs.iter().enumerate() {
+        // (Side by side along the ground when several share one place.)
+        let over = here.map(|p| {
+            let r = (p.0 * p.0 + p.1 * p.1).sqrt().max(1.0);
+            let a = p.1.atan2(p.0) + i as f64 * 90.0 / r;
+            (a.cos() * r, a.sin() * r)
+        });
+        if let Some(slot) = c.rigs.iter_mut().find(|s| s.is_none()) {
+            *slot = Some((*k, *t, over));
+        }
+    }
+}
+
+/// With --rig: the view kept on the first rig made (unless --rig-still).
+fn follow_rig(o: Res<crate::Options>, run: Option<Res<crate::Run>>, mut view: ResMut<View>) {
+    let Some(run) = run else { return };
+    if o.rigs.is_empty() || o.rig_still {
+        return;
+    }
+    let out = run.0.out.lock();
+    let Some(r) = out.rigs.first() else { return };
+    let t = out.stats.time;
+    let (x, y) = r.at(t);
+    let rr = (x * x + y * y).sqrt().max(1.0);
+    let up = o.rig_up;
+    view.x = x + x / rr * up;
+    view.y = y + y / rr * up;
+}
+
+/// Where one rig is drawn this frame, and its light.
+pub struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub p: Vec2,
+    pub half: f32,
+    /// The way along the ground its +u points (radians on screen).
+    pub angle: f32,
+    /// +1 when its front is at +u, -1 mirrored.
+    pub face: f32,
+    pub now: f64,
+    pub real_t: f64,
+    pub lc: [f32; 3],
+    pub lamp: f32,
+    pub cell_px: f32,
+}
+
+impl Frame {
+    /// A point in the world from its own frame (u along its +u, w up; m).
+    pub fn world(&self, u: f32, w: f32) -> (f64, f64) {
+        let (s, c) = (self.angle as f64).sin_cos();
+        (self.x + u as f64 * c - w as f64 * s, self.y + u as f64 * s + w as f64 * c)
+    }
+
+    /// The swarm's lamp colour at strength k.
+    pub fn light(&self, k: f32) -> [f32; 4] {
+        let k = k * self.lamp;
+        lin(self.lc[0] * k, self.lc[1] * k, self.lc[2] * k)
+    }
+}
+
+/// Draw every rig in view into the haulers' mesh (after the specialists).
+#[allow(clippy::too_many_arguments)]
+pub fn draw(rigs: &[RigView], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, lc: [f32; 3], pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let [l, b, r, t] = bounds;
+    for rg in rigs {
+        let (x, y) = rg.at(now);
+        // (Its takeover's rope and its thrown spoil reach far from it: the
+        // honest box is its whole span, cull.rs.)
+        let reach = 160.0 + if rg.took_at > -1e8 { (rg.mother.0 - x).hypot(rg.mother.1 - y) } else { 0.0 };
+        if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
+            continue;
+        }
+        let a = y.atan2(x);
+        let up_angle = (a - std::f64::consts::FRAC_PI_2) as f32;
+        let f = Frame {
+            x,
+            y,
+            p: v.to_screen(x, y),
+            half: cell_px * 0.5,
+            angle: up_angle,
+            // (The sim's +dir runs anticlockwise round the body; +u here is clockwise.)
+            face: -rg.dir.signum(),
+            now,
+            real_t,
+            lc,
+            lamp: crate::lights::Lights::pulse(real_t, a),
+            cell_px,
+        };
+        if rg.took_at > -1e8 {
+            takeover_rope(rg, &f, v, pos, col);
+        }
+        match rg.kind {
+            RigKind::Tiller => tiller::draw(rg, &f, v, pos, col),
+            RigKind::Fracker => fracker::draw(rg, &f, v, pos, col),
+            RigKind::Express => express::draw(rg, &f, v, pos, col),
+            RigKind::Dowser => dowser::draw(rg, &f, v, pos, col),
+            RigKind::Tender => tender::draw(rg, &f, v, pos, col),
+            RigKind::Siphon => siphon::draw(rg, &f, v, pos, col),
+            RigKind::Helios => helios::draw(rg, &f, v, pos, col),
+            RigKind::Maw => maw::draw(rg, &f, v, pos, col),
+            RigKind::Necromancer => necromancer::draw(rg, &f, v, pos, col),
+            RigKind::Phage => phage::draw(rg, &f, v, pos, col),
+            RigKind::Shepherd => shepherd::draw(rg, &f, v, pos, col),
+            RigKind::Eater => eater::draw(rg, &f, v, pos, col),
+        }
+    }
+}
+
+/// A block's own shade in [0, 1) (the same every frame).
+pub fn sh(id: u32, u: i32, w: i32) -> f32 {
+    shade(id, u, w)
+}
+
+/// sRGB 0-1 to the mesh's colour, times k.
+pub fn c3(c: [f32; 3], k: f32) -> [f32; 4] {
+    lin(c[0] * k, c[1] * k, c[2] * k)
+}
+
+/// A palette step with the block's grain (a few percent either way).
+pub fn grain(c: [f32; 3], id: u32, u: i32, w: i32) -> [f32; 4] {
+    c3(c, 0.93 + 0.14 * sh(id, u, w))
+}
+
+/// The Elite's refit: whether block (u, w) is one of the fresh PRIMER plates
+/// (30-50% of plates; a plate is 4 x 3 blocks).
+pub fn refit_plate(id: u32, u: i32, w: i32) -> bool {
+    sh(id ^ 0xE11E, u.div_euclid(4), w.div_euclid(3)) < 0.4
+}
+
+/// The Overclocked graft's state this frame: how far its TEMPER bloom has
+/// spread (blocks; full after the takeover), how hard it shudders now, its
+/// core's light (0-1).
+pub struct Graft {
+    pub bloom: f32,
+    pub shudder: (f32, f32),
+    pub light: f32,
+    pub surging: bool,
+}
+
+pub fn graft_state(rg: &RigView, now: f64) -> Graft {
+    if rg.tier != Tier::Overclocked {
+        return Graft { bloom: 0.0, shudder: (0.0, 0.0), light: 0.0, surging: false };
+    }
+    let since_take = now - rg.took_at;
+    // The takeover: the pod comes down (0-2 s), clamps on and sinks in
+    // (2-2.5), the TEMPER spreads (2.5-4.5), the unit convulses (3.5-4.5).
+    let taking = rg.state == dft_sim::swarm::RIG_TAKEOVER;
+    let bloom = if taking { (((since_take - 2.5) / 2.0).clamp(0.0, 1.0) * 12.0) as f32 } else { 12.0 };
+    let attached = !taking || since_take > 2.0;
+    let convulse = taking && since_take > 3.5;
+    // Stalled: a 1-block shudder at about 3 Hz (motion, never a shimmer).
+    let stalled = rg.mood == 2;
+    let shudder = if stalled || convulse {
+        let k = (now * 3.1 * std::f64::consts::TAU).sin();
+        let j = (now * 2.3 * std::f64::consts::TAU + 1.0).sin();
+        ((k.signum() * if k.abs() > 0.3 { 1.0 } else { 0.0 }) as f32, (j.signum() * if j.abs() > 0.6 { 1.0 } else { 0.0 }) as f32)
+    } else {
+        (0.0, 0.0)
+    };
+    // Its light flickers irregularly (never periodic: two unrelated rates).
+    let fl = 0.75 + 0.25 * (((now * 1.7).sin() * (now * 4.3 + 2.0).sin()) as f32).abs();
+    Graft { bloom, shudder, light: if attached { fl * if rg.mood == 1 { 1.3 } else { 1.0 } } else { 0.0 }, surging: rg.mood == 1 }
+}
+
+/// TEMPER's step for a hull block `d` blocks from the graft (None outside the
+/// bloom), with a ragged stepped edge.
+pub fn temper_at(d: f32, bloom: f32, id: u32, u: i32, w: i32) -> Option<[f32; 3]> {
+    let edge = bloom * (0.8 + 0.4 * sh(id ^ 0x7E3, u / 2, w / 2));
+    if d > edge || bloom <= 0.0 {
+        return None;
+    }
+    let k = ((d / edge.max(1.0)) * 4.0).floor() as usize;
+    Some(crate::parts::TEMPER[k.min(3)])
+}
+
+/// The graft itself: a wet organ of plates and sacs, its core VAT, `n` blocks
+/// square (at least 4) with its lower-left at (u0, w0) in body coords (front at
+/// +u), and its light into the light pass (6-10 m).
+pub fn draw_graft(pen: &mut Pen, f: &Frame, g: &Graft, id: u32, u0: i32, w0: i32, n: i32) {
+    if g.light <= 0.0 {
+        return;
+    }
+    let c = (n as f32 - 1.0) * 0.5;
+    for du in 0..n {
+        for dw in 0..n + 1 {
+            let (x, y) = (du as f32 - c, dw as f32 - c);
+            let d = (x * x + y * y * 1.2).sqrt();
+            // A lumpy outline (sacs), never a circle.
+            let edge = c + 0.6 + 0.8 * sh(id ^ 0x6AF7, du, dw);
+            if d > edge {
+                continue;
+            }
+            let colour = if d < c * 0.45 {
+                c3(VAT[0], g.light)
+            } else if d < c * 0.8 {
+                c3(VAT[1], 0.85 + 0.15 * g.light)
+            } else if sh(id ^ 0x5AC, du, dw) < 0.5 {
+                // Plates over the sacs, wet: OIL with VERDI.
+                c3(crate::parts::VERDI[2], 0.8)
+            } else {
+                c3(crate::parts::OIL[0], 1.4)
+            };
+            pen.block((u0 + du) as f32 * f.face, (w0 + dw) as f32, colour);
+        }
+    }
+    let (wx, wy) = f.world((u0 as f32 + c) * f.face, w0 as f32 + c);
+    crate::fx::emit(wx, wy, 8.0, [220.0, 255.0, 235.0], 0.9 * g.light);
+}
+
+/// A sagging filament from the graft to the working part (body coords, front
+/// at +u): a chain of blocks, beads of VAT moving along it.
+pub fn draw_filament(pen: &mut Pen, f: &Frame, g: &Graft, from: (i32, i32), to: (i32, i32)) {
+    if g.light <= 0.0 {
+        return;
+    }
+    let n = ((to.0 - from.0).abs().max((to.1 - from.1).abs()) as usize).max(2);
+    let sag = 2.0 + n as f32 * 0.12;
+    let mut last = ((from.0 as f32 * f.face) as i32, from.1);
+    for i in 0..=n {
+        let k = i as f32 / n as f32;
+        let u = from.0 as f32 + (to.0 - from.0) as f32 * k;
+        let w = from.1 as f32 + (to.1 - from.1) as f32 * k - sag * 4.0 * k * (1.0 - k);
+        let q = ((u * f.face).round() as i32, w.round() as i32);
+        let bead = ((k * 6.0 - (f.real_t as f32) * 1.5).rem_euclid(1.0)) < 0.18;
+        let colour = if bead { c3(VAT[1], g.light) } else { lin(0.12, 0.13, 0.15) };
+        pen.line(last, q, |_, _, _| colour);
+        last = q;
+    }
+}
+
+/// The takeover's rope: couriers bringing the VAT pod down from the mother
+/// swarm (0-2 s after it began), then going back up (2-4 s).
+fn takeover_rope(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let s = f.now - rg.took_at;
+    if !(0.0..4.5).contains(&s) {
+        return;
+    }
+    let top = rg.mother;
+    let bottom = f.world(0.0, 14.0);
+    // The pod: down the rope 0-2 s.
+    let k = (s / 2.0).clamp(0.0, 1.0);
+    let k = k * k * (3.0 - 2.0 * k);
+    let pod = (top.0 + (bottom.0 - top.0) * k, top.1 + (bottom.1 - top.1) * k);
+    let len = (top.0 - bottom.0).hypot(top.1 - bottom.1);
+    // Couriers along the rope: going down with it, then back up.
+    let n = ((len / 9.0) as usize).clamp(4, 60);
+    for i in 0..n {
+        let j = i as f64 / n as f64;
+        let ph = if s < 2.0 { (j + s * 0.12).fract() } else { (j - (s - 2.0) * 0.5).max(0.0) };
+        if s >= 2.0 && ph <= 0.0 {
+            continue;
+        }
+        // (Along a slight curve, each a little off it: a loose rope, not a line.)
+        let off = (sh(rg.id, i as i32, 7) as f64 - 0.5) * 6.0;
+        let p = (top.0 + (bottom.0 - top.0) * ph, top.1 + (bottom.1 - top.1) * ph);
+        let rr = (p.0 * p.0 + p.1 * p.1).sqrt().max(1.0);
+        let side = (-p.1 / rr, p.0 / rr);
+        let q = (p.0 + side.0 * (off + 8.0 * (ph * std::f64::consts::PI).sin()), p.1 + side.1 * (off + 8.0 * (ph * std::f64::consts::PI).sin()));
+        let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(q.0, q.1), f.half, f.angle);
+        pen.block(0.0, 0.0, lin(0.3, 0.31, 0.33));
+        pen.block(1.0, 0.0, f.light(0.9));
+    }
+    if s < 2.0 {
+        // The pod itself, 4x4, VAT through its plates.
+        let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(pod.0, pod.1), f.half, f.angle);
+        for du in -2..2 {
+            for dw in -2..2 {
+                let edge = du == -2 || du == 1 || dw == -2 || dw == 1;
+                let colour = if edge { c3(crate::parts::OIL[0], 1.5) } else { c3(VAT[0], 1.0) };
+                pen.block(du as f32, dw as f32, colour);
+            }
+        }
+        crate::fx::emit(pod.0, pod.1, 7.0, [220.0, 255.0, 235.0], 0.8);
+    }
+    let _ = lina;
+}

@@ -72,19 +72,19 @@ fn tunneler_rows() -> Vec<Vec<u8>> {
     rows
 }
 
-fn lin(r: f32, g: f32, b: f32) -> [f32; 4] {
+pub(crate) fn lin(r: f32, g: f32, b: f32) -> [f32; 4] {
     let k = Color::srgb(r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)).to_linear();
     [k.red, k.green, k.blue, 1.0]
 }
 
-fn lina(r: f32, g: f32, b: f32, a: f32) -> [f32; 4] {
+pub(crate) fn lina(r: f32, g: f32, b: f32, a: f32) -> [f32; 4] {
     let mut c = lin(r, g, b);
     c[3] = a;
     c
 }
 
 /// A number in [0, 1) from a few integers (for each block's own shade).
-fn shade(a: u32, b: i32, c: i32) -> f32 {
+pub(crate) fn shade(a: u32, b: i32, c: i32) -> f32 {
     dft_sim::noise::unit(dft_sim::noise::hash(a as u64, b as i64, c as i64, 0x0B17)) as f32
 }
 
@@ -109,14 +109,14 @@ fn bone(id: u32, u: i32, w: i32) -> [f32; 4] {
 /// Its blocks are laid onto upright cells snapped to the pixel grid and
 /// drawn when the pen is done (machines::Raster; art critic, 13 Dec: turned
 /// quads had soft edges off the grid).
-struct Pen<'a> {
+pub(crate) struct Pen<'a> {
     pos: &'a mut Vec<[f32; 3]>,
     col: &'a mut Vec<[f32; 4]>,
     ras: Option<crate::machines::Raster>,
 }
 
 impl<'a> Pen<'a> {
-    fn new(pos: &'a mut Vec<[f32; 3]>, col: &'a mut Vec<[f32; 4]>, p: Vec2, half: f32, angle: f32) -> Pen<'a> {
+    pub(crate) fn new(pos: &'a mut Vec<[f32; 3]>, col: &'a mut Vec<[f32; 4]>, p: Vec2, half: f32, angle: f32) -> Pen<'a> {
         Pen { pos, col, ras: Some(crate::machines::Raster::px(p, 2.0 * half, angle)) }
     }
 }
@@ -130,7 +130,7 @@ impl Drop for Pen<'_> {
 }
 
 impl Pen<'_> {
-    fn block(&mut self, u: f32, w: f32, c: [f32; 4]) {
+    pub(crate) fn block(&mut self, u: f32, w: f32, c: [f32; 4]) {
         if let Some(r) = self.ras.as_mut() {
             r.put(u, w, c);
         }
@@ -139,7 +139,7 @@ impl Pen<'_> {
     /// A run of blocks from one cell to another, one axis at a time, so
     /// it is always joined edge to edge (never a diagonal). `colour` gets
     /// the step's index and the cell.
-    fn line(&mut self, a: (i32, i32), b: (i32, i32), mut colour: impl FnMut(usize, i32, i32) -> [f32; 4]) -> usize {
+    pub(crate) fn line(&mut self, a: (i32, i32), b: (i32, i32), mut colour: impl FnMut(usize, i32, i32) -> [f32; 4]) -> usize {
         let (mut x, mut y) = a;
         let mut k = 0;
         self.block(x as f32, y as f32, colour(k, x, y));
@@ -160,7 +160,7 @@ impl Pen<'_> {
     }
 
     /// A shape of rows (top row first), its lower-left corner at (u0, w0).
-    fn rows(&mut self, rows: &[&str], u0: i32, w0: i32, mut colour: impl FnMut(u8, i32, i32) -> Option<[f32; 4]>) {
+    pub(crate) fn rows(&mut self, rows: &[&str], u0: i32, w0: i32, mut colour: impl FnMut(u8, i32, i32) -> Option<[f32; 4]>) {
         let h = rows.len() as i32;
         for (r, line) in rows.iter().enumerate() {
             for (c, ch) in line.bytes().enumerate() {

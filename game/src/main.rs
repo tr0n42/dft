@@ -141,6 +141,7 @@ mod eships;
 mod parts;
 mod rnd;
 mod rig;
+mod rigs;
 mod tiles;
 mod tune;
 mod units;
@@ -192,6 +193,14 @@ pub struct Options {
     pub watch: Option<String>,
     /// Press this unit's Watch button 30 game seconds in (--summon sapper).
     pub summon: Option<String>,
+    /// Rigs made free to watch (--rig tiller:elite,maw:oc), --rig-at game s in, over the
+    /// busiest flock or (--rig-here) --view's point; the view follows the first unless
+    /// --rig-still, --rig-up m over it (rigs.rs).
+    pub rigs: Vec<(dft_sim::swarm::RigKind, dft_sim::swarm::Tier)>,
+    pub rig_at: f64,
+    pub rig_here: bool,
+    pub rig_still: bool,
+    pub rig_up: f64,
     /// A charge under the middle of the view, 2 game seconds after --run-s
     /// (--test-blast 100, or 100,40,conv: 100 kt, 40 m down, conventional).
     pub test_blast: Option<sim::TestBlast>,
@@ -257,6 +266,11 @@ impl Options {
             pan: None,
             watch: None,
             summon: None,
+            rigs: Vec::new(),
+            rig_at: 20.0,
+            rig_here: false,
+            rig_still: false,
+            rig_up: 6.0,
             test_blast: None,
             more_blasts: Vec::new(),
             test_collapse: None,
@@ -391,6 +405,24 @@ impl Options {
                 "--film" => o.film = Some(val(i)?.parse().map_err(|_| "--film takes seconds")?),
                 "--watch" => o.watch = Some(val(i)?),
                 "--summon" => o.summon = Some(val(i)?),
+                "--rig" => {
+                    for one in val(i)?.split(',') {
+                        let mut p = one.split(':');
+                        let k = p.next().and_then(dft_sim::swarm::RigKind::parse).ok_or(format!("--rig: no unit called {one}"))?;
+                        let t = dft_sim::swarm::Tier::parse(p.next().unwrap_or("normal")).ok_or(format!("--rig: no tier in {one}"))?;
+                        o.rigs.push((k, t));
+                    }
+                }
+                "--rig-at" => o.rig_at = val(i)?.parse().map_err(|_| "--rig-at takes game seconds")?,
+                "--rig-up" => o.rig_up = val(i)?.parse().map_err(|_| "--rig-up takes metres")?,
+                "--rig-here" => {
+                    o.rig_here = true;
+                    used = 1;
+                }
+                "--rig-still" => {
+                    o.rig_still = true;
+                    used = 1;
+                }
                 "--test-collapse" => {
                     let v = val(i)?;
                     let parts: Vec<&str> = v.split(',').map(|x| x.trim()).collect();
@@ -712,7 +744,7 @@ fn main() {
     // was taken at once afterwards; 13 Dec. The lead-in runs faster once
     // the window is up: `shots`.)
     let lead = if o.test_blast.is_some() && !o.shots.is_empty() { 3 } else { sim::SPEEDS.len() - 1 };
-    let control = sim::Control { weights: None, drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused || campaign::HOLD.load(std::sync::atomic::Ordering::Relaxed), pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, sapper: None, blast: None, prime: None, collapse: None, quit: false };
+    let control = sim::Control { weights: None, drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused || campaign::HOLD.load(std::sync::atomic::Ordering::Relaxed), pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, rigs: [None; 8], sapper: None, blast: None, prime: None, collapse: None, quit: false };
     let script = match o.camera.as_deref().map(bench::parse) {
         Some(Ok(steps)) => Some(bench::Script::new(steps)),
         Some(Err(e)) => {
@@ -780,7 +812,7 @@ fn main() {
         .insert_resource(o)
         .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin, incoming::IncomingPlugin, runtree::RunTreePlugin, furnace_ship::FurnaceShipPlugin, treepage::TreePagePlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin, farview::FarViewPlugin))
-        .add_plugins(tape::TapePlugin)
+        .add_plugins((tape::TapePlugin, rigs::RigsPlugin))
         .add_plugins((campaign::CampaignPlugin, home::HomePlugin, homeworld::HomeWorldPlugin))
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);

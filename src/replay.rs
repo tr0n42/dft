@@ -139,6 +139,8 @@ pub enum Input {
     AttentionAgain { until: u64 },
     /// A number tuned live (src/tune.rs).
     Tune { key: String, value: f64 },
+    /// A rig (units/rigs.rs) made free to watch, in a tier, over a point or the busiest flock.
+    Rig { kind: crate::swarm::RigKind, tier: crate::swarm::Tier, over: Option<(f64, f64)> },
 }
 
 impl Input {
@@ -306,6 +308,7 @@ impl Sim {
             Input::PrimeTime(t) => self.prime_time_s = t,
             Input::FrontTime(t) => self.front_time_s = t,
             Input::Summon(u) => return Some(self.summon(u)),
+            Input::Rig { kind, tier, over } => return Some(self.spawn_rig(kind, tier, over)),
             Input::SendSapper { over, kt } => return Some(self.send_sapper(over, kt)),
             Input::DropAccumulator { over, tier } => return Some(self.drop_accumulator(over, tier)),
             Input::ResearchWeights(w) => self.set_research_weights(&w),
@@ -611,6 +614,7 @@ fn write_input(i: &Input) -> String {
         Input::FinishBlasts => "finish".into(),
         Input::AttentionAgain { until } => format!("again {until}"),
         Input::Tune { key, value } => format!("tune {key} {}", f(*value)),
+        Input::Rig { kind, tier, over } => format!("rig {} {} {}", kind.name(), tier.name(), over.map_or("-".into(), |o| format!("{} {}", f(o.0), f(o.1)))),
     }
 }
 
@@ -683,6 +687,11 @@ fn read_input(s: &str) -> Result<Input, String> {
         "finish" => Input::FinishBlasts,
         "again" => Input::AttentionAgain { until: int(1)? as u64 },
         "tune" => Input::Tune { key: word(1)?.to_string(), value: num(2)? },
+        "rig" => Input::Rig {
+            kind: crate::swarm::RigKind::parse(word(1)?).ok_or("unknown rig")?,
+            tier: crate::swarm::Tier::parse(word(2)?).ok_or("unknown tier")?,
+            over: if word(3)? == "-" { None } else { Some((num(3)?, num(4)?)) },
+        },
         k => return Err(format!("unknown input {k}")),
     })
 }

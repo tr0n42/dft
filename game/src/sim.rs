@@ -69,6 +69,8 @@ pub struct Control {
     /// An Accumulator with this device (0 the furnace .. 4 the black hole)
     /// dropped over this point (the Watch panel); answered in Out::acc_dropped.
     pub drop_acc: Option<(u8, (f64, f64))>,
+    /// Rigs to make (free, to watch): kind, tier, over a point or the busiest flock (rigs.rs).
+    pub rigs: [Option<(dft_sim::swarm::RigKind, dft_sim::swarm::Tier, Option<(f64, f64)>)>; 8],
     /// The player's weights for the run tree's branches (the run tree panel), to send.
     pub weights: Option<([f64; 8], usize)>,
     /// A test blast under the middle of the view (--test-blast).
@@ -413,6 +415,8 @@ pub struct Out {
     pub summoned: Option<(dft_sim::production::Unit, Result<u32, String>)>,
     /// The answer to Control::drop_acc: the new Accumulator's id, or why none.
     pub acc_dropped: Option<Result<u32, String>>,
+    /// The rigs (units/rigs.rs), for drawing.
+    pub rigs: Vec<dft_sim::swarm::RigView>,
     /// How hot the molten rock on screen is (see `HeatGrid`), when new.
     pub heat: Option<HeatGrid>,
     /// Changed places since the screen last took them.
@@ -969,6 +973,12 @@ fn run(shared: &Shared) {
             if let Some((w, n)) = weights {
                 s.apply(Input::ResearchWeights(w[..n.min(8)].to_vec()));
             }
+            let rigs = std::mem::take(&mut shared.control.lock().rigs);
+            for (kind, tier, over) in rigs.into_iter().flatten() {
+                if let Some(Err(e)) = s.apply(Input::Rig { kind, tier, over }) {
+                    eprintln!("rig {}: {e}", kind.name());
+                }
+            }
             let drop_acc = shared.control.lock().drop_acc.take();
             if let Some((tier, over)) = drop_acc {
                 let r = s.apply(Input::DropAccumulator { over, tier }).unwrap_or_else(|| Err("no answer".into()));
@@ -1229,6 +1239,7 @@ fn run(shared: &Shared) {
                 stats.blasts = s.blasts_pending();
                 let haulers = s.hauler_views();
                 let units = s.unit_views();
+                let rigs = s.rig_views();
                 stats.sapper_armed = units.iter().any(|u| u.kind == dft_sim::production::Unit::Sapper && u.state == 3);
                 let animals = s.animal_views();
                 stats.haulers = haulers.len();
@@ -1537,6 +1548,7 @@ fn run(shared: &Shared) {
                 out.hubs = hubs;
                 out.haulers = haulers;
                 out.units = units;
+                out.rigs = rigs;
                 out.animals = animals;
                 out.mother = mother;
                 if heights.is_some() {

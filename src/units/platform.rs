@@ -226,6 +226,8 @@ pub struct Units {
     /// A unit is being made free to watch (see `Sim::summon`): it takes
     /// nothing the swarm made (a sapper casts its own charge).
     pub(super) summoning: bool,
+    /// The units approved on 28 Dec and the lottery's (units/rigs.rs).
+    pub(super) rigs: Vec<Rig>,
 }
 
 /// What the ground units have done, for tests and reports.
@@ -705,6 +707,7 @@ impl Sim {
         self.unit_prof[U_HEATSINK] += q - q1;
         let ab = self.unit_prof[U_ABDUCTOR];
         self.walkers_work();
+        self.rigs_work();
         self.accumulators_work();
         self.furnace_work();
         self.arrival_work();
@@ -1330,6 +1333,7 @@ impl Sim {
         mix(u.cracked);
         mix(u.frozen_kg.to_bits());
         mix(u.harvested_kg.to_bits());
+        mix(self.rigs_hash());
         for s in &u.sappers {
             mix(s.pos.0.to_bits());
             mix(s.pos.1.to_bits());

@@ -1064,7 +1064,7 @@ fn draw(
             let Fleet { paths, legs, .. } = &mut *fleet;
             paths.work(legs);
         }
-        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, (out.stats.hauler_capacity_kg, out.stats.hauler_cargo_per_tier))
+        (t, out.haulers.clone(), (out.units.clone(), out.animals.clone(), out.rigs.clone()), std::mem::take(&mut out.booms), out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), if icons { out.hubs.clone() } else { Vec::new() }, (out.stats.hauler_capacity_kg, out.stats.hauler_cargo_per_tier))
     };
     let ms_out = t_out.elapsed().as_secs_f64() * 1000.0;
     let t_take = std::time::Instant::now();
@@ -2409,6 +2409,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         }
         dp.mark(3);
         crate::units::draw(&units.0, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &mut pos, &mut col);
+        crate::rigs::draw(&units.2, now, real_t, &v, [l, b, r, t], cell_px, lc, &mut pos, &mut col);
         dp.mark(4);
         // (Spotter drones: one for each strike or beam called in.)
         {
