@@ -834,6 +834,11 @@ impl Bodies {
         self.shown = s;
     }
 
+    /// Whether rock thrown from `c` now flies in sight (else it is set down at once).
+    pub fn shown(&self, c: Cell) -> bool {
+        self.shows(c)
+    }
+
     fn shows(&self, c: Cell) -> bool {
         crate::sandbox::in_attention(self.attention, c) || crate::sandbox::in_shown(self.shown, c)
     }

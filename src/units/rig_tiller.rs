@@ -78,7 +78,13 @@ impl Sim {
                 if std::env::var_os("DFT_RIGDBG").is_some() {
                     eprintln!("  tiller cells {} loose {} open {} too hard {}", cells.len(), why[0], why[1], why[2]);
                 }
-                let n = (rate.floor() as usize).min(cells.len());
+                let mut n = (rate.floor() as usize).min(cells.len());
+                // (It pays what a cutter would for the rock it breaks: rigs.rs `rig_break_cost`;
+                // short of energy it waits, claws idle.)
+                let e = self.rig_break_cost(&cells[..n]);
+                if !self.rig_pay(e) {
+                    n = 0;
+                }
                 let mut crunched = 0usize;
                 let mut thrown = 0usize;
                 let mut i = 0;
@@ -91,7 +97,7 @@ impl Sim {
                         let clump: Vec<(i64, i64)> = cells[i..(i + k).min(n)].to_vec();
                         i += clump.len();
                         // Over the shoulder: back and up, 15-25 m (RAMPAGE: 2-3x).
-                        let range = (15.0 + 10.0 * crate::noise::unit(h ^ 0x77)) * if oc { 2.0 + crate::noise::unit(h ^ 0x78) } else { 1.0 } * self.world.tune.get("spectacle_tiller", 1.0);
+                        let range = (15.0 + 10.0 * crate::noise::unit(h ^ 0x77)) * if oc { 2.0 + crate::noise::unit(h ^ 0x78) } else { 1.0 } * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::TillerThrow);
                         let v = (range * 9.8).sqrt();
                         let side = 0.15 * (crate::noise::unit(h ^ 0x79) - 0.5);
                         let vel = ((-ct.0 + side * cu.0) * v * 0.7 + cu.0 * v * 0.72, (-ct.1 + side * cu.1) * v * 0.7 + cu.1 * v * 0.72);

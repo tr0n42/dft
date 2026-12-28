@@ -79,6 +79,10 @@ pub enum Part {
     StoreSlosh,
     StoreContainment,
     StoreBloom,
+    RigFall,
+    TillerThrow,
+    EaterPour,
+    MawSpew,
 }
 
 /// A part's anchors.
@@ -236,6 +240,14 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::StoreSlosh, key: "store_slosh", real: 0.5, movie: 2.0, sim: false },
     Anchor { part: Part::StoreContainment, key: "store_containment", real: 0.3, movie: 3.0, sim: false },
     Anchor { part: Part::StoreBloom, key: "store_bloom", real: 0.0, movie: 2.0, sim: false },
+    // (The rigs, units/rigs.rs; the accuracy and cinematic critics, 28 Dec: rock a rig throws gets
+    // a pull of its own on top of the body's, 9.8 m/s2 today, none at the real end, where it hangs
+    // as a small body's pull says; the tiller's throw, the eater's pour from the exit and the
+    // maw's spew off its boom.)
+    Anchor { part: Part::RigFall, key: "rig_fall", real: 0.0, movie: 1.5, sim: true },
+    Anchor { part: Part::TillerThrow, key: "tiller_throw", real: 1.0, movie: 2.5, sim: true },
+    Anchor { part: Part::EaterPour, key: "eater_pour", real: 1.0, movie: 3.0, sim: true },
+    Anchor { part: Part::MawSpew, key: "maw_spew", real: 1.0, movie: 2.0, sim: true },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as

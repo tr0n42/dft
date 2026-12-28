@@ -268,7 +268,9 @@ pub fn graft_state(rg: &RigView, now: f64) -> Graft {
     };
     // Its light flickers irregularly (never periodic: two unrelated rates).
     let fl = 0.75 + 0.25 * (((now * 1.7).sin() * (now * 4.3 + 2.0).sin()) as f32).abs();
-    Graft { bloom, shudder, light: if attached { fl * if rg.mood == 1 { 1.3 } else { 1.0 } } else { 0.0 }, surging: rg.mood == 1 }
+    // (Never past VAT's own lightest step: pure white is for the hottest instant only; the art
+    // critic, 28 Dec. A surge shows as the flicker steadying at full.)
+    Graft { bloom, shudder, light: if attached { if rg.mood == 1 { 1.0 } else { fl * 0.9 } } else { 0.0 }, surging: rg.mood == 1 }
 }
 
 /// TEMPER's step for a hull block `d` blocks from the graft (None outside the
@@ -279,8 +281,12 @@ pub fn temper_at(d: f32, bloom: f32, id: u32, u: i32, w: i32) -> Option<[f32; 3]
     if d > edge || bloom <= 0.0 {
         return None;
     }
-    let k = ((d / edge.max(1.0)) * 4.0).floor() as usize;
-    Some(crate::parts::TEMPER[k.min(3)])
+    // (Banded by area, not by equal steps of the radius: straw out to half, bronze to 0.7, purple
+    // to 0.85, blue only a ragged rim, each 2x2 patch nudged so the steps dither; the art critic,
+    // 28 Dec: equal bands put the most saturated two over three quarters of it.)
+    let t = d / edge.max(1.0) + 0.06 * (sh(id ^ 0x7E4, u.div_euclid(2), w.div_euclid(2)) - 0.5);
+    let k = if t < 0.5 { 0 } else if t < 0.7 { 1 } else if t < 0.85 { 2 } else { 3 };
+    Some(crate::parts::TEMPER[k])
 }
 
 /// The graft itself: a wet organ of plates and sacs, its core VAT, `n` blocks
@@ -314,7 +320,7 @@ pub fn draw_graft(pen: &mut Pen, f: &Frame, g: &Graft, id: u32, u0: i32, w0: i32
         }
     }
     let (wx, wy) = f.world((u0 as f32 + c) * f.face, w0 as f32 + c);
-    crate::fx::emit(wx, wy, 8.0, [220.0, 255.0, 235.0], 0.9 * g.light);
+    crate::fx::emit(wx, wy, 8.0, [220.0, 255.0, 235.0], 0.55 * g.light);
 }
 
 /// A sagging filament from the graft to the working part (body coords, front

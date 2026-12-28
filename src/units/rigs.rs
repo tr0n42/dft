@@ -442,11 +442,28 @@ impl Sim {
             return 0.0;
         }
         let mut out = Vec::new();
-        let how = crate::bodies::Flight { fall: 9.8, ..Default::default() };
-        self.bodies.throw_flight(&mut self.world, from, &mats, vel, how, &mut out);
-        if std::env::var_os("DFT_RIGDBG").is_some() {
-            eprintln!("  throw {} cells from {:.1},{:.1} vel {:.1},{:.1}: {} set down at once, {} drops in the air", mats.len(), from.0, from.1, vel.0, vel.1, out.len(), self.bodies.drops());
+        // (A pull of its own on top of the body's, on the lever: 9.8 m/s2 today, none at the real
+        // end; the accuracy critic, 28 Dec.)
+        let fall = 9.8 * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::RigFall);
+        let how = crate::bodies::Flight { fall, ..Default::default() };
+        let (mut from, mut vel) = (from, vel);
+        if !self.bodies.shown(cell_of(from)) {
+            // Out of sight it is set down at once: where its arc would end, not under where it
+            // left (the ground mustn't differ with where the camera was; the accuracy critic).
+            let r = len(from).max(1.0);
+            let up = (from.0 / r, from.1 / r);
+            let side = (-up.1, up.0);
+            let g = (self.world.planet.real_surface_gravity() + fall).max(1e-3);
+            let vu = vel.0 * up.0 + vel.1 * up.1;
+            let vs = vel.0 * side.0 + vel.1 * side.1;
+            let t = (2.0 * vu.max(0.0) / g).min(600.0);
+            let a = from.1.atan2(from.0) + vs * t / r;
+            let g0 = self.rig_ground(a);
+            let gr = len(g0).max(1.0);
+            from = (g0.0 + g0.0 / gr * 1.5, g0.1 + g0.1 / gr * 1.5);
+            vel = (0.0, 0.0);
         }
+        self.bodies.throw_flight(&mut self.world, from, &mats, vel, how, &mut out);
         let mut landed = Vec::new();
         for (t, m) in out {
             self.loose.insert(t);
@@ -458,6 +475,45 @@ impl Sim {
             self.apply_sandbox(landed);
         }
         kg
+    }
+
+    /// What breaking these cells costs (E): what a cutter spends cutting them (its upkeep over the
+    /// cutting time); loose ground is free. The one price every rig pays for rock it breaks (the
+    /// accuracy critic, 28 Dec: each file set its own, and most paid none).
+    pub(super) fn rig_break_cost(&self, cells: &[(i64, i64)]) -> f64 {
+        let h = &self.eco.harvester;
+        let mut e = 0.0;
+        for c in cells {
+            if self.loose.contains(c) {
+                continue;
+            }
+            let m = self.world.material(c.0, c.1);
+            if m == VACUUM {
+                continue;
+            }
+            let mat = self.world.planet.mats.get(m);
+            e += h.upkeep * h.dig_s_for(mat.hardness) / h.cargo_kg.max(1.0) * mat.density;
+        }
+        e
+    }
+
+    /// What lifting `kg` by `h_m` metres costs (E: 4 MJ each), at the body's pull.
+    #[allow(dead_code)]
+    pub(super) fn rig_lift_cost(&self, kg: f64, h_m: f64) -> f64 {
+        kg * self.world.planet.real_surface_gravity() * h_m.max(0.0) / 4.0e6
+    }
+
+    /// Pays `e` from the swarm's store if it holds it (true), else pays nothing (false: the rig
+    /// waits). Every rig's work goes through here.
+    pub(super) fn rig_pay(&mut self, e: f64) -> bool {
+        if e <= 0.0 {
+            return true;
+        }
+        if self.energy < e {
+            return false;
+        }
+        self.spend_energy(crate::energy::Use::Units, e);
+        true
     }
 
     /// Cutters on trips within `r` of `at` killed (at most `most`): an

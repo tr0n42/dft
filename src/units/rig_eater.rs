@@ -134,7 +134,7 @@ impl Sim {
         let es = (-eu.1, eu.0);
         for (j, clump) in eaten.chunks(8).enumerate() {
             let hh = rig_hash(r.seed, self.tick as i64, 0x90 + j as i64);
-            let side = (crate::noise::unit(hh) - 0.5) * 12.0 * self.world.tune.get("spectacle_eater", 1.0);
+            let side = (crate::noise::unit(hh) - 0.5) * 12.0 * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::EaterPour);
             let down = 1.0 + 3.0 * crate::noise::unit(hh ^ 0x5);
             let from = (r.mark.0 + es.0 * (crate::noise::unit(hh ^ 0x9) - 0.5) * 8.0, r.mark.1 + es.1 * (crate::noise::unit(hh ^ 0x9) - 0.5) * 8.0);
             let vel = (es.0 * side - eu.0 * down, es.1 * side - eu.1 * down);

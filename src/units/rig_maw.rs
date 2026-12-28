@@ -160,7 +160,7 @@ impl Sim {
                 for (j, clump) in cells.chunks(8).enumerate() {
                     let h = rig_hash(r.seed, self.tick as i64, 0x70 + j as i64);
                     // (Out of the hopper and down: a pour, heaping under the tip.)
-                    let back = (0.5 + 2.5 * crate::noise::unit(h)) * self.world.tune.get("maw_spew", 1.0);
+                    let back = (0.5 + 2.5 * crate::noise::unit(h)) * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::MawSpew);
                     let lift = -1.0 - crate::noise::unit(h ^ 0x3);
                     let vel = (-along.0 * back + up.0 * lift, -along.1 * back + up.1 * lift);
                     let kg = self.rig_throw(clump, tip, vel);
