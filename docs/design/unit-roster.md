@@ -236,13 +236,20 @@ Benjamin, 28 Dec: "Maw:  WOrks like a tiller but much larger.  It's closer to a 
 Benjamin, 28 Dec: "Helios Flock:  A supplementary energy generation unit useful on planets with high solar energy, flying around and generating passive energy for the swarm."
 
 A flock of mirror kites flying over the swarm and feeding the energy colony: a supplementary
-producer on the energy delta. Its yield falls with the square of the star's distance, worked out
-from the body's temperature (180 K is about 2.4 AU and 240 W/m²; a 30 K comet is 86 AU and almost
-nothing), so it is worth taking to worlds with strong sunlight. No run browned out on tutorial 0,
-so it answers a wall of bigger bodies.
-- Run branch MIRRORS. Elite: works in the body's shadow.
-- Overclocked **BURNING GLASS:** the kites focus onto the Accumulator's furnace and double it. The
-  focus wanders, scorching ground and couriers.
+producer on the energy delta. Its sunlight is σT⁴ of the body's day temperature (459 W/m² on the
+dev planet; a 30 K comet almost nothing), each kite an honest 32 m sail (358 m², 30% conversion,
+`helios_kite_m`, `helios_eff`), so it is worth taking to worlds with strong sunlight. After the
+reviews (28 Dec) 60 kites make about 0.65 E/s on the dev planet, against about 32 before the books
+were made honest: a small earner unless MIRRORS grows the flock [needs Benjamin]. No run browned
+out on tutorial 0, so it answers a wall of bigger bodies.
+- Run branch MIRRORS. Elite: each kite's cell banks the day's catch (`helios_cell`) and delivers it
+  through the night; it roosts once the cells are empty.
+- Overclocked **BURNING GLASS** (changed 28 Dec, from the reviews; was "focus onto the furnace and
+  double it", which made energy from nothing): 90% of the light the mirrors catch
+  (`helios_reflect`) falls on a focus that walks the ground 40-120 m off and breaks rock loose at
+  the cutters' price per tonne, paid by the light (about 4-5 t/s); the kites make no charge
+  meanwhile. Ground under it melts and glasses. On a surge it lurches across the cutters' lanes,
+  burning cutters (scaled by TAMING).
 
 ### Cut or merged
 - **Skipped by Benjamin, 28 Dec** ("we are skipping the other proposals"): WEDGEROOT, BROOD SHIP,

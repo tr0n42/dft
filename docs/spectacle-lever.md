@@ -69,6 +69,10 @@ quantitative ways to do that."
 | tiller_throw | 1.0 | 2.5 | yes | how far the tiller throws its spoil over its shoulder (src/units/rig_tiller.rs) | The cinematic critic, 28 Dec |
 | eater_pour | 1.0 | 3.0 | yes | how wide the Eater of Worlds' exit spreads what falls out of it (src/units/rig_eater.rs) | The cinematic critic, 28 Dec |
 | maw_spew | 1.0 | 2.0 | yes | how far the maw's boom throws its spoil back (src/units/rig_maw.rs) | The cinematic critic, 28 Dec |
+| maw_bow | 0.5 | 3.0 | no | the bow wave of earth rolling ahead of the maw's blade and the spoil plume off its boom, only what is drawn (game/src/rigs/maw.rs) | Half today's at the real end, where the cells go straight up its conveyor (the cinematic critic, 28 Dec) |
+| shepherd_break | 0.2 | 3.0 | no | the dust ring and glints when the shepherd's ball snaps free (game/src/rigs/shepherd.rs) | The cinematic critic, 28 Dec |
+| siphon_draw | 1.0 | 2.0 | yes | how steep the drawdown cone the siphon drinks in the sea is (same volume: steeper is deeper and narrower), and the spray at its tip (src/units/rig_siphon.rs) | Real is a pump's gentle cone (the cinematic critic, 28 Dec) |
+| helios_glint | 1.0 | 2.5 | no | how far each helios kite's flash spreads over its face, and the glint it throws on the ground (game/src/rigs/helios.rs) | A mirror's flash is already blinding, so only the movie end grows it (the cinematic critic, 28 Dec) |
 
 ## The parts still to wire, in order of how much they'd show
 
