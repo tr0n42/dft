@@ -77,6 +77,12 @@ from each review here, and never marks them liked on its own.
 - **Rubble economy** (Cutters, while picked). Loosened cells stay loose longer, so fracker and sapper work piles up for the flocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **Taming** (last set of each OC unit's branch). The overclock's hazard x0.7 a level: a priority pick buys output or safety. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 
+- **Shovelling** (Tiller CLAWS, last set). Its throws lean toward the nearest working flock: rubble lands where cutters already are. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Aftershock** (Dowser SOUNDING). Each slam's loosening grows with the slams at that spot: a Dowser that stays put becomes a slow Fracker, sight traded against yield. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Prepositioning** (Express DISPATCH, late). The stream waits where the Fracker last fired, before the queue builds. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Taming, aimed** (every OC branch). First it shrinks the harm (the `<kind>_oc_hazard` factor, built 28 Dec), then it aims it at defenders and fauna, not cutters: destruction becomes the hunt. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **The rigs' levers as tier ladders** (each unit's run branch): tiller reach 4 -> 6 -> 9 -> 13 m; fracker tentacles 6 -> 8 -> 10 -> 12, reach 40 -> 55 -> 75, band 3.5 -> 4.5 -> 6; express loads 12 -> 18 -> 27 -> 40, spots 2 -> 3 -> 4; dowser range 320 -> 450 -> 640, loosen 8 -> 12 -> 16; tender ration 1500 -> 2250 -> 3400; helios kites 60 -> 90 -> 135 -> 200; maw layer 3 -> 4 -> 5.5; shepherd radius 7 -> 10 -> 14 -> 20. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+
 ## Meta (between runs; swarm and game progression, unlocks)
 
 - **One cell kind per Accumulator device.** Unlocking the fission device unlocks fission cells, and so on (Benjamin, 20 Dec: "following each tech level of the accumulator"). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
@@ -129,6 +135,10 @@ from each review here, and never marks them liked on its own.
 - **TITHE** (PROVISION). At the Gateway the player sets the share of the stock sent as seed; the seed pre-pays the run tree's first levels in weight order (kg and E). Research draw 4x measured -10% on tutorial 0. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **MUTATE** (Accelerator). A costlier spin rolling only within one named elite's overclocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **The roster of 28 Dec** (FRACKER, approved 28 Dec, was HARROW; EXPRESS COURIERS, approved 28 Dec, in place of the LIFT; TILLER, TENDER, DOWSER, MAW and HELIOS FLOCK, approved 28 Dec; WEDGEROOT, BROOD SHIP; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
+
+- **Doctrine** (one node per kind). Where a rig goes: the Dowser to uncharted frontier, the Shepherd to the richest disc, the Tender to the most-worn flock, the Express to the fastest-growing queue. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Assay halter** (Shepherd). It cuts its sphere where the disc holds most of an element the Forge is pricing: the 1:1 cash-in becomes a targeted buy. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Seismic census** (Dowser line, Elite+). What the Dowser hears on this body raises the odds the next survey offers a Heart or a rich body. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -185,6 +195,12 @@ from each review here, and never marks them liked on its own.
 - **Herd of moons** (new behaviour). SHEPHERD's towed moonlet becomes one of the next survey's offers, already part-eaten (builds on Spore pulse). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea. Conflict: Benjamin's SHEPHERD (28 Dec) cuts a sphere from the ground and takes it home instead of towing a moonlet.
 - **GATEMOUTH HOME** (game changer). The THROAT's far mouth opens in the master swarm: the haul skips the return pulse. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **Overclocked units** (the third tier, lottery only, named Normal / Elite / Overclocked by Benjamin 28 Dec) and the lottery-only units PHAGE, SHEPHERD, THE EATER OF WORLDS (all three approved 28 Dec): docs/design/unit-roster.md. Status: idea.
+
+- **+x% on the rigs** (small): +15% fracker churn band; +1 express spot; +25% helios kites; +1 Shepherd charge a run. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Carrion** (new behaviour). Cutters an OC unit kills fall as wrecks, and a Tender nearby re-welds them at a share of a cutter's energy: the self-harm loops back into the swarm. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Gravid** (game changer). At the end of its length the Eater of Worlds splits into two worms of half its length, each splitting again while energy lasts. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Budding hive** (game changer). A full Phage splits into two before it walks on. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+- **Swarming sun** (game changer). Helios kites are carried home as mass and keep a ring at the master swarm, landing with every run (machines cross the pulse, energy doesn't). from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 
 ## Hooks to keep open
 
@@ -245,3 +261,7 @@ stays possible later.
 - **Partly softened ground.** A weakening fraction (or cut-time multiplier) per region beside `loose`, for WEDGEROOT and anything that weakens without loosening. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
 - **"Works here" as data.** Each unit's fit worked out from the body (gravity, star distance from temperature, hardness, size), read by the run-tree generator (branches that can't work drop out) and shown on the survey card. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
 - **Lottery weights.** A weight per outcome in meta-tree.toml; overclocks for hulls not used lately come up rarely. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
+- **An economy path for every rig** (major). Today a rig is made free on request (`spawn_rig`): a production entry per kind (kg and E, growth per extra unit) and a per-run count are needed before any count, cost or "fewer parts" upgrade can attach. from: docs/critiques/2026-12-28-unit-set/gameflow.md.
+- **The rigs' levers as progression data** (major). They are read from the live tuning file with code defaults; a `RigLevers` table per kind in economy.toml (recorded like "meta") and levers.toml rows are needed before the run tree can raise them. from: docs/critiques/2026-12-28-unit-set/gameflow.md.
+- **The Dowser's sight in the sim** (major). Its charting is drawn on the screen only; charted cells should open survey zones and frontier in the sim, and "heard" Hearts become state tunnelers and offers can read. from: docs/critiques/2026-12-28-unit-set/gameflow.md.
+- **Rig health, use counts, a site rule per kind, energy draw for every rig** (minor). Durability has nothing to act on; the Shepherd's single use and the Eater's once a run are prose; every rig lands over the busiest flock. from: docs/critiques/2026-12-28-unit-set/gameflow.md.

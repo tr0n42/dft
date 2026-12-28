@@ -65,6 +65,10 @@ quantitative ways to do that."
 | shock_ring | 0.1 | 3.5 | | the ragged band of crumbling rock the shock makes round a buried charge (drones.rs) | A shock in rock isn't seen; today's is kept faint so it doesn't read as a drawn circle |
 | surge_size | 1.0 | 1.5 | | a crater's base surge as drawn: its reach, how long it takes to slow, how long it is seen (game/src/drones.rs; the crater it comes out of unchanged) | Today's is the real one's as the shots' surges scale; a movie's rolls out half as far again (the cinematic critic, 11 Dec) |
 | debris_trails | 0 | 2 | | dust streaming off fast thrown rock into the dust fluid along its way (game/src/air.rs; a fixed one in eight of what flies over 15 m/s in or near the view, at most 400); read through `unreal`, none at or below today's | Nothing real trails visible dust off a falling block; films do (the cinematic critic, 11 Dec) |
+| rig_fall | 0 | 1.5 | yes | the pull of its own a rig's thrown rock gets on top of the body's (9.8 m/s2 today; src/units/rigs.rs `rig_throw`) | None at the real end: on a small body thrown rock hangs for tens of seconds; today's falls back as on a bigger world (the accuracy critic, 28 Dec) |
+| tiller_throw | 1.0 | 2.5 | yes | how far the tiller throws its spoil over its shoulder (src/units/rig_tiller.rs) | The cinematic critic, 28 Dec |
+| eater_pour | 1.0 | 3.0 | yes | how wide the Eater of Worlds' exit spreads what falls out of it (src/units/rig_eater.rs) | The cinematic critic, 28 Dec |
+| maw_spew | 1.0 | 2.0 | yes | how far the maw's boom throws its spoil back (src/units/rig_maw.rs) | The cinematic critic, 28 Dec |
 
 ## The parts still to wire, in order of how much they'd show
 
