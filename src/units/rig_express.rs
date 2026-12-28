@@ -26,8 +26,9 @@
 //!
 //! `pts` (drawn by game/src/rigs/express.rs): [0] = (kg aloft, credited
 //! aloft), [1] = (flocks served, when it last inhaled, game s), [2] = the loads'
-//! two main colours (packed RGB + 1; 0 none yet), then where each served
-//! flock's cloud waits. `a` kg/s taken, `b` cutters waiting at the
+//! two main colours (packed RGB + 1; 0 none yet), [3] = (cutters inhaled
+//! last time, when it last retched, game s), then where each served flock's
+//! cloud waits. `a` kg/s taken, `b` cutters waiting at the
 //! served flocks before it took, `c` after, `d` the column's height (m).
 
 use super::*;
@@ -47,8 +48,8 @@ impl Sim {
         let reach = self.world.tune.get("express_reach_m", 140.0);
         let climb = self.world.tune.get("express_climb_m_s", 24.0) * if oc { 4.0 } else { 1.0 };
         let e_per_t = self.world.tune.get("express_e_per_t", 0.05);
-        if r.pts.len() < 3 {
-            r.pts = vec![(0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
+        if r.pts.len() < 4 {
+            r.pts = vec![(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
         }
         let n = self.hubs.len().min(self.slot_flocks.len());
         // Each flock's trouble: cutters waiting with a load (Elite: and those
@@ -147,6 +148,9 @@ impl Sim {
             let most = 1 + (rig_hash(r.seed, self.tick as i64, 31) % 3) as usize;
             let near = self.slots_near(mouth, 26.0, most);
             let scrap = self.world.planet.mats.id("drone-scrap").ok();
+            if !near.is_empty() {
+                r.pts[3].0 = near.len() as f64;
+            }
             for (h, i, p) in near {
                 let (body, load) = self.slot_take(h, i, p, false);
                 if let Some(s) = scrap {
@@ -173,6 +177,7 @@ impl Sim {
                 r.pts[0].0 -= kg;
                 r.pts[0].1 -= cr;
                 r.thrown_kg += kg;
+                r.pts[3].1 = self.time();
             }
         }
 
@@ -183,22 +188,24 @@ impl Sim {
         if aloft > 0.0 && !self.storage_full() {
             let t = (climb_m / climb.max(1.0)).max(1.0);
             let mut kg = aloft / t;
-            // What lifting it costs: by the tonne (THROAT: the whole lift,
-            // g times height, in the store's units), only from spare energy.
-            let g = self.world.planet.real_surface_gravity().max(0.1);
-            let per_t = if oc { e_per_t * 3.0 * (g * climb_m / 1000.0).max(1.0) } else { e_per_t };
+            // What lifting it costs: a tonne's g times height at the body's pull (rigs.rs
+            // `rig_lift_cost`) over the couriers' efficiency, never less than the flat handling
+            // rate; THROAT three times that (the accuracy critic, 28 Dec: Normal paid a seventh
+            // of the lift on a big body, THROAT 60% of it). Only from spare energy, through
+            // `rig_pay`.
+            let eff = self.world.tune.get("express_lift_eff", 0.8).clamp(0.05, 1.0);
+            let per_t = (self.rig_lift_cost(1000.0, climb_m) / eff).max(e_per_t) * if oc { 3.0 } else { 1.0 };
             let spare = (self.energy - self.energy_floor()).max(0.0);
             if per_t > 0.0 {
                 kg = kg.min(spare / per_t * 1000.0);
             }
-            if kg > 0.0 {
+            if kg > 0.0 && self.rig_pay(kg / 1000.0 * per_t) {
                 let cr = cr_aloft * kg / aloft;
-                self.spend_energy(crate::energy::Use::Units, kg / 1000.0 * per_t);
                 self.express_unload(kg, cr);
                 r.pts[0] = (aloft - kg, cr_aloft - cr);
             }
         }
-        r.pts.truncate(3);
+        r.pts.truncate(4);
         r.pts[1].0 = served.len() as f64;
         // The two main materials of the first served flock's loads (for the
         // blocks the couriers carry): packed RGB.

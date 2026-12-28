@@ -232,6 +232,8 @@ pub struct Units {
     pub rig_prof: [f64; 12],
     /// The stepping rig's hazard (its kind's `<kind>_oc_hazard`, 1 today): what TAMING turns down.
     pub(super) hazard_now: f64,
+    /// The body's air drawn off by siphons (kg; units/rig_siphon.rs): its atmosphere is finite.
+    pub air_taken_kg: f64,
     /// Each built kind's tier, and what the tiers have done (units/tiers.rs).
     pub(super) tiers: [Tier; 8],
     pub tier_harm: [u32; 8],

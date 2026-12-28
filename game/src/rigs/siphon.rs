@@ -7,11 +7,22 @@
 //! into a three-lobed grille and haze streams into it. Full, a loose stream
 //! of its couriers carries the load up to the mother swarm.
 //!
+//! Drinking, the sea answers (the cinematic critic, 28 Dec): the sim drinks
+//! it in a drawdown cone, so its surface sinks in a dimple round the tip;
+//! streaks of the fluid run in down the dimple's sides to the tip, which
+//! slurps a little spray (`spectacle_siphon_draw`); the stylet carries a pump
+//! bulb (suction alone lifts a liquid only P / rho g). Over the air, haze
+//! streaks are pulled in along converging paths to the grille, faster as they
+//! near it (not a puff sitting on it). Its legs are two-block thighs with a
+//! knuckle at the knee and a pad at the foot.
+//!
 //! Elite: raised armour along its back with a lit STEEL lip, refit plates,
 //! BRASS collars, a second lamp, and the fix: a second proboscis.
-//! Overclocked (LUNG): the graft on its back, TEMPER round it, a filament to
-//! the proboscis's root, and gill slits along the abdomen that gape on its
-//! surges while the wind streams into them.
+//! Overclocked (LUNG): the infection (rigs.rs `draw_infection`: a knot sunk in
+//! a back shell, veins down a shell seam and along the belly to the
+//! proboscis's root), and dark gill slits along the abdomen that gape and
+//! light on its surges while the wind streams along the ground into them and
+//! the cutters it flings tumble in (the sim's count).
 
 use super::*;
 use crate::parts::{BRASS, OIL, OIL_SHEEN, PRIMER, STEEL};
@@ -25,6 +36,17 @@ fn local(f: &Frame, p: (f64, f64)) -> (f32, f32) {
     let (dx, dy) = (p.0 - f.x, p.1 - f.y);
     let (s, c) = (f.angle as f64).sin_cos();
     (((dx * c + dy * s) as f32) * f.face, (-dx * s + dy * c) as f32)
+}
+
+/// A limb from `a` to `b` (pen cells), `w` blocks thick (the second row beside the first, on
+/// the side square to its run).
+fn limb(pen: &mut Pen, a: (i32, i32), b: (i32, i32), w: i32, mut colour: impl FnMut(usize, i32, i32) -> [f32; 4]) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let off = if dx.abs() >= dy.abs() { (0, 1) } else { (1, 0) };
+    for k in 0..w {
+        let (o0, o1) = (off.0 * k, off.1 * k);
+        pen.line((a.0 + o0, a.1 + o1), (b.0 + o0, b.1 + o1), &mut colour);
+    }
 }
 
 /// Blue-black hull steps, darkest first.
@@ -54,20 +76,14 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     let fluid = fluid_rgb(rg.d);
     // The abdomen: its belly `lift` over the ground on its legs (folded up in flight).
     let lift = if flying { 3 } else { 7 };
-    let swell = (fill * 6.0).round() as i32;
+    let swell = (fill * 8.0).round() as i32;
     let height = 11 + swell;
     let raise = if elite { 2 } else { 0 };
     // Its shells: from the tail (-20) to the thorax (+12), each 6-7 long.
     let shells: [(i32, i32); 5] = [(-20, -14), (-13, -7), (-6, 0), (1, 6), (7, 12)];
     let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
     let gc = (-6.0f32, (lift + height + raise) as f32 - 1.0);
-    let temper = |u: i32, w: i32| -> Option<[f32; 4]> {
-        if !oc {
-            return None;
-        }
-        let d = ((u as f32 - gc.0).powi(2) + (w as f32 - gc.1).powi(2)).sqrt();
-        temper_at(d, g.bloom * 0.55, id, u, w).map(|c| grain(c, id, u, w))
-    };
+    let temper = |_u: i32, _w: i32| -> Option<[f32; 4]> { None };
 
     // Legs: six, long and jointed, two blocks of sinew to the knee, one to the foot.
     for (k, hip) in [-14, -8, -2, 3, 8, 12].into_iter().enumerate() {
@@ -78,8 +94,20 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         let fu = hip + spread * 2 + step;
         let foot = (fu, if flying { lift - 2 } else { (rise * fu as f32 / 30.0).round() as i32 });
         let dark = if far { 0.7 } else { 1.0 };
-        pen.line(((hip as f32 * f.face) as i32 + ju, lift + 1 + jw), ((knee.0 as f32 * f.face) as i32 + ju, knee.1 + jw), |_, _, _| lin(0.09 * dark, 0.09 * dark, 0.11 * dark));
-        pen.line(((knee.0 as f32 * f.face) as i32 + ju, knee.1 + jw), ((foot.0 as f32 * f.face) as i32 + ju, foot.1 + jw), |i, _, _| if i == 0 { c3(OIL_SHEEN, 0.8 * dark) } else { lin(0.12 * dark, 0.12 * dark, 0.14 * dark) });
+        let fx = |u: i32| (u as f32 * f.face) as i32 + ju;
+        // (A two-block thigh, a one-and-a-half shin, a knuckle at the knee, a pad at the foot:
+        // single-block lines read weak; the art critic.)
+        let hp = (fx(hip), lift + 1 + jw);
+        let kn = (fx(knee.0), knee.1 + jw);
+        let ft = (fx(foot.0), foot.1 + jw);
+        limb(&mut pen, hp, kn, 2, |k, _, _| if k % 5 == 2 { c3(HULL[2], dark) } else { lin(0.09 * dark, 0.09 * dark, 0.11 * dark) });
+        limb(&mut pen, kn, ft, if k % 2 == 0 { 2 } else { 1 }, |_, _, _| lin(0.12 * dark, 0.12 * dark, 0.14 * dark));
+        for (du, dw) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            pen.block((kn.0 + du) as f32, (kn.1 + dw) as f32, if (du + dw) == 0 { c3(OIL_SHEEN, 0.8 * dark) } else { c3(OIL[0], 1.4 * dark) });
+        }
+        for du in -1..=1 {
+            pen.block((ft.0 + du) as f32, ft.1 as f32, c3(HULL[1], dark));
+        }
     }
 
     // The abdomen: shell by shell, each a stepped lozenge, the seams between
@@ -163,13 +191,15 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     }
 
     // LUNG's gills: slits along the abdomen that gape on a surge, lit inside.
-    if oc {
-        let gape = if g.surging { 2 } else if rg.mood == 2 { 0 } else { 1 };
+    if oc && g.light > 0.0 {
+        // (Dark slits at rest; on a surge they gape two wide and light inside.)
+        let gape = if g.surging { 2 } else { 1 };
         for k in 0..5 {
-            let u = -16 + k * 6 + (sh(id, k, 9) * 2.0) as i32;
-            for w in lift + 3..lift + height - 3 {
-                for du in 0..gape.max(1) {
-                    let colour = if gape == 0 { c3(OIL[0], 1.2) } else if du == 0 { c3(crate::parts::VERDI[2], 0.8 + 0.3 * g.light) } else { c3(VAT[2], 0.6 + 0.4 * g.light) };
+            let u = -17 + k * 6 + (sh(id, k, 9) * 3.0) as i32;
+            let (w0, w1) = (lift + 3 + (sh(id, k, 10) * 2.0) as i32, lift + height - 4 - (sh(id, k, 11) * 2.0) as i32);
+            for w in w0..w1 {
+                for du in 0..gape {
+                    let colour = if !g.surging { c3(OIL[1], 1.0) } else if du == 0 { c3(OIL[0], 1.2) } else { c3(VAT[2], 0.6 + 0.4 * g.light) };
                     put(&mut pen, f, u + du + ju, w + jw, colour);
                 }
             }
@@ -203,30 +233,143 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     }
 
     if oc {
-        draw_graft(&mut pen, f, &g, id, gc.0 as i32 - 2 + ju, gc.1 as i32 - 1 + jw, 5);
-        draw_filament(&mut pen, f, &g, (gc.0 as i32 + 3, gc.1 as i32 + 1), (root.0 - 1, root.1 + 2));
+        // The infection: a knot sunk in the third shell's back, a vein down the seam to the belly
+        // and along it to the proboscis's root, one back along the crown.
+        let k = (gc.0 as i32 + ju, gc.1 as i32 - 3 + jw);
+        // (Along the shells' lower edges, jogging at each seam where they meet.)
+        let belly: &[(i32, i32)] = &[(1 + ju, k.1), (1 + ju, lift + 4 + jw), (4 + ju, lift + 3 + jw), (7 + ju, lift + 4 + jw), (10 + ju, lift + 3 + jw), (13 + ju, lift + 4 + jw), (root.0 - 1 + ju, root.1 + jw)];
+        let crown: &[(i32, i32)] = &[(k.0 - 8, k.1 + 1), (-15 + ju, k.1 - 1)];
+        draw_infection(&mut pen, f, &g, id, k, &[belly, crown], false);
     }
     drop(pen);
 
-    // Over the air: haze streaming into the open grille(s).
+    // Over the air: haze streaks pulled in along converging paths to the open grille(s), each a
+    // short run of near-grey blocks pointing at it, faster and paler as it nears (the art and
+    // cinematic critics: a puff sitting on it read as smoking); a thin draw of the real smoke far
+    // out, flowing in.
     if drinking && air {
-        for &(tu, tw) in &tip_points {
-            let (x, y) = f.world(tu * f.face, tw);
-            let h = sh(id, (t * 7.0) as i32, 3);
-            let (ox, oy) = ((h as f64 - 0.5) * 16.0, 6.0 + h as f64 * 6.0);
-            let (sx, sy) = f.world((tu + ox as f32) * f.face, tw + oy as f32);
-            let out = ((x - sx) * 0.6, (y - sy) * 0.6);
-            crate::smoke::pour_full(sx, sy, 0.0, 0.0, out, 1.0, 0.004, 0.0, 1.0);
+        let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
+        for (gi, &(tu, tw)) in tip_points.iter().enumerate() {
+            for i in 0..26 {
+                let ii = i + gi as i32 * 40;
+                let ang = (sh(id, ii, 31) - 0.5) * 3.4 + std::f32::consts::FRAC_PI_2;
+                let r0 = 12.0 + 18.0 * sh(id, ii, 32);
+                let ph = (t * (0.3 + 0.2 * sh(id, ii, 33)) + sh(id, ii, 34)).fract();
+                // (Quickening as it nears: the radius falls a little faster than the time left.)
+                let r = r0 * (1.0 - ph).powf(1.3) + 2.5;
+                // (Swirling a little as it comes: the path curls.)
+                let a = ang + 0.5 * ph * if ii % 2 == 0 { 1.0 } else { -1.0 };
+                let (du, dw) = (a.cos(), a.sin());
+                let len = 3 + (ph * 3.0) as i32;
+                let v = 0.5 + 0.2 * ph;
+                for k in 0..len {
+                    let rk = r + k as f32 * 0.9;
+                    let (u, w) = (tu + du * rk, tw + dw * rk);
+                    pen.block((u * f.face).round(), w.round(), lin(v * 0.92, v * 0.96, v * 1.04));
+                }
+            }
+            if gi == 0 && sh(id, (t * 3.0) as i32, 35) < 0.5 {
+                let (a, r) = ((sh(id, (t * 3.0) as i32, 36) - 0.5) * 2.4 + std::f32::consts::FRAC_PI_2, 22.0);
+                let (sx, sy) = f.world((tu + a.cos() * r) * f.face, tw + a.sin() * r);
+                let (x, y) = f.world(tu * f.face, tw);
+                crate::smoke::pour_full(sx, sy, 0.0, 0.0, ((x - sx) * 0.5, (y - sy) * 0.5), 1.0, 0.0012, 0.0, 1.0);
+            }
+        }
+    }
+    // Drinking the sea: the sea answers. The sim drinks it in a drawdown cone and the sea flows
+    // back in to level it, so what shows is the inflow: a shallow dimple of darker water round the
+    // tip, streaks of lighter water running in along the surface from both sides, faster as they
+    // near it, and a little spray slurped up round the stylet (`spectacle_siphon_draw` deepens
+    // the dimple and the spray).
+    if drinking && !air && rg.b > 0.0 {
+        let draw_k = crate::tune::spectacle(dft_sim::spectacle::Part::SiphonDraw) as f32;
+        let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
+        for (gi, &(tu, tw)) in tip_points.iter().enumerate() {
+            let top = tw.round() - 1.0;
+            let reach = 9.0 * draw_k.sqrt();
+            for du in -(reach as i32)..=(reach as i32) {
+                let d = (du as f32).abs();
+                let deep = ((1.0 - d / reach) * 2.5 * draw_k).round() as i32;
+                for k in 0..deep {
+                    pen.block(((tu + du as f32) * f.face).round(), top - k as f32, c3(fluid, 0.55 + 0.1 * k as f32));
+                }
+            }
+            for i in 0..14 {
+                let ii = i + gi as i32 * 50;
+                let side = if ii % 2 == 0 { 1.0 } else { -1.0 };
+                let ph = (t * (0.3 + 0.25 * sh(id, ii, 41)) + sh(id, ii, 42)).fract();
+                let d = (5.0 + 14.0 * sh(id, ii, 43)) * (1.0 - ph) * (1.0 - ph) + 1.5;
+                let len = 2 + (ph * 2.0) as i32;
+                for k in 0..len {
+                    let dk = d + k as f32;
+                    let sag = ((1.0 - dk / reach).max(0.0) * 2.5 * draw_k).round();
+                    pen.block(((tu + side * dk) * f.face).round(), top - sag + 1.0 - 1.0, c3(fluid, 1.35));
+                }
+            }
+            let n = (5.0 * draw_k) as i32;
+            for i in 0..n {
+                let ii = i + gi as i32 * 70;
+                let ph = (t * 1.6 + sh(id, ii, 44)).fract();
+                let h = (1.0 + 2.0 * sh(id, ii, 45) * draw_k) * 4.0 * ph * (1.0 - ph);
+                let u = tu + (sh(id, ii, 46) - 0.5) * 3.0 * (0.5 + ph);
+                pen.block((u * f.face).round(), (top + 1.0 + h).round(), c3(fluid, 1.3));
+            }
         }
     }
     // LUNG on a surge: the wind pours in from both sides along the ground (an amount a frame:
     // a rate times the frame's time).
     if oc && g.surging {
-        for side in [-1.0f32, 1.0] {
-            let d = 18.0 + 14.0 * sh(id, (t * 5.0) as i32, side as i32);
-            let (sx, sy) = f.world(side * d, 2.0);
+        // The wind: streaks of dust running in along the ground from both sides to the gills, and
+        // a little real dust pulled with them.
+        let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
+        for i in 0..40 {
+            let side = if i % 2 == 0 { 1.0f32 } else { -1.0 };
+            let ph = (t * (0.8 + 0.5 * sh(id, i, 51)) + sh(id, i, 52)).fract();
+            let d = (16.0 + 30.0 * sh(id, i, 53)) * (1.0 - ph).powf(1.5) + 8.0;
+            let wv = 1.0 + 4.0 * sh(id, i, 54) + (lift as f32 + 4.0) * ph * ph;
+            let len = 4 + (ph * 4.0) as i32;
+            for k in 0..len {
+                let u = side * (d + k as f32);
+                let v = 0.38 + 0.05 * (k as f32);
+                pen.block((u * f.face).round(), (wv + k as f32 * 0.3).round(), lin(v * 1.05, v, v * 0.88));
+            }
+        }
+        drop(pen);
+        // (Dust torn off the ground where the wind runs, a little at a time.)
+        let k = (t * 6.0) as i32;
+        if sh(id, k, 55) < 0.6 {
+            let side = if sh(id, k, 56) < 0.5 { 1.0f32 } else { -1.0 };
+            let d = 14.0 + 28.0 * sh(id, k, 57);
+            let (sx, sy) = f.world(side * d, 1.0);
             let (gx, gy) = f.world(0.0, (lift + 6) as f32);
-            crate::smoke::pour_full(sx, sy, 0.5, 0.0, ((gx - sx) * 1.6, (gy - sy) * 1.6), 1.0, 0.012, 0.0, 0.9);
+            crate::smoke::pour_full(sx, sy, 0.5, 0.0, ((gx - sx) * 0.6, (gy - sy) * 0.6), 1.0, 0.004, 0.0, 1.0);
+        }
+    }
+    // The cutters LUNG flung (the sim's count, in the 2.5 s after): tumbling in on the wind from
+    // where they worked, up over its back and down past it.
+    if oc {
+        let n = rg.pts.iter().find(|p| p.0 == -3.0).map_or(0, |p| p.1 as i32);
+        let when = rg.pts.iter().find(|p| p.0 == -4.0).map_or(-1e9, |p| p.1);
+        let s = (f.now - when) as f32;
+        if (0.0..2.5).contains(&s) {
+            for i in 0..n.min(6) {
+                let side = if sh(id, i, 61) < 0.5 { 1.0f32 } else { -1.0 };
+                let from = side * (14.0 + 16.0 * sh(id, i, 62));
+                let k = s / 2.5;
+                let u = from * (1.0 - k) - side * 12.0 * k;
+                let w = 2.0 + (lift + height + 10) as f32 * 4.0 * k * (1.0 - k);
+                let (wx, wy) = f.world(u * f.face, w);
+                let mut cp = Pen::new(&mut *pos, &mut *col, v.to_screen(wx, wy), f.half, f.angle);
+                let spin = ((s * 9.0 + i as f32) as i32).rem_euclid(2);
+                for d in -1..=1 {
+                    let (cu, cw) = if spin == 0 { (d, 0) } else { (0, d) };
+                    cp.block(cu as f32, cw as f32, c3(STEEL[1], 0.8));
+                }
+                cp.block(0.0, 0.0, f.light(0.9));
+                if i == 0 && (s * 6.0).fract() < 0.2 {
+                    crate::fx::spark(wx, wy, 1, [255.0, 190.0, 110.0], 6.0);
+                }
+            }
         }
     }
 
@@ -352,9 +495,19 @@ fn proboscis(pen: &mut Pen, f: &Frame, rg: &RigView, root: (i32, i32), tip: (f32
             pen.block((tu + lu) as f32 * f.face, (tw + lw) as f32, c);
         }
     } else {
-        // The stylet: into the liquid, its tip lit by the fluid.
+        // The pump bulb above the stylet (suction alone lifts a liquid only P / rho g: under a
+        // metre on a thin-aired world), squeezing on each bulge; then the stylet into the liquid,
+        // its tip lit by the fluid.
+        let squeeze = (t / (1.6 / (rg.b / 8.0).clamp(0.3, 2.0))).fract() < 0.25;
+        let half = if squeeze { 1i32 } else { 2 };
+        for bw in 3..=6i32 {
+            let hw = if bw == 4 || bw == 5 { half } else { 1 };
+            for bu in -hw..=hw {
+                pen.block((tu + bu) as f32 * f.face, (tw + bw) as f32, if bu == 0 && bw == 5 { c3(fluid, 1.0) } else { grain(HULL[2], id, bu, bw) });
+            }
+        }
         for d in 0..4 {
-            pen.block(tu as f32 * f.face, (tw - d) as f32, if d == 3 { c3(fluid, 1.2) } else { c3(STEEL[2], 0.9) });
+            pen.block(tu as f32 * f.face, (tw + 2 - d) as f32, if d == 3 { c3(fluid, 1.2) } else { c3(STEEL[2], 0.9) });
         }
     }
     (tu as f32, tw as f32)

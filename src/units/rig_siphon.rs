@@ -7,8 +7,19 @@
 //! the mother swarm by its own couriers when the abdomen is full (credited as
 //! they arrive), so the sea goes down and the cutters can work the floor.
 //! With no liquid in reach, on a body with air, its tip opens into a grille
-//! and draws the air in (the sim has no air cells: a credited rate, of the
-//! body's oxygen share and nitrogen, or carbon dioxide on an oxygen-free one).
+//! and draws the air in (the sim has no air cells: a rate, of the body's
+//! oxygen share and nitrogen, or carbon dioxide on an oxygen-free one, taken
+//! off the body's finite air, about 4 pi R^2 rho0 H, booked in
+//! `units.air_taken_kg`: the accuracy critic, 28 Dec, "air is created from
+//! nothing").
+//!
+//! It drinks the sea in a drawdown cone round its tip (the cells standing
+//! highest over a cone whose point is the tip go first), so the sea's
+//! surface sinks in a dimple that widens as it drinks, not a notch. Suction
+//! lifts a liquid only P / (rho g) (about 10 m on Earth, under a metre on the
+//! dev planet's thin air), so its stylet carries a pump at the tip; the
+//! pumping and its couriers' climb to the mother swarm are paid by g times
+//! height (rigs.rs `rig_lift_cost`, `rig_pay`).
 //!
 //! States: 1 looking for liquid, 2 going to the shore (a low hop), 3
 //! drinking, 4 its couriers carrying the abdomen's load up (Normal stops
@@ -18,8 +29,9 @@
 //! second, `c` 0 drinking liquid, 1 air, `d` the fluid's colour (r<<16|g<<8|b),
 //! `mark` the proboscis tip, `goal` the shore while going, then the second
 //! tip (Elite), `pts` what the abdomen holds: (material, cells), the air as
-//! (-1, t), and a note of the ground's rise under it, tail to head over
-//! 30 m, as (-2, m); `thrown_kg` what its couriers have delivered.
+//! (-1, t), and notes: the ground's rise under it, tail to head over 30 m,
+//! as (-2, m), the cutters LUNG flung last as (-3, n) and when (-4, game s);
+//! `thrown_kg` what its couriers have delivered.
 //!
 //! Tiers: Elite has two proboscises and drinks on while its couriers carry
 //! (its weakness, stopping to unload, fixed); Overclocked LUNG opens gill
@@ -46,9 +58,12 @@ impl Sim {
         let reach = self.world.tune.get("siphon_reach_m", 34.0);
         let depth = self.world.tune.get("siphon_depth_m", 60.0);
         let rate = self.world.tune.get("siphon_rate", 12.0);
-        let tank_t = self.world.tune.get("siphon_tank_t", 240.0);
+        // (Its abdomen fills over most of a minute: a gauge that pays off; the cinematic critic.)
+        let tank_t = self.world.tune.get("siphon_tank_t", 600.0);
         let air_kg = self.world.tune.get("siphon_air_kg_s", 2000.0);
-        let unload_s = self.world.tune.get("siphon_unload_s", 6.0);
+        let unload_s = self.world.tune.get("siphon_unload_s", 10.0);
+        // The drawdown cone's slope (rise over run; the spectacle lever's `siphon_draw` deepens it).
+        let slope = self.world.tune.get("siphon_cone", 0.45) * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::SiphonDraw);
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);
         match r.state {
@@ -92,7 +107,7 @@ impl Sim {
                 // kept with the abdomen's load as (-2, m).)
                 let back = self.ground_at(a - r.dir * 15.0 / rr, true);
                 let front = self.ground_at(a + r.dir * 15.0 / rr, true);
-                r.pts.retain(|p| p.0 > -1.5);
+                r.pts.retain(|p| p.0 != -2.0);
                 r.pts.push((-2.0, (front - back).clamp(-20.0, 20.0)));
                 let unloading = r.state == 4;
                 let mut drunk = 0.0;
@@ -111,7 +126,7 @@ impl Sim {
                         let t = self.tick as f64 * self.eco.tick_s;
                         let wob = crate::noise::unit(rig_hash(r.seed, (t / 6.0) as i64, k as i64));
                         let off = if k == 0 { reach * (0.6 + 0.35 * wob) } else { reach * (0.3 + 0.25 * wob) };
-                        let Some((tip, cells)) = self.siphon_column(a, rr, r.dir, off, reach, depth) else { continue };
+                        let Some((tip, cells)) = self.siphon_column(a, rr, r.dir, off, reach, depth, slope) else { continue };
                         any = true;
                         if k == 0 {
                             r.mark = tip;
@@ -122,6 +137,18 @@ impl Sim {
                             continue;
                         }
                         let n = ((rate * pace).floor() as usize).min(cells.len());
+                        // The pump at its tip lifts each cell to the root: paid, or it waits.
+                        let root_r = self.ground_at(a, true) + SIPHON_ROOT_H;
+                        let lift: f64 = cells[..n]
+                            .iter()
+                            .map(|&c| {
+                                let m = self.world.material(c.0, c.1);
+                                self.rig_lift_cost(self.world.planet.mats.get(m).density, root_r - len(mid(c)))
+                            })
+                            .sum();
+                        if !self.rig_pay(lift) {
+                            continue;
+                        }
                         for &c in &cells[..n] {
                             let Some(m) = self.world.mine_cell(c.0, c.1) else { continue };
                             self.progress.remove(&c);
@@ -151,8 +178,13 @@ impl Sim {
                     let root = (r.pos.0 + along.0 * SIPHON_FRONT_M + up.0 * SIPHON_ROOT_H, r.pos.1 + along.1 * SIPHON_FRONT_M + up.1 * SIPHON_ROOT_H);
                     r.mark = (root.0 + along.0 * reach * 0.5 + up.0 * reach * 0.6, root.1 + along.1 * reach * 0.5 + up.1 * reach * 0.6);
                     r.goal = (root.0 + along.0 * reach * 0.2 + up.0 * reach * 0.8, root.1 + along.1 * reach * 0.2 + up.1 * reach * 0.8);
-                    let t = (air_kg * pace * working as f64 / 1000.0).min(room_t_left.max(0.0));
+                    let t = (air_kg * pace * working as f64 / 1000.0).min(room_t_left.max(0.0)).min(self.siphon_air_left() / 1000.0);
+                    if self.siphon_air_left() <= 0.0 {
+                        // The body's air is gone: nothing left here for it.
+                        r.done = true;
+                    }
                     if t > 0.0 {
+                        self.units.air_taken_kg += t * 1000.0;
                         siphon_hold(&mut r.pts, -1.0, t);
                         r.worked_kg += t * 1000.0;
                         drunk += t;
@@ -171,10 +203,13 @@ impl Sim {
                     // last of it as the time runs out.
                     let left = (unload_s - self.rig_in(r)).max(1.0);
                     let share = (1.0 / left).min(1.0);
-                    self.siphon_deliver(r, share);
                     if self.rig_in(r) + 1.0 >= unload_s {
-                        self.siphon_deliver(r, 1.0);
-                        self.rig_set(r, 3);
+                        // (The last of it; if the climb can't be paid it waits a second more.)
+                        if self.siphon_deliver(r, 1.0, true) {
+                            self.rig_set(r, 3);
+                        }
+                    } else {
+                        self.siphon_deliver(r, share, true);
                     }
                 } else if room_t_left <= 0.0 {
                     self.rig_set(r, 4);
@@ -188,8 +223,17 @@ impl Sim {
         }
         if r.done {
             // Back up with whatever it holds: carried home.
-            self.siphon_deliver(r, 1.0);
+            self.siphon_deliver(r, 1.0, false);
         }
+    }
+
+    /// The body's air not yet drawn off (kg): its whole air about 4 pi R^2 rho0 H (H the
+    /// atmosphere's height, rho0 `siphon_air_rho` kg/m3 at the ground), less what siphons took.
+    fn siphon_air_left(&self) -> f64 {
+        let h = self.world.planet.spec.atmosphere_m.max(0.0);
+        let rho = self.world.tune.get("siphon_air_rho", 1.2);
+        let rad = self.world.planet.radius;
+        (4.0 * std::f64::consts::PI * rad * rad * rho * h - self.units.air_taken_kg).max(0.0)
     }
 
     /// The nearest cool liquid at the surface within `seek` m along the
@@ -231,9 +275,13 @@ impl Sim {
     }
 
     /// The proboscis's tip `off` m out past its front (or the nearest liquid
-    /// nearer in), over the liquid, and the liquid cells under it within
-    /// `depth` m of the root, the top first: three cells wide, eight deep.
-    fn siphon_column(&self, a: f64, rr: f64, dir: f64, off: f64, reach: f64, depth: f64) -> Option<((f64, f64), Vec<(i64, i64)>)> {
+    /// nearer in), over the liquid, and the liquid cells round it within
+    /// `depth` m of the root in the order it drinks them: those standing
+    /// highest over a cone of `slope` whose point is under the tip first (the
+    /// drawdown: the sea sinks in a dimple that widens as it drinks). The tip
+    /// dips to the dimple's bottom.
+    #[allow(clippy::too_many_arguments)]
+    fn siphon_column(&self, a: f64, rr: f64, dir: f64, off: f64, reach: f64, depth: f64, slope: f64) -> Option<((f64, f64), Vec<(i64, i64)>)> {
         let root_r = self.ground_at(a, true) + SIPHON_ROOT_H;
         let mut tries: Vec<f64> = vec![off];
         let mut o = 4.0;
@@ -247,20 +295,37 @@ impl Sim {
             if root_r - g > depth {
                 continue;
             }
-            let (u, s) = ((ta.cos(), ta.sin()), (-ta.sin(), ta.cos()));
-            let mut cells = Vec::new();
-            for k in 0..8 {
-                for w in [0.0, -1.0, 1.0] {
-                    let rad = g - 0.5 - k as f64;
-                    let c = cell_of((u.0 * rad + s.0 * w, u.1 * rad + s.1 * w));
+            let u = (ta.cos(), ta.sin());
+            let half = 16i64;
+            let mut cells: Vec<(f64, (i64, i64))> = Vec::new();
+            for j in -half..=half {
+                let ja = ta + j as f64 / rr;
+                let gj = self.ground_at(ja, true);
+                let uj = (ja.cos(), ja.sin());
+                for k in 0..14 {
+                    let rad = gj - 0.5 - k as f64;
+                    if root_r - rad > depth {
+                        break;
+                    }
+                    let c = cell_of((uj.0 * rad, uj.1 * rad));
                     if self.siphon_drinkable(c) {
-                        cells.push(c);
+                        cells.push((rad - slope * (j as f64).abs(), c));
+                    } else if k > 0 {
+                        break;
                     }
                 }
             }
             if !cells.is_empty() {
-                let tip = (u.0 * (g + 0.5), u.1 * (g + 0.5));
-                return Some((tip, cells));
+                cells.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
+                cells.dedup_by(|x, y| x.1 == y.1);
+                cells.truncate(64);
+                // (The tip over the dimple's deepest point, dipping to it.)
+                let bottom = cells.iter().filter(|x| {
+                    let p = mid(x.1);
+                    ang_dist(p.1.atan2(p.0), ta) * rr < 1.5
+                }).map(|x| len(mid(x.1))).fold(g, f64::min);
+                let tip = (u.0 * (bottom.min(g) + 0.5), u.1 * (bottom.min(g) + 0.5));
+                return Some((tip, cells.into_iter().map(|x| x.1).collect()));
             }
         }
         None
@@ -270,12 +335,14 @@ impl Sim {
     /// siphon's air), and the wind tears up loose ground round it and flings
     /// it, and the cutters near it.
     fn siphon_lung(&mut self, r: &mut Rig, pace: f64) {
-        let kg = self.world.tune.get("siphon_lung_kg_s", 20000.0) * pace;
+        // (Off the body's finite air, as the grille's is.)
+        let kg = (self.world.tune.get("siphon_lung_kg_s", 20000.0) * pace).min(self.siphon_air_left());
+        self.units.air_taken_kg += kg;
         self.siphon_credit_air(kg);
         r.thrown_kg += kg;
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);
-        let wind = self.world.tune.get("siphon_lung_m", 30.0);
+        let wind = self.world.tune.get("siphon_lung_m", 45.0);
         // Three or four clumps of the loosest ground near it, flung up and
         // over it (the wind's own throw, landing past it as rubble).
         let n = 3 + (rig_hash(r.seed, self.tick as i64, 31) % 2) as i64;
@@ -291,7 +358,7 @@ impl Sim {
                 for w in [0.0, 1.0, -1.0] {
                     let c = cell_of((u.0 * (g - 0.5 - k as f64) + s.0 * w, u.1 * (g - 0.5 - k as f64) + s.1 * w));
                     let hard = self.rig_hardness(c);
-                    if hard > 0 && (hard <= 4 || self.loose.contains(&c)) {
+                    if hard > 0 && (hard <= 6 || self.loose.contains(&c)) {
                         clump.push(c);
                     }
                 }
@@ -308,6 +375,12 @@ impl Sim {
         }
         let hurt = self.rig_harm(r.pos, wind, 5);
         r.harmed += hurt;
+        if hurt > 0 {
+            // (For the screen: how many it flung, and when.)
+            r.pts.retain(|p| p.0 != -3.0 && p.0 != -4.0);
+            r.pts.push((-3.0, hurt as f64));
+            r.pts.push((-4.0, self.time()));
+        }
         if std::env::var_os("DFT_RIGDBG").is_some() {
             eprintln!("  siphon lung {:.0} kg of air, {} cutters flung", kg, hurt);
         }
@@ -335,8 +408,16 @@ impl Sim {
         r.pts.iter().filter(|p| p.0 > -1.5).map(|&(m, n)| if m < 0.0 { n } else { n * self.world.planet.mats.get(m as MatId).density / 1000.0 }).sum()
     }
 
-    /// A share of what the abdomen holds carried up and credited.
-    fn siphon_deliver(&mut self, r: &mut Rig, share: f64) {
+    /// A share of what the abdomen holds carried up and credited; with `pay`, only if the climb to
+    /// the mother swarm is paid (g times height: rigs.rs `rig_lift_cost`). Whether it went.
+    fn siphon_deliver(&mut self, r: &mut Rig, share: f64, pay: bool) -> bool {
+        if pay {
+            let kg: f64 = r.pts.iter().filter(|p| p.0 > -1.5).map(|&(m, n)| if m < 0.0 { n * 1000.0 } else { n * self.world.planet.mats.get(m as MatId).density }).sum::<f64>() * share.min(1.0);
+            let h = len(self.mother_over(r.pos.1.atan2(r.pos.0))) - len(r.pos);
+            if !self.rig_pay(self.rig_lift_cost(kg, h)) {
+                return false;
+            }
+        }
         let mut keep = Vec::new();
         for &(m, n) in &r.pts {
             if m < -1.5 {
@@ -356,6 +437,7 @@ impl Sim {
             }
         }
         r.pts = keep;
+        true
     }
 }
 

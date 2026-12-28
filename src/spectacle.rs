@@ -83,6 +83,8 @@ pub enum Part {
     TillerThrow,
     EaterPour,
     MawSpew,
+    SiphonDraw,
+    HeliosGlint,
 }
 
 /// A part's anchors.
@@ -248,6 +250,14 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::TillerThrow, key: "tiller_throw", real: 1.0, movie: 2.5, sim: true },
     Anchor { part: Part::EaterPour, key: "eater_pour", real: 1.0, movie: 3.0, sim: true },
     Anchor { part: Part::MawSpew, key: "maw_spew", real: 1.0, movie: 2.0, sim: true },
+    // (The cinematic critic's parts for the siphon and the helios flock, 28 Dec. The siphon's
+    // drawdown cone: how steep the dimple it drinks in the sea is (the volume drunk is the same,
+    // so steeper is deeper and narrower), and the slurp spray at its tip; real is a pump's own
+    // gentle cone. The helios flock's flash: how far each kite's face lights and the glint it
+    // throws on the ground; real is a mirror's specular flash, which is already blinding, so
+    // only the movie end grows it.)
+    Anchor { part: Part::SiphonDraw, key: "siphon_draw", real: 1.0, movie: 2.0, sim: true },
+    Anchor { part: Part::HeliosGlint, key: "helios_glint", real: 1.0, movie: 2.5, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as
