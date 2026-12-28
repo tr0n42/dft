@@ -31,6 +31,8 @@ h2{font-size:clamp(26px,3.4vw,38px);line-height:1.05;margin:0}
 .stage{position:relative;background:#000;aspect-ratio:8/5;border:1px solid var(--line)}
 .stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated;display:none}
 .stage img.on{display:block}
+.stage .fast{position:absolute;right:6px;bottom:6px;background:#000c;color:var(--dim);font-size:13px;padding:2px 6px;display:none}
+.stage[data-on=normal] .fast[data-t=normal],.stage[data-on=elite] .fast[data-t=elite],.stage[data-on=oc] .fast[data-t=oc]{display:block}
 .stage .none{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-size:14px}
 .tabs{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .tabs button{font:15px "DFT Block",monospace;min-height:44px;padding:0 16px;background:var(--band);color:var(--dim);border:1px solid var(--line);cursor:pointer}
@@ -83,18 +85,20 @@ const tierRows = u => u.lottery
 const ups = u => u.upgrades.length
   ? `<h3>Upgrades in a run</h3><ul class="ups">${u.upgrades.map(x => `<li><b>${esc(x.name)}</b><i>${esc(x.blurb)}</i></li>`).join('')}</ul>`
   : '';
+const lev = u => u.levers ? `<p class="meta">Levers its upgrades raise: ${esc(u.levers)}</p>` : '';
 document.getElementById('units').innerHTML = U.map(u => {
   const tiers = u.lottery ? [['normal','Lottery']] : [['normal','Normal'],['elite','Elite'],['oc','Overclocked']];
   const imgs = tiers.map(([k], i) => u.clips[k] ? `<img data-t="${k}" class="${i === 0 ? 'on' : ''}" src="${esc(u.clips[k])}" alt="${esc(u.name)}, ${k}" loading="lazy">` : '').join('');
+  const fast = tiers.map(([k]) => (u.speeds?.[k] || 1) > 1.2 ? `<span class="fast" data-t="${k}">played at ${u.speeds[k]}x</span>` : '').join('');
   const any = tiers.some(([k]) => u.clips[k]);
   const tabs = u.lottery ? '' : `<div class="tabs" role="tablist">${tiers.map(([k, t], i) => `<button type="button" data-t="${k}" class="${i === 0 ? 'on' : ''}" ${u.clips[k] ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
   return `<section class="unit" id="${esc(u.id)}">
-    <div><div class="stage">${imgs}${any ? '' : '<div class="none">Not filmed yet</div>'}</div>${tabs}</div>
+    <div><div class="stage" data-on="normal">${imgs}${fast}${any ? '' : '<div class="none">Not filmed yet</div>'}</div>${tabs}</div>
     <div><h2>${esc(u.name)}</h2>
       <p class="meta">${esc(u.place)}${u.stage ? ` · stage ${esc(u.stage)}` : ''}</p>
       ${u.lottery ? `<p>${esc(u.does)}</p>` : ''}
       <p class="says">${esc(u.says)}</p>
-      ${tierRows(u)}${ups(u)}</div></section>`;
+      ${tierRows(u)}${ups(u)}${lev(u)}</div></section>`;
 }).join('');
 document.getElementById('units').addEventListener('click', e => {
   const b = e.target.closest('.tabs button');
@@ -102,6 +106,7 @@ document.getElementById('units').addEventListener('click', e => {
   const sec = b.closest('.unit');
   sec.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
   sec.querySelectorAll('.stage img').forEach(x => x.classList.toggle('on', x.dataset.t === b.dataset.t));
+  sec.querySelector('.stage').dataset.on = b.dataset.t;
 });
 }
 </script>

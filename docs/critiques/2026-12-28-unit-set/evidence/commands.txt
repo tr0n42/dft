@@ -1,0 +1,31 @@
+How each clip was filmed (28 Dec). rigfilm.sh <kind> <tier> <from game s after the take's zero> <length s> <m a pixel> [game args]:
+the rig comes down at game 20 s (or --rig-at) over the busiest flock (or --view's point with --rig-here), the view follows it.
+unitfilm.sh <unit> <tier> <from> <length> <m a pixel>: the built unit made free at game 30 s and followed (sapper, tunneler,
+heat sink, forester, abductor), or the view over the busiest flock (cutter, hauler) or the first Accumulator, with --tier set.
+
+tiller      sh tools/film/rigfilm.sh tiller <tier> 30 140 0.07   (clips cut 18-32 s of the take); tiller oc: 46 8 0.07
+fracker     UP=0 sh tools/film/rigfilm.sh fracker normal 40 36 0.15 ; elite 40 44 0.15 ; oc 166 50 0.22 --rig-at 150
+express     BODY=tutorial-0-1km KM=0.5 UP=110 sh tools/film/rigfilm.sh express <tier> 80 14 0.5
+dowser      FOG=1 UP=0 W=800 H=500 sh tools/film/rigfilm.sh dowser <normal|elite> 40 36 0.38 --rig-up -70
+            FOG=1 UP=0 W=800 H=500 sh tools/film/rigfilm.sh dowser oc 170 40 0.38 --rig-up -70 --rig-at 150 --rig-here
+tender      UP=-50 sh tools/film/rigfilm.sh tender <tier> 100 12 0.15
+siphon      BODY=dev-planet KM=3 sh tools/film/rigfilm.sh siphon <tier> 45 18 0.22 --seed 77025
+            siphon-normal-air: sh tools/film/rigfilm.sh siphon normal 36 12 0.22
+helios      UP=0 sh tools/film/rigfilm.sh helios normal 124 34 0.3 --rig-at 85 --rig-here --rig-up -40 ; elite 135 26 0.3
+            oc: UP=0 sh tools/film/rigfilm.sh helios oc 116 30 0.7 --rig-at 85 --rig-here --rig-up -100
+maw         BODY=barren-world KM=20 W=900 H=440 UP=40 sh tools/film/rigfilm.sh maw <tier> 44 24 0.35
+            maw-normal-passes: 200 s at 0.4 m a pixel played at 5x
+necromancer H=390 sh tools/film/rigfilm.sh necromancer normal 104 30 0.1 --rig tiller:oc --rig-at 80 --rig-here
+            (an Overclocked tiller's RAMPAGE kills cutters for wrecks)
+phage       H=440 sh tools/film/rigfilm.sh phage normal 42 44 0.15
+shepherd    UP=0 H=390 sh tools/film/rigfilm.sh shepherd normal 42 22 0.1 --rig-up -7
+eater       W=900 H=500 UP=0 sh tools/film/rigfilm.sh eater normal 76 20 0.4 --rig-up 20
+            eater-exit: the same with --rig-still --view 40,30060,0.45
+sapper      sh tools/film/unitfilm.sh sapper <tier> 60 25 0.12
+heatsink    sh tools/film/unitfilm.sh heatsink <tier> 90 12 0.1
+tunneler    sh tools/film/unitfilm.sh tunneler <tier> 80 12 0.15
+forester    sh tools/film/unitfilm.sh forester <tier> 55 12 0.15
+abductor    sh tools/film/unitfilm.sh abductor <tier> 55 12 0.15
+cutter      RUP=-25 sh tools/film/unitfilm.sh cutter <tier> 100 8 0.1
+hauler      RUP=-10 sh tools/film/unitfilm.sh hauler <tier> 100 8 0.15
+accumulator RUP=10 sh tools/film/unitfilm.sh accumulator <tier> 60 12 0.3
