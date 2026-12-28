@@ -4352,9 +4352,9 @@ what is owed).
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with
 more material and energy, with the critics judging how well each would work. Done as a proposal;
-nothing built. **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
+nothing built. **Approved on 28 Dec:** the FRACKER and EXPRESS COURIERS (below). **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
 units behave erratically, by the rules in the roster. **Waiting on him:** the rest of the questions
-at the end of docs/design/unit-roster.md (OC beside or instead of the elite, which units to keep,
+at the end of docs/design/unit-roster.md (OC beside or instead of the elite, which other units to keep,
 TITHE). The older
 question (research landing one upgrade at a time in the tutorial) is still unanswered too.
 
@@ -4367,8 +4367,12 @@ question (research landing one upgrade at a time in the tutorial) is still unans
 - **Critics** (accuracy, cinematic, performance, game flow), reviews word for word and
   response.md in docs/critiques/2026-12-28-unit-roster/. All four "pass with changes"; every
   finding accepted or deferred (the big units' frame costs, measured before each is built).
-- **The roster** (docs/design/unit-roster.md): HARROW, THE LIFT (one courier rope per flock,
-  growing through the tiers: the cinematic critic's challenge), WEDGEROOT, BROOD SHIP, TENDER,
+- **The roster** (docs/design/unit-roster.md): FRACKER (approved 28 Dec, was HARROW: burrows like
+  a sapper, spreads tentacles across a field, climbs out and fires them like the fissure charge,
+  churning the ground; state "approved" in the tree, drawn with a bright rim), EXPRESS COURIERS (approved 28 Dec in place of THE LIFT: a
+  courier stream sent where cutters wait longest for haulers, evening haulage spikes; elite and OC
+  THROAT carried over),
+  WEDGEROOT, BROOD SHIP, TENDER,
   DOWSER, MAW, HELIOSTAT FLOCK, each with a run branch, an elite and a lottery overclock (OC); OC
   tiers for the planned units; lottery-only PHAGE, SHEPHERD, THE WORM, GATEMOUTH HOME; the OC rules; the
   PROVISION branch (PULSE ORDER, TIGHT PULSE, KEPT PARTS, TITHE, STARTER RIGS, FUEL STORES, OUTWARD

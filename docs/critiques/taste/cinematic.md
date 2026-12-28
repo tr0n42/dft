@@ -256,3 +256,12 @@ the player can see within a minute (docs/critiques/2026-12-28-unit-roster/cinema
 higher tier units will be Normal, Elite, and Overclocked. OC Units behave erratically as you outlined."
 
 **Lesson.** Agreed with the critic: an Overclocked unit's cost is seen, not a hidden number. Erratic behaviour near it is the point of the tier.
+
+### 28 Dec, the Fracker: bury, spread, emerge, fire
+Benjamin, renaming the proposed harrow (a crawler dragging ripper tines): "call it the Fracker. It works a lot like the
+fuel air bomb we have implemented. It buried itself much like the sapper, extends its tentacles acorss a field, then
+emerges back to the surface, detonating the tentacles to create an explosion that churns the ground up around the
+tentacles."
+
+**Lesson.** He wants a unit's work to have a sequence with a payoff: it disappears, something spreads unseen, it comes
+back out, and the ground goes up along lines across a whole field. A quiet, steady effect (tines raking) lost to a blast.

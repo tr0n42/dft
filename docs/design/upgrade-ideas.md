@@ -72,9 +72,9 @@ from each review here, and never marks them liked on its own.
 - **Keels** (Cargo > Hulls). Each new cargo ship built 1.5x the last: the ship count grows with the log of the haul; a staircase of ever-longer hulls. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
 - **The core finale on Cutting power** (Cutters, late levels). The core alone takes the run's last 5 min whatever the swarm's size; Cutting power is the one branch that shortens it, a moment to switch priority when the core is bared. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
 
-- **Scoops** (Cutters). `loose_s` 1.0 -> 0.6 -> 0.35 s: rubble behind every loosener goes faster; multiplies with Cutting power. Measured alone (0.35x): no effect on tutorial 0 (18.9 min, spread 18.2-19.8 baseline); worth it beside a harrow or sapper. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
+- **Scoops** (Cutters). `loose_s` 1.0 -> 0.6 -> 0.35 s: rubble behind every loosener goes faster; multiplies with Cutting power. Measured alone (0.35x): no effect on tutorial 0 (18.9 min, spread 18.2-19.8 baseline); worth it beside a fracker or sapper. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **Descent** (Swarm). The mother swarm hovers lower (400/300/200/150 m), shortening every lift. Measured 150 -> 100 m on tutorial 0: no effect (17.8, spread 17.0-20.3). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **Rubble economy** (Cutters, while picked). Loosened cells stay loose longer, so harrow and sapper work piles up for the flocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
+- **Rubble economy** (Cutters, while picked). Loosened cells stay loose longer, so fracker and sapper work piles up for the flocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **Taming** (last set of each OC unit's branch). The overclock's hazard x0.7 a level: a priority pick buys output or safety. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 
 ## Meta (between runs; swarm and game progression, unlocks)
@@ -128,7 +128,7 @@ from each review here, and never marks them liked on its own.
 
 - **TITHE** (PROVISION). At the Gateway the player sets the share of the stock sent as seed; the seed pre-pays the run tree's first levels in weight order (kg and E). Research draw 4x measured -10% on tutorial 0. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **MUTATE** (Accelerator). A costlier spin rolling only within one named elite's overclocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **The roster of 28 Dec** (HARROW, the LIFT, WEDGEROOT, BROOD SHIP, TENDER, DOWSER, MAW, HELIOSTAT FLOCK; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
+- **The roster of 28 Dec** (FRACKER, approved 28 Dec, was HARROW; EXPRESS COURIERS, approved 28 Dec, in place of the LIFT; WEDGEROOT, BROOD SHIP, TENDER, DOWSER, MAW, HELIOSTAT FLOCK; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -242,6 +242,6 @@ stays possible later.
 - **The breakdown time in data** (`exit.scrap_each_s`; was the code constant `SCRAP_S`). from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: done 23 Dec.
 - **The breakdown counts up the mass taken back**, not down the ships. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: done 23 Dec (TAKEN BACK on the end card).
 
-- **Partly softened ground.** A weakening fraction (or cut-time multiplier) per region beside `loose`, for WEDGEROOT, the harrow's elite and anything that weakens without loosening. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
+- **Partly softened ground.** A weakening fraction (or cut-time multiplier) per region beside `loose`, for WEDGEROOT and anything that weakens without loosening. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
 - **"Works here" as data.** Each unit's fit worked out from the body (gravity, star distance from temperature, hardness, size), read by the run-tree generator (branches that can't work drop out) and shown on the survey card. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.
 - **Lottery weights.** A weight per outcome in meta-tree.toml; overclocks for hulls not used lately come up rarely. from: docs/critiques/2026-12-28-unit-roster/gameflow.md.

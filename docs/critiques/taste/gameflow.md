@@ -176,3 +176,21 @@ verbage for higher tier units will be Normal, Elite, and Overclocked. OC Units b
 **Lessons.**
 - The three tiers are Normal, Elite and Overclocked, OC for short. Use those words on screen and in proposals.
 - OC units behave erratically: the roster's rules stand (a new trick, visible harm near it within a minute, never the core).
+
+### 28 Dec, the Fracker approved (was the harrow)
+Benjamin, going through the roster: "Harrow: Approved but call it the Fracker. It works a lot like the fuel air bomb we
+have implemented. It buried itself much like the sapper, extends its tentacles acorss a field, then emerges back to the
+surface, detonating the tentacles to create an explosion that churns the ground up around the tentacles."
+
+**Lessons.**
+- A loosening unit he approves works by blasting, not by dragging tools: the proposal's ripper tines became a buried
+  machine that lays explosive tentacles and fires them.
+- New units reuse what is built (the fissure charge, the sapper's way down) and say so.
+
+### 28 Dec, Express Couriers approved (in place of the lift)
+Benjamin, going through the roster, after THE LIFT (a courier rope per flock): "Express Couriers:  Cover areas of high
+traffic where Haulers are struggling to keep up with demand.  A stream of couriers that visit waiting batches of
+cutters, grabs material, and heads up.  It's purpose is to help even our demand spikes for haulage."
+
+**Lesson.** Logistics units answer demand where it spikes, not by fixed assignment: the haulers are the steady service
+and a support unit flattens the peaks.

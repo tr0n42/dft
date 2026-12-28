@@ -376,7 +376,7 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
         crate::blockfont::text(ui.painter(), pos2(lx + 7.0 * bpx, ly), egui::Align2::LEFT_TOP, bn, bpx * 0.8, DIM, None);
         lx += crate::blockfont::measure(bn, bpx * 0.8).x + 16.0 * bpx;
     }
-    crate::blockfont::text(ui.painter(), pos2(body.min.x, ly + 10.0 * bpx), egui::Align2::LEFT_TOP, "HOLLOW AN IDEA   HALF PARTLY BUILT   FULL BUILT   DRAG TO MOVE   WHEEL TO ZOOM   HOVER TO READ", bpx * 0.8, FAINT, None);
+    crate::blockfont::text(ui.painter(), pos2(body.min.x, ly + 10.0 * bpx), egui::Align2::LEFT_TOP, "HOLLOW AN IDEA   BRIGHT RIM APPROVED   HALF PARTLY BUILT   FULL BUILT   DRAG TO MOVE   WHEEL TO ZOOM   HOVER TO READ", bpx * 0.8, FAINT, None);
     // The card.
     if let Some(i) = hovered {
         let n = &nodes[i];

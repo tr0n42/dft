@@ -72,31 +72,63 @@ Each one is built the way the sweep measured it: as a change to flock, region or
 with the machine drawn as a picture of that math (the performance critic's rule; cutters stay
 statistics). Its spectacle-lever part is named.
 
-### HARROW: soft ground, first (HULLS, stage 1, before the sapper)
-An anchored crawler that drags ripper tines through ground of hardness 4 and under (basalt
-included). In the sim: a cut-time multiplier on the regions it has crossed. No cells are
-rewritten; the rubble look is painted when the ground comes into view. On a body this small it
-weighs almost nothing (45 N for 100 t on tutorial 0), so it grips with anchor tendrils. Rubble
-piles are already loose, so it pays on stony, carbon-rich and metal bodies.
-- Pair: HARROW (cutting) with the LIFT (carrying): the -33% pair.
-- Run branch TINES: rip depth, width, crawl speed. Elite: hardness 5-6.
-- Overclocked **CREEP:** the loosening spreads by itself, the ground slumping in slow waves for
-  minutes after it passes; the slumps bury cutters.
-- Lever: `harrow_wake`, the spoil thrown out both sides.
+### FRACKER: approved 28 Dec (HULLS, stage 1, before the sapper; was HARROW)
+Benjamin, 28 Dec: "Harrow: Approved but call it the Fracker. It works a lot like the fuel air bomb
+we have implemented. It buried itself much like the sapper, extends its tentacles acorss a field,
+then emerges back to the surface, detonating the tentacles to create an explosion that churns the
+ground up around the tentacles."
 
-### THE LIFT: one per flock, growing through the tiers (MACHINES, stage 1-2)
-The cinematic critic's challenge, taken whole: it replaces the tether, the sling, the mass driver,
-taproot, budding and the gatemouth. Base: a rope of couriers carrying loads from a drop-off point
-up to the mother swarm, a flow in kg/s that takes hauler legs off that column. It is many
-machines in a loose stream, never one cable (the 13 Dec ruling), and it is the "beads on threads"
-far view approved on 14 Dec.
-- Measured stand-in: fast loading took cutter waiting from 17% to 1% and the run to -6% alone,
-  -33% with faster cutting.
-- Run branch ROPE: throughput, ropes at once, how fast it re-forms when the flock moves.
-- Elite: the rope branches to several drop-off points.
-- Overclocked **THROAT:** the rope swallows itself. Loads go into a mouth over the flock and come out
-  in the mother swarm. Cutters stop waiting there. It draws at least the lift's energy (g times
-  height a kilogram), and it flares, swallowing craft that stray near it.
+- **What it does, in order:** it burrows down like a sapper (the sapper's way down: cracks,
+  caves, or a bore); underground it pushes tentacles out sideways across a field; it climbs back
+  out to the surface, leaving the tentacles in the ground; it sets them off from its end outward,
+  each running like detonating cord. The ground over and round every tentacle heaves, is churned
+  to rubble and slumps back. No crater is thrown, and the Fracker lives to do it again.
+- **Built on the fissure charge** (src/units/fissure.rs, Charge::Fissure, the flowing explosive
+  that replaced the fuel-air charge on 28 Nov): its tentacles are fissures laid sideways across a
+  field at a shallow depth, instead of the dart's downward fan. The blast after detonation is the
+  fissure's: the tentacles blown open (their rock lost as gas, booked), the rock round them
+  loosened, the ground heaved as spall and slumped. What is seen before it goes off (the burrow,
+  the tentacles creeping out, the climb back up) is the screen's alone, from the same shapes.
+- **What it buys:** loosened ground the cutters scoop instead of cut. The measured stand-in:
+  cutting twice as fast on tutorial 0 saved 16% of a run, four times 20%; with EXPRESS COURIERS' stand-in, 33%.
+- Pair: FRACKER (cutting) with EXPRESS COURIERS (carrying): the -33% pair.
+- Grade: invented device, like the fissure charge (science for the ground, spectacle for the
+  machine).
+- Run branch TENTACLES: tentacle count, reach, burrow speed. Elite: deeper tentacles that reach
+  hardness 5-6.
+- Overclocked **CREEP:** the churned ground keeps slumping in slow waves for minutes after the
+  blast, spreading past the tentacles; the slumps bury cutters.
+- Lever: `spectacle_fracker`, how high the ground heaves.
+- Still to settle when it is built: its yield per tentacle, how far it walks between fields, and
+  whether a tentacle can be caught in its own blast (none should: it is out before it fires).
+
+### EXPRESS COURIERS: approved 28 Dec (MACHINES, stage 1-2; replaces THE LIFT)
+Benjamin, 28 Dec: "Express Couriers:  Cover areas of high traffic where Haulers are struggling to keep up with demand.  A stream of couriers that visit waiting batches of cutters, grabs material, and heads up.  It's purpose is to help even our demand spikes for haulage."
+
+- **What it does:** the haulers stay the steady service. When a flock's cutters pile up waiting
+  for them, a stream of couriers pours down from the mother swarm to that spot, takes the loads
+  off the waiting batches and carries them up. When the spike passes, the stream moves on to the
+  next one. It flattens the peaks; it doesn't replace the haulers.
+- **In the sim:** a flow in kg/s (no courier is tracked one by one: the performance critic's rule
+  for cutters holds here too). Each step it goes to the flocks whose cutters have waited
+  longest for a hauler, which the slots already know, and the loads are booked up the same path a
+  hauler's are. The couriers launch from the mother swarm and land back in it (nothing from
+  nowhere), and they are drawn as a stream, never one cable (the 13 Dec ruling).
+- **Not the old couriers:** those are free, can't die and only show work done. These cost what a
+  machine costs and carry real loads, so they need a look of their own (faster, heavier, and
+  bunched where the trouble is).
+- **What it buys, measured on tutorial 0:** loading faster (the stand-in for taking loads off
+  waiting cutters) took cutter waiting from 17% to 1% and saved 6% alone; with cutting four times
+  as fast, 33%. Four times the docks (183 haulers against 55) saved 8%: haulage is the wall once
+  cutting speeds up, so this pays most after the FRACKER.
+- Pair: FRACKER (cutting) with EXPRESS COURIERS (carrying): the -33% pair.
+- Run branch DISPATCH: stream throughput, hot spots served at once, how fast it moves to a new one.
+- Elite (to settle): it reads where a queue is growing, not only where it is long, so it is there
+  before the haulers fall behind; and it can drop straight into a cargo ship or the furnace.
+- Overclocked **THROAT:** over the busiest flock the stream fuses into a mouth that swallows
+  loads and brings them out in the mother swarm. Cutters stop waiting there. It draws at least
+  the lift's energy (g times height a kilogram), and it flares, swallowing craft that stray near
+  it.
 - The sling is cut. On a 1 km asteroid a toss slow enough to catch takes 17 minutes, and its
   stand-in (faster trips) measured nothing.
 
@@ -159,7 +191,7 @@ tutorial 0, so it answers a wall of bigger bodies.
 
 ### Cut or merged
 SLING (physics and evidence against it); ASSAYER becomes PULSE ORDER, a node; TETHER, MASS
-DRIVER, TAPROOT, BUDDING and GATEMOUTH go into the LIFT; FURROW WORM and LEVIATHAN are replaced
+DRIVER, TAPROOT, BUDDING and GATEMOUTH went into the LIFT (now EXPRESS COURIERS); FURROW WORM and LEVIATHAN are replaced
 (one worm only: THE WORM); QUAKE CALLER and SUN TRAP were copies of the resonator and the solar
 lance.
 
@@ -221,7 +253,7 @@ Sending a swarm already draws on the home stock, so every node is a trade agains
   The seed pays for the run tree's first levels at landfall, in the order of the weights, debiting
   their mass and their energy. Research is the measured rate (4x draw: -10%).
 - STARTER RIGS: more rate machines in the landfall fleet, carried as mass: haulers, a furnace
-  ship, a harrow.
+  ship, a fracker.
 - FUEL STORES: energy goes as fuel (2.2 E a kg, booked) instead of a cache from nowhere.
 - BROOD SEED (built) and ARRIVAL FLEET (fuller ships, not more of them).
 - OUTWARD LENS: the outward pulse burns less of the seed.
@@ -233,5 +265,6 @@ leaves heavier and slower when more comes home.
 
 1. ~~The third tier's name.~~ Answered 28 Dec: Normal, Elite, Overclocked (OC).
 2. Whether an OC unit replaces its elite in the build list, or is built beside it.
-3. Which units to keep, and the first pair to build. The measured pick: HARROW and the LIFT.
+3. Which other units to keep. Approved 28 Dec: the FRACKER (was HARROW) and EXPRESS COURIERS
+   (in place of the LIFT), the measured pair, to build first.
 4. TITHE: is choosing the seed share at the Gateway a decision you want the player to make?

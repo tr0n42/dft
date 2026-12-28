@@ -19,7 +19,7 @@ pub struct Node {
     pub stage: u32,
     #[serde(default)]
     pub after: Vec<String>,
-    /// "built", "partly" or "idea".
+    /// "built", "partly", "approved" (by Benjamin, not built) or "idea".
     #[serde(default)]
     pub state: String,
     #[serde(default)]

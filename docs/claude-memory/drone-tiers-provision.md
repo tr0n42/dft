@@ -16,3 +16,5 @@ Benjamin, 28 Dec 2026: "I'd like to add more progression to the game in the form
 - Measured 28 Dec on tutorial 0: more opening stock alone didn't speed a run, so the branch needs sinks for it.
 - The roster proposal and the critics' reviews are in docs/critiques/2026-12-28-unit-roster/.
 - Related: [[hull-ladder]], [[lottery-spins]], [[upgrade-flow]].
+- Approved 28 Dec: the FRACKER (was HARROW): burrows like a sapper, spreads tentacles across a field, climbs back out, fires them like the fissure charge ("the fuel air bomb we have implemented" = Charge::Fissure, src/units/fissure.rs), churning the ground round each tentacle. Tree nodes fracker / tentacles / elite-fracker / creep (OC FRACKER), state "approved". Other roster units still ideas.
+- Approved 28 Dec: EXPRESS COURIERS, in place of THE LIFT: a courier stream sent from the mother swarm to where cutters wait longest for haulers, taking their loads up; evens haulage spikes, haulers stay the steady service. A real, costed unit, unlike the free visual couriers ([[courier-design]]). Tree nodes express / dispatch / elite-express / throat (OC EXPRESS COURIERS).
