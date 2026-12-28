@@ -160,9 +160,25 @@ pub fn draw(rigs: &[RigView], now: f64, real_t: f64, v: &View, bounds: [f64; 4],
         let (x, y) = rg.at(now);
         // (Its takeover's rope and its thrown spoil reach far from it: the
         // honest box is its whole span, cull.rs.)
-        // (Kinds that fly up to the mother swarm and back, or work over it: the box reaches it.)
+        // (Its honest box, cull.rs's rule: everything it draws away from its middle: its points,
+        // its mark and goal, a dowser's wave out to its reach, and for the kinds that fly up to the
+        // mother swarm or work over it, the way there; the performance critic, 28 Dec.)
+        let far = |p: (f64, f64)| if p.0.is_finite() && p.1.is_finite() && (p.0 != 0.0 || p.1 != 0.0) { (p.0 - x).hypot(p.1 - y) } else { 0.0 };
+        let mut reach = 80.0f64.max(far(rg.mark)).max(far(rg.goal));
+        for &p in &rg.pts {
+            let d = far(p);
+            if d < 5000.0 {
+                reach = reach.max(d);
+            }
+        }
+        if rg.kind == RigKind::Dowser {
+            reach = reach.max(rg.a as f64 * 1.3);
+        }
         let to_mother = matches!(rg.kind, RigKind::Helios | RigKind::Express | RigKind::Shepherd | RigKind::Siphon | RigKind::Phage | RigKind::Eater);
-        let reach = 160.0 + if rg.took_at > -1e8 || to_mother { (rg.mother.0 - x).hypot(rg.mother.1 - y) + 300.0 } else { 0.0 };
+        if rg.took_at > -1e8 || to_mother {
+            reach = reach.max(far(rg.mother) + 120.0);
+        }
+        let reach = reach + 40.0;
         if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
             continue;
         }

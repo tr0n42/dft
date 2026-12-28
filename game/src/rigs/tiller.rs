@@ -11,7 +11,7 @@
 //! to the claws; the claws scoop twice as fast on a surge.
 
 use super::*;
-use crate::parts::{BRASS, OIL, PRIMER, RUST, STEEL, TEMPER};
+use crate::parts::{BRASS, PRIMER, RUST, STEEL, TEMPER};
 
 fn put(pen: &mut Pen, f: &Frame, u: i32, w: i32, c: [f32; 4]) {
     pen.block(u as f32 * f.face, w as f32, c);
@@ -42,8 +42,9 @@ pub fn draw(rg: &RigView, f: &Frame, _v: &View, pos: &mut Vec<[f32; 3]>, col: &m
     // Legs: three short sinew legs under the back, stepping as it lurches.
     for (k, lu) in [-10, -5, 0].into_iter().enumerate() {
         let step = if rg.state == 2 { ((t * 5.0 + k as f32 * 2.1).sin() * 1.5) as i32 } else { 0 };
-        for w in 0..2 {
-            put(&mut pen, f, lu + step * (1 - w) + ju, w + lift + jw, lin(0.1, 0.1, 0.12));
+        // (Down into the trench it has dug, not dangling over it; the art critic.)
+        for w in -3..3 {
+            put(&mut pen, f, lu + step * (1 - w.max(0)) + ju, w + lift + jw, lin(0.1, 0.1, 0.12));
         }
     }
 
@@ -112,45 +113,50 @@ pub fn draw(rg: &RigView, f: &Frame, _v: &View, pos: &mut Vec<[f32; 3]>, col: &m
         put(&mut pen, f, -6 + ju, 6 + tilt + lift + jw, f.light(0.9));
     }
 
-    // The claws: two toothed shovels, 6 x 5, the far one a step darker and a
-    // block up; each scoops on its own rhythm (0.6-0.9 s, seeded), down and
-    // forward into the ground, then up and back over the shoulder.
+    // The claws: two toothed shovels, the far one 3 blocks back, a block up and a step darker, each
+    // scooping on its own rhythm (0.6-0.9 s, seeded) along an arc about its shoulder: down and
+    // forward into the ground, then up and back over the shoulder, in sub-block steps (the art
+    // critic, 28 Dec: whole-block jumps read as fits and jerks). No row of slots, no even teeth: a
+    // few tips of different lengths (no faces).
     for (k, far) in [(0u32, false), (1, true)] {
         let period = 0.6 + 0.3 * sh(id, k as i32, 3);
         let ph = ((t * rate / period) + sh(id, k as i32, 4) * 3.0).rem_euclid(1.0);
-        let (reach, dip) = if working {
-            if ph < 0.45 {
-                ((ph / 0.45 * 2.0) as i32, -((ph / 0.45) * 2.0) as i32)
-            } else {
-                (2 - ((ph - 0.45) / 0.55 * 3.0) as i32, -2 + ((ph - 0.45) / 0.55 * 5.0) as i32)
-            }
+        // The arc's angle: -0.7 (raised back) to +0.9 rad (bitten in), quick down, slower back.
+        let th = if working {
+            if ph < 0.4 { -0.7 + 1.6 * (ph / 0.4) } else { 0.9 - 1.6 * ((ph - 0.4) / 0.6) }
         } else if flying {
-            (-3, 2)
+            -1.0
         } else {
-            (0, 0)
+            -0.2
         };
-        let u0 = 8 + reach + if far { -1 } else { 0 };
-        let w0 = dip + if far { 1 } else { 0 } + lift;
-        let dark = if far { 0.75 } else { 1.0 };
-        let shovel = ["   #####", " #######", "########", "########", "#######", "w w w w"];
+        let r = 3.2;
+        let pivot = (9.0 - if far { 3.0 } else { 0.0 }, 4.0 + lift as f32 + if far { 1.0 } else { 0.0 });
+        let (du, dw) = (r * th.sin(), -r * (1.0 - th.cos()) - if working { 1.6 * th.max(0.0) } else { 0.0 });
+        let dark = if far { 0.72 } else { 1.0 };
+        let shovel = ["  #####", "#######", "########", " #######", "  #####"];
         for (row, line) in shovel.iter().enumerate() {
             for (c, ch) in line.bytes().enumerate() {
                 if ch == b' ' {
                     continue;
                 }
-                let (u, w) = (u0 + c as i32, w0 + 5 - row as i32);
-                let colour = if ch == b'w' {
-                    // Teeth: STEEL with TEMPER straw at the tips, OIL between.
-                    c3(TEMPER[0], dark)
-                } else if row == 3 && c % 2 == 1 {
-                    c3(OIL[0], 1.5)
-                } else if elite && c == 0 && row == 2 {
+                let (u, w) = (c as i32, 4 - row as i32);
+                let colour = if elite && c == 0 && row == 1 {
                     // The Elite's BRASS collar at the joint.
                     c3(BRASS[1], dark)
+                } else if row == 4 || (row == 3 && c == 7) {
+                    // The worn cutting edge.
+                    c3(STEEL[0], dark * 0.95)
                 } else {
                     c3(STEEL[(1 + (sh(id, u, w + k as i32) * 1.8) as usize).min(2)], dark)
                 };
-                put(&mut pen, f, u + ju, w + jw, colour);
+                pen.block((pivot.0 + du + u as f32 - 1.0 + ju as f32) * f.face, pivot.1 + dw + w as f32 - 4.0 + jw as f32, colour);
+            }
+        }
+        // Three tips of different lengths under the edge, straw at their ends.
+        for (c, n) in [(2, 1 + (sh(id, 2, k as i32) * 2.0) as i32), (5, 2), (7, 1)] {
+            for j in 1..=n {
+                let colour = if j == n { c3(TEMPER[0], dark) } else { c3(STEEL[1], dark) };
+                pen.block((pivot.0 + du + c as f32 - 1.0 + j as f32 * 0.4 + ju as f32) * f.face, pivot.1 + dw - 4.0 - j as f32 + jw as f32, colour);
             }
         }
     }
