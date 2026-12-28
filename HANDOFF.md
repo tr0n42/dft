@@ -4352,8 +4352,14 @@ what is owed).
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with
 more material and energy, with the critics judging how well each would work. Done as a proposal;
-nothing built. **Approved on 28 Dec:** the FRACKER, EXPRESS COURIERS, the TILLER and the TENDER (below; the Tender as proposed, with tiny repair
-drones that fix and refuel cutters with small lasers). **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
+nothing built. **Approved on 28 Dec:** the FRACKER, EXPRESS COURIERS, the TILLER, the TENDER (as proposed, with tiny repair drones that fix and
+refuel cutters with small lasers), the DOWSER (seismic strikes lift the fog in a half circle and
+loosen a little), the MAW (a bulldozer scraping whole layers one way, any material), the HELIOS
+FLOCK (was HELIOSTAT), and the lottery-only PHAGE (a hive machine breeding better cutters, digging
+out a circle, moving on), SHEPHERD (single use: cuts a sphere out and tows it home, credited one
+for one) and THE EATER OF WORLDS (was THE WORM: a wormhole in its mouth, what it eats falls from
+the exit as a mound). Each is written up in the roster from his words; still ideas: WEDGEROOT,
+BROOD SHIP, GATEMOUTH HOME, PROVISION. **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
 units behave erratically, by the rules in the roster. **Waiting on him:** the rest of the questions
 at the end of docs/design/unit-roster.md (OC beside or instead of the elite, which other units to keep,
 TITHE). The older
@@ -4376,8 +4382,8 @@ question (research landing one upgrade at a time in the tutorial) is still unans
   and crunches it to rubble, sideways more than down, to an upgradeable depth; the main scouring
   agent; digs and throws like a creature; overlaps WEDGEROOT, his call),
   WEDGEROOT, BROOD SHIP, TENDER,
-  DOWSER, MAW, HELIOSTAT FLOCK, each with a run branch, an elite and a lottery overclock (OC); OC
-  tiers for the planned units; lottery-only PHAGE, SHEPHERD, THE WORM, GATEMOUTH HOME; the OC rules; the
+  DOWSER, MAW, HELIOS FLOCK, each with a run branch, an elite and a lottery overclock (OC); OC
+  tiers for the planned units; lottery-only PHAGE, SHEPHERD, THE EATER OF WORLDS, GATEMOUTH HOME; the OC rules; the
   PROVISION branch (PULSE ORDER, TIGHT PULSE, KEPT PARTS, TITHE, STARTER RIGS, FUEL STORES, OUTWARD
   LENS; pulse lens, brood seed, arrival fleet moved in). Cut: the sling, the assayer as a drone,
   the extra worms, copies of toybox weapons.

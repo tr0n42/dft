@@ -2222,9 +2222,9 @@ tree = "meta"
 branch = "VOYAGE"
 stage = 3
 after = ["detection"]
-state = "idea"
-blurb = "Thumps and listens. The pulse lifts the fog through the strata."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
+state = "approved"
+blurb = "Seismic strikes lift the fog in a half circle, more each time. Each strike loosens a little."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Dowser:  Good idea.  It applies seismic surveying equipment to reveal more and more of the fog of war in a semicircular pattern, revealing a bit more every time it strikes.  Those strikes also loosen grouns nearby kind of like the Tiller does but less effective.\""
 
 [[node]]
 id = "sounding"
@@ -2234,7 +2234,7 @@ branch = "VOYAGE"
 stage = 3
 after = ["dowser"]
 state = "idea"
-blurb = "Range, depth, thump rate."
+blurb = "Range, depth, strike rate, loosening."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2266,9 +2266,9 @@ tree = "meta"
 branch = "HULLS"
 stage = 5
 after = ["abductor"]
-state = "idea"
-blurb = "Grinds a whole stratum sideways. Fewer machines on big worlds."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
+state = "approved"
+blurb = "A bulldozer scraping whole layers in one direction, whatever they are made of."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Maw:  WOrks like a tiller but much larger.  It's closer to a bulldozer that uses it's incredible power to scrape up layers of material in a single direction and is irrespective of any specific material.\""
 
 [[node]]
 id = "gullet"
@@ -2278,7 +2278,7 @@ branch = "MACHINES"
 stage = 5
 after = ["maw"]
 state = "idea"
-blurb = "Bite, chew rate, train length."
+blurb = "Blade width, layer depth, push speed."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2289,7 +2289,7 @@ branch = "MACHINES"
 stage = 6
 after = ["maw"]
 state = "idea"
-blurb = "Chews hardness 8-10."
+blurb = "Deeper layers in one pass."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
@@ -2300,19 +2300,19 @@ branch = "MACHINES"
 stage = 6
 after = ["elite-maw", "evolutionary-accelerator"]
 state = "idea"
-blurb = "Gorge. Chews two strata. The overhang falls on what's beneath."
+blurb = "Gorge. Scrapes two layers. The overhang falls on what's beneath."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
-id = "heliostat"
-name = "HELIOSTAT FLOCK"
+id = "helios"
+name = "HELIOS FLOCK"
 tree = "meta"
 branch = "POWER"
 stage = 3
 after = ["accumulator"]
-state = "idea"
-blurb = "Mirror kites feed the colony. Strong near a star, weak far out."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
+state = "approved"
+blurb = "Mirror kites fly over the swarm making energy. Worth it near a bright star."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Helios Flock:  A supplementary energy generation unit useful on planets with high solar energy, flying around and generating passive energy for the swarm.\""
 
 [[node]]
 id = "mirrors"
@@ -2320,29 +2320,29 @@ name = "MIRRORS"
 tree = "run"
 branch = "POWER"
 stage = 3
-after = ["heliostat"]
+after = ["helios"]
 state = "idea"
 blurb = "Kites, mirror size, tracking."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
-id = "elite-heliostat"
-name = "ELITE HELIOSTAT FLOCK"
+id = "elite-helios"
+name = "ELITE HELIOS FLOCK"
 tree = "meta"
 branch = "POWER"
 stage = 4
-after = ["heliostat"]
+after = ["helios"]
 state = "idea"
 blurb = "Works in the body's shadow."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
 id = "burning-glass"
-name = "OC HELIOSTAT FLOCK"
+name = "OC HELIOS FLOCK"
 tree = "lottery"
 branch = "POWER"
 stage = 5
-after = ["elite-heliostat", "evolutionary-accelerator"]
+after = ["elite-helios", "evolutionary-accelerator"]
 state = "idea"
 blurb = "Burning Glass. Focused on the furnace: double. The focus wanders and scorches."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
@@ -2442,9 +2442,9 @@ tree = "lottery"
 branch = "SWARM"
 stage = 4
 after = ["evolutionary-accelerator", "brood-ship"]
-state = "idea"
-blurb = "Motes copy themselves from the ground. They eat part of the haul."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
+state = "approved"
+blurb = "A hive machine breeds far better cutters, digs out a circle, calls them in, moves on."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Phage:  a localized flock that is driven by a large machine that generates specialized cutters that are far more effective than existing cutters, digging out a radius of material, recalling said drones, then moving on to another spot.\""
 
 [[node]]
 id = "shepherd"
@@ -2453,20 +2453,20 @@ tree = "lottery"
 branch = "VOYAGE"
 stage = 5
 after = ["evolutionary-accelerator", "sector-reach"]
-state = "idea"
-blurb = "Tows a moonlet home under the warp. It comes back as an offer."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
+state = "approved"
+blurb = "Single use. Lasers cut a sphere out, a tow beam takes it home. Credited one for one."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Shepherd:  Same basic idea, but it's a single use unit that flies down from the swarm, uses specialty lasers to cut a solid sphere of material out of the ground, then attaches a towing beam to it and flies directly back to the master swarm, cashing in the material 1 for 1 back home.\""
 
 [[node]]
-id = "the-worm"
-name = "THE WORM"
+id = "eater-of-worlds"
+name = "THE EATER OF WORLDS"
 tree = "lottery"
 branch = "HULLS"
 stage = 6
 after = ["evolutionary-accelerator", "maw"]
-state = "idea"
-blurb = "Once a run, a spiral bored from the crust down. It eats what's in its way."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
+state = "approved"
+blurb = "A giant worm with a wormhole in its mouth. What it eats falls from the exit as a mound."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"The Eater of Worlds:  a giant worm, working its way through the earth with a wormhole entrance at its mouth.  That then sucks up material and then spits it back out at a wormhole exit for cutters to pick up easily, falling out of the wormhole exit and creating a mound of material.\""
 
 [[node]]
 id = "gatemouth-home"

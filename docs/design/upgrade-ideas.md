@@ -128,7 +128,7 @@ from each review here, and never marks them liked on its own.
 
 - **TITHE** (PROVISION). At the Gateway the player sets the share of the stock sent as seed; the seed pre-pays the run tree's first levels in weight order (kg and E). Research draw 4x measured -10% on tutorial 0. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **MUTATE** (Accelerator). A costlier spin rolling only within one named elite's overclocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **The roster of 28 Dec** (FRACKER, approved 28 Dec, was HARROW; EXPRESS COURIERS, approved 28 Dec, in place of the LIFT; TILLER and TENDER, approved 28 Dec; WEDGEROOT, BROOD SHIP, TENDER, DOWSER, MAW, HELIOSTAT FLOCK; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
+- **The roster of 28 Dec** (FRACKER, approved 28 Dec, was HARROW; EXPRESS COURIERS, approved 28 Dec, in place of the LIFT; TILLER, TENDER, DOWSER, MAW and HELIOS FLOCK, approved 28 Dec; WEDGEROOT, BROOD SHIP; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -182,9 +182,9 @@ from each review here, and never marks them liked on its own.
 - **Engulf** (game changer). Once a share of the core's surface is bare, the swarm closes over it and lifts it out whole: the finale gone, the core one purity step better. from: docs/critiques/2026-12-23-tutorial-finish/gameflow.md. Status: idea.
 
 - **+10% loose pickup speed** (small). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **Herd of moons** (new behaviour). SHEPHERD's towed moonlet becomes one of the next survey's offers, already part-eaten (builds on Spore pulse). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
+- **Herd of moons** (new behaviour). SHEPHERD's towed moonlet becomes one of the next survey's offers, already part-eaten (builds on Spore pulse). from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea. Conflict: Benjamin's SHEPHERD (28 Dec) cuts a sphere from the ground and takes it home instead of towing a moonlet.
 - **GATEMOUTH HOME** (game changer). The THROAT's far mouth opens in the master swarm: the haul skips the return pulse. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **Overclocked units** (the third tier, lottery only, named Normal / Elite / Overclocked by Benjamin 28 Dec) and the lottery-only units PHAGE, SHEPHERD, THE WORM: docs/design/unit-roster.md. Status: idea.
+- **Overclocked units** (the third tier, lottery only, named Normal / Elite / Overclocked by Benjamin 28 Dec) and the lottery-only units PHAGE, SHEPHERD, THE EATER OF WORLDS (all three approved 28 Dec): docs/design/unit-roster.md. Status: idea.
 
 ## Hooks to keep open
 

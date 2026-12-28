@@ -271,3 +271,12 @@ Benjamin, on the Tiller (a surface unit crunching hard ground to rubble): "I pre
 around like a creature instead of a precision instrument."
 
 **Lesson.** Earth-moving units dig and throw with appetite (spoil flying, lurching, worrying at a spot), not tidy passes.
+
+### 28 Dec, set pieces: the Shepherd's sphere, the Eater's wormhole
+Benjamin, on the lottery-only units: the Shepherd "uses specialty lasers to cut a solid sphere of material out of the
+ground, then attaches a towing beam to it and flies directly back to the master swarm"; the Eater of Worlds is "a
+giant worm ... with a wormhole entrance at its mouth ... spits it back out at a wormhole exit ... falling out of the
+wormhole exit and creating a mound of material."
+
+**Lesson.** Lottery-only units earn their rarity with a shape the player remembers: a sphere carried off whole, a worm
+whose meal rains out of a hole in the sky into a mound.

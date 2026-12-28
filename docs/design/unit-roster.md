@@ -194,31 +194,44 @@ where cutters die early.
 - Overclocked **SURGEON:** grafts wreck parts onto a cohort, which works much faster. The grafts fail
   in showers of sparks and falling cutters.
 
-### DOWSER: sight on big bodies (VOYAGE, stage 3)
-A heavy walker that thumps the ground and listens. The pulse travels visibly through the strata,
-lifting the fog as it passes. Bodies up to 25 km round are surveyed whole at the start, so it
-pays only beyond that (cutters looking 2x as far measured nothing on tutorial 0). It cracks
-nothing: that is the seismic resonator's job.
-- Run branch SOUNDING: range, depth. Elite: hears Hearts.
-- Overclocked **ECHO:** one thump maps the whole body, but on living and civilised worlds every
+### DOWSER: approved 28 Dec (VOYAGE, stage 3)
+Benjamin, 28 Dec: "Dowser:  Good idea.  It applies seismic surveying equipment to reveal more and more of the fog of war in a semicircular pattern, revealing a bit more every time it strikes.  Those strikes also loosen grouns nearby kind of like the Tiller does but less effective."
+
+- **What it does:** seismic surveying. It strikes the ground and the wave runs down and out in a
+  half circle below it, lifting the fog a little further with every strike. Each strike also
+  loosens the ground near it, like the Tiller but less.
+- **What it buys:** sight on big bodies (bodies up to 25 km round are surveyed whole at the start,
+  so the sight pays beyond that; cutters looking 2x as far measured nothing on tutorial 0), and
+  some loosening anywhere.
+- Run branch SOUNDING: range, depth, strike rate, how much each strike loosens. Elite: hears
+  Hearts.
+- Overclocked **ECHO:** one strike maps the whole body, but on living and civilised worlds every
   defence turns toward it.
 - Lever: `dowse_wave`.
 
-### MAW: big bodies, fewer machines (HULLS, after the abductor, stage 5)
-A colossal grinder that eats a whole stratum sideways, so the cross-section shows a band of the
-planet missing (not another worm). It saves machines and frame cost, not energy: breaking rock
-costs per tonne whoever does it (about 1 kWh/t), so it draws at least what cutters pay a kg. One
-or two per run, given a measured cost per unit before it's built.
-- Run branch GULLET: bite, chew rate, train length. Elite: chews hardness 8-10.
-- Overclocked **GORGE:** it chews two strata at once and leaves an overhang that falls on anything
-  beneath.
+### MAW: approved 28 Dec (HULLS, after the abductor, stage 5)
+Benjamin, 28 Dec: "Maw:  WOrks like a tiller but much larger.  It's closer to a bulldozer that uses it's incredible power to scrape up layers of material in a single direction and is irrespective of any specific material."
+
+- **What it does:** a bulldozer the size of a district. It scrapes a layer of ground up in one
+  direction, pass after pass, whatever the layer is made of: it doesn't pick its rock the way the
+  Tiller does. The cross-section shows the planet losing its skin a layer at a time.
+- **In the sim:** real ground removed or heaped as loose spoil for the cutters, all booked. It
+  saves machines and frame cost, not energy: breaking rock costs per tonne whoever does it (about
+  1 kWh/t), so it draws at least what cutters pay a kg. One or two per run, given a measured cost
+  per unit before it's built.
+- Run branch GULLET: blade width, layer depth, push speed. Elite: deeper layers in one pass.
+- Overclocked **GORGE:** it scrapes two layers at once and leaves an overhang that falls on
+  anything beneath.
 - Lever: `maw_spew`.
 
-### HELIOSTAT FLOCK: starlight (POWER, stage 3)
-Mirror kites over the swarm feeding the energy colony: a producer, on the energy delta. Its yield
-falls with the square of the star's distance, worked out from the body's temperature (180 K is
-about 2.4 AU and 240 W/m²; a 30 K comet is 86 AU and almost nothing). No run browned out on
-tutorial 0, so it answers a wall of bigger bodies.
+### HELIOS FLOCK: approved 28 Dec (POWER, stage 3; was HELIOSTAT FLOCK)
+Benjamin, 28 Dec: "Helios Flock:  A supplementary energy generation unit useful on planets with high solar energy, flying around and generating passive energy for the swarm."
+
+A flock of mirror kites flying over the swarm and feeding the energy colony: a supplementary
+producer on the energy delta. Its yield falls with the square of the star's distance, worked out
+from the body's temperature (180 K is about 2.4 AU and 240 W/m²; a 30 K comet is 86 AU and almost
+nothing), so it is worth taking to worlds with strong sunlight. No run browned out on tutorial 0,
+so it answers a wall of bigger bodies.
 - Run branch MIRRORS. Elite: works in the body's shadow.
 - Overclocked **BURNING GLASS:** the kites focus onto the Accumulator's furnace and double it. The
   focus wanders, scorching ground and couriers.
@@ -226,23 +239,27 @@ tutorial 0, so it answers a wall of bigger bodies.
 ### Cut or merged
 SLING (physics and evidence against it); ASSAYER becomes PULSE ORDER, a node; TETHER, MASS
 DRIVER, TAPROOT, BUDDING and GATEMOUTH went into the LIFT (now EXPRESS COURIERS); FURROW WORM and LEVIATHAN are replaced
-(one worm only: THE WORM); QUAKE CALLER and SUN TRAP were copies of the resonator and the solar
+(one worm only: THE WORM, now THE EATER OF WORLDS); QUAKE CALLER and SUN TRAP were copies of the resonator and the solar
 lance.
 
 ## Lottery-only units
 
 They can't be bought; won once, they are permanent. Gated by the hull line like every outcome.
 - **NECROMANCER** (already in the tree): a fast ship raising wrecks while energy lasts.
-- **PHAGE:** motes that copy themselves from the ground they eat, a flock with no factory. They
-  swarm haulers' loads and eat a share; at the run's end they are broken down and the mass comes
-  home.
-- **SHEPHERD:** grapples a small moonlet and tows it home under the warp (no gravity tug could
-  move one in a run: 300 days for 1 km). Booked as a slice, like every body. The moonlet comes up
-  as one of the next survey's offers, already part-eaten. The tow costs warp, and the pulse burns
-  more.
-- **THE WORM:** once a run, a vast worm bores a spiral from the crust down. Its tunnel's mass is
-  carried up its gut and dropped at the surface for the cutters; it eats craft in its path. It
-  stops short of the core. Queued over many steps, never in one frame.
+- **PHAGE** (approved 28 Dec; Benjamin: "Phage:  a localized flock that is driven by a large machine that generates specialized cutters that are far more effective than existing cutters, digging out a radius of material, recalling said drones, then moving on to another spot."): a big hive machine that settles on a spot and
+  breeds a local flock of special cutters, far better than the swarm's own. They dig out a circle
+  of ground around it, it calls them back inside, and it moves on to the next spot. Its cutters
+  are built from booked mass and go back into it, nothing from nowhere; in the sim the flock is a
+  local slot pool with a much higher cut rate.
+- **SHEPHERD** (approved 28 Dec; Benjamin: "Shepherd:  Same basic idea, but it's a single use unit that flies down from the swarm, uses specialty lasers to cut a solid sphere of material out of the ground, then attaches a towing beam to it and flies directly back to the master swarm, cashing in the material 1 for 1 back home."): single use. It flies down from the swarm,
+  cuts a solid sphere out of the ground with special lasers, locks a towing beam on it and flies
+  straight back to the master swarm. The sphere is credited at home one for one: none of it is
+  burned by the pulse. The hole is real (the ground over it can fall in), and the sphere's mass is
+  booked off the body and onto the master swarm's book. Replaces the moonlet tow.
+- **THE EATER OF WORLDS** (approved 28 Dec, was THE WORM; Benjamin: "The Eater of Worlds:  a giant worm, working its way through the earth with a wormhole entrance at its mouth.  That then sucks up material and then spits it back out at a wormhole exit for cutters to pick up easily, falling out of the wormhole exit and creating a mound of material."): a giant worm boring
+  through the planet with a wormhole opening in its mouth. What it swallows comes out of a
+  wormhole exit at the surface and falls as a mound of loose material for the cutters. It stops
+  short of the core and eats craft in its path. Queued over many steps, never in one frame.
 - **GATEMOUTH HOME:** needs the THROAT. Its far mouth opens in the master swarm itself, so the
   haul skips the return pulse.
 

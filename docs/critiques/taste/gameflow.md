@@ -204,3 +204,29 @@ precision instrument."
 
 **Lesson.** The swarm's ground work has roles: the Fracker's blasts, a steady scouring agent at the surface (the
 Tiller), the cutters gathering. Depth reached is an upgrade lever.
+
+### 28 Dec, six more approved: Dowser, Maw, Helios Flock, Phage, Shepherd, the Eater of Worlds
+Benjamin, going through the roster, word for word:
+"Dowser:  Good idea.  It applies seismic surveying equipment to reveal more and more of the fog of war in a semicircular
+pattern, revealing a bit more every time it strikes.  Those strikes also loosen grouns nearby kind of like the Tiller
+does but less effective."
+"Maw:  WOrks like a tiller but much larger.  It's closer to a bulldozer that uses it's incredible power to scrape up
+layers of material in a single direction and is irrespective of any specific material."
+"Helios Flock:  A supplementary energy generation unit useful on planets with high solar energy, flying around and
+generating passive energy for the swarm."
+"Phage:  a localized flock that is driven by a large machine that generates specialized cutters that are far more
+effective than existing cutters, digging out a radius of material, recalling said drones, then moving on to another
+spot."
+"Shepherd:  Same basic idea, but it's a single use unit that flies down from the swarm, uses specialty lasers to cut a
+solid sphere of material out of the ground, then attaches a towing beam to it and flies directly back to the master
+swarm, cashing in the material 1 for 1 back home."
+"The Eater of Worlds:  a giant worm, working its way through the earth with a wormhole entrance at its mouth.  That then
+sucks up material and then spits it back out at a wormhole exit for cutters to pick up easily, falling out of the
+wormhole exit and creating a mound of material."
+
+**Lessons.**
+- Units that only show something (sight) also do a little real work (the Dowser loosens).
+- Units scale by doing the same job bigger (Tiller to Maw) and differ in what they pick (the Tiller seeks hard ground,
+  the Maw takes everything).
+- Lottery-only units are big set pieces with a clear cycle (settle, dig, recall, move on; cut, tow, cash in) and a
+  payoff the player can count (material home one for one).
