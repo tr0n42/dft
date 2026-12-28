@@ -344,6 +344,97 @@ pub fn draw_filament(pen: &mut Pen, f: &Frame, g: &Graft, from: (i32, i32), to: 
     }
 }
 
+/// The Overclocked mark, "the infection" (docs/art-direction/2026-12-28-unit-set/answers.md,
+/// OC-B to OC-G; the art and cinematic critics' challenges merged, 28 Dec): VAT veins 1 block wide
+/// along seams the hull already has (the unit gives them as a path from its knot to its working
+/// part; keep them to 6-12% of its blocks), mostly VAT[2], VAT[1] where they meet, VAT[0] on at most
+/// two knot pixels; a knot of 3x3 (2x2 when `small`) where they meet, its rim VERDI and OIL plates,
+/// irregular; heat streaks of TEMPER beside the veins (straw and bronze, a purple or blue tip now and
+/// then, never a disc); its light at most 0.6; on a surge a light runs from the knot down the veins
+/// to the tool, whose edge then takes VAT[0]. During the takeover (`g.bloom` growing 0 to 12) the
+/// veins creep out from the knot block by block. All in body coords (front at +u).
+pub fn draw_infection(pen: &mut Pen, f: &Frame, g: &Graft, id: u32, knot: (i32, i32), veins: &[&[(i32, i32)]], small: bool) {
+    if g.light <= 0.0 {
+        return;
+    }
+    let grow = (g.bloom / 12.0).clamp(0.0, 1.0);
+    let put = |pen: &mut Pen, u: i32, w: i32, c: [f32; 4]| pen.block(u as f32 * f.face, w as f32, c);
+    let mut tool_ends = Vec::new();
+    for (vi, path) in veins.iter().enumerate() {
+        // The vein's blocks, edge to edge along its path.
+        let mut cells: Vec<(i32, i32)> = Vec::new();
+        let mut last = knot;
+        for &p in path.iter() {
+            let (mut x, mut y) = last;
+            for _ in 0..400 {
+                if (x, y) == p {
+                    break;
+                }
+                if (p.0 - x).abs() >= (p.1 - y).abs() {
+                    x += (p.0 - x).signum();
+                } else {
+                    y += (p.1 - y).signum();
+                }
+                cells.push((x, y));
+            }
+            last = p;
+        }
+        let shown = ((cells.len() as f32) * grow).ceil() as usize;
+        for (k, &(u, w)) in cells.iter().take(shown).enumerate() {
+            let meet = k == 0 || k + 1 == cells.len();
+            put(pen, u, w, if meet { c3(VAT[1], g.light) } else { c3(VAT[2], 0.85 + 0.15 * g.light) });
+            // Heat streaks: every few blocks one runs off beside the vein, 2-6 long, straw then
+            // bronze, a purple tip one in three, a blue one in six.
+            let h = sh(id ^ 0x57E4, u * 7 + vi as i32, w);
+            if k % 4 == 2 && h < 0.6 {
+                let n = 2 + (h * 7.0) as i32 % 5;
+                let side = if sh(id, u, w ^ 0x51) < 0.5 { 1 } else { -1 };
+                let along = if (cells.get(k + 1).map_or(0, |c| c.0) - u).abs() > 0 { (1, 0) } else { (0, 1) };
+                for j in 0..n {
+                    let (su, sw) = (u + along.0 * j + along.1 * side, w + along.1 * j + along.0 * side);
+                    let tip = j == n - 1;
+                    let t = if tip && h < 0.1 { 3 } else if tip && h < 0.2 { 2 } else if j < n / 2 { 0 } else { 1 };
+                    put(pen, su, sw, grain(crate::parts::TEMPER[t], id, su, sw));
+                }
+            }
+        }
+        if shown >= cells.len() {
+            if let Some(&end) = cells.last() {
+                tool_ends.push((end, cells.clone()));
+            }
+        }
+    }
+    // The knot: 3x3 (2x2), corners dropped by the seed, an irregular rim of plates.
+    let n = if small { 2 } else { 3 };
+    for du in -1..=n {
+        for dw in -1..=n {
+            let (u, w) = (knot.0 + du, knot.1 + dw);
+            let rim = du < 0 || dw < 0 || du >= n || dw >= n;
+            if rim {
+                if sh(id ^ 0x6A1, du, dw) < 0.55 {
+                    put(pen, u, w, if sh(id ^ 0x6A2, du, dw) < 0.5 { c3(crate::parts::VERDI[2], 0.9) } else { c3(crate::parts::OIL[0], 1.5) });
+                }
+                continue;
+            }
+            let core = (du, dw) == (n / 2, n / 2) || (n == 3 && (du, dw) == (1, 2));
+            put(pen, u, w, if core { c3(VAT[0], g.light.min(1.0)) } else { c3(VAT[1], 0.8 + 0.2 * g.light) });
+        }
+    }
+    let (kx, ky) = f.world(knot.0 as f32 * f.face, knot.1 as f32);
+    crate::fx::emit(kx, ky, 7.0, [220.0, 255.0, 235.0], 0.6 * g.light.min(1.0));
+    // On a surge: a light down the veins to the tool, and the tool's edge lit.
+    if g.surging {
+        for (end, cells) in &tool_ends {
+            let k = ((f.real_t * 3.3).fract() * cells.len() as f64) as usize;
+            if let Some(&(u, w)) = cells.get(k) {
+                let (x, y) = f.world(u as f32 * f.face, w as f32);
+                crate::fx::emit(x, y, 3.5, [150.0, 235.0, 190.0], 0.4);
+            }
+            put(pen, end.0, end.1, c3(VAT[0], 1.0));
+        }
+    }
+}
+
 /// The takeover's rope: couriers bringing the VAT pod down from the mother
 /// swarm (0-2 s after it began), then going back up (2-4 s).
 fn takeover_rope(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
@@ -478,8 +569,10 @@ pub fn unit_marks(units: &[dft_sim::swarm::UnitView], tiers: &[Tier; 8], now: f6
         }
         if tier == Tier::Overclocked {
             let g = Graft { bloom: 0.0, shudder: (0.0, 0.0), light: 0.8 + 0.2 * (((now * 1.7).sin() * (now * 4.3 + 2.0).sin()) as f32).abs(), surging: false };
-            draw_graft(&mut pen, &f, &g, id, graft.0, graft.1, graft.2);
-            draw_filament(&mut pen, &f, &g, (graft.0 + graft.2 / 2, graft.1), work);
+            // The infection (answers.md OC-B/C): a knot where its graft sat, a vein from it to the
+            // working part along the hull.
+            let vein: &[(i32, i32)] = &[(work.0, graft.1), work];
+            draw_infection(&mut pen, &f, &g, id, (graft.0, graft.1 - 1), &[vein], graft.2 < 4);
         }
     }
 }

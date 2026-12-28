@@ -34,16 +34,10 @@ pub fn draw(rg: &RigView, f: &Frame, _v: &View, pos: &mut Vec<[f32; 3]>, col: &m
     let lift = if flying { 3 } else { 0 };
     let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
     // (Sunk into the back plates, breaking the line by 2-3 blocks: part of the body, not a box on it.)
-    let graft_at = (-7, 5 + tilt + if elite { 2 } else { 0 });
-    let gc = (graft_at.0 as f32 + 2.0, graft_at.1 as f32 + 2.0);
-    let temper = |u: i32, w: i32| -> Option<[f32; 4]> {
-        if !oc {
-            return None;
-        }
-        let d = ((u as f32 - gc.0).powi(2) + (w as f32 - gc.1).powi(2)).sqrt();
-        // (The bloom about half the body's length, scaled from the full 12: TEMPER round the graft, not over all of it.)
-        temper_at(d, g.bloom * 0.6, id, u, w).map(|c| grain(c, id, u, w))
-    };
+    let graft_at = (-7, 3 + tilt + if elite { 2 } else { 0 });
+    // (The Overclocked tint is the infection's heat streaks now, drawn with its veins below: no disc;
+    // docs/art-direction/2026-12-28-unit-set/answers.md.)
+    let temper = |_u: i32, _w: i32| -> Option<[f32; 4]> { None };
 
     // Legs: three short sinew legs under the back, stepping as it lurches.
     for (k, lu) in [-10, -5, 0].into_iter().enumerate() {
@@ -168,8 +162,12 @@ pub fn draw(rg: &RigView, f: &Frame, _v: &View, pos: &mut Vec<[f32; 3]>, col: &m
     }
 
     if oc {
-        draw_graft(&mut pen, f, &g, id, graft_at.0 + ju, graft_at.1 + lift + jw, 5);
-        draw_filament(&mut pen, f, &g, (graft_at.0 + 4, graft_at.1 + 2), (11, 4 + lift));
+        // The infection: a knot sunk in the second back plate, veins down its seam and along the
+        // belly to the claws, and one back along the crown.
+        let k = (graft_at.0 + ju, graft_at.1 + lift + jw);
+        let belly: &[(i32, i32)] = &[(k.0 - 1, k.1), (k.0 - 1, 3 + lift + jw), (8 + ju, 3 + lift + jw)];
+        let crown: &[(i32, i32)] = &[(k.0 - 5, k.1 + 1)];
+        draw_infection(&mut pen, f, &g, id, k, &[belly, crown], false);
     }
     drop(pen);
 

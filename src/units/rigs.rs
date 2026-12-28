@@ -285,6 +285,9 @@ impl Sim {
             }
             let q = clock();
             let kind_i = r.kind().index();
+            // (TAMING's lever: the Overclocked harm's reach and count, a factor a kind; the
+            // game-flow critic, 28 Dec.)
+            self.units.hazard_now = self.world.tune.get(&format!("{}_oc_hazard", r.kind().name()), 1.0).max(0.0);
             r.prev = r.pos;
             r.moved_at = self.tick;
             match r.state {
@@ -519,7 +522,12 @@ impl Sim {
     /// Cutters on trips within `r` of `at` killed (at most `most`): an
     /// overclocked rig's harm. How many.
     pub(super) fn rig_harm(&mut self, at: (f64, f64), r: f64, most: usize) -> u32 {
-        let near = self.slots_near(at, r, most);
+        // (Scaled by the stepping rig's hazard: TAMING.)
+        let k = self.units.hazard_now;
+        if k <= 0.0 {
+            return 0;
+        }
+        let near = self.slots_near(at, r * k.sqrt(), ((most as f64) * k).round() as usize);
         let n = near.len() as u32;
         for (h, i, p) in near {
             self.slot_lose(h, i, p);

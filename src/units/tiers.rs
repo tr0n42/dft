@@ -185,6 +185,8 @@ impl Sim {
             return;
         }
         let now = self.tick;
+        // (Their harm at full: TAMING for the built kinds is still to come.)
+        self.units.hazard_now = 1.0;
         let roll = |salt: u64| crate::noise::unit(rig_hash(now, salt as i64, 0x71E5));
         let tiers = self.units.tiers;
         let oc = |h: Hull| tiers[h.index()] == Tier::Overclocked;
