@@ -54,7 +54,7 @@ impl Sim {
         // length, passes a strip, cells it can break a second (its power).
         let layer = self.world.tune.get("maw_layer_m", 3.0) * if elite { self.world.tune.get("maw_elite_layer", 1.7) } else { 1.0 };
         let push = self.world.tune.get("maw_push_m_s", 6.0);
-        let strip = self.world.tune.get("maw_strip_m", 160.0);
+        let strip = self.world.tune.get("maw_strip_m", 300.0);
         let bench = self.world.tune.get("maw_bench_m", 10.0);
         let passes = self.world.tune.get("maw_passes", 6.0).max(1.0) as u32;
         let power = self.world.tune.get("maw_power_cells", 60.0) * pace;
@@ -66,30 +66,24 @@ impl Sim {
             // layer under the ground there.
             let a = r.pos.1.atan2(r.pos.0);
             let rr = len(r.pos).max(1.0);
-            // It faces the higher ground (the more there is to scrape), and
-            // never out over a sea or a magma pool.
-            let score = |sim: &Sim, dir: f64| -> f64 {
-                let mut sum = 0.0;
-                for i in 0..=16 {
-                    let aa = a + dir * (HALF_LEN + i as f64 * strip / 16.0) / rr;
-                    let g = sim.ground_at(aa, true);
-                    let c = cell_of((aa.cos() * (g - 0.5), aa.sin() * (g - 0.5)));
-                    let m = sim.world.material(c.0, c.1);
-                    let wet = m != VACUUM && sim.world.planet.mats.get(m).state == State::Liquid;
-                    sum += g - if wet { 1000.0 } else { 0.0 };
-                }
-                sum
-            };
-            if score(self, -r.dir) > score(self, r.dir) {
+            // It faces the way with the longer dry strip (never out over a sea
+            // or a magma pool: its strip ends at the shore), the higher ground
+            // breaking a near tie.
+            let ahead = |sim: &Sim, d: f64| sim.maw_strip_from(a + d * HALF_LEN / rr, d, rr, strip);
+            let (fwd, back) = (ahead(self, r.dir), ahead(self, -r.dir));
+            if back.0 + 2.0 * back.1 > fwd.0 + 2.0 * fwd.1 + 1.0 {
                 r.dir = -r.dir;
+            }
+            if std::env::var_os("DFT_RIGDBG").is_some() {
+                eprintln!("  maw strips: its way {:.0} m dry (ground {:.1}), the other {:.0} m (ground {:.1})", fwd.0, fwd.1, back.0, back.1);
             }
             let a0 = a + r.dir * HALF_LEN / rr;
             // (Its floor's reference: the strip's median ground, so its
             // first pass bites along most of it however the ground slopes.)
-            let mut gs: Vec<f64> = (0..=16).map(|i| self.ground_at(a0 + r.dir * (i as f64 * strip / 16.0) / rr, true)).collect();
-            gs.sort_by(|x, y| x.total_cmp(y));
-            let g0 = gs[gs.len() / 2];
+            let (dry, g0) = self.maw_strip_from(a0, r.dir, rr, strip);
             r.goal = (a0.cos() * g0, a0.sin() * g0);
+            r.pts = vec![(0.0, 0.0); 23];
+            r.pts[22] = (dry.max(40.0), 0.0);
             r.c = 0.0;
             r.b = 0.0;
             r.a = 0.0;
@@ -100,6 +94,8 @@ impl Sim {
         let a0 = r.goal.1.atan2(r.goal.0);
         let g0 = len(r.goal).max(1.0);
         let (pass, mut s) = self.maw_pass(r);
+        // (Its strip's length: to the shore if there is one.)
+        let strip = r.pts.get(22).map_or(strip, |p| p.0);
         let floor = g0 - (pass as f64 + 1.0) * take;
         let dir = r.dir;
         let at_s = |s: f64| a0 + dir * s / g0;
@@ -217,9 +213,9 @@ impl Sim {
                     if pass + 1 >= passes {
                         // The strip is done: on to the next, beyond its end.
                         let na = at_s(strip + 30.0 + HALF_LEN);
-                        let mut gs: Vec<f64> = (0..=16).map(|i| self.ground_at(na + dir * (i as f64 * strip / 16.0) / g0, true)).collect();
-                        gs.sort_by(|x, y| x.total_cmp(y));
-                        let ng = gs[gs.len() / 2];
+                        let full = self.world.tune.get("maw_strip_m", 300.0);
+                        let (dry, ng) = self.maw_strip_from(na, dir, g0, full);
+                        r.pts[22] = (dry.max(40.0), 0.0);
                         r.goal = (na.cos() * ng, na.sin() * ng);
                         // (Its blade is now this far behind the new start.)
                         self.maw_pass_set(r, 0, -(30.0 + HALF_LEN));
@@ -266,7 +262,7 @@ impl Sim {
     /// kept as `pts`' last point (pass, s), so the screen has them too.
     fn maw_pass(&self, r: &Rig) -> (u32, f64) {
         match r.pts.last() {
-            Some(&(p, s)) if r.pts.len() == 22 => (p.max(0.0) as u32, s),
+            Some(_) if r.pts.len() == 23 => (r.pts[21].0.max(0.0) as u32, r.pts[21].1),
             _ => (0, 0.0),
         }
     }
@@ -276,7 +272,8 @@ impl Sim {
         // (pass, s).
         let a0 = r.goal.1.atan2(r.goal.0);
         let g0 = len(r.goal).max(1.0);
-        let mut pts = Vec::with_capacity(22);
+        let keep = r.pts.get(22).copied().unwrap_or((300.0, 0.0));
+        let mut pts = Vec::with_capacity(23);
         for i in 0..21 {
             let u = -HALF_LEN + i as f64 * 10.0;
             let a = a0 + r.dir * (s - HALF_LEN + u) / g0;
@@ -284,7 +281,40 @@ impl Sim {
             pts.push((a.cos() * g, a.sin() * g));
         }
         pts.push((pass as f64, s));
+        pts.push(keep);
         r.pts = pts;
+    }
+
+    /// Its strip from direction `a0` its way `dir`: how far it runs dry (m,
+    /// up to `most`; it ends at the first sea or pool, open or under 24 m of
+    /// ground), and the median ground
+    /// along it.
+    fn maw_strip_from(&self, a0: f64, dir: f64, rr: f64, most: f64) -> (f64, f64) {
+        let mut gs = Vec::new();
+        let mut dry = 0.0;
+        let mut k = 0.0;
+        while k <= most {
+            let aa = a0 + dir * k / rr;
+            let g = self.ground_at(aa, true);
+            // (Dry down to the deepest floor it will scrape: a pool under a
+            // skin of dust counts.)
+            let wet = (0..24).any(|d| {
+                let c = cell_of((aa.cos() * (g - 0.5 - d as f64), aa.sin() * (g - 0.5 - d as f64)));
+                let m = self.world.material(c.0, c.1);
+                m != VACUUM && self.world.planet.mats.get(m).state == State::Liquid
+            });
+            if wet {
+                break;
+            }
+            gs.push(g);
+            dry = k;
+            k += 5.0;
+        }
+        if gs.is_empty() {
+            return (0.0, self.ground_at(a0, true));
+        }
+        gs.sort_by(|x, y| x.total_cmp(y));
+        (dry, gs[gs.len() / 2])
     }
 
     /// The height its body rides at over direction `mid_a`: on the highest
