@@ -1,9 +1,369 @@
-//! The siphon (units/rigs.rs; docs/design/unit-roster.md). To be built.
+//! The siphon (units/rigs.rs; docs/design/unit-roster.md, the hull after the
+//! heat sink; Benjamin, 23 Dec: it "drinks liquids and gas (seas, air, a
+//! liquid outer core)"). It settles on the shore of the nearest cool liquid
+//! (water, brine, liquid methane: the molten pools are the heat sink's) and
+//! drinks it through a jointed proboscis: liquid cells taken out of the sea
+//! (mined, booked as a cutter's are), held in its abdomen and carried up to
+//! the mother swarm by its own couriers when the abdomen is full (credited as
+//! they arrive), so the sea goes down and the cutters can work the floor.
+//! With no liquid in reach, on a body with air, its tip opens into a grille
+//! and draws the air in (the sim has no air cells: a credited rate, of the
+//! body's oxygen share and nitrogen, or carbon dioxide on an oxygen-free one).
+//!
+//! States: 1 looking for liquid, 2 going to the shore (a low hop), 3
+//! drinking, 4 its couriers carrying the abdomen's load up (Normal stops
+//! drinking for it).
+//!
+//! Its fields: `a` the abdomen's fill (0-1), `b` cells (or air t) drunk last
+//! second, `c` 0 drinking liquid, 1 air, `d` the fluid's colour (r<<16|g<<8|b),
+//! `mark` the proboscis tip, `goal` the shore while going, then the second
+//! tip (Elite), `pts` what the abdomen holds: (material, cells), the air as
+//! (-1, t), and a note of the ground's rise under it, tail to head over
+//! 30 m, as (-2, m); `thrown_kg` what its couriers have delivered.
+//!
+//! Tiers: Elite has two proboscises and drinks on while its couriers carry
+//! (its weakness, stopping to unload, fixed); Overclocked LUNG opens gill
+//! slits along its abdomen and breathes the air into itself on its surges, the
+//! wind tearing loose ground up and flinging the cutters near it.
 
 use super::*;
 
+/// Its abdomen's front (where the proboscis roots) ahead of its middle (m),
+/// and the root's height over the ground.
+pub const SIPHON_FRONT_M: f64 = 20.0;
+pub const SIPHON_ROOT_H: f64 = 9.0;
+
 impl Sim {
     pub(super) fn siphon_step(&mut self, r: &mut Rig) {
-        let _ = r;
+        let pace = self.rig_pace(r);
+        let elite = r.tier != Tier::Normal;
+        let oc = r.tier == Tier::Overclocked;
+        // Upgradeable (the run tree): how far it looks for liquid, the
+        // proboscis's reach out and down, cells drunk a second a proboscis,
+        // the abdomen's load, the air drawn a second (kg) and the couriers'
+        // time to carry a load up.
+        let seek = self.world.tune.get("siphon_seek_m", 600.0);
+        let reach = self.world.tune.get("siphon_reach_m", 34.0);
+        let depth = self.world.tune.get("siphon_depth_m", 60.0);
+        let rate = self.world.tune.get("siphon_rate", 12.0);
+        let tank_t = self.world.tune.get("siphon_tank_t", 240.0);
+        let air_kg = self.world.tune.get("siphon_air_kg_s", 2000.0);
+        let unload_s = self.world.tune.get("siphon_unload_s", 6.0);
+        let a = r.pos.1.atan2(r.pos.0);
+        let rr = len(r.pos).max(1.0);
+        match r.state {
+            1 => {
+                r.pos = self.rig_ground(a);
+                match self.siphon_find(a, rr, seek) {
+                    Some((shore, toward)) => {
+                        r.dir = toward;
+                        // (Its middle a little inland of the shore, the front over the edge.)
+                        let sa = shore - toward * (SIPHON_FRONT_M - 4.0) / rr;
+                        r.goal = self.rig_ground(sa);
+                        r.c = 0.0;
+                        self.rig_set(r, 2);
+                    }
+                    None if self.world.planet.spec.atmosphere_m > 0.0 => {
+                        // No liquid in reach: the air, where it stands.
+                        r.c = 1.0;
+                        self.rig_set(r, 3);
+                    }
+                    None => r.done = true,
+                }
+            }
+            2 => {
+                // A low hop along the ground to its place (15 m/s).
+                let ga = r.goal.1.atan2(r.goal.0);
+                let d = ang_dist(a, ga) * rr;
+                let step = 15.0 * pace.max(0.3);
+                let s = if (ga - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI >= 0.0 { 1.0 } else { -1.0 };
+                let na = if d <= step { ga } else { a + s * step / rr };
+                let g = self.rig_ground(na);
+                let hop = if d <= step { 0.0 } else { 6.0 };
+                let u = unit_of(g);
+                r.pos = (g.0 + u.0 * hop, g.1 + u.1 * hop);
+                if d <= step || self.rig_in(r) > 60.0 {
+                    self.rig_set(r, 3);
+                }
+            }
+            3 | 4 => {
+                r.pos = self.rig_ground(a);
+                // (The ground's rise from its tail to its head over 30 m, for its legs: a note
+                // kept with the abdomen's load as (-2, m).)
+                let back = self.ground_at(a - r.dir * 15.0 / rr, true);
+                let front = self.ground_at(a + r.dir * 15.0 / rr, true);
+                r.pts.retain(|p| p.0 > -1.5);
+                r.pts.push((-2.0, (front - back).clamp(-20.0, 20.0)));
+                let unloading = r.state == 4;
+                let mut drunk = 0.0;
+                // Normal stops drinking while its couriers carry; Elite drinks
+                // on (one proboscis), Overclocked too, on its surges.
+                let straws: usize = if elite { 2 } else { 1 };
+                let working = if unloading && !elite { 0 } else if unloading { 1 } else { straws };
+                let held_t = self.siphon_held_t(r);
+                let room_t = (tank_t - held_t).max(0.0);
+                let mut room_t_left = room_t;
+                if r.c < 0.5 {
+                    // Liquid: each proboscis drinks a column of the sea under
+                    // its tip, the tip wandering out and back along it.
+                    let mut any = false;
+                    for k in 0..straws {
+                        let t = self.tick as f64 * self.eco.tick_s;
+                        let wob = crate::noise::unit(rig_hash(r.seed, (t / 6.0) as i64, k as i64));
+                        let off = if k == 0 { reach * (0.6 + 0.35 * wob) } else { reach * (0.3 + 0.25 * wob) };
+                        let Some((tip, cells)) = self.siphon_column(a, rr, r.dir, off, reach, depth) else { continue };
+                        any = true;
+                        if k == 0 {
+                            r.mark = tip;
+                        } else {
+                            r.goal = tip;
+                        }
+                        if k >= working || room_t_left <= 0.0 {
+                            continue;
+                        }
+                        let n = ((rate * pace).floor() as usize).min(cells.len());
+                        for &c in &cells[..n] {
+                            let Some(m) = self.world.mine_cell(c.0, c.1) else { continue };
+                            self.progress.remove(&c);
+                            self.reserved.remove(&c);
+                            self.open_cell(c);
+                            self.cell_mined(c);
+                            let mat = self.world.planet.mats.get(m);
+                            let col = mat.colour;
+                            r.d = ((col[0] as u32) << 16 | (col[1] as u32) << 8 | col[2] as u32) as f64;
+                            room_t_left -= mat.density / 1000.0;
+                            r.worked_kg += mat.density;
+                            drunk += 1.0;
+                            siphon_hold(&mut r.pts, m as f64, 1.0);
+                        }
+                    }
+                    if !any {
+                        // The sea in reach is gone: look again (it walks on
+                        // to more, or turns to the air).
+                        self.rig_set(r, 1);
+                        r.b = 0.0;
+                        return;
+                    }
+                } else {
+                    // The air: the tip raised, its grille open.
+                    let up = unit_of(r.pos);
+                    let along = (-up.1 * r.dir, up.0 * r.dir);
+                    let root = (r.pos.0 + along.0 * SIPHON_FRONT_M + up.0 * SIPHON_ROOT_H, r.pos.1 + along.1 * SIPHON_FRONT_M + up.1 * SIPHON_ROOT_H);
+                    r.mark = (root.0 + along.0 * reach * 0.5 + up.0 * reach * 0.6, root.1 + along.1 * reach * 0.5 + up.1 * reach * 0.6);
+                    r.goal = (root.0 + along.0 * reach * 0.2 + up.0 * reach * 0.8, root.1 + along.1 * reach * 0.2 + up.1 * reach * 0.8);
+                    let t = (air_kg * pace * working as f64 / 1000.0).min(room_t_left.max(0.0));
+                    if t > 0.0 {
+                        siphon_hold(&mut r.pts, -1.0, t);
+                        r.worked_kg += t * 1000.0;
+                        drunk += t;
+                        room_t_left -= t;
+                        r.d = 0xB4C8DC as f64;
+                    }
+                }
+                if oc && pace > 1.2 {
+                    self.siphon_lung(r, pace);
+                }
+                r.b = drunk;
+                let _ = room_t;
+                r.a = (self.siphon_held_t(r) / tank_t.max(1.0)).clamp(0.0, 1.0);
+                if unloading {
+                    // Its couriers carry the load up: a share a second, the
+                    // last of it as the time runs out.
+                    let left = (unload_s - self.rig_in(r)).max(1.0);
+                    let share = (1.0 / left).min(1.0);
+                    self.siphon_deliver(r, share);
+                    if self.rig_in(r) + 1.0 >= unload_s {
+                        self.siphon_deliver(r, 1.0);
+                        self.rig_set(r, 3);
+                    }
+                } else if room_t_left <= 0.0 {
+                    self.rig_set(r, 4);
+                }
+                if std::env::var_os("DFT_RIGDBG").is_some() {
+                    let held: f64 = r.pts.iter().filter(|p| p.0 > -1.5).map(|p| p.1).sum();
+                    eprintln!("  siphon {} drunk {:.1} fill {:.2} held {:.1} tip {:.1},{:.1} delivered {:.0} kg", if r.c < 0.5 { "liquid" } else { "air" }, drunk, r.a, held, r.mark.0, r.mark.1, r.thrown_kg);
+                }
+            }
+            _ => self.rig_set(r, 1),
+        }
+        if r.done {
+            // Back up with whatever it holds: carried home.
+            self.siphon_deliver(r, 1.0);
+        }
+    }
+
+    /// The nearest cool liquid at the surface within `seek` m along the
+    /// ground either way: the shore's direction (the last dry ground before
+    /// it) and which way the liquid lies (+1 anticlockwise).
+    fn siphon_find(&self, a: f64, rr: f64, seek: f64) -> Option<(f64, f64)> {
+        let wet = |s: &Sim, na: f64| {
+            let g = s.ground_at(na, true);
+            let c = cell_of((na.cos() * (g - 0.5), na.sin() * (g - 0.5)));
+            s.siphon_drinkable(c)
+        };
+        let mut k = 0.0;
+        while k <= seek {
+            for s in [1.0, -1.0] {
+                let na = a + s * k / rr;
+                if wet(self, na) {
+                    // Back toward where it stands, to the last dry ground.
+                    let mut j = k;
+                    while j > 0.0 && wet(self, a + s * j / rr) {
+                        j -= 2.0;
+                    }
+                    return Some((a + s * j / rr, s));
+                }
+            }
+            k += 4.0;
+        }
+        None
+    }
+
+    /// A cool liquid it drinks: liquid, freezing below 500 K (molten rock
+    /// and metal are the heat sink's).
+    fn siphon_drinkable(&self, c: (i64, i64)) -> bool {
+        let m = self.world.material(c.0, c.1);
+        if m == VACUUM {
+            return false;
+        }
+        let mat = self.world.planet.mats.get(m);
+        mat.state == State::Liquid && mat.freezes_at_k.unwrap_or(0.0) < 500.0
+    }
+
+    /// The proboscis's tip `off` m out past its front (or the nearest liquid
+    /// nearer in), over the liquid, and the liquid cells under it within
+    /// `depth` m of the root, the top first: three cells wide, eight deep.
+    fn siphon_column(&self, a: f64, rr: f64, dir: f64, off: f64, reach: f64, depth: f64) -> Option<((f64, f64), Vec<(i64, i64)>)> {
+        let root_r = self.ground_at(a, true) + SIPHON_ROOT_H;
+        let mut tries: Vec<f64> = vec![off];
+        let mut o = 4.0;
+        while o <= reach {
+            tries.push(o);
+            o += 3.0;
+        }
+        for o in tries {
+            let ta = a + dir * (SIPHON_FRONT_M + o) / rr;
+            let g = self.ground_at(ta, true);
+            if root_r - g > depth {
+                continue;
+            }
+            let (u, s) = ((ta.cos(), ta.sin()), (-ta.sin(), ta.cos()));
+            let mut cells = Vec::new();
+            for k in 0..8 {
+                for w in [0.0, -1.0, 1.0] {
+                    let rad = g - 0.5 - k as f64;
+                    let c = cell_of((u.0 * rad + s.0 * w, u.1 * rad + s.1 * w));
+                    if self.siphon_drinkable(c) {
+                        cells.push(c);
+                    }
+                }
+            }
+            if !cells.is_empty() {
+                let tip = (u.0 * (g + 0.5), u.1 * (g + 0.5));
+                return Some((tip, cells));
+            }
+        }
+        None
+    }
+
+    /// LUNG, on a surge: the gills breathe the air in (credited, as the
+    /// siphon's air), and the wind tears up loose ground round it and flings
+    /// it, and the cutters near it.
+    fn siphon_lung(&mut self, r: &mut Rig, pace: f64) {
+        let kg = self.world.tune.get("siphon_lung_kg_s", 20000.0) * pace;
+        self.siphon_credit_air(kg);
+        r.thrown_kg += kg;
+        let a = r.pos.1.atan2(r.pos.0);
+        let rr = len(r.pos).max(1.0);
+        let wind = self.world.tune.get("siphon_lung_m", 30.0);
+        // Three or four clumps of the loosest ground near it, flung up and
+        // over it (the wind's own throw, landing past it as rubble).
+        let n = 3 + (rig_hash(r.seed, self.tick as i64, 31) % 2) as i64;
+        for i in 0..n {
+            let h = rig_hash(r.seed, self.tick as i64, 40 + i);
+            let side = if h & 1 == 0 { 1.0 } else { -1.0 };
+            let dist = 12.0 + (wind - 12.0) * crate::noise::unit(h ^ 0x51);
+            let ga = a + side * dist / rr;
+            let g = self.ground_at(ga, true);
+            let (u, s) = ((ga.cos(), ga.sin()), (-ga.sin(), ga.cos()));
+            let mut clump = Vec::new();
+            for k in 0..3 {
+                for w in [0.0, 1.0, -1.0] {
+                    let c = cell_of((u.0 * (g - 0.5 - k as f64) + s.0 * w, u.1 * (g - 0.5 - k as f64) + s.1 * w));
+                    let hard = self.rig_hardness(c);
+                    if hard > 0 && (hard <= 4 || self.loose.contains(&c)) {
+                        clump.push(c);
+                    }
+                }
+            }
+            if clump.is_empty() {
+                continue;
+            }
+            // In toward the gills and up, past it.
+            let v = 14.0 + 8.0 * crate::noise::unit(h ^ 0x52);
+            let vel = (-s.0 * side * v * 0.8 + u.0 * v * 0.9, -s.1 * side * v * 0.8 + u.1 * v * 0.9);
+            let from = (u.0 * (g + 1.0), u.1 * (g + 1.0));
+            let kgt = self.rig_throw(&clump, from, vel);
+            r.worked_kg += kgt;
+        }
+        let hurt = self.rig_harm(r.pos, wind, 5);
+        r.harmed += hurt;
+        if std::env::var_os("DFT_RIGDBG").is_some() {
+            eprintln!("  siphon lung {:.0} kg of air, {} cutters flung", kg, hurt);
+        }
+    }
+
+    /// Air arriving at the mother swarm (kg): the body's oxygen share and
+    /// nitrogen, or carbon dioxide with no oxygen.
+    fn siphon_credit_air(&mut self, kg: f64) {
+        let ox = self.world.planet.spec.oxygen.clamp(0.0, 1.0);
+        let mut comp = std::collections::BTreeMap::new();
+        if ox > 0.0 {
+            comp.insert("O".to_string(), ox);
+            comp.insert("N".to_string(), 1.0 - ox);
+        } else {
+            comp.insert("C".to_string(), 0.27);
+            comp.insert("O".to_string(), 0.73);
+        }
+        self.stock.add_composition(&self.world.planet.mats.elements, &comp, kg);
+        self.mass += kg;
+        self.delivered_credited += kg;
+    }
+
+    /// What the abdomen holds (t).
+    fn siphon_held_t(&self, r: &Rig) -> f64 {
+        r.pts.iter().filter(|p| p.0 > -1.5).map(|&(m, n)| if m < 0.0 { n } else { n * self.world.planet.mats.get(m as MatId).density / 1000.0 }).sum()
+    }
+
+    /// A share of what the abdomen holds carried up and credited.
+    fn siphon_deliver(&mut self, r: &mut Rig, share: f64) {
+        let mut keep = Vec::new();
+        for &(m, n) in &r.pts {
+            if m < -1.5 {
+                keep.push((m, n));
+                continue;
+            }
+            let give = if share >= 1.0 { n } else { n * share };
+            if m < 0.0 {
+                self.siphon_credit_air(give * 1000.0);
+                r.thrown_kg += give * 1000.0;
+            } else {
+                self.credit(m as MatId, give);
+                r.thrown_kg += give * self.world.planet.mats.get(m as MatId).density;
+            }
+            if n - give > 1e-9 {
+                keep.push((m, n - give));
+            }
+        }
+        r.pts = keep;
+    }
+}
+
+/// `n` more of material `m` (-1 the air, in t) in the abdomen.
+fn siphon_hold(pts: &mut Vec<(f64, f64)>, m: f64, n: f64) {
+    if let Some(p) = pts.iter_mut().find(|p| p.0 == m) {
+        p.1 += n;
+    } else {
+        pts.push((m, n));
     }
 }
