@@ -1,0 +1,12 @@
+baseline-a |
+baseline-b | harvester.mass_cost *= 1.0001
+baseline-c | hauler.mass_cost *= 1.0001
+fab-x0.05 (parts made 20x slower) | production.fab_kg_per_s *= 0.05
+fab-x0.2 | production.fab_kg_per_s *= 0.2
+cut-x4-freeload | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1
+cut-x4-freeload-hspeed3 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3
+cut-x4-fly2-freeload-hspeed3 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3
+cut-x4-freeload-hspeed3-energy0.25 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; harvester.energy_cost *= 0.25
+cut-x2-freeload | cutter_levers.cut_speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1
+docks-4 (four drop-off points a flock) | fleet.max_docks = 4
+cut-x4-docks4 | cutter_levers.cut_speed *= 4; fleet.max_docks = 4

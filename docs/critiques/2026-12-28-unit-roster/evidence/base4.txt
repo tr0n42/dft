@@ -1,0 +1,16 @@
+baseline|
+cut-x2|cutter_levers.cut_speed *= 2
+cut-x4|cutter_levers.cut_speed *= 4
+fly-x2|cutter_levers.speed *= 2
+freeload|hauler.load_s *= 0.1; hauler.unload_s *= 0.1
+docks-4|fleet.max_docks = 4
+haul-speed-x3|hauler.speed *= 3
+hover-100|hauler.mother_alt_m = 100
+energy-x0.25|harvester.energy_cost *= 0.25
+loose-0.35|harvester.loose_s *= 0.35
+seed-x10|arrival.seed_kg *= 10
+cache-x4|arrival.cache_e *= 4
+research-x4|research.kg_per_s *= 4; research.e_per_s *= 4
+seed-x10-research-x4|arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4
+cut-x4-freeload|cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1
+cut-x4-freeload-hspeed3-fly2|cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3

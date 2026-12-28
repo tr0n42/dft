@@ -1,0 +1,18 @@
+set,changes,core_min,cutters_built,cutters_peak,cutters_mean,out_share,wait_share,dry_share,haulers_built,haulers_peak,haulers_idle_share,haulers_recycled,cargo_peak,brownout_s,haul_mt,eaten
+baseline,"",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+fly-x2 (cutters fly twice as fast: a hatchery near the face),"cutter_levers.speed *= 2",16.60,12409,10982,5818,0.412,0.190,0.025,55,63,0.006,0,7,0,1.885,0.990
+life-x2 (cutters live twice as long: a tender),"cutter_levers.lifespan *= 2",18.22,13003,11723,6426,0.500,0.170,0.017,57,65,0.018,0,7,0,1.883,0.992
+cut-x2 (cutting twice as fast: ground softened ahead),"cutter_levers.cut_speed *= 2",15.37,9837,9514,5684,0.515,0.235,0.023,58,66,0.002,0,7,0,1.884,0.991
+cut-x4,"cutter_levers.cut_speed *= 4",14.68,8335,8287,5147,0.467,0.326,0.022,55,63,0.002,0,7,0,1.826,0.981
+reach-x2 (cutters look twice as far for work: a prospector),"cutter_levers.reach *= 2",18.35,13395,12009,6876,0.482,0.192,0.000,50,58,0.064,0,7,0,1.884,0.993
+haul-speed-x3 (haulers 3x faster: a tether or sling),"hauler.speed *= 3",19.38,10327,9987,6573,0.435,0.118,0.020,55,63,0.065,0,7,0,1.866,0.984
+haul-free-load (load and unload 10x faster),"hauler.load_s *= 0.1; hauler.unload_s *= 0.1",17.33,11098,8524,5654,0.559,0.015,0.015,60,68,0.075,0,7,0,1.884,0.994
+fab-x4 (parts made 4x faster: production works),"production.fab_kg_per_s *= 4",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+cut-energy-x0.25 (cutters a quarter of the energy: more power),"harvester.energy_cost *= 0.25",17.33,10905,10905,8154,0.437,0.132,0.023,56,64,0.045,0,7,0,1.880,0.991
+furnace-x2 (twice the power made),"furnace.burn_kg_per_s *= 2",18.78,10645,10644,7086,0.438,0.230,0.022,52,60,0.016,0,7,0,1.878,0.991
+seed-x4 (4x seed material at arrival),"arrival.seed_kg *= 4",19.35,10283,10221,6290,0.439,0.195,0.056,58,66,0.047,0,7,0,1.887,0.993
+seed-x10,"arrival.seed_kg *= 10",19.93,10864,10188,6222,0.425,0.209,0.078,53,61,0.027,0,7,0,1.886,0.993
+cache-x4 (4x energy at arrival),"arrival.cache_e *= 4",17.85,9973,9973,7036,0.458,0.153,0.049,61,69,0.074,0,7,0,1.886,0.993
+seed-x4-cache-x4,"arrival.seed_kg *= 4; arrival.cache_e *= 4",18.63,10080,10080,7102,0.439,0.164,0.068,53,61,0.038,0,7,0,1.880,0.992
+cutters-x5 (5x starting cutters),"seed_swarm.start_harvesters *= 5",18.70,11065,10704,6690,0.461,0.131,0.038,51,59,0.033,0,7,0,1.881,0.991
+fly-x2-cut-x2,"cutter_levers.speed *= 2; cutter_levers.cut_speed *= 2",14.48,8380,8380,5150,0.393,0.320,0.012,50,58,0.002,0,7,0,1.853,0.982

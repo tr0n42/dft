@@ -1,0 +1,235 @@
+# More drone types: the roster, the third tier, and PROVISION
+
+28 Dec 2026. A proposal for Benjamin, revised after four critics (accuracy, cinematic,
+performance, game flow: docs/critiques/2026-12-28-unit-roster/). Nothing is built. Every unit
+and node here is in data/meta-tree.toml as an idea, so it shows on the Forge's ideas page.
+
+Benjamin, 28 Dec: "brainstorming additional unit types to help desconstruct planets more quickly
+... including special ones that can only be procured through the lottery system ... a third tier
+to each drone that can only be procured through the lottery system ... a branch at the base of the
+meta tree that lets you bring more material back as well as start with more material and energy
+upon entering orbit ... any logistical drone types would be boons to that system".
+
+## What makes a run faster (measured)
+
+Tutorial 0 played headless, each change nine times with small perturbations, the median and the
+spread (docs/critiques/2026-12-28-unit-roster/evidence/summary4.txt). The baseline: 18.4 min to
+the core, 18.2-19.8 over nine runs. Only a median outside that band counts.
+
+| Change (a stand-in for a unit) | Median (min) | Spread | Real? |
+|---|---|---|---|
+| baseline | 18.4 | 18.2-19.8 | |
+| cutting 2x | 15.4 (-16%) | 15.1-16.9 | yes |
+| cutting 4x | 14.7 (-20%) | 14.3-14.8 | yes |
+| research draws 4x | 16.6 (-10%) | 16.5-17.4 | yes |
+| four drop-off points | 17.0 (-8%) | 17.0-17.6 | yes, but 183 haulers instead of 55 |
+| haulers load and unload 10x faster | 17.4 (-6%) | 17.0-18.3 | yes |
+| cutters a quarter of the energy | 17.3 (-6%) | 17.3-17.7 | yes |
+| cutting 4x + fast loading | 12.4 (-33%) | 12.2-12.6 | yes |
+| that + haulers 3x + cutters fly 2x | 10.8 (-42%) | 10.6-11.0 | yes |
+| cutters fly 2x | 18.0 | 16.6-19.6 | no |
+| haulers fly 3x | 18.7 | 17.7-19.9 | no |
+| mother swarm lower (100 m, not 150) | 17.8 | 17.0-20.3 | no |
+| loose rock picked up 3x faster | 18.9 | 18.2-19.6 | no |
+| 10x seed material at arrival | 19.5 | 17.7-20.0 | no |
+| 4x energy at arrival | 17.9 | 17.6-18.9 | no |
+| 10x seed + research 4x | 16.8 | 16.2-17.9 | the research does it |
+
+What it says:
+1. **Cutting is the first wall; carrying is the second.** Faster cutting stops paying at -20%,
+   because cutters then wait for haulers (31% of their time). Fix the carrying too and the run is
+   a third faster. Diggers and carriers multiply each other, so units come in pairs.
+2. **A stock at landfall doesn't help.** More seed or energy does nothing on its own. What helps
+   is anything that raises a rate: cutting, carrying, research.
+3. **Not measured yet:** the factory (tutorial 0 has none: parts appear as needed, so the parts
+   rate is never read), bigger bodies (the campaign's 26-73 min runs), danger (magma, blasts),
+   and anything about power (no run browned out).
+
+## Three tiers for every drone
+
+- **Base:** the unit's meta unlock.
+- **Elite (meta, decided 23 Dec):** fixes its weaknesses, built from a run's first minute; also a
+  lottery RESEARCH BREAKTHROUGH.
+- **Strain (lottery only, Benjamin 28 Dec; the name is open):** the Evolutionary Accelerator
+  mutates the elite. Rules, from the critics:
+  - It can come up only once that unit's elite is owned.
+  - It is a new trick, not a bigger number, and no strain copies a weapon in the toybox.
+  - It is barely tamed, like the exotic devices: within a minute of watching, it visibly harms
+    ground or craft near it. The harm never falls on the core, the prize every run builds to.
+  - Every kilogram it eats is booked: kept in its body, packed into walls the cutters can mine,
+    or sent home.
+  - Its run branch ends in TAMING (its hazard x0.7 a level), so a priority pick buys output or
+    safety.
+  - The first time it appears in a run, the elite is shown being taken over, on the spot.
+  - It reaches the sim as a recorded economy change, and its accidents use the sim's seeded
+    random numbers, so replays hold.
+
+## The new units
+
+Each one is built the way the sweep measured it: as a change to flock, region or fleet numbers,
+with the machine drawn as a picture of that math (the performance critic's rule; cutters stay
+statistics). Its spectacle-lever part is named.
+
+### HARROW: soft ground, first (HULLS, stage 1, before the sapper)
+An anchored crawler that drags ripper tines through ground of hardness 4 and under (basalt
+included). In the sim: a cut-time multiplier on the regions it has crossed. No cells are
+rewritten; the rubble look is painted when the ground comes into view. On a body this small it
+weighs almost nothing (45 N for 100 t on tutorial 0), so it grips with anchor tendrils. Rubble
+piles are already loose, so it pays on stony, carbon-rich and metal bodies.
+- Pair: HARROW (cutting) with the LIFT (carrying): the -33% pair.
+- Run branch TINES: rip depth, width, crawl speed. Elite: hardness 5-6.
+- Strain **CREEP:** the loosening spreads by itself, the ground slumping in slow waves for
+  minutes after it passes; the slumps bury cutters.
+- Lever: `harrow_wake`, the spoil thrown out both sides.
+
+### THE LIFT: one per flock, growing through the tiers (MACHINES, stage 1-2)
+The cinematic critic's challenge, taken whole: it replaces the tether, the sling, the mass driver,
+taproot, budding and the gatemouth. Base: a rope of couriers carrying loads from a drop-off point
+up to the mother swarm, a flow in kg/s that takes hauler legs off that column. It is many
+machines in a loose stream, never one cable (the 13 Dec ruling), and it is the "beads on threads"
+far view approved on 14 Dec.
+- Measured stand-in: fast loading took cutter waiting from 17% to 1% and the run to -6% alone,
+  -33% with faster cutting.
+- Run branch ROPE: throughput, ropes at once, how fast it re-forms when the flock moves.
+- Elite: the rope branches to several drop-off points.
+- Strain **THROAT:** the rope swallows itself. Loads go into a mouth over the flock and come out
+  in the mother swarm. Cutters stop waiting there. It draws at least the lift's energy (g times
+  height a kilogram), and it flares, swallowing craft that stray near it.
+- The sling is cut. On a 1 km asteroid a toss slow enough to catch takes 17 minutes, and its
+  stand-in (faster trips) measured nothing.
+
+### WEDGEROOT: hard ground, silently (MACHINES, stage 2-3)
+Seed pods ahead of the face grow roots into cracks and pry the rock apart. Expanding grout and
+hydraulic splitters reach 30-120 MPa against rock's 5-25 MPa, so it holds up (the accuracy
+critic). The opposite of the sapper's few big booms: slow, cheap, constant. It reads in stages:
+cracks, then a slab breaking off, then falling.
+- Hook first: ground that is partly softened (a weakening fraction per region), not only loose
+  or not.
+- Run branch ROOTS: growth rate, depth, rock hardness. Elite: roots through magma crust, fed by
+  heat sinks.
+- Strain **BLIGHT:** the roots spread across the body on their own and strangle craft that sit
+  still near them: drop-off points tangle and haulers are torn loose. They stop at the core.
+
+### BROOD SHIP: the factory's second site (MACHINES, stage 2, after PRODUCTION WORKS)
+A forward hatchery low over the busiest faces, building cutters there and taking spent cutters
+back in for parts. Measured: cutters flying 2x everywhere did nothing, so it isn't about the
+flight. Its worth is the reclaim (20/40/60% of the dead back as parts), and that needs a body
+with a factory to measure.
+- Run branch BROOD: bays, reclaim share. Elite: builds haulers too.
+- Strain **BROODMOTHER:** a second cohort of cutters made from ground it eats; they live half as
+  long and fly wild, striking haulers.
+
+### TENDER: for dangerous bodies (MACHINES, stage 3)
+A field nurse that drains a flock's pooled wear and heat. Cutters living twice as long measured
+nothing on tutorial 0, so it waits for magma, blasts and defences, where cutters die early.
+- Run branch CARE. Elite: heavy hulls too.
+- Strain **SURGEON:** grafts wreck parts onto a cohort, which works much faster. The grafts fail
+  in showers of sparks and falling cutters.
+
+### DOWSER: sight on big bodies (VOYAGE, stage 3)
+A heavy walker that thumps the ground and listens. The pulse travels visibly through the strata,
+lifting the fog as it passes. Bodies up to 25 km round are surveyed whole at the start, so it
+pays only beyond that (cutters looking 2x as far measured nothing on tutorial 0). It cracks
+nothing: that is the seismic resonator's job.
+- Run branch SOUNDING: range, depth. Elite: hears Hearts.
+- Strain **ECHO:** one thump maps the whole body, but on living and civilised worlds every
+  defence turns toward it.
+- Lever: `dowse_wave`.
+
+### MAW: big bodies, fewer machines (HULLS, after the abductor, stage 5)
+A colossal grinder that eats a whole stratum sideways, so the cross-section shows a band of the
+planet missing (not another worm). It saves machines and frame cost, not energy: breaking rock
+costs per tonne whoever does it (about 1 kWh/t), so it draws at least what cutters pay a kg. One
+or two per run, given a measured cost per unit before it's built.
+- Run branch GULLET: bite, chew rate, train length. Elite: chews hardness 8-10.
+- Strain **GORGE:** it chews two strata at once and leaves an overhang that falls on anything
+  beneath.
+- Lever: `maw_spew`.
+
+### HELIOSTAT FLOCK: starlight (POWER, stage 3)
+Mirror kites over the swarm feeding the energy colony: a producer, on the energy delta. Its yield
+falls with the square of the star's distance, worked out from the body's temperature (180 K is
+about 2.4 AU and 240 W/m²; a 30 K comet is 86 AU and almost nothing). No run browned out on
+tutorial 0, so it answers a wall of bigger bodies.
+- Run branch MIRRORS. Elite: works in the body's shadow.
+- Strain **BURNING GLASS:** the kites focus onto the Accumulator's furnace and double it. The
+  focus wanders, scorching ground and couriers.
+
+### Cut or merged
+SLING (physics and evidence against it); ASSAYER becomes PULSE ORDER, a node; TETHER, MASS
+DRIVER, TAPROOT, BUDDING and GATEMOUTH go into the LIFT; FURROW WORM and LEVIATHAN are replaced
+(one worm only: THE WORM); QUAKE CALLER and SUN TRAP were copies of the resonator and the solar
+lance.
+
+## Lottery-only units
+
+They can't be bought; won once, they are permanent. Gated by the hull line like every outcome.
+- **NECROMANCER** (already in the tree): a fast ship raising wrecks while energy lasts.
+- **PHAGE:** motes that copy themselves from the ground they eat, a flock with no factory. They
+  swarm haulers' loads and eat a share; at the run's end they are broken down and the mass comes
+  home.
+- **SHEPHERD:** grapples a small moonlet and tows it home under the warp (no gravity tug could
+  move one in a run: 300 days for 1 km). Booked as a slice, like every body. The moonlet comes up
+  as one of the next survey's offers, already part-eaten. The tow costs warp, and the pulse burns
+  more.
+- **THE WORM:** once a run, a vast worm bores a spiral from the crust down. Its tunnel's mass is
+  carried up its gut and dropped at the surface for the cutters; it eats craft in its path. It
+  stops short of the core. Queued over many steps, never in one frame.
+- **GATEMOUTH HOME:** needs the THROAT. Its far mouth opens in the master swarm itself, so the
+  haul skips the return pulse.
+
+## Strains for the units already planned
+
+- Cutter **GORGER:** digests as it cuts and carries 3x; gorged cutters glow, and some burst,
+  scattering their loads as rubble.
+- Sapper **CHAIN:** chemical charges set off buried neighbours (sympathetic detonation is real;
+  nuclear charges need fuzes for it); more cutters die.
+- Accumulator **GLUTTON:** feeds from the ground under its feet and leaves glass the cutters cut
+  slowly.
+- Tunneler **HYDRA:** splits at a fork, each half with half the mass; every split shakes the
+  shaft down onto the cutters in it.
+- Heat sink **LEECH:** turns the magma's heat into energy (up to the Carnot limit, 79% here);
+  where there is water, steam bursts.
+- Siphon **LUNG:** drinks the air into the pulse as warp mass, so the pulse eats less of the
+  haul; the winds it raises fling cutters.
+- Forester **WILDFIRE:** its fires sweep whole forests to ash for the cutters, and jump to
+  couriers.
+- Abductor **THRALL:** catches rebuilt as a short-lived digging cohort (from the catch's own
+  mass); they wander into the swarm's traffic.
+- Hauler: open.
+
+## PROVISION, the branch at the base (Benjamin, 28 Dec)
+
+A meta branch from the Stellar Forge, stage 1. Two findings shape it: energy can't cross the
+pulse (it "uses all its energy and a portion of its mass", the 23 Dec ruling), and a stock at
+landfall does nothing unless it raises a rate. So "start with more" means more machines carried as
+mass, and seed spent on research, all of it booked through the starter load and the outward pulse.
+Sending a swarm already draws on the home stock, so every node is a trade against Forge spending.
+
+**Bring more home**
+- PULSE LENS (built): the pulse burns less of the haul.
+- PULSE ORDER (was Assay and Pulse draw order): the pulse burns the cheapest matter first,
+  oxygen, then silicon, never what a price names.
+- TIGHT PULSE (meta now; a bigger version stays in the lottery).
+- KEPT PARTS: the run's ships come home as parts, and the next run's first machines need no
+  building.
+
+**Start with more**
+- TITHE (the game-flow critic): at the Gateway, choose what share of the stock goes down as seed.
+  The seed pays for the run tree's first levels at landfall, in the order of the weights, debiting
+  their mass and their energy. Research is the measured rate (4x draw: -10%).
+- STARTER RIGS: more rate machines in the landfall fleet, carried as mass: haulers, a furnace
+  ship, a harrow.
+- FUEL STORES: energy goes as fuel (2.2 E a kg, booked) instead of a cache from nowhere.
+- BROOD SEED (built) and ARRIVAL FLEET (fuller ships, not more of them).
+- OUTWARD LENS: the outward pulse burns less of the seed.
+
+On screen: the energy colony arrives swollen, kept parts drop as built machines, and the swarm
+leaves heavier and slower when more comes home.
+
+## For Benjamin
+
+1. The third tier's name: STRAIN, ABERRANT, APEX, or yours.
+2. Whether a strain replaces its elite in the build list, or is built beside it.
+3. Which units to keep, and the first pair to build. The measured pick: HARROW and the LIFT.
+4. TITHE: is choosing the seed share at the Gateway a decision you want the player to make?

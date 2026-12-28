@@ -152,3 +152,19 @@ so much of it (gaps are acceptable here, too), we chould design a system much li
 generation of all connective objects."
 
 **Lesson.** Nothing runs ahead of the swarm: Accumulators and the energy colony spread only as far as the swarm has. The mass ring and the energy ring are milestones of a run.
+
+### 28 Dec, a third tier from the lottery, and a branch for carrying home and starting out
+Benjamin, asking for more drone types (after the meta tree's 14 questions were answered): "I'd like to add more
+progression to the game in the form of additional drone types, including special ones that can only be procured
+through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the
+lottery system. One thing I'd like to point out as far as meta upgrades that will affect future runs is that there
+should be a branch at the base of the meta tree that lets you bring more material back as well as start with more
+material and energy upon entering orbit." And: "we haven't implemented the factory system of the game but it will
+simply be a representation of the simulation and therefore any logistical drone types would be boons to that system
+that's currently underdeveloped."
+
+**Lessons.**
+- Every drone has three tiers: base, elite (meta), and a third that only the lottery gives.
+- Some drone types are lottery-only and can never be bought.
+- The meta tree's base holds a branch for carrying more home and starting each run with more material and energy.
+- Logistics drones are welcome as boons to the factory, which is a picture of the simulation's flows.

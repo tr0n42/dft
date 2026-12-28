@@ -1,0 +1,16 @@
+noise-cut-mass-0.97 | harvester.mass_cost *= 0.97
+noise-cut-mass-0.98 | harvester.mass_cost *= 0.98
+noise-cut-mass-0.99 | harvester.mass_cost *= 0.99
+noise-cut-mass-1.01 | harvester.mass_cost *= 1.01
+noise-cut-mass-1.02 | harvester.mass_cost *= 1.02
+noise-cut-mass-1.03 | harvester.mass_cost *= 1.03
+noise-haul-e-0.98 | hauler.energy_cost *= 0.98
+noise-haul-e-1.02 | hauler.energy_cost *= 1.02
+noise-flock-0.99 | flock.split_cutters *= 0.99
+noise-flock-1.01 | flock.split_cutters *= 1.01
+research-x2 (research draws 2x mass and energy) | research.kg_per_s *= 2; research.e_per_s *= 2
+research-x4 | research.kg_per_s *= 4; research.e_per_s *= 4
+loose-0.35 (loose rock picked up in 0.35 s) | harvester.loose_s *= 0.35
+hover-100 (mother swarm 100 m up, not 150) | hauler.mother_alt_m = 100
+seed-x10-research-x4 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4
+cut-x4-freeload-research-x4 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; research.kg_per_s *= 4; research.e_per_s *= 4

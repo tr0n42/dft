@@ -1,0 +1,144 @@
+baseline~0 | 
+baseline~1 | hauler.energy_cost *= 0.98
+baseline~2 | hauler.energy_cost *= 0.99
+baseline~3 | hauler.energy_cost *= 1.01
+baseline~4 | hauler.energy_cost *= 1.02
+baseline~5 | flock.split_cutters *= 0.99
+baseline~6 | flock.split_cutters *= 1.01
+baseline~7 | research.e_per_s *= 0.99
+baseline~8 | research.e_per_s *= 1.01
+cut-x2~0 | cutter_levers.cut_speed *= 2
+cut-x2~1 | cutter_levers.cut_speed *= 2; hauler.energy_cost *= 0.98
+cut-x2~2 | cutter_levers.cut_speed *= 2; hauler.energy_cost *= 0.99
+cut-x2~3 | cutter_levers.cut_speed *= 2; hauler.energy_cost *= 1.01
+cut-x2~4 | cutter_levers.cut_speed *= 2; hauler.energy_cost *= 1.02
+cut-x2~5 | cutter_levers.cut_speed *= 2; flock.split_cutters *= 0.99
+cut-x2~6 | cutter_levers.cut_speed *= 2; flock.split_cutters *= 1.01
+cut-x2~7 | cutter_levers.cut_speed *= 2; research.e_per_s *= 0.99
+cut-x2~8 | cutter_levers.cut_speed *= 2; research.e_per_s *= 1.01
+cut-x4~0 | cutter_levers.cut_speed *= 4
+cut-x4~1 | cutter_levers.cut_speed *= 4; hauler.energy_cost *= 0.98
+cut-x4~2 | cutter_levers.cut_speed *= 4; hauler.energy_cost *= 0.99
+cut-x4~3 | cutter_levers.cut_speed *= 4; hauler.energy_cost *= 1.01
+cut-x4~4 | cutter_levers.cut_speed *= 4; hauler.energy_cost *= 1.02
+cut-x4~5 | cutter_levers.cut_speed *= 4; flock.split_cutters *= 0.99
+cut-x4~6 | cutter_levers.cut_speed *= 4; flock.split_cutters *= 1.01
+cut-x4~7 | cutter_levers.cut_speed *= 4; research.e_per_s *= 0.99
+cut-x4~8 | cutter_levers.cut_speed *= 4; research.e_per_s *= 1.01
+fly-x2~0 | cutter_levers.speed *= 2
+fly-x2~1 | cutter_levers.speed *= 2; hauler.energy_cost *= 0.98
+fly-x2~2 | cutter_levers.speed *= 2; hauler.energy_cost *= 0.99
+fly-x2~3 | cutter_levers.speed *= 2; hauler.energy_cost *= 1.01
+fly-x2~4 | cutter_levers.speed *= 2; hauler.energy_cost *= 1.02
+fly-x2~5 | cutter_levers.speed *= 2; flock.split_cutters *= 0.99
+fly-x2~6 | cutter_levers.speed *= 2; flock.split_cutters *= 1.01
+fly-x2~7 | cutter_levers.speed *= 2; research.e_per_s *= 0.99
+fly-x2~8 | cutter_levers.speed *= 2; research.e_per_s *= 1.01
+freeload~0 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1
+freeload~1 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 0.98
+freeload~2 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 0.99
+freeload~3 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 1.01
+freeload~4 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 1.02
+freeload~5 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; flock.split_cutters *= 0.99
+freeload~6 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; flock.split_cutters *= 1.01
+freeload~7 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; research.e_per_s *= 0.99
+freeload~8 | hauler.load_s *= 0.1; hauler.unload_s *= 0.1; research.e_per_s *= 1.01
+docks-4~0 | fleet.max_docks = 4
+docks-4~1 | fleet.max_docks = 4; hauler.energy_cost *= 0.98
+docks-4~2 | fleet.max_docks = 4; hauler.energy_cost *= 0.99
+docks-4~3 | fleet.max_docks = 4; hauler.energy_cost *= 1.01
+docks-4~4 | fleet.max_docks = 4; hauler.energy_cost *= 1.02
+docks-4~5 | fleet.max_docks = 4; flock.split_cutters *= 0.99
+docks-4~6 | fleet.max_docks = 4; flock.split_cutters *= 1.01
+docks-4~7 | fleet.max_docks = 4; research.e_per_s *= 0.99
+docks-4~8 | fleet.max_docks = 4; research.e_per_s *= 1.01
+haul-speed-x3~0 | hauler.speed *= 3
+haul-speed-x3~1 | hauler.speed *= 3; hauler.energy_cost *= 0.98
+haul-speed-x3~2 | hauler.speed *= 3; hauler.energy_cost *= 0.99
+haul-speed-x3~3 | hauler.speed *= 3; hauler.energy_cost *= 1.01
+haul-speed-x3~4 | hauler.speed *= 3; hauler.energy_cost *= 1.02
+haul-speed-x3~5 | hauler.speed *= 3; flock.split_cutters *= 0.99
+haul-speed-x3~6 | hauler.speed *= 3; flock.split_cutters *= 1.01
+haul-speed-x3~7 | hauler.speed *= 3; research.e_per_s *= 0.99
+haul-speed-x3~8 | hauler.speed *= 3; research.e_per_s *= 1.01
+hover-100~0 | hauler.mother_alt_m = 100
+hover-100~1 | hauler.mother_alt_m = 100; hauler.energy_cost *= 0.98
+hover-100~2 | hauler.mother_alt_m = 100; hauler.energy_cost *= 0.99
+hover-100~3 | hauler.mother_alt_m = 100; hauler.energy_cost *= 1.01
+hover-100~4 | hauler.mother_alt_m = 100; hauler.energy_cost *= 1.02
+hover-100~5 | hauler.mother_alt_m = 100; flock.split_cutters *= 0.99
+hover-100~6 | hauler.mother_alt_m = 100; flock.split_cutters *= 1.01
+hover-100~7 | hauler.mother_alt_m = 100; research.e_per_s *= 0.99
+hover-100~8 | hauler.mother_alt_m = 100; research.e_per_s *= 1.01
+energy-x0.25~0 | harvester.energy_cost *= 0.25
+energy-x0.25~1 | harvester.energy_cost *= 0.25; hauler.energy_cost *= 0.98
+energy-x0.25~2 | harvester.energy_cost *= 0.25; hauler.energy_cost *= 0.99
+energy-x0.25~3 | harvester.energy_cost *= 0.25; hauler.energy_cost *= 1.01
+energy-x0.25~4 | harvester.energy_cost *= 0.25; hauler.energy_cost *= 1.02
+energy-x0.25~5 | harvester.energy_cost *= 0.25; flock.split_cutters *= 0.99
+energy-x0.25~6 | harvester.energy_cost *= 0.25; flock.split_cutters *= 1.01
+energy-x0.25~7 | harvester.energy_cost *= 0.25; research.e_per_s *= 0.99
+energy-x0.25~8 | harvester.energy_cost *= 0.25; research.e_per_s *= 1.01
+loose-0.35~0 | harvester.loose_s *= 0.35
+loose-0.35~1 | harvester.loose_s *= 0.35; hauler.energy_cost *= 0.98
+loose-0.35~2 | harvester.loose_s *= 0.35; hauler.energy_cost *= 0.99
+loose-0.35~3 | harvester.loose_s *= 0.35; hauler.energy_cost *= 1.01
+loose-0.35~4 | harvester.loose_s *= 0.35; hauler.energy_cost *= 1.02
+loose-0.35~5 | harvester.loose_s *= 0.35; flock.split_cutters *= 0.99
+loose-0.35~6 | harvester.loose_s *= 0.35; flock.split_cutters *= 1.01
+loose-0.35~7 | harvester.loose_s *= 0.35; research.e_per_s *= 0.99
+loose-0.35~8 | harvester.loose_s *= 0.35; research.e_per_s *= 1.01
+seed-x10~0 | arrival.seed_kg *= 10
+seed-x10~1 | arrival.seed_kg *= 10; hauler.energy_cost *= 0.98
+seed-x10~2 | arrival.seed_kg *= 10; hauler.energy_cost *= 0.99
+seed-x10~3 | arrival.seed_kg *= 10; hauler.energy_cost *= 1.01
+seed-x10~4 | arrival.seed_kg *= 10; hauler.energy_cost *= 1.02
+seed-x10~5 | arrival.seed_kg *= 10; flock.split_cutters *= 0.99
+seed-x10~6 | arrival.seed_kg *= 10; flock.split_cutters *= 1.01
+seed-x10~7 | arrival.seed_kg *= 10; research.e_per_s *= 0.99
+seed-x10~8 | arrival.seed_kg *= 10; research.e_per_s *= 1.01
+cache-x4~0 | arrival.cache_e *= 4
+cache-x4~1 | arrival.cache_e *= 4; hauler.energy_cost *= 0.98
+cache-x4~2 | arrival.cache_e *= 4; hauler.energy_cost *= 0.99
+cache-x4~3 | arrival.cache_e *= 4; hauler.energy_cost *= 1.01
+cache-x4~4 | arrival.cache_e *= 4; hauler.energy_cost *= 1.02
+cache-x4~5 | arrival.cache_e *= 4; flock.split_cutters *= 0.99
+cache-x4~6 | arrival.cache_e *= 4; flock.split_cutters *= 1.01
+cache-x4~7 | arrival.cache_e *= 4; research.e_per_s *= 0.99
+cache-x4~8 | arrival.cache_e *= 4; research.e_per_s *= 1.01
+research-x4~0 | research.kg_per_s *= 4; research.e_per_s *= 4
+research-x4~1 | research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 0.98
+research-x4~2 | research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 0.99
+research-x4~3 | research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 1.01
+research-x4~4 | research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 1.02
+research-x4~5 | research.kg_per_s *= 4; research.e_per_s *= 4; flock.split_cutters *= 0.99
+research-x4~6 | research.kg_per_s *= 4; research.e_per_s *= 4; flock.split_cutters *= 1.01
+research-x4~7 | research.kg_per_s *= 4; research.e_per_s *= 4; research.e_per_s *= 0.99
+research-x4~8 | research.kg_per_s *= 4; research.e_per_s *= 4; research.e_per_s *= 1.01
+seed-x10-research-x4~0 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4
+seed-x10-research-x4~1 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 0.98
+seed-x10-research-x4~2 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 0.99
+seed-x10-research-x4~3 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 1.01
+seed-x10-research-x4~4 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; hauler.energy_cost *= 1.02
+seed-x10-research-x4~5 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; flock.split_cutters *= 0.99
+seed-x10-research-x4~6 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; flock.split_cutters *= 1.01
+seed-x10-research-x4~7 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; research.e_per_s *= 0.99
+seed-x10-research-x4~8 | arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4; research.e_per_s *= 1.01
+cut-x4-freeload~0 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1
+cut-x4-freeload~1 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 0.98
+cut-x4-freeload~2 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 0.99
+cut-x4-freeload~3 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 1.01
+cut-x4-freeload~4 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.energy_cost *= 1.02
+cut-x4-freeload~5 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; flock.split_cutters *= 0.99
+cut-x4-freeload~6 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; flock.split_cutters *= 1.01
+cut-x4-freeload~7 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; research.e_per_s *= 0.99
+cut-x4-freeload~8 | cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; research.e_per_s *= 1.01
+cut-x4-freeload-hspeed3-fly2~0 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3
+cut-x4-freeload-hspeed3-fly2~1 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; hauler.energy_cost *= 0.98
+cut-x4-freeload-hspeed3-fly2~2 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; hauler.energy_cost *= 0.99
+cut-x4-freeload-hspeed3-fly2~3 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; hauler.energy_cost *= 1.01
+cut-x4-freeload-hspeed3-fly2~4 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; hauler.energy_cost *= 1.02
+cut-x4-freeload-hspeed3-fly2~5 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; flock.split_cutters *= 0.99
+cut-x4-freeload-hspeed3-fly2~6 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; flock.split_cutters *= 1.01
+cut-x4-freeload-hspeed3-fly2~7 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; research.e_per_s *= 0.99
+cut-x4-freeload-hspeed3-fly2~8 | cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; research.e_per_s *= 1.01

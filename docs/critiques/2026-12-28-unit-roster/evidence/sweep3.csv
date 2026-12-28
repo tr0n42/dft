@@ -1,0 +1,17 @@
+set,changes,core_min,cutters_built,cutters_peak,cutters_mean,out_share,wait_share,dry_share,haulers_built,haulers_peak,haulers_idle_share,haulers_recycled,cargo_peak,brownout_s,haul_mt,eaten
+noise-cut-mass-0.97,"harvester.mass_cost *= 0.97",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+noise-cut-mass-0.98,"harvester.mass_cost *= 0.98",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+noise-cut-mass-0.99,"harvester.mass_cost *= 0.99",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+noise-cut-mass-1.01,"harvester.mass_cost *= 1.01",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+noise-cut-mass-1.02,"harvester.mass_cost *= 1.02",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+noise-cut-mass-1.03,"harvester.mass_cost *= 1.03",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+noise-haul-e-0.98,"hauler.energy_cost *= 0.98",19.58,11086,10876,6374,0.466,0.157,0.014,50,58,0.032,0,7,0,1.883,0.992
+noise-haul-e-1.02,"hauler.energy_cost *= 1.02",18.20,12122,11714,6729,0.456,0.170,0.020,61,69,0.034,0,7,0,1.885,0.993
+noise-flock-0.99,"flock.split_cutters *= 0.99",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+noise-flock-1.01,"flock.split_cutters *= 1.01",19.82,9256,9045,6280,0.461,0.167,0.023,55,63,0.046,0,7,0,1.875,0.990
+research-x2 (research draws 2x mass and energy),"research.kg_per_s *= 2; research.e_per_s *= 2",17.25,11837,11467,6001,0.437,0.147,0.059,59,67,0.028,0,7,0,1.889,0.992
+research-x4,"research.kg_per_s *= 4; research.e_per_s *= 4",16.58,8261,8261,4144,0.527,0.182,0.019,53,61,0.003,0,5,0,1.891,0.993
+loose-0.35 (loose rock picked up in 0.35 s),"harvester.loose_s *= 0.35",18.70,12115,11735,6808,0.467,0.141,0.038,55,63,0.058,0,7,0,1.882,0.993
+hover-100 (mother swarm 100 m up, not 150),"hauler.mother_alt_m = 100",16.98,13537,11350,6432,0.553,0.104,0.021,56,64,0.007,0,7,0,1.884,0.992
+seed-x10-research-x4,"arrival.seed_kg *= 10; research.kg_per_s *= 4; research.e_per_s *= 4",16.25,9240,9240,4197,0.500,0.120,0.031,64,72,0.003,0,5,0,1.889,0.991
+cut-x4-freeload-research-x4,"cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; research.kg_per_s *= 4; research.e_per_s *= 4",12.97,8654,8096,2770,0.655,0.023,0.015,63,71,0.005,0,6,0,1.878,0.990

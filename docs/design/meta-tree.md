@@ -7,7 +7,7 @@ where along our journey between these rounds we can make the most impact with th
 upgrades ... I just want to see an overview of all the items in game, so we can discuss them one
 by one".
 
-The data is **data/meta-tree.toml**: 166 nodes, one per item, each with its tree, branch, stage,
+The data is **data/meta-tree.toml**: 218 nodes (52 added on 28 Dec: the PROVISION branch and the drone roster proposal, docs/design/unit-roster.md; the counts below are from 23 Dec), one per item, each with its tree, branch, stage,
 what it follows, its state, a blurb and its source. The game-flow critic sorted them from
 Benjamin's messages in every session since 30 Nov (only his own words, extracted from the
 transcripts), docs/design/ (upgrade-flow, upgrade-ideas, home-base, tutorial-0, ground-units,

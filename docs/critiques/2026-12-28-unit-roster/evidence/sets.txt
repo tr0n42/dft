@@ -1,0 +1,17 @@
+baseline |
+fly-x2 (cutters fly twice as fast: a hatchery near the face) | cutter_levers.speed *= 2
+life-x2 (cutters live twice as long: a tender) | cutter_levers.lifespan *= 2
+cut-x2 (cutting twice as fast: ground softened ahead) | cutter_levers.cut_speed *= 2
+cut-x4 | cutter_levers.cut_speed *= 4
+reach-x2 (cutters look twice as far for work: a prospector) | cutter_levers.reach *= 2
+haul-speed-x3 (haulers 3x faster: a tether or sling) | hauler.speed *= 3
+haul-free-load (load and unload 10x faster) | hauler.load_s *= 0.1; hauler.unload_s *= 0.1
+fab-x4 (parts made 4x faster: production works) | production.fab_kg_per_s *= 4
+cut-energy-x0.25 (cutters a quarter of the energy: more power) | harvester.energy_cost *= 0.25
+furnace-x2 (twice the power made) | furnace.burn_kg_per_s *= 2
+seed-x4 (4x seed material at arrival) | arrival.seed_kg *= 4
+seed-x10 | arrival.seed_kg *= 10
+cache-x4 (4x energy at arrival) | arrival.cache_e *= 4
+seed-x4-cache-x4 | arrival.seed_kg *= 4; arrival.cache_e *= 4
+cutters-x5 (5x starting cutters) | seed_swarm.start_harvesters *= 5
+fly-x2-cut-x2 | cutter_levers.speed *= 2; cutter_levers.cut_speed *= 2

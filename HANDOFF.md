@@ -4347,7 +4347,38 @@ what is owed).
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
-## Last session's report (23 to 28 December 2026)
+## Last session's report (28 December 2026)
+
+**Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
+third tier for every drone, and a meta branch at the base for carrying more home and starting with
+more material and energy, with the critics judging how well each would work. Done as a proposal;
+nothing built. **Waiting on him:** the questions at the end of docs/design/unit-roster.md (the
+third tier's name, strain beside or instead of the elite, which units to keep, TITHE). The older
+question (research landing one upgrade at a time in the tutorial) is still unanswered too.
+
+- **Measured first** (tutsweep on tutorial 0, each stand-in nine times with small perturbations;
+  docs/critiques/2026-12-28-unit-roster/evidence/summary4.txt): baseline 18.4 min (18.2-19.8).
+  Cutting 2x -16%, 4x -20% (then haulers are the wall); research draw 4x -10%; fast loading -6%;
+  cutting 4x + fast loading -33%; with faster haulers and flight -42%. No effect: cutters flying
+  2x, haulers 3x, lower hover, faster loose pickup, 10x seed, 4x arrival energy. The factory isn't
+  measurable on tutorial 0 (no bays: parts are made as needed).
+- **Critics** (accuracy, cinematic, performance, game flow), reviews word for word and
+  response.md in docs/critiques/2026-12-28-unit-roster/. All four "pass with changes"; every
+  finding accepted or deferred (the big units' frame costs, measured before each is built).
+- **The roster** (docs/design/unit-roster.md): HARROW, THE LIFT (one courier rope per flock,
+  growing through the tiers: the cinematic critic's challenge), WEDGEROOT, BROOD SHIP, TENDER,
+  DOWSER, MAW, HELIOSTAT FLOCK, each with a run branch, an elite and a lottery strain; strains for
+  the planned units; lottery-only PHAGE, SHEPHERD, THE WORM, GATEMOUTH HOME; the strain rules; the
+  PROVISION branch (PULSE ORDER, TIGHT PULSE, KEPT PARTS, TITHE, STARTER RIGS, FUEL STORES, OUTWARD
+  LENS; pulse lens, brood seed, arrival fleet moved in). Cut: the sling, the assayer as a drone,
+  the extra worms, copies of toybox weapons.
+- **In the data:** 52 idea nodes in data/meta-tree.toml (218 in all); the Forge's ideas page shows
+  PROVISION as a branch (game/src/ideas.rs; DFT_IDEAS_TAB=n opens a tab for filming). The critic's
+  ideas and hooks are in docs/design/upgrade-ideas.md.
+- **Still to measure:** a body with a factory (needs a scenario file with bays), the campaign
+  bodies, a hauler's draw cost.
+
+## Session report (23 to 28 December 2026)
 
 **Where it stopped:** Benjamin asked whether the tutorial has enough on the bone to count as
 entertaining, compared with other idle games (the answer is below, as given). **Waiting on him:** whether

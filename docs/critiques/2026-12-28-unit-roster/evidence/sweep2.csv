@@ -1,0 +1,13 @@
+set,changes,core_min,cutters_built,cutters_peak,cutters_mean,out_share,wait_share,dry_share,haulers_built,haulers_peak,haulers_idle_share,haulers_recycled,cargo_peak,brownout_s,haul_mt,eaten
+baseline-a,"",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+baseline-b,"harvester.mass_cost *= 1.0001",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+baseline-c,"hauler.mass_cost *= 1.0001",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+fab-x0.05 (parts made 20x slower),"production.fab_kg_per_s *= 0.05",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+fab-x0.2,"production.fab_kg_per_s *= 0.2",18.43,12711,11138,6409,0.493,0.169,0.016,57,65,0.028,0,7,0,1.883,0.992
+cut-x4-freeload,"cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1",12.48,10062,9358,4705,0.683,0.030,0.010,62,70,0.002,0,7,0,1.875,0.991
+cut-x4-freeload-hspeed3,"cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3",12.28,7908,7908,4392,0.623,0.015,0.051,64,72,0.004,0,7,0,1.881,0.990
+cut-x4-fly2-freeload-hspeed3,"cutter_levers.cut_speed *= 4; cutter_levers.speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3",10.75,7335,7054,3695,0.578,0.039,0.033,66,74,0.004,0,7,0,1.882,0.990
+cut-x4-freeload-hspeed3-energy0.25,"cutter_levers.cut_speed *= 4; hauler.load_s *= 0.1; hauler.unload_s *= 0.1; hauler.speed *= 3; harvester.energy_cost *= 0.25",11.52,11237,11237,8362,0.484,0.020,0.037,74,82,0.022,0,7,0,1.888,0.992
+cut-x2-freeload,"cutter_levers.cut_speed *= 2; hauler.load_s *= 0.1; hauler.unload_s *= 0.1",13.88,10110,9303,4995,0.610,0.023,0.027,71,79,0.007,0,7,0,1.884,0.993
+docks-4 (four drop-off points a flock),"fleet.max_docks = 4",17.02,10289,7382,4587,0.575,0.007,0.014,192,200,0.097,0,7,0,1.886,0.992
+cut-x4-docks4,"cutter_levers.cut_speed *= 4; fleet.max_docks = 4",12.53,6343,6343,3342,0.662,0.020,0.029,200,208,0.003,0,7,0,1.876,0.991

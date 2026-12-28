@@ -31,12 +31,14 @@ pub struct IdeasState {
     laid: Vec<Option<(Vec<(usize, Pos2, f32)>, [f32; 6])>>,
 }
 
-const BRANCHES: [&str; 9] = ["SWARM", "HULLS", "ORBITAL", "MACHINES", "WEAPONS", "POWER", "MATTER", "VOYAGE", "KNOWLEDGE"];
+// (PROVISION, the base branch for carrying more home and starting with more: Benjamin, 28 Dec.)
+const BRANCHES: [&str; 10] = ["PROVISION", "SWARM", "HULLS", "ORBITAL", "MACHINES", "WEAPONS", "POWER", "MATTER", "VOYAGE", "KNOWLEDGE"];
 const TABS: [(&str, &str); 3] = [("META", "meta"), ("IN-RUN", "run"), ("ACCELERATOR", "lottery")];
 const STAGES: [&str; 6] = ["FIRST MEALS", "NEAR SPACE", "WIDER FIELDS", "SMALL WORLDS", "PLANETS", "ENDGAME"];
 
 fn branch_colour(b: &str) -> Color32 {
     match b {
+        "PROVISION" => c32(crate::parts::VERDI[0]),
         "SWARM" => Color32::from_rgb(214, 206, 188),
         "HULLS" => c32(crate::parts::RUST[0]),
         "ORBITAL" => c32(crate::parts::TEMPER[3]),
@@ -171,6 +173,10 @@ pub fn page(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign, art: &mut HomeArt
     }
     if st.zoom == 0.0 {
         st.zoom = 1.0;
+        // (DFT_IDEAS_TAB=n opens a tab at the start, for filming.)
+        if let Some(t) = std::env::var("DFT_IDEAS_TAB").ok().and_then(|v| v.parse::<usize>().ok()) {
+            st.tab = t.min(TABS.len() - 1);
+        }
     }
     // Tabs.
     let th = 14.0 * bpx;
