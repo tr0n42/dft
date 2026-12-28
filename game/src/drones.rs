@@ -2232,6 +2232,13 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
                     crate::accumulator::pour(&v, a, now, real_t, &b.puffs);
                 }
                 crate::accumulator::give_back(b.pos, b.col);
+                if whole {
+                    let tier = units.3[dft_sim::swarm::Hull::Accumulator.index()];
+                    if tier != dft_sim::swarm::Tier::Normal {
+                        let p = crate::accumulator::pose(a, now);
+                        crate::rigs::acc_marks(tier, a.id, p.mid, p.angle, p.facing, now, real_t, &v, cell_px, lc, &mut pos, &mut col);
+                    }
+                }
             }
             crate::accumulator::pour_movers(&v);
             if dft_sim::flag!("DFT_DRAWPROF") && !vis.is_empty() {

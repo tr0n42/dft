@@ -87,11 +87,11 @@ const ups = u => u.upgrades.length
   : '';
 const lev = u => u.levers ? `<p class="meta">Levers its upgrades raise: ${esc(u.levers)}</p>` : '';
 document.getElementById('units').innerHTML = U.map(u => {
-  const tiers = u.lottery ? [['normal','Lottery']] : [['normal','Normal'],['elite','Elite'],['oc','Overclocked']];
+  const tiers = (u.lottery ? [['normal','Lottery']] : [['normal','Normal'],['elite','Elite'],['oc','Overclocked']]).concat(u.extras || []);
   const imgs = tiers.map(([k], i) => u.clips[k] ? `<img data-t="${k}" class="${i === 0 ? 'on' : ''}" src="${esc(u.clips[k])}" alt="${esc(u.name)}, ${k}" loading="lazy">` : '').join('');
   const fast = tiers.map(([k]) => (u.speeds?.[k] || 1) > 1.2 ? `<span class="fast" data-t="${k}">played at ${u.speeds[k]}x</span>` : '').join('');
   const any = tiers.some(([k]) => u.clips[k]);
-  const tabs = u.lottery ? '' : `<div class="tabs" role="tablist">${tiers.map(([k, t], i) => `<button type="button" data-t="${k}" class="${i === 0 ? 'on' : ''}" ${u.clips[k] ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
+  const tabs = tiers.length < 2 ? '' : `<div class="tabs" role="tablist">${tiers.map(([k, t], i) => `<button type="button" data-t="${k}" class="${i === 0 ? 'on' : ''}" ${u.clips[k] ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
   return `<section class="unit" id="${esc(u.id)}">
     <div><div class="stage" data-on="normal">${imgs}${fast}${any ? '' : '<div class="none">Not filmed yet</div>'}</div>${tabs}</div>
     <div><h2>${esc(u.name)}</h2>

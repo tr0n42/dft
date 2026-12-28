@@ -31,7 +31,7 @@ UNITS = [
          run=['hauler-thrusters', 'hauler-hold', 'lean-drives', 'quick-clamps', 'hauler-carapace', 'hauler-parts', 'logistics', 'feeding-arms'],
          elite='Refit drives and hold: 30% faster, 25% more per trip.',
          oc=('BLOAT', 'Overfills to twice its hold and drips rubble from it on the way up, onto the cutters under it.')),
-    dict(levers='reach under the surface (4 m), crunch rate (14 cells/s), hardest rock (6; Elite 8), throw distance', id='tiller', name='Tiller', tree='tiller', clip='tiller', place='Hull 1 of 14',
+    dict(levers='reach under the surface (4 m), crunch rate (14 cells/s), hardest rock (6; Elite 8), throw distance', id='tiller', name='Tiller', tree='tiller', clip='tiller', place='Hull 1 of 14', extras=[('normal-wide', 'Wide')],
          does='Roams the surface for hard ground and crunches it to loose rubble the cutters scoop, throwing clumps over its shoulder: the main scouring agent.',
          says='"I prefer it actually dig and toss material around like a creature instead of a precision instrument." (28 Dec)',
          elite='Seam-follower: takes hardness 7-8, reaches half again as deep; the snout under its claws.',
@@ -46,7 +46,7 @@ UNITS = [
          says='"It buried itself much like the sapper, extends its tentacles acorss a field, then emerges back to the surface, detonating the tentacles." (28 Dec)',
          elite='Bores 1.6x deeper behind a hardened nose that hard rock doesn\'t slow, two more tentacles, churns rock up to hardness 6.',
          oc=('CREEP', 'For three minutes after each field, slow slump waves roll outward along the old tentacle lines, crunching the ground at their front and burying the cutters there.')),
-    dict(levers='loads a second (12), hot spots served (2), shift speed (20 m/s), reach (140 m), climb speed (24 m/s), lift energy', id='express', name='Express couriers', tree='express', clip='express', place='Hull 4 of 14',
+    dict(levers='loads a second (12), hot spots served (2), shift speed (20 m/s), reach (140 m), climb speed (24 m/s), lift energy', id='express', name='Express couriers', tree='express', clip='express', place='Hull 4 of 14', extras=[('normal-queue', 'The queue')],
          does='Where cutters wait longest for a hauler, a stream of couriers pours down from the mother swarm, takes their loads and carries them up: haulage spikes evened.',
          says='"It\'s purpose is to help even our demand spikes for haulage." (28 Dec)',
          elite='Also counts the cutters about to come home to a flock with no hauler, serves one more spot, and climbs a shorter way to a cargo ship.',
@@ -76,16 +76,16 @@ UNITS = [
          says='"It has tiny repair drones that fix and refuel cutters with small lasers." (28 Dec)',
          elite='Mends the flock\'s haulers too: a big clamp raised on its back.',
          oc=('SURGEON', 'On surges its mites graft scrap onto a cohort, which tears the ground loose round it; every few seconds grafts fail and cutters fall in showers of sparks.')),
-    dict(levers='search range (600 m), proboscis reach (34 m) and depth (60 m), drink rate (12 cells/s), tank (240 t), air drawn (2 t/s)', id='siphon', name='Siphon', tree='siphon', clip='siphon', place='Hull 10 of 14',
+    dict(levers='search range (600 m), proboscis reach (34 m) and depth (60 m), drink rate (12 cells/s), tank (600 t), air drawn (2 t/s, from the body's own air)', id='siphon', name='Siphon', tree='siphon', clip='siphon', place='Hull 10 of 14', extras=[('normal-sea', 'Sea')],
          does='Drinks liquids and gas: a proboscis into a sea or the air, the swarm taking what it drinks, the floor beneath laid bare.',
          says='"The siphon should probably sit after the heat sink but before the walkers." (23 Dec)',
          elite='Two proboscises, and it keeps drinking while its couriers carry the load up.',
          oc=('LUNG', 'On surges its gills draw the air in hard: the wind flings clumps of loose ground and kills the cutters near it.')),
-    dict(levers='kites (60), charge a kite (12 E), altitude (110 m), shadow yield (35%), burning glass strength', id='helios', name='Helios flock', tree='helios', clip='helios', place='Hull 11 of 14',
-         does='A murmuration of mirror kites over the swarm making extra energy, worth taking to worlds near a bright star; they dock on the energy ships to discharge.',
+    dict(levers='kites (60), sail span (32 m), conversion (30%), night cell, height over the swarm (12 m), light thrown on the focus (90%)', id='helios', name='Helios flock', tree='helios', clip='helios', place='Hull 11 of 14',
+         does='A ragged lens of mirror sails over the swarm, turned edge-on to the star, flashing in waves: extra energy on worlds near a bright star, a small earner elsewhere.',
          says='"A supplementary energy generation unit useful on planets with high solar energy." (28 Dec)',
-         elite='Works in the body\'s shadow at a third of its daylight yield: a glowing underside cell.',
-         oc=('BURNING GLASS', 'The flock tilts into one ragged mirror over the Accumulator\'s furnace and doubles it while the focus holds; on surges the focus wanders, glassing the ground and killing cutters, and a stall breaks the mirror.')),
+         elite='Each sail banks the day\'s catch in a cell and pays it out through the night.',
+         oc=('BURNING GLASS', 'The mirrors throw their light on one focus that walks the ground, melting it to glass and breaking rock loose for the cutters; on surges it lurches across the cutters\' lanes and burns them.')),
     dict(id='forester', name='Forester', tree='forester', clip='forester', place='Hull 12 of 14',
          does='A tall tripod that clears plant life ahead of the cutters: bladed claws, a burning laser, spreading fire.',
          says='"Mostly for fun." (25 Nov)',
@@ -96,7 +96,7 @@ UNITS = [
          says='"When life fights back with defences or runs away." (23 Dec)',
          elite='A carapace over its legs: twice as hard to bring down, faster in the chase.',
          oc=('THRALL', 'Each catch is rebuilt as a short-lived digging cohort round it, which wanders into the swarm\'s traffic.')),
-    dict(levers='layer depth (3 m), push speed (6 m/s), strip length (300 m), bench (10 m), passes (6), cells broken a second (60)', id='maw', name='Maw', tree='maw', clip='maw', place='Hull 14 of 14',
+    dict(levers='layer depth (3 m), push speed (6 m/s), strip length (300 m), bench (10 m), passes (6), cells broken a second (60)', id='maw', name='Maw', tree='maw', clip='maw', place='Hull 14 of 14', extras=[('normal-passes', 'Passes')],
          does='A bulldozer the size of a district scraping whole layers of ground off in one direction, whatever they are made of.',
          says='"It\'s closer to a bulldozer that uses it\'s incredible power to scrape up layers of material in a single direction." (28 Dec)',
          elite='Layers 1.7x as deep for four fifths of the energy; ripper tines under the blade.',
@@ -107,10 +107,10 @@ UNITS = [
     dict(levers='pit radius (16 m), dig rate (30 cells/s), walk between pits (14 m)', id='phage', name='Phage', tree='phage', clip='phage', place='Lottery only', lottery=True,
          does='A hive machine breeds far better cutters, digs out a round pit, calls them back in, and walks on.',
          says='"A localized flock that is driven by a large machine that generates specialized cutters." (28 Dec)'),
-    dict(levers='sphere radius (7 m), cut time (8 s)', id='shepherd', name='Shepherd', tree='shepherd', clip='shepherd', place='Lottery only', lottery=True,
+    dict(levers='sphere radius (7 m), cut time (8 s)', id='shepherd', name='Shepherd', tree='shepherd', clip='shepherd', place='Lottery only', lottery=True, extras=[('normal-hole', 'The hole')],
          does='Single use: cuts a solid sphere out of the ground with lasers and tows it straight home, credited one for one.',
          says='"Cashing in the material 1 for 1 back home." (28 Dec)'),
-    dict(levers='speed (4 m/s), length (700 m), depth (80 m)', id='eater', name='The Eater of Worlds', tree='eater-of-worlds', clip='eater', place='Lottery only', lottery=True,
+    dict(levers='speed (4 m/s), length (700 m), depth (80 m)', id='eater', name='The Eater of Worlds', tree='eater-of-worlds', clip='eater', place='Lottery only', lottery=True, extras=[('normal-link', 'Both ends'), ('exit', 'Exit')],
          does='A giant worm boring through the planet with a wormhole in its mouth; what it eats pours out of the exit as a mound for the cutters.',
          says='"Falling out of the wormhole exit and creating a mound of material." (28 Dec)'),
 ]
@@ -161,7 +161,8 @@ def main():
         tiers = [TIERS[0]] if u.get('lottery') else TIERS
         clips = {}
         speeds = {}
-        for key, _ in tiers:
+        extras = [(k, t) for k, t in u.get('extras', []) if os.path.exists(os.path.join(CLIPS, f"{u['clip']}-{k}.webp"))]
+        for key, _ in tiers + extras:
             src = os.path.join(CLIPS, f"{u['clip']}-{key}.webp")
             if os.path.exists(src):
                 name = f"{u['id']}-{key}.webp"
@@ -175,7 +176,7 @@ def main():
         data.append(dict(
             id=u['id'], name=u['name'], place=u['place'], stage=node.get('stage'), lottery=bool(u.get('lottery')),
             does=u['does'], says=u['says'], elite=u.get('elite'), oc=u.get('oc'), state=node.get('state', ''),
-            clips=clips, speeds=speeds, upgrades=[dict(name=n['name'], blurb=n['blurb'], state=n['state']) for n in ups],
+            clips=clips, speeds=speeds, extras=[[k, t] for k, t in extras if k in clips], upgrades=[dict(name=n['name'], blurb=n['blurb'], state=n['state']) for n in ups],
             levers=u.get('levers'), elite_node=ids.get('elite-' + u['tree'], {}).get('blurb')))
     page = open(os.path.join(ROOT, 'tools', 'unitpage.html'), encoding='utf-8').read()
     page = page.replace('/*DATA*/[]', json.dumps(data, ensure_ascii=False))

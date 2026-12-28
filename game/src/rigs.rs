@@ -669,9 +669,16 @@ pub fn steam(bursts: &[(f64, (f64, f64))], now: f64) {
             continue;
         }
         let k = (1.0 - age / 3.0) as f32;
-        for j in 0..3 {
-            let side = j as f64 - 1.0;
-            crate::smoke::wisp(p.0 + side * 4.0, p.1, now, 2.5 * k, side, age);
+        // (Real smoke, hot and pale, poured for its first second and a half: the wisps it had
+        // were 0.6 m puffs that never showed in a take; the film agent, 28 Dec.)
+        if age < 1.5 {
+            let rr = p.0.hypot(p.1).max(1.0);
+            let along = (-p.1 / rr, p.0 / rr);
+            for j in 0..3 {
+                let side = j as f64 - 1.0;
+                let at = (p.0 + along.0 * side * 5.0, p.1 + along.1 * side * 5.0);
+                crate::smoke::pour_full(at.0, at.1, 9.0, 5.0, (along.0 * side * 4.0, along.1 * side * 4.0), 2.0, 0.15 * k, 0.35, 1.0);
+            }
         }
         crate::fx::emit(p.0, p.1, 10.0, [235.0, 240.0, 245.0], 0.4 * k);
     }
@@ -692,8 +699,41 @@ pub fn hauler_marks(tier: Tier, id: u32, x: f64, y: f64, p: Vec2, half: f32, ang
     }
     pen.block(-5.0 * f.face, 3.0, f.light(1.0));
     if tier == Tier::Overclocked {
+        // (The infection, as on every other unit: a small knot, a vein along the hull to its hold.)
         let g = Graft { bloom: 0.0, shudder: (0.0, 0.0), light: 0.85, surging: false };
-        draw_graft(&mut pen, &f, &g, id, -7, 1, 4);
+        let vein: &[(i32, i32)] = &[(-6, 2), (-2, 3), (3, 2)];
+        draw_infection(&mut pen, &f, &g, id, (-7, 1), &[vein], true);
+    }
+}
+
+/// The Accumulator's tier marks (it had none: the film agent, 28 Dec). Elite (and the Overclocked,
+/// grown from it): a lit STEEL lip along the top of its collar with brass studs, and a second lamp.
+/// Overclocked (GLUTTON, feeding from the ground under its feet): the infection's knot on the
+/// collar, its veins along the collar's seam to both hips. The collar is 64 m wide and 12 high
+/// over the anchor (data/machines.toml); 1 block a metre.
+#[allow(clippy::too_many_arguments)]
+pub fn acc_marks(tier: Tier, id: u32, mid: (f64, f64), angle: f64, facing: f32, now: f64, real_t: f64, v: &View, cell_px: f32, lc: [f32; 3], pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    if tier == Tier::Normal {
+        return;
+    }
+    let (x, y) = mid;
+    let a = y.atan2(x);
+    let f = Frame { x, y, p: v.to_screen(x, y), half: cell_px * 0.5, angle: angle as f32, face: facing.signum(), now, real_t, lc, lamp: crate::lights::Lights::pulse(real_t, a), cell_px };
+    let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
+    for u in -30..=30 {
+        pen.block(u as f32, 12.0, grain(crate::parts::STEEL[0], id, u, 12));
+        let under = if u % 6 == 0 { crate::parts::BRASS[1] } else { crate::parts::PRIMER[1] };
+        pen.block(u as f32, 11.0, grain(under, id, u, 11));
+    }
+    for d in 0..2 {
+        pen.block((-24 + d) as f32 * f.face, 9.0, f.light(1.0 - 0.1 * d as f32));
+    }
+    if tier == Tier::Overclocked {
+        let g = Graft { bloom: 0.0, shudder: (0.0, 0.0), light: 0.8 + 0.2 * (((now * 1.3).sin() * (now * 3.1 + 1.0).sin()) as f32).abs(), surging: false };
+        let k = (-12 * f.face as i32, 6);
+        let left: &[(i32, i32)] = &[k, (-20 * f.face as i32, 4), (-29 * f.face as i32, 2)];
+        let right: &[(i32, i32)] = &[k, (2 * f.face as i32, 7), (16 * f.face as i32, 4), (29 * f.face as i32, 2)];
+        draw_infection(&mut pen, &f, &g, id, k, &[left, right], false);
     }
 }
 
