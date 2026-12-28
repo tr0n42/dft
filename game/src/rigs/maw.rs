@@ -633,10 +633,18 @@ pub fn draw(rg: &RigView, f: &Frame, _v: &View, pos: &mut Vec<[f32; 3]>, col: &m
         let ku = hull.groups.last().map_or(30, |gr| gr.0 + 4);
         let k = (ku + ju, ridge + 4 + dr(ku) + lift + jw);
         let keel = |u: i32| ridge + dr(u) + lift + jw;
-        let blade: &[(i32, i32)] = &[(k.0, keel(ku)), (64 + ju, keel(64)), (78 + ju, b0 + 12 + ho), (front(foot + rows / 2) - 10 + ju, foot + rows / 2 + jw), (edge_u + ju, foot + 1 + jw)];
-        let arm: &[(i32, i32)] = &[(k.0 + 2, keel(ku) - 3), (86 + ju, b0 + 4 + ho), (89 + ju, low + 1 + jw), (reach - 1 + ju, low + 1 + jw)];
-        let back: &[(i32, i32)] = &[(k.0 - 3, keel(ku)), (ku - 34 + ju, keel(ku - 34))];
-        draw_infection(&mut pen, f, &g, id, k, &[blade, arm, back], false);
+        // (Each vein wanders a block or two off its seam every few blocks: grown, not wired.)
+        let jog = |u: i32, w: i32, n: i32| (u, w + ((sh(id ^ 0x7E1, u, n) - 0.5) * 4.0).round() as i32);
+        let mut blade: Vec<(i32, i32)> = vec![(k.0, keel(ku))];
+        let mut u = ku + 6;
+        while u < 64 {
+            blade.push(jog(u + ju, keel(u), 1));
+            u += 5 + (sh(id ^ 0x7E2, u, 0) * 4.0) as i32;
+        }
+        blade.extend_from_slice(&[(66 + ju, b0 + 11 + ho), jog(74 + ju, b0 + 8 + ho, 2), (front(foot + rows / 2) - 10 + ju, foot + rows / 2 + jw), (edge_u + ju, foot + 1 + jw)]);
+        let arm: &[(i32, i32)] = &[(k.0 + 2, keel(ku) - 3), jog(ku + 14 + ju, b0 + 6 + dr(ku + 14) + lift + jw, 3), (86 + ju, b0 + 4 + ho), (89 + ju, low + 1 + jw), (reach - 1 + ju, low + 1 + jw)];
+        let back: &[(i32, i32)] = &[(k.0 - 2, keel(ku) + 2), jog(ku - 7 + ju, keel(ku - 7) + 1, 4), (ku - 13 + ju, keel(ku - 13) - 2)];
+        draw_infection(&mut pen, f, &g, id, k, &[&blade, arm, back], false);
         if g.surging && lead > 12 {
             collapse = Some((edge_u, reach, low));
         }
