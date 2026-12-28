@@ -95,14 +95,15 @@ thread_local! {
     static FISSURES: std::cell::RefCell<std::collections::HashMap<u64, std::rc::Rc<Fissures>>> = Default::default();
 }
 
-/// A fissure charge's fissures (see `FISSURES`).
+/// A fissure charge's fissures (see `FISSURES`): a dart's, or a fracker's
+/// laid sideways (`Fissures::of_boom`).
 fn fissures_of(bm: &Boom) -> std::rc::Rc<Fissures> {
     FISSURES.with(|m| {
         let mut m = m.borrow_mut();
         if m.len() > 16 {
             m.clear();
         }
-        m.entry(bm.seed).or_insert_with(|| std::rc::Rc::new(Fissures::new((bm.x, bm.y), bm.fissure_m, bm.seed, &bm.fissure_ground))).clone()
+        m.entry(bm.seed).or_insert_with(|| std::rc::Rc::new(Fissures::of_boom(bm))).clone()
     })
 }
 

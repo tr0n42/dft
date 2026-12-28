@@ -504,6 +504,11 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
             }
         }
     }
+    // The rigs that chart (the dowser's wave: rigs.rs `charting`).
+    let charted = crate::rigs::charting(&run.0.out.lock().rigs, t, CELL);
+    for c in charted {
+        fog.mark(c, now);
+    }
     if !diggers.is_empty() {
         let sight = disc(2 * HUB_SENSE);
         for (x, y) in diggers {

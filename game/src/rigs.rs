@@ -163,6 +163,19 @@ pub fn draw(rigs: &[RigView], now: f64, real_t: f64, v: &View, bounds: [f64; 4],
     }
 }
 
+/// The fog's cells (`cell` m a side) the rigs chart this frame (game s
+/// `now`): the dowser's wave lifting it over its half-shell (fog.rs marks
+/// them).
+pub fn charting(rigs: &[RigView], now: f64, cell: f64) -> Vec<(i64, i64)> {
+    let mut out = Vec::new();
+    for rg in rigs {
+        if rg.kind == RigKind::Dowser {
+            dowser::charts(rg, now, cell, &mut out);
+        }
+    }
+    out
+}
+
 /// A block's own shade in [0, 1) (the same every frame).
 pub fn sh(id: u32, u: i32, w: i32) -> f32 {
     shade(id, u, w)
