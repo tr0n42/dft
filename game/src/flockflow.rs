@@ -485,6 +485,26 @@ impl Flow {
         q.n += 1;
     }
 
+    /// Where the flock with the most trips cuts now: the middle (median x, median y) of its
+    /// trips' cut cells, and how many trips (for --follow cuts: game/src/rigs.rs).
+    pub fn busiest_cuts(&self) -> Option<((f64, f64), usize)> {
+        let f = self.flocks.values().filter(|f| f.trips.values().any(|t| !t.v.stops.is_empty())).max_by_key(|f| f.trips.len())?;
+        let mut xs: Vec<f64> = Vec::new();
+        let mut ys: Vec<f64> = Vec::new();
+        for t in f.trips.values() {
+            for s in &t.v.stops {
+                xs.push(s.0.0);
+                ys.push(s.0.1);
+            }
+        }
+        if xs.is_empty() {
+            return None;
+        }
+        xs.sort_by(|a, b| a.total_cmp(b));
+        ys.sort_by(|a, b| a.total_cmp(b));
+        Some(((xs[xs.len() / 2], ys[ys.len() / 2]), f.trips.len()))
+    }
+
     /// Where each flock's cloud waits (for the audit: things may come and go there).
     pub fn clouds(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
         self.flocks.values().map(|f| f.at)

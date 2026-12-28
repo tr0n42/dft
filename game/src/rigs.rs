@@ -98,14 +98,65 @@ fn follow_rig(o: Res<crate::Options>, run: Option<Res<crate::Run>>, mut view: Re
 }
 
 /// With --follow flock: the view over the flock with the most cutters (picked
-/// once it has some, then kept); --follow acc: on the first Accumulator.
-fn follow_other(o: Res<crate::Options>, run: Option<Res<crate::Run>>, mut view: ResMut<View>, mut held: Local<Option<(f64, f64)>>) {
+/// once it has some, then kept); --follow acc: on the first Accumulator; --follow cuts: on
+/// where the flock with the most trips is cutting (eased there, so the view drifts with the
+/// dig face rather than jumping).
+fn follow_other(o: Res<crate::Options>, run: Option<Res<crate::Run>>, fleet: Res<crate::drones::Fleet>, mut view: ResMut<View>, mut held: Local<Option<(f64, f64)>>, mut eased: Local<Option<(f64, f64)>>) {
     let (Some(what), Some(run)) = (o.follow.as_deref(), run) else { return };
+    if what == "cuts" {
+        // (Cutters cut cell by cell only near the view, so until some do the view goes over the
+        // flock with the most cutters, as --follow flock does.)
+        if held.is_none() {
+            *held = run.0.out.lock().hubs.iter().filter(|h| h.2 != 3 && h.3 > 20).max_by_key(|h| h.3).map(|h| (h.0, h.1));
+        }
+        if let (Some(((x, y), n)), Some(h)) = (fleet.flow.busiest_cuts(), held.as_mut()) {
+            if n >= 10 {
+                h.0 += (x - h.0) * 0.02;
+                h.1 += (y - h.1) * 0.02;
+            }
+        }
+        let Some((x, y)) = *held else { return };
+        let rr = (x * x + y * y).sqrt().max(1.0);
+        view.x = x + x / rr * o.rig_up;
+        view.y = y + y / rr * o.rig_up;
+        return;
+    }
     let out = run.0.out.lock();
     let p = match what {
+        // (--follow hauler: over the flock with the most cutters, where its haulers hang
+        // filling, until one lifts off full; then up with that one, eased onto it.)
+        "hauler" => {
+            let t = out.stats.time;
+            if held.is_none() {
+                if let Some(h) = out.haulers.iter().find(|h| h.state == dft_sim::swarm::HaulerState::Lifting && t - h.t0 < 2.0) {
+                    *held = Some((h.id as f64, 0.0));
+                    eprintln!("follow hauler {} at game {t:.1}", h.id);
+                }
+            }
+            let to = match *held {
+                Some((id, _)) => out.haulers.iter().find(|h| h.id == id as u32).map(|h| h.at(t)),
+                None => out.hubs.iter().filter(|h| h.2 != 3 && h.3 > 20).max_by_key(|h| h.3).map(|h| (h.0, h.1)),
+            };
+            match (to, eased.as_mut()) {
+                (Some(p), Some(e)) => {
+                    let k = if held.is_some() { 0.08 } else { 1.0 };
+                    e.0 += (p.0 - e.0) * k;
+                    e.1 += (p.1 - e.1) * k;
+                }
+                (Some(p), None) => *eased = Some(p),
+                _ => {}
+            }
+            *eased
+        }
         "acc" | "accumulator" => out.stats.accs.first().map(|a| {
             let r = a.foot_r.iter().sum::<f64>() / 4.0 + 12.0;
             (a.a.cos() * r, a.a.sin() * r)
+        }),
+        // (--follow feet: on the first Accumulator's feet, the middle of the four (to film
+        // what they do to the ground: the Overclocked GLUTTON's glass).)
+        "feet" => out.stats.accs.first().map(|a| {
+            let (x, y) = (0..4).fold((0.0, 0.0), |s, j| (s.0 + a.foot_a[j].cos() * a.foot_r[j] / 4.0, s.1 + a.foot_a[j].sin() * a.foot_r[j] / 4.0));
+            (x, y)
         }),
         _ => {
             if held.is_none() {
