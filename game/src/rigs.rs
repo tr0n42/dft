@@ -137,7 +137,9 @@ pub fn draw(rigs: &[RigView], now: f64, real_t: f64, v: &View, bounds: [f64; 4],
         let (x, y) = rg.at(now);
         // (Its takeover's rope and its thrown spoil reach far from it: the
         // honest box is its whole span, cull.rs.)
-        let reach = 160.0 + if rg.took_at > -1e8 { (rg.mother.0 - x).hypot(rg.mother.1 - y) } else { 0.0 };
+        // (Kinds that fly up to the mother swarm and back, or work over it: the box reaches it.)
+        let to_mother = matches!(rg.kind, RigKind::Helios | RigKind::Express | RigKind::Shepherd | RigKind::Siphon | RigKind::Phage | RigKind::Eater);
+        let reach = 160.0 + if rg.took_at > -1e8 || to_mother { (rg.mother.0 - x).hypot(rg.mother.1 - y) + 300.0 } else { 0.0 };
         if x < l - reach || x > r + reach || y < b - reach || y > t + reach {
             continue;
         }
