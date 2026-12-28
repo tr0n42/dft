@@ -4347,7 +4347,99 @@ what is owed).
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
-## Last session's report (21 to 23 December 2026)
+## Last session's report (23 to 28 December 2026)
+
+**Where it stopped:** Benjamin asked whether the tutorial has enough on the bone to count as
+entertaining, compared with other idle games (the answer is below, as given). **Waiting on him:** whether
+research should land one upgrade at a time in the tutorial, with a status line for each upgrade. Nothing
+in that answer is built yet.
+
+**Commits this stretch** (all pushed):
+- 081895f: the meta tree build plan, with the economy measured (src/bin/economy.rs) and the
+  critics' review (docs/critiques/2026-12-23-meta-build/).
+- 27adf7b: the tutorial economy sweep (src/bin/tutsweep.rs). Bigger, faster haulers, one drop-off
+  point per flock and 4x cargo ships: haulers went from 239 to about 60, cargo ships from 26 to 7.
+- 45cf462: the tutorial's finish, from the critics' review
+  (docs/critiques/2026-12-23-tutorial-finish/). The end card shows masses as T/KT/MT.
+- e0109c2: haulers fade into and out of the mother swarm by depth (30 m, 0.5 s; tune
+  `hauler_fade_m`, `hauler_fade_s`) instead of a one-frame switch to the inside layer's dark tint.
+  The galaxy's band is at half brightness in a run (tune `sky_band_run`, 0.5; the home sky is
+  unchanged). The flicker that remains is haulers on long trips crossing the ring at about
+  1,000 m/s (the trip cap times the 4x cruise round the ring). Fixing it means a lower trip cap
+  (more haulers) or a nearer drop-off; that's his call. Cutters still switch in one frame (they
+  could get the same fade).
+- 60d480f: tutorial cutters cut twice as fast and carry twice as much (Benjamin, 24 Dec: "I'm
+  fine if the cutters have a twice as fast default and storage. we can always adjust the overall
+  difficulty of a planet later."). The core now falls at 18:14-20:55 with research (even weights
+  18:26) and 26:37 without; times are in docs/design/tutorial-0.md. Planet mutators (Benjamin's
+  idea, to try in playtesting) are in docs/design/upgrade-ideas.md. Research 3x and 3 kt haulers
+  (the rest of the 15-minute proposal) were not approved and are not applied; the test copy
+  was in the old PC's scratchpad.
+
+**The answer given (24 Dec), word for word:**
+
+> I've made the change: tutorial cutters now cut twice as fast and carry twice as much. The core
+> falls at about **18 minutes**, and the swarm leaves at about 19½ (it was 33 before). Planet
+> mutators are written into the upgrade-ideas list as your idea to try in playtesting.
+>
+> **Is there enough on the bone?** For a pleasing first run, yes. For an idle game, not yet. The
+> spectacle is strong, but the game part is thin. Here's how the tutorial compares with what
+> idle games usually do, measured on the new 18-minute run.
+>
+> | What idle games give in a first run | Ours today |
+> |---|---|
+> | **A steady drip of purchases.** One developer's rule of thumb is a first upgrade within 60 seconds and first reset at 10-15 minutes. Cookie Clicker and Idle Planet Miner give a purchase every few seconds to minutes. | First upgrade at 1:30-2:30. With even weights the 16 upgrades land **four at a time**, at 2:28, 5:20, 9:40 and 16:21. That's only 4 moments in 18 minutes, with a 6½-minute gap at the end. |
+> | **A choice that matters.** | The weights barely matter. Every research plan finishes within 2:41 of every other, and the default even weights are 12 seconds behind the best. No research at all still wins in 26:37. |
+> | **The game changing as it goes.** Universal Paperclips, the closest to our theme, turns into a different game every 10-20 minutes: business, then computing, then drones, then space probes. | Everything is there from the arrival on. Nothing new appears mid-run apart from more of the same craft. |
+> | **Something to do yourself.** Cookie Clicker has the golden cookie; Paperclips has its manual buttons. | Nothing to click besides the weights. Our strongest toy, blowing things up, isn't in the tutorial. |
+> | **A first reward that changes the next run.** | The core goes home, but the meta tree that spends it isn't built yet. |
+> | **Spectacle.** Most idle games are panels and numbers. | **Far ahead of the genre.** A real asteroid eaten block by block, haulers, ships, the core cracked open, the swarm breaking down and leaving. Few idle games have anything like it. |
+>
+> The comparison: today the tutorial is a beautiful ant farm with a goal. People will watch it
+> once. What brings them back in an idle game is the drip of decisions, and we have almost none.
+>
+> **What I'd change, cheapest first:**
+> 1. **Research one upgrade at a time, in the order the weights pick, instead of four side by
+>    side.** The same 16 upgrades would land about once a minute instead of four times in 18
+>    minutes. Add a one-line status message for each, and a visible change where possible
+>    (cutters chewing faster). This is mostly a code change in how research is shared out,
+>    about an hour's work.
+> 2. **Named milestones:** core sighted, first ship full, core breached. Each one is a beat for
+>    the player and a place for the camera to cut to.
+> 3. **One active verb mid-run.** For example, a rich vein or loose chunk gets marked, and
+>    clicking sends a flock or drops a single sapper charge. Destruction is our hobby, and it's
+>    our best spectacle.
+> 4. **Make the weights bite.** Today the upgrade lines are too even and too weak. Upgrades with
+>    real trade-offs, or a body whose problem one branch solves, would make the choice feel like
+>    a choice. Your mutators could do this later: a hot rock rewards energy, a loose rock rewards
+>    haulers.
+> 5. **The first core buys something on the very first visit home**, so the second run is
+>    visibly different. That comes with the meta tree.
+>
+> A caveat on the evidence: the timings come from headless runs of the simulation, not from
+> feel. The 60-second and 10-15-minute targets are one developer's rules of thumb
+> (https://dev.to/aguier/i-built-7-idle-games-in-30-days-what-i-learned-about-incremental-design-5d3f),
+> not industry data. The idle-game maths series on Game Developer
+> (https://gamedeveloper.com/design/the-math-of-idle-games-part-i) covers the long-run curves
+> rather than first-run pacing. The rest is from the games' known structure: Paperclips' phases
+> (https://universalpaperclips.fandom.com/wiki/Wire_Drones), and Idle Planet Miner's first reset
+> taking days by player reports
+> (https://www.touchtapplay.com/idle-planet-miner-tips-cheats-strategy-guide-to-mine-more-planets/).
+>
+> Want me to make research land one upgrade at a time in the tutorial, and add a status line
+> for each upgrade?
+
+**Still open:**
+- Barges and the furnace ship still break down the old way.
+- The core's look and harvest beat (F8-F10; F9 needs Benjamin).
+- Band swelling (F7); the departure arc's hold and prograde (F11).
+- Recall overlaps the breakdown; a yellow shower at the core's harvest.
+- Shorten the recall now that the run is about 18 minutes.
+- The dev log (devlog-update skill) hasn't had this stretch added.
+- For Benjamin: sample counts, a blast slow-down at every game speed, real densities, and the
+  census token's name and boost.
+
+## Session report (21 to 23 December 2026)
 
 **23 Dec, evening, on the second PC: the meta tree's 14 questions answered.** Every answer is in
 data/meta-tree.toml (166 ideas now) and docs/design/meta-tree.md ("Edge cases" and the struck-out
