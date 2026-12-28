@@ -7,23 +7,31 @@
 //! material and slower. Its foot is the roost, a low STEEL carapace where the
 //! stream touches down (the rig itself).
 //!
-//! Each courier: a 4 x 2 dart of bare STEEL with swept wing tips and one
-//! lamp; loaded, 4 x 3, two rows of ore under it. Every courier is its own
-//! speck (a loose stream, never one cable: the 13 Dec ruling), each a little
-//! faster or slower than the next, so nothing repeats to the eye.
+//! The two streams read apart by how they are lit and how they move (the
+//! director's answer 2, 28 Dec: value alone fails against black space). Down:
+//! dark darts (OIL wings, STEEL[2] at most) with their one swarm-colour lamp
+//! lit, winding fast down a funnel that narrows from 30 m to 8 m: coloured
+//! points spiralling in. Up: lamps off, a 2 x 2 block of the ground's own ore
+//! under each, its top row lit by the light from above, climbing straight at
+//! half the descent's speed and packed twice as dense: a warm column the
+//! colour of ore. Every courier is its own speck (a loose stream, never one
+//! cable: the 13 Dec ruling), each a little faster or slower than the next.
 //!
 //! Elite: the roost's crown raised with a lit STEEL lip, refit plates, BRASS
 //! collars, a second lamp; every dart a STEEL crown and a second lamp; scouts
 //! hover over the flocks whose queues are growing (the fix: it reads them),
 //! and the column bends at the top to a cargo ship's hatch. Overclocked
-//! THROAT: the funnel fuses into a dark mouth 20-40 m across edged in VAT, the
-//! graft on the roost's flank with its TEMPER and a filament to the lip; it
-//! swallows loads straight up in a dense ragged throat, flares on a surge
-//! (wider, brighter, cutters tumbling in), chokes on a stall (shudders,
-//! retches spoil the sim throws).
+//! THROAT: the funnel's last turns pack into a dark mouth of darts 20-40 m
+//! across (no outline: E1), the column above it a fast dense throat; on a
+//! surge the mouth widens and the cutters the sim inhales bend in from where
+//! they worked, crumple in sparks at the mouth and tumble up the throat; on a
+//! stall it chokes (shudders, retches spoil the sim throws). The roost carries
+//! the infection (rigs.rs `draw_infection`: a knot on its flank, veins along
+//! its ribs to the stream's touch-down).
 
 use super::*;
 use crate::parts::{BRASS, OIL, PRIMER, STEEL, TEMPER};
+
 
 fn put(pen: &mut Pen, f: &Frame, u: i32, w: i32, c: [f32; 4]) {
     pen.block(u as f32 * f.face, w as f32, c);
@@ -62,32 +70,44 @@ fn courier(pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, v: &View, f: &Frame
     let refit = elite && hr(id, i, 9) < 0.35;
     match ore {
         None => {
-            at(0, 0, steel(2, 0.85));
-            at(0, 1, steel(2, 0.85));
-            at(1, 0, if refit { c3(PRIMER[1], dark) } else { steel(1, 1.0) });
-            at(1, 1, steel(1, 0.9));
-            at(2, 0, steel(1, 1.0));
-            at(2, 1, f.light(if dark < 0.9 { 1.0 } else { 0.8 }));
-            at(3, 0, if elite { steel(0, 1.25) } else { steel(1, 1.1) });
+            // Empty, coming down: a dark dart, OIL wings swept back, STEEL[2] at most, its one
+            // lamp lit at the nose (the far side of a turn dimmer, never out).
+            at(0, -1, c3(OIL[0], 1.3));
+            at(0, 1, c3(OIL[0], 1.3));
+            at(0, 0, c3(OIL[1], 1.2));
+            at(1, 0, if refit { c3(PRIMER[2], dark) } else { steel(2, 0.8) });
+            at(1, 1, c3(OIL[0], 1.1));
+            // (Its lamp two blocks at the nose, at full whatever the swarm's pulse: against black
+            // space the lamps are the descent; each glimmers on its own.)
+            let g = crate::lights::Lights::glimmer(f.real_t, id as u64 * 977 + i as u64);
+            // (Packed into THROAT's mouth (`dark` under 0.35) most lamps are hidden by the next dart.)
+            let packed = dark < 0.35 && hr(id, i, 12) < 0.75;
+            let lamp = |k: f32| if packed { c3(OIL[0], 1.2) } else { c3(f.lc, k * (0.8 + 0.4 * g)) };
+            at(2, 0, lamp(0.75 * (0.6 + 0.4 * dark)));
+            at(3, 0, lamp(1.15 * (0.6 + 0.4 * dark)));
             if elite {
-                // (A second lamp at the tail.)
-                at(0, 1, f.light(0.6 * dark.max(0.5)));
+                // (The refit's crown, and a second lamp at the tail.)
+                at(2, 1, steel(1, 0.9));
+                at(0, 0, f.light(0.5 * dark.max(0.5)));
             }
         }
         Some((a, b)) => {
+            // Loaded, going up: lamps off; a 2 x 2 block of the ore under it, its top row lit by
+            // the light from above (+30), the dart a dark cap over it.
             for k in 0..2 {
-                for l in -1..2 {
+                for l in -1..1 {
                     let c = if hr(id, i * 7 + k, l + 3) < 0.6 { a } else { b };
-                    at(k, l, c3(c, (0.85 + 0.2 * hr(id, i, k * 3 + l)) * dark.max(0.7)));
+                    let top = l == 0;
+                    let lift = if top { 30.0 / 255.0 } else { 0.0 };
+                    let q = 0.9 + 0.12 * hr(id, i, k * 3 + l);
+                    at(k, l, lin((c[0] * q + lift) * dark.max(0.7), (c[1] * q + lift) * dark.max(0.7), (c[2] * q + lift * 0.8) * dark.max(0.7)));
                 }
             }
-            at(2, -1, steel(2, 0.8));
-            at(2, 0, if refit { c3(PRIMER[1], dark) } else { steel(1, 1.0) });
-            at(2, 1, steel(2, 0.8));
-            at(3, 0, f.light(0.9));
+            at(0, 1, c3(OIL[0], 1.3));
+            at(1, 1, if refit { c3(PRIMER[2], dark) } else { steel(2, 0.75) });
+            at(2, 1, c3(OIL[0], 1.2));
             if elite {
-                at(3, 1, steel(0, 1.25));
-                at(2, 1, f.light(0.6));
+                at(1, 2, steel(1, 0.9));
             }
         }
     }
@@ -121,7 +141,7 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     let leaving = rg.state == dft_sim::swarm::RIG_LEAVE;
     let (aloft, served) = rg.pts.first().map_or((0.0, 0), |p| (p.0, rg.pts.get(1).map_or(0, |q| q.0 as usize)));
     let ore = rg.pts.get(2).and_then(|p| unpack(p.0).map(|a| (a, unpack(p.1).unwrap_or(a)))).unwrap_or(([0.45, 0.36, 0.28], [0.36, 0.3, 0.25]));
-    let clouds: Vec<(f64, f64)> = rg.pts.iter().skip(3).take(served).copied().collect();
+    let clouds: Vec<(f64, f64)> = rg.pts.iter().skip(4).take(served).copied().collect();
     let inhaled_at = rg.pts.get(1).map_or(-1e9, |q| if q.1 > 0.0 { q.1 } else { -1e9 });
     // How busy the stream is: a trickle with nothing waiting, thick over a jam.
     let busy = ((served as f64).min(1.0) * 0.6 + (aloft / 40_000.0).min(1.0) * 0.4 + rg.a as f64 / 20_000.0).clamp(0.15, 1.0);
@@ -140,9 +160,8 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             let top = (6.0 * (1.0 - x * x).sqrt() * (1.0 - 0.25 * x)).round() as i32 + if elite && u.abs() <= 7 { 2 } else { 0 };
             for w in 0..=top {
                 let d = (((u - gu) * (u - gu) + (w - 3) * (w - 3)) as f32).sqrt();
-                let colour = if let Some(c) = if oc { temper_at(d, g.bloom * 0.7, id, u, w) } else { None } {
-                    grain(c, id, u, w)
-                } else if elite && w == top && u.abs() <= 7 {
+                let _ = d;
+                let colour = if elite && w == top && u.abs() <= 7 {
                     grain(STEEL[0], id, u, w)
                 } else if u.rem_euclid(4) == 0 && w >= 1 && w < top {
                     // Ribs.
@@ -165,70 +184,35 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             put(&mut pen, f, -7 + ju, 4 + jw, f.light(0.9));
         }
         if oc {
-            draw_graft(&mut pen, f, &g, id, gu - 2 + ju, 1 + jw, 5);
+            // The infection: a knot low on its flank, a vein up the rib beside it and over the
+            // crown to the lamp slit where the stream touches down, one along the skirt.
+            let k = (gu + 3 + ju, 1 + jw);
+            let rib: &[(i32, i32)] = &[(-8 + ju, 2 + jw), (-8 + ju, 5 + jw), (ju, lw + jw)];
+            let skirt: &[(i32, i32)] = &[(4 + ju, 1 + jw)];
+            draw_infection(&mut pen, f, &g, id, k, &[rib, skirt], false);
         }
         drop(pen);
     }
 
-    // THROAT: the fused mouth over the roost.
-    let mouth_w: f64 = if oc { 32.0 + if g.surging { 8.0 } else { 0.0 } - if rg.mood == 2 { 6.0 } else { 0.0 } } else { 0.0 };
+    // THROAT: the mouth's size (m across) and where it sits; it widens on a surge, pinches on a stall.
+    let mouth_w: f64 = if oc { 30.0 + if g.surging { 10.0 } else { 0.0 } - if rg.mood == 2 { 8.0 } else { 0.0 } } else { 0.0 };
+    let mouth_base = 6.0;
     let mouth_h = 16.0;
-    let mouth_base = 7.0;
-    if oc && !flying && !leaving && g.light > 0.0 {
-        let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
-        let half = (mouth_w * 0.5) as i32;
-        for w in 0..mouth_h as i32 {
-            let k = w as f64 / mouth_h;
-            // (Lopsided: one lip higher and thicker than the other.)
-            let hw = 4.0 + (mouth_w * 0.5 - 4.0) * k.powf(1.4);
-            let lip = 3 + (k * 3.0) as i32;
-            for u in -half - 2..=half + 2 {
-                let du = u as f64;
-                let skew = if u < 0 { 1.0 } else { 0.85 };
-                let out = hw * skew;
-                if du.abs() > out + 0.5 {
-                    continue;
-                }
-                let edge = du.abs() > out - lip as f64;
-                let rim = w == mouth_h as i32 - 1 || (w == mouth_h as i32 - 2 && sh(id, u, 77) < 0.5);
-                let colour = if edge && rim {
-                    c3(VAT[if sh(id, u, w) < 0.4 { 0 } else { 1 }], 0.7 + 0.4 * g.light)
-                } else if edge && sh(id ^ 0x77, u / 2, w) < 0.18 {
-                    c3(VAT[2], 0.6 + 0.5 * g.light)
-                } else if edge {
-                    // Fused couriers, wing to wing: dark steel with seams.
-                    // (Each courier's lamp lit along the lip: it reads against
-                    // the black.)
-                    if (u + 2 * w).rem_euclid(5) == 0 { f.light(0.8) } else if (u + w) % 3 == 0 { c3(OIL[0], 1.3) } else { grain(STEEL[(1 + (sh(id, u, w) * 1.5) as usize).min(2)], id, u, w) }
-                } else {
-                    // The throat's dark, streaks rising through it.
-                    let streak = ((w as f64 * 0.35 - t * 6.0 + hr(id, u, 3) as f64 * 9.0).rem_euclid(3.0)) < 0.5;
-                    if streak { c3(STEEL[2], 0.45) } else { c3(OIL[1], 0.8) }
-                };
-                put(&mut pen, f, u + ju, mouth_base as i32 + w + jw, colour);
-            }
-        }
-        // The filament from the graft to the lip.
-        draw_filament(&mut pen, f, &g, (-11, 6), (-half, mouth_base as i32 + 6));
-        drop(pen);
-        let (lx, ly) = f.world(0.0, (mouth_base + mouth_h) as f32);
-        crate::fx::emit(lx, ly, 18.0 + if g.surging { 12.0 } else { 0.0 }, [150.0, 235.0, 190.0], 0.5 * g.light * if g.surging { 1.6 } else { 1.0 });
-    }
 
-    // The funnel: empty couriers coming down in a narrowing corkscrew, the
-    // far side of each turn darker. (THROAT: fused below; they pour in
-    // straight.)
-    let n_down = ((if elite { 90.0 } else { 76.0 }) * busy) as i32;
-    let v_down = if oc { 70.0 } else { 45.0 };
-    let r_top = if oc { mouth_w * 0.5 + 10.0 } else { 38.0 };
-    let r_bot = if oc { mouth_w * 0.4 } else { 5.0 };
+    // The funnel: empty couriers coming down fast in a narrowing corkscrew (30 m to 8 m), lamps
+    // lit, the far side of each turn dimmer. THROAT: its last turns pack into a dark mouth of
+    // darts, wide and dense, low over the roost.
+    let n_down = ((if elite { 96.0 } else { 80.0 }) * busy) as i32;
+    let v_down = if oc { 64.0 } else { 50.0 };
+    let r_top = if oc { mouth_w * 0.5 + 8.0 } else { 30.0 };
+    let r_bot = if oc { mouth_w * 0.5 } else { 8.0 };
     let bottom = if oc { mouth_base + mouth_h } else { 8.0 };
     let top = if flying { (rg.at(t).0 - mother.0).hypot(rg.at(t).1 - mother.1) } else { height };
     let span = (height - bottom).max(10.0);
     if !leaving {
         for i in 0..n_down {
-            // (Three strands of a corkscrew, each its own pace, couriers
-            // bunching a little along it: ribbons, not a scatter.)
+            // (Three strands of a corkscrew, each its own pace, couriers bunching a little along
+            // it: ribbons, not a scatter; two and a half turns, so the winding shows.)
             let strands = 3;
             let k = i % strands;
             let m = (n_down / strands).max(1);
@@ -239,13 +223,30 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             if flying && height - alt > top + 20.0 {
                 continue;
             }
-            let r = r_top + (r_bot - r_top) * s.powf(0.7);
-            let th = k as f64 / strands as f64 * std::f64::consts::TAU + s * 3.0 * std::f64::consts::TAU + t * 0.9;
+            let r = r_top + (r_bot - r_top) * s.powf(0.6);
+            let th = k as f64 / strands as f64 * std::f64::consts::TAU + s * 2.5 * std::f64::consts::TAU + t * 0.9;
             let lat = r * th.sin() + (hr(id, i, 4) as f64 - 0.5) * 2.0;
             let depth = th.cos();
-            let dark = if depth < 0.0 { 0.45 } else { 0.75 };
+            let dark = if depth < 0.0 { 0.55 } else { 1.0 };
             let head = if th.cos() * th.sin() > 0.45 { if th.sin() > 0.0 { 3 } else { 2 } } else { 1 };
             courier(pos, col, v, f, at(alt, lat), head, None, dark, elite, id, i);
+        }
+        if oc && !flying && g.light > 0.0 {
+            // The mouth: the funnel's last turns packed tight, a dark ring of darts wheeling over
+            // the roost (its lamps the only light in it), lopsided, ragged.
+            let n_mouth = 70 + if g.surging { 40 } else { 0 };
+            for i in 0..n_mouth {
+                let ii = 3000 + i;
+                let s = hr(id, ii, 1) as f64;
+                let alt = mouth_base + mouth_h * s.powf(0.8) + (hr(id, ii, 2) as f64 - 0.5) * 3.0;
+                let r = (mouth_w * 0.5) * (0.35 + 0.65 * s) * (0.85 + 0.3 * hr(id, ii, 3) as f64) * if hr(id, ii, 7) < 0.5 { 1.0 } else { 0.85 };
+                let spin = if g.surging { 2.2 } else { 1.4 };
+                let th = hr(id, ii, 4) as f64 * std::f64::consts::TAU + t * spin * (1.0 + 0.3 * (1.0 - s));
+                let depth = th.cos();
+                let dark = if depth < 0.0 { 0.2 } else { 0.32 };
+                let head = if th.sin() > 0.0 { 3 } else { 2 };
+                courier(pos, col, v, f, at(alt, r * th.sin()), head, None, dark, elite, id, ii);
+            }
         }
     }
 
@@ -289,12 +290,12 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         }
     }
 
-    // The column: loaded couriers packed in a straight column going up,
-    // slower (Elite: it bends at the top to a cargo ship's hatch). THROAT: a
-    // dense ragged throat of them, fast.
-    let n_up = if flying { 0 } else { (8.0 + (aloft / 12_000.0).sqrt() * 6.0).min(if oc { 200.0 } else { 80.0 }) as i32 };
-    let v_up = if oc { 96.0 } else { 24.0 };
-    let wide = if oc { 5.0 } else { 4.5 };
+    // The column: loaded couriers, lamps off, ore under each, climbing straight at half the
+    // descent's speed, packed twice as dense and fat (Elite: it bends at the top to a cargo
+    // ship's hatch). THROAT: a fast dense throat out of the mouth.
+    let n_up = if flying { 0 } else { ((2.0 * n_down as f64) * (0.4 + 0.6 * (aloft / 30_000.0).min(1.0)) + 12.0).min(if oc { 260.0 } else { 200.0 }) as i32 };
+    let v_up = if oc { 96.0 } else { v_down * 0.5 };
+    let wide = if oc { 6.0 } else { 6.0 };
     let col0 = if oc { mouth_base + mouth_h - 2.0 } else { 6.0 };
     let cspan = (height - col0).max(10.0);
     let bend = if elite && !oc { 45.0 * f.face as f64 } else { 0.0 };
@@ -308,19 +309,39 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         courier(pos, col, v, f, at(alt, lat), head, Some(ore), 1.0, elite, id, i + 5000);
     }
     if oc && !flying && !leaving {
-        // Cutters inhaled in the last 2 s tumble up the throat.
+        // The cutters the sim inhaled (how many, and when): each bends in from where it worked
+        // (15-26 m out) along a curling path into the mouth in a second, crumples there in
+        // sparks, and its wreck tumbles up the throat.
         let since = t - inhaled_at;
-        if (0.0..2.0).contains(&since) {
-            for i in 0..3 {
-                let alt = mouth_base + since * (30.0 + 20.0 * i as f64);
-                let lat = (since * 9.0 + i as f64 * 2.1).sin() * 6.0;
-                let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(at(alt, lat).0, at(alt, lat).1), f.half, f.angle);
-                let spin = ((since * 8.0 + i as f64) as i32).rem_euclid(2);
+        let n_in = rg.pts.get(3).map_or(0, |p| p.0 as i32).clamp(0, 4);
+        if (0.0..2.6).contains(&since) {
+            for i in 0..n_in {
+                let side = if hr(id, i + 8000, 1) < 0.5 { 1.0 } else { -1.0 };
+                let r0 = 15.0 + 11.0 * hr(id, i + 8000, 2) as f64;
+                let a0 = 0.3 + 0.9 * hr(id, i + 8000, 3) as f64;
+                let (alt, lat, tumble) = if since < 1.0 {
+                    // (In along a curl: the radius falls as the time left squared, the angle sweeps.)
+                    let k = since;
+                    let r = r0 * (1.0 - k) * (1.0 - k) + mouth_w * 0.3 * k;
+                    let a = a0 + 1.4 * k;
+                    (2.0 + (mouth_base + mouth_h * 0.4 - 2.0) * k + r * a.sin() * 0.3, side * r * a.cos(), false)
+                } else {
+                    let k = since - 1.0;
+                    (mouth_base + mouth_h * 0.4 + k * (30.0 + 20.0 * i as f64), (k * 9.0 + i as f64 * 2.1).sin() * 4.0, true)
+                };
+                let q = at(alt, lat);
+                let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(q.0, q.1), f.half, f.angle);
+                let spin = if tumble { ((since * 8.0 + i as f64) as i32).rem_euclid(2) } else { 0 };
                 for k in 0..3 {
                     let (u, w) = if spin == 0 { (k - 1, 0) } else { (0, k - 1) };
-                    pen.block(u as f32, w as f32, c3(TEMPER[1], 0.9));
+                    pen.block(u as f32, w as f32, if tumble { c3(TEMPER[1], 0.8) } else { c3(STEEL[1], 0.9) });
                 }
-                pen.block(0.0, 0.0, f.light(1.0));
+                pen.block(0.0, 0.0, if tumble { c3(OIL[0], 1.4) } else { f.light(1.0) });
+                drop(pen);
+                if (1.0..1.25).contains(&since) {
+                    crate::fx::spark(q.0, q.1, 3, [255.0, 190.0, 110.0], 10.0);
+                    crate::fx::emit(q.0, q.1, 5.0, [255.0, 200.0, 140.0], 0.6);
+                }
             }
         }
     }
