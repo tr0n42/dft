@@ -250,7 +250,7 @@ impl Sim {
                 // (On its stubs over the field as it heaves and slumps: it
                 // follows the ground only once it has gone a few metres.)
                 let g = self.rig_ground(a);
-                if (len(g) - len(r.pos)).abs() > 2.5 {
+                if (len(g) - len(r.pos)).abs() > 1.5 {
                     r.pos = g;
                 }
                 if self.rig_in(r) >= AFTER_S && pace > 0.0 {

@@ -57,9 +57,13 @@ pub fn charts(rg: &RigView, now: f64, cell: f64, out: &mut Vec<(i64, i64)>) {
     if !(0.0..=1.3).contains(&k) {
         return;
     }
+    // (The wave sweeps out from the plate every slam: what it passes is
+    // marked again, harmlessly; held to the last slam's reach as an inner
+    // edge, a slam whose lobes differed left uncharted crescents.)
+    let _ = b;
     let front = a * k.min(1.0);
     let band = (2.0 * cell).max(a / dur * 0.3);
-    let inner = b.max(front - band);
+    let inner = (front - band).max(0.0);
     if front <= inner {
         return;
     }
@@ -68,6 +72,8 @@ pub fn charts(rg: &RigView, now: f64, cell: f64, out: &mut Vec<(i64, i64)>) {
     let up = (s.0 / rr, s.1 / rr);
     let side = (-up.1, up.0);
     let most = front * 1.3;
+    // (The lobes run 0.7 to 1.3 of the reach.)
+    let lo_hi = ((inner * 0.7).powi(2), most * most);
     let n = (most / cell).ceil() as i64 + 1;
     let (cx, cy) = ((s.0 / cell).floor() as i64, (s.1 / cell).floor() as i64);
     for j in -n..=n {
@@ -76,6 +82,11 @@ pub fn charts(rg: &RigView, now: f64, cell: f64, out: &mut Vec<(i64, i64)>) {
             let d = (p.0 - s.0, p.1 - s.1);
             let dz = d.0 * up.0 + d.1 * up.1;
             if dz > cell {
+                continue;
+            }
+            // (Outside the band at any lobe: skipped before the angle is worked out.)
+            let d2 = d.0 * d.0 + d.1 * d.1;
+            if d2 > lo_hi.1 || d2 < lo_hi.0 {
                 continue;
             }
             let dx = d.0 * side.0 + d.1 * side.1;
@@ -223,6 +234,8 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         let (a, b) = (joints[s], joints[s + 1]);
         pen.line(((a.0 * f.face as i32) + ju, a.1 + jw), ((b.0 * f.face as i32) + ju, b.1 + jw), |i, u, w| if i % 2 == 0 { grain(BRASS[2], id, u, w) } else { c3(OIL[1], 1.4) });
         pen.line(((a.0 * f.face as i32) + ju, a.1 + 1 + jw), ((b.0 * f.face as i32) + ju, b.1 + 1 + jw), |_, u, w| grain(BRASS[1 + (sh(id, u, w) * 2.0) as usize], id, u, w));
+        // (Sinew under the plates: a neck three blocks thick, not a wire.)
+        pen.line(((a.0 * f.face as i32) + ju, a.1 - 1 + jw), ((b.0 * f.face as i32) + ju, b.1 - 1 + jw), |i, _, _| if i % 3 == 1 { c3(VERDI[2], 0.8) } else { c3(OIL[1], 1.2) });
         put(&mut pen, b.0, b.1, if elite { c3(BRASS[0], 1.0) } else { c3(OIL[0], 1.5) });
     }
     // The anvil: a striking plate (STEEL on its face), a waist, a heavy top

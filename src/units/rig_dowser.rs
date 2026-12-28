@@ -22,7 +22,8 @@
 //! wave's reach over the half circle under it (angle from straight down,
 //! toward the body's anticlockwise way; share of `a`), `pts[25]` (slams at
 //! this spot, the struck ground's colour as 0xRRGGBB), `pts[26]` (1 if the
-//! Elite hears the Heart, how far it is); `goal` the Heart.
+//! Elite hears the Heart, how far it is), `pts[27]` (ECHO: slams since the
+//! last); `goal` the Heart.
 
 use super::*;
 
@@ -45,10 +46,11 @@ impl Sim {
         let range = self.world.tune.get("dowser_range_m", 320.0) * far;
         let loosen_n = self.world.tune.get("dowser_loosen", 8.0).max(0.0) as usize;
         let rear_s = 2.0 / self.world.tune.get("dowser_rate", 1.0).max(0.1);
-        if r.pts.len() < DOWSE_RAYS + 2 {
-            r.pts = vec![(0.0, 1.0); DOWSE_RAYS + 2];
+        if r.pts.len() < DOWSE_RAYS + 3 {
+            r.pts = vec![(0.0, 1.0); DOWSE_RAYS + 3];
             r.pts[DOWSE_RAYS] = (0.0, 0.0);
             r.pts[DOWSE_RAYS + 1] = (0.0, 0.0);
+            r.pts[DOWSE_RAYS + 2] = (0.0, 0.0);
         }
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);
@@ -103,19 +105,22 @@ impl Sim {
     fn dowser_strike(&mut self, r: &mut Rig, now: f64, r0: f64, gain: f64, range: f64, loosen_n: usize, oc: bool, elite: bool) {
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);
-        let head = self.rig_ground(a + r.dir * HEAD_AHEAD_M / rr);
+        // (Never twice on the very spot: a few metres either way, at random.)
+        let ahead = HEAD_AHEAD_M + 5.0 * (crate::noise::unit(rig_hash(r.seed, self.tick as i64, 0xA4EA)) - 0.5);
+        let head = self.rig_ground(a + r.dir * ahead / rr);
         r.mark = head;
         let up = unit_of(head);
         let along = (-up.1 * r.dir, up.0 * r.dir);
         let h = rig_hash(r.seed, self.tick as i64, 0xD0E5);
-        // The ground under the plate sinks a block: its top cells pushed out
-        // either side, landing as low lips.
+        // The ground under the plate sinks a block: its top cells (the first
+        // solid one down each column) pushed out either side, landing as low
+        // lips.
         let mut left = Vec::new();
         let mut right = Vec::new();
         for o in -3i64..=3 {
-            let p = (head.0 + along.0 * o as f64 - up.0 * 0.5, head.1 + along.1 * o as f64 - up.1 * 0.5);
-            let c = cell_of(p);
-            if self.rig_hardness(c) == 0 || self.dowse_core(c) {
+            let top = (0..6).map(|dz| cell_of((head.0 + along.0 * o as f64 - up.0 * (dz as f64 - 1.5), head.1 + along.1 * o as f64 - up.1 * (dz as f64 - 1.5)))).find(|&c| self.rig_hardness(c) > 0);
+            let Some(c) = top else { continue };
+            if self.dowse_core(c) {
                 continue;
             }
             if o < 0 { left.push(c) } else if o > 0 { right.push(c) }
@@ -169,11 +174,17 @@ impl Sim {
         // slam shakes the cutters near it loose.
         let mut echo = false;
         if oc {
-            if k > 1.0 && crate::noise::unit(h ^ 0xEC40) < 0.35 {
+            // (More likely the longer since the last: never periodic, never
+            // long absent.)
+            let since = r.pts[DOWSE_RAYS + 2].0;
+            if k > 1.0 && crate::noise::unit(h ^ 0xEC40) < 0.1 + 0.2 * since {
                 r.a = self.world.tune.get("dowser_echo_m", 2500.0);
                 echo = true;
+                r.pts[DOWSE_RAYS + 2].0 = 0.0;
+            } else {
+                r.pts[DOWSE_RAYS + 2].0 = since + 1.0;
             }
-            let (hr, most) = if echo { (35.0, 12) } else { (16.0, 4) };
+            let (hr, most) = if echo { (50.0, 15) } else { (24.0, 6) };
             r.harmed += self.rig_harm(head, hr, most);
         }
         r.d = now;
@@ -215,7 +226,7 @@ impl Sim {
             r.goal = (0.0, 0.0);
         }
         if std::env::var_os("DFT_RIGDBG").is_some() {
-            eprintln!("  dowser slam {k:.0}: reach {:.0} (was {:.0}){} thrown {thrown:.0} kg loosened {loosened} harmed {} heart {:?}", r.a, r.b, if echo { " ECHO" } else { "" }, r.harmed, r.pts[DOWSE_RAYS + 1]);
+            eprintln!("  dowser slam {k:.0}: reach {:.0} (was {:.0}){} thrown {thrown:.0} kg loosened {loosened} harmed {} heart {:?}; cutters on trips within 25/50/100 m: {}/{}/{}", r.a, r.b, if echo { " ECHO" } else { "" }, r.harmed, r.pts[DOWSE_RAYS + 1], self.slots_near(head, 25.0, 999).len(), self.slots_near(head, 50.0, 999).len(), self.slots_near(head, 100.0, 999).len());
         }
     }
 

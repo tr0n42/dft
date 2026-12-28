@@ -166,6 +166,14 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             put(&mut pen, u, w, colour);
         }
     }
+    // The tail fin: a squid's, a stepped flare past the mantle's tip.
+    for u in -12..=-11 {
+        let h = u + 13;
+        for w in (8 - h)..=(8 + h) {
+            let edge = w == 8 - h || w == 8 + h;
+            put(&mut pen, u, w, if edge { grain(OIL_SHEEN, id, u, w) } else { c3(OIL[0], 1.2 + 0.3 * sh(id, u, w)) });
+        }
+    }
     // Ports along the mantle's flank, each with its stain streaking down.
     for k in 0..n_ports {
         let u = -8 + (k * 11) / (n_ports - 1).max(1);
