@@ -5022,6 +5022,9 @@ impl Sim {
                 self.seed_mass = self.eco.launch.seed_mass_k * (self.delivered_credited / 1000.0).sqrt();
             }
         }
+        // The rigs, each on its own tick of the second (units/rigs.rs: a phase wheel, not all on
+        // the second's batch; the performance critic, 28 Dec).
+        self.rigs_work();
         if self.tick % self.ticks(1.0) == 0 {
             if self.slots_on() {
                 let q = clock();

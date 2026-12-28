@@ -505,7 +505,10 @@ fn chart(mut fog: ResMut<Fog>, fleet: Res<crate::drones::Fleet>, run: Res<crate:
         }
     }
     // The rigs that chart (the dowser's wave: rigs.rs `charting`).
-    let charted = crate::rigs::charting(&run.0.out.lock().rigs, t, CELL);
+    // (The dowsers' views taken out first: charting an ECHO's wave held the sim's outbox lock;
+    // the performance critic, 28 Dec.)
+    let dowsers: Vec<dft_sim::swarm::RigView> = run.0.out.lock().rigs.iter().filter(|r| r.kind == dft_sim::swarm::RigKind::Dowser).cloned().collect();
+    let charted = crate::rigs::charting(&dowsers, t, CELL);
     for c in charted {
         fog.mark(c, now);
     }

@@ -91,6 +91,10 @@ impl RigKind {
         RigKind::ALL.into_iter().find(|k| k.name() == s || (s.len() >= 3 && k.name().starts_with(&s)))
     }
 
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
     /// Whether it comes in tiers (the lottery's own units don't).
     pub fn tiered(self) -> bool {
         !matches!(self, RigKind::Necromancer | RigKind::Phage | RigKind::Shepherd | RigKind::Eater)
@@ -266,13 +270,21 @@ impl Sim {
         Some(self.site_pos(best))
     }
 
-    /// Every second: step every rig.
+    /// Every tick: step the rigs whose tick of the second this is (each rig once a game second,
+    /// on its own phase: the second's batch was already the dearest tick; the performance critic,
+    /// 28 Dec). Each kind's time goes to `rig_prof`.
     pub(super) fn rigs_work(&mut self) {
         if self.units.rigs.is_empty() {
             return;
         }
+        let sec = self.ticks(1.0).max(1);
         let mut rigs = std::mem::take(&mut self.units.rigs);
         for r in rigs.iter_mut() {
+            if (self.tick + r.id as u64 * 7) % sec != 0 {
+                continue;
+            }
+            let q = clock();
+            let kind_i = r.kind().index();
             r.prev = r.pos;
             r.moved_at = self.tick;
             match r.state {
@@ -310,6 +322,7 @@ impl Sim {
             if r.done && r.state != RIG_LEAVE {
                 self.rig_set(r, RIG_LEAVE);
             }
+            self.units.rig_prof[kind_i] += clock() - q;
         }
         rigs.retain(|r| r.kind.is_some());
         // (Any made while they stepped, kept after them.)
@@ -508,6 +521,13 @@ impl Sim {
         let mut h = 0x51C5u64;
         for r in &self.units.rigs {
             h = rig_hash(h ^ r.id as u64, (r.pos.0 * 16.0) as i64, (r.pos.1 * 16.0) as i64 ^ r.state as i64);
+            // (Its tier, numbers, timers and points too: a divergence there shows before it moves
+            // the rig.)
+            h = rig_hash(h ^ r.tier.index() as u64, r.a.to_bits() as i64 ^ r.b.to_bits() as i64, r.c.to_bits() as i64 ^ r.d.to_bits() as i64);
+            h = rig_hash(h ^ r.surge_until ^ r.stall_until.rotate_left(17), r.next_surge as i64, r.pts.len() as i64 ^ r.worked_kg.to_bits() as i64);
+            for p in &r.pts {
+                h = rig_hash(h, p.0.to_bits() as i64, p.1.to_bits() as i64);
+            }
         }
         h
     }

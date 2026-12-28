@@ -101,7 +101,7 @@ impl Sim {
         let height = len(up) - len(r.pos);
         // The column climbs to the mother swarm, or (Elite, with one) to a
         // cargo ship riding the swarm's lower edge (a fifth shorter).
-        let ship = r.tier == Tier::Elite && !self.cargo_ships.is_empty();
+        let ship = r.tier != Tier::Normal && !self.cargo_ships.is_empty();
         let climb_m = height * if ship { 0.8 } else { 1.0 };
         r.d = climb_m;
 

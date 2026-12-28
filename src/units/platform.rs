@@ -228,6 +228,8 @@ pub struct Units {
     pub(super) summoning: bool,
     /// The units approved on 28 Dec and the lottery's (units/rigs.rs).
     pub(super) rigs: Vec<Rig>,
+    /// The rigs' sim time by kind (s, clock: profiling only, never in the state).
+    pub rig_prof: [f64; 12],
     /// Each built kind's tier, and what the tiers have done (units/tiers.rs).
     pub(super) tiers: [Tier; 8],
     pub tier_harm: [u32; 8],
@@ -723,7 +725,6 @@ impl Sim {
         self.unit_prof[U_HEATSINK] += q - q1;
         let ab = self.unit_prof[U_ABDUCTOR];
         self.walkers_work();
-        self.rigs_work();
         self.tier_tricks();
         self.accumulators_work();
         self.furnace_work();

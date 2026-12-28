@@ -21,11 +21,11 @@ use crate::parts::{BRASS, OIL, PRIMER, RUST, STEEL, VERDI};
 /// The rays the sim works the wave's front out on (rig_dowser.rs DOWSE_RAYS).
 const RAYS: usize = 25;
 
-thread_local! {
-    /// Per dowser: how far its last wave's front had got when last drawn,
-    /// and which slam that was (its time's bits), so dust leaps once a place.
-    static FRONT: std::cell::RefCell<std::collections::HashMap<u32, (u64, f64)>> = Default::default();
-}
+/// Per dowser: how far its last wave's front had got when last drawn, and which slam that was
+/// (its time's bits), so dust leaps once a place. (One for the game, not one a thread: the draw
+/// system runs on any thread of the pool, and a thread's own copy gave a slam its dust twice;
+/// the performance critic, 28 Dec.)
+static FRONT: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, (u64, f64)>>> = std::sync::LazyLock::new(Default::default);
 
 /// How long a slam's wave takes to run out to its reach `a` (s).
 fn wave_s(a: f64) -> f64 {
@@ -301,8 +301,8 @@ fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
     let rr = (s.0 * s.0 + s.1 * s.1).sqrt().max(1.0);
     let sa = s.1.atan2(s.0);
     let key = (d.to_bits(), 0.0);
-    let (slam, was) = FRONT.with(|m| {
-        let mut m = m.borrow_mut();
+    let (slam, was) = {
+        let mut m = FRONT.lock().unwrap();
         let e = m.entry(rg.id).or_insert(key);
         if e.0 != key.0 {
             *e = (key.0, 0.0);
@@ -310,7 +310,7 @@ fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
         } else {
             (false, e.1)
         }
-    });
+    };
     if slam {
         for _ in 0..8 {
             crate::fx::blast_dust(s.0, s.1, [120.0, 106.0, 90.0], 4.0, 7.0, 2.0);
@@ -319,11 +319,9 @@ fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
         crate::fx::flash_now(0.0, if a > 1000.0 { 6.0 } else { 1.5 });
     }
     let front = a * (age / dur).min(1.0);
-    FRONT.with(|m| {
-        if let Some(e) = m.borrow_mut().get_mut(&rg.id) {
-            e.1 = front;
-        }
-    });
+    if let Some(e) = FRONT.lock().unwrap().get_mut(&rg.id) {
+        e.1 = front;
+    }
     // The struck ground's colour (the sim's), for the jolted blocks.
     let rgb = rg.pts.get(RAYS).map_or(0x786858u32, |p| p.1 as u32);
     let gc = [((rgb >> 16) & 255) as f32 / 255.0, ((rgb >> 8) & 255) as f32 / 255.0, (rgb & 255) as f32 / 255.0];

@@ -29,9 +29,11 @@ const STAIN: [f32; 3] = [0.72, 0.64, 0.3];
 thread_local! {
     /// Each field's tentacles, by seed (worked out once, as fissure.rs does).
     static SHAPES: std::cell::RefCell<std::collections::HashMap<u64, std::rc::Rc<Fissures>>> = Default::default();
-    /// The CREEP waves already given their dust (rig, wave time).
-    static WAVES: std::cell::RefCell<std::collections::HashSet<(u32, u64)>> = Default::default();
 }
+
+/// The CREEP waves already given their dust (rig, wave time): one for the game, not one a thread
+/// (the draw system runs on any thread; the performance critic, 28 Dec).
+static WAVES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<(u32, u64)>>> = std::sync::LazyLock::new(Default::default);
 
 /// The field in its points (dft-sim units/rig_fracker.rs, `frack_numbers`):
 /// its tentacles, built from the same numbers as the sim's.
@@ -376,13 +378,12 @@ fn creep(rg: &RigView, f: &Frame, _v: &View, _pos: &mut [[f32; 3]], _col: &mut [
     while i + 3 <= rg.pts.len() {
         let (c, (_, _), (front, last)) = (rg.pts[i], rg.pts[i + 1], rg.pts[i + 2]);
         let key = (rg.id, last.to_bits());
-        if f.now - last < 1.0 && last > 0.0 && WAVES.with(|w| w.borrow_mut().insert(key)) {
-            WAVES.with(|w| {
-                let mut w = w.borrow_mut();
-                if w.len() > 256 {
-                    w.clear();
-                }
-            });
+        if f.now - last < 1.0 && last > 0.0 && WAVES.lock().unwrap().insert(key) {
+            let mut w = WAVES.lock().unwrap();
+            if w.len() > 256 {
+                w.clear();
+            }
+            drop(w);
             let ca = c.1.atan2(c.0);
             let rr = (c.0 * c.0 + c.1 * c.1).sqrt().max(1.0);
             for way in [-1.0, 1.0] {
