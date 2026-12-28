@@ -31,3 +31,6 @@ desktop.ini
 
 # Bevy chrome traces (1-2 GB each)
 trace-*.json
+
+# Agent worktrees (Claude Code)
+.claude/worktrees/
