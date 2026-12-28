@@ -34,7 +34,8 @@
 //!                         the game plays on (1x), a picture every s seconds
 //!   --view <x>,<y>,<mpp>  where to look (metres, and metres per pixel)
 //!   --watch <unit>        keep the view on the first unit of a kind (forester, sapper...)
-//!   --summon <unit>       press that unit's Watch button 30 game seconds in (sapper, tunneler,
+//!   --summon <unit>       press that unit's Watch button 30 game seconds in (DFT_SUMMON_AT=<s>
+//!                         then instead) (sapper, tunneler,
 //!                         heatsink, forester, abductor)
 //!   --test-blast <kt>[,<depth_m>[,conv]]
 //!                         a charge of that yield goes off under the middle of the view
@@ -199,8 +200,10 @@ pub struct Options {
     pub rigs: Vec<(dft_sim::swarm::RigKind, dft_sim::swarm::Tier)>,
     /// Built kinds' tiers from the start (--tier sapper:elite,cutter:oc; units/tiers.rs).
     pub tiers: Vec<(dft_sim::swarm::Hull, dft_sim::swarm::Tier)>,
-    /// The view kept over the busiest flock (--follow flock) or on the first Accumulator
-    /// (--follow acc), --rig-up m over it (rigs.rs): to film cutters, haulers, Accumulators.
+    /// The view kept over the busiest flock (--follow flock), on where it cuts (--follow cuts),
+    /// over it then up with the first hauler to lift off (--follow hauler), on the first
+    /// Accumulator (--follow acc) or its feet (--follow feet), --rig-up m over it (rigs.rs): to
+    /// film cutters, haulers, Accumulators (tools/film/unitfilm.sh).
     pub follow: Option<String>,
     pub rig_at: f64,
     pub rig_here: bool,
@@ -833,7 +836,7 @@ fn main() {
         .add_systems(Startup, |mut c: Commands| {
             c.spawn(Camera2d);
         })
-        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit, to_corner, shots, fps_title))
+        .add_systems(Update, (speed_keys.run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)), screenshot_when_ready, quit_after, attention, watch_unit, unit_log, to_corner, shots, fps_title))
         .run();
 }
 
@@ -850,6 +853,36 @@ fn watch_unit(o: Res<Options>, run: Res<Run>, mut view: ResMut<view::View>) {
     view.x = x + x / r * up;
     view.y = y + y / r * up;
     view.mpp = view.mpp.min(0.25);
+}
+
+/// DFT_UNITDBG=1: every 5 game s, each specialist's kind, id, state and place (radius, angle)
+/// on stderr, to find where and when they work (tools/film/unitfilm.sh).
+fn unit_log(run: Res<Run>, mut last: Local<f64>) {
+    if std::env::var_os("DFT_UNITDBG").is_none() {
+        return;
+    }
+    let now = run.0.out.lock();
+    let t = now.stats.time;
+    if t - *last < 5.0 {
+        return;
+    }
+    *last = t;
+    for u in now.units.iter() {
+        let (x, y) = u.at(t);
+        eprintln!("unit t {t:.0} {} id {} state {} r {:.0} a {:.5} x {x:.0} y {y:.0}", u.kind.name().replace(' ', "_"), u.id, u.state, x.hypot(y), y.atan2(x));
+    }
+    for (at, p) in now.steam.iter().filter(|s| t - s.0 < 5.0) {
+        eprintln!("steam t {t:.0} at {at:.1} x {:.0} y {:.0}", p.0, p.1);
+    }
+    for a in now.stats.accs.iter() {
+        eprintln!("acc t {t:.0} id {} a {:.5} feet {:.0} {:.0} {:.0} {:.0} at {:.5} {:.5} {:.5} {:.5}", a.id, a.a, a.foot_r[0], a.foot_r[1], a.foot_r[2], a.foot_r[3], a.foot_a[0], a.foot_a[1], a.foot_a[2], a.foot_a[3]);
+    }
+    for h in now.haulers.iter() {
+        eprintln!("hauler t {t:.0} id {} {:?} fill {:.2} x {:.0} y {:.0} to {:.0} {:.0} t0 {:.0} t1 {:.0}", h.id, h.state, h.fill, h.from.0, h.from.1, h.to.0, h.to.1, h.t0, h.t1);
+    }
+    for h in now.hubs.iter().filter(|h| h.3 > 0) {
+        eprintln!("hub t {t:.0} x {:.0} y {:.0} state {} n {}", h.0, h.1, h.2, h.3);
+    }
 }
 
 /// With --quit-after: close once that much real time has passed.

@@ -193,7 +193,9 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
 /// With --summon: press that unit's button once, 30 game seconds in.
 fn press(o: Res<crate::Options>, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut done: Local<bool>) {
     let (Some(name), Some(run)) = (&o.summon, run) else { return };
-    if *done || run.0.out.lock().stats.time < 30.0 {
+    // (DFT_SUMMON_AT=<game s>: pressed then instead, for a swarm that has had time to grow.)
+    let at = std::env::var("DFT_SUMMON_AT").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(30.0);
+    if *done || run.0.out.lock().stats.time < at {
         return;
     }
     *done = true;
