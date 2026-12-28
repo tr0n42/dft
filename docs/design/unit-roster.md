@@ -93,7 +93,7 @@ MACHINES, a stage on, and its run branch at its own stage.
 
 The lottery-only units come up only once the hull that makes sense of them is unlocked: PHAGE
 after the FRACKER, SHEPHERD after EXPRESS COURIERS, THE EATER OF WORLDS after the TUNNELER, the
-NECROMANCER as before. WEDGEROOT and BROOD SHIP stay where they were, as ideas.
+NECROMANCER as before. WEDGEROOT, BROOD SHIP and GATEMOUTH HOME were skipped (28 Dec).
 
 ## The new units
 
@@ -186,28 +186,7 @@ Benjamin, 28 Dec: "Tiller:  Works its way along the surface, preferring harder g
 - Overclocked **RAMPAGE** (to settle): it frenzies, crunching far faster, but flings boulders into
   cutters and haulers nearby and wanders off its deposit to tear at anything. Never the core.
 - Lever: `spectacle_tiller`, how far it throws.
-- Overlaps WEDGEROOT (hard ground too, by prying): Benjamin to say whether the Tiller replaces it.
-
-### WEDGEROOT: hard ground, silently (MACHINES, stage 2-3)
-Seed pods ahead of the face grow roots into cracks and pry the rock apart. Expanding grout and
-hydraulic splitters reach 30-120 MPa against rock's 5-25 MPa, so it holds up (the accuracy
-critic). The opposite of the sapper's few big booms: slow, cheap, constant. It reads in stages:
-cracks, then a slab breaking off, then falling.
-- Hook first: ground that is partly softened (a weakening fraction per region), not only loose
-  or not.
-- Run branch ROOTS: growth rate, depth, rock hardness. Elite: roots through magma crust, fed by
-  heat sinks.
-- Overclocked **BLIGHT:** the roots spread across the body on their own and strangle craft that sit
-  still near them: drop-off points tangle and haulers are torn loose. They stop at the core.
-
-### BROOD SHIP: the factory's second site (MACHINES, stage 2, after PRODUCTION WORKS)
-A forward hatchery low over the busiest faces, building cutters there and taking spent cutters
-back in for parts. Measured: cutters flying 2x everywhere did nothing, so it isn't about the
-flight. Its worth is the reclaim (20/40/60% of the dead back as parts), and that needs a body
-with a factory to measure.
-- Run branch BROOD: bays, reclaim share. Elite: builds haulers too.
-- Overclocked **BROODMOTHER:** a second cohort of cutters made from ground it eats; they live half as
-  long and fly wild, striking haulers.
+- WEDGEROOT, which overlapped it, was skipped (28 Dec).
 
 ### TENDER: approved 28 Dec (HULLS 9 of 14, stage 3)
 Benjamin, 28 Dec: "Tender:  Almost exaclty as described.  it has tiny repair drones that fix and refuel cutters with small lasers."
@@ -266,6 +245,8 @@ so it answers a wall of bigger bodies.
   focus wanders, scorching ground and couriers.
 
 ### Cut or merged
+- **Skipped by Benjamin, 28 Dec** ("we are skipping the other proposals"): WEDGEROOT, BROOD SHIP,
+  GATEMOUTH HOME. Taken out of the tree.
 SLING (physics and evidence against it); ASSAYER becomes PULSE ORDER, a node; TETHER, MASS
 DRIVER, TAPROOT, BUDDING and GATEMOUTH went into the LIFT (now EXPRESS COURIERS); FURROW WORM and LEVIATHAN are replaced
 (one worm only: THE WORM, now THE EATER OF WORLDS); QUAKE CALLER and SUN TRAP were copies of the resonator and the solar
@@ -289,8 +270,6 @@ They can't be bought; won once, they are permanent. Gated by the hull line like 
   through the planet with a wormhole opening in its mouth. What it swallows comes out of a
   wormhole exit at the surface and falls as a mound of loose material for the cutters. It stops
   short of the core and eats craft in its path. Queued over many steps, never in one frame.
-- **GATEMOUTH HOME:** needs the THROAT. Its far mouth opens in the master swarm itself, so the
-  haul skips the return pulse.
 
 ## Overclocks for the units already planned
 

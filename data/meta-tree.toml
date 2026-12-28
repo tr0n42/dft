@@ -2086,94 +2086,6 @@ blurb = "Rampage. Crunches far faster. Flings boulders into craft, wanders off t
 source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a precision instrument.\""
 
 [[node]]
-id = "wedgeroot"
-name = "WEDGEROOT"
-tree = "meta"
-branch = "MACHINES"
-stage = 3
-after = ["sapper"]
-state = "idea"
-blurb = "Roots pry hard rock apart. Cracks, a slab breaks, it falls."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "roots"
-name = "ROOTS"
-tree = "run"
-branch = "MACHINES"
-stage = 3
-after = ["wedgeroot"]
-state = "idea"
-blurb = "Growth, depth, rock hardness."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "elite-wedgeroot"
-name = "ELITE WEDGEROOT"
-tree = "meta"
-branch = "MACHINES"
-stage = 4
-after = ["wedgeroot"]
-state = "idea"
-blurb = "Roots through magma crust, fed by heat sinks."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "blight"
-name = "OC WEDGEROOT"
-tree = "lottery"
-branch = "MACHINES"
-stage = 5
-after = ["elite-wedgeroot", "evolutionary-accelerator"]
-state = "idea"
-blurb = "Blight. Roots spread on their own. They strangle craft that sit still. Never the core."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "brood-ship"
-name = "BROOD SHIP"
-tree = "meta"
-branch = "MACHINES"
-stage = 2
-after = ["production-works"]
-state = "idea"
-blurb = "A hatchery low over the faces. Takes the dead back as parts."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "brood"
-name = "BROOD"
-tree = "run"
-branch = "MACHINES"
-stage = 2
-after = ["brood-ship"]
-state = "idea"
-blurb = "Bays, reclaim share 20/40/60%."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "elite-brood-ship"
-name = "ELITE BROOD SHIP"
-tree = "meta"
-branch = "MACHINES"
-stage = 3
-after = ["brood-ship"]
-state = "idea"
-blurb = "Builds haulers too."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "broodmother"
-name = "OC BROOD SHIP"
-tree = "lottery"
-branch = "MACHINES"
-stage = 4
-after = ["elite-brood-ship", "evolutionary-accelerator"]
-state = "idea"
-blurb = "Broodmother. Cutters made from the ground, half-lived. They fly wild into haulers."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
 id = "tender"
 name = "TENDER"
 tree = "meta"
@@ -2469,17 +2381,6 @@ after = ["evolutionary-accelerator", "tunneler"]
 state = "approved"
 blurb = "A giant worm with a wormhole in its mouth. What it eats falls from the exit as a mound."
 source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"The Eater of Worlds:  a giant worm, working its way through the earth with a wormhole entrance at its mouth.  That then sucks up material and then spits it back out at a wormhole exit for cutters to pick up easily, falling out of the wormhole exit and creating a mound of material.\""
-
-[[node]]
-id = "gatemouth-home"
-name = "GATEMOUTH HOME"
-tree = "lottery"
-branch = "PROVISION"
-stage = 6
-after = ["throat"]
-state = "idea"
-blurb = "The throat opens at home. The haul skips the return pulse."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
 id = "mutate"
