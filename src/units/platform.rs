@@ -228,6 +228,10 @@ pub struct Units {
     pub(super) summoning: bool,
     /// The units approved on 28 Dec and the lottery's (units/rigs.rs).
     pub(super) rigs: Vec<Rig>,
+    /// kg by material the shepherds towed straight home this run (units/
+    /// rig_shepherd.rs): off the body, never in the swarm's mass, so the
+    /// pulse burns none of it (master.rs `finish_run`).
+    pub(super) towed_home: Vec<f64>,
 }
 
 /// What the ground units have done, for tests and reports.
