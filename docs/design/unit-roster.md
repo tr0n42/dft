@@ -132,6 +132,33 @@ Benjamin, 28 Dec: "Express Couriers:  Cover areas of high traffic where Haulers 
 - The sling is cut. On a 1 km asteroid a toss slow enough to catch takes 17 minutes, and its
   stand-in (faster trips) measured nothing.
 
+### TILLER: approved 28 Dec (MACHINES, stage 1; new)
+Benjamin, 28 Dec: "Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a precision instrument."
+
+- **What it does:** it roams the surface looking for hard ground: outcrops and deposits of
+  harder rock where they show at the surface. There it digs in, crunches the rock around it into
+  loose rubble and moves along the deposit, working sideways rather than down. Cutters (and
+  Express Couriers) scoop the rubble instead of cutting it. It is the main scouring agent, the
+  steady worker between the Fracker's blasts.
+- **A creature, not an instrument:** it digs and throws. Rubble flies off it in heaps and spills
+  over its back; it ploughs ruts, wallows into a seam, stops to worry at a hard knob, lurches on.
+  No straight passes, no neat furrows.
+- **In the sim:** real ground changes. The cells it reaches become loose rubble (the kind the
+  sapper's blasts leave), some of it thrown to the sides as spoil, all of it booked. It reaches
+  only a set number of metres under the surface, which the run tree raises. A few per run, so
+  each can be its own machine (unlike cutters).
+- **What it buys:** it turns the hardest surface ground into the easiest. The measured stand-in
+  for faster cutting saved 16% (2x) to 20% (4x) on tutorial 0; that body is soft, so the Tiller
+  should pay more on stony and metal bodies. Its own measure comes when it's built.
+- Grade: invented device (science for the ground, spectacle for the machine).
+- Run branch CLAWS: reach under the surface (metres), how fast it crunches, how hard a rock it
+  can take.
+- Elite (to settle): hardness 7-8, and it follows a deposit down when the seam dives.
+- Overclocked **RAMPAGE** (to settle): it frenzies, crunching far faster, but flings boulders into
+  cutters and haulers nearby and wanders off its deposit to tear at anything. Never the core.
+- Lever: `spectacle_tiller`, how far it throws.
+- Overlaps WEDGEROOT (hard ground too, by prying): Benjamin to say whether the Tiller replaces it.
+
 ### WEDGEROOT: hard ground, silently (MACHINES, stage 2-3)
 Seed pods ahead of the face grow roots into cracks and pry the rock apart. Expanding grout and
 hydraulic splitters reach 30-120 MPa against rock's 5-25 MPa, so it holds up (the accuracy

@@ -2040,6 +2040,50 @@ blurb = "Throat. The stream fuses into a mouth that swallows loads. It flares an
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
+id = "tiller"
+name = "TILLER"
+tree = "meta"
+branch = "MACHINES"
+stage = 1
+after = ["stellar-forge"]
+state = "approved"
+blurb = "Roams for hard ground at the surface and crunches it to loose rubble. Digs and throws like a creature."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a precision instrument.\""
+
+[[node]]
+id = "claws"
+name = "CLAWS"
+tree = "run"
+branch = "MACHINES"
+stage = 1
+after = ["tiller"]
+state = "idea"
+blurb = "Reach under the surface, crunch rate, rock hardness."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a precision instrument.\""
+
+[[node]]
+id = "elite-tiller"
+name = "ELITE TILLER"
+tree = "meta"
+branch = "MACHINES"
+stage = 2
+after = ["tiller"]
+state = "idea"
+blurb = "Hardness 7-8. Follows a seam down."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a precision instrument.\""
+
+[[node]]
+id = "rampage"
+name = "OC TILLER"
+tree = "lottery"
+branch = "MACHINES"
+stage = 3
+after = ["elite-tiller", "evolutionary-accelerator"]
+state = "idea"
+blurb = "Rampage. Crunches far faster. Flings boulders into craft, wanders off the seam."
+source = "docs/design/unit-roster.md (approved 28 Dec). Benjamin, 28 Dec: \"Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a precision instrument.\""
+
+[[node]]
 id = "wedgeroot"
 name = "WEDGEROOT"
 tree = "meta"

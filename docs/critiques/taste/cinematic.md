@@ -265,3 +265,9 @@ tentacles."
 
 **Lesson.** He wants a unit's work to have a sequence with a payoff: it disappears, something spreads unseen, it comes
 back out, and the ground goes up along lines across a whole field. A quiet, steady effect (tines raking) lost to a blast.
+
+### 28 Dec, the Tiller digs like a creature
+Benjamin, on the Tiller (a surface unit crunching hard ground to rubble): "I prefer it actually dig and toss material
+around like a creature instead of a precision instrument."
+
+**Lesson.** Earth-moving units dig and throw with appetite (spoil flying, lurching, worrying at a spot), not tidy passes.

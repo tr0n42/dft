@@ -330,3 +330,10 @@ Benjamin, on the swarm home base after its first critic round (complexes around 
 Benjamin, on the Gateway's map: "great job on the galaxy." On the turning slice thumbnail: "the thumbnail looks partially hollow. we should generate the actual planet then zoom out to make the thumbnail. can we alter the genrator to create a surface map of the same planet? then turn it into a sphere and rotate it?" Then: "add some nebular and other macro-level stuff to the galaxy. adapt the actual background galaxy in game to work with the one you've generated." On the Hoard: "have another tab for a material catalog instead of just a list of a few things. look to the current in game catalog for inspiration".
 
 **Lesson.** A picture of a thing comes from the thing's own generator, never a stand-in, and must never read as hollow or broken: missing data is drawn as visibly "unknown", not as holes. Places shown in two views (the sky and a map) are one model, so they agree. Catalogue pages follow the game's existing catalogue form.
+
+### 28 Dec, the Tiller: a creature, not an instrument
+Benjamin, on the Tiller (a surface unit crunching hard ground to rubble): "I prefer it actually dig and toss material
+around like a creature instead of a precision instrument."
+
+**Lesson.** A digging machine moves like an animal: no neat furrows or straight passes; the ground it works is
+visibly churned and thrown, not machined.

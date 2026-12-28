@@ -4352,7 +4352,7 @@ what is owed).
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with
 more material and energy, with the critics judging how well each would work. Done as a proposal;
-nothing built. **Approved on 28 Dec:** the FRACKER and EXPRESS COURIERS (below). **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
+nothing built. **Approved on 28 Dec:** the FRACKER, EXPRESS COURIERS and the TILLER (below). **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
 units behave erratically, by the rules in the roster. **Waiting on him:** the rest of the questions
 at the end of docs/design/unit-roster.md (OC beside or instead of the elite, which other units to keep,
 TITHE). The older
@@ -4371,14 +4371,16 @@ question (research landing one upgrade at a time in the tutorial) is still unans
   a sapper, spreads tentacles across a field, climbs out and fires them like the fissure charge,
   churning the ground; state "approved" in the tree, drawn with a bright rim), EXPRESS COURIERS (approved 28 Dec in place of THE LIFT: a
   courier stream sent where cutters wait longest for haulers, evening haulage spikes; elite and OC
-  THROAT carried over),
+  THROAT carried over), TILLER (approved 28 Dec, new: roams for hard ground at the surface
+  and crunches it to rubble, sideways more than down, to an upgradeable depth; the main scouring
+  agent; digs and throws like a creature; overlaps WEDGEROOT, his call),
   WEDGEROOT, BROOD SHIP, TENDER,
   DOWSER, MAW, HELIOSTAT FLOCK, each with a run branch, an elite and a lottery overclock (OC); OC
   tiers for the planned units; lottery-only PHAGE, SHEPHERD, THE WORM, GATEMOUTH HOME; the OC rules; the
   PROVISION branch (PULSE ORDER, TIGHT PULSE, KEPT PARTS, TITHE, STARTER RIGS, FUEL STORES, OUTWARD
   LENS; pulse lens, brood seed, arrival fleet moved in). Cut: the sling, the assayer as a drone,
   the extra worms, copies of toybox weapons.
-- **In the data:** 52 idea nodes in data/meta-tree.toml (218 in all); the Forge's ideas page shows
+- **In the data:** 56 nodes in data/meta-tree.toml (222 in all); the Forge's ideas page shows
   PROVISION as a branch (game/src/ideas.rs; DFT_IDEAS_TAB=n opens a tab for filming). The critic's
   ideas and hooks are in docs/design/upgrade-ideas.md.
 - **Still to measure:** a body with a factory (needs a scenario file with bays), the campaign

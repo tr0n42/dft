@@ -128,7 +128,7 @@ from each review here, and never marks them liked on its own.
 
 - **TITHE** (PROVISION). At the Gateway the player sets the share of the stock sent as seed; the seed pre-pays the run tree's first levels in weight order (kg and E). Research draw 4x measured -10% on tutorial 0. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
 - **MUTATE** (Accelerator). A costlier spin rolling only within one named elite's overclocks. from: docs/critiques/2026-12-28-unit-roster/gameflow.md. Status: idea.
-- **The roster of 28 Dec** (FRACKER, approved 28 Dec, was HARROW; EXPRESS COURIERS, approved 28 Dec, in place of the LIFT; WEDGEROOT, BROOD SHIP, TENDER, DOWSER, MAW, HELIOSTAT FLOCK; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
+- **The roster of 28 Dec** (FRACKER, approved 28 Dec, was HARROW; EXPRESS COURIERS, approved 28 Dec, in place of the LIFT; TILLER, approved 28 Dec; WEDGEROOT, BROOD SHIP, TENDER, DOWSER, MAW, HELIOSTAT FLOCK; PROVISION's nodes): docs/design/unit-roster.md. from: docs/critiques/2026-12-28-unit-roster/. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 

@@ -194,3 +194,13 @@ cutters, grabs material, and heads up.  It's purpose is to help even our demand 
 
 **Lesson.** Logistics units answer demand where it spikes, not by fixed assignment: the haulers are the steady service
 and a support unit flattens the peaks.
+
+### 28 Dec, the Tiller approved (new)
+Benjamin: "Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into
+easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to
+deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and
+becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a
+precision instrument."
+
+**Lesson.** The swarm's ground work has roles: the Fracker's blasts, a steady scouring agent at the surface (the
+Tiller), the cutters gathering. Depth reached is an upgrade lever.
