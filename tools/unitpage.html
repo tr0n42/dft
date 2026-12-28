@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The unit set</title>
+<meta name="claude:search" content="A review page of every drone unit in The Dark Forest Theory, in the order the meta tree unlocks them, each shown in its Normal, Elite and Overclocked tiers with short clips filmed in the game. Each unit lists what it does, what each tier changes and its in-run upgrades. Dark, blocky game look like a unit codex or bestiary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:"DFT Block";src:url(dft-block-soft.ttf) format("truetype");font-display:swap}
+:root{color-scheme:dark;--bg:#0b0a0c;--band:#151216;--ink:#e9e4dc;--dim:#a49c92;--line:#2a252b;--normal:#c0603f;--elite:#cfcdc4;--oc:#96ebbe;--rust:#8c4222}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.blk{font-family:"DFT Block","IBM Plex Sans",monospace;font-weight:400;letter-spacing:.02em}
+h1{font-size:clamp(36px,6vw,56px);line-height:1.05;margin:0 0 10px}
+h2{font-size:clamp(26px,3.4vw,38px);line-height:1.05;margin:0}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.top{background:linear-gradient(#1b1418,#0b0a0c)}
+.lead{max-width:68ch;color:var(--dim);margin:0 0 22px}
+.lead b{color:var(--ink);font-weight:600}
+.line{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}
+.line a{flex:none;width:132px;color:var(--ink);text-decoration:none;scroll-snap-align:start}
+.line img{width:132px;height:83px;object-fit:cover;display:block;image-rendering:pixelated;background:#000;border:1px solid var(--line)}
+.line span{display:block;font-size:13px;color:var(--dim);margin-top:4px}
+.line .n{font-family:"DFT Block",monospace;color:var(--ink);font-size:14px}
+.line .gap{flex:none;width:2px;background:var(--line);margin:0 4px}
+.unit{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);max-width:1240px;margin:0 auto;padding-block:clamp(24px,3.5vw,44px);border-top:1px solid var(--line)}
+@media(max-width:860px){.unit{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:#000;aspect-ratio:8/5;border:1px solid var(--line)}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated;display:none}
+.stage img.on{display:block}
+.stage .none{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-size:14px}
+.tabs{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.tabs button{font:15px "DFT Block",monospace;min-height:44px;padding:0 16px;background:var(--band);color:var(--dim);border:1px solid var(--line);cursor:pointer}
+.tabs button.on[data-t=normal]{color:#fff;border-color:var(--normal);background:#2a1610}
+.tabs button.on[data-t=elite]{color:#fff;border-color:var(--elite);background:#262624}
+.tabs button.on[data-t=oc]{color:#0b0a0c;border-color:var(--oc);background:var(--oc)}
+.tabs button:focus-visible{outline:2px solid var(--oc);outline-offset:2px}
+.meta{color:var(--dim);font-size:14px;margin:6px 0 12px}
+.says{margin:0 0 14px;color:var(--dim);font-style:italic}
+.tier{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 12px;margin:0 0 14px;padding:0}
+.tier dt{font:15px "DFT Block",monospace}
+.tier dd{margin:0}
+.tier .n{color:var(--normal)}.tier .e{color:var(--elite)}.tier .o{color:var(--oc)}
+h3{font:15px "DFT Block",monospace;color:var(--dim);margin:16px 0 6px;font-weight:400}
+.ups{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.ups li{background:var(--band);border:1px solid var(--line);padding:4px 10px;font-size:14px}
+.ups li b{font-family:"DFT Block",monospace;font-weight:400;margin-right:6px}
+.ups li i{color:var(--dim);font-style:normal}
+.lot{color:var(--oc)}
+.foot{color:var(--dim);font-size:14px;max-width:1240px;margin:0 auto}
+@media(prefers-reduced-motion:reduce){.stage img{animation:none}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <h1>The unit set</h1>
+  <p class="lead">Every unit in the order the meta tree unlocks it, then the four only the lottery gives. Each is shown in <b>Normal</b>, <b>Elite</b> (bought in the meta tree: its weakness fixed) and <b>Overclocked</b> (the lottery only: a new trick that behaves erratically and harms what is near it). Every clip is the game itself, filmed frame by frame.</p>
+  <nav class="line" id="line" aria-label="The units in unlock order"></nav>
+</header>
+<main class="band" id="units"></main>
+<footer class="band"><p class="foot" id="foot">A baseline, 28 December 2026: built and filmed on the dev planet with the swarm at the top of the map. The critics' reviews are in docs/critiques/2026-12-28-unit-set/ in the repo.</p></footer>
+<script>
+{
+const U = /*DATA*/[];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const still = u => u.clips.normal || Object.values(u.clips)[0] || '';
+const line = document.getElementById('line');
+let lotStarted = false;
+line.innerHTML = U.map(u => {
+  let gap = '';
+  if (u.lottery && !lotStarted) { lotStarted = true; gap = '<i class="gap" aria-hidden="true"></i>'; }
+  const img = still(u) ? `<img src="${esc(still(u))}" alt="" loading="lazy">` : '<img alt="">';
+  return `${gap}<a href="#${esc(u.id)}">${img}<span class="n">${esc(u.name)}</span><span>${esc(u.place)}</span></a>`;
+}).join('');
+const tierRows = u => u.lottery
+  ? `<dl class="tier"><dt class="lot">Lottery</dt><dd>One tier: it can't be bought, and once won it is kept.</dd></dl>`
+  : `<dl class="tier"><dt class="n">Normal</dt><dd>${esc(u.does)}</dd>
+     <dt class="e">Elite</dt><dd>${esc(u.elite)}</dd>
+     <dt class="o">Overclocked</dt><dd><b>${esc(u.oc?.[0])}.</b> ${esc(u.oc?.[1])}</dd></dl>`;
+const ups = u => u.upgrades.length
+  ? `<h3>Upgrades in a run</h3><ul class="ups">${u.upgrades.map(x => `<li><b>${esc(x.name)}</b><i>${esc(x.blurb)}</i></li>`).join('')}</ul>`
+  : '';
+document.getElementById('units').innerHTML = U.map(u => {
+  const tiers = u.lottery ? [['normal','Lottery']] : [['normal','Normal'],['elite','Elite'],['oc','Overclocked']];
+  const imgs = tiers.map(([k], i) => u.clips[k] ? `<img data-t="${k}" class="${i === 0 ? 'on' : ''}" src="${esc(u.clips[k])}" alt="${esc(u.name)}, ${k}" loading="lazy">` : '').join('');
+  const any = tiers.some(([k]) => u.clips[k]);
+  const tabs = u.lottery ? '' : `<div class="tabs" role="tablist">${tiers.map(([k, t], i) => `<button type="button" data-t="${k}" class="${i === 0 ? 'on' : ''}" ${u.clips[k] ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
+  return `<section class="unit" id="${esc(u.id)}">
+    <div><div class="stage">${imgs}${any ? '' : '<div class="none">Not filmed yet</div>'}</div>${tabs}</div>
+    <div><h2>${esc(u.name)}</h2>
+      <p class="meta">${esc(u.place)}${u.stage ? ` · stage ${esc(u.stage)}` : ''}</p>
+      ${u.lottery ? `<p>${esc(u.does)}</p>` : ''}
+      <p class="says">${esc(u.says)}</p>
+      ${tierRows(u)}${ups(u)}</div></section>`;
+}).join('');
+document.getElementById('units').addEventListener('click', e => {
+  const b = e.target.closest('.tabs button');
+  if (!b || b.disabled) return;
+  const sec = b.closest('.unit');
+  sec.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  sec.querySelectorAll('.stage img').forEach(x => x.classList.toggle('on', x.dataset.t === b.dataset.t));
+});
+}
+</script>
+</body>
+</html>

@@ -4349,6 +4349,33 @@ what is owed).
 
 ## Last session's report (28 December 2026)
 
+**Under way (28 Dec, afternoon): the unit set built and filmed.** Benjamin: "we are skipping the other
+proposals. SPend some time building a mockup page of the entire unit set. run them through critics and
+ensure their demo animations are recorded from actual gameplay. you can take as much time as you need to
+get a good baseline. make sure to list avilable upgrades to every unit, build the elite and OC variants."
+Skipped and out of the tree: WEDGEROOT, BROOD SHIP, GATEMOUTH HOME. Done so far:
+- The rigs (dft-sim src/units/rigs.rs; game/src/rigs.rs, one file a kind under rigs/): one platform for
+  the new units, each stepped once a game second, coming down from the mother swarm, in Normal/Elite/
+  Overclocked (OC: seeded surges and stalls, the takeover's VAT pod rope). `--rig tiller:elite` in the
+  game; Input::Rig recorded. The TILLER is built and filmed in its three tiers.
+- Tiers for the built units (src/units/tiers.rs): Input::HullTier / `--tier sapper:oc`; Elite numbers,
+  OC tricks with visible harm (GORGER, BLOAT, CHAIN, GLUTTON, HYDRA, LEECH, WILDFIRE, THRALL), and their
+  marks on screen (rigs.rs unit_marks, hauler_marks, cutter_marks, steam).
+- The art director's direction for the whole set: docs/art-direction/2026-12-28-unit-set/ (VAT palette
+  needs Benjamin).
+- Five builder agents in their own worktrees (.claude/worktrees/, ignored): fracker+dowser,
+  express+tender, siphon+helios, maw+eater, necromancer+phage+shepherd. Their branches get merged by
+  hand (each touches its own two files, plus named hooks).
+- Filming: `sh tools/film/rigfilm.sh <kind> <tier>` and `sh tools/film/unitfilm.sh <unit> <tier>`
+  (DFT_TOP_START=1: the swarm at the top of the map, ground level on screen) cut out/units/<x>-<tier>.webp;
+  `python tools/film/strip.py` lays a clip's frames out to look at.
+- The page: `python tools/unitpage.py` -> out/unitpage/ (template tools/unitpage.html; upgrades read from
+  data/meta-tree.toml), to publish as an artifact.
+- Benjamin asked (28 Dec, about 2:20 pm) to use fewer cores: builds with CARGO_BUILD_JOBS=3, one test
+  game at a time, build processes at idle priority.
+- Still to do: merge the builders, film the built units' tiers, the critics on the films (save word for
+  word in docs/critiques/2026-12-28-unit-set/), answer them, publish the page, dev log.
+
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with
 more material and energy, with the critics judging how well each would work. Done as a proposal;
