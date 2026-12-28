@@ -12,14 +12,23 @@
 //! left as a flight of steps (the bench scar) and its floor flat. The cells
 //! go up the conveyor on its spine and out of the spreader boom at its back,
 //! falling as spoil heaps behind the strip for the cutters (all booked: they
-//! are lifted and thrown, `rig_throw`). After the last pass it walks on to
+//! are lifted and thrown, `rig_throw`); once its tip is over the strip it
+//! flings them back past the strip's start, so the benches stay clear. After the last pass it walks on to
 //! the next strip.
 //!
 //! Breaking rock costs energy whoever does it: every cell it breaks draws
-//! from the swarm's store what a cutter would spend cutting it (its upkeep
-//! over the cutting time, `harvester.upkeep * dig_s_for(h) / cargo_kg` per
-//! kg), times `maw_thrift`. Loose ground (rubble) is only lifted, free.
-//! Short of energy it waits (state 3).
+//! from the swarm's store what a cutter would spend cutting it
+//! (`rig_break_cost`), times `maw_thrift`; and every kg it lifts up the
+//! conveyor to the boom's tip pays the lift at the body's pull
+//! (`rig_lift_cost`; the accuracy critic, 28 Dec: 22 E/s on an Earth-size
+//! world). Loose ground (rubble) is only lifted. Short of energy it waits
+//! (state 3).
+//!
+//! Soft ground (powder, rubble, rock soft as clay) can't stand as a vertical
+//! face: when a pass reaches the strip's end, its bench riser and the strip's
+//! end wall slump back to 35 degrees where they are soft, the slumped cells
+//! falling onto the floor as rubble (`rig_slump`; the accuracy critic: loose
+//! layers stand at 30-40 degrees).
 //!
 //! States: 1 pushing (blade down), 2 reversing to the next pass's start
 //! (blade up), 3 starved, waiting for energy.
@@ -32,10 +41,14 @@
 //! fall as the sim's settling drops them), killing the cutters under it. On
 //! a surge the lower blade lunges further ahead, and the overhang is longer.
 //!
+//! GORGE's overhang breaks off on a surge (its lead then outruns the upper
+//! blade); between surges the upper blade takes it before it can fail.
+//!
 //! What the screen gets (RigView): `a` the floor's depth under its middle
 //! (m), `b` cells lifted this second, `c` the lower blade's lead (GORGE, m),
 //! `d` the layer (m), `pts` the ground under it every 10 m from its back to
-//! its front (21 points), `mark` the blade's foot.
+//! its front (21 points), then (pass, s), then (the strip's dry length, the
+//! colour of what it lifts, 0xRRGGBB), `mark` the blade's foot.
 
 use super::*;
 
@@ -122,6 +135,9 @@ impl Sim {
                     let h = rig_hash(r.seed, self.tick as i64, 0x60);
                     lead = if pace > 1.5 { 16.0 + 14.0 * crate::noise::unit(h) } else { 4.0 + 6.0 * crate::noise::unit(h) };
                 }
+                // (The boom's tip, the height everything it lifts climbs to: over its middle's
+                // ground now, near enough for the whole second.)
+                let tip_r = self.maw_ride(r, at_s(s - HALF_LEN), g0) + BOOM_UP;
                 let mut k = 0.0;
                 while k < want && s + k < strip {
                     let sk = s + k + 0.5;
@@ -137,7 +153,13 @@ impl Sim {
                     if cells.len() + col.len() > power.max(0.0) as usize && !cells.is_empty() {
                         break;
                     }
-                    let e = self.maw_energy(&col) * thrift;
+                    // Breaking (loose ground free) and lifting it all up to the boom's tip.
+                    let mut e = self.rig_break_cost(&col) * thrift;
+                    for c in &col {
+                        let m = self.world.material(c.0, c.1);
+                        let h = tip_r - len(mid(*c));
+                        e += self.rig_lift_cost(self.world.planet.mats.get(m).density, h);
+                    }
                     if self.energy - (e_need + e) < self.energy_floor() && e > 0.0 {
                         starved = true;
                         break;
@@ -147,8 +169,25 @@ impl Sim {
                     k += 1.0;
                     reached = s + k;
                 }
-                if e_need > 0.0 {
-                    self.spend_energy(crate::energy::Use::Units, e_need);
+                if e_need > 0.0 && !self.rig_pay(e_need) {
+                    // (Checked above against the floor kept back; never short here.)
+                    starved = true;
+                }
+                // The colour of what it lifts, for the conveyor and the spoil on screen.
+                if !cells.is_empty() {
+                    let mut sum = [0.0f64; 3];
+                    let n = cells.len().min(24);
+                    for j in 0..n {
+                        let c = cells[j * cells.len() / n];
+                        let rgb = crate::render::colour(&self.world.planet, self.world.material(c.0, c.1), c.0, c.1);
+                        for q in 0..3 {
+                            sum[q] += rgb[q] as f64;
+                        }
+                    }
+                    let packed = ((sum[0] / n as f64) as u32) << 16 | ((sum[1] / n as f64) as u32) << 8 | (sum[2] / n as f64) as u32;
+                    if let Some(p) = r.pts.get_mut(22) {
+                        p.1 = packed as f64;
+                    }
                 }
                 s = reached;
                 // Up the conveyor and out of the boom: spoil thrown back off its tip.
@@ -157,10 +196,18 @@ impl Sim {
                 let up = (mid_a.cos(), mid_a.sin());
                 let along = (-up.1 * r.dir, up.0 * r.dir);
                 let tip = (up.0 * (mg + BOOM_UP) - along.0 * HALF_LEN, up.1 * (mg + BOOM_UP) - along.1 * HALF_LEN);
+                // (Where the tip is along the strip; once it is over the strip it flings the spoil
+                // back past the strip's start, so the benches stay clear and the next pass doesn't
+                // take it again: the accuracy critic, 28 Dec.)
+                let s_tip = s - 2.0 * HALF_LEN;
+                let g_eff = (self.world.planet.real_surface_gravity() + 9.8 * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::RigFall)).max(1e-3);
+                let t_fall = (2.0 * BOOM_UP / g_eff).sqrt();
                 for (j, clump) in cells.chunks(8).enumerate() {
                     let h = rig_hash(r.seed, self.tick as i64, 0x70 + j as i64);
                     // (Out of the hopper and down: a pour, heaping under the tip.)
-                    let back = (0.5 + 2.5 * crate::noise::unit(h)) * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::MawSpew);
+                    let pour = (0.5 + 2.5 * crate::noise::unit(h)) * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::MawSpew);
+                    let past = s_tip + 20.0 + 15.0 * crate::noise::unit(h ^ 0x5);
+                    let back = if past > 0.0 { pour.max(past / t_fall) } else { pour };
                     let lift = -1.0 - crate::noise::unit(h ^ 0x3);
                     let vel = (-along.0 * back + up.0 * lift, -along.1 * back + up.1 * lift);
                     let kg = self.rig_throw(clump, tip, vel);
@@ -168,10 +215,10 @@ impl Sim {
                     r.worked_kg += kg;
                 }
                 lifted = cells.len();
-                if oc && lead > 0.0 && s > start {
-                    // GORGE's overhang: the ground over the lower blade's slot,
-                    // between the two blades, has nothing under it. It breaks
-                    // off and falls.
+                if oc && lead > 0.0 && s > start && pace > 1.5 {
+                    // GORGE's overhang on a surge: the ground over the lower blade's
+                    // slot, between the two blades, has nothing under it and the upper
+                    // blade can't reach it this second. It breaks off and falls.
                     let mut fell = 0;
                     let mut j = 0.0;
                     while j < lead {
@@ -212,12 +259,14 @@ impl Sim {
                     self.rig_set(r, 1);
                 }
                 if s >= strip {
+                    // The pass is done: its soft faces slump back.
+                    self.maw_relax(r, a0, dir, g0, start, floor, strip);
                     if pass + 1 >= passes {
                         // The strip is done: on to the next, beyond its end.
                         let na = at_s(strip + 30.0 + HALF_LEN);
                         let full = self.world.tune.get("maw_strip_m", 300.0);
                         let (dry, ng) = self.maw_strip_from(na, dir, g0, full);
-                        r.pts[22] = (dry.max(40.0), 0.0);
+                        r.pts[22].0 = dry.max(40.0);
                         r.goal = (na.cos() * ng, na.sin() * ng);
                         // (Its blade is now this far behind the new start.)
                         self.maw_pass_set(r, 0, -(30.0 + HALF_LEN));
@@ -370,18 +419,80 @@ impl Sim {
         }
     }
 
-    /// What breaking these cells costs (E): what a cutter spends cutting
-    /// them (its upkeep over the cutting time); loose ground is free.
-    fn maw_energy(&self, cells: &[(i64, i64)]) -> f64 {
-        let h = &self.eco.harvester;
-        let mut e = 0.0;
-        for c in cells {
-            if self.loose.contains(c) {
-                continue;
-            }
-            let mat = self.world.planet.mats.get(self.world.material(c.0, c.1));
-            e += h.upkeep * h.dig_s_for(mat.hardness) / h.cargo_kg.max(1.0) * mat.density;
+    /// A pass done: its bench riser (at `start`) and the strip's end wall (at `strip`) slump back
+    /// to 35 degrees where they are soft, the floor `floor` (radius) under both.
+    #[allow(clippy::too_many_arguments)]
+    fn maw_relax(&mut self, r: &Rig, a0: f64, dir: f64, g0: f64, start: f64, floor: f64, strip: f64) {
+        let tan = 35f64.to_radians().tan();
+        let at_s = |s: f64| a0 + dir * s / g0;
+        let mut riser = Vec::new();
+        let mut wall = Vec::new();
+        // The riser: soft ground behind `start` over the 35-degree line up from the floor's foot.
+        let back = (self.ground_at(at_s(start - 1.0), true) - floor).max(0.0) / tan;
+        let mut sk = start - 0.5;
+        while sk > start - back - 1.0 && sk > -HALF_LEN {
+            self.maw_soft_over(at_s(sk), floor + (start - sk) * tan, &mut riser);
+            sk -= 1.0;
         }
-        e
+        // The end wall: soft ground beyond the strip's end over the same line.
+        let out = (self.ground_at(at_s(strip + 1.0), true) - floor).max(0.0) / tan;
+        let mut sk = strip + 0.5;
+        while sk < strip + out + 1.0 {
+            self.maw_soft_over(at_s(sk), floor + (sk - strip) * tan, &mut wall);
+            sk += 1.0;
+        }
+        let n = riser.len() + wall.len();
+        if n == 0 {
+            return;
+        }
+        let along = |a: f64| (-a.sin() * dir, a.cos() * dir);
+        let fwd = along(at_s(start));
+        let kg = self.rig_slump(&riser, (fwd.0 * 0.8, fwd.1 * 0.8)) + {
+            let bk = along(at_s(strip));
+            self.rig_slump(&wall, (-bk.0 * 0.8, -bk.1 * 0.8))
+        };
+        if std::env::var_os("DFT_RIGDBG").is_some() {
+            eprintln!("  maw {} faces slump: {} riser cells, {} wall cells, {kg:.0} kg", r.id, riser.len(), wall.len());
+        }
+    }
+
+    /// The soft cells in direction `a` from radius `lo` up to the ground.
+    fn maw_soft_over(&self, a: f64, lo: f64, out: &mut Vec<(i64, i64)>) {
+        let g = self.ground_at(a, true);
+        let mut rad = lo + 0.5;
+        while rad < g {
+            let c = cell_of((a.cos() * rad, a.sin() * rad));
+            if self.rig_soft(c) {
+                out.push(c);
+            }
+            rad += 1.0;
+        }
+    }
+
+    /// Ground too soft to stand as a steep face: powder, rubble, or rock as soft as clay
+    /// (hardness 2 or under). Never liquid, open, or the core.
+    pub(super) fn rig_soft(&self, c: (i64, i64)) -> bool {
+        let m = self.world.material(c.0, c.1);
+        if m == VACUUM || self.world.planet.core.as_ref().is_some_and(|k| k.holds(c.0, c.1)) {
+            return false;
+        }
+        let mat = self.world.planet.mats.get(m);
+        if mat.state == State::Liquid || mat.state == State::Gas {
+            return false;
+        }
+        self.loose.contains(&c) || mat.state == State::Powder || mat.hardness <= 2
+    }
+
+    /// Cells slumping off a face: each clump of up to 8 lifted where it stands and let go there
+    /// at `vel` (m/s, a nudge toward the open side), falling onto what is below as loose rubble
+    /// (`rig_throw`: booked cell by cell; no energy, it is the ground's own fall). The kg.
+    pub(super) fn rig_slump(&mut self, cells: &[(i64, i64)], vel: (f64, f64)) -> f64 {
+        let mut kg = 0.0;
+        for clump in cells.chunks(8) {
+            let n = clump.len() as f64;
+            let p = clump.iter().fold((0.0, 0.0), |a, c| (a.0 + c.0 as f64 + 0.5, a.1 + c.1 as f64 + 0.5));
+            kg += self.rig_throw(clump, (p.0 / n, p.1 / n), vel);
+        }
+        kg
     }
 }

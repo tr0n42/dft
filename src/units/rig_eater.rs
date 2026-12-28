@@ -17,13 +17,19 @@
 //! length it turns up, breaks the surface and goes back up into the mother
 //! swarm.
 //!
+//! The wormhole is invented, but the kind keeps its own books (the accuracy
+//! critic, 28 Dec): what its mouth breaks costs what a cutter would pay
+//! (`rig_break_cost`), and raising it from the mouth to the exit pays the
+//! climb at the body's pull (`rig_lift_cost`), as the Express does for the
+//! same climb. Short of energy it waits where it is.
+//!
 //! States: 1 boring down and along, 2 turning up to the surface.
 //!
 //! What the screen gets (RigView): `pos` its mouth, `pts` the path its body
 //! lies along (the mouth's places, oldest first, every second), `mark` the
 //! exit in the sky, `goal` where it went in, `a` its heading (radians, the
-//! world's), `b` cells eaten this second, `c` metres bored, `d` cells eaten
-//! in all.
+//! world's), `b` cells eaten this second, `c` metres bored, `d` the colour of
+//! what it eats (0xRRGGBB, for the rubble in its throat and the exit).
 
 use super::*;
 
@@ -89,10 +95,11 @@ impl Sim {
         let mut seen = std::collections::HashSet::new();
         let steps = speed.round().max(1.0) as usize;
         let mut harmed = 0;
+        let mut at = r.pos;
         for _ in 0..steps {
-            r.pos = (r.pos.0 + hd.0, r.pos.1 + hd.1);
+            at = (at.0 + hd.0, at.1 + hd.1);
             // (Its mouth's disc, where the screen draws its cutterhead.)
-            let front = (r.pos.0 + hd.0, r.pos.1 + hd.1);
+            let front = (at.0 + hd.0, at.1 + hd.1);
             let c0 = cell_of(front);
             let n = MOUTH_R.ceil() as i64;
             for dy in -n..=n {
@@ -114,6 +121,34 @@ impl Sim {
                 }
             }
         }
+        // It pays for the rock it breaks and for raising it to the exit, or waits.
+        let exit_r = len(r.mark);
+        let mut e = self.rig_break_cost(&eaten);
+        for c in &eaten {
+            let m = self.world.material(c.0, c.1);
+            e += self.rig_lift_cost(self.world.planet.mats.get(m).density, exit_r - len(mid(*c)));
+        }
+        if !self.rig_pay(e) {
+            r.b = 0.0;
+            if std::env::var_os("DFT_RIGDBG").is_some() {
+                eprintln!("  eater waits: {e:.0} E to eat {} cells, {:.0} in the store", eaten.len(), self.energy);
+            }
+            return;
+        }
+        r.pos = at;
+        // The colour of what it eats (a few of its cells), for the screen.
+        if !eaten.is_empty() {
+            let mut sum = [0.0f64; 3];
+            let n = eaten.len().min(24);
+            for j in 0..n {
+                let c = eaten[j * eaten.len() / n];
+                let rgb = crate::render::colour(&self.world.planet, self.world.material(c.0, c.1), c.0, c.1);
+                for q in 0..3 {
+                    sum[q] += rgb[q] as f64;
+                }
+            }
+            r.d = (((sum[0] / n as f64) as u32) << 16 | ((sum[1] / n as f64) as u32) << 8 | (sum[2] / n as f64) as u32) as f64;
+        }
         // Craft in its path, eaten.
         harmed += self.rig_harm(r.pos, MOUTH_R + 4.0, 40);
         r.harmed += harmed;
@@ -129,14 +164,17 @@ impl Sim {
         let ea = ga - r.dir * (30.0 + 45.0 * (w0 + (w1 - w0) * sm)) / surf_r;
         let eg = self.ground_at(ea, true) + EXIT_UP;
         r.mark = (ea.cos() * eg, ea.sin() * eg);
-        // Out of the exit: clumps of eight, falling in a ragged waterfall.
+        // Out of the exit: clumps of eight, falling in a ragged waterfall at least a third of the
+        // hole's 30 m across (the cinematic critic: a 3-4 m trickle), spread wide enough that
+        // the mound's flanks stay low (the accuracy critic: its feeding flank stood at 50 degrees).
         let eu = up(r.mark);
         let es = (-eu.1, eu.0);
+        let pour = crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::EaterPour);
         for (j, clump) in eaten.chunks(8).enumerate() {
             let hh = rig_hash(r.seed, self.tick as i64, 0x90 + j as i64);
-            let side = (crate::noise::unit(hh) - 0.5) * 12.0 * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::EaterPour);
+            let side = (crate::noise::unit(hh) - 0.5) * 16.0 * pour;
             let down = 1.0 + 3.0 * crate::noise::unit(hh ^ 0x5);
-            let from = (r.mark.0 + es.0 * (crate::noise::unit(hh ^ 0x9) - 0.5) * 8.0, r.mark.1 + es.1 * (crate::noise::unit(hh ^ 0x9) - 0.5) * 8.0);
+            let from = (r.mark.0 + es.0 * (crate::noise::unit(hh ^ 0x9) - 0.5) * 12.0, r.mark.1 + es.1 * (crate::noise::unit(hh ^ 0x9) - 0.5) * 12.0);
             let vel = (es.0 * side - eu.0 * down, es.1 * side - eu.1 * down);
             let kg = self.rig_throw(clump, from, vel);
             r.thrown_kg += kg;
@@ -144,7 +182,6 @@ impl Sim {
         }
         r.b = eaten.len() as f64;
         r.c += steps as f64;
-        r.d += eaten.len() as f64;
         r.pts.push(r.pos);
         // (The body's length of path, and no more.)
         let keep = (BODY_M / speed.max(0.5)).ceil() as usize + 2;
