@@ -756,10 +756,12 @@ impl Sim {
     /// `Fissures::sideways` from `seed`, `ground`, `n` and `depth`, the
     /// numbers the screen is given to build the same), the rock blown open
     /// and loosened only within `band` m of them and no harder than
-    /// `hardest`. Its heave, cave-in and slump are the fissure charge's.
-    pub(super) fn fissure_lay(&mut self, f: Fissures, seed: u64, ground: [f32; FISSURE_GROUND_N], n: usize, depth: f32, hardest: u8, band: f64) {
+    /// `hardest`, `kt` the charge it was given (the fracker's, a quarry's: the
+    /// accuracy critic, 28 Dec). Its rock is crushed where it lies, never blown
+    /// open as gas, and no vent pools go off (see `fissure_carve`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn fissure_lay(&mut self, f: Fissures, seed: u64, ground: [f32; FISSURE_GROUND_N], n: usize, depth: f32, hardest: u8, band: f64, kt: f64) {
         let reach = f.reach;
-        let kt = (reach / FISSURE_R_PER_CBRT_KT).powi(3);
         // (As if its dart had gone in FISSURE_DET_S ago: it goes off at the
         // next tick, and the screen draws it from there.)
         let born = self.time() - FISSURE_DET_S;
@@ -966,7 +968,10 @@ impl Sim {
         // A vent's pool goes off as the detonation gets to it: a charge of
         // its own on the ground (see FISSURE_POOL_KT), nearest the dart
         // first.
-        if j.stage != Stage::Wait {
+        if j.band.is_some() {
+            // (A fracker's: no explosive spills out at a vent to pool.)
+            j.pools = j.f.vents.len();
+        } else if j.stage != Stage::Wait {
             let front = (age - FISSURE_DET_S) * j.f.det_mps();
             let mut vents: Vec<(f64, (f64, f64))> = j.f.vents.iter().map(|v| (v.2, v.1)).collect();
             vents.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1122,6 +1127,12 @@ impl Sim {
     /// rock in them is lost as gas.
     fn fissure_carve(&mut self, j: &mut FissureJob, front: f64, budget: &mut u64) {
         if j.carve_done {
+            return;
+        }
+        // (A fracker's: a chemical charge turns next to none of its rock to gas; it is crushed
+        // where it lies, in its band: the accuracy critic, 28 Dec.)
+        if j.band.is_some() {
+            j.carve_done = true;
             return;
         }
         let half = j.f.wide * 0.5;

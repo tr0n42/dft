@@ -5,16 +5,22 @@
 //! It bores nose first (the sim throws the spoil), creeps its tentacles out
 //! sideways through the ground, lit only by the explosive in them (the
 //! fissure charge's light), backs up its bore and stands on emptied hose
-//! stubs, holds a beat with every tentacle pulsing full, and fires: from
-//! there the fissure charge's own drawing runs (game/src/fissure.rs, from the
-//! same shape: `Fissures::sideways`). A courier rope from the mother swarm
-//! brings it new tentacles.
+//! stubs, walks clear of its field paying out a fuse hose, holds a beat with
+//! every tentacle pulsing full and faster (the ground over them lifting a
+//! block at the end), and fires: the fissure charge's own drawing runs the
+//! detonation (game/src/fissure.rs, from the same shape:
+//! `Fissures::sideways`), the sim heaves the ground over each tentacle, and
+//! here a curtain of dust rises off each line as the detonation runs under it
+//! (a little at a time, never one big pour: one filled the smoke's cells to a
+//! flat slab; the art and cinematic critics, 28 Dec). A courier rope from the
+//! mother swarm brings it new tentacles.
 //!
 //! Elite (the heavier nose cone): a bigger nose of hardened STEEL, the mantle
 //! raised 2 with a lit STEEL lip, refit plates, BRASS collars on the stubs, a
-//! second lamp. Overclocked (CREEP): the graft on the mantle, its TEMPER, a
-//! filament to the spool; its fields go on slumping (the sim's), still lit
-//! along the old tentacle lines, dust leaping where each slow wave rolls.
+//! second lamp. Overclocked (CREEP): the infection (VAT veins down the
+//! mantle's ribs to the spool and the nose, a knot sunk in the mantle, heat
+//! streaks); its fields go on slumping (the sim's), faintly lit along the old
+//! tentacle lines, dust rising where each slow wave rolls.
 
 use super::*;
 use crate::parts::{BRASS, OIL, OIL_SHEEN, PRIMER, STEEL, VERDI};
@@ -31,14 +37,17 @@ thread_local! {
     static SHAPES: std::cell::RefCell<std::collections::HashMap<u64, std::rc::Rc<Fissures>>> = Default::default();
 }
 
-/// The CREEP waves already given their dust (rig, wave time): one for the game, not one a thread
-/// (the draw system runs on any thread; the performance critic, 28 Dec).
-static WAVES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<(u32, u64)>>> = std::sync::LazyLock::new(Default::default);
+/// Where the field's numbers sit in its points (dft-sim rig_fracker.rs: FRACK_COLOUR,
+/// FRACK_GROUND).
+const COLOUR: usize = 3;
+const GROUND_AT: usize = 4;
+/// The field's ground spans this many reaches across (dft-sim fissure.rs FISSURE_GROUND_SPAN).
+const GROUND_SPAN: f64 = 2.4;
 
 /// The field in its points (dft-sim units/rig_fracker.rs, `frack_numbers`):
 /// its tentacles, built from the same numbers as the sim's.
 fn shape(rg: &RigView) -> Option<std::rc::Rc<Fissures>> {
-    const GROUND: usize = 3;
+    const GROUND: usize = 4;
     let p = &rg.pts;
     if p.len() < GROUND + FISSURE_GROUND_N / 2 {
         return None;
@@ -54,11 +63,212 @@ fn shape(rg: &RigView) -> Option<std::rc::Rc<Fissures>> {
     let tip = rg.goal;
     Some(SHAPES.with(|m| {
         let mut m = m.borrow_mut();
-        if m.len() > 16 {
+        // (Room for many fields on screen: cleared above 16, 17 fields in view recomputed
+        // every one every frame; the performance critic, 28 Dec.)
+        if m.len() > 96 {
             m.clear();
         }
         m.entry(seed ^ tip.0.to_bits().rotate_left(7) ^ tip.1.to_bits()).or_insert_with(|| std::rc::Rc::new(Fissures::sideways(tip, reach, seed, &ground, n, depth))).clone()
     }))
+}
+
+/// Dust (and a share `soot` of soot) put into the smoke's air at (x, y), game time `t`: `r` m
+/// across, rising at `rise` m/s, `amount` as a pour's (`smoke_pour_k` an amount), living about
+/// `life` s; its room a fine one `room` m either side, as a cutter's wisp's. (A pour asks for 700 m
+/// of room: on the dev planet that merged with the flocks' far rooms into one grid of 8 m cells,
+/// and the rigs' dust filled a few of them, a flat grey box with ruler-straight edges: the art and
+/// cinematic critics' finding, 28 Dec, measured with DFT_SMOKEBOX.)
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rig_dust(x: f64, y: f64, t: f64, rise: f64, r: f64, amount: f32, soot: f32, life: f64, room: f64) {
+    if amount <= 0.0 {
+        return;
+    }
+    let rr = x.hypot(y).max(1.0);
+    let up = (x / rr, y / rr);
+    let k = crate::tune::screen("smoke_pour_k", 0.004) as f32 * amount;
+    crate::smoke::claim_wisps(x, y, room, t, 20.0);
+    crate::smoke::source(crate::smoke::Source {
+        fuel: 0.0,
+        burn: 0.0,
+        age0: (crate::smoke::life_s() - life.max(1.0)).max(0.0) as f32,
+        at: (x, y),
+        r: r.max(0.5),
+        dust: k * (1.0 - soot),
+        soot: k * soot,
+        steam: 0.0,
+        heat: 15.0 + 200.0 * soot,
+        vel: ((up.0 * rise) as f32, (up.1 * rise) as f32),
+        take: 0.3,
+        size: 0.0,
+    });
+}
+
+/// When in its held beat it fires (s after the beat began): at the sim's first step past the
+/// lever's hold (the sim steps a rig once a second).
+fn fire_s() -> f32 {
+    let hold = crate::tune::spectacle(dft_sim::spectacle::Part::FrackerHold) as f32;
+    (hold - 1e-4).ceil().max(1.0)
+}
+
+/// The ground's distance from the body's middle at angle `a`, as it was over the field when its
+/// bore began (the sim's `fissure_ground`, in its points), and the ground's colour there.
+fn surface(rg: &RigView, a: f64) -> Option<f64> {
+    let p = &rg.pts;
+    if p.len() < GROUND_AT + FISSURE_GROUND_N / 2 {
+        return None;
+    }
+    let reach = p[1].0;
+    let g = (rg.mark.0 * rg.mark.0 + rg.mark.1 * rg.mark.1).sqrt().max(1.0);
+    let span = GROUND_SPAN * reach / g;
+    let ma = rg.mark.1.atan2(rg.mark.0);
+    let mut d = a - ma;
+    d = d.sin().atan2(d.cos());
+    let x = (d / span + 0.5) * (FISSURE_GROUND_N - 1) as f64;
+    if !(0.0..=(FISSURE_GROUND_N - 1) as f64).contains(&x) {
+        return None;
+    }
+    let at = |i: usize| -> f64 {
+        let q = p[GROUND_AT + i / 2];
+        if i % 2 == 0 { q.0 } else { q.1 }
+    };
+    let i = (x.floor() as usize).min(FISSURE_GROUND_N - 2);
+    let k = x - i as f64;
+    Some(at(i) * (1.0 - k) + at(i + 1) * k)
+}
+
+/// The field's top ground colour (sRGB 0-1).
+fn ground_colour(rg: &RigView) -> [f32; 3] {
+    let rgb = rg.pts.get(COLOUR).map_or(0x786858u32, |p| p.0 as u32);
+    [((rgb >> 16) & 255) as f32 / 255.0, ((rgb >> 8) & 255) as f32 / 255.0, (rgb & 255) as f32 / 255.0]
+}
+
+/// The ground over the tentacles (and branches), a metre at a time along it: each metre's angle,
+/// the ground's radius there, and when the detonation runs under it (s after it fires).
+fn columns(rg: &RigView, sh_: &Fissures) -> Vec<(f64, f64, f64)> {
+    let g0 = (rg.mark.0 * rg.mark.0 + rg.mark.1 * rg.mark.1).sqrt().max(1.0);
+    let det = sh_.det_mps().max(1.0);
+    let mut cols: std::collections::BTreeMap<i64, (f64, f64, f64)> = std::collections::BTreeMap::new();
+    for (i, path) in sh_.paths.iter().enumerate() {
+        if sh_.levels[i] >= 2 {
+            continue;
+        }
+        for &(p, s) in path.iter() {
+            let a = p.1.atan2(p.0);
+            let Some(g) = surface(rg, a) else { continue };
+            let deep = g - (p.0 * p.0 + p.1 * p.1).sqrt();
+            if deep <= 0.0 {
+                continue;
+            }
+            let key = (a * g0).round() as i64;
+            let e = cols.entry(key).or_insert((deep, g, s / det));
+            if deep < e.0 {
+                *e = (deep, g, s / det);
+            }
+        }
+    }
+    cols.into_iter().map(|(k, (_, g, t))| (k as f64 / g0, g, t)).collect()
+}
+
+/// The ground over each tentacle a block up, a dark gap under it (the held beat's last moment).
+fn lift_ground(rg: &RigView, f: &Frame, v: &View, sh_: &Fissures, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let gc = ground_colour(rg);
+    for (a, g, _) in columns(rg, sh_) {
+        let p = (a.cos() * (g + 0.5), a.sin() * (g + 0.5));
+        let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(p.0, p.1), f.half, (a - std::f64::consts::FRAC_PI_2) as f32);
+        pen.block(0.0, 0.0, c3(gc, 0.85 + 0.25 * sh(rg.id, (a * g) as i32, 3)));
+        pen.block(0.0, -1.0, c3(gc, 0.25));
+    }
+}
+
+/// The fuse hose: along the ground from the bore's mouth to the machine's spool, dark hose with
+/// the explosive's light in its cracks; through the held beat a spark runs down it to the mouth.
+fn fuse_hose(rg: &RigView, f: &Frame, v: &View, since: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let (m, p) = (rg.mark, (f.x, f.y));
+    let (ma, pa) = (m.1.atan2(m.0), p.1.atan2(p.0));
+    let (mr, pr) = ((m.0 * m.0 + m.1 * m.1).sqrt(), (p.0 * p.0 + p.1 * p.1).sqrt());
+    let mut da = pa - ma;
+    da = da.sin().atan2(da.cos());
+    let len = (da.abs() * mr).max(1.0);
+    let n = len.ceil() as i32;
+    let spark = if rg.state == 6 { Some(1.0 - (since / fire_s()).clamp(0.0, 1.0)) } else { None };
+    for i in 0..=n {
+        let k = i as f64 / n as f64;
+        let a = ma + da * k;
+        // (Sagging into the ground's dips between: the field's ground where it is known.)
+        let r = surface(rg, a).unwrap_or(mr + (pr - mr) * k) + 0.5;
+        let q = (a.cos() * r, a.sin() * r);
+        let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(q.0, q.1), f.half, (a - std::f64::consts::FRAC_PI_2) as f32);
+        let lit = sh(rg.id ^ 0xF05E, i, 1) < 0.3;
+        let c = if lit { lin(GEL_BACK[0] / 255.0 * 0.6, GEL_BACK[1] / 255.0 * 0.6, GEL_BACK[2] / 255.0 * 0.4) } else { c3(OIL[1], 1.2 + 0.2 * sh(rg.id, i, 2)) };
+        pen.block(0.0, 0.0, c);
+        if let Some(sk) = spark {
+            if ((k as f32) - sk).abs() < 1.5 / n as f32 {
+                pen.block(0.0, 0.0, lin(1.0, 0.86, 0.5));
+                crate::fx::emit(q.0, q.1, 3.0, [255.0, 210.0, 120.0], 0.5);
+            }
+        }
+    }
+}
+
+/// The curtains after it fires: off the ground over each tentacle as the detonation runs under
+/// it, grit and gravel leaping in the ground's own blocks (each its own height, falling back) and
+/// a little dust rising, every frame for a second or so (`FrackerCurtain` on the lever: how high,
+/// how much, how long). The sim's heave follows a moment later (the ground's top thrown).
+/// (The dust is kept small: on a busy body the smoke's cells are 8 m, the swarm's rooms spanning
+/// over a kilometre, and much of it fills them to a flat box; the blocks carry the curtain.)
+fn curtains(rg: &RigView, f: &Frame, v: &View, sh_: &Fissures, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let t = f.now - rg.d as f64;
+    let k = crate::tune::spectacle(dft_sim::spectacle::Part::FrackerCurtain);
+    let dur = 1.4 * k.powf(0.6);
+    if !(0.0..dur + 3.0).contains(&t) {
+        return;
+    }
+    let cols = columns(rg, sh_);
+    // Grit leaping: a few blocks a metre, up to `fracker_curtain_m` (6 m today) times the lever's
+    // square root, falling at the rigs' pull (on the lever too: RigFall).
+    {
+        let gc = ground_colour(rg);
+        let high = crate::tune::screen("fracker_curtain_m", 6.0) * k.sqrt();
+        let g = (9.8 * crate::tune::spectacle(dft_sim::spectacle::Part::RigFall)).max(2.0);
+        let n = (2.0 + k).round() as usize;
+        for (j, &(a, gr, t0)) in cols.iter().enumerate() {
+            let up = (a.cos(), a.sin());
+            let side = (-up.1, up.0);
+            for b in 0..n {
+                let h = |q: u64| crate::rnd::unit(rg.seed ^ 0xC47A ^ rg.d.to_bits() as u64, (j * 8 + b) as u64 * 4 + q);
+                let age = t - t0 - 0.08 * b as f64;
+                let hb = high * (0.25 + 0.95 * h(0));
+                let v0 = (2.0 * g * hb).sqrt();
+                let z = v0 * age - 0.5 * g * age * age;
+                if age <= 0.0 || z <= 0.0 || age > 4.0 {
+                    continue;
+                }
+                let x = (h(1) - 0.5) * 6.0 * age;
+                let p = (up.0 * (gr + 0.5 + z) + side.0 * x, up.1 * (gr + 0.5 + z) + side.1 * x);
+                let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(p.0, p.1), f.half, (a - std::f64::consts::FRAC_PI_2) as f32);
+                pen.block(0.0, 0.0, c3(gc, 0.55 + 0.45 * h(2) as f32));
+            }
+        }
+    }
+    let dt = crate::cine::fluid_dt(0xF2AC_C000 ^ rg.id as u64, f.now) as f32;
+    if dt <= 0.0 || t > dur + 1.2 {
+        return;
+    }
+    for (j, &(a, g, t0)) in cols.iter().enumerate() {
+        let age = t - t0;
+        if !(0.0..dur).contains(&age) || j % 2 == 1 {
+            continue;
+        }
+        let fade = (1.0 - age / dur) as f32;
+        let p = (a.cos() * (g + 0.5), a.sin() * (g + 0.5));
+        let rise = (3.0 + 3.0 * sh(rg.id ^ 0xC0E7, j as i32, 1) as f64) * k.sqrt();
+        rig_dust(p.0, p.1, f.now, rise, 1.2, 2.0 * k as f32 * dt * fade, 0.05, 12.0 * k.sqrt(), 60.0);
+    }
+    // The detonation's gas up the open bore: a dark breath out of its mouth.
+    if t < 1.2 {
+        let m = rg.mark;
+        rig_dust(m.0, m.1, f.now, 6.0, 1.5, 3.0 * dt * (1.0 - t / 1.2) as f32, 0.3, 8.0, 60.0);
+    }
 }
 
 /// A point `s` m along a tentacle (None past its ends).
@@ -86,11 +296,11 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     // the ground (spool empty, stubs hanging) or coiled on it.
     let crept = match rg.state {
         4 => ((rg.c + if rg.mood == 2 { 0.0 } else { (f.now - rg.t0).clamp(0.0, 1.0) as f32 }) / spread_s).clamp(0.0, 1.0),
-        5 | 6 => 1.0,
+        5 | 6 | 8 => 1.0,
         _ => 0.0,
     };
     // (Reloaded by the rope in its last seconds after the blast.)
-    let empty = matches!(rg.state, 5 | 6) || (rg.state == 4 && crept > 0.15) || (rg.state == 7 && since < 6.5);
+    let empty = matches!(rg.state, 5 | 6 | 8) || (rg.state == 4 && crept > 0.15) || (rg.state == 7 && since < 6.5);
     let (ju, jw) = (g.shudder.0 as i32, g.shudder.1 as i32);
     // Depth of its nose tip under the mouth (m), drawn smoothly between the sim's seconds.
     let depth = if below {
@@ -106,8 +316,26 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     };
 
     // The tentacles in the ground: creeping out, then full and pulsing.
-    if let Some(sh) = shape(rg).filter(|_| matches!(rg.state, 4..=6)) {
+    if let Some(sh) = shape(rg).filter(|_| matches!(rg.state, 4..=6 | 8)) {
         tentacles(rg, f, v, &sh, crept, since, pos, col);
+        // The held beat's end: the ground over each tentacle lifting a block just before it fires.
+        if rg.state == 6 {
+            let fire = fire_s();
+            if (fire - 0.35..fire + 0.2).contains(&since) {
+                lift_ground(rg, f, v, &sh, pos, col);
+            }
+        }
+    }
+    // The fuse hose from the bore's mouth to where it stands, clear of the field; the spark
+    // running down it through the held beat.
+    if matches!(rg.state, 8 | 6) {
+        fuse_hose(rg, f, v, since, pos, col);
+    }
+    // After it fires: the dust curtains along each tentacle line.
+    if rg.state == 7 {
+        if let Some(sh) = shape(rg) {
+            curtains(rg, f, v, &sh, pos, col);
+        }
     }
     // CREEP: the old lines still lit, dust where each wave rolls.
     if oc {
@@ -139,20 +367,11 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     };
     let bottom_of = |u: i32| -> i32 { 5 + (-7 - u).max(0) };
     let graft_c = (-5.0f32, top_of(-5) as f32 - 1.0);
-    let temper = |u: i32, w: i32| -> Option<[f32; 4]> {
-        if !oc {
-            return None;
-        }
-        let d = ((u as f32 - graft_c.0).powi(2) + (w as f32 - graft_c.1).powi(2)).sqrt();
-        temper_at(d, g.bloom * 0.4, id, u, w).map(|c| grain(c, id, u, w))
-    };
     for u in -10..=3 {
         let (lo, top) = (bottom_of(u), top_of(u));
         for w in lo..=top {
             let rib = (u + 10) % 3 == 0;
-            let colour = if let Some(c) = temper(u, w) {
-                c
-            } else if elite && w == top && (-7..=2).contains(&u) {
+            let colour = if elite && w == top && (-7..=2).contains(&u) {
                 // The Elite's raised armour, its lip lit.
                 grain(STEEL[0], id, u, w)
             } else if w == top {
@@ -219,7 +438,7 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     for (k, su) in [-5, -3, -1, 1].into_iter().enumerate() {
         // (Emptied: hanging 5-6 blocks to the ground, the body up on them.)
         let len = if empty && !below { 5 + (sh(id, k as i32, 5) * 2.0) as i32 } else if empty { 3 + (sh(id, k as i32, 5) * 4.0) as i32 } else { 2 };
-        let swing = if rg.state == 2 { ((t * 4.0 + k as f32 * 1.7).sin() * 1.5).round() as i32 } else { 0 };
+        let swing = if matches!(rg.state, 2 | 8) { ((t * 4.0 + k as f32 * 1.7).sin() * 1.5).round() as i32 } else { 0 };
         for d in 0..len {
             let w = 1 - d - if empty { 0 } else { 0 };
             let u = su + if d == len - 1 { swing } else { 0 } + if empty && d == len - 1 { (sh(id, k as i32, 6) * 2.0) as i32 - 1 } else { 0 };
@@ -255,13 +474,20 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         put(&mut pen, -5, top_of(-5) - 2, f.light(0.9));
     }
     if oc {
-        let (gu, gw) = (graft_c.0 as i32 - 2, graft_c.1 as i32 - 1);
+        // The infection: a knot sunk in the mantle behind its crown, veins down the rib at
+        // u = -4 to the spool's drum and along the belly to the drill nose's root.
+        let k = (graft_c.0 as i32 - 1, graft_c.1 as i32 - 2);
+        let spool: [(i32, i32); 2] = [(-4, k.1), (-4, 4)];
+        let nose: [(i32, i32); 3] = [(-1, k.1 - 1), (-1, 6), (5, 6)];
+        // (In its pen's own frame: the hull's coordinates moved as `put` moves them.)
+        let mv = |p: (i32, i32)| if below { (p.0 - nose_tip + depth.round() as i32, p.1 - 6 + jw) } else { (p.0 + ju, p.1 + lift + jw) };
+        let spool: Vec<(i32, i32)> = spool.iter().map(|&p| mv(p)).collect();
+        let nose: Vec<(i32, i32)> = nose.iter().map(|&p| mv(p)).collect();
         if below {
-            // (Its pen draws in its own rotated frame: the graft drawn through it.)
-            draw_graft(&mut pen, &Frame { face: 1.0, angle: f.angle - std::f32::consts::FRAC_PI_2, ..f.clone_for() }, &g, id, gu - nose_tip + depth.round() as i32, gw - 6 + jw, 5);
+            let fb = Frame { face: 1.0, angle: f.angle - std::f32::consts::FRAC_PI_2, ..f.clone_for() };
+            draw_infection(&mut pen, &fb, &g, id, mv(k), &[&spool, &nose], false);
         } else {
-            draw_graft(&mut pen, f, &g, id, gu + ju, gw + lift + jw, 5);
-            draw_filament(&mut pen, f, &g, (gu + 2, gw), (-3, 3 + lift));
+            draw_infection(&mut pen, f, &g, id, mv(k), &[&spool, &nose], false);
         }
     }
     drop(pen);
@@ -295,7 +521,9 @@ fn tentacles(rg: &RigView, f: &Frame, v: &View, sh_: &Fissures, crept: f32, sinc
     let longest = sh_.longest().max(1.0);
     let out = crept as f64 * longest;
     let full = rg.state == 6;
-    let pulse = if full { 1.0 + 0.45 * (since * (12.0 + 14.0 * since)).sin().abs() } else if rg.state == 5 { 1.0 } else { 0.8 };
+    // (Full, a pulse quickening to the moment it fires, swelling as it does.)
+    let k = (since / fire_s()).clamp(0.0, 1.0);
+    let pulse = if full { 1.0 + (0.25 + 0.4 * k) * (since * (10.0 + 22.0 * since)).sin().abs() } else if matches!(rg.state, 5 | 8) { 1.0 } else { 0.8 };
     let (sa, ca) = (f.angle as f64).sin_cos();
     let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
     let local = |p: (f64, f64)| -> (i32, i32) {
@@ -326,8 +554,10 @@ fn tentacles(rg: &RigView, f: &Frame, v: &View, sh_: &Fissures, crept: f32, sinc
                 if thick {
                     pen.block(u as f32, (w + 1) as f32, c3(OIL[0], 1.5));
                 }
-                if crack && lit % 3 == 0 {
-                    crate::fx::emit(p.0, p.1, if thick { 3.5 } else { 2.2 }, c, 0.5 * glow * if thick { 1.0 } else { 0.6 });
+                // (Not by the root, where every tentacle starts and their lights stacked to white;
+                // the art critic's no-white rule.)
+                if crack && lit % 4 == 0 && s - s0 > 4.0 {
+                    crate::fx::emit(p.0, p.1, if thick { 3.5 } else { 2.2 }, c, 0.4 * glow.min(1.3) * if thick { 1.0 } else { 0.6 });
                 }
                 lit += 1;
             }
@@ -350,25 +580,31 @@ fn tentacles(rg: &RigView, f: &Frame, v: &View, sh_: &Fissures, crept: f32, sinc
 /// flickering, until the next is laid out; dust leaping where each wave
 /// rolls.
 fn creep(rg: &RigView, f: &Frame, _v: &View, _pos: &mut [[f32; 3]], _col: &mut [[f32; 4]]) {
-    const FROM: usize = 3 + FISSURE_GROUND_N / 2;
+    const FROM: usize = GROUND_AT + FISSURE_GROUND_N / 2;
     if rg.pts.len() < FROM + 3 {
         return;
     }
     if matches!(rg.state, 7 | 2) {
         if let Some(sh_) = shape(rg) {
+            // (Away from the root, where every line starts and the lights stacked to white, and a
+            // few: every 6 m of the main lines, at 0.3.)
+            let mut n = 0;
             for (i, path) in sh_.paths.iter().enumerate() {
-                if sh_.levels[i] >= 2 {
+                if sh_.levels[i] >= 1 {
                     continue;
                 }
-                let mut s = path[0].1;
+                let mut s = path[0].1 + 6.0;
                 let end = path[path.len() - 1].1;
                 let mut k = 0;
-                while s <= end {
+                while s <= end && n < 24 {
                     if let Some(p) = at_s(path, s) {
                         let fl = 0.5 + 0.5 * ((f.now * 1.3 + k as f64 * 0.7).sin() * (f.now * 3.1 + k as f64 * 1.9).sin()).abs() as f32;
-                        crate::fx::emit(p.0, p.1, 5.0, [150.0, 235.0, 190.0], 0.7 * fl);
+                        // (Every 6 m at 0.3: every 3 m at 0.7 the overlaps lit the rock pure white;
+                        // the art critic, 28 Dec.)
+                        crate::fx::emit(p.0, p.1, 5.0, [150.0, 235.0, 190.0], 0.3 * fl);
+                        n += 1;
                     }
-                    s += 3.0;
+                    s += 6.0;
                     k += 1;
                 }
             }
@@ -377,20 +613,20 @@ fn creep(rg: &RigView, f: &Frame, _v: &View, _pos: &mut [[f32; 3]], _col: &mut [
     let mut i = FROM;
     while i + 3 <= rg.pts.len() {
         let (c, (_, _), (front, last)) = (rg.pts[i], rg.pts[i + 1], rg.pts[i + 2]);
-        let key = (rg.id, last.to_bits());
-        if f.now - last < 1.0 && last > 0.0 && WAVES.lock().unwrap().insert(key) {
-            let mut w = WAVES.lock().unwrap();
-            if w.len() > 256 {
-                w.clear();
-            }
-            drop(w);
+        // (A wave's dust a little every frame for 1.5 s, at a few places along its slumping
+        // front: sixteen pours at once filled the smoke's cells to a flat box; the art critic.)
+        let age = f.now - last;
+        if (0.0..1.5).contains(&age) && last > 0.0 {
+            let dt = crate::cine::fluid_dt(0xF2AC_0000 ^ ((rg.id as u64) << 8) ^ i as u64, f.now) as f32;
             let ca = c.1.atan2(c.0);
             let rr = (c.0 * c.0 + c.1 * c.1).sqrt().max(1.0);
+            let fade = (1.0 - age / 1.5) as f32;
             for way in [-1.0, 1.0] {
-                let a = ca + way * front / rr;
-                let p = (a.cos() * rr, a.sin() * rr);
-                for _ in 0..8 {
-                    crate::fx::blast_dust(p.0, p.1, [120.0, 106.0, 90.0], 6.0, 8.0, 3.0);
+                for j in 0..3 {
+                    let x = front - 4.0 * j as f64 - 2.0 * age;
+                    let a = ca + way * x / rr;
+                    let p = (a.cos() * (rr + 0.5), a.sin() * (rr + 0.5));
+                    rig_dust(p.0, p.1, f.now, 2.5 + 2.0 * fade as f64, 1.5, 6.0 * dt * fade, 0.0, 14.0, 40.0);
                 }
             }
         }

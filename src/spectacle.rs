@@ -83,6 +83,10 @@ pub enum Part {
     TillerThrow,
     EaterPour,
     MawSpew,
+    FrackerHeave,
+    FrackerCurtain,
+    FrackerHold,
+    DowserJolt,
 }
 
 /// A part's anchors.
@@ -248,6 +252,21 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::TillerThrow, key: "tiller_throw", real: 1.0, movie: 2.5, sim: true },
     Anchor { part: Part::EaterPour, key: "eater_pour", real: 1.0, movie: 3.0, sim: true },
     Anchor { part: Part::MawSpew, key: "maw_spew", real: 1.0, movie: 2.0, sim: true },
+    // (The fracker, from its reviews, 28 Dec. Its heave: how high the ground over each tentacle is
+    // thrown (`fracker_heave_m`, 6 m today); a quarry blast's charge (0.3-0.6 kg/m3) lifts its
+    // muck a metre or two (the real end, 1.5 m), the cinematic critic's 5-15 m curtains at today's
+    // look and the movie end (15 m). Its curtains: the dust rising off each tentacle line as the detonation runs
+    // under it, a little at the real end (a quarry's shot raises a low brown sheet), three times
+    // as much and twice as long at the movie end. Its held beat before it fires: 1 s today, as
+    // good as none really (a charge fires when its fuse says), 2 s at the movie end.)
+    Anchor { part: Part::FrackerHeave, key: "fracker_heave", real: 0.25, movie: 2.5, sim: true },
+    Anchor { part: Part::FrackerCurtain, key: "fracker_curtain", real: 0.4, movie: 3.0, sim: false },
+    Anchor { part: Part::FrackerHold, key: "fracker_hold", real: 0.3, movie: 2.0, sim: true },
+    // (The dowser's slam, from its reviews: the ground's own blocks jolting where its wave's front
+    // runs out along the ground, and the dust leaping there. A seismic source moves the ground by
+    // millimetres (a quarter of today's block at the real end, so none is drawn); three blocks
+    // and a taller leap at the movie end; the cinematic critic, 28 Dec.)
+    Anchor { part: Part::DowserJolt, key: "dowser_jolt", real: 0.25, movie: 3.0, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as

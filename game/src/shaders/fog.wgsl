@@ -28,7 +28,8 @@ struct FogParams {
     // direction to it; w: whether anything is closer in than the outline's
     // lowest (1) or everything is (0).
     radial: vec4<f32>,
-    // x, y: the view's middle (m, for the direction only).
+    // x, y: the view's middle (m, for the direction only); z: the edge's
+    // block (m).
     middle: vec4<f32>,
     // From the view's middle's distance: x: the body's reach; y: the
     // nearest the outline or a crater's floor comes, less a metre; z: the
@@ -40,7 +41,9 @@ struct FogParams {
     // x: the rings' spacing (m); y: a ring's width (a share of it); z: the
     // pulse's phase at the view's middle; w: 3 / the body's radius.
     rings: vec4<f32>,
-    // x: the edge's breathing phase at the view's middle; y: 1 / (two cells).
+    // x: the edge's breathing phase at the view's middle (unused since 28
+    // Dec); y: 1 / (two cells); z, w: the view's middle in edge blocks, less
+    // whole 1024s.
     edge: vec4<f32>,
     // Where in `d` each list starts: live, near, the outline, the craters.
     offs: vec4<f32>,
@@ -145,9 +148,19 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
     let gh = i32(p.dims.y);
     let gx = p.grid.x + dx * p.grid.z;
     let gy = p.grid.y + dy * p.grid.z;
-    // Four samples a little apart, averaged: rounds off the grid's corners
-    // so the edge follows the charted shape.
-    let c = 0.25 * (sample(0u, gw, gh, gx - 0.35, gy - 0.35) + sample(0u, gw, gh, gx + 0.35, gy - 0.35) + sample(0u, gw, gh, gx - 0.35, gy + 0.35) + sample(0u, gw, gh, gx + 0.35, gy + 0.35));
+    // The charted edge in blocks (the art critic, 28 Dec: a soft vignette with a
+    // thin smooth line broke the 1 m block rule): how charted is worked out at
+    // the middle of each world-anchored block (`middle.z` m), four samples a
+    // little apart rounding off the grid's corners so the edge follows the
+    // charted shape, then put in quarters, dithered by 2x2-block patches.
+    let bs = p.middle.z;
+    let bx = floor(p.edge.z + dx / bs);
+    let by = floor(p.edge.w + dy / bs);
+    let cgx = p.grid.x + (bx + 0.5 - p.edge.z) * bs * p.grid.z;
+    let cgy = p.grid.y + (by + 0.5 - p.edge.w) * bs * p.grid.z;
+    let c0 = 0.25 * (sample(0u, gw, gh, cgx - 0.35, cgy - 0.35) + sample(0u, gw, gh, cgx + 0.35, cgy - 0.35) + sample(0u, gw, gh, cgx - 0.35, cgy + 0.35) + sample(0u, gw, gh, cgx + 0.35, cgy + 0.35));
+    let dith = fract(sin(floor(bx * 0.5) * 12.9898 + floor(by * 0.5) * 78.233) * 43758.547);
+    let c = clamp(floor(c0 * 4.0 + dith * 0.98) / 4.0, 0.0, 1.0);
     let lv = sample(u32(p.offs.x), gw, gh, gx, gy);
     let u = 1.0 - c;
     // How near charted ground: 0 far off (all dark), 1 beside it.
@@ -176,12 +189,10 @@ fn fragment(in: FragmentIn) -> @location(0) vec4<f32> {
             rgb = mix(rgb, dot, min(u * prox * bright * 0.8, 1.0));
         }
     }
-    // The charted edge: a faint, colourless line, breathing gently.
+    // The charted edge: its part-charted blocks a little paler (no line, no
+    // breathing).
     if c > 0.02 && c < 0.98 {
-        let e = (c - 0.5) / 0.12;
-        let edge = exp(-e * e) * (0.8 + 0.2 * sin(p.edge.x + (dx + dy) * p.edge.y));
-        rgb = mix(rgb, glow, edge * 0.45);
-        alpha = max(alpha, edge * 0.35);
+        rgb = mix(rgb, glow, 0.14);
     }
     if alpha <= 0.0 {
         discard;

@@ -150,7 +150,12 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         (ga.cos() * (g + z), ga.sin() * (g + z))
     };
     let det = age - FISSURE_DET_S;
-    // The ground's cells as drawn at this zoom (m): a block a pixel or more.
+    // (A fracker's tentacles: its dust is its own, a little at a time along each line
+    // (game/src/rigs/fracker.rs), and its gas comes up its bore; this charge's pours, made for a
+    // dart's fan, filled the smoke's cells to a flat slab over the field; the art and cinematic
+    // critics, 28 Dec.)
+    let sideways = bm.impact[0] < 0.0;
+    let gas_at = if sideways { ground(0.0, 0.5) } else { mouth };
     let grid = px.ceil().max(1.0);
     // Its dust's blocks (m): as big as its size calls for (a few metres at
     // 10 Mt), and a pixel or more.
@@ -437,14 +442,14 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 let t_here = FISSURE_DET_S + s / det_mps;
                 // The rock over it caving in: dust puffing out of the crack
                 // along its length, a little either side.
-                if !fine && n % 3 == 0 && happened(t_here + dft_sim::swarm::FISSURE_CAVE_S + 0.15) {
+                if !fine && !sideways && n % 3 == 0 && happened(t_here + dft_sim::swarm::FISSURE_CAVE_S + 0.15) {
                     let r = |j: u64| crate::rnd::unit(bm.seed ^ 0xCA7E, key * 4 + j);
                     let o = (r(0) - 0.5) * 2.0 * f.wide;
                     crate::fx::blast_dust_sized(p.0 + side.0 * o + up.0 * f.wide, p.1 + side.1 * o + up.1 * f.wide, [112.0, 100.0, 86.0], 2.0 + 0.012 * reach, 2.0 + 0.02 * reach, 2.2, dust_m as f32);
                 }
                 // Where a crack runs near the ground, the ground over it
                 // throws dust up as the detonation passes under.
-                if !fine && n % 4 == 0 && happened(t_here) {
+                if !fine && !sideways && n % 4 == 0 && happened(t_here) {
                     let rr = p.0.hypot(p.1);
                     let ga = p.1.atan2(p.0);
                     if let Some(g) = (gr.at)(ga) {
@@ -460,7 +465,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 }
                 if happened(t_here) && n % 4 == 0 {
                     crate::fx::spark(p.0, p.1, if fine { 1 } else { 2 }, [255.0, 200.0, 120.0], 10.0 + 0.1 * reach);
-                    if n % 6 == 0 {
+                    if n % 6 == 0 && !sideways {
                         crate::fx::blast_dust(p.0, p.1, [118.0, 104.0, 88.0], 3.0 + 0.03 * reach, 4.0 + 0.04 * reach, 1.8);
                     }
                 }
@@ -587,22 +592,23 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
                 if 0.1 + q >= 0.5 {
                     continue;
                 }
-                cell_block(pos, col, v, mouth.0 + up.0 * z + side.0 * wob, mouth.1 + up.1 * z + side.1 * wob, size, [c[0], c[1], c[2], 1.0 - q]);
+                cell_block(pos, col, v, gas_at.0 + up.0 * z + side.0 * wob, gas_at.1 + up.1 * z + side.1 * wob, size, [c[0], c[1], c[2], 1.0 - q]);
             }
-            crate::fx::emit(mouth.0, mouth.1, 10.0 + 0.15 * reach, [255.0, 180.0, 90.0], (1.5 * (1.0 - k)) as f32);
+            crate::fx::emit(gas_at.0, gas_at.1, 10.0 + 0.15 * reach, [255.0, 180.0, 90.0], (1.5 * (1.0 - k)) as f32);
             {
                 // Its gas as smoke, hot, into the smoke module's air at the
                 // hole.
                 let dtf = crate::cine::fluid_dt(bm.seed ^ 0xF155_D047, bm.t + age);
-                if dtf > 0.0 {
+                if dtf > 0.0 && !sideways {
                     // (A dark, hot breath, faster and more of it than the
                     // ground's dust: the fan's root, where the eye goes;
                     // buried in an even bank of dust, it was not seen
                     // (cinematic critic, 10 Dec).)
-                    crate::smoke::pour_hot(mouth.0, mouth.1, 0.6 * reach / 0.8, 0.02 * reach + 2.0, (2.0 * grid) as f32, (14.0 * (1.0 - k) * dtf) as f32, 0.6, 0.15);
+                    let (rise, amt) = if sideways { (0.15 * reach / 0.8, 1.5) } else { (0.6 * reach / 0.8, 14.0) };
+                    crate::smoke::pour_hot(gas_at.0, gas_at.1, rise, 0.02 * reach + 2.0, (2.0 * grid) as f32, (amt * (1.0 - k) * dtf) as f32, 0.6, 0.15);
                 }
             }
-            if happened(FISSURE_DET_S + 0.05) {
+            if happened(FISSURE_DET_S + 0.05) && !sideways {
                 for _ in 0..(6.0 + 4.0 * sc) as usize {
                     crate::fx::blast_dust(mouth.0, mouth.1, [110.0, 98.0, 84.0], 10.0 + 0.2 * reach, 4.0 + 0.04 * reach, 3.0);
                 }
@@ -611,7 +617,7 @@ pub fn draw(pos: &mut Pos, col: &mut Col, v: &View, bm: &Boom, age: f64, gr: &Gr
         // Dust thrown up off the ground over it as the detonation passes
         // under each place (the ground itself heaves as the simulation has
         // it).
-        let n = ((reach / 4.0) as u64).clamp(20, 90);
+        let n = if sideways { 0 } else { ((reach / 4.0) as u64).clamp(20, 90) };
         for i in 0..n {
             let x = (2.0 * (i as f64 + u(1_000 + i)) / n as f64 - 1.0) * reach * 0.95;
             if happened(FISSURE_DET_S + x.abs() / det_mps) {

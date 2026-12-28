@@ -9,8 +9,13 @@
 //! age at the hauler), trips' heat bled off, and cutters on their last leg
 //! home refuelled, so they don't burn their own load for the trip (the
 //! energy comes out of the swarm's store instead: booked as upkeep, as the
-//! burn would have been). Mending costs energy too, from the store. Its belly
-//! sacs are its ration: empty, it goes up to the mother swarm and comes back.
+//! burn would have been). Mending costs energy too, from the store, and
+//! material: worn parts are replaced, not willed back (the accuracy critic,
+//! 28 Dec), `tender_kg_per_s` of the stockpile's refined solids for each
+//! cutter-second of life mended (a quarter of a 100 kg cutter over its 900 s
+//! life), twenty times that for a hauler's. With none to be had it mends
+//! nothing. Its belly sacs are its ration: empty, it goes up to the mother
+//! swarm and comes back.
 //!
 //! States: 1 tending (it hangs low over the flock's cloud and drifts after
 //! it), 2 up to the mother swarm for its ration, 3 back down.
@@ -41,7 +46,10 @@ impl Sim {
         // the share of a trip's heat bled off a second, the ration, its reach
         // over the flock, the energy a second of life costs, (Elite) a
         // hauler's service mended a second.
-        let mend = self.world.tune.get("tender_mend_s", 3.0) * if elite { 1.25 } else { 1.0 } * pace;
+        // (The Elite's quicker work is its pace's 1.25 alone: times its own 1.25 as well it
+        // mended 1.56 times as fast; the game-flow critic, 28 Dec.)
+        let mend = self.world.tune.get("tender_mend_s", 3.0) * pace;
+        let kg_per_s = self.world.tune.get("tender_kg_per_s", 0.028).max(0.0);
         let cool = (self.world.tune.get("tender_cool", 0.25) * pace).clamp(0.0, 0.9);
         let ration = self.world.tune.get("tender_ration_e", 1500.0) * if elite { 1.5 } else { 1.0 };
         let reach = self.world.tune.get("tender_reach_m", 70.0);
@@ -90,7 +98,17 @@ impl Sim {
                     // and the store go.
                     let want = mend * cutters;
                     let can = (r.pts[0].0.min(spare(self)) / e_per_s.max(1e-9)).max(0.0);
-                    let got = want.min(can);
+                    let mut got = want.min(can);
+                    // (As far as the stockpile has parts for: halved till it has.)
+                    for _ in 0..6 {
+                        if got <= 0.0 || self.tender_parts_ok(got * kg_per_s) {
+                            break;
+                        }
+                        got *= 0.5;
+                    }
+                    if got > 0.0 && !self.tender_parts_ok(got * kg_per_s) {
+                        got = 0.0;
+                    }
                     if got > 0.0 {
                         let f = &mut self.slot_flocks[h];
                         let hot = got.min(f.wear_s);
@@ -109,6 +127,8 @@ impl Sim {
                         let got = hot + aged;
                         let e = got * e_per_s;
                         self.spend_energy(crate::energy::Use::Units, e);
+                        let kg = self.tender_parts(got * kg_per_s);
+                        r.worked_kg += kg;
                         r.pts[0].0 -= e;
                         drained = got;
                     }
@@ -153,7 +173,8 @@ impl Sim {
                         for k in ks {
                             let add = (hull_s * pace).min(life - self.haulers[k].life_left).max(0.0);
                             let e = add * e_per_s * 20.0;
-                            if add > 0.0 && e <= r.pts[0].0.min(spare(self)) {
+                            if add > 0.0 && e <= r.pts[0].0.min(spare(self)) && self.tender_parts_ok(add * kg_per_s * 20.0) {
+                                r.worked_kg += self.tender_parts(add * kg_per_s * 20.0);
                                 self.haulers[k].life_left += add;
                                 hulls += add;
                                 self.spend_energy(crate::energy::Use::Units, e);
@@ -257,6 +278,23 @@ impl Sim {
         }
     }
 
+    /// Whether the stockpile's refined solids hold `kg` of parts.
+    fn tender_parts_ok(&self, kg: f64) -> bool {
+        kg <= 0.0 || self.stock.plan_refined(&self.world.planet.mats.elements, &[(&tender_parts_kind(), kg)]).is_some()
+    }
+
+    /// `kg` of parts taken from the stockpile's refined solids (the most plentiful first, as a
+    /// fabricator's "anything solid"): the kg taken (0 if it hasn't them).
+    fn tender_parts(&mut self, kg: f64) -> f64 {
+        if kg <= 0.0 {
+            return 0.0;
+        }
+        let Some(take) = self.stock.plan_refined(&self.world.planet.mats.elements, &[(&tender_parts_kind(), kg)]) else { return 0.0 };
+        let got = self.stock.take(&take);
+        self.stock_spent += got;
+        got
+    }
+
     /// It drifts at most 10 m a second along the ground toward angle `ga`,
     /// hanging HOVER_M over it.
     fn tender_drift(&mut self, r: &mut Rig, a: f64, ga: f64) {
@@ -275,4 +313,9 @@ impl Sim {
         let g = self.ground_at(na, true) + HOVER_M;
         r.pos = (na.cos() * g, na.sin() * g);
     }
+}
+
+/// The parts a tender's mites weld in: anything solid in the refined stockpile.
+fn tender_parts_kind() -> crate::recipes::Component {
+    crate::recipes::Component { name: "worn parts".to_string(), kg: 1.0, of: Vec::new() }
 }

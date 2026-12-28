@@ -8,11 +8,28 @@
 //! burrowing (a shaft as the sapper drills, the spoil spouting out of the
 //! hole), 4 creeping its tentacles out sideways under the field
 //! (`Fissures::sideways`: the screen draws them from the same numbers), 5
-//! climbing back up its bore, 6 the held beat with every tentacle full, then
-//! firing them (`fissure_lay`: the fissure charge's detonation, heave,
-//! cave-in and loosening, only round the tentacles), 7 watching it go and
-//! taking on new tentacles (a courier rope from the mother swarm, drawn),
-//! then on to the next field. It survives: it is out before it fires.
+//! climbing back up its bore, 8 walking clear of the field (past its reach and
+//! band: it never stands on its own blast; the accuracy critic, 28 Dec), 6 the
+//! held beat with every tentacle full (on the lever: `FrackerHold`), then
+//! firing them (`fissure_lay`: the fissure charge's detonation and loosening,
+//! only round the tentacles), 7 the ground over each tentacle heaving (its top
+//! thrown up and aside, on the lever: `FrackerHeave`), the column down to it
+//! churned loose and slumping, then watching it go and taking on new tentacles
+//! (a courier rope from the mother swarm, drawn), then on to the next field.
+//!
+//! The charge is a quarry's (the accuracy critic, 28 Dec: the fissure charge's
+//! own yield for a 40 m reach, 0.86 kt, threw a 40 m trench; churning without
+//! throwing is 0.3-0.6 kg of explosive a cubic metre): `fracker_powder_kg_m3`
+//! over the rock it breaks (the band round the tentacles and the column over
+//! them, in the game's 1 m slice: about a tonne a field), cast from the
+//! stockpile's refined elements as a sapper's conventional charge is (the
+//! first recipe it can make; their refining paid the energy it gives back) for
+//! `fracker_cast_e_per_kg` of energy (RDX takes about 0.3 MJ/kg more than its
+//! elements hold); where none can be made (no oxygen kept, as on most bodies),
+//! the swarm's fissure gel, any refined solid with its whole yield charged into
+//! it from the store. No charge to be had or paid for, it waits. Its tentacles' rock is
+//! crushed where it lies, never vented: a chemical charge turns next to none
+//! of it to gas.
 //!
 //! Tiers: Elite (the heavier nose cone) bores 1.6x as deep without slowing
 //! in hard rock, lays two more tentacles and loosens rock two steps harder;
@@ -20,9 +37,9 @@
 //! spreading past the tentacles and burying cutters where they land.
 //!
 //! Its points (`pts`, read by the screen, game/src/rigs/fracker.rs): the
-//! field's seed, reach and depth, tentacle count and hardest rock, the
-//! ground over it when it began (as the fissure charge's `fissure_ground`),
-//! then CREEP's fields. `goal` is the bore's foot (the tentacles' root),
+//! field's seed, reach and depth, tentacle count and hardest rock, (the top
+//! ground's colour as 0xRRGGBB, the charge's kg), the ground over it when it
+//! began (as the fissure charge's `fissure_ground`), then CREEP's fields. `goal` is the bore's foot (the tentacles' root),
 //! `mark` its mouth, `b` how deep it is, `c` how far its tentacles have
 //! crept (s of work; -1 a new field to lay out), `d` when it last fired
 //! (game s), `a` the reach.
@@ -34,7 +51,8 @@ use super::fissure::{Fissures, FISSURE_GROUND_N, FISSURE_GROUND_SPAN};
 const FRACK_SEED: usize = 0;
 const FRACK_SHAPE: usize = 1;
 const FRACK_N: usize = 2;
-const FRACK_GROUND: usize = 3;
+const FRACK_COLOUR: usize = 3;
+const FRACK_GROUND: usize = 4;
 const FRACK_CREEP: usize = FRACK_GROUND + FISSURE_GROUND_N / 2;
 /// A CREEP field's three points: its middle on the ground; when it began and
 /// its next wave (game s); how far out its waves have got (m) and when the
@@ -44,6 +62,8 @@ const CREEP_REC: usize = 3;
 const SHAFT_HALF: i64 = 2;
 /// Its spool belly is this far behind its nose tip (m; game/src/rigs/fracker.rs).
 const SPOOL_M: f64 = 11.5;
+/// It fires from this far past its field's reach and band (m).
+const CLEAR_M: f64 = 10.0;
 /// Seconds it watches its blast, then takes on new tentacles.
 const AFTER_S: f64 = 8.0;
 
@@ -117,6 +137,13 @@ impl Sim {
                     r.pts.push((reach, depth));
                     // (Its hardest rock, and the fields it has laid so far in thousandths.)
                     r.pts.push((n as f64, hardest as f64 + fields as f64 * 1e-3));
+                    // (The top ground's colour, for the ground heaved over the tentacles on screen;
+                    // the charge's kg once it is cast.)
+                    let up0 = unit_of(r.mark);
+                    let top = cell_of((r.mark.0 - up0.0 * 1.5, r.mark.1 - up0.1 * 1.5));
+                    let m = self.world.material(top.0, top.1);
+                    let col = if m == VACUUM { [120, 104, 88] } else { self.world.planet.mats.get(m).colour };
+                    r.pts.push((((col[0] as u32) << 16 | (col[1] as u32) << 8 | col[2] as u32) as f64, 0.0));
                     for k in 0..FISSURE_GROUND_N / 2 {
                         r.pts.push((ground[2 * k] as f64, ground[2 * k + 1] as f64));
                     }
@@ -204,33 +231,71 @@ impl Sim {
                 r.b -= bore_m / 3.0 * pace;
                 if r.b <= 0.0 {
                     r.b = 0.0;
-                    // (Out, it steps off its bore's mouth onto the ground beside it.)
+                    // (Out, it steps off its bore's mouth, and walks clear of the field.)
                     let rr = len(r.mark).max(1.0);
-                    r.pos = self.rig_ground(r.mark.1.atan2(r.mark.0) + r.dir * 7.0 / rr);
+                    r.pos = self.rig_ground(r.mark.1.atan2(r.mark.0) + r.dir * 4.0 / rr);
+                    self.rig_set(r, 8);
+                }
+            }
+            8 => {
+                // Clear of its field before it fires: past the reach and the band, its fuse hose
+                // paying out behind it to the bore's mouth (the screen's).
+                let rr = len(r.mark).max(1.0);
+                let ga = r.mark.1.atan2(r.mark.0) + r.dir * (reach + band + CLEAR_M) / rr;
+                let step = 5.0 * pace;
+                let d = ang_dist(a, ga) * rr;
+                let mut da = ga - a;
+                da = da.sin().atan2(da.cos());
+                let na = if d <= step { ga } else { a + da.signum() * step / rr };
+                r.pos = self.rig_ground(na);
+                if d <= step || self.rig_in(r) > 40.0 {
                     self.rig_set(r, 6);
                 }
             }
             6 => {
-                // The held beat (every tentacle full, pulsing: the screen's),
-                // then it fires them.
-                r.pos = self.rig_ground(a);
-                if pace <= 0.0 {
+                // The held beat (every tentacle full, pulsing faster: the screen's), as long as the
+                // lever says, then it fires them, its charge cast from the stockpile.
+                let g = self.rig_ground(a);
+                if (len(g) - len(r.pos)).abs() > 1.5 {
+                    r.pos = g;
+                }
+                let hold = 1.0 * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::FrackerHold);
+                if pace <= 0.0 || self.rig_in(r) + 1e-6 < hold {
                     return;
                 }
                 if let Some((f, seed, ground, n, depth, hardest)) = self.fracker_shape(r) {
                     let paths = f.paths.len();
-                    self.fissure_lay(f, seed, ground, n, depth as f32, hardest, band);
-                    r.d = now;
-                    if std::env::var_os("DFT_RIGDBG").is_some() {
-                        eprintln!("  fracker fires {paths} tentacles reach {:.0} depth {depth:.1} hardest {hardest}", r.a);
-                        if let Some((f2, ..)) = self.fracker_shape(r) {
-                            for (i, p) in f2.paths.iter().enumerate() {
-                                let deep: Vec<String> = p.iter().step_by(4).map(|q| format!("{:.0}", self.ground_at(q.0.1.atan2(q.0.0), true) - len(q.0))).collect();
-                                eprintln!("    path {i} lvl {} pts {} depth under ground now: {}", f2.levels[i], p.len(), deep.join(" "));
-                            }
+                    let cols = self.fracker_columns(&f, band, hardest);
+                    let col_m3: f64 = cols.iter().map(|c| c.1).sum();
+                    // (The band round each tentacle and branch, in the 1 m slice.)
+                    let band_m3: f64 = f.paths.iter().zip(&f.levels).filter(|(_, l)| **l < 2).map(|(p, _)| (p[p.len() - 1].1 - p[0].1).max(0.0) * 2.0 * band).sum();
+                    let kg = self.world.tune.get("fracker_powder_kg_m3", 0.45).max(0.0) * (band_m3 + col_m3);
+                    // (`b`, the bore's depth, is 0 out here: what it has paid toward the charge.)
+                    let mut paid = r.b;
+                    let cast = self.fracker_cast(kg, &mut paid);
+                    r.b = paid;
+                    let Some((re, what)) = cast else {
+                        if std::env::var_os("DFT_RIGDBG").is_some() {
+                            let els = &self.world.planet.mats.elements;
+                            let have: Vec<String> = els.list.iter().enumerate().filter(|(i, _)| self.stock.kg[*i] > 0.0).map(|(i, e)| format!("{} {:.0}/{:.0}", e.symbol, self.stock.refined[i], self.stock.kg[i])).collect();
+                            eprintln!("  fracker waits for {kg:.0} kg of explosive ({:.0} E paid): store {:.0} E; refined/raw kg: {}", r.b, self.energy, have.join(", "));
                         }
+                        if self.rig_in(r) as u64 % 15 == 0 {
+                            self.director_log_push("a fracker waits: no explosive can be cast from the stockpile".to_string());
+                        }
+                        return;
+                    };
+                    let kt = kg * re / 1e6;
+                    if let Some(p) = r.pts.get_mut(FRACK_COLOUR) {
+                        p.1 = kg;
                     }
-                    self.director_log_push(format!("a fracker fires {paths} tentacles"));
+                    self.fissure_lay(f, seed, ground, n, depth as f32, hardest, band, kt);
+                    r.d = now;
+                    r.c = 0.0;
+                    if std::env::var_os("DFT_RIGDBG").is_some() {
+                        eprintln!("  fracker fires {paths} tentacles reach {:.0} depth {depth:.1} hardest {hardest}: {kg:.0} kg of {what} ({:.4} kt) for {band_m3:.0} m3 of band and {col_m3:.0} m3 over it, {} columns", r.a, kt, cols.len());
+                    }
+                    self.director_log_push(format!("a fracker fires {paths} tentacles ({:.1} t of {what})", kg / 1000.0));
                     if oc {
                         // CREEP: this field slumps on for minutes.
                         let c = self.rig_ground(r.mark.1.atan2(r.mark.0));
@@ -247,17 +312,26 @@ impl Sim {
                 self.rig_set(r, 7);
             }
             7 => {
-                // (On its stubs over the field as it heaves and slumps: it
-                // follows the ground only once it has gone a few metres.)
+                // (Where it stands, clear of the field; it follows the ground only once it has
+                // gone a few metres.)
                 let g = self.rig_ground(a);
                 if (len(g) - len(r.pos)).abs() > 1.5 {
                     r.pos = g;
                 }
+                // The heave, the second after the detonation has run: the ground over each
+                // tentacle thrown up and aside, the column down to it churned loose (it slumps
+                // as loose rubble does).
+                if r.c == 0.0 && self.rig_in(r) >= 0.5 {
+                    r.c = 1.0;
+                    if let Some((f, _, _, _, _, hardest)) = self.fracker_shape(r) {
+                        self.fracker_heave(r, &f, band, hardest);
+                    }
+                }
                 if self.rig_in(r) >= AFTER_S && pace > 0.0 {
-                    // On to fresh ground, past this field's reach.
-                    let rr = len(r.pos).max(1.0);
-                    let step = reach * (1.6 + 0.4 * crate::noise::unit(rig_hash(r.seed, self.tick as i64, 0xF1E1)));
-                    let na = a + r.dir * step / rr;
+                    // On to fresh ground, past this field's reach from its bore.
+                    let rr = len(r.mark).max(1.0);
+                    let step = reach * (2.2 + 0.4 * crate::noise::unit(rig_hash(r.seed, self.tick as i64, 0xF1E1)));
+                    let na = r.mark.1.atan2(r.mark.0) + r.dir * step / rr;
                     r.mark = self.rig_ground(na);
                     self.rig_set(r, 2);
                 }
@@ -276,6 +350,144 @@ impl Sim {
         let (shape, inf, ground) = frack_numbers(&r.pts)?;
         let f = Fissures::sideways(r.goal, shape.1, shape.0, &ground, inf.0, shape.2);
         Some((f, shape.0, ground, inf.0, shape.2, inf.1))
+    }
+
+    /// The ground over a field's tentacles (and branches), a metre of it at a time along the
+    /// surface: each metre's angle round the body and how deep its tentacle runs under it (m), the
+    /// shallowest there, in order along the ground.
+    fn fracker_columns(&self, f: &Fissures, band: f64, hardest: u8) -> Vec<(f64, f64)> {
+        let g0 = len(f.mouth()).max(1.0);
+        let mut cols: std::collections::BTreeMap<i64, f64> = std::collections::BTreeMap::new();
+        let mut near = g0;
+        for (i, path) in f.paths.iter().enumerate() {
+            if f.levels[i] >= 2 || path.len() < 2 {
+                continue;
+            }
+            for w in path.windows(2) {
+                let ((p, _), (q, _)) = (w[0], w[1]);
+                let steps = ((q.0 - p.0).hypot(q.1 - p.1) / 0.8).ceil().max(1.0) as usize;
+                for k in 0..steps {
+                    let t = k as f64 / steps as f64;
+                    let x = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
+                    let a = x.1.atan2(x.0);
+                    near = self.ground_from(a, true, near);
+                    let deep = near - len(x);
+                    if deep <= 0.0 {
+                        continue;
+                    }
+                    let key = (a * g0).round() as i64;
+                    let e = cols.entry(key).or_insert(deep);
+                    *e = e.min(deep);
+                }
+            }
+        }
+        let _ = (band, hardest);
+        cols.into_iter().map(|(k, d)| (k as f64 / g0, d)).collect()
+    }
+
+    /// A charge of `kg` cast from the stockpile's refined elements, the first of the sappers'
+    /// conventional recipes it can make, its casting energy paid: its strength in kg of TNT a kg,
+    /// and its name. With none to be made (most bodies' stockpiles keep no oxygen: the volatiles
+    /// go), the swarm's own fissure gel (the fissure charge's flowing explosive, Benjamin, 28 Nov):
+    /// its mass any refined solid, its whole yield charged into it from the store
+    /// (`fracker_gel_e_per_kg`: a kilogram of TNT's 4.2 MJ). None (nothing taken) if neither can be
+    /// had or paid for yet: the energy is paid as the store has it, a step at a time, into `paid`
+    /// (a starved store never holds a whole charge's worth at once), the mass taken when it is all
+    /// paid.
+    fn fracker_cast(&mut self, kg: f64, paid: &mut f64) -> Option<(f64, String)> {
+        if kg <= 0.0 {
+            return Some((1.0, "nothing".to_string()));
+        }
+        let cast_e = kg * self.world.tune.get("fracker_cast_e_per_kg", 0.1).max(0.0);
+        let found = {
+            let els = &self.world.planet.mats.elements;
+            self.eco.units.sapper.charge.iter().find_map(|ch| {
+                let comps: Vec<(&crate::recipes::Component, f64)> = ch.make.iter().map(|c| (c, c.kg * kg)).collect();
+                self.stock.plan_refined(els, &comps).map(|t| (t, ch.re, ch.name.clone(), cast_e))
+            })
+        };
+        let found = found.or_else(|| {
+            let gel = crate::recipes::Component { name: "fissure gel".to_string(), kg: 1.0, of: Vec::new() };
+            let e = cast_e + kg * self.world.tune.get("fracker_gel_e_per_kg", 1.05).max(0.0);
+            self.stock.plan_refined(&self.world.planet.mats.elements, &[(&gel, kg)]).map(|t| (t, 1.0, "fissure gel".to_string(), e))
+        });
+        let (take, re, name, e) = found?;
+        let owe = (e - *paid).max(0.0);
+        let now = owe.min(self.energy.max(0.0));
+        if now > 0.0 && self.rig_pay(now) {
+            *paid += now;
+        }
+        if *paid + 1e-9 < e {
+            return None;
+        }
+        *paid = 0.0;
+        self.stock_spent += self.stock.take(&take);
+        Some((re, name))
+    }
+
+    /// The heave (see the top): over each metre of ground above a tentacle, the column down to
+    /// it (less half the band, which the charge loosened) churned loose, no harder than its
+    /// hardest; its top cell thrown up as high as the lever says and aside, mostly away from the
+    /// field's middle, in clumps of two metres. All booked: loosened rock stays where it is, thrown
+    /// rock lands as rubble.
+    fn fracker_heave(&mut self, r: &mut Rig, f: &Fissures, band: f64, hardest: u8) {
+        let cols = self.fracker_columns(f, band, hardest);
+        let get = |k: &str, d: f64| self.world.tune.get(k, d);
+        let heave_m = self.world.tune.get("fracker_heave_m", 6.0) * crate::spectacle::factor(get, crate::spectacle::Part::FrackerHeave);
+        let fall = 9.8 * crate::spectacle::factor(get, crate::spectacle::Part::RigFall);
+        let g = (self.world.planet.real_surface_gravity() + fall).max(1e-3);
+        let ma = r.mark.1.atan2(r.mark.0);
+        let mut loosened = 0usize;
+        let mut tops: Vec<(f64, Vec<(i64, i64)>)> = Vec::new();
+        for &(a, deep) in &cols {
+            let s = self.rig_ground(a);
+            let up = unit_of(s);
+            let mut top: Vec<(i64, i64)> = Vec::new();
+            let to = (deep - 0.5 * band).max(1.0).ceil() as i64;
+            for z in 0..to {
+                let c = cell_of((s.0 - up.0 * (z as f64 + 0.5), s.1 - up.1 * (z as f64 + 0.5)));
+                let h = self.rig_hardness(c);
+                if h == 0 || h > hardest || self.frack_core(c) {
+                    continue;
+                }
+                // (Its top two cells thrown where it runs three metres or more under.)
+                if top.len() < if deep >= 3.0 { 2 } else { 1 } {
+                    top.push(c);
+                }
+                let m = self.world.material(c.0, c.1);
+                if self.rig_loosen(c) {
+                    loosened += 1;
+                    r.worked_kg += self.world.planet.mats.get(m).density;
+                }
+            }
+            if !top.is_empty() {
+                tops.push((a, top));
+            }
+        }
+        let mut thrown = 0.0;
+        for (j, pair) in tops.chunks(2).enumerate() {
+            let h = rig_hash(r.seed, self.tick as i64, 0x4EA0 + j as i64);
+            let a = pair[0].0;
+            let s = self.rig_ground(a);
+            let up = unit_of(s);
+            let side = (-up.1, up.0);
+            // (Away from the field's middle mostly; one in four back over it.)
+            let mut way = if a > ma { 1.0 } else { -1.0 };
+            if crate::noise::unit(h ^ 0x0E) < 0.25 {
+                way = -way;
+            }
+            let hh = heave_m * (0.5 + 0.9 * crate::noise::unit(h));
+            let vu = (2.0 * g * hh).sqrt();
+            let vs = vu * (0.15 + 0.5 * crate::noise::unit(h ^ 0x5D)) * way;
+            let cells: Vec<(i64, i64)> = pair.iter().flat_map(|p| p.1.iter().copied()).collect();
+            let from = (s.0 + up.0 * 0.5, s.1 + up.1 * 0.5);
+            thrown += self.rig_throw(&cells, from, (up.0 * vu + side.0 * vs, up.1 * vu + side.1 * vs));
+        }
+        r.thrown_kg += thrown;
+        r.worked_kg += thrown;
+        if std::env::var_os("DFT_RIGDBG").is_some() {
+            eprintln!("  fracker heave: {} columns, {loosened} cells churned loose, {:.0} t thrown {heave_m:.1} m up (g {g:.2})", cols.len(), thrown / 1000.0);
+        }
     }
 
     /// CREEP: each of its fields slumps on in slow waves, a few seconds
