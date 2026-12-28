@@ -77,6 +77,10 @@ pub const FISSURE_GROUND_SPAN: f64 = 2.4;
 pub const FISSURE_POOL_M: f64 = 2.0;
 pub const FISSURE_POOL: f64 = 0.05;
 pub const FISSURE_POOL_KT: f64 = 0.005;
+/// A fracker's tentacles (`Fissures::sideways`), as its boom tells the
+/// screen: the first of its `impact` numbers (no kinetic strike's is less
+/// than 0).
+pub const FISSURE_SIDEWAYS: f32 = -1.0;
 /// How wide its fissures are blown open: this share of the reach, at least
 /// a cell (1 m at 10 kt, 4 m from about 30 Mt).
 const FISSURE_WIDE: f64 = 0.006;
@@ -281,6 +285,191 @@ impl Fissures {
         Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).clamp(1.0, FISSURE_WIDE_MAX * (reach / FISSURE_WIDE_FROM_M).sqrt().max(1.0)), paths, levels, forks, vents }
     }
 
+    /// A fracker's tentacles (units/rig_fracker.rs; Benjamin, 28 Dec: "extends
+    /// its tentacles acorss a field"): `n` fissures crept out sideways from
+    /// `tip` (the foot of its bore), both ways along the ground, each holding
+    /// near a depth of its own under the ground (0.6 to 1.4 of `depth` m,
+    /// never nearer the top than 3 m), jinking and now and then kinking, the
+    /// longest out to `reach`; neighbours differ in length by a quarter or
+    /// more; each forks once or twice, and a branch may throw a hairline.
+    /// `ground` as for `new` (one that still breaks the surface ends there, a
+    /// vent). The screen builds the same from the same numbers (`of_boom`).
+    pub fn sideways(tip: (f64, f64), reach: f64, seed: u64, ground: &[f32], n: usize, depth: f64) -> Fissures {
+        let l = tip.0.hypot(tip.1).max(1e-9);
+        let a0 = tip.1.atan2(tip.0);
+        let gn = ground.len();
+        let g_mid = if gn > 0 { ground[gn / 2] as f64 } else { l + depth };
+        let span = FISSURE_GROUND_SPAN * reach / g_mid.max(1.0);
+        // The ground's distance from the middle in the direction of `p`.
+        let ground_at = |p: (f64, f64)| -> Option<f64> {
+            if gn < 2 {
+                return None;
+            }
+            let d = p.1.atan2(p.0) - a0;
+            let d = d.sin().atan2(d.cos());
+            let x = (d / span + 0.5) * (gn - 1) as f64;
+            if x < 0.0 || x > (gn - 1) as f64 {
+                return None;
+            }
+            let i = (x.floor() as usize).min(gn - 2);
+            let f = x - i as f64;
+            Some(ground[i] as f64 * (1.0 - f) + ground[i + 1] as f64 * f)
+        };
+        let out = |p: (f64, f64)| ground_at(p).is_some_and(|g| p.0.hypot(p.1) > g - 0.5);
+        let up = (tip.0 / l, tip.1 / l);
+        let rnd = |k: u64| crate::noise::unit(crate::noise::hash(seed, k as i64, 9, 0xF4AC));
+        let step = reach / 26.0;
+        let depth = depth.max(3.0);
+        // A tentacle from `from` (`s0` m along), `way` (+1 or -1) along the
+        // ground, heading `th0` over the level, `long` m, holding `want` m
+        // under the ground, jinking by up to `jag` a step.
+        let walk = |from: (f64, f64), s0: f64, way: f64, th0: f64, long: f64, want: f64, jag: f64, key: u64| -> (Vec<((f64, f64), f64)>, bool) {
+            let mut pts = vec![(from, s0)];
+            let (mut p, mut th, mut s) = (from, th0, s0);
+            let mut k = 0u64;
+            while s - s0 < long {
+                let r = |j: u64| rnd(key * 977 + k * 5 + j);
+                th += (r(0) - 0.5) * jag;
+                if r(1) < 0.1 {
+                    th += (if r(2) < 0.5 { -1.0 } else { 1.0 }) * (0.35 + 0.3 * r(3));
+                }
+                // (Back toward its depth: up when too deep, down when shallow.)
+                let lp = p.0.hypot(p.1).max(1e-9);
+                let deep = ground_at(p).map_or(want, |g| g - lp);
+                th += ((deep - want) / want.max(3.0)).clamp(-1.0, 1.0) * 0.3;
+                th = th.clamp(-0.7, 0.7);
+                if deep < 3.0 {
+                    th = th.min(-0.2);
+                }
+                // (The level here, round the body: it follows the ground's curve.)
+                let u = (p.0 / lp, p.1 / lp);
+                let side = (-u.1 * way, u.0 * way);
+                let len = step * (0.5 + r(4));
+                let (ct, st) = (th.cos(), th.sin());
+                let q = (p.0 + (side.0 * ct + u.0 * st) * len, p.1 + (side.1 * ct + u.1 * st) * len);
+                if (q.0 - tip.0).hypot(q.1 - tip.1) > reach * 0.95 {
+                    break;
+                }
+                if out(q) {
+                    let (mut lo, mut hi) = (0.0, 1.0);
+                    for _ in 0..12 {
+                        let m = 0.5 * (lo + hi);
+                        if out((p.0 + (q.0 - p.0) * m, p.1 + (q.1 - p.1) * m)) {
+                            hi = m;
+                        } else {
+                            lo = m;
+                        }
+                    }
+                    let e = (p.0 + (q.0 - p.0) * hi, p.1 + (q.1 - p.1) * hi);
+                    pts.push((e, s + len * hi));
+                    return (pts, true);
+                }
+                p = q;
+                s += len;
+                pts.push((p, s));
+                k += 1;
+            }
+            (pts, false)
+        };
+        let mut paths: Vec<Vec<((f64, f64), f64)>> = Vec::new();
+        let mut levels = Vec::new();
+        let mut forks = Vec::new();
+        let mut vents = Vec::new();
+        // (Each tentacle's way and depth to hold, kept for its forks.)
+        let mut aims: Vec<(f64, f64)> = Vec::new();
+        let n = n.clamp(1, 16);
+        let first = if rnd(1) < 0.5 { 1.0 } else { -1.0 };
+        for way in [first, -first] {
+            // This side's share, its depths spread from shallow to deep, and
+            // its lengths dealt longest, shortest, next longest...: no two
+            // neighbours alike.
+            let m = if way == first { n.div_ceil(2) } else { n / 2 };
+            let mut lens: Vec<f64> = (0..m).map(|j| if m > 1 { 0.5 + 0.5 * j as f64 / (m - 1) as f64 } else { 1.0 }).collect();
+            let mut dealt = Vec::new();
+            while !lens.is_empty() {
+                dealt.push(lens.pop().unwrap());
+                if !lens.is_empty() {
+                    dealt.push(lens.remove(0));
+                }
+            }
+            let base = if way == first { 10 } else { 40 };
+            for j in 0..m {
+                let key = base + j as u64;
+                let want = depth * (0.6 + 0.8 * ((j as f64 + 0.5 + 0.6 * (rnd(key) - 0.5)) / m as f64));
+                let long = reach * dealt[j] * (0.9 + 0.1 * rnd(100 + key));
+                let th0 = 0.4 * (rnd(200 + key) - 0.5);
+                let (main, vent) = walk(tip, 0.0, way, th0, long, want, 0.6, 1_000 + key);
+                if main.len() < 2 {
+                    continue;
+                }
+                if vent {
+                    let e = main[main.len() - 1];
+                    vents.push((paths.len(), e.0, e.1));
+                }
+                paths.push(main);
+                levels.push(0u8);
+                aims.push((way, want));
+            }
+        }
+        // Forks off each tentacle (one or two), and now and then a hairline
+        // off a fork.
+        let mains = paths.len();
+        let mut key = 20_000u64;
+        for pi in 0..mains {
+            let count = 1 + (rnd(key) < 0.5) as u64;
+            key += 1;
+            for _ in 0..count {
+                key += 8;
+                let path = paths[pi].clone();
+                if path.len() < 4 {
+                    continue;
+                }
+                let at = (((0.3 + 0.5 * rnd(key)) * (path.len() - 1) as f64) as usize).clamp(1, path.len() - 2);
+                let (p, s) = path[at];
+                let (way, want) = aims[pi];
+                let turn = if rnd(key + 1) < 0.5 { -1.0 } else { 1.0 };
+                let bwant = (want + turn * (2.0 + 3.0 * rnd(key + 2))).max(3.0);
+                let long = reach * (0.2 + 0.25 * rnd(key + 3));
+                let (br, vent) = walk(p, s, way, turn * (0.35 + 0.4 * rnd(key + 4)), long, bwant, 0.9, key);
+                if br.len() < 2 {
+                    continue;
+                }
+                if vent {
+                    let e = br[br.len() - 1];
+                    vents.push((paths.len(), e.0, e.1));
+                }
+                forks.push((p, s));
+                if rnd(key + 5) < 0.4 && br.len() >= 3 {
+                    let at = br.len() / 2;
+                    let (hp, hs) = br[at];
+                    let (hl, hv) = walk(hp, hs, way, -turn * 0.6, reach * (0.06 + 0.1 * rnd(key + 6)), bwant + 2.0, 1.3, key + 7);
+                    paths.push(br);
+                    levels.push(1);
+                    if hl.len() >= 2 && !hv {
+                        forks.push((hp, hs));
+                        paths.push(hl);
+                        levels.push(2);
+                    }
+                } else {
+                    paths.push(br);
+                    levels.push(1);
+                }
+            }
+        }
+        Fissures { tip, up, reach, wide: (FISSURE_WIDE * reach).clamp(1.0, FISSURE_WIDE_MAX), paths, levels, forks, vents }
+    }
+
+    /// A fissure charge's fissures from what the screen is told of it: a
+    /// dart's fan (`new`), or a fracker's tentacles laid sideways (its
+    /// `impact` [FISSURE_SIDEWAYS, tentacles, depth, 0]: see `fissure_lay`).
+    pub fn of_boom(bm: &Boom) -> Fissures {
+        if bm.impact[0] == FISSURE_SIDEWAYS {
+            Fissures::sideways((bm.x, bm.y), bm.fissure_m, bm.seed, &bm.fissure_ground, bm.impact[1] as usize, bm.impact[2] as f64)
+        } else {
+            Fissures::new((bm.x, bm.y), bm.fissure_m, bm.seed, &bm.fissure_ground)
+        }
+    }
+
     /// The farthest along any fissure from the dart (m).
     pub fn longest(&self) -> f64 {
         self.paths.iter().filter_map(|p| p.last()).map(|q| q.1).fold(0.0, f64::max)
@@ -395,6 +584,11 @@ pub(super) struct FissureJob {
     /// Whether the loose rubble in its ground is let settle: once its cracks
     /// have all caved in (see `fissure_holds`).
     let_go: bool,
+    /// A fracker's (see `fissure_lay`): only the cells within its band of
+    /// the fissures are loosened (None: all out to the edge), and no rock
+    /// harder than `hardest` is blown open or loosened (only cracked).
+    band: Option<std::collections::HashSet<(i64, i64)>>,
+    hardest: u8,
 }
 
 /// A fissure charge's spread (see `fissure_spread_plan`): the rows of open
@@ -454,6 +648,8 @@ impl FissureJob {
             parts: [0.0; 3],
             told: 0,
             let_go: false,
+            band: None,
+            hardest: u8::MAX,
         }
     }
 
@@ -553,6 +749,80 @@ impl Sim {
         if !super::sapper::prime_off() {
             self.prime_blast(tip, kt, Charge::Fissure, d, 1);
         }
+    }
+
+    /// A fracker's tentacles going off (units/rig_fracker.rs): the fissure
+    /// charge's detonation, from now, run along `f` (laid by
+    /// `Fissures::sideways` from `seed`, `ground`, `n` and `depth`, the
+    /// numbers the screen is given to build the same), the rock blown open
+    /// and loosened only within `band` m of them and no harder than
+    /// `hardest`. Its heave, cave-in and slump are the fissure charge's.
+    pub(super) fn fissure_lay(&mut self, f: Fissures, seed: u64, ground: [f32; FISSURE_GROUND_N], n: usize, depth: f32, hardest: u8, band: f64) {
+        let reach = f.reach;
+        let kt = (reach / FISSURE_R_PER_CBRT_KT).powi(3);
+        // (As if its dart had gone in FISSURE_DET_S ago: it goes off at the
+        // next tick, and the screen draws it from there.)
+        let born = self.time() - FISSURE_DET_S;
+        // The cells round its fissures (and branches; not the hairlines).
+        let mut cells = std::collections::HashSet::new();
+        let r = band.max(1.0);
+        let ri = r.ceil() as i64;
+        for (i, path) in f.paths.iter().enumerate() {
+            if f.levels[i] >= 2 {
+                continue;
+            }
+            for w in path.windows(2) {
+                let ((a, _), (b, _)) = (w[0], w[1]);
+                let steps = ((b.0 - a.0).hypot(b.1 - a.1) / 0.7).ceil().max(1.0) as usize;
+                for k in 0..=steps {
+                    let t = k as f64 / steps as f64;
+                    let p = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                    let c = cell_of(p);
+                    for dy in -ri..=ri {
+                        for dx in -ri..=ri {
+                            if ((dx * dx + dy * dy) as f64) <= r * r {
+                                cells.insert((c.0 + dx, c.1 + dy));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.booms.push(Boom {
+            impact: [FISSURE_SIDEWAYS, n as f32, depth, 0.0],
+            hole_x: 0.0,
+            cavity_m: 0.0,
+            pull: 0.0,
+            x: f.tip.0,
+            y: f.tip.1,
+            size_m: (2.0 * reach) as f32,
+            buried: true,
+            t: born,
+            shock_mps: f.det_mps() as f32,
+            t_surface: 0.0,
+            t_vent: 0.0,
+            depth_m: (FISSURE_TIP * reach) as f32,
+            nuclear: false,
+            charge: Charge::Fissure,
+            glow_m: 0.0,
+            fireball_m: 0.0,
+            fireball_s: 0.0,
+            air_x: 0.0,
+            air_y: 0.0,
+            air_t: 0.0,
+            air_m: 0.0,
+            air_front: Default::default(),
+            spall_m: 0.0,
+            dome_mps: 0.0,
+            hole_m: [0.0; 2],
+            fissure_m: reach,
+            seed,
+            fissure_ground: ground,
+        });
+        let mut job = FissureJob::new(born, kt, f);
+        job.band = Some(cells);
+        job.hardest = hardest;
+        self.fissure_jobs.push(job);
     }
 
     /// The fissure charges going on, every tick.
@@ -888,6 +1158,10 @@ impl Sim {
                             continue;
                         }
                         work += WORK_LOOK_FISSURE;
+                        // (A fracker's tentacles leave rock harder than they take.)
+                        if j.hardest < u8::MAX && self.world.planet.mats.get(self.world.material(q.0, q.1)).hardness > j.hardest {
+                            continue;
+                        }
                         if self.fissure_open(q) {
                             j.note(q, true);
                             let due = j.age + FISSURE_CAVE_S + 0.2 * crate::noise::unit(crate::noise::hash(q.0 as u64, q.1, i as i64, 0xCA4E));
@@ -963,6 +1237,10 @@ impl Sim {
                 let p = mid(c);
                 let d = (p.0 - tip.0).hypot(p.1 - tip.1);
                 let edge = jr.loose_r(p);
+                // (A fracker's: only round its tentacles.)
+                if jr.band.as_ref().is_some_and(|b| !b.contains(&c)) {
+                    return None;
+                }
                 (d <= edge * FISSURE_CRACK).then_some((c, d <= edge))
             })
             .collect();
@@ -980,6 +1258,7 @@ impl Sim {
         // ground over them up in the air when what was under them slumped;
         // Benjamin, 29 Nov).
         let me: &Sim = self;
+        let hardest = j.hardest;
         let what: Vec<u8> = near
             .par_iter()
             .with_min_len(4096)
@@ -988,7 +1267,7 @@ impl Sim {
                 let flora = me.units.is_flora.get(m as usize).copied().unwrap_or(false);
                 if m == VACUUM || (!flora && !matches!(me.world.planet.mats.get(m).state, State::Solid | State::Powder)) || (flora && !inside) {
                     0
-                } else if inside {
+                } else if inside && (hardest == u8::MAX || me.world.planet.mats.get(m).hardness <= hardest) {
                     2
                 } else {
                     1
