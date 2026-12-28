@@ -1,12 +1,17 @@
 //! The phage, "the brood-back" (docs/art-direction/2026-12-28-unit-set/
 //! direction.md, lottery units; the Surinam toad, its young out of pockets in
 //! its back): a 54 x 28 hive, a squat warty dome of dark RUST hide over four
-//! thick legs, its back pitted with 30 pores with bone rims; a low head at
+//! thick legs, its back pitted with brood pores in clusters, each its own size
+//! (1 x 1 to 3 x 2), scattered as a Surinam toad's are (the art critic, 28
+//! Dec: three even rows made a waffle), bone-rimmed; a low head at
 //! the front with a cluster of swarm-colour eyes. It squats over its pit on
 //! its legs, feet on the rim. Its brood (black with BRASS jaws, a step apart
 //! from the swarm's own grey cutters) fountain out of the pores, swarm the
 //! pit's face, and pour back in loaded; walking on, a stream of them carries
-//! the load up to the mother swarm and comes back down into the pores.
+//! the load up to the mother swarm and comes back down into the pores. Its
+//! pores are lit steadily while the brood is out (never blinking). Recalled,
+//! it rises on its legs off the finished pit (the cinematic critic: the pit
+//! was hidden under it) and walks on.
 //!
 //! The sim (dft-sim units/rig_phage.rs): states 1 settling, 2 digging,
 //! 3 recalling, 4 walking; `a` the dig front's reach (m), `b` cells cut this
@@ -20,7 +25,7 @@ use crate::parts::{BRASS, OIL, RUST, STEEL, VERDI};
 const HALF: i32 = 27;
 const BELLY: i32 = 8;
 const DOME: f32 = 19.0;
-const PORES: usize = 30;
+const PORES: usize = 24;
 const BROOD: usize = 44;
 
 fn put(pen: &mut Pen, face: f32, u: i32, w: i32, c: [f32; 4]) {
@@ -36,15 +41,33 @@ fn top(id: u32, u: i32) -> i32 {
     (BELLY as f32 + 2.0 + DOME * k.powf(0.7) + lump * k) as i32
 }
 
-/// Pore i: its lower-left (u, w) on the back, in three staggered rows down
-/// the dome's upper part (a honeycomb of brood pockets, never a band).
-fn pore(id: u32, i: usize) -> (i32, i32) {
-    let row = (i / 10) as i32;
-    let j = (i % 10) as f32;
-    let span = HALF as f32 * (0.5 + 0.17 * row as f32);
-    let u = (-span + (j + 0.5 + 0.5 * (row % 2) as f32) * 2.0 * span / 10.5 + (sh(id, i as i32, 31) - 0.5) * 1.5).round() as i32;
-    let w = top(id, u) - 3 - 4 * row - (sh(id, i as i32, 32) * 1.5) as i32;
-    (u, w)
+/// Its pores: (u, w of the lower-left, wide, high), in 4-5 seeded clusters over the dome's
+/// upper part, each pore 1 x 1 to 3 x 2, scattered (never in rows), none touching another.
+fn pores(id: u32) -> Vec<(i32, i32, i32, i32)> {
+    let mut out: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(PORES);
+    let clusters = 4 + (sh(id, 1, 30) * 1.99) as i32;
+    let mut tries = 0;
+    while out.len() < PORES && tries < 400 {
+        let k = tries % clusters;
+        let cu = -20.0 + 40.0 * (k as f32 + 0.5) / clusters as f32 + (sh(id, k, 33) - 0.5) * 8.0;
+        let cd = 4.0 + sh(id, k, 34) * 6.0;
+        let (ru, rd) = (6.0 + sh(id, k, 35) * 3.0, 3.0 + sh(id, k, 36) * 2.0);
+        let a = sh(id, tries, 37) * std::f32::consts::TAU;
+        let rad = sh(id, tries, 38).sqrt();
+        let u = (cu + a.cos() * ru * rad).round() as i32;
+        let wide = 1 + (sh(id, tries, 39) * 2.99) as i32;
+        let high = 1 + (sh(id, tries, 40) * 1.99) as i32;
+        let w = top(id, u) - (cd + a.sin() * rd * rad).round() as i32 - high;
+        tries += 1;
+        if u.abs() > HALF - 5 || w < BELLY + 4 {
+            continue;
+        }
+        if out.iter().any(|&(pu, pw, pwd, ph)| u < pu + pwd + 1 && pu < u + wide + 1 && w < pw + ph + 1 && pw < w + high + 1) {
+            continue;
+        }
+        out.push((u, w, wide, high));
+    }
+    out
 }
 
 /// A brood cutter's way from its pore (on the hive's back) to the pit's face
@@ -66,8 +89,16 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     let walking = rg.state == 4;
     let flying = rg.state == dft_sim::swarm::RIG_DESCEND || rg.state == dft_sim::swarm::RIG_LEAVE;
     let open = matches!(rg.state, 2 | 3);
-    // Squatting low while it settles, standing over the pit as it digs.
-    let belly = if rg.state == 1 { BELLY - 2 } else { BELLY } + if flying { 6 } else { 0 };
+    let since0 = (f.now - rg.since) as f32;
+    // Squatting low while it settles, standing over the pit as it digs, rising off it on its
+    // legs as the brood comes home (and staying up its first steps away).
+    let rise = match rg.state {
+        3 => (since0 / 1.5).clamp(0.0, 1.0),
+        4 => (1.0 - (since0 - 1.5) / 1.5).clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    let rise = (rise * rise * (3.0 - 2.0 * rise) * 8.0).round() as i32;
+    let belly = if rg.state == 1 { BELLY - 2 } else { BELLY } + if flying { 6 } else { 0 } + rise;
     let sway = if walking { ((t * 1.6).sin() * 1.0).round() as i32 } else { 0 };
     let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
 
@@ -92,8 +123,10 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
 
     // The hide: a squat dome, dark RUST with warts, VERDI-slick in its folds,
     // ribbed underneath.
+    // (Each course's seam rises and falls along it, a block or two: never ruled lines.)
+    let course = |u: i32| (sh(id ^ 0xC05, u.div_euclid(7), 0) * 2.99) as i32 + ((u as f32 * 0.35).sin() * 1.2).round() as i32;
     for u in -HALF..=HALF {
-        let tp = top(id, u) + sway;
+        let tp = top(id, u) + sway + rise;
         let bot = belly + sway + if u.abs() > HALF - 4 { 2 + (u.abs() - (HALF - 4)) } else { 0 };
         for w in bot..=tp {
             let s = sh(id, u, w);
@@ -104,10 +137,10 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
                 // Its crown, caked in the pit's dust.
                 let d = 0.27 + 0.06 * s;
                 lin(d * 1.05, d, d * 0.88)
-            } else if (tp - w) % 5 == 0 && sh(id ^ 0x51, u / 4, w) < 0.85 {
-                // The seams between its carapace courses (a little VERDI slick in them).
-                if s < 0.12 { grain(VERDI[2], id, u, w) } else { lin(0.075, 0.06, 0.06) }
-            } else if (tp - w) % 5 == 1 {
+            } else if (tp - w + course(u)).rem_euclid(6) == 0 && sh(id ^ 0x51, u / 4, w) < 0.7 {
+                // The seams between its carapace courses, wandering (a little VERDI slick in them).
+                if s < 0.12 { grain(VERDI[2], id, u, w) } else { c3(OIL[0], 1.2) }
+            } else if (tp - w + course(u)).rem_euclid(6) == 1 {
                 // Each course's lip, a step lighter.
                 grain(RUST[1 + (s * 1.5) as usize], id, u, w)
             } else if sh(id ^ 0x3A, u / 2, w / 2) < 0.12 {
@@ -132,26 +165,30 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             put(&mut pen, face, u, w + sway, c);
         }
     }
-    for (eu, ew, k) in [(HALF + 3, belly + 4, 1.0), (HALF + 4, belly + 3, 0.9), (HALF + 2, belly + 5, 0.8), (HALF + 4, belly + 5, 0.7)] {
+    for (eu, ew, k) in [(HALF + 3, belly + 4, 1.0), (HALF + 4, belly + 2, 0.9), (HALF + 1, belly + 5, 0.8)] {
         put(&mut pen, face, eu, ew + sway, f.light(k));
     }
 
-    // The pores: 2 x 2 holes, bone rims, lit inside while the brood is out.
-    for i in 0..PORES {
-        let (pu, pw) = pore(id, i);
-        let pw = pw + sway;
-        for du in -1..=2 {
-            for dw in -1..=2 {
-                let inner = (0..2).contains(&du) && (0..2).contains(&dw);
-                let corner = (du == -1 || du == 2) && (dw == -1 || dw == 2);
+    // The pores: holes of their own sizes, bone rims, lit steadily inside while the brood is
+    // out (each its own depth of light, never blinking).
+    let ps = pores(id);
+    for (i, &(pu, pw, pwd, ph)) in ps.iter().enumerate() {
+        let pw = pw + sway + rise;
+        let glow = 0.22 + 0.16 * sh(id, i as i32, 47);
+        for du in -1..=pwd {
+            for dw in -1..=ph {
+                let inner = (0..pwd).contains(&du) && (0..ph).contains(&dw);
+                let corner = (du == -1 || du == pwd) && (dw == -1 || dw == ph);
                 if corner {
                     continue;
                 }
                 let colour = if inner {
-                    if open && sh(id, i as i32, (t * 3.0) as i32) < 0.5 { f.light(0.35) } else { c3(OIL[1], 1.0) }
-                } else if dw == 2 || du == -1 {
-                    // The rim, bone on its upper lip, dark below.
+                    if open { f.light(glow) } else { c3(OIL[1], 1.0) }
+                } else if dw == ph && du >= 0 && du < pwd {
+                    // The lip over it, bone; its sides and under it the hide swollen dark.
                     grain(STEEL[2], id, pu + du, pw + dw)
+                } else if dw == -1 {
+                    continue;
                 } else {
                     grain(RUST[3], id, pu + du, pw + dw)
                 };
@@ -186,8 +223,8 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     for i in 0..BROOD {
         let period = 2.2 + sh(id, i as i32, 41) * 1.6;
         let off = sh(id, i as i32, 42) * period;
-        let (pu, pw) = pore(id, i % PORES);
-        let (pu, pw) = (pu as f32 * face + 0.5, pw as f32 + sway as f32 + 0.5);
+        let (pu, pw, _, _) = ps[i % ps.len().max(1)];
+        let (pu, pw) = (pu as f32 * face + 0.5, (pw + rise) as f32 + sway as f32 + 0.5);
         match rg.state {
             2 => {
                 // (Out of the pores in turn over the first 2 s.)
@@ -245,8 +282,8 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             if !(0.0..2.0 * up_s).contains(&s) {
                 continue;
             }
-            let (pu, pw) = pore(id, i % PORES);
-            let (bx, by) = f.world(pu as f32 * face, pw as f32 + sway as f32);
+            let (pu, pw, _, _) = ps[i % ps.len().max(1)];
+            let (bx, by) = f.world(pu as f32 * face, (pw + rise) as f32 + sway as f32);
             let top = rg.mother;
             let going_up = s < up_s;
             let k = if going_up { s / up_s } else { 1.0 - (s - up_s) / up_s };

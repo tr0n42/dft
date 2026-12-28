@@ -435,6 +435,23 @@ pub fn draw_infection(pen: &mut Pen, f: &Frame, g: &Graft, id: u32, knot: (i32, 
     }
 }
 
+/// One weld for every rig that welds (the tender's mites, the necromancer's clamps; the art
+/// critic, 28 Dec: one weld in two looks): an arc `len` blocks long from (u, w) in the pen's frame
+/// one block at a time along `step`, FIRE[1] with FIRE[0] at its tip (the hottest instant), the
+/// tip's light (world point `tip`, its reach growing with the arc) and now and then a few FIRE
+/// sparks falling from it (`flick` 0-1, the caller's flicker).
+pub fn draw_weld(pen: &mut Pen, at: (f32, f32), step: (f32, f32), len: i32, tip: (f64, f64), flick: f32) {
+    use crate::eships::FIRE;
+    for j in 1..=len.max(1) {
+        let c = if j == len.max(1) { c3(FIRE[0], 1.0) } else { c3(FIRE[1], 1.0) };
+        pen.block(at.0 + step.0 * j as f32, at.1 + step.1 * j as f32, c);
+    }
+    crate::fx::emit(tip.0, tip.1, 3.0 + 1.5 * len as f64, [255.0, 240.0, 190.0], 0.7);
+    if flick < 0.12 + 0.04 * len as f32 {
+        crate::fx::spark(tip.0, tip.1, 1 + len as usize / 2, [255.0, 200.0, 90.0], 4.0 + 2.0 * len as f64);
+    }
+}
+
 /// The takeover's rope: couriers bringing the VAT pod down from the mother
 /// swarm (0-2 s after it began), then going back up (2-4 s).
 fn takeover_rope(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {

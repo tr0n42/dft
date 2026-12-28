@@ -83,6 +83,8 @@ pub enum Part {
     TillerThrow,
     EaterPour,
     MawSpew,
+    MawBow,
+    ShepherdBreak,
 }
 
 /// A part's anchors.
@@ -248,6 +250,14 @@ pub const PARTS: &[Anchor] = &[
     Anchor { part: Part::TillerThrow, key: "tiller_throw", real: 1.0, movie: 2.5, sim: true },
     Anchor { part: Part::EaterPour, key: "eater_pour", real: 1.0, movie: 3.0, sim: true },
     Anchor { part: Part::MawSpew, key: "maw_spew", real: 1.0, movie: 2.0, sim: true },
+    // (The maw's power and the shepherd's break-free, only what is drawn (the cinematic critic,
+    // 28 Dec): the bow wave of earth rolling ahead of the maw's blade and the spoil plume off its
+    // boom (half today's at the real end, where the cells go straight up its conveyor; three
+    // times at the movie's); the dust ring and the glints when the shepherd's ball tears free (a
+    // laser-cut ball parts with almost no dust: a fifth at the real end, three times at the
+    // movie's).)
+    Anchor { part: Part::MawBow, key: "maw_bow", real: 0.5, movie: 3.0, sim: false },
+    Anchor { part: Part::ShepherdBreak, key: "shepherd_break", real: 0.2, movie: 3.0, sim: false },
 ];
 
 /// Every part's factor and lever position at once, indexed by `part as
