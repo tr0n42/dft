@@ -4358,7 +4358,9 @@ loosen a little), the MAW (a bulldozer scraping whole layers one way, any materi
 FLOCK (was HELIOSTAT), and the lottery-only PHAGE (a hive machine breeding better cutters, digging
 out a circle, moving on), SHEPHERD (single use: cuts a sphere out and tows it home, credited one
 for one) and THE EATER OF WORLDS (was THE WORM: a wormhole in its mouth, what it eats falls from
-the exit as a mound). Each is written up in the roster from his words; still ideas: WEDGEROOT,
+the exit as a mound). Each is written up in the roster from his words, and placed in the hull line at the wall it
+answers (his order kept): tiller > sapper > fracker > express couriers > accumulator > tunneler >
+dowser > heat sink > tender > siphon > helios flock > forester > abductor > maw. Still ideas: WEDGEROOT,
 BROOD SHIP, GATEMOUTH HOME, PROVISION. **The tiers are named** (Benjamin, 28 Dec): Normal, Elite, Overclocked (OC); OC
 units behave erratically, by the rules in the roster. **Waiting on him:** the rest of the questions
 at the end of docs/design/unit-roster.md (OC beside or instead of the elite, which other units to keep,

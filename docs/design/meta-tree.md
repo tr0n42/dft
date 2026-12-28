@@ -123,6 +123,11 @@ Edge cases, decided this way (each is an open question below):
   hull's run branches and its elite (question 1) still hang under it. The Forge page's legend has
   the new branch. Bodies can now be gated on a hull: a body that needs the tunneler's tier
   shouldn't be offered as a good target until it's unlocked.
+  **28 Dec:** the units Benjamin approved went into the line at the wall each answers ("place
+  these units where you'd unlock them in the meta tree with all the other units"), his order
+  kept: tiller > sapper > fracker > express couriers > accumulator > tunneler > dowser > heat
+  sink > tender > siphon > helios flock > forester > abductor > maw. Why each sits where it does:
+  docs/design/unit-roster.md, "Where they unlock".
 - **The quiet belongs to the prey, not the swarm (decided, Benjamin 23 Dec).** "Sentient species
   are quiet because they fear the swarm, not because the swarm is silent." The swarm never hides,
   so THE QUIET and the lottery's DARK HULL and DARK WAKE are gone. The upgrade path is **target

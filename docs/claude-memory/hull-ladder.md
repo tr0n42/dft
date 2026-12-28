@@ -1,6 +1,6 @@
 ---
 name: hull-ladder
-description: 23 Dec: a linear HULLS branch in the meta tree gates content by hull: sapper > accumulator > tunneler > heat sink > siphon > forester > abductor, one planet-clearing tier each
+description: 23 Dec: a linear HULLS branch gates content by hull; 28 Dec with the approved units: tiller > sapper > fracker > express couriers > accumulator > tunneler > dowser > heat sink > tender > siphon > helios flock > forester > abductor > maw
 metadata:
   type: project
 ---
@@ -18,3 +18,5 @@ Benjamin, 23 Dec 2026 (meta-tree open question 4): the meta tree has "a rather l
 **Why:** each hull opens a class of bodies, so the hull line is the spine of progress.
 
 **How to apply:** branch HULLS in data/meta-tree.toml (game/src/ideas.rs knows it). Body offers and difficulty should key off the hull tier the swarm has reached. A new hull type slots into this line at the wall it answers. Each hull's elite variant ([[elite-variants]]) and its run branches hang under it. Related: [[ground-units]].
+
+28 Dec: Benjamin asked to "place these units where you'd unlock them in the meta tree with all the other units". His seven kept in order, the approved units slotted at their walls: tiller > sapper > fracker > express couriers > accumulator > tunneler > dowser > heat sink > tender > siphon > helios flock > forester > abductor > maw. Reasons per unit: docs/design/unit-roster.md "Where they unlock". Lottery-only units gated on a hull: phage after fracker, shepherd after express, eater of worlds after tunneler.

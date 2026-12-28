@@ -66,13 +66,42 @@ What it says:
   - It reaches the sim as a recorded economy change, and its accidents use the sim's seeded
     random numbers, so replays hold.
 
+## Where they unlock: the hull line (Benjamin, 28 Dec: "place these units where you'd unlock them in the meta tree with all the other units")
+
+His order of 23 Dec is kept (sapper > Accumulator > tunneler > heat sink > siphon > forester >
+abductor); each approved unit goes in at the wall it answers. Each unit's elite hangs under it in
+MACHINES, a stage on, and its run branch at its own stage.
+
+1. **TILLER** (stage 1): the first wall is cutting (measured), and the first small asteroids are
+   surface rock. The cheapest, steadiest digger comes first.
+2. **SAPPER** (2): cutters stall deeper than the Tiller reaches.
+3. **FRACKER** (2): built on the sapper's way down and the fissure charge; whole fields at once.
+4. **EXPRESS COURIERS** (2): once cutting is fast, haulage is the wall (measured: with cutting
+   4x, cutters wait for haulers).
+5. **ACCUMULATOR** (2): a swarm that digs and hauls faster runs into the energy crisis.
+6. **TUNNELER** (3): harder material, and digging to value through the fog.
+7. **DOWSER** (3): active planetoids are past 25 km, where the opening survey stops; its sight
+   finds what the tunneler goes for.
+8. **HEAT SINK** (3): the magma layer.
+9. **TENDER** (3): after magma, cutters start dying early; this is where repair first pays.
+10. **SIPHON** (4): seas, air, liquid cores.
+11. **HELIOS FLOCK** (4): rocky and living worlds are the inner, sunlit planets, and the swarm
+    is big enough by then for energy to bind again.
+12. **FORESTER** (4): plant life in mass.
+13. **ABDUCTOR** (4): life that fights back or runs.
+14. **MAW** (5): Earth-size worlds, where machine counts and frame cost bind.
+
+The lottery-only units come up only once the hull that makes sense of them is unlocked: PHAGE
+after the FRACKER, SHEPHERD after EXPRESS COURIERS, THE EATER OF WORLDS after the TUNNELER, the
+NECROMANCER as before. WEDGEROOT and BROOD SHIP stay where they were, as ideas.
+
 ## The new units
 
 Each one is built the way the sweep measured it: as a change to flock, region or fleet numbers,
 with the machine drawn as a picture of that math (the performance critic's rule; cutters stay
 statistics). Its spectacle-lever part is named.
 
-### FRACKER: approved 28 Dec (HULLS, stage 1, before the sapper; was HARROW)
+### FRACKER: approved 28 Dec (HULLS 3 of 14, stage 2, after the sapper; was HARROW)
 Benjamin, 28 Dec: "Harrow: Approved but call it the Fracker. It works a lot like the fuel air bomb
 we have implemented. It buried itself much like the sapper, extends its tentacles acorss a field,
 then emerges back to the surface, detonating the tentacles to create an explosion that churns the
@@ -102,7 +131,7 @@ ground up around the tentacles."
 - Still to settle when it is built: its yield per tentacle, how far it walks between fields, and
   whether a tentacle can be caught in its own blast (none should: it is out before it fires).
 
-### EXPRESS COURIERS: approved 28 Dec (MACHINES, stage 1-2; replaces THE LIFT)
+### EXPRESS COURIERS: approved 28 Dec (HULLS 4 of 14, stage 2; replaces THE LIFT)
 Benjamin, 28 Dec: "Express Couriers:  Cover areas of high traffic where Haulers are struggling to keep up with demand.  A stream of couriers that visit waiting batches of cutters, grabs material, and heads up.  It's purpose is to help even our demand spikes for haulage."
 
 - **What it does:** the haulers stay the steady service. When a flock's cutters pile up waiting
@@ -132,7 +161,7 @@ Benjamin, 28 Dec: "Express Couriers:  Cover areas of high traffic where Haulers 
 - The sling is cut. On a 1 km asteroid a toss slow enough to catch takes 17 minutes, and its
   stand-in (faster trips) measured nothing.
 
-### TILLER: approved 28 Dec (MACHINES, stage 1; new)
+### TILLER: approved 28 Dec (HULLS 1 of 14, stage 1, the first unlock; new)
 Benjamin, 28 Dec: "Tiller:  Works its way along the surface, preferring harder ground, crunching up the nearby material into easily collectible loose rock for collectors to quickly grab.  It works more laterally than deep but tries to stick to deposits of harder material exposed to the surface.  it reaches an upgradeable number of meters under the surface and becomes the main scouring agent.  I prefer it actually dig and toss material around like a creature instead of a precision instrument."
 
 - **What it does:** it roams the surface looking for hard ground: outcrops and deposits of
@@ -180,7 +209,7 @@ with a factory to measure.
 - Overclocked **BROODMOTHER:** a second cohort of cutters made from ground it eats; they live half as
   long and fly wild, striking haulers.
 
-### TENDER: approved 28 Dec (MACHINES, stage 3)
+### TENDER: approved 28 Dec (HULLS 9 of 14, stage 3)
 Benjamin, 28 Dec: "Tender:  Almost exaclty as described.  it has tiny repair drones that fix and refuel cutters with small lasers."
 
 A field nurse that drains a flock's pooled wear and heat, and tops up its energy. It carries tiny
@@ -194,7 +223,7 @@ where cutters die early.
 - Overclocked **SURGEON:** grafts wreck parts onto a cohort, which works much faster. The grafts fail
   in showers of sparks and falling cutters.
 
-### DOWSER: approved 28 Dec (VOYAGE, stage 3)
+### DOWSER: approved 28 Dec (HULLS 7 of 14, stage 3)
 Benjamin, 28 Dec: "Dowser:  Good idea.  It applies seismic surveying equipment to reveal more and more of the fog of war in a semicircular pattern, revealing a bit more every time it strikes.  Those strikes also loosen grouns nearby kind of like the Tiller does but less effective."
 
 - **What it does:** seismic surveying. It strikes the ground and the wave runs down and out in a
@@ -209,7 +238,7 @@ Benjamin, 28 Dec: "Dowser:  Good idea.  It applies seismic surveying equipment t
   defence turns toward it.
 - Lever: `dowse_wave`.
 
-### MAW: approved 28 Dec (HULLS, after the abductor, stage 5)
+### MAW: approved 28 Dec (HULLS 14 of 14, stage 5, after the abductor)
 Benjamin, 28 Dec: "Maw:  WOrks like a tiller but much larger.  It's closer to a bulldozer that uses it's incredible power to scrape up layers of material in a single direction and is irrespective of any specific material."
 
 - **What it does:** a bulldozer the size of a district. It scrapes a layer of ground up in one
@@ -224,7 +253,7 @@ Benjamin, 28 Dec: "Maw:  WOrks like a tiller but much larger.  It's closer to a 
   anything beneath.
 - Lever: `maw_spew`.
 
-### HELIOS FLOCK: approved 28 Dec (POWER, stage 3; was HELIOSTAT FLOCK)
+### HELIOS FLOCK: approved 28 Dec (HULLS 11 of 14, stage 4; was HELIOSTAT FLOCK)
 Benjamin, 28 Dec: "Helios Flock:  A supplementary energy generation unit useful on planets with high solar energy, flying around and generating passive energy for the swarm."
 
 A flock of mirror kites flying over the swarm and feeding the energy colony: a supplementary
