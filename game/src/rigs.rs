@@ -38,7 +38,7 @@ pub struct RigsPlugin;
 
 impl Plugin for RigsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (press_rigs, press_tiers, follow_rig));
+        app.add_systems(Update, (press_rigs, press_tiers, follow_rig, follow_other));
     }
 }
 
@@ -95,6 +95,29 @@ fn follow_rig(o: Res<crate::Options>, run: Option<Res<crate::Run>>, mut view: Re
     let up = o.rig_up;
     view.x = x + x / rr * up;
     view.y = y + y / rr * up;
+}
+
+/// With --follow flock: the view over the flock with the most cutters (picked
+/// once it has some, then kept); --follow acc: on the first Accumulator.
+fn follow_other(o: Res<crate::Options>, run: Option<Res<crate::Run>>, mut view: ResMut<View>, mut held: Local<Option<(f64, f64)>>) {
+    let (Some(what), Some(run)) = (o.follow.as_deref(), run) else { return };
+    let out = run.0.out.lock();
+    let p = match what {
+        "acc" | "accumulator" => out.stats.accs.first().map(|a| {
+            let r = a.foot_r.iter().sum::<f64>() / 4.0 + 12.0;
+            (a.a.cos() * r, a.a.sin() * r)
+        }),
+        _ => {
+            if held.is_none() {
+                *held = out.hubs.iter().filter(|h| h.2 != 3 && h.3 > 20).max_by_key(|h| h.3).map(|h| (h.0, h.1));
+            }
+            *held
+        }
+    };
+    let Some((x, y)) = p else { return };
+    let rr = (x * x + y * y).sqrt().max(1.0);
+    view.x = x + x / rr * o.rig_up;
+    view.y = y + y / rr * o.rig_up;
 }
 
 /// Where one rig is drawn this frame, and its light.

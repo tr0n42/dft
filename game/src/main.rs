@@ -199,6 +199,9 @@ pub struct Options {
     pub rigs: Vec<(dft_sim::swarm::RigKind, dft_sim::swarm::Tier)>,
     /// Built kinds' tiers from the start (--tier sapper:elite,cutter:oc; units/tiers.rs).
     pub tiers: Vec<(dft_sim::swarm::Hull, dft_sim::swarm::Tier)>,
+    /// The view kept over the busiest flock (--follow flock) or on the first Accumulator
+    /// (--follow acc), --rig-up m over it (rigs.rs): to film cutters, haulers, Accumulators.
+    pub follow: Option<String>,
     pub rig_at: f64,
     pub rig_here: bool,
     pub rig_still: bool,
@@ -270,6 +273,7 @@ impl Options {
             summon: None,
             rigs: Vec::new(),
             tiers: Vec::new(),
+            follow: None,
             rig_at: 20.0,
             rig_here: false,
             rig_still: false,
@@ -424,6 +428,7 @@ impl Options {
                         o.tiers.push((h, t));
                     }
                 }
+                "--follow" => o.follow = Some(val(i)?),
                 "--rig-at" => o.rig_at = val(i)?.parse().map_err(|_| "--rig-at takes game seconds")?,
                 "--rig-up" => o.rig_up = val(i)?.parse().map_err(|_| "--rig-up takes metres")?,
                 "--rig-here" => {
