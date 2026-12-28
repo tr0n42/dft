@@ -43,10 +43,10 @@ impl Sim {
         // makes a second in full sun at 1 AU, what a kite carries before it
         // dives, its height over the mother swarm, the Elite's shadow share, the
         // burning glass's gain on the furnace.
-        let kites = self.world.tune.get("helios_kites", 40.0).max(1.0) as usize;
-        let kite_e = self.world.tune.get("helios_kite_e", 0.5);
+        let kites = self.world.tune.get("helios_kites", 60.0).max(1.0) as usize;
+        let kite_e = self.world.tune.get("helios_kite_e", 0.4);
         let cap = self.world.tune.get("helios_kite_cap", 12.0).max(0.1);
-        let alt = self.world.tune.get("helios_alt_m", 300.0);
+        let alt = self.world.tune.get("helios_alt_m", 110.0);
         let shadow = self.world.tune.get("helios_shadow", 0.35);
         let glass = self.world.tune.get("helios_glass", 1.0);
         let now = self.tick as f64 * self.eco.tick_s;
@@ -79,13 +79,14 @@ impl Sim {
         let ga = if burning {
             acc.map_or(a, |x| x.0) + r.dir * 50.0 / rr
         } else {
-            let base = r.goal.1.atan2(r.goal.0);
-            base + 40.0 * (crate::noise::unit(rig_hash(r.seed, (now / 20.0) as i64, 3)) - 0.5) / rr
+            // (Over the mother swarm, wandering along it, where the energy ships cruise.)
+            let m = &self.mother;
+            m.centre + (m.half * 0.5).min(150.0 / rr) * (crate::noise::fbm(r.seed, now / 40.0, 0.5, 2) * 2.0 - 1.0) * 2.0
         };
         // (Over the mother swarm and the energy ships' lanes, which fly over its band, so
         // its kites dive to them; burning, over the Accumulator's back.)
         let fly_r = if burning {
-            self.ground_at(ga, true) + self.world.tune.get("helios_furnace_h", 115.0) + 200.0
+            self.ground_at(ga, true) + self.world.tune.get("helios_furnace_h", 115.0) + 110.0
         } else {
             self.mother_radius() + alt
         };

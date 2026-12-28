@@ -276,9 +276,9 @@ impl Sim {
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);
         let wind = self.world.tune.get("siphon_lung_m", 30.0);
-        // Two or three clumps of the loosest ground near it, flung up and
+        // Three or four clumps of the loosest ground near it, flung up and
         // over it (the wind's own throw, landing past it as rubble).
-        let n = 2 + (rig_hash(r.seed, self.tick as i64, 31) % 2) as i64;
+        let n = 3 + (rig_hash(r.seed, self.tick as i64, 31) % 2) as i64;
         for i in 0..n {
             let h = rig_hash(r.seed, self.tick as i64, 40 + i);
             let side = if h & 1 == 0 { 1.0 } else { -1.0 };
@@ -287,7 +287,7 @@ impl Sim {
             let g = self.ground_at(ga, true);
             let (u, s) = ((ga.cos(), ga.sin()), (-ga.sin(), ga.cos()));
             let mut clump = Vec::new();
-            for k in 0..2 {
+            for k in 0..3 {
                 for w in [0.0, 1.0, -1.0] {
                     let c = cell_of((u.0 * (g - 0.5 - k as f64) + s.0 * w, u.1 * (g - 0.5 - k as f64) + s.1 * w));
                     let hard = self.rig_hardness(c);

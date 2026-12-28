@@ -66,7 +66,7 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             return None;
         }
         let d = ((u as f32 - gc.0).powi(2) + (w as f32 - gc.1).powi(2)).sqrt();
-        temper_at(d, g.bloom * 0.7, id, u, w).map(|c| grain(c, id, u, w))
+        temper_at(d, g.bloom * 0.55, id, u, w).map(|c| grain(c, id, u, w))
     };
 
     // Legs: six, long and jointed, two blocks of sinew to the knee, one to the foot.
@@ -216,16 +216,17 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             let (ox, oy) = ((h as f64 - 0.5) * 16.0, 6.0 + h as f64 * 6.0);
             let (sx, sy) = f.world((tu + ox as f32) * f.face, tw + oy as f32);
             let out = ((x - sx) * 0.6, (y - sy) * 0.6);
-            crate::smoke::pour_full(sx, sy, 0.0, 0.0, out, 1.5, 0.35, 0.0, 0.6);
+            crate::smoke::pour_full(sx, sy, 0.0, 0.0, out, 1.0, 0.004, 0.0, 1.0);
         }
     }
-    // LUNG on a surge: the wind pours in from both sides along the ground.
+    // LUNG on a surge: the wind pours in from both sides along the ground (an amount a frame:
+    // a rate times the frame's time).
     if oc && g.surging {
         for side in [-1.0f32, 1.0] {
             let d = 18.0 + 14.0 * sh(id, (t * 5.0) as i32, side as i32);
             let (sx, sy) = f.world(side * d, 2.0);
             let (gx, gy) = f.world(0.0, (lift + 6) as f32);
-            crate::smoke::pour_full(sx, sy, 1.0, 0.0, ((gx - sx) * 1.2, (gy - sy) * 1.2), 2.0, 0.9, 0.0, 0.9);
+            crate::smoke::pour_full(sx, sy, 0.5, 0.0, ((gx - sx) * 1.6, (gy - sy) * 1.6), 1.0, 0.012, 0.0, 0.9);
         }
     }
 

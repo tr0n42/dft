@@ -142,13 +142,18 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         } else if roosting && !elite {
             // Folding up for the night on a ship's back (else into the mother swarm).
             let k = ease(((f.now - rg.since) / 6.0) as f32);
-            let spot = match ships.get(i % ships.len().max(1)) {
-                Some(s) if !ships.is_empty() => {
+            let near: Vec<&crate::eships::ShipNow> = ships.iter().filter(|s| s.ready && (s.mid.0 - f.x).hypot(s.mid.1 - f.y) < 320.0).collect();
+            let spot = match near.get(i % near.len().max(1)) {
+                Some(s) => {
                     let along = (-s.up.1, s.up.0);
                     let x = (sh(id, i as i32, 11) - 0.5) * s.len as f32 * 0.6;
                     (s.mid.0 + along.0 * x as f64 + s.up.0 * (s.len * 0.12 + 2.0), s.mid.1 + along.1 * x as f64 + s.up.1 * (s.len * 0.12 + 2.0))
                 }
-                _ => (rg.mother.0 + (sh(id, i as i32, 12) as f64 - 0.5) * 40.0, rg.mother.1),
+                None => {
+                    let (sn, cs) = (f.angle as f64).sin_cos();
+                    let x = (sh(id, i as i32, 12) as f64 - 0.5) * 60.0;
+                    (rg.mother.0 + cs * x, rg.mother.1 + sn * x)
+                }
             };
             let s = local(f, spot);
             at = (at.0 + (s.0 - at.0) * k, at.1 + (s.1 - at.1) * k);
@@ -157,7 +162,13 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             // Its dive to a ship, the dock, the discharge, and back.
             let s = (f.now - t0) as f32;
             let me = f.world(at.0, at.1);
-            let dock = crate::eships::ship_near(me).map(|(_, d, _)| d).unwrap_or(rg.mother);
+            // (A ship's belly valve if one is near; else down into the mother swarm under it,
+            // which holds energy itself.)
+            let into_swarm = {
+                let (s, c) = (f.angle as f64).sin_cos();
+                (rg.mother.0 + c * at.0 as f64, rg.mother.1 + s * at.0 as f64)
+            };
+            let dock = crate::eships::ship_near(me).map(|(_, d, _)| d).filter(|d| (d.0 - me.0).hypot(d.1 - me.1) < 260.0).unwrap_or(into_swarm);
             let d = local(f, dock);
             let (k, docked) = if s < 4.0 {
                 (ease(s / 4.0), false)
