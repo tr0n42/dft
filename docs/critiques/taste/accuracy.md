@@ -41,7 +41,10 @@ speak to what you judge.
 
 ## Verdicts on the accuracy critic
 
-(None recorded yet.)
+- **28 Dec 2026, small start:** agreed with its finding 4 (little of a body is left after the core, so remote sites
+  open on a share eaten): Benjamin chose "After a share eaten". Its finding 2 (shipments must pay the pulse, not a
+  made-up loss) is answered in fiction: a freighter jumps material home through a wormhole, so the price is the jump's,
+  booked at the site.
 
 ## 15 Dec 2026: hauler motion, speed is top speed
 

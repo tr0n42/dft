@@ -90,7 +90,33 @@ coarse step (performance's fallback). The parking itself is a recorded input (pe
 In docs/design/upgrade-ideas.md, status "idea": Descent, Remnant brood, OUTPOSTS, the offline window,
 FUEL STORES, SITE DOCTRINE, GARRISON, HEART WATCH, Spore drift and the rest.
 
-## For Benjamin
+## Benjamin's rulings (28 Dec 2026, his answers word for word)
+
+1. First body: **"Replace it"**. The 50 m pebble is the new start; the 1 km rock comes later on the
+   ladder.
+2. Site gate: **"After a share eaten"**. Leave once a share of the body is eaten; the core is the
+   site's finale.
+3. Offline: "I agree with a meta upgrade concept, but I think we should wrap it into a ship hole
+   called the freighter. It is used when we return to the swarm and jumps material to the master
+   swarm through a wormhole. That way, it doesn't take thousands of years to return home. This
+   enables a partial passive income on other planets. Upgrades to this would be maximum number of
+   concurrent planets being harvested, size of the freighter, speed of the freighter, and whether or
+   not we can retrieve hearts from the core"
+4. Haulers: **"Head of the hull line"**. hauler > tiller > sapper > ... > maw (15 hulls).
+
+What follows from 3:
+- **THE FREIGHTER** is a ship hull (a meta unlock, the heart of RETURN TO SWARM). A site's shipments
+  are freighters jumping the material home through a wormhole, so a site far away pays now, not after
+  the light-years of a pulse. It is how sites earn, offline included (the cap is the freighter's).
+- Its upgrades (the OUTPOSTS branch becomes the freighter's): **concurrent sites** (how many planets
+  are harvested at once), **freighter size** (how much a jump carries), **freighter speed** (how
+  often it jumps), and **HEARTS** (whether a site's finale can bring a Heart home; this overrides
+  "never a Heart" for sites, by Benjamin's ruling).
+- The pulse cost of shipments (accuracy 2) becomes the freighter's own: a wormhole jump has its price
+  in energy or mass booked at the site, never matter lost. The Eater of Worlds already carries the
+  game's wormhole look; the freighter's is a design question for the director.
+
+## For Benjamin (asked 28 Dec, answered above)
 1. Does the 50 m start replace today's tutorial 0, with the 1 km asteroid later on the ladder?
 2. Gate RETURN TO SWARM on a share of the body eaten, with the core as the site's finale (recommended
    by two critics), or only after the core?

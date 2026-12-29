@@ -230,3 +230,26 @@ wormhole exit and creating a mound of material."
   the Maw takes everything).
 - Lottery-only units are big set pieces with a clear cycle (settle, dig, recall, move on; cut, tow, cash in) and a
   payoff the player can count (material home one for one).
+
+## 28 Dec 2026: the small start and remote sites
+
+Benjamin, asked whether RETURN TO SWARM should open after a share of the body is eaten (the game-flow and accuracy
+critics' recommendation: cutters eat from the outside in, so little is left after the core) or only after the core:
+
+> "After a share eaten"
+
+And on offline income from remote sites:
+
+> "I agree with a meta upgrade concept, but I think we should wrap it into a ship hole called the freighter. It is used
+> when we return to the swarm and jumps material to the master swarm through a wormhole. That way, it doesn't take
+> thousands of years to return home. This enables a partial passive income on other planets. Upgrades to this would be
+> maximum number of concurrent planets being harvested, size of the freighter, speed of the freighter, and whether or
+> not we can retrieve hearts from the core"
+
+**Lessons.**
+- An idle mechanic is carried by a machine the player can see and upgrade (a freighter), not an abstract rate or cap.
+- Its upgrades are the machine's own numbers (how many, how big, how fast) plus one capability gate (Hearts).
+- Distance is solved in fiction (a wormhole) rather than paid as years of travel, when it would otherwise stall play.
+
+**Verdict on the game-flow critic.** Agreed with its hook 4 (gate on share eaten, the core as the site's finale). Went
+past its "a site never takes a Heart" (HEART WATCH): retrieving Hearts becomes a freighter upgrade.

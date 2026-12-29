@@ -59,7 +59,7 @@
 - [Elite variants](elite-variants.md) — 23 Dec: premium units dropped; each special unit gets an expensive meta elite, buildable from every run's start; also winnable in the lottery as a breakthrough
 - [Cores and Hearts](cores-and-hearts.md) — 23 Dec: common cores pay samples + element (early meta); exotic one-tile Hearts feed advanced research; CORES tab; early launch forfeits the core (salvage upgrades, never Hearts)
 - [Forge prices](forge-prices.md) — 23 Dec: unlocks cost core samples + kt-Mt-Tt of elements, never ores; mother swarm converts ore brought home (rate/efficiency path)
-- [Hull ladder](hull-ladder.md) — linear HULLS branch, 14 hulls since 28 Dec: tiller > sapper > fracker > express > accumulator > tunneler > dowser > heat sink > tender > siphon > helios > forester > abductor > maw
+- [Hull ladder](hull-ladder.md) — linear HULLS branch, 15 hulls since 28 Dec: hauler > tiller > sapper > fracker > express > accumulator > tunneler > dowser > heat sink > tender > siphon > helios > forester > abductor > maw
 - [Cell density is meta](cell-density-meta.md) — 23 Dec: fission/fusion/antimatter/singularity cells unlock for good, each a major costly step; run upgrade to be removed
 - [Weapon families](weapon-families.md) — 23 Dec: weapons are meta families; ORBITAL meta branch after the nuclear sapper; in-run weapon upgrades are their own prioritisable run branch
 - [Game speed](game-speed.md) — 23 Dec: meta unlocks 2x/4x/6x/10x; auto-eases back when a big blast would cost frames
@@ -69,3 +69,4 @@
 - [The quiet is the prey's](quiet-is-the-prey.md) — 23 Dec: worlds are quiet out of fear, swarm never hides (no stealth upgrades); detection path; defences only delay
 - [Cost gates the run tree](cost-gates-run-tree.md) — 23 Dec: no caps in-run, rising cost is the gate; unaffordable branch goes OUT OF REACH for the round, share flows to others
 - [Drone tiers and PROVISION](drone-tiers-provision.md) — 28 Dec: tiers Normal/Elite/Overclocked (OC lottery-only, erratic), lottery-only drone types, base meta branch to carry more home and start with more
+- [Small start and remote sites](small-start-remote-sites.md) — 28 Dec: 50 m pebble replaces tutorial 0; haulers head hulls; RETURN TO SWARM after share eaten; THE FREIGHTER wormhole ship carries site income
