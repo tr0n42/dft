@@ -429,3 +429,5 @@ Benjamin, on the swarm's readouts (two collapsible windows of numbers, top right
 **Lessons.**
 - Readouts read at a glance as bars; the number sits beside, the breakdown on hover, the full table on a click.
 - Energy is read as balance (surplus up, deficit down from a centre line), not as a store; MW for flows, GJ for stores.
+- (Same day, after seeing them stacked top right: "make the bars line the top of the screen like they do in Total
+  Annihilation": the readouts are a full-width strip along the top, clock at its left, each bar with its numbers.)

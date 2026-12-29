@@ -4,11 +4,15 @@
 //! and energey stored next to each bar with deatils of the economy when you mouse over the
 //! appropriate sections").
 //!
+//! Since 29 Dec a strip along the top of the screen, as Total Annihilation's (Benjamin: "make the
+//! bars line the top of the screen like they do in Total Annihilation"): the game's clock at its
+//! left, then MATTER and ENERGY, each a bar across its half with its numbers beside it.
+//!
 //! MATTER: a bar filling toward the body's whole mass, stacked by where the swarm's matter is
 //! (stockpile, on its way up, parts, cutters, haulers, the mother swarm's own body); its total
-//! beside it. ENERGY: a bar whose middle is balance, filling up for a surplus and down for a
-//! deficit (the share of the flow that is surplus or deficit), the reserve as a thin gauge at its
-//! edge; the energy stored and the net power beside it. Hover a section for its numbers; click a
+//! beside it. ENERGY: a bar whose middle is balance, filling right for a surplus and left for a
+//! deficit (the share of the flow that is surplus or deficit), the reserve as a thin gauge along
+//! its foot; the energy stored and the net power beside it. Hover a section for its numbers; click a
 //! bar for the full table (stockpile.rs). Energy in megajoules, power in megawatts (power.rs).
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
@@ -38,16 +42,15 @@ const DEFICIT: egui::Color32 = egui::Color32::from_rgb(236, 92, 70);
 const RESERVE: egui::Color32 = egui::Color32::from_rgb(240, 196, 108);
 const DIM: egui::Color32 = egui::Color32::from_rgb(150, 150, 146);
 
-/// The bars' height and width (px) at this window's size.
-fn bar_size(ctx: &egui::Context) -> (f32, f32) {
+/// The strip's height (px) at this window's size, and its bars' thickness.
+fn strip(ctx: &egui::Context) -> (f32, f32) {
     let px = crate::blockfont::panel_size(ctx);
-    ((px * 5.5).round(), (px * 0.9).round().max(10.0))
+    ((px * 2.0).round(), (px * 0.85).round().max(9.0))
 }
 
-/// Where the space under the readouts begins (px from the top): for the panels placed below them.
+/// Where the space under the strip begins (px from the top): for the panels placed below it.
 pub fn below(ctx: &egui::Context) -> f32 {
-    let px = crate::blockfont::panel_size(ctx);
-    crate::dev::MARGIN + bar_size(ctx).0 + px * 1.6
+    strip(ctx).0 + crate::dev::MARGIN
 }
 
 /// A mass, short: 302 T, 4.3 KT, 1.83 MT.
@@ -70,7 +73,7 @@ fn rgb(c: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(c[0], c[1], c[2])
 }
 
-fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut<Hud>) -> Result {
+fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut<Hud>, fleet: Res<crate::drones::Fleet>) -> Result {
     if crate::campaign::covering() {
         return Ok(());
     }
@@ -79,6 +82,10 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
     let (matter, body_kg, consumed, reserve, grid) = {
         let out = run.0.out.lock();
         (out.stats.matter, out.stats.body_kg, out.stats.consumed, out.stats.energy, out.stats.grid.clone())
+    };
+    let (speed, paused) = {
+        let c = run.0.control.lock();
+        (crate::sim::SPEEDS[c.speed.min(crate::sim::SPEEDS.len() - 1)], c.paused)
     };
     // (The flow eased over ten seconds or so, so the bar breathes instead of flickering.)
     let now = ctx.input(|i| i.time);
@@ -89,41 +96,62 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
     hud.net += (made - spent - hud.net) * k;
     hud.flow += (made + spent - hud.flow) * k;
     let px = crate::blockfont::panel_size(&ctx);
-    let (bh, bw) = bar_size(&ctx);
+    let (sh, bh) = strip(&ctx);
+    let screen = ctx.content_rect();
     let total: f64 = matter.iter().sum();
-    let m = crate::dev::MARGIN;
     let (mut open_matter, mut open_energy) = (false, false);
-    egui::Area::new(egui::Id::new("hud-bars")).anchor(egui::Align2::RIGHT_TOP, [-m, m]).show(&ctx, |ui| {
-        egui::Frame::popup(ui.style()).show(ui, |ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            ui.horizontal(|ui| {
-                // MATTER: the bar, stacked from the bottom, full at the body's whole mass. (On a
-                // square-root scale, so the first percent of a big body shows: 1% is a tenth of
-                // the bar; the sections keep their shares of the height.)
+    egui::Area::new(egui::Id::new("hud-strip")).fixed_pos(screen.min).order(egui::Order::Middle).show(&ctx, |ui| {
+        // (A fixed strip the screen's width: the bars are laid out inside it, so their lengths
+        // come from it.)
+        let rect = egui::Rect::from_min_size(screen.min, egui::vec2(screen.width(), sh));
+        ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgba_unmultiplied(12, 12, 15, 225));
+        ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.max.y - 1.0), rect.max), 0.0, egui::Color32::from_rgb(48, 48, 54));
+        let inner = rect.shrink2(egui::vec2(crate::dev::MARGIN, 0.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        child.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        {
+            let ui = &mut child;
+            {
+                // The game's clock and speed.
+                let t = fleet.clock.max(0.0);
+                ui.label(egui::RichText::new(format!("{}:{:04.1}", (t / 60.0).floor() as u64, t % 60.0)).monospace().strong());
+                ui.label(egui::RichText::new(if paused { "PAUSED".into() } else if speed.is_finite() { format!("{speed}x") } else { "MAX".into() }).color(DIM));
+                ui.add_space(px * 1.5);
+                // Each bar takes what is left of its half once the words are placed.
+                let words = px * 16.0;
+                let bw = ((ui.available_width() - 2.0 * words - px * 5.0) / 2.0).max(px * 6.0);
+                if dft_sim::flag!("DFT_HUDDBG") {
+                    eprintln!("huddbg avail {} bw {bw} total {total} body {body_kg} matter {matter:?} made {made} spent {spent} net {} flow {}", ui.available_width(), hud.net, hud.flow);
+                }
+
+                // MATTER: filling left to right toward the body's whole mass. (On a square-root
+                // scale, so the first percent of a big body shows: 1% is a tenth of the bar; the
+                // sections keep their shares of the length.)
+                ui.label(egui::RichText::new("MATTER").color(DIM));
                 let (r, resp) = ui.allocate_exact_size(egui::vec2(bw, bh), egui::Sense::click());
                 let p = ui.painter();
-                p.rect_filled(r, 0.0, egui::Color32::from_rgb(22, 22, 26));
+                p.rect_filled(r, 0.0, egui::Color32::from_rgb(26, 26, 30));
                 let body = body_kg.max(total).max(1.0);
-                let filled = (total / body).sqrt() as f32 * bh;
-                let mut y = r.max.y;
+                let filled = (total / body).sqrt() as f32 * bw;
+                let mut x = r.min.x;
                 let mut spans = [(0.0f32, 0.0f32); 6];
                 for (i, kg) in matter.iter().enumerate() {
-                    let h = (*kg / total.max(1.0)) as f32 * filled;
-                    let top = (y - h).max(r.min.y);
-                    if h > 0.0 {
-                        p.rect_filled(egui::Rect::from_min_max(egui::pos2(r.min.x, top), egui::pos2(r.max.x, y)), 0.0, rgb(COLOURS[i]));
+                    let w = (*kg / total.max(1.0)) as f32 * filled;
+                    let right = (x + w).min(r.max.x);
+                    if w > 0.0 {
+                        p.rect_filled(egui::Rect::from_min_max(egui::pos2(x, r.min.y), egui::pos2(right, r.max.y)), 0.0, rgb(COLOURS[i]));
                     }
-                    spans[i] = (top, y);
-                    y = top;
+                    spans[i] = (x, right);
+                    x = right;
                 }
-                // (Ticks at a tenth, a quarter and half of the body, so the bar reads as a share of it.)
+                // (Ticks at a tenth, a quarter and half of the body.)
                 for q in [0.1f32, 0.25, 0.5] {
-                    let ty = r.max.y - bh * q.sqrt();
-                    p.rect_filled(egui::Rect::from_min_max(egui::pos2(r.max.x - 3.0, ty), egui::pos2(r.max.x, ty + 1.0)), 0.0, DIM);
+                    let tx = r.min.x + bw * q.sqrt();
+                    p.rect_filled(egui::Rect::from_min_max(egui::pos2(tx, r.max.y - 3.0), egui::pos2(tx + 1.0, r.max.y)), 0.0, DIM);
                 }
                 let at = resp.hover_pos();
                 let resp = resp.on_hover_ui_at_pointer(|ui| {
-                    let hit = at.and_then(|q| spans.iter().position(|&(t, b)| q.y >= t && q.y <= b && b > t));
+                    let hit = at.and_then(|q| spans.iter().position(|&(l, rr)| q.x >= l && q.x <= rr && rr > l));
                     match hit {
                         Some(i) => {
                             ui.label(egui::RichText::new(format!("{}  {}", NAMES[i], mass(matter[i]))).color(rgb(COLOURS[i])).strong());
@@ -135,7 +163,7 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                         }
                     }
                     ui.separator();
-                    for i in (0..6).rev() {
+                    for i in 0..6 {
                         if matter[i] > 0.0 {
                             ui.label(egui::RichText::new(format!("{:<14} {}", NAMES[i], mass(matter[i]))).color(if hit == Some(i) { rgb(COLOURS[i]) } else { DIM }));
                         }
@@ -143,36 +171,35 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                     ui.label(egui::RichText::new("CLICK  THE FULL STOCKPILE").color(DIM).size(px * 0.8));
                 });
                 open_matter = resp.clicked();
-                ui.vertical(|ui| {
-                    ui.label(egui::RichText::new("MATTER").color(DIM).size(px * 0.8));
-                    ui.label(egui::RichText::new(mass(total)).size(px * 1.3));
-                    ui.label(egui::RichText::new(format!("OF {}", mass(body_kg))).color(DIM).size(px * 0.8));
-                });
-                ui.add_space(px * 0.8);
-                // ENERGY: the bar, balance at its middle, surplus up, deficit down; the reserve at
-                // its edge.
+                ui.label(egui::RichText::new(mass(total)).strong());
+                ui.label(egui::RichText::new(format!("/ {}", mass(body_kg))).color(DIM));
+                ui.add_space(px * 2.0);
+
+                // ENERGY: balance at its middle, filling right for a surplus and left for a deficit;
+                // the reserve a thin gauge along its foot.
+                ui.label(egui::RichText::new("ENERGY").color(DIM));
                 let (r, resp) = ui.allocate_exact_size(egui::vec2(bw, bh), egui::Sense::click());
                 let p = ui.painter();
-                p.rect_filled(r, 0.0, egui::Color32::from_rgb(22, 22, 26));
-                let mid = r.center().y;
+                p.rect_filled(r, 0.0, egui::Color32::from_rgb(26, 26, 30));
+                let mid = r.center().x;
                 let f = (hud.net / hud.flow.max(1e-6)).clamp(-1.0, 1.0) as f32;
-                let h = f.abs() * bh * 0.5;
-                if h >= 1.0 {
-                    let (top, bot, col) = if f > 0.0 { (mid - h, mid, SURPLUS) } else { (mid, mid + h, DEFICIT) };
-                    p.rect_filled(egui::Rect::from_min_max(egui::pos2(r.min.x, top), egui::pos2(r.max.x - 4.0, bot)), 0.0, col);
+                let w = f.abs() * bw * 0.5;
+                if w >= 1.0 {
+                    let (l, rr, col) = if f > 0.0 { (mid, mid + w, SURPLUS) } else { (mid - w, mid, DEFICIT) };
+                    p.rect_filled(egui::Rect::from_min_max(egui::pos2(l, r.min.y), egui::pos2(rr, r.max.y - 3.0)), 0.0, col);
                 }
-                p.rect_filled(egui::Rect::from_min_max(egui::pos2(r.min.x - 2.0, mid - 1.0), egui::pos2(r.max.x + 2.0, mid + 1.0)), 0.0, egui::Color32::from_rgb(220, 220, 214));
                 let cap = grid.as_ref().map_or(1.0, |g| g.cap).max(1.0);
                 let s = (reserve / cap).clamp(0.0, 1.0) as f32;
-                p.rect_filled(egui::Rect::from_min_max(egui::pos2(r.max.x - 3.0, r.max.y - s * bh), egui::pos2(r.max.x, r.max.y)), 0.0, RESERVE);
+                p.rect_filled(egui::Rect::from_min_max(egui::pos2(r.min.x, r.max.y - 2.0), egui::pos2(r.min.x + s * bw, r.max.y)), 0.0, RESERVE);
+                p.rect_filled(egui::Rect::from_min_max(egui::pos2(mid - 1.0, r.min.y - 2.0), egui::pos2(mid + 1.0, r.max.y + 2.0)), 0.0, egui::Color32::from_rgb(220, 220, 214));
                 let at = resp.hover_pos();
                 let resp = resp.on_hover_ui_at_pointer(|ui| {
                     let Some(g) = &grid else {
                         ui.label("NO ENERGY BOOKS");
                         return;
                     };
-                    let up = at.is_some_and(|q| q.y < mid);
-                    if up {
+                    let right = at.is_some_and(|q| q.x >= mid);
+                    if right {
                         ui.label(egui::RichText::new(format!("MADE  {}", crate::power::power(made, false))).color(SURPLUS).strong());
                         for (n, v) in dft_sim::energy::SOURCE_NAMES.iter().zip(g.made_rate) {
                             if v > 0.0 {
@@ -192,16 +219,14 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                     }
                     ui.separator();
                     ui.label(egui::RichText::new(format!("NET  {}", crate::power::power(hud.net, true))).color(if hud.net >= 0.0 { SURPLUS } else { DEFICIT }));
+                    ui.label(egui::RichText::new(format!("STORED  {} OF {}", crate::power::energy(reserve), crate::power::energy(g.cap))).color(RESERVE));
                     ui.label(egui::RichText::new("CLICK  THE FULL BOOKS").color(DIM).size(px * 0.8));
                 });
                 open_energy = resp.clicked();
-                let lr = ui.vertical(|ui| {
-                    ui.label(egui::RichText::new("ENERGY").color(DIM).size(px * 0.8));
-                    ui.label(egui::RichText::new(crate::power::energy(reserve)).size(px * 1.3));
-                    ui.label(egui::RichText::new(crate::power::power(hud.net, true)).color(if hud.net >= 0.0 { SURPLUS } else { DEFICIT }).size(px * 0.8));
-                });
+                let stored = ui.label(egui::RichText::new(crate::power::energy(reserve)).strong());
+                ui.label(egui::RichText::new(crate::power::power(hud.net, true)).color(if hud.net >= 0.0 { SURPLUS } else { DEFICIT }));
                 if let Some(g) = &grid {
-                    lr.response.on_hover_ui(|ui| {
+                    stored.on_hover_ui(|ui| {
                         ui.label(egui::RichText::new(format!("STORED  {} OF {}", crate::power::energy(reserve), crate::power::energy(g.cap))).color(RESERVE).strong());
                         if g.digesting > 0.0 {
                             ui.label(egui::RichText::new(format!("STILL DIGESTING  {}", crate::power::energy(g.digesting))).color(DIM));
@@ -218,8 +243,9 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                         }
                     });
                 }
-            });
-        });
+            }
+        }
+        ui.allocate_rect(rect, egui::Sense::hover());
     });
     if open_matter {
         hud.matter = !hud.matter;

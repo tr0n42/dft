@@ -73,7 +73,7 @@ const DEVICES: [&str; 5] = ["Furnace", "Fission", "Fusion", "Antimatter", "Black
 const NOTE_S: f64 = 8.0;
 
 #[allow(clippy::too_many_arguments)]
-fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>, fleet: Res<crate::drones::Fleet>, mut clip: ResMut<crate::tape::Clip>) -> Result {
+fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Watch>, mut cam: ResMut<crate::camera::Camera>, view: Res<crate::view::View>, time: Res<Time<Real>>, _fleet: Res<crate::drones::Fleet>, mut clip: ResMut<crate::tape::Clip>) -> Result {
     // (Not over the campaign's screens: campaign.rs.)
     if crate::campaign::covering() {
         return Ok(());
@@ -91,22 +91,8 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
             });
         });
     }
-    // The game's clock and speed, top left (Benjamin, 14 Dec: "a timer up in the bottom left of the
-    // screen along with a record button"; moved to the top left on 29 Dec, the run tree keeping the
-    // bottom left, and the Record button into the debug panels: "rearrange all the UI elements to
-    // provide a more streamlined UX in general").
+    // (The game's clock and speed are at the left end of the top strip: hud.rs.)
     let m = crate::dev::MARGIN;
-    egui::Area::new(egui::Id::new("clock")).anchor(egui::Align2::LEFT_TOP, [m, m]).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let t = fleet.clock.max(0.0);
-                ui.label(egui::RichText::new(format!("{}:{:04.1}", (t / 60.0).floor() as u64, t % 60.0)).monospace().strong());
-                let speed = crate::sim::SPEEDS[run.0.control.lock().speed.min(crate::sim::SPEEDS.len() - 1)];
-                let paused = run.0.control.lock().paused;
-                ui.label(egui::RichText::new(if paused { "PAUSED".into() } else if speed.is_finite() { format!("{speed}x") } else { "max".into() }).weak());
-            });
-        });
-    });
     // (Everything below is for testing: only with the debug panels open, dev.rs.)
     if !crate::dev::debug() {
         return Ok(());
