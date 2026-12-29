@@ -388,3 +388,18 @@ Benjamin, on the sky behind the pebble:
   with dark rimmed pillars, combed reflection wisps, dust lanes, filament shells, ring/hourglass planetaries, knot-like
   globulars, spiral/edge-on/elliptical galaxies), sized honestly (most too small to be more than a point).
 - DSOs in the Hubble palette: oxygen teal at the hot core, hydrogen gold, sulphur rust at the edges.
+
+## 29 Dec 2026: detail and colour by distance; each object its own band
+
+Benjamin, on the new deep-sky objects ("not bad"):
+
+> "reduce the detail inside far away nebulae. the striation should only be for very close ones. also, fade away from
+> the hubble false color into more traditional full spectrum light as the objects increase in distance from us. the
+> issue that I'm seeing is that they all kind of look the same so I want some way of making varied objects despite
+> them not looking truly realistic. almost as if the viewer could see in bandwidths that humans can't."
+
+**Lessons.**
+- Inner structure (streaks, pillars, filaments) is for near objects only; far ones are smooth.
+- False colour is a near-field treatment; with distance colour fades to what the eye would see.
+- Variety beats realism in the sky: near objects each seen in their own invisible band (Hubble, two-line, near and mid
+  infrared, X-ray, ultraviolet, radio), so no two look alike.

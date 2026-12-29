@@ -438,7 +438,7 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
         // (Fainter the farther: the near ones bright, the far ones a ghost.)
         let near = (0.6 / dist).sqrt().clamp(0.3, 1.0);
         let bright = (t.powf(0.4) * f.bright * near).min(1.0);
-        dso(&mut img, f.kind, f.seed, (cx, cy), rad, band_axis, bright);
+        dso(&mut img, f.kind, f.seed, (cx, cy), rad, band_axis, bright, dist);
     }
     // Globular clusters: the galaxy's own, old and round in the halo round the core, as they look
     // from tens of thousands of light-years: a knot of a few texels, its brightest stars picked out
@@ -610,10 +610,95 @@ fn smooth(a: f64, b: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The band a near object is seen in, as if the eye saw past the light humans see (Benjamin,
+/// 29 Dec): the space telescopes' false colours, each mapping a cloud's hot heart (t 0) through
+/// its body to its cool edge (t 1) onto its own colours.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Band {
+    /// The Hubble palette: oxygen teal, hydrogen gold, sulphur rust.
+    Hubble,
+    /// Two-line (hydrogen and oxygen): cyan heart, pale pink body, deep red edge.
+    Bicolour,
+    /// Near infrared (Webb): pale blue-white gas, amber body, brown-red dust.
+    NearInfrared,
+    /// Mid infrared (Spitzer): green heart, orange body, crimson edge.
+    MidInfrared,
+    /// X-rays (Chandra): white-gold heart, violet body, deep blue edge.
+    XRay,
+    /// Ultraviolet: white heart, violet-blue body, magenta edge.
+    Ultraviolet,
+    /// Radio: yellow heart, green body, dark teal edge.
+    Radio,
+}
+
+impl Band {
+    fn pick(u: f64) -> Band {
+        // (The Hubble palette most often, the rest alike.)
+        const ALL: [Band; 7] = [Band::Hubble, Band::Bicolour, Band::NearInfrared, Band::MidInfrared, Band::XRay, Band::Ultraviolet, Band::Radio];
+        if u < 0.34 { Band::Hubble } else { ALL[1 + ((u - 0.34) / 0.66 * 6.0).min(5.0) as usize] }
+    }
+
+    fn col(self, t: f64) -> [f64; 3] {
+        let stops: [[f64; 3]; 3] = match self {
+            Band::Hubble => return hubble(t),
+            Band::Bicolour => [[0.35, 0.85, 1.0], [0.92, 0.72, 0.78], [0.85, 0.15, 0.22]],
+            Band::NearInfrared => [[0.75, 0.85, 1.0], [1.0, 0.72, 0.36], [0.62, 0.26, 0.12]],
+            Band::MidInfrared => [[0.42, 1.0, 0.52], [1.0, 0.6, 0.2], [0.8, 0.12, 0.26]],
+            Band::XRay => [[1.0, 0.95, 0.72], [0.66, 0.36, 1.0], [0.2, 0.26, 0.82]],
+            Band::Ultraviolet => [[0.95, 0.95, 1.0], [0.56, 0.5, 1.0], [0.72, 0.2, 0.72]],
+            Band::Radio => [[1.0, 0.95, 0.32], [0.3, 0.86, 0.42], [0.1, 0.42, 0.5]],
+        };
+        ramp(&stops, t)
+    }
+}
+
+/// Three colours spread over t 0..1.
+fn ramp(s: &[[f64; 3]; 3], t: f64) -> [f64; 3] {
+    let t = t.clamp(0.0, 1.0) * 2.0;
+    let (a, b, k) = if t < 1.0 { (s[0], s[1], t) } else { (s[1], s[2], t - 1.0) };
+    [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
+}
+
+/// How an object is coloured: its band close by, fading with distance (`true_k`, 0 to 1) to the
+/// light the eye would see from its kind (hydrogen's pink-red, dust's blue, oxygen's green-teal).
+struct Look {
+    band: Band,
+    kind: Kind,
+    true_k: f64,
+}
+
+impl Look {
+    fn col(&self, t: f64) -> [f64; 3] {
+        let f = self.band.col(t);
+        let seen = match self.kind {
+            Kind::Reflection => [0.55, 0.66, 1.0],
+            Kind::Planetary => ramp(&[[0.5, 0.95, 0.85], [0.6, 0.8, 0.85], [1.0, 0.36, 0.42]], t),
+            Kind::Remnant => ramp(&[[0.55, 0.85, 0.85], [0.95, 0.5, 0.55], [1.0, 0.36, 0.38]], t),
+            _ => ramp(&[[0.92, 0.78, 0.9], [1.0, 0.42, 0.52], [0.82, 0.22, 0.32]], t),
+        };
+        let k = self.true_k;
+        [f[0] + (seen[0] - f[0]) * k, f[1] + (seen[1] - f[1]) * k, f[2] + (seen[2] - f[2]) * k]
+    }
+}
+
 /// One nebula, remnant or dust cloud on the panorama, at `c` (texels), `rad` texels across its
 /// main body, lying at `axis` (the band's direction there), `bright` 0..1.
-fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: f64, bright: f64) {
+///
+/// Benjamin, 29 Dec: "reduce the detail inside far away nebulae. the striation should only be for
+/// very close ones. also, fade away from the hubble false color into more traditional full
+/// spectrum light as the objects increase in distance from us ... I want some way of making varied
+/// objects despite them not looking truly realistic. almost as if the viewer could see in
+/// bandwidths that humans can't." So `dist` (kpc) sets how much inner detail it shows (`near`:
+/// streaks, pillars and filaments only close by) and how far its colour has gone from its band
+/// (each near object seen in a band of its own, `Band`) to the light the eye would see.
+#[allow(clippy::too_many_arguments)]
+fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: f64, bright: f64, dist: f64) {
     let u = |k: i64| unit(hash(h, k, 0, 0xD50));
+    let near = smooth(2.5, 0.35, dist);
+    let look = Look { band: Band::pick(u(90)), kind, true_k: smooth(0.6, 4.0, dist) };
+    let hubble = |t: f64| look.col(t);
+    // (The octaves of its inner noise: two far off, five close by.)
+    let oct = 2 + (3.0 * near).round() as u32;
     // Too small to show a shape: a planetary is then a coloured star; anything else not shown.
     if rad < 1.6 {
         if kind == Kind::Planetary && bright > 0.25 {
@@ -645,31 +730,37 @@ fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: 
                 (a.cos() * r * stretch, a.sin() * r, 0.35 + 0.45 * u(30 + k as i64))
             }).collect();
             let star = (blobs[0].0 * 0.4 + (u(5) - 0.5) * 0.3, blobs[0].1 * 0.4 + (u(6) - 0.5) * 0.3);
-            let dusty = 0.35 + 0.5 * u(7);
+            // (Each its own: how dusty, how torn, how fine its grain, how wide its hot heart.)
+            let dusty = if u(7) < 0.25 { 0.0 } else { 0.25 + 0.65 * u(71) } * near;
+            let torn = (0.15 + 0.5 * u(72)) * (0.4 + 0.6 * near);
+            let grain = 2.5 + 4.0 * u(73);
+            let heart = 0.45 + 0.8 * u(74);
             for dy in -n..=n {
                 for dx in -n..=n {
                     let (x, y) = rot2(dx as f64 / rad, dy as f64 / rad, rot);
-                    let (wx, wy) = warp(h, x, y, 0.35);
+                    let (wx, wy) = warp(h, x, y, torn);
                     let body = blobs.iter().map(|&(bx, by, br)| (-(((wx - bx) / stretch).powi(2) + (wy - by).powi(2)) / (br * br)).exp()).fold(0.0, f64::max);
                     if body < 0.02 {
                         continue;
                     }
-                    let tex = 0.45 + 0.9 * fbm(h, wx * 4.0, wy * 4.0, 5);
-                    let dens = (body * tex).min(1.4);
-                    let ion = ((wx - star.0).hypot(wy - star.1) / 0.75 + (fbm(h ^ 0x33, wx * 3.0, wy * 3.0, 3) - 0.5) * 0.6).clamp(0.0, 1.0);
+                    let tex = 0.85 + (fbm(h, wx * grain, wy * grain, oct) - 0.45) * (0.4 + 0.6 * near) * 2.0;
+                    let dens = (body * tex.max(0.0)).min(1.4);
+                    let ion = ((wx - star.0).hypot(wy - star.1) / heart + (fbm(h ^ 0x33, wx * 3.0, wy * 3.0, 3) - 0.5) * 0.6 * near).clamp(0.0, 1.0);
                     let col = hubble(0.05 + ion * 0.92);
                     // Pillars and lanes: ridges of dust, thicker away from the cluster.
                     let rid = ridged(h ^ 0x77, wx * 1.8, wy * 1.8 + 1.3, 4);
                     let dust = smooth(0.84, 0.96, rid) * dusty * smooth(0.15, 0.55, ion) * body.min(1.0);
-                    let rim = (smooth(0.76, 0.84, rid) - smooth(0.84, 0.9, rid)).max(0.0) * smooth(0.1, 0.4, ion) * 1.4;
+                    let rim = (smooth(0.76, 0.84, rid) - smooth(0.84, 0.9, rid)).max(0.0) * smooth(0.1, 0.4, ion) * 0.7 * near * (dusty > 0.0) as i32 as f64;
                     let a = dens * bright * 1.25;
                     dim_px(img, c.0 + dx as f64, c.1 + dy as f64, dust * 0.8);
+                    // (Never burnt to white: a soft shoulder over 0.6.)
                     let lit = a * (1.0 - dust) + rim * a;
+                    let lit = if lit > 0.6 { 0.6 + (lit - 0.6) / (1.0 + (lit - 0.6) * 2.5) } else { lit };
                     add_px(img, c.0 + dx as f64, c.1 + dy as f64, [col[0] * lit, col[1] * lit, col[2] * lit]);
                 }
             }
-            // Its young stars, blue-white, round the cluster.
-            for k in 0..(3 + (u(8) * 8.0) as i64) {
+            // Its young stars, blue-white, round the cluster (picked out only close by).
+            for k in 0..((3.0 + u(8) * 8.0) * near) as i64 {
                 let (sx, sy) = (star.0 + (u(40 + k) - 0.5) * 0.4, star.1 + (u(60 + k) - 0.5) * 0.4);
                 let (px, py) = rot2(sx * rad, sy * rad, -rot);
                 add_px(img, c.0 + px, c.1 + py, [0.75 * bright, 0.85 * bright, 1.0 * bright]);
@@ -687,7 +778,7 @@ fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: 
                     if env <= 0.0 {
                         continue;
                     }
-                    let streak = fbm(h, wx * 1.2, wy * 9.0, 5);
+                    let streak = 0.5 + (fbm(h, wx * 1.2, wy * (2.0 + 7.0 * near), oct) - 0.5) * (0.3 + 0.7 * near);
                     let a = env * env * (0.3 + streak) * bright * 0.9;
                     let col = hubble(0.03 + 0.15 * streak);
                     add_px(img, c.0 + dx as f64, c.1 + dy as f64, [col[0] * a * 0.9, col[1] * a * 0.9, col[2] * a]);
@@ -706,8 +797,8 @@ fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: 
                     if env <= 0.0 {
                         continue;
                     }
-                    let lane = smooth(0.74, 0.95, ridged(h, wx * 1.5, wy * 1.5, 4)) * 0.7;
-                    let core = smooth(0.48, 0.75, fbm(h ^ 0x9, wx * 1.4, wy * 1.4, 4)) * 0.8;
+                    let lane = smooth(0.74, 0.95, ridged(h, wx * 1.5, wy * 1.5, oct)) * 0.7 * near;
+                    let core = smooth(0.48, 0.75, fbm(h ^ 0x9, wx * 1.4, wy * 1.4, oct)) * 0.8;
                     dim_px(img, c.0 + dx as f64, c.1 + dy as f64, (lane + core).min(0.92) * env);
                 }
             }
@@ -721,7 +812,7 @@ fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: 
                     let (x, y) = rot2(dx as f64 / rad, dy as f64 / rad, rot);
                     let (wx, wy) = warp(h, x, y, 0.08);
                     let r = (wx * wx / (stretch * stretch) + wy * wy).sqrt();
-                    let nz = fbm(h, wx * 5.0, wy * 5.0, 3);
+                    let nz = 0.5 + (fbm(h, wx * 5.0, wy * 5.0, 3) - 0.5) * near;
                     let (inner, rim) = match shape {
                         0 => ((1.0 - ((r - 0.6) / 0.3).abs()).max(0.0), (1.0 - ((r - 0.88) / 0.1).abs()).max(0.0)),
                         1 => {
@@ -748,7 +839,7 @@ fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: 
                     let (wx, wy) = warp(h, x, y, 0.12);
                     let r = (wx * wx + wy * wy).sqrt();
                     let th = wy.atan2(wx);
-                    let fil = ridged(h, wx * 6.0, wy * 6.0, 4).powf(6.0);
+                    let fil = ridged(h, wx * 6.0, wy * 6.0, oct).powf(1.0 + 5.0 * near) * (0.5 + 0.5 * near) + 0.25 * (1.0 - near);
                     let a = if young {
                         let fill = (1.0 - r).max(0.0);
                         let col = hubble(0.6 + 0.3 * fil);
