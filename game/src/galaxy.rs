@@ -258,11 +258,18 @@ impl Spot {
         let r0 = 5.5 + 5.0 * p(1);
         let a0 = std::f64::consts::TAU * p(2);
         let pos = [r0 * a0.cos(), r0 * a0.sin(), (p(3) - 0.5) * 0.04];
+        let _ = (g, u);
+        Spot::at(pos, body_seed)
+    }
+
+    /// The view from `pos` (kpc, the galaxy's frame), its frame turned by `view_seed` (the galaxy
+    /// viewer puts the eye anywhere).
+    pub fn at(pos: [f64; 3], view_seed: u64) -> Spot {
+        let u = |k: i64| unit(hash(view_seed, k, 1, 0x5B07));
         // The band tilted across the view: the view's pole tipped from the galaxy's by 50-70
         // degrees, turned about it by the seed.
         let tilt = (50.0 + 20.0 * u(4)).to_radians();
         let spin = std::f64::consts::TAU * u(5);
-        let _ = g;
         let zv = [tilt.sin() * spin.cos(), tilt.sin() * spin.sin(), tilt.cos()];
         let any = if zv[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
         let xv = norm(cross(any, zv));
@@ -352,6 +359,12 @@ fn stepped(c: [f64; 3], x: usize, y: usize, levels: f64) -> [u8; 3] {
 pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
     let g = Galaxy::new(galaxy_seed);
     let spot = Spot::for_body(&g, body_seed);
+    sky_at(&g, &spot, galaxy_seed ^ body_seed.rotate_left(17), band)
+}
+
+/// The sky from `spot` in galaxy `g`, `s` seeding its stars and far galaxies.
+pub fn sky_at(g: &Galaxy, spot: &Spot, s: u64, band: f64) -> Vec<u8> {
+    let (g, spot) = (*g, *spot);
     let (cw, ch) = (W / COARSE, H / COARSE);
     // The diffuse light, coarse, in threads.
     let mut coarse = vec![(0.0f64, 0.0f64, 1.0f64); cw * ch];
@@ -390,7 +403,6 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
         let yy = (a.1 * (1.0 - tx) + b.1 * tx) * (1.0 - ty) + (c.1 * (1.0 - tx) + d.1 * tx) * ty;
         (o, yy)
     };
-    let s = galaxy_seed ^ body_seed.rotate_left(17);
     for j in 0..H {
         for i in 0..W {
             let (o, y) = sample(i as f64, j as f64);

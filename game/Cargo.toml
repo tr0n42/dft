@@ -22,6 +22,10 @@ path = "src/bin/floraview.rs"
 name = "machineview"
 path = "src/bin/machineview.rs"
 
+[[bin]]
+name = "galaxyview"
+path = "src/bin/galaxyview.rs"
+
 [dependencies]
 dft-sim = { path = ".." }
 # Only what the game uses: the 2D renderer and its window (no 3D, glTF,
