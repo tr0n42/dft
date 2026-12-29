@@ -83,6 +83,10 @@ from each review here, and never marks them liked on its own.
 - **Taming, aimed** (every OC branch). First it shrinks the harm (the `<kind>_oc_hazard` factor, built 28 Dec), then it aims it at defenders and fauna, not cutters: destruction becomes the hunt. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 - **The rigs' levers as tier ladders** (each unit's run branch): tiller reach 4 -> 6 -> 9 -> 13 m; fracker tentacles 6 -> 8 -> 10 -> 12, reach 40 -> 55 -> 75, band 3.5 -> 4.5 -> 6; express loads 12 -> 18 -> 27 -> 40, spots 2 -> 3 -> 4; dowser range 320 -> 450 -> 640, loosen 8 -> 12 -> 16; tender ration 1500 -> 2250 -> 3400; helios kites 60 -> 90 -> 135 -> 200; maw layer 3 -> 4 -> 5.5; shepherd radius 7 -> 10 -> 14 -> 20. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 
+- **Descent** (Swarm, on pebbles). The mother swarm hovers lower; on a pebble the lift is nearly the whole trip, so it pays where it measured nothing on the 1 km rock. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **Remnant brood** (late in a run). Breeds long-lived cutters for the site, so leaving a remnant costs the run less. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **Cutter flight / reach for direct delivery** (Cutters). While cutters fly their own loads home (before HAULERS), each trip is about 2 × lift ÷ speed; worth more on each bigger rung if the mother swarm's height grows with the body. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+
 ## Meta (between runs; swarm and game progression, unlocks)
 
 - **One cell kind per Accumulator device.** Unlocking the fission device unlocks fission cells, and so on (Benjamin, 20 Dec: "following each tech level of the accumulator"). from: docs/critiques/2026-12-20-energy-ships/gameflow.md. Status: idea.
@@ -139,6 +143,14 @@ from each review here, and never marks them liked on its own.
 - **Doctrine** (one node per kind). Where a rig goes: the Dowser to uncharted frontier, the Shepherd to the richest disc, the Tender to the most-worn flock, the Express to the fastest-growing queue. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 - **Assay halter** (Shepherd). It cuts its sphere where the disc holds most of an element the Forge is pricing: the 1:1 cash-in becomes a targeted buy. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 - **Seismic census** (Dowser line, Elite+). What the Dowser hears on this body raises the odds the next survey offers a Heart or a rich body. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+
+- **OUTPOSTS** (with RETURN TO SWARM): site efficiency, more sites, remnant share, site core (samples only), as proposed; the transit loss through the existing `pulse_share(ly)`, so PULSE LENS, PULSE ORDER and TIGHT PULSE pay for sites too. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **The offline window** (hours, rate and length): starts small and is raised by nodes (Cookie Clicker's Twin Gates: 5% for about an hour to start). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **FUEL STORES** (PROVISION). The mother swarm's store as the cutters-only run's purse, +25% a tier; its organs thin as it drains. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **SITE DOCTRINE.** The remnant's make-up set by priority weights (cutters, haulers, weapons). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **GARRISON.** Weapons left with a remnant; an unarmed one can be held off for good by defences (the site shows HELD). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **HEART WATCH.** A site never takes a Heart, but when it bares one it calls the swarm back for a short active run to claim it. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **BIGGER BODIES paired with RETURN TO SWARM**: sites only pay on bodies that take hours. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -201,6 +213,10 @@ from each review here, and never marks them liked on its own.
 - **Gravid** (game changer). At the end of its length the Eater of Worlds splits into two worms of half its length, each splitting again while energy lasts. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 - **Budding hive** (game changer). A full Phage splits into two before it walks on. from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
 - **Swarming sun** (game changer). Helios kites are carried home as mass and keep a ring at the master swarm, landing with every run (machines cross the pulse, energy doesn't). from: docs/critiques/2026-12-28-unit-set/gameflow.md. Status: idea.
+
+- **+10% site efficiency.** from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **Remnant brood** (new behaviour). A site puts a share of what it eats back into machines: its rate climbs on an S-curve until the body runs out. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **Spore drift** (game changer). A finished site pulses its remnant to the nearest uneaten body on the map, pays the pulse and starts again: the sector goes quiet on its own. TAPPED WORLDS and SPORE PULSE recast as site upgrades (sites ship mass only; energy doesn't cross the pulse). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 
 ## Hooks to keep open
 
@@ -265,3 +281,10 @@ stays possible later.
 - **The rigs' levers as progression data** (major). They are read from the live tuning file with code defaults; a `RigLevers` table per kind in economy.toml (recorded like "meta") and levers.toml rows are needed before the run tree can raise them. from: docs/critiques/2026-12-28-unit-set/gameflow.md.
 - **The Dowser's sight in the sim** (major). Its charting is drawn on the screen only; charted cells should open survey zones and frontier in the sim, and "heard" Hearts become state tunnelers and offers can read. from: docs/critiques/2026-12-28-unit-set/gameflow.md.
 - **Rig health, use counts, a site rule per kind, energy draw for every rig** (minor). Durability has nothing to act on; the Shepherd's single use and the Eater's once a run are prose; every rig lands over the busiest flock. from: docs/critiques/2026-12-28-unit-set/gameflow.md.
+- **Unlocking a unit and a run branch through meta** (major). `apply_overlay` only adds or sets numbers; an on/off per unit and per branch, read through the overlay, hiding a locked branch, is needed before HAULERS can be the first unlock. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **A choice inside a one-branch run** (major). Weights per line, or a second branch from the first run (Benjamin's own first asteroid had Cutter, Hauler and Swarm). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **A site's rate from the calibrated estimate on the remaining body**, not the run's last minutes (the core finale is its slowest window); RunReport keeps no rate over time. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **A site gate on share eaten**, the core as the site's finale (samples only). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **A list of sites in the master book**, each with a real-time stamp, on play seconds; the remnant's machines come home as mass when a site ends. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **An arrival without a cargo ship first**, and a time estimate that can price a 3-minute pebble run (today's fit is on 389-752 m bodies with a fixed 450 s ramp). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **Fix the hauler run branch before HAULERS is unlock #1** (every best plan leaves haulers at 0 today). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
