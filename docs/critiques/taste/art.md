@@ -375,3 +375,16 @@ Benjamin, watching the small start (a 50 m pebble, cutters only):
 - The sky's ordered dither was too strong: background dither should break up banding, not show as a pattern.
 - The background needs depth: brightness falling off with distance (faint far stars and nebulae, few bright near ones),
   the whole sky a little under the foreground.
+
+## 29 Dec 2026: deep-sky objects with real shapes
+
+Benjamin, on the sky behind the pebble:
+
+> "add more variation to the nebulae and large objects in the galaxy. everything kinda looks like polka dots on the
+> galatcis band. use some real qorld imagery to get the right vibe but in hubble false color for DSOs."
+
+**Lessons.**
+- Round soft discs read as polka dots: every deep-sky object gets the shape its real kind has (torn lobed emission
+  with dark rimmed pillars, combed reflection wisps, dust lanes, filament shells, ring/hourglass planetaries, knot-like
+  globulars, spiral/edge-on/elliptical galaxies), sized honestly (most too small to be more than a point).
+- DSOs in the Hubble palette: oxygen teal at the hot core, hydrogen gold, sulphur rust at the edges.

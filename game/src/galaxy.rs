@@ -406,143 +406,93 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
             img[j * W + i] = [k * (o * old[0] + y * young[0]), k * (o * old[1] + y * young[1]), k * (o * old[2] + y * young[2]) + 0.0015];
         }
     }
-    // Nebulae: the galaxy's own (`Galaxy::features`, shared with the Gateway's map), those near
-    // enough to show, seen through the dust between.
+    // Deep-sky objects: the galaxy's own (`Galaxy::features`, shared with the Gateway's map), those
+    // near enough to show, seen through the dust between. Each kind its own shape, after the
+    // pictures the space telescopes made of real ones, in the Hubble palette (Benjamin, 29 Dec:
+    // "add more variation to the nebulae and large objects in the galaxy. everything kinda looks
+    // like polka dots on the galatcis band. use some real qorld imagery to get the right vibe but
+    // in hubble false color for DSOs"): emission clouds lobed and torn, with dark pillars rimmed
+    // in light (the Eagle's pillars, Carina, the Lagoon); dust as lanes and threads (the Pipe, the
+    // Horsehead); remnants as broken filament shells (the Veil, the Crab); planetaries as rings,
+    // hourglasses and nested shells (the Helix, the Butterfly, the Cat's Eye), mostly too small to
+    // be more than a coloured star; globular clusters as tiny knots of stars; dwarf galaxies as
+    // ragged clouds with pink knots (the Magellanic Clouds); galaxies far off the band as spirals,
+    // edge-on discs with a dust lane, and ellipticals (Andromeda, the Sombrero, M87).
     let feats = g.features();
+    let gal_z = [0.0, 0.0, 1.0];
     for f in feats.iter().filter(|f| matches!(f.kind, Kind::Emission | Kind::Reflection | Kind::Dark | Kind::Planetary | Kind::Remnant | Kind::Complex)) {
-        let h = f.seed;
-        let p = f.pos;
-        let v = [p[0] - spot.pos[0], p[1] - spot.pos[1], p[2] - spot.pos[2]];
+        let v = [f.pos[0] - spot.pos[0], f.pos[1] - spot.pos[1], f.pos[2] - spot.pos[2]];
         let dist = dot(v, v).sqrt();
-        if dist < 1e-6 || (f.kind == Kind::Planetary && dist > 3.0) {
+        if dist < 1e-6 {
             continue;
         }
         let d = norm(v);
-        let size_kpc = f.size;
-        let (col, mode) = match f.kind {
-            Kind::Emission | Kind::Complex => ([1.0, 0.28, 0.32], 0),
-            Kind::Reflection => ([0.38, 0.55, 1.0], 0),
-            Kind::Dark => ([0.0, 0.0, 0.0], 1),
-            Kind::Planetary => ([0.35, 1.0, 0.8], 2),
-            _ => ([1.0, 0.45, 0.4], 3),
-        };
-        let ang = (size_kpc / dist).atan();
-        let rad_px = ang / std::f64::consts::PI * H as f64;
-        if rad_px < 2.0 && mode != 2 {
-            continue;
-        }
-        let rad_px = (rad_px * 1.6).clamp(3.0, 220.0);
+        let ang = (f.size / dist).atan();
+        let rad = ang / std::f64::consts::PI * H as f64 * 1.6;
         let (cx, cy) = spot.texel(d);
+        // (Along the band here, on the panorama: clouds in the disc lie along it.)
+        let tdir = norm(cross(gal_z, d));
+        let (bx, by) = spot.texel(norm([d[0] + tdir[0] * 0.01, d[1] + tdir[1] * 0.01, d[2] + tdir[2] * 0.01]));
+        let band_axis = { let (mut dx, dy) = (bx - cx, by - cy); if dx > W as f64 / 2.0 { dx -= W as f64 } else if dx < -(W as f64) / 2.0 { dx += W as f64 } dy.atan2(dx) };
         let (_, _, t) = march(&g, spot.pos, d, dist);
-        // (Fainter the farther: the near ones bright, the far ones a ghost (29 Dec, by distance).)
-        let near = (0.6 / dist).sqrt().clamp(0.2, 1.0);
-        let bright = (t.powf(0.5) * f.bright * near).min(1.0);
-        let n = (rad_px * 1.6).ceil() as i64;
-        for dy in -n..=n {
-            for dx in -n..=n {
-                let (x, y) = (cx as i64 + dx, cy as i64 + dy);
-                if y < 0 || y >= H as i64 {
-                    continue;
-                }
-                let x = x.rem_euclid(W as i64) as usize;
-                let y = y as usize;
-                let rr = ((dx * dx + dy * dy) as f64).sqrt() / rad_px;
-                let nz = fbm(h, dx as f64 / (rad_px * 0.45).max(1.0), dy as f64 / (rad_px * 0.45).max(1.0), 4);
-                let px_ = &mut img[y * W + x];
-                match mode {
-                    0 => {
-                        let a = ((1.0 - rr) * 1.4 + (nz - 0.5) * 1.6).clamp(0.0, 1.0) * bright;
-                        // (Hubble colours by place in the cloud: core blue, body gold, edge rust.)
-                        let t = (rr * 0.55 + 0.15 + (nz - 0.5) * 2.4).clamp(0.0, 1.0) * if f.kind == Kind::Reflection { 0.35 } else { 1.0 };
-                        let hc = hubble(t);
-                        let _ = col;
-                        for c in 0..3 {
-                            px_[c] += hc[c] * a;
-                        }
-                    }
-                    1 => {
-                        let a = ((1.0 - rr) * 1.5 + (nz - 0.5) * 1.8).clamp(0.0, 1.0) * 0.92;
-                        for c in px_.iter_mut() {
-                            *c *= 1.0 - a;
-                        }
-                    }
-                    2 => {
-                        let shell = (1.0 - ((rr - 0.75) / 0.25).abs()).clamp(0.0, 1.0);
-                        let rim = (1.0 - ((rr - 0.95) / 0.12).abs()).clamp(0.0, 1.0);
-                        let b = bright.max(0.5);
-                        let (inner, outer) = (hubble(0.12), hubble(0.85));
-                        for c in 0..3 {
-                            px_[c] += (inner[c] * shell + outer[c] * rim) * b;
-                        }
-                    }
-                    _ => {
-                        let shell = (1.0 - ((rr - 0.85) / 0.18).abs()).clamp(0.0, 1.0);
-                        let fil = ((nz - 0.45) * 4.0).clamp(0.0, 1.0);
-                        let a = shell * fil * bright;
-                        let hc = hubble(0.2 + 0.75 * (rr + (nz - 0.5) * 0.6));
-                        for c in 0..3 {
-                            px_[c] += hc[c] * a;
-                        }
-                    }
-                }
-            }
-        }
+        // (Fainter the farther: the near ones bright, the far ones a ghost.)
+        let near = (0.6 / dist).sqrt().clamp(0.3, 1.0);
+        let bright = (t.powf(0.4) * f.bright * near).min(1.0);
+        dso(&mut img, f.kind, f.seed, (cx, cy), rad, band_axis, bright);
     }
-    // Globular clusters: the galaxy's own, old and round in the halo round the core; the dwarf
-    // galaxies circling it, as wide soft clouds of stars.
+    // Globular clusters: the galaxy's own, old and round in the halo round the core, as they look
+    // from tens of thousands of light-years: a knot of a few texels, its brightest stars picked out
+    // round it (Omega Centauri, M13), never a soft disc.
     for f in feats.iter().filter(|f| f.kind == Kind::Globular) {
         let h = f.seed;
         let v = [f.pos[0] - spot.pos[0], f.pos[1] - spot.pos[1], f.pos[2] - spot.pos[2]];
         let dist = dot(v, v).sqrt().max(1e-3);
-        let d = norm(v);
-        let (cx, cy) = spot.texel(d);
-        let rad = ((f.size / dist).atan() / std::f64::consts::PI * H as f64 * 4.0).clamp(1.2, 6.0);
-        if f.bright * (8.0 / dist).min(1.0) < 0.6 {
+        let b = f.bright * (6.0 / dist).min(1.0);
+        if b < 0.35 {
             continue;
         }
-        let n = (rad * 2.0) as i64;
+        let (cx, cy) = spot.texel(norm(v));
+        let rad = ((f.size / dist).atan() / std::f64::consts::PI * H as f64 * 2.0).clamp(0.6, 3.5);
+        let n = (rad * 2.0).ceil() as i64;
         for dy in -n..=n {
             for dx in -n..=n {
-                let y = cy as i64 + dy;
-                if y < 0 || y >= H as i64 {
+                let rr = ((dx * dx + dy * dy) as f64).sqrt() / rad;
+                let core = (1.0 - rr).max(0.0).powf(2.0) * 0.7;
+                let resolved = if unit(hash(h, dx, dy, 5)) < 0.22 * (2.0 - rr).max(0.0) { 0.35 } else { 0.0 };
+                let a = (core + resolved) * b;
+                if a <= 0.0 {
                     continue;
                 }
-                let x = (cx as i64 + dx).rem_euclid(W as i64) as usize;
-                let rr = ((dx * dx + dy * dy) as f64).sqrt() / rad;
-                let a = (1.0 - rr).max(0.0).powf(1.5) * 0.8 * if unit(hash(h, dx, dy, 5)) < 0.7 { 1.0 } else { 0.4 };
-                let p = &mut img[y as usize * W + x];
-                p[0] += 1.0 * a;
-                p[1] += 0.9 * a;
-                p[2] += 0.7 * a;
+                add_px(&mut img, cx + dx as f64, cy + dy as f64, [1.0 * a, 0.88 * a, 0.66 * a]);
             }
         }
     }
+    // Dwarf galaxies circling it: ragged clouds, a bar of old stars, pink knots of star birth.
     for f in feats.iter().filter(|f| f.kind == Kind::Dwarf) {
         let v = [f.pos[0] - spot.pos[0], f.pos[1] - spot.pos[1], f.pos[2] - spot.pos[2]];
         let dist = dot(v, v).sqrt().max(1.0);
-        let d = norm(v);
-        let (cx, cy) = spot.texel(d);
+        let (cx, cy) = spot.texel(norm(v));
         let rad = ((f.size / dist).atan() / std::f64::consts::PI * H as f64).clamp(4.0, 60.0);
-        let n = (rad * 1.3) as i64;
+        let h = f.seed;
+        let rot = std::f64::consts::PI * unit(hash(h, 1, 0, 0));
+        let n = (rad * 1.5) as i64;
         for dy in -n..=n {
             for dx in -n..=n {
-                let y = cy as i64 + dy;
-                if y < 0 || y >= H as i64 {
-                    continue;
-                }
-                let x = (cx as i64 + dx).rem_euclid(W as i64) as usize;
-                let rr = ((dx * dx + dy * dy) as f64).sqrt() / rad;
-                let nz = fbm(f.seed, dx as f64 / (rad * 0.4), dy as f64 / (rad * 0.4), 4);
-                let a = ((1.0 - rr) * 1.2 + (nz - 0.5) * 1.4).clamp(0.0, 1.0) * 0.35 * f.bright;
-                let p = &mut img[y as usize * W + x];
-                p[0] += 0.85 * a;
-                p[1] += 0.85 * a;
-                p[2] += 0.95 * a;
+                let (u, w) = rot2(dx as f64, dy as f64, rot);
+                let (wu, ww) = warp(h, u / rad, w / rad, 0.5);
+                let e = (wu * wu / 1.0 + ww * ww / 0.45).sqrt();
+                let nz = fbm(h, wu * 3.0, ww * 3.0, 5);
+                let cloud = ((1.0 - e) * 1.3 + (nz - 0.5) * 1.6).clamp(0.0, 1.0);
+                let bar = (-(ww / 0.12).powi(2)).exp() * (1.0 - (wu.abs() / 0.6).min(1.0)) * 0.6;
+                let a = (cloud * 0.3 + bar * 0.3) * f.bright;
+                let knot = ((fbm(h ^ 0x51, wu * 9.0, ww * 9.0, 3) - 0.72) * 6.0).clamp(0.0, 1.0) * cloud;
+                add_px(&mut img, cx + dx as f64, cy + dy as f64, [0.8 * a + 0.9 * knot * 0.5, 0.82 * a + 0.3 * knot * 0.5, 0.95 * a + 0.55 * knot * 0.5]);
             }
         }
     }
-    // Galaxies far off the band: small smudges, and one big enough to show its shape.
-    for k in 0..10 {
+    // Galaxies far off the band: mostly specks and small smudges, a few big enough to show their
+    // kind: a spiral seen face-on, a disc edge-on with its dust lane, an elliptical's glow.
+    for k in 0..14 {
         let h = hash(s, k, 9, 0x6A);
         let mut d = norm([unit(hash(h, 1, 0, 0)) - 0.5, unit(hash(h, 2, 0, 0)) - 0.5, unit(hash(h, 3, 0, 0)) - 0.5]);
         if d[2].abs() < 0.35 {
@@ -550,30 +500,14 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
             d = norm(d);
         }
         let (cx, cy) = spot.texel(d);
-        let big = k == 0;
-        let (ra, rb) = if big { (26.0, 8.0) } else { (2.0 + 3.0 * unit(hash(h, 4, 0, 0)), 1.0 + 1.2 * unit(hash(h, 5, 0, 0))) };
-        let rot = std::f64::consts::PI * unit(hash(h, 6, 0, 0));
-        let n = ra.ceil() as i64 + 1;
-        for dy in -n..=n {
-            for dx in -n..=n {
-                let y = cy as i64 + dy;
-                if y < 0 || y >= H as i64 {
-                    continue;
-                }
-                let x = (cx as i64 + dx).rem_euclid(W as i64) as usize;
-                let (u, v) = (dx as f64 * rot.cos() + dy as f64 * rot.sin(), -dx as f64 * rot.sin() + dy as f64 * rot.cos());
-                let e = ((u / ra).powi(2) + (v / rb).powi(2)).sqrt();
-                if e > 1.0 {
-                    continue;
-                }
-                let lane = if big { 1.0 - 0.6 * (-(v / (rb * 0.18)).powi(2)).exp() * (e > 0.25) as i32 as f64 } else { 1.0 };
-                let a = (1.0 - e).powf(1.8) * if big { 0.9 } else { 0.5 } * lane;
-                let p = &mut img[y as usize * W + x];
-                p[0] += 0.95 * a;
-                p[1] += 0.85 * a;
-                p[2] += 0.8 * a;
-            }
-        }
+        let size = match k {
+            0 => 26.0,
+            1 => 14.0,
+            2 => 9.0,
+            _ => 1.5 + 4.0 * unit(hash(h, 4, 0, 0)).powf(2.0),
+        };
+        let kind = (unit(hash(h, 7, 0, 0)) * 3.0) as u32;
+        galaxy_far(&mut img, h, (cx, cy), size, kind);
     }
     // Stars: the bright ones as few as they are; most lie toward the band. Spectral colours as
     // the eye sees them (from blue-white O and B to orange-red M).
@@ -628,6 +562,261 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
         }
     }
     px
+}
+
+/// Light added to the panorama at texel (x, y) (wrapping round in longitude).
+fn add_px(img: &mut [[f64; 3]], x: f64, y: f64, c: [f64; 3]) {
+    let yi = y.floor() as i64;
+    if yi < 0 || yi >= H as i64 {
+        return;
+    }
+    let xi = (x.floor() as i64).rem_euclid(W as i64) as usize;
+    let p = &mut img[yi as usize * W + xi];
+    for k in 0..3 {
+        p[k] += c[k];
+    }
+}
+
+/// The panorama's light at texel (x, y) dimmed by `k` (0 none, 1 all of it).
+fn dim_px(img: &mut [[f64; 3]], x: f64, y: f64, k: f64) {
+    let yi = y.floor() as i64;
+    if yi < 0 || yi >= H as i64 {
+        return;
+    }
+    let xi = (x.floor() as i64).rem_euclid(W as i64) as usize;
+    for c in img[yi as usize * W + xi].iter_mut() {
+        *c *= 1.0 - k.clamp(0.0, 1.0);
+    }
+}
+
+fn rot2(x: f64, y: f64, a: f64) -> (f64, f64) {
+    (x * a.cos() + y * a.sin(), -x * a.sin() + y * a.cos())
+}
+
+/// A point pushed about by noise (domain warping): what turns blobs into torn clouds.
+fn warp(h: u64, x: f64, y: f64, amount: f64) -> (f64, f64) {
+    let wx = fbm(h ^ 0xA1, x * 1.7 + 3.1, y * 1.7, 4) - 0.5;
+    let wy = fbm(h ^ 0xB2, x * 1.7, y * 1.7 + 7.3, 4) - 0.5;
+    (x + wx * amount * 2.0, y + wy * amount * 2.0)
+}
+
+/// Ridges of noise (1 on the ridge): threads, lanes and filaments.
+fn ridged(h: u64, x: f64, y: f64, oct: u32) -> f64 {
+    1.0 - (2.0 * fbm(h, x, y, oct) - 1.0).abs()
+}
+
+fn smooth(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// One nebula, remnant or dust cloud on the panorama, at `c` (texels), `rad` texels across its
+/// main body, lying at `axis` (the band's direction there), `bright` 0..1.
+fn dso(img: &mut [[f64; 3]], kind: Kind, h: u64, c: (f64, f64), rad: f64, axis: f64, bright: f64) {
+    let u = |k: i64| unit(hash(h, k, 0, 0xD50));
+    // Too small to show a shape: a planetary is then a coloured star; anything else not shown.
+    if rad < 1.6 {
+        if kind == Kind::Planetary && bright > 0.25 {
+            let col = if u(1) < 0.5 { hubble(0.2) } else { hubble(0.5) };
+            add_px(img, c.0, c.1, [col[0] * 0.5 * bright, col[1] * 0.5 * bright, col[2] * 0.5 * bright]);
+        }
+        return;
+    }
+    let rad = rad.min(240.0);
+    // (Each its own lie and stretch: clouds in the disc along the band, the rest any way.)
+    let along = matches!(kind, Kind::Emission | Kind::Dark | Kind::Complex | Kind::Reflection);
+    let rot = if along { axis + (u(2) - 0.5) * 1.2 } else { std::f64::consts::TAU * u(2) };
+    let stretch = match kind {
+        Kind::Dark => 1.5 + 2.5 * u(3),
+        Kind::Reflection => 1.4 + 2.0 * u(3),
+        Kind::Emission | Kind::Complex => 1.0 + 1.4 * u(3),
+        _ => 1.0 + 0.4 * u(3),
+    };
+    let n = (rad * 1.7 * stretch.max(1.0)).ceil() as i64;
+    match kind {
+        Kind::Emission | Kind::Complex => {
+            // A few lobes round the young cluster that lights it; the light by how far from it
+            // (oxygen blue near, hydrogen gold, sulphur rust at the edges); dark pillars and lanes
+            // cut through it, rimmed bright where they face the cluster.
+            let lobes = 2 + (u(4) * if kind == Kind::Complex { 5.0 } else { 3.0 }) as usize;
+            let blobs: Vec<(f64, f64, f64)> = (0..lobes).map(|k| {
+                let a = std::f64::consts::TAU * u(10 + k as i64);
+                let r = 0.55 * u(20 + k as i64).sqrt();
+                (a.cos() * r * stretch, a.sin() * r, 0.35 + 0.45 * u(30 + k as i64))
+            }).collect();
+            let star = (blobs[0].0 * 0.4 + (u(5) - 0.5) * 0.3, blobs[0].1 * 0.4 + (u(6) - 0.5) * 0.3);
+            let dusty = 0.35 + 0.5 * u(7);
+            for dy in -n..=n {
+                for dx in -n..=n {
+                    let (x, y) = rot2(dx as f64 / rad, dy as f64 / rad, rot);
+                    let (wx, wy) = warp(h, x, y, 0.35);
+                    let body = blobs.iter().map(|&(bx, by, br)| (-(((wx - bx) / stretch).powi(2) + (wy - by).powi(2)) / (br * br)).exp()).fold(0.0, f64::max);
+                    if body < 0.02 {
+                        continue;
+                    }
+                    let tex = 0.45 + 0.9 * fbm(h, wx * 4.0, wy * 4.0, 5);
+                    let dens = (body * tex).min(1.4);
+                    let ion = ((wx - star.0).hypot(wy - star.1) / 0.75 + (fbm(h ^ 0x33, wx * 3.0, wy * 3.0, 3) - 0.5) * 0.6).clamp(0.0, 1.0);
+                    let col = hubble(0.05 + ion * 0.92);
+                    // Pillars and lanes: ridges of dust, thicker away from the cluster.
+                    let rid = ridged(h ^ 0x77, wx * 1.8, wy * 1.8 + 1.3, 4);
+                    let dust = smooth(0.84, 0.96, rid) * dusty * smooth(0.15, 0.55, ion) * body.min(1.0);
+                    let rim = (smooth(0.76, 0.84, rid) - smooth(0.84, 0.9, rid)).max(0.0) * smooth(0.1, 0.4, ion) * 1.4;
+                    let a = dens * bright * 1.25;
+                    dim_px(img, c.0 + dx as f64, c.1 + dy as f64, dust * 0.8);
+                    let lit = a * (1.0 - dust) + rim * a;
+                    add_px(img, c.0 + dx as f64, c.1 + dy as f64, [col[0] * lit, col[1] * lit, col[2] * lit]);
+                }
+            }
+            // Its young stars, blue-white, round the cluster.
+            for k in 0..(3 + (u(8) * 8.0) as i64) {
+                let (sx, sy) = (star.0 + (u(40 + k) - 0.5) * 0.4, star.1 + (u(60 + k) - 0.5) * 0.4);
+                let (px, py) = rot2(sx * rad, sy * rad, -rot);
+                add_px(img, c.0 + px, c.1 + py, [0.75 * bright, 0.85 * bright, 1.0 * bright]);
+            }
+        }
+        Kind::Reflection => {
+            // Wisps combed one way, blue, brightest round the star that lights them (the
+            // Pleiades' veils, the Witch Head).
+            for dy in -n..=n {
+                for dx in -n..=n {
+                    let (x, y) = rot2(dx as f64 / rad, dy as f64 / rad, rot);
+                    let (wx, wy) = warp(h, x / stretch, y, 0.25);
+                    let r = (wx * wx + wy * wy).sqrt();
+                    let env = (1.0 - r).max(0.0);
+                    if env <= 0.0 {
+                        continue;
+                    }
+                    let streak = fbm(h, wx * 1.2, wy * 9.0, 5);
+                    let a = env * env * (0.3 + streak) * bright * 0.9;
+                    let col = hubble(0.03 + 0.15 * streak);
+                    add_px(img, c.0 + dx as f64, c.1 + dy as f64, [col[0] * a * 0.9, col[1] * a * 0.9, col[2] * a]);
+                }
+            }
+            add_px(img, c.0, c.1, [0.9 * bright, 0.95 * bright, 1.0 * bright]);
+        }
+        Kind::Dark => {
+            // Lanes and threads of dust, long and branching, blotting out the stars behind (the
+            // Pipe, the dark rifts of the band), a head here and there (the Horsehead).
+            for dy in -n..=n {
+                for dx in -n..=n {
+                    let (x, y) = rot2(dx as f64 / rad, dy as f64 / rad, rot);
+                    let (wx, wy) = warp(h, x / stretch, y, 0.45);
+                    let env = smooth(1.0, 0.3, (wx * wx + wy * wy).sqrt());
+                    if env <= 0.0 {
+                        continue;
+                    }
+                    let lane = smooth(0.74, 0.95, ridged(h, wx * 1.5, wy * 1.5, 4)) * 0.7;
+                    let core = smooth(0.48, 0.75, fbm(h ^ 0x9, wx * 1.4, wy * 1.4, 4)) * 0.8;
+                    dim_px(img, c.0 + dx as f64, c.1 + dy as f64, (lane + core).min(0.92) * env);
+                }
+            }
+        }
+        Kind::Planetary => {
+            // A ring (the Helix, the Ring), an hourglass (the Butterfly, the Hourglass) or nested
+            // shells (the Cat's Eye): oxygen blue inside, hydrogen and sulphur rims outside.
+            let shape = (u(9) * 3.0) as u32;
+            for dy in -n..=n {
+                for dx in -n..=n {
+                    let (x, y) = rot2(dx as f64 / rad, dy as f64 / rad, rot);
+                    let (wx, wy) = warp(h, x, y, 0.08);
+                    let r = (wx * wx / (stretch * stretch) + wy * wy).sqrt();
+                    let nz = fbm(h, wx * 5.0, wy * 5.0, 3);
+                    let (inner, rim) = match shape {
+                        0 => ((1.0 - ((r - 0.6) / 0.3).abs()).max(0.0), (1.0 - ((r - 0.88) / 0.1).abs()).max(0.0)),
+                        1 => {
+                            let lobe = ((wx.abs() - 0.45).powi(2) / 0.16 + wy.powi(2) / (0.05 + 0.5 * wx.abs())).sqrt();
+                            ((1.0 - lobe).max(0.0), (1.0 - ((lobe - 0.9) / 0.15).abs()).max(0.0) * 0.8)
+                        }
+                        _ => ((1.0 - r / 0.5).max(0.0), ((1.0 - ((r - 0.7) / 0.08).abs()).max(0.0) + (1.0 - ((r - 0.95) / 0.06).abs()).max(0.0)) * 0.6),
+                    };
+                    let a = bright.max(0.4) * (0.7 + 0.6 * nz);
+                    let (ci, co) = (hubble(0.12), hubble(0.85));
+                    add_px(img, c.0 + dx as f64, c.1 + dy as f64, [(ci[0] * inner + co[0] * rim) * a * 0.6, (ci[1] * inner + co[1] * rim) * a * 0.6, (ci[2] * inner + co[2] * rim) * a * 0.6]);
+                }
+            }
+            add_px(img, c.0, c.1, [0.8 * bright, 0.9 * bright, 1.0 * bright]);
+        }
+        _ => {
+            // A supernova's remnant: a shell of tangled filaments, broken into arcs (the Veil),
+            // oxygen teal on the shocked edge and hydrogen red behind it; a small young one
+            // filled, its filaments round a blue glow (the Crab).
+            let young = u(9) < 0.3;
+            for dy in -n..=n {
+                for dx in -n..=n {
+                    let (x, y) = rot2(dx as f64 / rad, dy as f64 / rad, rot);
+                    let (wx, wy) = warp(h, x, y, 0.12);
+                    let r = (wx * wx + wy * wy).sqrt();
+                    let th = wy.atan2(wx);
+                    let fil = ridged(h, wx * 6.0, wy * 6.0, 4).powf(6.0);
+                    let a = if young {
+                        let fill = (1.0 - r).max(0.0);
+                        let col = hubble(0.6 + 0.3 * fil);
+                        let glow = (1.0 - r / 0.5).max(0.0).powi(2) * 0.4;
+                        add_px(img, c.0 + dx as f64, c.1 + dy as f64, [0.4 * glow * bright, 0.6 * glow * bright, 1.0 * glow * bright]);
+                        let k = fill * fil * bright * 0.9;
+                        [col[0] * k, col[1] * k, col[2] * k]
+                    } else {
+                        let shell = (1.0 - ((r - 0.85) / 0.22).abs()).max(0.0);
+                        let arcs = smooth(0.35, 0.6, fbm(h ^ 0x5, th.cos() * 2.0 + 5.0, th.sin() * 2.0, 3));
+                        let k = shell * arcs * fil * bright * 1.1;
+                        let edge = smooth(0.8, 0.95, r);
+                        let (teal, red) = (hubble(0.25), hubble(0.95));
+                        [(teal[0] * edge + red[0] * (1.0 - edge)) * k, (teal[1] * edge + red[1] * (1.0 - edge)) * k, (teal[2] * edge + red[2] * (1.0 - edge)) * k]
+                    };
+                    add_px(img, c.0 + dx as f64, c.1 + dy as f64, a);
+                }
+            }
+        }
+    }
+}
+
+/// A galaxy far off the band at `c`, `size` texels across: kind 0 a spiral face-on, 1 a disc
+/// edge-on with its dust lane, 2 an elliptical. Small ones are specks whatever they are.
+fn galaxy_far(img: &mut [[f64; 3]], h: u64, c: (f64, f64), size: f64, kind: u32) {
+    let u = |k: i64| unit(hash(h, k, 0, 0x6A1));
+    let rot = std::f64::consts::PI * u(1);
+    let tilt = match kind {
+        1 => 0.12 + 0.12 * u(2),
+        2 => 0.55 + 0.4 * u(2),
+        _ => 0.45 + 0.5 * u(2),
+    };
+    let n = (size * 1.2).ceil() as i64 + 1;
+    for dy in -n..=n {
+        for dx in -n..=n {
+            let (x, y) = rot2(dx as f64, dy as f64, rot);
+            let (x, y) = (x / size, y / (size * tilt));
+            let r = (x * x + y * y).sqrt();
+            if r > 1.2 {
+                continue;
+            }
+            let core = (-(r / 0.18).powi(2)).exp();
+            let a = match kind {
+                0 => {
+                    // Two arms winding out, knotted with blue star birth (Andromeda, M51).
+                    let th = y.atan2(x);
+                    let arm = ((2.0 * th - 6.0 * r.max(0.05).ln() + u(3) * 6.0).cos() * 0.5 + 0.5).powf(3.0);
+                    let disc = (1.0 - r).max(0.0);
+                    let knots = fbm(h, x * 6.0, y * 6.0, 3);
+                    let blue = arm * disc * knots;
+                    add_px(img, c.0 + dx as f64, c.1 + dy as f64, [0.35 * blue, 0.55 * blue, 0.9 * blue]);
+                    core * 0.9 + disc * 0.25 + arm * disc * 0.35
+                }
+                1 => {
+                    // A thin disc, a bulge, a dark lane along its middle (the Sombrero, NGC 891).
+                    let disc = (1.0 - r).max(0.0);
+                    let lane = 1.0 - 0.75 * (-(y / 0.22).powi(2)).exp() * smooth(0.15, 0.3, x.abs());
+                    (core * 0.9 + disc * 0.5) * lane
+                }
+                _ => {
+                    // An elliptical: a smooth glow falling off (M87).
+                    (1.0 - r).max(0.0).powf(2.2) * 0.9 + core * 0.4
+                }
+            };
+            let a = a * if size < 4.0 { 0.5 } else { 0.8 };
+            add_px(img, c.0 + dx as f64, c.1 + dy as f64, [0.95 * a, 0.86 * a, 0.75 * a]);
+        }
+    }
 }
 
 /// The galaxy every player shares (data/campaign.toml `galaxy = "shared"`).
