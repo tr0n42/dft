@@ -10,11 +10,18 @@
 //! than the tiller), and sends its wave down and out in a half circle: the
 //! fog lifts over it a little further than the last time, further in hard
 //! rock than in soft (the screen's fog: game/src/fog.rs through
-//! game/src/rigs.rs `charting`).
+//! game/src/rigs.rs `charting`). Its reach grows as r0 + k ln N with the
+//! slams N at a spot: stacked strikes raise the signal over the noise as the
+//! square root of N while the loss grows exponentially with distance, so
+//! each slam shows a bit more, less each time (the accuracy critic, 28 Dec).
+//! Water carries the wave about as well as firm rock, magma badly. The rock it
+//! loosens it pays for at the cutters' rate (`rig_break_cost`), and the lift of
+//! the cells it pushes aside; with too little in the store it holds its slam.
 //!
 //! Tiers: Elite (the listening ear) reaches half as far again and hears the
 //! body's Heart or core within three ranges; Overclocked (ECHO) now and
-//! then, at random, slams so hard one wave lifts the fog over a huge area,
+//! then, on a surge (the Overclocked failure fires on its surges: the art
+//! director, OC-A), slams so hard one wave lifts the fog over a huge area,
 //! and every slam shakes the cutters near it loose to their deaths.
 //!
 //! What the screen reads: `a` this slam's reach, `b` the last one's, `d`
@@ -32,17 +39,23 @@ pub const DOWSE_RAYS: usize = 25;
 /// Its head strikes this far ahead of its middle (m).
 const HEAD_AHEAD_M: f64 = 12.0;
 
+/// Its reach at a spot after `k` slams there (m): r0 + gain ln k.
+fn dowse_reach(r0: f64, gain: f64, k: f64) -> f64 {
+    r0 + gain * k.max(1.0).ln()
+}
+
 impl Sim {
     pub(super) fn dowser_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
         let oc = r.tier == Tier::Overclocked;
         let now = self.time();
-        // Upgradeable (the run tree's SOUNDING): first reach, reach gained a
-        // slam, range, cells loosened a slam; the echo's reach.
+        // Upgradeable (the run tree's SOUNDING): first reach, reach gained
+        // (times the log of the slams at a spot), range, cells loosened a slam;
+        // the echo's reach.
         let far = if elite { 1.5 } else { 1.0 };
         let r0 = self.world.tune.get("dowser_reach_m", 70.0) * far;
-        let gain = self.world.tune.get("dowser_step_m", 30.0) * far;
+        let gain = self.world.tune.get("dowser_gain_m", 115.0) * far;
         let range = self.world.tune.get("dowser_range_m", 320.0) * far;
         let loosen_n = self.world.tune.get("dowser_loosen", 8.0).max(0.0) as usize;
         let rear_s = 2.0 / self.world.tune.get("dowser_rate", 1.0).max(0.1);
@@ -59,9 +72,10 @@ impl Sim {
                 self.dowse_stand(r, a);
                 r.c += pace;
                 if r.c >= rear_s {
-                    r.c = 0.0;
-                    self.dowser_strike(r, now, r0, gain, range, loosen_n, oc, elite);
-                    self.rig_set(r, 2);
+                    if self.dowser_strike(r, now, r0, gain, range, loosen_n, oc, elite) {
+                        r.c = 0.0;
+                        self.rig_set(r, 2);
+                    }
                 }
             }
             2 => {
@@ -70,7 +84,7 @@ impl Sim {
                 if r.c >= 3.0 {
                     r.c = 0.0;
                     let k = r.pts[DOWSE_RAYS].0;
-                    if r0 + (k - 1.0) * gain >= range {
+                    if dowse_reach(r0, gain, k) >= range {
                         // This spot sounded out: on to fresh ground.
                         let step = range * 0.6;
                         let na = a + r.dir * step / rr;
@@ -100,9 +114,9 @@ impl Sim {
         }
     }
 
-    /// One slam (see the top).
+    /// One slam (see the top). False if the store can't pay for it (it holds the head up).
     #[allow(clippy::too_many_arguments)]
-    fn dowser_strike(&mut self, r: &mut Rig, now: f64, r0: f64, gain: f64, range: f64, loosen_n: usize, oc: bool, elite: bool) {
+    fn dowser_strike(&mut self, r: &mut Rig, now: f64, r0: f64, gain: f64, range: f64, loosen_n: usize, oc: bool, elite: bool) -> bool {
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);
         // (Never twice on the very spot: a few metres either way, at random.)
@@ -125,18 +139,8 @@ impl Sim {
             }
             if o < 0 { left.push(c) } else if o > 0 { right.push(c) }
         }
-        let mut thrown = 0.0;
-        for (cells, way) in [(left, -1.0), (right, 1.0)] {
-            if cells.is_empty() {
-                continue;
-            }
-            let from = (head.0 + along.0 * way * 4.0 + up.0, head.1 + along.1 * way * 4.0 + up.1);
-            let v = (along.0 * way * 3.0 + up.0 * 3.0, along.1 * way * 3.0 + up.1 * 3.0);
-            thrown += self.rig_throw(&cells, from, v);
-        }
-        r.thrown_kg += thrown;
-        r.worked_kg += thrown;
-        // A few cells under it crunched loose (fewer than the tiller's).
+        // A few cells under it to crunch loose (fewer than the tiller's), picked now: what it
+        // breaks and lifts is paid for before it strikes.
         let mut near = Vec::new();
         for dz in 1..6i64 {
             for o in -5i64..=5 {
@@ -151,33 +155,56 @@ impl Sim {
                 near.push(c);
             }
         }
-        let mut loosened = 0;
+        let mut pick = Vec::new();
         for k in 0..near.len() {
-            if loosened >= loosen_n {
+            if pick.len() >= loosen_n {
                 break;
             }
-            let j = (rig_hash(h, k as i64, 3) as usize) % near.len();
-            let c = near[j];
+            let c = near[(rig_hash(h, k as i64, 3) as usize) % near.len()];
+            if !pick.contains(&c) {
+                pick.push(c);
+            }
+        }
+        let pushed: Vec<(i64, i64)> = left.iter().chain(right.iter()).copied().collect();
+        let lift_kg: f64 = pushed.iter().map(|c| { let m = self.world.material(c.0, c.1); if m == VACUUM { 0.0 } else { self.world.planet.mats.get(m).density } }).sum();
+        let cost = self.rig_break_cost(&pick) + self.rig_break_cost(&pushed) + self.rig_lift_cost(lift_kg, 2.0);
+        if !self.rig_pay(cost) {
+            return false;
+        }
+        let mut thrown = 0.0;
+        for (cells, way) in [(left, -1.0), (right, 1.0)] {
+            if cells.is_empty() {
+                continue;
+            }
+            let from = (head.0 + along.0 * way * 4.0 + up.0, head.1 + along.1 * way * 4.0 + up.1);
+            let v = (along.0 * way * 3.0 + up.0 * 3.0, along.1 * way * 3.0 + up.1 * 3.0);
+            thrown += self.rig_throw(&cells, from, v);
+        }
+        r.thrown_kg += thrown;
+        r.worked_kg += thrown;
+        let mut loosened = 0;
+        for c in pick {
             let m = self.world.material(c.0, c.1);
             if self.rig_loosen(c) {
                 r.worked_kg += self.world.planet.mats.get(m).density;
                 loosened += 1;
             }
         }
-        // Its reach: a little further every slam at this spot.
+        // Its reach: a little further every slam at this spot, less each time.
         let k = r.pts[DOWSE_RAYS].0 + 1.0;
         r.pts[DOWSE_RAYS].0 = k;
-        let reach = (r0 + (k - 1.0) * gain).min(range);
-        r.b = if k <= 1.0 { 0.0 } else { (r0 + (k - 2.0) * gain).min(range) };
+        let reach = dowse_reach(r0, gain, k).min(range);
+        r.b = if k <= 1.0 { 0.0 } else { dowse_reach(r0, gain, k - 1.0).min(range) };
         r.a = reach;
-        // ECHO: now and then, at random, one wave over a huge area; and every
-        // slam shakes the cutters near it loose.
+        // ECHO: on a surge, one wave over a huge area; and every slam shakes the
+        // cutters near it loose.
         let mut echo = false;
         if oc {
-            // (More likely the longer since the last: never periodic, never
-            // long absent.)
+            // (On a surge, more likely the longer since the last: never periodic, never long
+            // absent; between surges, seldom.)
             let since = r.pts[DOWSE_RAYS + 2].0;
-            if k > 1.0 && crate::noise::unit(h ^ 0xEC40) < 0.1 + 0.2 * since {
+            let odds = if self.tick < r.surge_until { 0.45 + 0.2 * since } else { 0.02 * since };
+            if k > 1.0 && crate::noise::unit(h ^ 0xEC40) < odds {
                 r.a = self.world.tune.get("dowser_echo_m", 2500.0);
                 echo = true;
                 r.pts[DOWSE_RAYS + 2].0 = 0.0;
@@ -202,8 +229,19 @@ impl Sim {
                 let d = reach_now * s as f64 / samples as f64;
                 let c = cell_of((head.0 + dir.0 * d, head.1 + dir.1 * d));
                 let m = self.world.material(c.0, c.1);
-                // (Open ground or liquid: slow; past the ground's top it is sky.)
-                let hv = if m == VACUUM { if th.abs() > 1.2 { continue } else { 1.0 } } else { self.rig_hardness(c).max(1) as f64 };
+                // (Open ground: slow; past the ground's top it is sky. Water carries P-waves
+                // about as well as firm rock (1.5 km/s, little loss: marine surveys work
+                // through it); magma stops S-waves and weakens P-waves: slow.)
+                let hv = if m == VACUUM {
+                    if th.abs() > 1.2 { continue } else { 1.0 }
+                } else {
+                    let mat = self.world.planet.mats.get(m);
+                    if mat.state == State::Liquid {
+                        if mat.freezes_at_k.unwrap_or(0.0) > 600.0 { 1.0 } else { 5.0 }
+                    } else {
+                        self.rig_hardness(c).max(1) as f64
+                    }
+                };
                 sum += hv;
                 n += 1.0;
             }
@@ -226,8 +264,9 @@ impl Sim {
             r.goal = (0.0, 0.0);
         }
         if std::env::var_os("DFT_RIGDBG").is_some() {
-            eprintln!("  dowser slam {k:.0}: reach {:.0} (was {:.0}){} thrown {thrown:.0} kg loosened {loosened} harmed {} heart {:?}; cutters on trips within 25/50/100 m: {}/{}/{}", r.a, r.b, if echo { " ECHO" } else { "" }, r.harmed, r.pts[DOWSE_RAYS + 1], self.slots_near(head, 25.0, 999).len(), self.slots_near(head, 50.0, 999).len(), self.slots_near(head, 100.0, 999).len());
+            eprintln!("  dowser slam {k:.0}: reach {:.0} (was {:.0}){} thrown {thrown:.0} kg loosened {loosened} paid {cost:.1} E harmed {} heart {:?}; cutters on trips within 25/50/100 m: {}/{}/{}", r.a, r.b, if echo { " ECHO" } else { "" }, r.harmed, r.pts[DOWSE_RAYS + 1], self.slots_near(head, 25.0, 999).len(), self.slots_near(head, 50.0, 999).len(), self.slots_near(head, 100.0, 999).len());
         }
+        true
     }
 
     /// It stands where it is unless the ground under it has gone (its feet

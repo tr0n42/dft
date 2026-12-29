@@ -73,6 +73,10 @@ quantitative ways to do that."
 | shepherd_break | 0.2 | 3.0 | no | the dust ring and glints when the shepherd's ball snaps free (game/src/rigs/shepherd.rs) | The cinematic critic, 28 Dec |
 | siphon_draw | 1.0 | 2.0 | yes | how steep the drawdown cone the siphon drinks in the sea is (same volume: steeper is deeper and narrower), and the spray at its tip (src/units/rig_siphon.rs) | Real is a pump's gentle cone (the cinematic critic, 28 Dec) |
 | helios_glint | 1.0 | 2.5 | no | how far each helios kite's flash spreads over its face, and the glint it throws on the ground (game/src/rigs/helios.rs) | A mirror's flash is already blinding, so only the movie end grows it (the cinematic critic, 28 Dec) |
+| fracker_heave | 0.25 | 2.5 | sim | how high the fracker throws the ground over each tentacle (`fracker_heave_m`, 6 m today), its top two cells a metre (src/units/rig_fracker.rs `fracker_heave`) | A quarry's 0.3-0.6 kg/m3 charge lifts its muck a metre or two; the cinematic critic's 5-15 m curtains (28 Dec) |
+| fracker_curtain | 0.4 | 3.0 | | the grit leaping off the ground over each tentacle as the detonation runs under it (`fracker_curtain_m`, 6 m today, times the lever's root), and the dust rising there (game/src/rigs/fracker.rs `curtains`) | A quarry shot raises a low brown sheet; a movie's taller and longer (the cinematic critic, 28 Dec) |
+| fracker_hold | 0.3 | 2.0 | sim | the fracker's held beat before it fires, its tentacles pulsing full (1 s today; the sim steps a rig once a second, so it fires at the first step past it) | A charge fires when its fuse says; the cinematic critic's 2 s (28 Dec) |
+| dowser_jolt | 0.25 | 3.0 | | the dowser's wave along the ground: how many blocks the ground jolts at its front (rounded: none at the real end) and how high blocks of it leap (game/src/rigs/dowser.rs `slam_and_wave`) | A seismic source moves the ground by millimetres; the cinematic critic's 3 blocks (28 Dec) |
 
 ## The parts still to wire, in order of how much they'd show
 

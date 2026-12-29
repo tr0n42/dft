@@ -668,6 +668,9 @@ fn draw(
     let memory = [10.0, 13.0, 24.0];
     let dot = [74.0, 90.0, 88.0];
     let glow = [150.0, 150.0, 148.0];
+    // The charted edge's blocks (m): a metre, or two overlay pixels when that is more, in powers
+    // of two (the art critic, 28 Dec: drawn in blocks, its opacity in quarters dithered by patch).
+    let edge_b = pow2_at_least((2.0 * PX * v.mpp).max(1.0));
     if !fog.on_cpu {
         // On the card (shaders/fog.wgsl): the numbers in the body's own
         // coordinates worked out here, in 64-bit, as offsets from the
@@ -695,11 +698,11 @@ fn draw(
             dims: Vec4::new(gw as f32, gh as f32, nw as f32, nh as f32),
             near: Vec4::new(f(vx / cs2 - 0.5 - nx0 as f64), f(vy / cs2 - 0.5 - ny0 as f64), f(1.0 / cs2), 0.0),
             radial: Vec4::new(f(rc), f(ux), f(uy), if inner2 > 0.0 { 1.0 } else { 0.0 }),
-            middle: Vec4::new(f(vx), f(vy), 0.0, 0.0),
+            middle: Vec4::new(f(vx), f(vy), f(edge_b), 0.0),
             limits: Vec4::new(f(planet.max_radius - rc), f(inner - rc), f(surf_min - rc), 0.0),
             dots: Vec4::new(f((vx / dot_sp).rem_euclid(1.0)), f((vy / dot_sp).rem_euclid(1.0)), f(1.0 / dot_sp), f(dot_r)),
             rings: Vec4::new(f(ring_sp), f(1.6 * v.mpp / ring_sp), f((rc / radius * 3.0 - now as f64 * 0.12).rem_euclid(1.0)), f(3.0 / radius)),
-            edge: Vec4::new(f((now as f64 * 1.6 + (vx + vy) / (cs * 2.0)).rem_euclid(std::f64::consts::TAU)), f(1.0 / (cs * 2.0)), 0.0, 0.0),
+            edge: Vec4::new(f((now as f64 * 1.6 + (vx + vy) / (cs * 2.0)).rem_euclid(std::f64::consts::TAU)), f(1.0 / (cs * 2.0)), f((vx / edge_b).rem_euclid(1024.0)), f((vy / edge_b).rem_euclid(1024.0))),
             offs: Vec4::new(off_live as f32, off_near as f32, off_surface as f32, off_craters as f32),
         };
         let bytes: Vec<u8> = d.iter().flat_map(|x| x.to_le_bytes()).collect();
@@ -736,12 +739,17 @@ fn draw(
                 // Four samples a little apart, averaged: rounds off the
                 // grid's corners so the edge follows the charted shape.
                 let o = 0.35 * cs;
-                let c = 0.25 * (sample(&charted, x - o, y - o) + sample(&charted, x + o, y - o) + sample(&charted, x - o, y + o) + sample(&charted, x + o, y + o));
+                // (In blocks, in quarters dithered by patch: as fog.wgsl.)
+                let (bx, by) = ((x / edge_b).floor(), (y / edge_b).floor());
+                let (cx, cy) = ((bx + 0.5) * edge_b, (by + 0.5) * edge_b);
+                let c0 = 0.25 * (sample(&charted, cx - o, cy - o) + sample(&charted, cx + o, cy - o) + sample(&charted, cx - o, cy + o) + sample(&charted, cx + o, cy + o));
+                let patch = crate::rnd::unit(0xF06E, ((bx * 0.5).floor() as i64 as u64).wrapping_mul(0x9E37_79B9) ^ ((by * 0.5).floor() as i64 as u64)) as f32;
+                let c = (c0 * 4.0 + patch * 0.98).floor().clamp(0.0, 4.0) / 4.0;
                 let lv = sample(&live, x, y);
                 let u = 1.0 - c;
                 // How near charted ground: 0 far off (all dark), 1 beside it.
                 let prox = nearness(x, y).max(c);
-                let mut alpha = u * (1.0 - 0.015 * prox) + c * (1.0 - lv) * 0.5;
+                let alpha = u * (1.0 - 0.015 * prox) + c * (1.0 - lv) * 0.5;
                 let mut rgb = mix(mix(dark, bg, prox), memory, c);
                 if u > 0.01 && prox > 0.01 {
                     let (dx, dy) = (x / dot_sp, y / dot_sp);
@@ -755,12 +763,9 @@ fn draw(
                         rgb = mix(rgb, dot, (u * prox * bright * 0.8).min(1.0));
                     }
                 }
-                // The charted edge: a faint, colourless line, breathing gently.
+                // The charted edge: its part-charted blocks a little paler (no line, no breathing).
                 if c > 0.02 && c < 0.98 {
-                    let e = (c - 0.5) / 0.12;
-                    let edge = (-e * e).exp() * (0.8 + 0.2 * ((now as f64 * 1.6 + (x + y) / (cs * 2.0)).sin() as f32));
-                    rgb = mix(rgb, glow, edge * 0.45);
-                    alpha = alpha.max(edge * 0.35);
+                    rgb = mix(rgb, glow, 0.14);
                 }
                 if alpha <= 0.0 {
                     continue;

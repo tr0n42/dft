@@ -11,9 +11,17 @@
 //! Elite (the listening ear): the carapace raised 2 with a lit STEEL lip,
 //! refit plates, BRASS collars at the knees, a second lamp, and the ear plate
 //! behind the head; a Heart heard answers each slam with a pulse of its own
-//! light. Overclocked (ECHO): the graft on the carapace, its TEMPER, a
-//! filament up the neck to the head; now and then one slam's front runs out
-//! over a huge area (the sim's reach), and the slam kills cutters near it.
+//! light. Overclocked (ECHO): the infection (a knot sunk in the carapace, VAT
+//! veins down its seams and up the neck to the anvil, heat streaks); on a
+//! surge one slam's front runs out over a huge area (the sim's reach), and
+//! the slam kills cutters near it.
+//!
+//! The slam (the cinematic critic, 28 Dec: it landed with nothing): dust out
+//! from under the plate a little at a time for half a second, the camera
+//! jolted, and along the front as it runs the ground's own blocks jolt
+//! (`DowserJolt` on the lever) and blocks of it leap and fall back, with a
+//! little dust (small pours spread over the run: eight at once and one every
+//! 4 m filled the smoke's cells to a flat box; the art critic).
 
 use super::*;
 use crate::parts::{BRASS, OIL, PRIMER, RUST, STEEL, VERDI};
@@ -62,7 +70,9 @@ pub fn charts(rg: &RigView, now: f64, cell: f64, out: &mut Vec<(i64, i64)>) {
     // edge, a slam whose lobes differed left uncharted crescents.)
     let _ = b;
     let front = a * k.min(1.0);
-    let band = (2.0 * cell).max(a / dur * 0.3);
+    // (The ground the front crossed in the last tenth of a second: each ring marked a few frames,
+    // not eighteen; an echo's scan was some 300k cells a frame; the performance critic, 28 Dec.)
+    let band = (2.0 * cell).max(a / dur * 0.1);
     let inner = (front - band).max(0.0);
     if front <= inner {
         return;
@@ -73,25 +83,38 @@ pub fn charts(rg: &RigView, now: f64, cell: f64, out: &mut Vec<(i64, i64)>) {
     let side = (-up.1, up.0);
     let most = front * 1.3;
     // (The lobes run 0.7 to 1.3 of the reach.)
-    let lo_hi = ((inner * 0.7).powi(2), most * most);
+    let lo = inner * 0.7;
+    let lo_hi = (lo * lo, most * most);
     let n = (most / cell).ceil() as i64 + 1;
     let (cx, cy) = ((s.0 / cell).floor() as i64, (s.1 / cell).floor() as i64);
     for j in -n..=n {
-        for i in -n..=n {
+        // (Each row only across the ring: its cells inside the inner circle skipped whole.)
+        let y = (cy + j) as f64 * cell + 0.5 * cell - s.1;
+        let y2 = y * y;
+        if y2 > lo_hi.1 {
+            continue;
+        }
+        let x_out = (lo_hi.1 - y2).sqrt();
+        let x_in = if y2 < lo_hi.0 { (lo_hi.0 - y2).sqrt() } else { -1.0 };
+        let i_lo = ((s.0 - x_out) / cell).floor() as i64 - cx - 1;
+        let i_hi = ((s.0 + x_out) / cell).ceil() as i64 - cx + 1;
+        for i in i_lo..=i_hi {
             let p = ((cx + i) as f64 * cell + 0.5 * cell, (cy + j) as f64 * cell + 0.5 * cell);
             let d = (p.0 - s.0, p.1 - s.1);
+            if x_in > 0.0 && d.0.abs() < x_in - cell {
+                continue;
+            }
             let dz = d.0 * up.0 + d.1 * up.1;
             if dz > cell {
                 continue;
             }
-            // (Outside the band at any lobe: skipped before the angle is worked out.)
             let d2 = d.0 * d.0 + d.1 * d.1;
             if d2 > lo_hi.1 || d2 < lo_hi.0 {
                 continue;
             }
             let dx = d.0 * side.0 + d.1 * side.1;
             let th = dx.atan2(-dz).clamp(-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2);
-            let r = (d.0 * d.0 + d.1 * d.1).sqrt() / lobe(rg, th);
+            let r = d2.sqrt() / lobe(rg, th);
             if r >= inner && r <= front {
                 out.push((cx + i, cy + j));
             }
@@ -176,20 +199,11 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         (12.5 - x * x / 10.0).round() as i32 + if elite && (-7..=1).contains(&u) { 2 } else { 0 }
     };
     let graft_c = (-4.0f32, top_of(-4) as f32 - 1.0);
-    let temper = |u: i32, w: i32| -> Option<[f32; 4]> {
-        if !oc {
-            return None;
-        }
-        let d = ((u as f32 - graft_c.0).powi(2) + (w as f32 - graft_c.1).powi(2)).sqrt();
-        temper_at(d, g.bloom * 0.6, id, u, w).map(|c| grain(c, id, u, w))
-    };
     for u in -9..=3 {
         let top = top_of(u);
         for w in 6..=top {
             let seam = (u + 9) % 4 == 0;
-            let colour = if let Some(c) = temper(u, w) {
-                c
-            } else if elite && w == top && (-7..=1).contains(&u) {
+            let colour = if elite && w == top && (-7..=1).contains(&u) {
                 grain(STEEL[0], id, u, w)
             } else if elite && w >= top - 2 && (-7..=1).contains(&u) && refit_plate(id, u, w) {
                 grain(PRIMER[1], id, u, w)
@@ -275,9 +289,17 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
         }
     }
     if oc {
-        let (gu, gw) = (graft_c.0 as i32 - 2, graft_c.1 as i32 - 1 + lift);
-        draw_graft(&mut pen, f, &g, id, gu + ju, gw + jw, 5);
-        draw_filament(&mut pen, f, &g, (gu + 3, gw + 3), (hu - 2, hw + 6));
+        // The infection: a knot sunk in the carapace, a vein down the seam at u = -5 to the belly
+        // rim, and one along the crown's seams to the shoulder, up the neck's joints and onto the
+        // anvil's striking plate (its working part).
+        let k = (graft_c.0 as i32 - 1 + ju, graft_c.1 as i32 - 2 + lift + jw);
+        let seam: [(i32, i32); 2] = [(-5 + ju, k.1), (-5 + ju, 7 + lift + jw)];
+        let mut neck: Vec<(i32, i32)> = vec![(-1 + ju, k.1 + 1), (3 + ju, 10 + lift + jw)];
+        for j in joints.iter().skip(1) {
+            neck.push((j.0 + ju, j.1 + jw));
+        }
+        neck.push((hu - 3 + ju, hw + 1 + jw));
+        draw_infection(&mut pen, f, &g, id, k, &[&seam, &neck], false);
     }
     drop(pen);
 
@@ -288,18 +310,22 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
 }
 
 /// The slam's burst at the plate, and its wave's front running out along
-/// the ground: the ground's own blocks jolting a block where it is, dust
-/// leaping as it passes (never a ring).
+/// the ground: the ground's own blocks jolting where it is, blocks leaping and
+/// falling back behind it, a little dust (never a ring).
 fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
     let (a, d) = (rg.a as f64, rg.d as f64);
     let age = f.now - d;
     let dur = wave_s(a);
-    if !(0.0..dur + 0.4).contains(&age) {
+    if !(0.0..dur + 1.0).contains(&age) {
         return;
     }
     let s = rg.mark;
     let rr = (s.0 * s.0 + s.1 * s.1).sqrt().max(1.0);
     let sa = s.1.atan2(s.0);
+    let up = (s.0 / rr, s.1 / rr);
+    let along = (-up.1, up.0);
+    let echo = a > 1000.0;
+    let jolt = crate::tune::spectacle(dft_sim::spectacle::Part::DowserJolt);
     let key = (d.to_bits(), 0.0);
     let (slam, was) = {
         let mut m = FRONT.lock().unwrap();
@@ -312,11 +338,40 @@ fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
         }
     };
     if slam {
-        for _ in 0..8 {
-            crate::fx::blast_dust(s.0, s.1, [120.0, 106.0, 90.0], 4.0, 7.0, 2.0);
-        }
         crate::fx::spark(s.0, s.1, 10, [255.0, 220.0, 160.0], 9.0);
-        crate::fx::flash_now(0.0, if a > 1000.0 { 6.0 } else { 1.5 });
+        // (The camera jolted: harder for an echo.)
+        crate::fx::flash_now(0.0, if echo { 6.0 } else { 2.5 * jolt.sqrt() as f32 });
+    }
+    // Dust out from under the plate either side, a little every frame for half a second.
+    let dt = crate::cine::fluid_dt(0xD0E5_0000 ^ rg.id as u64, f.now) as f32;
+    if age < 0.6 && dt > 0.0 {
+        let fade = (1.0 - age / 0.6) as f32;
+        for side in [-1.0, 1.0] {
+            let p = (s.0 + along.0 * side * (3.0 + 6.0 * age) + up.0 * 0.5, s.1 + along.1 * side * (3.0 + 6.0 * age) + up.1 * 0.5);
+            super::fracker::rig_dust(p.0, p.1, f.now, 1.5 + 2.0 * fade as f64, 1.5, 10.0 * dt * fade, 0.0, 10.0, 40.0);
+        }
+    }
+    // Chips and grit bursting out from under the plate either side, in the struck ground's own
+    // blocks, landing within the second.
+    {
+        let rgb = rg.pts.get(RAYS).map_or(0x786858u32, |p| p.1 as u32);
+        let gc = [((rgb >> 16) & 255) as f32 / 255.0, ((rgb >> 8) & 255) as f32 / 255.0, (rgb & 255) as f32 / 255.0];
+        let jolt_k = jolt.sqrt();
+        for i in 0..14 {
+            let h = |q: u64| crate::rnd::unit(rg.seed ^ d.to_bits(), i * 4 + q);
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let vs = side * (4.0 + 9.0 * h(0)) * jolt_k;
+            let vu = (5.0 + 7.0 * h(1)) * jolt_k;
+            let tt = age - 0.04 * h(2);
+            let z = vu * tt - 0.5 * 25.0 * tt * tt;
+            if tt <= 0.0 || z <= 0.0 {
+                continue;
+            }
+            let x = vs * tt + side * 3.0;
+            let p = (s.0 + along.0 * x + up.0 * (0.5 + z), s.1 + along.1 * x + up.1 * (0.5 + z));
+            let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(p.0, p.1), f.half, (sa - std::f64::consts::FRAC_PI_2) as f32);
+            pen.block(0.0, 0.0, c3(gc, 0.6 + 0.5 * h(3) as f32));
+        }
     }
     let front = a * (age / dur).min(1.0);
     if let Some(e) = FRONT.lock().unwrap().get_mut(&rg.id) {
@@ -325,25 +380,58 @@ fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
     // The struck ground's colour (the sim's), for the jolted blocks.
     let rgb = rg.pts.get(RAYS).map_or(0x786858u32, |p| p.1 as u32);
     let gc = [((rgb >> 16) & 255) as f32 / 255.0, ((rgb >> 8) & 255) as f32 / 255.0, (rgb & 255) as f32 / 255.0];
+    let speed = a / dur;
     for way in [-1.0f64, 1.0] {
         let th = way * std::f64::consts::FRAC_PI_2;
         let k = lobe(rg, th);
         let x = front * k;
-        // Dust leaping at each few metres the front has passed since the last frame.
-        let step = if a > 1000.0 { 12.0 } else { 4.0 };
+        // A little dust each few metres the front passed since the last frame (small pours).
+        let step = if echo { 24.0 } else { 8.0 };
         let mut m = ((was * k) / step).floor() + 1.0;
         while m * step <= x && m < 4000.0 {
             let ga = sa + way * m * step / rr;
             let p = (ga.cos() * (rr + 0.5), ga.sin() * (rr + 0.5));
-            let fade = (1.0 - m * step / (a * k + 1.0)).max(0.2);
-            crate::fx::blast_dust(p.0, p.1, [gc[0] * 255.0, gc[1] * 255.0, gc[2] * 255.0], 2.0 + 3.0 * fade, 2.0, 1.6);
+            let fade = (1.0 - m * step / (a * k + 1.0)).max(0.2) as f32;
+            super::fracker::rig_dust(p.0, p.1, f.now, 1.5 + 2.5 * fade as f64 * jolt.sqrt(), 1.0, 1.5 * fade * jolt.sqrt() as f32, 0.0, 8.0, 30.0);
             m += 1.0;
+        }
+        // Blocks of the ground leaping as the front passes and falling back, over the last
+        // stretch it ran (a block every 2 m, each its own height; none at the real end).
+        let hop_s = 0.9;
+        let g_draw = 25.0;
+        let spacing = if echo { 6.0 } else { 2.0 };
+        let near = (x - speed * k * hop_s).max(3.0);
+        let mut b = (near / spacing).ceil();
+        while b * spacing <= x && jolt > 0.3 {
+            let xb = b * spacing;
+            // (Each its own moment and height, two in five not at all: in step they drew a neat
+            // arc of dots over the ground, readable geometry.)
+            let r = |q: i32| sh(rg.id ^ 0x1EA9 ^ (d.to_bits() as u32), b as i32 * 4 + q, way as i32) as f64;
+            if r(0) < 0.4 {
+                b += 1.0;
+                continue;
+            }
+            let t = (x - xb) / (speed * k).max(1.0) - 0.3 * r(1);
+            let hb = 1.8 * jolt * (0.2 + 1.6 * r(2) * r(2)) * (1.0 - xb / (a * k + 1.0)).max(0.3);
+            let v0 = (2.0 * g_draw * hb).sqrt();
+            let z = v0 * t - 0.5 * g_draw * t * t;
+            if z > 0.0 {
+                let ga = sa + way * xb / rr;
+                let p = (ga.cos() * (rr + 0.5 + z), ga.sin() * (rr + 0.5 + z));
+                let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(p.0, p.1), f.half, (ga - std::f64::consts::FRAC_PI_2) as f32);
+                pen.block(0.0, 0.0, c3(gc, 0.8 + 0.3 * sh(rg.id, b as i32, 2)));
+            }
+            b += 1.0;
         }
         if age > dur {
             continue;
         }
-        // The ground jolting a block where the front is now: its own
-        // colours, a run of 4-6 blocks lifted, a dark gap under them.
+        // The ground jolting where the front is now: its own colours, a run of 4-6 blocks lifted
+        // (by the lever: a block today, three at the movie end), a dark gap under them.
+        let lift = jolt.round() as i32;
+        if lift <= 0 {
+            continue;
+        }
         let ga = sa + way * x / rr;
         let p = (ga.cos() * rr, ga.sin() * rr);
         let ang = (ga - std::f64::consts::FRAC_PI_2) as f32;
@@ -351,8 +439,10 @@ fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
         let run = 4 + (sh(rg.id, (x / 3.0) as i32, 4) * 3.0) as i32;
         for i in 0..run {
             let u = (i - run / 2) as f32;
-            let k = 0.85 + 0.25 * sh(rg.id ^ 0x5EED, (x as i32) + i, 1);
-            pen.block(u, 0.0, c3(gc, k));
+            let kk = 0.85 + 0.25 * sh(rg.id ^ 0x5EED, (x as i32) + i, 1);
+            for h in 0..lift {
+                pen.block(u, h as f32, c3(gc, kk * (1.0 - 0.06 * h as f32)));
+            }
             pen.block(u, -1.0, c3(gc, 0.3));
         }
     }
