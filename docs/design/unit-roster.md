@@ -127,7 +127,7 @@ ground up around the tentacles."
   hardness 5-6.
 - Overclocked **CREEP:** the churned ground keeps slumping in slow waves for minutes after the
   blast, spreading past the tentacles; the slumps bury cutters.
-- Lever: `spectacle_fracker`, how high the ground heaves.
+- Levers (spectacle parts, 28 Dec): `fracker_heave` (how high the ground is thrown over each tentacle), `fracker_curtain` (the grit leaping along them), `fracker_hold` (the held beat before it fires). Its charge is cast from refined stock (0.45 kg/m³ of churned band, about 1-1.6 t a field), paid for.
 - Still to settle when it is built: its yield per tentacle, how far it walks between fields, and
   whether a tentacle can be caught in its own blast (none should: it is out before it fires).
 
@@ -215,7 +215,7 @@ Benjamin, 28 Dec: "Dowser:  Good idea.  It applies seismic surveying equipment t
   Hearts.
 - Overclocked **ECHO:** one strike maps the whole body, but on living and civilised worlds every
   defence turns toward it.
-- Lever: `dowse_wave`.
+- Lever (spectacle part, 28 Dec): `dowser_jolt`, how many blocks the ground jolts at the wave's front. Its reach grows with the log of its strikes (`dowser_gain_m`), as stacked shots raise signal over noise.
 
 ### MAW: approved 28 Dec (HULLS 14 of 14, stage 5, after the abductor)
 Benjamin, 28 Dec: "Maw:  WOrks like a tiller but much larger.  It's closer to a bulldozer that uses it's incredible power to scrape up layers of material in a single direction and is irrespective of any specific material."

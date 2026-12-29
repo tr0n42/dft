@@ -67,7 +67,7 @@ film switch to dim the sky is later work (HANDOFF.md, under the unit set).
   swell needs the ground to grow cells above a tilled layer and take them back as it settles. That
   belongs to the shared ground model (terrain deformation), not one unit; written in
   docs/design/upgrade-ideas.md under the Tiller.
-- **Cinematic 1, filmed too close: accepted.** Refilmed wider (see the page's clip and its scale).
+- **Cinematic 1, filmed too close: accepted.** Refilmed wide: 0.4 m a pixel, 108 s of game time played at 4x (out/units/tiller-normal-wide.webp, the page's "Wide" tab).
 - **Cinematic 2, its spectacle part off the lever: accepted** (shared C).
 - **Cinematic 3, OC takes no visible risk in 8 s: accepted.** The OC take is long enough to hold
   surges, and the infection's surge light runs to the claws as it hurls.
@@ -139,9 +139,77 @@ film switch to dim the sky is later work (HANDOFF.md, under the unit set).
 - **New spectacle parts:** `siphon_draw` (sim; real 1, movie 2) and `helios_glint` (screen; real 1,
   movie 2.5).
 
-## Fracker, Dowser, Tender (builder)
+## Fracker, Dowser, Tender (builder, merged from 7bf20f4)
 
-_Filled in when the builder reports._
+### The smoke box (art 3, cinematic Fracker 1): found, not fixed
+The flat slab isn't the rigs' smoke running out: the dev planet runs one smoke grid of **8 m cells**
+from the start to at least 150 s, its cluster 1762 × 908 m (the start-up dust and the far flocks'
+rooms), so anything poured into it fills two or three 8 m cells, ruler-straight. A grid held finer
+never fired, because the cluster really is 1.7 km wide (tried and reverted). In the rigs' own files
+the dust is now small fine-room sources spread over time and the curtains are drawn blocks, so the
+Fracker's fire shows a dark haze, not a box. **The real fix is in the smoke module (a finer grid per
+cluster, or more cells): deferred, written in HANDOFF.md.**
+
+### Fracker
+- **Accuracy 1, the charge from nowhere: accepted.** The charge is cast from refined stock with a
+  sapper's recipe; when there is no oxygen in stock (the dev planet had none at 90 s) any refined
+  solid is cast as "fissure gel" and its full yield (1.05 E/kg) is charged from the store. Mass goes
+  to `stock_spent`.
+- **Accuracy 2, yield 1000× too big, standing on its own blast: accepted.** Charge = 0.45 kg/m³ ×
+  (band + column), about 1.1-1.6 t (0.001 kt); it walks reach + band + 10 m clear before firing.
+- **Accuracy 3, rock lost as gas: accepted.** Its jobs skip carving and venting; the rock is crushed
+  in place.
+- **Accuracy A/B (bore spoil off screen): accepted** through the platform's `rig_throw` and
+  `rig_fall`; the heave's throw takes RigFall too. Not checked with a panned off-screen take.
+- **Accuracy C (`spectacle_fracker` unwired): accepted.** New parts `fracker_heave` (sim),
+  `fracker_curtain`, `fracker_hold` (sim), in docs/spectacle-lever.md.
+- **Cinematic 2, the blast never breaks the surface: accepted.** Grit curtains leap along every
+  tentacle as the detonation runs; the sim throws each column's top cells about 6 m and churns it
+  loose (about 260-360 t a field). **Still weak:** the heave leaves a lumpy surface, not a strong
+  trench.
+- **Cinematic 3, the held beat short: accepted.** 1 s hold (2 s at the movie end), the pulse
+  quickening, the ground lifting a block, a spark running down a fuse hose.
+- **Art major, CREEP lights the rock white: accepted.** Lights every 6 m at 0.3, off the root, at
+  most 24.
+- **Art 1/2 and 4: accepted.** The infection (veins to its spool and nose); its light from the
+  fissure charge's own gel palette.
+- **Performance 7: accepted for its shape cache** (cleared above 96 entries).
+
+### Dowser
+- **Accuracy D: accepted.** It pays `rig_break_cost` and `rig_lift_cost` for what it loosens, or
+  waits.
+- **Accuracy 1, reach grows linearly: accepted.** r0 + k ln N (`dowser_gain_m` 115).
+- **Accuracy 2, liquids scored as the slowest ground: accepted.** Water scores like hardness 5,
+  magma 1.
+- **Accuracy 3, seismics show structure, not ore: deferred to Benjamin** (whether the chart may show
+  which ore is there; a design call).
+- **Accuracy C (`dowse_wave` unwired): accepted.** New part `dowser_jolt`.
+- **Cinematic 1, the slam lands with nothing: accepted, still modest.** Chips burst from the plate,
+  blocks leap along the front at random times, the ground jolts a block (on the lever), the camera
+  jolts.
+- **Cinematic 2 and art major, the soft breathing fog edge: accepted.** The charted edge is drawn in
+  world blocks, quarter opacities dithered in patches, no breathing line (game/src/fog.rs,
+  shaders/fog.wgsl). **This changes the fog edge game-wide; only seen in these takes so far.**
+- **Cinematic 3, the ECHO hitch: partly accepted.** The scan covers only the ring's rows over a
+  0.1 s band (was 0.3 s). See the performance evidence for its cost now.
+- **Art major (slam dust box): see the smoke box above.**
+- **Art minor, too small to judge: accepted.** Filmed at 0.15 m/px (and a wide take at 0.8).
+- **OC (ECHO): accepted.** It fires on surges, every slam kills the cutters near it. The director's
+  "defences' lamps swing toward it" is deferred: there are no defences yet.
+
+### Tender
+- **Accuracy 1, wear mended with energy alone: accepted.** 28 g of refined solids per cutter-second
+  mended (20× for haulers); nothing is mended without stock.
+- **Cinematic 1, mites not seen at work: partly accepted.** Mites are bigger (3×2 with legs). **Still
+  weak:** they read small at 0.12 m/px.
+- **Cinematic 2, no before and after: accepted.** A patient smokes as its weld starts; SURGEON's
+  failure (cutters falling in sparks) is filmed.
+- **Cinematic 3 and art minor, green sacs and flat grey hull: accepted.** Dark sacs, uneven plates, a
+  low swept fin instead of the comb.
+- **Art major, the cradle arm a straight bar: accepted.** A three-segment jointed arm with a clamp.
+- **Art 4, two welders: accepted** (its weld from `eships::FIRE`). It keeps its own weld code; the
+  Necromancer's is `draw_weld`. One painter for both is a small cleanup left open.
+- **Gameflow 5, mend ×1.56 double-dip: accepted** for the Tender: its mend is no longer ×1.56. The Fracker and Dowser Elite numbers are not pace-based, so they were left.
 
 ## Maw, Eater of Worlds, Shepherd, Phage, Necromancer (builder, merged from fae7136)
 
