@@ -288,6 +288,8 @@ pub struct Stats {
     pub refine_rate: f64,
     /// All the swarm's matter (see Sim::matter): the round's score.
     pub matter: [f64; 6],
+    /// The body's mass as it began (kg): what a run can take in all.
+    pub body_kg: f64,
     /// What has been brought up lately: (colour, kg), most first.
     pub recent_mix: Vec<([u8; 3], f64)>,
     /// The elements held in the fuel bunker now (by element number, as the Accumulators' fuel
@@ -1286,6 +1288,7 @@ fn run(shared: &Shared) {
                     stats.refined = s.stock.refined.clone();
                     stats.refine_rate = s.eco.refiner.swarm_kg_per_s;
                     stats.matter = s.matter();
+                    stats.body_kg = s.world.ledger.initial.iter().sum();
                     stats.stock_spent = s.stock_spent;
                     stats.collected = s.collected_mats.clone();
                     stats.recent_mix = s.recent_mix(12).into_iter().map(|(m, kg)| (s.world.planet.mats.get(m).colour, kg)).collect();

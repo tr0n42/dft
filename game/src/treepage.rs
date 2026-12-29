@@ -728,7 +728,7 @@ fn card(k: Key, branches: &[BranchView], total_w: f64) -> (String, egui::Color32
             let Some(nx) = branches[b].lines[l].next.clone() else { return (String::new(), egui::Color32::GRAY, Vec::new()) };
             let paid = nx.paid_kg.min(nx.paid_e) * 100.0;
             let state = if nx.applies { format!("PAID  {paid:.0}%") } else { "IDLE  NOTHING TO FIT YET".into() };
-            (nx.name.to_uppercase(), rgb(colour(b), 1.1), vec![nx.does.clone(), state, format!("COST  {}  {:.0} E", kg(nx.kg), nx.e)])
+            (nx.name.to_uppercase(), rgb(colour(b), 1.1), vec![nx.does.clone(), state, format!("COST  {}  {}", kg(nx.kg), crate::power::energy(nx.e))])
         }
         Key::Next(b, l) => {
             let ln = &branches[b].lines[l];

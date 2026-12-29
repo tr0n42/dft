@@ -416,3 +416,16 @@ Benjamin, watching a pebble's chunks drift off:
 **Lessons.**
 - Ground in the air must read as the same ground: same colour, same cell-to-cell grain, same texture close in.
 - (It was a bug: the air's texture step never ran. Check flying rock against standing rock in any review.)
+
+## 29 Dec 2026: readouts as bars
+
+Benjamin, on the swarm's readouts (two collapsible windows of numbers, top right):
+
+> "represent mass accumulated as a growing bar as opposed to a number. represent energy as a bar with it's origin at
+> the center and represent a deficiency or excess as the bar moves up and down that bar. Also show the total mass
+> collected and energey stored next to each bar with deatils of the economy when you mouse over the appropriate
+> sections."
+
+**Lessons.**
+- Readouts read at a glance as bars; the number sits beside, the breakdown on hover, the full table on a click.
+- Energy is read as balance (surplus up, deficit down from a centre line), not as a store; MW for flows, GJ for stores.

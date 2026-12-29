@@ -4025,7 +4025,8 @@ impl Sim {
     /// up in holds and haulers, built into cutters, built into haulers,
     /// grown into the mother swarm). Their sum is the round's score.
     pub fn matter(&self) -> [f64; 6] {
-        let cutters = (self.alive_count as f64 + self.packet as f64) * self.eco.harvester.mass_cost;
+        // (Every cutter: flown, packed, far off and the statistical ones; the last two were left out.)
+        let cutters = self.harvesters_alive() as f64 * self.eco.harvester.mass_cost;
         let haulers = self.haulers.iter().filter(|h| h.alive).count() as f64 * self.eco.hauler.mass_cost;
         let r = &self.eco.recipe;
         let in_bays: f64 = self.prod.bays.iter().filter_map(|b| b.job).map(|j| r.kg(if j.order.unit() == crate::production::Unit::Cutter { &r.harvester } else { &r.hauler })).sum();

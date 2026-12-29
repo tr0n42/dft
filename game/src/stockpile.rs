@@ -91,9 +91,9 @@ struct OnBody {
     materials: Vec<bool>,
 }
 
-fn stockpile(mut contexts: EguiContexts, run: Option<Res<Run>>, body: Res<Body>, mut finder: ResMut<crate::finder::Finder>, mut on: Local<OnBody>) -> Result {
-    // (Not over the campaign's screens: campaign.rs.)
-    if crate::campaign::covering() {
+fn stockpile(mut contexts: EguiContexts, run: Option<Res<Run>>, body: Res<Body>, mut finder: ResMut<crate::finder::Finder>, mut on: Local<OnBody>, mut hud: ResMut<crate::hud::Hud>) -> Result {
+    // (Not over the campaign's screens: campaign.rs; only when its bar has been clicked: hud.rs.)
+    if crate::campaign::covering() || !hud.matter {
         return Ok(());
     }
     let Some(run) = run else { return Ok(()) };
@@ -115,10 +115,10 @@ fn stockpile(mut contexts: EguiContexts, run: Option<Res<Run>>, body: Res<Body>,
     // Pinned to the screen's top right corner.)
     let shown = egui::Window::new(format!("Swarm matter  {}", mass(score)))
         .id(egui::Id::new("stockpile-window"))
-        .default_open(false)
-        .collapsible(true)
+        .open(&mut hud.matter)
+        .collapsible(false)
         .resizable(false)
-        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, crate::dev::MARGIN])
+        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, crate::hud::below(ctx)])
         .show(ctx, |ui| {
             // Where the matter is.
             let names = ["in the stockpile", "on its way up", "made into parts", "built into cutters", "built into haulers", "grown into the mother swarm"];
@@ -452,9 +452,9 @@ fn materials(ui: &mut egui::Ui, p: &dft_sim::planet::Planet, collected: &[f64], 
 /// economy of deltas with a usable reserve pool"): its title the delta
 /// (smoothed over about 30 s, so a delivery's digestion doesn't jump it about)
 /// and the reserve against its cap; open, who makes and who spends.
-fn energy_window(mut contexts: EguiContexts, run: Option<Res<Run>>, mut smooth: Local<(f64, f64)>) -> Result {
-    // (Not over the campaign's screens: campaign.rs.)
-    if crate::campaign::covering() {
+fn energy_window(mut contexts: EguiContexts, run: Option<Res<Run>>, mut smooth: Local<(f64, f64)>, mut hud: ResMut<crate::hud::Hud>) -> Result {
+    // (Not over the campaign's screens: campaign.rs; only when its bar has been clicked: hud.rs.)
+    if crate::campaign::covering() || !hud.energy {
         return Ok(());
     }
     let Some(run) = run else { return Ok(()) };
@@ -471,41 +471,44 @@ fn energy_window(mut contexts: EguiContexts, run: Option<Res<Run>>, mut smooth: 
     smooth.0 += (g.delta() - smooth.0) * (dt / 30.0).min(1.0);
     let e = |x: f64| if x.abs() >= 1e6 { format!("{:.1}M", x / 1e6) } else if x.abs() >= 1e4 { format!("{:.0}k", x / 1e3) } else { format!("{x:.0}") };
     let sign = if smooth.0 >= 0.0 { "+" } else { "" };
-    let title = format!("Energy  {sign}{} E/s  ·  {} / {}", e(smooth.0), e(reserve), e(g.cap));
+    let _ = (sign, e);
+    let title = format!("Energy  {}  ·  {} / {}", crate::power::power(smooth.0, true), crate::power::energy(reserve), crate::power::energy(g.cap));
+    // (Below the stockpile's table when both are open.)
+    let y = crate::hud::below(ctx) + if hud.matter { 40.0 } else { 0.0 };
     egui::Window::new(title)
         .id(egui::Id::new("energy-window"))
-        .default_open(false)
-        .collapsible(true)
+        .open(&mut hud.energy)
+        .collapsible(false)
         .resizable(false)
-        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, 44.0])
+        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, y])
         .show(ctx, |ui| {
             egui::Grid::new("energy-grid").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
                 ui.label(egui::RichText::new("Made").strong());
-                ui.label(egui::RichText::new(format!("{} E/s", e(g.made_rate.iter().sum()))).monospace());
+                ui.label(egui::RichText::new(crate::power::power(g.made_rate.iter().sum(), false)).monospace());
                 ui.end_row();
                 for (n, r) in dft_sim::energy::SOURCE_NAMES.iter().zip(g.made_rate) {
                     if r > 0.0 {
                         ui.label(format!("   {n}"));
-                        ui.label(egui::RichText::new(format!("{} E/s", e(r))).monospace());
+                        ui.label(egui::RichText::new(crate::power::power(r, false)).monospace());
                         ui.end_row();
                     }
                 }
                 ui.label(egui::RichText::new("Spent").strong());
-                ui.label(egui::RichText::new(format!("{} E/s", e(g.spent_rate.iter().sum()))).monospace());
+                ui.label(egui::RichText::new(crate::power::power(g.spent_rate.iter().sum(), false)).monospace());
                 ui.end_row();
                 for (n, r) in dft_sim::energy::USE_NAMES.iter().zip(g.spent_rate) {
                     if r > 0.0 {
                         ui.label(format!("   {n}"));
-                        ui.label(egui::RichText::new(format!("{} E/s", e(r))).monospace());
+                        ui.label(egui::RichText::new(crate::power::power(r, false)).monospace());
                         ui.end_row();
                     }
                 }
                 ui.label("still digesting");
-                ui.label(egui::RichText::new(format!("{} E", e(g.digesting))).monospace());
+                ui.label(egui::RichText::new(crate::power::energy(g.digesting)).monospace());
                 ui.end_row();
                 if g.wasted_rate > 0.0 {
                     ui.label("wasted (reserve full)");
-                    ui.label(egui::RichText::new(format!("{} E/s", e(g.wasted_rate))).monospace());
+                    ui.label(egui::RichText::new(crate::power::power(g.wasted_rate, false)).monospace());
                     ui.end_row();
                 }
                 if g.stall < 1.0 {

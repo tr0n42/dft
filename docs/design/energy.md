@@ -82,3 +82,9 @@ some form and hauled back to the swarm for storage in energy storage ships."
 - Damage to producers, one record per producer.
 - Upgrade ideas: docs/design/upgrade-ideas.md.
 - Reviews: docs/critiques/2026-12-15-energy/.
+
+## Units (29 Dec 2026)
+
+Benjamin: "come up with a unit of measure (MW?)". One E is a megajoule, so a flow of E a second is
+megawatts. Stored energy reads in MJ, GJ or TJ and flows in kW, MW or GW (game/src/power.rs). The
+small start's store of 30,000 E is 30 GJ; a cutter costs 50 MJ to build and draws 100 kW working.

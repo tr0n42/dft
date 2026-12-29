@@ -98,7 +98,7 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             .resizable(false)
             // (Top right, under the swarm's readouts: at the top centre it hid the swarm's arc as it
             // left; cinematic critic, 23 Dec.)
-            .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, 82.0])
+            .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, crate::hud::below(ctx)])
             .show(ctx, |ui| {
                 ui.label(format!("{}  {}  {}  VALUE {:.1}", p.name.to_uppercase(), mins(h), mass(p.mass_kg), p.value));
                 match exit.phase {
@@ -115,7 +115,7 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
                         ui.label(format!("ABOARD  {}", mass(delivered)));
                     }
                     _ => {
-                        ui.label(format!("{}  HAUL {}  ENERGY LOST {:.0} E", mins(t), mass(exit.haul_kg), exit.energy_lost));
+                        ui.label(format!("{}  HAUL {}  ENERGY LOST {}", mins(t), mass(exit.haul_kg), crate::power::energy(exit.energy_lost)));
                     }
                 }
                 let done: usize = branches.iter().map(|b| b.done).sum();

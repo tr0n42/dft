@@ -96,6 +96,8 @@ mod live;
 mod paint;
 mod camera;
 mod dev;
+mod hud;
+mod power;
 mod drones;
 mod eyedropper;
 mod finder;
@@ -855,7 +857,7 @@ fn main() {
         .insert_resource(Run(run))
         .insert_resource(cstart.campaign)
         .insert_resource(o)
-        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin, incoming::IncomingPlugin, runtree::RunTreePlugin, furnace_ship::FurnaceShipPlugin, treepage::TreePagePlugin))
+        .add_plugins((view::ViewPlugin, tiles::TilesPlugin, drones::DronesPlugin, dev::DevPlugin, log::LogPlugin, bench::BenchPlugin, stars::StarsPlugin, fog::FogPlugin, camera::CameraPlugin, saves::SavesPlugin, eyedropper::EyedropperPlugin, stockpile::StockpilePlugin, finder::FinderPlugin, watch::WatchPlugin, blast::BlastPlugin)).add_plugins((live::LivePlugin, tune::TunePlugin, pace::PacePlugin, smoke::SmokePlugin, incoming::IncomingPlugin, runtree::RunTreePlugin, hud::HudPlugin, furnace_ship::FurnaceShipPlugin, treepage::TreePagePlugin))
         .add_plugins((air::AirPlugin, runs::RunsPlugin, rects::RectsPlugin, storage::StoragePlugin, swarmview::SwarmViewPlugin, lights::LightsPlugin, glow::GlowPlugin, lava::LavaPlugin, fx::FxPlugin, farview::FarViewPlugin))
         .add_plugins((tape::TapePlugin, rigs::RigsPlugin))
         .add_plugins((campaign::CampaignPlugin, home::HomePlugin, homeworld::HomeWorldPlugin))

@@ -131,7 +131,7 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
         .id(egui::Id::new("blast-window"))
         .collapsible(true)
         .resizable(false)
-        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, 96.0])
+        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, crate::hud::below(ctx) + 40.0])
         .show(ctx, |ui| {
             ui.add_enabled_ui(!counting, |ui| {
                 let kinetic = p.charge == Charge::Kinetic || p.charge == Charge::Ion;
