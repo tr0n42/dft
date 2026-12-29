@@ -431,3 +431,8 @@ Benjamin, on the swarm's readouts (two collapsible windows of numbers, top right
 - Energy is read as balance (surplus up, deficit down from a centre line), not as a store; MW for flows, GJ for stores.
 - (Same day, after seeing them stacked top right: "make the bars line the top of the screen like they do in Total
   Annihilation": the readouts are a full-width strip along the top, clock at its left, each bar with its numbers.)
+- (Same day: "I like the segmented bar idea for mass. instead of the state in which the matter is being hoarded or
+  transported, divide the bar into the top few elements present in the swarm or swarm storage." The matter bar's
+  sections are the swarm's top five elements, then the rest, then what is built into the swarm; where it is moved to
+  the hover card. And: "let me click the time multiplier to raise it by left clicking or set it back to 1x by right
+  clicking.")

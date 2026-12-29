@@ -282,6 +282,8 @@ pub struct Stats {
     /// The element stockpile (kg, by place in the element table), the parts
     /// stock, cutters built for work waiting, and room for more.
     pub stock: Vec<f64>,
+    /// What is on its way up, by element (kg).
+    pub transit_els: Vec<f64>,
     /// The part of `stock` already refined to pure element.
     pub refined: Vec<f64>,
     /// Raw stockpile refined each second.
@@ -1285,6 +1287,7 @@ fn run(shared: &Shared) {
                     stats.resting = s.resting_count();
                     let els = &s.world.planet.mats.elements;
                     stats.stock = s.stock.kg.clone();
+                    stats.transit_els = s.transit.kg.clone();
                     stats.refined = s.stock.refined.clone();
                     stats.refine_rate = s.eco.refiner.swarm_kg_per_s;
                     stats.matter = s.matter();

@@ -36,7 +36,13 @@ pub struct Hud {
 }
 
 const NAMES: [&str; 6] = ["STOCKPILE", "ON ITS WAY UP", "PARTS", "CUTTERS", "HAULERS", "MOTHER SWARM"];
-const COLOURS: [[u8; 3]; 6] = [[150, 140, 172], [205, 200, 186], [204, 162, 82], [92, 172, 160], [92, 124, 196], [124, 94, 156]];
+/// How many elements get a section of their own (Benjamin, 29 Dec: "divide the bar into the top few
+/// elements present in the swarm or swarm storage"); the rest share one, and what is already
+/// built into the swarm (parts, cutters, haulers, the mother swarm's body) another.
+const TOP: usize = 5;
+const ELEMENT_COLOURS: [[u8; 3]; TOP] = [[206, 166, 96], [108, 168, 204], [172, 122, 194], [122, 184, 120], [204, 120, 98]];
+const OTHER: [u8; 3] = [128, 128, 136];
+const BUILT: [u8; 3] = [72, 72, 84];
 const SURPLUS: egui::Color32 = egui::Color32::from_rgb(110, 210, 150);
 const DEFICIT: egui::Color32 = egui::Color32::from_rgb(236, 92, 70);
 const RESERVE: egui::Color32 = egui::Color32::from_rgb(240, 196, 108);
@@ -73,15 +79,45 @@ fn rgb(c: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(c[0], c[1], c[2])
 }
 
-fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut<Hud>, fleet: Res<crate::drones::Fleet>) -> Result {
+/// One section of the matter bar: its short label, its long one, kg, colour.
+struct Section {
+    short: String,
+    long: String,
+    kg: f64,
+    col: [u8; 3],
+}
+
+/// The matter bar's sections: the swarm's top elements (in its stockpile and on their way up), the
+/// rest of them, and what is built into the swarm.
+fn sections(matter: &[f64; 6], stock: &[f64], transit: &[f64], els: &dft_sim::elements::ElementTable) -> Vec<Section> {
+    let n = stock.len().max(transit.len());
+    let mut held: Vec<(usize, f64)> = (0..n).map(|i| (i, stock.get(i).copied().unwrap_or(0.0) + transit.get(i).copied().unwrap_or(0.0))).filter(|e| e.1 > 0.0).collect();
+    held.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut out: Vec<Section> = held.iter().take(TOP).enumerate().map(|(k, &(i, kg))| {
+        let e = els.list.get(i);
+        Section { short: e.map_or("?".into(), |e| e.symbol.clone()), long: e.map_or("?".into(), |e| e.name.to_uppercase()), kg, col: ELEMENT_COLOURS[k] }
+    }).collect();
+    let rest: f64 = held.iter().skip(TOP).map(|e| e.1).sum();
+    if rest > 0.0 {
+        out.push(Section { short: "".into(), long: format!("{} OTHER ELEMENTS", held.len() - TOP), kg: rest, col: OTHER });
+    }
+    let built = matter[2] + matter[3] + matter[4] + matter[5];
+    if built > 0.0 {
+        out.push(Section { short: "".into(), long: "BUILT INTO THE SWARM".into(), kg: built, col: BUILT });
+    }
+    out
+}
+
+fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut<Hud>, fleet: Res<crate::drones::Fleet>, body: Res<crate::Body>) -> Result {
     if crate::campaign::covering() {
         return Ok(());
     }
     let Some(run) = run else { return Ok(()) };
     let ctx = contexts.ctx_mut()?.clone();
-    let (matter, body_kg, consumed, reserve, grid) = {
+    let (matter, body_kg, consumed, reserve, grid, secs) = {
         let out = run.0.out.lock();
-        (out.stats.matter, out.stats.body_kg, out.stats.consumed, out.stats.energy, out.stats.grid.clone())
+        let secs = sections(&out.stats.matter, &out.stats.stock, &out.stats.transit_els, &body.0.mats.elements);
+        (out.stats.matter, out.stats.body_kg, out.stats.consumed, out.stats.energy, out.stats.grid.clone(), secs)
     };
     let (speed, paused) = {
         let c = run.0.control.lock();
@@ -98,7 +134,7 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
     let px = crate::blockfont::panel_size(&ctx);
     let (sh, bh) = strip(&ctx);
     let screen = ctx.content_rect();
-    let total: f64 = matter.iter().sum();
+    let total: f64 = secs.iter().map(|x| x.kg).sum::<f64>().max(matter.iter().sum());
     let (mut open_matter, mut open_energy) = (false, false);
     egui::Area::new(egui::Id::new("hud-strip")).fixed_pos(screen.min).order(egui::Order::Middle).show(&ctx, |ui| {
         // (A fixed strip the screen's width: the bars are laid out inside it, so their lengths
@@ -115,7 +151,18 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                 // The game's clock and speed.
                 let t = fleet.clock.max(0.0);
                 ui.label(egui::RichText::new(format!("{}:{:04.1}", (t / 60.0).floor() as u64, t % 60.0)).monospace().strong());
-                ui.label(egui::RichText::new(if paused { "PAUSED".into() } else if speed.is_finite() { format!("{speed}x") } else { "MAX".into() }).color(DIM));
+                // (Click: a step faster; right click: back to 1x. Benjamin, 29 Dec: "let me click the
+                // time multiplier to raise it by left clicking or set it back to 1x by right
+                // clicking". As the number keys and +, unpausing.)
+                let sp = ui.add(egui::Label::new(egui::RichText::new(if paused { "PAUSED".into() } else if speed.is_finite() { format!("{speed}x") } else { "MAX".into() }).color(DIM)).sense(egui::Sense::click()));
+                let faster = sp.clicked();
+                let back = sp.secondary_clicked();
+                sp.on_hover_text("CLICK  FASTER    RIGHT-CLICK  1X");
+                if faster || back {
+                    let mut c = run.0.control.lock();
+                    c.speed = if back { 0 } else { (c.speed + 1).min(crate::sim::SPEEDS.len() - 1) };
+                    c.paused = false;
+                }
                 ui.add_space(px * 1.5);
                 // Each bar takes what is left of its half once the words are placed.
                 let words = px * 16.0;
@@ -124,9 +171,9 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                     eprintln!("huddbg avail {} bw {bw} total {total} body {body_kg} matter {matter:?} made {made} spent {spent} net {} flow {}", ui.available_width(), hud.net, hud.flow);
                 }
 
-                // MATTER: filling left to right toward the body's whole mass. (On a square-root
-                // scale, so the first percent of a big body shows: 1% is a tenth of the bar; the
-                // sections keep their shares of the length.)
+                // MATTER: filling left to right toward the body's whole mass, in sections by element.
+                // (On a square-root scale, so the first percent of a big body shows: 1% is a tenth
+                // of the bar; the sections keep their shares of the length.)
                 ui.label(egui::RichText::new("MATTER").color(DIM));
                 let (r, resp) = ui.allocate_exact_size(egui::vec2(bw, bh), egui::Sense::click());
                 let p = ui.painter();
@@ -134,12 +181,16 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                 let body = body_kg.max(total).max(1.0);
                 let filled = (total / body).sqrt() as f32 * bw;
                 let mut x = r.min.x;
-                let mut spans = [(0.0f32, 0.0f32); 6];
-                for (i, kg) in matter.iter().enumerate() {
-                    let w = (*kg / total.max(1.0)) as f32 * filled;
+                let mut spans = vec![(0.0f32, 0.0f32); secs.len()];
+                for (i, sec) in secs.iter().enumerate() {
+                    let w = (sec.kg / total.max(1.0)) as f32 * filled;
                     let right = (x + w).min(r.max.x);
                     if w > 0.0 {
-                        p.rect_filled(egui::Rect::from_min_max(egui::pos2(x, r.min.y), egui::pos2(right, r.max.y)), 0.0, rgb(COLOURS[i]));
+                        p.rect_filled(egui::Rect::from_min_max(egui::pos2(x, r.min.y), egui::pos2(right, r.max.y)), 0.0, rgb(sec.col));
+                        // (Its symbol on it, where there is room.)
+                        if !sec.short.is_empty() && w >= px * 1.8 {
+                            p.text(egui::pos2((x + right) * 0.5, r.center().y), egui::Align2::CENTER_CENTER, &sec.short, egui::FontId::proportional((bh * 0.95).max(9.0)), egui::Color32::from_rgb(16, 16, 20));
+                        }
                     }
                     spans[i] = (x, right);
                     x = right;
@@ -154,8 +205,9 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                     let hit = at.and_then(|q| spans.iter().position(|&(l, rr)| q.x >= l && q.x <= rr && rr > l));
                     match hit {
                         Some(i) => {
-                            ui.label(egui::RichText::new(format!("{}  {}", NAMES[i], mass(matter[i]))).color(rgb(COLOURS[i])).strong());
-                            ui.label(egui::RichText::new(format!("{:.0}% OF THE SWARM'S MATTER", 100.0 * matter[i] / total.max(1.0))).color(DIM));
+                            let sec = &secs[i];
+                            ui.label(egui::RichText::new(format!("{}  {}", sec.long, mass(sec.kg))).color(rgb(sec.col)).strong());
+                            ui.label(egui::RichText::new(format!("{:.0}% OF THE SWARM'S MATTER", 100.0 * sec.kg / total.max(1.0))).color(DIM));
                         }
                         None => {
                             ui.label(egui::RichText::new(format!("THE BODY  {}", mass(body_kg))).strong());
@@ -163,9 +215,14 @@ fn hud(mut contexts: EguiContexts, run: Option<Res<crate::Run>>, mut hud: ResMut
                         }
                     }
                     ui.separator();
+                    for (i, sec) in secs.iter().enumerate() {
+                        ui.label(egui::RichText::new(format!("{:<20} {}", sec.long, mass(sec.kg))).color(if hit == Some(i) { rgb(sec.col) } else { DIM }));
+                    }
+                    ui.separator();
+                    ui.label(egui::RichText::new("WHERE IT IS").color(DIM).size(px * 0.8));
                     for i in 0..6 {
                         if matter[i] > 0.0 {
-                            ui.label(egui::RichText::new(format!("{:<14} {}", NAMES[i], mass(matter[i]))).color(if hit == Some(i) { rgb(COLOURS[i]) } else { DIM }));
+                            ui.label(egui::RichText::new(format!("{:<14} {}", NAMES[i], mass(matter[i]))).color(DIM).size(px * 0.8));
                         }
                     }
                     ui.label(egui::RichText::new("CLICK  THE FULL STOCKPILE").color(DIM).size(px * 0.8));
