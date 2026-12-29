@@ -264,9 +264,14 @@ fn draw(mut air: ResMut<Air>, mut meshes: ResMut<Assets<Mesh>>, mut buffers: Res
         for r in runs.iter().filter(|r| !held.holds(r.id)) {
             push_run(r, &mut extra);
         }
-        while texels < TEXELS_MAX && (texels * 2) as f64 <= ppm && in_sight.len() * (texels * 2) * (texels * 2) <= TEXEL_SQUARES {
-            texels *= 2;
-        }
+    }
+    // (Close in, each cell cut into as many squares as fit, with its ground's grain and bevels,
+    // so a chunk cut free looks as it did in the ground. This sat in the zoomed-out branch above,
+    // where it could never pass, so every cell in the air was one flat square at any zoom:
+    // Benjamin, 29 Dec, "This is very evident on smaller bodies where a chunk flies off and loses
+    // all its shading".)
+    while texels < TEXELS_MAX && (texels * 2) as f64 <= ppm && in_sight.len() * (texels * 2) * (texels * 2) <= TEXEL_SQUARES {
+        texels *= 2;
     }
     let same_cells = air.from.as_ref().is_some_and(|f| Arc::ptr_eq(f, &cells)) && ((ppm < 2.0 && extra.is_empty() && air.extra == 0) || air.from_runs.as_ref().is_some_and(|f| Arc::ptr_eq(f, &runs)));
     let view_ok = match (texels, air.listed) {
@@ -431,8 +436,11 @@ fn make(air: &mut Air, meshes: &mut Assets<Mesh>, buffers: &mut Assets<ShaderBuf
                     };
                     for j in 0..n {
                         for i in 0..n {
+                            // (One square a cell: still its texture's value at its middle, as the
+                            // tiles draw a cell a pixel across, so it keeps the ground's cell-to-cell
+                            // grain; a whole clump's square stays plain.)
                             let c = if n == 1 {
-                                base
+                                if a.size > 1 { base } else { tx::texel(kind, base, hx, hy, 0.5, 0.5, 1.0, sides) }
                             } else {
                                 let (u, w) = ((i as f64 + 0.5) / n as f64, (j as f64 + 0.5) / n as f64);
                                 tx::texel(kind, base, hx, hy, u, w, n as f64, sides)

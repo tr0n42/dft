@@ -403,3 +403,16 @@ Benjamin, on the new deep-sky objects ("not bad"):
 - False colour is a near-field treatment; with distance colour fades to what the eye would see.
 - Variety beats realism in the sky: near objects each seen in their own invisible band (Hubble, two-line, near and mid
   infrared, X-ray, ultraviolet, radio), so no two look alike.
+
+## 29 Dec 2026: rock cut free keeps its look
+
+Benjamin, watching a pebble's chunks drift off:
+
+> "loose and floating matter takes up a strongly different look than matter still attached to a planet. I know
+> there's a reason behind that, but I think we need to keep some of the fidelity of the previously attached material,
+> especially if it's a larger chunk. This is very evident on smaller bodies where a chunk flies off and loses all its
+> shading"
+
+**Lessons.**
+- Ground in the air must read as the same ground: same colour, same cell-to-cell grain, same texture close in.
+- (It was a bug: the air's texture step never ran. Check flying rock against standing rock in any review.)
