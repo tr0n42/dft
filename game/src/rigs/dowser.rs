@@ -404,8 +404,15 @@ fn slam_and_wave(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
         let mut b = (near / spacing).ceil();
         while b * spacing <= x && jolt > 0.3 {
             let xb = b * spacing;
-            let t = (x - xb) / (speed * k).max(1.0);
-            let hb = 1.8 * jolt * (0.4 + 1.2 * sh(rg.id ^ 0x1EA9, b as i32, 1) as f64) * (1.0 - xb / (a * k + 1.0)).max(0.3);
+            // (Each its own moment and height, two in five not at all: in step they drew a neat
+            // arc of dots over the ground, readable geometry.)
+            let r = |q: i32| sh(rg.id ^ 0x1EA9 ^ (d.to_bits() as u32), b as i32 * 4 + q, way as i32) as f64;
+            if r(0) < 0.4 {
+                b += 1.0;
+                continue;
+            }
+            let t = (x - xb) / (speed * k).max(1.0) - 0.3 * r(1);
+            let hb = 1.8 * jolt * (0.2 + 1.6 * r(2) * r(2)) * (1.0 - xb / (a * k + 1.0)).max(0.3);
             let v0 = (2.0 * g_draw * hb).sqrt();
             let z = v0 * t - 0.5 * g_draw * t * t;
             if z > 0.0 {

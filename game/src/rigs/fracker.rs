@@ -26,9 +26,8 @@ use super::*;
 use crate::parts::{BRASS, OIL, OIL_SHEEN, PRIMER, STEEL, VERDI};
 use dft_sim::swarm::{Fissures, FISSURE_GROUND_N};
 
-/// The explosive's light, as the fissure charge's (fissure.rs GEL_FRONT/BACK).
-const GEL_FRONT: [f32; 3] = [235.0, 215.0, 95.0];
-const GEL_BACK: [f32; 3] = [160.0, 160.0, 40.0];
+/// The explosive's light: the fissure charge's own (one palette, not a copy; the art critic).
+use crate::fissure::{GEL_BACK, GEL_FRONT};
 /// A yellow stain of it, dried on the hull (FIRE's pale steps, dulled).
 const STAIN: [f32; 3] = [0.72, 0.64, 0.3];
 
@@ -267,7 +266,7 @@ fn curtains(rg: &RigView, f: &Frame, v: &View, sh_: &Fissures, pos: &mut Vec<[f3
     // The detonation's gas up the open bore: a dark breath out of its mouth.
     if t < 1.2 {
         let m = rg.mark;
-        rig_dust(m.0, m.1, f.now, 6.0, 1.5, 3.0 * dt * (1.0 - t / 1.2) as f32, 0.3, 8.0, 60.0);
+        rig_dust(m.0, m.1, f.now, 6.0, 1.5, 1.5 * dt * (1.0 - t / 1.2) as f32, 0.0, 8.0, 60.0);
     }
 }
 

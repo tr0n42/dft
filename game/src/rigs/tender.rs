@@ -238,8 +238,10 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
             let near: Vec<i32> = combs.iter().copied().filter(|&h| (h - graft_at.0).abs() <= 9).collect();
             let ha = near.first().copied().unwrap_or(-10);
             let hf = near.last().copied().unwrap_or(-2);
-            let aft: [(i32, i32); 3] = [(k.0 - 2, k.1 - 2), (ha + 1 + ju, 1 + bob + jw), (ha + 1 + ju, profile(ha, elite).1 + 1 + bob + jw)];
-            let fore: [(i32, i32); 3] = [(k.0 + 3, k.1 - 1), (hf + ju, 2 + bob + jw), (hf + ju, profile(hf, elite).1 + 1 + bob + jw)];
+            // (Jogging down the plates, not straight: one to an aft hatch, one shorter toward the
+            // bow; never mirrored.)
+            let aft: [(i32, i32); 5] = [(k.0 - 1, k.1 - 2), (k.0 - 3, k.1 - 3), (k.0 - 3, 2 + bob + jw), (ha + 1 + ju, 1 + bob + jw), (ha + 1 + ju, profile(ha, elite).1 + 1 + bob + jw)];
+            let fore: [(i32, i32); 4] = [(k.0 + 3, k.1), (k.0 + 5, k.1 - 2), (hf + 2 + ju, 3 + bob + jw), (hf + 4 + ju, 1 + bob + jw)];
             draw_infection(&mut pen, f, &g, id, k, &[&aft, &fore], false);
         }
     }
@@ -379,9 +381,9 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     }
 }
 
+/// The weld's colours: the fluids' FIRE palette itself (eships.rs), its three hottest steps.
 fn look_fire(k: usize) -> [f32; 4] {
-    let c = [[1.0, 1.0, 0.94], [1.0, 0.93, 0.62], [1.0, 0.8, 0.32]][k.min(2)];
-    c3(c, 1.0)
+    c3(crate::eships::FIRE[k.min(2)], 1.0)
 }
 
 /// A mite's trip, seconds: 2.2-3.6, its own.

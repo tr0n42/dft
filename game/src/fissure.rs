@@ -39,8 +39,8 @@ const AFTER_S: f64 = 6.0;
 
 /// The explosive's light: pale yellow where it is still flowing, a sickly
 /// yellow-green where it has stood (sRGB 0-255), and how strong.
-const GEL_FRONT: [f32; 3] = [235.0, 215.0, 95.0];
-const GEL_BACK: [f32; 3] = [160.0, 160.0, 40.0];
+pub(crate) const GEL_FRONT: [f32; 3] = [235.0, 215.0, 95.0];
+pub(crate) const GEL_BACK: [f32; 3] = [160.0, 160.0, 40.0];
 const GEL_I: f32 = 1.0;
 
 /// How far along each charge was last drawn (game s after its dart), by its
