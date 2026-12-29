@@ -35,6 +35,18 @@ pub struct SeedSwarm {
     /// most to eat, the shortest climb); false: over the top of the map.
     #[serde(default = "yes")]
     pub highest_start: bool,
+    /// Cutters fly their own loads up to the mother swarm, with no hauler (the small start:
+    /// Benjamin, 28 Dec, "only cutters returning material back to the swarm"). Slot cutters only.
+    #[serde(default)]
+    pub cutters_home: bool,
+    /// Whether haulers are built at all (off on the small start, till the hauler unlock).
+    #[serde(default = "yes")]
+    pub haulers: bool,
+    /// The longest the mother swarm grows along its arc (m; 0: no cap). Benjamin, 29 Dec: the
+    /// first swarms "sit over the entry point and not grow much in width. we'll star surrounding
+    /// a body when haulers come into play."
+    #[serde(default)]
+    pub mother_max_m: f64,
 }
 
 fn yes() -> bool {

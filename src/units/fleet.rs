@@ -421,6 +421,10 @@ impl Sim {
         // Calls left: build for those no hauler on its way up will be free for soon.
         let soon = self.haulers.iter().filter(|hl| hl.alive && matches!(hl.state, HaulerState::Lifting | HaulerState::Unloading)).count() + self.prod.queued(crate::production::Unit::Hauler) + self.prod.building(crate::production::Unit::Hauler);
         let mut short = self.calls.len().saturating_sub(soon);
+        // (None at all before the hauler unlock: the small start.)
+        if !self.eco.seed_swarm.haulers {
+            short = 0;
+        }
         // (The director's order: no more than so many haulers alive.)
         if fs.max_haulers > 0 {
             let alive = self.haulers.iter().filter(|hl| hl.alive).count() + self.prod.queued(crate::production::Unit::Hauler) + self.prod.building(crate::production::Unit::Hauler);

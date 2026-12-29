@@ -1,0 +1,93 @@
+# The small start: a pebble (Benjamin, 28 Dec 2026: "start out with something as little as a 50
+# meter wide asteroid with only cutters returning material back to the swarm and haulers get
+# introduced as the first unit upgrade"). The first rungs of the ladder (data/campaign.toml
+# `[pebble]`, src/targets.rs `pebble`) are played on this.
+#
+# Benjamin, 29 Dec: "you should be able to play through the first couple levels (all procgen)
+# without any upgrades whatsoever", with "only non-upgraded cutters going directly to the swarm";
+# and the swarm should "not engulf the entire body but ... sit over the entry point and not grow
+# much in width. we'll star surrounding a body when haulers come into play."
+#
+# So: cutters only, flying their own loads up to the mother swarm (seed_swarm.cutters_home); no
+# haulers, no cargo ship, no furnace, no energy storage ship; no research, no upgrades. The swarm
+# arrives with a little seed material for its first cutters and its own store of energy, and the
+# run is won when the core is harvested. `cargo run --release --bin firstruns` plays the rungs.
+#
+# How this file works: as data/scenarios/tutorial-0.toml (`[economy]` merged over
+# data/economy.toml key by key).
+
+name = "The small start"
+body = ""
+
+[economy.player]
+buys_per_check_in = 0          # no upgrades bought
+
+[economy.launch]
+at_core = true                 # the run ends when the core is harvested
+
+[economy.arrival]
+enabled = true
+seed_kg = 5000                 # seed material for the first cutters' parts (kg): about fifty cutters' worth
+cache_e = 30000                # the energy the swarm holds itself (E): all it has, nothing makes more
+swarm_in_s = 6
+cargo_kg = 0                   # no cargo ship: the swarm holds what it brings
+cargo_build_s = 0
+cargo_load_s = 2
+eship_build_s = 0              # no energy storage ship
+
+[economy.cutter_levers]        # un-upgraded cutters
+speed = 1.0
+cut_speed = 1.0
+cargo = 1.0
+health = 1.0
+lifespan = 1.0
+reach = 1.0
+thrift = 1.0
+cost = 1.0
+
+[economy.accumulator]
+drop = false                   # far too small for one
+
+[economy.furnace]
+enabled = false
+
+[economy.energy]
+start_ships = 0
+start_segs = 0
+
+[economy.storage]
+enabled = false
+
+[economy.seed_swarm]
+start_harvesters = 10
+cutters_home = true            # cutters fly their loads up to the mother swarm themselves
+haulers = false                # haulers are the first unlock
+hover_m = 4
+hub_ring = 16
+mother_start_m = 30            # it arrives this long over the entry point...
+mother_max_m = 40              # ...and grows to no more than this (m along its arc)
+mother_kg_per_m = 5000
+mother_growth_share = 0.1
+
+[economy.harvester]
+hardness_step = 1.2            # as tutorial 0: iron (7) about 27 s a load
+
+[economy.hauler]
+mother_alt_m = 25              # the mother swarm hangs this far over the highest ground
+
+[economy.production]
+bay = []                       # no factory: the swarm makes its own parts
+
+[economy.units]
+universal_replicator = false
+
+[economy.recipe]
+ahead = { harvester = 5, hauler = 0 }
+
+[economy.exit]
+recall_s = 30
+scrap_s = 4
+scrap_each_s = 2
+depart_s = 10
+arc = 0.6
+out_m = 600

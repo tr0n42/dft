@@ -453,7 +453,12 @@ fn direct(
             } else {
                 // Frame the patch's action: its spread of drones, roughly.
                 let spread = PATCH * 0.9;
-                (x, y, (spread / view.w.min(view.h).max(1.0)).clamp(ACTION_MPP.0, ACTION_MPP.1))
+                let m = (spread / view.w.min(view.h).max(1.0)).clamp(ACTION_MPP.0, ACTION_MPP.1);
+                // (A body smaller than that, a pebble: the body and its mother swarm whole, the
+                // body's middle in the middle; the small start, 29 Dec.)
+                let over = run.0.out.lock().mother.2;
+                let small = 2.2 * body.0.max_radius.max(over) / view.w.min(view.h).max(1.0);
+                if small < m { (0.0, 0.0, small) } else { (x, y, m) }
             };
             let mpp = mpp.min(cam.max_mpp);
             // The move: longer for longer distances, with an arc out.

@@ -429,13 +429,13 @@ fn place(
     crate::eships::set_body_radius(body.0.radius);
     let real = time.elapsed_secs_f64();
     let sh = swarm.0;
-    let (held, mix, heights, spent, fuel_els, sim_caps, exit, t_game) = {
+    let (held, mix, heights, spent, fuel_els, sim_caps, exit, t_game, no_cargo) = {
         let out = run.0.out.lock();
         // (With the sim's own cargo ships (dft-sim units/cargo.rs, the tutorials) they are drawn
         // as it has them, what it holds being its credited mass.)
         let caps = out.stats.cargo_caps.clone();
         let held = if caps.is_empty() { out.stats.matter[0] + out.stats.matter[2] } else { out.stats.mass };
-        (held, out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg, out.stats.fuel_els.clone(), caps, out.stats.exit.clone(), out.stats.time)
+        (held, out.stats.recent_mix.clone(), out.heights.as_ref().map(|h| h.1.clone()), out.stats.stock_spent - out.stats.acc_fuel_kg, out.stats.fuel_els.clone(), caps, out.stats.exit.clone(), out.stats.time, out.stats.no_cargo)
     };
     // The top of the ground in direction `a` (as last swept).
     let ground = |a: f64| -> Option<f64> {
@@ -470,7 +470,8 @@ fn place(
     let arr = swarm.1;
     let arriving = arr.active && arr.phase <= 2;
     // (None built once the swarm is leaving: it breaks them down, below.)
-    if sh.exists() && !(arr.active && arr.phase < 2) && exit.phase == 0 {
+    // (None on the small start: the swarm brings no cargo ship, its seed held in itself.)
+    if sh.exists() && !(arr.active && arr.phase < 2) && exit.phase == 0 && !no_cargo {
         // (Those there when the game starts were built long ago; not the arrival's.)
         let first = st.flights.is_empty() && !arr.active;
         loop {

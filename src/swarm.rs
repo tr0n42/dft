@@ -71,7 +71,7 @@ pub mod research;
 mod prize;
 #[path = "units/exit.rs"]
 mod exit;
-pub use exit::ExitView;
+pub use exit::{ExitView, Phase as ExitPhase};
 pub use prize::PrizeView;
 pub use research::{BranchView, LevelView, LineView};
 pub use accumulator::{feet_round, stride_order, stride_s, walk_on_flat, AccEventKind, AccView, StoreView};
@@ -1988,7 +1988,10 @@ impl Sim {
         }
         self.lower_mother();
         let ss = &self.eco.seed_swarm;
-        let len = ss.mother_start_m + (self.mother.grown_kg + self.mother.lost_kg) / ss.mother_kg_per_m.max(1e-9);
+        let mut len = ss.mother_start_m + (self.mother.grown_kg + self.mother.lost_kg) / ss.mother_kg_per_m.max(1e-9);
+        if ss.mother_max_m > 0.0 {
+            len = len.min(ss.mother_max_m);
+        }
         self.mother.half = (len / (2.0 * self.mother.radius.max(1.0))).min(std::f64::consts::PI);
         for k in 0..self.ring.len() {
             if self.ring_hub[k].is_some() {
@@ -3460,7 +3463,27 @@ impl Sim {
         v
     }
 
+    /// Whether a delivery still puts a share into the mother swarm's growth: not once it rings
+    /// the body, nor once it is as long as it may grow (`seed_swarm.mother_max_m`).
+    pub(crate) fn mother_can_grow(&self) -> bool {
+        let ss = &self.eco.seed_swarm;
+        if self.mother.half >= std::f64::consts::PI {
+            return false;
+        }
+        ss.mother_max_m <= 0.0 || ss.mother_start_m + self.mother.grown_kg / ss.mother_kg_per_m.max(1e-9) < ss.mother_max_m
+    }
+
     fn can_expand(&self) -> bool {
+        // (No haulers on the small start: a first crew of cutters is enough.)
+        if !self.eco.seed_swarm.haulers {
+            let els = &self.world.planet.mats.elements;
+            let r = &self.eco.recipe;
+            if r.harvester.parts.is_empty() {
+                return self.mass >= POOL_OPEN as f64 * self.eco.harvester.mass_cost;
+            }
+            let (mut s, mut p) = (self.stock.clone(), self.parts.clone());
+            return (0..POOL_OPEN / 4).all(|_| p.build(&mut s, els, r, &r.harvester).is_some());
+        }
         // With a factory: while no hauler is left waiting for a bay.
         if self.factory() {
             return self.prod.queued(crate::production::Unit::Hauler) == 0;
@@ -3961,7 +3984,8 @@ impl Sim {
                 danger += 1;
                 continue;
             }
-            if self.free_drones.is_none() && !self.pay_hauler() {
+            // (Its hauler paid for: none before the hauler unlock, the small start.)
+            if self.free_drones.is_none() && self.eco.seed_swarm.haulers && !self.pay_hauler() {
                 break;
             }
             self.new_flock(p.0, p.1);

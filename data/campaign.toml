@@ -125,6 +125,16 @@ cap_min = 75
 tries = 40
 strength = 1.0              # the fleet's strength (the meta tree raises it): divides the estimate for the grade
 
+# The pebbles: the first bodies of a playthrough (Benjamin, 28 Dec: "start out with something as
+# little as a 50 meter wide asteroid with only cutters returning material back to the swarm"). Rung
+# n is a body about diameters_m[n] across, give or take spread, of each kind in turn, with one core
+# of core_m radius (m), played on data/scenarios/pebble.toml (src/targets.rs `pebble`).
+[pebble]
+diameters_m = [50, 100, 150]
+spread = 0.15
+core_m = [1.5, 3.0]
+scenario = "pebble"
+
 # The time estimate (s) to harvest the core, from headless runs of the starter swarm with even
 # shares (src/bin/targets.rs --calibrate, --fit, --check): a * work^b + c * core_r * core_dig_s,
 # where work is the body's dig work (kg x dig s per kg over the dig time, the slice) and core_dig_s

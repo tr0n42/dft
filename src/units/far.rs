@@ -718,7 +718,7 @@ impl Sim {
         let _ = e; // (Processing makes no energy since the Accumulator: Benjamin, 15 Dec, "the swarm only consumes energy".)
         self.mass += cr;
         self.delivered_credited += cr;
-        if self.mother.half < std::f64::consts::PI {
+        if self.mother_can_grow() {
             let g = cr * self.eco.seed_swarm.mother_growth_share;
             self.mass -= g;
             self.spent_mass += g;

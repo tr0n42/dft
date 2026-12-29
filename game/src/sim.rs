@@ -205,6 +205,8 @@ pub struct Stats {
     /// The run's report, once the swarm is gone (dft-sim src/master.rs).
     pub report: Option<std::sync::Arc<dft_sim::master::RunReport>>,
     pub cargo_caps: Vec<f64>,
+    /// No cargo ship at all: the small start (an arrival with no cargo hull, no storage).
+    pub no_cargo: bool,
     pub storage_cap: f64,
     pub store: dft_sim::swarm::StoreView,
     pub acc_fuel_kg: f64,
@@ -1230,6 +1232,7 @@ fn run(shared: &Shared) {
                     stats.report = Some(std::sync::Arc::new(s.run_report()));
                 }
                 stats.furnace = (s.eco.furnace.enabled && s.eco.accumulator.enabled).then_some((s.furnace.draw as f32, s.furnace.el));
+                stats.no_cargo = s.eco.arrival.enabled && s.eco.arrival.cargo_kg <= 0.0 && !s.eco.storage.enabled;
                 stats.cargo_caps = if s.eco.storage.enabled { s.cargo_ships.iter().map(|c| c.cap_kg * s.rmult("cargo.hold")).collect() } else { Vec::new() };
                 stats.storage_cap = s.storage_cap();
                 stats.store = s.store_view();

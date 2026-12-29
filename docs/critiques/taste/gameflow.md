@@ -263,3 +263,19 @@ Benjamin, looking at the unit-set page (every unit in Normal, Elite and Overcloc
 **Lessons.**
 - Not every unit takes the tier ladder: the cutter (the swarm itself) and the Accumulator (the reactor every run lands)
   stay one tier. Don't propose Elite or Overclocked versions of them.
+
+## 29 Dec 2026: the start's base economy, and a swarm that doesn't ring the body
+
+Benjamin, reassessing the start of the game:
+
+> "let's reassess the start of the game and establish a base economy. you should be able to play through the first
+> couple levels (all procgen) without any upgrades whatsoever."
+
+> "Also alter these beginning swarms to not engulf the entire body but to sit over the entry point and not grow much in
+> width. we'll star surrounding a body when haulers come into play."
+
+**Lessons.**
+- The first rungs must be finishable on the base economy alone: upgrades speed a run, they never unlock finishing it.
+- Measure the base economy (material, energy made and spent, parts, cutters, time) before pricing anything on it.
+- How far the mother swarm spreads is itself progression: a small swarm sits over its entry point; ringing the body
+  comes with haulers.

@@ -100,17 +100,21 @@ pub struct Grid {
     pub spent_total: f64,
     pub wasted_total: f64,
     pub short_total: f64,
+    /// Since the start, per source and per use (E). (Not saved: a run's books for the tools.)
+    pub made_by: [f64; SOURCES],
+    pub spent_by: [f64; USES],
 }
 
 impl Grid {
     pub fn new(cap: f64) -> Self {
-        Grid { cap, digesting: 0.0, made: [0.0; SOURCES], spent: [0.0; USES], short: 0.0, asked: 0.0, paid: 0.0, wasted_now: 0.0, made_rate: [0.0; SOURCES], spent_rate: [0.0; USES], wasted_rate: 0.0, stall: 1.0, made_total: 0.0, spent_total: 0.0, wasted_total: 0.0, short_total: 0.0 }
+        Grid { cap, digesting: 0.0, made: [0.0; SOURCES], spent: [0.0; USES], short: 0.0, asked: 0.0, paid: 0.0, wasted_now: 0.0, made_rate: [0.0; SOURCES], spent_rate: [0.0; USES], wasted_rate: 0.0, stall: 1.0, made_total: 0.0, spent_total: 0.0, wasted_total: 0.0, short_total: 0.0, made_by: [0.0; SOURCES], spent_by: [0.0; USES] }
     }
 
     /// Book `e` made by `s` (the caller adds it to the reserve).
     pub fn make(&mut self, s: Source, e: f64) {
         if e > 0.0 {
             self.made[s as usize] += e;
+            self.made_by[s as usize] += e;
             self.made_total += e;
         }
     }
@@ -119,6 +123,7 @@ impl Grid {
     pub fn spend(&mut self, u: Use, e: f64) {
         if e > 0.0 {
             self.spent[u as usize] += e;
+            self.spent_by[u as usize] += e;
             self.spent_total += e;
         }
     }
@@ -187,11 +192,15 @@ impl Grid {
         v.extend_from_slice(&self.spent);
         v.extend_from_slice(&self.made_rate);
         v.extend_from_slice(&self.spent_rate);
+        v.extend_from_slice(&self.made_by);
+        v.extend_from_slice(&self.spent_by);
         v
     }
 
     pub fn from_numbers(v: &[f64]) -> Option<Self> {
-        if v.len() != 12 + 2 * SOURCES + 2 * USES {
+        // (Older saves lack the per-source and per-use totals: they start at nothing.)
+        let short = 12 + 2 * SOURCES + 2 * USES;
+        if v.len() != short && v.len() != short + SOURCES + USES {
             return None;
         }
         let mut g = Grid::new(v[0]);
@@ -214,6 +223,12 @@ impl Grid {
         g.made_rate.copy_from_slice(&v[i..i + SOURCES]);
         i += SOURCES;
         g.spent_rate.copy_from_slice(&v[i..i + USES]);
+        i += USES;
+        if v.len() > i {
+            g.made_by.copy_from_slice(&v[i..i + SOURCES]);
+            i += SOURCES;
+            g.spent_by.copy_from_slice(&v[i..i + USES]);
+        }
         Some(g)
     }
 }

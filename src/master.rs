@@ -47,6 +47,35 @@ pub struct Campaign {
     /// well build that in so we can leverage it later if we want to".
     #[serde(default = "shared")]
     pub galaxy: String,
+    /// The pebbles: the first bodies of a playthrough, before the offers (Benjamin, 28 Dec).
+    #[serde(default)]
+    pub pebble: PebbleSpec,
+}
+
+/// The pebble class (Benjamin, 28 Dec 2026: "start out with something as little as a 50 meter
+/// wide asteroid with only cutters returning material back to the swarm"): rung n of the ladder is
+/// a body about `diameters_m[n]` across, give or take `spread`, with one small core, played on its
+/// own scenario.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PebbleSpec {
+    pub diameters_m: Vec<f64>,
+    pub spread: f64,
+    /// The core's radius (m): from, to.
+    pub core_m: (f64, f64),
+    pub scenario: String,
+}
+
+impl Default for PebbleSpec {
+    fn default() -> Self {
+        PebbleSpec { diameters_m: vec![50.0, 100.0, 150.0], spread: 0.15, core_m: (1.5, 3.0), scenario: "pebble".into() }
+    }
+}
+
+impl PebbleSpec {
+    /// The largest radius a pebble may have (m).
+    pub fn radius_max_m(&self) -> f64 {
+        self.diameters_m.iter().cloned().fold(0.0, f64::max) * 0.5 * (1.0 + self.spread)
+    }
 }
 
 fn shared() -> String {

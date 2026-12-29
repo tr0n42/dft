@@ -4399,6 +4399,18 @@ generator (each rung its own kind: monolith, contact binary, spinning top, comet
 on the 1 m slice books (a 50 m pebble is about 4.7 kt); the core's lift (F8/F10); sites played headless
 to a shipment schedule.
 
+**The base economy (29 Dec): measured.** Benjamin: no tiers for the cutter or the Accumulator (removed:
+GORGER, GLUTTON, their Elites, marks and nodes); and "you should be able to play through the first couple
+levels (all procgen) without any upgrades whatsoever", cutters going straight to the swarm, and the first
+swarms sitting over the entry point, not ringing the body ("we'll star surrounding a body when haulers come
+into play"). Built: `seed_swarm.cutters_home`, `haulers`, `mother_max_m` (economy.toml), the pebble rungs
+(campaign.toml `[pebble]`, targets.rs `pebble`, 50/100/150 m), data/scenarios/pebble.toml, `--bin firstruns`
+(306 pebbles in a minute), the game's `--pebble <rung>[:n]` and small-start.bat. Every pebble is
+finishable with no upgrades (median 5:06, 8:00, 10:58 to the core); energy is the only scarce thing (the
+30k store buys at most 600 cutters, rung 3 spends all of it); material is plentiful. The numbers and what's
+open: docs/design/small-start-economy.md. Not yet: the pebble as the campaign's first body (it still opens
+tutorial 0), the meta unlocks, the mother swarm's look at pebble scale (a question for the director). Also found, not mine: tests/tutorial.rs `the_recommended_plan_harvests_the_core_in_about_half_an_hour` fails (core at 18.3 min, the test wants 22-38) on the commit before this work too.
+
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with
 more material and energy, with the critics judging how well each would work. Done as a proposal;

@@ -250,7 +250,10 @@ impl Sim {
             }
             self.stock_spent += held * k;
         }
-        self.store.start_ship(es.start_segs, es.segs, self.tick);
+        // (None on the small start: the swarm's own store is all it has.)
+        if es.start_segs > 0 {
+            self.store.start_ship(es.start_segs, es.segs, self.tick);
+        }
         let (seg_e, mult, level) = (self.seg_e(), self.cell_mult(), self.cell_level());
         self.grid.cap = self.swarm_cache() + self.store.cap(seg_e, mult, level);
         for _ in 0..self.arrival.cutters {

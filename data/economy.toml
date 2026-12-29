@@ -25,6 +25,9 @@ mother_start_m = 400         # the mother swarm arrives this long, high over one
 mother_kg_per_m = 20000      # ...and grows a metre longer (both ways around the body) for every 20 t put into it
 mother_growth_share = 0.25   # the share of every delivery it puts into growing
 highest_start = true         # the mother swarm arrives over the highest ground on the body (false: over the top of the map)
+cutters_home = false         # cutters fly their own loads up to the mother swarm (the small start; slot cutters only)
+haulers = true               # haulers built at all (off on the small start, till the hauler unlock)
+mother_max_m = 0             # the longest the mother swarm grows along its arc (m; 0: no cap)
 
 [harvester]
 mass_cost = 100

@@ -202,6 +202,25 @@ impl Sim {
         }
     }
 
+    /// `kg` carried up into the mother swarm, worth `cr`, by anything but a hauler (express
+    /// couriers, cutters flying home): booked as a hauler's load is when it unloads
+    /// (`HaulerState::Lifting`).
+    pub(super) fn mother_unload(&mut self, kg: f64, cr: f64) {
+        let before = self.stock.kg.clone();
+        self.transit.take(kg, Some(&mut self.stock));
+        self.mats_take(kg, true);
+        self.mass += cr;
+        self.delivered_credited += cr;
+        self.tithe_fuel(&before);
+        if self.mother_can_grow() {
+            let g = cr * self.eco.seed_swarm.mother_growth_share;
+            self.mass -= g;
+            self.spent_mass += g;
+            self.mother.grown_kg += g;
+            self.mother.lost_kg -= g.min(self.mother.lost_kg);
+        }
+    }
+
     /// Where a hauler from flock h unloads: the nearest point of the mother
     /// swarm (it takes loads anywhere along its length).
     pub fn rendezvous(&self, h: usize) -> (f64, f64) {
@@ -423,7 +442,7 @@ impl Sim {
     /// A hauler for flock h: ordered from the factory (it comes when built),
     /// or straight away with no factory.
     pub(super) fn send_hauler(&mut self, h: usize) {
-        if self.exiting() {
+        if self.exiting() || !self.eco.seed_swarm.haulers {
             return;
         }
         // (Kept till the arrival's cargo ship is loaded: units/arrival.rs.)
@@ -569,7 +588,7 @@ impl Sim {
                     // (Fuel set aside first, once it is credited.)
                     self.tithe_fuel(&before);
                     // A share goes into the mother swarm itself, so it spreads.
-                    if self.mother.half < std::f64::consts::PI {
+                    if self.mother_can_grow() {
                         let g = cr * self.eco.seed_swarm.mother_growth_share;
                         self.mass -= g;
                         self.spent_mass += g;

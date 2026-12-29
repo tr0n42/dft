@@ -241,22 +241,8 @@ impl Sim {
         }
     }
 
-    /// `kg` carried up into the mother swarm, worth `cr`: booked as a hauler's
-    /// load is when it unloads (hauler.rs, `HaulerState::Lifting`).
     fn express_unload(&mut self, kg: f64, cr: f64) {
-        let before = self.stock.kg.clone();
-        self.transit.take(kg, Some(&mut self.stock));
-        self.mats_take(kg, true);
-        self.mass += cr;
-        self.delivered_credited += cr;
-        self.tithe_fuel(&before);
-        if self.mother.half < std::f64::consts::PI {
-            let g = cr * self.eco.seed_swarm.mother_growth_share;
-            self.mass -= g;
-            self.spent_mass += g;
-            self.mother.grown_kg += g;
-            self.mother.lost_kg -= g.min(self.mother.lost_kg);
-        }
+        self.mother_unload(kg, cr);
     }
 }
 

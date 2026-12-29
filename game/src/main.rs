@@ -171,6 +171,9 @@ pub struct Options {
     pub dev: bool,
     /// The campaign: the loop between runs (campaign.rs), and the home base at once.
     pub campaign: bool,
+    /// `--pebble <rung>[:<n>]`: pebble n (0 first) of that rung (1 first) of the ladder, generated
+    /// (dft-sim src/targets.rs `pebble`, the small start; seed from --seed, else 1).
+    pub pebble: Option<(usize, usize)>,
     pub home: bool,
     pub free_drones: Option<u64>,
     pub quit_after: Option<f64>,
@@ -257,6 +260,7 @@ impl Options {
             run_s: None,
             dev: false,
             campaign: false,
+            pebble: None,
             home: false,
             free_drones: None,
             quit_after: None,
@@ -404,6 +408,13 @@ impl Options {
                 "--campaign" => {
                     o.campaign = true;
                     used = 1;
+                }
+                "--pebble" => {
+                    let v = val(i)?;
+                    let mut p = v.split(':');
+                    let rung: usize = p.next().and_then(|x| x.parse().ok()).filter(|&x| x >= 1).ok_or("--pebble takes a rung from 1 (and :n)")?;
+                    let n: usize = p.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                    o.pebble = Some((rung - 1, n));
                 }
                 "--home" => {
                     o.home = true;
@@ -743,7 +754,22 @@ fn main() {
     // (The campaign decides the first body: the tutorial, the expedition under way, or one held
     // behind the home base.)
     let cstart = campaign::startup(o.campaign, o.home, o.glamour);
-    let recipe = cstart.recipe.clone().unwrap_or(Recipe { body: o.body.clone(), seed: o.seed, radius_km: o.radius_km, glamour: o.glamour, text: None });
+    let mut recipe = cstart.recipe.clone().unwrap_or(Recipe { body: o.body.clone(), seed: o.seed, radius_km: o.radius_km, glamour: o.glamour, text: None });
+    // (A pebble of the ladder, generated: the small start.)
+    if let Some((rung, n)) = o.pebble.filter(|_| !o.campaign) {
+        let spec = dft_sim::master::Campaign::load(&data_dir()).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(2);
+        });
+        let t = dft_sim::targets::pebble(&spec, o.seed.unwrap_or(1), rung, n);
+        match dft_sim::targets::body_text(&spec, &t) {
+            Ok(text) => recipe = Recipe { body: t.name.clone(), seed: Some(t.seed), radius_km: None, glamour: o.glamour, text: Some(text) },
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(2);
+            }
+        }
+    }
     let started = match &o.load {
         Some(which) => saves::find(which).and_then(|p| saves::read_file(&p)).map_err(|e| format!("couldn't load the save: {e}")),
         None => make(&recipe).map_err(|e| format!("couldn't build the body: {e}")),

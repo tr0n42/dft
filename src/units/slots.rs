@@ -441,7 +441,8 @@ impl Sim {
         // flown cutter drops; home, it joins the cloud.
         let from = self.rendezvous(best);
         let dock = self.pick_dock(best, from);
-        let to = self.dock_pos(best, dock);
+        // (Flying their own loads home, the small start: it waits in the mother swarm.)
+        let to = if self.eco.seed_swarm.cutters_home { from } else { self.dock_pos(best, dock) };
         let home_at = tick + self.ticks(self.drop_s(dist2(from, to).sqrt())).max(1);
         let i = self.slot_fresh();
         let f = &mut self.slot_flocks[best];
@@ -878,7 +879,8 @@ impl Sim {
         let p0 = crate::swarm::clock();
         let (hx, hy) = self.site_pos(h);
         let dock = self.pick_dock(h, (hx, hy));
-        let from = self.dock_pos(h, dock);
+        // (Flying their own loads home, the small start: every trip from the mother swarm.)
+        let from = if self.eco.seed_swarm.cutters_home { self.rendezvous(h) } else { self.dock_pos(h, dock) };
         PLAN_NS[0].fetch_add(((crate::swarm::clock() - p0) * 1e9) as u64, std::sync::atomic::Ordering::Relaxed);
         let reach = self.eco.harvester.search_m;
         // Loose rock adrift near the flock first (as a flown cutter takes it
@@ -1000,9 +1002,11 @@ impl Sim {
             trip.stops.push(SlotStop { cell, arrive, done, kg, grab: None });
             self.slot_events.push(std::cmp::Reverse((done, h as u32, i, n_stops as u16)));
         } else {
-            // Home to the nearest point with a hauler (or the flock's).
-            let hd = self.pick_dock(h, at);
-            let home = self.dock_pos(h, hd);
+            // Home to the nearest point with a hauler (or the flock's); on the small start, up
+            // to the mother swarm itself.
+            let home_self = self.eco.seed_swarm.cutters_home;
+            let hd = if home_self { 0 } else { self.pick_dock(h, at) };
+            let home = if home_self { self.rendezvous(h) } else { self.dock_pos(h, hd) };
             let hub = self.site_pos(h);
             let dist = self.field_for(h, hub).and_then(|f| f.dist_m(at.0, at.1)).map_or(dist2(at, home).sqrt(), |d| (d + dist2(hub, home).sqrt()).max(dist2(at, home).sqrt()));
             let home_at = now + self.ticks(dist / speed);
@@ -1159,6 +1163,27 @@ impl Sim {
                 if kg <= 0.0 {
                     self.slot_flocks[h].trips.remove(&i);
                     self.slot_flocks[h].idle.push(i);
+                    self.slot_clouds_changed = true;
+                    continue;
+                }
+                // (Flying their own loads home, the small start: into the mother swarm.)
+                if self.eco.seed_swarm.cutters_home {
+                    self.mother_unload(kg, cr);
+                    self.slot_flocks[h].trips.remove(&i);
+                    let life = self.eco.harvester.life_s * self.up("drone lifespan");
+                    let f = &self.slot_flocks[h];
+                    let share = f.trips.len() as f64 / f.n.max(1) as f64;
+                    let hot = f.wear_s / f.n.max(1) as f64;
+                    let worked = f.joined.front().map_or(0.0, |&j| (self.tick.saturating_sub(j)) as f64 * self.eco.tick_s * share.min(1.0));
+                    if worked + hot >= life || self.recalling() {
+                        let f = &mut self.slot_flocks[h];
+                        f.joined.pop_front();
+                        f.wear_s = (f.wear_s - hot).max(0.0);
+                        self.slot_retire_home(h);
+                        self.slot_moved(i, h as u32, SLOT_RETIRED);
+                    } else {
+                        self.slot_flocks[h].idle.push(i);
+                    }
                     self.slot_clouds_changed = true;
                     continue;
                 }
@@ -1548,6 +1573,20 @@ impl Sim {
 
     /// A slot of flock h worn out at hauler k: recycled into it as scrap for
     /// the mother swarm (as a flown cutter worn out at its hauler is).
+    /// A worn-out slot of flock h, home in the mother swarm: recycled into it (as into a
+    /// hauler, `slot_retire`), its body booked as scrap delivered.
+    fn slot_retire_home(&mut self, h: usize) {
+        let kg = self.eco.harvester.mass_cost;
+        if let Ok(scrap) = self.world.planet.mats.id("drone-scrap") {
+            self.transit.add_composition(&self.world.planet.mats.elements, &self.world.planet.mats.get(scrap).composition, kg);
+            self.mats_add(scrap, kg);
+            self.mother_unload(kg, kg);
+        }
+        self.recycled += 1;
+        self.slot_flocks[h].n -= 1;
+        self.hub_load[h] = self.hub_load[h].saturating_sub(1);
+    }
+
     fn slot_retire(&mut self, h: usize, k: usize) {
         let kg = self.eco.harvester.mass_cost;
         if let Ok(scrap) = self.world.planet.mats.id("drone-scrap") {

@@ -326,11 +326,13 @@ impl Shape {
     pub fn new(mother: (f64, f64, f64), held: f64, max_radius: f64, t: f64) -> Shape {
         let (centre, half, alt) = mother;
         let length = (2.0 * half * alt).max(1.0);
-        let room = ((alt - max_radius) * 0.6).max(20.0);
+        // (On a pebble, the small start, floors sized to the body: a 60 m band would be bigger
+        // than the whole rock it sits over.)
+        let room = ((alt - max_radius) * 0.6).max(20.0f64.min(max_radius * 0.4));
         // (60 m at least, from 14: Benjamin, 15 Dec, "probaly needs to be
         // thicker by default with more variations in thickness instead of
         // a thin film over the whole planet".)
-        let thick = BASE_THICK_M + (held / (length * STORE_KG_PER_M2)).min(room);
+        let thick = BASE_THICK_M.min(max_radius * 0.6) + (held / (length * STORE_KG_PER_M2)).min(room);
         Shape { centre, half, alt, h: thick * 0.5, t, whole: half >= PI - 1e-6 }
     }
 
