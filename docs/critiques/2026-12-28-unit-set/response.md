@@ -191,7 +191,8 @@ cluster, or more cells): deferred, written in HANDOFF.md.**
   world blocks, quarter opacities dithered in patches, no breathing line (game/src/fog.rs,
   shaders/fog.wgsl). **This changes the fog edge game-wide; only seen in these takes so far.**
 - **Cinematic 3, the ECHO hitch: partly accepted.** The scan covers only the ring's rows over a
-  0.1 s band (was 0.3 s). See the performance evidence for its cost now.
+  0.1 s band (was 0.3 s). Measured since: no frame over 17.5 ms in the OC take's span; the echo's sim
+  step is 121 ms on the sim's own thread (found, not fixed).
 - **Art major (slam dust box): see the smoke box above.**
 - **Art minor, too small to judge: accepted.** Filmed at 0.15 m/px (and a wide take at 0.8).
 - **OC (ECHO): accepted.** It fires on surges, every slam kills the cutters near it. The director's
@@ -297,12 +298,20 @@ cluster, or more cells): deferred, written in HANDOFF.md.**
 ## Performance
 
 1. **[blocking] frame-times.txt misses the worst frames by construction: accepted; evidence redone**
-   (see evidence/frame-times.txt for the method and numbers).
+   (evidence/frame-times.txt, tools/film/rigperf.py): every frame counted at real speed from the game's
+   own log, a control with no rig, the rig's own sim step timed. It found one real cost, fixed: the
+   Siphon drew a proboscis 30 km long for about a second as it turned to the air (20 ms a frame; worst
+   frame 30.7 ms, 45 fps, now 17.6 ms, 60 fps). Every other case holds 60 fps against the control. Found,
+   not fixed: the Dowser's ECHO takes one 121 ms sim step (on the sim's thread, no frame hit, the clock
+   didn't lag; the control's own worst sim tick is 212 ms), and a one-off 83-91 ms frame in the drones'
+   haulers section in three runs, not a rig's drawing.
 2. **[major] every rig inside the once-a-second batch: accepted** (00d3c57). The critic's own
    challenge: rigs run on a phase wheel, each stepping on its own tick of the second
    (`(tick + id·7) % ticks(1)`), called every tick before the per-second block.
-3. **[major] no cost line per unit: accepted** (00d3c57). `Units.rig_prof[12]` keeps each kind's
-   sim time; the numbers are in evidence/frame-times.txt.
+3. **[major] no cost line per unit: accepted** (00d3c57, b486473). `Units.rig_prof[12]` keeps each
+   kind's sim time, each step's own time is in the rig debug line, and evidence/frame-times.txt gives
+   every kind's step (0.01-0.16 ms on average) and frame cost; DFT_RIGDRAWPROF=1 names any rig drawing
+   over 3 ms a frame.
 4. **[major] per-thread drawing state duplicates effects: accepted** (00d3c57). The Dowser's fronts
    and the Fracker's waves are shared (`LazyLock<Mutex>`), not one a thread.
 5. **[major] the ECHO's charting holds the sim's outbox: accepted** (00d3c57). The Dowser's views

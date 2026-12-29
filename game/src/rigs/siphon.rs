@@ -220,6 +220,12 @@ pub fn draw(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col: &mu
     let mut tip_points = Vec::new();
     for (k, tip) in tips.iter().enumerate() {
         let (tu, tw) = local(f, *tip);
+        // (A tip the sim hasn't placed yet: on the step it turns to the air the mark is still where
+        // it was, the body's middle at first, and a proboscis 30 km long cost 20 ms a frame of
+        // blocks off screen; rigperf, 28 Dec. Its reach is tens of metres.)
+        if tu.hypot(tw) > 120.0 {
+            continue;
+        }
         let r0 = if k == 0 { root } else { (18, lift + 8) };
         let n = proboscis(&mut pen, f, rg, (r0.0 + ju, r0.1 + jw), (tu, tw), k as u32, fluid, elite, air);
         tip_points.push(n);

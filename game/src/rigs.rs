@@ -249,6 +249,8 @@ pub fn draw(rigs: &[RigView], now: f64, real_t: f64, v: &View, bounds: [f64; 4],
             lamp: crate::lights::Lights::pulse(real_t, a),
             cell_px,
         };
+        // (DFT_RIGDRAWPROF=1: any rig whose drawing takes over 3 ms in a frame, with its blocks.)
+        let prof = dft_sim::flag!("DFT_RIGDRAWPROF").then(|| (std::time::Instant::now(), pos.len()));
         if rg.took_at > -1e8 {
             takeover_rope(rg, &f, v, pos, col);
         }
@@ -265,6 +267,12 @@ pub fn draw(rigs: &[RigView], now: f64, real_t: f64, v: &View, bounds: [f64; 4],
             RigKind::Phage => phage::draw(rg, &f, v, pos, col),
             RigKind::Shepherd => shepherd::draw(rg, &f, v, pos, col),
             RigKind::Eater => eater::draw(rg, &f, v, pos, col),
+        }
+        if let Some((t0, n0)) = prof {
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            if ms > 3.0 {
+                eprintln!("rigdraw {} state {} t{:.1} {:.1} ms {} blocks", rg.kind.name(), rg.state, now, ms, pos.len() - n0);
+            }
         }
     }
 }

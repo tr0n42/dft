@@ -1,31 +1,67 @@
-Frame times of each take (game/src/tape.rs index.csv, frame_ms: the game's frame while filming, 1280x720, this PC, other work running).
-take  frames  median_ms  p95_ms  max_ms
-rig-dowser-elite  360  16.7  17.0  17.5
-rig-dowser-normal  360  16.6  17.0  17.4
-rig-dowser-oc  400  17.1  33.7  132.5
-rig-eater-normal  200  14.8  20.2  21.7
-rig-express-elite  140  16.7  17.0  17.2
-rig-express-normal  140  16.7  17.0  17.4
-rig-express-oc  140  16.7  17.1  17.3
-rig-fracker-elite  440  16.6  17.1  17.4
-rig-fracker-normal  360  16.7  17.1  17.5
-rig-fracker-oc  500  16.7  27.8  70.9
-rig-helios-elite  260  16.7  30.4  68.5
-rig-helios-normal  340  16.7  18.4  62.4
-rig-helios-oc  300  16.7  20.5  50.0
-rig-maw-elite  240  16.6  17.1  17.4
-rig-maw-normal  240  16.8  17.1  18.0
-rig-maw-oc  240  16.6  17.0  17.3
-rig-maw-passes  400  16.8  19.9  52.4
-rig-necromancer-normal  300  16.5  17.1  17.6
-rig-phage-normal  440  16.7  17.1  17.6
-rig-shepherd-normal  220  16.7  17.1  17.9
-rig-siphon-elite  180  16.7  17.1  17.3
-rig-siphon-normal  120  16.7  27.1  30.2
-rig-siphon-oc  180  16.6  17.0  17.3
-rig-tender-elite  120  16.7  17.1  17.3
-rig-tender-normal  120  16.7  17.1  17.1
-rig-tender-oc  120  16.7  17.1  17.3
-rig-tiller-elite  1400  16.7  17.1  80.3
-rig-tiller-normal  1400  16.7  17.1  73.3
-rig-tiller-oc  80  16.6  17.0  17.2
+Frame cost of every rig, at real speed (redone 28 Dec after the performance critic's blocking finding:
+the old table took frame_ms from one tape frame in six, after the frame's wait for the sim, on whole
+game seconds; it could not see the worst frames).
+
+Method: tools/film/rigperf.py. Each case a separate game, off screen (--corner, 1280x720, at below-normal
+priority, the PC doing other work: two builder agents were running games and builds), 1x, the dev planet
+(30 km), the swarm landed at the top (DFT_TOP_START=1), the rig coming down at game 20 s over the busiest
+flock, the view fixed at 0,30000 and 0.3 m a pixel, 75 s of real time. Read from the game's own log, whose
+sample each real second counts every frame (and the frame's wait for the sim inside it), from game 30 s on
+(the rig at work), and the rig's own step timed in the sim (DFT_RIGDBG=1, step_ms). "control" has no rig.
+
+  frame max / p95   the worst frame of the span and the worst second's 95th percentile (ms)
+  min fps           the slowest second's frame count
+  main max          the main thread's worst frame (ms)
+  part max          the dearest screen part in any one frame (ms) and which
+  sim step max      the sim's dearest tick (ms; the sim runs on its own thread)
+  lag s             how far game time fell behind real time over the span
+  rig step          the rig's own step, once a game second: max / average (ms) (steps)
+
+case                frame max  p95   min fps  main max  part max (which)        sim step max  lag s  rig step max/avg (n)
+control                 17.9   17.2     60       9.7       6.2 (live ground   )     212.3     -0.0    0.00 /  0.00 (0)
+tiller:normal           17.6   17.2     60      14.7       8.9 (live ground   )     205.1      0.0    0.13 /  0.04 (57)
+tiller:oc               17.7   17.2     60      10.4       6.7 (live ground   )     210.0     -0.1    0.12 /  0.02 (57)
+fracker:normal          18.3   17.2     60      10.8       6.5 (live ground   )     221.1     -0.0    0.85 /  0.05 (57)
+fracker:oc              17.7   17.2     60      11.7       6.4 (live ground   )     212.0     -0.0    1.99 /  0.07 (57)
+express:normal          17.6   17.2     60      10.6       6.5 (live ground   )     236.6     -0.0    0.10 /  0.05 (57)
+express:oc              17.5   17.2     60       9.9       6.0 (live ground   )     214.1      0.0    0.09 /  0.03 (57)
+dowser:normal           17.6   17.2     60      10.6       6.8 (live ground   )     211.4      0.1    0.34 /  0.04 (57)
+dowser:oc               17.5   17.2     60      11.0       6.4 (live ground   )     209.1     -0.0  120.93 /  2.17 (57)
+tender:normal           17.8   17.2     60       9.5       6.3 (live ground   )     208.1     -0.0    0.09 /  0.03 (57)
+tender:oc               18.1   17.1     60       9.6       6.4 (live ground   )     221.6     -0.0    0.06 /  0.03 (56)
+siphon:normal           17.6   17.3     60      10.3       6.2 (live ground   )     230.4      0.0    1.90 /  0.08 (56)
+siphon:oc               17.9   17.2     60       9.8       6.2 (live ground   )     209.4      0.1    1.56 /  0.07 (56)
+helios:normal           17.4   17.2     60       9.5       6.3 (live ground   )     205.9      0.0    0.17 /  0.06 (56)
+helios:oc               91.2   17.2     56      89.8      87.4 (drones        )     265.7      0.1    0.34 /  0.08 (56)
+maw:normal              17.5   17.2     60      10.2       6.4 (live ground   )     231.5     -0.1    0.49 /  0.10 (57)
+maw:oc                  17.4   17.2     60      10.4       6.5 (live ground   )     223.0     -0.0    0.50 /  0.09 (56)
+necromancer:normal      82.8   17.2     57      80.7      73.4 (drones        )     224.0      0.0    0.59 /  0.14 (56)
+necromancer:oc          83.0   17.2     56      81.3      72.5 (drones        )     221.6      0.1    0.62 /  0.16 (57)
+phage:normal            17.9   17.1     60      10.5       6.9 (live ground   )     215.1     -0.0    0.35 /  0.05 (57)
+phage:oc                17.5   17.2     60      10.0       6.6 (live ground   )     214.6     -0.1    0.36 /  0.06 (56)
+shepherd:normal         17.6   17.2     60       9.6       6.4 (live ground   )     236.8      0.0    0.15 /  0.01 (56)
+shepherd:oc             17.4   17.2     60       9.7       6.4 (live ground   )     209.8      0.0    0.14 /  0.01 (56)
+eater:normal            17.5   17.1     60      11.8       6.7 (live ground   )     226.0     -0.0    0.78 /  0.14 (56)
+eater:oc                17.6   17.2     60      11.0       6.8 (live ground   )     232.4      0.0    0.88 /  0.13 (57)
+
+The two siphon rows are after the fix of 28 Dec (game/src/rigs/siphon.rs: a proboscis tip the sim
+had not placed yet, the body's middle 30 km away, drawn for about a second as it turned to drink the
+air: 20 ms a frame for about 550 blocks, found with DFT_RIGDRAWPROF=1). Before the fix:
+siphon:normal           30.7   30.4     45      30.1      21.7 (drones        )     210.6      0.0    1.77 /  0.08 (57)
+siphon:oc               28.6   25.5     45      27.9      22.5 (drones        )     221.3     -0.0    2.16 /  0.09 (57)
+
+Read:
+- Every case but three (the Necromancer's two and the Helios OC, below) holds 60 fps through the span, its worst frame 17.4-18.3 ms against the control's
+  17.9, p95 at the display's 16.7 ms refresh; the main thread's worst 9.5-14.7 ms. No rig shows a cost on
+  the screen this method can see. The rigs' own sim steps are 0.01-0.16 ms on average, at most 2.2 ms,
+  except the Dowser's ECHO.
+- The Dowser's ECHO (OC): one 120.9 ms sim step (its wave's rays sampled out to 640 m). It runs on the
+  sim's thread: no frame was hit and the game clock did not fall behind. Found, not fixed. For scale, the
+  control's own worst sim tick is 212 ms and every case shows 205-266 ms: the base scene's stalls (the
+  critic's question 6) are bigger than any rig's and are not explained here.
+- The Necromancer (both tiers) and the Helios OC each had one frame of 83-91 ms in the "drones" part. It
+  is not the rigs' drawing (DFT_RIGDRAWPROF shows no rig draw over 3 ms) but the drones' haulers section,
+  which also builds the ships under construction (builders::draw_site): a one-off hitch of the base game
+  at that moment, seen in these runs and not in the control's span. Found, not fixed.
+- Not measured: 10 of each rig at once and 10 Overclocked dowsers echoing (the critic's scaling ask); a
+  0.25x tape of the Maw and the Eater for one-second pulses.
