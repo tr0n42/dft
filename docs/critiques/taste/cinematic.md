@@ -295,3 +295,15 @@ Benjamin, after the galaxy viewer showed the sky was richer than the fixed windo
 - A still background hides what it holds; slow motion behind the action shows it off.
 - Open on the best of what there is (the most interesting part of the sky), never a fixed default.
 - Motion scales with the meal: a little faster on small bodies.
+
+## 29 Dec 2026: a departure that morphs, not pulses
+
+Benjamin, watching the swarm leave a pebble:
+
+> "on departure, the swarm pulses outward several times before leaving. why is it doing that? why can't it just slowly
+> morph it it's departure shape?"
+
+**Lessons.**
+- Motion the simulation steps once a second must be drawn continuously (by the same rule, on the game's clock), never
+  chased: chasing reads as pulses.
+- A departure is one slow morph: drawn in to its arc, then away; no swelling on the way.

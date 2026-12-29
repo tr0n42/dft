@@ -81,6 +81,24 @@ pub struct ExitView {
     pub scrap: Vec<(u8, u64, f64)>,
     /// Seconds each ship takes to be taken apart (`exit.scrap_each_s`).
     pub scrap_each_s: f64,
+    /// The departure's shape: the mother swarm's half arc and height when it began, the arc it
+    /// draws in to and how far out it climbs (for the screen to draw it every frame by
+    /// `depart_shape`, not once a game second as the simulation moves it).
+    pub half0: f64,
+    pub radius0: f64,
+    pub arc: f64,
+    pub out_m: f64,
+}
+
+/// The mother swarm leaving orbit, `u` of the way through the departure (0 to 1): its half arc
+/// drawn in to `arc` over the first 40%, then climbing `out_m` out from 35% on. (Half arc, height.)
+pub fn depart_shape(half0: f64, radius0: f64, arc: f64, out_m: f64, u: f64) -> (f64, f64) {
+    let u = u.clamp(0.0, 1.0);
+    let draw_in = (u / 0.4).min(1.0);
+    let e = draw_in * draw_in * (3.0 - 2.0 * draw_in);
+    let half = half0 + (arc.min(half0) - half0) * e;
+    let climb = ((u - 0.35) / 0.65).clamp(0.0, 1.0);
+    (half, radius0 + out_m * climb * climb)
 }
 
 impl Sim {
@@ -295,11 +313,9 @@ impl Sim {
         }
         let spec = &self.eco.exit;
         let u = ((self.tick - self.exit.since) as f64 * self.eco.tick_s / spec.depart_s.max(1.0)).clamp(0.0, 1.0);
-        let draw_in = (u / 0.4).min(1.0);
-        let e = draw_in * draw_in * (3.0 - 2.0 * draw_in);
-        self.mother.half = self.exit.half0 + (spec.arc.min(self.exit.half0) - self.exit.half0) * e;
-        let climb = ((u - 0.35) / 0.65).clamp(0.0, 1.0);
-        self.mother.radius = self.exit.radius0 + spec.out_m * climb * climb;
+        let (half, radius) = depart_shape(self.exit.half0, self.exit.radius0, spec.arc, spec.out_m, u);
+        self.mother.half = half;
+        self.mother.radius = radius;
         true
     }
 
@@ -312,7 +328,7 @@ impl Sim {
             _ => 0.0,
         };
         let ts = self.eco.tick_s;
-        ExitView { phase: self.exit.phase as u8, since: self.exit.since as f64 * ts, dur, recovered_kg: self.exit.recovered_kg, haul_kg: self.exit.haul_kg, energy_lost: self.exit.energy_lost, scrap: self.exit.scrapping.iter().map(|&(k, id, t)| (k, id, t as f64 * ts)).collect(), scrap_each_s: self.eco.exit.scrap_each_s }
+        ExitView { phase: self.exit.phase as u8, since: self.exit.since as f64 * ts, dur, recovered_kg: self.exit.recovered_kg, haul_kg: self.exit.haul_kg, energy_lost: self.exit.energy_lost, scrap: self.exit.scrapping.iter().map(|&(k, id, t)| (k, id, t as f64 * ts)).collect(), scrap_each_s: self.eco.exit.scrap_each_s, half0: self.exit.half0, radius0: self.exit.radius0, arc: s.arc, out_m: s.out_m }
     }
 
     pub(super) fn exit_save(&self, o: &mut crate::save::W) {

@@ -506,14 +506,14 @@ const EASE_LENGTH_S: f64 = 10.0;
 const EASE_ALT_S: f64 = 12.0;
 const EASE_THICK_S: f64 = 25.0;
 
-fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, time: Res<Time<Real>>, mut last: Local<f64>) {
+fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate::Body>, time: Res<Time<Real>>, mut last: Local<f64>, fleet: Res<crate::drones::Fleet>, mut dep: Local<Option<(f64, f64)>>) {
     let Some(run) = run else { return };
     let real = time.elapsed_secs_f64();
     let dt = (real - *last).clamp(0.0, 0.5);
     *last = real;
-    let (mother, held, arrival, leaving) = {
+    let (mother, held, arrival, leaving, exit) = {
         let out = run.0.out.lock();
-        (out.mother, out.stats.matter[0] + out.stats.matter[2], out.stats.arrival, out.stats.exit.phase >= 3)
+        (out.mother, out.stats.matter[0] + out.stats.matter[2], out.stats.arrival, out.stats.exit.phase >= 3, out.stats.exit.clone())
     };
     // (DFT_ARRIVALDBG=1: each phase of the arrival said as it comes.)
     if dft_sim::flag!("DFT_ARRIVALDBG") {
@@ -523,10 +523,28 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
         }
     }
     now.1 = arrival;
-    let target = Shape::new(mother, held, body.0.max_radius, real);
+    let mut target = Shape::new(mother, held, body.0.max_radius, real);
+    // Leaving orbit (dft-sim units/exit.rs): its shape worked out here every frame on the game's
+    // clock, by the simulation's own rule, so it morphs smoothly into its departure arc and climbs
+    // away. (The simulation moves it once a game second; chased closely, it surged outward once a
+    // second, and its thickness swelled as the room above the body grew: Benjamin, 29 Dec, "on
+    // departure, the swarm pulses outward several times before leaving ... why can't it just
+    // slowly morph it it's departure shape?") Its thickness only grows as it draws in shorter,
+    // keeping its mass.
+    if exit.phase == 3 && exit.dur > 0.0 && exit.half0 > 0.0 {
+        let start = *dep.get_or_insert((now.0.h, exit.half0));
+        let u = (fleet.clock - exit.since) / exit.dur;
+        let (half, alt) = dft_sim::swarm::depart_shape(exit.half0, exit.radius0, exit.arc, exit.out_m, u);
+        target.half = half;
+        target.alt = alt;
+        // (Up to two and a half times as thick: a ring drawn in to an arc would be five.)
+        target.h = start.0 * (start.1 / half.max(1e-6)).clamp(1.0, 2.5);
+    } else if exit.phase < 3 {
+        *dep = None;
+    }
     let cur = &mut now.0;
     if std::env::var("DFT_BANDDBG").as_deref() == Ok("every") {
-        eprintln!("bandease real {real:.3} target centre {:.5} half {:.5} alt {:.1} h {:.1} | drawn centre {:.5} half {:.5}", target.centre, target.half, target.alt, target.h, cur.centre, cur.half);
+        eprintln!("bandease real {real:.3} target centre {:.5} half {:.5} alt {:.1} h {:.1} | drawn centre {:.5} half {:.5} alt {:.1} h {:.1} | held {held:.0} leaving {leaving}", target.centre, target.half, target.alt, target.h, cur.centre, cur.half, cur.alt, cur.h);
     }
     // A new body, or the first sight of the swarm: there at once.
     if !cur.exists() || !target.exists() || (cur.centre - target.centre).abs() > 1e-9 {
@@ -535,7 +553,7 @@ fn ease(mut now: ResMut<SwarmNow>, run: Option<Res<crate::Run>>, body: Res<crate
     }
     // (Leaving orbit, dft-sim units/exit.rs: it follows the swarm's own drawing in and climbing
     // closely, not over its usual tens of seconds.)
-    let k = |tau: f64| 1.0 - (-dt / if leaving { 0.4 } else { tau }).exp();
+    let k = |tau: f64| 1.0 - (-dt / if leaving { 0.2 } else { tau }).exp();
     cur.half += (target.half - cur.half) * k(EASE_LENGTH_S);
     cur.alt += (target.alt - cur.alt) * k(EASE_ALT_S);
     cur.h += (target.h - cur.h) * k(EASE_THICK_S);
