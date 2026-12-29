@@ -47,6 +47,10 @@ pub struct SeedSwarm {
     /// a body when haulers come into play."
     #[serde(default)]
     pub mother_max_m: f64,
+    /// The mother swarm stays where it arrived, never lowered as the top is eaten (Benjamin,
+    /// 29 Dec: "make the swarm sit stationary where it arrives").
+    #[serde(default)]
+    pub mother_holds: bool,
 }
 
 fn yes() -> bool {

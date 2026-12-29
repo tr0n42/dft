@@ -28,6 +28,7 @@ highest_start = true         # the mother swarm arrives over the highest ground 
 cutters_home = false         # cutters fly their own loads up to the mother swarm (the small start; slot cutters only)
 haulers = true               # haulers built at all (off on the small start, till the hauler unlock)
 mother_max_m = 0             # the longest the mother swarm grows along its arc (m; 0: no cap)
+mother_holds = false         # the mother swarm stays where it arrived, never lowered as the top is eaten
 
 [harvester]
 mass_cost = 100

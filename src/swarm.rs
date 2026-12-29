@@ -2199,7 +2199,7 @@ impl Sim {
             self.mother.radius = want;
             return;
         }
-        if want >= old - 1.0 {
+        if want >= old - 1.0 || self.eco.seed_swarm.mother_holds {
             return;
         }
         self.mother.radius = want;

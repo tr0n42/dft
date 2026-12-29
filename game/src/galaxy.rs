@@ -321,8 +321,18 @@ fn march(g: &Galaxy, from: [f64; 3], d: [f64; 3], far: f64) -> (f64, f64, f64) {
     (old, young, t)
 }
 
+/// The whole sky a little under the foreground, so the body and the swarm stand in front of it
+/// (Benjamin, 29 Dec: "adjust the brightness based on distance with the background. it all look
+/// like it's uniform").
+const SKY_DIM: f64 = 0.8;
+
 /// Stepped, dithered: a colour (linear 0..) to 8-bit, each channel on `levels` steps with a 4x4
 /// ordered dither (the game's stepped look; no smooth gradients).
+///
+/// Benjamin, 29 Dec: "remove some of the heavy dithering on the background. it's a bit too
+/// pixellated": more steps (16, from 7) and the dither at a third of its strength, about the
+/// nearest step, so it only breaks up the bands instead of drawing a checkerboard over the sky.
+const DITHER: f64 = 0.35;
 fn stepped(c: [f64; 3], x: usize, y: usize, levels: f64) -> [u8; 3] {
     const BAYER: [[f64; 4]; 4] = [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
     let th = (BAYER[y % 4][x % 4] + 0.5) / 16.0;
@@ -330,7 +340,7 @@ fn stepped(c: [f64; 3], x: usize, y: usize, levels: f64) -> [u8; 3] {
     // light, the faintest step was a grid of dots over empty space.)
     let q = |v: f64| -> u8 {
         let v = v.clamp(0.0, 1.0).powf(1.0 / 2.2) * levels;
-        let k = v.floor() + if v.fract() > th { 1.0 } else { 0.0 };
+        let k = (v + (th - 0.5) * DITHER).round().max(0.0);
         ((k / levels).min(1.0).powf(2.2) * 255.0) as u8
     };
     [q(c[0]), q(c[1]), q(c[2])]
@@ -424,7 +434,9 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
         let rad_px = (rad_px * 1.6).clamp(3.0, 220.0);
         let (cx, cy) = spot.texel(d);
         let (_, _, t) = march(&g, spot.pos, d, dist);
-        let bright = (t.powf(0.5) * f.bright).min(1.0);
+        // (Fainter the farther: the near ones bright, the far ones a ghost (29 Dec, by distance).)
+        let near = (0.6 / dist).sqrt().clamp(0.2, 1.0);
+        let bright = (t.powf(0.5) * f.bright * near).min(1.0);
         let n = (rad_px * 1.6).ceil() as i64;
         for dy in -n..=n {
             for dx in -n..=n {
@@ -579,7 +591,11 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
         };
         let (cx, cy) = spot.texel(d);
         let (x, y) = (cx as usize % W, (cy as usize).min(H - 1));
-        let b = unit(hash(h, 5, 0, 0)).powf(5.0);
+        // (Each star its own distance, its light falling off with its square: most far and faint,
+        // a few near and bright, so the field has depth instead of one brightness (29 Dec).)
+        let lum = unit(hash(h, 5, 0, 0)).powf(5.0);
+        let far = 1.0 + 4.0 * unit(hash(h, 7, 0, 0)).powf(0.6);
+        let b = (lum * 0.7 + 0.3) * 1.4 / (far * far);
         let c = COLOURS.iter().find(|(p, _)| unit(hash(h, 6, 0, 0)) <= *p).map_or([1.0; 3], |e| e.1);
         let put = |img: &mut Vec<[f64; 3]>, x: usize, y: usize, a: f64| {
             let p = &mut img[y.min(H - 1) * W + x % W];
@@ -587,7 +603,7 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
                 p[ch] += c[ch] * a;
             }
         };
-        let a = 0.35 + 1.6 * b;
+        let a = 0.08 + 1.8 * b;
         put(&mut img, x, y, a);
         // The brightest few: a cross of light (as the eye and the lens make them).
         if b > 0.7 {
@@ -605,7 +621,8 @@ pub fn sky(galaxy_seed: u64, body_seed: u64, band: f64) -> Vec<u8> {
     }
     for j in 0..H {
         for i in 0..W {
-            let c = stepped(img[j * W + i], i, j, 7.0);
+            let p = img[j * W + i];
+            let c = stepped([p[0] * SKY_DIM, p[1] * SKY_DIM, p[2] * SKY_DIM], i, j, 16.0);
             let k = (j * W + i) * 4;
             px[k..k + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
         }
@@ -637,7 +654,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for seed in [3007u64, 1001, 42] {
             let t = std::time::Instant::now();
-            let px = super::sky(super::HOME_GALAXY, seed);
+            let px = super::sky(super::HOME_GALAXY, seed, 1.0);
             eprintln!("sky for {seed}: {:.2} s", t.elapsed().as_secs_f64());
             std::fs::write(dir.join(format!("sky-{seed}-{}x{}.rgba", super::W, super::H)), px).unwrap();
         }

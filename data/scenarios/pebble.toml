@@ -66,6 +66,7 @@ hover_m = 4
 hub_ring = 16
 mother_start_m = 30            # it arrives this long over the entry point...
 mother_max_m = 40              # ...and grows to no more than this (m along its arc)
+mother_holds = true            # it stays where it arrived (Benjamin, 29 Dec: "make the swarm sit stationary where it arrives")
 mother_kg_per_m = 5000
 mother_growth_share = 0.1
 

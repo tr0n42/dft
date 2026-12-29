@@ -145,6 +145,8 @@ struct Tracer {
 #[derive(Default)]
 struct Flock {
     at: (f64, f64),
+    /// Its cutters wait inside the mother swarm (the small start): home, they are gone into it.
+    inside: bool,
     idle: Vec<u32>,
     idle_set: HashSet<u32>,
     trips: HashMap<u32, Trip>,
@@ -686,6 +688,7 @@ impl Flow {
                 live.insert(c.flock);
                 let f = self.flocks.entry(c.flock).or_default();
                 f.at = c.at;
+                f.inside = c.inside;
                 f.bb.add_r(c.at, COIL_M + FLOCK_PAD_M);
                 self.grew.insert(c.flock);
                 // (Which slots wait there, looked up by number, only for
@@ -1157,7 +1160,7 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
     // reach only because slots are flying in to it from far off was gone
     // through whole every frame, 14 ms with 285,000 slots near.)
     let chips = chips && cloud.0 > wl - REACH_M && cloud.0 < wr + REACH_M && cloud.1 > wb - REACH_M && cloud.1 < wt + REACH_M;
-    let Flock { idle, trips, tracers, going, idle_set, picked, picked_at, picked_share, .. } = f;
+    let Flock { idle, trips, tracers, going, idle_set, picked, picked_at, picked_share, inside, .. } = f;
     let mut tr = |id: u32, raw: (f64, f64), dir: (f64, f64), state: u8, cutting: bool, what: usize| -> ((f64, f64), (f32, f32)) {
         let mut gap = false;
         let (turn, dir) = steady(tracers.get(&id).map_or(i8::MIN, |t| t.turn), dir);
@@ -1237,7 +1240,7 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
             } else {
                 t.chipped = t.v.stops.len();
             }
-            if t.v.home_at.is_finite() && now > t.v.home_at && (idle_set.contains(&i) || t.v.lost || now > t.v.home_at + TRIP_GRACE_S) {
+            if t.v.home_at.is_finite() && now > t.v.home_at && (idle_set.contains(&i) || t.v.lost || *inside || now > t.v.home_at + TRIP_GRACE_S) {
                 over.push(i);
                 continue;
             }
@@ -1252,8 +1255,8 @@ fn place_flock(h: u32, f: &mut Flock, fr: &Frame, share: f64, show_t: f64, frame
     for k in 0..picked.len() {
         let i = picked[k];
         let Some(t) = trips.get_mut(&i) else { continue };
-        if t.v.home_at.is_finite() && now > t.v.home_at && idle_set.contains(&i) {
-            // (Home and in the cloud's list: drawn from there.)
+        if t.v.home_at.is_finite() && now > t.v.home_at && (idle_set.contains(&i) || *inside) {
+            // (Home and in the cloud's list: drawn from there; or gone into the mother swarm.)
             continue;
         }
         // (Nowhere near the view: by its flight's box, `trip_box`.)

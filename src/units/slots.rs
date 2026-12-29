@@ -223,6 +223,9 @@ pub struct SlotCloud {
     pub flock: u32,
     pub at: (f64, f64),
     pub idle: Vec<u32>,
+    /// Its cutters wait inside the mother swarm (the small start, `cutters_home`): one home is
+    /// gone into it, not milling in a cloud.
+    pub inside: bool,
 }
 
 impl Sim {
@@ -1750,8 +1753,14 @@ impl Sim {
                 .enumerate()
                 .filter(|(h, f)| f.n > 0 && !self.flock.get(*h).is_some_and(|fl| fl.dead))
                 .map(|(h, f)| {
+                    // (Flying their own loads home, the small start: the idle ones are inside the
+                    // mother swarm, not milling in a cloud over the ground: Benjamin, 29 Dec,
+                    // "integrate them with the swarm so they look like they're coming to and from it".)
+                    if self.eco.seed_swarm.cutters_home {
+                        return SlotCloud { flock: h as u32, at: self.rendezvous(h), idle: Vec::new(), inside: true };
+                    }
                     let dock = self.pick_dock(h, self.site_pos(h));
-                    SlotCloud { flock: h as u32, at: self.dock_pos(h, dock), idle: f.idle.iter().chain(f.waiting.iter()).copied().collect() }
+                    SlotCloud { flock: h as u32, at: self.dock_pos(h, dock), idle: f.idle.iter().chain(f.waiting.iter()).copied().collect(), inside: false }
                 })
                 .collect(),
         )

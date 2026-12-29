@@ -357,3 +357,21 @@ Benjamin, looking at the in-run screen (the clock and Record button, Watch a uni
 **Lessons.**
 - The player's screen carries only the player's readouts and choices; test tools hide behind the bug icon.
 - Hover readouts that fire on their own are clutter: they come on a held key.
+
+## 29 Dec 2026: the early flock, a still swarm, and a calmer sky
+
+Benjamin, watching the small start (a 50 m pebble, cutters only):
+
+> "adjust flock beehavior on these early levels. the flock creates this donut shaped group of cutters sitting ABOVE the
+> swarm. Instead, integrate them with the swarm so they look like they're coming to and from it. also, make the swarm
+> sit stationary where it arrives. Finally, remove some of the heavy dithering on the background. it's a bit too
+> pixellated."
+
+> "also, adjust the brightness based on distance with the background. it all look like it's uniform"
+
+**Lessons.**
+- Waiting cutters belong inside the swarm they serve; a separate milling cloud beside it reads as a second, wrong swarm.
+- A swarm that holds its place reads as a base; one that drifts down as the body is eaten does not (on the small start).
+- The sky's ordered dither was too strong: background dither should break up banding, not show as a pattern.
+- The background needs depth: brightness falling off with distance (faint far stars and nebulae, few bright near ones),
+  the whole sky a little under the foreground.
