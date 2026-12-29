@@ -926,6 +926,62 @@ impl Bodies {
         l.cells.into_iter().map(|c| c.1).collect()
     }
 
+    /// A drone takes up to `max_kg` of body `id` out of the air: the whole of it if it weighs no
+    /// more, else its outermost cells (those with the fewest neighbours) up to that, at least one,
+    /// the rest flying on as the same body (same name, place, turn and speed). Their materials
+    /// (booked as mined, as `grab` books them). (Benjamin, 29 Dec: "the flock seems to be ignoring
+    /// floating material even when cutters are idle": a body bigger than a cutter could take
+    /// whole was never taken at all.)
+    pub fn grab_part(&mut self, w: &mut World, id: u64, max_kg: f64) -> Vec<MatId> {
+        let Some(i) = self.loose.iter().position(|l| l.id == id) else { return Vec::new() };
+        let total: f64 = self.loose[i].cells.iter().map(|c| w.planet.mats.get(c.1).density).sum();
+        if total <= max_kg || self.loose[i].cells.len() <= 1 {
+            return self.grab(w, id);
+        }
+        let l = &self.loose[i];
+        let here: std::collections::HashSet<(i32, i32)> = l.cells.iter().map(|c| c.0).collect();
+        let mut order: Vec<usize> = (0..l.cells.len()).collect();
+        let near = |k: usize| {
+            let (x, y) = l.cells[k].0;
+            [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|d| here.contains(&(x + d.0, y + d.1))).count()
+        };
+        order.sort_by_key(|&k| (near(k), l.cells[k].0));
+        let (mut kg, mut take) = (0.0, Vec::new());
+        for k in order {
+            let d = w.planet.mats.get(l.cells[k].1).density;
+            if !take.is_empty() && kg + d > max_kg {
+                break;
+            }
+            kg += d;
+            take.push(k);
+        }
+        take.sort_unstable();
+        let l = &mut self.loose[i];
+        let mut out = Vec::with_capacity(take.len());
+        for &k in take.iter().rev() {
+            let (_, m) = l.cells.swap_remove(k);
+            if !l.wreck {
+                w.mine_aloft(m);
+            }
+            out.push(m);
+        }
+        // The rest, one body still: rebuilt where it is, as it moves.
+        let f = self.frames.get_mut(&l.frame).unwrap();
+        let (pos, vel, spin, density) = {
+            let b = &f.phys.bodies[l.handle];
+            let mass: f64 = l.cells.iter().map(|c| w.planet.mats.get(c.1).density).sum();
+            (*b.position(), b.linvel(), b.angvel(), (mass / l.cells.len().max(1) as f64) as Real)
+        };
+        f.phys.remove_body(l.handle);
+        let voxels: Vec<IVector> = l.cells.iter().map(|c| IVector::new(c.0 .0, c.0 .1)).collect();
+        let (handle, _) = f.phys.insert(
+            RigidBodyBuilder::dynamic().pose(pos).linvel(vel).angvel(spin).ccd_enabled(true),
+            ColliderBuilder::voxels(Vector::new(1.0, 1.0), &voxels).density(density).friction(0.7).restitution(0.05),
+        );
+        l.handle = handle;
+        out
+    }
+
     /// Body `id` taken out of the air whole and turned to energy (an
     /// accumulator's black hole): its cells booked as leaving the body
     /// (vented), as `grab` books them mined. Its mass (kg), 0 if it's gone.

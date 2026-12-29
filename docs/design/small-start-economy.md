@@ -33,6 +33,18 @@ width. we'll star surrounding a body when haulers come into play."
   its view whole, with its mother swarm; the game draws no stand-in cargo ship when the run has none;
   the swarm's band is sized to the body.
 
+## Update, 29 Dec afternoon: floating rock collected
+
+Benjamin: "the flock seems to be ignoring floating material even when cutters are idle." Three
+causes, all fixed: rock adrift was handed only to flocks with a hauler's drop-off point (none on a
+pebble); a flock with no ground left in reach stopped looking before it looked for rock adrift;
+and anything over two loads was never taken (now carved a load at a time, `Bodies::grab_part`).
+Rock drifting off faster than the cutters close on it is let go (on a comet pebble the first
+cutters chased chunks flying away at 5 m/s and the swarm never grew). Rerun of the 306 pebbles:
+every core still taken; median eaten 100 / 100 / 99.5% (was 93 / 93 / 92); delivered 4.7 / 18.8 /
+42.1 kt (was 4.5 / 17.7 / 38.9); median time to the core 5:06 / 8:12 / 11:22 (was 5:06 / 8:00 /
+10:58). The table below is the first run, before this.
+
 ## Results: 306 bodies, no upgrades (min / median / max)
 
 | | Rung 1 (about 50 m) | Rung 2 (about 100 m) | Rung 3 (about 150 m) |

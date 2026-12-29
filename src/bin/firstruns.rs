@@ -102,8 +102,13 @@ fn play(data: &Path, camp: &Campaign, level: usize, i: usize, t: &Target, limit_
         if core_s.is_none() {
             core_s = sim.prize_view().and_then(|p| p.harvested_at);
         }
-        if minutes && (t_s % 60.0).abs() < 1e-6 {
+        if minutes && (t_s % if std::env::var_os("FIRSTRUNS_BOOKS").is_some() { 10.0 } else { 60.0 }).abs() < 1e-6 {
             eprintln!("  {} {}: {} cutters, eaten {:.0}%, held {:.1} t, energy {:.0}, mother {:.0} m", t.name, mins(t_s), sim.harvesters_alive(), sim.consumed_share() * 100.0, sim.mass / 1000.0, sim.energy, sim.mother.half * 2.0 * sim.mother.radius);
+            if std::env::var_os("FIRSTRUNS_BOOKS").is_some() {
+                eprintln!("    flocks (dry, dead, idle, trips, waiting, adrift): {:?}; loose {}", sim.flock_states(), sim.bodies.count());
+                let ad: Vec<(i64, i64, i64)> = sim.bodies.adrift(&sim.world).iter().map(|b| ((b.kg / 1000.0) as i64, b.at.0 as i64, b.at.1 as i64)).collect();
+                eprintln!("    adrift (t, x, y): {:?}; sites {:?}; mined {:.0} t", ad, sim.hubs.iter().map(|h| (h.x as i64, h.y as i64)).collect::<Vec<_>>(), sim.world.ledger.mined_kg() / 1000.0);
+            }
         }
         if sim.launched_at.is_some() {
             break;
@@ -111,7 +116,7 @@ fn play(data: &Path, camp: &Campaign, level: usize, i: usize, t: &Target, limit_
     }
     let g = &sim.grid;
     if std::env::var_os("FIRSTRUNS_BOOKS").is_some() {
-        eprintln!("{}: made {:?} spent {:?}", t.name, g.made_by, g.spent_by);
+        eprintln!("{}: made {:?} spent {:?}; floating bodies taken {}, left in the air {}", t.name, g.made_by, g.spent_by, sim.grabbed, sim.bodies.count());
     }
     let made_cargo = g.made_by[dft_sim::energy::Source::Cargo as usize];
     let spent_up = g.spent_by[dft_sim::energy::Use::Upkeep as usize];

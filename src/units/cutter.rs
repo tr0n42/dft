@@ -14,8 +14,6 @@ use super::*;
 /// How far from a flock's drop-off point its cutters go for loose bodies
 /// adrift (in search radii, `harvester.search_m`).
 const GRAB_REACH: f64 = 1.5;
-/// The biggest body a cutter takes (in holds: it may overfill to take one).
-const GRAB_MAX_HOLDS: f64 = 2.0;
 const FAR_CELLS: usize = 8;
 /// Out of the focus, the cutters waiting at a flock are heated or cooled
 /// this many seconds at a time (see `waiting_heat`).
@@ -1060,19 +1058,32 @@ impl Sim {
         let live: std::collections::HashSet<u64> = list.iter().map(|b| b.id).collect();
         self.claimed.retain(|b| live.contains(b));
         let reach = GRAB_REACH * self.eco.harvester.search_m;
-        let most = GRAB_MAX_HOLDS * self.hold_cap();
+        // (Any size: one bigger than a load is carved a load at a time, `Bodies::grab_part`.)
+        // (Measured from a flock's drop-off points, or with none (no haulers: the small start)
+        // from the flock's landing point.)
+        let points: Vec<Vec<(f64, f64)>> = (0..n).map(|h| match self.docks.get(h) {
+            Some(v) if !v.is_empty() => v.clone(),
+            _ => vec![self.site_pos(h)],
+        }).collect();
+        let speed = self.cutter_speed().max(0.1);
         for b in list {
-            if self.claimed.contains(&b.id) || b.kg > most {
+            if self.claimed.contains(&b.id) {
                 continue;
             }
             let mut best: Option<(f64, usize)> = None;
-            for h in 0..n.min(self.docks.len()) {
+            for h in 0..n {
                 if self.flock[h].dead {
                     continue;
                 }
-                for &p in &self.docks[h] {
+                for &p in &points[h] {
                     let dd = dist2(p, b.at);
-                    if dd < reach * reach && best.is_none_or(|(e, _)| dd < e) {
+                    // (Where it will be when a cutter gets there must be in reach too: rock
+                    // drifting off into space faster than they close on it is let go. On a comet
+                    // pebble its first cutters chased chunks flying away at 5 m/s for a minute,
+                    // cut nothing, and the swarm never grew.)
+                    let eta = dd.sqrt() / speed;
+                    let then = (b.at.0 + b.vel.0 * eta, b.at.1 + b.vel.1 * eta);
+                    if dd < reach * reach && dist2(p, then) < reach * reach && best.is_none_or(|(e, _)| dd < e) {
                         best = Some((dd, h));
                     }
                 }
@@ -1086,8 +1097,16 @@ impl Sim {
     /// The body adrift nearest `from` for one of flock h's cutters to go for
     /// (claimed for it), if any.
     pub(super) fn take_adrift(&mut self, h: usize, from: (f64, f64)) -> Option<crate::bodies::Adrift> {
+        let cap = self.hold_cap();
         let v = self.adrift.get_mut(h)?;
         let i = (0..v.len()).min_by(|&a, &b| dist2(from, v[a].at).total_cmp(&dist2(from, v[b].at)))?;
+        // (One bigger than a load: left in the list, for as many cutters as it has loads, each
+        // carving one off; counted down as they are sent.)
+        if v[i].kg > cap {
+            let b = v[i].clone();
+            v[i].kg -= cap;
+            return Some(b);
+        }
         let b = v.swap_remove(i);
         self.claimed.insert(b.id);
         Some(b)
@@ -1120,7 +1139,8 @@ impl Sim {
     pub(super) fn grab_arrive(&mut self, id: u32, b: u64, cell: (i64, i64), from: (f64, f64)) {
         self.claimed.remove(&b);
         let at = (cell.0 as f64 + 0.5, cell.1 as f64 + 0.5);
-        let mats = self.bodies.grab(&mut self.world, b);
+        let cap = self.hold_cap();
+        let mats = self.bodies.grab_part(&mut self.world, b, cap);
         let home = self.drones[id as usize].home;
         for &m in &mats {
             let mat = self.world.planet.mats.get(m);

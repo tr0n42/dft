@@ -876,7 +876,10 @@ impl Sim {
     /// Plan slot i of flock h's trip, setting off at tick `start`: false if
     /// its search found no work.
     fn slot_plan(&mut self, h: usize, i: u32, start: u64, wave: (u32, f32, u16)) -> bool {
-        if self.hub_dry.get(h).copied().unwrap_or(false) {
+        // (A flock with no ground left in reach still goes for what floats near it: Benjamin,
+        // 29 Dec, "the flock seems to be ignoring floating material even when cutters are idle".)
+        let dry = self.hub_dry.get(h).copied().unwrap_or(false);
+        if dry && self.adrift.get(h).is_none_or(|v| v.is_empty()) {
             return false;
         }
         let p0 = crate::swarm::clock();
@@ -905,7 +908,7 @@ impl Sim {
                 let cell = (aim.0.floor() as i64, aim.1.floor() as i64);
                 let arrive = start + self.ticks(dist2(from, (cell.0 as f64 + 0.5, cell.1 as f64 + 0.5)).sqrt() / speed);
                 let done = arrive + self.ticks(self.eco.harvester.loose_s).max(1);
-                let stops = vec![SlotStop { cell, arrive, done, kg: b.kg, grab: Some(b.id) }];
+                let stops = vec![SlotStop { cell, arrive, done, kg: b.kg.min(self.hold_cap()), grab: Some(b.id) }];
                 self.slot_reach(h, cell);
                 self.slot_events.push(std::cmp::Reverse((done, h as u32, i, 0)));
                 self.slot_stats.0 += 1;
@@ -914,6 +917,9 @@ impl Sim {
                 self.slot_flocks[h].trips.insert(i, trip);
                 return true;
             }
+        }
+        if dry {
+            return false;
         }
         let p2 = crate::swarm::clock();
         let mut ahead = self.slot_wave_pick(h);
@@ -1059,10 +1065,12 @@ impl Sim {
             if k < trip.stops.len() {
                 let s = trip.stops[k];
                 // A loose body to take (see `SlotStop::grab`): whole, if it
-                // is still in the air, booked as a flown cutter's grab is.
+                // is still in the air and a load, else a load carved off it;
+                // booked as a flown cutter's grab is.
                 if let Some(b) = s.grab {
                     self.claimed.remove(&b);
-                    let mats = self.bodies.grab(&mut self.world, b);
+                    let cap = self.hold_cap();
+                    let mats = self.bodies.grab_part(&mut self.world, b, cap);
                     let (mut kg_all, mut cr_all) = (0.0, 0.0);
                     for &m in &mats {
                         let mat = self.world.planet.mats.get(m);
@@ -1820,5 +1828,14 @@ impl Sim {
             .map(|(h, f)| format!("flock {h}: n {} idle {} trips {} waiting {} dry {} hub_dry {} hauler {}", f.n, f.idle.len(), f.trips.len(), f.waiting.len(), f.dry_s, self.hub_dry.get(h).copied().unwrap_or(false), self.hauler_at(h).is_some()))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+impl Sim {
+    /// For tools: each flock's state (dry, dead, slots idle, on trips, waiting, things adrift for it).
+    pub fn flock_states(&self) -> Vec<(bool, bool, usize, usize, usize, usize)> {
+        (0..self.hubs.len().min(self.slot_flocks.len()))
+            .map(|h| (self.hub_dry.get(h).copied().unwrap_or(false), self.flock.get(h).is_some_and(|f| f.dead), self.slot_flocks[h].idle.len(), self.slot_flocks[h].trips.len(), self.slot_flocks[h].waiting.len(), self.adrift.get(h).map_or(0, |v| v.len())))
+            .collect()
     }
 }
