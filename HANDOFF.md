@@ -4349,32 +4349,55 @@ what is owed).
 
 ## Last session's report (28 December 2026)
 
-**Under way (28 Dec, afternoon): the unit set built and filmed.** Benjamin: "we are skipping the other
+**The unit set (28 Dec): built, filmed, reviewed, answered.** Benjamin: "we are skipping the other
 proposals. SPend some time building a mockup page of the entire unit set. run them through critics and
 ensure their demo animations are recorded from actual gameplay. you can take as much time as you need to
 get a good baseline. make sure to list avilable upgrades to every unit, build the elite and OC variants."
-Skipped and out of the tree: WEDGEROOT, BROOD SHIP, GATEMOUTH HOME. Done so far:
+Skipped and out of the tree: WEDGEROOT, BROOD SHIP, GATEMOUTH HOME.
 - The rigs (dft-sim src/units/rigs.rs; game/src/rigs.rs, one file a kind under rigs/): one platform for
-  the new units, each stepped once a game second, coming down from the mother swarm, in Normal/Elite/
-  Overclocked (OC: seeded surges and stalls, the takeover's VAT pod rope). `--rig tiller:elite` in the
-  game; Input::Rig recorded. The TILLER is built and filmed in its three tiers.
-- Tiers for the built units (src/units/tiers.rs): Input::HullTier / `--tier sapper:oc`; Elite numbers,
-  OC tricks with visible harm (GORGER, BLOAT, CHAIN, GLUTTON, HYDRA, LEECH, WILDFIRE, THRALL), and their
-  marks on screen (rigs.rs unit_marks, hauler_marks, cutter_marks, steam).
-- The art director's direction for the whole set: docs/art-direction/2026-12-28-unit-set/ (VAT palette
-  needs Benjamin).
-- Five builder agents in their own worktrees (.claude/worktrees/, ignored): fracker+dowser,
-  express+tender, siphon+helios, maw+eater, necromancer+phage+shepherd. Their branches get merged by
-  hand (each touches its own two files, plus named hooks).
-- Filming: `sh tools/film/rigfilm.sh <kind> <tier>` and `sh tools/film/unitfilm.sh <unit> <tier>`
-  (DFT_TOP_START=1: the swarm at the top of the map, ground level on screen) cut out/units/<x>-<tier>.webp;
-  `python tools/film/strip.py` lays a clip's frames out to look at.
-- The page: `python tools/unitpage.py` -> out/unitpage/ (template tools/unitpage.html; upgrades read from
-  data/meta-tree.toml), to publish as an artifact.
-- Benjamin asked (28 Dec, about 2:20 pm) to use fewer cores: builds with CARGO_BUILD_JOBS=3, one test
+  the twelve new units, each stepped once a game second on its own tick (a phase wheel), in Normal/Elite/
+  Overclocked; `--rig tiller:elite`; Input::Rig recorded. Costs through one ledger: `rig_break_cost`,
+  `rig_lift_cost`, `rig_pay`. Thrown rock lands where its arc ends off screen; its extra pull is the
+  spectacle part `rig_fall`.
+- Tiers for the built units (src/units/tiers.rs, `--tier sapper:oc`); every Overclocked mark is "the
+  infection" (rigs.rs `draw_infection`: VAT veins, a sunk knot, heat streaks; the white graft is gone),
+  the Accumulator and haulers included; TAMING's lever `<kind>_oc_hazard`.
+- The five reviews and the response: docs/critiques/2026-12-28-unit-set/ (response.md answers every
+  finding); the director's answers in docs/art-direction/2026-12-28-unit-set/answers.md.
+- Four builder agents fixed their units from the reviews in worktrees (.claude/worktrees/, merged by
+  hand); a fifth filmed the built units' tiers (unitfilm.sh: summoned specialists, follow cameras,
+  DFT_UNITDBG=1).
+- Frame cost: `python tools/film/rigperf.py` (every rig, two tiers, a control, at real speed from the
+  game log); evidence/frame-times.txt. DFT_RIGDRAWPROF=1 names any rig drawing over 3 ms.
+- Filming: `sh tools/film/rigfilm.sh <kind> <tier>` and `sh tools/film/unitfilm.sh <unit> <tier>` cut
+  out/units/<x>-<tier>.webp (extra takes as out/units/<x>-<tier>-<what>.webp); `python
+  tools/film/strip.py` lays a clip's frames out. The page: `python tools/unitpage.py` -> out/unitpage/
+  (extra takes as tabs), published as an artifact.
+- **Found, not fixed:** the smoke box (the dev planet runs one smoke grid of 8 m cells from the start, so
+  every effect fills 8 m cells with straight edges: a smoke-module fix); the Dowser's ECHO takes one
+  121 ms sim step (on the sim thread; the base scene's own worst tick is about 210 ms, unexplained); a
+  one-off 75-90 ms frame in the drones' haulers section (ships under construction?); the Maw's bench
+  doesn't read (the director's fresh-rock bench is a ground-wide look: needs Benjamin); the fog's
+  charted edge is now drawn in blocks game-wide, seen only in the Dowser's takes.
+- **Waiting on Benjamin:** the VAT palette and the infection as tier language (not in
+  style-choices.md); the Helios books (60 kites make 0.65 E/s honestly, was about 32: grow the flock
+  through MIRRORS, or a small earner); whether the Dowser's chart may show ore (seismics show structure);
+  the fresh-rock bench.
+- Benjamin asked (28 Dec, about 2:20 pm) to use fewer cores: builds with CARGO_BUILD_JOBS=2-3, one test
   game at a time, build processes at idle priority.
-- Still to do: merge the builders, film the built units' tiers, the critics on the films (save word for
-  word in docs/critiques/2026-12-28-unit-set/), answer them, publish the page, dev log.
+
+**Next: the small start and remote sites (decided 28 Dec, design reviewed, not built).** Benjamin: start
+on "a 50 meter wide asteroid with only cutters returning material back to the swarm", haulers "the first
+unit upgrade", the meta tree central from the first run; and RETURN TO SWARM, the idle layer. The
+proposal, four reviews, the response and his rulings: docs/critiques/2026-12-28-small-start/. His
+rulings: the pebble replaces tutorial 0; sites open after a share is eaten (the core is the site's
+finale); haulers head the hull line (15 hulls); site income is THE FREIGHTER (a ship hull jumping
+material home through a wormhole; upgrades: concurrent sites, size, speed, Hearts). Build order from the
+response: unit/branch unlocks through the meta overlay; cutters delivering to the mother swarm in the
+slot model (re-bless the tests); a second run branch (Swarm, Descent); the pebble class in the
+generator (each rung its own kind: monolith, contact binary, spinning top, comet piece); pebble prices
+on the 1 m slice books (a 50 m pebble is about 4.7 kt); the core's lift (F8/F10); sites played headless
+to a shipment schedule.
 
 **Where it stopped:** Benjamin asked for more drone types (some lottery-only), a lottery-only
 third tier for every drone, and a meta branch at the base for carrying more home and starting with

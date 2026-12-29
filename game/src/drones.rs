@@ -2419,7 +2419,7 @@ eprintln!("flowmovers (this frame): {} slots given to the smoke as bodies moving
         dp.mark(3);
         crate::units::draw(&units.0, now, real_t, &v, [l, b, r, t], cell_px, lc, &solid, &mut pos, &mut col);
         crate::rigs::unit_marks(&units.0, &units.3, now, real_t, &v, [l, b, r, t], cell_px, lc, &mut pos, &mut col);
-        crate::rigs::steam(&units.4, now);
+        crate::rigs::steam(&units.4, now, &v, [l, b, r, t], cell_px, &mut pos, &mut col);
         crate::rigs::draw(&units.2, now, real_t, &v, [l, b, r, t], cell_px, lc, &mut pos, &mut col);
         dp.mark(4);
         // (Spotter drones: one for each strike or beam called in.)

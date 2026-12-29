@@ -598,23 +598,38 @@ pub fn unit_marks(units: &[dft_sim::swarm::UnitView], tiers: &[Tier; 8], now: f6
     }
 }
 
-/// The LEECH's steam bursts: white vapour rolling off round the heat sink.
-pub fn steam(bursts: &[(f64, (f64, f64))], now: f64) {
-    for &(at, p) in bursts {
+/// The LEECH's steam bursts: pale vapour rolling off round the heat sink, drawn as puffs of 1 m
+/// blocks that rise, spread, grow and thin over 3 s (as the heat sink's own fin steam is drawn).
+/// (Poured as smoke it filled the dev planet's 8 m smoke cells as a dark slab; as wisps it never
+/// showed: the film agent, 28 Dec.)
+#[allow(clippy::too_many_arguments)]
+pub fn steam(bursts: &[(f64, (f64, f64))], now: f64, v: &View, bounds: [f64; 4], cell_px: f32, pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+    let [l, b, r, t] = bounds;
+    for (n, &(at, p)) in bursts.iter().enumerate() {
         let age = now - at;
-        if !(0.0..3.0).contains(&age) {
+        if !(0.0..3.0).contains(&age) || p.0 < l - 40.0 || p.0 > r + 40.0 || p.1 < b - 40.0 || p.1 > t + 40.0 {
             continue;
         }
         let k = (1.0 - age / 3.0) as f32;
-        // (Real smoke, hot and pale, poured for its first second and a half: the wisps it had
-        // were 0.6 m puffs that never showed in a take; the film agent, 28 Dec.)
-        if age < 1.5 {
-            let rr = p.0.hypot(p.1).max(1.0);
-            let along = (-p.1 / rr, p.0 / rr);
-            for j in 0..3 {
-                let side = j as f64 - 1.0;
-                let at = (p.0 + along.0 * side * 5.0, p.1 + along.1 * side * 5.0);
-                crate::smoke::pour_full(at.0, at.1, 9.0, 5.0, (along.0 * side * 4.0, along.1 * side * 4.0), 2.0, 0.15 * k, 0.35, 1.0);
+        let id = (at * 1000.0) as u32 ^ n as u32;
+        let up_angle = (p.1.atan2(p.0) - std::f64::consts::FRAC_PI_2) as f32;
+        let mut pen = Pen::new(&mut *pos, &mut *col, v.to_screen(p.0, p.1), cell_px * 0.5, up_angle);
+        let a = age as f32;
+        for i in 0..36 {
+            // (Each puff its own way up and out, quick at first and slowing: its reach ~ age^0.6.)
+            let ang = std::f32::consts::FRAC_PI_2 + (sh(id, i, 1) - 0.5) * 2.2;
+            let speed = 5.0 + 6.0 * sh(id, i, 2);
+            let reach = speed * a.powf(0.6);
+            let (cu, cw) = (ang.cos() * reach, 1.0 + ang.sin() * reach + 1.5 * a);
+            let size = 1 + (a * 0.8 + sh(id, i, 3)) as i32;
+            let v0 = 0.78 + 0.12 * sh(id, i, 4);
+            for du in 0..size {
+                for dw in 0..size {
+                    if (du + dw + i) % 3 == 2 && size > 1 {
+                        continue;
+                    }
+                    pen.block((cu + du as f32).round(), (cw + dw as f32).round(), lina(v0, v0 * 1.02, v0 * 1.05, 0.55 * k));
+                }
             }
         }
         crate::fx::emit(p.0, p.1, 10.0, [235.0, 240.0, 245.0], 0.4 * k);
@@ -644,7 +659,8 @@ pub fn hauler_marks(tier: Tier, id: u32, x: f64, y: f64, p: Vec2, half: f32, ang
 }
 
 /// The Accumulator's tier marks (it had none: the film agent, 28 Dec). Elite (and the Overclocked,
-/// grown from it): a lit STEEL lip along the top of its collar with brass studs, and a second lamp.
+/// grown from it): a lit STEEL lip two blocks deep along the top of its collar with brass studs under
+/// it, and a second lamp.
 /// Overclocked (GLUTTON, feeding from the ground under its feet): the infection's knot on the
 /// collar, its veins along the collar's seam to both hips. The collar is 64 m wide and 12 high
 /// over the anchor (data/machines.toml); 1 block a metre.
@@ -658,7 +674,8 @@ pub fn acc_marks(tier: Tier, id: u32, mid: (f64, f64), angle: f64, facing: f32, 
     let f = Frame { x, y, p: v.to_screen(x, y), half: cell_px * 0.5, angle: angle as f32, face: facing.signum(), now, real_t, lc, lamp: crate::lights::Lights::pulse(real_t, a), cell_px };
     let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
     for u in -30..=30 {
-        pen.block(u as f32, 12.0, grain(crate::parts::STEEL[0], id, u, 12));
+        pen.block(u as f32, 13.0, grain(crate::parts::STEEL[0], id, u, 13));
+        pen.block(u as f32, 12.0, grain(crate::parts::STEEL[1], id, u, 12));
         let under = if u % 6 == 0 { crate::parts::BRASS[1] } else { crate::parts::PRIMER[1] };
         pen.block(u as f32, 11.0, grain(under, id, u, 11));
     }
