@@ -280,3 +280,18 @@ wormhole exit and creating a mound of material."
 
 **Lesson.** Lottery-only units earn their rarity with a shape the player remembers: a sphere carried off whole, a worm
 whose meal rains out of a hole in the sky into a mound.
+
+## 29 Dec 2026: a sky that turns
+
+Benjamin, after the galaxy viewer showed the sky was richer than the fixed window behind a run let on:
+
+> "I thought the galaxy map was worse than it was because it was locked to a boring when looking at a planet.
+> instead, let's slowly rotate the galaxy background as the run progresses. the rate of which should be a little
+> faster for smaller objects than larger ones. Start the background's POV at the most interesting part of it based on
+> where we are and slowly rotate from there, make the axis of rotation have some randomness but generally follow the
+> galactic disc"
+
+**Lessons.**
+- A still background hides what it holds; slow motion behind the action shows it off.
+- Open on the best of what there is (the most interesting part of the sky), never a fixed default.
+- Motion scales with the meal: a little faster on small bodies.

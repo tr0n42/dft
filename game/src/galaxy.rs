@@ -266,9 +266,12 @@ impl Spot {
     /// viewer puts the eye anywhere).
     pub fn at(pos: [f64; 3], view_seed: u64) -> Spot {
         let u = |k: i64| unit(hash(view_seed, k, 1, 0x5B07));
-        // The band tilted across the view: the view's pole tipped from the galaxy's by 50-70
-        // degrees, turned about it by the seed.
-        let tilt = (50.0 + 20.0 * u(4)).to_radians();
+        // The view's pole near the galaxy's (tipped up to 8 degrees, turned about it by the seed),
+        // so the band runs along the panorama's middle with a gentle wave, and turning the sky
+        // about its pole carries the view along the disc (Benjamin, 29 Dec: "slowly rotate the
+        // galaxy background as the run progresses ... make the axis of rotation have some
+        // randomness but generally follow the galactic disc"; tipped 50-70 degrees till then).
+        let tilt = (8.0 * u(4)).to_radians();
         let spin = std::f64::consts::TAU * u(5);
         let zv = [tilt.sin() * spin.cos(), tilt.sin() * spin.sin(), tilt.cos()];
         let any = if zv[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
@@ -351,6 +354,57 @@ fn stepped(c: [f64; 3], x: usize, y: usize, levels: f64) -> [u8; 3] {
         ((k / levels).min(1.0).powf(2.2) * 255.0) as u8
     };
     [q(c[0]), q(c[1]), q(c[2])]
+}
+
+/// The most interesting place on a panorama (texels: its middle): where, within 35 degrees of
+/// the middle row (the band), light, colour and contrast are richest, a few degrees round (the
+/// sky's start in a run: Benjamin, 29 Dec, "Start the background's POV at the most interesting
+/// part of it based on where we are").
+pub fn interesting(px: &[u8]) -> (f64, f64) {
+    const C: usize = 16;
+    let (cw, ch) = (W / C, H / C);
+    let mut score = vec![0.0f64; cw * ch];
+    for cj in 0..ch {
+        for ci in 0..cw {
+            let (mut sl, mut sl2, mut sat) = (0.0, 0.0, 0.0);
+            for j in (cj * C..(cj + 1) * C).step_by(2) {
+                for i in (ci * C..(ci + 1) * C).step_by(2) {
+                    let k = (j * W + i) * 4;
+                    let (r, g, b) = (px[k] as f64, px[k + 1] as f64, px[k + 2] as f64);
+                    let l = (r + g + b) / 765.0;
+                    sl += l;
+                    sl2 += l * l;
+                    sat += (r.max(g).max(b) - r.min(g).min(b)) / 255.0;
+                }
+            }
+            let n = (C * C / 4) as f64;
+            let mean = sl / n;
+            let sd = (sl2 / n - mean * mean).max(0.0).sqrt();
+            score[cj * cw + ci] = mean + 2.0 * sat / n + 3.0 * sd;
+        }
+    }
+    let lat_ok = |cj: usize| ((cj as f64 + 0.5) / ch as f64 - 0.5).abs() * 180.0 < 35.0;
+    let mut best = (f64::MIN, W as f64 / 2.0, H as f64 / 2.0);
+    for cj in 0..ch {
+        if !lat_ok(cj) {
+            continue;
+        }
+        for ci in 0..cw {
+            // (A few cells round: a place, not one bright speck.)
+            let mut s = 0.0;
+            for dj in -2i64..=2 {
+                for di in -3i64..=3 {
+                    let j = (cj as i64 + dj).clamp(0, ch as i64 - 1) as usize;
+                    let i = (ci as i64 + di).rem_euclid(cw as i64) as usize;
+                    s += score[j * cw + i];
+                }
+            }
+            if s > best.0 {
+                best = (s, (ci as f64 + 0.5) * C as f64, (cj as f64 + 0.5) * C as f64);
+            }
+        }
+    }
+    (best.1, best.2)
 }
 
 /// The sky for a body: the panorama's RGBA, W by H, made on the calling thread (a second or so:

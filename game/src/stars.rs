@@ -31,12 +31,49 @@ impl Plugin for StarsPlugin {
 struct Sky;
 
 /// The galaxy's sky for this body (galaxy.rs), made on its own thread at the start; until it is
-/// ready, the old starfield shows. Then the window onto it: where it began (texels).
+/// ready, the old starfield shows. Then the window onto it: where it began (texels: the most
+/// interesting place there is from here), and how it turns.
 #[derive(Resource)]
 struct Galactic {
-    ready: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    ready: std::sync::Arc<std::sync::Mutex<Option<(Vec<u8>, (f64, f64))>>>,
     shown: bool,
     start: (f64, f64),
+    turn: Turn,
+    /// How far it has turned (texels along the band), and the game clock last frame.
+    turned: f64,
+    clock: Option<f64>,
+}
+
+/// The sky turning as the run goes (Benjamin, 29 Dec: "slowly rotate the galaxy background as the
+/// run progresses. the rate of which should be a little faster for smaller objects than larger
+/// ones ... make the axis of rotation have some randomness but generally follow the galactic
+/// disc"): along the band (the panorama's rows, its pole near the galaxy's), a slow swing across
+/// it and a slow roll of the whole sky on screen, each body its own.
+#[derive(Clone, Copy)]
+struct Turn {
+    /// Texels a game second along the band.
+    rate: f64,
+    /// The swing across the band: texels, and its period (game s).
+    swing: (f64, f64),
+    /// The roll on screen: its middle and swing (radians), and its period (game s).
+    roll: (f64, f64, f64),
+    phase: f64,
+}
+
+impl Turn {
+    fn for_body(seed: u64, radius_m: f64) -> Turn {
+        let u = |k: i64| unit(hash(seed, k, 3, 0x7E57));
+        // (Degrees a minute: about 6 on a 500 m body, 11 on a pebble, 4 on a 5 km one.)
+        let deg_min = (6.0 * (500.0 / radius_m.max(1.0)).powf(0.2)).clamp(2.5, 12.0) * (0.8 + 0.4 * u(1));
+        let per_deg = crate::galaxy::W as f64 / 360.0;
+        let sign = if u(2) < 0.5 { 1.0 } else { -1.0 };
+        Turn {
+            rate: sign * deg_min / 60.0 * per_deg,
+            swing: ((3.0 + 6.0 * u(3)) * per_deg, 240.0 + 300.0 * u(4)),
+            roll: ((u(5) - 0.5) * 0.9, (0.04 + 0.08 * u(6)), 300.0 + 400.0 * u(7)),
+            phase: std::f64::consts::TAU * u(8),
+        }
+    }
 }
 
 /// Screen pixels a texel of the galaxy's sky (its chunky look).
@@ -118,18 +155,23 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, body: Res<cr
         let r = ready.clone();
         std::thread::spawn(move || {
             let px = crate::galaxy::sky(crate::galaxy::current(), seed, band);
-            *r.lock().unwrap() = Some(px);
+            let at = crate::galaxy::interesting(&px);
+            *r.lock().unwrap() = Some((px, at));
         });
     }
-    commands.insert_resource(Galactic { ready, shown: false, start: crate::galaxy::view_start(crate::galaxy::current(), seed) });
+    let turn = Turn::for_body(seed, body.0.radius);
+    commands.insert_resource(Galactic { ready, shown: false, start: crate::galaxy::view_start(crate::galaxy::current(), seed), turn, turned: 0.0, clock: None });
 }
 
-fn follow(view: Res<View>, mut q: Query<&mut Sprite, With<Sky>>, mut last: Local<Option<(f64, f64)>>, mut off: Local<(f64, f64)>, mut gal: ResMut<Galactic>, mut images: ResMut<Assets<Image>>) {
-    let Ok(mut sprite) = q.single_mut() else { return };
+#[allow(clippy::too_many_arguments)]
+fn follow(view: Res<View>, mut q: Query<(&mut Sprite, &mut Transform), With<Sky>>, mut last: Local<Option<(f64, f64)>>, mut off: Local<(f64, f64)>, mut gal: ResMut<Galactic>, mut images: ResMut<Assets<Image>>, fleet: Res<crate::drones::Fleet>, time: Res<Time<Real>>) {
+    let Ok((mut sprite, mut tf)) = q.single_mut() else { return };
     let (w, h) = (view.w as f32, view.h as f32);
-    // The galaxy's sky, once made: in place of the old starfield.
+    // The galaxy's sky, once made: in place of the old starfield, looking at the most interesting
+    // place there is from here.
     let made = if gal.shown { None } else { gal.ready.lock().unwrap().take() };
-    if let Some(px) = made {
+    if let Some((px, at)) = made {
+        gal.start = at;
         let mut img = Image::new(Extent3d { width: crate::galaxy::W as u32, height: crate::galaxy::H as u32, depth_or_array_layers: 1 }, TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
         img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::ClampToEdge, ..ImageSamplerDescriptor::nearest() });
         sprite.image = images.add(img);
@@ -144,11 +186,25 @@ fn follow(view: Res<View>, mut q: Query<&mut Sprite, With<Sky>>, mut last: Local
     }
     *last = Some((view.x, view.y));
     sprite.custom_size = Some(Vec2::new(w, h));
+    tf.rotation = Quat::IDENTITY;
     if gal.shown {
+        // Turning with the game's clock (no faster than three times the real one: at 10x the sky
+        // still drifts), along the band, swinging across it and rolling on screen.
+        let t = fleet.clock;
+        let dt = gal.clock.map_or(0.0, |c| (t - c).clamp(0.0, 3.0 * time.delta_secs_f64()));
+        gal.clock = Some(t);
+        let tn = gal.turn;
+        gal.turned += tn.rate * dt;
+        let swing = tn.swing.0 * (std::f64::consts::TAU * t / tn.swing.1 + tn.phase).sin();
+        let roll = tn.roll.0 + tn.roll.1 * (std::f64::consts::TAU * t / tn.roll.2 + tn.phase * 1.7).sin();
+        // (Rolled, the window is a square as wide as the screen's diagonal, so no corner shows.)
+        let side = (w.hypot(h) + 4.0) as f64;
+        sprite.custom_size = Some(Vec2::splat(side as f32));
+        tf.rotation = Quat::from_rotation_z(roll as f32);
         // A window onto the panorama, a texel two screen pixels, the parallax in texels.
-        let (tw, th) = (w as f64 / TEXEL_PX, h as f64 / TEXEL_PX);
-        let x0 = gal.start.0 + off.0 / TEXEL_PX - tw / 2.0;
-        let y0 = (gal.start.1 + off.1 / TEXEL_PX - th / 2.0).clamp(0.0, (crate::galaxy::H as f64 - th).max(0.0));
+        let (tw, th) = (side / TEXEL_PX, side / TEXEL_PX);
+        let x0 = gal.start.0 + gal.turned + off.0 / TEXEL_PX - tw / 2.0;
+        let y0 = (gal.start.1 + swing + off.1 / TEXEL_PX - th / 2.0).clamp(0.0, (crate::galaxy::H as f64 - th).max(0.0));
         let x0 = x0.rem_euclid(crate::galaxy::W as f64);
         sprite.rect = Some(Rect::new(x0 as f32, y0 as f32, (x0 + tw) as f32, (y0 + th) as f32));
     } else {
