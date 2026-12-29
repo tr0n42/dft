@@ -91,35 +91,46 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut watch: ResMut<Wa
             });
         });
     }
-    // The game's clock and the Record button, over the Watch panel
-    // (Benjamin, 14 Dec: "a timer up in the bottom left of the screen along
-    // with a record button"; tape.rs `Clip`).
-    egui::Area::new(egui::Id::new("clock-record")).anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0]).show(ctx, |ui| {
+    // The game's clock and speed, top left (Benjamin, 14 Dec: "a timer up in the bottom left of the
+    // screen along with a record button"; moved to the top left on 29 Dec, the run tree keeping the
+    // bottom left, and the Record button into the debug panels: "rearrange all the UI elements to
+    // provide a more streamlined UX in general").
+    let m = crate::dev::MARGIN;
+    egui::Area::new(egui::Id::new("clock")).anchor(egui::Align2::LEFT_TOP, [m, m]).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let t = fleet.clock.max(0.0);
                 ui.label(egui::RichText::new(format!("{}:{:04.1}", (t / 60.0).floor() as u64, t % 60.0)).monospace().strong());
                 let speed = crate::sim::SPEEDS[run.0.control.lock().speed.min(crate::sim::SPEEDS.len() - 1)];
-                ui.label(egui::RichText::new(if speed.is_finite() { format!("{speed}x") } else { "max".into() }).weak());
-                let (text, colour) = if clip.on { (format!("Stop  {:.0} s", clip.seconds()), egui::Color32::from_rgb(240, 80, 70)) } else { ("Record".to_string(), egui::Color32::from_rgb(200, 200, 200)) };
-                if ui.button(egui::RichText::new(text).color(colour)).on_hover_text("Records the screen (ten frames a second) and the game's own recording into logs/clips, for Claude to go through. F7 does the same.").clicked() {
-                    clip.press();
-                }
+                let paused = run.0.control.lock().paused;
+                ui.label(egui::RichText::new(if paused { "PAUSED".into() } else if speed.is_finite() { format!("{speed}x") } else { "max".into() }).weak());
             });
-            if let Some((said, at)) = &clip.note {
-                if at.elapsed().as_secs_f64() < 12.0 {
-                    ui.label(egui::RichText::new(format!("saved: {said}")).small());
-                }
-            }
         });
     });
+    // (Everything below is for testing: only with the debug panels open, dev.rs.)
+    if !crate::dev::debug() {
+        return Ok(());
+    }
     egui::Window::new("Watch a unit")
         .id(egui::Id::new("watch-window"))
         .collapsible(true)
         .resizable(false)
-        // (Over the clock and Record button, which keep the corner.)
-        .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -52.0])
+        // (Over the debug bug, bottom right.)
+        .anchor(egui::Align2::RIGHT_BOTTOM, [-m, -48.0])
         .show(ctx, |ui| {
+            // The Record button (tape.rs `Clip`; F7 does the same).
+            ui.horizontal(|ui| {
+                let (text, colour) = if clip.on { (format!("Stop  {:.0} s", clip.seconds()), egui::Color32::from_rgb(240, 80, 70)) } else { ("Record".to_string(), egui::Color32::from_rgb(200, 200, 200)) };
+                if ui.button(egui::RichText::new(text).color(colour)).on_hover_text("Records the screen (ten frames a second) and the game's own recording into logs/clips, for Claude to go through. F7 does the same.").clicked() {
+                    clip.press();
+                }
+                if let Some((said, at)) = &clip.note {
+                    if at.elapsed().as_secs_f64() < 12.0 {
+                        ui.label(egui::RichText::new(format!("saved: {said}")).small());
+                    }
+                }
+            });
+            ui.separator();
             ui.horizontal(|ui| {
                 for (u, label) in KINDS {
                     let busy = watch.asked.is_some();

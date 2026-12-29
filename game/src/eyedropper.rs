@@ -43,7 +43,7 @@ struct Dropper {
     reading: Option<Reading>,
 }
 
-fn eyedropper(mut contexts: EguiContexts, mut d: ResMut<Dropper>, windows: Query<&Window, With<PrimaryWindow>>, view: Res<crate::view::View>, body: Res<Body>, run: Option<Res<Run>>, fog: Option<Res<crate::fog::Fog>>, time: Res<Time<Real>>, o: Res<crate::Options>) -> Result {
+fn eyedropper(mut contexts: EguiContexts, mut d: ResMut<Dropper>, windows: Query<&Window, With<PrimaryWindow>>, view: Res<crate::view::View>, body: Res<Body>, run: Option<Res<Run>>, fog: Option<Res<crate::fog::Fog>>, time: Res<Time<Real>>, o: Res<crate::Options>, keys: Res<ButtonInput<KeyCode>>) -> Result {
     // (Not over the campaign's screens: campaign.rs.)
     if crate::campaign::covering() {
         return Ok(());
@@ -52,7 +52,10 @@ fn eyedropper(mut contexts: EguiContexts, mut d: ResMut<Dropper>, windows: Query
     let ctx = contexts.ctx_mut()?;
     // (A test window sits over Claude Code's, under Benjamin's mouse: no
     // hover readings there, or they end up in its pictures.)
-    let cursor = if o.corner { None } else { windows.single().ok().and_then(|w| w.cursor_position()) };
+    // (Only while Ctrl is held: Benjamin, 29 Dec, "change the mouse over info display for material
+    // to only show when I hit and hold Ctrl". Then at once, with no wait.)
+    let held = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let cursor = if o.corner || !held { None } else { windows.single().ok().and_then(|w| w.cursor_position()) };
     let Some(cursor) = cursor else {
         d.rest = None;
         d.reading = None;
@@ -72,7 +75,7 @@ fn eyedropper(mut contexts: EguiContexts, mut d: ResMut<Dropper>, windows: Query
         }
     }
     let since = d.rest.map_or(now, |r| r.1);
-    if now - since < DWELL_S {
+    if now - since < DWELL_S && !held {
         return Ok(());
     }
     // The world point under the mouse.

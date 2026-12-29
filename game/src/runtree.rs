@@ -35,9 +35,11 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
     // (Short lines in the game's own voice, its own font: blockfont.rs. Benjamin, 22 Dec: "I don't
     // want it to look like AI wrote this.")
     let pct = |p: &dft_sim::swarm::PrizeView| 100.0 * (1.0 - p.left as f64 / p.total.max(1) as f64);
+    // (No run tree yet, the small start: the core alone.)
+    let head = if branches.is_empty() { "" } else { "RUN TREE   " };
     let title = match &prize {
-        Some(p) if p.harvested_at.is_none() => format!("RUN TREE   {} {:.0}%", p.name.to_uppercase(), pct(p)),
-        Some(p) => format!("RUN TREE   {} TAKEN", p.name.to_uppercase()),
+        Some(p) if p.harvested_at.is_none() => format!("{head}{} {:.0}%", p.name.to_uppercase(), pct(p)),
+        Some(p) => format!("{head}{} TAKEN", p.name.to_uppercase()),
         None => "RUN TREE".to_string(),
     };
     let total_w: f64 = branches.iter().map(|b| b.weight).sum::<f64>().max(1e-9);
@@ -46,11 +48,13 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
         .default_open(true)
         .collapsible(true)
         .resizable(false)
-        .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
+        .anchor(egui::Align2::LEFT_BOTTOM, [crate::dev::MARGIN, -crate::dev::MARGIN])
         .show(ctx, |ui| {
             if let Some(p) = &prize {
-                ui.label(format!("{}  {:.1} KT  VALUE {:.1}  {}/{}", p.name.to_uppercase(), p.mass_kg / 1e6, p.value, p.total - p.left, p.total));
-                ui.separator();
+                ui.label(format!("{}  VALUE {:.1}  {}/{} CELLS", mass(p.mass_kg), p.value, p.total - p.left, p.total));
+                if !branches.is_empty() {
+                    ui.separator();
+                }
             }
             if branches.is_empty() {
                 return;
@@ -94,9 +98,9 @@ fn run_tree(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut<
             .resizable(false)
             // (Top right, under the swarm's readouts: at the top centre it hid the swarm's arc as it
             // left; cinematic critic, 23 Dec.)
-            .anchor(egui::Align2::RIGHT_TOP, [-12.0, 96.0])
+            .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, 82.0])
             .show(ctx, |ui| {
-                ui.label(format!("{}  {}  {:.1} KT  VALUE {:.1}", p.name.to_uppercase(), mins(h), p.mass_kg / 1e6, p.value));
+                ui.label(format!("{}  {}  {}  VALUE {:.1}", p.name.to_uppercase(), mins(h), mass(p.mass_kg), p.value));
                 match exit.phase {
                     0 | 1 => {
                         ui.label(format!("RECALL  {} IN", mass(exit.recovered_kg)));

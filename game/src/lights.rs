@@ -87,7 +87,8 @@ fn wheel(mut contexts: EguiContexts, mut lights: ResMut<Lights>, keys: Res<Butto
     if keys.just_pressed(KeyCode::F8) {
         lights.open = !lights.open;
     }
-    if !lights.open {
+    // (A debug panel: only with the debug panels open, dev.rs.)
+    if !lights.open || !crate::dev::debug() {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?;

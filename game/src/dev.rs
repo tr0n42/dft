@@ -1,10 +1,27 @@
 //! The developer panel (F1). A tool for us, not part of the game's look: the
 //! frame rate, what the simulation costs, the swarm's numbers, the speed, and
 //! pickers to build any body at any size, seed and glamour.
+//!
+//! Every debug panel (this one, Watch a unit with Record, the lights wheel, the test blast)
+//! shows only once the small bug in the bottom right corner is clicked, or F1 pressed
+//! (Benjamin, 29 Dec: "Debug panels should only show up after clicking a small bug-shaped icon
+//! in the bottom right corner of the screen"). `debug()` says whether they are open.
 use crate::sim::SPEEDS;
 use crate::{Body, Recipe, Run};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether the debug panels are open (the bug icon, F1).
+static DEBUG: AtomicBool = AtomicBool::new(false);
+
+/// Whether the debug panels are open: the bug in the corner clicked, or F1.
+pub fn debug() -> bool {
+    DEBUG.load(Ordering::Relaxed)
+}
+
+/// The screen's margin for every panel (px).
+pub const MARGIN: f32 = 10.0;
 
 #[derive(Resource)]
 struct Dev {
@@ -21,7 +38,7 @@ pub struct DevPlugin;
 
 impl Plugin for DevPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(EguiPlugin::default()).add_systems(Startup, setup).add_systems(Update, (toggle, measure)).add_systems(EguiPrimaryContextPass, panel);
+        app.add_plugins(EguiPlugin::default()).add_systems(Startup, setup).add_systems(Update, (toggle, measure)).add_systems(EguiPrimaryContextPass, (bug, panel).chain());
     }
 }
 
@@ -55,6 +72,48 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut dev: ResMut<Dev>) {
     if keys.just_pressed(KeyCode::F1) {
         dev.open = !dev.open;
     }
+    DEBUG.store(dev.open, Ordering::Relaxed);
+}
+
+/// The bug in the bottom right corner: a click opens or closes every debug panel. Drawn in the
+/// game's own blocks (seven by seven), dim till the mouse is on it, lit while the panels are open.
+fn bug(mut contexts: EguiContexts, mut dev: ResMut<Dev>) -> Result {
+    if crate::campaign::covering() {
+        return Ok(());
+    }
+    let ctx = contexts.ctx_mut()?;
+    const SHAPE: [&str; 7] = ["X.....X", ".X...X.", "..XXX..", "XXXXXXX", ".XX.XX.", "XXXXXXX", ".X.X.X."];
+    const PX: f32 = 3.0;
+    let side = PX * 7.0 + 8.0;
+    egui::Area::new(egui::Id::new("debug-bug")).anchor(egui::Align2::RIGHT_BOTTOM, [-MARGIN, -MARGIN]).order(egui::Order::Foreground).show(ctx, |ui| {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
+        let lit = dev.open;
+        let colour = if lit {
+            egui::Color32::from_rgb(240, 170, 90)
+        } else if resp.hovered() {
+            egui::Color32::from_rgb(200, 200, 200)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(150, 150, 150, 110)
+        };
+        let p = ui.painter();
+        if lit || resp.hovered() {
+            p.rect_filled(rect, 0.0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 140));
+        }
+        let o = rect.min + egui::vec2(4.0, 4.0);
+        for (row, line) in SHAPE.iter().enumerate() {
+            for (col, c) in line.chars().enumerate() {
+                if c == 'X' {
+                    let at = o + egui::vec2(col as f32 * PX, row as f32 * PX);
+                    p.rect_filled(egui::Rect::from_min_size(at, egui::vec2(PX, PX)), 0.0, colour);
+                }
+            }
+        }
+        if resp.on_hover_text(if lit { "Close the debug panels (F1)" } else { "Debug panels (F1)" }).clicked() {
+            dev.open = !dev.open;
+            DEBUG.store(dev.open, Ordering::Relaxed);
+        }
+    });
+    Ok(())
 }
 
 fn measure(time: Res<Time>, mut dev: ResMut<Dev>) {
@@ -102,7 +161,9 @@ fn panel_inner(mut contexts: EguiContexts, mut dev: ResMut<Dev>, run: Res<Run>, 
     let stats = run.0.out.lock().stats.clone();
     let mut control = *run.0.control.lock();
     let before = control;
-    egui::Window::new("dev").default_pos([12.0, 12.0]).min_width(440.0).resizable(false).show(ctx, |ui| {
+    // (Under the clock, above the run tree, scrolling inside: it was taller than the screen.)
+    let tall = (ctx.content_rect().height() - 48.0 - 220.0).max(200.0);
+    egui::Window::new("dev").default_pos([MARGIN, 48.0]).min_width(440.0).resizable(false).vscroll(true).max_height(tall).show(ctx, |ui| {
         let (avg, worst) = dev.shown;
         ui.monospace(format!("frame   {:5.1} ms  ({:.0} fps)  worst {:.1} ms", avg * 1000.0, 1.0 / avg.max(1e-6), worst * 1000.0));
         ui.separator();

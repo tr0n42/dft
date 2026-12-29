@@ -71,3 +71,4 @@
 - [Drone tiers and PROVISION](drone-tiers-provision.md) — 28 Dec: tiers Normal/Elite/Overclocked (OC lottery-only, erratic), lottery-only drone types, base meta branch to carry more home and start with more
 - [Small start and remote sites](small-start-remote-sites.md) — 28 Dec: 50 m pebble replaces tutorial 0; haulers head hulls; RETURN TO SWARM after share eaten; THE FREIGHTER wormhole ship carries site income
 - [Unit set page](unit-set-page.md) — artifact of every unit in three tiers, clips from the game; tools/unitpage.py rebuilds it
+- [UI layout](ui-layout.md) — 29 Dec: player HUD only; debug panels behind the bug icon (bottom right, F1); material card only while Ctrl held

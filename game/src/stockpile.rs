@@ -118,7 +118,7 @@ fn stockpile(mut contexts: EguiContexts, run: Option<Res<Run>>, body: Res<Body>,
         .default_open(false)
         .collapsible(true)
         .resizable(false)
-        .anchor(egui::Align2::RIGHT_TOP, [-10.0, 10.0])
+        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, crate::dev::MARGIN])
         .show(ctx, |ui| {
             // Where the matter is.
             let names = ["in the stockpile", "on its way up", "made into parts", "built into cutters", "built into haulers", "grown into the mother swarm"];
@@ -477,7 +477,7 @@ fn energy_window(mut contexts: EguiContexts, run: Option<Res<Run>>, mut smooth: 
         .default_open(false)
         .collapsible(true)
         .resizable(false)
-        .anchor(egui::Align2::RIGHT_TOP, [-10.0, 44.0])
+        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, 44.0])
         .show(ctx, |ui| {
             egui::Grid::new("energy-grid").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
                 ui.label(egui::RichText::new("Made").strong());

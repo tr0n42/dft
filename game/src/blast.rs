@@ -120,6 +120,10 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
         return Ok(());
     }
     let Some(run) = run else { return Ok(()) };
+    // (A debug panel: only with the debug panels open, dev.rs.)
+    if !crate::dev::debug() {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?;
     let now = time.elapsed_secs_f64();
     let counting = p.count.is_some();
@@ -127,7 +131,7 @@ fn panel(mut contexts: EguiContexts, run: Option<Res<Run>>, mut p: ResMut<Panel>
         .id(egui::Id::new("blast-window"))
         .collapsible(true)
         .resizable(false)
-        .anchor(egui::Align2::RIGHT_BOTTOM, [-10.0, -10.0])
+        .anchor(egui::Align2::RIGHT_TOP, [-crate::dev::MARGIN, 96.0])
         .show(ctx, |ui| {
             ui.add_enabled_ui(!counting, |ui| {
                 let kinetic = p.charge == Charge::Kinetic || p.charge == Charge::Ion;

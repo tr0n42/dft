@@ -344,3 +344,16 @@ fix and refuel cutters with small lasers."
 
 **Lesson.** Support units show their work with small craft doing it in sight (tiny drones, short laser work), not
 an aura or a number.
+
+## 29 Dec 2026: a clean run screen
+
+Benjamin, looking at the in-run screen (the clock and Record button, Watch a unit, the run tree, the readouts):
+
+> "rearrange all the UI elements to provide a more streamlined UX in general. Debug panels should only show up after
+> clicking a small bug-shaped icon in the bottom right corner of the screen."
+
+> "change the mouse over info display for material to only show when I hit and hold Ctrl."
+
+**Lessons.**
+- The player's screen carries only the player's readouts and choices; test tools hide behind the bug icon.
+- Hover readouts that fire on their own are clutter: they come on a held key.
