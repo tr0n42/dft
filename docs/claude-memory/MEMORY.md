@@ -70,3 +70,4 @@
 - [Cost gates the run tree](cost-gates-run-tree.md) — 23 Dec: no caps in-run, rising cost is the gate; unaffordable branch goes OUT OF REACH for the round, share flows to others
 - [Drone tiers and PROVISION](drone-tiers-provision.md) — 28 Dec: tiers Normal/Elite/Overclocked (OC lottery-only, erratic), lottery-only drone types, base meta branch to carry more home and start with more
 - [Small start and remote sites](small-start-remote-sites.md) — 28 Dec: 50 m pebble replaces tutorial 0; haulers head hulls; RETURN TO SWARM after share eaten; THE FREIGHTER wormhole ship carries site income
+- [Unit set page](unit-set-page.md) — artifact of every unit in three tiers, clips from the game; tools/unitpage.py rebuilds it
