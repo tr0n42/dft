@@ -253,3 +253,13 @@ And on offline income from remote sites:
 
 **Verdict on the game-flow critic.** Agreed with its hook 4 (gate on share eaten, the core as the site's finale). Went
 past its "a site never takes a Heart" (HEART WATCH): retrieving Hearts becomes a freighter upgrade.
+
+## 29 Dec 2026: no tiers for the cutter or the Accumulator
+
+Benjamin, looking at the unit-set page (every unit in Normal, Elite and Overclocked):
+
+> "there are no elite variants of cutters. also there are no variants of the accumulator. go ahead and remove those."
+
+**Lessons.**
+- Not every unit takes the tier ladder: the cutter (the swarm itself) and the Accumulator (the reactor every run lands)
+  stay one tier. Don't propose Elite or Overclocked versions of them.

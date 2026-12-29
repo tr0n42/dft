@@ -235,12 +235,11 @@ pub struct Units {
     /// The body's air drawn off by siphons (kg; units/rig_siphon.rs): its atmosphere is finite.
     pub air_taken_kg: f64,
     /// Each built kind's tier, and what the tiers have done (units/tiers.rs).
-    pub(super) tiers: [Tier; 8],
-    pub tier_harm: [u32; 8],
+    pub(super) tiers: [Tier; super::tiers::HULL_N],
+    pub tier_harm: [u32; super::tiers::HULL_N],
     pub(super) last_blast_at: Option<(f64, f64)>,
     pub(super) chain_seen: u64,
     pub(super) chain_due: Vec<(u64, (f64, f64), f64)>,
-    pub glutton_e: f64,
     pub leech_e: f64,
     /// Steam bursts round LEECH heat sinks lately (when, where), for the screen.
     pub steam: Vec<(u64, (f64, f64))>,

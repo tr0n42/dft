@@ -420,7 +420,7 @@ pub struct Out {
     /// The rigs (units/rigs.rs), for drawing.
     pub rigs: Vec<dft_sim::swarm::RigView>,
     /// Each built kind's tier, and the LEECH's steam bursts lately (game s, where).
-    pub tiers: [dft_sim::swarm::Tier; 8],
+    pub tiers: [dft_sim::swarm::Tier; dft_sim::swarm::HULL_N],
     pub steam: Vec<(f64, (f64, f64))>,
     /// How hot the molten rock on screen is (see `HeatGrid`), when new.
     pub heat: Option<HeatGrid>,

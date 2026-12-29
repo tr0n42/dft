@@ -280,12 +280,10 @@ They can't be bought; won once, they are permanent. Gated by the hull line like 
 
 ## Overclocks for the units already planned
 
-- Cutter **GORGER:** digests as it cuts and carries 3x; gorged cutters glow, and some burst,
-  scattering their loads as rubble.
+- (Cutter GORGER and Accumulator GLUTTON were here. Removed with their Elites: Benjamin, 29 Dec:
+  "there are no elite variants of cutters. also there are no variants of the accumulator.")
 - Sapper **CHAIN:** chemical charges set off buried neighbours (sympathetic detonation is real;
   nuclear charges need fuzes for it); more cutters die.
-- Accumulator **GLUTTON:** feeds from the ground under its feet and leaves glass the cutters cut
-  slowly.
 - Tunneler **HYDRA:** splits at a fork, each half with half the mass; every split shakes the
   shaft down onto the cutters in it.
 - Heat sink **LEECH:** turns the magma's heat into energy (up to the Carnot limit, 79% here);

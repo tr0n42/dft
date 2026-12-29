@@ -153,7 +153,7 @@ fn follow_other(o: Res<crate::Options>, run: Option<Res<crate::Run>>, fleet: Res
             (a.a.cos() * r, a.a.sin() * r)
         }),
         // (--follow feet: on the first Accumulator's feet, the middle of the four (to film
-        // what they do to the ground: the Overclocked GLUTTON's glass).)
+        // what they do to the ground).)
         "feet" => out.stats.accs.first().map(|a| {
             let (x, y) = (0..4).fold((0.0, 0.0), |s, j| (s.0 + a.foot_a[j].cos() * a.foot_r[j] / 4.0, s.1 + a.foot_a[j].sin() * a.foot_r[j] / 4.0));
             (x, y)
@@ -509,7 +509,7 @@ fn takeover_rope(rg: &RigView, f: &Frame, v: &View, pos: &mut Vec<[f32; 3]>, col
 /// abductor's carapace); Overclocked's graft with its VAT light, and the
 /// filament to its working part.
 #[allow(clippy::too_many_arguments)]
-pub fn unit_marks(units: &[dft_sim::swarm::UnitView], tiers: &[Tier; 8], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, lc: [f32; 3], pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
+pub fn unit_marks(units: &[dft_sim::swarm::UnitView], tiers: &[Tier; dft_sim::swarm::HULL_N], now: f64, real_t: f64, v: &View, bounds: [f64; 4], cell_px: f32, lc: [f32; 3], pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
     use dft_sim::production::Unit;
     use dft_sim::swarm::Hull;
     if tiers.iter().all(|t| *t == Tier::Normal) {
@@ -658,61 +658,3 @@ pub fn hauler_marks(tier: Tier, id: u32, x: f64, y: f64, p: Vec2, half: f32, ang
     }
 }
 
-/// The Accumulator's tier marks (it had none: the film agent, 28 Dec). Elite (and the Overclocked,
-/// grown from it): a lit STEEL lip two blocks deep along the top of its collar with brass studs under
-/// it, and a second lamp.
-/// Overclocked (GLUTTON, feeding from the ground under its feet): the infection's knot on the
-/// collar, its veins along the collar's seam to both hips. The collar is 64 m wide and 12 high
-/// over the anchor (data/machines.toml); 1 block a metre.
-#[allow(clippy::too_many_arguments)]
-pub fn acc_marks(tier: Tier, id: u32, mid: (f64, f64), angle: f64, facing: f32, now: f64, real_t: f64, v: &View, cell_px: f32, lc: [f32; 3], pos: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>) {
-    if tier == Tier::Normal {
-        return;
-    }
-    let (x, y) = mid;
-    let a = y.atan2(x);
-    let f = Frame { x, y, p: v.to_screen(x, y), half: cell_px * 0.5, angle: angle as f32, face: facing.signum(), now, real_t, lc, lamp: crate::lights::Lights::pulse(real_t, a), cell_px };
-    let mut pen = Pen::new(&mut *pos, &mut *col, f.p, f.half, f.angle);
-    for u in -30..=30 {
-        pen.block(u as f32, 13.0, grain(crate::parts::STEEL[0], id, u, 13));
-        pen.block(u as f32, 12.0, grain(crate::parts::STEEL[1], id, u, 12));
-        let under = if u % 6 == 0 { crate::parts::BRASS[1] } else { crate::parts::PRIMER[1] };
-        pen.block(u as f32, 11.0, grain(under, id, u, 11));
-    }
-    for d in 0..2 {
-        pen.block((-24 + d) as f32 * f.face, 9.0, f.light(1.0 - 0.1 * d as f32));
-    }
-    if tier == Tier::Overclocked {
-        let g = Graft { bloom: 0.0, shudder: (0.0, 0.0), light: 0.8 + 0.2 * (((now * 1.3).sin() * (now * 3.1 + 1.0).sin()) as f32).abs(), surging: false };
-        let k = (-12 * f.face as i32, 6);
-        let left: &[(i32, i32)] = &[k, (-20 * f.face as i32, 4), (-29 * f.face as i32, 2)];
-        let right: &[(i32, i32)] = &[k, (2 * f.face as i32, 7), (16 * f.face as i32, 4), (29 * f.face as i32, 2)];
-        draw_infection(&mut pen, &f, &g, id, k, &[left, right], false);
-    }
-}
-
-/// The cutters' tier: Overclocked (GORGER) gorged cutters glow VAT through
-/// their bellies, a share of those flying home loaded; Elite a steel glint.
-pub fn cutter_marks(tier: Tier, drawn: &[crate::flockflow::Drawn], bounds: [f64; 4]) {
-    if tier == Tier::Normal {
-        return;
-    }
-    let [l, b, r, t] = bounds;
-    let mut n = 0;
-    for d in drawn {
-        if d.x < l || d.x > r || d.y < b || d.y > t {
-            continue;
-        }
-        let pick = sh(d.id, 3, 7);
-        if tier == Tier::Overclocked && d.state == 2 && pick < 0.5 {
-            crate::fx::emit(d.x, d.y, 2.5, [150.0, 235.0, 190.0], 0.7);
-            n += 1;
-        } else if tier == Tier::Elite && pick < 0.25 {
-            crate::fx::emit(d.x, d.y, 1.5, [210.0, 210.0, 200.0], 0.35);
-            n += 1;
-        }
-        if n > 800 {
-            break;
-        }
-    }
-}

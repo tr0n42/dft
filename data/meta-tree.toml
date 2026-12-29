@@ -2262,17 +2262,6 @@ blurb = "Burning Glass. Focused on the furnace: double. The focus wanders and sc
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]
-id = "gorger"
-name = "GORGER"
-tree = "lottery"
-branch = "SWARM"
-stage = 3
-after = ["mk-cutters", "evolutionary-accelerator"]
-state = "idea"
-blurb = "Cutters digest as they cut, carry 3x. Some burst."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
 id = "chain"
 name = "OC SAPPER"
 tree = "lottery"
@@ -2281,17 +2270,6 @@ stage = 4
 after = ["elite-sapper", "evolutionary-accelerator"]
 state = "idea"
 blurb = "Chain. A charge sets off its buried neighbours. More cutters die."
-source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
-
-[[node]]
-id = "glutton"
-name = "GLUTTON"
-tree = "lottery"
-branch = "POWER"
-stage = 4
-after = ["accumulator", "evolutionary-accelerator"]
-state = "idea"
-blurb = "Feeds from the ground under its feet. Leaves glass."
 source = "docs/design/unit-roster.md (proposed 28 Dec, after four critics). Benjamin, 28 Dec: \"I'd like to add more progression to the game in the form of additional drone types, including special ones that can only be procured through the lottery system. I'd suggest we even add a third tier to each drone that can only be procured through the lottery system.\""
 
 [[node]]

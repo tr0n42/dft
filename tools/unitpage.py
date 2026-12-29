@@ -23,8 +23,7 @@ UNITS = [
          does='The swarm itself: small grey drones eating any ground, statistical flocks over every working face.',
          says='"They behave like bees or ants." (10 Nov)',
          run=['cutting-power', 'matter-compression', 'cutter-flight', 'lean-frames', 'long-life', 'cutter-carapace', 'cutter-reach', 'cutter-thrift'],
-         elite='Mk refit: flies and cuts 30% faster.',
-         oc=('GORGER', 'Digests as it cuts and carries three times as much. Gorged cutters glow through their bellies; now and then one bursts, its load scattered as rubble.')),
+         single=True),
     dict(id='hauler', name='Hauler', tree='hauler-thrusters', clip='hauler', place='From the start today; the first unit unlocked once the small start is built (hull 1 of 15)',
          does='Carries the flocks\' loads up to the mother swarm.',
          says='"The game\'s 12x9 hull with a small hold and tentacle legs: keep." (10 Nov)',
@@ -54,8 +53,7 @@ UNITS = [
     dict(id='accumulator', name='Accumulator', tree='accumulator', clip='accumulator', place='Hull 5 of 14',
          does='The walking reactor: lands first and burns rock for the swarm\'s power, its devices from the furnace to the black hole.',
          says='"Solves the early energy crisis as the swarm expands." (23 Dec)',
-         elite='A surer, faster stride: 30% quicker to new ground.',
-         oc=('GLUTTON', 'Feeds from the ground under its feet for energy, glazing it to glass the cutters cut slowly; the cutters there die in the heat.')),
+         single=True),
     dict(id='tunneler', name='Tunneler', tree='tunneler', clip='tunneler', place='Hull 6 of 14',
          does='The vanguard: bores to the richest rock through the fog, breaks hard strata, caps magma, and goes off at its end.',
          says='"Makes digging efficient, gets through harder material." (23 Dec)',
@@ -158,7 +156,7 @@ def main():
     data = []
     for u in UNITS:
         node = ids.get(u['tree'], {})
-        tiers = [TIERS[0]] if u.get('lottery') else TIERS
+        tiers = [TIERS[0]] if u.get('lottery') or u.get('single') else TIERS
         clips = {}
         speeds = {}
         extras = [(k, t) for k, t in u.get('extras', []) if os.path.exists(os.path.join(CLIPS, f"{u['clip']}-{k}.webp"))]
@@ -174,7 +172,7 @@ def main():
                 clips[key] = 'media/' + name
         ups = upgrades(tree, u)
         data.append(dict(
-            id=u['id'], name=u['name'], place=u['place'], stage=node.get('stage'), lottery=bool(u.get('lottery')),
+            id=u['id'], name=u['name'], place=u['place'], stage=node.get('stage'), lottery=bool(u.get('lottery')), single=bool(u.get('single')),
             does=u['does'], says=u['says'], elite=u.get('elite'), oc=u.get('oc'), state=node.get('state', ''),
             clips=clips, speeds=speeds, extras=[[k, t] for k, t in extras if k in clips], upgrades=[dict(name=n['name'], blurb=n['blurb'], state=n['state']) for n in ups],
             levers=u.get('levers'), elite_node=ids.get('elite-' + u['tree'], {}).get('blurb')))

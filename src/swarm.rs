@@ -80,7 +80,7 @@ mod rigs;
 pub use rigs::{RigKind, RigView, Tier, TAKEOVER_S, RIG_DESCEND, RIG_LEAVE, RIG_TAKEOVER};
 #[path = "units/tiers.rs"]
 mod tiers;
-pub use tiers::Hull;
+pub use tiers::{Hull, HULL_N};
 #[path = "units/rig_tiller.rs"]
 mod rig_tiller;
 #[path = "units/rig_fracker.rs"]
@@ -4855,8 +4855,6 @@ impl Sim {
     /// the live ones (data/tune.toml `cutter_*`).
     pub fn cutter_levers(&self) -> crate::economy::CutterLevers {
         let mut l = self.eco.cutter_levers.live(|k, d| self.world.tune.get(k, d));
-        // (Times its tier's: units/tiers.rs.)
-        self.cutter_tier_levers(&mut l);
         // (Times the run tree's: units/research.rs.)
         if !self.research.mult.is_empty() {
             l.speed *= self.rmult("cutter.speed");

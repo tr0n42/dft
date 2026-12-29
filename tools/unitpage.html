@@ -59,7 +59,7 @@ h3{font:15px "DFT Block",monospace;color:var(--dim);margin:16px 0 6px;font-weigh
 <body>
 <header class="band top">
   <h1>The unit set</h1>
-  <p class="lead">Every unit in the order the meta tree unlocks it, then the four only the lottery gives. Each is shown in <b>Normal</b>, <b>Elite</b> (bought in the meta tree: its weakness fixed) and <b>Overclocked</b> (the lottery only: a new trick that behaves erratically and harms what is near it). Every clip is the game itself, filmed frame by frame.</p>
+  <p class="lead">Every unit in the order the meta tree unlocks it, then the four only the lottery gives. Each is shown in <b>Normal</b> (the cutter and the Accumulator have only this), <b>Elite</b> (bought in the meta tree: its weakness fixed) and <b>Overclocked</b> (the lottery only: a new trick that behaves erratically and harms what is near it). Every clip is the game itself, filmed frame by frame.</p>
   <nav class="line" id="line" aria-label="The units in unlock order"></nav>
 </header>
 <main class="band" id="units"></main>
@@ -79,6 +79,7 @@ line.innerHTML = U.map(u => {
 }).join('');
 const tierRows = u => u.lottery
   ? `<dl class="tier"><dt class="lot">Lottery</dt><dd>One tier: it can't be bought, and once won it is kept.</dd></dl>`
+  : u.single ? `<dl class="tier"><dt class="n">Normal</dt><dd>${esc(u.does)}</dd><dt class="n">One tier</dt><dd>No Elite or Overclocked.</dd></dl>`
   : `<dl class="tier"><dt class="n">Normal</dt><dd>${esc(u.does)}</dd>
      <dt class="e">Elite</dt><dd>${esc(u.elite)}</dd>
      <dt class="o">Overclocked</dt><dd><b>${esc(u.oc?.[0])}.</b> ${esc(u.oc?.[1])}</dd></dl>`;
@@ -87,7 +88,7 @@ const ups = u => u.upgrades.length
   : '';
 const lev = u => u.levers ? `<p class="meta">Levers its upgrades raise: ${esc(u.levers)}</p>` : '';
 document.getElementById('units').innerHTML = U.map(u => {
-  const tiers = (u.lottery ? [['normal','Lottery']] : [['normal','Normal'],['elite','Elite'],['oc','Overclocked']]).concat(u.extras || []);
+  const tiers = (u.lottery ? [['normal','Lottery']] : u.single ? [['normal','Normal']] : [['normal','Normal'],['elite','Elite'],['oc','Overclocked']]).concat(u.extras || []);
   const imgs = tiers.map(([k], i) => u.clips[k] ? `<img data-t="${k}" class="${i === 0 ? 'on' : ''}" src="${esc(u.clips[k])}" alt="${esc(u.name)}, ${k}" loading="lazy">` : '').join('');
   const fast = tiers.map(([k]) => (u.speeds?.[k] || 1) > 1.2 ? `<span class="fast" data-t="${k}">played at ${u.speeds[k]}x</span>` : '').join('');
   const any = tiers.some(([k]) => u.clips[k]);

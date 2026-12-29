@@ -1,6 +1,8 @@
 //! Normal, Elite and Overclocked for the units built before 28 Dec (Benjamin,
 //! 28 Dec: "the verbage for higher tier units will be Normal, Elite, and
-//! Overclocked. OC Units behave erratically as you outlined."). The new units
+//! Overclocked. OC Units behave erratically as you outlined."). Not the cutter
+//! or the Accumulator (Benjamin, 29 Dec: "there are no elite variants of
+//! cutters. also there are no variants of the accumulator."). The new units
 //! carry their tier on each rig (units/rigs.rs); these carry one tier a kind,
 //! set by the recorded input `Input::HullTier` (the meta tree's elite, the
 //! Accelerator's overclock).
@@ -11,14 +13,10 @@
 //! "Overclocks for the units already planned"), worked once a game second in
 //! `tier_tricks`:
 //!
-//! - cutter GORGER: carries 3x; now and then a gorged one bursts, its load
-//!   scattered as rubble.
 //! - hauler BLOAT: overfills (2x) and drips rubble from the hold on the way up,
 //!   onto the cutters under it.
 //! - sapper CHAIN: a charge sets off buried neighbours (two small blasts each
 //!   side after it).
-//! - Accumulator GLUTTON: feeds from the ground under its feet (energy, booked
-//!   from the cells' mass), leaving glass; the cutters there die in the heat.
 //! - tunneler HYDRA: the shaft splits and every split shakes it down: rings of
 //!   rock round its head loosened, cutters near it buried.
 //! - heat sink LEECH: magma's heat into energy (up to Carnot), steam bursts
@@ -30,15 +28,15 @@
 //!   into traffic and die within a minute.
 
 use super::*;
-use crate::world::Look;
+
+/// How many built kinds take a tier.
+pub const HULL_N: usize = 6;
 
 /// The units built before the rigs, that take a tier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Hull {
-    Cutter,
     Hauler,
     Sapper,
-    Accumulator,
     Tunneler,
     HeatSink,
     Forester,
@@ -46,14 +44,12 @@ pub enum Hull {
 }
 
 impl Hull {
-    pub const ALL: [Hull; 8] = [Hull::Cutter, Hull::Hauler, Hull::Sapper, Hull::Accumulator, Hull::Tunneler, Hull::HeatSink, Hull::Forester, Hull::Abductor];
+    pub const ALL: [Hull; HULL_N] = [Hull::Hauler, Hull::Sapper, Hull::Tunneler, Hull::HeatSink, Hull::Forester, Hull::Abductor];
 
     pub fn name(self) -> &'static str {
         match self {
-            Hull::Cutter => "cutter",
             Hull::Hauler => "hauler",
             Hull::Sapper => "sapper",
-            Hull::Accumulator => "accumulator",
             Hull::Tunneler => "tunneler",
             Hull::HeatSink => "heatsink",
             Hull::Forester => "forester",
@@ -73,10 +69,8 @@ impl Hull {
     /// Its overclock's name.
     pub fn overclock(self) -> &'static str {
         match self {
-            Hull::Cutter => "GORGER",
             Hull::Hauler => "BLOAT",
             Hull::Sapper => "CHAIN",
-            Hull::Accumulator => "GLUTTON",
             Hull::Tunneler => "HYDRA",
             Hull::HeatSink => "LEECH",
             Hull::Forester => "WILDFIRE",
@@ -104,7 +98,7 @@ impl Sim {
     }
 
     /// Every kind's tier (for the screen).
-    pub fn hull_tiers(&self) -> [Tier; 8] {
+    pub fn hull_tiers(&self) -> [Tier; HULL_N] {
         self.units.tiers
     }
 
@@ -120,17 +114,12 @@ impl Sim {
         let r = |x: f64| k(t, x) / k(old, x);
         let u = &mut self.eco.units;
         match h {
-            // (The cutters' factors go through `cutter_levers`.)
-            Hull::Cutter => {}
             Hull::Hauler => {
                 self.eco.hauler.speed *= r(1.3);
                 self.eco.hauler.capacity_kg *= r(1.25) * if t == Tier::Overclocked { 2.0 } else { 1.0 } / if old == Tier::Overclocked { 2.0 } else { 1.0 };
             }
             Hull::Sapper => {
                 u.sapper.yield_kt *= r(1.5);
-            }
-            Hull::Accumulator => {
-                self.eco.accumulator.walk_mps *= r(1.3);
             }
             Hull::Tunneler => {
                 u.tunneler.drill_power *= r(1.5);
@@ -162,23 +151,6 @@ impl Sim {
         }));
     }
 
-    /// The cutters' factors from their tier, on top of the run's levers.
-    pub(super) fn cutter_tier_levers(&self, l: &mut crate::economy::CutterLevers) {
-        match self.units.tiers[Hull::Cutter.index()] {
-            Tier::Normal => {}
-            Tier::Elite => {
-                l.speed *= 1.3;
-                l.cut_speed *= 1.3;
-            }
-            Tier::Overclocked => {
-                l.speed *= 1.3;
-                l.cut_speed *= 1.3;
-                // GORGER: it digests as it cuts and carries three times as much.
-                l.cargo *= 3.0;
-            }
-        }
-    }
-
     /// Every second: the overclocked kinds' tricks (see the top of the file).
     pub(super) fn tier_tricks(&mut self) {
         if !self.units.tiers.contains(&Tier::Overclocked) && self.units.thralls.is_empty() {
@@ -190,18 +162,6 @@ impl Sim {
         let roll = |salt: u64| crate::noise::unit(rig_hash(now, salt as i64, 0x71E5));
         let tiers = self.units.tiers;
         let oc = |h: Hull| tiers[h.index()] == Tier::Overclocked;
-        // GORGER: one in a few seconds, a gorged cutter bursts where it flies.
-        if oc(Hull::Cutter) && roll(1) < 0.3 {
-            if let Some(&h) = self.live_sites().iter().max_by_key(|&&h| (self.slot_flocks.get(h).map_or(0, |f| f.n), std::cmp::Reverse(h))) {
-                let at = self.site_pos(h);
-                let near = self.slots_near(at, 60.0, 8);
-                if !near.is_empty() {
-                    let (fh, i, p) = near[(roll(2) * near.len() as f64) as usize % near.len()];
-                    self.slot_lose(fh, i, p);
-                    self.units.tier_harm[Hull::Cutter.index()] += 1;
-                }
-            }
-        }
         // BLOAT: a lifting hauler drips rubble on the cutters under it.
         if oc(Hull::Hauler) && roll(3) < 0.5 {
             // (Where each is on its way up, near enough: along from its drop-off to the swarm.)
@@ -242,40 +202,6 @@ impl Sim {
                 self.units.tier_harm[Hull::Sapper.index()] += 1;
                 // (Its own blasts set off nothing more: one link of chain a charge.)
                 self.units.chain_seen = self.units.blasts;
-            }
-        }
-        // GLUTTON: an Accumulator feeds from the ground under its feet.
-        if oc(Hull::Accumulator) && !self.accumulators.is_empty() {
-            let accs: Vec<(f64, [f64; 4], [f64; 4])> = self.accumulators.iter().map(|a| (a.a, a.foot_a, a.foot_r)).collect();
-            for (k, (_, fa, fr)) in accs.into_iter().enumerate() {
-                let j = (roll(10 + k as u64) * 4.0) as usize % 4;
-                let foot = (fa[j].cos() * fr[j], fa[j].sin() * fr[j]);
-                let r = len(foot).max(1.0);
-                let mut fed = 0.0;
-                for d in 1..4 {
-                    for s in -1..=1 {
-                        let p = (foot.0 - foot.0 / r * d as f64 - foot.1 / r * s as f64, foot.1 - foot.1 / r * d as f64 + foot.0 / r * s as f64);
-                        let c = cell_of(p);
-                        let m = self.world.material(c.0, c.1);
-                        if m == VACUUM || self.world.look(c.0, c.1) == Look::GLASS {
-                            continue;
-                        }
-                        // (Its surface glazed: the cell stays, booked, a glass the cutters cut slowly;
-                        // the energy is the heat of what it burned off it, a share of a cell's mass.)
-                        self.world.set_look(c.0, c.1, Look::GLASS);
-                        fed += self.world.planet.mats.get(m).density * 0.02;
-                    }
-                }
-                if fed > 0.0 {
-                    // (2.2 E a kg burned, the furnace's rate for rock.)
-                    let e = fed * 2.2;
-                    self.energy += e;
-                    self.units.glutton_e += e;
-                }
-                if roll(14 + k as u64) < 0.25 {
-                    let n = self.rig_harm(foot, 12.0, 2);
-                    self.units.tier_harm[Hull::Accumulator.index()] += n;
-                }
             }
         }
         // HYDRA: the tunneler's shaft shakes down round its head.

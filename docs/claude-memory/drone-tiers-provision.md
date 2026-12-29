@@ -11,6 +11,7 @@ Benjamin, 28 Dec 2026: "I'd like to add more progression to the game in the form
 
 **How to apply:**
 - Tiers: Normal (meta unlock), Elite (meta, [[elite-variants]]), Overclocked / OC (lottery only). Benjamin, 28 Dec: "the verbage for higher tier units will be Normal, Elite, and Overclocked. OC Units behave erratically as you outlined." Each overclock keeps its own name (CREEP, THROAT ...); tree nodes are "OC <UNIT>". Never say "strain" (the old working name).
+- **Not the cutter or the Accumulator** (Benjamin, 29 Dec: "there are no elite variants of cutters. also there are no variants of the accumulator."): both are one tier; GORGER and GLUTTON removed from code, meta tree and unit page.
 - Lottery-only drone types sit beside the necromancer ([[necromancer-lottery]]).
 - The base branch (proposed name PROVISION) gathers pulse lens, brood seed, arrival fleet and new carry-home and start-with nodes.
 - Measured 28 Dec on tutorial 0: more opening stock alone didn't speed a run, so the branch needs sinks for it.
