@@ -92,7 +92,7 @@ max = 3
 after = ["tiller"]
 economy = { "hulls.tiller.keep" = 1 }
 branch = "HULLS"
-order = 21
+order = 29
 
 [[meta]]
 key = "tiller-moulds"
@@ -105,4 +105,4 @@ max = 3
 after = ["tiller"]
 economy = { "hulls.tiller.kg" = -4000, "hulls.tiller.build_s" = -8 }
 branch = "HULLS"
-order = 22
+order = 31

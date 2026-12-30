@@ -572,6 +572,11 @@ pub struct ResearchSpec {
     /// The most research draws a second, in mass (kg/s) and energy (E/s), shared out by weight.
     pub kg_per_s: f64,
     pub e_per_s: f64,
+    /// Or, when more, these shares of what the swarm mines (kg/s, the last ten seconds) and of
+    /// the energy it makes (E/s, the last second): research that grows with the swarm. At a
+    /// flat 12 E/s the ladder's swarms researched 1 to 4 levels a run all the way up (30 Dec).
+    pub kg_share: f64,
+    pub e_share: f64,
     /// It leaves this share of the reserve's size untouched (cutters and haulers first).
     pub keep_e: f64,
     pub branch: Vec<ResearchBranch>,

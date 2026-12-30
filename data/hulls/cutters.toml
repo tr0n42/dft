@@ -54,19 +54,19 @@ key = "cutters"
 name = "CUTTER UPGRADES"
 does = "research cutter upgrades in runs"
 core_n = 1
-set = { "hulls.cutters.research" = 1, "research.kg_per_s" = 10, "research.e_per_s" = 12 }
+set = { "hulls.cutters.research" = 1, "research.kg_per_s" = 10, "research.e_per_s" = 12, "research.kg_share" = 0.1, "research.e_share" = 0.3 }
 branch = "SWARM"
 order = 10
 
 [[meta]]
 key = "research-rate"
 name = "DEEPER THOUGHT"
-does = "+60% research rate"
+does = "research draws more of what the swarm makes"
 after = ["forge"]
 core_n = 1
 kg = 500000
 growth = 2.2
 max = 6
-economy = { "research.kg_per_s" = 6, "research.e_per_s" = 7 }
+economy = { "research.kg_per_s" = 6, "research.e_per_s" = 7, "research.kg_share" = 0.05, "research.e_share" = 0.1 }
 branch = "KNOWLEDGE"
 order = 27

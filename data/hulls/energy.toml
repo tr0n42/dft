@@ -37,7 +37,7 @@ core_n = 2
 kg = 3000000
 set = { "furnace.enabled" = 1, "furnace.burn_kg_per_s" = 60, "accumulator.bunker_kg" = 50000, "accumulator.start_fuel.C" = 2000, "accumulator.start_fuel.O" = 5300, "hulls.energy.research" = 1 }
 branch = "POWER"
-order = 17
+order = 15
 
 [[meta]]
 key = "barges"

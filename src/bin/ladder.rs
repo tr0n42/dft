@@ -172,7 +172,7 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
     })
 }
 
-/// Buy the meta tree in its order: the reachable upgrade earliest in it, if it can be paid for,
+/// Buy the meta tree in its order (first levels before second levels): the reachable upgrade earliest in it, if it can be paid for,
 /// again until the next can't (then the player saves for it; `greedy` buys whatever is affordable).
 fn shop(camp: &Campaign, m: &mut Master, reserve_kg: f64, greedy: bool) -> Vec<String> {
     let mut bought = Vec::new();
@@ -182,7 +182,10 @@ fn shop(camp: &Campaign, m: &mut Master, reserve_kg: f64, greedy: bool) -> Vec<S
             kg <= m.mass_kg() - reserve_kg && cores <= m.core_value + 1e-9 && m.cost_n(camp, &u.key) <= m.cores_free()
         };
         let mut cands: Vec<&dft_sim::master::UpgradeSpec> = camp.upgrade.iter().filter(|u| m.level(&u.key) < u.max && m.can_reach(camp, &u.key)).collect();
-        cands.sort_by(|x, y| x.order.total_cmp(&y.order));
+        // (First levels in the tree's order, then second levels, and so on: buying every level of
+        // one before the next, the player saved for Warp coils 3 while the furnace upgrades
+        // waited, 30 Dec.)
+        cands.sort_by(|x, y| m.level(&x.key).cmp(&m.level(&y.key)).then(x.order.total_cmp(&y.order)));
         let pick = if greedy { cands.into_iter().find(|u| afford(u)) } else { cands.first().copied().filter(|u| afford(u)) };
         let Some(u) = pick else { break };
         let key = u.key.clone();
@@ -276,6 +279,7 @@ fn main() {
         }
         say(&mut log, format!("    bought: {}", if bought.is_empty() { "nothing".to_string() } else { bought.join(", ") }));
         say(&mut log, format!("    {}", wanting(&camp, &m)));
+        say(&mut log, format!("    starter swarm {}, kept back for the next launch {}", t(starter), t(2.0 * starter * 1.7)));
         let mut row = String::new();
         let _ = writeln!(
             row,

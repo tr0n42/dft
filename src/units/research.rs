@@ -8,7 +8,8 @@
 //! sub-branches), each line a run of levels unlocked in order, each level paid in mass and
 //! energy. A line may wait on another of its branch (`after = "Cutting power:2"`), so the tree
 //! grows as it is researched. Every branch is researched at once: each second research draws up
-//! to `kg_per_s` and `e_per_s` (energy only above the floor and `keep_e` of the reserve's size),
+//! to `kg_per_s` and `e_per_s`, or `kg_share` and `e_share` of what the swarm mines and makes
+//! when more (energy only above the floor and `keep_e` of the reserve's size),
 //! shared out by the branches' weights, a branch's share evenly over its lines at work. A line is
 //! at work only while its next level would do something (no cutter upgrades before there are
 //! cutters, no barge upgrades before there is a barge): until then it costs nothing and its share
@@ -185,11 +186,17 @@ impl Sim {
         let spec = self.eco.research.clone();
         let work: Vec<(usize, Vec<usize>)> = (0..self.research_paths()).filter(|&b| self.research.weights[b] > 0.0).map(|b| (b, self.lines_at_work(b))).filter(|(_, l)| !l.is_empty()).collect();
         let wsum: f64 = work.iter().map(|(b, _)| self.research.weights[*b]).sum();
+        let mined = self.samples.last().map_or(0.0, |s| s.mass_rate);
+        let made: f64 = self.grid.made_rate.iter().sum();
+        // (DFT_RESDBG=1: every 20 game seconds, what research could draw and why not.)
+        if crate::flag!("DFT_RESDBG") && self.tick % self.ticks(20.0).max(1) == 0 {
+            eprintln!("resdbg {:.0} s: work {} mass {:.0} kg energy {:.0} keep {:.0} floor {:.0} made {:.1}/s mined {:.1} kg/s cutters {}", self.time(), work.len(), self.mass, self.energy, self.upkeep() + 1.0, self.energy_floor(), made, mined, self.harvesters_alive());
+        }
         if work.is_empty() || wsum <= 0.0 {
             return;
         }
-        let kg_have = spec.kg_per_s.min(self.mass.max(0.0));
-        let e_have = spec.e_per_s.min((self.energy - self.energy_floor() - spec.keep_e * self.grid.cap).max(0.0));
+        let kg_have = spec.kg_per_s.max(spec.kg_share * mined).min(self.mass.max(0.0));
+        let e_have = spec.e_per_s.max(spec.e_share * made).min((self.energy - self.energy_floor() - spec.keep_e * self.grid.cap).max(0.0));
         for (b, lines) in work {
             let share = self.research.weights[b] / wsum / lines.len() as f64;
             for l in lines {
