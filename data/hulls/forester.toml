@@ -1,0 +1,115 @@
+# The forester's sheet (units/hulls.rs; economy.rs HullSpec). A tall crab on three legs that
+# strides to the thickest stands of plants, shears them into its bag, burns the ground cover with
+# its laser and leaves full bags for the couriers (units/forester.rs). Only bodies with plants
+# build one (the director's reckoning: stands found by the flora scan); today that is the Dev
+# planet alone, life on planets being still to come. Its own numbers are [units.forester] in
+# economy.toml; a branch level's factor reaches them through rmult("forester_<number>")
+# (forester.rs `walker_spec`), its claws' bite through knob("forester_shear") and the plants'
+# worth through rmult("forester_yield").
+title = "FORESTER"
+does = "strides to the thickest stands, shears plants into bags and burns the cover ahead"
+enabled = false
+elite = false
+research = false
+kg = 30000          # three long legs, two claws, a laser and a bag the size of a barn
+e = 6000
+build_s = 45
+keep = 2
+per_cutters = 1500
+after_min = 4       # not in the first minutes: 300 cutters' worth then would slow the whole run
+
+[[line]]
+name = "Claws"
+level = [
+  { name = "Long claws", kg = 15000, e = 9000, does = "+30% claw reach", mult = { "forester_reach_m" = 1.3 } },
+  { name = "Shear blades", kg = 45000, e = 27000, does = "+50% shorn a cut", mult = { "forester_shear" = 1.5 } },
+  { name = "Rending jaws", kg = 120000, e = 72000, does = "+50% shorn a cut, +20% reach", mult = { "forester_shear" = 1.5, "forester_reach_m" = 1.2 } },
+]
+
+[[line]]
+name = "Legs"
+level = [
+  { name = "Long stride", kg = 12000, e = 8000, does = "+30% stride and creep", mult = { "forester_stride_speed" = 1.3, "forester_work_speed" = 1.3 } },
+  { name = "Folding flight", kg = 40000, e = 24000, does = "+30% stride, +40% flight", mult = { "forester_stride_speed" = 1.3, "forester_fly_speed" = 1.4 } },
+]
+
+[[line]]
+name = "Bags"
+level = [
+  { name = "Bigger bags", kg = 14000, e = 8000, does = "+50% bag, couriers +25% faster", mult = { "forester_bag_kg" = 1.5, "forester_courier_speed" = 1.25 } },
+  { name = "Seed press", kg = 50000, e = 30000, does = "plants worth +25%", mult = { "forester_yield" = 1.25 } },
+  { name = "Pulp press", kg = 140000, e = 84000, does = "plants worth +25%", mult = { "forester_yield" = 1.25 } },
+]
+
+[[line]]
+name = "Carapace"
+after = "Legs:1"
+level = [
+  { name = "Bark plates", kg = 20000, e = 12000, does = "twice the health, +50% life", mult = { "forester_hp" = 2.0, "forester_life_s" = 1.5 } },
+  { name = "Heartwood shell", kg = 70000, e = 42000, does = "twice the health, +50% life", mult = { "forester_hp" = 2.0, "forester_life_s" = 1.5 } },
+]
+
+[[meta]]
+key = "forester"
+name = "Forester"
+does = "the swarm builds foresters where plants grow"
+cores = 75
+kg = 7.5e8
+set = { "hulls.forester.enabled" = 1, "hulls.forester.research" = 1 }
+branch = "HULLS"
+hull = "forester"
+order = 130
+
+[[meta]]
+key = "forester-elite"
+name = "Forester Elite"
+does = "foresters stride and creep 30% faster with bags half as big again"
+cores = 190
+kg = 2.25e9
+after = ["forester"]
+set = { "hulls.forester.elite" = 1 }
+branch = "HULLS"
+hull = "forester"
+order = 430
+
+[[meta]]
+key = "forester-more"
+name = "Forester pack"
+does = "one more forester out at once"
+cores = 40
+kg = 3.8e8
+growth = 2.0
+max = 2
+after = ["forester"]
+economy = { "hulls.forester.keep" = 1 }
+branch = "HULLS"
+hull = "forester"
+order = 131
+
+[[meta]]
+key = "forester-cheap"
+name = "Grown hulls"
+does = "foresters cost 6 t less"
+cores = 25
+kg = 2.5e8
+growth = 1.8
+max = 3
+after = ["forester"]
+economy = { "hulls.forester.kg" = -6000 }
+branch = "HULLS"
+hull = "forester"
+order = 132
+
+[[meta]]
+key = "forester-bags"
+name = "Deep bags"
+does = "foresters start every run with bags a quarter bigger"
+cores = 35
+kg = 3.1e8
+growth = 1.8
+max = 3
+after = ["forester"]
+economy = { "units.forester.bag_kg" = 20000 }
+branch = "HULLS"
+hull = "forester"
+order = 133

@@ -39,41 +39,78 @@ const HOVER_M: f64 = 11.0;
 
 impl Sim {
     /// Whether a tender has work here now (units/hulls.rs builds one only then; a live flock is
-    /// already asked for).
+    /// already asked for): statistical cutters (units/slots.rs; the mites mend their cohorts'
+    /// age and pooled wear) near the end of their lives, past `tender_old` of one, at least 200
+    /// of them and `tender_share` of all the flocks' cutters. Young flocks need nothing, so none
+    /// is built early in a run, nor on a body eaten before its first cutters grow old.
     pub(crate) fn tender_useful(&self) -> bool {
-        true
+        let n = self.hubs.len().min(self.slot_flocks.len());
+        let (mut old, mut all) = (0.0, 0.0);
+        for h in 0..n {
+            if self.flock.get(h).is_some_and(|f| !f.dead) {
+                old += self.tender_need(h);
+                all += self.slot_flocks[h].n as f64;
+            }
+        }
+        old >= 200.0 && old >= self.knob("tender_share", 0.1) * all
+    }
+
+    /// The age past which a cutter wants mending, and back to which it is mended: `tender_old`
+    /// of a life (ticks).
+    fn tender_old(&self) -> u64 {
+        self.ticks(self.knob("tender_old", 0.8) * self.eco.harvester.life_s * self.up("drone lifespan"))
+    }
+
+    /// What a flock wants mending, in cutters: those past `tender_old` of a life, and its pooled
+    /// hot wear counted in whole lives.
+    fn tender_need(&self, h: usize) -> f64 {
+        let f = &self.slot_flocks[h];
+        if f.n == 0 {
+            return 0.0;
+        }
+        let floor = self.tick.saturating_sub(self.tender_old());
+        let old = f.joined.iter().take_while(|&&j| j < floor).count() as f64;
+        old + f.wear_s / (self.eco.harvester.life_s * self.up("drone lifespan")).max(1.0)
     }
     pub(super) fn tender_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
         let oc = r.tier == Tier::Overclocked;
-        // Upgradeable (the run tree's CARE): life mended a cutter a second,
+        // Upgradeable (the run tree's tender branch, data/hulls/tender.toml, through `knob`):
+        // life mended a cutter a second,
         // the share of a trip's heat bled off a second, the ration, its reach
         // over the flock, the energy a second of life costs, (Elite) a
         // hauler's service mended a second.
         // (The Elite's quicker work is its pace's 1.25 alone: times its own 1.25 as well it
         // mended 1.56 times as fast; the game-flow critic, 28 Dec.)
-        let mend = self.world.tune.get("tender_mend_s", 3.0) * pace;
-        let kg_per_s = self.world.tune.get("tender_kg_per_s", 0.028).max(0.0);
-        let cool = (self.world.tune.get("tender_cool", 0.25) * pace).clamp(0.0, 0.9);
-        let ration = self.world.tune.get("tender_ration_e", 1500.0) * if elite { 1.5 } else { 1.0 };
-        let reach = self.world.tune.get("tender_reach_m", 70.0);
-        let e_per_s = self.world.tune.get("tender_e_per_s", 0.004);
-        let hull_s = self.world.tune.get("tender_hull_s", 15.0);
+        let mend = self.knob("tender_mend_s", 3.0) * pace;
+        let kg_per_s = self.knob("tender_kg_per_s", 0.028).max(0.0);
+        let cool = (self.knob("tender_cool", 0.25) * pace).clamp(0.0, 0.9);
+        let ration = self.knob("tender_ration_e", 1500.0) * if elite { 1.5 } else { 1.0 };
+        let reach = self.knob("tender_reach_m", 70.0);
+        let e_per_s = self.knob("tender_e_per_s", 0.004);
+        let hull_s = self.knob("tender_hull_s", 15.0);
         if r.pts.len() < 4 {
             r.pts = vec![(ration, ration), (0.0, 0.0), (0.0, 0.0), r.pos];
         }
         let a = r.pos.1.atan2(r.pos.0);
         match r.state {
             1 => {
-                // The flock to tend: the nearest with cutters (within 600 m),
-                // its cloud where the mites work.
+                // The flock to tend, its cloud where the mites work. Built by the swarm (its
+                // sheet switched on, units/hulls.rs): the one with the most mending wanted for
+                // the way there (`tender_pick`); else, as summoned to watch, the nearest with
+                // cutters within 600 m.
                 let n = self.hubs.len().min(self.slot_flocks.len());
-                let best = (0..n)
-                    .filter(|&h| self.flock.get(h).is_some_and(|f| !f.dead) && self.slot_flocks[h].n > 0)
-                    .map(|h| (dist2(self.site_pos(h), r.pos), h))
-                    .filter(|x| x.0 < 600.0 * 600.0)
-                    .min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+                let hull = self.hull_on("tender");
+                let best = if hull {
+                    self.tender_pick(r).map(|h| (0.0, h))
+                } else {
+                    (0..n)
+                        .filter(|&h| self.flock.get(h).is_some_and(|f| !f.dead) && self.slot_flocks[h].n > 0)
+                        .map(|h| (dist2(self.site_pos(h), r.pos), h))
+                        .filter(|x| x.0 < 600.0 * 600.0)
+                        .min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)))
+                };
                 let Some((_, h)) = best else {
                     if std::env::var_os("DFT_RIGDBG").is_some() {
                         let near: Vec<String> = (0..n).map(|h| format!("{h}: n {} at {:.0} m{}", self.slot_flocks[h].n, dist2(self.site_pos(h), r.pos).sqrt(), if self.flock.get(h).is_some_and(|f| f.dead) { " dead" } else { "" })).take(8).collect();
@@ -94,14 +131,31 @@ impl Sim {
                     cloud.1.atan2(cloud.0)
                 };
                 self.tender_drift(r, a, ga);
-                let near = dist2(cloud, r.pos).sqrt() < reach + HOVER_M;
+                // (Built by the swarm, its reach is along the ground: the cloud waits up to 120 m
+                // over it (the docks' stack) and the workers cut up to 150 m from it, so hanging
+                // over them it was out of the cloud's reach for good, mending nothing.)
+                let here = r.pos.1.atan2(r.pos.0);
+                let over_work = hull && (ang_dist(here, ga).min(ang_dist(here, cloud.1.atan2(cloud.0))) * len(r.pos) < reach);
+                if hull {
+                    // (Where the flock it tends is, for `tender_pick`'s loyalty; a real place
+                    // under it, for the screen's bounds.)
+                    r.mark = self.site_pos(h);
+                }
+                let near = dist2(cloud, r.pos).sqrt() < reach + HOVER_M || over_work;
                 let (mut drained, mut cooled, mut fuelled, mut hulls) = (0.0, 0u32, 0u32, 0.0);
                 let spare = |s: &Sim| (s.energy - s.energy_floor()).max(0.0);
                 if near && pace > 0.0 {
                     let cutters = self.slot_flocks[h].n as f64;
                     // Mending: hot wear first, then age, as far as the ration
-                    // and the store go.
-                    let want = mend * cutters;
+                    // and the store go. (Built by the swarm: the old ones' only, below.)
+                    let old = self.tender_old();
+                    let want = if hull {
+                        let floor = self.tick.saturating_sub(old);
+                        let n_old = self.slot_flocks[h].joined.iter().take_while(|&&j| j < floor).count() as f64;
+                        mend * n_old + self.slot_flocks[h].wear_s.min(mend * cutters)
+                    } else {
+                        mend * cutters
+                    };
                     let can = (r.pts[0].0.min(spare(self)) / e_per_s.max(1e-9)).max(0.0);
                     let mut got = want.min(can);
                     // (As far as the stockpile has parts for: halved till it has.)
@@ -122,12 +176,27 @@ impl Sim {
                         // cutters need nothing, and cost nothing.)
                         let now = self.tick;
                         let oldest = self.slot_flocks[h].joined.front().map_or(0, |&j| now.saturating_sub(j));
-                        let younger = self.ticks((got - hot) / cutters.max(1.0)).min(oldest);
                         let mut aged = 0.0;
-                        for j in self.slot_flocks[h].joined.iter_mut() {
-                            let was = *j;
-                            *j = (*j + younger).min(now);
-                            aged += (*j - was) as f64 * self.eco.tick_s;
+                        if hull {
+                            // (Built by the swarm, the mites mend only the cutters past
+                            // `tender_old` of a life, back to it: the rest would mostly work
+                            // out the run anyway, and mending every cohort spent the stockpile's
+                            // parts and the store's energy on cutters that weren't retiring.)
+                            let floor = now.saturating_sub(old);
+                            let n_old = self.slot_flocks[h].joined.iter().take_while(|&&j| j < floor).count();
+                            let younger = self.ticks((got - hot) / (n_old.max(1) as f64));
+                            for j in self.slot_flocks[h].joined.iter_mut().take(n_old) {
+                                let was = *j;
+                                *j = (*j + younger).min(floor);
+                                aged += (*j - was) as f64 * self.eco.tick_s;
+                            }
+                        } else {
+                            let younger = self.ticks((got - hot) / cutters.max(1.0)).min(oldest);
+                            for j in self.slot_flocks[h].joined.iter_mut() {
+                                let was = *j;
+                                *j = (*j + younger).min(now);
+                                aged += (*j - was) as f64 * self.eco.tick_s;
+                            }
                         }
                         let got = hot + aged;
                         let e = got * e_per_s;
@@ -153,6 +222,12 @@ impl Sim {
                     let ts = self.eco.tick_s;
                     let mut fuel_e = 0.0;
                     let mut left = r.pts[0].0.min(spare(self));
+                    // (Built by the swarm, only from a store over half full: refuelling trades the
+                    // store's energy for the load's mass, a loss while energy is short, as it is
+                    // through most of tutorial 0, which cost it 18 GJ there for nothing.)
+                    if hull && self.energy < 0.5 * self.grid.cap {
+                        left = 0.0;
+                    }
                     for t in self.slot_flocks[h].trips.values_mut() {
                         if t.stops.is_empty() || t.home_at <= self.tick || t.home_at > end || t.t0 >= t.home_at || t.kg <= 0.0 {
                             continue;
@@ -241,7 +316,7 @@ impl Sim {
                 if std::env::var_os("DFT_RIGDBG").is_some() {
                     let f = &self.slot_flocks[h];
                     eprintln!(
-                        "  tender flock {h} n {} wear pool {:.0} s, oldest {:.0} s, mended {:.0} cutter-s, cooled {}, refuelled {}, ration {:.0}/{:.0} E, store {:.0} E (floor {:.0}), patients {}, grafted {}, harmed {}, hull life mended {:.0} s",
+                        "  tender flock {h} n {} wear pool {:.0} s, oldest {:.0} s, mended {:.0} cutter-s, cooled {}, refuelled {}, ration {:.0}/{:.0} E, store {:.0} E (floor {:.0}), patients {}, grafted {}, harmed {}, hull life mended {:.0} s, near {} (cloud {:.0} m), parts {}",
                         f.n,
                         f.wear_s,
                         r.c,
@@ -255,7 +330,10 @@ impl Sim {
                         pats.len(),
                         r.d,
                         r.harmed,
-                        hulls
+                        hulls,
+                        near,
+                        dist2(cloud, r.pos).sqrt(),
+                        self.tender_parts_ok(kg_per_s * 10.0)
                     );
                 }
                 if r.pts[0].0 <= r.pts[0].1 * 0.02 {
@@ -300,8 +378,30 @@ impl Sim {
         got
     }
 
-    /// It drifts at most 10 m a second along the ground toward angle `ga`,
-    /// hanging HOVER_M over it.
+    /// The flock a tender built by the swarm goes to: the most cutters wanting mending
+    /// (`tender_need`, at least 20), less for the way there (half at 250 m), the one it tends now
+    /// twice (crossing to another costs it a minute of mending). With none, the nearest with
+    /// cutters, to wait over.
+    fn tender_pick(&self, r: &Rig) -> Option<usize> {
+        let n = self.hubs.len().min(self.slot_flocks.len());
+        let live = |h: usize| self.flock.get(h).is_some_and(|f| !f.dead) && self.slot_flocks[h].n > 0;
+        let worst = (0..n)
+            .filter(|&h| live(h))
+            .filter_map(|h| {
+                let need = self.tender_need(h);
+                if need < 20.0 {
+                    return None;
+                }
+                let d = dist2(self.site_pos(h), r.pos).sqrt();
+                let here = if dist2(self.site_pos(h), r.mark) < 1.0 { 2.0 } else { 1.0 };
+                Some((need * here / (1.0 + d / 250.0), h))
+            })
+            .max_by(|x, y| x.0.total_cmp(&y.0).then(y.1.cmp(&x.1)));
+        worst.map(|x| x.1).or_else(|| (0..n).filter(|&h| live(h)).map(|h| (dist2(self.site_pos(h), r.pos), h)).min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1))).map(|x| x.1))
+    }
+
+    /// It drifts along the ground toward angle `ga` (at most 10 m a second, 30 or the sheet's
+    /// `tender_drift_m_s` when the swarm built it), hanging HOVER_M over it.
     fn tender_drift(&mut self, r: &mut Rig, a: f64, ga: f64) {
         let rr = len(r.pos).max(1.0);
         let mut da = ga - a;
@@ -310,7 +410,8 @@ impl Sim {
         } else if da < -std::f64::consts::PI {
             da += std::f64::consts::TAU;
         }
-        let step = 10.0 / rr;
+        let speed = if self.hull_on("tender") { self.knob("tender_drift_m_s", 30.0) } else { 10.0 };
+        let step = speed / rr;
         let na = if da.abs() <= step { ga } else { a + da.signum() * step };
         if da.abs() > 1e-6 {
             r.dir = da.signum();

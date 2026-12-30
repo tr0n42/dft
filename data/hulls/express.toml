@@ -1,0 +1,101 @@
+# Express couriers' sheet (units/hulls.rs; economy.rs HullSpec; the rig: units/rig_express.rs).
+# A stream of couriers over the flocks whose cutters stand waiting for a hauler: it takes their
+# loads and lifts them to the mother swarm, so the cutters go back to work. Built only while
+# cutters wait (express_useful: at least express_wait_min, and a fiftieth of all those out), so
+# never on the small start, where the cutters fly their own loads home.
+title = "EXPRESS COURIERS"
+does = "lift the loads of cutters left waiting for a hauler"
+enabled = false
+elite = false
+research = false
+kg = 15000                      # about a hauler's worth of hull and a stream of couriers (kg)
+e = 1000                        # (2,500 E waited till minute 8 for a spare moment in the store; 1,000 comes at 1:37)
+build_s = 20
+keep = 2
+per_cutters = 2000              # one more each 2,000 cutters, up to keep
+
+# (Lines researched at once share the branch's share evenly, so the rest wait on Throughput: on
+# tutorial 0 more loads a second is what pays, +3 points eaten at 12 min for twice the loads.)
+[[line]]
+name = "Throughput"
+level = [
+  { name = "Wide funnel", kg = 5000, e = 4000, does = "+40% loads taken a second", mult = { "express_loads_s" = 1.4 } },
+  { name = "Twin columns", kg = 15000, e = 10000, does = "+40% loads taken a second", mult = { "express_loads_s" = 1.4 } },
+  { name = "Courier swarm", kg = 35000, e = 22000, does = "+50% loads taken a second", mult = { "express_loads_s" = 1.5 } },
+]
+
+[[line]]
+name = "Ropes"
+after = "Throughput:1"
+level = [
+  { name = "Long ropes", kg = 6000, e = 4000, does = "+40% reach", mult = { "express_reach_m" = 1.4 } },
+  { name = "Split stream", kg = 15000, e = 10000, does = "serves a third flock at once", mult = { "express_spots" = 1.5 } },
+]
+
+[[line]]
+name = "Column"
+after = "Ropes:1"
+level = [
+  { name = "Updraught", kg = 5000, e = 4000, does = "+50% climb, +50% glide", mult = { "express_climb_m_s" = 1.5, "express_shift_m_s" = 1.5 } },
+  { name = "Jet column", kg = 12000, e = 8000, does = "+50% climb", mult = { "express_climb_m_s" = 1.5 } },
+]
+
+[[line]]
+name = "Lean lift"
+after = "Throughput:2"
+level = [
+  { name = "Lean lift", kg = 8000, e = 6000, does = "-30% lift energy", mult = { "express_e_per_t" = 0.7, "express_lift_eff" = 1.15 } },
+  { name = "Lean lift II", kg = 18000, e = 12000, does = "-30% lift energy", mult = { "express_e_per_t" = 0.7, "express_lift_eff" = 1.08 } },
+]
+
+[[meta]]
+key = "express"
+name = "EXPRESS COURIERS"
+does = "the swarm builds express couriers where cutters wait for haulers"
+after = ["haulers"]
+cores = 35
+kg = 3.5e8
+set = { "hulls.express.enabled" = 1, "hulls.express.research" = 1 }
+branch = "HULLS"
+hull = "express"
+order = 50
+
+[[meta]]
+key = "express-elite"
+name = "ELITE EXPRESS"
+does = "express couriers built Elite: read queues coming, a third flock, drop into cargo ships"
+after = ["express"]
+cores = 90
+kg = 1.05e9
+set = { "hulls.express.elite" = 1 }
+branch = "HULLS"
+hull = "express"
+order = 350
+
+[[meta]]
+key = "express-more"
+name = "MORE COURIERS"
+does = "one more express stream out at once"
+after = ["express"]
+cores = 30
+kg = 2.3e8
+growth = 2.0
+max = 3
+economy = { "hulls.express.keep" = 1 }
+branch = "HULLS"
+hull = "express"
+order = 51
+
+[[meta]]
+key = "express-early"
+name = "STANDING STREAMS"
+does = "express couriers built sooner: one each 1,000 fewer cutters"
+after = ["express"]
+cores = 25
+kg = 1.9e8
+growth = 2.0
+max = 1
+economy = { "hulls.express.per_cutters" = -1000, "hulls.express.kg" = -5000 }
+branch = "HULLS"
+hull = "express"
+order = 52

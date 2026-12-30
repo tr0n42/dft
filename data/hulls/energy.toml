@@ -1,0 +1,64 @@
+# Power: the furnace ship and the energy barges (units/furnace.rs, cells.rs). The small start has
+# only the store it brings (30 GJ): a 100 m pebble spends nearly all of it on cutters. Its branch's
+# name matches tutorial 0's own.
+title = "ENERGY"
+does = "burn fuel from the stockpile, store energy in barges"
+research = false
+
+[[line]]
+name = "Draught"
+level = [
+  { name = "Forced draught", kg = 5000, e = 5000, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
+  { name = "Second firebox", kg = 30000, e = 25000, does = "+40% burn rate", mult = { "furnace.burn" = 1.4 } },
+  { name = "Blast furnace", kg = 130000, e = 90000, does = "+50% burn rate", mult = { "furnace.burn" = 1.5 } },
+]
+
+[[line]]
+name = "Grate"
+level = [
+  { name = "Hot grate", kg = 8000, e = 8000, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
+  { name = "Hotter grate", kg = 80000, e = 60000, does = "+20% E per kg", mult = { "furnace.yield" = 1.2 } },
+]
+
+[[line]]
+name = "Cells"
+after = "Draught:1"
+level = [
+  { name = "Bigger cells", kg = 20000, e = 18000, does = "+50% cell capacity", mult = { "energy.seg_e" = 1.5 } },
+  { name = "Quick budding", kg = 60000, e = 40000, does = "x2 budding rate", mult = { "energy.build" = 0.5 } },
+]
+
+[[meta]]
+key = "furnace"
+name = "FURNACE SHIP"
+does = "burns fuel from the stockpile for power"
+after = ["forge"]
+core_n = 2
+kg = 3000000
+set = { "furnace.enabled" = 1, "furnace.burn_kg_per_s" = 60, "accumulator.bunker_kg" = 50000, "accumulator.start_fuel.C" = 2000, "accumulator.start_fuel.O" = 5300, "hulls.energy.research" = 1 }
+branch = "POWER"
+order = 17
+
+[[meta]]
+key = "barges"
+name = "ENERGY BARGES"
+does = "energy storage ships: a bigger reserve"
+after = ["furnace"]
+core_n = 2
+kg = 8000000
+set = { "energy.start_ships" = 1, "energy.start_segs" = 2, "energy.seg_e" = 10000, "energy.new_segs" = 1, "energy.seg_mass" = 20000, "energy.max_ships" = 8, "energy.build_when_full_s" = 20 }
+branch = "POWER"
+order = 18
+
+[[meta]]
+key = "furnace-hot"
+name = "HOTTER FURNACE"
+does = "+60% furnace burn"
+after = ["furnace"]
+core_n = 1
+kg = 20000000
+growth = 2.3
+max = 5
+economy = { "furnace.burn_kg_per_s" = 40 }
+branch = "POWER"
+order = 25

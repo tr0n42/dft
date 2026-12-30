@@ -1,0 +1,110 @@
+# The abductor's sheet (units/hulls.rs; economy.rs HullSpec). A tall three-legged spider that
+# runs animals down and snatches them alive into stasis sacs, bursting spitters and runners with
+# its laser (units/abductor.rs, on the forester's walking machinery). Only bodies with animals
+# build one (the director's reckoning: any animals left); today that is the Dev planet's
+# placeholder herds alone, life on planets being still to come. Its own numbers are
+# [units.abductor] in economy.toml; a branch level's factor reaches them through
+# rmult("abductor_<number>") (abductor.rs `abductor_spec`; its legs, life and flight through
+# forester.rs `walker_spec`).
+title = "ABDUCTOR"
+does = "runs animals down and takes them alive in stasis sacs; spitters get the laser"
+enabled = false
+elite = false
+research = false
+kg = 8000           # three legs, palps, sacs; light next to the forester, there is less to carry
+e = 3000
+build_s = 45
+keep = 2
+per_cutters = 1500
+after_min = 4       # not in the first minutes, while every 100 kg is a cutter
+
+# (Levels a third of the forester's: the animals are worth little next to the plants, today
+# ~6 t a minute for two abductors on the Dev planet, so a dear level never pays back in a run.)
+[[line]]
+name = "Palps"
+level = [
+  { name = "Long palps", kg = 2000, e = 1500, does = "+40% snatching reach", mult = { "abductor_reach_m" = 1.4 } },
+  { name = "Lashing palps", kg = 7000, e = 4000, does = "+40% reach, +30% chase range", mult = { "abductor_reach_m" = 1.4, "abductor_chase_m" = 1.3 } },
+]
+
+[[line]]
+name = "Legs"
+level = [
+  { name = "Sprinting legs", kg = 3000, e = 2000, does = "+30% chase and stride", mult = { "abductor_chase_speed" = 1.3, "abductor_stride_speed" = 1.3 } },
+  { name = "Hunting gait", kg = 9000, e = 5000, does = "+30% chase and stride, +40% flight", mult = { "abductor_chase_speed" = 1.3, "abductor_stride_speed" = 1.3, "abductor_fly_speed" = 1.4 } },
+]
+
+[[line]]
+name = "Stasis"
+level = [
+  { name = "Bigger sacs", kg = 2500, e = 1500, does = "+50% sacs, couriers +25% faster", mult = { "abductor_bag_kg" = 1.5, "abductor_courier_speed" = 1.25 } },
+  { name = "Deep stasis", kg = 10000, e = 6000, does = "live catches worth +50%", mult = { "abductor_live_multiplier" = 1.5 } },
+  { name = "Living stores", kg = 30000, e = 18000, does = "live catches worth +33%", mult = { "abductor_live_multiplier" = 1.33 } },
+]
+
+[[line]]
+name = "Laser"
+after = "Palps:1"
+level = [
+  { name = "Focused laser", kg = 3500, e = 2500, does = "+30% laser range, recharges 25% sooner", mult = { "abductor_laser_m" = 1.3, "abductor_laser_every_s" = 0.75 } },
+  { name = "Burst capacitors", kg = 12000, e = 8000, does = "recharges 30% sooner", mult = { "abductor_laser_every_s" = 0.7 } },
+]
+
+[[line]]
+name = "Shell"
+after = "Legs:1"
+level = [
+  { name = "Chitin plates", kg = 4000, e = 2500, does = "twice the health, +50% life", mult = { "abductor_hp" = 2.0, "abductor_life_s" = 1.5 } },
+  { name = "Ablative shell", kg = 13000, e = 8000, does = "twice the health, +50% life", mult = { "abductor_hp" = 2.0, "abductor_life_s" = 1.5 } },
+]
+
+[[meta]]
+key = "abductor"
+name = "Abductor"
+does = "the swarm builds abductors where animals live"
+cores = 85
+kg = 8.5e8
+set = { "hulls.abductor.enabled" = 1, "hulls.abductor.research" = 1 }
+branch = "HULLS"
+hull = "abductor"
+order = 140
+
+[[meta]]
+key = "abductor-elite"
+name = "Abductor Elite"
+does = "abductors chase 30% faster, carry half as much again, twice the health"
+cores = 210
+kg = 2.55e9
+after = ["abductor"]
+set = { "hulls.abductor.elite" = 1 }
+branch = "HULLS"
+hull = "abductor"
+order = 440
+
+[[meta]]
+key = "abductor-more"
+name = "Abductor pack"
+does = "one more abductor out at once"
+cores = 40
+kg = 3.6e8
+growth = 2.0
+max = 2
+after = ["abductor"]
+economy = { "hulls.abductor.keep" = 1 }
+branch = "HULLS"
+hull = "abductor"
+order = 141
+
+[[meta]]
+key = "abductor-menagerie"
+name = "Menagerie"
+does = "live catches worth 25% more, every run"
+cores = 50
+kg = 4.3e8
+growth = 2.0
+max = 3
+after = ["abductor"]
+economy = { "units.abductor.live_multiplier" = 0.25 }
+branch = "HULLS"
+hull = "abductor"
+order = 142

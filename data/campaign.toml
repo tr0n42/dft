@@ -53,8 +53,26 @@ scenario = "tutorial-0"     # the starter swarm's economy (data/scenarios), ever
 # first few, each with real effect. A level costs `kg` x growth^level of mass and `cores` x
 # growth^level of core value. `economy` adds to the starter swarm's economy, a level at a time
 # (a dotted path into data/economy.toml's tables: "seed_swarm.start_harvesters" = 60 adds 60).
+# The Stellar Forge itself: the first building in the master swarm, bought at the shining drone
+# (Benjamin, 29 Dec 2026: "The next meta upgrade at the shining drone should be the meta upgrade
+# building. It costs two cores"). The rest of the meta tree is bought at it.
+[[upgrade]]
+key = "forge"
+name = "STELLAR FORGE"
+does = "the meta upgrade building"
+after = ["cutters"]
+kg = 0
+cores = 0
+core_n = 2
+growth = 1.0
+max = 1
+branch = "SWARM"
+order = 12
+
 [[upgrade]]
 key = "warp"
+after = ["haulers"]
+order = 21
 name = "Warp coils"
 does = "+0.25 warp"
 kg = 0
@@ -64,6 +82,8 @@ max = 8
 
 [[upgrade]]
 key = "pulse"
+after = ["haulers"]
+order = 22
 name = "Pulse lens"
 does = "-20% mass to the pulse"
 kg = 4.0e8
@@ -73,6 +93,8 @@ max = 6
 
 [[upgrade]]
 key = "brood"
+after = ["haulers"]
+order = 23
 name = "Brood seed"
 does = "+60 cutters, +150 t seed, a hotter furnace"
 kg = 6.0e8
@@ -86,6 +108,8 @@ strength = 0.12             # the fleet's strength a level (the estimate and gra
 
 [[upgrade]]
 key = "survey"
+after = ["haulers"]
+order = 24
 name = "Deep survey"
 does = "sharper time and element reads"
 kg = 2.0e8
@@ -95,6 +119,8 @@ max = 5
 
 [[upgrade]]
 key = "breadth"
+after = ["haulers"]
+order = 26
 name = "Wide survey"
 does = "+1 element read"
 kg = 3.0e8
@@ -130,7 +156,7 @@ strength = 1.0              # the fleet's strength (the meta tree raises it): di
 # n is a body about diameters_m[n] across, give or take spread, of each kind in turn, with one core
 # of core_m radius (m), played on data/scenarios/pebble.toml (src/targets.rs `pebble`).
 [pebble]
-diameters_m = [50, 100, 150]
+diameters_m = [50, 75, 100, 125, 150]   # Benjamin, 29 Dec: "The next pebble should be around 75m ... we choose about a 100m pebble ... The next pebble is a little bigger"
 spread = 0.15
 core_m = [1.5, 3.0]
 scenario = "pebble"

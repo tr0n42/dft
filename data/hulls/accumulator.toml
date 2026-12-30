@@ -1,0 +1,16 @@
+# The Accumulator: dropped at landfall, burning the stockpile's fuel into energy far faster than a
+# furnace ship, its devices blasting the ground (units/accumulator.rs). No tiers (Benjamin, 29 Dec:
+# "there are no variants of the accumulator"). Not built by units/hulls.rs: the arrival drops it.
+title = "ACCUMULATOR"
+does = "lands, burns fuel into energy, ships the cells up"
+
+[[meta]]
+key = "accumulator"
+name = "ACCUMULATOR"
+does = "the Accumulator lands with the swarm"
+after = ["barges"]
+core_n = 4
+kg = 100000000
+set = { "accumulator.drop" = 1 }
+branch = "POWER"
+order = 60

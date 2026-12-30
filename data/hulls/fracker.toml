@@ -1,0 +1,103 @@
+# The fracker's sheet (units/hulls.rs; economy.rs HullSpec; its machine units/rig_fracker.rs).
+# HULLS 3 of 14, after the sapper. Built while a field fits under the flocks, their rock is soft
+# enough for its tentacles and a charge can be cast from the stockpile (fracker_useful).
+title = "FRACKER"
+does = "burrows under a field, lays tentacles, fires them: ground churned loose for the cutters"
+enabled = false
+elite = false
+research = false
+kg = 30000
+e = 6000
+build_s = 40
+keep = 2
+per_cutters = 2500
+
+# TENTACLES: its own numbers (knob names in rig_fracker.rs).
+[[line]]
+name = "Tentacles"
+level = [
+  { name = "Twin spools", kg = 10000, e = 6000, does = "+2 tentacles", mult = { "fracker_tentacles" = 1.34 } },
+  { name = "Braided spools", kg = 30000, e = 18000, does = "+2 tentacles", mult = { "fracker_tentacles" = 1.25 } },
+  { name = "Hydra spools", kg = 80000, e = 50000, does = "+3 tentacles", mult = { "fracker_tentacles" = 1.3 } },
+]
+
+[[line]]
+name = "Reach"
+level = [
+  { name = "Long hoses", kg = 12000, e = 8000, does = "+25% reach", mult = { "fracker_reach_m" = 1.25 } },
+  { name = "Creeper hoses", kg = 36000, e = 24000, does = "+20% reach", mult = { "fracker_reach_m" = 1.2 } },
+]
+
+[[line]]
+name = "Nose cone"
+level = [
+  { name = "Auger nose", kg = 10000, e = 6000, does = "+50% burrow speed", mult = { "fracker_burrow_mps" = 1.5 } },
+  { name = "Deep bore", kg = 30000, e = 20000, does = "+30% depth", mult = { "fracker_depth_m" = 1.3 } },
+  { name = "Hardened nose", kg = 70000, e = 45000, does = "churns rock a step harder", mult = { "fracker_hardest" = 1.25 } },
+]
+
+[[line]]
+name = "Charge"
+after = "Tentacles:1"
+level = [
+  { name = "Lean slurry", kg = 15000, e = 10000, does = "-25% charge", mult = { "fracker_powder_kg_m3" = 0.75 } },
+  { name = "Wide churn", kg = 45000, e = 30000, does = "+30% churned band", mult = { "fracker_band_m" = 1.3 } },
+]
+
+[[line]]
+name = "Fuse"
+level = [
+  { name = "Quick fuse", kg = 12000, e = 8000, does = "-40% creep and rest", mult = { "fracker_spread_s" = 0.6, "fracker_rest_s" = 0.6 } },
+  { name = "Racing gait", kg = 30000, e = 20000, does = "+50% walk", mult = { "fracker_walk_mps" = 1.5 } },
+]
+
+[[meta]]
+key = "fracker"
+name = "Fracker"
+does = "the swarm builds frackers"
+cores = 30
+kg = 3.0e8
+set = { "hulls.fracker.enabled" = 1, "hulls.fracker.research" = 1 }
+branch = "HULLS"
+hull = "fracker"
+order = 40
+
+[[meta]]
+key = "fracker-elite"
+name = "Heavy nose cone"
+does = "Elite frackers: 1.6x deeper, +2 tentacles, rock two steps harder"
+cores = 75
+kg = 9.0e8
+after = ["fracker"]
+set = { "hulls.fracker.elite" = 1 }
+branch = "HULLS"
+hull = "fracker"
+order = 340
+
+[[meta]]
+key = "fracker-pack"
+name = "Fracker pack"
+does = "+1 fracker out at once"
+cores = 20
+kg = 2.0e8
+growth = 2.0
+max = 3
+after = ["fracker"]
+economy = { "hulls.fracker.keep" = 1 }
+branch = "HULLS"
+hull = "fracker"
+order = 41
+
+[[meta]]
+key = "fracker-lean"
+name = "Lean fracker"
+does = "-20% fracker cost"
+cores = 15
+kg = 1.5e8
+growth = 1.8
+max = 3
+after = ["fracker"]
+economy = { "hulls.fracker.kg" = -6000, "hulls.fracker.e" = -1200 }
+branch = "HULLS"
+hull = "fracker"
+order = 42

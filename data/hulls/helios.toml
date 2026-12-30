@@ -1,0 +1,92 @@
+# The Helios flock's sheet (units/hulls.rs; economy.rs HullSpec; the rig: units/rig_helios.rs).
+# Mirror kites over the mother swarm, charging from the star and diving to the energy ships to
+# discharge. What a kite catches is the sunlight on it (sigma T^4 of the day temperature): about
+# 0.27 E/s a flock over a day at 280 K, 1.1 at 400 K, 8 at 700 K, 60 at 1150 K. Built only under
+# a star where a flock's day-long mean reaches helios_min_e_s (2 E/s): with today's kites that is a
+# day of about 460 K; the MIRRORS lines (17x in full) bring it down to about 230 K.
+title = "HELIOS FLOCK"
+does = "mirror kites make energy from the star"
+enabled = false
+elite = false
+research = false
+kg = 2000             # sixty gossamer kites (a few kg of film each), their frames and roost (kg)
+e = 1000
+build_s = 20
+keep = 2
+per_cutters = 0
+after_min = 4         # not in the first minutes, when every tonne goes to the first cutters
+
+[[line]]
+name = "Kites"
+level = [
+  { name = "More kites", kg = 10000, e = 8000, does = "+50% kites a flock", mult = { "helios_kites" = 1.5 } },
+  { name = "Kite brood", kg = 30000, e = 22000, does = "+50% kites a flock", mult = { "helios_kites" = 1.5 } },
+  { name = "Kite cloud", kg = 80000, e = 55000, does = "+50% kites a flock", mult = { "helios_kites" = 1.5 } },
+]
+
+[[line]]
+name = "Mirror size"
+level = [
+  { name = "Wide sails", kg = 12000, e = 9000, does = "+20% span, +44% light caught", mult = { "helios_kite_m" = 1.2 } },
+  { name = "Great sails", kg = 35000, e = 25000, does = "+20% span, +44% light caught", mult = { "helios_kite_m" = 1.2 } },
+  { name = "Vast sails", kg = 90000, e = 60000, does = "+25% span, +56% light caught", mult = { "helios_kite_m" = 1.25 } },
+]
+
+[[line]]
+name = "Tracking"
+after = "Kites:1"
+level = [
+  { name = "Sun trackers", kg = 15000, e = 10000, does = "+25% of the light turned to charge", mult = { "helios_eff" = 1.25 } },
+  { name = "Cold skins", kg = 45000, e = 30000, does = "+25% of the light turned to charge", mult = { "helios_eff" = 1.25 } },
+]
+
+[[meta]]
+key = "helios"
+name = "HELIOS FLOCK"
+does = "the swarm builds helios flocks: energy from a bright star"
+cores = 65
+kg = 6.5e8
+set = { "hulls.helios.enabled" = 1, "hulls.helios.research" = 1 }
+branch = "HULLS"
+hull = "helios"
+order = 120
+
+[[meta]]
+key = "helios-elite"
+name = "ELITE HELIOS FLOCK"
+does = "flocks built Elite: cells bank the day's light and deliver it through the night"
+after = ["helios"]
+cores = 165
+kg = 1.95e9
+set = { "hulls.helios.elite" = 1 }
+branch = "HULLS"
+hull = "helios"
+order = 420
+
+[[meta]]
+key = "helios-more"
+name = "HELIOS SKY"
+does = "one more flock out at once"
+after = ["helios"]
+cores = 30
+kg = 3.3e8
+growth = 2.0
+max = 4
+economy = { "hulls.helios.keep" = 1 }
+branch = "HULLS"
+hull = "helios"
+order = 121
+
+[[meta]]
+key = "helios-cheap"
+name = "KITE PATTERNS"
+does = "flocks cost a third less to build"
+after = ["helios"]
+cores = 20
+kg = 1.6e8
+growth = 2.0
+max = 2
+economy = { "hulls.helios.kg" = -350, "hulls.helios.e" = -170 }
+branch = "HULLS"
+hull = "helios"
+order = 122

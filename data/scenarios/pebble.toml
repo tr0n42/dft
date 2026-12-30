@@ -69,6 +69,7 @@ mother_max_m = 40              # ...and grows to no more than this (m along its 
 mother_holds = true            # it stays where it arrived (Benjamin, 29 Dec: "make the swarm sit stationary where it arrives")
 mother_kg_per_m = 5000
 mother_growth_share = 0.1
+carry_kg = 1000000             # what it can carry home in its own body (kg): the rest is left behind (cargo ships add their holds)
 
 [economy.harvester]
 hardness_step = 1.2            # as tutorial 0: iron (7) about 27 s a load

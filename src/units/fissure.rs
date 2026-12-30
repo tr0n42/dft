@@ -613,7 +613,12 @@ impl FissureJob {
         // (Down as loose rubble settles here: the nearest of the eight
         // ways.)
         let step = |u: f64| if u > 0.38 { 1 } else if u < -0.38 { -1 } else { 0 };
-        let up = (step(f.up.0), step(f.up.1));
+        // (At the body's middle there is no up: (0, 0) divided cell_at by zero when a field was
+        // laid through it (the openers agent, 30 Dec). Straight up the y axis there.)
+        let up = match (step(f.up.0), step(f.up.1)) {
+            (0, 0) => (0, 1),
+            u => u,
+        };
         let seed = crate::noise::hash(f.tip.0.to_bits(), f.tip.1 as i64, 3, 0xED6E);
         let edge = [crate::noise::unit(seed) * 6.3, crate::noise::unit(seed ^ 0x55) * 6.3];
         FissureJob {

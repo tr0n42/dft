@@ -21,6 +21,20 @@
 //!   chemistry table melts and changes what it can).
 //! - With nothing left to open, it waits for other tunnelers to be clear and
 //!   goes off where it is: its drill's uranium, a final gift of matter.
+//! - Built by the swarm itself (units/hulls.rs, data/hulls/tunneler.toml;
+//!   Benjamin, 30 Dec), it opens the way to the body's core first: on a big
+//!   body the core is the run's prize and the flocks would reach it only
+//!   after eating most of the body. At the core it opens a flock (a real
+//!   one: the statistical cutters join only flocks, never a shaft's staging
+//!   points) and crunches the core loose where it lies with its drill (the
+//!   core is hard metal, a minute a cell for a cutter), and the cutters lift
+//!   it; its end stays clear of it. Where it could only
+//!   go off near the core or near the surface (under the mother swarm; on a
+//!   small body all of it is near), it comes home instead.
+//! - Its numbers are `[units.tunneler]`'s times the run tree's factors
+//!   (`opener_spec`: "tunneler_drill", "tunneler_crew", "tunneler_backlog",
+//!   "tunneler_hubs", "tunneler_reach", "tunneler_lean", "tunneler_energy",
+//!   "tunneler_speed").
 //!
 //! Stepped once a game second from `Sim::tunnel_work`.
 
@@ -55,6 +69,12 @@ pub enum Aim {
     Magma = 1,
     /// Hard rock the cutters struggle with, to open for them.
     Hard = 2,
+    /// The body's core, the run's prize: a flock beside it, the core crunched
+    /// loose for it (built by the swarm itself only, see the top of the file).
+    Core = 3,
+    /// Home to the mother swarm: nothing left to open and nowhere safe to go
+    /// off (built by the swarm itself only).
+    Home = 4,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +136,25 @@ pub(super) const PATH_STEP_M: f64 = 4.0;
 /// nothing left to open goes back down to, to go off (80 m: clear of any
 /// cap it left there).
 const SINK_BACK: usize = 20;
+/// It bores this far into the core's edge (its bore's foot), so the core
+/// lies open at the foot of its shaft: the cutters see only open faces.
+const CORE_INTO_M: f64 = 1.0;
+/// The core is left to the flocks once the ground over it is this close.
+const CORE_NEAR_M: f64 = 150.0;
+/// Its end goes off no nearer the core than this (m): the blast's reach
+/// and more, away from the core and the flock at it.
+const CORE_CLEAR_M: f64 = 220.0;
+/// Built by the swarm itself, a tunneler is worth its cost only for the
+/// core, a magma layer, or ground at least this far down (shallower, the
+/// flocks get there soon enough on their own).
+const DEEP_WORK_M: f64 = 200.0;
+/// Any work but the core waits until the swarm has this many cutters: a
+/// tunneler's cost in its first minutes, when energy is short, held back
+/// the swarm's growth, and work short of the core never paid that back
+/// (test-tunnelers, 30 Dec: 20% less mined at 30 min).
+const WORK_AFTER_CUTTERS: u64 = 8000;
+/// The Elite's crew clears this much faster (see `opener_spec`).
+const ELITE_CREW: f64 = 1.5;
 
 /// An opener's bore, as its blast at the end sees it: its shaft's line
 /// from the mouth down to where it is, and on past it as far as it backed
@@ -204,7 +243,7 @@ impl Sim {
     /// beyond, its shaft starting at the surface over it). Some((point, why,
     /// score)).
     pub(super) fn opener_target(&self, from: (f64, f64), first: bool, me: u32) -> Option<((f64, f64), Aim, f64)> {
-        let spec = &self.eco.units.tunneler;
+        let spec = &self.opener_spec();
         let min_r = self.world.planet.radius * spec.min_radius.clamp(0.0, 0.95);
         let taken = |p: (f64, f64)| self.units.openers.iter().any(|o| o.id != me && dist2(o.target, p) < 120.0 * 120.0);
         let hot = |c: (i64, i64)| {
@@ -290,7 +329,15 @@ impl Sim {
                     })
                     .collect()
             };
+            // (Built by the swarm itself: only work worth its cost, so the best
+            // of that is found, not passed over for shallow ground it won't
+            // go to; see `opener_worth_going`.)
+            let picky = self.hull_on("tunneler");
+            let grown = self.harvesters_alive() >= WORK_AFTER_CUTTERS;
             for (p, why, score) in cols.into_iter().flatten() {
+                if picky && !(grown && (why != Aim::Value || self.ground_at(p.1.atan2(p.0), true) - len(p) >= DEEP_WORK_M)) {
+                    continue;
+                }
                 consider(p, why, score, &mut best);
             }
             if crate::flag!("DFT_SLOW") && crate::swarm::clock() - t0 > 0.005 {
@@ -300,7 +347,16 @@ impl Sim {
             // from its bottom.
             for jb in &self.units.heat_jobs {
                 if let (Some(b), false) = (jb.through, jb.used) {
-                    consider(b, Aim::Value, spec.magma_score * 1.5, &mut best);
+                    if !picky || grown {
+                        consider(b, Aim::Value, spec.magma_score * 1.5, &mut best);
+                    }
+                }
+            }
+            // The core, under the mother swarm, before anything else (its
+            // way may be through magma: capped and frozen through first).
+            if let Some(at) = self.core_target(m.centre) {
+                if !self.core_capped(at) {
+                    consider(at, Aim::Core, spec.magma_score * 4.0, &mut best);
                 }
             }
             return best;
@@ -333,7 +389,70 @@ impl Sim {
                 d += 32.0;
             }
         }
+        // The core straight on down (from the bottom of a frozen passage,
+        // say), however far.
+        if let Some(at) = self.core_target(from.1.atan2(from.0)) {
+            if !self.core_capped(at) && len(at) < len(from) {
+                consider(at, Aim::Core, spec.magma_score * 4.0, &mut best);
+            }
+        }
         best
+    }
+
+    /// Whether a capped breach no passage is through yet lies over the way
+    /// down to `at` (the core's target): wait for the heat sinks.
+    fn core_capped(&self, at: (f64, f64)) -> bool {
+        let a = at.1.atan2(at.0);
+        self.units.heat_jobs.iter().any(|j| j.through.is_none() && len(j.at) > len(at) && ang_dist(j.at.1.atan2(j.at.0), a) * len(j.at) < 120.0)
+    }
+
+    /// Where a tunneler built by the swarm itself bores to reach the core
+    /// along direction `a`: its bore's foot at the core's edge. None while the core
+    /// needs no opening (no prize, taken, a staging point by it already, the
+    /// flocks nearly there) or the swarm doesn't build tunnelers itself.
+    fn core_target(&self, a: f64) -> Option<(f64, f64)> {
+        if !self.hull_on("tunneler") {
+            return None;
+        }
+        let p = self.prize.as_ref()?;
+        if p.harvested_at.is_some() || p.left == 0 {
+            return None;
+        }
+        let core_r = self.world.planet.core.as_ref()?.radius_m;
+        let half = self.eco.units.tunneler.bore_m / 2.0;
+        let stop = core_r + half - CORE_INTO_M;
+        // (A live flock or staging point by it already.)
+        if (0..self.hubs.len()).any(|i| self.hubs[i].kind != HubKind::Refiner && !self.flock.get(i).is_some_and(|f| f.dead) && len((self.hubs[i].x, self.hubs[i].y)) < stop + 40.0) {
+            return None;
+        }
+        if self.ground_at(a, true) - core_r < CORE_NEAR_M {
+            return None;
+        }
+        Some((a.cos() * stop, a.sin() * stop))
+    }
+
+    /// The opener's numbers: `[units.tunneler]`'s times the run tree's
+    /// factors (all 1 until its branch is researched). Built by the swarm in
+    /// its Elite tier, its crew clears half again as fast too (units/tiers.rs
+    /// gives the Elite's drill half again; its crew is what holds a shaft
+    /// back, so the drill alone changed nothing).
+    pub(super) fn opener_spec(&self) -> crate::economy::TunnelerUnitSpec {
+        let mut s = self.eco.units.tunneler.clone();
+        s.drill_power *= self.rmult("tunneler_drill");
+        s.crew_kg_per_s *= self.rmult("tunneler_crew");
+        if self.hull_on("tunneler") && self.hull_tier(Hull::Tunneler) != Tier::Normal {
+            s.crew_kg_per_s *= ELITE_CREW;
+        }
+        s.crew_backlog_t *= self.rmult("tunneler_backlog");
+        s.hub_every_m *= self.rmult("tunneler_hubs");
+        let reach = self.rmult("tunneler_reach");
+        s.reach_m *= reach;
+        s.ahead_m *= reach;
+        s.max_depth_m *= reach;
+        s.max_lean_deg *= self.rmult("tunneler_lean");
+        s.energy_per_tonne *= self.rmult("tunneler_energy");
+        s.fly_speed *= self.rmult("tunneler_speed");
+        s
     }
 
     /// Whether any opener would find work now (for the director; looked at
@@ -345,10 +464,23 @@ impl Sim {
         }
         let t1 = crate::swarm::clock();
         let from = self.mother_pos();
-        self.units.opener_work = self.opener_target(from, true, u32::MAX).is_some();
+        let found = self.opener_target(from, true, u32::MAX);
+        self.units.opener_work = found.is_some_and(|(p, why, _)| self.opener_worth_going(p, why));
         if crate::flag!("DFT_SLOW") && crate::swarm::clock() - t0 > 0.005 {
             eprintln!("slow opener scan (whole): {:.1} ms, values {:.1} ms", (crate::swarm::clock() - t0) * 1000.0, (t1 - t0) * 1000.0);
         }
+    }
+
+    /// Whether a target is worth sending a tunneler to: any, for one the
+    /// replicator built; for one the swarm built itself, the core, else (once
+    /// the swarm is grown, WORK_AFTER_CUTTERS) a magma layer or deep ground
+    /// (DEEP_WORK_M).
+    fn opener_worth_going(&self, p: (f64, f64), why: Aim) -> bool {
+        if !self.hull_on("tunneler") || why == Aim::Core {
+            return true;
+        }
+        // (Down a frozen passage counts as deep: its foot is past the magma.)
+        self.harvesters_alive() >= WORK_AFTER_CUTTERS && (why != Aim::Value || self.ground_at(p.1.atan2(p.0), true) - len(p) >= DEEP_WORK_M || self.units.heat_jobs.iter().any(|j| j.through == Some(p)))
     }
 
     pub(super) fn launch_opener(&mut self) {
@@ -358,6 +490,11 @@ impl Sim {
         let id = self.units.new_id();
         let from = self.mother_pos();
         let Some((target, aim, _)) = self.opener_target(from, true, id) else { return };
+        // (Built by the swarm and nothing worth it now: it waits in the
+        // mother swarm.)
+        if !self.opener_worth_going(target, aim) {
+            return;
+        }
         let a = target.1.atan2(target.0);
         // Down a frozen passage, or a new shaft from the ground over its target.
         let job = self.units.heat_jobs.iter().position(|j| j.through == Some(target) && !j.used);
@@ -408,8 +545,10 @@ impl Sim {
             Aim::Value => "the best ground to open",
             Aim::Magma => "a magma layer to break",
             Aim::Hard => "hard rock the cutters struggle with",
+            Aim::Core => "the core",
+            Aim::Home => "home",
         };
-        self.director_log_push(format!("a tunneler heads for {why}, {:.0} m down", (self.ground_at(a, true) - len(target)).max(0.0)));
+        self.opener_note(format!("a tunneler heads for {why}, {:.0} m down", (self.ground_at(a, true) - len(target)).max(0.0)));
     }
 
     /// One second of every opener's work.
@@ -417,7 +556,7 @@ impl Sim {
         if self.units.openers.is_empty() {
             return;
         }
-        let spec = self.eco.units.tunneler.clone();
+        let spec = self.opener_spec();
         let mut blasts: Vec<((f64, f64), Vec<(f64, f64)>)> = Vec::new();
         for k in 0..self.units.openers.len() {
             let mut o = self.units.openers[k].clone();
@@ -426,6 +565,14 @@ impl Sim {
             o.dug_now = 0.0;
             self.opener_crew(&mut o, &spec);
             match o.state {
+                OpenState::Fly if o.aim == Aim::Home => {
+                    // Up and back into the mother swarm, where it docks.
+                    let to = self.mother_over(o.head.1.atan2(o.head.0));
+                    if self.fly_over(&mut o.head, to, spec.fly_speed, 60.0) {
+                        o.idle_s = -1.0;
+                        self.opener_note("a tunneler comes home: nowhere safe to go off".to_string());
+                    }
+                }
                 OpenState::Fly => {
                     let mouth = self.units.opener_mouths.iter().find(|m| m.0 == o.id).map(|m| m.1).unwrap_or(o.head);
                     if self.fly_over(&mut o.head, mouth, spec.fly_speed, 60.0) {
@@ -499,6 +646,10 @@ impl Sim {
                         o.head = to;
                         o.idle_s += d;
                         step -= d;
+                        if i == 0 && o.aim == Aim::Home {
+                            o.state = OpenState::Fly;
+                            break;
+                        }
                         if i == 0 {
                             o.idle_s = 0.0;
                             match self.opener_target(o.head, true, o.id) {
@@ -518,7 +669,14 @@ impl Sim {
                                     // Nothing left: back down its shaft, to
                                     // 80 m short of the bottom (clear of any
                                     // cap it left there), to go off.
-                                    let keep = o.path.len().saturating_sub(SINK_BACK).max(1);
+                                    let mut keep = o.path.len().saturating_sub(SINK_BACK).max(1);
+                                    // (Never down by the core: the flock
+                                    // there would be blasted, and the core.)
+                                    if self.prize.is_some() && self.hull_on("tunneler") {
+                                        while keep > 1 && len(o.path[keep - 1]) < self.world.planet.core.as_ref().map_or(0.0, |c| c.radius_m) + CORE_CLEAR_M {
+                                            keep -= 1;
+                                        }
+                                    }
                                     o.path.truncate(keep);
                                     o.state = OpenState::Sink;
                                     o.back_to = 0;
@@ -537,8 +695,16 @@ impl Sim {
                     let clear = 2.6 * r;
                     let near = self.units.openers.iter().any(|p| p.id != o.id && p.state != OpenState::Done && dist2(p.head, o.head) < clear * clear);
                     if o.spoil_kg <= 0.0 && !near && o.idle_s >= 3.0 {
-                        blasts.push((o.head, bore_line(&o)));
-                        o.idle_s = -1.0;
+                        if self.opener_end_safe(o.head, clear) {
+                            blasts.push((o.head, bore_line(&o)));
+                            o.idle_s = -1.0;
+                        } else {
+                            // Nowhere safe: up its shaft and home.
+                            o.aim = Aim::Home;
+                            o.state = if o.path.is_empty() { OpenState::Fly } else { OpenState::Back };
+                            o.back_to = o.path.len().saturating_sub(1);
+                            o.idle_s = 0.0;
+                        }
                     }
                 }
             }
@@ -547,10 +713,24 @@ impl Sim {
         self.units.openers.retain(|o| o.idle_s >= 0.0);
         for (at, bore) in blasts {
             self.units.tunneler_blasts += 1;
-            self.director_log_push("a tunneler has nothing left to open: it goes off where it is".to_string());
+            self.opener_note(format!("a tunneler has nothing left to open: it goes off where it is, {:.0} m from the middle", len(at)));
             let fissile = spec.fissile_kg;
             self.unit_blast(at, spec.yield_kt, fissile, &bore, spec.bore_m / 2.0);
         }
+    }
+
+    /// Whether an opener may go off at `at`, its blast reaching `clear`: for
+    /// one the swarm built itself, deep enough that the blast stays under the
+    /// ground (the mother swarm and the stockpile over it), and clear of the
+    /// core while it is still to be taken. The others go off where they are.
+    fn opener_end_safe(&self, at: (f64, f64), clear: f64) -> bool {
+        if !self.hull_on("tunneler") {
+            return true;
+        }
+        let deep = self.ground_beside(at, 20.0) - len(at);
+        let core_r = self.world.planet.core.as_ref().map_or(0.0, |c| c.radius_m);
+        let core_left = self.prize.as_ref().is_some_and(|p| p.harvested_at.is_none());
+        deep >= clear && (!core_left || len(at) - core_r >= CORE_CLEAR_M)
     }
 
     /// Its crew clears a second's spoil (credited to the swarm as it comes
@@ -577,6 +757,11 @@ impl Sim {
 
     /// A second of boring for opener `o`.
     fn opener_bore(&mut self, o: &mut Opener, spec: &crate::economy::TunnelerUnitSpec) {
+        // At the core: crunching it loose for the flock.
+        if o.aim == Aim::Core && self.opener_at_core(o) {
+            self.opener_crunch_core(o, spec);
+            return;
+        }
         // Its crew too far behind: it waits rather than be buried.
         if o.spoil_kg > spec.crew_backlog_t * 1000.0 {
             return;
@@ -672,10 +857,24 @@ impl Sim {
                 o.since_hub = 0.0;
                 self.add_shaft_hub(next);
             }
-            if dist2(o.head, o.target) < 8.0 * 8.0 {
+            if (o.aim != Aim::Core && dist2(o.head, o.target) < 8.0 * 8.0) || (o.aim == Aim::Core && self.opener_at_core(o)) {
                 // There: on to the next thing further down.
                 if o.aim == Aim::Hard {
                     self.add_shaft_hub(o.head);
+                }
+                if o.aim == Aim::Core {
+                    // A flock by the core (its hauler paid for, as any new
+                    // flock's), else a staging point; it stays, crunching
+                    // the core loose (`opener_crunch_core`).
+                    if self.free_drones.is_some() || !self.eco.seed_swarm.haulers || self.pay_hauler() {
+                        self.new_flock(o.head.0, o.head.1);
+                        self.opener_note("a tunneler reaches the core: a flock goes down to it".to_string());
+                    } else {
+                        self.add_shaft_hub(o.head);
+                        self.opener_note("a tunneler reaches the core: a staging point beside it (no hauler to spare)".to_string());
+                    }
+                    o.progress_s = 0.0;
+                    return;
                 }
                 match self.opener_target(o.head, false, o.id) {
                     Some((t, why, _)) => {
@@ -714,6 +913,90 @@ impl Sim {
                     self.plumes.push((mouth.0, mouth.1, pw));
                 }
             }
+        }
+    }
+
+    /// Whether an opener boring for the core is there: as deep as its target
+    /// (the core open at its shaft's foot).
+    fn opener_at_core(&self, o: &Opener) -> bool {
+        dist2(o.head, o.target) < 2.0 * 2.0 || len(o.head) <= len(o.target)
+    }
+
+    /// A second at the core: its drill crunches the core's cells loose where
+    /// they lie, nearest first (drill time and energy as boring them would
+    /// take), for the flock beside it to lift; and its own crew lifts what
+    /// lies open (as fast as it clears spoil), so the core is taken even if
+    /// the flock wanders off up the shaft's cracked walls. It stays until the
+    /// core is taken (rubble falling down the shaft lands in the core too).
+    fn opener_crunch_core(&mut self, o: &mut Opener, spec: &crate::economy::TunnelerUnitSpec) {
+        let Some(p) = self.prize.as_ref() else {
+            o.aim = Aim::Value;
+            return;
+        };
+        if p.harvested_at.is_some() || p.left == 0 {
+            o.aim = Aim::Value;
+            o.state = OpenState::Back;
+            o.back_to = o.path.len().saturating_sub(1);
+            o.idle_s = 0.0;
+            return;
+        }
+        if self.brownout() {
+            return;
+        }
+        let h = o.head;
+        let mut solid: Vec<(i64, i64)> = p.cells.iter().copied().filter(|&c| self.rig_hardness(c) > 0).collect();
+        solid.sort_by(|a, b| dist2(mid(*a), h).total_cmp(&dist2(mid(*b), h)).then(a.cmp(b)));
+        let power = spec.drill_power * self.up("dig speed") * self.perk_dig;
+        let cargo = self.eco.harvester.cargo_kg * self.up_cached_cargo;
+        o.progress_s += 1.0;
+        let mut crunched = 0;
+        let hard: Vec<(i64, i64)> = solid.iter().copied().filter(|c| !self.loose.contains(c)).collect();
+        for c in hard {
+            if crunched >= 64 {
+                break;
+            }
+            let (hard, density) = {
+                let mat = self.world.planet.mats.get(self.world.material(c.0, c.1));
+                (mat.hardness, mat.density)
+            };
+            let need_s = self.eco.harvester.dig_s_for(hard) * density / cargo / power.max(1e-9);
+            let need_e = density / 1000.0 * spec.energy_per_tonne;
+            if o.progress_s < need_s || self.energy - need_e < self.energy_floor() {
+                break;
+            }
+            self.spend_energy(crate::energy::Use::Units, need_e);
+            o.progress_s -= need_s;
+            if self.rig_loosen(c) {
+                o.dug_now += density;
+                crunched += 1;
+            }
+        }
+        o.progress_s = o.progress_s.min(10.0);
+        // Its crew lifts the loose core lying open (no cutter on its way to
+        // it), up to a second's clearing past what already waits.
+        let mut room = spec.crew as f64 * spec.crew_kg_per_s - o.spoil_kg.min(spec.crew_backlog_t * 1000.0);
+        for c in solid {
+            if room <= 0.0 {
+                break;
+            }
+            if !self.loose.contains(&c) || self.reserved.contains_key(&c) || ![(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| self.world.material(c.0 + d.0, c.1 + d.1) == VACUUM) {
+                continue;
+            }
+            let m = self.world.material(c.0, c.1);
+            let kg = self.world.planet.mats.get(m).density;
+            self.world.mine_cell(c.0, c.1);
+            self.undope(c, false);
+            self.progress.remove(&c);
+            self.open_cell(c);
+            self.cell_mined(c);
+            match o.spoil.iter_mut().find(|e| e.0 == m) {
+                Some(e) => e.1 += kg,
+                None => o.spoil.push((m, kg)),
+            }
+            o.spoil_kg += kg;
+            o.dug_kg += kg;
+            o.dug_now += kg;
+            room -= kg;
         }
     }
 
@@ -780,10 +1063,20 @@ impl Sim {
             let id = self.units.new_id();
             self.units.heat_jobs.push(HeatJob { id, at: o.head, down: o.heading, shaft, taken: false, through: None, used: false, wrecks: 0 });
         }
-        self.director_log_push(format!("a tunneler reaches magma {:.0} m down and caps it: a job for the heat sinks", self.ground_beside(o.head, 20.0) - len(o.head)));
+        self.opener_note(format!("a tunneler reaches magma {:.0} m down and caps it: a job for the heat sinks", self.ground_beside(o.head, 20.0) - len(o.head)));
         o.state = OpenState::Back;
         o.back_to = o.path.len().saturating_sub(1);
         o.idle_s = 0.0;
+    }
+
+    /// A line in the director's log (and on the console with DFT_OPENERDBG,
+    /// for headless runs).
+    pub(super) fn opener_note(&mut self, s: String) {
+        if crate::flag!("DFT_OPENERDBG") {
+            let t = self.time();
+            eprintln!("[opener {}:{:02}] {s}", (t / 60.0) as u64, (t % 60.0) as u64);
+        }
+        self.director_log_push(s);
     }
 
     /// A staging point for cutters at `p` down a shaft.
@@ -814,7 +1107,7 @@ impl Sim {
     pub(super) fn opener_views(&self, out: &mut Vec<UnitView>) {
         let t = |tick: u64| tick as f64 * self.eco.tick_s;
         let sec = self.ticks(1.0) as f64 * self.eco.tick_s;
-        let spec = &self.eco.units.tunneler;
+        let spec = &self.opener_spec();
         for o in &self.units.openers {
             let mouth = o.path.first().copied().or_else(|| self.units.opener_mouths.iter().find(|m| m.0 == o.id).map(|m| m.1)).unwrap_or(o.head);
             out.push(UnitView {

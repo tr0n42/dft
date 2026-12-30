@@ -60,23 +60,88 @@ const BOOM_UP: f64 = 56.0;
 
 impl Sim {
     /// Whether a maw has work here now (units/hulls.rs builds one only then; a live flock is
-    /// already asked for).
+    /// already asked for): a body big enough for it (its 200 m and a strip in a quarter of the
+    /// way round: a pebble would have it scraping its own tail) and, at the busiest flock, a dry
+    /// strip of at least `maw_useful_m` with ground over the core at least a layer deep, of rock
+    /// the cutters are slow in: on average they would spend `maw_worth_s` or more cutting a cell
+    /// of its top layer (they take a loose cell in half a second; soft rock they cut in two or
+    /// three is no saving worth a maw).
     pub(crate) fn maw_useful(&self) -> bool {
-        true
+        let strip = self.knob("maw_strip_m", 300.0);
+        let rr = self.world.planet.radius;
+        if std::f64::consts::FRAC_PI_2 * rr < strip + 2.0 * HALF_LEN {
+            return false;
+        }
+        let Some(p) = self.rig_site_now() else { return false };
+        let a = p.1.atan2(p.0);
+        let g = len(p).max(1.0);
+        let most = self.world.tune.get("maw_useful_m", 100.0);
+        let layer = self.knob("maw_layer_m", 3.0);
+        let fits = |sim: &Sim, d: f64| {
+            let (dry, med) = sim.maw_strip_from(a + d * HALF_LEN / g, d, g, strip);
+            let core = sim.world.planet.core.as_ref().map_or(0.0, |k| k.radius_m);
+            dry >= most && med - layer > core && sim.maw_worth(a + d * HALF_LEN / g, d, g, dry, layer) >= sim.knob("maw_worth_s", 4.0)
+        };
+        fits(self, 1.0) || fits(self, -1.0)
+    }
+
+    /// What the cutters would spend cutting a cell of the top `layer` of the strip from `a0`
+    /// its way `dir`, `dry` long (s, the mean over solid cells every 10 m; loose cells count as
+    /// nothing to save).
+    fn maw_worth(&self, a0: f64, dir: f64, rr: f64, dry: f64, layer: f64) -> f64 {
+        let hv = &self.eco.harvester;
+        let (mut sum, mut n) = (0.0, 0.0);
+        let mut k = 0.0;
+        while k <= dry {
+            let aa = a0 + dir * k / rr;
+            let g = self.ground_at(aa, true);
+            for d in 0..layer.ceil().max(1.0) as i64 {
+                let rad = g - 0.5 - d as f64;
+                let c = cell_of((aa.cos() * rad, aa.sin() * rad));
+                let m = self.world.material(c.0, c.1);
+                if m == VACUUM || self.world.planet.core.as_ref().is_some_and(|k| k.holds(c.0, c.1)) {
+                    continue;
+                }
+                let mat = self.world.planet.mats.get(m);
+                if mat.state == State::Liquid || mat.state == State::Gas {
+                    continue;
+                }
+                n += 1.0;
+                if !self.loose.contains(&c) && mat.hardness > 0 {
+                    sum += hv.dig_s_for(mat.hardness) / hv.cargo_kg.max(1.0) * mat.density;
+                }
+            }
+            k += 10.0;
+        }
+        if n > 0.0 { sum / n } else { 0.0 }
+    }
+
+    /// Where a hull built now would be sent: over the flock with the most cutters working (as
+    /// rigs.rs `rig_site`).
+    fn rig_site_now(&self) -> Option<(f64, f64)> {
+        let live = self.live_sites();
+        let best = live.iter().copied().max_by_key(|&h| (self.slot_flocks.get(h).map_or(0, |f| f.n), std::cmp::Reverse(h)))?;
+        Some(self.site_pos(best))
     }
     pub(super) fn maw_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
         let oc = r.tier == Tier::Overclocked;
-        // Upgradeable (the run tree's GULLET): layer depth, push speed, strip
-        // length, passes a strip, cells it can break a second (its power).
-        let layer = self.world.tune.get("maw_layer_m", 3.0) * if elite { self.world.tune.get("maw_elite_layer", 1.7) } else { 1.0 };
-        let push = self.world.tune.get("maw_push_m_s", 6.0);
-        let strip = self.world.tune.get("maw_strip_m", 300.0);
+        // Upgradeable (its run-tree branch, units/hulls.rs `knob`): layer depth, push speed,
+        // strip length, passes a strip, cells it can break a second (its power), what breaking
+        // costs, how fast it reverses and how fast it walks ground already under its floor.
+        let layer = self.knob("maw_layer_m", 3.0) * if elite { self.world.tune.get("maw_elite_layer", 1.7) } else { 1.0 };
+        let push = self.knob("maw_push_m_s", 6.0);
+        let strip = self.knob("maw_strip_m", 300.0);
         let bench = self.world.tune.get("maw_bench_m", 10.0);
-        let passes = self.world.tune.get("maw_passes", 6.0).max(1.0) as u32;
-        let power = self.world.tune.get("maw_power_cells", 60.0) * pace;
-        let thrift = self.world.tune.get("maw_thrift", 1.0) * if elite { 0.8 } else { 1.0 };
+        let passes = self.knob("maw_passes", 6.0).max(1.0) as u32;
+        let power = self.knob("maw_power_cells", 60.0) * pace;
+        let thrift = self.knob("maw_thrift", 1.0) * if elite { 0.8 } else { 1.0 };
+        let reverse = self.knob("maw_reverse", 2.0).max(0.1);
+        let walk = self.knob("maw_walk", 1.0).max(1.0);
+        // (The share of what its blade breaks carried up the conveyor; the rest is left loose in
+        // windrows where it lay. All of it by default; the run tree's WINDROWS lower it.)
+        let heap = 1.0 - self.knob("maw_convey", 1.0).clamp(0.0, 1.0);
         // Each pass takes this much (GORGE: its two blades, two layers).
         let take = if oc { 2.0 * layer } else { layer };
         if r.d == 0.0 {
@@ -144,7 +209,10 @@ impl Sim {
                 // ground now, near enough for the whole second.)
                 let tip_r = self.maw_ride(r, at_s(s - HALF_LEN), g0) + BOOM_UP;
                 let mut k = 0.0;
-                while k < want && s + k < strip {
+                // (The push's budget this second: a metre of ground scraped spends 1, a metre
+                // with nothing over its floor 1/`walk`: its blade up over ground already taken.)
+                let mut used = 0.0;
+                while used < want && s + k < strip {
                     let sk = s + k + 0.5;
                     let mut col: Vec<(i64, i64)> = Vec::new();
                     if sk >= start {
@@ -161,6 +229,10 @@ impl Sim {
                     // Breaking (loose ground free) and lifting it all up to the boom's tip.
                     let mut e = self.rig_break_cost(&col) * thrift;
                     for c in &col {
+                        if heap > 0.0 && maw_heaped(r.seed, *c, heap) {
+                            // (Left in its windrow: broken, not lifted.)
+                            continue;
+                        }
                         let m = self.world.material(c.0, c.1);
                         let h = tip_r - len(mid(*c));
                         e += self.rig_lift_cost(self.world.planet.mats.get(m).density, h);
@@ -170,6 +242,7 @@ impl Sim {
                         break;
                     }
                     e_need += e;
+                    used += if col.is_empty() { 1.0 / walk } else { 1.0 };
                     cells.extend(col);
                     k += 1.0;
                     reached = s + k;
@@ -207,7 +280,27 @@ impl Sim {
                 let s_tip = s - 2.0 * HALF_LEN;
                 let g_eff = (self.world.planet.real_surface_gravity() + 9.8 * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::RigFall)).max(1e-3);
                 let t_fall = (2.0 * BOOM_UP / g_eff).sqrt();
-                for (j, clump) in cells.chunks(8).enumerate() {
+                // (Its windrows: what isn't conveyed (`maw_convey`) is left loose where it lay for
+                // the cutters: spoil poured from the boom onto heaps the cutters are eating crushes
+                // them as it slides, 1,400 more cutters on a 500 m stony shard, 30 Dec.)
+                let conveyed: Vec<(i64, i64)> = if heap > 0.0 {
+                    let mut up_belt = Vec::with_capacity(cells.len());
+                    for &c in &cells {
+                        if maw_heaped(r.seed, c, heap) {
+                            let m = self.world.material(c.0, c.1);
+                            if self.rig_loosen(c) {
+                                r.worked_kg += self.world.planet.mats.get(m).density;
+                            }
+                        } else {
+                            up_belt.push(c);
+                        }
+                    }
+                    up_belt
+                } else {
+                    cells.clone()
+                };
+                let tip_seen = self.bodies.shown(cell_of(tip));
+                for (j, clump) in conveyed.chunks(8).enumerate() {
                     let h = rig_hash(r.seed, self.tick as i64, 0x70 + j as i64);
                     // (Out of the hopper and down: a pour, heaping under the tip.)
                     let pour = (0.5 + 2.5 * crate::noise::unit(h)) * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::MawSpew);
@@ -215,7 +308,17 @@ impl Sim {
                     let back = if past > 0.0 { pour.max(past / t_fall) } else { pour };
                     let lift = -1.0 - crate::noise::unit(h ^ 0x3);
                     let vel = (-along.0 * back + up.0 * lift, -along.1 * back + up.1 * lift);
-                    let kg = self.rig_throw(clump, tip, vel);
+                    // (Out of sight, set down where its fall from the tip ends: rigs.rs reckons a
+                    // throw's arc from the ground, so a pour from 56 m up would land straight under
+                    // the tip, on the strip the next pass takes again, heaping where the cutters
+                    // work it.)
+                    let (from, vel) = if tip_seen {
+                        (tip, vel)
+                    } else {
+                        let ta = tip.1.atan2(tip.0) - r.dir * back * t_fall / len(tip).max(1.0);
+                        (self.rig_ground(ta), (0.0, 0.0))
+                    };
+                    let kg = self.rig_throw(clump, from, vel);
                     r.thrown_kg += kg;
                     r.worked_kg += kg;
                 }
@@ -269,7 +372,7 @@ impl Sim {
                     if pass + 1 >= passes {
                         // The strip is done: on to the next, beyond its end.
                         let na = at_s(strip + 30.0 + HALF_LEN);
-                        let full = self.world.tune.get("maw_strip_m", 300.0);
+                        let full = self.knob("maw_strip_m", 300.0);
                         let (dry, ng) = self.maw_strip_from(na, dir, g0, full);
                         r.pts[22].0 = dry.max(40.0);
                         r.goal = (na.cos() * ng, na.sin() * ng);
@@ -287,7 +390,7 @@ impl Sim {
             2 => {
                 // Back along the bench, blade up, to the next pass's start.
                 let to = (pass as f64 + 1.0) * bench;
-                s -= 2.0 * push * pace;
+                s -= reverse * push * pace;
                 if s <= to {
                     s = to;
                     // The next floor a take under this one, or under the
@@ -500,4 +603,10 @@ impl Sim {
         }
         kg
     }
+}
+
+/// Whether cell `c` is left in the Maw's windrow (share `heap`, 1 - `maw_convey`), seeded by
+/// the cell so a pass and its bill agree.
+fn maw_heaped(seed: u64, c: (i64, i64), heap: f64) -> bool {
+    heap >= 1.0 || crate::noise::unit(rig_hash(seed ^ 0x3EA9, c.0, c.1)) < heap
 }

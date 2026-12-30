@@ -1,0 +1,109 @@
+# The tender's sheet (units/hulls.rs; economy.rs HullSpec; the rig: units/rig_tender.rs). A field
+# nurse over a flock: its mites mend the cutters' hot wear and age (parts from the stockpile,
+# energy from the store), bleed off their heat and refuel those on their last leg home (only from
+# a store over half full). Built only once a tenth of the cutters (tender_share) are past 80% of a
+# life (tender_old; tender_useful), so not early in a run, and it goes to the flock with the most
+# of them. It mends those only, back to 80%.
+title = "TENDER"
+does = "mends and refuels the cutters of the flock under it"
+enabled = false
+elite = false
+research = false
+kg = 12000
+e = 2000
+build_s = 20
+keep = 3
+per_cutters = 1500              # one more each 1,500 cutters, up to keep
+
+# (Lines researched at once share the branch's share evenly, so the rest wait on Mites. Kept
+# cheap: the run tree pays for a branch's levels before any tender is out, and on tutorial 0 the
+# first comes at minute 14.)
+[[line]]
+name = "Mites"
+level = [
+  { name = "More mites", kg = 5000, e = 4000, does = "+40% life mended a second", mult = { "tender_mend_s" = 1.4 } },
+  { name = "Mite brood", kg = 12000, e = 9000, does = "+40% life mended a second", mult = { "tender_mend_s" = 1.4 } },
+  { name = "Mite swarm", kg = 25000, e = 18000, does = "+50% life mended a second", mult = { "tender_mend_s" = 1.5 } },
+]
+
+[[line]]
+name = "Belly sacs"
+after = "Mites:1"
+level = [
+  { name = "Belly sacs", kg = 4000, e = 3000, does = "+60% ration, +30% reach", mult = { "tender_ration_e" = 1.6, "tender_reach_m" = 1.3 } },
+  { name = "Deep sacs", kg = 10000, e = 7000, does = "+60% ration, +50% drift", mult = { "tender_ration_e" = 1.6, "tender_drift_m_s" = 1.5 } },
+]
+
+[[line]]
+name = "Salvage"
+after = "Mites:1"
+level = [
+  { name = "Salvage welds", kg = 5000, e = 4000, does = "-35% parts a mend", mult = { "tender_kg_per_s" = 0.65 } },
+  { name = "Cold welds", kg = 12000, e = 8000, does = "-35% parts and energy a mend", mult = { "tender_kg_per_s" = 0.65, "tender_e_per_s" = 0.65 } },
+]
+
+[[line]]
+name = "Coolant"
+after = "Mites:2"
+level = [
+  { name = "Coolant mist", kg = 3000, e = 2000, does = "+60% heat bled off", mult = { "tender_cool" = 1.6 } },
+  { name = "Cradle arms", kg = 10000, e = 6000, does = "+60% heat bled off, haulers mended faster (Elite)", mult = { "tender_cool" = 1.6, "tender_hull_s" = 1.6 } },
+]
+
+[[line]]
+name = "Long care"
+after = "Mites:2"
+level = [
+  { name = "Early care", kg = 8000, e = 6000, does = "mends cutters from 65% of a life, not 80%", mult = { "tender_old" = 0.81 } },
+]
+
+[[meta]]
+key = "tender"
+name = "TENDER"
+does = "the swarm builds tenders to mend worn cutters"
+cores = 55
+kg = 5.5e8
+set = { "hulls.tender.enabled" = 1, "hulls.tender.research" = 1 }
+branch = "HULLS"
+hull = "tender"
+order = 100
+
+[[meta]]
+key = "tender-elite"
+name = "ELITE TENDER"
+does = "tenders built Elite: bigger rations, quicker mites, haulers mended too"
+after = ["tender"]
+cores = 140
+kg = 1.65e9
+set = { "hulls.tender.elite" = 1 }
+branch = "HULLS"
+hull = "tender"
+order = 400
+
+[[meta]]
+key = "tender-more"
+name = "NURSE FLOCK"
+does = "one more tender out at once"
+after = ["tender"]
+cores = 35
+kg = 3.4e8
+growth = 2.0
+max = 3
+economy = { "hulls.tender.keep" = 1 }
+branch = "HULLS"
+hull = "tender"
+order = 101
+
+[[meta]]
+key = "tender-cheap"
+name = "TENDER PATTERNS"
+does = "tenders cost a third less to build"
+after = ["tender"]
+cores = 25
+kg = 2.1e8
+growth = 2.0
+max = 2
+economy = { "hulls.tender.kg" = -3000, "hulls.tender.e" = -500 }
+branch = "HULLS"
+hull = "tender"
+order = 102

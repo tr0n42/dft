@@ -93,8 +93,8 @@ impl Sim {
     /// How many of a hull are out now (any kind with a sheet; cutters and haulers too).
     pub fn hull_count(&self, kind: &str) -> usize {
         match kind {
-            "cutter" => self.harvesters_alive() as usize,
-            "hauler" => self.haulers.iter().filter(|h| h.alive).count(),
+            "cutter" | "cutters" => self.harvesters_alive() as usize,
+            "hauler" | "haulers" => self.haulers.iter().filter(|h| h.alive).count(),
             "cargo" => if self.eco.storage.enabled { self.cargo_ships.len() } else { 0 },
             "energy" => self.store.ships.len(),
             "furnace" => usize::from(self.eco.furnace.enabled && self.eco.accumulator.enabled),
@@ -154,7 +154,9 @@ impl Sim {
                 }
             }
             Unit::Tunneler => usize::from(self.units.opener_work),
-            Unit::HeatSink => self.units.bots.len() + self.heat_work_waiting() + usize::from(!self.units.molten.is_empty()),
+            // (Those at work, and work waiting: counting every bot out, one idle bot asked for a
+            // spare that could never launch, paid for and parked (the deep agent, 30 Dec).)
+            Unit::HeatSink => self.units.bots.iter().filter(|b| b.idle_s <= 0.0).count() + self.heat_work_waiting() + usize::from(!self.units.molten.is_empty()),
             Unit::Forester => usize::from(!self.units.flora.is_empty()),
             Unit::Abductor => usize::from(!self.fauna.animals.is_empty()),
             _ => 0,
@@ -173,7 +175,7 @@ impl Sim {
 
     /// At the start of a run: the Elite hulls in their tier.
     pub(crate) fn hulls_begin(&mut self) {
-        let elite: Vec<Hull> = self.eco.hulls.iter().filter(|(_, h)| h.enabled && h.elite).filter_map(|(k, _)| Built::parse(k).and_then(|b| b.hull()).or(if k == "hauler" { Some(Hull::Hauler) } else { None })).collect();
+        let elite: Vec<Hull> = self.eco.hulls.iter().filter(|(_, h)| h.enabled && h.elite).filter_map(|(k, _)| Built::parse(k).and_then(|b| b.hull()).or(if k == "haulers" { Some(Hull::Hauler) } else { None })).collect();
         for h in elite {
             self.set_hull_tier(h, Tier::Elite);
         }
@@ -258,6 +260,18 @@ impl Sim {
     /// The hulls' book, for reports.
     pub fn hull_book(&self) -> &HullBook {
         &self.units.hull_book
+    }
+
+    /// Whether research on a hull's own knobs (`<kind>_...`) does anything yet: one is out, on
+    /// order, or has been built this run. Until then its branch draws nothing (all seven unit
+    /// agents, 30 Dec: an open branch with no hull cost tutorial 0's core 0:37 to 3:15).
+    /// None for a key that names no hull.
+    pub(crate) fn hull_research_live(&self, key: &str) -> Option<bool> {
+        let kind = key.split('_').next()?;
+        if kind.len() == key.len() || !self.eco.hulls.contains_key(kind) {
+            return None;
+        }
+        Some(self.hull_count(kind) > 0 || self.units.hull_orders.iter().any(|o| o.kind == kind) || self.units.hull_book.built.get(kind).copied().unwrap_or(0) > 0)
     }
 
     /// The hulls being made (kind, seconds left).

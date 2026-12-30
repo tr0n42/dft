@@ -18,6 +18,12 @@
 //! within a few degrees of the horizon), and its skin turns `helios_eff` of
 //! it into charge. On the dev planet a 60-kite flock makes about 0.74 E/s.
 //!
+//! The swarm's own flocks (units/hulls.rs, data/hulls/helios.toml, 30 Dec) are built only where a
+//! flock's mean over a day pays (`helios_useful`: about 460 K of day with today's kites), and size
+//! a kite's hold to the light so it fills in about 30 s (a one-E hold near a bright star left the
+//! kites queueing for dives with most of the light unused). The run tree's MIRRORS multiply the
+//! kites, their span and their skins through `knob`.
+//!
 //! States: 1 flocking and charging, 2 folded and roosting (in the body's
 //! shadow: on the energy ships' backs), 3 BURNING GLASS (Overclocked).
 //!
@@ -49,12 +55,51 @@ pub const HELIOS_TRIP_S: f64 = 9.0;
 pub const HELIOS_DOCK_AT_S: f64 = 4.5;
 /// Stefan-Boltzmann (W/m2/K4).
 const SIGMA: f64 = 5.670e-8;
+/// A day's mean sunlight on a kite against the full flux: the star up half the day, weaker
+/// within six degrees of the horizon (the mean of min(cos / 0.1, 1) over the day is 0.48).
+const HELIOS_DAY_SHARE: f64 = 0.48;
+/// How long a kite of the swarm's own flocks takes to fill its hold in full sun (s).
+const HELIOS_FILL_S: f64 = 30.0;
 
 impl Sim {
     /// Whether a helios has work here now (units/hulls.rs builds one only then; a live flock is
     /// already asked for).
+    ///
+    /// Only under a star, and only where a flock pays: its mean catch over a whole day (about
+    /// `HELIOS_DAY_SHARE` of the lit catch: the star is up half the day, low for part of it),
+    /// held back by what its dives can carry, must reach `helios_min_e_s` E/s. With today's
+    /// kites that wants a day of about 460 K or more; the run tree's MIRRORS bring it lower.
     pub(crate) fn helios_useful(&self) -> bool {
-        true
+        self.helios_mean_e_s(self.hull_spec("helios").is_some_and(|h| h.elite)) >= self.knob("helios_min_e_s", 2.0)
+    }
+
+    /// What a flock would deliver over a whole day here (E/s, a mean), for its useful rule.
+    pub fn helios_mean_e_s(&self, elite: bool) -> f64 {
+        let Some(sun) = &self.world.planet.spec.sun else { return 0.0 };
+        if sun.day_k <= 0.0 {
+            return 0.0;
+        }
+        let kites = self.knob("helios_kites", 60.0).max(1.0).floor();
+        let span = self.knob("helios_kite_m", 32.0).max(1.0);
+        let eff = self.knob("helios_eff", 0.3).clamp(0.0, 1.0);
+        let lit_catch = SIGMA * sun.day_k.powi(4) * 0.35 * span * span * eff / 4.0e6;
+        let full = self.helios_hold(lit_catch, elite);
+        // (At most a third of the kites dive at once, each a trip; Elite two more and its cells
+        // bank the day's catch into the night.)
+        let most = (kites / 3.0).floor().max(2.0) + if elite { 2.0 } else { 0.0 };
+        let carry = most * full / HELIOS_TRIP_S;
+        let caught = kites * lit_catch;
+        if elite { (caught * HELIOS_DAY_SHARE).min(carry) } else { caught.min(carry) * HELIOS_DAY_SHARE }
+    }
+
+    /// What a kite carries before it dives (E): `helios_kite_cap`, times the Elite's cell. The
+    /// swarm's own flocks (its hull switched on by the meta tree) size the hold to the light, so
+    /// a kite fills in about `HELIOS_FILL_S` (near a bright star a one-E hold left the kites
+    /// queueing for a dive and most of the light unused: 2.2 E/s where 22 fell on them).
+    fn helios_hold(&self, lit_catch: f64, elite: bool) -> f64 {
+        let cap = self.knob("helios_kite_cap", 1.0).max(0.01);
+        let cap = if self.hull_on("helios") { cap.max(lit_catch * HELIOS_FILL_S) } else { cap };
+        if elite { cap * self.knob("helios_cell", 3.0).max(1.0) } else { cap }
     }
     pub(super) fn helios_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
@@ -63,15 +108,16 @@ impl Sim {
         // Upgradeable (the run tree's MIRRORS): kites in the flock, how wide each sail is, what
         // its skin turns into charge, what a kite carries before it dives, the Elite's cell (in
         // kites' charges), its clearance over the mother swarm's top edge.
-        let kites = self.world.tune.get("helios_kites", 60.0).max(1.0) as usize;
-        let span = self.world.tune.get("helios_kite_m", 32.0).max(1.0);
+        let kites = self.knob("helios_kites", 60.0).max(1.0) as usize;
+        let span = self.knob("helios_kite_m", 32.0).max(1.0);
         let area = 0.35 * span * span;
-        let eff = self.world.tune.get("helios_eff", 0.3).clamp(0.0, 1.0);
-        let cap = self.world.tune.get("helios_kite_cap", 1.0).max(0.01);
-        let cell = self.world.tune.get("helios_cell", 3.0).max(1.0);
+        let eff = self.knob("helios_eff", 0.3).clamp(0.0, 1.0);
         let clear = self.world.tune.get("helios_alt_m", 12.0);
         let now = self.tick as f64 * self.eco.tick_s;
-        let full = if elite { cap * cell } else { cap };
+        // (A kite's hold: the full sunlight's catch sizes it for the swarm's own flocks.)
+        let sun_k = self.world.planet.spec.sun.as_ref().map_or(0.0, |s| s.day_k);
+        let cap = self.helios_hold(SIGMA * sun_k.powi(4) * area * eff / 4.0e6, false);
+        let full = self.helios_hold(SIGMA * sun_k.powi(4) * area * eff / 4.0e6, elite);
         // (The sail's span for the screen rides in `dir`: the flock has no facing.)
         r.dir = span;
         while r.pts.len() < kites {

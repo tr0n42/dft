@@ -16,7 +16,11 @@
 //! reaching its body wrecks it like any other craft.
 //!
 //! Unit file: the platform calls `bots_work` once a game second (and
-//! `scan_molten` now and then).
+//! `scan_molten` now and then). Built by the swarm itself (units/hulls.rs,
+//! data/hulls/heatsink.toml; Benjamin, 30 Dec), its numbers are
+//! `[units.heatsink]`'s times the run tree's factors (`heatsink_spec`:
+//! "heatsink_freeze", "heatsink_reach", "heatsink_grow", "heatsink_power",
+//! "heatsink_crew", "heatsink_speed", "heatsink_depth").
 
 use super::*;
 
@@ -72,6 +76,16 @@ pub(super) const CHILL_K: f64 = 300.0;
 /// liquid across it.
 pub(super) const CLEAR_M: f64 = 6.0;
 
+/// Built by the swarm itself, a heat sink with nothing to do waits this long
+/// (s) for the next look round (every 30 s) before powering down: powered
+/// down at once, each finished job cost a new one (25 t; test-planetoid-3km,
+/// 30 Dec: 27 built in 40 min with its branch researched).
+const WAIT_FOR_WORK_S: f64 = 90.0;
+
+/// Built by the swarm itself, it finds no work before the swarm has this
+/// many cutters (see `scan_molten`).
+const SINK_AFTER_CUTTERS: u64 = 8000;
+
 /// A pool is small (one bot cools it all from one spot) if it has at most
 /// this many cells, all within its tentacles' reach.
 pub(super) const SMALL_POOL_CELLS: usize = 1500;
@@ -82,10 +96,23 @@ impl Sim {
     /// ones under open space become deep jobs (a passage down through them,
     /// as many as fit, 40 m apart).
     pub(super) fn scan_molten(&mut self) {
+        // Built by the swarm itself (no replicator's bays), it looks for
+        // pools only once the swarm is grown (its energy builds cutters
+        // first) and magma has burned cutters: magma that harms nobody is
+        // easier eaten as it is (drunk, not cut) than frozen to stone. And no
+        // passages through open pools: it opens the layers tunnelers capped.
+        // (test-planetoid-3km and test-tunnelers, 30 Dec: a heat sink at
+        // work on harmless magma cost up to 9% of what was mined in 30 min.)
+        let own = self.hull_on("heatsink") && self.prod.bays_of(crate::production::Unit::HeatSink) == 0;
+        if own && (self.harvesters_alive() < SINK_AFTER_CUTTERS || self.burned == 0) {
+            self.units.molten.clear();
+            return;
+        }
+        let passages = !own;
         let mut found: Vec<(i64, i64)> = Vec::new();
         let sites = self.live_sites();
         let step = (sites.len() / 64).max(1);
-        let reach = self.eco.units.heatsink.reach_m;
+        let reach = self.heatsink_spec().reach_m;
         for &i in sites.iter().step_by(step) {
             let (hx, hy) = self.site_pos(i);
             let a = hy.atan2(hx);
@@ -121,7 +148,7 @@ impl Sim {
         for c in found {
             if self.pool_small(c, reach) {
                 pools.push(c);
-            } else {
+            } else if passages {
                 // Its spot: walked up from the pool's surface to open space
                 // (two clear cells), so a bot hovering there is clear of it.
                 let p = mid(c);
@@ -174,6 +201,23 @@ impl Sim {
             }
         }
         true
+    }
+
+    /// The heat sink's numbers: `[units.heatsink]`'s times the run tree's
+    /// factors (all 1 until its branch is researched).
+    pub(super) fn heatsink_spec(&self) -> crate::economy::HeatSinkSpec {
+        let mut s = self.eco.units.heatsink.clone();
+        let f = self.rmult("heatsink_freeze");
+        if f != 1.0 {
+            s.freeze_per_s = ((s.freeze_per_s as f64) * f).round().max(1.0) as u32;
+        }
+        s.reach_m *= self.rmult("heatsink_reach");
+        s.grow_m_per_s *= self.rmult("heatsink_grow");
+        s.power_per_tonne *= self.rmult("heatsink_power");
+        s.crew_kg_per_s *= self.rmult("heatsink_crew");
+        s.speed *= self.rmult("heatsink_speed");
+        s.passage_max_m *= self.rmult("heatsink_depth");
+        s
     }
 
     /// Work waiting for heat sinks: small pools no bot is on, and deep jobs
@@ -289,7 +333,7 @@ impl Sim {
         if self.units.bots.is_empty() {
             return;
         }
-        let hs = self.eco.units.heatsink.clone();
+        let hs = self.heatsink_spec();
         let mut gone: Vec<(u32, (f64, f64), bool)> = Vec::new();
         for k in 0..self.units.bots.len() {
             let mut b = self.units.bots[k].clone();
@@ -364,8 +408,18 @@ impl Sim {
                         self.bot_pool(&mut b, &hs);
                     }
                     if b.idle_s > 10.0 {
-                        // Done here: the next job, or it powers down.
-                        if !self.next_heat_job(&mut b) {
+                        // Done here: the next job, or it powers down (built
+                        // by the swarm itself, after waiting a while for one:
+                        // `life` counts the wait down, unused otherwise).
+                        if self.next_heat_job(&mut b) {
+                            b.life = f64::INFINITY;
+                        } else if self.hull_on("heatsink") && b.life > 0.0 {
+                            // (Its passage done, it lets go of it: hovering
+                            // where it is, over any hot cells in reach.)
+                            b.life = b.life.min(WAIT_FOR_WORK_S) - 1.0;
+                            b.job = None;
+                            b.path.clear();
+                        } else {
                             gone.push((b.id, b.pos, false));
                         }
                     }
@@ -566,7 +620,7 @@ impl Sim {
             j.through = Some(bottom);
             b.idle_s = 99.0;
             self.units.passages += 1;
-            self.director_log_push(format!("a heat sink has frozen a passage {:.0} m through the magma: tunnelers may go on down", b.front_m));
+            self.opener_note(format!("a heat sink has frozen a passage {:.0} m through the magma: tunnelers may go on down", b.front_m));
         }
     }
 }

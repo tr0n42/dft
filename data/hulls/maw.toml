@@ -1,0 +1,113 @@
+# The Maw's sheet (units/hulls.rs; economy.rs HullSpec; its rig: src/units/rig_maw.rs). The last
+# hull on the ladder: a 200 m bulldozer that scrapes a strip a layer at a time, any rock (iron,
+# diamond), and spills it loose for the flocks. Worth it only where the cutters are slow: built
+# while the busiest flock has a dry strip on a body big enough for it, of rock the cutters would
+# spend 4 s or more a cell cutting (rig_maw.rs `maw_useful`). Its work: 120-210 kt a run on a 500 m
+# stony shard (30 Dec). Numbers to be rebalanced in the economy test; keep them in proportion.
+title = "MAW"
+does = "scrapes the ground off a layer at a time, any rock, and leaves it loose for the flocks"
+enabled = false
+elite = false
+research = false
+kg = 150000         # 150 t: 1,500 cutters' mass
+e = 10000           # 10 GJ (at 20 GJ it waited 16-23 min for energy on a metal-rich body)
+build_s = 90
+keep = 1
+per_cutters = 0
+
+# Its run-tree branch (units/research.rs): each level multiplies its own numbers (rig_maw.rs,
+# read through `knob`). Its power (cells broken a second, 60) caps what a deeper blade and a faster
+# drive can take: GULLET keeps up with them.
+[[line]]
+name = "Blade"
+level = [
+  { name = "Broad blade", kg = 30000, e = 15000, does = "a layer a third deeper", mult = { "maw_layer_m" = 1.33 } },
+  { name = "Terrace blade", kg = 80000, e = 40000, does = "a layer half as deep again", mult = { "maw_layer_m" = 1.5 } },
+]
+
+[[line]]
+name = "Drive"
+level = [
+  { name = "Geared tracks", kg = 30000, e = 15000, does = "pushes a third faster", mult = { "maw_push_m_s" = 1.33 } },
+  { name = "Twin drive", kg = 80000, e = 40000, does = "pushes half as fast again", mult = { "maw_push_m_s" = 1.5 } },
+]
+
+[[line]]
+name = "Gullet"
+after = "Blade:1"
+level = [
+  { name = "Wide gullet", kg = 40000, e = 20000, does = "breaks 50% more rock a second", mult = { "maw_power_cells" = 1.5 } },
+  { name = "Bottomless gullet", kg = 100000, e = 50000, does = "breaks twice the rock a second", mult = { "maw_power_cells" = 2.0 } },
+]
+
+[[line]]
+name = "Stride"
+level = [
+  { name = "Long stride", kg = 20000, e = 10000, does = "walks ground already scraped twice as fast, reverses 50% faster", mult = { "maw_walk" = 2.0, "maw_reverse" = 1.5 } },
+  { name = "Running stride", kg = 50000, e = 25000, does = "walks scraped ground twice as fast again", mult = { "maw_walk" = 2.0 } },
+]
+
+# (Its spoil, poured from the boom onto the heaps the cutters are eating, crushes them as it
+# slides: 1,400 more cutters lost on a 500 m stony shard. WINDROWS leaves it loose where it lay.)
+[[line]]
+name = "Windrows"
+level = [
+  { name = "Windrow blade", kg = 15000, e = 8000, does = "leaves 60% of what it breaks loose where it lay: fewer cutters crushed by its spoil", mult = { "maw_convey" = 0.4 } },
+  { name = "Furrow blade", kg = 40000, e = 20000, does = "leaves 85% of it where it lay", mult = { "maw_convey" = 0.375 } },
+]
+
+[[line]]
+name = "Thrift"
+after = "Drive:1"
+level = [
+  { name = "Cold blade", kg = 40000, e = 20000, does = "-25% energy to break rock", mult = { "maw_thrift" = 0.75 } },
+  { name = "Sinew conveyor", kg = 100000, e = 50000, does = "-25% energy to break rock", mult = { "maw_thrift" = 0.75 } },
+]
+
+# Its meta-tree entries (the Forge, src/master.rs): the unlock, the Elite, and boosts.
+[[meta]]
+key = "maw"
+name = "Maw"
+does = "the swarm builds a maw; its branch opens"
+cores = 120
+kg = 2.0e9
+set = { "hulls.maw.enabled" = 1, "hulls.maw.research" = 1 }
+branch = "HULLS"
+order = 150
+
+[[meta]]
+key = "maw-elite"
+name = "Deep maw"
+does = "Elite maws: a layer 70% deeper, 25% faster, rock broken for 20% less"
+cores = 300
+kg = 6.0e9
+after = ["maw"]
+set = { "hulls.maw.elite" = 1 }
+branch = "HULLS"
+order = 450
+
+[[meta]]
+key = "maw-herd"
+name = "Maw herd"
+does = "+1 maw out at once"
+cores = 100
+kg = 1.3e9
+growth = 2.0
+max = 2
+after = ["maw"]
+economy = { "hulls.maw.keep" = 1 }
+branch = "HULLS"
+order = 151
+
+[[meta]]
+key = "maw-moulds"
+name = "Maw moulds"
+does = "-30 t a maw, built 20 s sooner"
+cores = 50
+kg = 6.7e8
+growth = 1.8
+max = 3
+after = ["maw"]
+economy = { "hulls.maw.kg" = -30000, "hulls.maw.build_s" = -20 }
+branch = "HULLS"
+order = 152

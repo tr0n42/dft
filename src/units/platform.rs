@@ -1265,7 +1265,7 @@ impl Sim {
         for _ in 0..r.u32()? {
             let id = r.u32()?;
             let state = [OpenState::Fly, OpenState::Bore, OpenState::Descend, OpenState::Back, OpenState::Done, OpenState::Sink][(r.u8()? as usize).min(5)];
-            let aim = [Aim::Value, Aim::Magma, Aim::Hard][(r.u8()? as usize).min(2)];
+            let aim = [Aim::Value, Aim::Magma, Aim::Hard, Aim::Core, Aim::Home][(r.u8()? as usize).min(4)];
             let mut f = [0.0; 11];
             for v in f.iter_mut() {
                 *v = r.f64()?;

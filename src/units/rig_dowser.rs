@@ -18,6 +18,18 @@
 //! loosens it pays for at the cutters' rate (`rig_break_cost`), and the lift of
 //! the cells it pushes aside; with too little in the store it holds its slam.
 //!
+//! In the economy (30 Dec: the sim has no fog, so its sight buys nothing there): one the swarm
+//! builds from its sheet (data/hulls/dowser.toml) also cracks the rock its wave runs through
+//! nearest the head, out to a share of the sounding's reach (`dowser_crack`, at most
+//! `dowser_crack_max_m`), no harder than `dowser_crack_hard`: the swarm's cracked rock (as a
+//! tunneler's shaft or a sapper's rays leave), which cutters cut in half the time and take before
+//! deeper ground, so its soundings draw the flocks to the ground it has opened. It pays half
+//! what cutters would spend cutting that rock (`dowser_crack_e`: the half it saves them), nearest
+//! first as far as the store allows; and moving on, it keeps to ground a flock is working. Real
+//! survey thumpers crack nothing past their plate: this is the game's "loosens like the Tiller,
+//! less" made worth building (a question for Benjamin). A dowser summoned in the sandbox keeps
+//! its old slam.
+//!
 //! Tiers: Elite (the listening ear) reaches half as far again and hears the
 //! body's Heart or core within three ranges; Overclocked (ECHO) now and
 //! then, on a surge (the Overclocked failure fires on its surges: the art
@@ -46,24 +58,52 @@ fn dowse_reach(r0: f64, gain: f64, k: f64) -> f64 {
 
 impl Sim {
     /// Whether a dowser has work here now (units/hulls.rs builds one only then; a live flock is
-    /// already asked for).
+    /// already asked for): the rock under the flocks is hard enough for its crack to pay (on
+    /// average at least `dowser_min_hard`: a cutter takes 1.6 times as long on hardness 4 as on
+    /// chondrite at economy.toml's step) and no harder than it cracks; loose ground, liquid and
+    /// rock it has cracked already don't count.
     pub(crate) fn dowser_useful(&self) -> bool {
-        true
+        let lo = self.knob("dowser_min_hard", 4.5);
+        let hi = self.knob("dowser_crack_hard", 7.0);
+        let (mut sum, mut n) = (0.0, 0.0);
+        for h in self.live_sites().into_iter().take(12) {
+            let p = self.site_pos(h);
+            let g = self.rig_ground(p.1.atan2(p.0));
+            let up = unit_of(g);
+            for z in [1.5, 4.0, 8.0, 14.0, 22.0] {
+                let c = cell_of((g.0 - up.0 * z, g.1 - up.1 * z));
+                let hd = self.rig_hardness(c);
+                if hd == 0 || self.loose.contains(&c) || self.fractured.contains(&c) || self.dowse_core(c) {
+                    continue;
+                }
+                sum += hd as f64;
+                n += 1.0;
+            }
+        }
+        if std::env::var_os("DFT_HULLDBG").is_some() {
+            eprintln!("dowser useful? t {:.0} hardness {:.2} over {n} cells", self.time(), if n > 0.0 { sum / n } else { 0.0 });
+        }
+        // (Nor while the cutters wait on their haulers: cracked rock only fills holds faster. The
+        // fracker's rule, units/rig_fracker.rs.)
+        n > 0.0 && sum / n >= lo && sum / n <= hi + 0.5 && !self.cutters_wait_on_haulers(self.knob("dowser_wait_max", 0.12))
     }
     pub(super) fn dowser_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
         let oc = r.tier == Tier::Overclocked;
         let now = self.time();
-        // Upgradeable (the run tree's SOUNDING): first reach, reach gained
-        // (times the log of the slams at a spot), range, cells loosened a slam;
-        // the echo's reach.
+        // Upgradeable (the run tree's SOUNDING, through `knob`: the live tuning times the
+        // branch's factor of the same name): first reach, reach gained (times the log of the
+        // slams at a spot), range, cells loosened a slam, slams a second, the listening after
+        // each, its walk; the echo's reach.
         let far = if elite { 1.5 } else { 1.0 };
-        let r0 = self.world.tune.get("dowser_reach_m", 70.0) * far;
-        let gain = self.world.tune.get("dowser_gain_m", 115.0) * far;
-        let range = self.world.tune.get("dowser_range_m", 320.0) * far;
-        let loosen_n = self.world.tune.get("dowser_loosen", 8.0).max(0.0) as usize;
-        let rear_s = 2.0 / self.world.tune.get("dowser_rate", 1.0).max(0.1);
+        let r0 = self.knob("dowser_reach_m", 70.0) * far;
+        let gain = self.knob("dowser_gain_m", 115.0) * far;
+        let range = self.knob("dowser_range_m", 320.0) * far;
+        let loosen_n = self.knob("dowser_loosen", 8.0).max(0.0) as usize;
+        let rear_s = 2.0 / self.knob("dowser_rate", 1.0).max(0.1);
+        let listen_s = self.knob("dowser_listen_s", 3.0).max(0.5);
+        let walk = self.knob("dowser_walk_mps", 6.0);
         if r.pts.len() < DOWSE_RAYS + 3 {
             r.pts = vec![(0.0, 1.0); DOWSE_RAYS + 3];
             r.pts[DOWSE_RAYS] = (0.0, 0.0);
@@ -86,13 +126,13 @@ impl Sim {
             2 => {
                 self.dowse_stand(r, a);
                 r.c += pace;
-                if r.c >= 3.0 {
+                if r.c >= listen_s {
                     r.c = 0.0;
                     let k = r.pts[DOWSE_RAYS].0;
                     if dowse_reach(r0, gain, k) >= range {
                         // This spot sounded out: on to fresh ground.
                         let step = range * 0.6;
-                        let na = a + r.dir * step / rr;
+                        let na = self.dowse_next(a + r.dir * step / rr, range);
                         r.mark = self.rig_ground(na);
                         self.rig_set(r, 3);
                     } else {
@@ -102,7 +142,7 @@ impl Sim {
             }
             3 => {
                 let ga = r.mark.1.atan2(r.mark.0);
-                let step = 6.0 * pace;
+                let step = walk * pace;
                 let d = ang_dist(a, ga) * rr;
                 let mut da = ga - a;
                 da = da.sin().atan2(da.cos());
@@ -220,6 +260,13 @@ impl Sim {
             r.harmed += self.rig_harm(head, hr, most);
         }
         r.d = now;
+        // The crack (see the top): the swarm's own dowsers only.
+        let crack = self.knob("dowser_crack", if self.hull_on("dowser") { 0.15 } else { 0.0 });
+        let mut cracked = 0;
+        if crack > 0.0 && !echo {
+            let cr = (reach * crack).min(self.knob("dowser_crack_max_m", 48.0));
+            cracked = self.dowse_crack(r, head, up, cr);
+        }
         // The wave's front over the half circle: further in hard rock, less
         // through open ground and liquid (seismic speed follows the rock).
         let side = (-up.1, up.0);
@@ -263,15 +310,92 @@ impl Sim {
         if elite {
             let has = self.world.planet.spec.heart || self.world.planet.core.is_some();
             let dist = len(head) - self.world.planet.core.as_ref().map_or(0.0, |c| c.radius_m);
-            let hear = self.world.tune.get("dowser_hear_m", 3.0 * range);
+            let hear = self.knob("dowser_hear_m", 3.0 * range);
             let heard = has && dist <= hear;
             r.pts[DOWSE_RAYS + 1] = (if heard { 1.0 } else { 0.0 }, dist);
             r.goal = (0.0, 0.0);
         }
         if std::env::var_os("DFT_RIGDBG").is_some() {
-            eprintln!("  dowser slam {k:.0}: reach {:.0} (was {:.0}){} thrown {thrown:.0} kg loosened {loosened} paid {cost:.1} E harmed {} heart {:?}; cutters on trips within 25/50/100 m: {}/{}/{}", r.a, r.b, if echo { " ECHO" } else { "" }, r.harmed, r.pts[DOWSE_RAYS + 1], self.slots_near(head, 25.0, 999).len(), self.slots_near(head, 50.0, 999).len(), self.slots_near(head, 100.0, 999).len());
+            eprintln!("  dowser slam {k:.0}: reach {:.0} (was {:.0}){} thrown {thrown:.0} kg loosened {loosened} cracked {cracked} paid {cost:.1} E harmed {} heart {:?}; cutters on trips within 25/50/100 m: {}/{}/{}", r.a, r.b, if echo { " ECHO" } else { "" }, r.harmed, r.pts[DOWSE_RAYS + 1], self.slots_near(head, 25.0, 999).len(), self.slots_near(head, 50.0, 999).len(), self.slots_near(head, 100.0, 999).len());
         }
         true
+    }
+
+    /// The crack (see the top): the rock under the head out to `cr` (the half below it), nearest
+    /// first, none harder than `dowser_crack_hard`, nor loose, cracked already, nor the core;
+    /// half what cutters would spend cutting it paid from the store above its floor, as far as
+    /// that goes. How many cells.
+    fn dowse_crack(&mut self, r: &mut Rig, head: (f64, f64), up: (f64, f64), cr: f64) -> usize {
+        if cr < 1.0 {
+            return 0;
+        }
+        let hard = self.knob("dowser_crack_hard", 7.0).clamp(1.0, 254.0) as u8;
+        let share = self.knob("dowser_crack_e", 0.5).max(0.0);
+        // (A flat lens, not a bowl: cracked to `dowser_crack_deep` of its reach down. Cracked
+        // rock has no depth penalty, and a bowl of it had the cutters sinking pits that caved in
+        // on them: crushed cutters doubled, 30 Dec.)
+        let deep = (cr * self.knob("dowser_crack_deep", 0.35)).max(1.0);
+        let n = cr.ceil() as i64;
+        let (hx, hy) = (head.0.floor() as i64, head.1.floor() as i64);
+        let mut cells: Vec<(f64, (i64, i64))> = Vec::new();
+        for y in hy - n..=hy + n {
+            for x in hx - n..=hx + n {
+                let (dx, dy) = (x as f64 + 0.5 - head.0, y as f64 + 0.5 - head.1);
+                let d2 = dx * dx + dy * dy;
+                // (Below the plate: the wave runs down and out.)
+                let down = -(dx * up.0 + dy * up.1);
+                let along = dx * -up.1 + dy * up.0;
+                if down < -1.0 || (along / cr).powi(2) + (down.max(0.0) / deep).powi(2) > 1.0 {
+                    continue;
+                }
+                let c = (x, y);
+                let h = self.rig_hardness(c);
+                if h == 0 || h > hard || self.loose.contains(&c) || self.fractured.contains(&c) || self.dowse_core(c) {
+                    continue;
+                }
+                cells.push((d2, c));
+            }
+        }
+        cells.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let budget = (self.energy - self.energy_floor()).max(0.0);
+        let mut take = Vec::new();
+        let mut cost = 0.0;
+        for &(_, c) in &cells {
+            let e = share * self.rig_break_cost(&[c]);
+            if cost + e > budget {
+                break;
+            }
+            cost += e;
+            take.push(c);
+        }
+        if take.is_empty() || !self.rig_pay(cost) {
+            return 0;
+        }
+        for &c in &take {
+            if self.fractured.insert(c) {
+                self.units.cracked += 1;
+            }
+            self.world.set_look(c.0, c.1, crate::world::Look::CRACKED);
+            let m = self.world.material(c.0, c.1);
+            // (Booked as half the cell worked: the half of its cutting it saves.)
+            r.worked_kg += 0.5 * self.world.planet.mats.get(m).density;
+        }
+        take.len()
+    }
+
+    /// Where it walks on to from a sounded-out spot: `want` (an angle round the body), or, for one
+    /// the swarm built, the ground of the flock nearest it if no flock works within a range of it
+    /// (its soundings are for the flocks' ground).
+    fn dowse_next(&self, want: f64, range: f64) -> f64 {
+        if !self.hull_on("dowser") {
+            return want;
+        }
+        let at = self.rig_ground(want);
+        let near = self.live_sites().into_iter().map(|h| self.site_pos(h)).map(|p| (dist2(p, at), p)).min_by(|a, b| a.0.total_cmp(&b.0));
+        match near {
+            Some((d2, p)) if d2 > range * range => p.1.atan2(p.0),
+            _ => want,
+        }
     }
 
     /// It stands where it is unless the ground under it has gone (its feet

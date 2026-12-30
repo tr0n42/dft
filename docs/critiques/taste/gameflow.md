@@ -279,3 +279,12 @@ Benjamin, reassessing the start of the game:
 - Measure the base economy (material, energy made and spent, parts, cutters, time) before pricing anything on it.
 - How far the mother swarm spreads is itself progression: a small swarm sits over its entry point; ringing the body
   comes with haulers.
+
+### 30 Dec 2026: the economy test before life; no lottery, no director weapons in it
+
+Benjamin, asking for every unit usable in the sims with a full set of upgrades and "a full economy test as we work up the meta tree to find where our roadblocks occur before we implement life on planets": "Do not apply any weapons sandbox attacks that the director can fire. that is going to be our big end-game push is better ways of removing life from planets." And: "The lottery function should not be tested now because that's what adds flavor to runs and nothing should directly depend on it."
+
+**Lessons.**
+- The lottery is flavour: no step of progression may need a lottery win (no lottery-only unit or overclock on a required path).
+- Director-fired weapons (orbital strikes and the like) belong to the end game's life-removal push, not to the planet-eating economy.
+- The economy is proven end to end (bigger planets, meta bought, run tree climbed) before the biggest features are built on it.

@@ -13,6 +13,15 @@
 //! `units.air_taken_kg`: the accuracy critic, 28 Dec, "air is created from
 //! nothing").
 //!
+//! The swarm's own siphons (its hull switched on by the meta tree, units/hulls.rs) carry a bore
+//! stylet too (30 Dec: the proposed "liquid outer core"): with no liquid at the surface in reach
+//! it drives the stylet straight down where it stands to the shallowest buried liquid within
+//! `siphon_deep_m` of its root (a water pocket, a magma body or layer, the molten outer core once
+//! the swarm has eaten down to it; molten is drinkable there, the open pools staying the heat
+//! sink's) and drains it outward from the tip, booked as the sea's cells are; drained in reach,
+//! it looks again. The stylet is too thin to open the rock it passes (nothing is cut on the way).
+//! The run tree (data/hulls/siphon.toml) multiplies its numbers through `knob`.
+//!
 //! It drinks the sea in a drawdown cone round its tip (the cells standing
 //! highest over a cone whose point is the tip go first), so the sea's
 //! surface sinks in a dimple that widens as it drinks, not a notch. Suction
@@ -30,7 +39,8 @@
 //! `mark` the proboscis tip, `goal` the shore while going, then the second
 //! tip (Elite), `pts` what the abdomen holds: (material, cells), the air as
 //! (-1, t), and notes: the ground's rise under it, tail to head over 30 m,
-//! as (-2, m), the cutters LUNG flung last as (-3, n) and when (-4, game s);
+//! as (-2, m), the cutters LUNG flung last as (-3, n) and when (-4, game s),
+//! the bore stylet down as (-5, 1);
 //! `thrown_kg` what its couriers have delivered.
 //!
 //! Tiers: Elite has two proboscises and drinks on while its couriers carry
@@ -44,12 +54,59 @@ use super::*;
 /// and the root's height over the ground.
 pub const SIPHON_FRONT_M: f64 = 20.0;
 pub const SIPHON_ROOT_H: f64 = 9.0;
+/// How far under the ground a liquid must lie for its bore stylet (m): shallower is an open
+/// pool, the sea's or the heat sink's.
+pub const SIPHON_BURIED_M: f64 = 6.0;
+/// The least liquid worth building one for (cells near where it would drink): about a fill.
+const SIPHON_WORTH_CELLS: usize = 150;
 
 impl Sim {
     /// Whether a siphon has work here now (units/hulls.rs builds one only then; a live flock is
     /// already asked for).
+    ///
+    /// Work is a cool liquid at the surface within its seek of the busiest flock, else the
+    /// body's air (some left), else (built by the swarm: its hull on) a buried liquid its stylet
+    /// reaches from there. A dry, airless body with nothing buried in reach builds none.
     pub(crate) fn siphon_useful(&self) -> bool {
-        true
+        let Some(a) = self.siphon_site() else { return false };
+        if self.world.planet.spec.atmosphere_m > 0.0 && self.siphon_air_left() > 0.0 {
+            return true;
+        }
+        self.siphon_work_at(a, self.knob("siphon_reach_m", 34.0), self.siphon_deep_m(), self.knob("siphon_seek_m", 600.0))
+    }
+
+    /// Liquid cells it would drink within `r` m of `at` (buried liquid with `buried`, else the
+    /// cool liquid it drinks at the surface).
+    fn siphon_count(&self, at: (f64, f64), r: i64, buried: bool) -> usize {
+        let c0 = cell_of(at);
+        let mut n = 0;
+        for dx in -r..=r {
+            for dy in -r..=r {
+                if dx * dx + dy * dy > r * r {
+                    continue;
+                }
+                let c = (c0.0 + dx, c0.1 + dy);
+                if if buried { self.siphon_buried(c) } else { self.siphon_drinkable(c) } {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// Where a siphon comes down: the busiest flock's direction (as rigs.rs sends it).
+    fn siphon_site(&self) -> Option<f64> {
+        let live = self.live_sites();
+        let best = live.iter().copied().max_by_key(|&h| (self.slot_flocks.get(h).map_or(0, |f| f.n), std::cmp::Reverse(h)))?;
+        let p = self.site_pos(best);
+        Some(p.1.atan2(p.0))
+    }
+
+    /// How far under its root its stylet bores for a buried liquid (m; 0 none). Only the swarm's
+    /// own siphons (its hull switched on by the meta tree) carry the bore stylet, so one summoned
+    /// with the hull off drinks as before; the run tree's DEEP STYLET lengthens it.
+    fn siphon_deep_m(&self) -> f64 {
+        if self.hull_on("siphon") { self.knob("siphon_deep_m", 220.0).max(0.0) } else { 0.0 }
     }
     pub(super) fn siphon_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
@@ -59,14 +116,16 @@ impl Sim {
         // proboscis's reach out and down, cells drunk a second a proboscis,
         // the abdomen's load, the air drawn a second (kg) and the couriers'
         // time to carry a load up.
-        let seek = self.world.tune.get("siphon_seek_m", 600.0);
-        let reach = self.world.tune.get("siphon_reach_m", 34.0);
-        let depth = self.world.tune.get("siphon_depth_m", 60.0);
-        let rate = self.world.tune.get("siphon_rate", 12.0);
+        let seek = self.knob("siphon_seek_m", 600.0);
+        let reach = self.knob("siphon_reach_m", 34.0);
+        let depth = self.knob("siphon_depth_m", 60.0);
+        let rate = self.knob("siphon_rate", 12.0);
         // (Its abdomen fills over most of a minute: a gauge that pays off; the cinematic critic.)
-        let tank_t = self.world.tune.get("siphon_tank_t", 600.0);
-        let air_kg = self.world.tune.get("siphon_air_kg_s", 2000.0);
-        let unload_s = self.world.tune.get("siphon_unload_s", 10.0);
+        let tank_t = self.knob("siphon_tank_t", 600.0);
+        let air_kg = self.knob("siphon_air_kg_s", 2000.0);
+        let unload_s = self.knob("siphon_unload_s", 10.0);
+        // (Its bore stylet: a buried liquid this far under its root, the liquid outer core's way.)
+        let deep = self.siphon_deep_m();
         // The drawdown cone's slope (rise over run; the spectacle lever's `siphon_draw` deepens it).
         let slope = self.world.tune.get("siphon_cone", 0.45) * crate::spectacle::factor(|k, d| self.world.tune.get(k, d), crate::spectacle::Part::SiphonDraw);
         let a = r.pos.1.atan2(r.pos.0);
@@ -81,14 +140,57 @@ impl Sim {
                         let sa = shore - toward * (SIPHON_FRONT_M - 4.0) / rr;
                         r.goal = self.rig_ground(sa);
                         r.c = 0.0;
+                        r.pts.retain(|p| p.0 != -5.0);
                         self.rig_set(r, 2);
+                    }
+                    None if deep > 0.0 && [r.dir, -r.dir].into_iter().any(|d| self.siphon_deep_find(a, rr, d, reach, deep).is_some()) => {
+                        // Nothing at the surface: a buried liquid under it (a pocket, a magma
+                        // layer, the liquid outer core), its stylet bored down to it where it
+                        // stands. (Noted as (-5, 1): drawn as the liquid's proboscis, into the ground.)
+                        if self.siphon_deep_find(a, rr, r.dir, reach, deep).is_none() {
+                            r.dir = -r.dir;
+                        }
+                        r.c = 0.0;
+                        r.pts.retain(|p| p.0 != -5.0);
+                        r.pts.push((-5.0, 1.0));
+                        self.rig_set(r, 3);
+                    }
+                    None if deep > 0.0 && self.siphon_deep_near(a, rr, reach, deep, seek).is_some() => {
+                        // Drained here: it walks on to the nearest buried liquid within its seek
+                        // (rather than going home and another being made for the next).
+                        if let Some((na, d)) = self.siphon_deep_near(a, rr, reach, deep, seek) {
+                            r.dir = d;
+                            r.goal = self.rig_ground(na);
+                            r.c = 0.0;
+                            r.pts.retain(|p| p.0 != -5.0);
+                            r.pts.push((-5.0, 1.0));
+                            self.rig_set(r, 2);
+                        }
+                    }
+                    None if self.hull_on("siphon") && self.siphon_far_work(a, rr, reach, deep, seek).is_some() => {
+                        // Nothing near: the swarm's own walks toward a flock with liquid by it
+                        // (the flock it was made for may have moved on while it was built),
+                        // looking again on the way.
+                        if let Some(ga) = self.siphon_far_work(a, rr, reach, deep, seek) {
+                            r.goal = self.rig_ground(ga);
+                            r.dir = if ang_dist(a + 0.01, ga) < ang_dist(a, ga) { 1.0 } else { -1.0 };
+                            r.c = 0.0;
+                            r.pts.retain(|p| p.0 != -5.0);
+                            self.rig_set(r, 2);
+                        }
                     }
                     None if self.world.planet.spec.atmosphere_m > 0.0 => {
                         // No liquid in reach: the air, where it stands.
                         r.c = 1.0;
+                        r.pts.retain(|p| p.0 != -5.0);
                         self.rig_set(r, 3);
                     }
-                    None => r.done = true,
+                    None => {
+                        if std::env::var_os("DFT_RIGDBG").is_some() {
+                            eprintln!("  siphon finds nothing at a {:.4} r {:.1} (site {:?})", a, rr, self.siphon_site());
+                        }
+                        r.done = true;
+                    }
                 }
             }
             2 => {
@@ -123,7 +225,32 @@ impl Sim {
                 let held_t = self.siphon_held_t(r);
                 let room_t = (tank_t - held_t).max(0.0);
                 let mut room_t_left = room_t;
-                if r.c < 0.5 {
+                let bored = r.pts.iter().any(|p| p.0 == -5.0);
+                if bored {
+                    // Buried liquid: the stylet's tip in the pocket, drinking the cells nearest
+                    // it; both proboscises (Elite) down the one bore.
+                    match self.siphon_deep_find(a, rr, r.dir, reach, deep) {
+                        Some(tip) => {
+                            r.mark = tip;
+                            r.goal = tip;
+                            let cells = self.siphon_pocket(tip);
+                            let mut n = ((rate * pace).floor() as usize * working).min(cells.len());
+                            // (The abdomen's room: it stops drinking once full.)
+                            if room_t_left <= 0.0 {
+                                n = 0;
+                            }
+                            if n > 0 {
+                                drunk += self.siphon_drink(r, a, &cells[..n], &mut room_t_left, true);
+                            }
+                        }
+                        None => {
+                            // Drained within reach: look again (the sea, more buried, or the air).
+                            self.rig_set(r, 1);
+                            r.b = 0.0;
+                            return;
+                        }
+                    }
+                } else if r.c < 0.5 {
                     // Liquid: each proboscis drinks a column of the sea under
                     // its tip, the tip wandering out and back along it.
                     let mut any = false;
@@ -142,32 +269,7 @@ impl Sim {
                             continue;
                         }
                         let n = ((rate * pace).floor() as usize).min(cells.len());
-                        // The pump at its tip lifts each cell to the root: paid, or it waits.
-                        let root_r = self.ground_at(a, true) + SIPHON_ROOT_H;
-                        let lift: f64 = cells[..n]
-                            .iter()
-                            .map(|&c| {
-                                let m = self.world.material(c.0, c.1);
-                                self.rig_lift_cost(self.world.planet.mats.get(m).density, root_r - len(mid(c)))
-                            })
-                            .sum();
-                        if !self.rig_pay(lift) {
-                            continue;
-                        }
-                        for &c in &cells[..n] {
-                            let Some(m) = self.world.mine_cell(c.0, c.1) else { continue };
-                            self.progress.remove(&c);
-                            self.reserved.remove(&c);
-                            self.open_cell(c);
-                            self.cell_mined(c);
-                            let mat = self.world.planet.mats.get(m);
-                            let col = mat.colour;
-                            r.d = ((col[0] as u32) << 16 | (col[1] as u32) << 8 | col[2] as u32) as f64;
-                            room_t_left -= mat.density / 1000.0;
-                            r.worked_kg += mat.density;
-                            drunk += 1.0;
-                            siphon_hold(&mut r.pts, m as f64, 1.0);
-                        }
+                        drunk += self.siphon_drink(r, a, &cells[..n], &mut room_t_left, false);
                     }
                     if !any {
                         // The sea in reach is gone: look again (it walks on
@@ -230,6 +332,161 @@ impl Sim {
             // Back up with whatever it holds: carried home.
             self.siphon_deliver(r, 1.0, false);
         }
+    }
+
+    /// These cells drunk into the abdomen (mined, booked as a cutter's are), once the pump at
+    /// the tip has lifted them to the root: paid, or none are drunk and it waits. How many.
+    ///
+    /// A buried cell drained (`buried`) is left a natural void, as a cave is, unless it touches
+    /// the open space: made open, its rock round it would be dig face hundreds of metres under
+    /// the flocks (counted as their work, and every drained cell a breach).
+    fn siphon_drink(&mut self, r: &mut Rig, a: f64, cells: &[(i64, i64)], room_t_left: &mut f64, buried: bool) -> f64 {
+        let root_r = self.ground_at(a, true) + SIPHON_ROOT_H;
+        let lift: f64 = cells
+            .iter()
+            .map(|&c| {
+                let m = self.world.material(c.0, c.1);
+                self.rig_lift_cost(self.world.planet.mats.get(m).density, root_r - len(mid(c)))
+            })
+            .sum();
+        if !self.rig_pay(lift) {
+            return 0.0;
+        }
+        let mut drunk = 0.0;
+        for &c in cells {
+            let Some(m) = self.world.mine_cell(c.0, c.1) else { continue };
+            self.progress.remove(&c);
+            self.reserved.remove(&c);
+            if buried && ![(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| self.open.contains(&(c.0 + d.0, c.1 + d.1))) {
+                // (A void under the rock: the liquid round it flows in; the cutters open it
+                // when they reach it, as a cave.)
+                self.remove_face(c);
+                self.sandbox.wake_opened(&self.world, c);
+                self.unsettle_around(c);
+            } else {
+                self.open_cell(c);
+            }
+            self.cell_mined(c);
+            let mat = self.world.planet.mats.get(m);
+            let col = mat.colour;
+            r.d = ((col[0] as u32) << 16 | (col[1] as u32) << 8 | col[2] as u32) as f64;
+            *room_t_left -= mat.density / 1000.0;
+            r.worked_kg += mat.density;
+            drunk += 1.0;
+            siphon_hold(&mut r.pts, m as f64, 1.0);
+        }
+        drunk
+    }
+
+    /// A buried liquid it drinks: any liquid, molten rock and metal too (the heat sink cools the
+    /// pools open at the surface; a magma layer or the liquid outer core under the rock is no
+    /// one else's).
+    fn siphon_buried(&self, c: (i64, i64)) -> bool {
+        let m = self.world.material(c.0, c.1);
+        m != VACUUM && self.world.planet.mats.get(m).state == State::Liquid
+    }
+
+    /// The bore stylet's tip: the shallowest buried liquid (at least `SIPHON_BURIED_M` under the
+    /// ground over it, so never an open pool) within `deep` m under its root, in columns from
+    /// under it out past its front to twice its reach. None if nothing is buried in reach.
+    fn siphon_deep_find(&self, a: f64, rr: f64, dir: f64, reach: f64, deep: f64) -> Option<(f64, f64)> {
+        let root_r = self.ground_at(a, true) + SIPHON_ROOT_H;
+        let mut best: Option<(f64, (f64, f64))> = None;
+        let mut o = 0.0;
+        while o <= SIPHON_FRONT_M + 2.0 * reach {
+            let ta = a + dir * o / rr;
+            let g = self.ground_at(ta, true);
+            let u = (ta.cos(), ta.sin());
+            let mut d = SIPHON_BURIED_M;
+            while root_r - (g - d) <= deep {
+                if best.is_some_and(|b| b.0 >= g - d) {
+                    break;
+                }
+                let p = (u.0 * (g - d), u.1 * (g - d));
+                if self.siphon_buried(cell_of(p)) {
+                    best = Some((g - d, p));
+                    break;
+                }
+                d += 1.0;
+            }
+            o += 6.0;
+        }
+        best.map(|b| b.1)
+    }
+
+    /// The nearest flock (its direction) with a body of liquid by it worth drinking (as
+    /// `siphon_useful` reckons), if any.
+    fn siphon_far_work(&self, a: f64, rr: f64, reach: f64, deep: f64, seek: f64) -> Option<f64> {
+        let mut best: Option<(f64, f64)> = None;
+        for h in self.live_sites() {
+            let p = self.site_pos(h);
+            let sa = p.1.atan2(p.0);
+            let d = ang_dist(a, sa) * rr;
+            if best.is_some_and(|b| b.0 <= d) {
+                continue;
+            }
+            if self.siphon_work_at(sa, reach, deep, seek) {
+                best = Some((d, sa));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Whether there is liquid worth a siphon by direction `a`: a body of it at the surface
+    /// within its seek, or (its bore stylet) buried under it.
+    fn siphon_work_at(&self, a: f64, reach: f64, deep: f64, seek: f64) -> bool {
+        let rr = len(self.rig_ground(a)).max(1.0);
+        // (Worth the walk only with a body of it: a few wet cells left by a melt or a vent were
+        // gone by the time one landed on the comet, and it went home having drunk nothing.)
+        if let Some((shore, toward)) = self.siphon_find(a, rr, seek) {
+            let at = shore + toward * (SIPHON_FRONT_M + 0.5 * reach) / rr;
+            let g = self.ground_at(at, true) - 4.0;
+            if self.siphon_count((at.cos() * g, at.sin() * g), 16, false) >= SIPHON_WORTH_CELLS {
+                return true;
+            }
+        }
+        deep > 0.0 && [1.0, -1.0].into_iter().any(|d| self.siphon_deep_find(a, rr, d, reach, deep).is_some_and(|tip| self.siphon_count(tip, 12, true) >= SIPHON_WORTH_CELLS))
+    }
+
+    /// Where along the ground within `within` m (nearest first, 40 m steps either way) its stylet
+    /// would reach a buried liquid: the place's direction and which way it faces.
+    fn siphon_deep_near(&self, a: f64, rr: f64, reach: f64, deep: f64, within: f64) -> Option<(f64, f64)> {
+        let mut k = 40.0;
+        while k <= within {
+            for s in [1.0, -1.0] {
+                let na = a + s * k / rr;
+                let nr = len(self.rig_ground(na)).max(1.0);
+                for d in [s, -s] {
+                    if self.siphon_deep_find(na, nr, d, reach, deep).is_some() {
+                        return Some((na, d));
+                    }
+                }
+            }
+            k += 40.0;
+        }
+        None
+    }
+
+    /// The buried pocket's cells round the stylet's tip within 12 m, nearest first (it drains
+    /// a hollow outward from the tip), at most 64.
+    fn siphon_pocket(&self, tip: (f64, f64)) -> Vec<(i64, i64)> {
+        let c0 = cell_of(tip);
+        let mut v: Vec<(i64, (i64, i64))> = Vec::new();
+        for dx in -12i64..=12 {
+            for dy in -12i64..=12 {
+                let d2 = dx * dx + dy * dy;
+                if d2 > 144 {
+                    continue;
+                }
+                let c = (c0.0 + dx, c0.1 + dy);
+                if self.siphon_buried(c) {
+                    v.push((d2, c));
+                }
+            }
+        }
+        v.sort();
+        v.truncate(64);
+        v.into_iter().map(|x| x.1).collect()
     }
 
     /// The body's air not yet drawn off (kg): its whole air about 4 pi R^2 rho0 H (H the

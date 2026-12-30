@@ -1,0 +1,106 @@
+# The heat sink's sheet (units/hulls.rs; economy.rs HullSpec). Cools small pools of magma so they
+# kill no cutters, freezes passages through magma layers for the tunnelers, and turns the heat into
+# energy (units/heatsink.rs). Built by the swarm, it opens the magma layers tunnelers capped, and
+# cools pools near the flocks only once the swarm has 8,000 cutters and magma has burned cutters
+# (harmless magma is drunk faster than its stone is cut). Idle, it waits 90 s for work. Its own
+# numbers are [units.heatsink] in economy.toml; a branch level's factor reaches them through
+# rmult("heatsink_<number>") (heatsink.rs `heatsink_spec`).
+title = "HEAT SINK"
+does = "freezes magma to stone near the flocks; its heat becomes power"
+enabled = false
+elite = false
+research = false
+kg = 25000          # fins, tentacles and a 60-cutter crew
+e = 6000
+build_s = 40
+keep = 2
+per_cutters = 0
+
+[[line]]
+name = "Fins"
+level = [
+  { name = "Wide fins", kg = 12000, e = 8000, does = "+40% freezing", mult = { "heatsink_freeze" = 1.4 } },
+  { name = "Fin stacks", kg = 40000, e = 26000, does = "+50% freezing", mult = { "heatsink_freeze" = 1.5 } },
+  { name = "Cryo fins", kg = 120000, e = 80000, does = "+60% freezing", mult = { "heatsink_freeze" = 1.6 } },
+]
+
+[[line]]
+name = "Tentacles"
+level = [
+  { name = "Long tentacles", kg = 16000, e = 10000, does = "+30% reach, +50% growth", mult = { "heatsink_reach" = 1.3, "heatsink_grow" = 1.5 } },
+  { name = "Deep tentacles", kg = 60000, e = 40000, does = "+30% reach, +50% growth", mult = { "heatsink_reach" = 1.3, "heatsink_grow" = 1.5 } },
+]
+
+[[line]]
+name = "Heat exchange"
+level = [
+  { name = "Thermocouples", kg = 14000, e = 6000, does = "+60% power from heat", mult = { "heatsink_power" = 1.6 } },
+  { name = "Heat engines", kg = 50000, e = 20000, does = "+80% power from heat", mult = { "heatsink_power" = 1.8 } },
+]
+
+[[line]]
+name = "Crew"
+after = "Fins:1"
+level = [
+  { name = "Bigger crew", kg = 20000, e = 12000, does = "+50% passage digging", mult = { "heatsink_crew" = 1.5 } },
+  { name = "Crew drills", kg = 70000, e = 44000, does = "+50% passage digging", mult = { "heatsink_crew" = 1.5 } },
+]
+
+[[line]]
+name = "Thrusters"
+after = "Tentacles:1"
+level = [
+  { name = "Thrusters", kg = 18000, e = 10000, does = "+50% flight speed", mult = { "heatsink_speed" = 1.5 } },
+  { name = "Deep passages", kg = 60000, e = 36000, does = "+50% longest passage", mult = { "heatsink_depth" = 1.5 } },
+]
+
+[[meta]]
+key = "heatsink"
+name = "Heat Sink"
+does = "the swarm builds heat sinks"
+cores = 50
+kg = 5.0e8
+set = { "hulls.heatsink.enabled" = 1, "hulls.heatsink.research" = 1 }
+branch = "HULLS"
+hull = "heatsink"
+order = 90
+
+[[meta]]
+key = "heatsink-elite"
+name = "Heat Sink Elite"
+does = "heat sinks freeze twice as fast"
+cores = 125
+kg = 1.5e9
+after = ["heatsink"]
+set = { "hulls.heatsink.elite" = 1 }
+branch = "HULLS"
+hull = "heatsink"
+order = 390
+
+[[meta]]
+key = "heatsink-more"
+name = "Sink pack"
+does = "one more heat sink out at once"
+cores = 35
+kg = 3.8e8
+growth = 2.0
+max = 2
+after = ["heatsink"]
+economy = { "hulls.heatsink.keep" = 1, "units.heatsink.keep" = 1 }
+branch = "HULLS"
+hull = "heatsink"
+order = 91
+
+[[meta]]
+key = "heatsink-yield"
+name = "Heat banking"
+does = "+50% power from frozen magma"
+cores = 30
+kg = 2.5e8
+growth = 1.8
+max = 3
+after = ["heatsink"]
+economy = { "units.heatsink.power_per_tonne" = 1.0 }
+branch = "HULLS"
+hull = "heatsink"
+order = 92

@@ -147,6 +147,33 @@ pub(super) const CANOPY_ROUND_M: i64 = 30;
 pub(super) const CANOPY_MAX_M: i64 = 160;
 
 impl Sim {
+    /// A walker's numbers as they stand in this run: the economy's (Elite's already in them)
+    /// times the run tree's factors from its sheet's branch (data/hulls/forester.toml and
+    /// abductor.toml), `forester_<number>` or, for an abductor's legs and life, `abductor_<number>`.
+    /// Every factor is 1 until researched, so nothing moves before then.
+    pub(super) fn walker_spec(&self, u: Unit) -> crate::economy::ForesterSpec {
+        let mut s = self.eco.units.forester.clone();
+        let p = if u == Unit::Abductor { "abductor" } else { "forester" };
+        let m = |k: &str| self.rmult(&format!("{p}_{k}"));
+        s.stride_speed *= m("stride_speed");
+        s.life_s *= m("life_s");
+        s.fly_speed *= m("fly_speed");
+        s.courier_speed *= m("courier_speed");
+        if u != Unit::Abductor {
+            s.work_speed *= m("work_speed");
+            s.reach_m *= m("reach_m");
+            s.bag_kg *= m("bag_kg");
+            s.burn_every_s *= m("burn_every_s");
+            s.hp *= m("hp");
+        }
+        s
+    }
+
+    /// What the walkers have taken all told (kg): plants sheared, and animals caught or burst.
+    pub fn walkers_taken_kg(&self) -> (f64, f64) {
+        (self.units.harvested_kg, self.fauna.caught_kg + self.fauna.burst_kg)
+    }
+
     /// Stands of plants round the body: 256 directions, and round each
     /// working flock, counting plant cells over the ground.
     pub(super) fn scan_flora(&mut self) {
@@ -208,19 +235,38 @@ impl Sim {
             }
         } else {
             let busy = |a: f64, ws: &Vec<Walker>| ws.iter().any(|w| ang_dist(w.goal_a, a) * self.world.planet.radius < 150.0);
-            match self.units.flora.iter().find(|(a, _)| !busy(*a, &self.units.walkers)).or_else(|| self.units.flora.first()) {
+            let pick = if self.hull_on("forester") {
+                // Built by the swarm (its hull sheet): its job is clearing ahead of the flocks, so
+                // a stand's worth falls with the flight to it (a minute's flight halves it), not
+                // the thickest across the body four minutes off.
+                let speed = self.walker_spec(u).fly_speed;
+                self.units.flora.iter().filter(|(a, _)| !busy(*a, &self.units.walkers)).max_by(|p, q| {
+                    let w = |&(a, k): &(f64, u32)| k as f64 / (1.0 + self.walker_fly_s(a, speed) / 60.0);
+                    w(p).total_cmp(&w(q))
+                })
+            } else {
+                self.units.flora.iter().find(|(a, _)| !busy(*a, &self.units.walkers))
+            };
+            match pick.or_else(|| self.units.flora.first()) {
                 Some(&(a, _)) => a,
                 None => return,
             }
         };
         let start = self.mother_over(a);
         let id = self.units.new_id();
-        let fs = &self.eco.units.forester;
+        let fs = self.walker_spec(u);
         let g = self.ground_at(a, true);
         let fly_to = (a.cos() * (g + fs.fly_alt_m), a.sin() * (g + fs.fly_alt_m));
-        let hp = if u == Unit::Abductor { self.eco.units.abductor.hp } else { fs.hp };
+        let hp = if u == Unit::Abductor { self.abductor_spec().hp } else { fs.hp };
         let life = fs.life_s;
         self.units.walkers.push(Walker { id, kind: u, state: WalkState::Fly, pos: start, prev: start, moved_at: self.tick, goal_a: a, facing: 1.0, life, timer: 0.0, bag: 0.0, taken_kg: 0.0, laser: start, laser_at: 0, claw: start, cut_at: 0, lift: LIFT_MIN_M, load: Vec::new(), jump: None, laser_from: start, fly_to, hp });
+    }
+
+    /// Seconds a walker takes to fly from the mother swarm to over direction `a`.
+    pub(super) fn walker_fly_s(&self, a: f64, speed: f64) -> f64 {
+        let start = self.mother_over(a);
+        let g = self.ground_at(a, true);
+        ((start.0 - a.cos() * g).powi(2) + (start.1 - a.sin() * g).powi(2)).sqrt() / speed.max(1.0)
     }
 
     /// A walker with nothing within reach looks at the next place it could
@@ -234,12 +280,28 @@ impl Sim {
         };
         let a = w.pos.1.atan2(w.pos.0);
         let r = len(w.pos).max(1.0);
-        let fs = &self.eco.units.forester;
+        let fs = self.walker_spec(w.kind);
         let walk_s = ang_dist(x, a) * r / fs.stride_speed.max(0.1);
-        let build_s = self.eco.units.bay.iter().find(|b| b.unit == w.kind).map(|b| b.build_s).unwrap_or(45.0);
+        // (Built by the replicator's bay where there is one, else by the swarm from its hull
+        // sheet, units/hulls.rs.)
+        let build_s = self.eco.units.bay.iter().find(|b| b.unit == w.kind && self.prod.bays_of(w.kind) > 0).map(|b| b.build_s).or_else(|| self.hull_spec(w.kind.name()).map(|h| h.build_s)).unwrap_or(45.0);
         let start = self.mother_over(x);
         let g = self.ground_at(x, true);
         let fly_s = ((start.0 - x.cos() * g).powi(2) + (start.1 - x.sin() * g).powi(2)).sqrt() / fs.fly_speed.max(1.0);
+        if self.hull_on(w.kind.name()) && self.prod.bays_of(w.kind) == 0 {
+            // Built from the swarm's own mass (its hull sheet), a new one isn't free: rather than
+            // power down to be built again, it folds and flies there when that is quicker.
+            let hop_s = ((w.pos.0 - x.cos() * g).powi(2) + (w.pos.1 - x.sin() * g).powi(2)).sqrt() / fs.fly_speed.max(1.0) + 8.0;
+            w.goal_a = x;
+            if walk_s > hop_s + 8.0 {
+                w.fly_to = (x.cos() * (g + fs.fly_alt_m), x.sin() * (g + fs.fly_alt_m));
+                w.pos = (w.pos.0 + unit_of(w.pos).0 * w.lift, w.pos.1 + unit_of(w.pos).1 * w.lift);
+                w.state = WalkState::Fly;
+            } else {
+                w.state = WalkState::Stride;
+            }
+            return;
+        }
         if walk_s > build_s + fly_s + 8.0 {
             self.walker_retire(w);
         } else {
@@ -327,9 +389,10 @@ impl Sim {
         if self.units.walkers.is_empty() {
             return;
         }
-        let fs = self.eco.units.forester.clone();
+        let (ff, fa) = (self.walker_spec(Unit::Forester), self.walker_spec(Unit::Abductor));
         for k in 0..self.units.walkers.len() {
             let mut w = self.units.walkers[k].clone();
+            let fs = if w.kind == Unit::Abductor { &fa } else { &ff };
             w.prev = w.pos;
             w.moved_at = self.tick;
             w.life -= 1.0;
@@ -337,7 +400,6 @@ impl Sim {
             match w.state {
                 WalkState::Fly => {
                     // Folded, flying at its height over the ground.
-                    let fs = &self.eco.units.forester;
                     let (speed, alt) = (fs.fly_speed, fs.fly_alt_m);
                     let mut p = w.pos;
                     let there = self.fly_over(&mut p, w.fly_to, speed, alt);
@@ -384,7 +446,7 @@ impl Sim {
                     // it passes.
                     self.walker_stand(&mut w);
                     if w.kind == Unit::Forester {
-                        self.walker_hands(&mut w, &fs);
+                        self.walker_hands(&mut w, fs);
                     }
                     if let Some(j) = self.leap_over(a, w.facing, da.abs() * r) {
                         w.jump = Some(j);
@@ -428,7 +490,7 @@ impl Sim {
                         self.abductor_hunt(&mut w);
                         self.unit_prof[U_ABDUCTOR] += clock() - q;
                     } else {
-                        self.walker_feed(&mut w, &fs);
+                        self.walker_feed(&mut w, fs);
                     }
                 }
             }
@@ -537,7 +599,8 @@ impl Sim {
         let a = behind.1.atan2(behind.0);
         let g = self.ground_at(a, true);
         let pos = (a.cos() * g, a.sin() * g);
-        let (pickup_s, speed) = (self.eco.units.forester.pickup_s, self.eco.units.forester.courier_speed.max(1.0));
+        let fs = self.walker_spec(w.kind);
+        let (pickup_s, speed) = (fs.pickup_s, fs.courier_speed.max(1.0));
         let m = self.mother_pos();
         let d = ((m.0 - pos.0).powi(2) + (m.1 - pos.1).powi(2)).sqrt();
         let id = self.units.new_id();
@@ -566,8 +629,11 @@ impl Sim {
             }
         }
         self.units.bags.retain(|b| tick < b.due + gone);
+        // (Plants are worth the run tree's `forester_yield` more: what its presses squeeze out.)
+        let press = self.rmult("forester_yield");
         for (m, cells) in arrived {
-            self.credit(m, cells);
+            let plant = self.units.is_flora.get(m as usize).copied().unwrap_or(false);
+            self.credit_worth(m, cells, if plant { press } else { 1.0 });
         }
         if live > 0.0 {
             self.credit_live(live);
@@ -576,9 +642,14 @@ impl Sim {
 
     /// Credit `cells` cells of material `m` arriving at the mother swarm.
     pub(super) fn credit(&mut self, m: MatId, cells: f64) {
+        self.credit_worth(m, cells, 1.0);
+    }
+
+    /// As `credit`, worth `k` times as much to the swarm (the matter itself is as it is).
+    pub(super) fn credit_worth(&mut self, m: MatId, cells: f64, k: f64) {
         let mat = self.world.planet.mats.get(m);
         let kg = mat.density * cells;
-        let credited = kg * mat.multiplier;
+        let credited = kg * mat.multiplier * k;
         let comp = mat.composition.clone();
         self.stock.add_composition(&self.world.planet.mats.elements, &comp, kg);
         self.mass += credited;
@@ -654,11 +725,14 @@ impl Sim {
         let mut cut = 0;
         if let Some((_, top_h, c)) = best {
             // A section off its top: the plant's cells in the top 4 m round
-            // that column.
+            // that column (deeper and wider with the run tree's `forester_shear`).
+            let shear = self.knob("forester_shear", 1.0).max(0.1);
+            let (deep_m, half_m) = (4.0 * shear, 4.5 * shear.sqrt());
+            let win = (6.0 * shear.max(1.0)).ceil() as i64;
             let tc = mid(c);
             let mut section: Vec<(i64, i64)> = Vec::new();
-            for dy in -6..=6 {
-                for dx in -6..=6 {
+            for dy in -win..=win {
+                for dx in -win..=win {
                     let q = (c.0 + dx, c.1 + dy);
                     if !flora(self, q) {
                         continue;
@@ -666,13 +740,13 @@ impl Sim {
                     let p = mid(q);
                     let along = (p.0 - tc.0) * side.0 + (p.1 - tc.1) * side.1;
                     let height = (p.0 - w.pos.0) * up.0 + (p.1 - w.pos.1) * up.1;
-                    if along.abs() <= 4.5 && height >= top_h - 4.0 {
+                    if along.abs() <= half_m && height >= top_h - deep_m {
                         section.push(q);
                     }
                 }
             }
             section.sort_unstable();
-            for q in section.into_iter().take(SECTION_MAX) {
+            for q in section.into_iter().take((SECTION_MAX as f64 * shear).round() as usize) {
                 let m = self.world.material(q.0, q.1);
                 let kg = self.world.planet.mats.get(m).density;
                 // Into its bag: credited once couriers carry the bag up.

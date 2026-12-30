@@ -69,31 +69,149 @@ const AFTER_S: f64 = 8.0;
 
 impl Sim {
     /// Whether a fracker has work here now (units/hulls.rs builds one only then; a live flock is
-    /// already asked for).
+    /// already asked for): a field fits under the flocks (the ground there stands more than a bore
+    /// and a reach over the core), most of the rock they work is soft enough for its tentacles to
+    /// churn (none harder than its hardest; loose ground and liquid it can't help), and a charge
+    /// could be cast from the stockpile now (a conventional recipe, or the fissure gel from any
+    /// refined solid). Its own numbers, as researched.
     pub(crate) fn fracker_useful(&self) -> bool {
-        true
+        let reach = self.knob("fracker_reach_m", 40.0);
+        let bore_m = self.knob("fracker_depth_m", 20.0) * if self.eco.hulls.get("fracker").is_some_and(|h| h.elite) { 1.6 } else { 1.0 };
+        let hardest = (self.knob("fracker_hardest", 4.0) + if self.eco.hulls.get("fracker").is_some_and(|h| h.elite) { 2.0 } else { 0.0 }).clamp(1.0, 254.0) as u8;
+        let floor = self.frack_floor(bore_m, reach);
+        // (It comes down over the busiest flock, as rigs do: a field must fit there, or it would
+        // only go back up.)
+        let live = self.live_sites();
+        let Some(&busiest) = live.iter().max_by_key(|&&h| (self.slot_flocks.get(h).map_or(0, |f| f.n), std::cmp::Reverse(h))) else { return false };
+        let p = self.site_pos(busiest);
+        if len(self.rig_ground(p.1.atan2(p.0))) < floor {
+            return false;
+        }
+        let (mut fits, mut soft, mut all) = (0usize, 0usize, 0usize);
+        for h in live.into_iter().take(12) {
+            let p = self.site_pos(h);
+            let g = self.rig_ground(p.1.atan2(p.0));
+            if len(g) < floor {
+                continue;
+            }
+            fits += 1;
+            // (The rock a field's band would churn: a few cells down its middle.)
+            let up = unit_of(g);
+            for z in [2.0, 5.0, 8.0, 12.0] {
+                let c = cell_of((g.0 - up.0 * z, g.1 - up.1 * z));
+                if self.loose.contains(&c) {
+                    continue;
+                }
+                let hd = self.rig_hardness(c);
+                if hd == 0 {
+                    continue;
+                }
+                all += 1;
+                if hd <= hardest {
+                    soft += 1;
+                }
+            }
+        }
+        if fits == 0 || all == 0 || soft * 2 < all {
+            return false;
+        }
+        // (Not while the cutters wait on their haulers: churned ground only fills holds faster,
+        // and the swarm builds no cutters while loads wait. Tutorial 0, one drop-off point a
+        // flock, has a fifth to a half of its cutters waiting most of the run: there it slowed the
+        // core by 1-2 minutes in three seeds of four, 30 Dec. Now and over the run so far.)
+        if self.cutters_wait_on_haulers(self.knob("fracker_wait_max", 0.12)) {
+            return false;
+        }
+        // (A tonne's charge, as a field takes: can the stockpile cast it?)
+        let els = &self.world.planet.mats.elements;
+        let cast = self.eco.units.sapper.charge.iter().any(|ch| {
+            let comps: Vec<(&crate::recipes::Component, f64)> = ch.make.iter().map(|c| (c, c.kg * 1000.0)).collect();
+            self.stock.plan_refined(els, &comps).is_some()
+        });
+        let gel = crate::recipes::Component { name: "fissure gel".to_string(), kg: 1.0, of: Vec::new() };
+        cast || self.stock.plan_refined(els, &[(&gel, 1000.0)]).is_some()
+    }
+
+    /// For one the swarm built: its next field from `want` (an angle round the body) on, a reach
+    /// at a time its way (`dir`), up to six, the first with no cutters working over it: the ground
+    /// just ahead of a flock, churned before the cutters get there (a field fired under a flock
+    /// wrecks a few to a dozen and a half of them: 200-300 a run, 30 Dec). Over working flocks all
+    /// the way, `want` (on a 1 km body the flocks cover nearly all of it: it seldom finds any).
+    fn frack_field(&self, want: f64, dir: f64, reach: f64, band: f64) -> f64 {
+        for k in 0..6 {
+            let na = want + dir * k as f64 * reach / len(self.rig_ground(want)).max(1.0);
+            let g = self.rig_ground(na);
+            if len(g) < self.frack_floor(0.0, reach) {
+                break;
+            }
+            if self.slots_near(g, reach + band, 1).is_empty() {
+                return na;
+            }
+        }
+        want
+    }
+
+    /// Whether the cutters stand waiting on their haulers more than `share` of the time (the
+    /// run so far, as slot-seconds), or half as much again of them now.
+    pub(super) fn cutters_wait_on_haulers(&self, share: f64) -> bool {
+        let (all, _, waiting, _) = self.slot_busy();
+        let run = if all > 0.0 { waiting / all } else { 0.0 };
+        let now = self.slots_waiting() as f64 / self.harvesters_alive().max(1) as f64;
+        if std::env::var_os("DFT_HULLDBG").is_some() {
+            eprintln!("hull useful? t {:.0} cutters waiting {:.3} now, {:.3} over the run", self.time(), now, run);
+        }
+        run > share || now > 1.5 * share
+    }
+
+    /// The lowest ground a field still fits over (m from the middle): a bore and a reach over the
+    /// core (or the middle), and a little room. Below it the body is all but eaten: nothing to
+    /// frack (and a field laid through the middle has no up).
+    fn frack_floor(&self, bore_m: f64, reach: f64) -> f64 {
+        self.world.planet.core.as_ref().map_or(0.0, |k| k.radius_m) + bore_m + reach + 10.0
     }
     pub(super) fn fracker_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
         let oc = r.tier == Tier::Overclocked;
         let now = self.time();
-        // Upgradeable (the run tree's TENTACLES): count, reach, burrow speed;
-        // how deep, how hard the rock they take, how wide they churn.
-        let reach = (self.world.tune.get("fracker_reach_m", 40.0) as f32) as f64;
-        let n = (self.world.tune.get("fracker_tentacles", 6.0).round().max(1.0) + if elite { 2.0 } else { 0.0 }) as usize;
-        let bore_m = self.world.tune.get("fracker_depth_m", 20.0) * if elite { 1.6 } else { 1.0 };
-        let burrow = self.world.tune.get("fracker_burrow_mps", 2.5);
-        let hardest = (self.world.tune.get("fracker_hardest", 4.0) + if elite { 2.0 } else { 0.0 }).clamp(1.0, 254.0) as u8;
-        let band = self.world.tune.get("fracker_band_m", 3.5);
-        let spread_s = self.world.tune.get("fracker_spread_s", 6.0);
+        // Upgradeable (the run tree's TENTACLES, through `knob`: the live tuning times the
+        // branch's factor of the same name): count, reach, burrow speed; how deep, how hard the
+        // rock they take, how wide they churn; how long they take to creep out, its walk, its
+        // rest after a field.
+        let reach = (self.knob("fracker_reach_m", 40.0) as f32) as f64;
+        let n = (self.knob("fracker_tentacles", 6.0).round().max(1.0) + if elite { 2.0 } else { 0.0 }) as usize;
+        let bore_m = self.knob("fracker_depth_m", 20.0) * if elite { 1.6 } else { 1.0 };
+        let burrow = self.knob("fracker_burrow_mps", 2.5);
+        let hardest = (self.knob("fracker_hardest", 4.0) + if elite { 2.0 } else { 0.0 }).clamp(1.0, 254.0) as u8;
+        let band = self.knob("fracker_band_m", 3.5);
+        let spread_s = self.knob("fracker_spread_s", 6.0);
+        let walk = self.knob("fracker_walk_mps", 5.0);
+        let after_s = self.knob("fracker_rest_s", AFTER_S);
         if oc {
             self.fracker_creep(r, now);
         }
         let a = r.pos.1.atan2(r.pos.0);
+        // Nothing left to frack (the body all but eaten down to its core): back up to the
+        // mother swarm. One the swarm built leaves once no field fits under it; one summoned in
+        // the sandbox only once its bore's foot would reach the middle (a field laid there has no
+        // up: the fissure job divided by nothing, 30 Dec), as before otherwise.
+        let floor = if self.hull_on("fracker") { self.frack_floor(bore_m, reach) } else { self.world.planet.core.as_ref().map_or(0.0, |k| k.radius_m) + SPOOL_M + 6.0 };
+        if matches!(r.state, 1 | 2) && len(r.pos) < floor {
+            r.done = true;
+            return;
+        }
         match r.state {
             1 => {
-                // Where it landed is its first field.
+                // Where it landed is its first field; one the swarm built (landing over the
+                // busiest flock) walks on to ground no flock is working first.
+                if self.hull_on("fracker") {
+                    let na = self.frack_field(a, r.dir, reach, band);
+                    if ang_dist(na, a) * len(r.pos).max(1.0) > 1.0 {
+                        r.mark = self.rig_ground(na);
+                        self.rig_set(r, 2);
+                        return;
+                    }
+                }
                 r.mark = self.rig_ground(a);
                 r.pos = r.mark;
                 self.rig_set(r, 3);
@@ -104,7 +222,7 @@ impl Sim {
                 // On to the next field, crawling on its hose stubs.
                 let rr = len(r.pos).max(1.0);
                 let ga = r.mark.1.atan2(r.mark.0);
-                let step = 5.0 * pace;
+                let step = walk * pace;
                 let d = ang_dist(a, ga) * rr;
                 let mut da = ga - a;
                 da = da.sin().atan2(da.cos());
@@ -247,7 +365,7 @@ impl Sim {
                 // paying out behind it to the bore's mouth (the screen's).
                 let rr = len(r.mark).max(1.0);
                 let ga = r.mark.1.atan2(r.mark.0) + r.dir * (reach + band + CLEAR_M) / rr;
-                let step = 5.0 * pace;
+                let step = walk * pace;
                 let d = ang_dist(a, ga) * rr;
                 let mut da = ga - a;
                 da = da.sin().atan2(da.cos());
@@ -274,7 +392,7 @@ impl Sim {
                     let col_m3: f64 = cols.iter().map(|c| c.1).sum();
                     // (The band round each tentacle and branch, in the 1 m slice.)
                     let band_m3: f64 = f.paths.iter().zip(&f.levels).filter(|(_, l)| **l < 2).map(|(p, _)| (p[p.len() - 1].1 - p[0].1).max(0.0) * 2.0 * band).sum();
-                    let kg = self.world.tune.get("fracker_powder_kg_m3", 0.45).max(0.0) * (band_m3 + col_m3);
+                    let kg = self.knob("fracker_powder_kg_m3", 0.45).max(0.0) * (band_m3 + col_m3);
                     // (`b`, the bore's depth, is 0 out here: what it has paid toward the charge.)
                     let mut paid = r.b;
                     let cast = self.fracker_cast(kg, &mut paid);
@@ -298,7 +416,7 @@ impl Sim {
                     r.d = now;
                     r.c = 0.0;
                     if std::env::var_os("DFT_RIGDBG").is_some() {
-                        eprintln!("  fracker fires {paths} tentacles reach {:.0} depth {depth:.1} hardest {hardest}: {kg:.0} kg of {what} ({:.4} kt) for {band_m3:.0} m3 of band and {col_m3:.0} m3 over it, {} columns", r.a, kt, cols.len());
+                        eprintln!("  fracker fires {paths} tentacles reach {:.0} depth {depth:.1} hardest {hardest}: {kg:.0} kg of {what} ({:.4} kt) for {band_m3:.0} m3 of band and {col_m3:.0} m3 over it, {} columns; cutters on trips within a reach {} / two {}; blast kills so far {}", r.a, kt, cols.len(), self.slots_near(r.mark, r.a + band, 9999).len(), self.slots_near(r.mark, 2.0 * r.a, 9999).len(), self.units.blast_kills);
                     }
                     self.director_log_push(format!("a fracker fires {paths} tentacles ({:.1} t of {what})", kg / 1000.0));
                     if oc {
@@ -332,11 +450,14 @@ impl Sim {
                         self.fracker_heave(r, &f, band, hardest);
                     }
                 }
-                if self.rig_in(r) >= AFTER_S && pace > 0.0 {
+                if self.rig_in(r) >= after_s && pace > 0.0 {
                     // On to fresh ground, past this field's reach from its bore.
                     let rr = len(r.mark).max(1.0);
                     let step = reach * (2.2 + 0.4 * crate::noise::unit(rig_hash(r.seed, self.tick as i64, 0xF1E1)));
-                    let na = r.mark.1.atan2(r.mark.0) + r.dir * step / rr;
+                    let mut na = r.mark.1.atan2(r.mark.0) + r.dir * step / rr;
+                    if self.hull_on("fracker") {
+                        na = self.frack_field(na, r.dir, reach, band);
+                    }
                     r.mark = self.rig_ground(na);
                     self.rig_set(r, 2);
                 }
@@ -403,7 +524,7 @@ impl Sim {
         if kg <= 0.0 {
             return Some((1.0, "nothing".to_string()));
         }
-        let cast_e = kg * self.world.tune.get("fracker_cast_e_per_kg", 0.1).max(0.0);
+        let cast_e = kg * self.knob("fracker_cast_e_per_kg", 0.1).max(0.0);
         let found = {
             let els = &self.world.planet.mats.elements;
             self.eco.units.sapper.charge.iter().find_map(|ch| {
@@ -413,7 +534,7 @@ impl Sim {
         };
         let found = found.or_else(|| {
             let gel = crate::recipes::Component { name: "fissure gel".to_string(), kg: 1.0, of: Vec::new() };
-            let e = cast_e + kg * self.world.tune.get("fracker_gel_e_per_kg", 1.05).max(0.0);
+            let e = cast_e + kg * self.knob("fracker_gel_e_per_kg", 1.05).max(0.0);
             self.stock.plan_refined(&self.world.planet.mats.elements, &[(&gel, kg)]).map(|t| (t, 1.0, "fissure gel".to_string(), e))
         });
         let (take, re, name, e) = found?;
@@ -438,7 +559,7 @@ impl Sim {
     fn fracker_heave(&mut self, r: &mut Rig, f: &Fissures, band: f64, hardest: u8) {
         let cols = self.fracker_columns(f, band, hardest);
         let get = |k: &str, d: f64| self.world.tune.get(k, d);
-        let heave_m = self.world.tune.get("fracker_heave_m", 6.0) * crate::spectacle::factor(get, crate::spectacle::Part::FrackerHeave);
+        let heave_m = self.knob("fracker_heave_m", 6.0) * crate::spectacle::factor(get, crate::spectacle::Part::FrackerHeave);
         let fall = 9.8 * crate::spectacle::factor(get, crate::spectacle::Part::RigFall);
         let g = (self.world.planet.real_surface_gravity() + fall).max(1e-3);
         let ma = r.mark.1.atan2(r.mark.0);

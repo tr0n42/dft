@@ -140,17 +140,17 @@ fn play(data: &Path, a: &Args, with_hulls: bool) -> Result<(), String> {
     println!("   cutters built {}  peak {}  crushed {}  burned {}  starved {}  worn out {}  haulers built {}", sim.harvesters_built, peak, sim.crushed, sim.burned, sim.starved, sim.recycled, sim.haulers_built);
     let made: Vec<String> = dft_sim::energy::SOURCE_NAMES.iter().zip(g.made_by.iter()).filter(|(_, v)| **v > 0.5).map(|(s, v)| format!("{s} {v:.0}")).collect();
     let spent: Vec<String> = dft_sim::energy::USE_NAMES.iter().zip(g.spent_by.iter()).filter(|(_, v)| **v > 0.5).map(|(s, v)| format!("{s} {v:.0}")).collect();
-    println!("   energy made (MJ): {}", made.join(", "));
-    println!("   energy spent (MJ): {}", spent.join(", "));
+    println!("   energy made (E, 4 MJ each): {}", made.join(", "));
+    println!("   energy spent (E): {}", spent.join(", "));
     let research: Vec<String> = sim.research.done.iter().map(|&(t, b, l, n)| format!("{} {}", mins(t), sim.research_done_name(b, l, n))).collect();
     if !research.is_empty() {
-        println!("   research ({:.0} t, {:.0} MJ): {}", sim.research.spent.0 / 1000.0, sim.research.spent.1, research.join("; "));
+        println!("   research ({:.0} t, {:.0} E): {}", sim.research.spent.0 / 1000.0, sim.research.spent.1, research.join("; "));
     }
     let book = sim.hull_book();
     for (k, n) in &book.built {
         let (kg, e) = book.spent.get(k).copied().unwrap_or_default();
         let (sk, se) = book.short_s.get(k).copied().unwrap_or_default();
-        println!("   hull {k}: built {n}, spent {:.1} t and {:.0} MJ, short of mass {:.0} s, of energy {:.0} s", kg / 1000.0, e, sk, se);
+        println!("   hull {k}: built {n}, spent {:.1} t and {:.0} E, short of mass {:.0} s, of energy {:.0} s", kg / 1000.0, e, sk, se);
     }
     for (k, (sk, se)) in &book.short_s {
         if !book.built.contains_key(k) {

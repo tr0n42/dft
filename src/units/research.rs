@@ -142,7 +142,7 @@ impl Sim {
                 "cargo" => self.eco.storage.enabled && !self.cargo_ships.is_empty(),
                 "furnace" => self.eco.furnace.enabled && self.eco.accumulator.enabled,
                 "energy" => !self.store.ships.is_empty(),
-                _ => true,
+                _ => self.hull_research_live(key).unwrap_or(true),
             }
         };
         let ups = node.upgrade.iter().any(|u| match self.eco.upgrade.iter().find(|x| &x.name == u).and_then(|x| x.lever.as_deref()) {

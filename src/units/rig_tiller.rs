@@ -24,19 +24,75 @@ const CLAW_HALF_W: i64 = 3;
 
 impl Sim {
     /// Whether a tiller has work here now (units/hulls.rs builds one only then; a live flock is
-    /// already asked for).
+    /// already asked for): unbroken ground it can take (hardness 1 to its hardest, not loosened,
+    /// not the core) within its reach of the surface, at least `tiller_useful_cells` of it in the
+    /// columns sampled every 10 m across 120 m of a working flock's ground. Rubble the cutters
+    /// take at once, a sea, or rock too hard for its claws is no work.
     pub(crate) fn tiller_useful(&self) -> bool {
-        true
+        let elite = self.eco.hulls.get("tiller").is_some_and(|h| h.elite);
+        let hardest = self.tiller_hardest(elite);
+        let reach = self.knob("tiller_reach_m", 4.0) * if elite { 1.5 } else { 1.0 };
+        let want = self.world.tune.get("tiller_useful_cells", 30.0);
+        for h in self.live_sites() {
+            let p = self.site_pos(h);
+            let a = p.1.atan2(p.0);
+            let rr = len(p).max(1.0);
+            let mut n = 0.0;
+            for i in -6..=6 {
+                let g = self.rig_ground(a + i as f64 * 10.0 / rr);
+                let gr = len(g).max(1.0);
+                for d in 0..reach.ceil() as i64 {
+                    let k = (d as f64 + 0.5) / gr;
+                    let c = cell_of((g.0 - g.0 * k, g.1 - g.1 * k));
+                    if self.tiller_takes(c, hardest) {
+                        n += 1.0;
+                    }
+                }
+            }
+            if n >= want {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The hardest rock its claws take: 6 (iron-nickel is 7, diamond 10), Elite 2 more; the run
+    /// tree's TEETH raise it (`tiller_hardest`, a factor: 1.17 makes 7).
+    fn tiller_hardest(&self, elite: bool) -> u8 {
+        let h = self.knob("tiller_hardest", 6.0) + if elite { 2.0 } else { 0.0 };
+        (h + 1e-6).floor().clamp(1.0, 10.0) as u8
+    }
+
+    /// Whether cell `c` is ground it would crunch: solid, unbroken, not past `hardest`, not the
+    /// body's core (the prize is the cutters' to take, whole), and worth it: a cutter would spend
+    /// at least `tiller_worth_s` cutting it (as the cutters are now: they pick up a loose cell in
+    /// half a second, so soft rock they cut in two or three is no saving worth its energy).
+    fn tiller_takes(&self, c: (i64, i64), hardest: u8) -> bool {
+        if self.loose.contains(&c) || self.world.planet.core.as_ref().is_some_and(|k| k.holds(c.0, c.1)) {
+            return false;
+        }
+        let h = self.rig_hardness(c);
+        if h == 0 || h > hardest {
+            return false;
+        }
+        let hv = &self.eco.harvester;
+        let mat = self.world.planet.mats.get(self.world.material(c.0, c.1));
+        hv.dig_s_for(h) / hv.cargo_kg.max(1.0) * mat.density >= self.knob("tiller_worth_s", 4.0)
     }
     pub(super) fn tiller_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
         let oc = r.tier == Tier::Overclocked;
-        // Upgradeable (the run tree's CLAWS): reach under the surface, cells
-        // crunched a second, the hardest rock it takes.
-        let reach = self.world.tune.get("tiller_reach_m", 4.0) * if elite { 1.5 } else { 1.0 };
+        // Upgradeable (its run-tree branch, units/hulls.rs `knob`): reach under the surface,
+        // cells crunched a second, the hardest rock it takes, what it pays to break a cell, the
+        // share of clumps it throws, its lurch.
+        let reach = self.knob("tiller_reach_m", 4.0) * if elite { 1.5 } else { 1.0 };
         let rate = self.knob("tiller_rate", 14.0) * pace;
-        let hardest: u8 = if elite { 8 } else { 6 };
+        let hardest = self.tiller_hardest(elite);
+        // (Its claws crush rock to rubble where a cutter cuts it out a load at a time: it pays
+        // half what the cutters would for the same rock, `rig_break_cost`.)
+        let thrift = self.knob("tiller_thrift", 0.5);
+        let throw_share = self.knob("tiller_throw", 0.5).clamp(0.0, 1.0);
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);
         let up = (r.pos.0 / rr, r.pos.1 / rr);
@@ -68,26 +124,24 @@ impl Sim {
                             why[0] += 1;
                             continue;
                         }
-                        let h = self.rig_hardness(c);
-                        if h == 0 {
-                            why[1] += 1;
-                            continue;
-                        }
-                        if h > hardest {
-                            why[2] += 1;
+                        if !self.tiller_takes(c, hardest) {
+                            // (Open, the core, too hard, or too soft to be worth it.)
+                            why[if self.rig_hardness(c) > hardest { 2 } else { 1 }] += 1;
                             continue;
                         }
                         cells.push(c);
                     }
                 }
                 if std::env::var_os("DFT_RIGDBG").is_some() {
-                    eprintln!("  tiller cells {} loose {} open {} too hard {}", cells.len(), why[0], why[1], why[2]);
+                    eprintln!("  tiller cells {} loose {} open or soft {} too hard {}", cells.len(), why[0], why[1], why[2]);
                 }
                 let mut n = (rate.floor() as usize).min(cells.len());
                 // (It pays what a cutter would for the rock it breaks: rigs.rs `rig_break_cost`;
                 // short of energy it waits, claws idle.)
-                let e = self.rig_break_cost(&cells[..n]);
-                if !self.rig_pay(e) {
+                // (It keeps the reserve's floor, as the Maw does: a reserve drawn to nothing is a
+                // brownout, which halts the cutters it works for.)
+                let e = self.rig_break_cost(&cells[..n]) * thrift;
+                if (e > 0.0 && self.energy - e < self.energy_floor()) || !self.rig_pay(e) {
                     n = 0;
                 }
                 let mut crunched = 0usize;
@@ -97,7 +151,10 @@ impl Sim {
                     let h = rig_hash(r.seed, self.tick as i64, i as i64);
                     // A clump in three goes over its shoulder; the rest is
                     // crunched to rubble where it lies.
-                    if h % 2 == 0 {
+                    // (Half by default, the hash's own bit as before; the run tree's SPILL
+                    // moves the share.)
+                    let throw = if throw_share >= 0.5 { h % 2 == 0 || crate::noise::unit(h ^ 0x7A) < (throw_share - 0.5) * 2.0 } else { h % 2 == 0 && crate::noise::unit(h ^ 0x7A) < throw_share * 2.0 };
+                    if throw {
                         let k = (4 + (h >> 8) % 5) as usize;
                         let clump: Vec<(i64, i64)> = cells[i..(i + k).min(n)].to_vec();
                         i += clump.len();
@@ -140,7 +197,7 @@ impl Sim {
                 }
             }
             2 => {
-                let step = 6.0 * pace.max(0.0);
+                let step = self.knob("tiller_step_m", 6.0) * pace.max(0.0);
                 let ga = r.goal.1.atan2(r.goal.0);
                 let d = ang_dist(a, ga) * rr;
                 let na = if d <= step { ga } else { a + (ga - a).signum() * step / rr };
@@ -161,11 +218,24 @@ impl Sim {
     /// Where it goes next: of the ground up to 60 m along either way, the spot
     /// whose claws would meet the most hard rock it can take near the surface
     /// (ground the cutters have loosened already is no work), nearer spots and
-    /// its own way a little preferred; if none, on 12-20 m its own way.
+    /// its own way a little preferred; if none, on 12-20 m its own way. It stays
+    /// within `tiller_roam_m` of a working flock (ground it breaks anywhere else
+    /// waits there for cutters): past that it heads back toward the nearest.
     fn tiller_next(&mut self, r: &mut Rig, a: f64, rr: f64, hardest: u8) -> (f64, f64) {
+        let roam = self.world.tune.get("tiller_roam_m", 140.0);
+        // (The nearest working flock, along its own way (m; negative behind it).)
+        let flock = self.live_sites().into_iter().map(|h| {
+            let p = self.site_pos(h);
+            let d = (p.1.atan2(p.0) - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            d * rr * r.dir
+        }).min_by(|x, y| x.abs().total_cmp(&y.abs()));
+        let far = flock.filter(|f| f.abs() > roam);
         let mut best: Option<(f64, f64)> = None;
-        let steps: Vec<f64> = (1..=10).flat_map(|i| [i as f64 * 6.0, -(i as f64) * 6.0]).collect();
+        let steps: Vec<f64> = if far.is_some() { Vec::new() } else { (1..=10).flat_map(|i| [i as f64 * 6.0, -(i as f64) * 6.0]).collect() };
         for (j, k) in steps.into_iter().enumerate() {
+            if flock.is_some_and(|f| (f - k).abs() > roam) {
+                continue;
+            }
             let na = a + r.dir * k / rr;
             let ca = na + r.dir * k.signum() * CLAW_AHEAD_M / rr;
             let g = self.rig_ground(ca);
@@ -175,12 +245,8 @@ impl Sim {
                 for s in [-2.0, 0.0, 2.0] {
                     let p = (g.0 - g.0 / gr * (d as f64 + 0.5) - g.1 / gr * s, g.1 - g.1 / gr * (d as f64 + 0.5) + g.0 / gr * s);
                     let c = cell_of(p);
-                    if self.loose.contains(&c) {
-                        continue;
-                    }
-                    let h = self.rig_hardness(c);
-                    if h > 0 && h <= hardest {
-                        score += h as f64;
+                    if self.tiller_takes(c, hardest) {
+                        score += self.rig_hardness(c) as f64;
                     }
                 }
             }
@@ -194,9 +260,11 @@ impl Sim {
                 best = Some((score, k));
             }
         }
-        let k = match best {
-            Some((_, k)) => k,
-            None => 12.0 + 8.0 * crate::noise::unit(r.seed ^ self.tick),
+        let k = match (best, far, flock) {
+            (_, Some(f), _) => f.signum() * (f.abs() - 0.5 * roam).min(60.0),
+            (Some((_, k)), _, _) => k,
+            (None, _, Some(f)) if f.abs() > 0.5 * roam => f.signum() * (12.0 + 8.0 * crate::noise::unit(r.seed ^ self.tick)),
+            _ => 12.0 + 8.0 * crate::noise::unit(r.seed ^ self.tick),
         };
         if k < 0.0 {
             r.dir = -r.dir;

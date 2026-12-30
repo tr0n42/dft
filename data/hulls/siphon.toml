@@ -1,0 +1,105 @@
+# The siphon's sheet (units/hulls.rs; economy.rs HullSpec; the rig: units/rig_siphon.rs). It drinks
+# cool liquids at the surface (seas, lakes) through its proboscis, the air where there is no
+# liquid, and (the swarm's own, its hull on) buried liquid through a bore stylet: pockets, a magma
+# layer, the liquid outer core once the swarm has eaten down to it. Built only while one of those
+# is in its reach from the busiest flock (siphon_useful), so never on a dry airless rubble pile.
+# A Normal siphon drinks about 12 t/s of water while drinking, some 10 t/s with its unloads.
+title = "SIPHON"
+does = "drinks seas, buried liquid and air for the swarm"
+enabled = false
+elite = false
+research = false
+kg = 25000            # a long abdomen, six legs, a proboscis and its pump (kg)
+e = 1000              # about twenty cutters' energy: it drinks some forty cutters' worth of mass
+build_s = 30
+keep = 2
+per_cutters = 0
+after_min = 5         # not in the first minutes, when every joule goes to the first cutters
+
+[[line]]
+name = "Pumps"
+level = [
+  { name = "Wider bore", kg = 15000, e = 10000, does = "+40% drunk a second", mult = { "siphon_rate" = 1.4 } },
+  { name = "Twin pumps", kg = 40000, e = 28000, does = "+40% drunk a second", mult = { "siphon_rate" = 1.4 } },
+  { name = "Gut pumps", kg = 90000, e = 60000, does = "+50% drunk a second", mult = { "siphon_rate" = 1.5 } },
+]
+
+[[line]]
+name = "Abdomen"
+level = [
+  { name = "Distended gut", kg = 12000, e = 8000, does = "+50% held, unloads 20% quicker", mult = { "siphon_tank_t" = 1.5, "siphon_unload_s" = 0.8 } },
+  { name = "Courier sacs", kg = 35000, e = 22000, does = "unloads 40% quicker", mult = { "siphon_unload_s" = 0.6 } },
+]
+
+[[line]]
+name = "Reach"
+level = [
+  { name = "Long proboscis", kg = 10000, e = 7000, does = "+30% reach, +50% depth", mult = { "siphon_reach_m" = 1.3, "siphon_depth_m" = 1.5 } },
+  { name = "Scent glands", kg = 30000, e = 20000, does = "+60% distance it looks for liquid", mult = { "siphon_seek_m" = 1.6 } },
+]
+
+[[line]]
+name = "Deep stylet"
+after = "Reach:1"
+level = [
+  { name = "Bore stylet", kg = 20000, e = 15000, does = "bores 80% deeper for buried liquid", mult = { "siphon_deep_m" = 1.8 } },
+  { name = "Core stylet", kg = 70000, e = 50000, does = "bores 2.5x deeper: the liquid outer core", mult = { "siphon_deep_m" = 2.5 } },
+]
+
+[[line]]
+name = "Gills"
+level = [
+  { name = "Grille vanes", kg = 10000, e = 7000, does = "+60% air drawn", mult = { "siphon_air_kg_s" = 1.6 } },
+  { name = "Bellows", kg = 35000, e = 22000, does = "+60% air drawn", mult = { "siphon_air_kg_s" = 1.6 } },
+]
+
+[[meta]]
+key = "siphon"
+name = "SIPHON"
+does = "the swarm builds siphons: seas, buried liquid and air drunk"
+cores = 60
+kg = 6.0e8
+set = { "hulls.siphon.enabled" = 1, "hulls.siphon.research" = 1 }
+branch = "HULLS"
+hull = "siphon"
+order = 110
+
+[[meta]]
+key = "siphon-elite"
+name = "ELITE SIPHON"
+does = "siphons built Elite: two proboscises, drinking on while it unloads"
+after = ["siphon"]
+cores = 150
+kg = 1.8e9
+set = { "hulls.siphon.elite" = 1 }
+branch = "HULLS"
+hull = "siphon"
+order = 410
+
+[[meta]]
+key = "siphon-more"
+name = "SIPHON HERD"
+does = "one more siphon out at once"
+after = ["siphon"]
+cores = 30
+kg = 2.7e8
+growth = 2.0
+max = 3
+economy = { "hulls.siphon.keep" = 1 }
+branch = "HULLS"
+hull = "siphon"
+order = 111
+
+[[meta]]
+key = "siphon-cheap"
+name = "SIPHON PATTERNS"
+does = "siphons cost a third less to build"
+after = ["siphon"]
+cores = 25
+kg = 2.0e8
+growth = 2.0
+max = 2
+economy = { "hulls.siphon.kg" = -4000, "hulls.siphon.e" = -170 }
+branch = "HULLS"
+hull = "siphon"
+order = 112

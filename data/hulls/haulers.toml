@@ -1,0 +1,59 @@
+# The haulers' sheet: their unlock and branch (Benjamin, 29 Dec 2026: "After that we get the meta
+# upgrade for a hauler"; "we'll star surrounding a body when haulers come into play"). With them
+# the cutters hand their loads to haulers instead of flying home, and the mother swarm grows round
+# the body and comes down with the ground. Its branch's name matches tutorial 0's own.
+title = "HAULERS"
+does = "take the cutters' loads up to the mother swarm"
+elite = false
+research = false
+
+[[line]]
+name = "Thrusters"
+level = [
+  { name = "Thrusters", kg = 4000, e = 5000, does = "+25% flight speed", upgrade = ["thrusters"] },
+  { name = "Thrusters II", kg = 50000, e = 50000, does = "+25% flight speed", upgrade = ["thrusters"] },
+]
+
+[[line]]
+name = "Hauling capacity"
+level = [
+  { name = "Hauling capacity", kg = 6000, e = 8000, does = "+50% hold", upgrade = ["hauler hold"] },
+  { name = "Hauling capacity II", kg = 40000, e = 40000, does = "+50% hold", upgrade = ["hauler hold"] },
+]
+
+[[line]]
+name = "Lean drives"
+after = "Thrusters:1"
+level = [
+  { name = "Lean drives", kg = 12000, e = 15000, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
+  { name = "Lean drives II", kg = 100000, e = 80000, does = "-40% drive draw", mult = { "hauler.upkeep" = 0.6 } },
+]
+
+[[line]]
+name = "Clamps"
+after = "Hauling capacity:1"
+level = [
+  { name = "Quick clamps", kg = 20000, e = 25000, does = "+40% load rate", upgrade = ["loading and unloading"] },
+]
+
+[[meta]]
+key = "haulers"
+name = "HAULERS"
+does = "haulers: the swarm surrounds the body"
+after = ["cargo"]
+core_n = 2
+kg = 5000000
+set = { "seed_swarm.haulers" = 1, "seed_swarm.cutters_home" = 0, "seed_swarm.mother_holds" = 0, "seed_swarm.mother_max_m" = 0, "recipe.ahead.hauler" = 2, "hulls.haulers.research" = 1 }
+branch = "HULLS"
+order = 16
+
+[[meta]]
+key = "haulers-elite"
+name = "ELITE HAULERS"
+does = "haulers built Elite: faster, bigger holds"
+after = ["haulers"]
+core_n = 6
+kg = 200000000
+set = { "hulls.haulers.elite" = 1 }
+branch = "HULLS"
+order = 316

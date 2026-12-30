@@ -1,26 +1,108 @@
-# The tiller's sheet (units/hulls.rs; economy.rs HullSpec). Draft numbers, to be set by its own pass.
+# The tiller's sheet (units/hulls.rs; economy.rs HullSpec; its rig: src/units/rig_tiller.rs).
+# The first hull on the ladder: cheap, built early, a help on hard ground it can crunch (hardness
+# 6 and under; iron-nickel is 7, diamond 10). It loosens the ground ahead of the flocks, so cutters
+# pick up in half a second what they would cut in 3 s (chondrite, the starter's doubled cutters) to
+# 18 s (hardness 7); it pays half what a cutter would have spent breaking that rock. Built only
+# while a working flock has ground worth crunching (a cutter would spend 4 s or more on a cell)
+# within its reach (rig_tiller.rs `tiller_useful`): on tutorial 0's chondrite, mostly never.
+# 30 Dec, 500 m bodies, 2 seeds: on a stony shard 3-8 tillers made the core 2-4% sooner and 90%
+# eaten 5-7% sooner; on a metal-rich body the core 6% sooner with 8. Numbers to be rebalanced in
+# the economy test; keep them in proportion.
 title = "TILLER"
-does = "crunches soft ground ahead of the flocks: half loosened in place, half thrown"
+does = "crunches the ground ahead of the flocks: half loosened where it lies, half thrown"
 enabled = false
 elite = false
 research = false
-kg = 20000
-e = 3000
+kg = 20000          # 20 t: 200 cutters' mass
+e = 2000            # 2 GJ
 build_s = 30
-keep = 3
-per_cutters = 120
+keep = 6
+per_cutters = 150   # one more for each 150 cutters, up to `keep`
 
+# Its run-tree branch (units/research.rs): each level multiplies its own numbers (rig_tiller.rs,
+# read through `knob`). Costs as tutorial 0's levels (12-132 t, 8-88 GJ), the dearer later.
 [[line]]
 name = "Claws"
 level = [
   { name = "Hooked claws", kg = 8000, e = 4000, does = "+30% crunch rate", mult = { "tiller_rate" = 1.3 } },
+  { name = "Serrated claws", kg = 20000, e = 10000, does = "+30% crunch rate", mult = { "tiller_rate" = 1.3 } },
+  { name = "Rending claws", kg = 45000, e = 24000, does = "+40% crunch rate", mult = { "tiller_rate" = 1.4 } },
 ]
 
+[[line]]
+name = "Tines"
+level = [
+  { name = "Long tines", kg = 12000, e = 6000, does = "reaches 50% deeper", mult = { "tiller_reach_m" = 1.5 } },
+  { name = "Deep tines", kg = 30000, e = 15000, does = "reaches 33% deeper", mult = { "tiller_reach_m" = 1.33 } },
+]
+
+[[line]]
+name = "Gait"
+level = [
+  { name = "Loping gait", kg = 10000, e = 5000, does = "+50% lurch speed", mult = { "tiller_step_m" = 1.5 } },
+  { name = "Galloping gait", kg = 25000, e = 12000, does = "+50% lurch speed, +15% crunch rate", mult = { "tiller_step_m" = 1.5, "tiller_rate" = 1.15 } },
+]
+
+[[line]]
+name = "Teeth"
+after = "Claws:1"
+level = [
+  { name = "Iron teeth", kg = 25000, e = 15000, does = "crunches hardness 7 (iron-nickel)", mult = { "tiller_hardest" = 1.17 } },
+  { name = "Diamond teeth", kg = 60000, e = 36000, does = "crunches hardness 8 (Elite: 10)", mult = { "tiller_hardest" = 1.15 } },
+]
+
+[[line]]
+name = "Gizzard"
+after = "Claws:2"
+level = [
+  { name = "Lean gizzard", kg = 15000, e = 8000, does = "-20% energy to break rock", mult = { "tiller_thrift" = 0.8 } },
+  { name = "Cold gizzard", kg = 40000, e = 20000, does = "-25% energy to break rock", mult = { "tiller_thrift" = 0.75 } },
+]
+
+# Its meta-tree entries (the Forge, src/master.rs): the unlock, the Elite, and boosts.
 [[meta]]
 key = "tiller"
 name = "Tiller"
-does = "the swarm builds tillers"
-cores = 2
+does = "the swarm builds tillers; their branch opens"
+cores = 20
+kg = 2.0e8
 set = { "hulls.tiller.enabled" = 1, "hulls.tiller.research" = 1 }
 branch = "HULLS"
 order = 20
+
+[[meta]]
+key = "tiller-elite"
+name = "Seam-follower"
+does = "Elite tillers: hardness 8, half as deep again, 25% faster"
+cores = 50
+kg = 6.0e8
+after = ["tiller"]
+set = { "hulls.tiller.elite" = 1 }
+branch = "HULLS"
+order = 320
+
+[[meta]]
+key = "tiller-pack"
+name = "Tiller pack"
+does = "+1 tiller out at once"
+cores = 15
+kg = 1.0e8
+growth = 1.8
+max = 3
+after = ["tiller"]
+economy = { "hulls.tiller.keep" = 1 }
+branch = "HULLS"
+order = 21
+
+[[meta]]
+key = "tiller-moulds"
+name = "Tiller moulds"
+does = "-4 t a tiller, built 8 s sooner"
+cores = 10
+kg = 1.0e8
+growth = 1.6
+max = 3
+after = ["tiller"]
+economy = { "hulls.tiller.kg" = -4000, "hulls.tiller.build_s" = -8 }
+branch = "HULLS"
+order = 22

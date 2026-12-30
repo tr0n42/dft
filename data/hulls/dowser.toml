@@ -1,0 +1,103 @@
+# The dowser's sheet (units/hulls.rs; economy.rs HullSpec; its machine units/rig_dowser.rs).
+# HULLS 7 of 14, stage 3. Its sight is the screen's (the sim has no fog); built by the swarm it
+# also cracks the rock round its plate, which cutters cut in half the time and go for first.
+# Built while the flocks work hard rock it can crack (dowser_useful).
+title = "DOWSER"
+does = "slams the ground and listens: the rock under the flocks cracked for the cutters"
+enabled = false
+elite = false
+research = false
+kg = 25000
+e = 5000
+build_s = 40
+keep = 2
+per_cutters = 3000
+
+# SOUNDING: its own numbers (knob names in rig_dowser.rs).
+[[line]]
+name = "Range"
+level = [
+  { name = "Deep geophones", kg = 12000, e = 8000, does = "+20% first reach, +25% range", mult = { "dowser_reach_m" = 1.2, "dowser_range_m" = 1.25 } },
+  { name = "Geophone array", kg = 36000, e = 24000, does = "+25% range, +20% reach a slam", mult = { "dowser_range_m" = 1.25, "dowser_gain_m" = 1.2 } },
+]
+
+[[line]]
+name = "Hammer"
+level = [
+  { name = "Heavy anvil", kg = 10000, e = 6000, does = "+30% slams", mult = { "dowser_rate" = 1.3 } },
+  { name = "Ram anvil", kg = 30000, e = 20000, does = "+30% slams, -30% listening", mult = { "dowser_rate" = 1.3, "dowser_listen_s" = 0.7 } },
+]
+
+[[line]]
+name = "Crack"
+level = [
+  { name = "Shatter plate", kg = 14000, e = 9000, does = "+30% crack reach", mult = { "dowser_crack" = 1.3 } },
+  { name = "Resonant plate", kg = 42000, e = 28000, does = "+30% crack reach, deeper", mult = { "dowser_crack" = 1.3, "dowser_crack_max_m" = 1.25 } },
+  { name = "Rock splitter", kg = 96000, e = 64000, does = "cracks rock a step harder", mult = { "dowser_crack_hard" = 1.15 } },
+]
+
+[[line]]
+name = "Teeth"
+level = [
+  { name = "Jolt teeth", kg = 8000, e = 5000, does = "+50% ground loosened", mult = { "dowser_loosen" = 1.5 } },
+  { name = "Shock teeth", kg = 24000, e = 16000, does = "+50% ground loosened", mult = { "dowser_loosen" = 1.5 } },
+]
+
+[[line]]
+name = "Tuning"
+after = "Crack:1"
+level = [
+  { name = "Tuned wave", kg = 16000, e = 10000, does = "-25% crack energy", mult = { "dowser_crack_e" = 0.75 } },
+  { name = "Phased wave", kg = 48000, e = 32000, does = "-25% crack energy", mult = { "dowser_crack_e" = 0.75 } },
+]
+
+[[meta]]
+key = "dowser"
+name = "Dowser"
+does = "the swarm builds dowsers"
+cores = 45
+kg = 4.5e8
+set = { "hulls.dowser.enabled" = 1, "hulls.dowser.research" = 1 }
+branch = "HULLS"
+hull = "dowser"
+order = 80
+
+[[meta]]
+key = "dowser-elite"
+name = "Listening ear"
+does = "Elite dowsers: half as far again, hear the core"
+cores = 110
+kg = 1.35e9
+after = ["dowser"]
+set = { "hulls.dowser.elite" = 1 }
+branch = "HULLS"
+hull = "dowser"
+order = 380
+
+[[meta]]
+key = "dowser-pack"
+name = "Dowser pack"
+does = "+1 dowser out at once"
+cores = 30
+kg = 3.0e8
+growth = 2.0
+max = 3
+after = ["dowser"]
+economy = { "hulls.dowser.keep" = 1 }
+branch = "HULLS"
+hull = "dowser"
+order = 81
+
+[[meta]]
+key = "dowser-lean"
+name = "Lean dowser"
+does = "-20% dowser cost"
+cores = 20
+kg = 2.2e8
+growth = 1.8
+max = 3
+after = ["dowser"]
+economy = { "hulls.dowser.kg" = -5000, "hulls.dowser.e" = -1000 }
+branch = "HULLS"
+hull = "dowser"
+order = 82

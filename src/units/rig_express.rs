@@ -34,25 +34,33 @@
 use super::*;
 
 impl Sim {
-    /// Whether a express has work here now (units/hulls.rs builds one only then; a live flock is
-    /// already asked for).
+    /// Whether express couriers have work here now (units/hulls.rs builds one only then; a live
+    /// flock is already asked for): cutters standing at their flocks with loads, waiting for a
+    /// hauler, at least `express_wait_min` of them and a fiftieth of all the cutters out. None
+    /// ever wait where the cutters fly their own loads home (the small start,
+    /// `seed_swarm.cutters_home`), so none are built there.
     pub(crate) fn express_useful(&self) -> bool {
-        true
+        if self.eco.seed_swarm.cutters_home {
+            return false;
+        }
+        let waiting = self.slots_waiting() as f64;
+        waiting >= self.knob("express_wait_min", 40.0).max(1.0) && waiting >= self.harvesters_alive() as f64 * 0.02
     }
     pub(super) fn express_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
         let oc = r.tier == Tier::Overclocked;
-        // Upgradeable (the run tree's DISPATCH): throughput (cutters' loads
-        // taken a second: a kg flow of whatever they carry), hot spots served
-        // at once, how fast it moves to a new one, how far its ropes reach.
-        let loads = self.world.tune.get("express_loads_s", 12.0) * if oc { 3.0 } else { 1.0 } * pace;
+        // Upgradeable (the run tree's express branch, data/hulls/express.toml, through `knob`):
+        // throughput (cutters' loads taken a second: a kg flow of whatever they carry), hot
+        // spots served at once, how fast it moves to a new one, how far its ropes reach, how
+        // fast the column climbs, what the lift costs.
+        let loads = self.knob("express_loads_s", 12.0) * if oc { 3.0 } else { 1.0 } * pace;
         let loads = (loads + crate::noise::unit(rig_hash(r.seed, self.tick as i64, 30))).floor() as usize;
-        let spots = self.world.tune.get("express_spots", 2.0).round().max(1.0) as usize + if elite { 1 } else { 0 };
-        let shift = self.world.tune.get("express_shift_m_s", 20.0) * if elite { 1.25 } else { 1.0 };
-        let reach = self.world.tune.get("express_reach_m", 140.0);
-        let climb = self.world.tune.get("express_climb_m_s", 24.0) * if oc { 4.0 } else { 1.0 };
-        let e_per_t = self.world.tune.get("express_e_per_t", 0.05);
+        let spots = self.knob("express_spots", 2.0).round().max(1.0) as usize + if elite { 1 } else { 0 };
+        let shift = self.knob("express_shift_m_s", 20.0) * if elite { 1.25 } else { 1.0 };
+        let reach = self.knob("express_reach_m", 140.0);
+        let climb = self.knob("express_climb_m_s", 24.0) * if oc { 4.0 } else { 1.0 };
+        let e_per_t = self.knob("express_e_per_t", 0.05);
         if r.pts.len() < 4 {
             r.pts = vec![(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
         }
@@ -198,7 +206,7 @@ impl Sim {
             // rate; THROAT three times that (the accuracy critic, 28 Dec: Normal paid a seventh
             // of the lift on a big body, THROAT 60% of it). Only from spare energy, through
             // `rig_pay`.
-            let eff = self.world.tune.get("express_lift_eff", 0.8).clamp(0.05, 1.0);
+            let eff = self.knob("express_lift_eff", 0.8).clamp(0.05, 1.0);
             let per_t = (self.rig_lift_cost(1000.0, climb_m) / eff).max(e_per_t) * if oc { 3.0 } else { 1.0 };
             let spare = (self.energy - self.energy_floor()).max(0.0);
             if per_t > 0.0 {

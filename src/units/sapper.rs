@@ -64,6 +64,11 @@ pub struct Sapper {
     pub(super) kt: f64,
 }
 
+/// How many times slower each point of hardness makes the ground for the hull's stall rule
+/// (`flock_hard`): economy.toml's own hardness step, which `stall_ratio` (3: granite and
+/// harder) was set by, whatever step an economy cuts at.
+const HARD_STEP: f64 = 1.6;
+
 /// Farthest a sapper drills sideways to keep clear of tunnelers (m).
 pub(super) const SIDEWAYS_MAX_M: f64 = 200.0;
 
@@ -2936,10 +2941,16 @@ impl BlastJob {
 }
 
 impl Sim {
+    /// A sapper's yield (kt): the economy's, times the run tree's `sapper_yield` (the hull's
+    /// branch, data/hulls/sapper.toml; 1 until researched).
+    pub(super) fn sapper_kt(&self) -> f64 {
+        self.eco.units.sapper.yield_kt * self.rmult("sapper_yield")
+    }
+
     /// A sapper's blast radius (m) for its yield.
     pub(super) fn sapper_radius(&self) -> f64 {
         let sp = &self.eco.units.sapper;
-        sp.radius_m_per_cbrt_kt * sp.yield_kt.max(0.0).cbrt()
+        sp.radius_m_per_cbrt_kt * self.sapper_kt().max(0.0).cbrt()
     }
 
     /// How deep a sapper goes off (m under the ground where it landed): from
@@ -2947,10 +2958,51 @@ impl Sim {
     pub(super) fn sapper_depth(&self) -> f64 {
         let sp = &self.eco.units.sapper;
         if sp.depth_m_per_cbrt_kt > 0.0 {
-            sp.depth_m_per_cbrt_kt * sp.yield_kt.max(0.0).cbrt()
+            sp.depth_m_per_cbrt_kt * self.sapper_kt().max(0.0).cbrt()
         } else {
             self.sapper_radius() + sp.bury_m
         }
+    }
+
+    /// How hard the ground flock `i` has been cutting lately is, as the hull's rule reads it
+    /// (units/hulls.rs builds sappers while a flock is past `stall_ratio`): its cuts' mix
+    /// (by mass, the last 200 t or so), each material's hardness as times slower than
+    /// hardness-3 rock at HARD_STEP a point, the step `stall_ratio` was set by ("granite and
+    /// harder"). (The timing rule, `flock_stall`, never reached 3 in a tutorial economy: its
+    /// hardness step is 1.2, so granite cuts only 1.7 times slower, and slope falls and specks
+    /// are picked up as loose; on the sapper testbed granite read 1.3 to 2.2 and no sapper was
+    /// ever built. 30 Dec.) A flock cutting faster than in hardness-3 rock is eating loose
+    /// ground (a blast's column, a slide) and isn't stalled whatever it is made of. 0 if it
+    /// has cut too little to tell.
+    pub(super) fn flock_hard(&self, i: usize) -> f64 {
+        let timing = self.flock_stall(i);
+        if timing < 1.0 {
+            return timing;
+        }
+        let Some(mix) = self.flock_mix.get(i) else { return timing };
+        let (mut w, mut sum) = (0.0, 0.0);
+        for &(m, kg) in mix.iter().filter(|e| e.1 > 0.0) {
+            let mt = self.world.planet.mats.get(m);
+            if mt.state != State::Solid {
+                continue;
+            }
+            w += kg as f64;
+            sum += kg as f64 * HARD_STEP.powf((mt.hardness as f64).max(1.0) - 3.0);
+        }
+        if w > 0.0 { sum / w } else { timing }
+    }
+
+    /// The hull's stall measure when the swarm builds sappers itself, else the old timing one
+    /// (the replicator's bays, the tests).
+    fn stall_of(&self, i: usize) -> f64 {
+        if self.hull_on("sapper") { self.flock_hard(i) } else { self.flock_stall(i) }
+    }
+
+    /// Where the hull's rule orders a sapper: `stall_ratio` times the run tree's `sapper_stall`
+    /// (a survey line lowers it, sending sappers to softer ground too).
+    fn stall_line(&self) -> f64 {
+        let sp = &self.eco.units.sapper;
+        if self.hull_on("sapper") { sp.stall_ratio * self.rmult("sapper_stall") } else { sp.stall_ratio }
     }
 
     /// How much slower than in hardness-3 rock flock `i` has been cutting
@@ -2971,12 +3023,15 @@ impl Sim {
     pub(super) fn stalled_sites(&self) -> Vec<(usize, f64)> {
         let sp = &self.eco.units.sapper;
         let keep_off = self.sapper_radius() * sp.loosen_top.max(1.0) * 2.0;
+        let line = self.stall_line();
         let mut out: Vec<(usize, f64)> = self
             .live_sites()
             .into_iter()
             .filter_map(|i| {
-                let k = self.flock_stall(i);
-                if k < sp.stall_ratio {
+                let k = self.stall_of(i);
+                // (A flock that has cut too little to tell is never stalled: with the line at
+                // 0, as while a built sapper is launched, every other flock is, worst first.)
+                if k < line || k <= 0.0 && self.hull_on("sapper") {
                     return None;
                 }
                 let (x, y) = self.site_pos(i);
@@ -2992,7 +3047,9 @@ impl Sim {
     /// ordering), else the flock where the going is hardest (slowest per kg
     /// lately), away from where other sappers are headed.
     pub(super) fn sapper_site(&self) -> Option<usize> {
-        if self.eco.units.sapper.stall_ratio > 0.0 {
+        // (A sapper the swarm built (units/hulls.rs) is launched with the line at 0: the
+        // flock on the hardest ground, then.)
+        if self.eco.units.sapper.stall_ratio > 0.0 || self.units.summoning && self.hull_on("sapper") {
             if let Some(&(i, _)) = self.stalled_sites().first() {
                 return Some(i);
             }
@@ -3034,9 +3091,19 @@ impl Sim {
         let start = self.mother_over(a);
         let id = self.units.new_id();
         let want = self.sapper_depth();
-        let kt = self.eco.units.sapper.yield_kt;
+        let kt = self.sapper_kt();
         self.units.sappers.push(Sapper { id, state: SapState::Fly, pos: start, prev: start, moved_at: self.tick, goal, path: Vec::new(), along: 0.0, drilled: 0.0, armed_s: 0.0, want, ground_r: g, fissile, side: (0.0, 0.0), sideways: 0.0, kt });
         self.director_log_push(format!("a sapper is sent where the cutters struggle ({:.0} m deep, {} kt)", want, kt));
+        // (The hull's branch, `sapper_gap`: the next one sooner. units/hulls.rs set the next
+        // order `order_gap_s` after this one's; it is moved to that gap times the factor, from
+        // the same start. A built one leaves `build_s` (20 s) after its order, well inside
+        // the gap, so the next order is still to come. Once only, for the one launched.)
+        let quick = self.rmult("sapper_gap");
+        if self.units.summoning && self.hull_on("sapper") && quick != 1.0 {
+            let gap = self.ticks(self.eco.units.sapper.order_gap_s.max(1.0));
+            let from = self.units.next_sapper_tick.saturating_sub(gap);
+            self.units.next_sapper_tick = from + self.ticks(self.eco.units.sapper.order_gap_s.max(1.0) * quick);
+        }
     }
 
     /// The sapper test (Benjamin, 7 Dec): a sapper made at once, free, with
@@ -3125,10 +3192,47 @@ impl Sim {
     }
 
     pub(super) fn sappers_work(&mut self) {
+        // (DFT_SAPPERDBG=1: once a game minute, how hard each flock finds its ground, as the
+        // director's stall reckoning sees it.)
+        if crate::flag!("DFT_SAPPERDBG") && self.tick % self.ticks(60.0).max(1) == 0 {
+            let v: Vec<String> = self
+                .live_sites()
+                .into_iter()
+                .map(|i| {
+                    let top = self.flock_mix.get(i).and_then(|m| m.iter().filter(|e| e.1 > 0.0).max_by(|a, b| a.1.total_cmp(&b.1)).copied());
+                    let name = top.map_or("-".to_string(), |(m, _)| { let mt = self.world.planet.mats.get(m); format!("{}/{}", mt.name, mt.hardness) });
+                    format!("{i}:{:.2}/{:.2}:{name}", self.flock_stall(i), self.stall_of(i))
+                })
+                .collect();
+            let core = self.prize.as_ref().map_or(String::new(), |p| {
+                let mut ms: std::collections::BTreeMap<String, u32> = Default::default();
+                for &c in p.cells.iter() {
+                    let m = self.world.material(c.0, c.1);
+                    if m != VACUUM {
+                        let mt = self.world.planet.mats.get(m);
+                        *ms.entry(format!("{}{}", mt.name, if self.loose.contains(&c) { "(loose)" } else { "" })).or_default() += 1;
+                    }
+                }
+                let few: Vec<String> = if p.left <= 4 {
+                    p.cells.iter().filter(|&&c| self.world.material(c.0, c.1) != VACUUM).map(|&c| {
+                        let open = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|d| self.world.material(c.0 + d.0, c.1 + d.1) == VACUUM).count();
+                        format!("{c:?} r {:.1} open {open} res {:?} prog {:?} frac {} sites {}", len(mid(c)), self.reserved.get(&c), self.progress.get(&c), self.fractured.contains(&c), self.live_sites().len())
+                    }).collect()
+                } else { Vec::new() };
+                format!(" core left {} {:?} {:?}", p.left, ms, few)
+            });
+            eprintln!("sapperdbg {:.0} s: flocks [{}] stalled {} far stalled {} sappers {}{core}", self.time(), v.join(" "), self.stalled_sites().len(), self.far_stalled().len(), self.units.sappers.len());
+        }
         if self.units.sappers.is_empty() {
             return;
         }
-        let sp = self.eco.units.sapper.clone();
+        let mut sp = self.eco.units.sapper.clone();
+        // (The hull's branch: faster in flight, crawling and drilling; a shorter countdown.)
+        let quick = self.rmult("sapper_speed");
+        sp.fly_speed *= quick;
+        sp.crawl_speed *= quick;
+        sp.drill_speed *= quick;
+        sp.arm_s *= self.rmult("sapper_arm");
         let mut blasts = Vec::new();
         for k in 0..self.units.sappers.len() {
             let mut s = self.units.sappers[k].clone();
@@ -5685,7 +5789,8 @@ impl Sim {
         let sp = &self.eco.units.sapper;
         let r = sp.radius_m_per_cbrt_kt * yield_kt.max(0.0).cbrt();
         let column = sp.depth_m_per_cbrt_kt > 0.0;
-        let lt = sp.loosen_top.max(1.0);
+        // (The hull's branch widens the loosened column: `sapper_loosen`.)
+        let lt = sp.loosen_top.max(1.0) * self.rmult("sapper_loosen");
         let up = unit_of(at);
         let side = (-up.1, up.0);
         // The surface over it, looked at either side of its own shaft
@@ -8829,7 +8934,9 @@ impl Sim {
     /// blows the machines away: see `AirBlast`.)
     pub(super) fn blast_harm(&mut self, at: (f64, f64), top: (f64, f64), r: f64) {
         let sp = &self.eco.units.sapper;
-        let (reach, harm_r) = (r + sp.kill_margin_m, sp.hauler_harm_r * r);
+        // (The hull's branch: `sapper_harm` under 1 spares more of the swarm round it.)
+        let harm = self.rmult("sapper_harm");
+        let (reach, harm_r) = (r + sp.kill_margin_m * harm, sp.hauler_harm_r * r * harm);
         let killed = self.wreck_cutters(&|p| dist2(p, at) <= reach * reach);
         self.units.blast_kills += killed;
         let life = self.eco.hauler.life_s;
@@ -8925,12 +9032,16 @@ impl Sim {
         }
         let side = (-up.1, up.0);
         let margin = self.eco.units.sapper.kill_margin_m;
-        let hit = move |p: (f64, f64)| {
+        let hit_at = move |p: (f64, f64), wreck: f64| {
             let (dx, dy) = (p.0 - at.0, p.1 - at.1);
             let (along, x) = (dx * up.0 + dy * up.1, dx * side.0 + dy * side.1);
-            x.abs() > lo && x.abs() <= hi && along >= -r && along <= depth + margin + 0.5 * x.abs() && (if heave > 0.0 { super::fissure::heave_v(v0, heave, x) } else { spall_v(v0, depth, x) }) >= SPALL_WRECK_MPS
+            x.abs() > lo && x.abs() <= hi && along >= -r && along <= depth + margin + 0.5 * x.abs() && (if heave > 0.0 { super::fissure::heave_v(v0, heave, x) } else { spall_v(v0, depth, x) }) >= wreck
         };
-        let killed = self.wreck_cutters(&hit);
+        let hit = move |p: (f64, f64)| hit_at(p, SPALL_WRECK_MPS);
+        // (The hull's branch, `sapper_harm` under 1: the cutters ride out a harder jump; the
+        // walkers and animals as before.)
+        let wreck = SPALL_WRECK_MPS / self.rmult("sapper_harm").max(0.05);
+        let killed = self.wreck_cutters(&move |p| hit_at(p, wreck));
         self.units.blast_kills += killed;
         let hp = self.eco.units.forester.hp;
         let mut walkers = 0u64;

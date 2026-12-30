@@ -126,6 +126,9 @@ pub struct UpgradeSpec {
     pub does: String,
     pub kg: f64,
     pub cores: f64,
+    /// Whole cores it costs (Benjamin, 29 Dec: "It costs two cores, which we have"), beside any
+    /// core value.
+    pub core_n: f64,
     #[serde(default = "one_f")]
     pub growth: f64,
     #[serde(default = "one_u")]
@@ -227,6 +230,12 @@ impl Campaign {
                     if u.hull.is_empty() {
                         u.hull = kind.clone();
                     }
+                    // (A hull's own unlock comes after the haulers, as Benjamin laid the early
+                    // steps out on 29 Dec: cutter upgrades, the Forge, the storage ship, haulers,
+                    // then the hulls.)
+                    if u.after.is_empty() && u.branch == "HULLS" && u.key == kind {
+                        u.after = vec!["haulers".to_string()];
+                    }
                     more.push(u);
                 }
             }
@@ -274,6 +283,8 @@ pub struct RunReport {
     /// All the swarm's mass as it left (kg, physical), the core in it; the energy it left with (E,
     /// lost). The credit its materials' multipliers added (kg of credited mass, not matter).
     pub haul_kg: f64,
+    /// What the swarm had no room to carry home and left behind (kg).
+    pub left_kg: f64,
     pub bonus_kg: f64,
     pub energy_lost: f64,
     /// Of the body: the share eaten.
@@ -417,6 +428,8 @@ pub struct Master {
     pub cores: Vec<CoreHeld>,
     pub core_value: f64,
     pub spent_cores: f64,
+    /// Whole cores spent (an upgrade's `core_n`): the cores held less these can still pay.
+    pub spent_core_n: u32,
     /// The Forge's upgrades bought, by key.
     pub levels: BTreeMap<String, u32>,
     /// Light-years travelled and jumps made.
@@ -636,15 +649,27 @@ impl Master {
         Some((u.kg * g, u.cores * g))
     }
 
+    /// Whole cores not yet spent.
+    pub fn cores_free(&self) -> u32 {
+        (self.cores.len() as u32).saturating_sub(self.spent_core_n)
+    }
+
+    /// The whole cores the next level of an upgrade costs.
+    pub fn cost_n(&self, camp: &Campaign, key: &str) -> u32 {
+        camp.upgrade(key).map_or(0, |u| (u.core_n * u.growth.powi(self.level(key) as i32)).round() as u32)
+    }
+
     /// Buy an upgrade's next level: its mass built from the hold into the city, its core value spent.
     pub fn buy(&mut self, camp: &Campaign, key: &str) -> Result<(), String> {
         let (kg, cores) = self.cost(camp, key).ok_or("at its most")?;
         if !self.can_reach(camp, key) {
             return Err("not yet".into());
         }
-        if kg > self.mass_kg() + 1e-6 || cores > self.core_value + 1e-9 {
+        let n = self.cost_n(camp, key);
+        if kg > self.mass_kg() + 1e-6 || cores > self.core_value + 1e-9 || n > self.cores_free() {
             return Err("not enough".into());
         }
+        self.spent_core_n += n;
         take_share(&mut self.hold, kg);
         self.built_kg += kg;
         self.core_value -= cores;
@@ -691,7 +716,9 @@ impl Master {
 
 /// The starter swarm's load (kg) in an economy: its seed, its cutters, the furnace ship's fuel.
 pub fn starter_kg(eco: &crate::economy::Economy) -> f64 {
-    eco.arrival.seed_kg + eco.seed_swarm.start_harvesters as f64 * eco.harvester.mass_cost + eco.accumulator.start_fuel.values().sum::<f64>()
+    // (Fuel only for a furnace ship or an Accumulator that burns it.)
+    let fuel = if eco.furnace.enabled || eco.accumulator.drop && eco.accumulator.enabled { eco.accumulator.start_fuel.values().sum::<f64>() } else { 0.0 };
+    eco.arrival.seed_kg + eco.seed_swarm.start_harvesters as f64 * eco.harvester.mass_cost + fuel
 }
 
 /// Apply a "meta" economy change ("path+=value;...") to an economy file's tables before it is read.
@@ -774,7 +801,15 @@ impl crate::swarm::Sim {
         // book takes credited value home as matter").
         let l = &self.world.ledger;
         let physical = if l.credited > 0.0 { (1.0 - l.bonus / l.credited).clamp(0.05, 1.0) } else { 1.0 };
-        let credited = if ex.haul_kg > 0.0 { ex.haul_kg } else { self.mass.max(0.0) };
+        let mut credited = if ex.haul_kg > 0.0 { ex.haul_kg } else { self.mass.max(0.0) };
+        let had = credited;
+        // (What the swarm can carry home: its own body's share and its cargo ships' holds; the
+        // rest is left behind.)
+        if self.eco.seed_swarm.carry_kg > 0.0 {
+            // (The holds as they were before the exit broke the ships down.)
+            let holds = if self.eco.storage.enabled { self.storage_cap().max(ex.home_units[2] as f64 * self.eco.storage.ship_kg * self.rmult("cargo.hold")) } else { 0.0 };
+            credited = credited.min(self.eco.seed_swarm.carry_kg + holds);
+        }
         let names = ["CUTTERS", "HAULERS", "CARGO SHIPS", "ENERGY BARGES", "FURNACE SHIPS"];
         let units: BTreeMap<String, u64> = names.iter().zip(ex.home_units).filter(|(_, n)| *n > 0).map(|(k, n)| (k.to_string(), n as u64)).collect();
         let parts: BTreeMap<String, u64> = self.eco.recipe.part.iter().zip(&self.parts.n).filter(|(_, n)| **n > 0).map(|(k, n)| (k.name.clone(), *n)).collect();
@@ -790,6 +825,7 @@ impl crate::swarm::Sim {
             core_kg: prize.map_or(0.0, |x| x.mass_kg),
             core_value: prize.map_or(0.0, |x| x.value),
             haul_kg: credited * physical,
+            left_kg: (had - credited).max(0.0) * physical,
             bonus_kg: credited * (1.0 - physical),
             energy_lost: ex.energy_lost,
             eaten: self.consumed_share(),

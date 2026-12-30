@@ -254,9 +254,10 @@ impl Sim {
         self.launch_opener();
     }
 
-    /// The old Tunneler's numbers, with the ground unit's own over them.
+    /// The old Tunneler's numbers, with the ground unit's own over them (and
+    /// the run tree's factors on those, `opener_spec`).
     pub(super) fn unit_tunneler(&self) -> crate::economy::Tunneler {
-        let u = &self.eco.units.tunneler;
+        let u = &self.opener_spec();
         let mut t = self.eco.tunneler.clone();
         t.upkeep = u.upkeep;
         t.bore_m = u.bore_m;

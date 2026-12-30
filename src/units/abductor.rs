@@ -19,6 +19,24 @@ use crate::production::Unit;
 const FLESH: [(&str, f64); 8] = [("O", 0.65), ("C", 0.18), ("H", 0.10), ("N", 0.03), ("Ca", 0.015), ("P", 0.01), ("K", 0.004), ("S", 0.011)];
 
 impl Sim {
+    /// The abductor's numbers as they stand in this run: the economy's (Elite's already in them)
+    /// times the run tree's factors from its sheet's branch (data/hulls/abductor.toml,
+    /// `abductor_<number>`); 1 each until researched. Its legs, life and flight are the walkers'
+    /// (forester.rs `walker_spec`).
+    pub(super) fn abductor_spec(&self) -> crate::economy::AbductorSpec {
+        let mut s = self.eco.units.abductor.clone();
+        let m = |k: &str| self.rmult(&format!("abductor_{k}"));
+        s.reach_m *= m("reach_m");
+        s.chase_m *= m("chase_m");
+        s.chase_speed *= m("chase_speed");
+        s.bag_kg *= m("bag_kg");
+        s.live_multiplier *= m("live_multiplier");
+        s.laser_m *= m("laser_m");
+        s.laser_every_s *= m("laser_every_s");
+        s.hp *= m("hp");
+        s
+    }
+
     /// Where to send an abductor at direction `from`: the nearest animal no
     /// other abductor is after (or the nearest of all).
     pub(super) fn abductor_goal(&self, from: f64, me: u32) -> Option<f64> {
@@ -28,12 +46,19 @@ impl Sim {
         // there); on the ground: the nearest animal no other abductor is after.
         if me == 0 {
             let angs: Vec<f64> = self.fauna.animals.iter().map(|an| an.pos.1.atan2(an.pos.0)).collect();
-            let mut best: Option<(f64, usize)> = None;
+            // Built by the swarm (its hull sheet): a herd's worth falls with the flight to it (a
+            // minute's flight halves it), as the forester's stands do.
+            let near = self.hull_on("abductor");
+            let speed = if near { self.walker_spec(Unit::Abductor).fly_speed } else { 1.0 };
+            let mut best: Option<(f64, f64)> = None;
             for &a in &angs {
                 if busy(a) {
                     continue;
                 }
-                let n = angs.iter().filter(|&&b| ang_dist(a, b) * r < 200.0).count();
+                let mut n = angs.iter().filter(|&&b| ang_dist(a, b) * r < 200.0).count() as f64;
+                if near {
+                    n /= 1.0 + self.walker_fly_s(a, speed) / 60.0;
+                }
                 if best.is_none_or(|b| n > b.1) {
                     best = Some((a, n));
                 }
@@ -54,7 +79,7 @@ impl Sim {
     /// burst's biomass is credited as the cutters scoop it up; the gore is
     /// drawn by the game. Returns whether it fired.
     pub(super) fn abductor_laser(&mut self, w: &mut Walker, runners: bool) -> bool {
-        let spec = self.eco.units.abductor.clone();
+        let spec = self.abductor_spec();
         // (Its laser recharges between shots.)
         let gap = if runners { spec.laser_every_s * 1.5 } else { spec.laser_every_s };
         if w.laser_at > 0 && self.tick.saturating_sub(w.laser_at) < self.ticks(gap) {
@@ -94,7 +119,7 @@ impl Sim {
     /// A second of an abductor's hunt where it stands: snatch the nearest
     /// animal if in reach, else run it down, else stride to another herd.
     pub(super) fn abductor_hunt(&mut self, w: &mut Walker) {
-        let spec = self.eco.units.abductor.clone();
+        let spec = self.abductor_spec();
         let a = w.pos.1.atan2(w.pos.0);
         let r = len(w.pos).max(1.0);
         // Spitters first: its laser. Then whatever its palps can reach,
@@ -152,7 +177,7 @@ impl Sim {
     pub(super) fn credit_live(&mut self, kg: f64) {
         let comp: std::collections::BTreeMap<String, f64> = FLESH.iter().map(|(e, k)| (e.to_string(), *k)).collect();
         self.stock.add_composition(&self.world.planet.mats.elements, &comp, kg);
-        let credited = kg * self.eco.units.abductor.live_multiplier.max(1.0);
+        let credited = kg * self.abductor_spec().live_multiplier.max(1.0);
         self.mass += credited;
         self.delivered_credited += credited;
         self.window_mined += kg;

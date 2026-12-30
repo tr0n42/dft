@@ -1,0 +1,72 @@
+# The cargo ships' sheet: storage, the unlock that lets the swarm take more home (Benjamin, 29 Dec
+# 2026: "the next meta upgrade is the storage ship so we can take more home"). Without one the
+# swarm carries home only what its own body holds (seed_swarm.carry_kg); with them, their holds
+# as well, a new ship built when they near full (units/cargo.rs). Its branch's name matches
+# tutorial 0's own.
+title = "CARGO SHIPS"
+does = "hold what the swarm gathers and carry it home"
+research = false
+
+[[line]]
+name = "Hatches"
+level = [
+  { name = "Wide hatches", kg = 3000, e = 4000, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
+  { name = "Wide hatches II", kg = 60000, e = 60000, does = "+50% unload rate", mult = { "cargo.unload" = 1.5 } },
+]
+
+[[line]]
+name = "Bulkheads"
+level = [
+  { name = "Bulkheads", kg = 4000, e = 6000, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
+  { name = "Bulkheads II", kg = 50000, e = 50000, does = "+50% hold per ship", mult = { "cargo.hold" = 1.5 } },
+  { name = "Folded holds", kg = 500000, e = 300000, does = "+60% hold per ship", mult = { "cargo.hold" = 1.6 } },
+]
+
+[[line]]
+name = "Lathes"
+after = "Bulkheads:1"
+level = [
+  { name = "Parts lathes", kg = 15000, e = 18000, does = "-15% cutter cost", mult = { "cutter.cost" = 0.85 } },
+]
+
+[[line]]
+name = "Hulls"
+after = "Bulkheads:1"
+level = [
+  { name = "Lean hulls", kg = 20000, e = 25000, does = "-40% hull cost", mult = { "cargo.hull" = 0.6 } },
+]
+
+[[meta]]
+key = "cargo"
+name = "STORAGE SHIP"
+does = "cargo ships: take more home"
+after = ["forge"]
+core_n = 1
+kg = 2000000
+set = { "storage.enabled" = 1, "storage.ship_kg" = 20000000, "storage.hull_kg" = 200000, "storage.hull_e" = 2000, "storage.start_ships" = 1, "storage.build_at" = 0.8, "storage.max_ships" = 60, "hulls.cargo.research" = 1 }
+branch = "SWARM"
+order = 14
+
+[[meta]]
+key = "cargo-big"
+name = "GREAT HOLDS"
+does = "cargo ships hold ten times as much"
+after = ["cargo", "haulers"]
+core_n = 2
+kg = 50000000
+economy = { "storage.ship_kg" = 180000000, "storage.hull_kg" = 400000 }
+branch = "PROVISION"
+order = 19
+
+[[meta]]
+key = "carry"
+name = "SWARM BELLY"
+does = "the swarm carries more home in its own body"
+after = ["cargo"]
+core_n = 1
+kg = 1000000
+growth = 2.0
+max = 5
+economy = { "seed_swarm.carry_kg" = 2000000 }
+branch = "PROVISION"
+order = 28

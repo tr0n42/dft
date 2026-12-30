@@ -79,7 +79,7 @@ fn pick(weights: &[f64], u: f64) -> usize {
 
 /// A body's spec file (as data/bodies/*.toml) for a target.
 pub fn body_text(camp: &Campaign, t: &Target) -> Result<String, String> {
-    let k = camp.kind.iter().find(|k| k.name == t.kind).ok_or_else(|| format!("no kind \"{}\" in data/campaign.toml", t.kind))?;
+    let k = camp.kind.iter().find(|k| k.name.eq_ignore_ascii_case(&t.kind)).ok_or_else(|| format!("no kind \"{}\" in data/campaign.toml", t.kind))?;
     let r = t.radius_m;
     // (A pebble plays its own scenario: cutters only, the small start.)
     let pebble = r <= camp.pebble.radius_max_m();
@@ -92,8 +92,24 @@ pub fn body_text(camp: &Campaign, t: &Target) -> Result<String, String> {
     s.push_str(&format!("[core]\ntier = {}\nradius_m = {}\n\n", t.core_tier, t.core_radius_m));
     s.push_str(&format!("[shape]\nroughness = {}\nwavelength_m = {:.0}\n\n", k.roughness, r * 0.44));
     let first = k.rock.first().map(|x| x.0.clone()).unwrap_or("chondrite".into());
+    // Bodies past the survey's first sizes (the economy ladder's bigger meals, 30 Dec 2026): a
+    // sun over them (the Helios flock's light), and from 1.2 km a planetoid's insides under a
+    // rubble shell: a mantle, a liquid layer (molten iron, or a water ocean in an icy comet: the
+    // heat sinks' and siphons' work) and an iron heart. Smaller bodies are as they were.
+    if r > 760.0 {
+        let day_k = (k.temperature_k * 1.6).clamp(160.0, 340.0);
+        s.push_str(&format!("[sun]\nday_k = {day_k:.0}\nday_s = 600\nstart_deg = 0\n\n"));
+    }
+    let shell = r >= 1200.0;
+    if shell {
+        let icy = k.name.to_lowercase().contains("comet");
+        let (liquid, liquid_k, mantle, mantle_k) = if icy { ("water", 285.0, "dirty ice", 200.0) } else { ("molten-iron", 2000.0, "peridotite", 1500.0) };
+        s.push_str(&format!("[[layer]]\nname = \"inner core\"\nouter = 0.12\nmaterial = \"iron-nickel\"\ntemperature_k = {}\nboundary_noise = 0.02\n\n", if icy { 900.0 } else { 2400.0 }));
+        s.push_str(&format!("[[layer]]\nname = \"outer core\"\nouter = 0.26\nmaterial = \"{liquid}\"\ntemperature_k = {liquid_k}\nboundary_noise = 0.03\n\n"));
+        s.push_str(&format!("[[layer]]\nname = \"mantle\"\nouter = 0.55\nmaterial = \"{mantle}\"\ntemperature_k = {mantle_k}\nboundary_noise = 0.035\n\n"));
+    }
     s.push_str(&format!("[[layer]]\nname = \"rubble\"\nouter = 1.0\nmaterial = \"{first}\"\ntemperature_k = {}\n\n", k.temperature_k));
-    s.push_str(&format!("[rubble]\nboulder_m = {:.0}\ngap_m = 1.2\ngap_material = \"{}\"\nvoids = {}\nr_min = 0.0\nr_max = 1.0\n\n", (r * k.boulder).max(6.0f64.min(r * 0.2)), k.gap, k.voids));
+    s.push_str(&format!("[rubble]\nboulder_m = {:.0}\ngap_m = 1.2\ngap_material = \"{}\"\nvoids = {}\nr_min = {}\nr_max = 1.0\n\n", (r * k.boulder).max(6.0f64.min(r * 0.2)), k.gap, k.voids, if shell { 0.55 } else { 0.0 }));
     for (m, w, largest) in &k.rock {
         s.push_str(&format!("[[rubble.rock]]\nmaterial = \"{m}\"\nweight = {w}\n"));
         if !largest.is_empty() {

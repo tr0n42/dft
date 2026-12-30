@@ -1134,12 +1134,6 @@ impl Sim {
                 }
                 if t > melt_k {
                     let at = (s.cell.0 as f64 + 0.5, s.cell.1 as f64 + 0.5);
-                    if let Some(r) = self.reserved.get_mut(&s.cell) {
-                        *r -= 1;
-                        if *r == 0 {
-                            self.reserved.remove(&s.cell);
-                        }
-                    }
                     self.burned += 1;
                     self.slot_lose(h, i, at);
                     continue;
@@ -1535,12 +1529,6 @@ impl Sim {
             dead.retain(|&(_, i, cell)| crate::noise::unit(crate::noise::hash(tick, cell.0, cell.1, 0x4EA1 ^ i as u64)) >= 1.0 - 1.0 / health);
         }
         for (h, i, cell) in dead {
-            if let Some(r) = self.reserved.get_mut(&cell) {
-                *r -= 1;
-                if *r == 0 {
-                    self.reserved.remove(&cell);
-                }
-            }
             self.work_near(cell);
             self.crushed += 1;
             self.slot_lose(h, i, (cell.0 as f64 + 0.5, cell.1 as f64 + 0.5));
@@ -1673,6 +1661,21 @@ impl Sim {
     /// trip ending there.
     pub(super) fn slot_lose(&mut self, h: usize, i: u32, at: (f64, f64)) {
         let Some(mut trip) = self.slot_flocks[h].trips.remove(&i) else { return };
+        // The cell it was headed for or cutting is given back: a working trip's last stop is
+        // booked until it is cut (slot_cut). Every loss frees it here, the blasts', rigs' and
+        // fire's too: freed only where it burned or was crushed, two cells of a metal-rich
+        // pebble's core floated booked for ever after three sapper blasts and the core was never
+        // taken (the sapper agent, 30 Dec).
+        if trip.home_at == u64::MAX {
+            if let Some(c) = trip.stops.last().filter(|s| s.grab.is_none()).map(|s| s.cell) {
+                if let Some(r) = self.reserved.get_mut(&c) {
+                    *r = r.saturating_sub(1);
+                    if *r == 0 {
+                        self.reserved.remove(&c);
+                    }
+                }
+            }
+        }
         self.slot_flocks[h].n -= 1;
         self.slot_flocks[h].joined.pop_back();
         self.hub_load[h] = self.hub_load[h].saturating_sub(1);

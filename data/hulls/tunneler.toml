@@ -1,0 +1,107 @@
+# The tunneler's sheet (units/hulls.rs; economy.rs HullSpec). The opener (units/opener.rs): built
+# by the swarm, it bores to the body's core first, opens a flock there and crunches the core loose
+# for it (the core is hard metal the cutters barely cut); once the swarm has 8,000 cutters, magma
+# layers (capped for the heat sinks) and ground 200 m down or more too. With nothing left it goes
+# off deep under the ground, else (near the core or the surface) it comes home. Its own numbers are
+# [units.tunneler] in economy.toml; a branch level's factor reaches them through
+# rmult("tunneler_<number>") (opener.rs `opener_spec`). A shaft goes as fast as its crew clears the
+# spoil (30 t/s, about 1.2 m/s) or its drill cuts (0.8 m/s in granite), whichever is slower.
+title = "TUNNELER"
+does = "bores to deep ore past the flocks, staging points down its shaft; caps magma"
+enabled = false
+elite = false
+research = false
+kg = 60000          # a nuclear drill and its 200-cutter crew
+e = 20000
+build_s = 60
+keep = 2
+per_cutters = 6000   # a second only once the swarm is big (12,000 cutters)
+
+[[line]]
+name = "Drill"
+level = [
+  { name = "Hardened bits", kg = 20000, e = 12000, does = "+30% drill speed", mult = { "tunneler_drill" = 1.3 } },
+  { name = "Hot bits", kg = 60000, e = 36000, does = "+40% drill speed", mult = { "tunneler_drill" = 1.4 } },
+  { name = "Fission drill", kg = 160000, e = 100000, does = "+50% drill speed", mult = { "tunneler_drill" = 1.5 } },
+]
+
+[[line]]
+name = "Crew"
+level = [
+  { name = "Wide chutes", kg = 24000, e = 14000, does = "+40% spoil cleared", mult = { "tunneler_crew" = 1.4 } },
+  { name = "Spoil lifts", kg = 80000, e = 48000, does = "+50% spoil cleared", mult = { "tunneler_crew" = 1.5 } },
+]
+
+[[line]]
+name = "Hoppers"
+level = [
+  { name = "Spoil hoppers", kg = 16000, e = 10000, does = "bores twice as far ahead of its crew", mult = { "tunneler_backlog" = 2.0 } },
+  { name = "Deep hoppers", kg = 50000, e = 30000, does = "bores twice as far ahead again", mult = { "tunneler_backlog" = 2.0 } },
+]
+
+[[line]]
+name = "Survey"
+after = "Drill:1"
+level = [
+  { name = "Deep sounding", kg = 40000, e = 24000, does = "+50% look ahead and down, +50% lean", mult = { "tunneler_reach" = 1.5, "tunneler_lean" = 1.5 } },
+  { name = "Seismic map", kg = 120000, e = 72000, does = "+50% look ahead and down", mult = { "tunneler_reach" = 1.5 } },
+]
+
+[[line]]
+name = "Crew drills"
+after = "Crew:1"
+level = [
+  { name = "Crew drills", kg = 90000, e = 54000, does = "+30% spoil cleared, +20% drill speed", mult = { "tunneler_crew" = 1.3, "tunneler_drill" = 1.2 } },
+  { name = "Twin crews", kg = 200000, e = 120000, does = "+50% spoil cleared", mult = { "tunneler_crew" = 1.5 } },
+]
+
+[[meta]]
+key = "tunneler"
+name = "Tunneler"
+does = "the swarm builds tunnelers"
+cores = 40
+kg = 4.0e8
+set = { "hulls.tunneler.enabled" = 1, "hulls.tunneler.research" = 1 }
+branch = "HULLS"
+hull = "tunneler"
+order = 70
+
+[[meta]]
+key = "tunneler-elite"
+name = "Tunneler Elite"
+does = "tunnelers drill and clear spoil half again as fast"
+cores = 100
+kg = 1.2e9
+after = ["tunneler"]
+set = { "hulls.tunneler.elite" = 1 }
+branch = "HULLS"
+hull = "tunneler"
+order = 370
+
+[[meta]]
+key = "tunneler-pair"
+name = "Twin bores"
+does = "one more tunneler out at once"
+cores = 35
+kg = 5.0e8
+growth = 2.0
+max = 2
+after = ["tunneler"]
+economy = { "hulls.tunneler.keep" = 1, "units.tunneler.keep" = 1 }
+branch = "HULLS"
+hull = "tunneler"
+order = 71
+
+[[meta]]
+key = "tunneler-frame"
+name = "Lean bore frames"
+does = "tunnelers cost 15 t less"
+cores = 25
+kg = 2.5e8
+growth = 1.8
+max = 2
+after = ["tunneler"]
+economy = { "hulls.tunneler.kg" = -15000 }
+branch = "HULLS"
+hull = "tunneler"
+order = 72

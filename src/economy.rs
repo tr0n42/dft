@@ -51,6 +51,10 @@ pub struct SeedSwarm {
     /// 29 Dec: "make the swarm sit stationary where it arrives").
     #[serde(default)]
     pub mother_holds: bool,
+    /// What the swarm can carry home in its own body when it leaves (kg; 0: no limit). Cargo ships
+    /// add their holds (Benjamin, 29 Dec: the storage ship comes "so we can take more home").
+    #[serde(default)]
+    pub carry_kg: f64,
 }
 
 fn yes() -> bool {
