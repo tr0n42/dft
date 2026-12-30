@@ -16,6 +16,15 @@ fn mats() -> dft_sim::materials::MaterialTable {
     dft_sim::materials::MaterialTable::load(&data().join("materials.toml").to_string_lossy()).unwrap()
 }
 
+/// The early chain as bought (Benjamin, 29 Dec: cutter upgrades, the Forge, the storage ship, the
+/// furnace ship, the haulers), which the hull ladder and the voyage upgrades follow. It costs whole
+/// cores, one a run, so these tests set it rather than play five runs.
+fn early_chain_bought(m: &mut Master) {
+    for k in ["cutters", "forge", "cargo", "furnace", "haulers"] {
+        m.levels.insert(k.to_string(), 1);
+    }
+}
+
 fn report(haul: f64, core_kg: f64) -> RunReport {
     let mut materials = BTreeMap::new();
     materials.insert("chondrite".to_string(), haul * 0.8);
@@ -37,6 +46,7 @@ fn the_book_closes_to_the_kilogram() {
         let trip = m.finish_run(&c, r);
         assert!(trip.pulse_kg > 0.0 && trip.to_day > trip.from_day);
         if loop_n == 0 {
+            early_chain_bought(&mut m);
             m.buy(&c, "pulse").unwrap();
             m.buy(&c, "warp").unwrap();
         }
@@ -154,6 +164,7 @@ fn the_book_survives_a_save() {
     let path = dir.join("master-swarm.toml");
     let mut m = Master::new(11, &c);
     m.finish_run(&c, report(1.8e9, 9.8e6));
+    early_chain_bought(&mut m);
     m.buy(&c, "survey").unwrap();
     m.save(&path).unwrap();
     assert_eq!(Master::load(&path).as_ref(), Some(&m));
