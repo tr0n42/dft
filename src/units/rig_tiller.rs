@@ -23,6 +23,11 @@ const CLAW_AHEAD_M: f64 = 10.0;
 const CLAW_HALF_W: i64 = 3;
 
 impl Sim {
+    /// Whether a tiller has work here now (units/hulls.rs builds one only then; a live flock is
+    /// already asked for).
+    pub(crate) fn tiller_useful(&self) -> bool {
+        true
+    }
     pub(super) fn tiller_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
@@ -30,7 +35,7 @@ impl Sim {
         // Upgradeable (the run tree's CLAWS): reach under the surface, cells
         // crunched a second, the hardest rock it takes.
         let reach = self.world.tune.get("tiller_reach_m", 4.0) * if elite { 1.5 } else { 1.0 };
-        let rate = self.world.tune.get("tiller_rate", 14.0) * pace;
+        let rate = self.knob("tiller_rate", 14.0) * pace;
         let hardest: u8 = if elite { 8 } else { 6 };
         let a = r.pos.1.atan2(r.pos.0);
         let rr = len(r.pos).max(1.0);

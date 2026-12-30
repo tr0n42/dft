@@ -51,6 +51,11 @@ pub const HELIOS_DOCK_AT_S: f64 = 4.5;
 const SIGMA: f64 = 5.670e-8;
 
 impl Sim {
+    /// Whether a helios has work here now (units/hulls.rs builds one only then; a live flock is
+    /// already asked for).
+    pub(crate) fn helios_useful(&self) -> bool {
+        true
+    }
     pub(super) fn helios_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;

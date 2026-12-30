@@ -81,6 +81,8 @@ pub use rigs::{RigKind, RigView, Tier, TAKEOVER_S, RIG_DESCEND, RIG_LEAVE, RIG_T
 #[path = "units/tiers.rs"]
 mod tiers;
 pub use tiers::{Hull, HULL_N};
+#[path = "units/hulls.rs"]
+pub mod hulls;
 #[path = "units/rig_tiller.rs"]
 mod rig_tiller;
 #[path = "units/rig_fracker.rs"]
@@ -1538,6 +1540,7 @@ impl Sim {
         // loaded.)
         sim.arrival_begin(0);
         sim.cargo_begin();
+        sim.hulls_begin();
         sim.research_begin();
         sim.prize_begin();
         sim.build_ring();

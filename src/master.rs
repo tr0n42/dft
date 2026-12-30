@@ -118,21 +118,47 @@ pub struct StarterSpec {
     pub scenario: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct UpgradeSpec {
     pub key: String,
     pub name: String,
     pub does: String,
     pub kg: f64,
     pub cores: f64,
+    #[serde(default = "one_f")]
     pub growth: f64,
+    #[serde(default = "one_u")]
     pub max: u32,
     /// Added to the starter swarm's economy a level at a time (dotted paths).
-    #[serde(default)]
     pub economy: BTreeMap<String, f64>,
+    /// Set in the starter swarm's economy once it is bought (dotted paths; a switch takes 1 for
+    /// on: "hulls.tiller.enabled" = 1).
+    pub set: BTreeMap<String, f64>,
     /// Added to the fleet's strength a level (the estimate and grade divide by it).
-    #[serde(default)]
     pub strength: f64,
+    /// The upgrades it waits on (bought at least once).
+    pub after: Vec<String>,
+    /// Its branch of the meta tree and the hull it belongs to ("" none), for the pages.
+    pub branch: String,
+    pub hull: String,
+    /// Where it sits in the order upgrades are listed (a hull sheet's entries, data/hulls).
+    pub order: f64,
+}
+
+fn one_f() -> f64 {
+    1.0
+}
+
+fn one_u() -> u32 {
+    1
+}
+
+/// A hull sheet's meta-tree entries (data/hulls/<kind>.toml `[[meta]]`).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+struct HullMeta {
+    meta: Vec<UpgradeSpec>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -187,7 +213,32 @@ impl Campaign {
     pub fn load(data: &Path) -> Result<Campaign, String> {
         let p = data.join("campaign.toml");
         let t = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-        toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))
+        let mut c: Campaign = toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))?;
+        // The hulls' own entries (data/hulls/*.toml `[[meta]]`), in their order after the Forge's.
+        if let Ok(rd) = std::fs::read_dir(data.join("hulls")) {
+            let mut files: Vec<std::path::PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+            files.sort();
+            let mut more = Vec::new();
+            for f in files {
+                let t = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+                let h: HullMeta = toml::from_str(&t).map_err(|e| format!("{}: {e}", f.display()))?;
+                let kind = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                for mut u in h.meta {
+                    if u.hull.is_empty() {
+                        u.hull = kind.clone();
+                    }
+                    more.push(u);
+                }
+            }
+            more.sort_by(|a, b| a.order.total_cmp(&b.order));
+            for u in more {
+                if c.upgrade.iter().any(|x| x.key == u.key) {
+                    return Err(format!("data/hulls: upgrade \"{}\" twice", u.key));
+                }
+                c.upgrade.push(u);
+            }
+        }
+        Ok(c)
     }
 
     pub fn upgrade(&self, key: &str) -> Option<&UpgradeSpec> {
@@ -588,6 +639,9 @@ impl Master {
     /// Buy an upgrade's next level: its mass built from the hold into the city, its core value spent.
     pub fn buy(&mut self, camp: &Campaign, key: &str) -> Result<(), String> {
         let (kg, cores) = self.cost(camp, key).ok_or("at its most")?;
+        if !self.can_reach(camp, key) {
+            return Err("not yet".into());
+        }
         if kg > self.mass_kg() + 1e-6 || cores > self.core_value + 1e-9 {
             return Err("not enough".into());
         }
@@ -597,6 +651,11 @@ impl Master {
         self.spent_cores += cores;
         *self.levels.entry(key.to_string()).or_default() += 1;
         Ok(())
+    }
+
+    /// Whether an upgrade's prerequisites are bought.
+    pub fn can_reach(&self, camp: &Campaign, key: &str) -> bool {
+        camp.upgrade(key).is_some_and(|u| u.after.iter().all(|a| self.level(a) > 0))
     }
 
     /// The upgrades' changes to the starter swarm's economy, as the economy change "meta"
@@ -611,7 +670,17 @@ impl Master {
                 }
             }
         }
-        add.iter().map(|(p, v)| format!("{p}+={v}")).collect::<Vec<_>>().join(";")
+        let mut set: BTreeMap<String, f64> = BTreeMap::new();
+        for u in &camp.upgrade {
+            if self.level(&u.key) > 0 {
+                for (path, v) in &u.set {
+                    set.insert(path.clone(), *v);
+                }
+            }
+        }
+        // (Sets first, adds over them: an unlock that turns research on at a rate, then levels
+        // that add to the rate.)
+        set.iter().map(|(p, v)| format!("{p}={v}")).chain(add.iter().map(|(p, v)| format!("{p}+={v}"))).collect::<Vec<_>>().join(";")
     }
 
     /// The seed the next offer is drawn from.
@@ -645,6 +714,17 @@ pub fn apply_overlay(v: &mut toml::Value, overlay: &str) {
         for (i, k) in keys.iter().enumerate() {
             let Some(t) = at.as_table_mut() else { break };
             if i + 1 == keys.len() {
+                // (A switch: any non-zero value turns it on ("hulls.tiller.enabled = 1"); the meta
+                // tree's unlocks.)
+                if let Some(toml::Value::Boolean(b)) = t.get(*k) {
+                    let on = match op {
+                        '+' => *b || add != 0.0,
+                        '*' => *b && add != 0.0,
+                        _ => add != 0.0,
+                    };
+                    t.insert(k.to_string(), toml::Value::Boolean(on));
+                    break;
+                }
                 let now = t.get(*k).and_then(|x| x.as_float().or(x.as_integer().map(|n| n as f64))).unwrap_or(0.0);
                 // (A new key with a whole value goes in as an integer, so counts deserialize.)
                 let was_int = t.get(*k).map_or(op == '=' && add.fract() == 0.0, |x| x.is_integer());

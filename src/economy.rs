@@ -1258,6 +1258,40 @@ pub struct Economy {
     /// sappers' charges).
     #[serde(default)]
     pub fuser: crate::fuser::FuserSpec,
+    /// Every hull's own sheet (data/hulls/<kind>.toml, merged in before a scenario and the
+    /// master swarm's upgrades): whether the swarm builds it in a run, what one costs, how many,
+    /// and its run-tree branch (units/hulls.rs).
+    #[serde(default)]
+    pub hulls: std::collections::BTreeMap<String, HullSpec>,
+}
+
+/// A hull's sheet (data/hulls/<kind>.toml; Benjamin, 30 Dec 2026: "make them all usable in your
+/// sims and allow a full set of upgrades to be applied to each"). The meta tree switches
+/// `enabled`, `elite` and `research` on; the swarm then builds the hull in a run itself, paying
+/// `kg` and `e` and waiting `build_s` for each, while there is work for it (units/hulls.rs).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct HullSpec {
+    /// The name on screen and what it does, in a line.
+    pub title: String,
+    pub does: String,
+    /// The swarm builds it (a meta unlock).
+    pub enabled: bool,
+    /// Built in its Elite tier (the meta tree's elite).
+    pub elite: bool,
+    /// Its run-tree branch is open (a meta unlock).
+    pub research: bool,
+    /// What one costs (kg of the swarm's mass, E) and how long it takes to make (s).
+    pub kg: f64,
+    pub e: f64,
+    pub build_s: f64,
+    /// The most out at once, and one more for each this many cutters (0: `keep` at once).
+    pub keep: u32,
+    pub per_cutters: f64,
+    /// Not before this many minutes into a run.
+    pub after_min: f64,
+    /// Its run-tree branch: lines of levels, as `[research]`'s (factors on its own numbers).
+    pub line: Vec<ResearchLine>,
 }
 
 /// `[units]`: the Universal Drone Replicator, a testing stand-in for the
@@ -1523,6 +1557,21 @@ pub struct AbductorSpec {
 }
 
 impl Economy {
+    /// The open hulls' run-tree branches added to `[research]` (after its own; one a hull, named
+    /// for it, unless a branch of that name is there already), each given a weight of 1 in every
+    /// plan step that doesn't name it.
+    pub fn adopt_hulls(&mut self) {
+        for (kind, h) in &self.hulls {
+            if !h.research || h.line.is_empty() || self.research.branch.iter().any(|b| &b.name == kind) {
+                continue;
+            }
+            self.research.branch.push(ResearchBranch { name: kind.clone(), line: h.line.clone() });
+            for st in self.research.plan.iter_mut() {
+                st.weights.entry(kind.clone()).or_insert(1.0);
+            }
+        }
+    }
+
     pub fn parse(text: &str) -> Result<Self, String> {
         let e: Economy = toml::from_str(text).map_err(|e| e.to_string())?;
         e.recipe.check()?;
@@ -1556,6 +1605,7 @@ impl Economy {
         let base = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let sc = std::fs::read_to_string(scenario).map_err(|e| format!("{scenario}: {e}"))?;
         let mut v: toml::Value = toml::from_str(&base).map_err(|e| format!("{path}: {e}"))?;
+        merge_hulls(&mut v, std::path::Path::new(path))?;
         let s: toml::Value = toml::from_str(&sc).map_err(|e| format!("{scenario}: {e}"))?;
         if let Some(over) = s.get("economy") {
             merge_toml(&mut v, over);
@@ -1569,6 +1619,7 @@ impl Economy {
         crate::master::apply_overlay(&mut v, overlay);
         let mut e: Economy = v.try_into().map_err(|e: toml::de::Error| format!("{scenario} over {path}: {e}"))?;
         e.recipe.check()?;
+        e.adopt_hulls();
         let levers = std::path::Path::new(path).with_file_name("levers.toml");
         if let Ok(t) = std::fs::read_to_string(&levers) {
             let f: LeverFile = toml::from_str(&t).map_err(|e| format!("{}: {e}", levers.display()))?;
@@ -1579,7 +1630,11 @@ impl Economy {
 
     pub fn load(path: &str) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        let mut e = Self::parse(&text)?;
+        let mut v: toml::Value = toml::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+        merge_hulls(&mut v, std::path::Path::new(path))?;
+        let mut e: Economy = v.try_into().map_err(|e: toml::de::Error| format!("{path}: {e}"))?;
+        e.recipe.check()?;
+        e.adopt_hulls();
         let levers = std::path::Path::new(path).with_file_name("levers.toml");
         if let Ok(t) = std::fs::read_to_string(&levers) {
             let f: LeverFile = toml::from_str(&t).map_err(|e| format!("{}: {e}", levers.display()))?;
@@ -1606,6 +1661,38 @@ impl Economy {
     pub fn lever_max(&self, unit: &str, key: &str) -> u8 {
         self.lever(unit, key).map_or(0, |l| l.max_tier)
     }
+}
+
+/// The hulls' sheets (data/hulls/*.toml beside the economy file at `path`) put under `hulls.<kind>`
+/// of an economy's tables, under whatever the economy already says of them. A sheet's `[[meta]]`
+/// (its meta-tree entries, src/master.rs) is left out.
+pub fn merge_hulls(v: &mut toml::Value, path: &std::path::Path) -> Result<(), String> {
+    let dir = path.with_file_name("hulls");
+    let Ok(rd) = std::fs::read_dir(&dir) else { return Ok(()) };
+    let mut files: Vec<std::path::PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+    files.sort();
+    let Some(t) = v.as_table_mut() else { return Ok(()) };
+    let hulls = t.entry("hulls".to_string()).or_insert_with(|| toml::Value::Table(Default::default()));
+    for f in files {
+        let kind = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let mut sheet: toml::Value = toml::from_str(&text).map_err(|e| format!("{}: {e}", f.display()))?;
+        if let Some(st) = sheet.as_table_mut() {
+            st.remove("meta");
+        }
+        let Some(h) = hulls.as_table_mut() else { break };
+        match h.get_mut(&kind) {
+            Some(already) => {
+                let mut merged = sheet;
+                merge_toml(&mut merged, already);
+                *already = merged;
+            }
+            None => {
+                h.insert(kind, sheet);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `over` merged into `base`, table by table: its keys replace base's, its tables merge

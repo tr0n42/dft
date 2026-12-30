@@ -38,6 +38,11 @@ use super::*;
 const HOVER_M: f64 = 11.0;
 
 impl Sim {
+    /// Whether a tender has work here now (units/hulls.rs builds one only then; a live flock is
+    /// already asked for).
+    pub(crate) fn tender_useful(&self) -> bool {
+        true
+    }
     pub(super) fn tender_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;

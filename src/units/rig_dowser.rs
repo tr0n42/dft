@@ -45,6 +45,11 @@ fn dowse_reach(r0: f64, gain: f64, k: f64) -> f64 {
 }
 
 impl Sim {
+    /// Whether a dowser has work here now (units/hulls.rs builds one only then; a live flock is
+    /// already asked for).
+    pub(crate) fn dowser_useful(&self) -> bool {
+        true
+    }
     pub(super) fn dowser_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;

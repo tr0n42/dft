@@ -1,0 +1,26 @@
+# The tiller's sheet (units/hulls.rs; economy.rs HullSpec). Draft numbers, to be set by its own pass.
+title = "TILLER"
+does = "crunches soft ground ahead of the flocks: half loosened in place, half thrown"
+enabled = false
+elite = false
+research = false
+kg = 20000
+e = 3000
+build_s = 30
+keep = 3
+per_cutters = 120
+
+[[line]]
+name = "Claws"
+level = [
+  { name = "Hooked claws", kg = 8000, e = 4000, does = "+30% crunch rate", mult = { "tiller_rate" = 1.3 } },
+]
+
+[[meta]]
+key = "tiller"
+name = "Tiller"
+does = "the swarm builds tillers"
+cores = 2
+set = { "hulls.tiller.enabled" = 1, "hulls.tiller.research" = 1 }
+branch = "HULLS"
+order = 20

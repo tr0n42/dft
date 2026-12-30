@@ -68,6 +68,11 @@ const CLEAR_M: f64 = 10.0;
 const AFTER_S: f64 = 8.0;
 
 impl Sim {
+    /// Whether a fracker has work here now (units/hulls.rs builds one only then; a live flock is
+    /// already asked for).
+    pub(crate) fn fracker_useful(&self) -> bool {
+        true
+    }
     pub(super) fn fracker_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;

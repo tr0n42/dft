@@ -238,6 +238,9 @@ pub struct Units {
     pub(super) tiers: [Tier; super::tiers::HULL_N],
     pub tier_harm: [u32; super::tiers::HULL_N],
     pub(super) last_blast_at: Option<(f64, f64)>,
+    /// Hulls being made and what the hulls built have cost (units/hulls.rs).
+    pub(super) hull_orders: Vec<super::hulls::HullOrder>,
+    pub(super) hull_book: super::hulls::HullBook,
     pub(super) chain_seen: u64,
     pub(super) chain_due: Vec<(u64, (f64, f64), f64)>,
     pub leech_e: f64,
@@ -664,7 +667,7 @@ impl Sim {
         }
     }
 
-    fn summon_launch(&mut self, u: Unit) -> Result<(), String> {
+    pub(super) fn summon_launch(&mut self, u: Unit) -> Result<(), String> {
         match u {
             Unit::Sapper => {
                 if self.live_sites().is_empty() {
@@ -702,17 +705,17 @@ impl Sim {
             // (Only while more tunnelers could be wanted: the look through
             // the fog is the dearest thing a tunneler does, on a big body.)
             let room = self.units.openers.len() < self.eco.units.tunneler.keep as usize;
-            if self.prod.bays_of(Unit::Tunneler) > 0 && room {
+            if (self.prod.bays_of(Unit::Tunneler) > 0 || self.hull_on("tunneler")) && room {
                 let q = clock();
                 self.opener_scan();
                 self.unit_prof[U_TUNNELER] += clock() - q;
             }
-            if self.prod.bays_of(Unit::HeatSink) > 0 {
+            if self.prod.bays_of(Unit::HeatSink) > 0 || self.hull_on("heatsink") {
                 let q = clock();
                 self.scan_molten();
                 self.unit_prof[U_HEATSINK] += clock() - q;
             }
-            if self.prod.bays_of(Unit::Forester) > 0 {
+            if self.prod.bays_of(Unit::Forester) > 0 || self.hull_on("forester") {
                 let q = clock();
                 self.scan_flora();
                 self.prof2[8] += clock() - q;
@@ -734,6 +737,7 @@ impl Sim {
         self.arrival_work();
         if self.tick % self.ticks(1.0) == 0 {
             self.cargo_work();
+            self.hulls_work();
             self.research_work();
             self.prize_work();
             self.exit_work();

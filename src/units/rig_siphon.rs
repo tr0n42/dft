@@ -46,6 +46,11 @@ pub const SIPHON_FRONT_M: f64 = 20.0;
 pub const SIPHON_ROOT_H: f64 = 9.0;
 
 impl Sim {
+    /// Whether a siphon has work here now (units/hulls.rs builds one only then; a live flock is
+    /// already asked for).
+    pub(crate) fn siphon_useful(&self) -> bool {
+        true
+    }
     pub(super) fn siphon_step(&mut self, r: &mut Rig) {
         let pace = self.rig_pace(r);
         let elite = r.tier != Tier::Normal;
