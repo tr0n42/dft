@@ -32,6 +32,11 @@ pub struct OfferSpec {
     pub bold: [f64; 2],
     pub first: f64,
     pub target_s: f64,
+    /// Hardness times this for the easy offer and the bold one.
+    pub easy_hard: f64,
+    pub bold_hard: f64,
+    /// A core's value grows as the body's radius over its class's smallest to this power.
+    pub core_size_power: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -142,6 +147,13 @@ pub struct NodeSpec {
     pub step: f64,
 }
 
+/// Global price levels.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PricesSpec {
+    /// Every stage-priced node's price times this.
+    pub stage: f64,
+}
+
 /// A stage of the journey: a typical body's mass there and the core value a run brings.
 #[derive(Debug, Clone, Deserialize)]
 pub struct StageSpec {
@@ -181,6 +193,7 @@ pub struct Progression {
     pub galaxy: GalaxySpec,
     pub research: Vec<ResearchSpec>,
     pub branch: Vec<BranchSpec>,
+    pub prices: PricesSpec,
     pub stage: Vec<StageSpec>,
     pub node: Vec<NodeSpec>,
     pub profile: Vec<ProfileSpec>,

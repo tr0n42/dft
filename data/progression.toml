@@ -56,6 +56,9 @@ luck = 0.0                   # lottery wins (each permanent for the galaxy)
 easy = [0.45, 0.9]           # times the largest body eaten in time (mass)
 step = [1.3, 2.4]
 bold = [3.0, 9.0]
+easy_hard = 0.85             # the easy offer's rock this much softer...
+bold_hard = 1.2              # ...the bold one's this much harder ("associated difficulty")
+core_size_power = 0.25       # a core's value grows as (radius over its class's smallest) to this power: short runs earn cores, big ones mass
 first = 2.0e6                # kg: the frontier at the start (the first pebble is about 3 kt)
 target_s = 1800              # a body eaten inside this counts toward the frontier
 
@@ -134,7 +137,7 @@ k = 12.0                     # wins for about 63% of that
 
 [galaxy]                     # a new galaxy (Benjamin, 31 Dec: reset at about 60 h; "Bonus + replay faster")
 after_class = "planet"       # offered once a body of this class has been eaten
-bonus_per_decade = 0.12      # every rate x (1 + this) for each factor of ten of the largest body eaten (mass, over 1 kt)
+bonus_per_decade = 0.25      # every rate x (1 + this) for each factor of ten of the largest body eaten (mass, over 1 kt)
 start_mult = 10.0            # and the starter swarm this many times bigger
 
 # The run tree, in the model: branches and what a level does (x per level), their first level's
@@ -211,6 +214,9 @@ stat = "hard"
 per = 1.04
 e = 1.0e6
 growth = 3.0
+
+[prices]
+stage = 1.5                  # every stage-priced node's price times this (the sweeps, 31 Dec: x1.5 puts an engaged player's win at about 90-95 h, the reset at 62-68 h)
 
 # The stages of the journey: a typical body's mass there (kg) and the core value a run brings
 # then. New nodes are priced in these (`stage`, `w`, `wc`), so a price keeps its place on the

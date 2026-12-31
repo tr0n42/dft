@@ -185,7 +185,8 @@ impl<'a> Playthrough<'a> {
         let core_n = (n.core_n as f64 * g).round() as u32;
         if n.stage > 0.0 {
             let (m, c) = self.p.at_stage(n.stage + n.step * l as f64);
-            return (n.w * m * s.price * self.price_kg * self.price_stage, n.wc * c * s.price * self.price_cores * self.price_stage, core_n);
+            let k = s.price * self.price_stage * self.p.prices.stage;
+            return (n.w * m * k * self.price_kg, n.wc * c * k * self.price_cores, core_n);
         }
         (n.kg * g * s.price * self.price_kg, n.cores * g * s.price * self.price_cores, core_n)
     }
@@ -231,15 +232,50 @@ impl<'a> Playthrough<'a> {
         r.core_s.unwrap_or(self.p.time.limit_s * 2.0)
     }
 
+    /// The mass the swarm can eat inside the offer's target time (kg): a body of its class's
+    /// middling density and hardness, found by halving.
+    pub fn capability(&self, s: &Stats, owned: &BTreeSet<String>) -> f64 {
+        let target = self.p.offer.target_s;
+        let body = |m: f64| {
+            let mut pick = self.p.class.last().unwrap();
+            for c in &self.p.class {
+                let r = (m / (std::f64::consts::PI * 0.5 * (c.rho[0] + c.rho[1]))).sqrt();
+                if r < c.r[1] {
+                    pick = c;
+                    break;
+                }
+            }
+            let rho = 0.5 * (pick.rho[0] + pick.rho[1]);
+            Body { class: pick.name.clone(), radius_m: (m / (std::f64::consts::PI * rho)).sqrt(), rho, hard: 0.5 * (pick.hard[0] + pick.hard[1]), win: false }
+        };
+        let (mut lo, mut hi) = (1.0e5_f64.ln(), 1.0e21_f64.ln());
+        for _ in 0..24 {
+            let mid = 0.5 * (lo + hi);
+            if self.eta(s, owned, &body(mid.exp())) <= target {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo.exp().max(self.p.offer.first)
+    }
+
     /// The survey's three offers: (label, body, estimated core time).
     pub fn offers(&mut self) -> Vec<(&'static str, Body, f64)> {
         let s = self.stats();
         let owned = self.book.owned();
-        let f = self.book.frontier;
+        // (Sized to what the swarm can eat in the target time, as a survey array would know, not
+        // to the largest body eaten: a cautious player taking the easy offer still moves on.)
+        let f = self.capability(&s, &owned);
+        self.book.frontier = f;
         let mut out = Vec::new();
-        for (label, range) in [("easy", self.p.offer.easy), ("step", self.p.offer.step), ("bold", self.p.offer.bold)] {
+        let o = &self.p.offer;
+        for (label, range, hard) in [("easy", o.easy, o.easy_hard), ("step", o.step, 1.0), ("bold", o.bold, o.bold_hard)] {
             let m = f * self.rng.log_range(range);
-            let b = self.body_of_mass(m);
+            let mut b = self.body_of_mass(m);
+            // (Benjamin, 31 Dec: "a slightly smaller but easier planet and ... a larger or much
+            // larger planet and associated difficulty".)
+            b.hard *= hard;
             let err = 1.0 + s.eta_noise * (2.0 * self.rng.unit() - 1.0);
             let eta = self.eta(&s, &owned, &b) * err;
             out.push((label, b, eta));
@@ -306,7 +342,7 @@ impl<'a> Playthrough<'a> {
     fn pick_efficient(&mut self, special: Option<String>) -> Option<usize> {
         let owned = self.book.owned();
         let s0 = self.stats();
-        let m = self.book.frontier * 1.7;
+        let m = self.capability(&s0, &owned) * 1.7;
         let probe = body_of(self.p, &mut Rng::new(self.seed ^ ((self.run_n as u64) << 20) ^ 0x5EED), m);
         let t0 = self.eta(&s0, &owned, &probe);
         let mut best: Option<(usize, f64)> = None;
@@ -379,6 +415,7 @@ impl<'a> Playthrough<'a> {
 
     fn new_galaxy(&mut self) {
         let decades = (self.book.biggest / 1e6).log10().max(0.0);
+        // (Each galaxy's bonus from the largest body the last one ate.)
         self.bonus = 1.0 + self.p.galaxy.bonus_per_decade * decades;
         self.start = self.p.galaxy.start_mult;
         self.galaxy += 1;
@@ -417,7 +454,7 @@ impl<'a> Playthrough<'a> {
             if let Some(c) = r.core_s {
                 self.book.core_n += 1;
                 let class = self.p.class(&body.class).unwrap_or(&self.p.class[0]);
-                self.book.core_value += class.core * (body.radius_m / class.r[0]).max(1.0).sqrt() * s.cores;
+                self.book.core_value += class.core * (body.radius_m / class.r[0]).max(1.0).powf(self.p.offer.core_size_power) * s.cores;
                 self.book.classes_eaten.insert(body.class.clone());
                 self.book.biggest = self.book.biggest.max(mass);
                 if c <= self.p.offer.target_s && mass > self.book.frontier {

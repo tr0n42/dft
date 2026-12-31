@@ -14,9 +14,9 @@ use super::ProfileSpec;
 pub enum TargetMode {
     /// The middle offer, always: no choice made.
     Middle,
-    /// The biggest the survey says takes 20 min or less.
+    /// The biggest the survey says takes 25 min or less.
     Safe,
-    /// ... 30 min or less.
+    /// ... 35 min or less.
     Balanced,
     /// ... 45 min or less.
     Bold,
@@ -27,8 +27,8 @@ impl TargetMode {
     pub fn max_eta(self) -> f64 {
         match self {
             TargetMode::Middle => f64::INFINITY,
-            TargetMode::Safe => 1200.0,
-            TargetMode::Balanced => 1800.0,
+            TargetMode::Safe => 1500.0,
+            TargetMode::Balanced => 2100.0,
             TargetMode::Bold => 2700.0,
         }
     }
