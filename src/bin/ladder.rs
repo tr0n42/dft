@@ -37,6 +37,8 @@ struct Args {
     out: PathBuf,
     starter: String,
     greedy: bool,
+    /// Write each run's minute-by-minute samples (out/<dir>/trace.csv): for fitting the fast model.
+    trace: bool,
 }
 
 fn parse() -> Result<Args, String> {
@@ -50,6 +52,7 @@ fn parse() -> Result<Args, String> {
         out: PathBuf::from("out/ladder"),
         starter: "pebble".into(),
         greedy: false,
+        trace: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -64,6 +67,7 @@ fn parse() -> Result<Args, String> {
             "--out" => a.out = PathBuf::from(v()?),
             "--starter" => a.starter = v()?,
             "--greedy" => a.greedy = true,
+            "--trace" => a.trace = true,
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -125,6 +129,8 @@ struct Played {
     branches: String,
     /// Energy made by source and spent by use (E), named.
     e_by: String,
+    /// Minute-by-minute samples (with `--trace`): csv rows less the run's number.
+    trace: Vec<String>,
 }
 
 fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, String> {
@@ -137,10 +143,20 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
     let mut t_s = 0.0;
     let mut core_s = None;
     let mut peak = 0u64;
+    let mut trace = Vec::new();
     while t_s < a.limit_min * 60.0 {
         t_s += 10.0;
         sim.run(t_s);
         peak = peak.max(sim.harvesters_alive());
+        if a.trace && (t_s as u64) % 60 == 0 {
+            let g = &sim.grid;
+            let hulls: usize = sim.hull_book().built.values().map(|&n| n as usize).sum();
+            trace.push(format!(
+                "{:.0},{},{},{:.0},{:.4},{:.0},{:.0},{:.0},{:.0},{:.0},{},{}",
+                t_s, sim.harvesters_alive(), sim.haulers.len(), sim.world.ledger.mined_kg(), sim.consumed_share(), sim.mass, sim.energy, g.cap,
+                g.made_by.iter().sum::<f64>(), g.spent_by.iter().sum::<f64>(), sim.research.done.len(), hulls
+            ));
+        }
         if core_s.is_none() {
             core_s = sim.prize_view().and_then(|p| p.harvested_at);
         }
@@ -175,6 +191,7 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
         wall: wall.elapsed().as_secs_f64(),
         branches,
         e_by,
+        trace,
     })
 }
 
@@ -233,6 +250,7 @@ fn main() {
     std::fs::create_dir_all(&a.out).ok();
     let mut m = Master::new(a.seed, &camp);
     let mut log = String::new();
+    let mut tcsv = String::from("run,size,radius_m,t_s,cutters,haulers,mined_kg,eaten,mass_kg,energy,cap,e_made,e_spent,research_n,hulls_built\n");
     let mut csv = String::from("run,size,name,kind,radius_m,body_kt,core_min,game_min,eaten,mined_kt,haul_kt,left_kt,home_kt,hold_kt,cores,cores_free,core_value,cutters_built,peak,lost,brownout_s,e_made,e_spent,research_n,hulls,bought,wall_s\n");
     let sizes = camp.pebble.diameters_m.len() + a.radii.len();
     let (mut size, mut n_at, mut fails) = (0usize, 0usize, 0usize);
@@ -294,6 +312,12 @@ fn main() {
             run + 1, size + 1, target.name, target.kind, target.radius_m, body_kg / 1e6, p.core_s.map_or(String::new(), |c| format!("{:.2}", c / 60.0)), p.game_s / 60.0, p.eaten, p.mined / 1e6, rep.haul_kg / 1e6, rep.left_kg / 1e6, trip.arrive_kg / 1e6, m.mass_kg() / 1e6, m.cores.len(), m.cores_free(), m.core_value, rep.cutters_built, p.peak, lost, p.brownout_s, p.e_made, p.e_spent, p.research.len(), p.hulls.join(" "), bought.join("; "), p.wall
         );
         csv.push_str(&row);
+        if a.trace {
+            for r in &p.trace {
+                let _ = writeln!(tcsv, "{},{},{:.0},{r}", run + 1, size + 1, target.radius_m);
+            }
+            std::fs::write(a.out.join("trace.csv"), &tcsv).ok();
+        }
         std::fs::write(a.out.join("runs.csv"), &csv).ok();
         std::fs::write(a.out.join("log.txt"), &log).ok();
         // Up a size when the core came in time; else another of this size, till stuck.
