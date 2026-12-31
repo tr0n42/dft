@@ -86,6 +86,9 @@ pub struct GalaxySpec {
     pub after_class: String,
     pub bonus_per_decade: f64,
     pub start_mult: f64,
+    /// Everything today's game has (the early chain, the hull line) stays bought.
+    #[serde(default)]
+    pub keep_known: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

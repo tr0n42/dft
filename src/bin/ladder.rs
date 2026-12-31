@@ -39,6 +39,9 @@ struct Args {
     greedy: bool,
     /// Write each run's minute-by-minute samples (out/<dir>/trace.csv): for fitting the fast model.
     trace: bool,
+    /// The in-run AI module (Benjamin, 31 Dec: "he enables the in run AI to do it for him"):
+    /// every 30 s the run tree's weights go to what binds the swarm now.
+    smart: bool,
 }
 
 fn parse() -> Result<Args, String> {
@@ -53,6 +56,7 @@ fn parse() -> Result<Args, String> {
         starter: "pebble".into(),
         greedy: false,
         trace: false,
+        smart: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -68,6 +72,7 @@ fn parse() -> Result<Args, String> {
             "--starter" => a.starter = v()?,
             "--greedy" => a.greedy = true,
             "--trace" => a.trace = true,
+            "--research" => a.smart = v()? == "smart",
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -148,6 +153,9 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
         t_s += 10.0;
         sim.run(t_s);
         peak = peak.max(sim.harvesters_alive());
+        if a.smart && (t_s as u64) % 30 == 0 {
+            smart_weights(&mut sim);
+        }
         if std::env::var("DFT_LADDERDBG").is_ok() && t_s <= 900.0 && (t_s as u64) % 30 == 0 {
             let av = sim.arrival_view();
             let stock: f64 = sim.stock.kg.iter().sum();
@@ -198,6 +206,27 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
         e_by,
         trace,
     })
+}
+
+/// The in-run AI module: the run tree's weights to what binds the swarm now. Short of energy (the
+/// store near empty), the energy branch first; otherwise the cutters and the haulers; every other
+/// open branch kept going.
+fn smart_weights(sim: &mut Sim) {
+    let short = sim.energy < 0.15 * sim.grid.cap.max(1.0);
+    let w: Vec<f64> = sim
+        .eco
+        .research
+        .branch
+        .iter()
+        .map(|b| match (b.name.as_str(), short) {
+            ("energy", true) => 4.0,
+            ("cutters", true) => 1.5,
+            ("cutters", false) => 3.0,
+            ("haulers", false) => 2.0,
+            _ => 1.0,
+        })
+        .collect();
+    sim.set_research_weights(&w);
 }
 
 /// Buy the meta tree in its order (first levels before second levels): the reachable upgrade earliest in it, if it can be paid for,

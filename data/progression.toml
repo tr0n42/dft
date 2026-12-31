@@ -137,8 +137,9 @@ k = 12.0                     # wins for about 63% of that
 
 [galaxy]                     # a new galaxy (Benjamin, 31 Dec: reset at about 60 h; "Bonus + replay faster")
 after_class = "planet"       # offered once a body of this class has been eaten
-bonus_per_decade = 0.25      # every rate x (1 + this) for each factor of ten of the largest body eaten (mass, over 1 kt)
-start_mult = 10.0            # and the starter swarm this many times bigger
+bonus_per_decade = 0.1      # every rate x (1 + this) for each factor of ten of the largest body eaten (mass, over 1 kt)
+start_mult = 10.0            # and the starter swarm this many times bigger...
+keep_known = true            # ...and the swarm remembers: everything today's game has (the early chain, the hull line) stays bought; the meta tree past it starts over
 
 # The run tree, in the model: branches and what a level does (x per level), their first level's
 # cost (E: research draws a share of the energy made, as the game's) and its growth. `needs`: the
@@ -216,7 +217,7 @@ e = 1.0e6
 growth = 3.0
 
 [prices]
-stage = 1.5                  # every stage-priced node's price times this (the sweeps, 31 Dec: x1.5 puts an engaged player's win at about 90-95 h, the reset at 62-68 h)
+stage = 2.6                 # every stage-priced node's price times this (the sweeps, 31 Dec: x2.25 puts an engaged player's win at about 97 h, the reset at 67-68 h)
 
 # The stages of the journey: a typical body's mass there (kg) and the core value a run brings
 # then. New nodes are priced in these (`stage`, `w`, `wc`), so a price keeps its place on the

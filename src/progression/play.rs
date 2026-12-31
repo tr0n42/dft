@@ -421,7 +421,16 @@ impl<'a> Playthrough<'a> {
         self.start = self.p.galaxy.start_mult;
         self.galaxy += 1;
         self.summary.reset_h.push(self.wall_s / 3600.0);
-        self.book = Book { frontier: self.p.offer.first, ..Default::default() };
+        // (The swarm's memory: with `keep_known`, everything today's game has, the early chain
+        // and the hull line, stays bought; the meta tree past it starts over.)
+        let kept: BTreeMap<String, u32> = if self.p.galaxy.keep_known {
+            self.book.levels.iter().filter(|(k, _)| self.p.node(k).is_some_and(|n| n.real)).map(|(k, v)| (k.clone(), *v)).collect()
+        } else {
+            BTreeMap::new()
+        };
+        let core_n_spent = kept.iter().map(|(k, v)| self.p.node(k).map_or(0, |n| n.core_n * v)).sum::<u32>();
+        self.book = Book { frontier: self.p.offer.first, levels: kept, core_n_spent: 0, ..Default::default() };
+        let _ = core_n_spent;
     }
 
     /// Play until the win or `max_h` wall hours.
