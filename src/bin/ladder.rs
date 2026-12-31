@@ -123,6 +123,8 @@ struct Played {
     report: dft_sim::master::RunReport,
     wall: f64,
     branches: String,
+    /// Energy made by source and spent by use (E), named.
+    e_by: String,
 }
 
 fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, String> {
@@ -153,6 +155,9 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
     let book = sim.hull_book();
     let hulls: Vec<String> = book.built.iter().map(|(k, n)| format!("{k} {n}")).collect();
     let short: Vec<String> = book.short_s.iter().filter(|(_, (m, e))| *m + *e > 0.0).map(|(k, (m, e))| format!("{k} (mass {m:.0} s, energy {e:.0} s)")).collect();
+    let made: Vec<String> = g.made_by.iter().enumerate().filter(|(_, e)| **e >= 1.0).map(|(i, e)| format!("{} {:.0}", dft_sim::energy::SOURCE_NAMES[i], e)).collect();
+    let spent: Vec<String> = g.spent_by.iter().enumerate().filter(|(_, e)| **e >= 1.0).map(|(i, e)| format!("{} {:.0}", dft_sim::energy::USE_NAMES[i], e)).collect();
+    let e_by = format!("made by {}; spent on {}", made.join(", "), spent.join(", "));
     let branches = sim.research_view().iter().map(|b| format!("{} {}/{}", b.name, b.done, b.total)).collect::<Vec<_>>().join(", ");
     Ok(Played {
         core_s,
@@ -169,6 +174,7 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
         report,
         wall: wall.elapsed().as_secs_f64(),
         branches,
+        e_by,
     })
 }
 
@@ -268,6 +274,7 @@ fn main() {
         ));
         say(&mut log, format!("    haul {} (left behind {}), home {} after the pulse; hold {}; cores {} ({} free), value {:.1}", t(rep.haul_kg), t(rep.left_kg), t(trip.arrive_kg), t(m.mass_kg()), m.cores.len(), m.cores_free(), m.core_value));
         say(&mut log, format!("    cutters built {} (peak {}, lost {}), haulers {}; energy made {:.0} E, spent {:.0} E, brownout {:.0} s", rep.cutters_built, p.peak, lost, rep.haulers_built, p.e_made, p.e_spent, p.brownout_s));
+        say(&mut log, format!("    energy {}", p.e_by));
         if !p.branches.is_empty() {
             say(&mut log, format!("    research {} levels ({} t, {:.0} E): {}", p.research.len(), (rep.research_kg / 1000.0).round(), rep.research_e, p.branches));
         }

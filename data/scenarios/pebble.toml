@@ -49,7 +49,11 @@ cost = 1.0
 drop = false                   # far too small for one
 
 [economy.furnace]
-enabled = false
+# A small power source from the start (Benjamin, 31 Dec, the pebbles researching nothing: "Small
+# starting power"): the furnace ship at a sliver of its draw, burning the stockpile's fuel.
+# FURNACE SHIP (data/hulls/energy.toml) brings it to full draw.
+enabled = true
+burn_kg_per_s = 6
 
 [economy.energy]
 start_ships = 0

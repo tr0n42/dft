@@ -42,7 +42,7 @@ name = "STORAGE SHIP"
 does = "cargo ships: take more home"
 after = ["forge"]
 core_n = 1
-kg = 2000000
+kg = 1500000
 set = { "storage.enabled" = 1, "storage.ship_kg" = 20000000, "storage.hull_kg" = 200000, "storage.hull_e" = 2000, "storage.start_ships" = 1, "storage.build_at" = 0.8, "storage.max_ships" = 60, "hulls.cargo.research" = 1 }
 branch = "SWARM"
 order = 14
