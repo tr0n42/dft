@@ -22,6 +22,7 @@ struct Args {
     reset: ResetRule,
     price_kg: f64,
     price_cores: f64,
+    price_stage: f64,
     set: Vec<(String, f64)>,
     node: Vec<(String, String, f64)>,
     out: PathBuf,
@@ -41,6 +42,7 @@ fn parse() -> Result<Args, String> {
         reset: ResetRule::AtHours(60.0),
         price_kg: 1.0,
         price_cores: 1.0,
+        price_stage: 1.0,
         set: Vec::new(),
         node: Vec::new(),
         out: PathBuf::from("out/playthrough"),
@@ -63,6 +65,7 @@ fn parse() -> Result<Args, String> {
             }
             "--price-kg" => a.price_kg = num(v()?)?,
             "--price-cores" => a.price_cores = num(v()?)?,
+            "--price-stage" => a.price_stage = num(v()?)?,
             "--set" => {
                 for kv in v()?.split(',') {
                     let (k, x) = kv.split_once('=').ok_or(format!("--set {kv}: stat=value"))?;
@@ -216,7 +219,7 @@ fn main() {
         std::process::exit(2);
     }
     let mut all = String::new();
-    let _ = writeln!(all, "Playthroughs: data {}, max {} h, reset {:?}, prices kg x{} cores x{}, sets {:?}, nodes {:?}\n", a.data.display(), a.max_h, a.reset, a.price_kg, a.price_cores, a.set, a.node);
+    let _ = writeln!(all, "Playthroughs: data {}, max {} h, reset {:?}, prices kg x{} cores x{} stage x{}, sets {:?}, nodes {:?}\n", a.data.display(), a.max_h, a.reset, a.price_kg, a.price_cores, a.price_stage, a.set, a.node);
     for prof in &profiles {
         let player = match Player::from_profile(prof) {
             Ok(x) => x,
@@ -230,6 +233,7 @@ fn main() {
             let mut pt = Playthrough::new(&p, player.clone(), seed, a.reset);
             pt.price_kg = a.price_kg;
             pt.price_cores = a.price_cores;
+            pt.price_stage = a.price_stage;
             pt.play(a.max_h);
             let mut csv = String::from("run,galaxy,wall_h,class,radius_m,mass_kg,pick,eta_s,core_s,game_s,home_kg,peak_x,levels,bound_energy,bound_reach,bound_mining,held_kg,frontier_kg,core_value,site_kg,luck,speed,bought\n");
             for r in &pt.rows {

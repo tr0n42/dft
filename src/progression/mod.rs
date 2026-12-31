@@ -232,16 +232,17 @@ impl Progression {
         Ok(())
     }
 
-    /// A stage's typical body mass and core value a run, between stages log-linear (1-based).
+    /// A stage's typical body mass and core value a run, between stages log-linear (1-based);
+    /// past the last stage on at the last step's rate (levelled nodes run on for ever).
     pub fn at_stage(&self, st: f64) -> (f64, f64) {
         let n = self.stage.len();
-        if n == 0 {
-            return (0.0, 0.0);
+        if n < 2 {
+            return self.stage.first().map_or((0.0, 0.0), |s| (s.mass, s.cores));
         }
-        let x = (st - 1.0).clamp(0.0, (n - 1) as f64 + 2.0);
-        let i = (x.floor() as usize).min(n.saturating_sub(2));
+        let x = (st - 1.0).max(0.0);
+        let i = (x.floor() as usize).min(n - 2);
         let f = x - i as f64;
-        let (a, b) = (&self.stage[i], &self.stage[(i + 1).min(n - 1)]);
+        let (a, b) = (&self.stage[i], &self.stage[i + 1]);
         let lerp = |u: f64, v: f64| (u.ln() + (v.ln() - u.ln()) * f).exp();
         (lerp(a.mass, b.mass), lerp(a.cores, b.cores))
     }

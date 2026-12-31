@@ -4,7 +4,7 @@
 //! building per-playthrough statistics").
 
 use super::ai::{LotteryMode, MetaMode, Player, SiteMode, TargetMode};
-use super::run::{self, ResearchMode, RunResult};
+use super::run::{self, RunResult};
 use super::{Body, NodeSpec, Progression, Rng, Stats};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -125,12 +125,12 @@ pub struct Playthrough<'a> {
     pub run_n: u32,
     pub rows: Vec<Row>,
     pub summary: Summary,
-    /// Each remote site's game seconds into its current run.
-    sites: Vec<f64>,
     last_buy_h: f64,
     /// A price multiplier on the whole meta tree (the sweeps), and on its mass and cores alone.
     pub price_kg: f64,
     pub price_cores: f64,
+    /// And on the stage-priced nodes alone (both their mass and cores).
+    pub price_stage: f64,
 }
 
 impl<'a> Playthrough<'a> {
@@ -151,10 +151,10 @@ impl<'a> Playthrough<'a> {
             wall_s: 0.0,
             run_n: 0,
             rows: Vec::new(),
-            sites: Vec::new(),
             last_buy_h: 0.0,
             price_kg: 1.0,
             price_cores: 1.0,
+            price_stage: 1.0,
         }
     }
 
@@ -185,7 +185,7 @@ impl<'a> Playthrough<'a> {
         let core_n = (n.core_n as f64 * g).round() as u32;
         if n.stage > 0.0 {
             let (m, c) = self.p.at_stage(n.stage + n.step * l as f64);
-            return (n.w * m * s.price * self.price_kg, n.wc * c * s.price * self.price_cores, core_n);
+            return (n.w * m * s.price * self.price_kg * self.price_stage, n.wc * c * s.price * self.price_cores * self.price_stage, core_n);
         }
         (n.kg * g * s.price * self.price_kg, n.cores * g * s.price * self.price_cores, core_n)
     }
@@ -384,7 +384,6 @@ impl<'a> Playthrough<'a> {
         self.galaxy += 1;
         self.summary.reset_h.push(self.wall_s / 3600.0);
         self.book = Book { frontier: self.p.offer.first, ..Default::default() };
-        self.sites.clear();
     }
 
     /// Play until the win or `max_h` wall hours.
@@ -410,7 +409,7 @@ impl<'a> Playthrough<'a> {
             self.wall_s += r.game_s / speed + self.p.time.travel_s + home_s;
 
             // Remote sites run alongside, on easy bodies.
-            let site_kg = self.sites_work(r.game_s, &s, &owned);
+            let site_kg = self.sites_work(r.home_kg, &s);
 
             // The book.
             self.book.mass += r.home_kg + site_kg;
@@ -492,42 +491,16 @@ impl<'a> Playthrough<'a> {
         self.p.node.iter().filter(|n| n.capstone && self.book.level(&n.key) > 0).map(|n| n.name.clone()).collect()
     }
 
-    /// The remote sites over `game_s` of the main run: their mass home (kg).
-    fn sites_work(&mut self, game_s: f64, s: &Stats, owned: &BTreeSet<String>) -> f64 {
-        let n = s.sites.floor().max(0.0) as usize;
-        self.sites.resize(n, 0.0);
-        if n == 0 {
-            return 0.0;
-        }
-        let mut site = s.clone();
-        site.x0 *= s.site_yield;
-        site.seed *= s.site_yield;
-        site.cache *= s.site_yield;
-        site.power *= s.site_yield;
-        let body = {
-            let m = self.book.frontier * 0.5;
-            self.body_of_mass(m)
+    /// The remote sites over the main run: their mass home (kg). Each brings `site_yield` of
+    /// what the main run brought (a smaller swarm on easier bodies, its freighter's loads); half
+    /// that when it waits for the player to relaunch it from home (Benjamin, 31 Dec: "managing
+    /// multiple planets" versus a player who doesn't).
+    fn sites_work(&mut self, main_home_kg: f64, s: &Stats) -> f64 {
+        let n = s.sites.floor().max(0.0);
+        let share = match self.player.sites {
+            SiteMode::Prompt => 1.0,
+            SiteMode::AtHome => 0.5,
         };
-        let r = run::play(self.p, &site, owned, &body, ResearchMode::Even);
-        let len = r.game_s.max(60.0);
-        let mut kg = 0.0;
-        for t in self.sites.iter_mut() {
-            *t += game_s;
-            match self.player.sites {
-                SiteMode::Prompt => {
-                    while *t >= len {
-                        *t -= len;
-                        kg += r.home_kg;
-                    }
-                }
-                SiteMode::AtHome => {
-                    if *t >= len {
-                        *t = 0.0;
-                        kg += r.home_kg;
-                    }
-                }
-            }
-        }
-        kg
+        n * s.site_yield * share * main_home_kg
     }
 }
