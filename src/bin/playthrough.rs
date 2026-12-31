@@ -23,6 +23,10 @@ struct Args {
     price_kg: f64,
     price_cores: f64,
     price_stage: f64,
+    research_cost: f64,
+    research_mode: Option<String>,
+    lottery: Option<String>,
+    meta: Option<String>,
     set: Vec<(String, f64)>,
     node: Vec<(String, String, f64)>,
     out: PathBuf,
@@ -43,6 +47,10 @@ fn parse() -> Result<Args, String> {
         price_kg: 1.0,
         price_cores: 1.0,
         price_stage: 1.0,
+        research_cost: 1.0,
+        research_mode: None,
+        lottery: None,
+        meta: None,
         set: Vec::new(),
         node: Vec::new(),
         out: PathBuf::from("out/playthrough"),
@@ -66,6 +74,10 @@ fn parse() -> Result<Args, String> {
             "--price-kg" => a.price_kg = num(v()?)?,
             "--price-cores" => a.price_cores = num(v()?)?,
             "--price-stage" => a.price_stage = num(v()?)?,
+            "--research-cost" => a.research_cost = num(v()?)?,
+            "--research-mode" => a.research_mode = Some(v()?),
+            "--lottery" => a.lottery = Some(v()?),
+            "--meta" => a.meta = Some(v()?),
             "--set" => {
                 for kv in v()?.split(',') {
                     let (k, x) = kv.split_once('=').ok_or(format!("--set {kv}: stat=value"))?;
@@ -212,6 +224,9 @@ fn main() {
         calibrate(&mut p, &a);
         return;
     }
+    for r in p.research.iter_mut() {
+        r.e *= a.research_cost;
+    }
     std::fs::create_dir_all(&a.out).ok();
     let profiles: Vec<_> = p.profile.iter().filter(|x| a.profile == "all" || a.profile.split(',').any(|n| n == x.name)).cloned().collect();
     if profiles.is_empty() {
@@ -219,8 +234,19 @@ fn main() {
         std::process::exit(2);
     }
     let mut all = String::new();
-    let _ = writeln!(all, "Playthroughs: data {}, max {} h, reset {:?}, prices kg x{} cores x{} stage x{}, sets {:?}, nodes {:?}\n", a.data.display(), a.max_h, a.reset, a.price_kg, a.price_cores, a.price_stage, a.set, a.node);
+    let _ = writeln!(all, "Playthroughs: data {}, max {} h, reset {:?}, prices kg x{} cores x{} stage x{}, run tree x{}, research {:?}, lottery {:?}, sets {:?}, nodes {:?}\n", a.data.display(), a.max_h, a.reset, a.price_kg, a.price_cores, a.price_stage, a.research_cost, a.research_mode, a.lottery, a.set, a.node);
     for prof in &profiles {
+        let mut prof = prof.clone();
+        if let Some(m) = &a.research_mode {
+            prof.research = m.clone();
+        }
+        if let Some(m) = &a.lottery {
+            prof.lottery = m.clone();
+        }
+        if let Some(m) = &a.meta {
+            prof.meta = m.clone();
+        }
+        let prof = &prof;
         let player = match Player::from_profile(prof) {
             Ok(x) => x,
             Err(e) => {

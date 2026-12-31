@@ -394,7 +394,8 @@ impl<'a> Playthrough<'a> {
         let mut n = 0;
         loop {
             let cost = l.cores * l.growth.powi(self.book.spins as i32) * self.price_cores;
-            if cost > 0.25 * self.book.core_value {
+            let budget = if self.player.lottery == LotteryMode::All { 1.0 } else { 0.25 };
+            if cost > budget * self.book.core_value {
                 break;
             }
             self.book.core_value -= cost;

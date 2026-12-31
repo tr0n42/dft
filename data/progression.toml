@@ -30,12 +30,12 @@ limit_s = 7200               # a run is called off after this long without the c
 [base]                       # the starter swarm (the pebble start, 31 Dec): what every stat is before upgrades
 x0 = 1000.0                  # kg of swarm at landfall (ten cutters)
 seed = 5000.0                # kg of seed material (half a hundred cutters' worth)
-cache = 35000.0              # E the swarm holds itself (fitted; 30,000 in the game)
-power = 12.0                 # E/s (the small furnace, 6 kg/s, less what goes to upkeep; fitted)
+cache = 18000.0              # E the swarm holds itself (fitted; 30,000 in the game, less what upkeep takes)
+power = 20.5                 # E/s (the small furnace, 6 kg/s; fitted)
 herd = 0.0                   # E/s per kg of swarm (THE HERD)
-e_kg = 0.45                  # E to build a kg of swarm, all told (fitted; a cutter is 0.5 E/kg)
-y = 0.6                      # kg mined a second per kg of swarm, on hardness 1 (fitted to the full simulation, 31 Dec: ladder-6, rms 32%)
-loss = 0.00005               # of the swarm lost a second (fitted: comets, blasts, wear)
+e_kg = 0.26                  # E to build a kg of swarm, all told (fitted; a cutter is 0.5 E/kg, the cutters' own cargo pays part)
+y = 0.6                      # kg mined a second per kg of swarm, on hardness 1 (fitted to the full simulation, 31 Dec, after the hauler fix: out/cal-1..3, 77 runs, rms 30%)
+loss = 0.000185              # of the swarm lost a second (fitted: comets, blasts, wear)
 cover = 20.0                 # kg of swarm per m2 of ground it can reach
 depth = 40.0                 # m below the surface it reaches (the cutters' own digging)
 core_share = 0.95            # of the body mined when the core comes
@@ -1012,6 +1012,14 @@ research = "smart"
 target = "bold"
 meta = "efficient"
 lottery = "spare"
+sites = "prompt"
+home = "player"
+[[profile]]
+name = "gambler"             # the engaged player who spends every spare core on the lottery
+research = "smart"
+target = "balanced"
+meta = "efficient"
+lottery = "all"
 sites = "prompt"
 home = "player"
 [[profile]]

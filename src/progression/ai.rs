@@ -50,6 +50,8 @@ pub enum LotteryMode {
     None,
     /// Spins with what's spare after shopping (a spin under a quarter of the core value held).
     Spare,
+    /// Spins with everything left after shopping (the lottery fully used).
+    All,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,7 @@ impl Player {
         let lottery = match p.lottery.as_str() {
             "none" => LotteryMode::None,
             "spare" => LotteryMode::Spare,
+            "all" => LotteryMode::All,
             o => return Err(format!("profile {}: lottery {o}?", p.name)),
         };
         let sites = match p.sites.as_str() {
