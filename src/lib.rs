@@ -57,6 +57,7 @@ pub mod palette;
 pub mod planet;
 pub mod pour;
 pub mod production;
+pub mod progression;
 pub mod reference;
 pub mod relief;
 pub mod render;

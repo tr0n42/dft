@@ -1,0 +1,1018 @@
+# The 100-hour playthrough, as a fast model (src/progression/; Benjamin, 31 Dec 2026: "I plan on
+# this game being a 100h experience start to finish with the option to reset around the 60 hours
+# mark (new galaxy). run some sims to determine various runtimes with various pricing on various
+# levers between the meta tree, in game tech tree, research selections"). His rulings:
+# docs/claude-memory/playthrough-100h.md. The design: docs/design/progression-100h.md.
+#
+# The full simulation (src/swarm.rs) plays a body cell by cell and can't reach bodies past a few
+# kilometres; this model plays a run in a few hundred steps, so a whole playthrough takes seconds.
+# Its numbers for today's game are fitted to the full simulation's traces (bin ladder --trace;
+# `playthrough --fit`); past them it is the design, for the game to build to.
+#
+# A run, in the model (src/progression/run.rs):
+#   X  the swarm built on the body (kg): cutters, haulers, hulls, power (reclaimed at the launch)
+#   M  mined (kg); the core comes when M reaches core_share of the body
+#   E  the store (E)
+#   mining      dM/dt = y_eff * X            (y_eff: y over the body's hardness, its gates)
+#   power       income = power + herd * X    (the furnace fixed; THE HERD grows with the swarm)
+#   growth      dX/dt = min(store / e_kg, mined stock, the reach cap) - loss * X
+#   reach cap   X <= cover * the ground within `depth` of the surface (a 2D body: the slice)
+#   research    a share of what is mined buys the run tree's levels (multipliers, this run)
+# Bodies are slices 1 m thick, as the game's: mass = pi r^2 * areal density (kg/m2).
+
+[time]
+home_s_player = 75           # wall seconds at home between runs when a player chooses everything...
+home_s_ai = 12               # ...and when the AI modules choose
+travel_s = 16                # the pulse, the trip home and out (the game's 8 s trip each way)
+exit_s = 60                  # the departure after the core (game s)
+limit_s = 7200               # a run is called off after this long without the core (early launch)
+
+[base]                       # the starter swarm (the pebble start, 31 Dec): what every stat is before upgrades
+x0 = 1000.0                  # kg of swarm at landfall (ten cutters)
+seed = 5000.0                # kg of seed material (half a hundred cutters' worth)
+cache = 35000.0              # E the swarm holds itself (fitted; 30,000 in the game)
+power = 12.0                 # E/s (the small furnace, 6 kg/s, less what goes to upkeep; fitted)
+herd = 0.0                   # E/s per kg of swarm (THE HERD)
+e_kg = 0.45                  # E to build a kg of swarm, all told (fitted; a cutter is 0.5 E/kg)
+y = 0.6                      # kg mined a second per kg of swarm, on hardness 1 (fitted to the full simulation, 31 Dec: ladder-6, rms 32%)
+loss = 0.00005               # of the swarm lost a second (fitted: comets, blasts, wear)
+cover = 20.0                 # kg of swarm per m2 of ground it can reach
+depth = 40.0                 # m below the surface it reaches (the cutters' own digging)
+core_share = 0.95            # of the body mined when the core comes
+hard = 1.0                   # how well hard rock is handled (divides the hardness penalty)
+research = 0.0               # share of the energy made that goes to research (CUTTER UPGRADES opens it)
+paths = 1.0                  # run-tree branches researched at once
+carry = 1.0e6                # kg the swarm can carry home
+home = 0.9                   # share of the haul home after the pulse
+cores = 1.0                  # core value multiplier
+speed = 1.0                  # the fastest game speed unlocked
+sites = 0.0                  # remote sites run at once
+site_yield = 0.5             # a site's swarm next to the main swarm's start
+eta_noise = 0.35             # the survey's time estimate is off by up to this share
+price = 1.0                  # meta prices multiplier
+luck = 0.0                   # lottery wins (each permanent for the galaxy)
+
+[offer]                      # the survey's three bodies (Benjamin, 31 Dec: "sometimes it'll be a little step up, a little step down, or maybe a larger step up")
+easy = [0.45, 0.9]           # times the largest body eaten in time (mass)
+step = [1.3, 2.4]
+bold = [3.0, 9.0]
+first = 2.0e6                # kg: the frontier at the start (the first pebble is about 3 kt)
+target_s = 1800              # a body eaten inside this counts toward the frontier
+
+# Body classes by radius (m). Areal density kg/m2 (1 m slice), hardness, core value (core
+# samples at the class's smallest), and the hulls each needs (a missing one: y_eff x penalty).
+[[class]]
+name = "pebble"
+r = [15.0, 120.0]
+rho = [1800.0, 3000.0]
+hard = [1.0, 1.3]
+core = 1.0
+[[class]]
+name = "asteroid"
+r = [120.0, 2500.0]
+rho = [900.0, 3900.0]
+hard = [1.0, 2.2]
+core = 3.0
+[[class]]
+name = "planetoid"
+r = [2500.0, 60000.0]
+rho = [2400.0, 4000.0]
+hard = [1.5, 2.6]
+core = 12.0
+needs = ["tunneler"]
+[[class]]
+name = "moon"
+r = [60000.0, 1.0e6]
+rho = [3000.0, 4500.0]
+hard = [1.8, 3.0]
+core = 40.0
+needs = ["tunneler", "heatsink"]
+[[class]]
+name = "planet"
+r = [1.0e6, 8.0e6]
+rho = [4000.0, 5500.0]
+hard = [2.0, 3.2]
+core = 150.0
+needs = ["tunneler", "heatsink", "siphon"]
+[[class]]
+name = "super-earth"
+r = [8.0e6, 2.0e7]
+rho = [5000.0, 6500.0]
+hard = [2.4, 3.6]
+core = 600.0
+needs = ["tunneler", "heatsink", "siphon", "deep-lattice"]
+[[class]]
+name = "giant rock"
+r = [2.0e7, 4.0e7]
+rho = [6000.0, 7500.0]
+hard = [2.8, 4.0]
+core = 2500.0
+needs = ["tunneler", "heatsink", "siphon", "deep-lattice", "mantle-hollowing"]
+
+[gate]
+penalty = 0.2                # depth (how far in it reaches) times this for each hull a class needs and the swarm lacks...
+y_penalty = 0.7              # ...and mining times this
+
+[win]                        # Benjamin, 31 Dec: "winning the game the ability to eat a 5x earth in about an hour" (5x Earth's width)
+radius_m = 3.1855e7
+rho = 7000.0
+hard = 3.5
+class = "giant rock"
+core_s = 3600
+
+[capstone]                   # Benjamin, 31 Dec: "Limited capstone points. perhaps 1/3 of the total tech branches' worth", bought with cores
+share = 0.334                # of the branches with a capstone
+cores = 40.0                 # core value for the first point...
+growth = 6.0                 # ...each next this many times the last
+
+[lottery]                    # the placeholder (Benjamin, 31 Dec: "cut a run by up to 25 percent when fully utilized"; wins permanent for the galaxy)
+cores = 5.0                  # core value for the first spin...
+growth = 1.35                # ...each next this many times the last
+win = 0.7                    # chance a spin wins
+max_cut = 0.25               # the most it ever takes off a run's time
+k = 12.0                     # wins for about 63% of that
+
+[galaxy]                     # a new galaxy (Benjamin, 31 Dec: reset at about 60 h; "Bonus + replay faster")
+after_class = "planet"       # offered once a body of this class has been eaten
+bonus_per_decade = 0.12      # every rate x (1 + this) for each factor of ten of the largest body eaten (mass, over 1 kt)
+start_mult = 10.0            # and the starter swarm this many times bigger
+
+# The run tree, in the model: branches and what a level does (x per level), their first level's
+# cost (E: research draws a share of the energy made, as the game's) and its growth. `needs`: the
+# meta node that opens it. Gated by cost, not caps (Benjamin, 23 Dec): a branch whose next level
+# costs more than the rest of the run could pay is out of reach.
+[[research]]
+name = "cutters"
+needs = "cutters"
+stat = "y"
+per = 1.05
+e = 3000.0
+growth = 2.4
+[[research]]
+name = "cargo"
+needs = "cargo"
+stat = "home"
+per = 1.02
+e = 4000.0
+growth = 2.4
+[[research]]
+name = "energy"
+needs = "furnace"
+stat = "power"
+per = 1.08
+e = 5000.0
+growth = 2.4
+[[research]]
+name = "haulers"
+needs = "haulers"
+stat = "y"
+per = 1.04
+e = 8000.0
+growth = 2.4
+[[research]]
+name = "herd"
+needs = "herd"
+stat = "herd"
+per = 1.06
+e = 2.0e5
+growth = 2.6
+[[research]]
+name = "brood"
+needs = "brood-chambers"
+stat = "e_kg"
+per = 0.96
+e = 5.0e5
+growth = 2.6
+[[research]]
+name = "tunnelers"
+needs = "tunneler"
+stat = "depth"
+per = 1.06
+e = 5.0e4
+growth = 2.5
+[[research]]
+name = "tenders"
+needs = "tender"
+stat = "loss"
+per = 0.95
+e = 5.0e4
+growth = 2.5
+[[research]]
+name = "sappers"
+needs = "sapper"
+stat = "hard"
+per = 1.04
+e = 2.0e4
+growth = 2.4
+[[research]]
+name = "maws"
+needs = "maw"
+stat = "y"
+per = 1.04
+e = 1.0e6
+growth = 2.6
+
+# The stages of the journey: a typical body's mass there (kg) and the core value a run brings
+# then. New nodes are priced in these (`stage`, `w`, `wc`), so a price keeps its place on the
+# curve whatever the curve's numbers turn out to be.
+[[stage]]
+mass = 1.0e7                 # 1: pebbles
+cores = 2.0
+[[stage]]
+mass = 7.0e8                 # 2: small asteroids (300 m)
+cores = 12.0
+[[stage]]
+mass = 2.0e10                # 3: asteroids (1.5 km)
+cores = 25.0
+[[stage]]
+mass = 4.0e12                # 4: planetoids (20 km)
+cores = 80.0
+[[stage]]
+mass = 1.0e15                # 5: moons (300 km)
+cores = 250.0
+[[stage]]
+mass = 1.0e17                # 6: planets (3,000 km)
+cores = 700.0
+[[stage]]
+mass = 2.5e18                # 7: super-earths (12,000 km)
+cores = 2000.0
+[[stage]]
+mass = 2.2e19                # 8: giant rocks (32,000 km)
+cores = 6000.0
+
+# The meta branches; each ends in a capstone (one point each, bought with cores).
+[[branch]]
+name = "SWARM"
+does = "the cutters themselves: faster, harder, more"
+[[branch]]
+name = "POWER"
+does = "furnace, herd, devices, cells"
+[[branch]]
+name = "BROOD"
+does = "how fast the swarm builds itself"
+[[branch]]
+name = "DEPTH"
+does = "how far into a body the swarm reaches"
+[[branch]]
+name = "PROVISION"
+does = "what the swarm starts with and carries home"
+[[branch]]
+name = "MATTER"
+does = "what the haul is worth at home"
+[[branch]]
+name = "KNOWLEDGE"
+does = "the run tree, research, game speed"
+[[branch]]
+name = "VOYAGE"
+does = "survey, remote sites"
+[[branch]]
+name = "HOARD"
+does = "cores"
+[[branch]]
+name = "HULLS"
+does = "new hull types, a tier of planet clearing each"
+[[branch]]
+name = "TENDING"
+does = "keeping the swarm alive"
+[[branch]]
+name = "MACHINES"
+does = "production"
+
+# The meta nodes. kg: mass from the hold; cores: core value; core_n: whole cores; growth: each
+# next level's price over the last; max: levels; after: nodes it follows. Effects: mul (stats
+# times this per level), add (plus this per level), max (at least this). `real = true`: the game
+# has it today (data/campaign.toml, data/hulls); its effect here is the model's reading of it.
+# Weapons the director can fire are left out (Benjamin, 30 Dec), and so is anything for life.
+
+# --- the early chain (Benjamin's 29 Dec order) ---
+[[node]]
+key = "cutters"
+name = "CUTTER UPGRADES"
+branch = "SWARM"
+core_n = 1
+add = { research = 0.30 }
+real = true
+[[node]]
+key = "forge"
+name = "STELLAR FORGE"
+branch = "MACHINES"
+after = ["cutters"]
+core_n = 2
+real = true
+[[node]]
+key = "cargo"
+name = "STORAGE SHIP"
+branch = "PROVISION"
+after = ["forge"]
+core_n = 1
+kg = 1.5e6
+mul = { carry = 1.0e6 }
+real = true
+[[node]]
+key = "furnace"
+name = "FURNACE SHIP"
+branch = "POWER"
+after = ["forge"]
+core_n = 2
+kg = 3.0e6
+mul = { power = 14.8 }
+real = true
+[[node]]
+key = "haulers"
+name = "HAULERS"
+branch = "HULLS"
+after = ["cargo"]
+core_n = 2
+kg = 5.0e6
+mul = { y = 1.2, depth = 1.5 }
+real = true
+[[node]]
+key = "barges"
+name = "ENERGY BARGES"
+branch = "POWER"
+after = ["furnace"]
+core_n = 2
+kg = 8.0e6
+mul = { cache = 3.0, power = 1.1 }
+real = true
+[[node]]
+key = "cargo-big"
+name = "GREAT HOLDS"
+branch = "PROVISION"
+after = ["cargo", "haulers"]
+core_n = 2
+kg = 5.0e7
+mul = { carry = 10.0 }
+real = true
+[[node]]
+key = "furnace-hot"
+name = "HOTTER FURNACE"
+branch = "POWER"
+after = ["furnace"]
+core_n = 1
+kg = 2.0e7
+growth = 2.3
+max = 5
+mul = { power = 1.6 }
+real = true
+[[node]]
+key = "research-rate"
+name = "DEEPER THOUGHT"
+branch = "KNOWLEDGE"
+after = ["forge"]
+core_n = 1
+kg = 5.0e5
+growth = 2.2
+max = 6
+add = { research = 0.10 }
+real = true
+[[node]]
+key = "carry"
+name = "SWARM BELLY"
+branch = "PROVISION"
+after = ["cargo"]
+core_n = 1
+kg = 1.0e6
+growth = 2.0
+max = 5
+mul = { carry = 2.0 }
+real = true
+[[node]]
+key = "pulse"
+name = "PULSE LENS"
+branch = "MATTER"
+after = ["haulers"]
+kg = 4.0e8
+growth = 2.2
+max = 6
+add = { home = 0.015 }
+real = true
+[[node]]
+key = "brood"
+name = "BROOD SEED"
+branch = "PROVISION"
+after = ["haulers"]
+kg = 6.0e8
+cores = 20
+growth = 2.5
+max = 5
+mul = { x0 = 2.0, seed = 2.0, power = 1.1 }
+real = true
+[[node]]
+key = "survey"
+name = "DEEP SURVEY"
+branch = "VOYAGE"
+after = ["haulers"]
+kg = 2.0e8
+cores = 30
+growth = 2.0
+max = 5
+mul = { eta_noise = 0.7 }
+real = true
+
+# --- the hull line (data/hulls; Benjamin's order, 28 Dec) ---
+[[node]]
+key = "tiller"
+name = "TILLER"
+branch = "HULLS"
+after = ["haulers"]
+kg = 2.0e8
+cores = 20
+mul = { hard = 1.25, y = 1.05 }
+real = true
+[[node]]
+key = "sapper"
+name = "SAPPER"
+branch = "HULLS"
+after = ["tiller"]
+kg = 2.5e8
+cores = 25
+mul = { hard = 1.3, y = 1.08 }
+real = true
+[[node]]
+key = "fracker"
+name = "FRACKER"
+branch = "HULLS"
+after = ["sapper"]
+kg = 3.0e8
+cores = 30
+mul = { y = 1.1 }
+real = true
+[[node]]
+key = "express"
+name = "EXPRESS COURIERS"
+branch = "HULLS"
+after = ["fracker"]
+kg = 3.5e8
+cores = 35
+mul = { y = 1.05 }
+real = true
+[[node]]
+key = "accumulator"
+name = "ACCUMULATOR"
+branch = "POWER"
+after = ["barges", "express"]
+core_n = 4
+kg = 1.0e8
+mul = { power = 2.0 }
+real = true
+[[node]]
+key = "tunneler"
+name = "TUNNELER"
+branch = "HULLS"
+after = ["accumulator"]
+kg = 4.0e8
+cores = 40
+mul = { depth = 2.0, core_share = 0.85 }
+real = true
+[[node]]
+key = "dowser"
+name = "DOWSER"
+branch = "HULLS"
+after = ["tunneler"]
+kg = 4.5e8
+cores = 45
+mul = { y = 1.06, cores = 1.15 }
+real = true
+[[node]]
+key = "heatsink"
+name = "HEAT SINK"
+branch = "HULLS"
+after = ["dowser"]
+kg = 5.0e8
+cores = 50
+mul = { depth = 1.5 }
+real = true
+[[node]]
+key = "tender"
+name = "TENDER"
+branch = "TENDING"
+after = ["heatsink"]
+kg = 5.5e8
+cores = 55
+mul = { loss = 0.6 }
+real = true
+[[node]]
+key = "siphon"
+name = "SIPHON"
+branch = "HULLS"
+after = ["tender"]
+kg = 6.0e8
+cores = 60
+mul = { y = 1.05 }
+real = true
+[[node]]
+key = "helios"
+name = "HELIOS FLOCK"
+branch = "POWER"
+after = ["siphon"]
+kg = 6.5e8
+cores = 65
+mul = { power = 1.3 }
+real = true
+[[node]]
+key = "maw"
+name = "MAW"
+branch = "HULLS"
+after = ["helios"]
+kg = 2.0e9
+cores = 120
+mul = { y = 1.3, hard = 1.2 }
+real = true
+
+# --- Past today's game: priced by stage (`stage`: where on the journey it is meant to be bought,
+# 1 pebbles .. 8 giant rocks, the [[stage]] table; `w`: its price in that stage's typical bodies
+# (mass), `wc`: in that stage's core value a run; `step`: how far along each next level is). ---
+
+# POWER past fire (Benjamin, 23 Dec: devices and cell density are meta, major steps)
+[[node]]
+key = "herd"
+name = "THE HERD"
+branch = "POWER"
+after = ["accumulator"]
+stage = 2.9
+w = 1.5
+wc = 2.0
+add = { herd = 0.0005 }
+does = "Accumulators built in every run as the swarm grows: power grows with it"
+[[node]]
+key = "herd-hot"
+name = "HERD DRAUGHT"
+branch = "POWER"
+after = ["herd"]
+stage = 3.2
+step = 0.6
+w = 0.8
+max = 6
+mul = { herd = 1.12 }
+[[node]]
+key = "fission"
+name = "FISSION HEART"
+branch = "POWER"
+after = ["herd"]
+stage = 3.7
+w = 2.0
+wc = 2.0
+mul = { herd = 1.6, power = 1.6 }
+[[node]]
+key = "fission-cells"
+name = "FISSION CELLS"
+branch = "POWER"
+after = ["fission"]
+stage = 4.0
+w = 1.5
+wc = 1.5
+mul = { cache = 4.0, e_kg = 0.9 }
+[[node]]
+key = "fusion"
+name = "FUSION STAR"
+branch = "POWER"
+after = ["fission-cells"]
+stage = 4.8
+w = 2.0
+wc = 2.0
+mul = { herd = 1.6, power = 1.6 }
+[[node]]
+key = "fusion-cells"
+name = "FUSION CELLS"
+branch = "POWER"
+after = ["fusion"]
+stage = 5.1
+w = 1.5
+wc = 1.5
+mul = { cache = 4.0, e_kg = 0.9 }
+[[node]]
+key = "antimatter"
+name = "ANTIMATTER MOTES"
+branch = "POWER"
+after = ["fusion-cells"]
+stage = 5.8
+w = 2.0
+wc = 2.0
+mul = { herd = 1.6 }
+[[node]]
+key = "antimatter-cells"
+name = "ANTIMATTER CELLS"
+branch = "POWER"
+after = ["antimatter"]
+stage = 6.1
+w = 1.5
+wc = 1.5
+mul = { cache = 4.0, e_kg = 0.9 }
+[[node]]
+key = "black-hole"
+name = "BLACK HOLE"
+branch = "POWER"
+after = ["antimatter-cells"]
+stage = 6.8
+w = 2.0
+wc = 2.0
+mul = { herd = 1.6 }
+[[node]]
+key = "power-cap"
+name = "STAR IN A BOTTLE"
+branch = "POWER"
+after = ["black-hole"]
+capstone = true
+mul = { herd = 2.0, power = 2.0 }
+
+# SWARM: the cutters, in marks
+[[node]]
+key = "mk2"
+name = "MK II CUTTERS"
+branch = "SWARM"
+after = ["sapper"]
+stage = 2.9
+w = 1.5
+wc = 1.5
+mul = { y = 1.4 }
+[[node]]
+key = "serrate"
+name = "SERRATED EDGES"
+branch = "SWARM"
+after = ["mk2"]
+stage = 3.0
+step = 0.5
+w = 0.6
+max = 10
+mul = { y = 1.07, hard = 1.03 }
+[[node]]
+key = "mk3"
+name = "MK III CUTTERS"
+branch = "SWARM"
+after = ["mk2", "tunneler"]
+stage = 3.8
+w = 2.0
+wc = 2.0
+mul = { y = 1.4 }
+[[node]]
+key = "mk4"
+name = "MK IV CUTTERS"
+branch = "SWARM"
+after = ["mk3"]
+stage = 4.8
+w = 2.0
+wc = 2.0
+mul = { y = 1.4 }
+[[node]]
+key = "mk5"
+name = "MK V CUTTERS"
+branch = "SWARM"
+after = ["mk4"]
+stage = 5.8
+w = 2.0
+wc = 2.0
+mul = { y = 1.4 }
+[[node]]
+key = "mk6"
+name = "MK VI CUTTERS"
+branch = "SWARM"
+after = ["mk5"]
+stage = 6.8
+w = 2.0
+wc = 2.0
+mul = { y = 1.4 }
+[[node]]
+key = "swarm-cap"
+name = "LOCUST TIDE"
+branch = "SWARM"
+after = ["mk6"]
+capstone = true
+mul = { y = 1.8 }
+
+# BROOD: building the swarm
+[[node]]
+key = "brood-chambers"
+name = "BROOD CHAMBERS"
+branch = "BROOD"
+after = ["herd"]
+stage = 3.3
+w = 1.5
+wc = 1.5
+mul = { e_kg = 0.8 }
+[[node]]
+key = "lean-brood"
+name = "LEAN BROOD"
+branch = "BROOD"
+after = ["brood-chambers"]
+stage = 3.5
+step = 0.5
+w = 0.6
+max = 8
+mul = { e_kg = 0.95 }
+[[node]]
+key = "spawning"
+name = "SPAWNING POOLS"
+branch = "BROOD"
+after = ["brood-chambers", "fusion"]
+stage = 5.1
+w = 2.0
+wc = 2.0
+mul = { e_kg = 0.8 }
+[[node]]
+key = "brood-cap"
+name = "ENDLESS BROOD"
+branch = "BROOD"
+after = ["spawning"]
+capstone = true
+mul = { e_kg = 0.5 }
+
+# DEPTH: how far in the swarm reaches
+[[node]]
+key = "bore-lattice"
+name = "BORE LATTICE"
+branch = "DEPTH"
+after = ["tunneler"]
+stage = 3.2
+w = 1.5
+wc = 1.5
+mul = { depth = 3.0 }
+[[node]]
+key = "shafts"
+name = "SHAFT CREWS"
+branch = "DEPTH"
+after = ["bore-lattice"]
+stage = 3.4
+step = 0.45
+w = 0.6
+max = 10
+mul = { depth = 1.35 }
+[[node]]
+key = "deep-lattice"
+name = "DEEP LATTICE"
+branch = "DEPTH"
+after = ["bore-lattice", "heatsink"]
+stage = 5.6
+w = 2.0
+wc = 2.0
+mul = { depth = 4.0, core_share = 0.85 }
+[[node]]
+key = "mantle-hollowing"
+name = "MANTLE HOLLOWING"
+branch = "DEPTH"
+after = ["deep-lattice"]
+stage = 6.8
+w = 2.0
+wc = 2.0
+mul = { depth = 5.0, core_share = 0.85 }
+[[node]]
+key = "depth-cap"
+name = "HOLLOW WORLDS"
+branch = "DEPTH"
+after = ["mantle-hollowing"]
+capstone = true
+mul = { depth = 4.0, core_share = 0.8 }
+
+# PROVISION: starting bigger, carrying more
+[[node]]
+key = "seed-ships"
+name = "SEED SHIPS"
+branch = "PROVISION"
+after = ["brood"]
+stage = 3.0
+step = 0.45
+w = 0.6
+max = 12
+mul = { x0 = 3.0, seed = 3.0, cache = 1.3 }
+[[node]]
+key = "moon-holds"
+name = "MOON HOLDS"
+branch = "PROVISION"
+after = ["cargo-big", "bore-lattice"]
+stage = 3.7
+w = 1.0
+wc = 1.0
+mul = { carry = 100.0 }
+does = "cargo ships the size of moons: take home what a planetoid gives"
+[[node]]
+key = "world-holds"
+name = "WORLD HOLDS"
+branch = "PROVISION"
+after = ["moon-holds", "deep-lattice"]
+stage = 5.1
+w = 1.0
+wc = 1.0
+mul = { carry = 10000.0 }
+does = "holds for whole worlds"
+[[node]]
+key = "provision-cap"
+name = "THE ARK"
+branch = "PROVISION"
+after = ["seed-ships"]
+capstone = true
+mul = { x0 = 100.0, seed = 100.0 }
+
+# MATTER: the haul at home
+[[node]]
+key = "conversion"
+name = "CONVERSION"
+branch = "MATTER"
+after = ["pulse"]
+stage = 3.0
+step = 0.6
+w = 0.6
+max = 8
+add = { home = 0.012 }
+[[node]]
+key = "matter-cap"
+name = "TRANSMUTATION"
+branch = "MATTER"
+after = ["conversion"]
+capstone = true
+mul = { home = 1.1, price = 0.6 }
+does = "the hoard's matter made into what the Forge asks for: every meta price 40% less"
+
+# KNOWLEDGE: research and game speed
+[[node]]
+key = "more-paths"
+name = "MORE PATHS"
+branch = "KNOWLEDGE"
+after = ["research-rate"]
+stage = 2.8
+step = 1.0
+w = 0.8
+max = 4
+add = { paths = 1.0 }
+[[node]]
+key = "speed-2"
+name = "GAME SPEED 2X"
+branch = "KNOWLEDGE"
+after = ["forge"]
+core_n = 3
+kg = 1.0e7
+max_set = { speed = 2.0 }
+[[node]]
+key = "speed-4"
+name = "GAME SPEED 4X"
+branch = "KNOWLEDGE"
+after = ["speed-2", "haulers"]
+stage = 3.0
+w = 1.5
+wc = 2.0
+max_set = { speed = 4.0 }
+[[node]]
+key = "speed-6"
+name = "GAME SPEED 6X"
+branch = "KNOWLEDGE"
+after = ["speed-4", "tunneler"]
+stage = 4.5
+w = 1.5
+wc = 2.0
+max_set = { speed = 6.0 }
+[[node]]
+key = "speed-10"
+name = "GAME SPEED 10X"
+branch = "KNOWLEDGE"
+after = ["speed-6", "deep-lattice"]
+stage = 6.0
+w = 1.5
+wc = 2.0
+max_set = { speed = 10.0 }
+[[node]]
+key = "knowledge-cap"
+name = "HIVE MIND"
+branch = "KNOWLEDGE"
+after = ["more-paths"]
+capstone = true
+mul = { research = 1.5 }
+add = { paths = 3.0 }
+
+# VOYAGE: remote sites (Benjamin, 28 Dec: RETURN TO SWARM, THE FREIGHTER)
+[[node]]
+key = "freighter"
+name = "THE FREIGHTER"
+branch = "VOYAGE"
+after = ["survey"]
+stage = 3.4
+w = 1.5
+wc = 1.5
+add = { sites = 1.0 }
+[[node]]
+key = "more-sites"
+name = "FAR SITES"
+branch = "VOYAGE"
+after = ["freighter"]
+stage = 4.0
+step = 0.9
+w = 1.0
+max = 4
+add = { sites = 1.0 }
+mul = { site_yield = 1.15 }
+[[node]]
+key = "voyage-cap"
+name = "MANY HUNGERS"
+branch = "VOYAGE"
+after = ["more-sites"]
+capstone = true
+add = { sites = 2.0 }
+mul = { site_yield = 1.5 }
+
+# HOARD: cores
+[[node]]
+key = "core-salvage"
+name = "CORE SALVAGE"
+branch = "HOARD"
+after = ["dowser"]
+stage = 3.0
+step = 0.6
+w = 0.5
+max = 8
+mul = { cores = 1.2 }
+[[node]]
+key = "hoard-cap"
+name = "HEARTSEEKER"
+branch = "HOARD"
+after = ["core-salvage"]
+capstone = true
+mul = { cores = 2.5 }
+
+# TENDING: keeping the swarm alive
+[[node]]
+key = "tender-patterns"
+name = "TENDER PATTERNS"
+branch = "TENDING"
+after = ["tender"]
+stage = 3.6
+step = 0.7
+w = 0.6
+max = 6
+mul = { loss = 0.75, cover = 1.05 }
+[[node]]
+key = "tending-cap"
+name = "UNDYING"
+branch = "TENDING"
+after = ["tender-patterns"]
+capstone = true
+mul = { loss = 0.2, cover = 1.4 }
+
+# MACHINES: production
+[[node]]
+key = "foundry"
+name = "FOUNDRY BAYS"
+branch = "MACHINES"
+after = ["accumulator"]
+stage = 3.1
+step = 0.5
+w = 0.6
+max = 8
+mul = { e_kg = 0.95, cover = 1.06 }
+[[node]]
+key = "machines-cap"
+name = "FOUNDRY WORLD"
+branch = "MACHINES"
+after = ["foundry"]
+capstone = true
+mul = { e_kg = 0.5, cover = 1.5 }
+
+# HULLS capstone
+[[node]]
+key = "hulls-cap"
+name = "THE GREAT MAW"
+branch = "HULLS"
+after = ["maw"]
+capstone = true
+mul = { y = 1.5, hard = 1.4 }
+
+# The players the model plays as (Benjamin, 31 Dec: "varying degrees of idleness (between
+# managing multiple planets to the player making no choices at all in run)"). Each names the AI
+# module it uses for each choice (src/progression/ai.rs).
+[[profile]]
+name = "hands-off"           # makes no choices in a run; picks the middle body; buys in the tree's order; no lottery; sites relaunched only at home
+research = "even"
+target = "middle"
+meta = "order"
+lottery = "none"
+sites = "at-home"
+home = "player"
+[[profile]]
+name = "casual"
+research = "even"
+target = "safe"
+meta = "order"
+lottery = "spare"
+sites = "at-home"
+home = "player"
+[[profile]]
+name = "engaged"
+research = "smart"
+target = "balanced"
+meta = "efficient"
+lottery = "spare"
+sites = "prompt"
+home = "player"
+[[profile]]
+name = "optimizer"
+research = "smart"
+target = "bold"
+meta = "efficient"
+lottery = "spare"
+sites = "prompt"
+home = "player"
+[[profile]]
+name = "cruise"              # every AI module on: the self-play the player watches
+research = "smart"
+target = "balanced"
+meta = "efficient"
+lottery = "spare"
+sites = "prompt"
+home = "ai"
