@@ -548,8 +548,9 @@ impl Sim {
                     }
                     let stayed = (now - hl.since) as f64 * self.eco.tick_s;
                     let taken_in = stayed >= load_min_s.max(self.hauler_load_s(k, self.haulers[k].load).0);
+                    let hungry = spec.hungry_kg > 0.0 && self.stock.kg.iter().sum::<f64>() < spec.hungry_kg;
                     let hl = &mut self.haulers[k];
-                    if (hl.load >= hl.cap && taken_in) || (hl.load > 0.0 && stayed >= spec.max_stay_s) {
+                    if (hl.load >= hl.cap && taken_in) || (hl.load > 0.0 && stayed >= spec.max_stay_s) || (hungry && taken_in && hl.load >= spec.hungry_kg) {
                         if self.happenings.len() < 400 {
                             self.happenings.push((Happening::HaulerLift, here.0, here.1));
                         }

@@ -148,6 +148,11 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
         t_s += 10.0;
         sim.run(t_s);
         peak = peak.max(sim.harvesters_alive());
+        if std::env::var("DFT_LADDERDBG").is_ok() && t_s <= 900.0 && (t_s as u64) % 30 == 0 {
+            let av = sim.arrival_view();
+            let stock: f64 = sim.stock.kg.iter().sum();
+            eprintln!("ladderdbg {t_s:.0} s: cutters {} haulers {} mass {:.0} stock {:.0} energy {:.0}/{:.0} arrival phase {} parts {:?}", sim.harvesters_alive(), sim.haulers.len(), sim.mass, stock, sim.energy, sim.grid.cap, av.phase, sim.parts.n);
+        }
         if a.trace && (t_s as u64) % 60 == 0 {
             let g = &sim.grid;
             let hulls: usize = sim.hull_book().built.values().map(|&n| n as usize).sum();

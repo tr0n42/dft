@@ -72,7 +72,8 @@ cost = 1.0                   # what it costs to build (under 1 is cheaper)
 
 [hauler]                     # big drones over each flock: fill up from the cutters, carry it up to the mother swarm
 capacity_kg = 5000000        # lifts off when this full (5,000 t)...
-max_stay_s = 600             # ...or after this long at its flock
+max_stay_s = 600             # ...or after this long at its flock...
+hungry_kg = 20000            # ...or at once with this much aboard while the mother swarm holds less than it to build from (a small swarm's first hauler sat out the 600 s while nothing could be built)
 speed = 40.0                 # metres per second
 unload_s = 30                # seconds unloading a full tier-0 hold at the mother swarm (longer for a bigger load, shorter with the loading-and-unloading lever)
 load_s = 60                  # a hauler takes in a full tier-0 hold in no less than this (loading is a rate: a bigger hold takes longer to fill unless the loading-and-unloading lever keeps up)
