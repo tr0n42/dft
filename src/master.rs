@@ -415,6 +415,11 @@ pub struct Master {
     pub played_s: f64,
     /// Runs the home AI chose (cruise).
     pub auto_runs: u32,
+    /// The Evolutionary Accelerator's placeholder lottery (Benjamin, 31 Dec 2026: "a placeholder
+    /// lottery system that can cut a run by up to 25 percent when fully utilized"; wins permanent
+    /// for the galaxy; nothing depends on it): spins taken and mutations that took hold.
+    pub spins: u32,
+    pub luck: u32,
     /// Held at home, by material (kg): the hoard.
     pub hold: BTreeMap<String, f64>,
     /// Gathered over every run, by material and by element (kg; before the pulse).
@@ -725,6 +730,14 @@ impl Master {
                 }
             }
         }
+        // (The Accelerator's mutations: the cutters fly and cut faster by what takes the cut off a
+        // run, their levers' factors raised.)
+        if self.luck > 0 {
+            let f = 1.0 / (1.0 - self.luck_cut()) - 1.0;
+            for p in ["cutter_levers.speed", "cutter_levers.cut_speed"] {
+                *add.entry(p.to_string()).or_default() += f;
+            }
+        }
         let mut set: BTreeMap<String, f64> = BTreeMap::new();
         for u in &camp.upgrade {
             if self.level(&u.key) > 0 {
@@ -736,6 +749,34 @@ impl Master {
         // (Sets first, adds over them: an unlock that turns research on at a rate, then levels
         // that add to the rate.)
         set.iter().map(|(p, v)| format!("{p}={v}")).chain(add.iter().map(|(p, v)| format!("{p}+={v}"))).collect::<Vec<_>>().join(";")
+    }
+
+    /// The next spin's price (core value): 5, each next 1.35 times the last (the model's,
+    /// data/progression.toml [lottery]).
+    pub fn spin_cost(&self) -> f64 {
+        5.0 * 1.35f64.powi(self.spins as i32)
+    }
+
+    /// Spin the Evolutionary Accelerator: its price paid; seven times in ten a mutation takes
+    /// hold (drawn from the book's seed, so the same book spins the same). True if it took.
+    pub fn spin(&mut self) -> Result<bool, String> {
+        let cost = self.spin_cost();
+        if cost > self.core_value + 1e-9 {
+            return Err("not enough core value".into());
+        }
+        self.core_value -= cost;
+        self.spent_cores += cost;
+        self.spins += 1;
+        let took = crate::noise::unit(crate::noise::hash(self.seed, self.spins as i64, 0, 0x5_91A)) < 0.7;
+        if took {
+            self.luck += 1;
+        }
+        Ok(took)
+    }
+
+    /// What the mutations take off a run's time: up to a quarter, about 63% of it by 12.
+    pub fn luck_cut(&self) -> f64 {
+        0.25 * (1.0 - (-(self.luck as f64) / 12.0).exp())
     }
 
     /// The seed the next offer is drawn from.

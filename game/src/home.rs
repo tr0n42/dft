@@ -203,7 +203,7 @@ pub fn city(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, layout: &c
             Some(Work::Forge) => format!("{}   {can} READY", Work::Forge.name()),
             Some(Work::Hoard) => format!("{}   {}", Work::Hoard.name(), crate::travel::mass(m.mass_kg())),
             Some(Work::Archive) => format!("{}   {} EXPEDITIONS", Work::Archive.name(), m.run.len()),
-            Some(Work::Wheel) => format!("{}   NOT YET", Work::Wheel.name()),
+            Some(Work::Wheel) => format!("{}   {} MUTATIONS", Work::Wheel.name(), m.luck),
             Some(Work::Survey) => format!("{}   NEXT MEAL", Work::Survey.name()),
             None => String::new(),
         };

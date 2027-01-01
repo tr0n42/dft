@@ -188,3 +188,26 @@ fn a_run_reports_what_it_did() {
     assert!(r.haul_kg > 0.0 && !r.materials.is_empty() && !r.elements.is_empty(), "{r:?}");
     assert!(r.cutters_built > 0 && r.peak_cutters > 0);
 }
+
+/// The Evolutionary Accelerator's placeholder (Benjamin, 31 Dec 2026: "a placeholder lottery
+/// system that can cut a run by up to 25 percent when fully utilized"): each spin dearer, about
+/// seven in ten take hold, never more than a quarter off a run, and a mutation reaches the run
+/// through the cutters' levers.
+#[test]
+fn the_lottery_takes_at_most_a_quarter_off() {
+    let c = camp();
+    let mut m = Master::new(5, &c);
+    m.core_value = 1.0e9;
+    let mut last = 0.0;
+    for _ in 0..60 {
+        let cost = m.spin_cost();
+        assert!(cost > last);
+        last = cost;
+        m.spin().unwrap();
+    }
+    assert!(m.luck > 30 && m.luck < 55, "{} of 60 took", m.luck);
+    assert!(m.luck_cut() <= 0.25 && m.luck_cut() > 0.2, "cut {}", m.luck_cut());
+    assert!(m.economy_overlay(&c).contains("cutter_levers.cut_speed+="));
+    let mut poor = Master::new(6, &c);
+    assert!(poor.spin().is_err());
+}

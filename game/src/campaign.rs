@@ -259,7 +259,7 @@ impl Campaign {
         self.spec.as_ref().expect("campaign data")
     }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         if self.sample {
             return;
         }
@@ -480,6 +480,13 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
                     // (What was bought may change the offer: asked again, picked next frame.)
                     c.ask_offers();
                 } else {
+                    // (The lottery's AI: spins with what's spare, a spin under a quarter of the
+                    // core value held, as the model's players.)
+                    while c.master.spin_cost() <= 0.25 * c.master.core_value {
+                        if c.master.spin().is_err() {
+                            break;
+                        }
+                    }
                     let i = dft_sim::targets::auto_pick(&o, 2100.0);
                     c.master.auto_runs += 1;
                     art.set_arrival(&o[i].planet);

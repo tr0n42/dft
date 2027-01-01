@@ -534,11 +534,34 @@ fn forge(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign) {
     }
 }
 
-fn wheel(ui: &mut egui::Ui, screen: Rect, _c: &mut Campaign) {
-    let (area, bpx) = frame(ui, screen, "EVOLUTIONARY ACCELERATOR", "PERMANENT UPGRADES");
-    let painter = ui.painter();
-    let lines = ["THE EXPERIMENTS ARE NOT READY.", "", "IT WILL MUTATE THE SWARM FOR CORES AND RARE MATTER,", "AND WHAT TAKES HOLD STAYS FOR GOOD.", "", "NOT YET."];
-    for (i, l) in lines.iter().enumerate() {
-        crate::blockfont::text(painter, pos2(area.center().x, area.min.y + 40.0 * bpx + i as f32 * 12.0 * bpx), egui::Align2::CENTER_TOP, l, bpx * 1.5, if i == 0 { INK } else { DIM }, None);
+fn wheel(ui: &mut egui::Ui, screen: Rect, c: &mut Campaign) {
+    // (A placeholder, Benjamin 31 Dec: "a placeholder lottery system that can cut a run by up to
+    // 25 percent when fully utilized". Mutations stay for the galaxy; nothing depends on them.)
+    let (area, bpx) = frame(ui, screen, "EVOLUTIONARY ACCELERATOR", "PERMANENT MUTATIONS");
+    let m = &c.master;
+    let cost = m.spin_cost();
+    let can = cost <= m.core_value + 1e-9;
+    let lines = [
+        format!("MUTATIONS HELD  {}", m.luck),
+        format!("RUNS  {:.0}% SHORTER", m.luck_cut() * 100.0),
+        format!("SPINS  {}", m.spins),
+        String::new(),
+        format!("NEXT SPIN  {:.1} CORE VALUE   ({:.1} HELD)", cost, m.core_value),
+    ];
+    {
+        let painter = ui.painter();
+        for (i, l) in lines.iter().enumerate() {
+            crate::blockfont::text(painter, pos2(area.center().x, area.min.y + 30.0 * bpx + i as f32 * 12.0 * bpx), egui::Align2::CENTER_TOP, l, bpx * 1.5, if i == 0 { INK } else { DIM }, None);
+        }
+    }
+    let r = Rect::from_center_size(pos2(area.center().x, area.min.y + 110.0 * bpx), vec2(90.0 * bpx, 16.0 * bpx));
+    if block_button(ui, r, "SPIN", bpx, can) {
+        let took = c.master.spin();
+        c.save();
+        c.msg = Some(match took {
+            Ok(true) => "A MUTATION TOOK HOLD".into(),
+            Ok(false) => "NOTHING TOOK".into(),
+            Err(e) => e.to_uppercase(),
+        });
     }
 }
