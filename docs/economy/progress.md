@@ -49,7 +49,8 @@ a reset; 5 seeds each; docs/economy/levers-2026-12-31.md):
 - Checked off screen: after tutorial 0 the swarm bought its first upgrade and sent itself on.
 - The Archive counts HOURS PLAYED, UPGRADES BOUGHT and RUNS THE SWARM CHOSE.
 - The Evolutionary Accelerator (the city's lottery page) is a working placeholder (1 Jan):
-  - spins cost core value (5, then x1.35 each), and 7 in 10 take hold;
+  - spins cost core value (20, then x1.25 each; 5 and x1.35 had been far too cheap for the game's
+    cores), and 7 in 10 take hold;
   - the mutations take up to 25% off a run, through the cutters' levers;
   - cruise spins with what's spare.
 
@@ -62,7 +63,15 @@ a reset; 5 seeds each; docs/economy/levers-2026-12-31.md):
 - 31 Dec: the fast model and its players; the sweeps; cruise in the game.
 
 ## Running
-- A 30-minute off-screen cruise in the game; a player sweep on the x4.1 prices (out/levers/profiles-jan1).
+- Nothing.
+
+## Checked 1 Jan
+- **A 30-minute cruise in the game, off screen.** It played tutorial 0 and a 630 m body by itself
+  and was on its way to a third. It bought CUTTER UPGRADES (the Forge needs two whole cores next).
+  No errors. The Archive counted 23.7 minutes played. At the old spin price it had spun 14 times by
+  its second body; repriced.
+- **Players on the x4.1 prices** (3 seeds): cruise 82-83 h, engaged 91-93, optimizer 94-97, gambler
+  108-111, hands-off 165-212, casual 191-239.
 
 ## Next
 1. Benjamin's answers. The questions are in the 31 Dec report; the design doc's open questions
@@ -70,7 +79,7 @@ a reset; 5 seeds each; docs/economy/levers-2026-12-31.md):
 2. A better run-tree rule for the game (the full simulation), like the model's value-per-cost one.
 3. Narrow hands-off and casual toward ~1.5x an engaged player (today ~2.1x), if he wants that.
 4. Richness and Hearts on the model's bodies once he says how Hearts pay (the critic's hook).
-5. A long cruise in the game (off screen) to check the AI across many runs.
+5. A longer cruise (hours, off screen) once Benjamin has tried cruise.bat himself.
 
 ## Lessons from tuning (31 Dec)
 - Bodies are 2D slices: a body's mass goes with r^2. The 64,000 km win world is 2.2e19 kg.

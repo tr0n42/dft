@@ -751,10 +751,11 @@ impl Master {
         set.iter().map(|(p, v)| format!("{p}={v}")).chain(add.iter().map(|(p, v)| format!("{p}+={v}"))).collect::<Vec<_>>().join(";")
     }
 
-    /// The next spin's price (core value): 5, each next 1.35 times the last (the model's,
-    /// data/progression.toml [lottery]).
+    /// The next spin's price (core value): 20, each next 1.25 times the last. (At the model's 5 and
+    /// x1.35, a cruise off screen spun 14 times by its second body, 1 Jan: the game's cores are
+    /// worth about ten times the model's early on.)
     pub fn spin_cost(&self) -> f64 {
-        5.0 * 1.35f64.powi(self.spins as i32)
+        20.0 * 1.25f64.powi(self.spins as i32)
     }
 
     /// Spin the Evolutionary Accelerator: its price paid; seven times in ten a mutation takes
