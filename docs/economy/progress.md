@@ -38,8 +38,9 @@ a reset; 5 seeds each; docs/economy/levers-2026-12-31.md):
   | run-tree costs | 93 h | 104 h |
 
   Mining at x0.7 and x1.4: 125 h and 79 h.
-- **Found:** the model's "smart" run-tree module is slower than even weights (96 h against 89).
-  Its rule needs work; in the full simulation the game's rule is about even with even weights
+- **The model's smart run-tree module** now ranks branches by what a level does for its price, and
+  beats even weights slightly (86-88 h against 88-91, 1 Jan). Stage prices went to x4.1 to keep the
+  engaged player at 94-97 h. In the full simulation the game's rule is about even with even weights
   (322 min against 327).
 
 **Cruise in the game.** `cruise.bat`; AUTO switches on the run tree page and in the city.
@@ -47,6 +48,10 @@ a reset; 5 seeds each; docs/economy/levers-2026-12-31.md):
   survey's is targets::auto_pick.
 - Checked off screen: after tutorial 0 the swarm bought its first upgrade and sent itself on.
 - The Archive counts HOURS PLAYED, UPGRADES BOUGHT and RUNS THE SWARM CHOSE.
+- The Evolutionary Accelerator (the city's lottery page) is a working placeholder (1 Jan):
+  - spins cost core value (5, then x1.35 each), and 7 in 10 take hold;
+  - the mutations take up to 25% off a run, through the cutters' levers;
+  - cruise spins with what's spare.
 
 ## Done
 - 31 Dec: rulings recorded; yesterday's commits pushed; today's pushed at 19:05.
@@ -57,16 +62,15 @@ a reset; 5 seeds each; docs/economy/levers-2026-12-31.md):
 - 31 Dec: the fast model and its players; the sweeps; cruise in the game.
 
 ## Running
-- Nothing.
+- A 30-minute off-screen cruise in the game; a player sweep on the x4.1 prices (out/levers/profiles-jan1).
 
 ## Next
 1. Benjamin's answers. The questions are in the 31 Dec report; the design doc's open questions
    cover the same ground.
-2. A better smart run-tree rule (model and game). Today even weights win.
+2. A better run-tree rule for the game (the full simulation), like the model's value-per-cost one.
 3. Narrow hands-off and casual toward ~1.5x an engaged player (today ~2.1x), if he wants that.
-4. The lottery placeholder in the game (the model's: wins permanent for the galaxy, at most 25% off
-   a run).
-5. Richness and Hearts on the model's bodies once he says how Hearts pay (the critic's hook).
+4. Richness and Hearts on the model's bodies once he says how Hearts pay (the critic's hook).
+5. A long cruise in the game (off screen) to check the AI across many runs.
 
 ## Lessons from tuning (31 Dec)
 - Bodies are 2D slices: a body's mass goes with r^2. The 64,000 km win world is 2.2e19 kg.
