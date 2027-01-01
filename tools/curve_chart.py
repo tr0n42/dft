@@ -58,13 +58,17 @@ for player, col in zip(PLAYERS, SLOTS):
     ends.append([xs[-1], ys[-1], player, col])
 # Names at the line ends, nudged apart where they'd collide.
 ends.sort(key=lambda e: e[0])
+# (Ends close in time share a column of labels, one under the next, each with a short leader.)
+k = 0
 for i, (x, y, name, col) in enumerate(ends):
-    ax.annotate(f"{name}  {x:.0f} h", (x, y), xytext=(6, -14 * (i % 2)), textcoords="offset points", color=INK, fontsize=10, va="center")
+    k = k + 1 if i > 0 and x - ends[i - 1][0] < 20 else 0
+    ax.annotate(f"{name}  {x:.0f} h", (x, y), xytext=(10, -8 - 17 * k), textcoords="offset points", color=INK, fontsize=10, va="center",
+                arrowprops=dict(arrowstyle="-", color=col, linewidth=1.0, shrinkA=0, shrinkB=3))
     ax.scatter([x], [y], s=36, color=col, zorder=4, edgecolors=SURFACE, linewidths=2.0)
 for name, kg in CLASSES:
     y = math.log10(kg)
     ax.axhline(y, color=GRID, linewidth=1.0, zorder=0)
-    ax.text(1.0, y + 0.12, name, color=DIM, fontsize=9)
+    ax.text(150 if kg > 1e17 else 118, y + 0.12, name, color=DIM, fontsize=9, ha="left", bbox=dict(facecolor=SURFACE, edgecolor="none", pad=1.0))
 ax.set_xlabel("wall hours (game running, speed-ups used)", color=DIM)
 ax.set_ylabel("largest body eaten in the galaxy (kg, log10)", color=DIM)
 ax.tick_params(colors=DIM)

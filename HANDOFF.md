@@ -4347,7 +4347,50 @@ what is owed).
 - Test windows (`--corner`) now move themselves to the virtual desktop the
   Claude Code window is on (main.rs `to_host_desktop`).
 
-## Last session's report (28 December 2026)
+## Last session's report (30-31 December 2026)
+
+**The economy, all the way to the win (30-31 Dec).**
+
+Benjamin, 30 Dec: "make them all usable in your sims and allow a full set of upgrades to be applied
+to each. I'd like a full economy test as we work up the meta tree to find where our roadblocks
+occur". Then 31 Dec: "a 100h experience start to finish with the option to reset around the 60
+hours mark ... a "self play" AI". His rulings are in docs/claude-memory/playthrough-100h.md (and
+economy-ladder.md). No lottery dependence; no director weapons.
+
+- **Hull sheets.** Every hull has one (data/hulls/<kind>.toml): build cost, a run-tree branch, a
+  meta unlock, an Elite and boosts. The swarm builds unlocked hulls in a run (src/units/hulls.rs).
+- **The ladder** (`ladder`, economy-ladder.bat) climbs the campaign from the 50 m pebble, buying
+  meta in order. `--trace` gives minute samples; `--research auto` runs the in-run AI. Findings:
+  docs/economy/ladder-2026-12-30.md.
+- **Fixed on the way:**
+  - research draws a share of what the swarm makes;
+  - the furnace ship comes before the haulers;
+  - a small furnace from the first pebble;
+  - a hauler lifts early when the swarm has nothing to build from (it had cost ~10 minutes every
+    run after HAULERS);
+  - one E is 4 MJ on the game's labels.
+- **The fast model** (src/progression/, data/progression.toml, `playthrough`) plays a 100-hour
+  playthrough in seconds. It is fitted to the full simulation (`--calibrate out/cal-1/runs.csv,...`,
+  rms 30%).
+  - The design is in docs/design/progression-100h.md; the status is docs/economy/progress.md
+    (read it first).
+  - Sweeps: out/levers2.sh, tools/levers_report.py -> docs/economy/levers-2026-12-31.md;
+    tools/curve_chart.py draws the climb.
+  - Today's curve (5 seeds): cruise wins at 81-85 h, engaged 90-95 h (reset at 69-76 h), optimizer
+    93-99 h, gambler 103-110 h, hands-off 196-200 h, casual 165-213 h.
+- **Cruise** (cruise.bat, DFT_CRUISE=1): AUTO on the run tree page (Sim::auto_research_weights, the
+  recorded input AutoResearch) and AUTO in the city (Master::auto_shop, targets::auto_pick). Saves
+  are at version 11.
+- **The game-flow critic** reviewed the design: docs/critiques/2026-12-31-progression-100h/ (review,
+  response). Its ideas are in docs/design/upgrade-ideas.md.
+- **Open for Benjamin:**
+  - how far behind hands-off and cautious players should fall;
+  - opposed capstones;
+  - richness and Hearts on bodies;
+  - what carries over a galaxy reset;
+  - a statistical layer so the game can play bodies past a few km.
+
+## Older session's report (28 December 2026)
 
 **The unit set (28 Dec): built, filmed, reviewed, answered.** Benjamin: "we are skipping the other
 proposals. SPend some time building a mockup page of the entire unit set. run them through critics and

@@ -833,6 +833,69 @@
           <li><strong>Found, not fixed:</strong> at pebble scale the mother swarm reads as a loose grey cloud, not a solid swarm (a question for the art director); comet pebbles crush cutters as their loose ice collapses.</li>
         </ul>
         <figure><img src="img/m7-pebble.jpg" alt="A 50 m pebble eaten by cutters alone at 0:21, 1:01 and 2:01"><figcaption><span class="k">Built</span><b>A 50 m pebble, cutters only.</b> At 0:21, 1:01 and 2:01 (0.15 m a pixel). The cutters fly up and to the left to the mother swarm hanging over the entry point; by two minutes only a ragged core remains. The full numbers: docs/design/small-start-economy.md.</figcaption></figure></li>
+      <li><span class="d">30 Dec</span><b>Every hull in the simulation, and the meta climb tested.</b> Benjamin: "make them all usable in your sims and allow a full set of upgrades to be applied to each. I'd like a full economy test as we work up the meta tree to find where our roadblocks occur". Seven agents wrote a sheet for each hull (build cost, how many, a run-tree branch, an unlock, an Elite and boosts on the meta ladder) and the rule for when each has work. A test player then climbed the campaign from the 50 m pebble, buying the meta tree in order, with no lottery and no director weapons.
+        <ul>
+          <li><strong>Where the climb stalled:</strong>
+            <ul>
+              <li>About 280 m, while research drew a flat 12 E a second. It now draws a share of what the swarm makes.</li>
+              <li>About 1.5 km: every meta upgrade was bought by run 27, and 2,331 core value piled up with nothing to buy. The endgame content has to start there.</li>
+            </ul>
+          </li>
+          <li><strong>Energy binds from the furnace ship on.</strong> Every run makes about what it spends, and hulls wait 5-36 minutes for energy. The power ladder ends at fire.</li>
+          <li><strong>Found and fixed:</strong>
+            <ul>
+              <li>A cutter lost mid-trip kept its cell booked for ever.</li>
+              <li>The game's energy labels read a quarter of the truth (one E is 4 MJ).</li>
+            </ul>
+          </li>
+        </ul></li>
+      <li><span class="d">31 Dec</span><b>A 100-hour playthrough, modelled; and the game plays itself.</b> Benjamin: "I plan on this game being a 100h experience start to finish with the option to reset around the 60 hours mark (new galaxy) ... try playing through with varying degrees of idleness ... come up with a "self play" AI". The win: eating a rock world five times Earth's width (64,000 km) in about an hour.
+        <ul>
+          <li><strong>A fast model of the whole game.</strong> It plays a 100-hour playthrough in a few seconds (src/progression/, data/progression.toml). It is fitted to the full simulation within 30% over 77 runs, pebbles to 1.5 km. Past that it is the design the game has to build towards:
+            <ul>
+              <li>body classes up to giant rocks;</li>
+              <li>power past fire (the herd of Accumulators, fission to a black hole);</li>
+              <li>12 meta branches, each with a capstone; capstone points are bought with cores, a third of the branches' worth;</li>
+              <li>remote sites, a galaxy reset, and the lottery placeholder (at most 25% off a run).</li>
+            </ul>
+          </li>
+          <li><strong>Six kinds of player, each a set of AI modules</strong> (5 seeds each, the engaged player tuned with no lottery spins):
+            <ul>
+              <li>cruise wins at 81-85 h (reset at 63-69 h);</li>
+              <li>engaged at 90-95 h (69-76 h), the optimizer 93-99 h, the gambler 103-110 h;</li>
+              <li>hands-off, making no choices, 196-200 h; casual, taking safe bodies, 165-213 h.</li>
+            </ul>
+          </li>
+          <li><strong>What the tuning taught:</strong>
+            <ul>
+              <li>The game's bodies are 1 m slices, so the win world is 2.2e19 kg, nine orders of magnitude past today's 1.5 km asteroids.</li>
+              <li>Once the swarm's growth is exponential, a body's size barely matters. So the late game is bound by reach (how deep into a body the swarm works), and the meta tree's late gains are budgeted.</li>
+              <li>A new galaxy that plays the early game again as slowly as the first time doesn't pay. Keeping what today's game has, it saves an engaged player about 30 hours.</li>
+            </ul>
+          </li>
+          <li><strong>Found and fixed in the game:</strong>
+            <ul>
+              <li>After HAULERS every run lost about ten minutes at its start, its first hauler waiting at its flock while nothing could be built.</li>
+              <li>Pebbles 4-6 researched nothing. A small furnace from the start fixed it (Benjamin's pick).</li>
+            </ul>
+          </li>
+          <li><strong>Cruise (cruise.bat).</strong> AUTO switches on the run tree page and in the city:
+            <ul>
+              <li>the swarm sets its own run-tree priorities;</li>
+              <li>it buys at the Forge and picks its prey (the biggest body the survey puts inside 35 minutes).</li>
+            </ul>
+            Checked off screen: after tutorial 0 it bought its first upgrade and sent itself on.</li>
+          <li><strong>The game-flow critic</strong> found the model's run tree ignored MORE PATHS (fixed), and that the curve had been tuned with the lottery on (it isn't now). It also found two bookkeeping branches (MATTER, HOARD) the best to specialise in; TRANSMUTATION was weakened. Its review: docs/critiques/2026-12-31-progression-100h/.</li>
+          <li><strong>Open for Benjamin:</strong>
+            <ul>
+              <li>how far behind hands-off and cautious players should fall;</li>
+              <li>opposed capstones;</li>
+              <li>richness and Hearts on the model's bodies;</li>
+              <li>the game will need a statistical layer to play bodies past a few kilometres.</li>
+            </ul>
+          </li>
+        </ul>
+        <figure><img src="img/m7-climb.jpg" alt="The largest body eaten against wall hours for six kinds of player"><figcaption><span class="k">Built</span><b>The climb, six players (the fast model, seed 1).</b> The largest body eaten in the galaxy against wall hours, log scale. Rings mark the galaxy reset, where each line drops and climbs again faster. The AI-driven players reach the win world at 85-110 h; the hands-off and casual players at 196 and 213 h.</figcaption></figure></li>
     </ol>
   </div>
   <figure>
