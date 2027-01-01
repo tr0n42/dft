@@ -88,7 +88,8 @@ pub fn play(p: &Progression, base: &Stats, owned: &BTreeSet<String>, body: &Body
     let branches = open_branches(p, owned);
     let mut level = vec![0u32; branches.len()];
     let mut closed = vec![false; branches.len()];
-    let mut pool = 0.0; // research energy waiting for its next level
+    let mut pool = 0.0; // research energy set free by a branch out of reach, shared out next
+    let mut pools = vec![0.0; branches.len()]; // each branch's energy toward its next level
     let body_kg = body.mass();
     let core_at = s.core_share.clamp(0.05, 1.0) * body_kg;
 
@@ -120,52 +121,58 @@ pub fn play(p: &Progression, base: &Stats, owned: &BTreeSet<String>, body: &Body
         stock += mine;
         // Energy: research draws its share of what is made (as the game's: CUTTER UPGRADES and
         // DEEPER THOUGHT set it), the rest goes to the store.
-        let to_research = if s.research > 0.0 && !branches.is_empty() && closed.iter().any(|c| !c) { s.research.min(0.9) * income * dt } else { 0.0 };
+        // (Research draws at most 0.6 of what is made; a higher share makes its levels cheaper
+        // instead: the game-flow critic, 31 Dec, HIVE MIND's x1.5 had been clipped.)
+        let draw_share = s.research.min(0.6);
+        let thrift = (s.research / 0.6).max(1.0);
+        let to_research = if s.research > 0.0 && !branches.is_empty() && closed.iter().any(|c| !c) { draw_share * income * dt } else { 0.0 };
         e = (e + income * dt - to_research).min(s.cache + 300.0 * income);
         out.e_made += income * dt;
 
-        // Research: levels bought from the energy drawn, into the branches the module picks.
+        // Research: the energy drawn shared among the `paths` branches the module ranks first, by
+        // their weights, each buying its levels from its own pool (as the game's research is
+        // shared out by weight: units/research.rs; the game-flow critic, 31 Dec: paths had been
+        // inert).
         if to_research > 0.0 {
-            pool += to_research;
             out.research_e += to_research;
-            // What the rest of the run is likely to give it (for out of reach).
             let rest_s = (core_at - mined).max(0.0) / rate.max(1e-9);
-            loop {
-                // The next level: the open branches ranked by the module, `paths` of them shared.
-                let mut cands: Vec<(usize, f64)> = (0..branches.len())
-                    .filter(|&i| !closed[i])
-                    .map(|i| {
-                        let b = branches[i];
-                        let cost = b.e * b.growth.powi(level[i] as i32);
-                        let w = match mode {
-                            ResearchMode::Even => 1.0 / cost,
-                            ResearchMode::Smart => eases(&b.stat, bind) / cost,
-                        };
-                        (i, w)
-                    })
-                    .collect();
-                if cands.is_empty() {
-                    break;
-                }
-                cands.sort_by(|a, b| b.1.total_cmp(&a.1));
-                cands.truncate(s.paths.max(1.0) as usize);
-                // (Even: the cheapest of the paths first, so all rise together; smart: the best.)
-                let i = cands[0].0;
-                let b = branches[i];
-                let cost = b.e * b.growth.powi(level[i] as i32);
-                if pool < cost {
-                    // Out of reach for this round (Benjamin, 23 Dec: "once it's out of reach, it's
-                    // out of reach"): more than the rest of the run could pay for.
-                    if cost > pool + s.research * income * rest_s {
-                        closed[i] = true;
-                        continue;
+            let cost_of = |i: usize, lv: &[u32]| branches[i].e * branches[i].growth.powi(lv[i] as i32) / thrift;
+            let mut cands: Vec<(usize, f64)> = (0..branches.len())
+                .filter(|&i| !closed[i])
+                .map(|i| {
+                    let w = match mode {
+                        ResearchMode::Even => 1.0,
+                        ResearchMode::Smart => eases(&branches[i].stat, bind),
+                    };
+                    (i, w)
+                })
+                .collect();
+            // (Ranked by weight, the cheapest next level first among equals.)
+            cands.sort_by(|a, b| b.1.total_cmp(&a.1).then(cost_of(a.0, &level).total_cmp(&cost_of(b.0, &level))));
+            cands.truncate(s.paths.max(1.0) as usize);
+            let wsum: f64 = cands.iter().map(|c| c.1).sum::<f64>().max(1e-12);
+            let budget = to_research + pool;
+            pool = 0.0;
+            for &(i, w) in &cands {
+                let share = budget * w / wsum;
+                pools[i] += share;
+                loop {
+                    let cost = cost_of(i, &level);
+                    if pools[i] < cost {
+                        // Out of reach for this round (Benjamin, 23 Dec: "once it's out of reach,
+                        // it's out of reach"): more than the rest of the run could pay it.
+                        if cost > pools[i] + draw_share * income * rest_s * w / wsum {
+                            closed[i] = true;
+                            pool += pools[i];
+                            pools[i] = 0.0;
+                        }
+                        break;
                     }
-                    break;
-                }
-                pool -= cost;
-                level[i] += 1;
-                if let Some(v) = s.get_mut(&b.stat) {
-                    *v *= b.per;
+                    pools[i] -= cost;
+                    level[i] += 1;
+                    if let Some(v) = s.get_mut(&branches[i].stat) {
+                        *v *= branches[i].per;
+                    }
                 }
             }
         }

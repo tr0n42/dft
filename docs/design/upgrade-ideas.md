@@ -86,6 +86,8 @@ from each review here, and never marks them liked on its own.
 - **Descent** (Swarm, on pebbles). The mother swarm hovers lower; on a pebble the lift is nearly the whole trip, so it pays where it measured nothing on the 1 km rock. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **Remnant brood** (late in a run). Breeds long-lived cutters for the site, so leaving a remnant costs the run less. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **Cutter flight / reach for direct delivery** (Cutters). While cutters fly their own loads home (before HAULERS), each trip is about 2 × lift ÷ speed; worth more on each bigger rung if the mother swarm's height grows with the body. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **Molts** (every run-tree branch). Every fifth level of a branch is a molt: the units' look changes and they gain a small behaviour (TUNNELERS level 10 sinks one shaft to the core: core_share down for the run), giving the long tail of small levels breakpoints worth aiming priority at; the swarm shows what binds it (energy, stock, reach) so a priority pick is informed. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+
 
 ## Meta (between runs; swarm and game progression, unlocks)
 
@@ -151,6 +153,11 @@ from each review here, and never marks them liked on its own.
 - **GARRISON.** Weapons left with a remnant; an unarmed one can be held off for good by defences (the site shows HELD). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **HEART WATCH.** A site never takes a Heart, but when it bares one it calls the swarm back for a short active run to claim it. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **BIGGER BODIES paired with RETURN TO SWARM**: sites only pay on bodies that take hours. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **ROVING** (VOYAGE, after THE FREIGHTER). The swarm goes straight from one body to the next for N runs; the freighter carries the haul home; home every N bodies. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+- **Doctrines in opposed pairs** (capstones). HOLLOW WORLDS (inside-out, core first) against LOCUST TIDE (outside-in): taking one closes the other for the galaxy. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+- **INSTINCTS** (KNOWLEDGE). The AI modules' foresight is bought: the advisor looks two purchases ahead, the survey picker learns bold picks; cruise itself stays free. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+- **Galaxy character.** Each new galaxy is young (soft, small bodies), old (dense giants) or Heart-thick: planet mutators at galaxy scale, so the reset is a choice. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+
 
 ## Lottery (passive, permanent, special; from +x% to game changers)
 
@@ -217,6 +224,11 @@ from each review here, and never marks them liked on its own.
 - **+10% site efficiency.** from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **Remnant brood** (new behaviour). A site puts a share of what it eats back into machines: its rate climbs on an S-curve until the body runs out. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **Spore drift** (game changer). A finished site pulses its remnant to the nearest uneaten body on the map, pays the pulse and starts again: the sector goes quiet on its own. TAPPED WORLDS and SPORE PULSE recast as site upgrades (sites ship mass only; energy doesn't cross the pulse). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **+10% depth** (+x%), depth being the late lever. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+- **Scent** (new behaviour). One survey card each visit always holds a Heart. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+- **Unbroken swarm** (game changer). The next run lands with a share of the last run's swarm instead of the starter swarm. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+- **Memory of the dark** (game changer). One lottery win survives the galaxy reset. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: idea.
+
 
 ## Hooks to keep open
 
@@ -288,3 +300,6 @@ stays possible later.
 - **A list of sites in the master book**, each with a real-time stamp, on play seconds; the remnant's machines come home as mass when a site ends. from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **An arrival without a cargo ship first**, and a time estimate that can price a 3-minute pebble run (today's fit is on 389-752 m bodies with a fixed 450 s ramp). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
 - **Fix the hauler run branch before HAULERS is unlock #1** (every best plan leaves haulers at 0 today). from: docs/critiques/2026-12-28-small-start/gameflow.md. Status: idea.
+- **Bodies with richness, core kind and Hearts in the playthrough model** (src/progression/play.rs): the detection path and HEARTSEEKER have nothing to act on until they do; add before the final tuning. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: open.
+- **Home time as a stat** (data/progression.toml [time]) for ROVING and INSTINCTS. from: docs/critiques/2026-12-31-progression-100h/gameflow.md. Status: open.
+

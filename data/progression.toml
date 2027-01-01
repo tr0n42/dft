@@ -217,7 +217,7 @@ e = 1.0e6
 growth = 3.0
 
 [prices]
-stage = 2.6                 # every stage-priced node's price times this (the sweeps, 31 Dec: x2.25 puts an engaged player's win at about 97 h, the reset at 67-68 h)
+stage = 3.4                  # every stage-priced node's price times this (the sweeps, 31 Dec: x3.4 puts the engaged player with no lottery at about 96 h; nothing may depend on the lottery, Benjamin 30 Dec)
 
 # The stages of the journey: a typical body's mass there (kg) and the core value a run brings
 # then. New nodes are priced in these (`stage`, `w`, `wc`), so a price keeps its place on the
@@ -619,7 +619,7 @@ mul = { herd = 1.6 }
 key = "power-cap"
 name = "STAR IN A BOTTLE"
 branch = "POWER"
-after = ["fusion"]
+after = ["fission"]
 capstone = true
 mul = { herd = 2.0, power = 2.0 }
 
@@ -683,9 +683,9 @@ mul = { y = 1.25 }
 key = "swarm-cap"
 name = "LOCUST TIDE"
 branch = "SWARM"
-after = ["mk4"]
+after = ["mk3"]
 capstone = true
-mul = { y = 1.5 }
+mul = { y = 1.3 }
 
 # BROOD: building the swarm
 [[node]]
@@ -720,7 +720,7 @@ mul = { e_kg = 0.8 }
 key = "brood-cap"
 name = "ENDLESS BROOD"
 branch = "BROOD"
-after = ["spawning"]
+after = ["lean-brood"]
 capstone = true
 mul = { e_kg = 0.5 }
 
@@ -766,9 +766,9 @@ mul = { depth = 2.0, core_share = 0.85 }
 key = "depth-cap"
 name = "HOLLOW WORLDS"
 branch = "DEPTH"
-after = ["deep-lattice"]
+after = ["shafts"]
 capstone = true
-mul = { depth = 2.0, core_share = 0.85 }
+mul = { depth = 1.8, core_share = 0.9 }
 
 # PROVISION: starting bigger, carrying more
 [[node]]
@@ -826,8 +826,8 @@ name = "TRANSMUTATION"
 branch = "MATTER"
 after = ["conversion"]
 capstone = true
-mul = { home = 1.1, price = 0.6 }
-does = "the hoard's matter made into what the Forge asks for: every meta price 40% less"
+mul = { home = 1.1, price = 0.8 }
+does = "the hoard's matter made into what the Forge asks for: every meta price 20% less"
 
 # KNOWLEDGE: research and game speed
 [[node]]
@@ -909,7 +909,7 @@ mul = { site_yield = 1.15 }
 key = "voyage-cap"
 name = "MANY HUNGERS"
 branch = "VOYAGE"
-after = ["more-sites"]
+after = ["freighter"]
 capstone = true
 add = { sites = 2.0 }
 mul = { site_yield = 1.5 }
@@ -978,7 +978,7 @@ name = "THE GREAT MAW"
 branch = "HULLS"
 after = ["maw"]
 capstone = true
-mul = { y = 1.3, hard = 1.4 }
+mul = { y = 1.15, hard = 1.4 }
 
 # The players the model plays as (Benjamin, 31 Dec: "varying degrees of idleness (between
 # managing multiple planets to the player making no choices at all in run)"). Each names the AI
