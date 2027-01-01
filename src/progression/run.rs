@@ -147,8 +147,10 @@ pub fn play(p: &Progression, base: &Stats, owned: &BTreeSet<String>, body: &Body
                     (i, w)
                 })
                 .collect();
-            // (Ranked by weight, the cheapest next level first among equals.)
-            cands.sort_by(|a, b| b.1.total_cmp(&a.1).then(cost_of(a.0, &level).total_cmp(&cost_of(b.0, &level))));
+            // (Ranked by weight over the next level's cost: what a level does for its price, the
+            // cheapest first among equals. By weight alone, the smart module bought dear levels
+            // and lost to even weights, 96 h against 89: 31 Dec.)
+            cands.sort_by(|a, b| (b.1 / cost_of(b.0, &level)).total_cmp(&(a.1 / cost_of(a.0, &level))));
             cands.truncate(s.paths.max(1.0) as usize);
             let wsum: f64 = cands.iter().map(|c| c.1).sum::<f64>().max(1e-12);
             let budget = to_research + pool;
