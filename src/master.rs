@@ -410,6 +410,11 @@ pub struct Master {
     pub epoch_day: f64,
     /// Days since then (the home frame).
     pub days: f64,
+    /// Real seconds of play with the game running (the 100-hour playthrough's clock: Benjamin,
+    /// 31 Dec 2026), counted by the game.
+    pub played_s: f64,
+    /// Runs the home AI chose (cruise).
+    pub auto_runs: u32,
     /// Held at home, by material (kg): the hoard.
     pub hold: BTreeMap<String, f64>,
     /// Gathered over every run, by material and by element (kg; before the pulse).
@@ -940,6 +945,9 @@ impl Master {
                 ("JUMPS".into(), num(self.jumps as f64)),
                 ("EXPEDITIONS".into(), num(r.len() as f64)),
                 ("TIME FEEDING".into(), clock(sum(&|x| x.game_s))),
+                ("HOURS PLAYED".into(), format!("{:.1}", self.played_s / 3600.0)),
+                ("UPGRADES BOUGHT".into(), num(self.levels.values().map(|&l| l as f64).sum())),
+                ("RUNS THE SWARM CHOSE".into(), num(self.auto_runs as f64)),
             ],
         ));
         let fastest = r.iter().filter(|x| x.report.core_s > 0.0).map(|x| x.report.core_s).fold(f64::INFINITY, f64::min);

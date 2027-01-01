@@ -373,6 +373,10 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
     }
     let now = time.elapsed_secs_f64();
     COVER.store(c.leg != Leg::Play, Ordering::Relaxed);
+    // (The playthrough's real clock, saved with the book: the Archive's HOURS PLAYED.)
+    if !c.sample {
+        c.master.played_s += time.delta_secs_f64().min(1.0);
+    }
     c.body_ready = !saves.busy();
     if c.leg != Leg::Home {
         *home_since = None;
@@ -477,6 +481,7 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
                     c.ask_offers();
                 } else {
                     let i = dft_sim::targets::auto_pick(&o, 2100.0);
+                    c.master.auto_runs += 1;
                     art.set_arrival(&o[i].planet);
                     let glamour = body.1.glamour;
                     c.launch(o[i].target.clone(), &mut saves, now, glamour);
