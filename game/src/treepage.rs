@@ -16,6 +16,11 @@
 //! Drawn in 4 px blocks (no smooth circles or lines): links of blocks, research pulses running out
 //! along them to the levels being paid for.
 use crate::Run;
+
+/// The in-run AI module on (Benjamin, 31 Dec 2026: "Perhaps the player doesn't want to make
+/// in-game choices... he enables the in run AI to do it for him"): the swarm sets the run tree's
+/// weights itself (dft-sim Sim::auto_research_weights), every run, until a hand click on the tree.
+pub static AUTO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use dft_sim::swarm::BranchView;
@@ -610,6 +615,29 @@ fn tree_page(mut contexts: EguiContexts, run: Option<Res<Run>>, mut page: ResMut
             w = step_down(&to_steps(&w, pips), b).into_iter().map(|x| x as f64).collect();
             changed = true;
         }
+    }
+    // The AUTO switch, top right.
+    {
+        let k = screen.height() / 1080.0;
+        let on = AUTO.load(std::sync::atomic::Ordering::Relaxed);
+        let rect = egui::Rect::from_min_size(egui::pos2(screen.max.x - 210.0 * k, screen.min.y + 18.0 * k), egui::vec2(186.0 * k, 36.0 * k));
+        let r = egui::Area::new(egui::Id::new("tree-auto"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(rect.size(), egui::Sense::click());
+                let col = if on { egui::Color32::from_rgb(150, 205, 255) } else { egui::Color32::from_rgb(150, 144, 132) };
+                crate::blockfont::text(ui.painter(), rect.center(), egui::Align2::CENTER_CENTER, if on { "AUTO ON" } else { "AUTO OFF" }, 20.0 * k, col, Some(egui::Color32::from_rgb(2, 3, 4)));
+                resp.on_hover_text(if on { "THE SWARM SETS ITS OWN PRIORITIES" } else { "LET THE SWARM SET ITS PRIORITIES" })
+            })
+            .inner;
+        if r.clicked() {
+            AUTO.store(!on, std::sync::atomic::Ordering::Relaxed);
+            run.0.control.lock().auto_research = Some(!on);
+        }
+    }
+    if changed && AUTO.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        run.0.control.lock().auto_research = Some(false);
     }
     if changed {
         let mut a = [0.0; 8];

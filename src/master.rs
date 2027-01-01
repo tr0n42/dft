@@ -659,6 +659,31 @@ impl Master {
         camp.upgrade(key).map_or(0, |u| (u.core_n * u.growth.powi(self.level(key) as i32)).round() as u32)
     }
 
+    /// The Forge's AI module (Benjamin, 31 Dec 2026: "Maybe the player wants you to recommend meta
+    /// choices"): the tree's order, first levels before second levels (buying every level of one
+    /// before the next saved for Warp coils 3 while the furnace upgrades waited, 30 Dec); the
+    /// first in line bought if it can be paid for keeping `reserve_kg` back, again until it can't.
+    /// Returns what was bought (names, with levels).
+    pub fn auto_shop(&mut self, camp: &Campaign, reserve_kg: f64) -> Vec<String> {
+        let mut bought = Vec::new();
+        for _ in 0..500 {
+            let mut c: Vec<&UpgradeSpec> = camp.upgrade.iter().filter(|u| self.level(&u.key) < u.max && self.can_reach(camp, &u.key)).collect();
+            c.sort_by(|x, y| self.level(&x.key).cmp(&self.level(&y.key)).then(x.order.total_cmp(&y.order)));
+            let Some(u) = c.first() else { break };
+            let Some((kg, cores)) = self.cost(camp, &u.key) else { break };
+            if kg > self.mass_kg() - reserve_kg || cores > self.core_value + 1e-9 || self.cost_n(camp, &u.key) > self.cores_free() {
+                break;
+            }
+            let (key, name, max) = (u.key.clone(), u.name.clone(), u.max);
+            let lv = self.level(&key) + 1;
+            if self.buy(camp, &key).is_err() {
+                break;
+            }
+            bought.push(if max > 1 { format!("{name} {lv}") } else { name });
+        }
+        bought
+    }
+
     /// Buy an upgrade's next level: its mass built from the hold into the city, its core value spent.
     pub fn buy(&mut self, camp: &Campaign, key: &str) -> Result<(), String> {
         let (kg, cores) = self.cost(camp, key).ok_or("at its most")?;

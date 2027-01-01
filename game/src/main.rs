@@ -791,7 +791,7 @@ fn main() {
     // was taken at once afterwards; 13 Dec. The lead-in runs faster once
     // the window is up: `shots`.)
     let lead = if o.test_blast.is_some() && !o.shots.is_empty() { 3 } else { sim::SPEEDS.len() - 1 };
-    let control = sim::Control { weights: None, drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused || campaign::HOLD.load(std::sync::atomic::Ordering::Relaxed), pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, rigs: [None; 8], tiers: [None; 8], sapper: None, blast: None, prime: None, collapse: None, quit: false };
+    let control = sim::Control { weights: None, auto_research: None, drop_acc: None, speed: if o.run_s.is_some() { lead } else { o.speed }, paused: o.paused || campaign::HOLD.load(std::sync::atomic::Ordering::Relaxed), pause_at: if o.test_blast.is_some() { None } else { o.run_s }, free_drones: o.free_drones, attention: None, focus: None, view: None, full_detail: o.full_detail, summon: None, rigs: [None; 8], tiers: [None; 8], sapper: None, blast: None, prime: None, collapse: None, quit: false };
     let script = match o.camera.as_deref().map(bench::parse) {
         Some(Ok(steps)) => Some(bench::Script::new(steps)),
         Some(Err(e)) => {

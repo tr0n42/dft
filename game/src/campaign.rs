@@ -100,11 +100,16 @@ pub struct Campaign {
     pub thumbs_stale: bool,
     /// The home rock's cells for the city (RGB), made on the sky's thread, off the frame.
     pub rock: Arc<Mutex<Option<Vec<u8>>>>,
+    /// The home AI modules on (Benjamin, 31 Dec 2026: "a "self play" AI that lets the player just
+    /// cruise and enjoy watching the game happen while the CPU plays the game itself"): at home
+    /// the Forge's (dft-sim Master::auto_shop) buys and the survey's (targets::auto_pick) sends for
+    /// a body. With the run tree's (treepage::AUTO) it is cruise: DFT_CRUISE=1, cruise.bat.
+    pub auto: bool,
 }
 
 impl Default for Campaign {
     fn default() -> Self {
-        Campaign { on: false, spec: None, master: Master::default(), path: PathBuf::new(), leg: Leg::Play, page: Page::City, trip: None, offers: Default::default(), offers_asked: None, pick: None, msg: None, booked: None, gone_at: None, sky: Default::default(), sample: false, body_ready: true, starter: None, thumbs_stale: false, rock: Default::default() }
+        Campaign { on: false, spec: None, master: Master::default(), path: PathBuf::new(), leg: Leg::Play, page: Page::City, trip: None, offers: Default::default(), offers_asked: None, pick: None, msg: None, booked: None, gone_at: None, sky: Default::default(), sample: false, body_ready: true, starter: None, thumbs_stale: false, rock: Default::default(), auto: false }
     }
 }
 
@@ -149,6 +154,11 @@ pub fn startup(on: bool, home: bool, glamour: f64) -> Start {
     crate::galaxy::HOME.store(master.seed, Ordering::Relaxed);
     crate::galaxy::GALAXY.store(master.galaxy, Ordering::Relaxed);
     let mut c = Campaign { on: true, spec: Some(spec.clone()), master, path, sample, ..Default::default() };
+    // (Cruise: every AI module on from the start, cruise.bat.)
+    if std::env::var_os("DFT_CRUISE").is_some() {
+        c.auto = true;
+        crate::treepage::AUTO.store(true, Ordering::Relaxed);
+    }
     let first = crate::Recipe { body: FIRST_BODY.into(), seed: None, radius_km: None, glamour, text: None };
     let recipe = if home || (c.master.away.is_none() && !c.master.run.is_empty()) {
         // Home: the last body stands behind the city, held (never seen).
@@ -420,6 +430,10 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
             } else if !saves.busy() {
                 // The body is built and held: its arrival begins now.
                 HOLD.store(false, Ordering::Relaxed);
+                // (The in-run AI, if on, takes the new run's tree from its first second.)
+                if crate::treepage::AUTO.load(Ordering::Relaxed) {
+                    run.0.control.lock().auto_research = Some(true);
+                }
                 {
                     // (At 1x, whatever speed the last run ended at: the arrival is to be seen.)
                     let mut ctl = run.0.control.lock();
@@ -437,7 +451,7 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
             // (DFT_AUTOPLAY=1, for testing the loop: a few seconds at home, then the first body
             // offered is sent for.)
             let since = *home_since.get_or_insert(now);
-            if std::env::var_os("DFT_AUTOPLAY").is_some() && now - since > 3.0
+            if std::env::var_os("DFT_AUTOPLAY").is_some() && !c.auto && now - since > 3.0
                 && let Some(Ok(o)) = c.offer()
                 && let Some(first) = o.first()
             {
@@ -445,6 +459,29 @@ fn flow(mut c: ResMut<Campaign>, run: Res<Run>, time: Res<Time<Real>>, mut saves
                 let glamour = body.1.glamour;
                 c.launch(first.target.clone(), &mut saves, now, glamour);
                 *home_since = None;
+            }
+            // The home AI: a few seconds to see the haul land, then the Forge (keeping back two
+            // starter swarms and their pulses, as the ladder's player), then the biggest body the
+            // survey puts inside 35 minutes.
+            if c.auto && now - since > 5.0
+                && let Some(Ok(o)) = c.offer()
+                && !o.is_empty()
+            {
+                let spec = c.spec.clone().unwrap();
+                let reserve = 2.0 * c.starter_kg() * 1.7;
+                let bought = c.master.auto_shop(&spec, reserve);
+                if !bought.is_empty() {
+                    c.save();
+                    c.msg = Some(format!("BOUGHT {}", bought.join(", ").to_uppercase()));
+                    // (What was bought may change the offer: asked again, picked next frame.)
+                    c.ask_offers();
+                } else {
+                    let i = dft_sim::targets::auto_pick(&o, 2100.0);
+                    art.set_arrival(&o[i].planet);
+                    let glamour = body.1.glamour;
+                    c.launch(o[i].target.clone(), &mut saves, now, glamour);
+                    *home_since = None;
+                }
             }
         }
     }

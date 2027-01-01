@@ -75,6 +75,8 @@ pub struct Control {
     pub tiers: [Option<(dft_sim::swarm::Hull, dft_sim::swarm::Tier)>; 8],
     /// The player's weights for the run tree's branches (the run tree panel), to send.
     pub weights: Option<([f64; 8], usize)>,
+    /// The in-run AI module on or off, to send (the run tree page's AUTO; cruise).
+    pub auto_research: Option<bool>,
     /// A test blast under the middle of the view (--test-blast).
     pub blast: Option<TestBlast>,
     /// A test blast that `blast` will be in a few seconds (the panel's
@@ -983,6 +985,10 @@ fn run(shared: &Shared) {
             let weights = shared.control.lock().weights.take();
             if let Some((w, n)) = weights {
                 s.apply(Input::ResearchWeights(w[..n.min(8)].to_vec()));
+            }
+            let auto = shared.control.lock().auto_research.take();
+            if let Some(on) = auto {
+                s.apply(Input::AutoResearch(on));
             }
             let tiers = std::mem::take(&mut shared.control.lock().tiers);
             for (hull, tier) in tiers.into_iter().flatten() {

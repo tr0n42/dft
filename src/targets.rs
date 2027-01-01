@@ -401,3 +401,10 @@ pub fn offer(camp: &Campaign, eco: &crate::economy::Economy, mats: &MaterialTabl
 pub fn starter_economy(data: &std::path::Path, camp: &Campaign, master: &Master) -> Result<crate::economy::Economy, String> {
     crate::economy::Economy::load_scenario_over(&data.join("economy.toml").to_string_lossy(), &data.join("scenarios").join(format!("{}.toml", camp.starter.scenario)).to_string_lossy(), &[], &master.economy_overlay(camp))
 }
+
+/// The survey's AI module (Benjamin, 31 Dec 2026: the CPU playing for a player who'd rather
+/// watch): the biggest offered body whose middle estimate is inside `max_s`, else the quickest.
+pub fn auto_pick(offers: &[Offer], max_s: f64) -> usize {
+    let fits = offers.iter().enumerate().filter(|(_, o)| o.target.eta_s.1 <= max_s).max_by(|a, b| a.1.target.radius_m.total_cmp(&b.1.target.radius_m)).map(|(i, _)| i);
+    fits.unwrap_or_else(|| offers.iter().enumerate().min_by(|a, b| a.1.target.eta_s.1.total_cmp(&b.1.target.eta_s.1)).map_or(0, |(i, _)| i))
+}

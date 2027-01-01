@@ -351,6 +351,13 @@ impl<'a> Playthrough<'a> {
             if !self.reachable(n) || !self.affordable(n) {
                 continue;
             }
+            // (A specialist takes its own branch's capstone before any other.)
+            if let Some(b) = &special {
+                let own_done = self.p.node.iter().any(|c| c.capstone && &c.branch == b && self.book.level(&c.key) > 0);
+                if n.capstone && &n.branch != b && !own_done {
+                    continue;
+                }
+            }
             let gain = |pt: &Playthrough, levels: &BTreeMap<String, u32>| -> f64 {
                 let s = pt.stats_with(levels);
                 let owned: BTreeSet<String> = levels.iter().filter(|(_, v)| **v > 0).map(|(k, _)| k.clone()).collect();
@@ -372,7 +379,7 @@ impl<'a> Playthrough<'a> {
             }
             if let Some(b) = &special {
                 if &n.branch == b {
-                    g *= 4.0;
+                    g *= 2.0;
                 }
             }
             let (kg, cores, core_n) = self.price(n);

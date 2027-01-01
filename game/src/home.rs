@@ -144,6 +144,20 @@ pub fn city(ctx: &egui::Context, c: &mut Campaign, art: &mut HomeArt, layout: &c
         let m = &c.master;
         let (y, d, hr) = m.date();
         say(painter, pos2(screen.min.x + 24.0 * k, screen.min.y + 20.0 * k), egui::Align2::LEFT_TOP, &format!("MASTER SWARM  {}     CORES {:.0}     {y}.{d:03}  {hr:02}H", crate::travel::mass(m.city_kg()), m.core_value), 20.0, dim);
+        // The home AI's switch (Benjamin, 31 Dec 2026: the CPU playing while the player watches):
+        // on, the swarm buys at the Forge and picks its prey itself; with the run tree's AUTO, cruise.
+        let auto_at = pos2(screen.max.x - 24.0 * k, screen.min.y + 20.0 * k);
+        let auto_rect = say(painter, auto_at, egui::Align2::RIGHT_TOP, if c.auto { "AUTO ON" } else { "AUTO OFF" }, 20.0, if c.auto { Color32::from_rgb(150, 205, 255) } else { dim });
+        if let Some(p) = resp.hover_pos()
+            && auto_rect.expand(6.0 * k).contains(p)
+        {
+            art.hover = None;
+            say(painter, pos2(auto_rect.max.x, auto_rect.max.y + 6.0 * k), egui::Align2::RIGHT_TOP, if c.auto { "THE SWARM PICKS ITS PREY AND BUYS AT THE FORGE" } else { "LET THE SWARM PICK ITS PREY AND BUY AT THE FORGE" }, 14.0, dim);
+            if resp.clicked() {
+                clicked = None;
+                c.auto = !c.auto;
+            }
+        }
         // The Archive's holograms: statistics scrolling by like a ticker, three lines.
         if let Some(band) = layout.archive {
             let rows: Vec<String> = m.stats().into_iter().flat_map(|(_, r)| r.into_iter().map(|(a, b)| format!("{a} {b}"))).collect();

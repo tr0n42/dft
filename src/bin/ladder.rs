@@ -42,6 +42,8 @@ struct Args {
     /// The in-run AI module (Benjamin, 31 Dec: "he enables the in run AI to do it for him"):
     /// every 30 s the run tree's weights go to what binds the swarm now.
     smart: bool,
+    /// The in-run AI module as the game has it (Sim::auto_research_weights).
+    cheap: bool,
 }
 
 fn parse() -> Result<Args, String> {
@@ -57,6 +59,7 @@ fn parse() -> Result<Args, String> {
         greedy: false,
         trace: false,
         smart: false,
+        cheap: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -72,7 +75,11 @@ fn parse() -> Result<Args, String> {
             "--starter" => a.starter = v()?,
             "--greedy" => a.greedy = true,
             "--trace" => a.trace = true,
-            "--research" => a.smart = v()? == "smart",
+            "--research" => {
+                let m = v()?;
+                a.smart = m == "smart";
+                a.cheap = m == "auto";
+            }
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -155,6 +162,10 @@ fn play(data: &Path, a: &Args, target: &Target, meta: &str) -> Result<Played, St
         peak = peak.max(sim.harvesters_alive());
         if a.smart && (t_s as u64) % 30 == 0 {
             smart_weights(&mut sim);
+        }
+        if a.cheap && (t_s as u64) % 30 == 0 {
+            let w = sim.auto_research_weights();
+            sim.set_research_weights(&w);
         }
         if std::env::var("DFT_LADDERDBG").is_ok() && t_s <= 900.0 && (t_s as u64) % 30 == 0 {
             let av = sim.arrival_view();
@@ -318,7 +329,7 @@ fn main() {
         let trip = m.finish_run(&camp, rep.clone());
         // (Keeping back what the next starter swarm and its pulse take: twice this one's, as the
         // starter grows with what is bought.)
-        let bought = shop(&camp, &mut m, 2.0 * starter * 1.7, a.greedy);
+        let bought = if a.greedy { shop(&camp, &mut m, 2.0 * starter * 1.7, true) } else { m.auto_shop(&camp, 2.0 * starter * 1.7) };
         let lost = rep.crushed + rep.burned + rep.starved;
         say(&mut log, format!(
             "\n#{:<2} size {:>2} {:<14} {:<13} r {:>5.0} m  {:>10}  core {:>9}  game {:>6}  eaten {:>5.1}%  wall {:.0} s",

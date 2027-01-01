@@ -34,6 +34,8 @@ pub struct State {
     pub manual: bool,
     /// Spent on research so far (kg, E).
     pub spent: (f64, f64),
+    /// The in-run AI module sets the weights (every 30 s, `auto_research_weights`).
+    pub auto: bool,
 }
 
 /// A level, for the tree page: its name, what it does, the share of its mass and energy paid,
@@ -102,6 +104,39 @@ impl Sim {
             ..Default::default()
         };
         self.research_plan();
+    }
+
+    /// The in-run AI module's weights (Benjamin, 31 Dec 2026: "Perhaps the player doesn't want to
+    /// make in-game choices... he enables the in run AI to do it for him"): each branch weighted
+    /// by how soon its next level comes (the inverse of what it still needs, energy and mass
+    /// alike), so levels land as often as they can; while the store is near empty, the energy
+    /// branch counts double. A branch with nothing at work gets none.
+    pub fn auto_research_weights(&self) -> Vec<f64> {
+        let short = self.energy < 0.15 * self.grid.cap.max(1.0);
+        let view = self.research_view();
+        let mut w: Vec<f64> = view
+            .iter()
+            .map(|b| {
+                let left = b
+                    .lines
+                    .iter()
+                    .filter_map(|l| l.next.as_ref().filter(|n| n.applies))
+                    .map(|n| (n.e - n.paid_e).max(1.0) + (n.kg - n.paid_kg).max(0.0) * 0.5)
+                    .fold(f64::INFINITY, f64::min);
+                if !left.is_finite() {
+                    return 0.0;
+                }
+                let k = if short && b.name == "energy" { 2.0 } else { 1.0 };
+                k / left
+            })
+            .collect();
+        let top = w.iter().cloned().fold(0.0, f64::max);
+        if top > 0.0 {
+            for x in w.iter_mut() {
+                *x = (4.0 * *x / top).max(if *x > 0.0 { 0.25 } else { 0.0 });
+            }
+        }
+        w
     }
 
     /// The player's weights, by branch (in the tree's order): the plan stops moving them.
@@ -183,6 +218,12 @@ impl Sim {
             self.research_begin();
         }
         self.research_plan();
+        if self.research.auto && self.tick % self.ticks(30.0).max(1) == 0 {
+            let w = self.auto_research_weights();
+            for (i, v) in w.iter().enumerate().take(self.research.weights.len()) {
+                self.research.weights[i] = *v;
+            }
+        }
         let spec = self.eco.research.clone();
         let work: Vec<(usize, Vec<usize>)> = (0..self.research_paths()).filter(|&b| self.research.weights[b] > 0.0).map(|b| (b, self.lines_at_work(b))).filter(|(_, l)| !l.is_empty()).collect();
         let wsum: f64 = work.iter().map(|(b, _)| self.research.weights[*b]).sum();
@@ -333,6 +374,7 @@ impl Sim {
         o.u8(r.manual as u8);
         o.f64(r.spent.0);
         o.f64(r.spent.1);
+        o.u8(r.auto as u8);
     }
 
     pub(super) fn research_load(&mut self, r: &mut crate::save::R) -> Result<(), String> {
@@ -356,11 +398,25 @@ impl Sim {
         }
         s.manual = r.u8()? == 1;
         s.spent = (r.f64()?, r.f64()?);
+        s.auto = r.u8()? == 1;
         self.research = s;
         Ok(())
     }
 
+    /// The in-run AI module on or off (a recorded input).
+    pub fn set_auto_research(&mut self, on: bool) {
+        self.research.auto = on;
+        if on {
+            self.research.manual = true;
+            let w = self.auto_research_weights();
+            for (i, v) in w.iter().enumerate().take(self.research.weights.len()) {
+                self.research.weights[i] = *v;
+            }
+        }
+    }
+
     pub(super) fn research_hash(&self, mix: &mut dyn FnMut(u64)) {
+        mix(self.research.auto as u64);
         for (b, w) in self.research.weights.iter().enumerate() {
             mix(w.to_bits());
             for (l, &at) in self.research.at[b].iter().enumerate() {

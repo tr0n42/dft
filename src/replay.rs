@@ -121,6 +121,8 @@ pub enum Input {
     DropAccumulator { over: (f64, f64), tier: u8 },
     /// The player's weights for the run tree's branches, in its order (units/research.rs).
     ResearchWeights(Vec<f64>),
+    /// The in-run AI module on or off: it sets the run tree's weights (Benjamin, 31 Dec).
+    AutoResearch(bool),
     SalvoCall { over: (f64, f64), charge: Charge, kt: f64, depth_m: Option<f64>, imp: Option<Impactor>, salvo: Salvo, lead_s: f64, mpp: f64, prime: bool },
     KineticCall { over: (f64, f64), imp: Impactor, lead_s: f64, mpp: f64, prime: bool },
     /// An ion cannon's beam called in (see `Sim::ion_call`).
@@ -315,6 +317,7 @@ impl Sim {
             Input::SendSapper { over, kt } => return Some(self.send_sapper(over, kt)),
             Input::DropAccumulator { over, tier } => return Some(self.drop_accumulator(over, tier)),
             Input::ResearchWeights(w) => self.set_research_weights(&w),
+            Input::AutoResearch(on) => self.set_auto_research(on),
             Input::SalvoCall { over, charge, kt, depth_m, imp, salvo, lead_s, mpp, prime } => self.salvo_call(over, charge, kt, depth_m, imp, &salvo, lead_s, mpp, prime),
             Input::KineticCall { over, imp, lead_s, mpp, prime } => self.kinetic_call(over, imp, lead_s, mpp, prime),
             Input::IonCall { over, beam, lead_s } => self.ion_call(over, beam, lead_s),
@@ -586,6 +589,7 @@ fn write_input(i: &Input) -> String {
         Input::SendSapper { over, kt } => format!("sapper {} {} {}", f(over.0), f(over.1), f(*kt)),
         Input::DropAccumulator { over, tier } => format!("acc {} {} {tier}", f(over.0), f(over.1)),
         Input::ResearchWeights(w) => format!("weights{}", w.iter().map(|x| format!(" {}", f(*x))).collect::<String>()),
+        Input::AutoResearch(on) => format!("autoresearch {}", *on as u8),
         Input::SalvoCall { over, charge, kt, depth_m, imp, salvo: s, lead_s, mpp, prime } => format!(
             "salvo {} {} {} {} {} {} {} {} {} | {} {} {} {} {} {} {} {} | {}",
             f(over.0),
@@ -669,6 +673,7 @@ fn read_input(s: &str) -> Result<Input, String> {
         "sapper" => Input::SendSapper { over: (num(1)?, num(2)?), kt: num(3)? },
         "acc" => Input::DropAccumulator { over: (num(1)?, num(2)?), tier: int(3)? as u8 },
         "weights" => Input::ResearchWeights((1..w.len()).map(num).collect::<Result<_, _>>()?),
+        "autoresearch" => Input::AutoResearch(word(1)? == "1"),
         "salvo" => {
             // over.x over.y charge kt depth lead mpp prime count | spread
             // pattern hmin hmax stagger waves interval 0 | impactor or -
